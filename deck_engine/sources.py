@@ -250,20 +250,34 @@ def _match(r: dict, flt: dict | None) -> bool:
     return True
 
 
-def _derive(rows: list[dict], spec: dict | None) -> list[dict]:
-    """{out: "op:a:b"}: a and b are columns or numbers; op is add, sub, mul, div or pct (a / b * 100)."""
-    if not spec:
+def _derive(rows: list[dict], spec: dict | None, path: str) -> list[dict]:
+    """{out: "op:a:b"}, in order: a and b are columns (or earlier outputs) or numbers;
+    op is add, sub, mul, div or pct (a / b * 100). An operand that is neither is refused."""
+    if not spec or not rows:
         return rows
+    errs: list[str] = []
     out = []
     for r in rows:
         r = dict(r)
         for name, expr in spec.items():
             op, a, b = str(expr).split(":")
-            x = compose._num(r.get(a)) if a in r else compose._num(a)
-            y = compose._num(r.get(b)) if b in r else compose._num(b)
+            vals = []
+            for side in (a, b):
+                if side in r:
+                    vals.append(compose._num(r.get(side)))
+                elif compose._num(side) is not None:
+                    vals.append(compose._num(side))
+                else:
+                    msg = f"{path}.{name}: '{side}' is not a column here (has {_cols([r])[:12]}) or a number"
+                    if msg not in errs:
+                        errs.append(msg)
+                    vals.append(None)
+            x, y = vals
             v = OPS[op](x, y) if x is not None and y is not None else None
             r[name] = round(v, 9) if isinstance(v, float) else v
         out.append(r)
+    if errs:
+        raise DataError(errs)
     return out
 
 
@@ -330,7 +344,7 @@ def transform(rows: list[dict], d: dict, path: str) -> list[dict]:
         errs.append(f"{path}.top: a positive integer")
     if errs:
         raise DataError(errs)
-    rows = _derive(rows, d.get("derive"))
+    rows = _derive(rows, d.get("derive"), f"{path}.derive")
     rows = [r for r in rows if _match(r, flt)]
     if keys or agg:
         groups: dict[tuple, list[dict]] = {}
@@ -344,7 +358,7 @@ def transform(rows: list[dict], d: dict, path: str) -> list[dict]:
             for out, op in (agg or {"count": "count"}).items():
                 o[out] = _agg(str(op), rs)
             rows.append(o)
-    rows = _derive(rows, d.get("derive_after"))
+    rows = _derive(rows, d.get("derive_after"), f"{path}.derive_after")
     sel = d.get("select")
     if sel:
         rows = [{c: r.get(c) for c in sel} for r in rows]
@@ -473,9 +487,19 @@ def _bind_chart(b: dict, rows: list[dict], path: str, errs: list) -> dict:
     return out
 
 
-def _bind_table(b: dict, rows: list[dict], path: str, errs: list, lang: str) -> dict:
+def _bind_table(b: dict, rows: list[dict], path: str, errs: list, lang: str, sets: dict) -> dict:
     out = {k: v for k, v in b.items() if k not in ("data", "names")}
     names = b.get("names") or {}
+    tot = b.get("total")
+    if isinstance(tot, dict) and isinstance(tot.get("data"), str):
+        # total {data: "sums", label: "Total"}: the first row of another dataset, label in the first column
+        got = sets.get(tot["data"])
+        if not got:
+            errs.append(f"{path}.total.data: no dataset '{tot['data']}' with rows")
+            out.pop("total", None)
+        else:
+            first = (b.get("columns") or [{}])[0].get("key") or _cols(rows)[0]
+            out["total"] = {**got[0], first: tot.get("label", "Total")}
     if b.get("columns"):
         for c in b["columns"]:
             _need(rows, c.get("key"), f"{path}.columns", errs)
@@ -512,6 +536,8 @@ def _bind_kpis(b: dict, rows: list[dict], path: str, errs: list, sets: dict) -> 
         f = it.pop("field", None)
         if f is not None:
             _need(rows, f, f"{path}.items[{k}].field", errs)
+            if f in r and r.get(f) in (None, ""):
+                errs.append(f"{path}.items[{k}].field: '{f}' is empty in row {rows.index(r)} of '{b['data']}'")
             it["value"] = _show(r.get(f), it.pop("format", None), f"{path}.items[{k}]", errs,
                                 decimals=it.get("decimals"))
         if isinstance(it.get("spark"), dict):
@@ -560,6 +586,9 @@ def _text(s: str, sets: dict, path: str, errs: list) -> str:
         if field not in rows[i]:
             errs.append(f"{path}: '{m.group(0)}': no column '{field}' in '{name}' (has {_cols(rows)[:12]})")
             return m.group(0)
+        if rows[i][field] in (None, ""):
+            errs.append(f"{path}: '{m.group(0)}' is empty in row {i} of '{name}'")
+            return m.group(0)
         return _show(rows[i][field], spec, path, errs)
     return REF.sub(sub, s)
 
@@ -581,7 +610,7 @@ def _walk(obj: Any, sets: dict, path: str, errs: list, lang: str) -> Any:
         if b["type"] == "chart":
             b = _bind_chart(b, rows, path, errs)
         elif b["type"] == "table":
-            b = _bind_table(b, rows, path, errs, lang)
+            b = _bind_table(b, rows, path, errs, lang, sets)
         else:
             b = _bind_kpis(b, rows, path, errs, sets)
     return {k: (_walk(v, sets, f"{path}.{k}" if path else str(k), errs, lang) if k not in ("src",) else v)

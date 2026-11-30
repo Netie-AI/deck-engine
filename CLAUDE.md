@@ -2,12 +2,14 @@
 
 Spec JSON in, governed decks and documents out: PPTX (native text, charts, tables), DOCX (real Word
 styles), PDF, HTML and PNG previews. A standalone service next to Netie DMS. DMS calls it over HTTP
-and never imports it.
+and never imports it. A spec can also name its data (DMS warehouse tables, CSV/JSON files, inline
+rows) and the engine fetches and binds it at render time (`sources.py`).
 
 ## Laws (do not break)
 
 1. DMS talks to the engine over HTTP only (`POST /render`, `/check`, `/best-of`, `/compose`,
-   `GET /catalog`, `/skills`).
+   `GET /catalog`, `/skills`, `/sources`). The engine reads DMS over HTTP only, read-only
+   (`/v1/library/warehouse/...` under a Space), from the URL in its own setting, never from a spec.
 2. No Huawei, JPMorgan or other company wordmarks, logos or templates in the repo, and no code or
    example puts one on a slide. Images are CC0 or Pexels and listed in LICENCES.md. Example data is
    fictional and says so. Private working files stay out of the tree (`.gitignore` holds them).
@@ -22,6 +24,10 @@ and never imports it.
 5. Governance decides ship or not: a render with `fails > 0` is not shippable (`strict` refuses it).
 6. Estate documents are laptop-ASCII: no em dash, curly quotes or arrow glyphs.
 7. Commit or push only when Jian Hong asks.
+8. Numbers come from rows. A bound figure is a cell or the declared transform of cells; a dataset
+   the engine cannot read in full is refused, never aggregated in part. Over HTTP the engine binds
+   only when the request says `bind_data: true`, so a model-written spec cannot carry its own
+   numbers past the caller's number guard.
 
 ## Three layers
 
@@ -33,6 +39,10 @@ and never imports it.
 
 ## Pipeline
 
+- Data (both kinds, when the spec has `data`): `sources.resolve` fetches each dataset (rows, file,
+  dms), runs its transform (derive, filter, group_by, agg, derive_after, select, sort, top), binds
+  chart/table/kpis blocks and `{{name.field}}` text, drops `data`, and the report gets `data`
+  (origin, table, Space scope, rows read of total, transform). Leftover `{{...}}` fails governance.
 - Deck: spec -> `schema.validate` -> `html.build` (absolute boxes on 1920x1080, charts as SVG with
   `data-chart` JSON) -> Chrome via Playwright: fit (shrink to 0.76, grow to 1.3 where marked),
   measure -> `critic.review` (+ `story.check`) -> PNG, PPTX (`pptx_out` rebuilds every marked
@@ -100,6 +110,8 @@ as `logo` (law 4). `POST /brand/extract {pptx}` reads a brand from a company tem
 .venv\Scripts\python.exe -m deck_engine serve --port 8790             (editor at http://127.0.0.1:8790/studio)
 .venv\Scripts\python.exe -m deck_engine studio --open                  (Deck Studio on 127.0.0.1:8795; or studio.cmd)
 .venv\Scripts\python.exe -m deck_engine rebuild deck.pptx -o out\learn\x [--skill out\skills\x]  (rebuild and compare)
+.venv\Scripts\python.exe -m deck_engine dms --dms http://127.0.0.1:8091 --space sp_warehouse_ops   (tables + columns)
+.venv\Scripts\python.exe -m deck_engine render examples\dms-warehouse-ops.json --dms http://127.0.0.1:8091
 .venv\Scripts\python.exe -m pytest tests -q
 .venv\Scripts\python.exe tests\approve_goldens.py                      (only after looking at the slides)
 ```
@@ -109,17 +121,24 @@ the installed Chrome or Edge; no browser download.
 
 ## HTTP API
 
-`POST /render {spec, theme?, seed?, format, strict?, best_of?}` returns the file. Formats: deck
+`POST /render {spec, theme?, seed?, format, strict?, best_of?, bind_data?}` returns the file. Formats: deck
 pptx|pdf|html|png|zip, doc docx|pdf|html|png|zip. Headers: X-Deck-Score, X-Deck-Fails,
 X-Deck-Warns, X-Deck-Fallbacks. Errors are 422 with `{"error": "spec", "errors": [...]}` or
-`{"error": "governance", "report": {...}}`.
+`{"error": "governance", "report": {...}}`, and for data `{"error": "data", "errors": [...]}` (422, or
+502 when DMS is unreachable or returns a partial table).
 `POST /preview {spec, shots?, width?}` returns the governance report, block boxes and JPEG data URIs
-of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template. `GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
+of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template.
+`GET /sources?space_id=` lists the adapters and, when DECK_ENGINE_DMS_URL is set, the DMS tables and
+columns that Space may read. `/compose {evidence, bind_data}` accepts `data` too: a section's `data`
+becomes its rows, a chart's `data` its chart rows.
+`GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
 lays governed evidence out with no model (the floor and the fallback). `/check` returns `repair`
 lines a caller sends back to its model.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
-80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time.
+80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
+sources are refused (CLI only), a spec field `url` is refused, 20 datasets and 10,000 rows per
+table max, DECK_ENGINE_DMS_TIMEOUT (default 20 s).
 
 ## Deck Studio
 

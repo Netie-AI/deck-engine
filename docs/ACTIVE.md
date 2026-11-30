@@ -7,7 +7,15 @@ verify, repair. Style is the pack JSON registry. Deck Studio calls OpenVault or 
 over HTTP (0.10.0), tool rounds included; not yet run against a live OpenVault. Per-style PNG
 goldens still need Chrome and a look at the slides (`tests/test_render.py`).
 
+Data (0.3.0): specs can name datasets and the engine reads them from DMS over HTTP
+(`sources.py`). Next: a governed DMS query route so aggregation and audit stay in DMS; table cell
+clipping in governance.
+
 ## Decisions taken
+
+- The engine reads DMS's existing read-only warehouse routes; no DMS change was needed. The DMS URL
+  is the engine's setting, never a spec field (no SSRF through a spec). Over HTTP, binding is opt-in
+  per request (`bind_data`), so a model-written spec cannot smuggle numbers past DMS's guard.
 
 - Goldens are our own approved renders, not pixel copies of reference samples. Matching samples
   pixel for pixel would turn the engine back into a template filler; packs and seeds carry the

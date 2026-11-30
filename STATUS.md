@@ -16,6 +16,10 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 
 ## Verified
 
+- 0.3.0 data binding: `dms-warehouse-ops` renders with 0 fails from a live local DMS (port 8091,
+  Warehouse Ops Space): 8 datasets, every table read in full, Space grant enforced by DMS
+  (Finance sees 4 tables, Warehouse Ops 3). Tests use a fake DMS (paging, 403, unreachable, limits).
+
 - 43 tests pass: schema, storyline evidence, API lock-down, every example renders with 0 fails,
   PPTX has native charts and tables and every picture is listed, DOCX styles read back from Word,
   GB/T 9704 margins and numbering, TOC page numbers match the PDF, goldens.
@@ -143,6 +147,12 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 - Packed pages, gaps against the reference pages: no org or role tree diagram, no arrow between
   two panels, `combo` cannot stack its bars, a `process` diagram leaves its panel half empty when
   the steps are short, titles are left-aligned in every pack (4 of 5 reference pages centre them).
+- DMS exposes raw warehouse rows to the engine (preview route, 500 per page); grouping and sums
+  happen in the engine. A governed DMS query route (verified queries, Connect v2) would let DMS do
+  the aggregation and the audit; Connect v2 needs Postgres and a bearer, not wired.
+- A narrow side-column table can clip cell text without a governance fail (seen while building
+  dms-warehouse-ops; the example avoids it). The overflow measure misses clipped table cells.
+- DMS Create's spec guard does not look at `data`; the engine's `bind_data` gate covers it today.
 
 - Native Word charts (DOCX charts are pictures, listed in docx_notes).
 - Chart target lines are not in the native PPTX chart (the browser render has them).
@@ -158,4 +168,5 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 
 retail-board (consult, EN), hw-business-review (huawei-red, ZH), portfolio-matrix (consult, EN:
 scatter, bubble, heat table), evidence-sales-zh (compose input), doc-gov-notice (gov-official),
-doc-annual-report (report-blue), doc-memo (memo).
+doc-annual-report (report-blue), doc-memo (memo), dms-warehouse-ops (dark-ops, EN, bound live to
+DMS; needs --dms).

@@ -10,7 +10,9 @@
              "sort": "-load_pct"},
     "site": {"from": "dms", "table": "locations", "space_id": "sp_warehouse_ops",
              "agg": {"capacity_kg": "sum:capacity_kg", "load_kg": "sum:current_load_kg", "sites": "count"},
-             "derive_after": {"load_pct": "pct:load_kg:capacity_kg", "free_kg": "sub:capacity_kg:load_kg"}},
+             "derive_after": {"load_pct": "pct:load_kg:capacity_kg", "free_kg": "sub:capacity_kg:load_kg",
+                              "capacity_t": "div:capacity_kg:1000", "load_t": "div:load_kg:1000",
+                              "free_t": "div:free_kg:1000"}},
     "value": {"from": "dms", "table": "inventory", "space_id": "sp_warehouse_ops",
               "derive": {"value_myr": "mul:quantity_kg:unit_cost_myr"},
               "group_by": "location_id", "agg": {"value_myr": "sum:value_myr", "skus": "count"},
@@ -39,15 +41,16 @@
 
     {"layout": "auto", "kicker": "01 Capacity",
      "title": "{{util[0].location_id}} is {{util[0].load_pct:.0f}}% full and {{util[1].location_id}} {{util[1].load_pct:.0f}}%; {{util[4].location_id}} has the room",
-     "subtitle": "Current load as a share of capacity, by site, %",
+     "subtitle": "Current load as a share of capacity, {{site.sites}} sites, %",
      "source": "Netie DMS, Warehouse Ops Space, table locations. Demo data, fictional.",
      "blocks": [
        {"type": "chart", "chart": "hbar", "data": "util", "x": "location_id", "y": "load_pct", "unit": "%", "decimals": 0,
         "highlight": [0, 1], "title": "Load vs capacity"},
-       {"type": "kpis", "data": "site", "style": "stack", "items": [
-         {"label": "Capacity", "field": "capacity_kg", "unit": " kg"},
-         {"label": "Load", "field": "load_kg", "unit": " kg"},
-         {"label": "Free", "field": "free_kg", "unit": " kg", "foot": "across {{site.sites}} sites"}]}
+       {"type": "kpis", "data": "site", "items": [
+         {"label": "Capacity", "field": "capacity_t", "unit": " t"},
+         {"label": "Load", "field": "load_t", "unit": " t"},
+         {"label": "Utilisation", "field": "load_pct", "unit": "%", "decimals": 0, "good": false},
+         {"label": "Free", "field": "free_t", "unit": " t"}]}
      ]},
 
     {"layout": "auto", "kicker": "02 Stock value",
@@ -63,17 +66,16 @@
          {"key": "free_kg", "label": "Free", "format": "bar", "decimals": 0, "width": 1.6}]}
      ]},
 
-    {"layout": "auto", "kicker": "03 Reorder",
+    {"layout": "table", "kicker": "03 Reorder",
      "title": "{{short.#}} SKUs sit below reorder level; {{short[0].sku}} is {{short[0].short_kg:,.0f}} kg short",
      "subtitle": "SKUs whose stock is under the reorder level, kg",
      "source": "Netie DMS, Warehouse Ops Space, table inventory. Demo data, fictional.",
      "blocks": [
-       {"type": "table", "data": "short", "columns": [
-         {"key": "sku", "label": "SKU"}, {"key": "location_id", "label": "Site"}, {"key": "category", "label": "Category"},
-         {"key": "quantity_kg", "label": "On hand", "format": "num", "decimals": 0},
-         {"key": "reorder_level_kg", "label": "Reorder level", "format": "num", "decimals": 0},
-         {"key": "short_kg", "label": "Short by", "format": "bar", "decimals": 0, "width": 1.6}]},
-       {"type": "callout", "label": "So what", "text": "Raise purchase orders for all {{short.#}} SKUs this week; {{short[0].sku}} first."}
+       {"type": "chart", "chart": "column", "data": "short", "x": "sku", "y": ["quantity_kg", "reorder_level_kg"],
+        "names": {"quantity_kg": "On hand", "reorder_level_kg": "Reorder level"}, "decimals": 0, "title": "On hand vs reorder level (kg)"},
+       {"type": "table", "data": "short", "title": "Short by (kg)", "columns": [
+         {"key": "sku", "label": "SKU", "width": 1.4}, {"key": "location_id", "label": "Site"},
+         {"key": "short_kg", "label": "Short", "format": "num", "decimals": 0}]}
      ]},
 
     {"layout": "auto", "kicker": "04 Inbound",
@@ -82,7 +84,7 @@
      "source": "Netie DMS, Warehouse Ops Space, table shipments. Demo data, fictional.",
      "blocks": [
        {"type": "chart", "chart": "column", "data": "ship", "x": "status", "y": "shipments", "decimals": 0, "title": "Shipments by status"},
-       {"type": "table", "data": "late", "title": "Delayed shipments", "columns": [
+       {"type": "table", "data": "late", "title": "Delayed shipments", "total": {"data": "late_sum", "label": "Total"}, "columns": [
          {"key": "shipment_id", "label": "Shipment"}, {"key": "sku", "label": "SKU"},
          {"key": "destination_location_id", "label": "To"},
          {"key": "quantity_kg", "label": "kg", "format": "num", "decimals": 0},

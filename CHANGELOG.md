@@ -99,6 +99,30 @@ cinematic-blue: titles fit in two lines, SQL result ids are stamped, the PPTX re
   sorted hbars, scatter x_format, KPI `delta: of` and `good: none`. Prompt pack: rows spread over
   the file, every value of short columns, and the round-2 rules (docs/APP-LEARNING-LOG.md).
 
+### Specs fetch and bind their own data (claude/dms-data-binding, PR #2)
+
+The binding code was on main without these notes, the stricter refusals (derive operands, empty
+bound values, `total` from another dataset) and tests/test_sources.py; they come in now.
+The engine fetches its own data. A spec names datasets; charts, tables, KPIs and text bind to them.
+
+- `sources.py`: adapters `rows` (inline), `file` (CSV/JSON beside the spec, CLI only) and `dms`
+  (Netie DMS warehouse tables under a Space, paged, read-only, no key). The DMS URL is the engine's
+  setting (`DECK_ENGINE_DMS_URL`, `--dms`), never a spec field.
+- Transform per dataset: derive (add, sub, mul, div, pct), filter (value, list, lt/lte/gt/gte/ne),
+  group_by, agg (sum, avg, min, max, count, first, last), derive_after, select, sort, top.
+- Binding: chart (`x`, `y`, `names`; scatter/bubble `label`, `x`, `y`, `size`), table (columns
+  optional, `total: {data, label}`), kpis (`field` per item, `spark: {data, field}`), and
+  `{{name.field}}`, `{{name[i].field}}`, `{{name.#}}`, `{{name.field:,.1f}}` in any string.
+- Refusals instead of blanks: unknown dataset, column or row, an empty bound value, a derive operand
+  that is not a column, a table over 10,000 rows, a partial read. A leftover `{{...}}` fails
+  governance (placeholder rule).
+- API: `bind_data` on /render, /check, /best-of, /compose (a data-bound spec without it is a 422);
+  `GET /sources?space_id=`; `/catalog` lists the adapters; the report has `data` (origin, table,
+  scope, rows read of total, rows bound, transform, fetched_at).
+- CLI: `--dms URL` on render, check, variants and serve; `dms` lists tables and columns per Space.
+- New example `dms-warehouse-ops` (dark-ops, EN): six slides bound live to the DMS demo warehouse
+  (fictional data), 0 fails.
+
 ## 0.9.0 (2026-12-02)
 
 Deck Studio 0.7.0. Every claim a deck takes from the uploaded files now points at the passage it

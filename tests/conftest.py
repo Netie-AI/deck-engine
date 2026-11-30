@@ -20,12 +20,15 @@ def load(name):
 
 @pytest.fixture
 def policy():
-    """Restore the image policy after tests that build the API app (it locks the policy down)."""
+    """Restore the image and data policies after tests that build the API app (it locks both down)."""
+    from deck_engine import sources
     from deck_engine.util import IMAGE_POLICY
-    saved = dict(IMAGE_POLICY)
+    saved, saved_data = dict(IMAGE_POLICY), dict(sources.POLICY)
     yield IMAGE_POLICY
     IMAGE_POLICY.clear()
     IMAGE_POLICY.update(saved)
+    sources.POLICY.clear()
+    sources.POLICY.update(saved_data)
 
 
 def make_logo_png(color=(0, 82, 204, 255)) -> bytes:
