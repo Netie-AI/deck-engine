@@ -1,0 +1,23 @@
+{
+  "kind": "deck",
+  "meta": {"title": "Asia retail network: growth with discipline", "brand": "Netie DMS · Create", "label": "Example data, not real",
+           "org": "Strategy & Analytics", "date": "28 November 2026", "lang": "en"},
+  "style": {"pack": "consult", "seed": 3},
+  "slides": [
+    {"layout": "cover", "kicker": "Board review · Q3 FY2026", "title": "Asia retail network:\n==growth with discipline==",
+     "subtitle": "Where the next S$120m of revenue comes from, and the three decisions that protect margin while we get there.",
+     "meta": [{"value": "28 November 2026", "label": "Date"}, {"value": "Executive committee", "label": "Prepared for"}, {"value": "Strategy & Analytics", "label": "Prepared by"}]},
+    {"layout": "auto", "kicker": "02 Margin plan", "title": "Three moves lift operating margin from 8.1% to ==10.5%== within 12 months",
+     "subtitle": "Operating margin bridge, FY2026 to FY2027 plan, percentage points of revenue",
+     "source": "Netie DMS finance mart, FY2027 plan v3. Example data, not real.",
+     "blocks": [
+       {"type": "chart", "chart": "waterfall", "categories": ["FY2026 actual", "Assortment", "Automation", "Pricing", "Wage inflation", "FY2027 plan"],
+        "values": [8.1, 1.2, 0.9, 0.7, -0.4, 10.5], "totals": [0, 5], "unit": "%", "decimals": 1, "panel": "none"},
+       {"type": "bullets", "style": "numbered", "items": [
+         {"title": "Assortment rationalisation", "text": "Cut the tail 18% of SKUs that sell under 2 units a week per store.", "value": "+1.2"},
+         {"title": "Fulfilment automation", "text": "Goods-to-person at Johor and Penang; cost per order down 14%.", "value": "+0.9"},
+         {"title": "Pricing and promo discipline", "text": "Promo depth capped at 25%, markdown spend back to FY24 levels.", "value": "+0.7"},
+         {"title": "Headwind: wage inflation", "text": "Assumes 5% store wage growth across SEA; each extra point costs 0.1pt.", "value": "-0.4"}]}
+     ]}
+  ]
+}

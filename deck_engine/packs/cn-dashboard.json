@@ -1,0 +1,26 @@
+{
+  "name": "cn-dashboard",
+  "label": "Chinese business review dashboard, blue with orange highlight",
+  "kind": "deck",
+  "colors": {
+    "paper": "#F2F5FA", "ink": "#1B2430", "muted": "#5F6B7A", "line": "#DDE3EC",
+    "card": "#FFFFFF", "card_line": "#E1E7F0", "accent": "#1D4E9E", "accent_ink": "#FFFFFF",
+    "accent_soft": "#E7EEFA", "accent2": "#E8590C", "good": "#2F9E44", "bad": "#E03131",
+    "warn": "#F08C00", "neutral": "#A9C1E8",
+    "series": ["#1D4E9E", "#A9C1E8", "#E8590C", "#2F9E44", "#5F6B7A", "#74A3E8"]
+  },
+  "fonts": {
+    "display": ["Microsoft YaHei", "Segoe UI", "Arial"],
+    "body": ["Microsoft YaHei", "Segoe UI", "Arial"],
+    "num": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "office_latin": "Segoe UI", "office_ea": "Microsoft YaHei"
+  },
+  "type": {"title": 38, "subtitle": 20, "h3": 20, "body": 18, "small": 16, "foot": 14, "kpi": 56, "big": 200},
+  "margin": 48, "gap": 20, "radius": 8,
+  "title_styles": ["plain", "bar"],
+  "cards": ["filled"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "数据来源："},
+  "density": "dense",
+  "hero": {"bg": "linear-gradient(135deg,#0F3A7D,#1D4E9E 60%,#2F6BD0)", "ink": "#FFFFFF", "accent": "#FFB27A", "art": ["mesh", "skyline"], "scrim": true},
+  "photo_filter": "none"
+}

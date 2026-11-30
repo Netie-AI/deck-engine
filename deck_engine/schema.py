@@ -1,0 +1,152 @@
+"""Spec validation with readable paths. Returns a list of 'path: problem' strings."""
+from __future__ import annotations
+
+import re
+
+from . import art, blocks, charts, diagrams, layouts
+from .style import list_packs
+
+DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
+
+
+def validate(spec: dict) -> list[str]:
+    errs = []
+    if not isinstance(spec, dict):
+        return ["spec: must be a JSON object"]
+    kind = spec.get("kind", "deck")
+    if kind not in ("deck", "doc"):
+        errs.append(f"kind: '{kind}' must be 'deck' or 'doc'")
+    pack = (spec.get("style") or {}).get("pack")
+    names = {p["name"]: p["kind"] for p in list_packs()}
+    if pack and pack not in names:
+        errs.append(f"style.pack: unknown '{pack}', known: {sorted(names)}")
+    elif pack and names[pack] not in (kind, "both"):
+        errs.append(f"style.pack: '{pack}' is a {names[pack]} pack, spec is a {kind}")
+    if kind == "deck":
+        slides = spec.get("slides")
+        if not isinstance(slides, list) or not slides:
+            errs.append("slides: need at least one slide")
+            return errs
+        for i, s in enumerate(slides):
+            p = f"slides[{i}]"
+            lay = s.get("layout", "auto")
+            if lay not in layouts.ARCHETYPES:
+                errs.append(f"{p}.layout: '{lay}' not in {layouts.ARCHETYPES}")
+            if lay in layouts.CONTENT:
+                bl = s.get("blocks")
+                if not bl:
+                    errs.append(f"{p}.blocks: a content slide needs blocks")
+                for j, b in enumerate(bl or []):
+                    errs += _block(b, f"{p}.blocks[{j}]")
+            if s.get("image"):
+                errs += _image(s["image"], f"{p}.image")
+    else:
+        for j, b in enumerate(spec.get("body", [])):
+            t = b.get("type")
+            if t not in DOC_BLOCKS:
+                errs.append(f"body[{j}].type: '{t}' not in {DOC_BLOCKS}")
+            elif t == "chart":
+                errs += _chart(b, f"body[{j}]")
+            elif t == "image":
+                errs += _image(b, f"body[{j}]")
+    if len(spec.get("slides") or []) > MAX_SLIDES:
+        errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
+    if len(spec.get("body") or []) > MAX_BLOCKS:
+        errs.append(f"body: {len(spec['body'])} blocks, the limit is {MAX_BLOCKS}")
+    _colors(spec, "", errs)
+    return errs
+
+
+MAX_SLIDES, MAX_BLOCKS = 80, 600
+COLOR_KEYS = {"accent", "color", "total_color", "up_color", "down_color"}
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _colors(obj, path, errs):
+    """Colours reach CSS, so only #RRGGBB is accepted (no url(), no expressions)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            q = f"{path}.{k}" if path else str(k)
+            if (k in COLOR_KEYS or path.endswith("palette")) and isinstance(v, str):
+                if not HEX.match(v):
+                    errs.append(f"{q}: colour must be #RRGGBB, got '{v[:20]}'")
+            else:
+                _colors(v, q, errs)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            _colors(v, f"{path}[{i}]", errs)
+
+
+def _image(img, p):
+    if not isinstance(img, dict):
+        return [f"{p}: must be an object"]
+    if not img.get("src") and not img.get("art"):
+        return [f"{p}: needs 'src' (file/URL) or 'art' (one of {art.KINDS})"]
+    if img.get("art") and img["art"] not in art.KINDS:
+        return [f"{p}.art: '{img['art']}' not in {art.KINDS}"]
+    if img.get("src") and not img.get("licence"):
+        return [f"{p}.licence: photos need a licence (CC0, Pexels, own, client) so LICENCES can be audited"]
+    return []
+
+
+def _chart(b, p):
+    errs = []
+    k = b.get("chart")
+    if k not in charts.KINDS:
+        return [f"{p}.chart: '{k}' not in {charts.KINDS}"]
+    if k in charts.POINT_KINDS:
+        return _points(b, p, bubble=k == "bubble")
+    cats = b.get("categories", [])
+    series = b.get("series") or ([{"values": b["values"]}] if "values" in b else [])
+    if not series:
+        errs.append(f"{p}: needs 'values' or 'series'")
+    for si, s in enumerate(series):
+        if len(s.get("values", [])) != len(cats):
+            errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    return errs
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _points(b, p, *, bubble):
+    pts = b.get("points")
+    if not isinstance(pts, list) or not 2 <= len(pts) <= 40:
+        return [f"{p}.points: a {b.get('chart')} needs 2 to 40 points [{{label, x, y{', size' if bubble else ''}}}]"]
+    errs = []
+    for i, pt in enumerate(pts):
+        if not isinstance(pt, dict) or not (_num(pt.get("x")) and _num(pt.get("y"))):
+            errs.append(f"{p}.points[{i}]: needs numeric x and y")
+        elif bubble and not (_num(pt.get("size")) and pt["size"] > 0):
+            errs.append(f"{p}.points[{i}]: a bubble needs a positive numeric size")
+    q = b.get("quadrants")
+    if q is not None and not isinstance(q, (bool, dict)):
+        errs.append(f"{p}.quadrants: true, or {{x, y, names: [top-left, top-right, bottom-left, bottom-right]}}")
+    if isinstance(q, dict):
+        for key in ("x", "y"):
+            if key in q and not _num(q[key]):
+                errs.append(f"{p}.quadrants.{key}: must be a number")
+        names = q.get("names", [])
+        if not isinstance(names, list) or len(names) > 4:
+            errs.append(f"{p}.quadrants.names: up to 4 labels, top-left first")
+    return errs
+
+
+def _block(b, p):
+    t = b.get("type")
+    if t not in blocks.TYPES:
+        return [f"{p}.type: '{t}' not in {blocks.TYPES}"]
+    if t == "chart":
+        return _chart(b, p)
+    if t == "diagram" and b.get("diagram") not in diagrams.KINDS:
+        return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
+    if t == "image":
+        return _image(b, p)
+    if t == "image_cards":
+        return [e for k, it in enumerate(b.get("items", [])) if it.get("image") for e in _image(it["image"], f"{p}.items[{k}].image")]
+    if t == "table":
+        keys = {c.get("key") for c in b.get("columns", [])}
+        if not keys:
+            return [f"{p}.columns: table needs columns"]
+    return []

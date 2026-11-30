@@ -1,0 +1,465 @@
+"""Document engine: doc spec -> paged HTML -> PDF (real page numbers, TOC filled from the PDF),
+plus a native DOCX with real Word styles. Same spec, same charts and artwork as the decks."""
+from __future__ import annotations
+
+import io
+import json
+import re
+from pathlib import Path
+
+from . import art, browser as BR, charts
+from .style import load_pack, resolve
+from .util import esc, image_ref, rich, plain, mix
+
+MM = 96 / 25.4
+CN = "零一二三四五六七八九十"
+BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
+
+
+def cn_num(n: int) -> str:
+    if n <= 10:
+        return CN[n]
+    if n < 20:
+        return "十" + (CN[n - 10] if n > 10 else "")
+    t, u = divmod(n, 10)
+    return CN[t] + "十" + (CN[u] if u else "")
+
+
+def cjk_w(text) -> float:
+    """Width in CJK character units (a Latin letter or digit counts as half)."""
+    return sum(1 if ord(ch) > 0x2E80 else 0.5 for ch in str(text or ""))
+
+
+def issuer_pt(pack, text) -> float:
+    """GB/T 9704 issuer mark: as big as the pack says, shrunk so it fits on one line of the type area."""
+    iss = pack["styles"].get("issuer", pack["styles"]["title"])
+    _, right, _, left = pack["page"]["margin_mm"]
+    avail = (210 - left - right) / 25.4 * 72 * 0.96
+    n = max(1.0, cjk_w(text))
+    track = iss.get("tracking_pt", 4)
+    return round(min(iss["pt"], (avail - (n - 1) * track) / n), 1)
+
+
+def signer_indents(meta):
+    """Date sits 4 chars from the right edge; the signer is centred over the date."""
+    d = cjk_w(meta.get("sign_date", meta.get("date", "")))
+    s_ = cjk_w(meta.get("signer", ""))
+    return max(0.0, 4 + (d - s_) / 2), 4.0
+
+
+class Numberer:
+    def __init__(self, fmts):
+        self.fmts = fmts
+        self.c = [0, 0, 0, 0]
+
+    def next(self, level: int) -> str:
+        i = level - 1
+        self.c[i] += 1
+        for j in range(i + 1, 4):
+            self.c[j] = 0
+        f = self.fmts[i] if i < len(self.fmts) else ""
+        if not f:
+            return ""
+        n = self.c[i]
+        if "{m}" in f:
+            return f.replace("{n}", str(self.c[i - 1])).replace("{m}", str(n))
+        return f.replace("{cn}", cn_num(n)).replace("{nn}", f"{n:02d}").replace("{n}", str(n))
+
+
+def css_str(t) -> str:
+    """Text safe inside a CSS content:"..." string (a raw newline would break every rule after it)."""
+    return " ".join(str(t or "").split("\n")).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def font_css(sty) -> str:
+    return ", ".join(f"'{f}'" for f in sty.get("css", [])) + ", serif"
+
+
+def style_css(name, sty, colors) -> str:
+    rules = [f"font-family:{font_css(sty)}", f"font-size:{sty['pt']}pt", f"font-weight:{700 if sty.get('bold') else 400}",
+             f"color:{sty.get('color', colors['ink'])}"]
+    if sty.get("italic"):
+        rules.append("font-style:italic")
+    if sty.get("line_pt"):
+        rules.append(f"line-height:{sty['line_pt']}pt")
+    elif sty.get("line_mult"):
+        rules.append(f"line-height:{sty['line_mult']}")
+    if sty.get("align"):
+        rules.append(f"text-align:{sty['align']}")
+    if sty.get("indent_chars"):
+        rules.append(f"text-indent:{sty['indent_chars']}em")
+    rules.append(f"margin:{sty.get('before_pt', 0)}pt 0 {sty.get('after_pt', 0)}pt 0")
+    if sty.get("shade"):
+        rules.append(f"background:{sty['shade']};padding:3pt 0")
+    if sty.get("tracking_pt"):
+        rules.append(f"letter-spacing:{sty['tracking_pt']}pt")
+    return f".doc {name}{{{';'.join(rules)}}}"
+
+
+# ---------------------------------------------------------------- HTML
+
+def build_html(spec, base_dir=None, toc_pages=None):
+    pack = load_pack((spec.get("style") or {}).get("pack", "memo"))
+    meta = spec.get("meta", {})
+    lang = meta.get("lang", "zh")
+    S, C = pack["styles"], pack["colors"]
+    top, right, bottom, left = pack["page"]["margin_mm"]
+    col_px = (210 - left - right) * MM
+    cst = resolve({"pack": pack.get("chart_pack", "consult"), "density": "standard"})
+    num = Numberer(pack.get("numbering", []))
+    fig_n = tab_n = 0
+    parts, heads, figures = [], [], []
+
+    def cap(kind, text):
+        nonlocal fig_n, tab_n
+        if kind == "fig":
+            fig_n += 1
+            pre = f"图 {fig_n}" if lang == "zh" else f"Figure {fig_n}:"
+        else:
+            tab_n += 1
+            pre = f"表 {tab_n}" if lang == "zh" else f"Table {tab_n}:"
+        if text and re.match(r"^(图|表|Figure|Table)\s*\d", text):
+            return text
+        return f"{pre}  {text}" if text else pre
+
+    # cover / title block
+    cover = pack.get("cover")
+    if cover == "report":
+        img = spec.get("cover", {}).get("image") or {"art": "mountains"}
+        src = _img_src(img, 1600, 900, cst, base_dir)
+        parts.append(
+            f'<section class="cover-report">'
+            f'<div class="cr-year">{esc(meta.get("year", ""))}</div>'
+            f'<div class="cr-title">{rich(meta.get("title", ""))}</div>'
+            f'<div class="cr-en">{esc(meta.get("en_title", ""))}</div>'
+            f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{src}">'
+            f'<div class="cr-org">{esc(meta.get("org", ""))}<br>{esc(meta.get("date", ""))}</div></section>')
+    elif cover == "memo":
+        parts.append(f'<div class="memo-kick">{esc(meta.get("org", ""))} &middot; {esc(meta.get("date", ""))}</div>'
+                     f'<h1 class="title">{rich(meta.get("title", ""))}</h1>'
+                     + (f'<div class="subtitle">{rich(meta.get("subtitle", ""))}</div>' if meta.get("subtitle") else "")
+                     + '<div class="memo-rule"></div>')
+    else:  # gov
+        if meta.get("issuer"):
+            parts.append(f'<div class="issuer" style="font-size:{issuer_pt(pack, meta["issuer"])}pt">{esc(meta["issuer"])}</div>'
+                         + (f'<div class="docno">{esc(meta.get("doc_no", ""))}</div>' if meta.get("doc_no") else "")
+                         + '<div class="redline"></div>')
+        parts.append(f'<h1 class="title">{rich(meta.get("title", ""))}</h1>')
+        if meta.get("subtitle"):
+            parts.append(f'<div class="subtitle">{rich(meta["subtitle"])}</div>')
+        if meta.get("to"):
+            parts.append(f'<p class="to">{esc(meta["to"])}：</p>')
+
+    body = spec.get("body", [])
+    if pack.get("toc") and spec.get("toc", True):
+        entries = []
+        k = 0
+        tmp = Numberer(pack.get("numbering", []))
+        for b in body:
+            if b.get("type") == "heading" and b.get("level", 1) <= 2:
+                lab = tmp.next(b.get("level", 1)) if b.get("number", True) else ""
+                pg = (toc_pages or {}).get(k, "")
+                entries.append(f'<div class="toc-e toc-l{b.get("level", 1)}"><span>{esc(lab)}{esc(plain(b["text"]))}</span>'
+                               f'<i></i><span class="pg">{pg}</span></div>')
+                k += 1
+            elif b.get("type") == "heading":
+                tmp.next(b.get("level", 1))
+        parts.append(f'<section class="toc"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
+
+    hk = 0
+    for bi, b in enumerate(body):
+        t = b.get("type")
+        if t == "heading":
+            lv = b.get("level", 1)
+            lab = num.next(lv) if b.get("number", True) else ""
+            hid = f"h{hk}" if lv <= 2 else ""
+            if lv <= 2:
+                heads.append({"k": hk, "text": plain(b["text"]), "label": lab})
+                hk += 1
+            if pack["name"] == "report-blue" and lv == 2:
+                parts.append(f'<h3 class="h2 badge-h" id="{hid}"><span class="badge">{esc(lab)}</span><span class="bt">{rich(b["text"])}</span></h3>')
+            else:
+                tag = {1: "h2", 2: "h3", 3: "h4", 4: "h5"}[lv]
+                parts.append(f'<{tag} class="h{lv}" id="{hid}">{esc(lab)}{rich(b["text"])}</{tag}>')
+        elif t == "paragraph":
+            parts.append(f'<p class="body">{rich(b.get("text", ""))}</p>')
+        elif t == "bullets":
+            parts.append('<ul class="bl">' + "".join(f'<li>{rich(i)}</li>' for i in b.get("items", [])) + "</ul>")
+        elif t == "image":
+            w = col_px * b.get("width", 1.0)
+            h = w * b.get("ratio", 0.5625)
+            src = _img_src(b, int(w * 2), int(h * 2), cst, base_dir)
+            c = cap("fig", b.get("caption", ""))
+            figures.append({"i": bi, "kind": "image", "caption": c})
+            parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
+                         f'<div class="caption">{esc(c)}</div>')
+        elif t == "chart":
+            w = 1000
+            h = w * b.get("ratio", 0.46)
+            svg = charts.render(b, w, h, cst, chart_id=f"d{bi}")
+            c = cap("fig", b.get("caption", ""))
+            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b})
+            parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px:.0f}px">{svg}</figure><div class="caption">{esc(c)}</div>')
+        elif t == "table":
+            c = cap("tab", b.get("caption", ""))
+            parts.append(f'<div class="caption tcap">{esc(c)}</div>' + _table_html(b, C))
+        elif t == "callout":
+            parts.append(f'<div class="callout">' + (f'<b class="co-l">{esc(b["label"])}</b>' if b.get("label") else "") + f'{rich(b.get("text", ""))}</div>')
+        elif t == "kpis":
+            cells = "".join(f'<td><div class="k-l">{esc(i.get("label", ""))}</div><div class="k-v">{esc(i.get("value", ""))}<small>{esc(i.get("unit", ""))}</small></div>'
+                            + (f'<div class="k-d">{esc(i["delta"])}</div>' if i.get("delta") else "") + "</td>" for i in b.get("items", []))
+            parts.append(f'<table class="kpis"><tr>{cells}</tr></table>')
+        elif t == "quote":
+            parts.append(f'<blockquote>{rich(b.get("text", ""))}' + (f'<cite>{esc(b["by"])}</cite>' if b.get("by") else "") + "</blockquote>")
+        elif t == "pagebreak":
+            parts.append('<div class="pb"></div>')
+    if meta.get("signer"):
+        si, di = signer_indents(meta)
+        parts.append(f'<div class="sign"><div style="margin-right:{si}em">{esc(meta["signer"])}</div>'
+                     f'<div style="margin-right:{di}em">{esc(meta.get("sign_date", meta.get("date", "")))}</div></div>')
+
+    css = _doc_css(pack, meta)
+    html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
+            f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
+    return html, {"pack": pack, "heads": heads, "figures": figures, "col_px": col_px, "chart_style": cst}
+
+
+def _img_src(img, w, h, cst, base_dir):
+    if img.get("art"):
+        pal = {"paper": "#FFFFFF", "accent": cst.c["accent"], "deep": cst.c.get("accent2", "#0A3D91"), "glow": cst.c["accent"], "line": cst.c["line"]}
+        pal.update(img.get("palette", {}))
+        return art.data_uri(img["art"], w, h, pal, img.get("seed", "doc"))
+    import base64, mimetypes
+    p = image_ref(img.get("src", ""), base_dir)
+    if isinstance(p, str):
+        return p
+    mime = mimetypes.guess_type(str(p))[0] or "image/jpeg"
+    return f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode()
+
+
+def _table_html(b, C):
+    cols = b.get("columns", [])
+    th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
+    rows = []
+    for r in b.get("rows", []) + ([b["total"]] if b.get("total") else []):
+        tds = []
+        for c in cols:
+            v = r.get(c["key"])
+            txt = _cell_text(c, v)
+            al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "bar", "heat") else "left")
+            col = ""
+            if c.get("format") == "delta" and isinstance(v, (int, float)):
+                col = f"color:{C.get('accent2', '#2E7D32') if v >= 0 else C['accent']};font-weight:700"
+            tds.append(f'<td style="text-align:{al};{col}">{esc(txt)}</td>')
+        rows.append("<tr>" + "".join(tds) + "</tr>")
+    return f'<table class="tbl"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+
+
+def _cell_text(c, v):
+    from .util import fmt_num
+    if v is None:
+        return ""
+    f = c.get("format", "text")
+    if f in ("num", "bar", "heat"):
+        return fmt_num(v, c.get("decimals"), c.get("unit", ""))
+    if f == "pct":
+        return fmt_num(v, c.get("decimals", 1), "%")
+    if f == "delta":
+        return fmt_num(v, c.get("decimals", 1), c.get("unit", "%"), sign=True)
+    if f == "spark":
+        return ""
+    return plain(v)
+
+
+def _doc_css(pack, meta):
+    S, C = pack["styles"], pack["colors"]
+    top, right, bottom, left = pack["page"]["margin_mm"]
+    pg = S["page"]
+    fmt = pack["footer"]["format"]
+    pre, post = fmt.split("{")[0], fmt.split("}")[-1]
+    counter = "counter(page, decimal-leading-zero)" if "{nn}" in fmt else "counter(page)"
+    pill = pack["footer"]["kind"] == "pill"
+    box = (f'content:"{css_str(pre)}" {counter} "{css_str(post)}";font-family:{font_css(pg)};font-size:{pg["pt"]}pt;color:{pg.get("color", C["ink"])};'
+           + (f'background:{C["accent"]};border-radius:3.2mm;width:14mm;height:6.4mm;margin-top:7mm;margin-bottom:auto;'
+              f'padding:0;text-align:center;vertical-align:middle;font-weight:700;' if pill else "")
+           + (f'vertical-align:top;padding-top:{pack["footer"]["offset_mm"]}mm;' if pack["footer"].get("offset_mm") else ""))
+    odd_side = "right" if pack["footer"]["odd"] == "right" else "left"
+    even_side = "left" if pack["footer"]["even"] == "left" else "right"
+    head = ""
+    if pack.get("header") and pack["header"]["kind"] == "band":
+        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        hs = S.get("header", S["body"])
+        band = f'background:{C["band"]};color:#fff;font-family:{font_css(hs)};font-size:{hs["pt"]}pt;font-weight:700;'
+        head = (f'@top-center{{content:"{css_str(txt)}";{band}width:100%;text-align:left;padding-left:8mm;box-sizing:border-box;'
+                f'vertical-align:middle;height:11mm;margin-top:9mm}}')
+    elif pack.get("header") and pack["header"]["kind"] == "line":
+        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        hs = S.get("header", S["body"])
+        head = f'@top-left{{content:"{css_str(txt)}";font-family:{font_css(hs)};font-size:{hs["pt"]}pt;color:{hs.get("color", C["muted"])};border-bottom:0.5pt solid {C["line"]};vertical-align:bottom;padding-bottom:3pt}}'
+    first_blank = "@page:first{@top-left{content:none;background:none}@top-center{content:none;background:none}@top-right{content:none;background:none}@bottom-left{content:none;background:none}@bottom-right{content:none;background:none}}" if pack.get("cover") == "report" else ""
+    rules = [
+        f"@page{{size:A4;margin:{top}mm {right}mm {bottom}mm {left}mm;{head}}}",
+        f"@page:right{{@bottom-{odd_side}{{{box}margin-{odd_side}:{'1em' if not pill else '0'}}}}}",
+        f"@page:left{{@bottom-{even_side}{{{box}margin-{even_side}:{'1em' if not pill else '0'}}}}}",
+        first_blank,
+        "html,body{margin:0;background:#fff}",
+        ".doc{color:%s}" % C["ink"],
+        style_css("p.body", S["body"], C), style_css("li", {**S["body"], "indent_chars": 0}, C),
+        style_css(".title", S["title"], C), style_css(".subtitle", S["subtitle"], C),
+        style_css(".h1", S["h1"], C), style_css(".h2", S["h2"], C), style_css(".h3", S["h3"], C), style_css(".h4", S["h4"], C),
+        style_css(".caption", S["caption"], C), style_css(".tbl", {**S["table"], "indent_chars": 0}, C),
+        ".doc .h1{break-after:avoid}.doc .h2,.doc .h3,.doc .h4{break-after:avoid}",
+        ".doc .h1{%s}" % ("break-before:page" if S["h1"].get("page_break_before") else ""),
+        ".doc .h1{%s}" % (f"border-bottom:1pt solid {C['line']};padding-bottom:3pt" if S["h1"].get("rule") else ""),
+        ".doc ul.bl{margin:0 0 6pt 1.2em;padding:0}.doc ul.bl li{text-indent:0}",
+        ".doc em.hl{font-style:normal;font-weight:700;color:%s}" % C.get("hl", C["accent"]),
+        ".fig{margin:6pt 0 0 0;break-inside:avoid;text-align:center}.fig img{display:block;margin:0 auto}",
+        ".chartfig .chart{width:100% !important;height:auto !important}.chartfig svg{width:100%;height:auto}",
+        ".caption{break-before:avoid}.tcap{break-after:avoid;margin-top:8pt}",
+        f".tbl{{width:100%;border-collapse:collapse;margin:2pt 0 10pt 0;break-inside:avoid}}.tbl th{{font-weight:700;border-bottom:1pt solid {C['ink']};border-top:1.5pt solid {C['ink']};padding:3pt 5pt}}"
+        f".tbl td{{border-bottom:0.5pt solid {C['line']};padding:3pt 5pt}}.tbl tr:last-child td{{border-bottom:1.5pt solid {C['ink']}}}",
+        f".callout{{background:{C['soft']};border-left:3pt solid {C['accent']};padding:6pt 10pt;margin:6pt 0 10pt 0;font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;line-height:1.5}}.co-l{{color:{C['accent']};margin-right:8pt}}",
+        f".kpis{{width:100%;border-collapse:separate;border-spacing:6pt 0;margin:4pt -6pt 10pt -6pt}}.kpis td{{background:{C['soft']};padding:7pt 9pt;vertical-align:top;font-family:{font_css(S['table'])}}}"
+        f".k-l{{font-size:8pt;color:{C['muted']}}}.k-v{{font-size:17pt;font-weight:700;color:{C['ink']}}}.k-v small{{font-size:8pt;margin-left:2pt;color:{C['muted']}}}.k-d{{font-size:8pt;font-weight:700;color:{C.get('accent2', C['accent'])}}}",
+        f"blockquote{{margin:8pt 0;padding:6pt 14pt;border-left:3pt solid {C['accent']};font-family:{font_css(S['h2'])};font-size:{S['body']['pt'] + 1}pt}}cite{{display:block;font-size:9pt;color:{C['muted']};margin-top:4pt}}",
+        ".pb{break-after:page}",
+        # gov
+        f".issuer{{font-family:{font_css(S.get('issuer', S['title']))};font-size:{S.get('issuer', S['title'])['pt']}pt;color:{C['accent']};text-align:center;letter-spacing:{S.get('issuer', S['title']).get('tracking_pt', 4)}pt;margin-top:20mm;line-height:1.2;white-space:nowrap}}",
+        f".docno{{font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;text-align:center;margin-top:14pt}}",
+        f".redline{{border-top:2pt solid {C['accent']};margin:6pt 0 26pt 0}}",
+        f".to{{font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;line-height:{S['body'].get('line_pt', 28)}pt;margin:0}}",
+        f".sign{{font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;line-height:{S['body'].get('line_pt', 28)}pt;text-align:right;margin:24pt 0 0 0;break-before:avoid;break-inside:avoid}}",
+        # report
+        f".cover-report{{height:240mm;position:relative;break-after:page}}.cr-year{{position:absolute;right:0;top:0;border:1.5pt solid {C.get('accent2', C['accent'])};color:{C.get('accent2', C['accent'])};font:700 16pt 'Segoe UI';padding:2pt 8pt}}"
+        f".cr-title{{position:absolute;left:0;top:22mm;font:700 26pt 'Microsoft YaHei';color:{C['accent']};line-height:1.35}}.cr-en{{position:absolute;left:0;top:56mm;font:11pt 'Segoe UI';color:{C.get('accent2', C['accent'])}}}"
+        f".cr-band{{position:absolute;left:0;right:0;top:70mm;height:4mm;background:{C.get('accent2', C['accent'])}}}.cr-img{{position:absolute;left:0;top:74mm;width:100%;height:110mm;object-fit:cover}}"
+        f".cr-org{{position:absolute;left:0;right:0;bottom:0;text-align:center;font:12pt 'Microsoft YaHei';line-height:1.8}}",
+        f".toc{{break-after:page}}.toc-h{{font:700 22pt 'Microsoft YaHei';color:{C['accent']};margin:4mm 0 10mm 0;letter-spacing:6pt}}"
+        f".toc-e{{display:flex;align-items:baseline;gap:6pt;font-family:'Microsoft YaHei';font-size:10.5pt;line-height:2}}.toc-e i{{flex:1;border-bottom:1pt dotted {C['muted']}}}"
+        f".toc-l1{{font-weight:700;color:{C['accent']}}}.toc-l2{{padding-left:2em;color:{C['ink']}}}",
+        f".badge-h{{display:flex;align-items:center;gap:8pt;text-indent:0}}.badge{{display:inline-flex;align-items:center;justify-content:center;min-width:20pt;height:20pt;border-radius:50%;"
+        f"background:{C['accent']};color:#fff;font:700 9pt 'Segoe UI'}}.bt{{border:1pt solid {C['accent']};border-radius:10pt;padding:1pt 12pt}}",
+        f".memo-kick{{font:700 8.5pt 'Segoe UI';letter-spacing:1.5pt;text-transform:uppercase;color:{C['accent']};margin-bottom:6pt}}.memo-rule{{border-top:2pt solid {C['ink']};margin:4pt 0 12pt 0}}",
+    ]
+    return "".join(rules)
+
+
+# ---------------------------------------------------------------- orchestration
+
+def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
+    import pymupdf as fitz
+    html, info = build_html(spec, base_dir)
+    pack = info["pack"]
+    files = {}
+    fig_png = {}
+    with BR.session(scale=2) as page:
+        page.set_viewport_size({"width": 1000, "height": 1400})
+        BR.load(page, html)
+        pdf = page.pdf(prefer_css_page_size=True, print_background=True)
+        toc_pages = {}
+        if pack.get("toc") and info["heads"]:
+            d = fitz.open(stream=pdf, filetype="pdf")
+            flat = [re.sub(r"\s+", "", d[p].get_text()) for p in range(d.page_count)]
+            toc_word = "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents"
+            start = next((p + 1 for p, t in enumerate(flat) if toc_word in t), 0)
+            for h in info["heads"]:
+                needle = re.sub(r"\s+", "", h["label"] + h["text"])
+                for pno in range(start, d.page_count):
+                    if needle in flat[pno]:
+                        toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
+                        start = pno
+                        break
+            html, info = build_html(spec, base_dir, toc_pages)
+            BR.load(page, html)
+            pdf = page.pdf(prefer_css_page_size=True, print_background=True)
+        used_fonts = BR.platform_fonts(page, ROLE_SEL)
+        if "docx" in formats:
+            for f in info["figures"]:
+                el = page.locator(f'[data-fig="{f["i"]}"]')
+                fig_png[f["i"]] = el.screenshot(type="png")
+            if pack.get("cover") == "report":
+                fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
+    report = review_doc(spec, info, pdf, used_fonts)
+    if "html" in formats:
+        files["doc.html"] = html.encode("utf-8")
+    if "pdf" in formats:
+        files["doc.pdf"] = pdf
+    if "png" in formats:
+        d = fitz.open(stream=pdf, filetype="pdf")
+        pngs = []
+        for pno in range(min(d.page_count, 12)):
+            pix = d[pno].get_pixmap(dpi=110)
+            b = pix.tobytes("png")
+            pngs.append(b)
+            files[f"pages/{pno + 1:02d}.png"] = b
+        from .engine import contact_sheet
+        files["contact.png"] = contact_sheet(pngs, cols=4, w=360)
+    if "docx" in formats:
+        from . import docx_out
+        data, notes = docx_out.build(spec, pack, info, fig_png, toc_pages if pack.get("toc") else None)
+        files["doc.docx"] = data
+        report["docx_notes"] = notes
+        report["docx_check"] = docx_out.check(data, pack)
+        for c in report["docx_check"]:
+            if not c["ok"]:
+                report["issues"].append({"rule": "docx_style", "severity": "fail", "msg": c["msg"]})
+        report["fails"] = sum(1 for x in report["issues"] if x["severity"] == "fail")
+        report["ok"] = report["fails"] == 0
+        report["score"] = max(0, 100 - 25 * report["fails"] - 6 * report["warns"])
+    files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
+    if strict and not report["ok"]:
+        from .engine import QualityError
+        raise QualityError(report)
+    if out_dir:
+        for name, data in files.items():
+            p = Path(out_dir) / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+    return {"report": report, "files": files}
+
+
+ROLE_SEL = {"title": ".title", "subtitle": ".subtitle", "h1": ".h1", "h2": ".h2 .bt, h3.h2", "h3": ".h3", "h4": ".h4",
+            "body": "p.body", "caption": ".caption", "table": ".tbl td", "issuer": ".issuer"}
+
+
+def review_doc(spec, info, pdf, used_fonts=None) -> dict:
+    import pymupdf as fitz
+    issues = []
+    body = spec.get("body", [])
+    last = 0
+    for j, b in enumerate(body):
+        t = b.get("type")
+        if t == "heading":
+            lv = b.get("level", 1)
+            if lv > last + 1:
+                issues.append({"rule": "heading_skip", "severity": "warn", "msg": f"body[{j}]: heading level {lv} follows level {last}"})
+            last = lv
+        if t in ("image", "chart", "table") and not b.get("caption"):
+            issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
+        if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
+            issues.append({"rule": "source", "severity": "warn", "msg": f"body[{j}]: numbers without a source (add 'source' or meta.source)"})
+    text = json.dumps(spec, ensure_ascii=False)
+    for w in BANNED:
+        if w.lower() in text.lower():
+            issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})
+    if re.search(r"\b(TODO|TBD|XXX)\b|【待补】", text):
+        issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
+    d = fitz.open(stream=pdf, filetype="pdf")
+    fonts = sorted({f[3].split("+")[-1] for p in d for f in p.get_fonts() if f[3]})
+    styles = info["pack"]["styles"]
+    seen = set()
+    for role, used in (used_fonts or {}).items():
+        want = styles.get(role, {}).get("css", [])
+        if not want or not used:
+            continue
+        if want[0].replace(" ", "").lower() not in [u.replace(" ", "").lower() for u in used]:
+            key = (want[0], used[0])
+            if key in seen:
+                continue
+            seen.add(key)
+            issues.append({"rule": "font_fallback", "severity": "warn",
+                           "msg": f"{role}: first-choice font '{want[0]}' is not installed here, drawn with '{used[0]}' (the DOCX still names '{styles[role].get('ea')}')"})
+    fails = sum(1 for x in issues if x["severity"] == "fail")
+    warns = sum(1 for x in issues if x["severity"] == "warn")
+    return {"ok": fails == 0, "score": max(0, 100 - 25 * fails - 6 * warns), "fails": fails, "warns": warns,
+            "pages": d.page_count, "pdf_fonts": fonts, "fonts_used": used_fonts or {}, "issues": issues, "style": {"pack": info["pack"]["name"]}}

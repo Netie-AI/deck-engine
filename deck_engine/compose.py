@@ -1,0 +1,390 @@
+"""Evidence -> spec, with no model. POST /compose.
+
+A caller that has already governed its data (DMS: granted tables, audited SQL, every number traced
+to a result row) sends that evidence here and gets a renderable spec back. Nothing is invented:
+titles and sentences are the caller's, numbers are copied from the rows, and only the layout,
+chart kind and order are chosen here. It is the floor a model-written spec must beat, and the
+fallback when the model's spec fails the number guard or the checker.
+
+Evidence:
+    {"kind": "deck" | "doc", "title", "subtitle", "audience", "org", "date", "lang": "zh" | "en",
+     "pack", "seed", "source",
+     "sections": [{"id", "title", "body",
+                   "charts": [{"label", "type", "x", "series": [col, ...], "rows": [{...}]}],
+                   "rows": [{...}],            # a result table
+                   "source"}],
+     "asks": ["owner - action - date", ...],
+     "labels": {"column_key": "display label"}}     # optional; keys are otherwise humanised
+
+With no asks, a last section that is text only (no rows, no charts) is the ask: its sentences
+become the closing slide's items instead of a slide of their own.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import charts as C
+
+CJK = re.compile(r"[㐀-鿿]")
+TYPE_MAP = {"bar": "column", "column": "column", "hbar": "hbar", "line": "line", "area": "area", "pie": "donut",
+            "donut": "donut", "stacked": "stacked", "waterfall": "waterfall", "combo": "combo"}
+MAX_TABLE_ROWS = 12
+MAX_COLUMN_CATS = 12
+MAX_HBAR_CATS = 15
+# A trailing unit word on a SQL column name (revenue_wan, growth_pct) becomes the label's unit.
+UNITS = {"pct": "%", "percent": "%", "wan": "万", "yi": "亿", "usd": "USD", "rmb": "RMB", "cny": "CNY",
+         "myr": "MYR", "eur": "EUR"}
+WORDS = {
+    "en": {"agenda": "Contents", "summary": "What the data says", "findings": "Key findings", "closing": "Decisions and next steps",
+           "source": "Source", "top": "top {n} of {m} rows"},
+    "zh": {"agenda": "目录", "summary": "核心结论", "findings": "关键发现", "closing": "需要决策的事项与下一步",
+           "source": "来源", "top": "前 {n} 行，共 {m} 行"},
+}
+
+
+def _lang(ev: dict) -> str:
+    if ev.get("lang") in ("zh", "en"):
+        return ev["lang"]
+    text = " ".join(str(ev.get(k) or "") for k in ("title", "subtitle")) + " ".join(
+        str(s.get("title") or "") for s in ev.get("sections") or [] if isinstance(s, dict))
+    return "zh" if len(CJK.findall(text)) > len(text) * 0.15 else "en"
+
+
+def _num(v: Any) -> float | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        s = v.strip().replace(",", "")
+        try:
+            return float(s)
+        except ValueError:
+            return None
+    return None
+
+
+def _decimals(values: list[float]) -> int:
+    best = 0
+    for v in values:
+        if v != int(v):
+            s = f"{v:.6f}".rstrip("0")
+            best = max(best, min(2, len(s.split(".")[1]) if "." in s else 0))
+    return best
+
+
+def _columns(rows: list[dict]) -> tuple[list[str], list[str]]:
+    keys: list[str] = []
+    for r in rows:
+        for k in r:
+            if k not in keys:
+                keys.append(k)
+    numeric = [k for k in keys if all(_num(r.get(k)) is not None for r in rows if r.get(k) not in (None, ""))
+               and any(_num(r.get(k)) is not None for r in rows)]
+    return keys, numeric
+
+
+SENTENCE_END = re.compile(r"(?<=[。！？])|(?<=[.!?])(?=\s|$)")
+# Asks are often one sentence of clauses: "do A；do B". A semicolon ends an ask, not a sentence.
+CLAUSE_END = re.compile(r"(?<=[。！？；])|(?<=[.!?;])(?=\s|$)")
+# Chinese column labels for a Chinese deck. Phrases first, then single words; a key with any
+# unknown word keeps the English label rather than half a translation.
+ZH_PHRASES = {"reorder_level": "补货线", "lead_time": "交期", "risk_score": "风险分", "unit_cost": "单价",
+              "last_audit": "最近审计", "expiry_date": "有效期", "unit_price": "单价"}
+ZH_WORDS = {"id": "编号", "name": "名称", "location": "地点", "warehouse": "仓库", "capacity": "容量",
+            "current": "当前", "load": "负载", "quantity": "数量", "qty": "数量", "gap": "缺口", "status": "状态",
+            "shipments": "发货批次", "shipment": "发货", "cost": "成本", "revenue": "收入", "sales": "销售额",
+            "orders": "订单", "order": "订单", "profit": "利润", "margin": "毛利率", "growth": "增速", "share": "占比",
+            "month": "月份", "year": "年份", "quarter": "季度", "date": "日期", "region": "区域", "channel": "渠道",
+            "country": "国家", "city": "城市", "category": "类别", "product": "产品", "customer": "客户",
+            "customers": "客户数", "supplier": "供应商", "sku": "SKU", "count": "数量", "total": "合计",
+            "avg": "平均", "average": "平均", "amount": "金额", "price": "价格", "units": "件数", "value": "数值",
+            "type": "类型", "score": "分", "rate": "率", "target": "目标", "actual": "实际", "plan": "计划",
+            "budget": "预算", "inventory": "库存", "stock": "库存", "store": "门店", "segment": "细分",
+            "txn": "交易", "audit": "审计", "level": "水平", "delay": "延误", "delayed": "延误", "days": "天数"}
+ZH_UNITS = {"pct": "%", "percent": "%", "wan": "万", "yi": "亿", "kg": "公斤", "days": "天", "usd": "美元",
+            "rmb": "元", "cny": "元", "myr": "林吉特", "eur": "欧元", "hours": "小时"}
+
+
+def zh_label(key: str) -> str | None:
+    """capacity_kg -> 容量（公斤）, lead_time_days -> 交期（天）. None when a word is unknown."""
+    k = str(key).lower()
+    if CJK.search(k) or not re.fullmatch(r"[a-z][a-z0-9_ ]*", k):
+        return None
+    parts = [p for p in re.split(r"[_ ]+", k) if p]
+    unit = ZH_UNITS.get(parts[-1]) if len(parts) > 1 else None
+    if unit:
+        parts = parts[:-1]
+    out, i = [], 0
+    while i < len(parts):
+        pair = "_".join(parts[i:i + 2])
+        if i + 1 < len(parts) and pair in ZH_PHRASES:
+            out.append(ZH_PHRASES[pair])
+            i += 2
+        elif parts[i] in ZH_WORDS:
+            out.append(ZH_WORDS[parts[i]])
+            i += 1
+        else:
+            return None
+    text = "".join(out)
+    return f"{text}（{unit}）" if unit else text
+
+
+def _zh_labels(ev: dict, sections: list[dict]) -> dict:
+    """Chinese labels for every row key the evidence uses, under the caller's own labels."""
+    keys: list[str] = []
+    for sec in sections:
+        charts = [c.get("rows") or [] for c in sec.get("charts") or [] if isinstance(c, dict)]
+        for rows in [sec.get("rows") or [], *charts]:
+            for r in rows:
+                if isinstance(r, dict):
+                    keys.extend(k for k in r if k not in keys)
+    auto = {k: v for k in keys if (v := zh_label(k))}
+    given = ev.get("labels") if isinstance(ev.get("labels"), dict) else {}
+    return {**auto, **given}
+
+
+def label(key: str, labels: dict | None = None) -> str:
+    """Display label for a column key: the caller's label, else revenue_wan -> Revenue (万)."""
+    if labels and key in labels and str(labels[key]).strip():
+        return str(labels[key])
+    k = str(key)
+    if CJK.search(k) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ]*", k):
+        return k
+    parts = [p for p in re.split(r"[_ ]+", k) if p]
+    unit = UNITS.get(parts[-1].lower()) if len(parts) > 1 else None
+    base = " ".join(parts[:-1] if unit else parts)
+    text = base[:1].upper() + base[1:]
+    return f"{text} ({unit})" if unit else text
+
+
+def _sentences(text: str, cap: int = 4, ends: re.Pattern = SENTENCE_END) -> list[str]:
+    """Split on sentence ends. A decimal point (4.8%) is not one; a semicolon only with CLAUSE_END."""
+    parts = ends.split(str(text or "").strip())
+    return [p.strip() for p in parts if p and p.strip()][:cap]
+
+
+def chart_block(ch: dict, notes: list[str], labels: dict | None = None) -> dict | None:
+    rows = [r for r in ch.get("rows") or [] if isinstance(r, dict)]
+    if len(rows) < 1:
+        return None
+    keys, numeric = _columns(rows)
+    x = ch.get("x") if ch.get("x") in keys else next((k for k in keys if k not in numeric), None)
+    if x is None and keys:
+        x = keys[0]
+    series = [s for s in (ch.get("series") or []) if s in numeric and s != x] or [k for k in numeric if k != x][:3]
+    if not series:
+        return None
+    rows = [r for r in rows if all(_num(r.get(s)) is not None for s in series)]
+    if not rows:
+        return None
+    kind = TYPE_MAP.get(str(ch.get("type") or "").lower(), "column")
+    if kind == "donut" and (len(series) > 1 or len(rows) > 5 or any((_num(r[series[0]]) or 0) < 0 for r in rows)):
+        kind = "hbar"
+    if kind in ("column", "stacked") and len(rows) > MAX_COLUMN_CATS:
+        kind = "hbar" if len(rows) <= MAX_HBAR_CATS and len(series) == 1 else "line"
+    if kind == "hbar" and len(rows) > MAX_HBAR_CATS:
+        notes.append(f"chart '{ch.get('label', '')}': {len(rows)} categories drawn as a line")
+        kind = "line"
+    if kind == "combo" and len(series) < 2:
+        kind = "column"
+    cats = [str(r.get(x, "")) for r in rows]
+    vals = [[_num(r[s]) for r in rows] for s in series]
+    flat = [v for vs in vals for v in vs if v is not None]
+    block: dict[str, Any] = {"type": "chart", "chart": kind, "categories": cats, "decimals": _decimals(flat),
+                             "title": str(ch.get("label") or "")}
+    if len(series) == 1:
+        block["values"] = vals[0]
+        if kind in ("column", "hbar") and len(rows) > 1:
+            block["highlight"] = [max(range(len(vals[0])), key=lambda i: vals[0][i] or 0)]
+    else:
+        block["series"] = [{"name": label(s, labels), "values": v} for s, v in zip(series, vals)]
+        if kind == "combo":
+            block["series"][-1]["type"] = "line"
+    if kind == "waterfall":
+        block["totals"] = [0, len(cats) - 1]
+    if ch.get("unit"):
+        block["unit"] = str(ch["unit"])
+    return block
+
+
+def table_block(rows: list[dict], title: str, words: dict, notes: list[str], labels: dict | None = None) -> dict | None:
+    rows = [r for r in rows if isinstance(r, dict)]
+    if not rows:
+        return None
+    keys, numeric = _columns(rows)
+    keys = keys[:6]
+    cols = []
+    barred = False
+    for k in keys:
+        if k in numeric:
+            vals = [_num(r.get(k)) for r in rows if _num(r.get(k)) is not None]
+            # The first measure gets an in-cell bar from zero, so the table reads as a ranking at a glance.
+            fmt = "bar" if not barred and len(rows) >= 3 and all(v >= 0 for v in vals) else "num"
+            barred = barred or fmt == "bar"
+            cols.append({"key": k, "label": label(k, labels), "format": fmt, "decimals": _decimals(vals),
+                         "width": 1.6 if fmt == "bar" else 1})
+        else:
+            cols.append({"key": k, "label": label(k, labels)})
+    shown = rows[:MAX_TABLE_ROWS]
+    if len(rows) > MAX_TABLE_ROWS:
+        notes.append(f"table '{title}': {words['top'].format(n=MAX_TABLE_ROWS, m=len(rows))}")
+        title = f"{title} ({words['top'].format(n=MAX_TABLE_ROWS, m=len(rows))})".strip()
+    out_rows = [{k: (_num(r.get(k)) if k in numeric else r.get(k)) for k in keys} for r in shown]
+    return {"type": "table", "columns": cols, "rows": out_rows, "title": title}
+
+
+def kpi_block(rows: list[dict], labels: dict | None = None) -> dict | None:
+    """A one-row aggregate with 2 to 5 numeric columns reads best as KPI tiles."""
+    if len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    keys, numeric = _columns(rows)
+    if not 2 <= len(numeric) <= 5:
+        return None
+    r = rows[0]
+    items = []
+    for k in numeric:
+        v = _num(r[k])
+        d = _decimals([v]) if v is not None else 0
+        items.append({"label": label(k, labels), "value": f"{v:,.{d}f}" if v is not None else str(r[k])})
+    return {"type": "kpis", "items": items}
+
+
+def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -> dict:
+    title = str(sec.get("title") or "")
+    body = str(sec.get("body") or "")
+    labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
+    blocks: list[dict] = []
+    for ch in (sec.get("charts") or [])[:3]:
+        b = chart_block(ch, notes, labels) if isinstance(ch, dict) else None
+        if b:
+            blocks.append(b)
+    rows = [r for r in sec.get("rows") or [] if isinstance(r, dict)]
+    kpis = kpi_block(rows, labels)
+    if kpis:
+        blocks.insert(0, kpis)
+    elif rows and len(blocks) < 2:
+        t = table_block(rows, "", words, notes, labels)
+        if t:
+            blocks.append(t)
+    said = _sentences(body)
+    charts_n = sum(1 for b in blocks if b["type"] == "chart")
+    if said:
+        if charts_n == 1 and len(blocks) == 1 and len(said) >= 2:
+            blocks.append({"type": "bullets", "style": "numbered", "items": [{"text": s} for s in said]})
+        elif blocks:
+            blocks.append({"type": "callout", "label": "So what" if words is WORDS["en"] else "解读", "text": ("" if words is WORDS["zh"] else " ").join(said[:2])})
+        else:
+            blocks.append({"type": "text", "text": said})
+    if not blocks:
+        blocks.append({"type": "text", "text": [title]})
+    slide: dict[str, Any] = {"layout": "auto", "kicker": f"{n:02d}", "title": title, "blocks": blocks}
+    if any(b["type"] in ("chart", "kpis", "table") for b in blocks):
+        slide["source"] = str(sec.get("source") or ev.get("source") or "")
+    return slide
+
+
+def compose(ev: dict) -> tuple[dict, list[str]]:
+    """Return (spec, notes). Notes say what was cut or changed, so the caller can show it."""
+    if not isinstance(ev, dict):
+        raise ValueError("evidence must be a JSON object")
+    kind = ev.get("kind", "deck")
+    if kind not in ("deck", "doc"):
+        raise ValueError(f"kind '{kind}' must be 'deck' or 'doc'")
+    lang = _lang(ev)
+    words = WORDS[lang]
+    notes: list[str] = []
+    sections = [s for s in ev.get("sections") or [] if isinstance(s, dict)]
+    if not sections:
+        raise ValueError("sections: need at least one section")
+    if lang == "zh":
+        ev = {**ev, "labels": _zh_labels(ev, sections)}
+    meta = {"title": str(ev.get("title") or sections[0].get("title") or ""), "org": str(ev.get("org") or ""),
+            "date": str(ev.get("date") or ""), "lang": lang, "source": str(ev.get("source") or "")}
+    if kind == "doc":
+        return _doc(ev, sections, meta, words, notes), notes
+    pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
+    style: dict[str, Any] = {"pack": pack, "density": "standard"}
+    if ev.get("seed") is not None:
+        style["seed"] = ev["seed"]
+    slides: list[dict] = [{"layout": "cover", "kicker": meta["org"] or str(ev.get("audience") or ""),
+                           "title": meta["title"], "subtitle": str(ev.get("subtitle") or "")}]
+    # Answer first: a headline section that is only a KPI row becomes the summary dashboard.
+    head = next((s for s in sections if kpi_block([r for r in s.get("rows") or [] if isinstance(r, dict)])
+                 and not s.get("charts")), None)
+    rest = [s for s in sections if s is not head]
+    labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
+    asks = [str(a) for a in ev.get("asks") or [] if str(a).strip()]
+    tail = rest[-1] if len(rest) >= 2 else None
+    if not asks and tail is not None and not tail.get("rows") and not tail.get("charts"):
+        asks = [s.rstrip("；;。.，, ") for s in _sentences(str(tail.get("body") or ""), 5, CLAUSE_END)]
+        asks = [a for a in asks if a]
+        if asks:
+            rest = rest[:-1]
+            notes.append(f"section '{tail.get('title', '')}' is text only: used as the closing items")
+    if head is not None or len(sections) >= 2:
+        found = [{"title": str(s.get("title") or ""), "text": (_sentences(str(s.get("body") or ""), 1) or [""])[0]}
+                 for s in rest[:4]]
+        blocks: list[dict] = []
+        if head is not None:
+            blocks.append(kpi_block([r for r in head["rows"] if isinstance(r, dict)], labels) or {})
+            said = _sentences(str(head.get("body") or ""), 2)
+            if said:
+                blocks.append({"type": "callout", "label": "So what" if lang == "en" else "解读", "text": ("" if lang == "zh" else " ").join(said)})
+        if found:
+            blocks.insert(1 if head is not None else 0,
+                          {"type": "bullets", "style": "numbered", "title": words["findings"], "items": found})
+        summary: dict[str, Any] = {"layout": "auto", "kicker": words["summary"],
+                                   "title": str(head.get("title") or "") if head is not None else words["findings"],
+                                   "blocks": blocks}
+        if head is not None:
+            summary["source"] = str(head.get("source") or ev.get("source") or "")
+        slides.append(summary)
+    if len(rest) >= 5:
+        slides.append({"layout": "agenda", "title": words["agenda"],
+                       "items": [str(s.get("title") or "") for s in rest[:8]]})
+    for n, sec in enumerate(rest, 1):
+        slides.append(_section_slide(sec, ev, words, notes, n))
+    slides.append({"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
+                   "items": asks[:5]})
+    return {"kind": "deck", "meta": meta, "style": style, "slides": slides}, notes
+
+
+def _doc(ev: dict, sections: list[dict], meta: dict, words: dict, notes: list[str]) -> dict:
+    meta = dict(meta, subtitle=str(ev.get("subtitle") or ""))
+    lang = meta["lang"]
+    pack = ev.get("pack") or ("report-blue" if lang == "zh" else "memo")
+    if pack == "report-blue":
+        meta["short_title"] = meta["title"]
+        meta["year"] = str(ev.get("date") or "")[:4]
+    labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
+    body: list[dict] = []
+    for sec in sections:
+        body.append({"type": "heading", "level": 1, "text": str(sec.get("title") or "")})
+        if sec.get("body"):
+            body.append({"type": "paragraph", "text": str(sec["body"])})
+        rows = [r for r in sec.get("rows") or [] if isinstance(r, dict)]
+        k = kpi_block(rows, labels)
+        if k:
+            body.append(k)
+        for ch in (sec.get("charts") or [])[:3]:
+            b = chart_block(ch, notes, labels) if isinstance(ch, dict) else None
+            if b:
+                b["caption"] = b.pop("title", "") or str(sec.get("title") or "")
+                b["source"] = str(sec.get("source") or ev.get("source") or "")
+                body.append(b)
+        if rows and not k:
+            t = table_block(rows, str(sec.get("title") or ""), words, notes, labels)
+            if t:
+                t["caption"] = t.pop("title", "")
+                t["source"] = str(sec.get("source") or ev.get("source") or "")
+                body.append(t)
+    asks = [str(a) for a in ev.get("asks") or [] if str(a).strip()]
+    if asks:
+        body.append({"type": "heading", "level": 1, "text": words["closing"]})
+        body.append({"type": "bullets", "items": asks[:8]})
+    return {"kind": "doc", "meta": meta, "style": {"pack": pack}, "body": body}
+
+
+assert set(TYPE_MAP.values()) <= set(C.KINDS)

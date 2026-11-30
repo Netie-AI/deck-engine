@@ -1,0 +1,98 @@
+{
+  "kind": "deck",
+  "meta": {"title": "Warehouse operations review", "org": "Warehouse Ops", "date": "30 November 2026", "lang": "en",
+           "label": "DMS demo warehouse, fictional data"},
+  "style": {"pack": "dark-ops", "seed": 5},
+  "data": {
+    "util": {"from": "dms", "table": "locations", "space_id": "sp_warehouse_ops",
+             "derive": {"load_pct": "pct:current_load_kg:capacity_kg", "free_kg": "sub:capacity_kg:current_load_kg"},
+             "select": ["location_id", "name", "capacity_kg", "current_load_kg", "free_kg", "load_pct"],
+             "sort": "-load_pct"},
+    "site": {"from": "dms", "table": "locations", "space_id": "sp_warehouse_ops",
+             "agg": {"capacity_kg": "sum:capacity_kg", "load_kg": "sum:current_load_kg", "sites": "count"},
+             "derive_after": {"load_pct": "pct:load_kg:capacity_kg", "free_kg": "sub:capacity_kg:load_kg"}},
+    "value": {"from": "dms", "table": "inventory", "space_id": "sp_warehouse_ops",
+              "derive": {"value_myr": "mul:quantity_kg:unit_cost_myr"},
+              "group_by": "location_id", "agg": {"value_myr": "sum:value_myr", "skus": "count"},
+              "sort": "-value_myr"},
+    "short": {"from": "dms", "table": "inventory", "space_id": "sp_warehouse_ops",
+              "derive": {"short_kg": "sub:reorder_level_kg:quantity_kg"},
+              "filter": {"short_kg": {"gt": 0}},
+              "select": ["sku", "location_id", "category", "quantity_kg", "reorder_level_kg", "short_kg"],
+              "sort": "-short_kg"},
+    "ship": {"from": "dms", "table": "shipments", "space_id": "sp_warehouse_ops",
+             "group_by": "status", "agg": {"shipments": "count", "quantity_kg": "sum:quantity_kg", "cost_myr": "sum:cost_myr"},
+             "sort": "-shipments"},
+    "late": {"from": "dms", "table": "shipments", "space_id": "sp_warehouse_ops",
+             "filter": {"status": "delayed"},
+             "select": ["shipment_id", "sku", "destination_location_id", "quantity_kg", "cost_myr"]},
+    "ship_total": {"from": "dms", "table": "shipments", "space_id": "sp_warehouse_ops", "agg": {"n": "count"}},
+    "late_sum": {"from": "dms", "table": "shipments", "space_id": "sp_warehouse_ops",
+                 "filter": {"status": "delayed"}, "agg": {"n": "count", "cost_myr": "sum:cost_myr", "quantity_kg": "sum:quantity_kg"}}
+  },
+  "slides": [
+    {"layout": "cover", "kicker": "Warehouse Ops - weekly review",
+     "title": "Two sites are nearly full;\n=={{short.#}} SKUs are below reorder level==",
+     "subtitle": "Every number on these slides is read live from Netie DMS (Warehouse Ops Space) when the deck renders. Demo warehouse, fictional data.",
+     "meta": [{"value": "30 November 2026", "label": "Date"}, {"value": "Operations committee", "label": "Prepared for"},
+              {"value": "Netie DMS demo warehouse", "label": "Data"}]},
+
+    {"layout": "auto", "kicker": "01 Capacity",
+     "title": "{{util[0].location_id}} is {{util[0].load_pct:.0f}}% full and {{util[1].location_id}} {{util[1].load_pct:.0f}}%; {{util[4].location_id}} has the room",
+     "subtitle": "Current load as a share of capacity, by site, %",
+     "source": "Netie DMS, Warehouse Ops Space, table locations. Demo data, fictional.",
+     "blocks": [
+       {"type": "chart", "chart": "hbar", "data": "util", "x": "location_id", "y": "load_pct", "unit": "%", "decimals": 0,
+        "highlight": [0, 1], "title": "Load vs capacity"},
+       {"type": "kpis", "data": "site", "style": "stack", "items": [
+         {"label": "Capacity", "field": "capacity_kg", "unit": " kg"},
+         {"label": "Load", "field": "load_kg", "unit": " kg"},
+         {"label": "Free", "field": "free_kg", "unit": " kg", "foot": "across {{site.sites}} sites"}]}
+     ]},
+
+    {"layout": "auto", "kicker": "02 Stock value",
+     "title": "{{value[0].location_id}} holds {{value[0].value_myr:,.0f}} MYR of stock, the most of any site",
+     "subtitle": "Stock value (quantity x unit cost) by site, MYR",
+     "source": "Netie DMS, Warehouse Ops Space, table inventory. Demo data, fictional.",
+     "blocks": [
+       {"type": "chart", "chart": "column", "data": "value", "x": "location_id", "y": "value_myr", "decimals": 0, "highlight": [0],
+        "title": "Stock value by site (MYR)"},
+       {"type": "table", "data": "util", "title": "Site capacity (kg)", "columns": [
+         {"key": "location_id", "label": "Site"},
+         {"key": "capacity_kg", "label": "Capacity", "format": "num", "decimals": 0},
+         {"key": "free_kg", "label": "Free", "format": "bar", "decimals": 0, "width": 1.6}]}
+     ]},
+
+    {"layout": "auto", "kicker": "03 Reorder",
+     "title": "{{short.#}} SKUs sit below reorder level; {{short[0].sku}} is {{short[0].short_kg:,.0f}} kg short",
+     "subtitle": "SKUs whose stock is under the reorder level, kg",
+     "source": "Netie DMS, Warehouse Ops Space, table inventory. Demo data, fictional.",
+     "blocks": [
+       {"type": "table", "data": "short", "columns": [
+         {"key": "sku", "label": "SKU"}, {"key": "location_id", "label": "Site"}, {"key": "category", "label": "Category"},
+         {"key": "quantity_kg", "label": "On hand", "format": "num", "decimals": 0},
+         {"key": "reorder_level_kg", "label": "Reorder level", "format": "num", "decimals": 0},
+         {"key": "short_kg", "label": "Short by", "format": "bar", "decimals": 0, "width": 1.6}]},
+       {"type": "callout", "label": "So what", "text": "Raise purchase orders for all {{short.#}} SKUs this week; {{short[0].sku}} first."}
+     ]},
+
+    {"layout": "auto", "kicker": "04 Inbound",
+     "title": "{{late_sum.n}} of {{ship_total.n}} shipments are delayed, carrying {{late_sum.cost_myr:,.0f}} MYR of freight",
+     "subtitle": "Inbound shipments by status (count) and the delayed ones",
+     "source": "Netie DMS, Warehouse Ops Space, table shipments. Demo data, fictional.",
+     "blocks": [
+       {"type": "chart", "chart": "column", "data": "ship", "x": "status", "y": "shipments", "decimals": 0, "title": "Shipments by status"},
+       {"type": "table", "data": "late", "title": "Delayed shipments", "columns": [
+         {"key": "shipment_id", "label": "Shipment"}, {"key": "sku", "label": "SKU"},
+         {"key": "destination_location_id", "label": "To"},
+         {"key": "quantity_kg", "label": "kg", "format": "num", "decimals": 0},
+         {"key": "cost_myr", "label": "Cost (MYR)", "format": "num", "decimals": 0}]}
+     ]},
+
+    {"layout": "closing", "title": "Three decisions for this week",
+     "subtitle": "Owners and dates are examples.",
+     "items": ["Move overflow from {{util[0].location_id}} to {{util[4].location_id}} - Site lead - Friday",
+               "Expedite {{late[0].shipment_id}} and {{late[1].shipment_id}} - Logistics - 2 days",
+               "Reorder {{short[0].sku}}, {{short[1].sku}} and {{short[2].sku}} - Purchasing - Wednesday"]}
+  ]
+}

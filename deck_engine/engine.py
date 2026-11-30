@@ -1,0 +1,143 @@
+"""One entry point: spec -> files + report. Used by the CLI and the HTTP API."""
+from __future__ import annotations
+
+import copy
+import io
+import json
+from pathlib import Path
+
+from PIL import Image
+
+from . import browser as BR
+from . import critic, schema, sources
+from . import html as H
+
+
+class SpecError(ValueError):
+    def __init__(self, errors):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+class QualityError(RuntimeError):
+    def __init__(self, report):
+        super().__init__(f"{report['fails']} governance failure(s)")
+        self.report = report
+
+
+FORMATS_DECK = ("html", "png", "pptx", "pdf")
+FORMATS_DOC = ("html", "pdf", "docx", "png")
+
+
+def _png_1x(png: bytes, width=1920) -> bytes:
+    im = Image.open(io.BytesIO(png))
+    if im.width != width:
+        im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+    b = io.BytesIO()
+    im.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def contact_sheet(pngs: list[bytes], cols=4, w=480) -> bytes:
+    ims = [Image.open(io.BytesIO(p)).convert("RGB") for p in pngs]
+    h = round(w * ims[0].height / ims[0].width) if ims else 270
+    rows = (len(ims) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * w + (cols + 1) * 16, rows * h + (rows + 1) * 16), (59, 63, 69))
+    for k, im in enumerate(ims):
+        r, c = divmod(k, cols)
+        sheet.paste(im.resize((w, h), Image.LANCZOS), (16 + c * (w + 16), 16 + r * (h + 16)))
+    b = io.BytesIO()
+    sheet.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def render(spec: dict, formats=("html", "png", "pptx"), out_dir=None, base_dir=None, strict=False, data=None) -> dict:
+    """data: provenance of datasets the caller already bound (the API binds once before best-of).
+    A spec that still names datasets is bound here (CLI)."""
+    if sources.wants(spec):
+        spec, data = sources.resolve(spec, base_dir=base_dir)
+    res = _render(spec, formats, out_dir, base_dir, strict)
+    if data:
+        res["report"]["data"] = data
+        res["files"]["report.json"] = json.dumps(res["report"], ensure_ascii=False, indent=2).encode("utf-8")
+        if out_dir:
+            (Path(out_dir) / "report.json").write_bytes(res["files"]["report.json"])
+    return res
+
+
+def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
+    errs = schema.validate(spec)
+    if errs:
+        raise SpecError(errs)
+    if spec.get("kind") == "doc":
+        from . import docs
+        return docs.render(spec, formats=formats, out_dir=out_dir, base_dir=base_dir, strict=strict)
+    doc, info = H.build(spec, base_dir=base_dir)
+    st = info.pop("_style")
+    files: dict[str, bytes] = {}
+    need_hi = "pptx" in formats or "png" in formats
+    with BR.session(scale=2 if need_hi else 1) as page:
+        BR.load(page, doc)
+        fits = BR.fit(page)
+        measured = BR.measure(page)
+        report = critic.review(info, measured, fits, spec)
+        report["style"] = info["style"]
+        if strict and not report["ok"]:
+            raise QualityError(report)
+        if "html" in formats:
+            files["deck.html"] = doc.encode("utf-8")
+        if "png" in formats:
+            pngs = []
+            for i in range(len(spec["slides"])):
+                p = _png_1x(BR.slide_png(page, i))
+                pngs.append(p)
+                files[f"slides/{i + 1:02d}.png"] = p
+            files["contact.png"] = contact_sheet(pngs)
+        if "pptx" in formats:
+            from . import pptx_out
+            data, fallbacks = pptx_out.export(page, spec, info, st)
+            files["deck.pptx"] = data
+            report["pptx_fallbacks"] = fallbacks
+        if "pdf" in formats:
+            files["deck.pdf"] = BR.pdf(page)
+    files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
+    if out_dir:
+        out = Path(out_dir)
+        for name, data in files.items():
+            p = out / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+    return {"report": report, "files": files}
+
+
+def best_of(spec: dict, k: int = 4, base_dir=None) -> tuple[dict, dict]:
+    """Imagine k compositions of every slide (different seeds), govern each, keep the best per slide.
+    Deck-level choices (title treatment, card style) stay with the deck seed so the deck stays coherent.
+    A spec that names datasets is bound first; the chosen spec carries the numbers, not the references."""
+    if sources.wants(spec):
+        spec, _ = sources.resolve(spec, base_dir=base_dir)
+    errs = schema.validate(spec)
+    if errs:
+        raise SpecError(errs)
+    base = int((spec.get("style") or {}).get("seed", 1))
+    scores = {}
+    with BR.session(scale=1) as page:
+        for n in range(k):
+            trial = copy.deepcopy(spec)
+            for s in trial["slides"]:
+                s["seed"] = f"{base}-{n}"
+            doc, info = H.build(trial, base_dir=base_dir)
+            info.pop("_style")
+            BR.load(page, doc)
+            fits = BR.fit(page)
+            rep = critic.review(info, BR.measure(page), fits, trial)
+            for s in rep["slides"]:
+                cov = s["metrics"].get("coverage") or 0
+                scores.setdefault(s["i"], []).append((s["score"], cov, f"{base}-{n}"))
+    chosen = copy.deepcopy(spec)
+    picks = {}
+    for i, opts in scores.items():
+        best = max(opts, key=lambda t: (t[0], t[1]))
+        chosen["slides"][i]["seed"] = best[2]
+        picks[i] = {"seed": best[2], "score": best[0], "tried": [o[0] for o in opts]}
+    return chosen, picks

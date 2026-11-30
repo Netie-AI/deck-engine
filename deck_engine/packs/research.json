@@ -1,0 +1,26 @@
+{
+  "name": "research",
+  "label": "Sell-side research exhibit pack, serif titles, navy and earth palette",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#1B1B1B", "muted": "#666666", "line": "#D6D3CC",
+    "card": "#F4F2ED", "card_line": "#E2DED5", "accent": "#1F3A68", "accent_ink": "#FFFFFF",
+    "accent_soft": "#E6ECF5", "accent2": "#8B5A2B", "good": "#2F6B3B", "bad": "#A3332B",
+    "warn": "#B7791F", "neutral": "#BCC3CC",
+    "series": ["#1F3A68", "#8B5A2B", "#7A9A5A", "#9DB4D3", "#6B6B6B", "#C9A66B"]
+  },
+  "fonts": {
+    "display": ["Georgia", "Times New Roman", "SimSun"],
+    "body": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "num": ["Segoe UI", "Arial"],
+    "office_latin": "Segoe UI", "office_ea": "Microsoft YaHei", "office_display_latin": "Georgia"
+  },
+  "type": {"title": 40, "subtitle": 20, "h3": 19, "body": 17, "small": 15, "foot": 14, "kpi": 48, "big": 200},
+  "margin": 56, "gap": 22, "radius": 0,
+  "title_styles": ["band"],
+  "cards": ["none"],
+  "chrome": {"tabs": false, "page_number": "tr", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "dense",
+  "hero": {"bg": "#F4F2ED", "ink": "#1B1B1B", "accent": "#1F3A68", "art": ["facade", "gradient"], "scrim": false},
+  "photo_filter": "none"
+}

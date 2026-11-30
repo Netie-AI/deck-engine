@@ -1,0 +1,27 @@
+{
+  "name": "dark-ops",
+  "label": "Dark navy operations room, glass cards, cyan data",
+  "kind": "deck",
+  "colors": {
+    "paper": "#081A33", "ink": "#F4F8FF", "muted": "#93A8C6", "line": "#20385C",
+    "card": "#0F2648", "card_line": "#22426E", "accent": "#4DA3FF", "accent_ink": "#04101F",
+    "accent_soft": "#13345F", "accent2": "#7CE3FF", "good": "#3DDC97", "bad": "#FF6B6B",
+    "warn": "#FFC24D", "neutral": "#3A5A86",
+    "series": ["#4DA3FF", "#7CE3FF", "#A78BFA", "#3DDC97", "#FFC24D"],
+    "dark": true
+  },
+  "fonts": {
+    "display": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "body": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "num": ["Segoe UI", "Arial"],
+    "office_latin": "Segoe UI", "office_ea": "Microsoft YaHei"
+  },
+  "type": {"title": 46, "subtitle": 22, "h3": 21, "body": 19, "small": 16, "foot": 14, "kpi": 64, "big": 220},
+  "margin": 64, "gap": 24, "radius": 14,
+  "title_styles": ["kicker", "plain"],
+  "cards": ["glass"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Data: "},
+  "density": "standard",
+  "hero": {"bg": "radial-gradient(120% 90% at 75% 20%,#1A4C8F 0%,#0B2346 45%,#050F20 100%)", "ink": "#FFFFFF", "accent": "#5AB4FF", "art": ["skyline", "mesh"], "scrim": true},
+  "photo_filter": "none"
+}

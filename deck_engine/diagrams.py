@@ -1,0 +1,237 @@
+"""Frameworks as HTML/SVG: cycle (iron triangle), pyramid / funnel, process chevrons,
+2x2 matrix, house (goal / shifts / process / foundation). Text stays HTML so it is
+native text in PPTX; only the geometry is SVG."""
+from __future__ import annotations
+
+import math
+
+from .util import contrast, on_color, esc, rich, mix
+
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers")
+
+
+def render(spec: dict, w: float, h: float, st) -> str:
+    kind = spec.get("diagram", "process")
+    if kind not in KINDS:
+        raise ValueError(f"diagram '{kind}' not in {KINDS}")
+    out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
+           "matrix": _matrix, "house": _house, "layers": _layers}[kind](spec, w, h, st)
+    # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
+    return out.replace("<svg width=", '<svg data-x="pic" width=')
+
+
+def _abs(x, y, w, h, inner, cls="", style="", bg=None):
+    """bg names the colour the text sits on when that colour comes from an SVG shape (for the contrast check)."""
+    b = f' data-bg="{bg}"' if bg else ""
+    return f'<div class="{cls}"{b} style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px;{style}">{inner}</div>'
+
+
+def _txt(title, text, st, align="left", inv=False, size=None):
+    col = "#FFFFFF" if inv else "var(--ink)"
+    mcol = "rgba(255,255,255,.85)" if inv else "var(--muted)"
+    t = f'<div data-x="text" class="dg-t" style="text-align:{align};color:{col};font-size:calc({size or st.t["h3"]}px*var(--fit,1))">{rich(title)}</div>' if title else ""
+    b = f'<div data-x="text" class="dg-b" style="text-align:{align};color:{mcol}">{rich(text)}</div>' if text else ""
+    return t + b
+
+
+# ---------------------------------------------------------------- cycle / iron triangle
+
+def _cycle(spec, w, h, st):
+    nodes = spec.get("nodes", [])
+    n = len(nodes)
+    center = spec.get("center", "")
+    side_notes = any(nd.get("text") for nd in nodes)
+    dw = min(h * 1.0, w * (0.5 if side_notes else 0.95))
+    cx, cy = (w / 2 if not side_notes else w * 0.5), h / 2
+    R = dw * 0.34
+    r = dw * 0.13
+    svg = [f'<svg width="{w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0">']
+    svg.append(f'<defs><marker id="arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto">'
+               f'<path d="M0,0 L10,5 L0,10 z" fill="{st.c["accent"]}"/></marker></defs>')
+    svg.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="{R:.0f}" fill="none" stroke="{st.c["accent_soft"] if not st.dark else st.c["line"]}" stroke-width="{r * 0.9:.0f}"/>')
+    pts = [(cx + R * math.cos(-math.pi / 2 + 2 * math.pi * i / n), cy + R * math.sin(-math.pi / 2 + 2 * math.pi * i / n)) for i in range(n)]
+    for i in range(n):
+        a1 = -math.pi / 2 + 2 * math.pi * i / n + 0.42
+        a2 = -math.pi / 2 + 2 * math.pi * (i + 1) / n - 0.42
+        x1, y1 = cx + R * math.cos(a1), cy + R * math.sin(a1)
+        x2, y2 = cx + R * math.cos(a2), cy + R * math.sin(a2)
+        svg.append(f'<path d="M{x1:.1f},{y1:.1f} A{R:.1f},{R:.1f} 0 0 1 {x2:.1f},{y2:.1f}" fill="none" stroke="{st.c["accent"]}" stroke-width="3" marker-end="url(#arr)"/>')
+    for (x, y) in pts:
+        svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{st.c["accent"]}"/>')
+        svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r * 0.84:.1f}" fill="none" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="2"/>')
+    if center:
+        svg.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="{R * 0.46:.0f}" fill="{st.c["paper"] if not st.dark else st.c["card"]}" stroke="{st.c["accent"]}" stroke-width="2"/>')
+    svg.append("</svg>")
+    out = ["".join(svg)]
+    for (x, y), nd in zip(pts, nodes):
+        out.append(_abs(x - r, y - r * 0.55, 2 * r, r * 1.1,
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(st.c["accent"])};font-size:calc({max(st.t["small"], int(r * 0.26))}px*var(--fit,1))">{rich(nd.get("label", ""))}</div>'
+                        + (f'<div data-x="text" class="dg-sub" style="color:{on_color(st.c["accent"])}">{esc(nd.get("sub", ""))}</div>' if nd.get("sub") else ""),
+                        "dg-center", bg=st.c["accent"]))
+    if center:
+        out.append(_abs(cx - R * 0.42, cy - R * 0.25, R * 0.84, R * 0.5,
+                        f'<div data-x="text" class="dg-core" style="font-size:calc({st.t["h3"] + 4}px*var(--fit,1))">{rich(center)}</div>', "dg-center",
+                        bg=st.c["paper"] if not st.dark else st.c["card"]))
+    if side_notes:
+        nw = (w - dw) / 2 - 12
+        for (x, y), nd in zip(pts, nodes):
+            if not nd.get("text"):
+                continue
+            right = x >= cx - 2
+            nx = (cx + dw / 2 + 8) if right else 0
+            if abs(x - cx) < 4:  # top node: put note on the right of the node
+                nx = x + r + 24
+            ny = y - r
+            out.append(_abs(nx, ny, nw, 2 * r + 20,
+                            f'<div class="dg-note {"r" if right else "l"}" data-fit>{_txt("", nd["text"], st)}</div>'))
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- pyramid / funnel
+
+def _pyramid(spec, w, h, st):
+    levels = spec.get("levels", [])
+    n = max(len(levels), 1)
+    funnel = spec.get("diagram") == "funnel"
+    shape_w = w * (0.42 if any(l.get("text") for l in levels) else 0.9)
+    gap = 6
+    lh = (h - gap * (n - 1)) / n
+    out = [f'<svg width="{shape_w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0">']
+    cols = []
+    for i in range(n):
+        t0 = i / n
+        t1 = (i + 1) / n
+        if funnel:
+            wt, wb = shape_w * (1 - 0.55 * t0), shape_w * (1 - 0.55 * t1)
+        else:
+            wt, wb = shape_w * (0.18 + 0.82 * t0), shape_w * (0.18 + 0.82 * t1)
+        y0 = i * (lh + gap)
+        col = mix(st.c["accent"], st.c["paper"], 0.12 * i) if not funnel else mix(st.c["accent"], st.c["paper"], 0.1 * i)
+        cols.append(col)
+        x0t, x0b = (shape_w - wt) / 2, (shape_w - wb) / 2
+        out.append(f'<polygon points="{x0t:.1f},{y0:.1f} {x0t + wt:.1f},{y0:.1f} {x0b + wb:.1f},{y0 + lh:.1f} {x0b:.1f},{y0 + lh:.1f}" fill="{col}"/>')
+    out.append("</svg>")
+    for i, lv in enumerate(levels):
+        y0 = i * (lh + gap)
+        bgc = cols[i] if i < len(cols) else st.c["accent"]
+        tc = on_color(bgc)
+        out.append(_abs(shape_w * 0.2, y0, shape_w * 0.6, lh,
+                        f'<div data-x="text" class="dg-node" style="color:{tc};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(lv.get("label", ""))}</div>', "dg-center",
+                        bg=cols[i] if i < len(cols) else None))
+        if lv.get("text"):
+            out.append(_abs(shape_w + 24, y0, w - shape_w - 24, lh,
+                            f'<div class="dg-level" data-fit data-grow>{_txt(lv.get("title", ""), lv["text"], st, size=st.t["body"])}</div>'))
+            out.append(f'<div class="dg-dot" style="position:absolute;left:{shape_w + 6:.0f}px;top:{y0 + lh / 2 - 1:.0f}px;width:14px;height:2px;background:var(--line)"></div>')
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- process chevrons
+
+def _process(spec, w, h, st):
+    steps = spec.get("steps", [])
+    n = max(len(steps), 1)
+    head_h = min(64, h * 0.22)
+    tip = 22
+    sw = (w + tip * (n - 1) * 0.0) / n
+    out = []
+    svg = [f'<svg width="{w:.0f}" height="{head_h:.0f}" style="position:absolute;left:0;top:0">']
+    pcols = []
+    for i in range(n):
+        x0 = i * sw
+        x1 = x0 + sw - 6
+        notch = tip if i > 0 else 0
+        col = st.c["accent"] if (i == spec.get("active", n - 1) or spec.get("all_accent")) else mix(st.c["accent"], st.c["paper"], 0.35 + 0.08 * (n - i))
+        if st.dark:
+            col = st.c["accent"] if i == spec.get("active", n - 1) else st.c["accent_soft"]
+        pcols.append(col)
+        svg.append(f'<polygon points="{x0:.1f},0 {x1 - tip:.1f},0 {x1:.1f},{head_h / 2:.1f} {x1 - tip:.1f},{head_h:.1f} {x0:.1f},{head_h:.1f} {x0 + notch:.1f},{head_h / 2:.1f}" fill="{col}"/>')
+    svg.append("</svg>")
+    out.append("".join(svg))
+    for i, s in enumerate(steps):
+        x0 = i * sw
+        out.append(_abs(x0 + (tip if i else 10), 0, sw - tip * 2 - 6, head_h,
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(pcols[i]) if i < len(pcols) else "#FFFFFF"};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(s.get("label", ""))}</div>', "dg-center",
+                        bg=pcols[i] if i < len(pcols) else None))
+        body = ""
+        if s.get("items"):
+            body = '<ul class="dg-list">' + "".join(f'<li data-x="text">{rich(it)}</li>' for it in s["items"]) + "</ul>"
+        elif s.get("text"):
+            body = f'<div data-x="text" class="dg-b">{rich(s["text"])}</div>'
+        if body:
+            out.append(_abs(x0 + 4, head_h + 14, sw - 18, h - head_h - 14, f'<div class="dg-col" data-fit data-grow>{body}</div>'))
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- 2x2 matrix
+
+def _matrix(spec, w, h, st):
+    cells = spec.get("cells", [])[:4]
+    xl, yl = spec.get("x_label", ""), spec.get("y_label", "")
+    pad = 34
+    cw, ch = (w - pad) / 2, (h - pad) / 2
+    out = []
+    for i, c in enumerate(cells):
+        x = pad + (i % 2) * cw
+        y = (i // 2) * ch
+        hot = i == spec.get("highlight", 1)
+        bg = st.c["accent"] if hot else st.c["card"]
+        out.append(_abs(x + 4, y + 4, cw - 8, ch - 8,
+                        f'<div class="dg-cell" data-fit>{_txt(c.get("title", ""), c.get("text", ""), st, inv=hot and not st.dark)}</div>',
+                        "", f"background:{bg};border-radius:var(--radius);padding:18px 20px" + (";" if not hot else "")))
+    out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:{pad}px;top:{h - 26:.0f}px;width:{w - pad:.0f}px;text-align:center">{esc(xl)} &#8594;</div>')
+    out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:-{h / 2 - 14:.0f}px;top:{h / 2 - 14:.0f}px;width:{h - pad:.0f}px;text-align:center;transform:rotate(-90deg)">{esc(yl)} &#8594;</div>')
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- house: goal / shifts / process / foundation
+
+def _house(spec, w, h, st):
+    rows = spec.get("rows", [])
+    label_w = 150
+    gap = 8
+    weights = [r.get("weight", 1) for r in rows]
+    tot = sum(weights) or 1
+    avail = h - gap * (len(rows) - 1)
+    y = 0
+    out = []
+    for r, wt in zip(rows, weights):
+        rh = avail * wt / tot
+        out.append(_abs(0, y, label_w, rh,
+                        f'<div data-x="text" class="hs-label">{rich(r.get("label", ""))}</div>'
+                        + (f'<div data-x="text" class="hs-sub">{esc(r.get("sub", ""))}</div>' if r.get("sub") else ""),
+                        "hs-lab"))
+        items = r.get("items", [])
+        k = max(len(items), 1)
+        iw = (w - label_w - 10 - gap * (k - 1)) / k
+        for j, it in enumerate(items):
+            x = label_w + 10 + j * (iw + gap)
+            head = f'<div data-x="text" class="hs-head">{rich(it.get("title", ""))}</div>' if it.get("title") else ""
+            body = ""
+            if it.get("rows"):
+                body = '<div class="hs-kv">' + "".join(
+                    f'<div class="hs-kvr"><span data-x="text" class="k">{esc(k_)}</span><span data-x="text" class="v">{rich(v_)}</span></div>'
+                    for k_, v_ in it["rows"]) + "</div>"
+            elif it.get("items"):
+                body = '<ul class="dg-list">' + "".join(f'<li data-x="text">{rich(t)}</li>' for t in it["items"]) + "</ul>"
+            elif it.get("text"):
+                body = f'<div data-x="text" class="dg-b">{rich(it["text"])}</div>'
+            out.append(_abs(x, y, iw, rh, f'<div class="hs-item" data-fit data-grow>{head}{body}</div>', "hs-box"))
+        y += rh + gap
+    return f'<div class="diagram house" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- stacked layers (architecture)
+
+def _layers(spec, w, h, st):
+    layers = spec.get("layers", [])
+    n = max(len(layers), 1)
+    gap = 10
+    lh = (h - gap * (n - 1)) / n
+    out = []
+    for i, ly in enumerate(layers):
+        y = i * (lh + gap)
+        chips = "".join(f'<span data-x="box" class="chip">{esc(c)}</span>' for c in ly.get("items", []))
+        out.append(_abs(0, y, w, lh,
+                        f'<div class="ly-row"><div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
+                        "ly-box"))
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

@@ -1,0 +1,27 @@
+{
+  "name": "gov-official",
+  "label": "Chinese official document (GB/T 9704-2012 layout)",
+  "kind": "doc",
+  "page": {"size": "A4", "margin_mm": [37, 26, 35, 28]},
+  "colors": {"ink": "#000000", "accent": "#D40000", "muted": "#333333", "line": "#000000", "soft": "#FFFFFF", "band": "#FFFFFF", "hl": "#000000"},
+  "numbering": ["{cn}、", "（{cn}）", "{n}.", "（{n}）"],
+  "styles": {
+    "title":    {"ea": "方正小标宋简体", "latin": "Times New Roman", "css": ["FZXiaoBiaoSong-B05S", "方正小标宋简体", "STZhongsong", "SimSun"], "pt": 22, "bold": false, "align": "center", "line_pt": 34, "after_pt": 28},
+    "subtitle": {"ea": "楷体_GB2312", "latin": "Times New Roman", "css": ["KaiTi", "楷体"], "pt": 16, "align": "center", "line_pt": 28, "after_pt": 14},
+    "h1":       {"ea": "黑体", "latin": "Times New Roman", "css": ["SimHei", "黑体"], "pt": 16, "bold": false, "line_pt": 28, "indent_chars": 2, "tracking_pt": -0.25},
+    "h2":       {"ea": "楷体_GB2312", "latin": "Times New Roman", "css": ["KaiTi", "楷体"], "pt": 16, "bold": true, "line_pt": 28, "indent_chars": 2, "tracking_pt": -0.25},
+    "h3":       {"ea": "仿宋_GB2312", "latin": "Times New Roman", "css": ["FangSong", "仿宋"], "pt": 16, "bold": true, "line_pt": 28, "indent_chars": 2, "tracking_pt": -0.25},
+    "h4":       {"ea": "仿宋_GB2312", "latin": "Times New Roman", "css": ["FangSong", "仿宋"], "pt": 16, "line_pt": 28, "indent_chars": 2, "tracking_pt": -0.25},
+    "body":     {"ea": "仿宋_GB2312", "latin": "Times New Roman", "css": ["FangSong", "仿宋"], "pt": 16, "line_pt": 28, "indent_chars": 2, "align": "justify", "tracking_pt": -0.25},
+    "caption":  {"ea": "仿宋_GB2312", "latin": "Times New Roman", "css": ["FangSong", "仿宋"], "pt": 14, "align": "center", "line_pt": 24},
+    "table":    {"ea": "仿宋_GB2312", "latin": "Times New Roman", "css": ["FangSong", "仿宋"], "pt": 12, "line_pt": 18},
+    "page":     {"ea": "宋体", "latin": "Times New Roman", "css": ["SimSun", "宋体"], "pt": 14},
+    "issuer":   {"ea": "方正小标宋简体", "latin": "Times New Roman", "css": ["FZXiaoBiaoSong-B05S", "STZhongsong", "SimSun"], "pt": 42, "color": "#D40000", "align": "center", "line_pt": 50}
+  },
+  "footer": {"kind": "page", "format": "— {n} —", "odd": "right", "even": "left", "offset_mm": 7},
+  "header": null,
+  "cover": "none",
+  "toc": false,
+  "chart_pack": "huawei-red",
+  "note": "GB/T 9704 names 仿宋_GB2312 and 楷体_GB2312; Windows maps both to the installed FangSong and KaiTi faces. 方正小标宋简体 must be installed for the title; Word substitutes it otherwise. Body, headings: 28 chars x 22 lines per page; tracking -0.25pt makes 28 CJK chars fit the 156 mm line."
+}

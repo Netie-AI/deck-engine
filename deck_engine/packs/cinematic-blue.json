@@ -1,0 +1,26 @@
+{
+  "name": "cinematic-blue",
+  "label": "Cinematic blue, Song serif display, big imagery, calm content pages",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#0E2A55", "muted": "#5A6F8F", "line": "#D8E3F3",
+    "card": "#F1F6FD", "card_line": "#D8E3F3", "accent": "#1660D8", "accent_ink": "#FFFFFF",
+    "accent_soft": "#E3EDFC", "accent2": "#0A3D91", "good": "#1B8A5A", "bad": "#D64545",
+    "warn": "#D98E04", "neutral": "#A9C4EE",
+    "series": ["#1660D8", "#0A3D91", "#74A7F2", "#A9C4EE", "#5A6F8F"]
+  },
+  "fonts": {
+    "display": ["STZhongsong", "SimSun", "Georgia"],
+    "body": ["Microsoft YaHei", "Segoe UI", "Arial"],
+    "num": ["Segoe UI", "Arial"],
+    "office_latin": "Segoe UI", "office_ea": "Microsoft YaHei", "office_display_ea": "STZhongsong"
+  },
+  "type": {"title": 44, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 60, "big": 220},
+  "margin": 80, "gap": 28, "radius": 6,
+  "title_styles": ["kicker", "plain"],
+  "cards": ["filled", "outline"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "linear-gradient(180deg,#0A3D91 0%,#1660D8 55%,#6FA6F0 100%)", "ink": "#FFFFFF", "accent": "#BFE0FF", "art": ["mountains", "rays"], "scrim": true},
+  "photo_filter": "none"
+}

@@ -1,0 +1,26 @@
+{
+  "name": "memo",
+  "label": "Consulting memo, navy and red, KPI row, exhibits with sources",
+  "kind": "doc",
+  "page": {"size": "A4", "margin_mm": [22, 22, 22, 22]},
+  "colors": {"ink": "#111418", "accent": "#C8102E", "muted": "#5E6670", "line": "#D9DEE5", "soft": "#F3F5F8", "band": "#1F4E9E", "accent2": "#1F4E9E"},
+  "numbering": ["{n}. ", "{n}.{m} ", "", ""],
+  "styles": {
+    "title":    {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 24, "bold": true, "line_pt": 30, "after_pt": 6},
+    "subtitle": {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 12, "color": "#5E6670", "line_pt": 17, "after_pt": 14},
+    "h1":       {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 14, "bold": true, "color": "#1F4E9E", "line_pt": 20, "before_pt": 16, "after_pt": 6, "rule": true},
+    "h2":       {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 11.5, "bold": true, "line_pt": 17, "before_pt": 10, "after_pt": 4},
+    "h3":       {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 10.5, "bold": true, "color": "#5E6670", "line_pt": 15, "before_pt": 6, "after_pt": 2},
+    "h4":       {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 10, "bold": true, "line_pt": 15},
+    "body":     {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 10, "line_mult": 1.45, "after_pt": 6},
+    "caption":  {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 8.5, "color": "#5E6670", "italic": true, "line_pt": 12, "after_pt": 10},
+    "table":    {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 9, "line_pt": 12},
+    "page":     {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 8.5, "color": "#5E6670"},
+    "header":   {"ea": "微软雅黑", "latin": "Segoe UI", "css": ["Segoe UI", "Microsoft YaHei"], "pt": 8.5, "color": "#5E6670"}
+  },
+  "footer": {"kind": "page", "format": "{n}", "odd": "right", "even": "right"},
+  "header": {"kind": "line", "text": "{org} | {title}"},
+  "cover": "memo",
+  "toc": false,
+  "chart_pack": "consult"
+}

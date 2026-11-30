@@ -1,0 +1,26 @@
+{
+  "name": "huawei-red",
+  "label": "Red consulting, dense (Huawei-style house look, no wordmark)",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#1A1A1C", "muted": "#585860", "line": "#E1E4E7",
+    "card": "#F6F7F8", "card_line": "#D5D9DE", "accent": "#C7000B", "accent_ink": "#FFFFFF",
+    "accent_soft": "#FDF0F1", "accent2": "#566472", "good": "#C7000B", "bad": "#566472",
+    "warn": "#E8A33D", "neutral": "#A6ADB4",
+    "series": ["#C7000B", "#566472", "#A6ADB4", "#E0A3A7", "#1A1A1C", "#CF6B72"]
+  },
+  "fonts": {
+    "display": ["Microsoft YaHei", "Segoe UI", "Arial"],
+    "body": ["Microsoft YaHei", "Segoe UI", "Arial"],
+    "num": ["Arial", "Microsoft YaHei"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei"
+  },
+  "type": {"title": 38, "subtitle": 21, "h3": 21, "body": 18, "small": 16, "foot": 14, "kpi": 56, "big": 200},
+  "margin": 60, "gap": 20, "radius": 2,
+  "title_styles": ["rule", "bar"],
+  "cards": ["strip", "filled"],
+  "chrome": {"tabs": true, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "dense",
+  "hero": {"bg": "linear-gradient(160deg,#FFFFFF 0%,#FFFFFF 55%,#F7E3E4 100%)", "ink": "#1A1A1A", "accent": "#C7000B", "art": ["skyline-line", "rays"], "scrim": false},
+  "photo_filter": "none"
+}

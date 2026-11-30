@@ -1,0 +1,26 @@
+{
+  "name": "editorial",
+  "label": "Editorial magazine, cream paper, Didone serif, one warm accent",
+  "kind": "deck",
+  "colors": {
+    "paper": "#F1EEE8", "ink": "#1C1C1C", "muted": "#5C5A55", "line": "#D3CEC4",
+    "card": "#E9E5DD", "card_line": "#D3CEC4", "accent": "#B54C20", "accent_ink": "#FFFFFF",
+    "accent_soft": "#F3DDD2", "accent2": "#1C1C1C", "good": "#3D6B4A", "bad": "#B54C20",
+    "warn": "#B7791F", "neutral": "#B9B3A8",
+    "series": ["#1C1C1C", "#B54C20", "#8C877D", "#B9B3A8", "#5C5A55"]
+  },
+  "fonts": {
+    "display": ["Bodoni FLF", "Didot", "Georgia", "STZhongsong"],
+    "body": ["Georgia", "Segoe UI", "STZhongsong"],
+    "num": ["Bodoni FLF", "Didot", "Georgia"],
+    "office_latin": "Georgia", "office_ea": "STZhongsong"
+  },
+  "type": {"title": 52, "subtitle": 24, "h3": 22, "body": 20, "small": 16, "foot": 14, "kpi": 72, "big": 340},
+  "margin": 88, "gap": 36, "radius": 0,
+  "title_styles": ["kicker"],
+  "cards": ["none"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": ""},
+  "density": "airy",
+  "hero": {"bg": "#F1EEE8", "ink": "#1C1C1C", "accent": "#B54C20", "art": ["facade", "gradient"], "scrim": false},
+  "photo_filter": "grayscale"
+}

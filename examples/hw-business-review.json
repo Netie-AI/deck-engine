@@ -1,0 +1,130 @@
+{
+  "kind": "deck",
+  "meta": {"title": "以客户为中心，三个转变驱动高质量增长", "org": "天海科技 战略与经营管理部", "date": "2026年11月",
+           "label": "示例数据，非真实数据", "lang": "zh", "brand": "天海科技"},
+  "style": {"pack": "huawei-red", "seed": 5, "density": "dense"},
+  "slides": [
+    {"layout": "cover", "kicker": "经营分析会 · 2026年第三季度",
+     "title": "以客户为中心，\n==三个转变==驱动高质量增长",
+     "subtitle": "前三季度经营回顾、2027年目标与需要决策的三项投入",
+     "image": {"art": "skyline", "hero": true},
+     "meta": [{"value": "2026年11月", "label": "日期"}, {"value": "经营管理团队", "label": "汇报对象"}, {"value": "战略与经营管理部", "label": "汇报部门"}]},
+
+    {"layout": "agenda", "title": "目录",
+     "items": [{"title": "经营概览", "text": "收入、利润、现金流与区域表现"},
+               {"title": "三个转变", "text": "从产品到方案、从单兵到铁三角、从国内到全球"},
+               {"title": "增长引擎", "text": "商机漏斗与海外市场"},
+               {"title": "决策建议", "text": "三项投入与里程碑"}]},
+
+    {"layout": "dashboard", "kicker": "01 经营概览",
+     "title": "前三季度收入同比增长==18.6%==，利润增速快于收入",
+     "subtitle": "单位：亿元；毛利率与增速为百分比",
+     "source": "天海科技经营分析系统，2026年1-9月。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "kpis", "items": [
+         {"label": "销售收入", "value": "286.4", "unit": "亿元", "delta": "+18.6%", "spark": [52, 61, 70, 74, 81, 86]},
+         {"label": "净利润", "value": "31.2", "unit": "亿元", "delta": "+24.3%", "spark": [4.1, 5.6, 6.8, 7.9, 8.8, 9.6]},
+         {"label": "毛利率", "value": "41.8", "unit": "%", "delta": "+1.6pt", "spark": [39.2, 39.8, 40.5, 40.9, 41.3, 41.8]},
+         {"label": "经营现金流", "value": "42.7", "unit": "亿元", "delta": "+11.2%", "spark": [6, 9, 11, 12, 14, 16]}]},
+       {"type": "chart", "chart": "column", "title": "季度收入", "note": "亿元",
+        "categories": ["25Q1", "25Q2", "25Q3", "25Q4", "26Q1", "26Q2", "26Q3"], "values": [72.1, 80.4, 89.0, 96.3, 85.6, 95.2, 105.6],
+        "highlight": [6], "decimals": 1},
+       {"type": "table", "title": "区域表现", "columns": [
+         {"key": "r", "label": "区域"}, {"key": "rev", "label": "收入", "format": "num", "decimals": 1},
+         {"key": "g", "label": "同比", "format": "delta", "decimals": 1, "unit": "%"},
+         {"key": "gm", "label": "毛利率", "format": "pct", "decimals": 1},
+         {"key": "t", "label": "趋势", "format": "spark"}],
+        "rows": [{"r": "中国区", "rev": 177.6, "g": 9.8, "gm": 40.2, "t": [50, 52, 55, 56, 58, 60]},
+                 {"r": "亚太", "rev": 58.3, "g": 41.5, "gm": 44.6, "t": [10, 12, 14, 16, 18, 21]},
+                 {"r": "中东非", "rev": 31.9, "g": 27.0, "gm": 43.1, "t": [6, 7, 8, 9, 10, 11]},
+                 {"r": "欧洲", "rev": 18.6, "g": 12.4, "gm": 45.9, "t": [5, 5, 6, 6, 6, 7]}]}
+     ]},
+
+    {"layout": "framework", "kicker": "02 三个转变",
+     "title": "“三个转变”是实现2027年收入突破500亿元的主线",
+     "source": "公司2027战略规划。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "diagram", "diagram": "house", "rows": [
+         {"label": "目标", "sub": "2027", "weight": 0.8, "items": [{"title": "收入突破==500亿元==，海外占比超过45%，人均效益提升30%"}]},
+         {"label": "三个转变", "weight": 1.6, "items": [
+           {"title": "从卖产品到卖方案", "items": ["行业方案收入占比50%以上", "建立10个行业样板点"]},
+           {"title": "从单兵作战到铁三角", "items": ["大项目100%铁三角覆盖", "中标率提升10个百分点"]},
+           {"title": "从国内为主到全球经营", "items": ["新进入8个国家", "海外本地员工占比70%"]}]},
+         {"label": "关键流程", "weight": 1.0, "items": [
+           {"title": "LTC", "text": "线索到回款"}, {"title": "IPD", "text": "集成产品开发"},
+           {"title": "ITR", "text": "问题到解决"}, {"title": "ISC", "text": "集成供应链"}]},
+         {"label": "组织与基础", "weight": 0.8, "items": [
+           {"title": "人才", "text": "干部轮岗与项目制"}, {"title": "数字化", "text": "经营数据一张表"},
+           {"title": "合规", "text": "出口管制与数据保护"}]}
+       ]}
+     ]},
+
+    {"layout": "diagram_side", "kicker": "02 三个转变",
+     "title": "铁三角协同后，大项目中标率从34%提升至==46%==",
+     "source": "LTC项目台账，2025年1月-2026年9月，金额1000万元以上项目。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "diagram", "diagram": "cycle", "center": "客户",
+        "nodes": [{"label": "客户经理 AR", "sub": "关系与商务", "text": "负责客户关系、商务谈判与回款"},
+                  {"label": "方案经理 SR", "sub": "方案与产品", "text": "负责需求理解、方案设计与竞争分析"},
+                  {"label": "交付经理 FR", "sub": "交付与服务", "text": "负责交付规划、风险评估与客户满意"}]},
+       {"type": "kpis", "style": "stack", "items": [
+         {"label": "大项目中标率", "value": "46", "unit": "%", "delta": "+12pt（原34%）"},
+         {"label": "投标周期", "value": "23", "unit": "天", "delta": "-21%", "good": "down"},
+         {"label": "首次交付一次通过率", "value": "92", "unit": "%", "delta": "+8pt"}]}
+     ]},
+
+    {"layout": "columns", "kicker": "03 增长引擎",
+     "title": "三大业务板块各有一场必须打赢的仗",
+     "source": "各业务单元2027年规划。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "bullets", "num": "01", "title": "运营商业务", "note": "收入占比52%", "style": "dot", "items": [
+         {"title": "必须打赢", "text": "5G-A 规模商用，拿下3个省级样板网"},
+         {"title": "关键举措", "text": "联合创新中心前移到客户现场"},
+         {"title": "衡量指标", "text": "新签合同额同比+20%，份额前二"}]},
+       {"type": "bullets", "num": "02", "title": "政企行业", "note": "收入占比33%", "style": "dot", "items": [
+         {"title": "必须打赢", "text": "电力、交通、制造三个行业做深做透"},
+         {"title": "关键举措", "text": "行业方案部与生态伙伴联合交付"},
+         {"title": "衡量指标", "text": "行业方案收入占比达到50%"}]},
+       {"type": "bullets", "num": "03", "title": "海外市场", "note": "收入占比38%", "style": "dot", "items": [
+         {"title": "必须打赢", "text": "东南亚、中东两个区域进入前三"},
+         {"title": "关键举措", "text": "本地化团队与区域供应中心"},
+         {"title": "衡量指标", "text": "海外收入同比+35%，回款周期<90天"}]}
+     ]},
+
+    {"layout": "diagram_side", "kicker": "03 增长引擎",
+     "title": "线索到签约转化率==8.2%==，瓶颈在方案验证阶段",
+     "subtitle": "2026年1-9月商机漏斗，单位：个",
+     "source": "CRM商机数据，2026年1-9月。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "diagram", "diagram": "funnel", "levels": [
+         {"label": "线索", "text": "1,000"}, {"label": "有效商机", "text": "520"}, {"label": "方案验证", "text": "310"},
+         {"label": "投标", "text": "126"}, {"label": "签约", "text": "82（8.2%）"}]},
+       {"type": "events", "title": "转化瓶颈与对策", "items": [
+         {"title": "方案验证→投标", "text": "流失59%，主要是POC资源不足", "value": "-59%", "tone": "bad"},
+         {"title": "对策一", "text": "建立区域POC资源池，响应<5天", "value": "Q1", "tone": "accent"},
+         {"title": "对策二", "text": "标准化行业方案包，缩短验证周期", "value": "Q2", "tone": "accent"}]}
+     ]},
+
+    {"layout": "exhibits", "kicker": "03 增长引擎",
+     "title": "海外收入占比升至==38%==，东南亚贡献最大增量",
+     "source": "天海科技经营分析系统。示例数据，非真实数据。",
+     "blocks": [
+       {"type": "chart", "chart": "line", "title": "海外收入占比", "note": "%", "categories": ["2022", "2023", "2024", "2025", "2026E"],
+        "values": [24, 27, 31, 35, 38], "highlight": [4], "decimals": 0, "unit": "%", "target": 45, "target_label": "2027目标 45%"},
+       {"type": "chart", "chart": "hbar", "title": "2026年海外收入增量", "note": "亿元",
+        "categories": ["东南亚", "中东", "非洲", "欧洲", "拉美"], "values": [14.2, 8.6, 4.1, 2.0, 1.3], "highlight": [0], "decimals": 1}
+     ]},
+
+    {"layout": "statement", "kicker": "公司概况",
+     "big": {"value": "36", "unit": "个国家和地区", "label": "业务覆盖"},
+     "title": "服务==12万==家政企客户和==160==家运营商",
+     "text": "员工2.6万人，其中研发人员占比48%；累计专利授权1.1万件。",
+     "image": {"art": "skyline", "caption": "示意图，程序生成"}},
+
+    {"layout": "closing", "title": "决策建议：批准三项投入，\n确保2027年目标",
+     "subtitle": "需要经营管理团队在12月会议上决策",
+     "items": ["区域POC资源池：投入1.8亿元，2027年3月建成（责任人：解决方案部）",
+               "东南亚区域供应中心：投入4.5亿元，2027年6月投产（责任人：供应链部）",
+               "铁三角全覆盖：新增方案经理120人，2027年Q2到岗（责任人：人力资源部）"]}
+  ]
+}

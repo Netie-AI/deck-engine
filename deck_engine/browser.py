@@ -1,0 +1,364 @@
+"""Playwright layer: fit, measure, screenshot, extract. Uses the installed Chrome (or Edge);
+no browser download is needed."""
+from __future__ import annotations
+
+import base64
+from contextlib import contextmanager
+
+from playwright.sync_api import sync_playwright
+
+from .util import IMAGE_POLICY
+
+FIT_JS = r"""
+() => {
+  const out = [];
+  const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  const targets = Array.from(document.querySelectorAll('[data-fit], .p-body'));
+  for (const el of targets) {
+    let k = 1.0;
+    if (!over(el)) continue;
+    while (over(el) && k > 0.76) { k = +(k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
+    const slide = el.closest('.slide');
+    out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40)});
+  }
+  for (const el of document.querySelectorAll('[data-grow]')) {
+    if (over(el) || el.style.getPropertyValue('--fit')) continue;
+    let k = 1.0;
+    while (k < 1.3) {
+      const nk = +(k + 0.04).toFixed(2);
+      el.style.setProperty('--fit', nk);
+      if (over(el)) { el.style.setProperty('--fit', k); break; }
+      k = nk;
+    }
+  }
+  return out;
+}
+"""
+
+MEASURE_JS = r"""
+() => {
+  const res = [];
+  const parse = c => { const m = c.match(/[\d.]+/g); if (!m) return null; return {r:+m[0], g:+m[1], b:+m[2], a: m.length > 3 ? +m[3] : 1}; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const hex = h => ({r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16), a: 1});
+  function bgOf(el) {
+    let e = el;
+    while (e) {
+      if (e.dataset && e.dataset.bg) return hex(e.dataset.bg);
+      const cs = getComputedStyle(e);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      const c = parse(cs.backgroundColor);
+      if (c && c.a > 0.5) return c;
+      if (e.classList && e.classList.contains('slide')) return c;
+      // something painted behind (image, svg) -> unknown
+      e = e.parentElement;
+    }
+    return null;
+  }
+  for (const slide of document.querySelectorAll('.slide')) {
+    const sr = slide.getBoundingClientRect();
+    const i = +slide.dataset.i;
+    const layout = slide.dataset.layout;
+    const issues = [];
+    // overflow inside clipped containers
+    for (const el of slide.querySelectorAll('.p-body, [data-fit], .blk, .kpi, .ic-body, .tl-body')) {
+      const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
+      if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${el.className.toString().split(' ')[0] || el.tagName} overflows by ${Math.max(dx, dy)}px`});
+    }
+    // text out of slide, min font, contrast
+    let minFont = 999, minProse = 999;
+    const texts = slide.querySelectorAll('[data-x="text"], th, td, text');
+    for (const el of texts) {
+      if (!el.textContent.trim()) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.right > sr.right + 2 || r.bottom > sr.bottom + 2 || r.left < sr.left - 2 || r.top < sr.top - 2)
+        issues.push({rule: 'out_of_bounds', severity: 'fail', msg: `text outside slide: "${el.textContent.trim().slice(0, 40)}"`});
+      const cs = getComputedStyle(el);
+      const fs = parseFloat(cs.fontSize);
+      minFont = Math.min(minFont, fs);
+      if (el.tagName !== 'text' && !el.closest('.ft') && el.textContent.trim().length > 40) minProse = Math.min(minProse, fs);
+      if (el.tagName !== 'text' && !el.closest('.cv')) {
+        const fg = parse(cs.color), bg = bgOf(el);
+        if (fg && bg) {
+          const cr = ratio(fg, bg);
+          const big = fs >= 24 || (fs >= 19 && +cs.fontWeight >= 700);
+          if (cr < 3) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${cr.toFixed(2)} on "${el.textContent.trim().slice(0, 30)}"`});
+          else if (cr < 4.5 && !big) issues.push({rule: 'contrast', severity: 'warn', msg: `contrast ${cr.toFixed(2)} on small text "${el.textContent.trim().slice(0, 30)}"`});
+        }
+      }
+    }
+    // title
+    const t = slide.querySelector('.hd-title');
+    let titleLines = 0;
+    if (t) { const cs = getComputedStyle(t); titleLines = Math.round(t.getBoundingClientRect().height / parseFloat(cs.lineHeight)); }
+    // ink coverage on a 40px grid inside the content area
+    const m = 40, cols = Math.floor(1920 / m), rows = Math.floor(1080 / m);
+    const grid = new Uint8Array(cols * rows);
+    const mark = (r) => {
+      const x0 = Math.max(0, Math.floor((r.left - sr.left) / m)), x1 = Math.min(cols - 1, Math.floor((r.right - sr.left - 1) / m));
+      const y0 = Math.max(0, Math.floor((r.top - sr.top) / m)), y1 = Math.min(rows - 1, Math.floor((r.bottom - sr.top - 1) / m));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y * cols + x] = 1;
+    };
+    const range = document.createRange();
+    for (const el of slide.querySelectorAll('[data-x="text"], td, th')) {
+      for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { range.selectNodeContents(n); for (const r of range.getClientRects()) mark(r); }
+      for (const n of el.querySelectorAll('span,b,em')) for (const r of n.getClientRects()) if (n.textContent.trim()) mark(r);
+    }
+    for (const el of slide.querySelectorAll('.chart, .diagram')) mark(el.getBoundingClientRect());
+    for (const el of slide.querySelectorAll('img, svg rect, svg path, svg polygon, svg polyline, svg circle, svg line, svg text, [data-x="box"]')) {
+      const cs = getComputedStyle(el);
+      if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
+      mark(el.getBoundingClientRect());
+    }
+    // content area = below head, above footer, inside margins
+    const head = slide.querySelector('.hd'), foot = slide.querySelector('.ft');
+    let top = 0, bottom = rows, left = 0, right = cols;
+    if (head && foot) {
+      const hr = head.getBoundingClientRect(), fr = foot.getBoundingClientRect();
+      top = Math.ceil((hr.bottom - sr.top) / m); bottom = Math.floor((fr.top - sr.top) / m);
+      left = Math.ceil((hr.left - sr.left) / m); right = Math.floor((hr.right - sr.left) / m);
+    }
+    let cov = 0, tot = 0, best = 0;
+    const dp = new Array(cols).fill(0);
+    for (let y = top; y < bottom; y++) {
+      let prev = 0;
+      for (let x = left; x < right; x++) {
+        const v = grid[y * cols + x];
+        tot++; if (v) cov++;
+        const tmp = dp[x];
+        dp[x] = v ? 0 : (x > left && y > top ? Math.min(dp[x], dp[x - 1], prev) + 1 : 1);
+        best = Math.max(best, dp[x]);
+        prev = tmp;
+      }
+    }
+    res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
+      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m}});
+  }
+  return res;
+}
+"""
+
+EXTRACT_JS = r"""
+(i) => {
+  const slide = document.getElementById('s' + i);
+  const sr = slide.getBoundingClientRect();
+  const items = [];
+  const rel = r => ({x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height});
+  const vis = el => { const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.02; };
+  const BLOCK = new Set(['DIV','P','LI','H1','H2','H3','FIGCAPTION','UL']);
+  function runsOf(el) {
+    const paras = [[]];
+    const walk = (node, inheritedUpper) => {
+      for (const n of node.childNodes) {
+        if (n.nodeType === 3) {
+          let t = n.textContent.replace(/\s+/g, ' ');
+          if (!t.trim() && !paras[paras.length - 1].length) continue;
+          const cs = getComputedStyle(n.parentElement);
+          if (cs.textTransform === 'uppercase') t = t.toUpperCase();
+          paras[paras.length - 1].push({t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
+            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0});
+        } else if (n.nodeType === 1) {
+          if (n.dataset && n.dataset.x && n !== el) continue;   // nested marked element exports itself
+          if (n.tagName === 'BR') { paras.push([]); continue; }
+          if (!vis(n)) continue;
+          const isBlock = BLOCK.has(n.tagName) || getComputedStyle(n).display === 'block' || getComputedStyle(n).display === 'flex';
+          if (isBlock && paras[paras.length - 1].length) paras.push([]);
+          walk(n);
+          if (isBlock) paras.push([]);
+        }
+      }
+    };
+    walk(el);
+    return paras.filter(p => p.length).map(p => { p[0].t = p[0].t.replace(/^\s+/, ''); p[p.length - 1].t = p[p.length - 1].t.replace(/\s+$/, ''); return p; });
+  }
+  function textItem(el, kind) {
+    const cs = getComputedStyle(el);
+    const r = rel(el.getBoundingClientRect());
+    let anchor = 't';
+    const disp = cs.display;
+    if ((disp.includes('flex') && (cs.alignItems === 'center' && cs.flexDirection === 'row' || cs.justifyContent === 'center' && cs.flexDirection === 'column'))) anchor = 'm';
+    if (disp.includes('flex') && cs.flexDirection === 'column' && cs.justifyContent === 'flex-end') anchor = 'b';
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
+    let align = cs.textAlign;
+    if (disp.includes('flex') && ((cs.flexDirection !== 'column' && cs.justifyContent === 'center') || (cs.flexDirection === 'column' && cs.alignItems === 'center'))) align = 'center';
+    return {kind, ...r, paras: runsOf(el), align, anchor, line_px: lh,
+      pad: [parseFloat(cs.paddingLeft), parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom)],
+      nowrap: cs.whiteSpace === 'nowrap', bullet: el.tagName === 'LI' && !!el.closest('.dg-list, .cl-list'),
+      rotate: cs.transform && cs.transform !== 'none' ? cs.transform : null};
+  }
+  function boxStyle(el) {
+    const cs = getComputedStyle(el);
+    const sides = ['Top','Right','Bottom','Left'].map(s => ({w: parseFloat(cs['border' + s + 'Width']) || 0, c: cs['border' + s + 'Color']}));
+    return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none', radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity};
+  }
+  const walker = (root) => {
+    for (const el of root.children) {
+      if (!vis(el)) continue;
+      const x = el.dataset ? el.dataset.x : null;
+      const r = el.getBoundingClientRect();
+      if (x === 'chart') { items.push({kind: 'chart', ...rel(r), spec: JSON.parse(el.dataset.chart)}); continue; }
+      if (x === 'pic') { items.push({kind: 'pic', ...rel(r), sel: null, idx: items.length, why: el.classList.contains('cv-scrim') ? 'gradient scrim' : 'diagram geometry'}); el.setAttribute('data-pic-id', items.length - 1); continue; }
+      if (x === 'image') {
+        items.push({kind: 'image', ...rel(r), src_kind: el.dataset.kind, path: el.dataset.path, gray: el.dataset.gray === '1',
+          nw: el.naturalWidth, nh: el.naturalHeight, pos: getComputedStyle(el).objectPosition, opacity: +getComputedStyle(el).opacity});
+        el.setAttribute('data-pic-id', items.length - 1);
+        continue;
+      }
+      if (x === 'spark') { items.push({kind: 'spark', ...rel(r), points: JSON.parse(el.dataset.points), color: el.dataset.color}); continue; }
+      if (x === 'table') {
+        const rows = [];
+        for (const tr of el.querySelectorAll('tr')) {
+          const cells = [];
+          for (const td of tr.children) {
+            const cs = getComputedStyle(td);
+            const parts = td.tagName === 'TH' ? [td] : Array.from(td.querySelectorAll('[data-ct]'));
+            const first = parts[0] ? getComputedStyle(parts[0]) : cs;
+            const tbg = getComputedStyle(tr).backgroundColor;
+            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? p.textContent.toUpperCase() : p.textContent)).join(' ').trim(),
+              w: td.getBoundingClientRect().width, color: first.color, size: parseFloat(first.fontSize), bold: +first.fontWeight >= 600,
+              align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
+              bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],
+              bl: [parseFloat(cs.borderLeftWidth) || 0, cs.borderLeftColor], br: [parseFloat(cs.borderRightWidth) || 0, cs.borderRightColor],
+              font: first.fontFamily, padl: parseFloat(cs.paddingLeft), padr: parseFloat(cs.paddingRight)});
+          }
+          rows.push({h: tr.getBoundingClientRect().height, cells});
+        }
+        items.push({kind: 'table', ...rel(r), rows});
+        walker(el);   // bars, pills and sparklines inside cells go on top
+        continue;
+      }
+      if (x === 'box') {
+        const it = {kind: 'box', ...rel(r), style: boxStyle(el)};
+        const direct = Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim());
+        if (direct) Object.assign(it, {text: textItem(el, 'text')});
+        items.push(it);
+        if (!direct) walker(el);
+        continue;
+      }
+      if (x === 'text') {
+        const cs = getComputedStyle(el);
+        const bgc = cs.backgroundColor;
+        if (bgc && bgc !== 'rgba(0, 0, 0, 0)') items.push({kind: 'box', ...rel(r), style: boxStyle(el)});
+        items.push(textItem(el, 'text'));
+        continue;
+      }
+      // unmarked containers: painted background or borders become shapes
+      const DECO = ['panel','hs-box','ly-box','hs-lab','ag-row','cl','sc','p-head','kpi','ly-name','bl-card','callout','cv'];
+      // A table cell's fill is exported with the native table, never as a shape over it.
+      const cell = el.tagName === 'TD' || el.tagName === 'TH';
+      if (!cell && el.classList && (DECO.some(c => el.classList.contains(c)) || (el.getAttribute('style') || '').includes('background'))) {
+        const bs = boxStyle(el);
+        const hasBg = !bs.bgimg && bs.bg && bs.bg !== 'rgba(0, 0, 0, 0)';
+        const hasBorder = bs.borders.some(b => b.w > 0);
+        if (bs.bgimg) { items.push({kind: 'pic', ...rel(r), why: 'gradient background'}); el.setAttribute('data-pic-id', items.length - 1); el.setAttribute('data-pic-bg', '1'); }
+        else if (hasBg || hasBorder) items.push({kind: 'box', ...rel(r), style: bs});
+      }
+      walker(el);
+    }
+  };
+  // slide background
+  const scs = getComputedStyle(slide);
+  items.push({kind: 'bg', color: scs.backgroundColor});
+  walker(slide);
+  return items;
+}
+"""
+
+
+@contextmanager
+def session(scale=1):
+    with sync_playwright() as p:
+        browser = None
+        for ch in ("chrome", "msedge", None):
+            try:
+                browser = p.chromium.launch(channel=ch) if ch else p.chromium.launch()
+                break
+            except Exception:
+                continue
+        if browser is None:
+            raise RuntimeError("no Chrome, Edge or Playwright Chromium found")
+        ctx = browser.new_context(viewport={"width": 1920, "height": 1080}, device_scale_factor=scale)
+        if not IMAGE_POLICY["remote"]:  # API mode: the renderer never makes a network request
+            ctx.route("**/*", lambda route: route.abort() if route.request.url.startswith(("http:", "https:", "ftp:", "ws:", "wss:", "file:")) else route.continue_())
+        page = ctx.new_page()
+        try:
+            yield page
+        finally:
+            browser.close()
+
+
+def load(page, html: str):
+    page.set_content(html, wait_until="load")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.wait_for_timeout(50)
+
+
+def fit(page):
+    return page.evaluate(FIT_JS)
+
+
+def measure(page):
+    return page.evaluate(MEASURE_JS)
+
+
+def extract(page, i):
+    return page.evaluate(EXTRACT_JS, i)
+
+
+def slide_png(page, i) -> bytes:
+    return page.locator(f"#s{i}").screenshot(type="png")
+
+
+def element_png(page, i, pic_id) -> bytes:
+    """Transparent PNG of one element only: hide the slide, show the element."""
+    sel = f'#s{i} [data-pic-id="{pic_id}"]'
+    js_on = """([sel]) => {
+      const el = document.querySelector(sel); const slide = el.closest('.slide');
+      document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent';
+      slide.style.visibility = 'hidden'; el.style.visibility = 'visible';
+      if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = 'hidden'; }
+      el.scrollIntoView({block: 'center'});
+      const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height};
+    }"""
+    js_off = """([sel]) => {
+      const el = document.querySelector(sel); const slide = el.closest('.slide');
+      document.documentElement.style.background = ''; document.body.style.background = '';
+      slide.style.visibility = ''; el.style.visibility = '';
+      if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = ''; }
+    }"""
+    r = page.evaluate(js_on, [sel])
+    try:
+        png = page.screenshot(clip={"x": r["x"], "y": r["y"], "width": max(r["w"], 1), "height": max(r["h"], 1)}, omit_background=True, type="png")
+    finally:
+        page.evaluate(js_off, [sel])
+    return png
+
+
+def pdf(page) -> bytes:
+    return page.pdf(width="1920px", height="1080px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
+
+
+def b64(png: bytes) -> str:
+    return base64.b64encode(png).decode()
+
+
+def platform_fonts(page, selectors: dict) -> dict:
+    """Ask Chrome which installed font really drew each role (first matching element)."""
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+    out = {}
+    for role, sel in selectors.items():
+        try:
+            nid = cdp.send("DOM.querySelector", {"nodeId": root, "selector": sel})["nodeId"]
+            if not nid:
+                continue
+            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
+            out[role] = [f["familyName"] for f in sorted(fonts, key=lambda f: -f["glyphCount"])]
+        except Exception:
+            continue
+    cdp.detach()
+    return out

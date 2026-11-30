@@ -1,0 +1,26 @@
+{
+  "name": "consult",
+  "label": "Board consulting, white with navy charts and red emphasis",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#111418", "muted": "#6A717C", "line": "#E4E6EA",
+    "card": "#F6F7F9", "card_line": "#E4E6EA", "accent": "#C8102E", "accent_ink": "#FFFFFF",
+    "accent_soft": "#FBE8EB", "accent2": "#1F4E9E", "good": "#1F7A4D", "bad": "#C8102E",
+    "warn": "#D98E04", "neutral": "#C5CCD6",
+    "series": ["#1F4E9E", "#7FA6DB", "#C5D5EC", "#C8102E", "#2B2F36", "#9AA3AF"]
+  },
+  "fonts": {
+    "display": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "body": ["Segoe UI", "Arial", "Microsoft YaHei"],
+    "num": ["Segoe UI", "Arial"],
+    "office_latin": "Segoe UI", "office_ea": "Microsoft YaHei"
+  },
+  "type": {"title": 44, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 60, "big": 220},
+  "margin": 72, "gap": 28, "radius": 4,
+  "title_styles": ["plain", "kicker"],
+  "cards": ["outline", "filled", "none"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "#0E1B2E", "ink": "#FFFFFF", "accent": "#5AA0FF", "art": ["skyline", "mesh"], "scrim": true},
+  "photo_filter": "none"
+}
