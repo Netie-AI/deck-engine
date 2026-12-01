@@ -95,6 +95,7 @@ as `logo` (law 4). `POST /brand/extract {pptx}` reads a brand from a company tem
 .venv\Scripts\python.exe -m deck_engine check spec.json
 .venv\Scripts\python.exe -m deck_engine serve --port 8790             (editor at http://127.0.0.1:8790/studio)
 .venv\Scripts\python.exe -m deck_engine studio --open                  (Deck Studio on 127.0.0.1:8795; or studio.cmd)
+.venv\Scripts\python.exe -m deck_engine rebuild deck.pptx -o out\learn\x [--skill out\skills\x]  (rebuild and compare)
 .venv\Scripts\python.exe -m pytest tests -q
 .venv\Scripts\python.exe tests\approve_goldens.py                      (only after looking at the slides)
 ```
@@ -128,6 +129,9 @@ spec binds by name; derived sets use `{"from": "upload", "upload": name, ...tran
 guard (`studio/trace.py`) traces every number left on a slide to a cell or a plain derivation of
 cells; an untraced figure is a fail (rule `untraced`) and goes back to the model with the layout
 findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `compose.py`.
+`studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
+what can be shared from it is a skill: structure only, no words, numbers or pictures
+(`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.
 
 ## Verify a change
 

@@ -217,11 +217,58 @@ nothing leaves the laptop. The model panel shows what was learned, turns it off,
 
 Upload a deck or a few slides whose structure you want. PDF pages and images are read as
 pictures; a PPTX gives its structure (titles, words, charts by kind, tables, pictures per slide)
-and, on Windows with PowerPoint installed, pictures of its slides (`DECK_STUDIO_PPT_RENDER=0` turns
-that off). Claude returns the slide types to mirror (mapped to engine layouts), chart kinds,
+and pictures of its slides: through PowerPoint on Windows, else through LibreOffice on any system
+when it is installed (`DECK_STUDIO_PPT_RENDER=0` turns both off). LibreOffice substitutes fonts the
+deck names but the computer lacks, so its pictures are close, not PowerPoint's own. Claude returns the slide types to mirror (mapped to engine layouts), chart kinds,
 density, title style and palette. The deck takes the structure and, when no look was picked, the
 main colour as its accent. Logos, wordmarks and company names are never copied. References stay in
 the project folder, never in the repo.
+
+## Rebuild and compare a reference deck (`studio/learn.py`)
+
+"Compare" on a PowerPoint reference (or `python -m deck_engine rebuild deck.pptx -o out/learn/x`)
+rebuilds the deck with the engine only, no model, and puts each original slide next to its rebuild.
+
+- Reading: every shape with its box on the 1920x1080 frame (group transforms applied), the words
+  with their sizes and colours, tables cell by cell (a merged title row becomes the table title, a
+  form's blank rows are kept), charts with their data, pictures, lines and connectors. The title
+  comes from the title placeholder, a top text box, the largest title-sized text, or the layout's
+  own text box. Page numbers, security labels and classification lines are chrome, not content.
+- Slide types: cover, agenda (numbered rows, with the current section of a divider), section,
+  table, chart, cards (3 to 4 boxes side by side), text, picture, drawing (lines and connectors),
+  closing.
+- Rebuild: tables and charts stay native. Text becomes lists, cards or a layers diagram (rows of
+  short boxes with a label column). The layout keeps the original's arrangement: one above another
+  (stack), side by side with the original widths (split, columns), or columns of stacks (panels).
+  The person's own pictures (6 percent of the page or more) come over as pictures; logos and icons
+  do not. A drawing comes over as a picture cut from the original slide. Accent: the colour the
+  titles are set in, else the commonest strong colour; pack: huawei-review for a red brand, else
+  consult; density: packed when the original runs over 120 words a content slide.
+- Repair: the rebuilt deck is checked once; a slide that overflows, runs off the slide or drops
+  under the 14px floor is split into two ("(continued)"), so the rebuild ships with governance as
+  strict as ever.
+- Scores per slide, 0 to 100: layout (where the ink is, on a 48x27 grid with one cell of slack),
+  structure (tables, charts, pictures and text kept), words (the original's words on the rebuild,
+  across its parts), colour (the two pictures' colour histograms); overall is 35/25/25/15.
+- Output: `original/NN.png`, `rebuilt/` (PNG, PPTX), `spec.json`, `report.json`, `report.html` (one
+  self-contained page, original against rebuilt), `deck.json` (the structure, no words).
+
+Measured on five real decks (Dec 2026): a probation review template 79.5, a monthly meeting 76.8,
+a technical review 68.5, a training deck 73.4, a dense sales guide 72.0 overall; slides that still
+fail governance after the repair: 2 of 10 (the template's own "XXX" placeholders), 0 of 35, 1 of 30,
+1 of 11 and 8 of 20.
+
+## Skills: share a deck's structure
+
+"Save as skill" in the compare view (or `learn ... --skill skills/name`) writes a folder with
+`SKILL.md` (how to use it with deck-engine), `patterns.json` (per slide: type, element boxes as
+fractions of the page, type sizes, table and chart shapes, measured ink, margins, bands, palette)
+and `style.json` (pack, accent, palette, fonts, language). A skill carries no words, no numbers and
+no pictures: `learn.check_skill` refuses any text in its JSON that is not a slide type, a pack, a
+colour or a font, and any picture. Settings lists the skills on this computer, downloads one as a
+zip to share, and adds one a colleague shared (checked the same way before it is kept). Every
+rebuilt reference and every saved or added skill joins the house style the deck call reads.
+Skills live in the store (`skills/`), never in the repo.
 
 ## Models
 
@@ -437,3 +484,14 @@ One HTTP request per step (the Anthropic SDK was removed):
 A storyline row from a template carries `ref` (the template slide it came from). Reordering, cutting
 and rewording keep it; a row the user adds gets a section page, or, when its evidence names a table,
 that table laid out with no model.
+
+## HTTP additions (0.7.0)
+
+| Call | What it does |
+|------|--------------|
+| `POST /api/projects/{id}/refs/{rid}/learn` | rebuild and compare a PPTX reference (job: read, render, compare) |
+| `GET /api/projects/{id}/refs/{rid}/learn` | the report: per slide archetype, scores, notes, governance |
+| `GET /api/projects/{id}/refs/{rid}/learn/report.html` | the self-contained side-by-side page |
+| `GET /api/projects/{id}/refs/{rid}/learn/{original,rebuilt}/{n}.png` | one picture |
+| `POST /api/projects/{id}/refs/{rid}/learn/skill {name}` | save the structure as a skill (checked) |
+| `GET /api/skills`, `GET /api/skills/{name}.zip`, `POST /api/skills?filename=x.zip` | list, share, add a shared skill |

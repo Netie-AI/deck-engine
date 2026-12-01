@@ -54,7 +54,7 @@ def add(root: Path, filename: str, blob: bytes) -> dict:
             meta["facts"] = facts_pptx(src)
             meta["pages"] = render_pptx(src, d / "pages", min(MAX_PAGES, len(meta["facts"])))
             if not meta["pages"]:
-                meta["note"] = "structure only: slide pictures need PowerPoint on Windows, or upload the deck as PDF"
+                meta["note"] = "structure only: slide pictures need PowerPoint or LibreOffice, or upload the deck as PDF"
     except RefError:
         raise
     except Exception as e:  # a broken file should not take the project down
@@ -148,9 +148,60 @@ if ($before -eq 0) {{ $ppt.Quit() }}
 
 
 def render_pptx(src: Path, out: Path, limit: int) -> int:
-    """Pictures of the first slides through PowerPoint (Windows only). 0 when it is not available."""
-    if sys.platform != "win32" or os.environ.get("DECK_STUDIO_PPT_RENDER", "1") == "0" or limit <= 0:
+    """Pictures of the first slides: PowerPoint on Windows, else LibreOffice (any OS). 0 when neither is there."""
+    if os.environ.get("DECK_STUDIO_PPT_RENDER", "1") == "0" or limit <= 0:
         return 0
+    n = _powerpoint(src, out, limit) if sys.platform == "win32" else 0
+    return n or render_libreoffice(src, out, limit)
+
+
+SOFFICE = ("soffice", "libreoffice", r"C:\Program Files\LibreOffice\program\soffice.exe",
+           "/Applications/LibreOffice.app/Contents/MacOS/soffice")
+
+
+def soffice() -> str | None:
+    import shutil
+    for c in SOFFICE:
+        p = shutil.which(c) or (c if Path(c).is_file() else None)
+        if p:
+            return p
+    return None
+
+
+def render_libreoffice(src: Path, out: Path, limit: int, width: int = 1280) -> int:
+    """PPTX -> PDF through a headless LibreOffice (its own profile, so a running copy is not disturbed) ->
+    PNG per slide. Fonts the deck names but this computer lacks are substituted, so it is a close picture,
+    not PowerPoint's own."""
+    import tempfile
+    exe = soffice()
+    if not exe or limit <= 0:
+        return 0
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        prof = (t / "profile").resolve().as_uri()
+        try:
+            subprocess.run([exe, f"-env:UserInstallation={prof}", "--headless", "--norestore", "--convert-to", "pdf",
+                            "--outdir", str(t), str(src)], capture_output=True, timeout=300, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return 0
+        pdf = next(t.glob("*.pdf"), None)
+        if not pdf:
+            return 0
+        import pymupdf
+        doc = pymupdf.open(pdf)
+        out.mkdir(parents=True, exist_ok=True)
+        n = 0
+        for i, page in enumerate(doc):
+            if i >= limit:
+                break
+            z = width / (page.rect.width or 1)
+            page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(out / f"{i + 1:02d}.png")
+            n += 1
+        doc.close()
+    return n
+
+
+def _powerpoint(src: Path, out: Path, limit: int) -> int:
     q = lambda p: str(p.resolve()).replace("'", "''")
     script = PS.format(src=q(src), out=q(out), limit=int(limit))
     enc = base64.b64encode(script.encode("utf-16-le")).decode()

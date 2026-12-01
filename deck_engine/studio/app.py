@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, evidence, extract, formats, insight, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
 from . import data as D
 
 VERSION = "0.7.0"
@@ -50,6 +50,7 @@ JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
 
 STAGES = {
+    "learn": [("read", "Read the original"), ("render", "Rebuild it with deck-engine"), ("compare", "Compare slide by slide")],
     "understand": [("data", "Read your files"), ("understand", "Understand the request and the data")],
     "build": [("data", "Read the data"), ("write", "Write the slides"), ("check", "Bind data, check figures and layout"),
               ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
@@ -268,7 +269,7 @@ def _launch(j: dict, fn, *a):
         try:
             j["result"] = fn(stage, *a)
             j["status"] = "done"
-        except (model.ModelError, build.BuildError, D.DataInputError, sources.DataError, engine.SpecError) as e:
+        except (model.ModelError, build.BuildError, D.DataInputError, sources.DataError, engine.SpecError, learn.LearnError) as e:
             msg = "; ".join(e.errors[:6]) if hasattr(e, "errors") else str(e)
             _fail(j, stage, msg)
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
@@ -397,7 +398,10 @@ def _rroot(pid: str) -> Path:
 
 def _refs(pid: str, p: dict | None = None) -> list[dict]:
     p = p or _project(pid)
-    return [m for m in (refs.load(_rroot(pid), rid) for rid in p.get("refs") or []) if m]
+    out = [m for m in (refs.load(_rroot(pid), rid) for rid in p.get("refs") or []) if m]
+    for m in out:   # rebuilt and compared already (learn.run wrote its report)
+        m["learned"] = (_rroot(pid) / m["id"] / "learn" / "report.json").is_file()
+    return out
 
 
 def _nroot(pid: str) -> Path:
@@ -735,6 +739,10 @@ class Design(BaseModel):
 class FromTemplate(BaseModel):
     generate: bool = True
     best_of: int = Field(0, ge=0, le=6)
+
+
+class SkillName(BaseModel):
+    name: str = Field(..., min_length=2, max_length=48)
 
 
 class Edit(BaseModel):
@@ -1205,6 +1213,135 @@ def create_app() -> FastAPI:
         if not f:
             raise HTTPException(404, {"error": "no such page"})
         return FileResponse(f, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    # ------------------------------------------------ learn from a reference deck, share what was learned
+
+    def _ref_dir(pid: str, rid: str) -> Path:
+        p = _project(pid)
+        if rid not in (p.get("refs") or []) or not refs.load(_rroot(pid), rid):
+            raise HTTPException(404, {"error": "no such reference"})
+        return _rroot(pid) / rid
+
+    @app.post("/api/projects/{pid}/refs/{rid}/learn")
+    def learn_ref(pid: str, rid: str):
+        d = _ref_dir(pid, rid)
+        src = next(d.glob("source.*"), None)
+        if not src or src.suffix.lower() != ".pptx":
+            raise HTTPException(422, {"error": "rebuilding reads a PowerPoint file (.pptx); export the reference as .pptx"})
+
+        def work(stage):
+            with RENDER:
+                rep = learn.run(src, d / "learn", base_dir=ASSETS, stage=stage, name=(refs.load(_rroot(pid), rid) or {}).get("name"))
+            if (d / "learn" / "deck.json").is_file():   # every rebuilt sample teaches the house style (structure only)
+                learn.export_skill(d / "learn", d / "learn" / "skill", f"ref-{rid}")
+                library.add_skill(STORE, learn.house_style(d / "learn" / "skill"), f"ref-{rid}", "reference")
+            return {"ref": rid, "overall": rep["overall"], "slides": rep["slides"]}
+        return _launch(_job("learn", pid, "Rebuild and compare"), lambda stage: work(stage))
+
+    @app.get("/api/projects/{pid}/refs/{rid}/learn")
+    def learn_report(pid: str, rid: str):
+        f = _ref_dir(pid, rid) / "learn" / "report.json"
+        if not f.is_file():
+            raise HTTPException(404, {"error": "not rebuilt yet"})
+        rep = _read(f, {})
+        for r in rep.get("rows") or []:
+            r.pop("measured", None)
+        return rep
+
+    @app.get("/api/projects/{pid}/refs/{rid}/learn/report.html")
+    def learn_html(pid: str, rid: str):
+        f = _ref_dir(pid, rid) / "learn" / "report.html"
+        if not f.is_file():
+            raise HTTPException(404, {"error": "not rebuilt yet"})
+        return FileResponse(f, media_type="text/html; charset=utf-8")
+
+    @app.get("/api/projects/{pid}/refs/{rid}/learn/{side}/{n}.png")
+    def learn_png(pid: str, rid: str, side: str, n: int):
+        d = _ref_dir(pid, rid) / "learn"
+        f = d / "original" / f"{n:02d}.png" if side == "original" else d / "rebuilt" / "slides" / f"{n:02d}.png" if side == "rebuilt" else None
+        if not f or not f.is_file():
+            raise HTTPException(404, {"error": "no such picture"})
+        return FileResponse(f, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    SKILLS = STORE / "skills"
+    SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
+
+    @app.post("/api/projects/{pid}/refs/{rid}/learn/skill")
+    def save_skill(pid: str, rid: str, x: SkillName):
+        d = _ref_dir(pid, rid) / "learn"
+        if not (d / "deck.json").is_file():
+            raise HTTPException(404, {"error": "rebuild the reference first"})
+        name = re.sub(r"[^a-z0-9-]+", "-", x.name.lower()).strip("-")[:48]
+        if not SKILL_NAME.match(name):
+            raise HTTPException(422, {"error": "a skill name is letters, digits and dashes"})
+        out = learn.export_skill(d, SKILLS / name, name)
+        problems = learn.check_skill(out)
+        if problems:
+            import shutil
+            shutil.rmtree(out, ignore_errors=True)
+            raise HTTPException(422, {"error": "not safe to share: " + "; ".join(problems)})
+        library.add_skill(STORE, learn.house_style(out), name, "saved")
+        return {"name": name, "files": sorted(p.name for p in out.iterdir())}
+
+    @app.get("/api/skills")
+    def skill_list():
+        out = []
+        for f in sorted(SKILLS.glob("*/style.json")):
+            st = _read(f, {})
+            pat = _read(f.parent / "patterns.json", {})
+            out.append({"name": f.parent.name, "slides": len(pat.get("slides") or []), "pack": st.get("pack"), "accent": st.get("accent"),
+                        "lang": st.get("lang"), "types": sorted({s.get("archetype") for s in pat.get("slides") or []} - {None})})
+        return out
+
+    @app.get("/api/skills/{name}.zip")
+    def skill_zip(name: str):
+        import io as _io
+        import zipfile
+        d = SKILLS / name
+        if not SKILL_NAME.match(name) or not d.is_dir():
+            raise HTTPException(404, {"error": "no such skill"})
+        b = _io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(learn.SKILL_FILES):
+                if (d / f).is_file():
+                    z.write(d / f, f"{name}/{f}")
+        return Response(b.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
+
+    @app.post("/api/skills")
+    async def skill_upload(request: Request, filename: str):
+        """A skill someone shared (the zip "Download skill" makes): checked, then it joins this computer's house style."""
+        import io as _io
+        import shutil
+        import zipfile
+        blob = await request.body()
+        if len(blob) > 5_000_000:
+            raise HTTPException(422, {"error": "a skill zip is under 5 MB"})
+        try:
+            z = zipfile.ZipFile(_io.BytesIO(blob))
+        except zipfile.BadZipFile:
+            raise HTTPException(422, {"error": f"{filename}: not a zip"})
+        files = {}
+        for info in z.infolist()[:20]:
+            base = Path(info.filename).name
+            if base in learn.SKILL_FILES and info.file_size <= 2_000_000:
+                files[base] = z.read(info)
+        name = re.sub(r"[^a-z0-9-]+", "-", Path(filename).stem.lower()).strip("-")[:48] or "shared-skill"
+        if not SKILL_NAME.match(name):
+            name = "shared-skill"
+        tmp = SKILLS / f".in-{secrets.token_hex(4)}"
+        tmp.mkdir(parents=True, exist_ok=True)
+        for k, v in files.items():
+            (tmp / k).write_bytes(v)
+        problems = learn.check_skill(tmp)
+        if problems:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise HTTPException(422, {"error": "refused: " + "; ".join(problems)})
+        dest = SKILLS / name
+        shutil.rmtree(dest, ignore_errors=True)
+        tmp.replace(dest)
+        library.add_skill(STORE, learn.house_style(dest), name, "shared")
+        return {"name": name}
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):

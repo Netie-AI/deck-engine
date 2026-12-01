@@ -330,7 +330,9 @@ function vChat() {
       loose.map((d) => h("span", { class: "chip" }, ic("table"), h("span", {}, d.label))),
       (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      (p.refs || []).map((r) => h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`))),
+      (p.refs || []).map((r) => h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
+        /\.pptx$/i.test(r.name) ? h("button", { class: "swap", title: "Rebuild this deck with deck-engine and compare it slide by slide (no model)", onclick: () => learnRef(r) },
+          "compare") : null)),
       req.format ? h("span", { class: "chip" }, h("span", {}, fmtOf(req.format) ? fmtOf(req.format).label : req.format)) : null,
       req.pack ? h("span", { class: "chip" }, swatch(packOf(req.pack)), h("span", {}, req.pack)) : null)));
   const j = S.job && S.job.project === S.pid ? S.job : null;
@@ -695,6 +697,11 @@ function watch(jid, kind) {
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
     if (j.status === "error") { toast(j.error, true); render(); return; }
+    if (kind === "learn") {
+      render();
+      if (j.result && j.result.ref) openCompare(j.result.ref);
+      return;
+    }
     if (kind === "panel") {
       if (S.deck && j.result && j.result.panel) S.deck.panel = j.result.panel;
       render();
@@ -719,11 +726,13 @@ function progress() {
   const j = S.job || { stages: [] };
   const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const m = S.info.model.available;
-  const titles = { understand: "Reading your request and files", build: "Building your deck", render: "Re-rendering", revise: "Making the change", panel: "The panel is reviewing" };
+  const titles = { understand: "Reading your request and files", build: "Building your deck", render: "Re-rendering", revise: "Making the change", panel: "The panel is reviewing",
+                   learn: "Rebuilding the reference deck" };
   const subs = { understand: m ? "One look at everything, then only the questions that change the deck." : "Reading the data with rules.",
                  build: m ? "Claude writes, the studio binds every figure to your data, lays out, measures and repairs." : "Laying out the data, measuring and rendering.",
                  render: "Same slides, new composition or look.", revise: "Claude rewrites; every figure is checked again.",
-                 panel: m ? "Claude sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules." };
+                 panel: m ? "Claude sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules.",
+                 learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original." };
   return h("div", { class: "prog", id: "prog" },
     h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
       j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
@@ -1026,6 +1035,56 @@ function openReview() {
   document.body.append(scrim, dr);
 }
 
+/* ---------------------------------------------------------------- rebuild and compare a reference deck */
+
+async function learnRef(r) {
+  if (r.learned) { openCompare(r.id); return; }
+  try { const x = await api(`/api/projects/${S.pid}/refs/${r.id}/learn`, { method: "POST" }); watch(x.job, "learn"); }
+  catch (e) { toast(e.message, true); }
+}
+
+function scoreBar(label, v) {
+  const tone = v >= 75 ? "hi" : v < 55 ? "lo" : "";
+  return h("div", {}, h("span", {}, label), h("i", {}, h("u", { style: `width:${v || 0}%`, class: tone })), h("b", {}, v === undefined || v === null ? "-" : String(Math.round(v))));
+}
+
+async function openCompare(rid) {
+  let rep;
+  try { rep = await api(`/api/projects/${S.pid}/refs/${rid}/learn`); } catch (e) { toast(e.message, true); return; }
+  const close = () => { scrim.remove(); dr.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", esc);
+  const scrim = h("div", { class: "scrim", onclick: close });
+  const base = `/api/projects/${S.pid}/refs/${rid}/learn`;
+  const name = h("input", { class: "field", placeholder: "skill name, e.g. dtrb-review", "aria-label": "Skill name",
+    value: rep.source.replace(/\.pptx$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-deck" });
+  const saveSkill = async () => {
+    try { const x = await api(`${base}/skill`, { body: { name: name.value } }); toast(`Saved as the skill "${x.name}". Download it under Settings to share it.`); }
+    catch (e) { toast(e.message, true); }
+  };
+  const by = rep.by || {};
+  const dr = h("aside", { class: "drawer wide", role: "dialog", "aria-label": "Original against rebuilt" },
+    h("div", { class: "dr-h" }, h("h2", {}, "Original against rebuilt"), h("span", { class: "dr-score" }, `${rep.overall ?? "-"}/100`),
+      h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, "aria-label": "Close", onclick: close })),
+    h("div", { class: "dr-b" },
+      h("p", { class: "dr-sum" }, `${rep.source}: ${rep.slides} slides rebuilt by deck-engine with no model, in ${rep.style.pack}`
+        + (rep.style.accent ? ` with the accent ${rep.style.accent}` : "") + `. Governance: ${rep.governance.fails} fail(s).`),
+      h("div", { class: "crit wide" }, scoreBar("Layout", by.layout), scoreBar("Structure", by.structure), scoreBar("Words", by.words), scoreBar("Colour", by.colour)),
+      h("div", { class: "small muted" }, "Layout: where the ink is. Structure: tables, charts, pictures and text kept. Words: the original's words on the rebuilt slide. Colour: the two pictures' colours. Your pictures are carried over; logos are not; drawings come over as a picture of the original."),
+      h("div", { class: "cmp" }, rep.rows.map((r) => h("section", {},
+        h("div", { class: "cmp-h" }, h("b", {}, `${r.n}. ${r.title || "(no title)"}`), h("span", { class: "badge" }, r.archetype),
+          r.governance.fails ? h("span", { class: "badge bad" }, `${r.governance.fails} fail`) : null,
+          h("span", { class: "cmp-s" }, r.scores ? String(Math.round(r.scores.overall)) : "-")),
+        h("div", { class: "cmp-p" }, lazyImg(`${base}/original/${r.n}.png`, `original slide ${r.n}`),
+          lazyImg(`${base}/rebuilt/${(r.rebuilt || [r.n])[0]}.png`, `rebuilt slide ${r.n}`)),
+        (r.notes || []).length ? h("ul", { class: "small muted" }, r.notes.map((x) => h("li", {}, x))) : null))),
+      h("div", { class: "dr-f cmp-f" },
+        h("span", { class: "small muted" }, "Save it as a skill to reuse or share the structure: slide types, boxes, density, palette, fonts. A skill carries no words, numbers or pictures."),
+        h("a", { class: "btn sm", href: `${base}/report.html`, target: "_blank", rel: "noopener" }, ic("file"), "Full report"),
+        h("span", { style: "flex:1" }), name, h("button", { class: "btn accent sm", onclick: saveSkill }, "Save as skill"))));
+  document.body.append(scrim, dr);
+}
+
 function dl(d, name, label) {
   const has = d.files.includes(name);
   return h("a", { class: "btn sm" + (has ? "" : " hide"), href: `/api/decks/${d.id}/file/${name}`, download: "" }, ic("file"), label);
@@ -1092,6 +1151,20 @@ function openSettings() {
       (s.patterns || []).length ? h("div", { class: "small" }, "Your references: ", s.patterns.slice(0, 3).join("; ")) : null,
       s.references || s.changes ? h("button", { class: "btn ghost sm", style: "justify-self:start", onclick: forget }, "Forget it") : null);
   };
+  let skills = null;
+  const loadSkills = () => api("/api/skills").then((r) => { skills = r; paint(); }).catch(() => {});
+  const upSkill = h("input", { type: "file", accept: ".zip", class: "hide", onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { const x = await api(`/api/skills?filename=${encodeURIComponent(f.name)}`, { raw: f }); toast(`Added the skill "${x.name}".`); loadSkills(); }
+    catch (err) { toast(err.message, true); }
+  } });
+  const skillBox = () => h("div", { class: "role" }, h("label", { class: "lab" }, "Skills", h("span", {}, "deck structures to share: no words, numbers or pictures")),
+    skills && skills.length ? h("div", { class: "skills" }, skills.map((k) => h("div", {}, h("b", {}, k.name),
+      h("span", { class: "small muted" }, `${k.slides} slides · ${k.pack}${k.accent ? " · " + k.accent : ""} · ${k.types.join(", ")}`),
+      h("a", { class: "btn ghost sm", href: `/api/skills/${k.name}.zip`, download: "" }, "Download")))) :
+      h("div", { class: "small muted" }, "None yet. Rebuild a reference deck and save it as a skill, or add one someone shared."),
+    h("button", { class: "btn ghost sm", style: "justify-self:start", onclick: () => upSkill.click() }, "Add a shared skill (.zip)"), upSkill);
   const paint = () => fill(pop,
     h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Models"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
     keyBox(),
@@ -1099,8 +1172,9 @@ function openSettings() {
     roleBox("write", "Write", "writes and repairs the slides"),
     S.info.model.roles.review ? roleBox("review", "Review", "the panel that grills the finished deck") : null,
     h("div", { class: "hint", style: "margin:0" }, "Light is fastest and cheapest; Max thinks longest. A good default: Opus at Light to understand, Sonnet at Deep to write, Opus at Deep to review."),
-    libBox());
+    libBox(), skillBox());
   paint();
+  loadSkills();
   document.body.append(scrim, pop);
   api("/api/settings").then((r) => { lib = r; paint(); }).catch(() => {});
 }

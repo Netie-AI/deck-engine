@@ -101,3 +101,12 @@ def text(store: Path) -> str:
 def forget(store: Path) -> None:
     for name in ("references", "changes"):
         _path(store, name).unlink(missing_ok=True)
+
+
+def add_skill(store: Path, profile: dict, name: str, source: str) -> None:
+    """A learned or shared skill (structure only, see learn.house_style) joins the house style."""
+    _append(store, "references", {"when": time.time(), "skill": name[:60], "source": source[:20],
+                                  "files": profile.get("files", 1), "slides": profile.get("slides"), "words": profile.get("words"),
+                                  "charts": list(profile.get("charts") or [])[:6], "tables": profile.get("tables", 0),
+                                  "patterns": [str(x)[:200] for x in profile.get("patterns") or []][:10],
+                                  "slide_types": list(profile.get("slide_types") or [])[:30], "palette": list(profile.get("palette") or [])[:6]})

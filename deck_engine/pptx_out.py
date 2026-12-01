@@ -323,7 +323,8 @@ def add_image(slide, it, page, si, pid, fallbacks):
         return
     png = BR.element_png(page, si, pid)
     add_picture_bytes(slide, png, it)
-    fallbacks.append({"slide": si + 1, "kind": "art" if it["src_kind"] == "art" else "image", "why": "generated artwork (SVG) placed as a picture",
+    fallbacks.append({"slide": si + 1, "kind": "art" if it["src_kind"] == "art" else "image",
+                      "why": "generated artwork (SVG) placed as a picture" if it["src_kind"] == "art" else "picture from the spec placed as a picture",
                       "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
 
 

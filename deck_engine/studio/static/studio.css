@@ -436,3 +436,20 @@ details.raw .body { padding: 12px 16px; overflow: auto; max-height: 360px; }
 .evi-trace { margin-top: 10px; font-size: 12.5px; }
 .evi-trace summary { cursor: pointer; }
 .evi-trace ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+
+/* ---------- rebuild and compare */
+.drawer.wide { width: 1040px; }
+.cmp { display: grid; gap: 14px; }
+.cmp section { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.cmp-h { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.cmp-h b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-s { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cmp-p { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cmp-p img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: var(--sunk); display: block; }
+.cmp ul { margin: 8px 0 0; padding-left: 18px; }
+.skills { display: grid; gap: 6px; }
+.skills > div { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+@media (max-width: 900px) { .cmp-p { grid-template-columns: 1fr; } .drawer.wide { width: 100vw; } }
+.cmp-f { flex-wrap: wrap; } .cmp-f .small { flex: 1 1 100%; } .cmp-f .field { width: 240px; flex: none; height: 32px; }
+@media (max-width: 900px) { .cmp-f .field { flex: 1; width: auto; } }
+.drawer.wide .dr-b { grid-template-columns: minmax(0, 1fr); } .cmp-p > *, .cmp section { min-width: 0; } .cmp-p .ph { aspect-ratio: 16 / 9; }

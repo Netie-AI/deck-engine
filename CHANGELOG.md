@@ -14,6 +14,28 @@ still work: the provider sends them as OpenAI-shaped functions and runs the same
 rounds, with the budget note on the last round (`provider.complete`, tests in
 `tests/test_studio_evidence.py`). The `anthropic` package is no longer a requirement.
 
+### Rebuild a real deck and share it as a skill (cursor/studio-learn-rebase)
+
+Deck Studio 0.7.0 rebased onto main after 0.8.1/0.8.2: learn from a real deck with no model, show
+it next to its rebuild, share the structure as a skill. Original PR: #6 (left open). CLI command
+is `rebuild` because `learn` already measures sample slides into `learned/` on main.
+
+- `studio/learn.py` and `python -m deck_engine rebuild`: reads a PPTX (shapes with group transforms,
+  words, sizes, colours, tables, charts, pictures, lines), classifies each slide, rebuilds it with
+  the engine in the original's arrangement (stack, split, columns, panels; layers diagrams; native
+  tables and charts; the person's own pictures; drawings as a picture of the original), splits a
+  slide that does not fit, and scores each slide against the original (layout, structure, words,
+  colour). One self-contained report puts original and rebuild side by side.
+- Skills: the structure of a rebuilt deck (slide types, boxes, density, palette, fonts) saved,
+  downloaded as a zip, and added from a colleague's zip; `check_skill` refuses any word, number or
+  picture. Rebuilt references and skills feed the house style. Originals stay out of git (law 2:
+  `refs/` is ignored).
+- PPTX pictures through LibreOffice on any system when PowerPoint is not there (`refs.py`).
+- Studio: "compare" on reference chips, a compare drawer (scores, pairs, notes, save as skill),
+  Skills in Settings.
+- Engine: an image block may set `fit: "contain"` (shown whole, not cropped); a data: picture in
+  the PPTX report is labelled as a picture, not as generated artwork.
+
 ## 0.9.0 (2026-12-02)
 
 Deck Studio 0.7.0. Every claim a deck takes from the uploaded files now points at the passage it

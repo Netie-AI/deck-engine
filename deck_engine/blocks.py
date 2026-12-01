@@ -129,7 +129,7 @@ def img_tag(img: dict, w, h, st, ctx, cls="img") -> str:
     if path and not path.startswith(("http", "data:")) and ctx.get("base_dir") and not Path(path).is_absolute():
         path = str(Path(ctx["base_dir"]) / path)
     return (f'<img class="{cls}" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="{1 if gray else 0}" '
-            f'src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover;object-position:{focus};'
+            f'src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:{"contain" if img.get("fit") == "contain" else "cover"};object-position:{focus};'
             f'{"filter:grayscale(1);" if gray else ""}" alt="{esc(img.get("alt", ""))}">')
 
 

@@ -9,6 +9,9 @@
     python -m deck_engine studio  [--port 8795] [--open]                Deck Studio, the local app (studio/app.py)
     python -m deck_engine learn   <pptx|pdf|html|folder|png> [--name N]  measure sample slides into learned/<name>/
     python -m deck_engine compare <ref dir|png> <render dir|png> [--out page.html] [--pairs 47:01,48:02]
+    python -m deck_engine rebuild deck.pptx -o out/learn/x [--pack P] [--limit 40] [--skill skills/name]
+                                  rebuild an original deck with the engine, compare slide by slide
+                                  (report.html), optionally export the structure as a shareable skill
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -91,6 +94,12 @@ def main(argv=None):
     cp.add_argument("--name", help="folder name under learned/ for compare.json (default: the original's name)")
     cp.add_argument("--pairs", help="original:generated page keys, e.g. 47:01,48:02 (file stems or 1-based indexes)")
     cp.add_argument("--out-root", default="learned")
+    rb = sub.add_parser("rebuild", help="rebuild an original deck and compare (studio/learn.py)")
+    rb.add_argument("deck")
+    rb.add_argument("-o", "--out", default=None)
+    rb.add_argument("--pack", default=None)
+    rb.add_argument("--limit", type=int, default=40)
+    rb.add_argument("--skill", default=None, help="export the structure (no words, no numbers) as a skill folder")
     for x in (r, c, v, d, s):
         x.add_argument("--dms", help="DMS base URL, e.g. http://127.0.0.1:8091 (default DECK_ENGINE_DMS_URL)")
     a = ap.parse_args(argv)
@@ -148,6 +157,24 @@ def main(argv=None):
         from .studio import app as studio
         print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set OPENVAULT_KEY'})")
         studio.serve(port=a.port, open_browser=a.open)
+        return 0
+    if a.cmd == "rebuild":
+        from .studio import learn
+        src = Path(a.deck)
+        out = Path(a.out or Path("out") / "learn" / src.stem[:40])
+        try:
+            rep = learn.run(src, out, pack=a.pack, limit=a.limit)
+        except learn.LearnError as e:
+            print(e, file=sys.stderr)
+            return 2
+        print(f"{rep['source']}: {rep['slides']} slides, overall {rep['overall']} (layout {rep['by']['layout']}, structure "
+              f"{rep['by']['structure']}, words {rep['by']['words']}, colour {rep['by']['colour']}); governance "
+              f"{rep['governance']['fails']} fail(s); report {out / 'report.html'}")
+        if a.skill:
+            sk = learn.export_skill(out, Path(a.skill), Path(a.skill).name)
+            problems = learn.check_skill(sk, out)
+            print(f"skill {sk}" + ("" if not problems else "  NOT SAFE TO SHARE: " + "; ".join(problems)))
+            return 3 if problems else 0
         return 0
     if a.cmd == "serve":
         import os

@@ -1,0 +1,1182 @@
+"""Learn from an original deck with no model: what each slide is, rebuilt in our pipeline, and how close.
+
+    python -m deck_engine rebuild original.pptx -o out/learn/name [--pack huawei-review] [--skill skills/name]
+
+For every slide of a PPTX the reader takes the shapes with their boxes on our 1920x1080 frame (group
+transforms applied), the words with their sizes, tables cell by cell, charts (kind, categories, values),
+pictures and fills. Each slide gets an archetype (cover, section, agenda, table, chart, cards, text,
+picture, closing) and a spec slide built from its own content: tables and charts stay native, text
+becomes bullets or cards, pictures (logos, photos, screenshots) are not copied. The engine renders the
+rebuilt deck, and each slide is compared with the picture of the original (PowerPoint or LibreOffice):
+
+    layout     where the ink is, on a 48 x 27 grid, with one cell of slack
+    structure  tables, charts, text boxes and pictures, original against rebuilt
+    words      how many of the original's words are on the rebuilt slide
+    colour     the colour histograms of the two pictures
+
+Everything stays on this computer. What can be shared (`export_skill`) is the structure: archetypes,
+element boxes, measured anatomy, palette, fonts and type sizes. Never the words, never the numbers.
+"""
+from __future__ import annotations
+
+import base64
+import colorsys
+import html as H
+import io
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+from .. import engine
+
+W, HGT = 1920, 1080
+GRID = (48, 27)
+CJK = re.compile(r"[㐀-鿿]")
+WORD = re.compile(r"[㐀-鿿]|[A-Za-z][A-Za-z0-9\-']+|\d[\d,.]*%?")
+CLOSING = re.compile(r"^\s*(thank\s*you|thanks|q\s*&\s*a|questions\??|谢谢|感谢|致谢|结束)\s*[.!！。]*\s*$", re.I)
+AGENDA = re.compile(r"agenda|contents|outline|目录|议程|提纲", re.I)
+CHARTS = {"COLUMN_STACKED": "stacked", "BAR_STACKED": "stacked", "COLUMN": "column", "BAR": "hbar", "LINE": "line",
+          "PIE": "donut", "DOUGHNUT": "donut", "AREA": "area", "XY_SCATTER": "scatter", "BUBBLE": "bubble"}
+MAX_ROWS, MAX_COLS, MAX_TEXT_BLOCKS = 12, 8, 6
+MAX_EXHIBITS, MAX_ITEMS, MAX_ITEM_CHARS, MAX_LAYERS, MAX_CHIPS, MAX_CHIP_CHARS = 3, 8, 160, 6, 5, 28
+EMU_PER_IN = 914400
+
+
+class LearnError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- read the PPTX
+
+def read_pptx(src: Path) -> dict:
+    from pptx import Presentation
+    prs = Presentation(str(src))
+    sw, sh = int(prs.slide_width or 12192000), int(prs.slide_height or 6858000)
+    px_per_pt = (W / (sw / EMU_PER_IN)) / 72
+    slides = []
+    for i, slide in enumerate(prs.slides):
+        els = []
+        tf = (W / sw, 0.0, HGT / sh, 0.0)
+        _walk(slide.shapes, tf, els, px_per_pt)
+        title = _title(slide, els) or _layout_title(slide, sh)
+        words = sum(len(WORD.findall(e.get("text", ""))) for e in els)
+        backdrop = 0.0   # a picture in the slide's layout or master (a photo cover, a banded background)
+        for src_shapes in (getattr(slide.slide_layout, "shapes", []), getattr(getattr(slide.slide_layout, "slide_master", None), "shapes", [])):
+            for shp in src_shapes or []:
+                if shp.shape_type == 13 and None not in (shp.width, shp.height):
+                    backdrop = max(backdrop, (shp.width * shp.height) / (sw * sh))
+        slides.append({"n": i + 1, "title": title, "elements": els, "words": words, "backdrop": round(backdrop, 3),
+                       "layout_name": slide.slide_layout.name[:60] if slide.slide_layout is not None else ""})
+    text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
+    lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
+    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh]}
+
+
+def _box(shape, tf) -> list[float] | None:
+    try:
+        x, y, w, h = shape.left, shape.top, shape.width, shape.height
+    except Exception:  # noqa: BLE001  (an odd shape without a frame)
+        return None
+    if None in (x, y, w, h):
+        return None
+    ax, bx, ay, by = tf
+    return [round(ax * x + bx, 1), round(ay * y + by, 1), round(ax * w, 1), round(ay * h, 1)]
+
+
+def _group_tf(shape, tf):
+    """Child coordinates of a group map to the slide through the group's chOff/chExt."""
+    from pptx.oxml.ns import qn
+    ax, bx, ay, by = tf
+    try:
+        xfrm = shape._element.grpSpPr.find(qn("a:xfrm"))
+        off, ext = xfrm.find(qn("a:off")), xfrm.find(qn("a:ext"))
+        choff, chext = xfrm.find(qn("a:chOff")), xfrm.find(qn("a:chExt"))
+        ox, oy, ex, ey = int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
+        cx, cy, cex, cey = int(choff.get("x")), int(choff.get("y")), int(chext.get("cx")) or 1, int(chext.get("cy")) or 1
+    except Exception:  # noqa: BLE001
+        return tf
+    sx, sy = ex / cex, ey / cey
+    return (ax * sx, ax * (ox - cx * sx) + bx, ay * sy, ay * (oy - cy * sy) + by)
+
+
+def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0) -> None:
+    for sh in shapes:
+        st = sh.shape_type
+        if st == 9 or str(getattr(sh._element, "tag", "")).endswith("}cxnSp"):   # a line or a connector
+            out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0})
+            continue
+        if st == 6 and hasattr(sh, "shapes"):  # group
+            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1)
+            continue
+        box = _box(sh, tf)
+        if not box or box[2] <= 1 or box[3] <= 1:
+            continue
+        el = {"box": box, "group": depth > 0}
+        if getattr(sh, "has_table", False) and sh.has_table:
+            rows = []
+            for r in sh.table.rows:
+                rows.append([("" if c.is_spanned else (c.text or "").strip()) for c in r.cells])
+            el.update(kind="table", rows=rows, text=" ".join(x for r in rows for x in r))
+        elif getattr(sh, "has_chart", False) and sh.has_chart:
+            el.update(kind="chart", chart=_chart(sh.chart), text="")
+        elif st == 13 or (getattr(sh, "is_placeholder", False) and hasattr(sh, "image")):
+            el.update(kind="picture", text="")
+            try:
+                el["blob"], el["ext"] = sh.image.blob, sh.image.ext
+            except Exception:  # noqa: BLE001  (a linked or empty picture)
+                pass
+        elif getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip():
+            paras = []
+            for p in sh.text_frame.paragraphs:
+                size = next((r.font.size for r in p.runs if r.font.size), None) or p.font.size
+                bold = any(r.font.bold for r in p.runs) or bool(p.font.bold)
+                color = next((c for c in (_rgb(r) for r in p.runs) if c), None)
+                for t in re.split(r"[\v\n]+", p.text or ""):   # a soft line break starts a line of its own
+                    t = t.strip()
+                    if t:
+                        paras.append({"text": t, "level": p.level, "px": round(size.pt * px_per_pt, 1) if size else None, "bold": bold,
+                                      "color": color})
+            if not paras:
+                continue
+            el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
+                      placeholder=_ph(sh), fill=_fill(sh))
+        else:
+            fill = _fill(sh)
+            if not fill:
+                continue
+            el.update(kind="shape", fill=fill, text="")
+        out.append(el)
+
+
+def _rgb(run) -> str | None:
+    try:
+        if run.font.color is not None and run.font.color.type is not None and run.font.color.rgb is not None:
+            return "#" + str(run.font.color.rgb)
+    except Exception:  # noqa: BLE001  (a theme colour)
+        return None
+    return None
+
+
+def title_colour(deck: dict) -> str | None:
+    """The colour the deck's titles are set in, when it is a saturated one (a brand red, a corporate blue)."""
+    seen: Counter = Counter()
+    for s in deck["slides"]:
+        for e in s["elements"]:
+            if e["kind"] == "text" and s["title"] and _plain(e["text"]) == _plain(s["title"]):
+                for p in e["paras"]:
+                    if p.get("color"):
+                        seen[p["color"].upper()] += 1
+    for c, _ in seen.most_common(3):
+        r, g, b = (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        if colorsys.rgb_to_hsv(r, g, b)[1] > 0.55:
+            return c
+    return None
+
+
+def _ph(sh) -> str | None:
+    try:
+        if sh.is_placeholder:
+            return str(sh.placeholder_format.type).split(".")[-1].split(" ")[0].lower()
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _fill(sh) -> str | None:
+    try:
+        if sh.fill.type == 1:  # solid
+            return "#" + str(sh.fill.fore_color.rgb)
+    except Exception:  # noqa: BLE001  (theme colours have no rgb here)
+        return None
+    return None
+
+
+def _chart(ch) -> dict:
+    kind = str(ch.chart_type).split(".")[-1].split(" ")[0]
+    k = next((v for key, v in CHARTS.items() if kind.startswith(key)), "column")
+    try:
+        plot = ch.plots[0]
+        cats = [str(c) for c in plot.categories]
+        series = [{"name": str(s.name or f"Series {i + 1}"), "values": [float(v) if v is not None else 0.0 for v in s.values]}
+                  for i, s in enumerate(plot.series)]
+    except Exception:  # noqa: BLE001
+        cats, series = [], []
+    return {"kind": k, "categories": cats, "series": series}
+
+
+def _title(slide, els: list[dict]) -> str:
+    try:
+        t = slide.shapes.title
+        if t is not None and t.has_text_frame and t.text_frame.text.strip():
+            return re.sub(r"\s+", " ", t.text_frame.text).strip()
+    except Exception:  # noqa: BLE001
+        pass
+    tops = [e for e in els if e["kind"] == "text" and e["box"][1] < HGT * 0.22 and len(e["text"]) <= 140]
+    if not tops:   # a centred cover or divider title: the largest short text, when it is set in title-sized type
+        tops = [e for e in els if e["kind"] == "text" and len(e["text"]) <= 140 and max((p["px"] or 0) for p in e["paras"]) >= 40]
+    if not tops:
+        return ""
+    best = max(tops, key=lambda e: (max((p["px"] or 0) for p in e["paras"]), -e["box"][1]))
+    return re.sub(r"\s+", " ", best["text"]).strip()
+
+
+def _layout_title(slide, sh_emu: int) -> str:
+    """A title the layout carries as a plain text box ("目录" on a contents layout)."""
+    try:
+        for shp in slide.slide_layout.shapes:
+            if shp.is_placeholder or not getattr(shp, "has_text_frame", False) or not shp.has_text_frame:
+                continue
+            t = shp.text_frame.text.strip()
+            if t and len(t) <= 40 and shp.top is not None and shp.top < sh_emu * 0.25:
+                return re.sub(r"\s+", " ", t)
+    except Exception:  # noqa: BLE001
+        return ""
+    return ""
+
+
+def _fonts(prs) -> list[str]:
+    names = Counter()
+    for slide in prs.slides:
+        for sh in slide.shapes:
+            if getattr(sh, "has_text_frame", False) and sh.has_text_frame:
+                for p in sh.text_frame.paragraphs:
+                    for r in p.runs:
+                        if r.font.name:
+                            names[r.font.name] += 1
+    return [n for n, _ in names.most_common(4)]
+
+
+# ---------------------------------------------------------------- measure a picture
+
+def measure(png: Path | bytes) -> dict:
+    """Background, ink share, where the ink is (grid), palette and accent, margins and bands of one slide picture."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(png) if isinstance(png, bytes) else png).convert("RGB")
+    small = im.resize((192, 108), Image.BILINEAR)
+    px = list(small.get_flattened_data() if hasattr(small, 'get_flattened_data') else small.getdata())
+    w, h = small.size
+    border = [px[i] for i in range(w)] + [px[(h - 1) * w + i] for i in range(w)] + [px[r * w] for r in range(h)] + [px[r * w + w - 1] for r in range(h)]
+    bg = Counter(_q(c, 16) for c in border).most_common(1)[0][0]
+    ink = [sum(abs(a - b) for a, b in zip(c, bg)) > 60 for c in px]
+    gx, gy = GRID
+    cw, ch = w / gx, h / gy
+    grid = []
+    for j in range(gy):
+        row = []
+        for i in range(gx):
+            cells = [ink[y * w + x] for y in range(int(j * ch), int((j + 1) * ch)) for x in range(int(i * cw), int((i + 1) * cw))]
+            row.append(sum(cells) / max(len(cells), 1) > 0.06)
+        grid.append(row)
+    cols = [any(ink[y * w + x] for y in range(h)) for x in range(w)]
+    rows = [any(ink[y * w + x] for x in range(w)) for y in range(h)]
+    left = next((x for x, v in enumerate(cols) if v), 0) / w
+    right = 1 - (max((x for x, v in enumerate(cols) if v), default=w - 1) + 1) / w
+    top = next((y for y, v in enumerate(rows) if v), 0) / h
+    bottom = 1 - (max((y for y, v in enumerate(rows) if v), default=h - 1) + 1) / h
+    bands, inband, gap = 0, False, 0
+    for v in rows:
+        if v and not inband:
+            bands += 1 if gap >= 2 or bands == 0 else 0
+            inband = True
+            gap = 0
+        elif not v:
+            inband = False
+            gap += 1
+    pal: Counter = Counter()
+    sums: dict = {}
+    for c, k in zip(px, ink):
+        if k:
+            q = _q(c, 32)
+            pal[q] += 1
+            a = sums.setdefault(q, [0, 0, 0])
+            a[0] += c[0]
+            a[1] += c[1]
+            a[2] += c[2]
+    mean = {q: tuple(round(v / pal[q]) for v in sums[q]) for q in pal}
+    total = max(sum(pal.values()), 1)
+    palette = [(_hex(mean[c]), round(n / len(px), 4)) for c, n in pal.most_common(8)]
+    accent = _accent(im)
+    return {"bg": _hex(bg), "ink": round(sum(ink) / len(ink), 4), "grid": grid, "palette": palette, "accent": accent,
+            "margins": [round(left, 3), round(right, 3), round(top, 3), round(bottom, 3)], "bands": bands,
+            "hist": _hist(small)}
+
+
+def _accent(im) -> str | None:
+    """The brand colour: the commonest strongly saturated colour on a sharp copy (small red text blurs to pink when
+    the picture is shrunk, so the shrunk copy is not used here)."""
+    from PIL import Image
+    big = im.resize((480, round(im.height * 480 / im.width)), Image.NEAREST)
+    bins: Counter = Counter()
+    sums: dict = {}
+    for c in (big.get_flattened_data() if hasattr(big, 'get_flattened_data') else big.getdata()):
+        hh, ss, vv = colorsys.rgb_to_hsv(*(x / 255 for x in c))
+        if ss > 0.55 and vv > 0.35:
+            q = _q(c, 32)
+            bins[q] += 1
+            a = sums.setdefault(q, [0, 0, 0])
+            for k in range(3):
+                a[k] += c[k]
+    n = sum(bins.values())
+    if not bins or n < big.width * big.height * 0.002:
+        return None
+    q, cnt = bins.most_common(1)[0]
+    return _hex(tuple(round(v / cnt) for v in sums[q]))
+
+
+def _q(c, step):
+    return tuple(min(255, (v // step) * step + step // 2) for v in c)
+
+
+def _hex(c) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*c)
+
+
+def _hist(im) -> list[float]:
+    """An 8 x 8 x 8 colour histogram, normalised."""
+    counts = Counter((r // 32, g // 32, b // 32) for r, g, b in (im.get_flattened_data() if hasattr(im, 'get_flattened_data') else im.getdata()))
+    n = sum(counts.values())
+    return [counts.get((r, g, b), 0) / n for r in range(8) for g in range(8) for b in range(8)]
+
+
+# ---------------------------------------------------------------- what kind of slide
+
+def archetype(slide: dict, i: int, n: int) -> str:
+    els = [e for e in slide["elements"] if not chrome(e)]
+    kinds = Counter(e["kind"] for e in els)
+    body = [e for e in els if e["kind"] == "text" and _plain(e["text"]) != _plain(slide["title"])]
+    body_words = sum(len(WORD.findall(e["text"])) for e in body)
+    pic_area = sum(e["box"][2] * e["box"][3] for e in els if e["kind"] == "picture") / (W * HGT)
+    title = slide["title"]
+    if i == n - 1 and (CLOSING.match(title or "") or (body_words <= 6 and any(CLOSING.match(e["text"]) for e in els if e["kind"] == "text"))):
+        return "closing"
+    if i == 0 and not kinds["table"] and not kinds["chart"] and body_words <= 60:
+        return "cover"
+    if kinds["line"] >= 6 and not kinds["table"] and not kinds["chart"]:
+        return "drawing"    # a topology or flow drawn with lines: its labels mean nothing without the drawing
+    if kinds["chart"]:
+        return "chart"
+    if kinds["table"]:
+        return "table"
+    if (AGENDA.search(title or "") and len(body) >= 1) or len(_numbered(body)) >= 3:
+        return "agenda"
+    if pic_area > 0.3 and body_words < 60:
+        return "picture"
+    if body_words <= 12:
+        head = next((e for e in els if e["kind"] == "text" and _plain(e["text"]) == _plain(title)), None)
+        if head is not None and head["box"][1] < HGT * 0.2 and max((p["px"] or 0) for p in head["paras"]) < 60:
+            return "text"     # a content page that is still mostly empty, not a divider
+        return "section"
+    cards = _cards(body)
+    if len(cards) >= 3:
+        return "cards"
+    return "text"
+
+
+def _plain(s: str) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+FOOTER = re.compile(r"^\s*(page\s*\d+|security\s*level\s*:?.*|.*(proprietary|confidential|restricted\s*distribution|内部公开|秘密|机密).*)\s*$", re.I)
+PAGE_NO = re.compile(r"^\s*\d{1,3}\s*$")
+
+
+def chrome(e: dict) -> bool:
+    """Page numbers, security labels and classification lines: the page's chrome, not its content."""
+    if e["kind"] != "text":
+        return False
+    x, y, w, h = e["box"]
+    small = all((p["px"] or 0) <= 30 for p in e["paras"])
+    return (y > HGT * 0.88 and small and len(e["text"]) <= 80) or bool(FOOTER.match(e["text"]) and small) \
+        or bool(PAGE_NO.match(e["text"]) and y > HGT * 0.85)
+
+
+def _numbered(body: list[dict]) -> list[tuple[dict, dict]]:
+    """(numeral box, the text beside it) for rows like "01 | Project overview"."""
+    nums = [e for e in body if NUMERAL.match(e["text"])]
+    out = []
+    for n in nums:
+        cy = n["box"][1] + n["box"][3] / 2
+        beside = [e for e in body if e is not n and not NUMERAL.match(e["text"]) and e["box"][0] >= n["box"][0] + n["box"][2] * 0.5
+                  and e["box"][1] <= cy <= e["box"][1] + e["box"][3]]
+        if beside:
+            out.append((n, min(beside, key=lambda e: e["box"][0])))
+    return out
+
+
+NUMERAL = re.compile(r"^\s*([一二三四五六七八九十]+|\d{1,2})\s*[、.)）]?\s*$")
+
+
+def _cards(body: list[dict]) -> list[dict]:
+    """Text boxes of a similar size side by side: a row of cards."""
+    if len(body) < 3:
+        return []
+    rows: dict[int, list[dict]] = {}
+    for e in body:
+        rows.setdefault(round(e["box"][1] / 60), []).append(e)
+    best = max(rows.values(), key=len)
+    if len(best) < 3:
+        return []
+    ws = [e["box"][2] for e in best]
+    return best if max(ws) <= 1.8 * min(ws) else []
+
+
+# ---------------------------------------------------------------- rebuild in our schema
+
+def _num(s: str):
+    t = str(s).strip().replace(",", "").rstrip("%")
+    try:
+        return float(t) if "." in t else int(t)
+    except ValueError:
+        return None
+
+
+def table_block(rows: list[list[str]]) -> dict | None:
+    if not rows or not any(c.strip() for r in rows for c in r):
+        return None
+    title = ""
+    filled = [c for c in rows[0] if c.strip()]
+    if len(rows) >= 3 and len(filled) == 1 and len(rows[0]) > 1:    # a merged title row over the table
+        title, rows = filled[0].strip(), rows[1:]
+    while rows and not any(c.strip() for c in rows[-1]) and any(any(c.strip() for c in r) for r in rows[1:-1]):
+        rows = rows[:-1]                                            # trailing blank rows after real ones
+    if len(rows) < 2:
+        return None
+    width = max(len(r) for r in rows)
+    keep = [j for j in range(width) if any(j < len(r) and r[j].strip() for r in rows)][:MAX_COLS]
+    head, body = rows[0], rows[1:MAX_ROWS + 1]
+    form = sum(1 for c in head if ":" in c or "：" in c or len(c) > 40) >= max(1, len([c for c in head if c.strip()]) // 2)
+    if form:                                                         # label: value cells, no header row
+        head, body = [""] * width, rows[:MAX_ROWS]
+    cols = []
+    for k, j in enumerate(keep):
+        vals = [r[j] for r in body if j < len(r) and r[j].strip()]
+        numeric = bool(vals) and all(_num(v) is not None for v in vals)
+        col = {"key": f"c{k}", "label": (head[j] if j < len(head) else "").strip()[:60]}
+        if numeric:
+            col.update(format="num", decimals=max((len(str(v).split(".")[1]) if "." in str(v) else 0) for v in vals) if vals else 0)
+        lens = [len(v) for v in vals] or [1]
+        col["width"] = round(min(3.0, max(0.8, (sum(lens) / len(lens)) / 12)), 2)
+        cols.append(col)
+    out_rows = []
+    for r in body:
+        row = {}
+        for k, j in enumerate(keep):
+            v = r[j].strip() if j < len(r) else ""
+            row[f"c{k}"] = _num(v) if cols[k].get("format") == "num" and v else re.sub(r"\s+", " ", v)[:160]
+        out_rows.append(row)
+    b = {"type": "table", "columns": cols, "rows": out_rows}
+    if title:
+        b["title"] = title[:80]
+    return b
+
+
+def chart_block(c: dict) -> dict | None:
+    cats, series = c.get("categories") or [], c.get("series") or []
+    if not cats or not series:
+        return None
+    kind = c["kind"] if c["kind"] in ("column", "hbar", "line", "area", "donut", "stacked") else "column"
+    b = {"type": "chart", "chart": kind, "categories": cats[:15]}
+    if len(series) == 1:
+        b["values"] = series[0]["values"][:15]
+    else:
+        b["series"] = [{"name": s["name"], "values": s["values"][:15]} for s in series[:4]]
+        b["legend"] = True
+    if kind == "donut" and len(series) > 1:
+        b["chart"] = "column"
+    return b
+
+
+def _clip(t: str, n: int) -> str:
+    t = re.sub(r"\s+", " ", t).strip()
+    return t if len(t) <= n else t[:n - 3].rstrip() + "..."
+
+
+def text_block(e: dict) -> dict:
+    paras = [p for p in e["paras"]]
+    head = paras[0] if len(paras) >= 2 and paras[0]["bold"] and len(paras[0]["text"]) <= 40 else None
+    items = [_clip(p["text"], MAX_ITEM_CHARS) for p in paras if p is not head][:MAX_ITEMS]
+    b = {"type": "bullets", "items": [{"text": t} for t in items]}
+    if head:
+        b["title"] = head["text"]
+    return b
+
+
+MIN_PICTURE = 0.06    # pictures smaller than this share of the page (logos, icons) are not carried over
+
+
+def _data_uri(blob: bytes, max_w: int = 1600) -> str | None:
+    from PIL import Image
+    try:
+        im = Image.open(io.BytesIO(blob))
+        im.load()
+    except Exception:  # noqa: BLE001  (EMF, WMF and other formats a browser cannot show)
+        return None
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA")
+    if im.width > max_w:
+        im = im.resize((max_w, round(im.height * max_w / im.width)), Image.LANCZOS)
+    b = io.BytesIO()
+    if im.mode == "RGBA":
+        im.save(b, "PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
+    im.save(b, "JPEG", quality=85)
+    return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+def picture_block(src: str, alt: str) -> dict:
+    """The person's own picture, shown whole; licence "own": it came from their deck and stays on their computer."""
+    return {"type": "image", "src": src, "licence": "own", "fit": "contain", "alt": alt}
+
+
+def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
+    """One spec slide from one original slide, and what was not carried over. `crop(box)` returns a data: URI of
+    that part of the original's picture (used for drawings the engine cannot rebuild)."""
+    notes = []
+    els = [e for e in slide["elements"] if not chrome(e)]
+    title = slide["title"] or ""
+    body = [e for e in els if e["kind"] == "text" and _plain(e["text"]) != _plain(title)]
+    body.sort(key=lambda e: (round(e["box"][1] / 80), e["box"][0]))
+    pics = [e for e in els if e["kind"] == "picture"]
+    big = sorted((e for e in pics if e["box"][2] * e["box"][3] / (W * HGT) >= MIN_PICTURE and e.get("blob")),
+                 key=lambda e: -e["box"][2] * e["box"][3])[:2]
+    if len(pics) > len(big):
+        notes.append(f"{len(pics) - len(big)} small picture(s) not copied (logos and icons)")
+    if arche == "cover":
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:200]
+        return {"layout": "cover", "title": title or sub[:80] or "Cover", "subtitle": sub if title else ""}, notes
+    if arche == "closing":
+        return {"layout": "closing", "title": title or "Thank you"}, notes
+    if arche == "section":
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:160]
+        return {"layout": "section", "title": title or sub or "Section", "subtitle": sub if title else ""}, notes
+    if arche == "drawing":
+        parts = [e for e in els if e["kind"] in ("text", "shape", "line", "picture") and not (e["kind"] == "text" and _plain(e["text"]) == _plain(title))]
+        src = crop(_union([e["box"] for e in parts])) if crop and parts else None
+        if src:
+            notes.append("a drawing (lines and connectors): carried over as a picture of the original; its labels are not editable")
+            return {"layout": "auto", "title": title or "(diagram)", "blocks": [picture_block(src, "drawing from the original")]}, notes
+        legend = [e for e in body if len(e["text"]) > 30][:3]
+        blocks = [text_block(e) for e in legend] or [{"type": "text", "text": [title or "Diagram"]}]
+        notes.append("a drawing (lines and connectors) in the original: not rebuilt; its longer notes are kept")
+        return {"layout": "auto", "title": title or "(diagram)", "blocks": blocks}, notes
+    if arche == "agenda" and len(_numbered(body)) >= 3:
+        rows = sorted(_numbered(body), key=lambda t: t[0]["box"][1])
+        items = [{"title": t["text"].replace("\n", " ")} for _, t in rows][:8]
+        sl = {"layout": "agenda", "title": title or ("目录" if CJK.search(" ".join(i["title"] for i in items)) else "Contents"), "items": items}
+        fills = [t.get("fill") for _, t in rows]
+        odd = [i for i, f in enumerate(fills) if f and fills.count(f) == 1]
+        if len(odd) == 1:
+            sl["current"] = odd[0]   # the section this divider opens
+        return sl, notes
+    if arche == "agenda":
+        low = [e for e in body if e["box"][1] > HGT * 0.72]
+        lines = [p["text"] for e in body if e not in low for p in e["paras"] if not NUMERAL.match(p["text"])]
+        if len(lines) == 1:   # "Contents" over one centred line: the divider of that part
+            return {"layout": "section", "kicker": title, "title": lines[0]}, notes
+        items: list[dict] = []
+        for t in lines:
+            latin = not CJK.search(t)
+            if items and latin and CJK.search(items[-1]["title"]) and "text" not in items[-1]:
+                items[-1]["text"] = t        # the English line under its Chinese heading
+            else:
+                items.append({"title": t})
+        sl = {"layout": "agenda", "title": title, "items": items[:8]}
+        if low:
+            sl["subtitle"] = " ".join(p["text"] for e in low for p in e["paras"])[:160]
+        return sl, notes
+    units: list[tuple[list[float], dict]] = []
+    exhibits = sorted((e for e in els if e["kind"] in ("table", "chart")),
+                      key=lambda e: -(sum(len(r) for r in e["rows"]) if e["kind"] == "table" else len(e["chart"]["categories"]) + 1))
+    if len(exhibits) > MAX_EXHIBITS:
+        notes.append(f"{len(exhibits)} tables and charts on one slide: the {MAX_EXHIBITS} largest kept")
+        exhibits = exhibits[:MAX_EXHIBITS]
+    for e in exhibits:
+        b = table_block(e["rows"]) if e["kind"] == "table" else chart_block(e["chart"])
+        if b:
+            units.append((e["box"], b))
+            if e["kind"] == "table" and len(e["rows"]) - 1 > MAX_ROWS:
+                notes.append(f"table cut to {MAX_ROWS} of {len(e['rows']) - 1} rows")
+    diagram, used = layers(body)
+    if diagram:
+        units.append(diagram)
+        body = [e for e in body if id(e) not in used]
+    texts = body[:MAX_TEXT_BLOCKS]
+    if len(body) > MAX_TEXT_BLOCKS:   # many small boxes: their words go into one list
+        rest = body[MAX_TEXT_BLOCKS - 1:]
+        texts = body[:MAX_TEXT_BLOCKS - 1] + [{"kind": "text", "paras": [p for e in rest for p in e["paras"]][:10], "box": _union([e["box"] for e in rest])}]
+        notes.append(f"{len(body)} text boxes merged into {MAX_TEXT_BLOCKS}")
+    for e in texts:
+        units.append((e["box"], text_block(e)))
+    for e in big:
+        src = _data_uri(e["blob"])
+        if src:
+            units.append((e["box"], picture_block(src, "picture from the original")))
+            notes.append("a picture from the original is carried over (yours, kept on this computer)")
+    if not units:
+        return {"layout": "auto", "title": title or "(picture slide)", "blocks": [{"type": "text", "text": [title or "(picture slide)"]}]}, \
+            notes + ["no text, table or chart on this slide: rebuilt as a title only"]
+    units.sort(key=lambda u: (round(u[0][1] / 40), u[0][0]))
+    units = merge_texts(units)
+    lay, blocks = arrange(units)
+    if arche == "cards" and lay == "auto" and 3 <= len(blocks) <= 4 and all(b["type"] == "bullets" for b in blocks):
+        lay = "columns"
+    return {"layout": lay, "title": title or "(untitled)", "blocks": blocks}, notes
+
+
+MAX_UNITS = 5
+
+
+def merge_texts(units: list[tuple[list[float], dict]]) -> list[tuple[list[float], dict]]:
+    """Short text boxes one under another in the same column become one list; past MAX_UNITS blocks the
+    smallest lists join their neighbour. Every block costs a frame and a gap, which a dense original never paid."""
+    def items_of(b):
+        return ([{"text": b["title"]}] if b.get("title") else []) + list(b.get("items") or [])
+
+    def join(a, b):
+        (ba, xa), (bb, xb) = a, b
+        out = {"type": "bullets", "items": (items_of(xa) + items_of(xb))[:MAX_ITEMS + 2]}
+        return (_union([ba, bb]), out)
+    merged: list[tuple[list[float], dict]] = []
+    for u in units:
+        if merged and u[1]["type"] == "bullets" and merged[-1][1]["type"] == "bullets":
+            (pb, prev), (b, cur) = merged[-1], u
+            same_col = _overlap(pb[0], pb[0] + pb[2], b[0], b[0] + b[2]) >= 0.4
+            if same_col and (len(items_of(cur)) <= 2 or len(items_of(prev)) <= 2) and len(items_of(prev)) + len(items_of(cur)) <= 12:
+                merged[-1] = join(merged[-1], u)
+                continue
+        merged.append(u)
+    while len(merged) > MAX_UNITS:
+        idx = [i for i, u in enumerate(merged) if u[1]["type"] == "bullets"]
+        if len(idx) < 2:
+            break
+        k = min(idx[1:], key=lambda i: len(items_of(merged[i][1])))
+        j = max(i for i in idx if i < k)
+        merged[j] = join(merged[j], merged[k])
+        del merged[k]
+    return merged
+
+
+def _union(boxes: list[list[float]]) -> list[float]:
+    x0 = min(b[0] for b in boxes)
+    y0 = min(b[1] for b in boxes)
+    x1 = max(b[0] + b[2] for b in boxes)
+    y1 = max(b[1] + b[3] for b in boxes)
+    return [x0, y0, x1 - x0, y1 - y0]
+
+
+def layers(body: list[dict]) -> tuple[tuple[list[float], dict] | None, set]:
+    """Rows of short labelled boxes (an architecture stack, a component map) become a layers diagram:
+    each row's leftmost box is its label when it stands apart, the rest are its items."""
+    short = [e for e in body if len(e["text"]) <= 40 and "\n" not in e["text"].strip()]
+    if len(short) < 5:
+        return None, set()
+    rows: list[list[dict]] = []
+    for e in sorted(short, key=lambda e: e["box"][1] + e["box"][3] / 2):
+        cy = e["box"][1] + e["box"][3] / 2
+        if rows and abs(cy - (rows[-1][0]["box"][1] + rows[-1][0]["box"][3] / 2)) <= 36:
+            rows[-1].append(e)
+        else:
+            rows.append([e])
+    rows = [sorted(r, key=lambda e: e["box"][0]) for r in rows]
+    multi = [r for r in rows if len(r) >= 2]
+    if len(rows) < 2 or len(multi) < max(2, len(rows) * 0.6):
+        return None, set()
+    lefts = [r[0]["box"][0] for r in multi]
+    label_col = max(lefts) - min(lefts) < 80 and all(r[1]["box"][0] - (r[0]["box"][0] + r[0]["box"][2]) > 10 for r in multi)
+    out = []
+    rows = rows[:MAX_LAYERS]
+    for r in rows:
+        chips = r[1:] if label_col and len(r) >= 2 else r
+        out.append({"label": _clip(r[0]["text"], MAX_CHIP_CHARS) if label_col and len(r) >= 2 else "",
+                    "items": [_clip(e["text"], MAX_CHIP_CHARS) for e in chips][:MAX_CHIPS]})
+    used = {id(e) for r in rows for e in r}
+    return (_union([e["box"] for r in rows for e in r]), {"type": "diagram", "diagram": "layers", "layers": out}), used
+
+
+def _overlap(a0, a1, b0, b1) -> float:
+    return max(0.0, min(a1, b1) - max(a0, b0)) / max(min(a1 - a0, b1 - b0), 1)
+
+
+def arrange(units: list[tuple[list[float], dict]]) -> tuple[str, list[dict]]:
+    """The layout that keeps the original's arrangement: one above another (stack), side by side (split or
+    columns, widths kept), or side-by-side columns of stacks (panels). Blocks keep the page's reading order."""
+    blocks = [b for _, b in units]
+    if len(units) == 1:
+        return "auto", blocks
+    xs = [(b[0], b[0] + b[2]) for b, _ in units]
+    ys = [(b[1], b[1] + b[3]) for b, _ in units]
+    n = len(units)
+    vert = all(_overlap(*xs[i], *xs[j]) >= 0.4 for i in range(n) for j in range(i + 1, n))
+    horiz = all(_overlap(*ys[i], *ys[j]) >= 0.4 and _overlap(*xs[i], *xs[j]) < 0.2 for i in range(n) for j in range(i + 1, n))
+    if vert:   # the order is the original's; heights are the engine's (its type is larger than a 9 pt original)
+        return "stack", blocks
+    if horiz:
+        order = sorted(units, key=lambda u: u[0][0])
+        for (b, blk) in order:
+            blk["weight"] = round(max(b[2], 120) / W * 10, 2)
+        out = [blk for _, blk in order]
+        return ("split" if n == 2 else "columns" if n <= 4 else "grid"), out
+    parent = list(range(n))   # columns: units that overlap in x share a column
+
+    def find(k):
+        while parent[k] != k:
+            k = parent[k]
+        return k
+    for i in range(n):
+        for j in range(i + 1, n):
+            if _overlap(*xs[i], *xs[j]) >= 0.4:
+                parent[find(i)] = find(j)
+    cols: dict[int, list[int]] = {}
+    for k in range(n):
+        cols.setdefault(find(k), []).append(k)
+    if len(cols) < 2 or len(cols) > 3:
+        return "auto", blocks
+    ordered = sorted(cols.values(), key=lambda ks: min(xs[k][0] for k in ks))
+    out = []
+    for c, ks in enumerate(ordered):
+        width = max(xs[k][1] for k in ks) - min(xs[k][0] for k in ks)
+        for m, k in enumerate(sorted(ks, key=lambda k: ys[k][0])):
+            blk = units[k][1]
+            blk["col"] = c
+            if m == 0:
+                blk["col_weight"] = round(max(width, 120) / W * 10, 2)
+            out.append(blk)
+    return "panels", out
+
+
+SPLIT_RULES = {"overflow", "out_of_bounds", "offslide", "min_font"}
+
+
+def _halves(sl: dict) -> list[dict] | None:
+    blocks = [{k: v for k, v in b.items() if k not in ("col", "col_weight", "weight")} for b in sl.get("blocks") or []]
+    if len(blocks) >= 2:
+        h = (len(blocks) + 1) // 2
+        parts = [blocks[:h], blocks[h:]]
+    elif blocks and blocks[0]["type"] == "table" and len(blocks[0].get("rows") or []) > 4:
+        t, rows = blocks[0], blocks[0]["rows"]
+        h = (len(rows) + 1) // 2
+        parts = [[{**t, "rows": rows[:h]}], [{**t, "rows": rows[h:]}]]
+    elif blocks and blocks[0]["type"] == "bullets" and len(blocks[0].get("items") or []) > 3:
+        b, items = blocks[0], blocks[0]["items"]
+        h = (len(items) + 1) // 2
+        parts = [[{**b, "items": items[:h]}], [{"type": "bullets", "items": items[h:]}]]
+    else:
+        return None
+    t = sl.get("title") or ""
+    return [{**sl, "layout": "auto", "blocks": parts[0]},
+            {**sl, "layout": "auto", "title": t + (" (续)" if CJK.search(t) else " (continued)"), "blocks": parts[1]}]
+
+
+def split_overflows(spec: dict, report: dict, info: list[dict]) -> tuple[dict, list[list[int]]]:
+    """Slides the checker found too full (overflow, off the slide, under the 14px floor) are split in two.
+    Returns the new spec and, per original slide, the rebuilt slide indexes that carry it."""
+    bad = {s["i"] for s in report.get("slides") or [] if any(x["severity"] == "fail" and x["rule"] in SPLIT_RULES for x in s.get("issues") or [])}
+    slides, where = [], []
+    for i, sl in enumerate(spec["slides"]):
+        parts = _halves(sl) if i in bad and sl.get("blocks") else None
+        start = len(slides)
+        slides.extend(parts or [sl])
+        where.append(list(range(start, len(slides))))
+    return {**spec, "slides": slides}, where
+
+
+def pick_pack(lang: str, accent: str | None) -> str:
+    if accent:
+        r, g, b = (int(accent[i:i + 2], 16) for i in (1, 3, 5))
+        hh, _, ss = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        if ss > 0.4 and (hh < 0.04 or hh > 0.94):
+            return "huawei-review"
+    return "consult"
+
+
+def rebuild(deck: dict, measures: list[dict] | None = None, pack: str | None = None, crops=None) -> tuple[dict, list[dict]]:
+    n = len(deck["slides"])
+    accents = Counter(m["accent"] for m in measures or [] if m.get("accent"))
+    accent = title_colour(deck) or (accents.most_common(1)[0][0] if accents else None)
+    slides, info = [], []
+    for i, s in enumerate(deck["slides"]):
+        a = archetype(s, i, n)
+        sl, notes = rebuild_slide(s, a, (lambda box, i=i: crops(i, box)) if crops else None)
+        slides.append(sl)
+        info.append({"n": s["n"], "archetype": a, "notes": notes})
+    content = sorted(s["words"] for s, inf in zip(deck["slides"], info) if inf["archetype"] not in ("cover", "section", "closing", "agenda"))
+    wordy = bool(content) and content[len(content) // 2] > 120      # a dense original: tighter gaps, same type floor
+    style = {"pack": pack or pick_pack(deck["lang"], accent), "density": "packed" if wordy else "dense"}
+    if accent:
+        style["accent"] = accent
+    first = next((s["title"] for s in deck["slides"] if s["title"]), "")
+    meta = {"title": first[:120], "lang": deck["lang"]}
+    if info and info[0]["archetype"] == "cover":
+        cover = deck["slides"][0]
+        pics = sum(e["box"][2] * e["box"][3] for e in cover["elements"] if e["kind"] == "picture") / (W * HGT)
+        if max(pics, cover.get("backdrop") or 0) > 0.3:
+            meta["cover_photo"] = True    # the pack's own photo stands in for the original's: its picture is not copied
+    spec = {"kind": "deck", "meta": meta, "style": style, "slides": slides}
+    return spec, info
+
+
+# ---------------------------------------------------------------- compare
+
+def similarity(orig: dict, gen: dict, slide: dict, spec_slide: dict) -> dict:
+    """Scores 0 to 100 for one slide: layout, structure, words, colour, and the weighted overall."""
+    a, b = orig["grid"], gen["grid"]
+    layout = _soft_iou(a, b)
+    structure = _structure_score(slide, spec_slide)
+    ow = Counter(w.lower() for e in slide["elements"] for w in WORD.findall(e.get("text", "")))
+    gw = Counter(w.lower() for w in WORD.findall(_spec_text(spec_slide)))
+    words = sum(min(c, gw[w]) for w, c in ow.items()) / sum(ow.values()) if ow else 1.0
+    colour = sum(min(x, y) for x, y in zip(orig["hist"], gen["hist"]))
+    overall = 0.35 * layout + 0.25 * structure + 0.25 * words + 0.15 * colour
+    return {k: round(v * 100, 1) for k, v in (("layout", layout), ("structure", structure), ("words", words),
+                                               ("colour", colour), ("overall", overall))}
+
+
+def _structure_score(slide: dict, spec_slide: dict) -> float:
+    """Same kinds of content: as many tables and charts, the pictures (never copied, so they count against),
+    text where the original has text. Text boxes are not counted one by one: grouping twelve small boxes into
+    one diagram keeps the slide's structure."""
+    els = [e for e in slide["elements"] if not chrome(e)]
+    ok = Counter(e["kind"] for e in els)
+    blocks = spec_slide.get("blocks") or []
+    gk = Counter(b["type"] for b in blocks)
+    parts = []
+    for k in ("table", "chart"):
+        if ok[k] or gk[k]:
+            parts.append(min(ok[k], gk[k]) / max(ok[k], gk[k]))
+    big = sum(1 for e in els if e["kind"] == "picture" and e["box"][2] * e["box"][3] / (W * HGT) >= MIN_PICTURE)
+    if big or gk["image"]:
+        parts.append(min(big, gk["image"]) / max(big, gk["image"]) if max(big, gk["image"]) else 1.0)
+    has_text = bool(ok["text"])
+    gen_text = bool(gk["bullets"] or gk["text"] or gk["diagram"] or gk["callout"]) or spec_slide.get("layout") in ("cover", "section", "closing", "agenda")
+    parts.append(1.0 if has_text == gen_text else 0.0)
+    return sum(parts) / len(parts)
+
+
+def _soft_iou(a, b) -> float:
+    def dil(g):
+        h, w = len(g), len(g[0])
+        return [[any(g[y][x] for y in range(max(0, j - 1), min(h, j + 2)) for x in range(max(0, i - 1), min(w, i + 2)))
+                 for i in range(w)] for j in range(h)]
+    da, db = dil(a), dil(b)
+    na = sum(map(sum, a))
+    nb = sum(map(sum, b))
+    if not na and not nb:
+        return 1.0
+    hit = sum(a[j][i] and db[j][i] for j in range(len(a)) for i in range(len(a[0]))) + \
+        sum(b[j][i] and da[j][i] for j in range(len(b)) for i in range(len(b[0])))
+    return hit / (na + nb)
+
+
+def _spec_text(obj) -> str:
+    if isinstance(obj, dict):
+        return " ".join(_spec_text(v) for k, v in obj.items() if k not in ("layout", "type", "chart", "format", "key", "width", "decimals"))
+    if isinstance(obj, list):
+        return " ".join(_spec_text(v) for v in obj)
+    return str(obj) if isinstance(obj, (str, int, float)) and not isinstance(obj, bool) else ""
+
+
+# ---------------------------------------------------------------- the whole run
+
+def originals(src: Path, out: Path, limit: int) -> int:
+    from . import refs
+    if src.suffix.lower() == ".pdf":
+        import pymupdf
+        doc = pymupdf.open(src)
+        out.mkdir(parents=True, exist_ok=True)
+        n = 0
+        for i, page in enumerate(doc):
+            if i >= limit:
+                break
+            z = 1280 / (page.rect.width or 1)
+            page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(out / f"{i + 1:02d}.png")
+            n += 1
+        return n
+    return refs.render_pptx(src, out, limit)
+
+
+def run(src: Path, out: Path, pack: str | None = None, limit: int = 40, base_dir=None, stage=None, name: str | None = None) -> dict:
+    """Read, rebuild, render, compare. Writes out/{original,rebuilt}/NN.png, spec.json, report.json, report.html,
+    and deck.json (the structure, no words). `stage(key, state, detail)` reports progress: read, render, compare."""
+    stage = stage or (lambda *a, **k: None)
+    src, out = Path(src), Path(out)
+    if src.suffix.lower() != ".pptx":
+        raise LearnError(f"{src.name}: learning reads PPTX structure; export the deck as .pptx")
+    stage("read", "running", "shapes, words, tables and charts of every slide")
+    deck = read_pptx(src)
+    deck["slides"] = deck["slides"][:limit]
+    n_orig = originals(src, out / "original", len(deck["slides"]))
+    stage("read", "done", f"{len(deck['slides'])} slides, {n_orig} pictures of the original"
+          + ("" if n_orig else ": no PowerPoint or LibreOffice here, so layout and colour are not scored"))
+    stage("render", "running", "rebuilding with deck-engine, splitting slides that do not fit")
+    orig_m = [measure(out / "original" / f"{i + 1:02d}.png") if (out / "original" / f"{i + 1:02d}.png").is_file() else None
+              for i in range(len(deck["slides"]))]
+    def crop(i, box):
+        p = out / "original" / f"{i + 1:02d}.png"
+        if not p.is_file():
+            return None
+        from PIL import Image
+        im = Image.open(p).convert("RGB")
+        k = im.width / W
+        pad = 12
+        x0, y0 = max(0, int((box[0] - pad) * k)), max(0, int((box[1] - pad) * k))
+        x1, y1 = min(im.width, int((box[0] + box[2] + pad) * k)), min(im.height, int((box[1] + box[3] + pad) * k))
+        if x1 - x0 < 40 or y1 - y0 < 40:
+            return None
+        b = io.BytesIO()
+        im.crop((x0, y0, x1, y1)).save(b, "PNG", optimize=True)
+        return _data_uri(b.getvalue())
+    spec, info = rebuild(deck, [m for m in orig_m if m], pack, crop)
+    first = engine.render(spec, formats=("html",), base_dir=base_dir)["report"]
+    spec, where = split_overflows(spec, first, info)
+    res = engine.render(spec, formats=("png", "pptx"), out_dir=out / "rebuilt", base_dir=base_dir)
+    rep = res["report"]
+    stage("render", "done", f"{len(spec['slides'])} rebuilt slides, {rep.get('fails', 0)} governance fail(s)")
+    stage("compare", "running")
+    gov = {s["i"]: s for s in rep.get("slides") or []}
+    rows = []
+    for i, (s, inf) in enumerate(zip(deck["slides"], info)):
+        k = where[i][0]
+        sl = spec["slides"][k]
+        if len(where[i]) > 1:
+            inf["notes"].append(f"too dense for one rebuilt slide at the 14px floor: split into {len(where[i])}")
+        g = out / "rebuilt" / "slides" / f"{k + 1:02d}.png"
+        issues = [x for k2 in where[i] for x in gov.get(k2, {}).get("issues") or []]
+        row = {**inf, "title": s["title"][:120], "words": s["words"], "rebuilt": [k2 + 1 for k2 in where[i]],
+               "elements": dict(Counter(e["kind"] for e in s["elements"] if e["kind"] != "line")),
+               "governance": {"score": gov.get(k, {}).get("score"), "fails": sum(1 for x in issues if x["severity"] == "fail"),
+                              "issues": [f"{x['rule']}: {x['msg']}" for x in issues][:6]}}
+        if orig_m[i] and g.is_file():
+            gm = measure(g)
+            whole = {**sl, "blocks": [b for k2 in where[i] for b in spec["slides"][k2].get("blocks") or []]} if len(where[i]) > 1 else sl
+            row["scores"] = similarity(orig_m[i], gm, s, whole)   # picture: the first part; words and structure: all parts
+            row["measured"] = {"original": _public_measure(orig_m[i]), "rebuilt": _public_measure(gm)}
+        rows.append(row)
+    scored = [r["scores"]["overall"] for r in rows if r.get("scores")]
+    report = {"source": name or src.name, "slides": len(rows), "pictures": n_orig, "lang": deck["lang"], "fonts": deck["fonts"],
+              "style": spec["style"], "overall": round(sum(scored) / len(scored), 1) if scored else None,
+              "by": {k: round(sum(r["scores"][k] for r in rows if r.get("scores")) / max(len(scored), 1), 1)
+                     for k in ("layout", "structure", "words", "colour")},
+              "governance": {"score": rep.get("score"), "fails": rep.get("fails"), "warns": rep.get("warns")},
+              "archetypes": dict(Counter(r["archetype"] for r in rows)), "rows": rows}
+    (out / "spec.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "deck.json").write_text(json.dumps(_structure(deck, orig_m, info), ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "report.html").write_text(report_html(report, out), encoding="utf-8")
+    stage("compare", "done", f"overall similarity {report['overall']}")
+    return report
+
+
+def _public_measure(m: dict) -> dict:
+    return {k: m[k] for k in ("bg", "ink", "accent", "margins", "bands")} | {"palette": [c for c, _ in m["palette"][:5]]}
+
+
+# ---------------------------------------------------------------- the report a person reads
+
+def _thumb(p: Path, w: int = 560) -> str:
+    from PIL import Image
+    if not p.is_file():
+        return ""
+    im = Image.open(p).convert("RGB")
+    im = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=78)
+    return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+def report_html(rep: dict, out: Path) -> str:
+    """One self-contained page: original next to rebuilt, scores and what was not carried over."""
+    def bar(v):
+        v = v or 0
+        tone = "#15803D" if v >= 75 else ("#B45309" if v >= 55 else "#B91C1C")
+        return f'<span class="b"><span style="width:{v:.0f}%;background:{tone}"></span></span><b>{v:.0f}</b>'
+    rows = []
+    for r in rep["rows"]:
+        n = r["n"]
+        sc = r.get("scores") or {}
+        notes = "".join(f"<li>{H.escape(x)}</li>" for x in r["notes"] + r["governance"]["issues"][:3])
+        rows.append(f"""<section><h2>{n}. {H.escape(r['title'] or '(no title)')} <small>{r['archetype']}</small></h2>
+<div class="pair"><figure><img src="{_thumb(out / 'original' / f'{n:02d}.png')}" alt="original {n}"><figcaption>Original</figcaption></figure>
+<figure>{''.join(f'<img src="{_thumb(out / "rebuilt" / "slides" / f"{k:02d}.png")}" alt="rebuilt {k}">' for k in r.get("rebuilt") or [n])}<figcaption>Rebuilt by deck-engine{" (" + str(len(r.get("rebuilt") or [])) + " slides)" if len(r.get("rebuilt") or []) > 1 else ""}</figcaption></figure>
+<div class="sc"><div>Overall {bar(sc.get('overall'))}</div><div>Layout {bar(sc.get('layout'))}</div><div>Structure {bar(sc.get('structure'))}</div>
+<div>Words {bar(sc.get('words'))}</div><div>Colour {bar(sc.get('colour'))}</div>
+<div class="g">Governance: score {r['governance']['score']}, {r['governance']['fails']} fail(s)</div><ul>{notes}</ul></div></div></section>""")
+    by = rep["by"]
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn and compare: {H.escape(rep['source'])}</title><style>
+:root{{--bg:#F6F7F9;--panel:#fff;--ink:#111827;--muted:#6B7280;--line:#E3E6EA}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0B0D10;--panel:#13161B;--ink:#F3F4F6;--muted:#8B93A0;--line:#262B33}}}}
+body{{margin:0;background:var(--bg);color:var(--ink);font:14px/22px system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}}
+main{{max-width:1280px;margin:0 auto;padding:24px 16px}}h1{{font-size:20px;margin:0 0 4px}}.lead{{color:var(--muted);margin:0 0 16px}}
+.kpi{{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}}.kpi div{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}}
+.kpi b{{display:block;font-size:20px}}section{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:0 0 14px}}
+h2{{font-size:15px;margin:0 0 10px}}h2 small{{color:var(--muted);font-weight:500;margin-left:6px}}
+.pair{{display:grid;grid-template-columns:1fr 1fr 240px;gap:12px;align-items:start}}figure{{margin:0}}img{{width:100%;border:1px solid var(--line);border-radius:4px;display:block}}
+figcaption{{color:var(--muted);font-size:12px}}.sc div{{display:grid;grid-template-columns:72px 1fr 32px;gap:6px;align-items:center;font-size:12px}}
+.b{{height:6px;background:var(--line);border-radius:3px;overflow:hidden}}.b span{{display:block;height:100%}}.g{{display:block!important;margin-top:6px;color:var(--muted)}}
+ul{{margin:6px 0 0;padding-left:16px;font-size:12px;color:var(--muted)}}
+@media (max-width:900px){{.pair{{grid-template-columns:1fr}}}}</style></head><body><main>
+<h1>Original against rebuilt: {H.escape(rep['source'])}</h1>
+<p class="lead">Rebuilt with deck-engine only (no model). Pictures, logos and screenshots are not copied; tables and charts are native. Private: this page shows the original slides; do not publish it.</p>
+<div class="kpi"><div><b>{rep['overall']}</b>overall similarity</div><div><b>{by['layout']}</b>layout</div><div><b>{by['structure']}</b>structure</div>
+<div><b>{by['words']}</b>words</div><div><b>{by['colour']}</b>colour</div><div><b>{rep['governance']['fails']}</b>governance fails</div>
+<div><b>{rep['slides']}</b>slides, pack {H.escape(rep['style']['pack'])}</div></div>
+{''.join(rows)}</main></body></html>"""
+
+
+# ---------------------------------------------------------------- what can be shared: the structure
+
+def _structure(deck: dict, measures: list[dict | None], info: list[dict]) -> dict:
+    """The deck with no words and no numbers: per slide, the archetype, element kinds and boxes, type sizes,
+    table and chart shapes, measured anatomy. This is what a skill carries."""
+    slides = []
+    for s, m, inf in zip(deck["slides"], measures, info):
+        els = []
+        for e in s["elements"]:
+            if e["kind"] == "line":
+                continue
+            x = {"kind": e["kind"], "box": [round(v / d, 3) for v, d in zip(e["box"], (W, HGT, W, HGT))]}
+            if e["kind"] == "text":
+                x["px"] = [p["px"] for p in e["paras"]][:6]
+                x["lines"] = len(e["paras"])
+                x["chars"] = len(e["text"])
+            if e["kind"] == "table":
+                x["shape"] = [len(e["rows"]), max((len(r) for r in e["rows"]), default=0)]
+            if e["kind"] == "chart":
+                x["chart"] = e["chart"]["kind"]
+                x["shape"] = [len(e["chart"]["series"]), len(e["chart"]["categories"])]
+            if e.get("fill"):
+                x["fill"] = e["fill"]
+            els.append(x)
+        slides.append({"n": s["n"], "archetype": inf["archetype"], "words": s["words"], "elements": els,
+                       "measured": _public_measure(m) if m else None})
+    return {"lang": deck["lang"], "fonts": deck["fonts"], "slides": slides}
+
+
+SKILL_MD = """---
+name: {name}
+description: Slide patterns learned from {slides} slides of one reference deck ({lang}). Use with deck-engine to build decks that look and flow like it: same slide types, element placement, density, palette and type sizes. Carries no words and no numbers from the original.
+---
+
+# {title}
+
+Learned by `deck_engine rebuild` from one reference deck, with no model. This skill holds the structure
+only: what kind of slide comes where, where the elements sit (boxes as fractions of the page), how dense
+the pages are, the palette and the fonts. It holds none of the original's words or numbers.
+
+## How to use it with deck-engine
+
+1. Style: `{{"pack": "{pack}", "accent": "{accent}", "density": "dense"}}`. Fonts in the original: {fonts}.
+2. Flow: the original runs {flow}.
+3. Per slide type, build the matching layout (see `patterns.json` for every slide's elements):
+{types}
+4. Density: about {words} words a slide; ink covers {ink}% of the page; {bands} horizontal bands.
+5. Write your own claims and bind your own data; render and check with deck-engine (`/check`) as usual.
+
+## Files
+
+- `patterns.json`: per slide, the archetype, element kinds with boxes, type sizes, table and chart shapes,
+  measured anatomy (ink, margins, bands, palette).
+- `style.json`: pack, accent, palette, fonts, language.
+"""
+
+LAYOUT_OF = {"drawing": "diagram (process, cycle or layers) or your own CC0 picture", "cover": "cover", "section": "section", "agenda": "agenda", "closing": "closing", "table": "table (or auto with a table and notes)",
+             "chart": "chart_drivers or exhibits", "cards": "columns (3 to 4 bullets blocks)", "text": "auto with bullets",
+             "picture": "spotlight (your own CC0 picture) or statement"}
+
+
+def export_skill(learn_dir: Path, out: Path, name: str) -> Path:
+    """A shareable skill folder from a learn run: SKILL.md, patterns.json, style.json. No words, no numbers."""
+    learn_dir, out = Path(learn_dir), Path(out)
+    rep = json.loads((learn_dir / "report.json").read_text(encoding="utf-8"))
+    deck = json.loads((learn_dir / "deck.json").read_text(encoding="utf-8"))
+    name = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")[:48] or "learned-deck"
+    out.mkdir(parents=True, exist_ok=True)
+    ms = [s["measured"] for s in deck["slides"] if s.get("measured")]
+    pal = Counter(c for m in ms for c in m["palette"][:3])
+    style = {"pack": rep["style"]["pack"], "accent": rep["style"].get("accent"), "density": "dense", "lang": deck["lang"],
+             "fonts": deck["fonts"], "palette": [c for c, _ in pal.most_common(6)]}
+    (out / "patterns.json").write_text(json.dumps({"slides": deck["slides"]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1), encoding="utf-8")
+    kinds = Counter(s["archetype"] for s in deck["slides"])
+    flow = ", ".join(s["archetype"] for s in deck["slides"][:14]) + (" ..." if len(deck["slides"]) > 14 else "")
+    words = [s["words"] for s in deck["slides"] if s["archetype"] not in ("cover", "section", "closing")]
+    types = "\n".join(f"   - {k} ({v} slide(s)): {LAYOUT_OF.get(k, 'auto')}" for k, v in kinds.most_common())
+    (out / "SKILL.md").write_text(SKILL_MD.format(
+        name=name, title=name.replace("-", " ").capitalize(), slides=len(deck["slides"]), lang=deck["lang"], pack=style["pack"],
+        accent=style["accent"] or "pack default", fonts=", ".join(deck["fonts"]) or "not stated", flow=flow, types=types,
+        words=round(sum(words) / len(words)) if words else 0,
+        ink=round(100 * sum(m["ink"] for m in ms) / len(ms)) if ms else 0,
+        bands=round(sum(m["bands"] for m in ms) / len(ms)) if ms else 0), encoding="utf-8")
+    return out
+
+
+SKILL_FILES = {"SKILL.md", "patterns.json", "style.json"}
+SKILL_STR_KEYS = {"kind", "archetype", "chart", "pack", "density", "lang", "accent", "fill", "bg"}
+SKILL_LIST_KEYS = {"fonts", "palette"}
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def check_skill(skill: Path, learn_dir: Path | None = None) -> list[str]:
+    """Problems that would make a skill unsafe to share. A skill may hold geometry, counts, colours, fonts and
+    slide-type names and nothing else: any other text in its JSON is refused, and so is a picture."""
+    skill = Path(skill)
+    problems = []
+    names = {p.name for p in skill.iterdir()} if skill.is_dir() else set()
+    if names - SKILL_FILES:
+        problems.append(f"files a skill does not carry: {sorted(names - SKILL_FILES)}")
+    for f in ("SKILL.md", "patterns.json", "style.json"):
+        if f not in names:
+            problems.append(f"missing {f}")
+    for f in ("patterns.json", "style.json"):
+        if f not in names:
+            continue
+        raw = (skill / f).read_text(encoding="utf-8")
+        if "data:image" in raw or "base64" in raw:
+            problems.append(f"{f}: a picture is in the skill")
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            problems.append(f"{f}: not JSON")
+            continue
+        bad: list[str] = []
+
+        def walk(o, key=""):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    walk(v, k)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v, key)
+            elif isinstance(o, str):
+                ok = (key in SKILL_STR_KEYS and len(o) <= 40) or (key in SKILL_LIST_KEYS and len(o) <= 60) or (key == "accent" and HEX.match(o))
+                if not ok:
+                    bad.append(f"{key}={o[:30]!r}")
+        walk(obj)
+        if bad:
+            problems.append(f"{f}: text a skill must not carry: {bad[:5]}")
+    if "SKILL.md" in names and len((skill / "SKILL.md").read_text(encoding="utf-8")) > 8000:
+        problems.append("SKILL.md is longer than a generated one")
+    return problems
+
+
+def house_style(skill: Path) -> dict:
+    """The library profile of a shared skill: what the deck call reads as house style."""
+    skill = Path(skill)
+    pat = json.loads((skill / "patterns.json").read_text(encoding="utf-8"))
+    style = json.loads((skill / "style.json").read_text(encoding="utf-8"))
+    slides = pat.get("slides") or []
+    words = [s["words"] for s in slides if s.get("archetype") not in ("cover", "section", "closing")]
+    tables = [e["shape"] for s in slides for e in s["elements"] if e["kind"] == "table"]
+    patterns = []
+    if tables:
+        patterns.append(f"tables are the main exhibit ({len(tables)} in {len(slides)} slides, about {round(sum(t[0] for t in tables) / len(tables))} rows)")
+    cards = sum(1 for s in slides if s["archetype"] == "cards")
+    if cards:
+        patterns.append(f"rows of 3 to 4 cards on {cards} slide(s)")
+    return {"files": 1, "slides": len(slides), "words": round(sum(words) / len(words)) if words else None,
+            "charts": sorted({e.get("chart") for s in slides for e in s["elements"] if e["kind"] == "chart"}),
+            "tables": len(tables), "patterns": patterns, "slide_types": [s["archetype"] for s in slides][:30],
+            "palette": style.get("palette") or []}
+
+
