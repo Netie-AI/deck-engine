@@ -6,3 +6,11 @@ out/
 *.egg-info/
 .env
 .env.*
+
+# Large Probation files (>50MB)
+assets/Probation/题库/950产品与训推_离线题库_V6.html
+assets/Probation/Assistance Storage Product Hardening/OceanProtect E1000 1.6.0 产品文档.zip
+assets/Probation/Learning Materials/英文课件/产品知识/1-en-Ascend AI Overview Presentation.pptx
+assets/Probation/Learning Materials/英文课件/产品知识/6-EN_CANN Technical Architecture and Ascend C Operator Development.pptx
+assets/Probation/题库/Atlas 950 SuperPoD 超节点 开局指导书 03.pdf
+assets/Probation/Learning Materials/英文课件/产品知识/01 Introduction to Atlas Products_en.pptx
