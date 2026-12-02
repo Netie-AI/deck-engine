@@ -157,10 +157,15 @@ def info(settings: dict | None = None) -> dict:
 
 
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
-        progress=None, schema: dict | None = None) -> tuple[str, dict]:
-    """One streamed request. `user` is text or a list of content blocks (text and images).
-    Returns (text, usage). `progress(chars)` is called as text arrives. With `schema`, the reply is
-    constrained to that JSON schema."""
+        progress=None, schema: dict | None = None, tools: list[dict] | None = None, run_tool=None, on_tool=None,
+        max_turns: int = 6) -> tuple[str, dict]:
+    """One streamed request, or with `tools` an agentic loop. `user` is text or a list of content blocks
+    (text and images). Returns (text, usage). `progress(chars)` is called as text arrives. With `schema`,
+    the reply is constrained to that JSON schema.
+
+    With `tools` and `run_tool(name, input) -> (text, is_error)`, the model may fetch what it needs in batches
+    (several tool calls per turn, up to `max_turns` turns) before it answers; `on_tool(name, input)` reports
+    each call as it starts. The first user turn is cached, so each round re-reads it from the cache."""
     if not available():
         raise ModelError("no model key: set ANTHROPIC_API_KEY in the environment that starts the studio")
     import anthropic
@@ -171,10 +176,18 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
     if schema:
         cfg["format"] = {"type": "json_schema", "schema": schema}
     content = user if isinstance(user, list) else [{"type": "text", "text": user}]
+    messages: list[dict] = [{"role": "user", "content": content}]
     args = dict(model=model, max_tokens=max_tokens, output_config=cfg,
                 # the skill pack is ~9k tokens and the same on every call: cache it
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": content}])
+                messages=messages)
+    if tools and run_tool:
+        # a custom gateway may reject the field; the real API streams tool input as it is written
+        eager = not os.environ.get("ANTHROPIC_BASE_URL")
+        args["tools"] = [{**t, "eager_input_streaming": True} if eager else dict(t) for t in tools]
+        last = dict(content[-1])
+        last["cache_control"] = {"type": "ephemeral"}
+        messages[0] = {"role": "user", "content": content[:-1] + [last]}
 
     def run(stream_cm):
         with stream_cm as stream:
@@ -186,17 +199,55 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
                         progress(n)
             return stream.get_final_message()
 
-    try:
-        if model.startswith(NO_FALLBACK):
-            msg = run(client.messages.stream(**args))
-        else:
+    fallback = [not model.startswith(NO_FALLBACK)]
+
+    def call():
+        if fallback[0]:
             try:
-                msg = run(client.beta.messages.stream(**args, betas=[FALLBACK_BETA], fallbacks="default"))
+                return run(client.beta.messages.stream(**args, betas=[FALLBACK_BETA], fallbacks="default"))
             except anthropic.BadRequestError as e:
                 # an account, model or proxy without the fallback beta: the same request without it
                 if not re.search(r"fallback|beta", _short(e), re.I):
                     raise
-                msg = run(client.messages.stream(**args))
+                fallback[0] = False
+        return run(client.messages.stream(**args))
+
+    total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
+    try:
+        turn = 0
+        while True:
+            try:
+                msg = call()
+            except ValueError as e:   # tool input the SDK could not parse at all
+                if not args.get("tools") or turn >= max_turns:
+                    raise ModelError(f"the model returned input that could not be read ({str(e)[:80]})") from None
+                turn += 1
+                messages.append({"role": "user", "content": [{"type": "text", "text": "Your last tool call was not valid JSON; send it again."}]})
+                continue
+            u = msg.usage
+            total["input_tokens"] += u.input_tokens
+            total["output_tokens"] += u.output_tokens
+            total["cache_read_tokens"] += getattr(u, "cache_read_input_tokens", 0) or 0
+            total["cache_write_tokens"] += getattr(u, "cache_creation_input_tokens", 0) or 0
+            uses = [b for b in msg.content if b.type == "tool_use"]
+            if msg.stop_reason != "tool_use" or not uses or not run_tool:
+                break   # the answer, a refusal or a cut-off: handled below
+            turn += 1
+            messages.append({"role": "assistant", "content": msg.content})
+            results = []
+            for b in uses:
+                if on_tool:
+                    on_tool(b.name, b.input)
+                if turn > max_turns:
+                    text, err = "Tool budget used up: write the answer now from what you have.", True
+                else:
+                    text, err = run_tool(b.name, b.input)
+                results.append({"type": "tool_result", "tool_use_id": b.id, "content": text, **({"is_error": True} if err else {})})
+            if turn >= max_turns:
+                results.append({"type": "text", "text": "That was the last tool round: write the full answer now, with no more tool calls."})
+            messages.append({"role": "user", "content": results})
+            if turn > max_turns + 1:
+                raise ModelError("the model kept fetching evidence and never wrote the answer")
     except anthropic.AuthenticationError:
         raise ModelError("the model API refused the key (401); check ANTHROPIC_API_KEY") from None
     except anthropic.PermissionDeniedError:
@@ -216,9 +267,9 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
     text = "".join(b.text for b in msg.content if b.type == "text")
     if msg.stop_reason == "max_tokens":
         raise ModelError("the answer was cut off at the output limit; shorten the request or send less data")
-    u = msg.usage
-    usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
-             "cache_read_tokens": getattr(u, "cache_read_input_tokens", 0) or 0}
+    usage = {"model": msg.model, **total}
+    if args.get("tools"):
+        usage["tool_turns"] = sum(1 for m in messages if m["role"] == "assistant")
     return text, usage
 
 

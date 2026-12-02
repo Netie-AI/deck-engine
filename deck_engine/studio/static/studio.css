@@ -426,3 +426,13 @@ details.raw .body { padding: 12px 16px; overflow: auto; max-height: 360px; }
 @media (max-width: 900px) { .app { grid-template-columns: 1fr; } .side { display: none; } .deck { grid-template-columns: 1fr; }
   .film { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } .film button { width: 140px; flex: none; }
   .insp { border-left: 0; } .formats, .recents { grid-template-columns: 1fr; } .hero h1 { font-size: 30px; line-height: 38px; } .top { padding: 0 16px; } }
+
+/* evidence: the passages a slide cites, and how Claude found them */
+.evi { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evi li { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; background: var(--sunk); display: grid; gap: 4px; }
+.evi-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; min-width: 0; }
+.evi-h span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evi-t { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.evi-trace { margin-top: 10px; font-size: 12.5px; }
+.evi-trace summary { cursor: pointer; }
+.evi-trace ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }

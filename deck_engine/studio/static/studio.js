@@ -814,7 +814,40 @@ const RULES = {
   answer_first: ["Answer not first", "The first content slide should state the answer."],
   ending: ["No ask at the end", "End on a decision or next steps."],
   font_fallback: ["Font missing", "A pack font is not installed here; a fallback was used."],
+  misquote: ["Quote not in your files", "Words in quotation marks must be a passage's own words. Copy them from the file, or remove the quote."],
+  cite_missing: ["Evidence not cited", "The slide uses a passage of your files it does not list. Fix the problems to add it, or edit the slide."],
+  cite: ["Unknown citation", "A citation must be a passage of your files (E1, E2, ...)."],
 };
+
+function evidenceSec(d, cur) {
+  const ev = d.evidence;
+  if (!ev || (!ev.slides.length && !(ev.research || []).length)) return null;
+  const mine = ev.slides.find((s) => cur && s.i === cur.i) || { cites: [], grounded: null };
+  const pct = (x) => (x === null || x === undefined ? "-" : `${Math.round(x * 100)}%`);
+  const passage = (id) => {
+    const p = (ev.passages || {})[id];
+    if (!p) return null;
+    const where = [p.file, p.page ? `p.${p.page}` : "", p.head || ""].filter(Boolean).join(" · ");
+    const long = p.text.length > 260;
+    const focus = (mine.focus || {})[id];   // the stretch of the passage this slide rests on
+    const body = h("div", { class: "evi-t" }, long ? (focus || p.text.slice(0, 260) + "...") : p.text);
+    const more = long ? h("button", { class: "btn xs ghost", onclick: (e) => { body.textContent = p.text; e.target.remove(); } }, "Show all") : null;
+    return h("li", {}, h("div", { class: "evi-h" }, h("code", {}, id), h("span", { class: "muted" }, where)), body, more);
+  };
+  const steps = (ev.research || []).map((r) => {
+    if (r.tool === "search_files") return h("li", {}, h("b", {}, "Searched "), (r.queries || []).map((q) => `"${q}"`).join(", "), h("span", { class: "muted" }, ` → ${(r.found || []).slice(0, 8).join(", ") || "nothing"}`));
+    if (r.tool === "read_passages") return h("li", {}, h("b", {}, "Read "), (r.ids || []).join(", ") || "nothing");
+    if (r.tool === "list_quotes") return h("li", {}, h("b", {}, "Listed quotations "), h("span", { class: "muted" }, `→ ${(r.found || []).slice(0, 8).join(", ") || "none"}`));
+    if (r.tool === "query_table") return h("li", {}, h("b", {}, "Queried "), h("code", {}, r.dataset), h("span", { class: "muted" }, ` ${Object.keys(r.steps || {}).join(", ") || "all rows"} → ${fmtN(r.rows)} of ${fmtN(r.of)} rows`));
+    return null;
+  });
+  return h("div", { class: "sec" },
+    h("h3", {}, "Evidence", h("span", { class: "badge", style: "margin-left:auto", title: "Share of this slide's sentences that its cited passages, your data or the brief support" }, `grounded ${pct(mine.grounded)}`)),
+    mine.cites.length ? h("ul", { class: "evi" }, mine.cites.map(passage))
+      : h("div", { class: "small muted" }, (ev.passages_total ? "This slide cites no passage of your files." : "No documents uploaded: figures come from your tables.")),
+    h("div", { class: "small muted", style: "margin-top:8px" }, `Deck: grounded ${pct(ev.grounded)} · ${Object.keys(ev.passages || {}).length} of ${fmtN(ev.passages_total || 0)} passages cited`),
+    steps.length ? h("details", { class: "evi-trace" }, h("summary", {}, `How Claude got this (${steps.length} step${steps.length > 1 ? "s" : ""})`), h("ol", {}, steps)) : null);
+}
 const TEXTFIX = new Set(["untraced", "overflow", "title", "action_title", "evidence", "min_font", "shrunk", "placeholder", "banned_word", "source", "repeat_claim"]);
 const SHUFFLE = new Set(["rhythm", "empty_area", "contrast", "coverage", "offslide", "out_of_bounds", "sparse"]);
 
@@ -849,7 +882,7 @@ function inspector(d, cur) {
   const scope = h("div", { class: "seg" }, [["slide", "This slide"], ["deck", "Whole deck"]].map(([v, t]) => h("button", { class: S.scope === v ? "on" : "", onclick: (e) => {
     S.scope = v; scope.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target));
   } }, t)));
-  const tokens = (d.usage || []).reduce((a, u) => ({ i: a.i + (u.input_tokens || 0), o: a.o + (u.output_tokens || 0), c: a.c + (u.cache_read_tokens || 0) }), { i: 0, o: 0, c: 0 });
+  const tokens = (d.usage || []).reduce((a, u) => ({ i: a.i + (u.input_tokens || 0) + (u.cache_write_tokens || 0), o: a.o + (u.output_tokens || 0), c: a.c + (u.cache_read_tokens || 0) }), { i: 0, o: 0, c: 0 });
   const fmt = ((S.p.understanding || {}).deck || {}).format || (S.p.request || {}).format || "review";
   const looks = h("div", { class: "lookgrid" }, S.info.packs.map((p) => h("button", { class: p.name === d.style.pack ? "on" : "", title: p.label, onclick: () => rerender({ pack: p.name }) },
     lazyImg(`/api/format-preview/${fmt}/${p.name}/0.png`), h("span", {}, p.name))));
@@ -869,6 +902,7 @@ function inspector(d, cur) {
     h("div", { class: "sec" }, h("h3", {}, `Slide ${S.slide + 1}`, cur ? h("span", { class: "badge" }, cur.layout || "") : null, cur && cur.score !== undefined ? h("span", { class: "badge", style: "margin-left:auto" }, `score ${cur.score}`) : null),
       issues.length ? h("ul", { class: "issues" }, issues.slice().sort((a, b) => (a.severity === "fail" ? -1 : 0) - (b.severity === "fail" ? -1 : 0)).map((x) => issueItem(x, S.slide)))
         : h("div", { class: "small muted" }, "No issues on this slide.")),
+    evidenceSec(d, cur),
     h("div", { class: "sec" }, h("h3", {}, "Look", h("button", { class: "btn ghost sm", style: "margin-left:auto", title: "Same content and look, a new composition", onclick: () => rerender({ seed: Math.floor(Math.random() * 9000) + 100, best_of: 0 }) }, ic("shuffle"), "Shuffle")),
       looks, h("div", { style: "margin-top:10px" }, dens),
       h("div", { class: "hint" }, "Changing the look or density re-renders the same slides; nothing is rewritten.")),

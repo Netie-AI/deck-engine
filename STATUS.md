@@ -1,4 +1,4 @@
-# Status (2026-12-02, 0.8.1)
+# Status (2026-12-02, 0.9.0)
 
 Working end to end on this laptop: decks (HTML, PNG, native PPTX, PDF), documents (HTML, PDF,
 DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_DECK_ENGINE`
@@ -13,6 +13,25 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 - PPTX opened and exported by PowerPoint: matches the Chrome render (text, charts, tables native).
 - DOCX opened and exported by Word: same page counts as the engine PDF (gov 3, report 7, memo 2);
   Word embeds FangSong_GB2312 and KaiTi_GB2312 as GB/T 9704 expects.
+
+## Evidence and batch fetching (engine 0.9.0, Deck Studio 0.7.0)
+
+- Passages with ids, local BM25 search (English and Chinese), a table of contents for files that
+  do not fit the prompt, four tools Claude calls in batches (search_files, read_passages,
+  list_quotes, query_table), a citation check (misquote fails; uncited quotes, figures and close
+  sentences go back), sources in speaker notes and an evidence panel in the studio.
+- Rebuilt with Claude: proposal 12 slides, 0 fails, every slide cites a passage, 90% grounded
+  (85.4: two thin pages, before thin pages could go back a second time); probation defence 10
+  slides, 0 fails, 0 warns, Claude queried the 430 hours over all 49 rows itself.
+- Scale test (fictional): a 270,000-character review with five buried facts and a 3,000-row
+  job log. Run 1: all five found, 34 tool calls. Run 2 (repair rounds get what was fetched): 22
+  calls, but it missed the customer quote and wrote that none existed. Run 3 (list_quotes): 14
+  calls, all five on the slides and cited, the quote word for word.
+- Found on the way: closing-page figures overlapped with a layout score of 99.5 (now sized to
+  fit, and any text line wider than its box fails); passages cut from a long paragraph lost the
+  space after each full stop.
+- Not done: no embedding model (Anthropic has none; a hosted one would send the files out); a
+  sentence that claims something is absent is not checked; the ops review sample is still not run.
 
 ## Field test against Gemini Notebook (engine 0.8.1)
 

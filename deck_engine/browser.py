@@ -86,6 +86,14 @@ MEASURE_JS = r"""
       const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
       if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} overflows by ${Math.max(dx, dy)}px`});
     }
+    // a line of text wider than its own box (a figure that never wraps runs into the next one)
+    for (const el of slide.querySelectorAll('[data-x="text"]')) {
+      if (el.closest('svg') || !el.textContent.trim()) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'inline' || cs.overflowX !== 'visible' || el.clientWidth === 0) continue;
+      const dx = el.scrollWidth - el.clientWidth;
+      if (dx > 3) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} is ${dx}px wider than its box: "${el.textContent.trim().slice(0, 30)}"`});
+    }
     // half-empty cards: a table or text that uses little of the card it sits in
     for (const el of slide.querySelectorAll('.blk table.tbl, .blk .tx, .cd-in, .blk ul.bl:not(.bl-spread), .tl')) {
       const body = el.classList.contains('cd-in') ? el : (el.closest('.p-body') || el.parentElement);

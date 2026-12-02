@@ -8,11 +8,9 @@ and never imports it.
 
 1. DMS talks to the engine over HTTP only (`POST /render`, `/check`, `/best-of`, `/compose`,
    `GET /catalog`, `/skills`).
-2. No code or example puts a company wordmark, logo or template on a slide. The one exception is
-   what the repository owner supplied under `assets/` (Huawei templates, reference decks, covers,
-   probation material): they state it is licensed for this app; it is listed in LICENCES.md and
-   never used by tests. Other images are CC0 or Pexels and listed in LICENCES.md. Example data is
-   fictional and says so.
+2. No Huawei, JPMorgan or other company wordmarks, logos or templates in the repo, and no code or
+   example puts one on a slide. Images are CC0 or Pexels and listed in LICENCES.md. Example data is
+   fictional and says so. Private working files stay out of the tree (`.gitignore` holds them).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
    the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,

@@ -758,18 +758,23 @@ def F_closing(s, st, ctx):
     return (f'<div class="cl" style="background:var(--hero-bg)"><div style="position:absolute;left:{m}px;top:{SLIDE_H * 0.3:.0f}px;width:{SLIDE_W * 0.7:.0f}px">'
             f'<h1 data-x="text" class="cl-title">{rich(s.get("title", "Thank you"))}</h1>'
             + (f'<div data-x="text" class="cl-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else "")
-            + (f'<ul class="cl-list">{lst}</ul>' if lst else "") + _closing_left(s) + '</div></div>')
+            + (f'<ul class="cl-list">{lst}</ul>' if lst else "") + _closing_left(s, st, SLIDE_W * 0.7) + '</div></div>')
 
 
-def _closing_left(s) -> str:
-    """What backs the ask, under it on the left: up to four figures (kpis) and a short list (points)."""
+def _closing_left(s, st, w: float) -> str:
+    """What backs the ask, under it on the left: up to four figures (kpis) and a short list (points).
+    The figures never wrap, so one size is chosen that fits the longest of them in its column."""
     figs = [f if isinstance(f, dict) else {"value": f} for f in (s.get("kpis") or [])[:4]]
     out = ""
     if figs:
         cols = 2 if len(figs) == 4 else len(figs)
+        cell = (w - 22 * (cols - 1)) / cols - 8
+        ems = max(0.58 * len(str(f.get("value", ""))) + 0.26 * len(str(f.get("unit") or "")) + (0.2 if f.get("unit") else 0)
+                  for f in figs)
+        px = int(max(26, min(st.t["kpi"], cell / max(ems, 1))))
         tiles = "".join(
             f'<div data-x="box" class="cl-kpi">'
-            f'<div data-x="text" class="cl-kpi-v{" on" if i == 0 else ""}">{esc(f.get("value", ""))}'
+            f'<div data-x="text" class="cl-kpi-v{" on" if i == 0 else ""}" style="font-size:calc({px}px * var(--fit,1))">{esc(f.get("value", ""))}'
             + (f'<span class="cl-kpi-u">{esc(f["unit"])}</span>' if f.get("unit") else "") + '</div>'
             + (f'<div data-x="text" class="cl-kpi-l">{rich(f["label"])}</div>' if f.get("label") else "")
             + '</div>' for i, f in enumerate(figs))
@@ -812,7 +817,7 @@ def _closing_actions(s, st, items):
             + (f'<div data-x="text" class="cl-kicker">{esc(s["kicker"])}</div>' if s.get("kicker") else "")
             + f'<h1 data-x="text" class="cl-title cl-title-s">{rich(s.get("title", ""))}</h1>'
             + (f'<div data-x="text" class="cl-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else "")
-            + _closing_left(s)
+            + _closing_left(s, st, left_w)
             + f'</div>{"".join(rows)}</div>')
 
 

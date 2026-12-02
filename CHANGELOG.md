@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.9.0 (2026-12-02)
+
+Deck Studio 0.7.0. Every claim a deck takes from the uploaded files now points at the passage it
+came from, and Claude fetches that evidence in batches instead of getting one truncated dump.
+
+- Evidence ledger (`studio/evidence.py`): each uploaded file is cut into passages of about 700
+  characters that never cross a page, slide or heading. A passage keeps its file, page and
+  heading and gets an id (E1, E2, ...). Search is BM25 over English words and Chinese
+  two-character pieces, with a bonus for the exact phrase; no model, no key, no network.
+- Batch fetching: when the files fit (60,000 characters) Claude sees every passage with its id.
+  When they do not, it sees a catalogue and four tools: `search_files` (several queries in one
+  call), `read_passages` (several ids in one call), `list_quotes` and `query_table` (filter,
+  derive, group_by, agg, sort, top over every row of a dataset, never a sample). Up to six tool
+  rounds, with a budget note on the last one; the files block is cached.
+  Files are now kept up to 2,000,000 characters each (about 1,000 pages) instead of being cut.
+- Citations: a slide lists the passages it rests on in `cite`. The check after render fails a
+  quote that is not in the files, the data or the brief (`misquote`), and warns when a quote, a
+  figure only the files hold, or a sentence that matches a passage closely has no cite
+  (`cite_missing`), or when a cite names no passage (`cite`). The first repair round sends these
+  back to the model; what it still misses is linked by the checker itself when the passage is
+  unambiguous, and kept only if no new fail appears.
+- The deck shows it: the source line names the cited files, speaker notes carry the cited
+  passages with file and page, and the report gets `evidence` (grounded share per slide and for
+  the deck, the passages, and the research trace). The studio inspector shows the cited
+  passages, a grounded badge, and "How Claude got this" (every search, read and query).
+- When the files do not fit, the catalogue is a table of contents: each section with its page
+  and passage ids (E48 to E54), so Claude can read a section by id instead of guessing search
+  words. The prompt never passes its cap (it ran 15 percent over on a 270,000-character file).
+  A heading path in a citation keeps its deepest part ("... / Kestrel - Aug").
+- Repair rounds get what the earlier calls fetched (each table query's answer and the passages
+  read), so Claude fetches only what is new. On the scale test the three calls had made 35 tool
+  calls, most of them the same queries again.
+- Thin pages go back to the model in any repair round, not only the first; the loop stops when
+  a round makes the pages no better and keeps the best clean spec.
+- Grounded share: a sentence whose figures all trace to the data, the brief or a cited passage
+  counts as grounded (Chinese sentences scored low because two-character pieces that join words
+  never appear in a source).
+- `list_quotes`: every quotation in the files with its passage id, and the catalogue says how many
+  there are. On the scale test a run without it searched "customer said" and similar, missed the
+  one customer quote, and wrote that the review "holds no customer quote"; with it, it was the
+  first call and the quote was on the slide word for word.
+- The evidence panel and the speaker notes show the whole sentences of a long passage that the
+  slide rests on (they showed its first lines, often routine notes). A long paragraph cut into
+  passages keeps the space after each full stop (sentences were glued: "logged it.The team").
+- A repair round reports on the check stage; the write stage no longer goes back to running.
+- Usage counts tokens written to the prompt cache; the first call no longer shows 4 tokens in.
+- Closing page: its figures never wrap, and three money figures ran into each other (RM 138,000,
+  147,000 and 9,900 on a 12-slide proposal) with a layout score of 99.5. They now take one size
+  that fits the longest in its column, and governance fails any text line wider than its own box.
+- CLAUDE.md law 2 matches the stripped tree: no company wordmarks, logos or templates in the repo,
+  with no exception for `assets/` any more.
+
 ## 0.8.2 (2026-12-02)
 
 Engine plan and CI-wired style tests. The pack JSON folder is the style registry (already in

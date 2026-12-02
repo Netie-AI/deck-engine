@@ -22,7 +22,7 @@ from pathlib import Path
 from . import privacy
 
 MAX_BYTES = 40 * 1024 * 1024
-MAX_CHARS = 150_000     # text kept per file
+MAX_CHARS = 2_000_000   # text kept per file (about 1,000 pages); the deck call searches it in passages
 MAX_IMAGES = 12         # pictures kept per file (scanned pages, slides without text)
 MODEL_IMAGES = 8        # pictures sent to the model per call, across all files
 KINDS = {".docx": "word", ".pdf": "pdf", ".pptx": "slides", ".html": "web page", ".htm": "web page", ".txt": "text",

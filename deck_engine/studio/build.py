@@ -9,13 +9,15 @@ compose.py: the data laid out with no model, nothing invented.
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 import re
+import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, formats, insight, model, ontology, privacy, trace
+from . import content, defence, evidence, formats, insight, model, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -84,9 +86,16 @@ def _opts_text(o: dict, sets: list[dict]) -> str:
 
 
 FILES_RULE = """## The user's files (documents, notes, pictures read by OCR)
-Use them as evidence: facts, dates, results, lessons, quotes. A figure written in a file may be repeated exactly as
-written; name the file in that slide's `source` line (e.g. "Source: weekly report, week 3"). Counts and rates you
-can bind from a table must still be bound. Never invent a figure no table or file holds."""
+Use them as evidence: facts, dates, results, lessons, quotes. They are cut into passages, each with an id in brackets
+([E12 | file, page, section]). Every slide that uses a fact, date, quote or figure from a file lists those passage ids
+in a slide-level "cite": ["E12", "E14"] and names the file in its `source` line (e.g. "Source: weekly report, week 3").
+A figure written in a file may be repeated exactly as written. A quote in quotation marks must be the passage's own
+words: the checker compares it character by character and fails one no file holds. Counts and rates you can bind from
+a table must still be bound. Never invent a figure no table or file holds.
+When the passages shown are not all of the files (a catalogue says so), fetch before you write: search_files with
+several queries at once (one per claim you need to prove), then read_passages for the ones you will cite; a section in
+the catalogue can be read by its ids. list_quotes gives every quotation in the files with its id. query_table gives
+exact filters, groups and totals over every row of a dataset; bind what you show through the spec's data section."""
 
 
 def _reference_text(ref: dict | None) -> str:
@@ -263,6 +272,19 @@ def bind(spec: dict, sets: list[dict]) -> tuple[dict, dict, list]:
     return bound, all_sets, prov
 
 
+def ledger_of(opts: dict) -> evidence.Ledger | None:
+    """The passages of the project's files (the same ids the prompt showed), or None with no files."""
+    read = opts.get("notes_read") or []
+    if not read:
+        return None
+    return _ledger(tuple((n.get("name", ""), n.get("text", "")) for n in read))
+
+
+@functools.lru_cache(maxsize=8)
+def _ledger(files: tuple) -> evidence.Ledger:
+    return evidence.Ledger.from_texts([(name, "", text) for name, text in files])
+
+
 def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     """Bind and check without rendering images. {stage, errors|report, bound, untraced, prov}."""
     # schema runs on the spec as the renderer will see it, so binding comes first
@@ -276,9 +298,11 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     left = sorted({m.group(0) for m in re.finditer(r"\{\{[^{}]*\}\}", json.dumps(bound, ensure_ascii=False))})
     if left:
         return {"stage": "data", "errors": [f"unresolved reference {x}" for x in left[:20]]}
+    led = ledger_of(opts)
+    evidence.name_sources(bound, led)
     pool = {**{ds["name"]: ds["rows"] for ds in sets}, **all_sets}   # every upload counts, bound or not
-    untraced = trace.check(bound, pool, opts.get("brief", "") + "\n" + opts.get("audience", "") + "\n"
-                           + (opts.get("files_raw") or "") + "\n" + _cells_text(sets))
+    given = opts.get("brief", "") + "\n" + opts.get("audience", "") + "\n" + (opts.get("answers") or "")
+    untraced = trace.check(bound, pool, given + "\n" + (opts.get("files_raw") or "") + "\n" + _cells_text(sets))
     leaks = privacy.leaks(bound, [p for ds in sets for p in ds.get("private") or []] + list(opts.get("files_private") or []))
     try:
         rep = engine.render(bound, formats=("html",))["report"]
@@ -288,8 +312,55 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     add_leaks(rep, leaks)
     found = content.check(bound, opts, sets)
     content.apply(rep, found)
+    ev = evidence_of(bound, led, pool, given + "\n" + _cells_text(sets), opts.get("research"))
+    add_evidence(rep, ev)
+    evidence.speaker_notes(bound, led)
     return {"stage": "checked", "report": rep, "bound": bound, "untraced": untraced, "prov": prov, "leaks": leaks,
-            "content": found}
+            "content": found, "evidence": ev}
+
+
+def evidence_of(bound: dict, led, pool: dict, given: str, research: list | None) -> dict | None:
+    """The citation check and what the evidence panel shows: cited passages, each slide's cites, issues and
+    grounding, and the research trace (what the model searched, read and queried)."""
+    if not led and not research:
+        return None
+    ev = evidence.check(bound, led, pool, given) if led else {"slides": [], "grounded": None, "cited": []}
+    return {"grounded": ev["grounded"], "passages_total": len(led) if led else 0,
+            "slides": [{"i": e["i"], "cites": e["cites"], "grounded": e["grounded"], "issues": e["issues"],
+                        "suggest": e.get("suggest") or [], "focus": e.get("focus") or {}} for e in ev["slides"]],
+            "passages": evidence.passages_json(led, ev["cited"]), "research": list(research or [])}
+
+
+def linked(spec: dict, res: dict, opts: dict, sets: list[dict]) -> tuple[dict, dict]:
+    """The passages a slide rests on but does not cite (found by the check) are added to its cites, and the
+    spec is checked again; kept only when that adds no fail."""
+    if res.get("stage") != "checked" or not res.get("evidence"):
+        return spec, res
+    s2 = copy.deepcopy(spec)
+    if not evidence.autocite(s2, res["evidence"]):
+        return spec, res
+    r2 = problems(s2, opts, sets)
+    if r2["stage"] == "checked" and r2["report"].get("fails", 0) <= res["report"].get("fails", 0):
+        return s2, r2
+    return spec, res
+
+
+def add_evidence(rep: dict, ev: dict | None) -> None:
+    """Citation problems join each slide's issues and count in the report; the report carries the evidence."""
+    if not ev:
+        return
+    by_slide = {s["i"]: s for s in rep.get("slides") or []}
+    for e in ev["slides"]:
+        s = by_slide.get(e["i"])
+        if s is None:
+            continue
+        for x in e["issues"]:
+            s.setdefault("issues", []).append(x)
+            key = "fails" if x["severity"] == "fail" else "warns"
+            rep[key] = rep.get(key, 0) + 1
+            if x["severity"] == "fail":
+                rep["ok"] = False
+    rep["evidence"] = ev
 
 
 def add_leaks(rep: dict, leaks: list[dict]) -> None:
@@ -338,11 +409,60 @@ def repair_lines(res: dict) -> list[str]:
 
 
 THIN = ("coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
+CITES = ("cite_missing", "cite")   # file evidence used but not cited: sent back in the first round with the thin pages
 
 
 def thin_pages(res: dict) -> int:
     rep = res.get("report") or {}
-    return sum(1 for s in rep.get("slides") or [] for x in s.get("issues") or [] if x.get("rule") in THIN)
+    return sum(1 for s in rep.get("slides") or [] for x in s.get("issues") or [] if x.get("rule") in THIN + CITES)
+
+
+def research_for(opts: dict, sets: list[dict]) -> evidence.Research:
+    """The tools one deck call may use: passage search when the prompt could not hold every passage,
+    exact table queries whenever there are tables."""
+    led = ledger_of(opts)
+    return evidence.Research(led if led and not opts.get("files_complete", True) else None, sets)
+
+
+def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0):
+    """One model call. A repair round reports on the check stage, so the write stage stays done."""
+    key = "check" if repair else "write"
+    if repair and progress:
+        last = [0.0]
+
+        def progress(chars):
+            if time.time() - last[0] > 0.4:
+                last[0] = time.time()
+                stage("check", "running", f"repair {repair}: writing {chars:,} characters")
+    tools = research.tools() if research else []
+    if not tools:
+        return model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+
+    def on_tool(name, inp):
+        stage(key, "running", (f"repair {repair}: " if repair else "") + _tool_line(name, inp))
+
+    text, u = model.ask(system_prompt(), prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
+                        max_turns=evidence.MAX_TURNS, **role(opts))
+    opts["research"] = research.trace
+    return text, u
+
+
+def _tool_line(name: str, inp) -> str:
+    inp = inp if isinstance(inp, dict) else {}
+    if name == "search_files":
+        qs = [q for q in inp.get("queries") or [] if isinstance(q, str)]
+        return "searching your files: " + "; ".join(f"'{q[:40]}'" for q in qs[:3]) + (f" and {len(qs) - 3} more" if len(qs) > 3 else "")
+    if name == "read_passages":
+        return "reading passages " + ", ".join(str(x) for x in (inp.get("ids") or [])[:6])
+    if name == "query_table":
+        return f"querying {inp.get('dataset', '?')} over all its rows"
+    if name == "list_quotes":
+        return "listing the quotations in your files"
+    return name
+
+
+def _score(res: dict) -> float:
+    return float((res.get("report") or {}).get("score") or 0)
 
 
 def needs_repair(res: dict, thin: bool = False) -> bool:
@@ -391,6 +511,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
             res = problems(spec, opts, sets)
         if res["stage"] != "checked":
             raise BuildError("; ".join(res["errors"][:5]))
+        spec, res = linked(spec, res, opts, sets)
         stage("check", "done", _summ(res))
         return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": notes}
     ref = ""
@@ -404,32 +525,39 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
     base = f"{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
     stage("write", "running", "the model is writing the slides")
-    text, u = model.ask(system_prompt(), base, progress=progress, **role(opts))
+    research = research_for(opts, sets)
+    text, u = _ask(opts, base, research, stage, progress)
     usage.append(u)
     spec = prepare(model.json_from(text), opts, sets)
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
     rounds, clean = 0, None
-    while needs_repair(res, thin=rounds == 0) and rounds < REPAIRS:
-        rounds += 1
-        if not needs_repair(res):   # only thin pages: keep this clean spec in case the fuller one comes back worse
+    while needs_repair(res, thin=True) and rounds < REPAIRS:
+        if not needs_repair(res):   # only thin or uncited pages: keep the best clean spec in case a fuller one is worse
+            if clean and _score(res) <= _score(clean[1]):
+                break               # the last round made the pages no better: stop spending calls
             clean = (spec, res)
+        rounds += 1
         lines = repair_lines(res)
         stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
+        fetched = research.memory() if research else ""
         prompt = (f"{base}\n\n## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Problems the checker found\n"
                   + "\n".join(f"- {x}" for x in lines[:60])
+                  + (f"\n\n{fetched}" if fetched else "")
                   + "\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
                   + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
-                    " never filler.")
-        text, u = model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+                    " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
+                    " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
+        text, u = _ask(opts, prompt, research, stage, progress, repair=rounds)
         usage.append(u)
         spec = prepare(model.json_from(text), opts, sets)
         res = problems(spec, opts, sets)
-    if clean and needs_repair(res):
+    if clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
         spec, res = clean
     if res["stage"] != "checked":
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
+    spec, res = linked(spec, res, opts, sets)
     stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
     return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
 
@@ -444,7 +572,8 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
     stage("write", "running", "the model is making the change")
     prompt = (f"{base}\n\n## Current spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Change requested{where}\n{instruction.strip()}\n\n"
               "Return the whole spec with the change made, as one JSON object. Change nothing else.")
-    text, u = model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+    research = research_for(opts, sets)
+    text, u = _ask(opts, prompt, research, stage, progress)
     new = prepare(model.json_from(text), opts, sets)
     stage("write", "done")
     stage("check", "running")
@@ -454,14 +583,17 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
         rounds += 1
         lines = repair_lines(res)
         stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
+        fetched = research.memory()
         p = (f"{base}\n\n## Your previous spec\n{json.dumps(new, ensure_ascii=False)}\n\n## Problems the checker found\n"
-             + "\n".join(f"- {x}" for x in lines[:60]) + "\n\nReturn the whole corrected spec as one JSON object.")
-        text, u = model.ask(system_prompt(), p, progress=progress, **role(opts))
+             + "\n".join(f"- {x}" for x in lines[:60]) + (f"\n\n{fetched}" if fetched else "")
+             + "\n\nReturn the whole corrected spec as one JSON object.")
+        text, u = _ask(opts, p, research, stage, progress, repair=rounds)
         usage.append(u)
         new = prepare(model.json_from(text), opts, sets)
         res = problems(new, opts, sets)
     if res["stage"] != "checked":
         raise BuildError("the revised spec has errors: " + "; ".join(res["errors"][:5]))
+    new, res = linked(new, res, opts, sets)
     stage("check", "done", _summ(res))
     return {"spec": new, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
 
@@ -636,7 +768,7 @@ def edit_slide(spec: dict, bound: dict | None, slide: int, edits: list[dict]) ->
 
 def _pick(res: dict) -> dict:
     return {"bound": res["bound"], "report": res["report"], "prov": res["prov"], "untraced": res["untraced"],
-            "leaks": res.get("leaks") or [], "content": res.get("content")}
+            "leaks": res.get("leaks") or [], "content": res.get("content"), "evidence": res.get("evidence")}
 
 
 def _summ(res: dict) -> str:

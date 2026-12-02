@@ -173,6 +173,24 @@ def test_closing_slide_takes_kpis_and_points_on_the_left():
     assert doc2.count('class="cl-kpi"') == 1 and "cl-list" in doc2
 
 
+def test_closing_figures_shrink_to_their_columns_and_a_figure_wider_than_its_box_fails():
+    """Three money figures on the ask page used to run into each other (they never wrap) with no fail."""
+    from deck_engine import engine
+    ask = {"layout": "closing", "title": "Decision by 15 December (example data)",
+           "kpis": [{"value": "138,000", "unit": "RM", "label": "Phase 1"}, {"value": "147,000", "unit": "RM", "label": "One-off"},
+                    {"value": "9,900", "unit": "RM", "label": "Monthly"}],
+           "items": [{"title": "Approve Phase 1", "owner": "Management", "date": "15 Dec"}]}
+    deck = {"kind": "deck", "meta": {"title": "Ask (fictional)"}, "style": {"pack": "consult"}, "slides": [ask]}
+    doc, _ = H.build(deck)
+    px = [int(x) for x in re.findall(r'class="cl-kpi-v[^"]*" style="font-size:calc\((\d+)px', doc)]
+    assert len(px) == 3 and len(set(px)) == 1 and px[0] < resolve({"pack": "consult"}).t["kpi"]
+    rep = engine.render(deck, formats=("html",))["report"]
+    assert [x for s in rep["slides"] for x in s["issues"] if x["rule"] == "overflow"] == []
+    huge = dict(ask, kpis=[{"value": "1,234,567,890,123,456,789,012,345,678", "unit": "RM"}] * 4)
+    rep = engine.render({**deck, "slides": [huge]}, formats=("html",))["report"]
+    assert any(x["rule"] == "overflow" and "wider than its box" in x["msg"] for s in rep["slides"] for x in s["issues"])
+
+
 # ---------------------------------------------------------------- 5. section watermark number
 
 def test_section_watermark_number_is_inside_the_slide_and_faint_by_its_colour():

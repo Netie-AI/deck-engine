@@ -30,7 +30,7 @@ SCALE = {"k": 1e3, "K": 1e3, "thousand": 1e3, "千": 1e3, "m": 1e6, "M": 1e6, "m
 DATES = re.compile(r"\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?|\d{1,2}月\d{1,2}日|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|"
                    r"\d{1,2}:\d{2}(?::\d{2})?|\b[QH][1-4]\b|\bFY\d{2,4}\b|\b\d{4}年|\b\d{1,2}月")
 # Keys whose values are structure, not figures.
-SKIP = {"layout", "seed", "style", "decimals", "x_decimals", "y_decimals", "highlight", "highlight_rows", "totals",
+SKIP = {"cite", "layout", "seed", "style", "decimals", "x_decimals", "y_decimals", "highlight", "highlight_rows", "totals",
         "col", "col_weight", "width", "weight", "type", "chart", "diagram", "format", "key", "art", "src", "licence",
         "current", "num", "row", "align", "tone", "at", "panel", "variant", "legend", "labels", "axis", "hero",
         "cards", "image", "y_max", "higher_is_better", "good", "kind", "pack", "density", "lang"}

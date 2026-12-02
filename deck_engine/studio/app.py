@@ -32,10 +32,10 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, extract, formats, insight, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, content, evidence, extract, formats, insight, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
 from . import data as D
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 PROJECT_SETS = 96    # tables per project, raw sheets and tidy copies included ("select all my files")
 PROJECT_FILES = 100  # documents and pictures per project
 ROOT = Path(__file__).resolve().parent
@@ -169,9 +169,11 @@ def _opts(p: dict) -> dict:
     metas = _notes(pid, p) if pid else []
     if metas:
         root = _nroot(pid)
-        o["files_text"] = notes.for_prompt(root, metas, cap_chars=60_000)
         o["files_raw"] = notes.all_text(root, metas)
         o["files_private"] = notes.private_of(metas)
+        # passages with ids the deck cites; all of them when they fit, else a catalogue and search tools
+        led = evidence.Ledger.from_notes(root, metas, o["files_private"])
+        o["files_text"], o["files_complete"] = led.for_prompt(evidence.PROMPT_CHARS)
         o["files_brief"] = [_brief_of(m["name"], privacy.mask_text(notes.text_of(root, m), o["files_private"]))
                             for m in metas if notes.text_of(root, m).strip()][:8]
         o["notes_read"] = [{"name": m["name"], "kind": m["kind"],
@@ -213,7 +215,7 @@ def _deck_summary(pid: str, did: str) -> dict:
             "score_layout": rep.get("score_layout"), "score_content": rep.get("score_content"),
             "style": bound.get("style") or {}, "title": (bound.get("meta") or {}).get("title", ""),
             "data": rep.get("data") or [], "untraced": rep.get("untraced") or [], "leaks": rep.get("leaks") or [],
-            "fallbacks": rep.get("pptx_fallbacks") or [], "usage": meta.get("usage") or [], "rounds": meta.get("rounds", 0),
+            "evidence": rep.get("evidence"), "fallbacks": rep.get("pptx_fallbacks") or [], "usage": meta.get("usage") or [], "rounds": meta.get("rounds", 0),
             "notes": meta.get("notes") or [], "model": meta.get("model"), "rev": meta.get("rev", 0),
             "files": sorted(k for k in ("deck.pptx", "deck.pdf", "contact.png", "spec.json") if (d / k).is_file())}
 
@@ -311,6 +313,7 @@ def _render_version(stage, pid: str, spec: dict, bound: dict, extra: dict, best_
     build.add_untraced(rep, extra.get("untraced") or [])
     build.add_leaks(rep, extra.get("leaks") or [])
     content.apply(rep, extra.get("content"))   # what the slides say counts in the score, not only how they sit
+    build.add_evidence(rep, extra.get("evidence"))   # quotes and file figures checked against cited passages
     rep["story"] = story.check(chosen)
     _write(out / "report.json", rep)
     _write(out / "spec.json", spec)
@@ -319,7 +322,7 @@ def _render_version(stage, pid: str, spec: dict, bound: dict, extra: dict, best_
     meta = {"created": _now(), "kind": extra.get("kind"), "label": extra.get("label"), "parent": extra.get("parent"),
             "usage": extra.get("usage") or [], "rounds": extra.get("rounds", 0), "notes": extra.get("notes") or [],
             "untraced": extra.get("untraced") or [], "prov": extra.get("prov") or [], "leaks": extra.get("leaks") or [],
-            "content": extra.get("content"),
+            "content": extra.get("content"), "evidence": extra.get("evidence"),
             "model": (extra.get("usage") or [{}])[-1].get("model") if extra.get("usage") else None,
             "rev": len(p.get("decks") or []) + 1}
     _write(out / "meta.json", meta)
@@ -566,7 +569,8 @@ def _do_rerender(stage, pid: str, did: str, change: dict):
     return _render_version(stage, pid, spec, bound, {"kind": "render", "label": ", ".join(label) or "Re-rendered",
                                                      "parent": did, "untraced": meta.get("untraced"), "prov": meta.get("prov"),
                                                      "leaks": meta.get("leaks"), "content": meta.get("content"),
-                                                     "notes": meta.get("notes")}, int(change.get("best_of") or 0))
+                                                     "evidence": meta.get("evidence"), "notes": meta.get("notes")},
+                           int(change.get("best_of") or 0))
 
 
 def _do_revise(stage, pid: str, did: str, instruction: str, slide: int | None, best_of: int):
