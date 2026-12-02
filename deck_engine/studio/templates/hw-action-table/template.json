@@ -1,0 +1,77 @@
+{
+ "dept": "Operations",
+ "name": "Huawei consulting: action table",
+ "blurb": "Close on an action table: owner, date, site. The miss is already known; this page is who does what by when.",
+ "audience": "Operations leadership",
+ "brief": "November 2026 action review for Example Co (fictional). OTIF is below the 95% SLA. Who owns the four fixes, by when, at which site?",
+ "answer": "Four open actions; the first due date is {{open[0].due}} at {{open[0].site}}.",
+ "source": "Fictional example data, not real: Example Co warehouse system",
+ "pack": "huawei-red",
+ "density": "dense",
+ "datasets": [
+  {"file": "actions.csv", "label": "Open actions, November 2026 (fictional)"},
+  {"file": "monthly.csv", "label": "Network KPIs by month, Jun to Nov 2026 (fictional)"}
+ ],
+ "evidence": [
+  "",
+  "monthly last row: OTIF and backlog",
+  "monthly: OTIF trend",
+  "actions: the four open rows",
+  "actions by site",
+  ""
+ ],
+ "spec": {
+  "kind": "deck",
+  "meta": {"title": "Four actions to get OTIF back to the SLA", "org": "Example Co (fictional)", "date": "2026-11", "lang": "zh",
+           "source": "Fictional example data, not real: Example Co warehouse system", "label": "示例数据，非真实数据"},
+  "style": {"pack": "huawei-red", "density": "dense"},
+  "data": {
+   "last": {"from": "upload", "upload": "monthly", "filter": {"month": "2026-11"}},
+   "span": {"from": "upload", "upload": "monthly",
+            "agg": {"otif0": "first:otif_pct", "otif1": "last:otif_pct", "backlog0": "first:backlog", "backlog1": "last:backlog"},
+            "derive_after": {"otif_drop": "sub:otif0:otif1"}},
+   "open": {"from": "upload", "upload": "actions", "sort": "due"},
+   "by_site": {"from": "upload", "upload": "actions", "group_by": "site", "agg": {"n": "count"}}
+  },
+  "slides": [
+   {"layout": "cover", "kicker": "行动清单 · 2026年11月",
+    "title": "四项行动，把OTIF拉回SLA",
+    "subtitle": "示例数据，非真实数据。每项有责任人和日期。"},
+   {"layout": "dashboard", "kicker": "01 结论",
+    "title": "11月OTIF =={{span.otif1}}%==，低于95%，已有 {{open.#}} 项行动",
+    "blocks": [
+     {"type": "kpis", "data": "span", "items": [
+      {"label": "OTIF", "field": "otif1", "format": ".1f", "unit": "%", "delta": "-{{span.otif_drop:.1f}} pt"},
+      {"label": "积压", "field": "backlog1", "format": ",.0f"},
+      {"label": "行动", "value": "{{open.#}}", "unit": "items"},
+      {"label": "最早到期", "value": "{{open[0].due}}"}]},
+     {"type": "table", "data": "open", "title": "Action table",
+      "columns": [{"key": "action", "label": "Action", "width": 2.2}, {"key": "owner", "label": "Owner", "width": 1.4},
+                  {"key": "site", "label": "Site"}, {"key": "due", "label": "Due"}, {"key": "status", "label": "Status"}]},
+     {"type": "callout", "label": "解读", "text": "第一项到期 {{open[0].due}}，责任人 {{open[0].owner}}。"}]},
+   {"layout": "auto", "kicker": "02 趋势",
+    "title": "OTIF连续五个月低于SLA，现为 {{span.otif1}}%",
+    "blocks": [
+     {"type": "chart", "chart": "line", "data": "monthly", "x": "month", "y": ["otif_pct"], "unit": "%",
+      "target": 95, "title": "OTIF %", "takeaway": "Still below 95%"},
+     {"type": "callout", "label": "解读", "text": "行动表针对积压和最差仓，不新增口号。"}]},
+   {"layout": "table", "kicker": "03 行动表",
+    "title": "责任人、日期、仓：四项全部未完成",
+    "blocks": [
+     {"type": "table", "data": "open",
+      "columns": [{"key": "action", "label": "Action", "width": 2.4}, {"key": "owner", "label": "Owner", "width": 1.5},
+                  {"key": "site", "label": "Site"}, {"key": "due", "label": "Due"}, {"key": "status", "label": "Status"}]}]},
+   {"layout": "auto", "kicker": "04 按仓",
+    "title": "C仓两项，网络与A仓各一项",
+    "blocks": [
+     {"type": "chart", "chart": "column", "data": "by_site", "x": "site", "y": ["n"],
+      "title": "Open actions by site", "takeaway": "Site C has two"},
+     {"type": "table", "data": "by_site",
+      "columns": [{"key": "site", "label": "Site"}, {"key": "n", "label": "Actions", "format": "num", "decimals": 0}]}]},
+   {"layout": "closing", "kicker": "本周", "title": "按到期日执行，不改责任人",
+    "items": [{"title": "{{open[0].action}}", "text": "{{open[0].site}}", "owner": "{{open[0].owner}}", "date": "{{open[0].due}}"},
+              {"title": "{{open[1].action}}", "text": "{{open[1].site}}", "owner": "{{open[1].owner}}", "date": "{{open[1].due}}"},
+              {"title": "{{open[2].action}}", "text": "{{open[2].site}}", "owner": "{{open[2].owner}}", "date": "{{open[2].due}}"}]}
+  ]
+ }
+}

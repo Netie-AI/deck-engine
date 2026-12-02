@@ -1,0 +1,85 @@
+{
+ "dept": "Operations",
+ "name": "Huawei consulting: dense KPI strip",
+ "blurb": "Answer first with a four-KPI strip, then the site table: OTIF against the SLA, orders, backlog, pick of the worst site.",
+ "audience": "Operations leadership",
+ "brief": "November 2026 ops review for Example Co (fictional). OTIF SLA is 95%. Did we meet it, which site drives the miss, and what is the one number to remember?",
+ "answer": "OTIF fell to {{last.otif_pct}}% in November, below the 95% SLA, as orders doubled to {{last.orders:,.0f}} and {{by_otif[0].site}} held {{by_otif[0].backlog:,.0f}} of the backlog.",
+ "source": "Fictional example data, not real: Example Co warehouse system",
+ "pack": "huawei-red",
+ "density": "dense",
+ "datasets": [
+  {"file": "monthly.csv", "label": "Network KPIs by month, Jun to Nov 2026 (fictional)"},
+  {"file": "sites.csv", "label": "Site KPIs, November 2026 (fictional)"}
+ ],
+ "evidence": [
+  "",
+  "monthly last row: OTIF, orders, backlog; sites ranked by OTIF",
+  "monthly: orders and OTIF by month",
+  "sites: OTIF, orders and backlog",
+  "monthly: backlog trend",
+  ""
+ ],
+ "spec": {
+  "kind": "deck",
+  "meta": {"title": "November OTIF missed the SLA as Site C backlog grew", "org": "Example Co (fictional)", "date": "2026-11", "lang": "zh",
+           "source": "Fictional example data, not real: Example Co warehouse system", "label": "示例数据，非真实数据"},
+  "style": {"pack": "huawei-red", "density": "dense"},
+  "data": {
+   "last": {"from": "upload", "upload": "monthly", "filter": {"month": "2026-11"}},
+   "span": {"from": "upload", "upload": "monthly",
+            "agg": {"otif0": "first:otif_pct", "otif1": "last:otif_pct", "orders0": "first:orders", "orders1": "last:orders",
+                    "backlog0": "first:backlog", "backlog1": "last:backlog"},
+            "derive_after": {"otif_drop": "sub:otif0:otif1", "orders_r": "pct:orders1:orders0", "orders_growth": "sub:orders_r:100"}},
+   "by_otif": {"from": "upload", "upload": "sites", "sort": "otif_pct"},
+   "net": {"from": "upload", "upload": "sites", "agg": {"orders": "sum:orders", "backlog": "sum:backlog"}}
+  },
+  "slides": [
+   {"layout": "cover", "kicker": "经营分析 · 2026年11月",
+    "title": "11月OTIF未达SLA，C仓积压拉低全网",
+    "subtitle": "示例数据，非真实数据。SLA 95%。"},
+   {"layout": "dashboard", "kicker": "01 结论",
+    "title": "11月OTIF为=={{last.otif_pct}}%==，低于95% SLA，订单已到 {{last.orders:,.0f}}",
+    "message": "{{by_otif[0].site}} OTIF {{by_otif[0].otif_pct}}%，积压 {{by_otif[0].backlog:,.0f}} 单。",
+    "blocks": [
+     {"type": "kpis", "data": "last", "items": [
+      {"label": "OTIF", "field": "otif_pct", "format": ".1f", "unit": "%", "delta": "-{{span.otif_drop:.1f}} pt"},
+      {"label": "订单", "field": "orders", "format": ",.0f", "delta": "+{{span.orders_growth:.0f}}%"},
+      {"label": "积压", "field": "backlog", "format": ",.0f", "good": false},
+      {"label": "最差仓", "value": "{{by_otif[0].otif_pct}}", "unit": "%", "delta": "{{by_otif[0].site}}"}]},
+     {"type": "chart", "chart": "line", "data": "monthly", "x": "month", "y": ["otif_pct"], "unit": "%",
+      "target": 95, "title": "OTIF by month", "takeaway": "Five months below the SLA"},
+     {"type": "table", "data": "by_otif", "title": "Sites, Nov",
+      "columns": [{"key": "site", "label": "Site"}, {"key": "orders", "label": "Orders", "format": "num", "decimals": 0},
+                  {"key": "otif_pct", "label": "OTIF %", "format": "num", "decimals": 1},
+                  {"key": "backlog", "label": "Backlog", "format": "num", "decimals": 0}],
+      "highlight_rows": [0]},
+     {"type": "callout", "label": "解读", "text": "先处理 {{by_otif[0].site}}：其余仓接近 SLA。"}]},
+   {"layout": "chart_drivers", "kicker": "02 趋势",
+    "title": "六个月订单翻倍，OTIF下降 {{span.otif_drop:.1f}} 个百分点",
+    "blocks": [
+     {"type": "chart", "chart": "combo", "data": "monthly", "x": "month", "y": ["orders", "otif_pct"],
+      "legend": true, "takeaway": "Volume up, OTIF down"},
+     {"type": "bullets", "style": "numbered", "items": [
+      {"title": "订单", "text": "{{span.orders0:,.0f}} to {{span.orders1:,.0f}}", "value": "+{{span.orders_growth:.0f}}%"},
+      {"title": "OTIF", "text": "{{span.otif0}}% to {{span.otif1}}%", "value": "-{{span.otif_drop:.1f}} pt"},
+      {"title": "积压", "text": "{{span.backlog0:,.0f}} to {{span.backlog1:,.0f}}", "value": "{{span.backlog1:,.0f}}"}]}]},
+   {"layout": "auto", "kicker": "03 仓",
+    "title": "{{by_otif[0].site}} OTIF =={{by_otif[0].otif_pct}}%==，积压 {{by_otif[0].backlog:,.0f}} 单",
+    "blocks": [
+     {"type": "chart", "chart": "hbar", "data": "by_otif", "x": "site", "y": ["otif_pct"], "unit": "%", "decimals": 1,
+      "highlight": [0], "title": "OTIF %, Nov"},
+     {"type": "table", "data": "by_otif",
+      "columns": [{"key": "site", "label": "Site"}, {"key": "orders", "label": "Orders", "format": "num", "decimals": 0},
+                  {"key": "otif_pct", "label": "OTIF %", "format": "num", "decimals": 1},
+                  {"key": "backlog", "label": "Backlog", "format": "num", "decimals": 0}]}]},
+   {"layout": "statement", "kicker": "04 积压",
+    "title": "全网积压 {{net.backlog:,.0f}} 单，六个月翻倍以上",
+    "big": {"value": "{{net.backlog:,.0f}}", "unit": "orders", "label": "Network backlog, Nov"}},
+   {"layout": "closing", "kicker": "本周", "title": "三件事把OTIF拉回SLA",
+    "items": [{"title": "C仓周六班", "text": "先清积压", "owner": "Site C manager", "date": "2026-12-05"},
+              {"title": "快流货重上架", "text": "拉回拣货效率", "owner": "Inventory lead", "date": "2026-12-12"},
+              {"title": "溢出转到A仓", "text": "A仓仍达SLA", "owner": "Network planner", "date": "2026-12-03"}]}
+  ]
+ }
+}

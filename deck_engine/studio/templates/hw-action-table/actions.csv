@@ -1,0 +1,5 @@
+action,owner,due,status,site
+Saturday shift to clear backlog,Site C manager,2026-12-05,Open,Site C
+Re-slot fast movers,Inventory lead,2026-12-12,Open,Site C
+Divert overflow to Site A,Network planner,2026-12-03,Open,Site A
+Hold Friday stand-up on OTIF,Ops director,2026-12-04,Open,Network
