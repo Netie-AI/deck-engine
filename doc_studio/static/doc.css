@@ -1,0 +1,41 @@
+/* Doc Studio: what the deck studio's stylesheet (/static/studio.css) does not already have. */
+.engines { display: flex; gap: 2px; padding: 2px; margin: 2px 0 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); }
+.engines a { flex: 1; text-align: center; height: 28px; line-height: 28px; border-radius: 6px; color: var(--ink-2); font-weight: 500; font-size: 13px; text-decoration: none; }
+.engines a.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.engines a:hover:not(.on) { color: var(--ink); }
+
+.dformats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 12px 0 8px; }
+.dfmt { display: flex; flex-direction: column; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit; transition: border-color .15s, box-shadow .15s; }
+.dfmt:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
+.dfmt.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.dfmt .shot { height: 170px; overflow: hidden; background: var(--sunk); border-bottom: 1px solid var(--line); display: flex; justify-content: center; }
+.dfmt .shot img, .dfmt .shot .ph { width: 72%; margin-top: 12px; border-radius: 3px; box-shadow: var(--shadow); align-self: flex-start; }
+.dfmt .shot .ph { height: 200px; }
+.dfmt .meta { padding: 10px 12px 12px; display: grid; gap: 4px; }
+.dfmt .meta b { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.dfmt .meta .zh { color: var(--ink-3); font-weight: 400; }
+.dfmt .meta span { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+
+.langs { display: inline-flex; }
+.docview { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0; height: 100%; min-height: 0; }
+.pages { overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 18px; background: var(--sunk); }
+.pages .pg { width: min(760px, 100%); background: #fff; box-shadow: var(--shadow-lg); border-radius: 2px; position: relative; }
+.pages .pg img, .pages .pg .ph { display: block; width: 100%; }
+.pages .pg .ph { aspect-ratio: 210 / 297; }
+.pages .pg i { position: absolute; right: -34px; top: 4px; font-style: normal; font-size: 11px; color: var(--ink-4); }
+.insp { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+.insp .sec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0 0 8px; display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.insp .outline { margin: 0; padding-left: 20px; display: grid; gap: 3px; font-size: 13.5px; color: var(--ink-2); }
+.insp .issues { display: grid; gap: 6px; font-size: 12.5px; }
+.insp .issues div { padding: 6px 8px; border-radius: 6px; background: var(--sunk); line-height: 1.4; }
+.insp .issues div.fail { background: var(--bad-soft); color: var(--bad); }
+.insp .issues div.warn { background: var(--warn-soft); color: var(--warn); }
+.insp .dls { display: flex; gap: 8px; flex-wrap: wrap; }
+.insp .looks { display: flex; flex-wrap: wrap; gap: 6px; }
+.versions { display: grid; gap: 4px; font-size: 12.5px; }
+.versions button { text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; color: var(--ink-2); cursor: pointer; font: inherit; }
+.versions button.on { border-color: var(--line-2); background: var(--sunk); color: var(--ink); }
+.gaps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); display: grid; gap: 3px; }
+.result .strip.doc { max-height: 240px; overflow: hidden; align-items: start; }
+.result .strip.doc img { aspect-ratio: 210 / 297; object-fit: cover; object-position: top; background: #fff; }
+@media (max-width: 960px) { .docview { grid-template-columns: 1fr; } .insp { border-left: 0; border-top: 1px solid var(--line); } }

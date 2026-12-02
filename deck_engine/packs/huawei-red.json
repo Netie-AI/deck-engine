@@ -21,6 +21,8 @@
   "cards": ["strip", "filled"],
   "chrome": {"tabs": true, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
   "density": "dense",
-  "hero": {"bg": "linear-gradient(160deg,#FFFFFF 0%,#FFFFFF 55%,#F7E3E4 100%)", "ink": "#1A1A1A", "accent": "#C7000B", "art": ["skyline-line", "rays"], "scrim": false},
+  "hero": {"bg": "linear-gradient(160deg,#FFFFFF 0%,#FFFFFF 55%,#F7E3E4 100%)", "ink": "#1A1A1A", "accent": "#C7000B", "art": ["skyline-line", "rays"], "scrim": false,
+           "photo": {"src": "photos/parachute-sky.jpg", "licence": "CC0", "tone": "light", "focus": "50% 40%",
+                     "credit": "Photo: Michel Paz (Unsplash), CC0"}},
   "photo_filter": "none"
 }

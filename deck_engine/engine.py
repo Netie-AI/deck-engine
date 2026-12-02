@@ -34,7 +34,7 @@ def _png_1x(png: bytes, width=1920) -> bytes:
     if im.width != width:
         im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
     b = io.BytesIO()
-    im.save(b, "PNG", optimize=True)
+    im.save(b, "PNG", compress_level=6)  # optimize=True cost 0.25s a slide (30s on a 40-slide deck) for ~10% smaller files
     return b.getvalue()
 
 
@@ -47,7 +47,7 @@ def contact_sheet(pngs: list[bytes], cols=4, w=480) -> bytes:
         r, c = divmod(k, cols)
         sheet.paste(im.resize((w, h), Image.LANCZOS), (16 + c * (w + 16), 16 + r * (h + 16)))
     b = io.BytesIO()
-    sheet.save(b, "PNG", optimize=True)
+    sheet.save(b, "PNG", compress_level=6)
     return b.getvalue()
 
 
@@ -108,6 +108,35 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
     return {"report": report, "files": files}
+
+
+def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
+    """What an editor needs after every change: the deck is built, fitted and governed as a whole
+    (so rhythm, storyline and page numbers stay right), but only the slides asked for are shot,
+    as JPEG at `width` px. shots None = every slide."""
+    if sources.wants(spec):
+        spec, _ = sources.resolve(spec, base_dir=base_dir)
+    errs = schema.validate(spec)
+    if errs:
+        raise SpecError(errs)
+    if spec.get("kind", "deck") != "deck":
+        raise SpecError(["kind: preview is for decks; render a doc with /render"])
+    n = len(spec["slides"])
+    want = sorted({i for i in (range(n) if shots is None else shots) if 0 <= i < n})
+    width = max(240, min(int(width), 1920))
+    doc, info = H.build(spec, base_dir=base_dir)
+    info.pop("_style")
+    images = {}
+    boxes = {r["i"]: [{"j": b.get("j"), "type": b["type"], "box": b["box"]} for b in r["blocks"]] for r in info["slides"]}
+    with BR.session(scale=width / 1920) as page:
+        BR.load(page, doc)
+        fits = BR.fit(page)
+        report = critic.review(info, BR.measure(page), fits, spec)
+        report["style"] = info["style"]
+        report["boxes"] = boxes
+        for i in want:
+            images[i] = BR.slide_jpeg(page, i)
+    return {"report": report, "images": images, "width": width}
 
 
 def best_of(spec: dict, k: int = 4, base_dir=None) -> tuple[dict, dict]:

@@ -1,8 +1,13 @@
 import json
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+# Tests never pick up a real key from the studio's key file, the checkout's .env or the saved
+# Windows environment (a key already in the shell's environment is the caller's choice).
+os.environ["DECK_STUDIO_ENV"] = "off"
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -21,3 +26,46 @@ def policy():
     yield IMAGE_POLICY
     IMAGE_POLICY.clear()
     IMAGE_POLICY.update(saved)
+
+
+def make_logo_png(color=(0, 82, 204, 255)) -> bytes:
+    """A fictional logo for tests (no company mark in the repo, law 2)."""
+    import io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (400, 120), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, 110, 110), 20, fill=color)
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def make_template(accent="0A7D4F", accent2="F2A900", font="Segoe UI", font_ea="DengXian") -> bytes:
+    """A .pptx whose theme carries a brand and whose slide master carries a logo in the top-right corner."""
+    import copy
+    import io
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.util import Emu
+    prs = Presentation()
+    th = prs.slide_masters[0].part.part_related_by(RT.THEME)
+    root = etree.fromstring(th.blob)
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    for k, v in (("accent1", accent), ("accent2", accent2)):
+        el = root.find(f".//a:clrScheme/a:{k}", ns)
+        for c in list(el):
+            el.remove(c)
+        etree.SubElement(el, "{%s}srgbClr" % ns["a"]).set("val", v)
+    root.find(".//a:minorFont/a:latin", ns).set("typeface", font)
+    root.find(".//a:minorFont/a:ea", ns).set("typeface", font_ea)
+    th._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    pic = s.shapes.add_picture(io.BytesIO(make_logo_png()), Emu(7600000), Emu(150000), Emu(1300000))
+    master = prs.slide_masters[0]
+    rid = master.part.relate_to(s.part.related_part(pic._element.blipFill.blip.rEmbed), RT.IMAGE)
+    el = copy.deepcopy(pic._element)
+    el.blipFill.blip.rEmbed = rid
+    master.shapes._spTree.append(el)
+    b = io.BytesIO()
+    prs.save(b)
+    return b.getvalue()

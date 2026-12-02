@@ -1,0 +1,31 @@
+{
+  "name": "hw-report",
+  "label": "Red work report, white cards, mono labels (Huawei-style report look, no wordmark)",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#1A1A1C", "muted": "#585860", "line": "#E7E7E7",
+    "card": "#F5F5F6", "card_line": "#E2E2E6", "accent": "#B5333B", "accent_ink": "#FFFFFF",
+    "accent_soft": "#FBF4EE", "accent2": "#566472", "good": "#B5333B", "bad": "#566472",
+    "warn": "#A85F0F", "neutral": "#707078",
+    "series": ["#B5333B", "#566472", "#A6ADB4", "#CF6B72", "#3A3A40", "#E0A3A7"]
+  },
+  "fonts": {
+    "display": ["Noto Sans SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", "Arial"],
+    "body": ["Noto Sans SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", "Arial"],
+    "num": ["JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei", "office_num_latin": "Consolas"
+  },
+  "type": {"title": 46, "subtitle": 22, "h3": 24, "body": 21, "small": 19, "foot": 15, "kpi": 44, "big": 160},
+  "margin": 90, "margin_y": 52, "gap": 18, "radius": 12,
+  "title_styles": ["kicker"],
+  "cards": ["outline", "outline", "filled"],
+  "chrome": {"tabs": true, "tabs_bar": true, "auto_kicker": true, "page_number": "br", "footer_rule": false,
+             "brand_text": "", "source_label": "Source: "},
+  "density": "dense",
+  "hero": {"bg": "linear-gradient(160deg,#FFFFFF 0%,#FFFFFF 55%,#F7E3E4 100%)", "ink": "#1A1A1C", "accent": "#B5333B",
+           "art": ["skyline-line", "rays"], "scrim": false,
+           "photo": {"src": "photos/parachute-sky.jpg", "licence": "CC0", "tone": "light", "focus": "50% 40%",
+                     "credit": "Photo: Michel Paz (Unsplash), CC0"}},
+  "photo_filter": "none",
+  "learned_from": "Measured from the work-report page library in assets/ (46 page types): 1920x1080, padding 52/90, mono red kicker 18px, title 44px/600, grey sub-line 21px, white cards 1px #e7e7e7 radius 10-14, mono figures 34px red or slate, pink callout with a 5px red left rule. Body and card text raised to 21/19px (10-12pt on a 13.33in slide), the sizes a 53-slide project review deck uses for most of its text."
+}

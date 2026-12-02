@@ -53,7 +53,12 @@ def validate(spec: dict) -> list[str]:
         errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
     if len(spec.get("body") or []) > MAX_BLOCKS:
         errs.append(f"body: {len(spec['body'])} blocks, the limit is {MAX_BLOCKS}")
+    logo = (spec.get("meta") or {}).get("logo")
+    if logo is not None:
+        errs += _image(logo, "meta.logo") if isinstance(logo, dict) and logo.get("src") else ["meta.logo: {src (asset file or data: URI), licence (own, client)}"]
     _colors(spec, "", errs)
+    from . import brand as BRAND
+    errs += BRAND.validate((spec.get("style") or {}).get("brand"))
     return errs
 
 

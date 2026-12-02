@@ -24,7 +24,7 @@ fails, then the warns that matter, before you render.
 
 - A title is a claim with a number or a verb: "Three moves lift margin from 8.1% to 10.5%",
   not "Margin analysis". Chinese: "三项举措使利润率从8.1%提升至10.5%", not "利润率分析".
-- Max 2 lines on the slide: about 14 English words or 30 Chinese characters.
+- Titles: aim for one line of 25-32 Chinese characters (about 14 English words); never more than 2 lines or 34 characters.
 - Every number in a title must appear in that slide's data (rule `evidence`). The engine checks.
 - Use `==text==` to put the key number in the accent colour, `**text**` for bold. Once per title.
 - `kicker` is the small section label above the title ("02 Margin plan"); `subtitle` says what
@@ -54,25 +54,99 @@ Use `"layout": "auto"` unless you need a specific archetype. Archetypes:
 - full-bleed: `cover`, `section`, `statement` (one big number), `agenda`, `closing`, `quote`
 - content: `dashboard` (kpis + charts, dense), `chart_drivers` (chart + numbered drivers),
   `exhibits` (2 to 3 charts side by side), `table`, `spotlight` (image + text), `framework`
-  (diagram + notes), `diagram_side`, `columns` (3 to 4 cards), `grid`, `split`, `stack`
+  (diagram + notes), `diagram_side`, `columns` (3 to 4 cards), `grid`, `split`, `stack`,
+  `panels` (2 or 3 panels side by side, each an exhibit with its notes under it; blocks carry `col`)
 
 Rhythm: never three of the same family in a row (rule `rhythm`). Alternate evidence slides with
 framework, statement or image slides. Use `section` slides in decks over 10 slides.
 
 ## 5. Style: packs, seeds, density
 
-- Pack sets the visual language: `huawei-red` (dense, red single-hue highlight, strip cards,
+- Pack sets the visual language: `hw-report` (the work-report look: white page, red mono
+  kicker `1.2 · section`, claim title, white hairline cards, mono figures; the default for
+  Chinese work reports, reviews and plans), `huawei-red` (dense, red single-hue highlight, strip cards,
   tab chrome), `cinematic-blue` (dark blue hero covers, display serif), `cn-dashboard` (light
   blue-grey, orange accent, 数据来源), `consult` (navy and red, clean), `research` (Georgia,
   bands), `editorial` (cream, Bodoni, airy, grayscale photos), `dark-ops` (dark glass cards).
 - `seed` changes the art direction (title treatment, card style, side swaps, cover composition)
   while the pack keeps it on-brand. A new seed is a new design, same story.
 - `best_of: K` renders K compositions per slide and keeps the best-governed one.
-- `density`: `airy` for keynotes, `standard`, `dense` for leadership reviews that want full
-  pages. Dense still means one claim per slide; fill with evidence, not decoration.
+- `density`: `airy` for keynotes, `standard`, `dense` for full pages, `packed` for leadership
+  reviews in the Chinese big-company style (tight gaps, 5+ zones per page). Minimal pages are
+  wrong for that audience. Packed still means one claim per slide; fill with evidence, not
+  decoration, and never with smaller text.
 - `palette: "vivid"` adds categorical colours when a chart needs many distinct series.
 
-## 6. Composition patterns that read as "Huawei style" (generic, no logos)
+## 6. Packed pages (density dense or packed: huawei-red, consult, cn-dashboard)
+
+A leadership page is full of evidence, not decoration. Each content slide has:
+
+1. Title: the claim with its number (2 lines at most).
+2. `message`: the so-what in one sentence with the figures that prove it. It shows as the
+   key-message bar under the title (the same band as a `callout` with `"at": "top"`; use one,
+   not both). Only figures this slide shows.
+3. Body: 2 to 3 exhibits that each prove the title, or one exhibit on two thirds with a numbered
+   findings rail (`bullets`, style numbered, 3 to 4 items, each with a `value`) on one third.
+4. `takeaway` on each chart and table: what to see in it, one line.
+5. A `callout` (label "So what" / "建议") when the slide leads to an action.
+6. `source` on every slide with numbers.
+
+- Tables: every row the evidence has (up to 12 on a table-only slide, at most 8 when the table shares the slide), a `total` row when the rows add up, and a
+  `bar`, `delta` or `heat` column for the measure the title talks about. A table of 2 to 6 rows
+  next to a chart goes under it (layout auto does this).
+- Statement slides carry `facts` (2 to 4 tiles: value, unit, label, text). No decorative image.
+- Closing: `items` as {title, text, owner, date}, 3 to 5 actions.
+- Never a slide with one chart and nothing else. No pictures on content slides in huawei-red.
+- Fill: content covers 65 to 80% of the page inside the margins; white space is even gutters,
+  never an empty quadrant. `/check` warns `sparse` when a card is mostly empty.
+
+Page types that read as packed:
+
+| Page | Build it with |
+|------|---------------|
+| Executive summary | `columns` of 3 cards (situation, findings, recommendation) or 4 to 6 numbered findings with values |
+| Chart plus takeaways | chart + numbered `bullets` with values (`chart_drivers`), `message`, `callout` |
+| Bridge with drivers | `waterfall` + table (driver, impact, reason, owner) |
+| 2x2 with actions | `scatter` or `bubble` with `quadrants` names + numbered actions per quadrant |
+| KPI dashboard | `kpis` (4 to 5, delta and spark) + two exhibits with takeaways |
+| Risk or scorecard table | table with `heat` and `status` columns, owner and date columns, `highlight_rows` |
+| Small multiples | 4 to 6 charts on one scale (`exhibits`), one takeaway each |
+| Roadmap | `timeline` + a table of owners and dates |
+
+### Packed pages (density "packed")
+
+Leadership review pages are packed: a reader gets the claim, two pieces of evidence, how to read
+each one and the conclusion without turning the page. Measured on 5 reference pages (the skill
+pack returns the figures and one working spec per pattern under `exemplars`):
+
+- 4 to 6 zones per page, in 3 to 6 horizontal bands; the main exhibit band is 48% to 61% of height.
+- Ink covers 19% to 28% of the page; the accent colour 1.4% to 3.5% (7.1% when a chart uses it).
+- Title: one line, 25 to 32 Chinese characters (never over 34), two halves. Write the situation in ink and wrap
+  the conclusion half in `==...==`.
+- Every panel `title` is a claim ("四家重点客户的算力采购额三年翻倍"), never a label ("采购额").
+- Under every exhibit: 2 or 3 notes, each at most 30 characters, subject first, then the number,
+  the key word in `**bold**`.
+- Close the page: a `callout` (takeaway sentence with its 2 numbers) or a last row of boxes.
+  A callout with `"at": "top"` is a lead band that states the advantages before the evidence.
+- Charts: print every value, grey for history, accent for the latest period or our result.
+- Before and after: same step names, same axis, side by side or one above the other.
+- Test conditions, versions and caveats go to `notes`, not into smaller text.
+
+Build a packed page from these parts, top to bottom: KPI strip (4 or 5 figures) or lead band,
+2 or 3 panels (exhibit, table or flow, each with notes), takeaway band. Aim for 6 to 9 zones.
+When text is dense, make it a table (item, before, after, change), not paragraphs. Keep body text
+in one size and colour and spend bold and the accent on the key phrase only.
+
+The checker warns `thin` when a page has fewer than 3 zones or under 180 units on a dense deck,
+and fewer than 5 zones or under 320 units on a packed deck (units = text characters + 8 per
+number shown). The reference pages run about 360 to 550 units
+(counted by eye); the exemplar specs run 696 to 1000. Packed
+never means small: text under 14px fails, and one page still makes one claim.
+
+Patterns in the exemplars: `two-panels-notes`, `asis-tobe-proof`, `architecture-measure-takeaway`,
+`lead-band-mapping-compare`, `tier-table-structure-boxes`.
+
+## 7. Composition patterns that read as "Huawei style" (generic, no logos)
 
 - Red is a highlight, not a fill: neutral greys for the base series, red for the one bar or
   line the title talks about.
@@ -83,7 +157,61 @@ framework, statement or image slides. Use `section` slides in decks over 10 slid
 - Cinematic covers: dark blue gradient, mountain or skyline art, big display title.
 - Never put a company wordmark, logo or template from Huawei or any other firm in a spec.
 
-## 7. Documents (`kind: "doc"`)
+### Work-report pages (pack `hw-report`; the house library in `/skills` shows each pattern)
+
+- One page proves one claim with 3 to 5 zones. Read the page top-down: claim title, a one-line
+  `message`, then the zones, then a takeaway callout. Never a title over one big empty shape.
+- The card row (`cards`) is the workhorse. Every card carries a marker (an `icon` naming its
+  subject, or `num` 01-04), a title of 4-8 characters, a figure with its caption when the
+  evidence has one, 1-2 sentences, and 2-4 `points`; 40-80 Chinese characters per card; the low end when 4 or more cards share a row or a card sits in a side column. Add
+  `tags` (phase, owner) or a `foot` (owner, date) when the plan has them. If you cannot fill four
+  cards, use three; if you cannot fill three, use a table or a list instead of cards.
+- Icons mark meaning (people, money, time, risk, network, factory), never decoration. Use
+  them on cards, KPI tiles, risk lists and event lists; one icon per item, from `catalog.icons`.
+- Charts make one point: highlight the bar or line the title talks about, grey the rest,
+  label values, and add the annotation that carries the claim (growth arrow with CAGR, a
+  target line, a note on the outlier, a bracket for the gap) when the chart fields offer it.
+- Text is large and short: write 2 tight sentences rather than 4 loose ones; the engine grows
+  text to fill a card, so a short card reads as a bigger, emptier card, never as more content.
+- Numbers on every content page: 8 or more figures, each traceable to the evidence.
+
+### Review decks (delivery or technical reviews that follow a fixed chapter template)
+
+- Keep the template's chapter order, but put the chapter name in the `kicker` and a claim in the
+  title. A title that only repeats the chapter name is a label, not a claim.
+- Sections that do not apply get no slide of their own: list them in one table (section, applies,
+  reason) on one slide. The engine warns on a slide that only says "not applicable".
+- Template guidance ("click to add", "fill in here", XX, question marks) never ships; the
+  engine fails it as a placeholder. An unknown value is written "open" with an owner and a date.
+- Verdicts use three states: pass, conditional, fail; the overall verdict sits in the title or the
+  top callout.
+- One table header style per deck. Tables stay at body size: past about 12 rows, continue the
+  table on the next slide (title ending "(2/2)") instead of shrinking it.
+- Every number marker on a diagram or picture matches a numbered row on the same slide.
+- The deck ends on a decision page: options, the recommendation, who decides and by when.
+- Documents are referenced as text (name, date), never as embedded file icons.
+
+### Layering and opacity (measured on 905 slides of real solution and review decks)
+
+Real pages are rarely flat: 93% carry pictures or line icons, 42% cards, 26% pale tints, 22%
+gradients (nearly all fading to clear), 15% soft shadows, 16% dashed frames. Depth comes from a
+few quiet layers, never from heavy borders.
+- Text-heavy pages: put each section in a `panel: "fade"` block (thin frame, heading on a grey
+  strip fading to clear behind a red bar). Two or three of them side by side read as one system.
+- Separate panels with `panel: "halo"` (soft all-round shadow) or `"lift"` (drop shadow) instead
+  of more lines; use one panel look per slide.
+- Number cards: `cards` with `style: "float"` (white cards on a floor shadow) for 3-6 short
+  points that each carry a figure.
+- Fact tables (label, value pairs; specs): `table` with `style: "glass"` (translucent header,
+  tinted key column, white gaps).
+- The takeaway under a dense page: `callout` with `tone: "lift"` and the key phrase in
+  `==highlight==`.
+- Group related items with one pale `tint` per group; give a table row and its callout the same
+  tint to key them together.
+- Architecture pages: the `arch` diagram (dashed bands for zones, tinted groups, chips, numbered
+  markers explained in a legend, a side rail for cross-cutting parts).
+
+## 8. Documents (`kind: "doc"`)
 
 - `gov-official` (公文, GB/T 9704-2012): issuer line (发文机关标志), doc number, red rule,
   title, 主送机关 (`meta.to`), body, 落款 (`meta.signer`, `meta.sign_date`). Headings number
@@ -95,13 +223,13 @@ framework, statement or image slides. Use `section` slides in decks over 10 slid
 - `memo`: answer first in the first paragraph, KPI row, one exhibit per claim, decision callout.
 - Every figure and table gets a caption; numbers need `source` (block) or `meta.source`.
 
-## 8. Words
+## 9. Words
 
 No marketing words (赋能, 极致, 重磅, 行业领先, world-class, best-in-class, cutting-edge,
 synergy, revolutionary, game-changing). Say what was done and what it changed. No TODO, TBD,
 XXX, 待补 or lorem ipsum; the engine fails the render.
 
-## 9. Spec cheat sheet
+## 10. Spec cheat sheet
 
 ```json
 {"kind": "deck", "meta": {"title": "...", "org": "...", "date": "...", "lang": "en"},
@@ -109,15 +237,19 @@ XXX, 待补 or lorem ipsum; the engine fails the render.
  "slides": [
   {"layout": "cover", "kicker": "...", "title": "...", "subtitle": "...", "image": {"art": "mountains", "hero": true}},
   {"layout": "auto", "kicker": "01 ...", "title": "claim with ==number==", "subtitle": "measure, unit", "source": "...",
+   "message": "the so-what in one sentence, with this slide's figures",
    "blocks": [
-     {"type": "chart", "chart": "column", "categories": ["2022", "2023"], "values": [1.2, 1.6], "highlight": [1], "unit": "%"},
+     {"type": "chart", "chart": "column", "categories": ["2022", "2023"], "values": [1.2, 1.6], "highlight": [1], "unit": "%",
+      "takeaway": "what to see in this chart"},
      {"type": "kpis", "items": [{"label": "...", "value": "8.1", "unit": "%", "delta": "+0.4 pts"}]},
      {"type": "bullets", "style": "numbered", "items": [{"title": "...", "text": "...", "value": "+1.2"}]},
      {"type": "table", "columns": [{"key": "m", "label": "Market"}, {"key": "g", "label": "Growth", "format": "delta"}], "rows": [{"m": "SG", "g": 4.2}]},
      {"type": "diagram", "diagram": "house", "rows": [{"label": "Goal", "items": [{"title": "...", "text": "..."}]}]},
      {"type": "callout", "label": "So what", "text": "..."}
    ]},
-  {"layout": "closing", "title": "Decision needed: ...", "items": ["owner, date, action"]}
+  {"layout": "statement", "big": {"value": "60", "unit": "kg", "label": "..."}, "title": "...", "source": "...",
+   "facts": [{"value": "190", "unit": "kg", "label": "...", "text": "..."}]},
+  {"layout": "closing", "title": "Decision needed: ...", "items": [{"title": "action", "text": "why", "owner": "...", "date": "..."}]}
  ]}
 ```
 

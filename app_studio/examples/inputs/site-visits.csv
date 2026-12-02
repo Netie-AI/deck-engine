@@ -1,0 +1,9 @@
+visit_id,site,region,engineer,visit_date,status,issues_found,hours
+V-101,Hilltop Tower,North,Engineer A,2026-10-05,Done,2,3.5
+V-102,Riverside Hub,South,Engineer B,2026-10-07,Done,0,2.0
+V-103,Old Mill Cabinet,North,Engineer A,2026-10-12,Open,4,5.0
+V-104,Harbour Room,East,Engineer C,2026-10-14,Blocked,1,1.5
+V-105,Lakeside Pole,South,Engineer B,2026-10-19,Done,3,4.0
+V-106,Market Street Box,East,Engineer C,2026-10-21,Open,0,2.5
+V-107,Quarry Ridge Mast,North,Engineer A,2026-10-26,Done,1,3.0
+V-108,Station Road Hut,West,Engineer D,2026-10-28,Open,2,2.0

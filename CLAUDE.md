@@ -8,10 +8,17 @@ and never imports it.
 
 1. DMS talks to the engine over HTTP only (`POST /render`, `/check`, `/best-of`, `/compose`,
    `GET /catalog`, `/skills`).
-2. No Huawei, JPMorgan or other company wordmarks, logos or templates in the repo. Images are CC0
-   or Pexels and listed in LICENCES.md. Example data is fictional and says so.
+2. No code or example puts a company wordmark, logo or template on a slide. The one exception is
+   what the repository owner supplied under `assets/` (Huawei templates, reference decks, covers,
+   probation material): they state it is licensed for this app; it is listed in LICENCES.md and
+   never used by tests. Other images are CC0 or Pexels and listed in LICENCES.md. Example data is
+   fictional and says so.
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
-   through OpenVault, using `deck_engine/director.md` as the prompt pack.
+   through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
+   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
+   `app_studio/`). It calls Claude (ANTHROPIC_API_KEY) and, for apps only, the Cursor Cloud Agents
+   API (CURSOR_API_KEY) with keys from the environment, never stores, logs or returns them, and
+   binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
 4. Every PPTX picture is listed in the report (`pptx_fallbacks`). Charts and tables stay native.
 5. Governance decides ship or not: a render with `fails > 0` is not shippable (`strict` refuses it).
 6. Estate documents are laptop-ASCII: no em dash, curly quotes or arrow glyphs.
@@ -21,9 +28,9 @@ and never imports it.
 
 | Layer | Where | What it decides |
 |-------|-------|-----------------|
-| Idea | `director.md`, `story.py` | the answer, the storyline, one claim per slide, evidence; checks every title number is shown on its slide, ghost deck, answer first, ends on an ask |
+| Idea | `director.md`, `exemplars.json`, `story.py` | the answer, the storyline, one claim per slide, evidence; checks every title number is shown on its slide, ghost deck, answer first, ends on an ask |
 | Art direction | `style.py`, `layouts.py`, `packs/*.json`, `art.py` | pack (visual language), seeded choices (title treatment, card style, side swaps, cover composition), density; `best_of` keeps the best composition per slide |
-| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc`, `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm; Word style readback |
+| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc`, `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
 
 ## Pipeline
 
@@ -37,10 +44,49 @@ and never imports it.
 
 ## Packs
 
-Decks: huawei-red, consult, research, cn-dashboard, editorial, dark-ops, cinematic-blue.
+Decks: hw-report (work-report look, the default for Chinese reviews), huawei-red,
+huawei-review (probation, DRB and monthly reviews), consult, research,
+cn-dashboard, editorial, dark-ops, cinematic-blue.
 Docs: gov-official (GB/T 9704-2012), report-blue (annual report), memo.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
+
+## Exemplars
+
+`deck_engine/exemplars.json` is the packed-page guidance the model reads through `/skills`: measured
+figures, principles and one working spec per pattern, all with fictional data. Reference images go
+in `refs/` (git-ignored) and never into the repo (law 2). To add a pattern: measure the page,
+write a slide with an `exemplar` object, render the file and read the slide.
+`deck_engine/house.json` is the house library (pack hw-report): one slide per page pattern learned
+from the reference decks, plus composition rules; `/skills` serves it as `house`. Its building blocks:
+`cards` (icon or number, title, figure, mini chart, body, points, tags; `rows` for row-band
+frameworks, `connect` for process chains), 111 own-drawn line icons (`icons.py`, listed pictures in
+PPTX), chart annotations (highlight, cagr, notes, target, delta; native in PPTX), kpis style ring,
+zone tints, the `arch` diagram (`arch.py`: dashed or tinted bands, groups of chips, numbered markers,
+legend, side rail; the layered solution page). `python -m deck_engine learn <pptx|pdf|folder|bundle> --name X`
+measures sample slides into `learned/X/` (private, git-ignored); `compare` scores a render against the
+original. `python -m deck_engine.composition x.pptx` reads a deck's layers from its XML (fills, alpha,
+gradients, dashes, shadows, panel on panel), numbers only, never text. PPTX keeps what it measured:
+gradients with per-stop alpha, dashed and see-through borders, box-shadow as a native outer shadow.
+
+## Deck Studio (the editor UI)
+
+`deck_engine/studio/index.html`, one static file served by the engine at `/studio` (`/` redirects).
+No build step, no CDN. It talks to the engine over HTTP only (`/catalog`, `/preview`, `/render`,
+`/compose`, `/best-of`, `/skills`, `/studio/samples`), so it can move to its own repo unchanged:
+open it with `?api=http://host:8790` (the engine then needs CORS for that origin).
+Edit loop: every change goes to `POST /preview`, which builds, fits and governs the whole deck but
+shoots JPEGs only of slides whose content changed (selected slide first). A big deck loads in two
+passes: 12 slides, then the rest. Generate: from data through `/compose` (no model), or paste a
+spec a model wrote from the `/skills` prompt. The engine still calls no model (law 3).
+
+## Brand
+
+`style.brand = {name, logo, logo_place top-right|footer|none, accent, accent2, font, font_ea}` sits on
+top of any pack (`deck_engine/brand.py`). It recolours the pack, keeps text roles at 4.5:1, puts the
+logo on every page, and writes the brand palette and fonts into the PPTX theme. The logo comes in the
+request (data: URI or an asset file), never from the repo (law 2), and is listed in `pptx_fallbacks`
+as `logo` (law 4). `POST /brand/extract {pptx}` reads a brand from a company template.
 
 ## Commands
 
@@ -49,7 +95,8 @@ card styles, chrome, hero art. Add a pack by copying one and changing values; no
 .venv\Scripts\python.exe -m deck_engine render spec.json --pack cinematic-blue --seed 7 --best-of 4
 .venv\Scripts\python.exe -m deck_engine variants spec.json -n 4        (same story, N art directions)
 .venv\Scripts\python.exe -m deck_engine check spec.json
-.venv\Scripts\python.exe -m deck_engine serve --port 8790
+.venv\Scripts\python.exe -m deck_engine serve --port 8790             (editor at http://127.0.0.1:8790/studio)
+.venv\Scripts\python.exe -m deck_engine studio --open                  (Deck Studio on 127.0.0.1:8795; or studio.cmd)
 .venv\Scripts\python.exe -m pytest tests -q
 .venv\Scripts\python.exe tests\approve_goldens.py                      (only after looking at the slides)
 ```
@@ -63,12 +110,26 @@ the installed Chrome or Edge; no browser download.
 pptx|pdf|html|png|zip, doc docx|pdf|html|png|zip. Headers: X-Deck-Score, X-Deck-Fails,
 X-Deck-Warns, X-Deck-Fallbacks. Errors are 422 with `{"error": "spec", "errors": [...]}` or
 `{"error": "governance", "report": {...}}`.
-`GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
+`POST /preview {spec, shots?, width?}` returns the governance report, block boxes and JPEG data URIs
+of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template. `GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
 lays governed evidence out with no model (the floor and the fallback). `/check` returns `repair`
 lines a caller sends back to its model.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
 80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time.
+
+## Deck Studio
+
+`deck_engine/studio/`, docs/STUDIO.md. Tabs Deck | Doc | App: `doc_studio/` writes Word and PDF
+documents (learning summary, weekly report, minutes, probation self-review; zh or en) through the
+doc path; `app_studio/` builds small static web apps through a Cursor cloud agent, with data.js
+written by the studio and every build checked and run with the network blocked. Without a key the
+Doc tab lays files out by rules and the App tab uses its template. Data (CSV, Excel, JSON, paste) -> brief -> storyline
+(Claude, editable) -> style (real previews per pack) -> deck. Uploaded tables are datasets the
+spec binds by name; derived sets use `{"from": "upload", "upload": name, ...transform}`. The figure
+guard (`studio/trace.py`) traces every number left on a slide to a cell or a plain derivation of
+cells; an untraced figure is a fail (rule `untraced`) and goes back to the model with the layout
+findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `compose.py`.
 
 ## Verify a change
 

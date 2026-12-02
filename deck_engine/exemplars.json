@@ -1,0 +1,1221 @@
+{
+ "kind": "deck",
+ "meta": {
+  "title": "推理平台建设方案（范例页）",
+  "org": "天海科技 智算平台部",
+  "date": "2026年11月",
+  "label": "示例数据，非真实数据",
+  "lang": "zh"
+ },
+ "style": {
+  "pack": "huawei-red",
+  "seed": 5,
+  "density": "packed"
+ },
+ "about": "Packed-page exemplars. Each slide is a working spec with fictional data. Its `exemplar` object holds what was distilled from a private reference page: the pattern, when to use it, the measured anatomy and the moves that make it read. The reference images are not in the repo (refs/ is git-ignored). Copy the structure and the density, never the words or the numbers.",
+ "measured": {
+  "sample": "5 reference pages, 16:9, measured from screenshots (pixel scan); element counts were counted by eye and are approximate",
+  "ink_share_of_page": "19% to 28% of pixels are not background (median 25%)",
+  "accent_share_of_page": "1.4% to 3.5% of pixels are the accent red on 4 pages; 7.1% on the page whose chart uses red bars",
+  "side_margins": "left 1.8% to 5.0% of width, right 3.0% to 6.1%",
+  "title_band": "starts at 2% to 6% of height and ends by 11%; one line on all 5 pages; 25 to 32 Chinese characters",
+  "bottom_edge": "content runs to 96% to 98% of height; the footer sits inside the last band",
+  "bands": "3 to 6 horizontal bands per page; the main exhibit band takes 48% to 61% of height",
+  "zones_per_page": "4 to 6 (counted by eye)",
+  "numbers_per_page": "about 4 to 30 (counted by eye); pages with few numbers carry 300+ characters of text instead",
+  "text_per_page": "about 230 to 450 Chinese characters (counted by eye)",
+  "exemplar_renders": "the 5 exemplar pages here render at 18.5% to 22.2% ink, 6 to 9 zones and 696 to 1000 units at density packed (first version at density dense: 12.9% to 26.4% ink, 3 pages under 14%)"
+ },
+ "principles": [
+  "The title is one line and reads as two halves: the situation in ink, the conclusion in the accent colour.",
+  "Every panel has its own bold sub-headline that is a claim, so the page reads at three levels: title, panel claims, evidence.",
+  "An exhibit never stands alone: 2 or 3 reading notes sit directly under it, each at most 30 characters, key words bold.",
+  "The page ends on one takeaway sentence with its numbers, or on a row of boxes that sum the page up.",
+  "Accent is for the one thing the title talks about: the latest bar, the target state, the key phrase. Grey carries the rest.",
+  "Every bar and point carries its value. No gridlines and no y axis when the values are printed.",
+  "Before and after sit side by side under the same sub-structure, so the eye compares like with like.",
+  "Detail that does not fit (test conditions, version, context length) goes to `notes`, not into a smaller font.",
+  "Unify, then contrast: body text in one size and one grey-ink colour; only the key phrase gets bold or the accent. A page of many emphases has none.",
+  "Think in tables: when text is dense, turn it into rows (item, before, after, change) instead of paragraphs. A table carries 15 to 25 figures in the space of 3 bullets.",
+  "A KPI strip under the title gives the 4 or 5 figures a reader will quote; a narrow third panel holds the lookup table behind them.",
+  "Fill by adding evidence, never by enlarging text or spreading gaps: a half-empty panel means a zone is missing."
+ ],
+ "slides": [
+  {
+   "layout": "panels",
+   "kicker": "01 需求判断",
+   "title": "训练算力需求平稳增长，==后训练与推理算力占比将从15%升至45%==",
+   "source": "天海科技智算平台部测算，2026年11月。示例数据，非真实数据。",
+   "notes": "占比按GPU小时计。目标态为2028年规划口径。",
+   "exemplar": {
+    "id": "two-panels-notes",
+    "pattern": "KPI strip on top. Three panels: two exhibits with 3 notes under each, then a narrow table. Takeaway band at the bottom.",
+    "use_when": "The claim needs two different pieces of evidence (a structure shift and the spend that follows it).",
+    "reference": {
+     "bands_pct_of_height": [
+      [
+       6,
+       10
+      ],
+      [
+       18,
+       21
+      ],
+      [
+       24,
+       72
+      ],
+      [
+       74,
+       96
+      ]
+     ],
+     "ink_share": 0.201,
+     "accent_share": 0.071,
+     "counted_by_eye": {
+      "zones": 5,
+      "numbers": 20,
+      "chars": 230
+     }
+    },
+    "moves": [
+     "Left panel compares now and target as two stacked bars with the same segment order.",
+     "Right panel groups 3 years per item; the latest year is the accent, the earlier years are greys.",
+     "Notes start with the subject, then the number: who, what changes, by how much.",
+     "The KPI strip gives the four figures a reader will quote; the narrow third panel is the lookup table behind them."
+    ]
+   },
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "label": "算力总需求 2028",
+       "value": "4.6",
+       "unit": "亿GPU小时",
+       "delta": "+84%"
+      },
+      {
+       "label": "后训练与推理占比",
+       "value": "45",
+       "unit": "%",
+       "delta": "+30pt"
+      },
+      {
+       "label": "重点客户采购额 2026",
+       "value": "32.5",
+       "unit": "亿元",
+       "delta": "+34%"
+      },
+      {
+       "label": "行业客户数",
+       "value": "64",
+       "unit": "家",
+       "delta": "+37家"
+      },
+      {
+       "label": "2027意向合同",
+       "value": "36.0",
+       "unit": "亿元",
+       "delta": "+11%"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "col": 0,
+     "title": "算力结构：从预训练为主走向三段并重",
+     "note": "GPU小时占比，%",
+     "categories": [
+      "现状 2026",
+      "目标 2028"
+     ],
+     "unit": "%",
+     "series": [
+      {
+       "name": "预训练",
+       "values": [
+        85,
+        55
+       ]
+      },
+      {
+       "name": "后训练（微调+强化学习）",
+       "values": [
+        10,
+        25
+       ]
+      },
+      {
+       "name": "推理",
+       "values": [
+        5,
+        20
+       ]
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "col": 0,
+     "items": [
+      "**预训练**：头部3家客户继续投入基础模型，需求年增约12%",
+      "**后训练**：行业客户从27家增至64家，带动微调算力增至2.5倍",
+      "**推理**：长链路推理使单次请求算力消耗增至4倍"
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 1,
+     "title": "四家重点客户的算力采购额三年翻倍",
+     "note": "亿元",
+     "categories": [
+      "客户甲",
+      "客户乙",
+      "客户丙",
+      "客户丁"
+     ],
+     "decimals": 1,
+     "series": [
+      {
+       "name": "2024年",
+       "values": [
+        7.4,
+        5.2,
+        7.8,
+        3.9
+       ]
+      },
+      {
+       "name": "2025年",
+       "values": [
+        8.9,
+        6.0,
+        9.0,
+        6.2
+       ]
+      },
+      {
+       "name": "2026年（预计）",
+       "values": [
+        9.8,
+        6.6,
+        9.5,
+        6.6
+       ]
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "col": 1,
+     "items": [
+      "四家合计采购额从24.3亿元增至==32.5亿元==，三年增长34%",
+      "**客户丁**增速最快：3.9亿元增至6.6亿元，主要用于推理集群",
+      "2027年已签意向合同36.0亿元，其中推理占比过半"
+     ]
+    },
+    {
+     "type": "table",
+     "col": 2,
+     "col_weight": 0.78,
+     "title": "分场景算力需求，亿GPU小时",
+     "columns": [
+      {
+       "key": "s",
+       "label": "场景",
+       "width": 1.5
+      },
+      {
+       "key": "a",
+       "label": "2026",
+       "format": "num",
+       "decimals": 2
+      },
+      {
+       "key": "b",
+       "label": "2028",
+       "format": "num",
+       "decimals": 2
+      },
+      {
+       "key": "g",
+       "label": "增幅",
+       "format": "delta",
+       "decimals": 0
+      }
+     ],
+     "rows": [
+      {
+       "s": "基础模型预训练",
+       "a": 2.13,
+       "b": 2.53,
+       "g": 19
+      },
+      {
+       "s": "行业模型微调",
+       "a": 0.18,
+       "b": 0.69,
+       "g": 283
+      },
+      {
+       "s": "强化学习造数",
+       "a": 0.07,
+       "b": 0.46,
+       "g": 557
+      },
+      {
+       "s": "在线推理",
+       "a": 0.09,
+       "b": 0.64,
+       "g": 611
+      },
+      {
+       "s": "离线批量推理",
+       "a": 0.03,
+       "b": 0.28,
+       "g": 833
+      }
+     ],
+     "total": {
+      "s": "**合计**",
+      "a": 2.5,
+      "b": 4.6,
+      "g": 84
+     }
+    },
+    {
+     "type": "bullets",
+     "col": 2,
+     "title": "三个判断",
+     "items": [
+      "预训练仍是最大单项，但增量的81%来自后训练与推理",
+      "推理集群要按**时延**设计，不能沿用训练集群的配比",
+      "2027年新增投资优先投向解码卡与机间互联"
+     ]
+    },
+    {
+     "type": "callout",
+     "label": "结论",
+     "text": "到2028年后训练与推理占比由15%升至45%，新增算力2.1亿GPU小时中有1.7亿来自这两类，建设重心应从训练集群转向推理集群"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "02 技术路线",
+   "title": "开源底座加自动造数，==行业模型的训练数据成本下降70%==",
+   "source": "天海科技模型实验室内部评测，电信运维问答集1200题，2026年10月。示例数据，非真实数据。",
+   "notes": "评测温度0，单轮问答，人工复核200题。",
+   "exemplar": {
+    "id": "asis-tobe-proof",
+    "pattern": "Left: the old flow above the new flow, same steps, then the comparison table. Right: numbered changes, then the chart that proves them. Takeaway band.",
+    "use_when": "A method changed and the audience must see what changed, why it matters and the proof, on one page.",
+    "reference": {
+     "bands_pct_of_height": [
+      [
+       6,
+       11
+      ],
+      [
+       14,
+       17
+      ],
+      [
+       22,
+       29
+      ],
+      [
+       30,
+       85
+      ],
+      [
+       92,
+       96
+      ]
+     ],
+     "ink_share": 0.192,
+     "accent_share": 0.02,
+     "counted_by_eye": {
+      "zones": 6,
+      "numbers": 15,
+      "chars": 260
+     }
+    },
+    "moves": [
+     "Both flows use the same step names, so the difference is visible without reading.",
+     "Each numbered change is a from-to phrase plus one line of consequence with its number.",
+     "The proof chart highlights our result and prints the headline figure beside it."
+    ]
+   },
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "process",
+     "col": 0,
+     "col_weight": 1.25,
+     "title": "现状：能力受限于底座模型与人工标注数据",
+     "all_accent": false,
+     "active": -1,
+     "steps": [
+      {
+       "label": "闭源底座",
+       "items": [
+        "按调用付费",
+        "无法私有部署",
+        "年授权费860万元"
+       ]
+      },
+      {
+       "label": "人工标注",
+       "items": [
+        "每个行业约12万条",
+        "标注周期16周",
+        "依赖领域专家"
+       ]
+      },
+      {
+       "label": "监督微调",
+       "items": [
+        "数据不足时效果不稳",
+        "每轮迭代3周"
+       ]
+      },
+      {
+       "label": "行业模型",
+       "items": [
+        "问答准确率31.5%",
+        "上线周期22周"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "diagram": "process",
+     "col": 0,
+     "title": "目标：开源底座，强化学习自动生成行业数据",
+     "steps": [
+      {
+       "label": "开源底座",
+       "items": [
+        "可在客户机房部署",
+        "授权费为0",
+        "可按行业裁剪"
+       ]
+      },
+      {
+       "label": "少量种子数据",
+       "items": [
+        "人工标注降至1.5万条",
+        "标注周期2周"
+       ]
+      },
+      {
+       "label": "强化学习造数",
+       "items": [
+        "自动生成10万条",
+        "生成周期5周",
+        "人工抽检5%"
+       ]
+      },
+      {
+       "label": "高质量行业模型",
+       "items": [
+        "问答准确率==43.2%==",
+        "上线周期9周"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "col": 0,
+     "title": "两条路线逐项对比",
+     "columns": [
+      {
+       "key": "k",
+       "label": "指标",
+       "width": 1.4
+      },
+      {
+       "key": "a",
+       "label": "原路线"
+      },
+      {
+       "key": "b",
+       "label": "新路线"
+      },
+      {
+       "key": "c",
+       "label": "变化"
+      }
+     ],
+     "rows": [
+      {
+       "k": "底座授权费",
+       "a": "860万元/年",
+       "b": "0",
+       "c": "**-100%**"
+      },
+      {
+       "k": "人工标注量",
+       "a": "12万条",
+       "b": "1.5万条",
+       "c": "**-87.5%**"
+      },
+      {
+       "k": "训练数据成本",
+       "a": "1420万元",
+       "b": "426万元",
+       "c": "==-70%=="
+      },
+      {
+       "k": "上线周期",
+       "a": "22周",
+       "b": "9周",
+       "c": "**-59%**"
+      },
+      {
+       "k": "问答准确率",
+       "a": "31.5%",
+       "b": "43.2%",
+       "c": "**+11.7pt**"
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "col": 1,
+     "style": "numbered",
+     "title": "三处变化",
+     "items": [
+      {
+       "title": "模型：从闭源到开源",
+       "text": "授权费从每年860万元降为0，可在客户机房部署"
+      },
+      {
+       "title": "数据：从人工标注到自动生成",
+       "text": "人工标注量减少87.5%，数据成本下降70%"
+      },
+      {
+       "title": "周期：从22周到9周",
+       "text": "标注由16周缩至2周，造数5周，微调与评测2周"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 1,
+     "title": "电信运维问答准确率：新路线领先11.7个百分点",
+     "note": "%",
+     "categories": [
+      "新路线",
+      "模型乙",
+      "模型丙",
+      "模型丁",
+      "原路线"
+     ],
+     "values": [
+      43.2,
+      38.6,
+      36.1,
+      34.9,
+      31.5
+     ],
+     "highlight": [
+      0
+     ],
+     "decimals": 1
+    },
+    {
+     "type": "callout",
+     "label": "结论",
+     "text": "同一个行业模型，数据成本由1420万元降至426万元，上线周期由22周缩至9周，准确率反而提高11.7个百分点"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "03 部署架构",
+   "title": "集群规模从16卡扩到288卡，==单token解码耗时由37.0ms降至17.5ms==",
+   "source": "天海科技推理集群压测，256专家模型，批量64，2026年10月。示例数据，非真实数据。",
+   "notes": "压测条件：4K上下文，非首token，预填充与解码分离部署。通信占比 = 通信耗时 / 总耗时。",
+   "exemplar": {
+    "id": "architecture-measure-takeaway",
+    "pattern": "Left: the architecture in layers with its sizing table under it. Right: the measurement and 3 notes. Bottom: one takeaway sentence.",
+    "use_when": "A design choice must be justified by a test result and closed with the number people will repeat.",
+    "reference": {
+     "bands_pct_of_height": [
+      [
+       4,
+       9
+      ],
+      [
+       11,
+       72
+      ],
+      [
+       83,
+       86
+      ],
+      [
+       92,
+       96
+      ]
+     ],
+     "ink_share": 0.28,
+     "accent_share": 0.026,
+     "counted_by_eye": {
+      "zones": 4,
+      "numbers": 30,
+      "chars": 300
+     }
+    },
+    "moves": [
+     "Layer names carry the sizing (nodes, cards) so the diagram is also a bill of materials.",
+     "The chart shows the benefit and its cost on one frame: the total falls while one segment grows; the notes name both.",
+     "The takeaway repeats the two figures a reader should remember, nothing else.",
+     "Test conditions live in the speaker notes."
+    ]
+   },
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "layers",
+     "title": "参考部署：预填充与解码分离，专家并行",
+     "layers": [
+      {
+       "label": "接入层",
+       "items": [
+        "API服务 2节点",
+        "请求队列",
+        "限流与鉴权",
+        "按租户计量"
+       ]
+      },
+      {
+       "label": "预填充集群",
+       "items": [
+        "4节点 32卡",
+        "负载均衡",
+        "计算密集",
+        "批量 64"
+       ]
+      },
+      {
+       "label": "解码集群",
+       "items": [
+        "18节点 144卡",
+        "专家并行",
+        "访存密集",
+        "每卡 3个专家"
+       ]
+      },
+      {
+       "label": "缓存层",
+       "items": [
+        "KV缓存存储",
+        "分布式文件系统",
+        "读写带宽 40GB/s"
+       ]
+      },
+      {
+       "label": "互联",
+       "items": [
+        "机间高速互联",
+        "单跳时延 2微秒",
+        "全互联拓扑"
+       ]
+      }
+     ],
+     "col": 0,
+     "col_weight": 1.1
+    },
+    {
+     "type": "table",
+     "col": 0,
+     "title": "集群配置与实测吞吐",
+     "columns": [
+      {
+       "key": "c",
+       "label": "集群",
+       "width": 1.2
+      },
+      {
+       "key": "n",
+       "label": "节点",
+       "format": "num"
+      },
+      {
+       "key": "g",
+       "label": "卡数",
+       "format": "num"
+      },
+      {
+       "key": "e",
+       "label": "每卡专家",
+       "format": "num"
+      },
+      {
+       "key": "t",
+       "label": "吞吐 k tokens/s",
+       "format": "bar",
+       "decimals": 1,
+       "width": 1.6
+      }
+     ],
+     "rows": [
+      {
+       "c": "预填充",
+       "n": 4,
+       "g": 32,
+       "e": 10,
+       "t": 6.2
+      },
+      {
+       "c": "解码 64卡",
+       "n": 8,
+       "g": 64,
+       "e": 5,
+       "t": 9.6
+      },
+      {
+       "c": "解码 144卡",
+       "n": 18,
+       "g": 144,
+       "e": 3,
+       "t": 14.8
+      },
+      {
+       "c": "解码 288卡",
+       "n": 36,
+       "g": 288,
+       "e": 1,
+       "t": 27.1
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "title": "卡数越多解码越快：权重耗时由32.0ms降至2.0ms",
+     "note": "单token解码耗时，毫秒",
+     "categories": [
+      "16卡",
+      "32卡",
+      "64卡",
+      "288卡"
+     ],
+     "decimals": 1,
+     "series": [
+      {
+       "name": "权重耗时",
+       "values": [
+        32.0,
+        16.5,
+        8.0,
+        2.0
+       ]
+      },
+      {
+       "name": "KV耗时",
+       "values": [
+        3.0,
+        5.5,
+        8.0,
+        8.8
+       ]
+      },
+      {
+       "name": "通信耗时",
+       "values": [
+        2.0,
+        4.5,
+        5.5,
+        6.7
+       ]
+      }
+     ],
+     "col": 1
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**收益**：总耗时37.0ms降至17.5ms，下降53%",
+      "**代价**：通信占比由5%升至17%、26%、==38%==，成为新的瓶颈",
+      "**下一步**：互联带宽由200G升至400G，目标通信占比回落到25%以内"
+     ],
+     "col": 1
+    },
+    {
+     "type": "callout",
+     "label": "结论",
+     "text": "288卡集群单节点解码吞吐达到==14.8k tokens/s==，通信占比升至38%，下一步优化重点是机间互联"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "03 部署架构",
+   "title": "预填充与解码分离部署后，==首token时延P99从3.1秒降至1.2秒==",
+   "source": "天海科技推理平台灰度环境，日均1.8亿次请求，2026年9月至10月。示例数据，非真实数据。",
+   "notes": "混部与分离使用同一批72卡，流量按1比1切分。",
+   "exemplar": {
+    "id": "lead-band-mapping-compare",
+    "pattern": "Top: a lead band (tag + the 3 advantages). Left: mapping table, the three problems, the sizing rule. Right: before and after, stacked. Takeaway band.",
+    "use_when": "The audience must first learn a concept, then see that it works.",
+    "reference": {
+     "bands_pct_of_height": [
+      [
+       5,
+       11
+      ],
+      [
+       13,
+       38
+      ],
+      [
+       39,
+       62
+      ],
+      [
+       63,
+       91
+      ],
+      [
+       92,
+       96
+      ]
+     ],
+     "ink_share": 0.249,
+     "accent_share": 0.035,
+     "counted_by_eye": {
+      "zones": 6,
+      "numbers": 4,
+      "chars": 330
+     }
+    },
+    "moves": [
+     "The lead band states the advantages before any evidence: bold lead-in, then one clause each.",
+     "The mapping table links metric to stage to resource type, one row per metric.",
+     "Before sits above after with the same axis, so the improvement is a visible gap."
+    ]
+   },
+   "blocks": [
+    {
+     "type": "callout",
+     "at": "top",
+     "tone": "soft",
+     "label": "分离部署优势",
+     "text": "**配比灵活**：预填充与解码卡数按场景配置，从1比1调至1比4.5　**互不干扰**：两类任务各自排队，时延更稳　**资源共享**：显存、内存、SSD在集群内共享"
+    },
+    {
+     "type": "table",
+     "col": 0,
+     "title": "两个时延指标对应两个阶段、两类资源",
+     "columns": [
+      {
+       "key": "m",
+       "label": "时延指标"
+      },
+      {
+       "key": "s",
+       "label": "推理阶段"
+      },
+      {
+       "key": "t",
+       "label": "任务类型"
+      },
+      {
+       "key": "v",
+       "label": "典型耗时"
+      }
+     ],
+     "rows": [
+      {
+       "m": "TTFT 首token时延",
+       "s": "预填充：理解问题",
+       "t": "计算密集，需要高算力",
+       "v": "约3秒"
+      },
+      {
+       "m": "TPOT 后续token时延",
+       "s": "解码：生成答案",
+       "t": "访存密集，需要高访存",
+       "v": "约50毫秒"
+      }
+     ]
+    },
+    {
+     "type": "events",
+     "col": 0,
+     "title": "混部的三个问题",
+     "items": [
+      {
+       "title": "相互抢占",
+       "text": "长提示词的预填充阻塞正在解码的请求",
+       "value": "P99 3.1秒",
+       "tone": "bad"
+      },
+      {
+       "title": "配比固定",
+       "text": "预填充与解码只能1比1，解码卡长期排队",
+       "value": "利用率 46%",
+       "tone": "bad"
+      },
+      {
+       "title": "扩容粗放",
+       "text": "只能整节点扩容，无法按阶段扩容",
+       "value": "+8卡/次",
+       "tone": "bad"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "col": 0,
+     "title": "按场景配置预填充与解码卡数",
+     "columns": [
+      {
+       "key": "s",
+       "label": "场景",
+       "width": 1.3
+      },
+      {
+       "key": "p",
+       "label": "提示词长度"
+      },
+      {
+       "key": "r",
+       "label": "预填充比解码"
+      },
+      {
+       "key": "o",
+       "label": "首token目标"
+      }
+     ],
+     "rows": [
+      {
+       "s": "客服问答",
+       "p": "0.5K",
+       "r": "1比4.5",
+       "o": "0.8秒"
+      },
+      {
+       "s": "文档分析",
+       "p": "16K",
+       "r": "1比1.5",
+       "o": "2.5秒"
+      },
+      {
+       "s": "代码生成",
+       "p": "4K",
+       "r": "1比3",
+       "o": "1.2秒"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 1,
+     "title": "首token时延P99：分离后下降61%",
+     "note": "秒",
+     "categories": [
+      "第1周",
+      "第2周",
+      "第3周",
+      "第4周 分离",
+      "第5周 分离",
+      "第6周 分离"
+     ],
+     "values": [
+      3.0,
+      3.1,
+      3.1,
+      1.4,
+      1.3,
+      1.2
+     ],
+     "highlight": [
+      3,
+      4,
+      5
+     ],
+     "decimals": 1
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "col": 1,
+     "title": "同样72卡，解码卡利用率由46%升至71%",
+     "note": "卡利用率，%",
+     "categories": [
+      "解码卡 分离",
+      "解码卡 混部",
+      "预填充卡 分离",
+      "预填充卡 混部"
+     ],
+     "values": [
+      71,
+      46,
+      64,
+      52
+     ],
+     "highlight": [
+      0,
+      2
+     ],
+     "decimals": 0
+    },
+    {
+     "type": "callout",
+     "label": "结论",
+     "text": "同样72卡，分离部署使首token时延P99由3.1秒降至1.2秒，解码卡利用率由46%升至71%，建议一期集群全部按分离架构建设"
+    }
+   ]
+  },
+  {
+   "layout": "stack",
+   "kicker": "04 交付组织",
+   "title": "交付岗位按项目等级配置，==S级项目配齐4个关键角色与4个维护岗位==",
+   "source": "天海科技交付管理部岗位设置方案，2026年11月。示例数据，非真实数据。",
+   "exemplar": {
+    "id": "tier-table-structure-boxes",
+    "pattern": "Top: a tier table (level, scenario, size, roles). Middle and bottom: the structure as rows of boxes, ending in a row that sums up each line of work.",
+    "use_when": "A policy or organisation page: rules first as a table, then how the roles fit together.",
+    "reference": {
+     "bands_pct_of_height": [
+      [
+       2,
+       7
+      ],
+      [
+       9,
+       12
+      ],
+      [
+       14,
+       32
+      ],
+      [
+       33,
+       41
+      ],
+      [
+       43,
+       98
+      ]
+     ],
+     "ink_share": 0.278,
+     "accent_share": 0.014,
+     "counted_by_eye": {
+      "zones": 4,
+      "numbers": 12,
+      "chars": 450
+     }
+    },
+    "moves": [
+     "Two numbered principles frame the page: principle 1 owns the table, principle 2 owns the structure.",
+     "The table has 3 rows and 5 columns; the last two columns are role lists joined with +.",
+     "The bottom row gives each line of work a bold name and a two-line purpose.",
+     "Colour marks role type (accent for the must-have posts), a legend in the corner explains it."
+    ]
+   },
+   "blocks": [
+    {
+     "type": "table",
+     "title": "1. 从项目等级出发配置：等级越高，角色越全",
+     "columns": [
+      {
+       "key": "l",
+       "label": "项目等级",
+       "width": 0.8
+      },
+      {
+       "key": "s",
+       "label": "交付场景复杂度",
+       "width": 2.2
+      },
+      {
+       "key": "r",
+       "label": "合同规模",
+       "width": 1
+      },
+      {
+       "key": "k",
+       "label": "交付关键角色",
+       "width": 1.3
+      },
+      {
+       "key": "m",
+       "label": "维护岗位",
+       "width": 1.8
+      }
+     ],
+     "rows": [
+      {
+       "l": "**S / A级**",
+       "s": "进入客户核心生产网，多个交付场景，公司级重点网络",
+       "r": "3000万至5000万元",
+       "k": "PD + PM + TD + NPO",
+       "m": "SPM + 维护TD + 维护TL + 维护TE"
+      },
+      {
+       "l": "**B / C级**",
+       "s": "省级交付，方案集成，代表处级网络",
+       "r": "1000万至3000万元",
+       "k": "PM + TD + SA",
+       "m": "SPM + 维护TD + 维护TE"
+      },
+      {
+       "l": "**D级**",
+       "s": "基础维护类项目",
+       "r": "1000万元以下",
+       "k": "轻量化PM团队",
+       "m": "SPM + 维护TL + 维护TE"
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "diagram": "house",
+     "weight": 1.5,
+     "title": "2. 沿项目管理与技术管理两条主线设置岗位",
+     "rows": [
+      {
+       "label": "客户界面",
+       "weight": 0.8,
+       "items": [
+        {
+         "title": "AR 客户经理",
+         "text": "客户关系与回款"
+        },
+        {
+         "title": "SR 方案经理",
+         "text": "方案与报价"
+        },
+        {
+         "title": "FR 交付经理",
+         "text": "合同履行与验收"
+        },
+        {
+         "title": "AD 客户总监",
+         "text": "统筹三个角色"
+        }
+       ]
+      },
+      {
+       "label": "关键角色",
+       "weight": 1.0,
+       "items": [
+        {
+         "title": "PD 项目总监",
+         "items": [
+          "下辖PM 1至3名",
+          "对项目盈利负责"
+         ]
+        },
+        {
+         "title": "TD 技术总监",
+         "items": [
+          "下辖TE 2至6名",
+          "对技术方案负责"
+         ]
+        },
+        {
+         "title": "==SPM 服务经理==",
+         "items": [
+          "维护合同续约",
+          "客户满意度"
+         ]
+        },
+        {
+         "title": "==维护TD==",
+         "items": [
+          "下辖维护TE 2至4名",
+          "重大故障闭环"
+         ]
+        },
+        {
+         "title": "NPO 网络优化",
+         "items": [
+          "下辖SA 1至2名",
+          "性能与容量"
+         ]
+        }
+       ]
+      },
+      {
+       "label": "弹性资源",
+       "weight": 0.7,
+       "items": [
+        {
+         "title": "TE 技术工程师",
+         "text": "按项目峰值调配，S级6名"
+        },
+        {
+         "title": "PM 项目经理",
+         "text": "每个子项目1名"
+        },
+        {
+         "title": "合作伙伴",
+         "text": "承担40%现场工时"
+        },
+        {
+         "title": "远程交付中心",
+         "text": "承担60%调测与割接"
+        }
+       ]
+      },
+      {
+       "label": "各线职责",
+       "weight": 1.0,
+       "items": [
+        {
+         "title": "销售",
+         "text": "商机管理与销售流程"
+        },
+        {
+         "title": "项目管理 + 首日交付",
+         "text": "一次性工程服务，直接支撑网络建设"
+        },
+        {
+         "title": "网络保障 + 次日运维",
+         "text": "持续运维与优化，形成稳定流水收入"
+        },
+        {
+         "title": "客户体验",
+         "text": "数字化与服务竞争力"
+        },
+        {
+         "title": "交付支撑与监督",
+         "text": "满意度、续约、风险管控与流程标准化"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "label": "结论",
+     "text": "S级项目固定配置8个岗位，B级5个，D级3个；固定岗位之外的工时由弹性资源承担，其中远程交付中心占60%"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "title": "决策请求：批准288卡推理集群一期建设",
+   "items": [
+    "智算平台部 - 提交集群建设预算 - 12月15日",
+    "交付管理部 - 按S级项目配齐岗位 - 12月31日",
+    "模型实验室 - 完成第二个行业模型评测 - 2027年1月20日"
+   ]
+  }
+ ]
+}

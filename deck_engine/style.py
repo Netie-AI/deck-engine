@@ -19,6 +19,8 @@ DENSITY = {
     "airy": {"k": 1.06, "gap": 1.25, "coverage": 0.22},
     "standard": {"k": 1.0, "gap": 1.0, "coverage": 0.38},
     "dense": {"k": 0.95, "gap": 0.8, "coverage": 0.50},
+    # leadership-review pages: same type size as dense (never small), tighter gaps, fuller page
+    "packed": {"k": 0.95, "gap": 0.6, "coverage": 0.60},
 }
 
 
@@ -55,6 +57,8 @@ class Style:
     hero: dict
     photo_filter: str
     rng: Rng = field(repr=False, default=None)
+    brand: dict = field(default_factory=dict)   # style.brand as given (name, logo_place, ...)
+    logo: dict | None = None                     # loaded logo {bytes, mime, w, h, data_uri}; set by html.build
 
     @property
     def dark(self) -> bool:
@@ -102,6 +106,13 @@ def resolve(style_spec: dict | None) -> Style:
         # Leaders who want a fuller, more colourful page get extra categorical colours,
         # still as roles (series), never as random per-element colours.
         c["series"] = c["series"][:2] + ["#2F9E44", "#F08C00", "#7048E8", "#0CA678"] + c["series"][2:]
+    hero = dict(pack.get("hero", {}))
+    fonts = pack["fonts"]
+    brand = s.get("brand") if isinstance(s.get("brand"), dict) else {}
+    if brand:
+        from . import brand as BRAND
+        BRAND.recolor(c, hero, brand)
+        fonts = BRAND.apply_fonts(fonts, brand)
     t = {k: round(v * d["k"]) for k, v in pack["type"].items()}
     t["foot"] = max(t["foot"], 14)
     title_style = s.get("title_style") or rng.pick("title_style", pack.get("title_styles", ["plain"]))
@@ -110,8 +121,8 @@ def resolve(style_spec: dict | None) -> Style:
         pack=pack, seed=seed, density=density, c=c, t=t,
         margin=int(pack.get("margin", 72)), gap=int(round(pack.get("gap", 24) * d["gap"])),
         radius=int(pack.get("radius", 4)), title_style=title_style, card=card,
-        fonts=pack["fonts"], chrome=dict(pack.get("chrome", {})), hero=dict(pack.get("hero", {})),
-        photo_filter=s.get("photo_filter") or pack.get("photo_filter", "none"), rng=rng,
+        fonts=fonts, chrome=dict(pack.get("chrome", {})), hero=hero,
+        photo_filter=s.get("photo_filter") or pack.get("photo_filter", "none"), rng=rng, brand=dict(brand),
     )
 
 
@@ -122,6 +133,7 @@ def css_vars(st: Style) -> str:
         lines.append(f"--t-{k}:{v}px;")
     lines += [
         f"--m:{st.margin}px;", f"--gap:{st.gap}px;", f"--radius:{st.radius}px;",
+        f"--title-weight:{int(st.pack.get('title_weight', 700))};",
         f"--f-display:{st.font_css('display')};", f"--f-body:{st.font_css('body')};",
         f"--f-num:{st.font_css('num')};",
         f"--hero-bg:{st.hero.get('bg', c['paper'])};", f"--hero-ink:{st.hero.get('ink', c['ink'])};",

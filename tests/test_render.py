@@ -112,3 +112,69 @@ def test_golden_slides(name):
         worst.append((round(_diff(g.read_bytes(), new), 4), g.name))
     bad = [w for w in worst if w[0] > 0.012]
     assert not bad, f"slides changed beyond tolerance (mean abs diff): {bad}"
+
+
+def test_exemplar_deck_renders_clean_and_panels_stack_notes_under_exhibits():
+    from deck_engine import skills
+    spec = json.loads(skills.EXEMPLARS.read_text(encoding="utf-8"))
+    rep = engine.render(spec, formats=("html",))["report"]
+    assert rep["fails"] == 0 and rep["warns"] == 0, [(s["i"] + 1, x["rule"], x["msg"]) for s in rep["slides"] for x in s["issues"]]
+    doc, info = __import__("deck_engine.html", fromlist=["build"]).build(spec)
+    first = info["slides"][0]["blocks"]          # KPI strip, three panels, takeaway band
+    kinds = [b["type"] for b in first]
+    assert sorted(kinds) == sorted(["kpis", "chart", "bullets", "chart", "bullets", "table", "bullets", "callout"])
+    by = lambda t: [b["box"] for b in first if b["type"] == t]
+    strip, take = by("kpis")[0], by("callout")[0]
+    assert strip[1] == min(b["box"][1] for b in first) and strip[2] > 1700, "the KPI strip spans the top"
+    assert take[1] == max(b["box"][1] for b in first), "the takeaway is the last band"
+    (cx, cy, cw, ch), (nx, ny, nw, nh) = by("chart")[0], by("bullets")[0]
+    assert nx == cx and ny > cy + ch - 1 and ch > nh, "notes sit under their exhibit and the exhibit is taller"
+    assert by("chart")[1][0] > cx + cw - 1, "second panel is to the right"
+    for s in info["slides"][:5]:                 # packed: no block is left with a starved box
+        assert all(b["box"][3] >= 60 for b in s["blocks"]), s["i"]
+    lead = info["slides"][3]["blocks"]           # a callout with at: top is the first band
+    top = min(b["box"][1] for b in lead)
+    assert [b for b in lead if b["type"] == "callout"][0]["box"][1] == top
+
+
+def test_thin_rule_fires_on_a_dense_deck_only():
+    slide = {"layout": "stack", "title": "Online sales doubled in two years to 4.1m", "source": "Example data",
+             "blocks": [{"type": "chart", "chart": "column", "categories": ["2024", "2025", "2026"], "values": [2.0, 3.0, 4.1]}]}
+
+    def rules(density):
+        spec = {"kind": "deck", "meta": {"lang": "en"}, "style": {"pack": "consult", "density": density}, "slides": [slide]}
+        return {x["rule"] for x in engine.render(spec, formats=("html",))["report"]["slides"][0]["issues"]}
+    assert "thin" in rules("dense") and "thin" in rules("packed")
+    assert "thin" not in rules("standard")
+
+
+def test_branded_deck_has_native_logo_and_brand_theme():
+    import base64
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from conftest import make_logo_png
+    from deck_engine import skills
+    spec = json.loads(skills.EXEMPLARS.read_text(encoding="utf-8"))
+    spec["style"]["brand"] = {"name": "Example Co", "accent": "#0052CC", "accent2": "#F2A900", "font": "Arial",
+                              "logo": "data:image/png;base64," + base64.b64encode(make_logo_png()).decode()}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]
+    logos = [f for f in rep["pptx_fallbacks"] if f["kind"] == "logo"]
+    assert len(logos) == len(spec["slides"]), "one logo per slide, each listed (law 4)"
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    root = etree.fromstring(prs.slide_masters[0].part.part_related_by(RT.THEME).blob)
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    assert root.find(".//a:clrScheme/a:accent1/a:srgbClr", ns).get("val") == "0052CC"
+    assert root.find(".//a:minorFont/a:latin", ns).get("typeface") == "Arial"
+    pics = sum(1 for s in prs.slides for sh in s.shapes if sh.shape_type == 13)
+    assert pics == len(rep["pptx_fallbacks"])
+
+
+@pytest.mark.parametrize("pack", ["huawei-red", "consult", "dark-ops", "cn-dashboard", "research", "cinematic-blue"])
+def test_packed_pages_fit_in_every_deck_pack(pack):
+    from deck_engine import skills
+    spec = json.loads(skills.EXEMPLARS.read_text(encoding="utf-8"))
+    spec["style"]["pack"] = pack
+    rep = engine.render(spec, formats=("html",))["report"]
+    assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]

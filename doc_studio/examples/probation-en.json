@@ -1,0 +1,29 @@
+{
+  "kind": "doc",
+  "meta": {"lang": "en", "title": "Probation self-review: delivery engineer", "subtitle": "Example document: the person, projects and figures are fictional",
+           "org": "Example Co delivery team", "date": "28 November 2026", "source": "Example data, not real: weekly reports, training records, project log"},
+  "style": {"pack": "memo"},
+  "body": [
+    {"type": "heading", "level": 1, "text": "Summary"},
+    {"type": "paragraph", "text": "I ask to be confirmed as planned. In three months I delivered the north depot pilot survey, cut a site deployment from ==2 days to half a day== with scripts, and passed all 3 training assessments."},
+    {"type": "kpis", "items": [{"label": "Pilot sites surveyed", "value": "2"}, {"label": "Deployment time", "value": "0.5", "unit": "days", "delta": "from 2 days"},
+                               {"label": "Assessments passed", "value": "3", "unit": "of 3"}, {"label": "Weekly plans finished", "value": "11", "unit": "of 13"}]},
+    {"type": "heading", "level": 1, "text": "Key results"},
+    {"type": "bullets", "items": ["**Deployment scripts:** wrote and tested the scripts used in the drill; my part was the network and storage steps.",
+                                  "**Pilot survey:** led the survey of 2 sites; the report set the 4-cabinet scope agreed on 26 November."]},
+    {"type": "heading", "level": 1, "text": "Work and where the time went"},
+    {"type": "table", "caption": "Time by type of work, weeks 1 to 13",
+     "columns": [{"key": "t", "label": "Type of work"}, {"key": "w", "label": "Share of time", "format": "pct", "decimals": 0}, {"key": "o", "label": "What it produced"}],
+     "rows": [{"t": "Training and certification", "w": 35, "o": "3 assessments passed"}, {"t": "Pilot site work", "w": 40, "o": "2 surveys, 1 drill"},
+              {"t": "Scripts and tooling", "w": 25, "o": "Deployment scripts in the team repository"}]},
+    {"type": "heading", "level": 1, "text": "Gaps and what I changed"},
+    {"type": "paragraph", "text": "I failed the first practical exam on the order of the network steps. I now run a checklist before every deployment, and passed the second attempt."},
+    {"type": "heading", "level": 1, "text": "The next 90 days"},
+    {"type": "table", "caption": "Goals for the next 90 days",
+     "columns": [{"key": "g", "label": "Goal"}, {"key": "m", "label": "Measure"}, {"key": "d", "label": "Date"}],
+     "rows": [{"g": "Lead one pilot site deployment end to end", "m": "Site live, drill passed", "d": "February 2027"},
+              {"g": "Share the site planning sheet with the team", "m": "Used on 2 more surveys", "d": "January 2027"}]},
+    {"type": "heading", "level": 1, "text": "Support I need"},
+    {"type": "bullets", "items": ["A senior engineer to review my first end-to-end deployment plan.", "Staging cluster access for the whole quarter."]}
+  ]
+}

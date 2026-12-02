@@ -1,0 +1,47 @@
+/* App Studio: what the deck studio's stylesheet (/static/studio.css) does not already have. */
+.engines { display: flex; gap: 2px; padding: 2px; margin: 2px 0 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); }
+.engines a { flex: 1; text-align: center; height: 28px; line-height: 28px; border-radius: 6px; color: var(--ink-2); font-weight: 500; font-size: 13px; text-decoration: none; }
+.engines a.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.engines a:hover:not(.on) { color: var(--ink); }
+.langs { display: inline-flex; }
+
+.akinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 12px 0 8px; }
+.akind { display: flex; flex-direction: column; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit; transition: border-color .15s, box-shadow .15s; }
+.akind:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
+.akind.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.akind .art { height: 120px; background: var(--sunk); border-bottom: 1px solid var(--line); padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.akind .art i { display: block; height: 8px; border-radius: 4px; background: var(--line-2); }
+.akind .art .row { display: flex; gap: 6px; }
+.akind .art .row i { flex: 1; height: 26px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); }
+.akind .art i.acc { background: var(--accent); opacity: .75; }
+.akind .art .card { height: 70px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; font-size: 13px; color: var(--ink-3); }
+.akind .meta { padding: 10px 12px 12px; display: grid; gap: 4px; }
+.akind .meta b { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.akind .meta .zh { color: var(--ink-3); font-weight: 400; }
+.akind .meta span { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+
+.appview { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; min-height: 0; }
+.stage { display: flex; flex-direction: column; min-height: 0; background: var(--sunk); }
+.stage .bar { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.stage .well { flex: 1; min-height: 0; overflow: auto; padding: 18px; display: flex; justify-content: center; }
+.stage iframe { border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: var(--shadow-lg); width: 100%; height: 100%; min-height: 560px; }
+.stage.phone iframe { width: 390px; flex: none; }
+.insp { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+.insp .sec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0 0 8px; display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.insp .issues { display: grid; gap: 6px; font-size: 12.5px; }
+.insp .issues div { padding: 6px 8px; border-radius: 6px; background: var(--sunk); line-height: 1.4; }
+.insp .issues div.fail { background: var(--bad-soft); color: var(--bad); }
+.insp .issues div.warn { background: var(--warn-soft); color: var(--warn); }
+.insp .dls { display: flex; gap: 8px; flex-wrap: wrap; }
+.insp .flist { margin: 0; padding-left: 20px; font-size: 13px; color: var(--ink-2); display: grid; gap: 2px; font-family: ui-monospace, Consolas, monospace; }
+.insp .flist span { color: var(--ink-4); font-family: inherit; }
+.insp .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.insp .kinds button { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--ink-2); }
+.insp .kinds button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.versions { display: grid; gap: 4px; font-size: 12.5px; }
+.versions button { text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; color: var(--ink-2); cursor: pointer; font: inherit; }
+.versions button.on { border-color: var(--line-2); background: var(--sunk); color: var(--ink); }
+.gaps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); display: grid; gap: 3px; }
+.result .strip.app { max-height: 240px; overflow: hidden; display: block; }
+.result .strip.app img { width: 100%; object-fit: cover; object-position: top; border-radius: 6px; }
+@media (max-width: 960px) { .appview { grid-template-columns: 1fr; } .insp { border-left: 0; border-top: 1px solid var(--line); } .stage iframe { min-height: 480px; } }

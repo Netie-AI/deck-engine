@@ -1,0 +1,5 @@
+site,orders,otif_pct,backlog_orders,pick_rate_lph,dock_to_stock_h,inventory_accuracy_pct
+Site A,4200,95.6,210,112,6.1,99.4
+Site B,3900,94.9,280,108,7.4,99.2
+Site C,4600,83.2,1120,88,14.2,97.8
+Site D,2400,92.8,230,101,8.8,99.1

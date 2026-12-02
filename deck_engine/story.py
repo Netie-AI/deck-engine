@@ -10,9 +10,10 @@ import re
 
 from .util import plain
 
-NUM = re.compile(r"(?<![\w.])[-+−]?\d[\d,]*(?:\.\d+)?")
+# ASCII lookbehind: in Python `\w` also matches CJK, so `升至99%` used to hide its 99 from the evidence rule.
+NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+−]?\d[\d,]*(?:\.\d+)?")
 CONTENT = {"auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework", "diagram_side",
-           "columns", "grid", "split", "stack"}
+           "columns", "grid", "split", "stack", "panels"}
 ASK_WORDS = ("decision", "decide", "approve", "next step", "ask", "recommend", "we propose", "action",
              "决策", "审批", "建议", "下一步", "请", "行动", "落实")
 
@@ -28,7 +29,8 @@ def _nums(text) -> list[float]:
     return out
 
 
-def _walk(obj, skip=("title", "subtitle", "kicker", "notes", "seed", "variant", "layout", "source", "licence", "src", "art")):
+# Block and item titles are shown on the slide (funnel levels, house rows, card heads), so they count.
+def _walk(obj, skip=("subtitle", "kicker", "notes", "seed", "variant", "layout", "source", "licence", "src", "art")):
     if isinstance(obj, dict):
         for k, v in obj.items():
             if k in skip:
@@ -48,7 +50,9 @@ def _walk(obj, skip=("title", "subtitle", "kicker", "notes", "seed", "variant", 
 
 def evidence_pool(slide) -> set[float]:
     """Every number the slide shows, plus the obvious derived ones (series change, totals)."""
-    pool = set(_walk(slide.get("blocks", [])))
+    # inside blocks a title is shown on the slide (panel heads, diagram boxes), so its numbers count;
+    # only the slide's own title, kicker and subtitle are the claim being checked
+    pool = set(_walk(slide.get("blocks", []), skip=("notes", "seed", "variant", "layout", "source", "licence", "src", "art")))
     pool |= set(_walk({k: v for k, v in slide.items() if k in ("items", "stats", "meta", "number", "value")}))
     for b in slide.get("blocks", []):
         series = b.get("series") or ([{"values": b["values"]}] if isinstance(b.get("values"), list) else [])
@@ -72,8 +76,76 @@ def _found(x, pool) -> bool:
     return False
 
 
+# Floors for a page, by density. The five private reference pages (deck_engine/exemplars.json)
+# carry 4 to 6 zones and about 360 to 550 units (counted by eye); the floor is half of the leanest one.
+PACKED = {"dense": {"zones": 3, "units": 180}, "packed": {"zones": 5, "units": 320}}
+_SKIP = {"type", "chart", "diagram", "format", "key", "style", "tone", "align", "col", "col_weight", "weight", "at",
+         "highlight", "highlight_rows", "totals", "decimals", "width", "art", "src", "licence", "panel", "layout"}
+
+
+def density(slide) -> dict:
+    """How much a slide says. zones = blocks; numbers = figures shown (data values and figures in
+    text); chars = reading text (a CJK character counts 1, a Latin word 2); units = chars + 8 per number."""
+    nums = chars = 0
+
+    def walk(o, key=""):
+        nonlocal nums, chars
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k not in _SKIP:
+                    walk(v, k)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v, key)
+        elif isinstance(o, bool):
+            return
+        elif isinstance(o, (int, float)):
+            nums += 1
+        elif isinstance(o, str):
+            t = plain(o)
+            nums += len(re.findall(r"\d[\d,.]*", t))
+            chars += sum(1 for ch in t if "\u4e00" <= ch <= "\u9fff") + 2 * len(re.findall(r"[A-Za-z]{2,}", t))
+
+    blocks = slide.get("blocks", [])
+    walk(blocks)
+    walk(slide.get("message") or "")  # the key-message bar is a zone, like a callout at the top
+    def _zones(b):
+        if b.get("type") == "diagram":
+            return max(1, len(b.get("rows") or b.get("layers") or []))
+        if b.get("type") == "cards":   # every card has its own header: a zone each (at most 9 counted)
+            n = sum(len(r.get("items", [])) for r in b["rows"] if isinstance(r, dict)) if b.get("rows") else len(b.get("items", []))
+            return max(1, min(n, 9))
+        return 1
+    zones = sum(_zones(b) for b in blocks)
+    zones += 1 if slide.get("message") else 0
+    return {"zones": zones, "numbers": nums, "chars": chars, "units": chars + 8 * nums}
+
+
 def _is_year(x) -> bool:
     return x.is_integer() and 1900 <= x <= 2100
+
+
+NA = re.compile(r"不适用|不涉及|无此项|\bn/a\b|not applicable|does not apply", re.I)
+
+
+def _strings(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k not in ("icon", "tone", "style", "type", "chart", "diagram", "tint", "src", "licence"):
+                yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+    elif isinstance(obj, str):
+        yield obj
+
+
+def _not_applicable(slide) -> bool:
+    """The blocks say little more than 'not applicable' (real review decks carry whole slides of it)."""
+    body = " ".join(plain(t) for t in _strings(slide.get("blocks", [])))
+    if not NA.search(body):
+        return False
+    return len(re.sub(r"[\s\W_]", "", NA.sub("", body))) < 12
 
 
 def check(spec: dict) -> dict:
@@ -92,6 +164,9 @@ def check(spec: dict) -> dict:
                 shown = ", ".join(f"{m:g}" for m in missing[:3])
                 per[i].append({"rule": "evidence", "severity": "warn",
                                "msg": f"title claims {shown} but no block on this slide shows it; show the number or fix the title"})
+        if lay in CONTENT and s.get("blocks") and _not_applicable(s):
+            per[i].append({"rule": "not_applicable", "severity": "warn",
+                           "msg": "this slide only says a section does not apply; list such sections in one table instead"})
     content = [i for i, s in enumerate(slides) if s.get("layout", "auto") in CONTENT]
     if len(content) >= 4:
         first = content[0]

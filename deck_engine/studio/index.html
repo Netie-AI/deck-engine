@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck Studio</title>
+<style>
+:root{
+  --bg:#F3F4F6;--panel:#FFFFFF;--ink:#1A1A1C;--muted:#5B6068;--line:#E1E4E8;--soft:#F7F8FA;
+  --accent:#C7000B;--accent-soft:#FDECEE;--ok:#1E7F4F;--ok-soft:#E6F4EC;--warn:#9A6200;--warn-soft:#FFF3DB;
+  --fail:#B3000A;--fail-soft:#FDE7E8;--focus:#2457C5;
+  --f:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--f)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.app{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:minmax(0,1fr);height:100vh}
+/* top bar */
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:700;margin-right:6px;display:flex;align-items:center;gap:8px}
+.brand i{width:10px;height:22px;background:var(--accent);display:inline-block}
+.btn{border:1px solid var(--line);background:var(--panel);padding:5px 11px;border-radius:4px;white-space:nowrap}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(.95)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sm{padding:2px 8px;font-size:12px}
+.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.grow{flex:1}
+.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:#A6ADB4;display:inline-block}
+.dot.busy{background:var(--warn);animation:pulse 1s infinite}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--fail)}
+@keyframes pulse{50%{opacity:.35}}
+/* deck settings */
+.deckbar{display:flex;align-items:center;gap:10px;padding:6px 12px;background:var(--soft);border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
+.deckbar label{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.deckbar input,.deckbar select{border:1px solid var(--line);background:var(--panel);padding:3px 6px;border-radius:4px;color:var(--ink)}
+.deckbar input.title{width:340px}
+.score{font-weight:700;padding:2px 8px;border-radius:10px;background:var(--line)}
+.score.ok{background:var(--ok-soft);color:var(--ok)}.score.bad{background:var(--fail-soft);color:var(--fail)}
+/* main grid */
+.main{display:grid;grid-template-columns:232px 1fr 420px;min-height:0}
+.rail{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.rail-head{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);align-items:center}
+.thumbs{overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px;flex:1}
+.thumb{display:grid;grid-template-columns:22px 1fr;gap:6px;align-items:start;padding:4px;border-radius:4px;border:2px solid transparent;cursor:pointer;background:none;text-align:left}
+.thumb:hover{background:var(--soft)}
+.thumb.on{border-color:var(--accent);background:var(--accent-soft)}
+.thumb.drop{border-top:3px solid var(--focus)}
+.thumb .n{font-size:12px;color:var(--muted);text-align:right;padding-top:2px}
+.thumb .img{aspect-ratio:16/9;background:#fff;border:1px solid var(--line);position:relative;overflow:hidden}
+.thumb .img img{width:100%;height:100%;display:block}
+.thumb .img .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);padding:6px;text-align:center}
+.thumb .meta{grid-column:2;font-size:11px;color:var(--muted);display:flex;gap:4px;align-items:center;min-width:0}
+.thumb .meta span.t{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.badge{font-size:10px;font-weight:700;padding:0 5px;border-radius:8px;line-height:16px}
+.badge.f{background:var(--fail-soft);color:var(--fail)}.badge.w{background:var(--warn-soft);color:var(--warn)}
+.stale{position:absolute;right:4px;top:4px;font-size:10px;background:rgba(0,0,0,.55);color:#fff;padding:0 5px;border-radius:3px}
+/* stage */
+.stage{display:flex;flex-direction:column;min-height:0;min-width:0}
+.view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.frame{width:100%;max-width:1280px;aspect-ratio:16/9;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);position:relative}
+.frame img{width:100%;height:100%;display:block}
+.frame .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:30px}
+.issues{max-height:34%;overflow:auto;border-top:1px solid var(--line);background:var(--panel);padding:8px 14px;font-size:13px}
+.issues h4{margin:4px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;gap:10px;align-items:center}
+.iss{display:grid;grid-template-columns:52px 120px 1fr;gap:8px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.iss .sev{font-weight:700;font-size:11px;text-transform:uppercase}
+.iss.fail .sev{color:var(--fail)}.iss.warn .sev{color:var(--warn)}.iss.err .sev{color:var(--fail)}
+.iss .rule{color:var(--muted);font-family:Consolas,monospace;font-size:12px}
+.clean{color:var(--ok);font-weight:600}
+.ghost{font-family:Consolas,"Microsoft YaHei",monospace;font-size:12px;white-space:pre-wrap;color:var(--ink);margin:0}
+/* inspector */
+.insp{border-left:1px solid var(--line);background:var(--panel);overflow:auto;min-height:0}
+.sec{padding:10px 12px;border-bottom:1px solid var(--line)}
+.sec h3{margin:0 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px}
+.sec h3 .grow{flex:1}
+.fld{display:grid;grid-template-columns:72px 1fr;gap:6px;align-items:start;margin-bottom:6px}
+.fld label{color:var(--muted);font-size:12px;padding-top:5px}
+.fld input,.fld select,.fld textarea{width:100%;border:1px solid var(--line);border-radius:4px;padding:4px 6px;background:#fff}
+.fld textarea{resize:vertical;min-height:34px}
+.hint{font-size:12px;color:var(--muted);margin:2px 0 6px}
+.blk{border:1px solid var(--line);border-radius:4px;margin-bottom:8px;background:var(--soft)}
+.blk-h{display:flex;align-items:center;gap:6px;padding:4px 6px;font-size:12px}
+.blk-h b{font-family:Consolas,monospace}
+.blk-h .k{color:var(--muted)}
+.blk textarea,.json{width:100%;border:0;border-top:1px solid var(--line);font:12px/1.4 Consolas,"Microsoft YaHei",monospace;padding:6px;resize:vertical;background:#fff;min-height:70px;display:block}
+.blk textarea.bad,.json.bad{outline:2px solid var(--fail);outline-offset:-2px}
+.err{color:var(--fail);font-size:12px;padding:2px 6px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+/* menus and modal */
+.menu{position:relative}
+.menu-list{position:absolute;top:100%;left:0;z-index:20;background:#fff;border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.15);min-width:260px;max-height:70vh;overflow:auto;display:none;padding:4px 0;border-radius:4px}
+.menu.open .menu-list{display:block}
+.menu-list button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 12px}
+.menu-list button:hover{background:var(--soft)}
+.menu-list .g{font-size:11px;color:var(--muted);padding:6px 12px 2px;text-transform:uppercase;letter-spacing:.06em}
+.menu-list small{color:var(--muted)}
+dialog{border:0;border-radius:6px;padding:0;width:min(860px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(20,20,24,.45)}
+.dlg-h{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:700}
+.dlg-b{padding:12px 14px}
+.dlg-f{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line)}
+.tabs{display:flex;gap:4px;margin-bottom:10px}
+.tabs button{border:1px solid var(--line);background:#fff;padding:4px 12px;border-radius:4px}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+dialog textarea{width:100%;min-height:300px;font:12px/1.4 Consolas,"Microsoft YaHei",monospace;border:1px solid var(--line);border-radius:4px;padding:8px}
+/* click a block on the slide */
+.ov{position:absolute;inset:0}
+.ov div{position:absolute;border:2px solid transparent;cursor:pointer;border-radius:2px}
+.ov div:hover,.ov div.on{border-color:var(--focus);background:rgba(36,87,197,.06)}
+.ov div span{display:none;position:absolute;left:-2px;top:-20px;background:var(--focus);color:#fff;font-size:11px;padding:1px 6px;border-radius:2px;white-space:nowrap}
+.ov div:hover span,.ov div.on span{display:block}
+.blk.flash{animation:flash 1.2s}
+@keyframes flash{0%{box-shadow:0 0 0 3px var(--focus)}100%{box-shadow:0 0 0 0 transparent}}
+/* form editors */
+.form{padding:6px;border-top:1px solid var(--line);background:#fff}
+.form .fld{grid-template-columns:64px 1fr}
+.grid{width:100%;border-collapse:collapse;font-size:12px;margin:4px 0}
+.grid th,.grid td{border:1px solid var(--line);padding:0}
+.grid th{background:var(--soft);font-weight:600}
+.grid input,.grid select{width:100%;border:0;padding:3px 5px;background:transparent;font-size:12px;min-width:44px}
+.grid input:focus{background:#EEF3FF}
+.grid td.x,.grid th.x{width:22px;text-align:center}
+.grid .xb{border:0;background:none;color:var(--muted);padding:0 4px}
+.grid .xb:hover{color:var(--fail)}
+.grid input.num{text-align:right}
+.linkbtn{border:0;background:none;color:var(--focus);padding:0 4px;font-size:12px}
+/* brand */
+.swatch{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:4px;border:1px solid rgba(0,0,0,.15)}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.bgrid .fld{grid-template-columns:96px 1fr}
+.logo-box{border:1px dashed var(--line);border-radius:4px;min-height:84px;display:flex;align-items:center;justify-content:center;background:repeating-conic-gradient(#F3F4F6 0% 25%,#fff 0% 50%) 50%/16px 16px;padding:8px}
+.logo-box img{max-height:68px;max-width:100%}
+.cands{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.cands button{border:2px solid var(--line);background:#fff;padding:4px;border-radius:4px;height:52px}
+.cands button.on{border-color:var(--focus)}
+.cands img{max-height:40px;max-width:120px;display:block}
+.kits{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto}
+.kit{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:4px;padding:4px 8px}
+.kit img{max-height:22px;max-width:80px}
+.colorin{display:flex;gap:6px;align-items:center}
+.colorin input[type=color]{width:36px;height:28px;padding:0;border:1px solid var(--line);border-radius:4px;background:#fff}
+/* present */
+.present{position:fixed;inset:0;background:#0B0C0E;z-index:100;display:none;align-items:center;justify-content:center}
+.present.on{display:flex}
+.present img{max-width:100vw;max-height:100vh;aspect-ratio:16/9;background:#fff}
+.present .pn{position:fixed;bottom:10px;right:16px;color:#aaa;font-size:13px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:4px;font-size:13px;z-index:50;display:none;max-width:80vw}
+.toast.on{display:block}
+@media (max-width:1100px){.main{grid-template-columns:180px 1fr 340px}.deckbar input.title{width:200px}}
+@media (max-width:760px){.app{height:auto}.main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto}.deckbar input.title{width:100%}.deckbar label{flex-wrap:wrap}.rail{max-height:200px}.thumbs{flex-direction:row}.thumb{min-width:150px}.insp{border-left:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand"><i></i>Deck Studio</div>
+    <button class="btn" id="bNew" title="New deck">New</button>
+    <div class="menu" id="mOpen"><button class="btn" id="bOpen">Open</button><div class="menu-list" id="lOpen"></div></div>
+    <button class="btn" id="bImport" title="Import a spec JSON file">Import</button>
+    <button class="btn" id="bSave" title="Save the spec JSON (Ctrl+S)">Save JSON</button>
+    <input type="file" id="fImport" accept=".json,application/json" hidden>
+    <span class="sep"></span>
+    <button class="btn primary" id="bGen">Generate</button>
+    <button class="btn" id="bBest" title="Try 4 compositions per slide and keep the best-governed one">Best of 4</button>
+    <button class="btn" id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
+    <button class="btn" id="bRedo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <span class="sep"></span>
+    <button class="btn" id="bBrand" title="Company logo, colours and fonts">Brand</button>
+    <button class="btn" id="bPresent" title="Present full screen (Esc to leave)">Present</button>
+    <div class="menu" id="mExport"><button class="btn" id="bExport">Export</button><div class="menu-list" id="lExport">
+      <button data-fmt="pptx">PowerPoint (.pptx), native charts and tables</button>
+      <button data-fmt="pdf">PDF</button>
+      <button data-fmt="zip">Everything (.zip): pptx, pdf, html, png, report</button>
+      <button data-fmt="strict">PowerPoint, strict (refused when a check fails)</button>
+    </div></div>
+    <span class="grow"></span>
+    <div class="status"><span class="dot" id="dot"></span><span id="stat">Starting</span></div>
+  </div>
+  <div class="deckbar">
+    <label>Title <input class="title" id="dTitle"></label>
+    <label>Pack <select id="dPack"></select></label>
+    <label>Density <select id="dDensity"><option>airy</option><option>standard</option><option>dense</option><option>packed</option></select></label>
+    <label>Seed <input id="dSeed" size="5"></label>
+    <label>Lang <select id="dLang"><option>zh</option><option>en</option></select></label>
+    <label>Footer label <input id="dLabel" size="14"></label>
+    <span class="grow"></span>
+    <span>Deck score <span class="score" id="dScore">-</span></span>
+    <span id="dCounts" class="status"></span>
+  </div>
+  <div class="main">
+    <aside class="rail">
+      <div class="rail-head">
+        <div class="menu" id="mAdd"><button class="btn sm" id="bAdd">+ Slide</button><div class="menu-list" id="lAdd"></div></div>
+        <button class="btn sm" id="bDup" title="Duplicate slide">Copy</button>
+        <button class="btn sm" id="bDel" title="Delete slide">Delete</button>
+        <span class="grow"></span>
+        <span class="status" id="nSlides"></span>
+      </div>
+      <div class="thumbs" id="thumbs" role="listbox" aria-label="Slides"></div>
+    </aside>
+    <section class="stage">
+      <div class="view"><div class="frame" id="frame"><div class="ph">Open a sample or press Generate.</div></div></div>
+      <div class="issues" id="issues"></div>
+    </section>
+    <aside class="insp" id="insp"></aside>
+  </div>
+</div>
+
+<dialog id="dlgGen">
+  <div class="dlg-h">Generate a deck</div>
+  <div class="dlg-b">
+    <div class="tabs"><button class="on" data-tab="data">From data (no model)</button><button data-tab="model">From a model</button></div>
+    <div data-pane="data">
+      <p class="hint">Paste evidence: sections with a title, a body and rows or charts. The engine lays it out and governs it with no model; numbers are copied, never invented. Then set density to packed and edit.</p>
+      <div class="row" style="margin-bottom:6px"><button class="btn sm" id="bEvSample">Load sample evidence</button><label class="status">Density after generate <select id="gDensity"><option>packed</option><option>dense</option><option>standard</option></select></label></div>
+      <textarea id="tEvidence" spellcheck="false" placeholder='{"title": "...", "lang": "zh", "sections": [{"title": "...", "body": "...", "rows": [...]}]}'></textarea>
+    </div>
+    <div data-pane="model" hidden>
+      <p class="hint">The engine holds no keys and calls no model. Copy the prompt (the versioned skill pack: rules, catalog, packed-page exemplars) into your model with your brief and data, then paste the spec it returns. In DMS, Create does this step through OpenVault.</p>
+      <div class="row" style="margin-bottom:6px"><button class="btn sm" id="bPrompt">Copy model prompt</button><span class="status" id="pVer"></span></div>
+      <textarea id="tModel" spellcheck="false" placeholder="Paste the spec JSON the model returned"></textarea>
+    </div>
+    <div class="err" id="gErr"></div>
+  </div>
+  <div class="dlg-f"><button class="btn" id="gCancel">Cancel</button><button class="btn primary" id="gGo">Generate</button></div>
+</dialog>
+<dialog id="dlgBrand">
+  <div class="dlg-h">Brand: logo, colours, fonts<span class="grow"></span><span class="status">Applies on top of the pack; the layout and density stay.</span></div>
+  <div class="dlg-b">
+    <div class="bgrid">
+      <div>
+        <div class="fld"><label>Name</label><input id="brName" placeholder="Company name"></div>
+        <div class="fld"><label>Logo</label><div><div class="logo-box" id="brLogoBox"><span class="hint">PNG or JPEG, up to 2 MB. Transparent PNG reads best.</span></div>
+          <div class="row" style="margin-top:6px"><button class="btn sm" id="brLogoPick">Upload logo</button><button class="btn sm" id="brLogoClear">Remove</button>
+          <input type="file" id="brLogoFile" accept="image/png,image/jpeg,image/webp" hidden></div></div></div>
+        <div class="fld"><label>Logo place</label><select id="brPlace"><option value="top-right">Top right of every page</option><option value="footer">Footer, next to the page number</option><option value="none">Cover only</option></select></div>
+      </div>
+      <div>
+        <div class="fld"><label>Main colour</label><div class="colorin"><input type="color" id="brAccentC"><input id="brAccent" placeholder="#C7000B" size="9"></div></div>
+        <div class="fld"><label>Second colour</label><div class="colorin"><input type="color" id="brAccent2C"><input id="brAccent2" placeholder="optional" size="9"></div></div>
+        <div class="fld"><label>Font</label><input id="brFont" list="fontsLatin" placeholder="Arial"></div>
+        <div class="fld"><label>Chinese font</label><input id="brFontEa" list="fontsEa" placeholder="Microsoft YaHei"></div>
+        <div class="hint">Use fonts installed on the PCs that open the file. Custom fonts fall back on other machines.</div>
+      </div>
+    </div>
+    <div class="sec" style="padding:10px 0 0;border:0">
+      <h3>Import from a PowerPoint template <span class="grow"></span><button class="btn sm" id="brImport">Choose .pptx / .potx</button><input type="file" id="brImportFile" accept=".pptx,.potx" hidden></h3>
+      <div class="hint" id="brImportNote">Reads the theme colours, theme fonts and the pictures on the slide master (logo candidates). Nothing is uploaded anywhere except this engine.</div>
+      <div class="cands" id="brCands"></div>
+    </div>
+    <div class="sec" style="padding:10px 0 0;border:0">
+      <h3>Saved brands (this browser) <span class="grow"></span><button class="btn sm" id="brSave">Save this brand</button></h3>
+      <div class="kits" id="brKits"></div>
+    </div>
+    <div class="err" id="brErr"></div>
+  </div>
+  <div class="dlg-f"><button class="btn" id="brRemove">Remove brand from deck</button><span class="grow"></span><button class="btn" id="brCancel">Cancel</button><button class="btn primary" id="brApply">Apply to deck</button></div>
+</dialog>
+<datalist id="fontsLatin"><option>Arial</option><option>Segoe UI</option><option>Calibri</option><option>Helvetica</option><option>Verdana</option><option>Tahoma</option><option>Georgia</option><option>Times New Roman</option></datalist>
+<datalist id="fontsEa"><option>Microsoft YaHei</option><option>DengXian</option><option>SimHei</option><option>SimSun</option><option>PingFang SC</option><option>Noto Sans CJK SC</option><option>HarmonyOS Sans SC</option></datalist>
+<div class="present" id="present" aria-hidden="true"><img alt="" id="presentImg"><span class="pn" id="presentN"></span></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* Deck Studio. Talks to the deck engine over HTTP only (/catalog, /preview, /render, /compose, /best-of,
+   /skills, /studio/samples). It can live in its own repo: point API at the engine. */
+const API = (new URLSearchParams(location.search).get("api") || "").replace(/\/$/, "");
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const SHOT_W = 960;              // one shot size: the stage shows it, the rail scales it down
+const BATCH = 12;                // shots per request: an 80-slide deck shows its first slides in ~2 s, not 10 s
+const LS_KEY = "deck-studio:spec";
+
+const S = {
+  spec: null, sel: 0, catalog: null, report: null, specErrors: [],
+  images: {}, shotKey: {},       // slide index -> data URL, and the key the image was shot for
+  undo: [], redo: [], seq: 0, timer: null, ctrl: null, busy: false, jsonView: {}, focus: null,
+};
+
+/* ---------------------------------------------------------------- api */
+async function call(path, body, opts = {}) {
+  const r = await fetch(API + path, body === undefined ? {signal: opts.signal} :
+    {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: opts.signal});
+  if (opts.raw) return r;
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) { const e = new Error("HTTP " + r.status); e.data = data; e.status = r.status; throw e; }
+  return data;
+}
+function errLines(e) {
+  const d = e && e.data;
+  if (d && Array.isArray(d.errors)) return d.errors;
+  if (d && d.detail) return (Array.isArray(d.detail) ? d.detail : [d.detail]).map(x => typeof x === "string" ? x : (x.loc || []).join(".") + ": " + x.msg);
+  if (d && d.report) return ["governance refused the render: " + d.report.fails + " failure(s)"];
+  return [String(e && e.message || e)];
+}
+function toast(msg, ms = 3200) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), ms); }
+function status(text, kind) { $("#stat").textContent = text; $("#dot").className = "dot " + (kind || ""); }
+
+/* ---------------------------------------------------------------- state changes */
+function setSpec(spec, {keepSel = false, record = true} = {}) {
+  if (record && S.spec) { S.undo.push(JSON.stringify(S.spec)); if (S.undo.length > 100) S.undo.shift(); S.redo = []; }
+  S.spec = spec;
+  S.spec.style = S.spec.style || {}; S.spec.meta = S.spec.meta || {};
+  if (!keepSel) S.sel = 0;
+  S.sel = Math.max(0, Math.min(S.sel, (spec.slides || []).length - 1));
+  save(); renderAll(); renderBrandBtn(); schedule(0);
+}
+function edit(fn, {delay = 450, group = null} = {}) {   // every change goes through here: one undo step, one preview
+  const now = Date.now();   // typing in one field is one undo step, not one per key
+  if (!(group && group === S.lastGroup && now - S.lastT < 1500)) { S.undo.push(JSON.stringify(S.spec)); if (S.undo.length > 100) S.undo.shift(); }
+  S.redo = []; S.lastGroup = group; S.lastT = now;
+  fn(S.spec); save(); renderRail(); renderDeckbar(); schedule(delay);
+}
+function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.spec)); S.spec = JSON.parse(S.undo.pop()); S.sel = Math.min(S.sel, S.spec.slides.length - 1); save(); renderAll(); renderBrandBtn(); schedule(0); }
+function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.spec)); S.spec = JSON.parse(S.redo.pop()); S.sel = Math.min(S.sel, S.spec.slides.length - 1); save(); renderAll(); renderBrandBtn(); schedule(0); }
+function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S.spec)); } catch (_) {} }
+function slides() { return (S.spec && S.spec.slides) || []; }
+function cur() { return slides()[S.sel]; }
+
+/* ---------------------------------------------------------------- preview: whole deck governed, only changed slides shot */
+function fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+/* what a slide's picture depends on: its own content, its position (page number) and the deck style,
+   meta and length. Hashed, so a 2 MB logo in the style is not copied into 80 keys. */
+function slideKeys() { const d = fnv(JSON.stringify([S.spec.style, S.spec.meta, slides().length])); return slides().map((s, i) => d + "|" + i + "|" + fnv(JSON.stringify(s))); }
+function slideKey(i) { return slideKeys()[i]; }
+function schedule(delay) {
+  clearTimeout(S.timer);
+  S.timer = setTimeout(runPreview, delay);
+}
+async function runPreview() {
+  if (!S.spec || !slides().length) return;
+  if (S.spec.kind === "doc") { status("Documents export only (no slide preview)", ""); return; }
+  if (S.ctrl) S.ctrl.abort();                       // a newer edit replaces the request in flight
+  const ctrl = S.ctrl = new AbortController();
+  const seq = ++S.seq;
+  const n = slides().length;
+  const keys = slideKeys();
+  // shoot the selected slide first; then any slide whose image is missing or older than its content
+  const stale = keys.map((k, i) => S.shotKey[i] !== k ? i : -1).filter(i => i >= 0);
+  const order = stale.includes(S.sel) ? [S.sel, ...stale.filter(i => i !== S.sel)] : stale;
+  // first pass: the selected slide and a screenful of thumbnails; the follow-up pass takes all the rest at once
+  const shots = S.followUp ? order : order.slice(0, BATCH), left = order.length - shots.length;
+  S.followUp = false;
+  status(shots.length ? `Rendering ${shots.length} of ${n} slide${n > 1 ? "s" : ""}${left ? ` (${left} queued)` : ""}` : "Checking", "busy");
+  const t0 = performance.now();
+  try {
+    const r = await call("/preview", {spec: S.spec, shots, width: SHOT_W}, {signal: ctrl.signal});
+    if (seq !== S.seq) return;                       // an older answer: drop it
+    for (const [i, url] of Object.entries(r.images)) { S.images[i] = url; S.shotKey[i] = keys[i]; }
+    for (const i of Object.keys(S.images)) if (+i >= n) { delete S.images[i]; delete S.shotKey[i]; }
+    S.report = r.report; S.specErrors = [];
+    const ms = Math.round(performance.now() - t0);
+    const rp = r.report;
+    status(`${rp.fails ? rp.fails + " fail" + (rp.fails > 1 ? "s" : "") : "No fails"}, ${rp.warns} warn${rp.warns === 1 ? "" : "s"} · ${shots.length} shot${shots.length === 1 ? "" : "s"} · ${ms} ms`, rp.fails ? "bad" : "ok");
+  } catch (e) {
+    if (e.name === "AbortError" || seq !== S.seq) return;
+    S.specErrors = errLines(e); S.report = null;
+    status(e.status ? "Spec has errors" : "Engine unreachable", "bad");
+  }
+  renderRail(); renderStage(); renderDeckbar();
+  if (seq === S.seq && !S.specErrors.length && keys.some((k, i) => S.shotKey[i] !== k)) { S.followUp = true; schedule(0); }  // the rest
+}
+
+/* ---------------------------------------------------------------- rendering */
+function slideIssues(i) { const r = S.report; const s = r && r.slides && r.slides.find(x => x.i === i); return (s && s.issues) || []; }
+function renderAll() { renderDeckbar(); renderRail(); renderStage(); renderInspector(); }
+
+function renderDeckbar() {
+  const s = S.spec; if (!s) return;
+  const set = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v ?? ""; };
+  set("#dTitle", (s.meta || {}).title); set("#dPack", s.style.pack || "consult");
+  set("#dDensity", s.style.density || "standard"); set("#dSeed", s.style.seed ?? "");
+  set("#dLang", (s.meta || {}).lang || "en"); set("#dLabel", (s.meta || {}).label);
+  const r = S.report, sc = $("#dScore");
+  sc.textContent = r ? r.score : "-"; sc.className = "score " + (r ? (r.fails ? "bad" : "ok") : "");
+  $("#dCounts").textContent = r ? `${r.fails} fails · ${r.warns} warns` : "";
+  $("#nSlides").textContent = slides().length + " slides";
+}
+
+function renderRail() {
+  const box = $("#thumbs");
+  const n = slides().length;
+  const html = [], keys = n ? slideKeys() : [];
+  for (let i = 0; i < n; i++) {
+    const s = slides()[i], iss = slideIssues(i);
+    const f = iss.filter(x => x.severity === "fail").length, w = iss.filter(x => x.severity === "warn").length;
+    const img = S.images[i];
+    const isStale = img && S.shotKey[i] !== keys[i];
+    const title = String(s.title || s.layout || "").replace(/==|\*\*/g, "").replace(/\n/g, " ");
+    html.push(`<button class="thumb${i === S.sel ? " on" : ""}" data-i="${i}" draggable="true" role="option" aria-selected="${i === S.sel}">
+      <span class="n">${i + 1}</span>
+      <span class="img">${img ? `<img alt="" src="${img}">` : `<span class="ph">${esc(title).slice(0, 60)}</span>`}${isStale ? '<span class="stale">updating</span>' : ""}</span>
+      <span class="meta">${f ? `<span class="badge f">${f}</span>` : ""}${w ? `<span class="badge w">${w}</span>` : ""}<span class="t">${esc(s.layout || "auto")} · ${esc(title)}</span></span>
+    </button>`);
+  }
+  box.innerHTML = html.join("");
+  const on = box.querySelector(".thumb.on"); if (on) on.scrollIntoView({block: "nearest"});
+}
+
+function renderStage() {
+  const fr = $("#frame"), i = S.sel, img = S.images[i];
+  fr.innerHTML = img ? `<img alt="Slide ${i + 1} preview" src="${img}">` :
+    `<div class="ph">${slides().length ? "Rendering..." : "No slides. Add one from + Slide, open a sample or press Generate."}</div>`;
+  const boxes = img && S.report && S.report.boxes && S.report.boxes[i];
+  if (boxes && S.shotKey[i] === slideKey(i)) {    // only when the picture matches the content
+    fr.insertAdjacentHTML("beforeend", `<div class="ov">${boxes.filter(b => b.j !== null && b.j !== undefined).map(b =>
+      `<div data-j="${b.j}" class="${b.j === S.focus ? "on" : ""}" style="left:${b.box[0] / 19.2}%;top:${b.box[1] / 10.8}%;width:${b.box[2] / 19.2}%;height:${b.box[3] / 10.8}%" title="Edit this ${esc(b.type)}"><span>${esc(b.type)} ${b.j + 1}</span></div>`).join("")}</div>`);
+    fr.querySelectorAll(".ov div").forEach(d => d.onclick = () => focusBlock(+d.dataset.j));
+  }
+  const out = [];
+  if (S.specErrors.length) {
+    out.push(`<h4>Spec errors (nothing rendered)</h4>`);
+    for (const e of S.specErrors) out.push(`<div class="iss err"><span class="sev">error</span><span class="rule">spec</span><span>${esc(e)}</span></div>`);
+  } else if (S.report) {
+    const iss = slideIssues(i);
+    out.push(`<h4>Slide ${i + 1} checks <span class="grow"></span><button class="btn sm" id="bGhost">Ghost deck</button></h4>`);
+    if (!iss.length) out.push(`<div class="clean">No issues on this slide.</div>`);
+    for (const x of iss) out.push(`<div class="iss ${x.severity}"><span class="sev">${esc(x.severity)}</span><span class="rule">${esc(x.rule)}</span><span>${esc(x.msg)}</span></div>`);
+    const d = (S.report.slides.find(x => x.i === i) || {}).metrics?.density;
+    if (d) out.push(`<div class="hint">Density: ${d.zones} zones, ${d.numbers} numbers, ${d.chars} characters, ${d.units} units</div>`);
+    if ((S.report.deck_issues || []).length) {
+      out.push(`<h4>Deck</h4>`);
+      for (const x of S.report.deck_issues) out.push(`<div class="iss warn"><span class="sev">warn</span><span class="rule">${esc(x.rule)}</span><span>${esc(x.msg)}</span></div>`);
+    }
+  }
+  $("#issues").innerHTML = out.join("");
+  const g = $("#bGhost"); if (g) g.onclick = () => {
+    $("#issues").innerHTML = `<h4>Ghost deck: the titles alone must tell the story <span class="grow"></span><button class="btn sm" id="bBack">Back</button></h4><pre class="ghost">${esc((S.report.ghost_deck || []).join("\n"))}</pre>`;
+    $("#bBack").onclick = renderStage;
+  };
+}
+
+const FIELDS = [["kicker", "Kicker", "input"], ["title", "Title", "textarea"], ["subtitle", "Subtitle", "input"], ["source", "Source", "input"], ["notes", "Notes", "textarea"]];
+function renderInspector() {
+  const s = cur(), box = $("#insp");
+  if (!s) { box.innerHTML = `<div class="sec"><div class="hint">No slide selected.</div></div>`; return; }
+  const cat = S.catalog || {layouts: {content: [], full: []}, blocks: []};
+  const lay = s.layout || "auto";
+  const full = (cat.layouts.full || []).includes(lay);
+  const opts = ["auto", ...cat.layouts.content.filter(x => x !== "auto"), ...cat.layouts.full]
+    .map(x => `<option${x === lay ? " selected" : ""}>${x}</option>`).join("");
+  const out = [`<div class="sec"><h3>Slide ${S.sel + 1}</h3>
+    <div class="fld"><label>Layout</label><select id="iLayout">${opts}</select></div>`];
+  for (const [k, label, kind] of FIELDS) {
+    const v = esc(s[k] ?? "");
+    out.push(`<div class="fld"><label>${label}</label>${kind === "input" ? `<input data-f="${k}" value="${v}">` : `<textarea data-f="${k}" rows="${k === "title" ? 2 : 2}">${v}</textarea>`}</div>`);
+  }
+  out.push(`<div class="hint">==text== accent, **text** bold, \\n line break. Every number in the title must appear in the slide's data.</div></div>`);
+  if (!full) {
+    const types = (cat.blocks || []).map(t => `<option>${t}</option>`).join("");
+    out.push(`<div class="sec"><h3>Blocks <span class="grow"></span><select id="iNewType" aria-label="Block type">${types}</select><button class="btn sm" id="iAddBlock">Add</button></h3>`);
+    (s.blocks || []).forEach((b, j) => {
+      const kind = b.chart || b.diagram || b.style || "";
+      const form = FORMS[b.type] && FORMS[b.type].ok(b) && !S.jsonView[S.sel + ":" + j];
+      out.push(`<div class="blk${S.flash === j ? " flash" : ""}" data-j="${j}"><div class="blk-h"><b>${esc(b.type)}</b><span class="k">${esc(kind)}${b.col !== undefined ? " · col " + b.col : ""}</span><span class="grow"></span>
+        ${FORMS[b.type] && FORMS[b.type].ok(b) ? `<button class="linkbtn" data-act="view">${form ? "JSON" : "Form"}</button>` : ""}
+        <button class="btn sm" data-act="up" title="Move up">Up</button><button class="btn sm" data-act="down" title="Move down">Down</button><button class="btn sm" data-act="del" title="Delete block">Del</button></div>
+        ${form ? `<div class="form">${FORMS[b.type].html(b)}</div>` :
+        `<textarea spellcheck="false" rows="${Math.min(18, Math.max(4, JSON.stringify(b, null, 1).split("\n").length))}">${esc(JSON.stringify(b, null, 1))}</textarea>`}<div class="err"></div></div>`);
+    });
+    if (!(s.blocks || []).length) out.push(`<div class="hint">A content slide needs blocks. Pick a type and press Add, or add a packed pattern from + Slide.</div>`);
+    out.push(`</div>`);
+  }
+  const rest = Object.fromEntries(Object.entries(s).filter(([k]) => !["layout", "blocks", ...FIELDS.map(f => f[0])].includes(k)));
+  out.push(`<div class="sec"><h3>Other slide fields (JSON)</h3><div class="hint">items, big, image, meta, number, variant, seed... ${full ? "This layout reads items and big from here." : ""}</div>
+    <textarea class="json" id="iRest" spellcheck="false" rows="6">${esc(JSON.stringify(rest, null, 1))}</textarea><div class="err" id="iRestErr"></div></div>`);
+  box.innerHTML = out.join("");
+
+  $("#iLayout").onchange = e => edit(sp => { sp.slides[S.sel].layout = e.target.value; if (!(S.catalog.layouts.full || []).includes(e.target.value)) sp.slides[S.sel].blocks = sp.slides[S.sel].blocks || []; }, {delay: 0}) || renderInspector();
+  box.querySelectorAll("[data-f]").forEach(el => el.oninput = () => edit(sp => {
+    const v = el.value; if (v === "") delete sp.slides[S.sel][el.dataset.f]; else sp.slides[S.sel][el.dataset.f] = v;
+  }, {group: "f:" + S.sel + ":" + el.dataset.f}));
+  box.querySelectorAll(".blk").forEach(card => {
+    const j = +card.dataset.j, ta = card.querySelector(":scope > textarea"), er = card.querySelector(".err");
+    const fm = card.querySelector(".form");
+    if (fm) bindForm(fm, j);
+    if (ta) ta.oninput = () => {
+      let b; try { b = JSON.parse(ta.value); } catch (x) { ta.classList.add("bad"); er.textContent = x.message; return; }
+      if (!b || typeof b !== "object" || Array.isArray(b) || !b.type) { ta.classList.add("bad"); er.textContent = "a block is an object with a type"; return; }
+      ta.classList.remove("bad"); er.textContent = "";
+      edit(sp => { sp.slides[S.sel].blocks[j] = b; }, {group: "b:" + S.sel + ":" + j});
+    };
+    card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => {
+      const act = btn.dataset.act;
+      if (act === "view") { const k = S.sel + ":" + j; S.jsonView[k] = !S.jsonView[k]; return renderInspector(); }
+      edit(sp => {
+        const bl = sp.slides[S.sel].blocks;
+        if (act === "del") bl.splice(j, 1);
+        if (act === "up" && j > 0) [bl[j - 1], bl[j]] = [bl[j], bl[j - 1]];
+        if (act === "down" && j < bl.length - 1) [bl[j + 1], bl[j]] = [bl[j], bl[j + 1]];
+      }, {delay: 0});
+      renderInspector();
+    });
+  });
+  const add = $("#iAddBlock");
+  if (add) add.onclick = () => { const t = $("#iNewType").value; edit(sp => { (sp.slides[S.sel].blocks = sp.slides[S.sel].blocks || []).push(blockTemplate(t)); }, {delay: 0}); renderInspector(); };
+  const rr = $("#iRest");
+  rr.oninput = () => {
+    let o; try { o = JSON.parse(rr.value || "{}"); } catch (x) { rr.classList.add("bad"); $("#iRestErr").textContent = x.message; return; }
+    if (!o || typeof o !== "object" || Array.isArray(o)) { rr.classList.add("bad"); $("#iRestErr").textContent = "an object"; return; }
+    rr.classList.remove("bad"); $("#iRestErr").textContent = "";
+    edit(sp => {
+      const s2 = sp.slides[S.sel];
+      for (const k of Object.keys(s2)) if (!["layout", "blocks", ...FIELDS.map(f => f[0])].includes(k)) delete s2[k];
+      Object.assign(s2, o);
+    });
+  };
+}
+
+function focusBlock(j) {
+  S.focus = j; S.flash = j; renderStage(); renderInspector(); S.flash = null;
+  const card = document.querySelector(`.blk[data-j="${j}"]`);
+  if (card) { card.scrollIntoView({block: "center", behavior: "smooth"}); const f = card.querySelector("input,textarea,select"); if (f) f.focus({preventScroll: true}); }
+}
+
+/* ---------------------------------------------------------------- form editors: the common blocks without JSON */
+const num = v => { const t = String(v).trim().replace(/,/g, ""); return t !== "" && !isNaN(+t) ? +t : null; };
+const cellv = v => { const n = num(v); return n === null ? v : n; };
+const CHARTS = ["column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut"];
+const inp = (k, v, cls = "", ph = "") => `<input data-k="${k}" class="${cls}" value="${esc(v ?? "")}" placeholder="${esc(ph)}">`;
+const FORMS = {
+  callout: {
+    ok: b => true,
+    html: b => `<div class="fld"><label>Label</label>${inp("label", b.label)}</div>
+      <div class="fld"><label>Text</label><textarea data-k="text" rows="3">${esc(b.text || "")}</textarea></div>
+      <div class="fld"><label>Place</label><select data-k="at"><option value="">bottom (takeaway)</option><option value="top"${b.at === "top" ? " selected" : ""}>top (lead band)</option></select></div>
+      <div class="fld"><label>Tone</label><select data-k="tone">${["accent", "soft", "ink"].map(t => `<option${(b.tone || "accent") === t ? " selected" : ""}>${t}</option>`).join("")}</select></div>`,
+    read: (f, b) => { for (const k of ["label", "text", "at", "tone"]) { const v = f.querySelector(`[data-k="${k}"]`).value; if (v === "" || (k === "tone" && v === "accent" && !b.tone)) delete b[k]; else b[k] = v; } return b; },
+  },
+  bullets: {
+    ok: b => (b.items || []).every(it => typeof it === "string" || (it && typeof it === "object" && Object.keys(it).every(k => ["title", "text"].includes(k)))),
+    html: b => `<div class="fld"><label>Title</label>${inp("title", b.title, "", "panel claim (optional)")}</div>
+      <div class="fld"><label>Style</label><select data-k="style">${["dot", "numbered", "check"].map(t => `<option${(b.style || "dot") === t ? " selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="fld"><label>Items</label><textarea data-k="items" rows="${Math.max(3, (b.items || []).length + 1)}" placeholder="one per line; Title | text for a titled item">${esc((b.items || []).map(it => typeof it === "string" ? it : (it.title || "") + " | " + (it.text || "")).join("\n"))}</textarea></div>`,
+    read: (f, b) => {
+      const t = f.querySelector('[data-k="title"]').value; if (t) b.title = t; else delete b.title;
+      const st = f.querySelector('[data-k="style"]').value; if (st === "dot" && !b.style) delete b.style; else b.style = st;
+      b.items = f.querySelector('[data-k="items"]').value.split("\n").filter(l => l.trim()).map(l => { const k = l.indexOf(" | "); return k < 0 ? l : {title: l.slice(0, k), text: l.slice(k + 3)}; });
+      return b;
+    },
+  },
+  kpis: {
+    ok: b => Array.isArray(b.items) && b.items.every(it => it && typeof it === "object"),
+    html: b => `<table class="grid"><tr><th>Label</th><th>Value</th><th>Unit</th><th>Change</th><th class="x"></th></tr>${(b.items || []).map((it, r) =>
+      `<tr data-r="${r}"><td>${inp("label", it.label)}</td><td>${inp("value", it.value, "num")}</td><td>${inp("unit", it.unit)}</td><td>${inp("delta", it.delta)}</td><td class="x"><button class="xb" data-op="delrow" title="Remove">x</button></td></tr>`).join("")}</table>
+      <button class="linkbtn" data-op="addrow">+ KPI</button>`,
+    read: (f, b) => { f.querySelectorAll("tr[data-r]").forEach(tr => { const it = b.items[+tr.dataset.r]; for (const k of ["label", "value", "unit", "delta"]) { const v = tr.querySelector(`[data-k="${k}"]`).value; if (v === "") delete it[k]; else it[k] = v; } }); return b; },
+    op: (b, op, r) => { if (op === "addrow") b.items.push({label: "Label", value: "0", unit: "", delta: "+0%"}); if (op === "delrow") b.items.splice(r, 1); },
+  },
+  chart: {
+    ok: b => CHARTS.includes(b.chart) && Array.isArray(b.categories),
+    html: b => {
+      const series = b.series || [{name: b.name || "Value", values: b.values || []}];
+      const hl = new Set(b.highlight || []);
+      return `<div class="fld"><label>Kind</label><select data-k="chart">${CHARTS.map(c => `<option${c === b.chart ? " selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div class="fld"><label>Title</label>${inp("title", b.title, "", "the claim this chart proves")}</div>
+      <div class="fld"><label>Unit note</label>${inp("note", b.note, "", "e.g. 亿元, %")}</div>
+      <table class="grid"><tr><th>Category</th>${series.map((s, c) => `<th><input data-sn="${c}" value="${esc(s.name || "")}" title="Series name">${b.chart === "combo" ? `<select data-st="${c}"><option value="">bar</option><option value="line"${s.type === "line" ? " selected" : ""}>line</option></select>` : ""}</th>`).join("")}<th class="x" title="Highlight">HL</th><th class="x"></th></tr>
+      ${b.categories.map((cat, r) => `<tr data-r="${r}"><td><input data-cat value="${esc(cat)}"></td>${series.map((s, c) => `<td><input class="num" data-v="${c}" value="${esc(s.values[r] ?? "")}"></td>`).join("")}<td class="x"><input type="checkbox" data-hl${hl.has(r) ? " checked" : ""}></td><td class="x"><button class="xb" data-op="delrow" title="Remove row">x</button></td></tr>`).join("")}
+      <tr><td></td>${series.map((s, c) => `<td class="x">${series.length > 1 ? `<button class="xb" data-op="delcol" data-c="${c}" title="Remove series">x</button>` : ""}</td>`).join("")}<td></td><td></td></tr></table>
+      <button class="linkbtn" data-op="addrow">+ Row</button><button class="linkbtn" data-op="addcol">+ Series</button>`;
+    },
+    read: (f, b) => {
+      const series = b.series ? b.series : [{name: b.name || "Value", values: b.values || []}];
+      b.chart = f.querySelector('[data-k="chart"]').value;
+      for (const k of ["title", "note"]) { const v = f.querySelector(`[data-k="${k}"]`).value; if (v === "") delete b[k]; else b[k] = v; }
+      f.querySelectorAll("[data-sn]").forEach(el => series[+el.dataset.sn].name = el.value);
+      f.querySelectorAll("[data-st]").forEach(el => { const s = series[+el.dataset.st]; if (el.value) s.type = el.value; else delete s.type; });
+      const hl = [];
+      b.categories = [...f.querySelectorAll("tr[data-r]")].map((tr, r) => {
+        tr.querySelectorAll("[data-v]").forEach(el => { series[+el.dataset.v].values[r] = num(el.value) ?? 0; });
+        if (tr.querySelector("[data-hl]").checked) hl.push(r);
+        return tr.querySelector("[data-cat]").value;
+      });
+      if (hl.length) b.highlight = hl; else delete b.highlight;
+      if (series.length === 1 && !b.series) { b.values = series[0].values; } else { b.series = series; delete b.values; }
+      return b;
+    },
+    op: (b, op, r, c) => {
+      if (!b.series && op === "addcol") { b.series = [{name: "Series 1", values: b.values || []}]; delete b.values; }
+      const series = b.series || [{values: b.values}];
+      if (op === "addrow") { b.categories.push("New"); series.forEach(s => s.values.push(0)); }
+      if (op === "delrow") { b.categories.splice(r, 1); series.forEach(s => s.values.splice(r, 1)); b.highlight = (b.highlight || []).filter(x => x !== r).map(x => x > r ? x - 1 : x); }
+      if (op === "addcol") b.series.push({name: "Series " + (b.series.length + 1), values: b.categories.map(() => 0)});
+      if (op === "delcol" && b.series && b.series.length > 1) b.series.splice(c, 1);
+    },
+  },
+  table: {
+    ok: b => Array.isArray(b.columns) && Array.isArray(b.rows) && b.rows.every(r => r && typeof r === "object" && Object.values(r).every(v => v === null || typeof v !== "object")),
+    html: b => `<div class="fld"><label>Title</label>${inp("title", b.title)}</div>
+      <table class="grid"><tr>${b.columns.map((c, k) => `<th><input data-cl="${k}" value="${esc(c.label || "")}"><select data-cf="${k}">${["text", "num", "pct", "delta", "bar", "heat", "status"].map(f => `<option${(c.format || "text") === f ? " selected" : ""}>${f}</option>`).join("")}</select></th>`).join("")}<th class="x"></th></tr>
+      ${b.rows.map((row, r) => `<tr data-r="${r}">${b.columns.map(c => `<td><input data-ck="${esc(c.key)}" class="${(c.format || "text") !== "text" ? "num" : ""}" value="${esc(row[c.key] ?? "")}"></td>`).join("")}<td class="x"><button class="xb" data-op="delrow">x</button></td></tr>`).join("")}
+      <tr>${b.columns.map((c, k) => `<td class="x">${b.columns.length > 1 ? `<button class="xb" data-op="delcol" data-c="${k}" title="Remove column">x</button>` : ""}</td>`).join("")}<td></td></tr></table>
+      <button class="linkbtn" data-op="addrow">+ Row</button><button class="linkbtn" data-op="addcol">+ Column</button>`,
+    read: (f, b) => {
+      const t = f.querySelector('[data-k="title"]').value; if (t) b.title = t; else delete b.title;
+      f.querySelectorAll("[data-cl]").forEach(el => b.columns[+el.dataset.cl].label = el.value);
+      f.querySelectorAll("[data-cf]").forEach(el => { const c = b.columns[+el.dataset.cf]; if (el.value === "text") delete c.format; else c.format = el.value; });
+      f.querySelectorAll("tr[data-r]").forEach(tr => { const row = b.rows[+tr.dataset.r]; tr.querySelectorAll("[data-ck]").forEach(el => {
+        const col = b.columns.find(c => c.key === el.dataset.ck); row[el.dataset.ck] = (col.format || "text") === "text" ? el.value : cellv(el.value); }); });
+      return b;
+    },
+    op: (b, op, r, c) => {
+      if (op === "addrow") b.rows.push(Object.fromEntries(b.columns.map(c => [c.key, ""])));
+      if (op === "delrow") b.rows.splice(r, 1);
+      if (op === "addcol") { let k = "c" + b.columns.length; while (b.columns.some(x => x.key === k)) k += "_"; b.columns.push({key: k, label: "Column"}); }
+      if (op === "delcol" && b.columns.length > 1) { const [col] = b.columns.splice(c, 1); b.rows.forEach(row => delete row[col.key]); }
+    },
+  },
+};
+function bindForm(fm, j) {
+  const type = cur().blocks[j].type, F = FORMS[type];
+  fm.addEventListener("input", e => {
+    if (e.target.type === "checkbox") return;
+    edit(sp => { const b = sp.slides[S.sel].blocks[j]; F.read(fm, b); }, {group: "form:" + S.sel + ":" + j});
+  });
+  fm.addEventListener("change", e => {
+    if (e.target.tagName !== "SELECT" && e.target.type !== "checkbox") return;
+    edit(sp => { F.read(fm, sp.slides[S.sel].blocks[j]); }, {delay: 0});
+    if (e.target.dataset.k === "chart") renderInspector();
+  });
+  fm.querySelectorAll("[data-op]").forEach(btn => btn.onclick = () => {
+    const tr = btn.closest("tr[data-r]");
+    edit(sp => { const b = sp.slides[S.sel].blocks[j]; F.read(fm, b); F.op(b, btn.dataset.op, tr ? +tr.dataset.r : -1, +btn.dataset.c); }, {delay: 0});
+    renderInspector();
+  });
+}
+
+/* ---------------------------------------------------------------- templates */
+function blockTemplate(t) {
+  const T = {
+    chart: {type: "chart", chart: "column", title: "Claim this chart proves", note: "unit", categories: ["2024", "2025", "2026"], values: [1.0, 1.4, 1.9], highlight: [2], decimals: 1},
+    kpis: {type: "kpis", items: [{label: "Revenue", value: "286.4", unit: "m", delta: "+18.6%"}, {label: "Margin", value: "41.8", unit: "%", delta: "+1.6pt"}, {label: "Cash", value: "42.7", unit: "m", delta: "+11.2%"}]},
+    table: {type: "table", title: "Detail", columns: [{key: "k", label: "Item"}, {key: "a", label: "Before", format: "num"}, {key: "b", label: "After", format: "num"}, {key: "c", label: "Change", format: "delta"}], rows: [{k: "A", a: 10, b: 12, c: 20}, {k: "B", a: 8, b: 7, c: -12.5}]},
+    bullets: {type: "bullets", items: ["**Subject**: what changed, by how much", "**Subject**: second reading note with its number"]},
+    text: {type: "text", lead: "Lead sentence", text: "Paragraph."},
+    callout: {type: "callout", label: "Conclusion", text: "One takeaway sentence with the two numbers people will repeat"},
+    diagram: {type: "diagram", diagram: "process", title: "Flow", steps: [{label: "Step 1", items: ["detail"]}, {label: "Step 2", items: ["detail"]}, {label: "Step 3", items: ["detail"]}]},
+    events: {type: "events", title: "Issues", items: [{title: "Issue", text: "what happened", value: "-3%", tone: "bad"}]},
+    timeline: {type: "timeline", items: [{when: "Q1", title: "Start"}, {when: "Q2", title: "Pilot", current: true}, {when: "Q4", title: "Scale"}]},
+    big_number: {type: "big_number", value: "45", unit: "%", label: "Share", text: "context"},
+    quote: {type: "quote", text: "Quote", by: "Who"},
+    image: {type: "image", art: "gradient", caption: "Caption"},
+    image_cards: {type: "image_cards", items: [{image: {art: "gradient"}, title: "Card", text: "text"}]},
+    spacer: {type: "spacer"},
+  };
+  return clone(T[t] || {type: t});
+}
+const SLIDE_T = {
+  content: {layout: "auto", kicker: "", title: "A claim with ==a number==", subtitle: "", source: "Example data", blocks: [blockTemplate("chart"), blockTemplate("bullets")]},
+  cover: {layout: "cover", kicker: "", title: "Deck title", subtitle: "What we ask for", image: {art: "skyline", hero: true}},
+  section: {layout: "section", number: "02", title: "Section title", subtitle: ""},
+  agenda: {layout: "agenda", title: "Agenda", items: ["Situation", "Analysis", "Decision"]},
+  statement: {layout: "statement", kicker: "", big: {value: "45", unit: "%", label: "What it measures"}, title: "The sentence that explains the number", text: ""},
+  closing: {layout: "closing", title: "Decision needed: ...", items: ["Owner - action - date"]},
+};
+
+/* ---------------------------------------------------------------- menus */
+let EXEMPLARS = [];
+async function buildMenus() {
+  const samples = await call("/studio/samples").catch(() => []);
+  const decks = samples.filter(s => s.kind === "deck"), ev = samples.filter(s => s.kind === "evidence");
+  $("#lOpen").innerHTML = `<div class="g">Samples</div>` + decks.map(s => `<button data-s="${esc(s.name)}">${esc(s.title)} <small>${s.slides} slides · ${esc(s.pack || "")}</small></button>`).join("")
+;
+  $("#lOpen").querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
+    closeMenus();
+    try { setSpec(await call("/studio/samples/" + encodeURIComponent(b.dataset.s))); toast("Opened " + b.textContent.trim()); }
+    catch (e) { toast(errLines(e)[0]); }
+  });
+  S.evidenceSample = ev[0] && ev[0].name;
+  try {
+    const ex = await call("/studio/samples/exemplars");
+    EXEMPLARS = ex.slides.filter(s => s.exemplar).map(s => { const c = clone(s); const meta = c.exemplar; delete c.exemplar; return {id: meta.id, pattern: meta.pattern, slide: c}; });
+  } catch (_) { EXEMPLARS = []; }
+  $("#lAdd").innerHTML = `<div class="g">Packed patterns (from the exemplars)</div>`
+    + EXEMPLARS.map((x, k) => `<button data-x="${k}">${esc(x.id)}<br><small>${esc(x.pattern)}</small></button>`).join("")
+    + `<div class="g">Basic</div>` + Object.keys(SLIDE_T).map(k => `<button data-t="${k}">${k}</button>`).join("");
+  $("#lAdd").querySelectorAll("button").forEach(b => b.onclick = () => {
+    closeMenus();
+    const s = b.dataset.x !== undefined ? clone(EXEMPLARS[+b.dataset.x].slide) : clone(SLIDE_T[b.dataset.t]);
+    const at = S.sel + 1;
+    edit(sp => { sp.slides.splice(at, 0, s); }, {delay: 0});
+    shiftImages(at, +1); S.sel = at; renderAll();
+  });
+}
+function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); }
+document.querySelectorAll(".menu > .btn").forEach(b => b.onclick = e => { e.stopPropagation(); const m = b.parentElement, was = m.classList.contains("open"); closeMenus(); if (!was) m.classList.add("open"); });
+document.addEventListener("click", e => { if (!e.target.closest(".menu")) closeMenus(); });
+
+/* keep shot images with their slides when slides move: the old picture shows (marked updating) until the
+   re-shot arrives. Moved slides are re-shot because the page number on them changed. */
+function shiftImages(from, by) {
+  const n = slides().length, im = {}, ky = {};
+  for (const [i, v] of Object.entries(S.images)) { const j = +i >= from ? +i + by : +i; if (j >= 0 && j < n) { im[j] = v; ky[j] = S.shotKey[i]; } }
+  S.images = im; S.shotKey = ky;
+}
+function moveSlide(a, b) {
+  if (a === b) return;
+  edit(sp => { const [x] = sp.slides.splice(a, 1); sp.slides.splice(b, 0, x); }, {delay: 0});
+  const im = {}, ky = {};
+  const old = Array.from({length: slides().length}, (_, i) => i); const [x] = old.splice(a, 1); old.splice(b, 0, x);
+  old.forEach((o, i) => { if (S.images[o]) { im[i] = S.images[o]; ky[i] = S.shotKey[o]; } });
+  S.images = im; S.shotKey = ky; S.sel = b; renderAll();
+}
+
+/* ---------------------------------------------------------------- wiring */
+$("#thumbs").addEventListener("click", e => { const t = e.target.closest(".thumb"); if (!t) return; S.sel = +t.dataset.i; S.focus = null; renderRail(); renderStage(); renderInspector(); if (S.shotKey[S.sel] !== slideKey(S.sel)) schedule(0); });
+let dragFrom = null;
+$("#thumbs").addEventListener("dragstart", e => { const t = e.target.closest(".thumb"); if (t) { dragFrom = +t.dataset.i; e.dataTransfer.effectAllowed = "move"; } });
+$("#thumbs").addEventListener("dragover", e => { const t = e.target.closest(".thumb"); if (!t || dragFrom === null) return; e.preventDefault(); document.querySelectorAll(".thumb.drop").forEach(x => x.classList.remove("drop")); t.classList.add("drop"); });
+$("#thumbs").addEventListener("drop", e => { const t = e.target.closest(".thumb"); if (!t || dragFrom === null) return; e.preventDefault(); const to = +t.dataset.i; const from = dragFrom; dragFrom = null; moveSlide(from, to); });
+$("#thumbs").addEventListener("dragend", () => { dragFrom = null; document.querySelectorAll(".thumb.drop").forEach(x => x.classList.remove("drop")); });
+
+$("#bDup").onclick = () => { if (!cur()) return; const at = S.sel + 1, c = clone(cur()); edit(sp => sp.slides.splice(at, 0, c), {delay: 0}); shiftImages(at, +1); S.sel = at; renderAll(); };
+$("#bDel").onclick = () => { if (!cur() || slides().length <= 1) return toast("A deck keeps at least one slide"); const at = S.sel; edit(sp => sp.slides.splice(at, 1), {delay: 0}); delete S.images[at]; shiftImages(at + 1, -1); S.sel = Math.min(at, slides().length - 1); renderAll(); };
+$("#bUndo").onclick = undo; $("#bRedo").onclick = redo;
+$("#bNew").onclick = () => setSpec({kind: "deck", meta: {title: "New deck", lang: "zh", label: "示例数据，非真实数据"}, style: {pack: "huawei-red", density: "packed", seed: 1}, slides: [clone(SLIDE_T.cover), clone(EXEMPLARS[0] ? EXEMPLARS[0].slide : SLIDE_T.content), clone(SLIDE_T.closing)]});
+$("#bSave").onclick = saveJson;
+function saveJson() {
+  const blob = new Blob([JSON.stringify(S.spec, null, 1)], {type: "application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = (String((S.spec.meta || {}).title || "deck").replace(/[\\/:*?"<>|\n]+/g, "-").slice(0, 60) || "deck") + ".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("#bImport").onclick = () => $("#fImport").click();
+$("#fImport").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = "";
+  try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.slides)) throw new Error("not a deck spec: no slides list"); S.images = {}; S.shotKey = {}; setSpec(d); toast("Imported " + f.name); }
+  catch (x) { toast("Import failed: " + x.message, 5000); }
+};
+const deckField = (id, fn) => $(id).addEventListener("input", e => edit(sp => fn(sp, e.target.value), {delay: id === "#dTitle" || id === "#dLabel" ? 500 : 0, group: id}));
+deckField("#dTitle", (sp, v) => sp.meta.title = v);
+deckField("#dPack", (sp, v) => sp.style.pack = v);
+deckField("#dDensity", (sp, v) => sp.style.density = v);
+deckField("#dSeed", (sp, v) => { if (v === "") delete sp.style.seed; else sp.style.seed = /^\d+$/.test(v) ? +v : v; });
+deckField("#dLang", (sp, v) => sp.meta.lang = v);
+deckField("#dLabel", (sp, v) => { if (v) sp.meta.label = v; else delete sp.meta.label; });
+
+$("#lExport").querySelectorAll("button").forEach(b => b.onclick = async () => {
+  closeMenus();
+  const strict = b.dataset.fmt === "strict", fmt = strict ? "pptx" : b.dataset.fmt;
+  status("Exporting " + fmt.toUpperCase(), "busy");
+  try {
+    const r = await call("/render", {spec: S.spec, format: fmt, strict}, {raw: true});
+    if (!r.ok) { const d = await r.json().catch(() => ({})); const e = new Error("HTTP " + r.status); e.data = d; throw e; }
+    const blob = await r.blob(), a = document.createElement("a");
+    const cd = r.headers.get("content-disposition") || "", m = /filename\*=UTF-8''([^;]+)/.exec(cd);
+    a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : "deck." + fmt;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const fails = +r.headers.get("x-deck-fails"), fb = r.headers.get("x-deck-fallbacks");
+    status(`Exported ${fmt.toUpperCase()} · score ${r.headers.get("x-deck-score")} · ${fails} fails · ${fb} pictures`, fails ? "bad" : "ok");
+    if (fails) toast("Exported, but " + fails + " check(s) fail: not shippable. Fix them or use strict export.", 6000);
+  } catch (e) { status("Export refused", "bad"); toast(errLines(e).join("; "), 7000); }
+});
+
+$("#bBest").onclick = async () => {
+  status("Trying 4 compositions per slide", "busy"); $("#bBest").disabled = true;
+  try { const r = await call("/best-of", {spec: S.spec, k: 4}); S.images = {}; S.shotKey = {}; setSpec(r.spec, {keepSel: true}); toast("Kept the best of 4 compositions for every slide"); }
+  catch (e) { toast(errLines(e).join("; "), 6000); status("Best-of failed", "bad"); }
+  finally { $("#bBest").disabled = false; }
+};
+
+/* generate */
+const dlg = $("#dlgGen");
+let tab = "data";
+$("#bGen").onclick = () => { $("#gErr").textContent = ""; dlg.showModal(); };
+$("#gCancel").onclick = () => dlg.close();
+dlg.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; dlg.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  dlg.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== tab);
+  $("#gGo").textContent = tab === "data" ? "Generate" : "Load spec";
+});
+$("#bEvSample").onclick = async () => {
+  if (!S.evidenceSample) return toast("No evidence sample on this engine");
+  try { $("#tEvidence").value = JSON.stringify(await call("/studio/samples/" + S.evidenceSample), null, 1); } catch (e) { toast(errLines(e)[0]); }
+};
+$("#bPrompt").onclick = async () => {
+  try {
+    const k = await call("/skills?kind=deck");
+    await navigator.clipboard.writeText(k.prompt);
+    $("#pVer").textContent = `Copied skill pack ${k.version} (${Math.round(k.prompt.length / 1000)} KB)`;
+  } catch (e) { $("#pVer").textContent = "Copy failed: " + (e.message || e); }
+};
+$("#gGo").onclick = async () => {
+  $("#gErr").textContent = "";
+  try {
+    if (tab === "data") {
+      const ev = JSON.parse($("#tEvidence").value || "null");
+      $("#gGo").disabled = true; status("Composing", "busy");
+      const r = await call("/compose", {evidence: ev});
+      r.spec.style.density = $("#gDensity").value;
+      S.images = {}; S.shotKey = {}; setSpec(r.spec);
+      dlg.close(); toast(r.notes && r.notes.length ? "Generated. Notes: " + r.notes.join("; ") : "Generated " + r.spec.slides.length + " slides", 6000);
+    } else {
+      const d = JSON.parse($("#tModel").value || "null");
+      if (!d || !Array.isArray(d.slides)) throw new Error("not a deck spec: no slides list");
+      S.images = {}; S.shotKey = {}; setSpec(d); dlg.close(); toast("Loaded the model's spec; checks run now");
+    }
+  } catch (e) { $("#gErr").textContent = e.data ? errLines(e).join("; ") : e.message; status("Generate failed", "bad"); }
+  finally { $("#gGo").disabled = false; }
+};
+
+/* ---------------------------------------------------------------- brand */
+const BR_KEY = "deck-studio:brands";
+const dB = $("#dlgBrand");
+let draft = {};
+function kits() { try { return JSON.parse(localStorage.getItem(BR_KEY) || "[]"); } catch (_) { return []; } }
+function setKits(k) { try { localStorage.setItem(BR_KEY, JSON.stringify(k)); return true; } catch (_) { toast("This browser would not store the brand (storage full or blocked)"); return false; } }
+const HEXC = /^#[0-9A-Fa-f]{6}$/;
+function showDraft() {
+  $("#brName").value = draft.name || ""; $("#brPlace").value = draft.logo_place || "top-right";
+  for (const [k, id] of [["accent", "#brAccent"], ["accent2", "#brAccent2"]]) { $(id).value = draft[k] || ""; $(id + "C").value = HEXC.test(draft[k] || "") ? draft[k] : "#888888"; }
+  $("#brFont").value = draft.font || ""; $("#brFontEa").value = draft.font_ea || "";
+  $("#brLogoBox").innerHTML = draft.logo ? `<img alt="logo" src="${draft.logo}">` : `<span class="hint">PNG or JPEG, up to 2 MB. Transparent PNG reads best.</span>`;
+  const k = kits();
+  $("#brKits").innerHTML = k.length ? k.map((x, i) => `<div class="kit"><span class="swatch" style="background:${HEXC.test(x.accent || "") ? x.accent : "#ccc"}"></span>${x.logo ? `<img alt="" src="${x.logo}">` : ""}<b>${esc(x.name || "Unnamed")}</b><span class="grow"></span>
+    <button class="btn sm" data-use="${i}">Use</button><button class="btn sm" data-drop="${i}">Delete</button></div>`).join("") : `<div class="hint">No saved brands yet.</div>`;
+  $("#brKits").querySelectorAll("[data-use]").forEach(b => b.onclick = () => { draft = clone(k[+b.dataset.use]); showDraft(); });
+  $("#brKits").querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { k.splice(+b.dataset.drop, 1); setKits(k); showDraft(); });
+}
+function readDraft() {
+  const d = {...draft, name: $("#brName").value.trim(), logo_place: $("#brPlace").value, accent: $("#brAccent").value.trim(), accent2: $("#brAccent2").value.trim(),
+             font: $("#brFont").value.trim(), font_ea: $("#brFontEa").value.trim()};
+  for (const k of Object.keys(d)) if (d[k] === "" || d[k] == null) delete d[k];
+  if (d.logo_place === "top-right") delete d.logo_place;
+  for (const k of ["accent", "accent2"]) if (d[k] && !HEXC.test(d[k])) throw new Error(`${k === "accent" ? "Main" : "Second"} colour must look like #0052CC`);
+  return d;
+}
+$("#bBrand").onclick = () => { draft = clone(S.spec.style.brand || {}); $("#brErr").textContent = ""; $("#brCands").innerHTML = ""; showDraft(); dB.showModal(); };
+$("#brCancel").onclick = () => dB.close();
+for (const id of ["#brAccent", "#brAccent2"]) {
+  $(id + "C").oninput = e => { $(id).value = e.target.value.toUpperCase(); };
+  $(id).oninput = e => { if (HEXC.test(e.target.value)) $(id + "C").value = e.target.value; };
+}
+$("#brLogoPick").onclick = () => $("#brLogoFile").click();
+$("#brLogoClear").onclick = () => { delete draft.logo; showDraft(); };
+$("#brLogoFile").onchange = e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return $("#brErr").textContent = "Logo must be PNG, JPEG or WebP";
+  if (f.size > 2 * 1024 * 1024) return $("#brErr").textContent = `Logo is ${Math.round(f.size / 1024)} KB; the limit is 2048 KB`;
+  const rd = new FileReader(); rd.onload = () => { try { Object.assign(draft, readDraft()); } catch (_) {} draft.logo = rd.result; $("#brErr").textContent = ""; showDraft(); }; rd.readAsDataURL(f);
+};
+$("#brImport").onclick = () => $("#brImportFile").click();
+$("#brImportFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 60 * 1024 * 1024) return $("#brErr").textContent = "Template is larger than 60 MB";
+  $("#brImportNote").textContent = "Reading " + f.name + "...";
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer()); let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    const r = await call("/brand/extract", {pptx: btoa(bin)});
+    try { Object.assign(draft, readDraft()); } catch (_) {}
+    Object.assign(draft, r.brand);
+    if (!draft.name) draft.name = f.name.replace(/\.(pptx|potx)$/i, "");
+    $("#brImportNote").textContent = `From ${f.name}: ${Object.keys(r.colors).length} theme colours, fonts ${[draft.font, draft.font_ea].filter(Boolean).join(" / ") || "none"}, ${r.logos.length} logo candidate${r.logos.length === 1 ? "" : "s"}.` + (r.notes.length ? " " + r.notes.join("; ") : "");
+    $("#brCands").innerHTML = r.logos.map((c, i) => `<button data-c="${i}" class="${i === 0 ? "on" : ""}" title="${esc(c.where)}${c.corner ? ", in a corner" : ""}"><img alt="" src="${c.logo}"></button>`).join("");
+    $("#brCands").querySelectorAll("button").forEach(b => b.onclick = () => { draft.logo = r.logos[+b.dataset.c].logo; $("#brCands").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); showDraft(); });
+    showDraft();
+  } catch (x) { $("#brImportNote").textContent = "Could not read it: " + (x.data ? errLines(x).join("; ") : x.message); }
+};
+$("#brSave").onclick = () => {
+  try { const d = readDraft(); if (!d.name) throw new Error("Give the brand a name to save it"); const k = kits().filter(x => x.name !== d.name); k.unshift(d); if (setKits(k)) { draft = d; showDraft(); toast("Saved brand " + d.name); } }
+  catch (x) { $("#brErr").textContent = x.message; }
+};
+$("#brApply").onclick = () => {
+  try { const d = readDraft(); edit(sp => { if (Object.keys(d).length) sp.style.brand = d; else delete sp.style.brand; }, {delay: 0}); dB.close(); renderBrandBtn(); toast("Brand applied to every slide"); }
+  catch (x) { $("#brErr").textContent = x.message; }
+};
+$("#brRemove").onclick = () => { edit(sp => { delete sp.style.brand; }, {delay: 0}); dB.close(); renderBrandBtn(); toast("Brand removed; the pack colours are back"); };
+function renderBrandBtn() {
+  const b = S.spec && S.spec.style.brand;
+  $("#bBrand").innerHTML = b ? `<span class="swatch" style="background:${HEXC.test(b.accent || "") ? b.accent : "#ccc"}"></span>${esc((b.name || "Brand").slice(0, 18))}` : "Brand";
+}
+
+/* ---------------------------------------------------------------- present */
+let pi = 0;
+function showPresent() { const im = S.images[pi]; $("#presentImg").src = im || ""; $("#presentN").textContent = `${pi + 1} / ${slides().length}${im ? "" : " (rendering)"}`; }
+$("#bPresent").onclick = () => {
+  pi = S.sel; $("#present").classList.add("on"); $("#present").setAttribute("aria-hidden", "false"); showPresent();
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+};
+function endPresent() { $("#present").classList.remove("on"); $("#present").setAttribute("aria-hidden", "true"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); S.sel = pi; renderAll(); }
+$("#present").onclick = e => { pi = Math.min(pi + 1, slides().length - 1); showPresent(); };
+
+document.addEventListener("keydown", e => {
+  if ($("#present").classList.contains("on")) {
+    if (e.key === "Escape") endPresent();
+    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { pi = Math.min(pi + 1, slides().length - 1); showPresent(); e.preventDefault(); }
+    if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { pi = Math.max(pi - 1, 0); showPresent(); e.preventDefault(); }
+    return;
+  }
+});
+document.addEventListener("keydown", e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveJson(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (typing || dlg.open || dB.open || $("#present").classList.contains("on")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowRight") { S.sel = Math.min(S.sel + 1, slides().length - 1); renderRail(); renderStage(); renderInspector(); schedule(0); e.preventDefault(); }
+  if (e.key === "ArrowUp" || e.key === "ArrowLeft") { S.sel = Math.max(S.sel - 1, 0); renderRail(); renderStage(); renderInspector(); schedule(0); e.preventDefault(); }
+});
+
+/* ---------------------------------------------------------------- boot */
+(async function boot() {
+  try {
+    S.catalog = await call("/catalog");
+    $("#dPack").innerHTML = S.catalog.packs.filter(p => p.kind !== "doc").map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
+  } catch (e) { status("Engine unreachable at " + (API || location.origin), "bad"); return; }
+  await buildMenus();
+  let start = null;
+  try { start = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (_) {}
+  if (!start || !Array.isArray(start.slides) || !start.slides.length) {
+    try { start = await call("/studio/samples/exemplars"); } catch (_) { start = null; }
+  }
+  if (start) setSpec(start, {record: false}); else status("Ready", "ok");
+})();
+</script>
+</body>
+</html>

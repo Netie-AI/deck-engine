@@ -1,0 +1,17 @@
+item,theme,horizon,quarter,status,shipped,owner,confidence
+Bulk export,Data,Now,Q4,Shipped,1,Data squad,High
+Audit log,Trust,Now,Q4,Shipped,1,Platform squad,High
+SSO for all plans,Trust,Now,Q4,Shipped,1,Platform squad,High
+Usage dashboard,Insights,Now,Q4,Shipped,1,Insights squad,High
+Faster search,Core,Now,Q4,Shipped,1,Core squad,High
+Mobile approvals,Core,Now,Q4,Shipped,1,Mobile squad,High
+API rate limits,Platform,Now,Q4,Shipped,1,Platform squad,High
+Onboarding redesign,Growth,Now,Q4,Slipped,0,Growth squad,Medium
+Billing self-serve,Growth,Now,Q4,Slipped,0,Growth squad,Low
+Data residency EU,Trust,Now,Q4,Slipped,0,Platform squad,Medium
+Scheduled reports,Insights,Next,Q1,On track,0,Insights squad,High
+Workflow builder,Core,Next,Q1,On track,0,Core squad,Medium
+Partner API v2,Platform,Next,Q1,Watch,0,Platform squad,Medium
+AI summaries,Insights,Next,Q2,Watch,0,Insights squad,Low
+Offline mode,Core,Later,H2,Not started,0,Mobile squad,Low
+Marketplace,Growth,Later,H2,Not started,0,Growth squad,Low

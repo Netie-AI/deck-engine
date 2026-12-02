@@ -2,7 +2,9 @@
 import copy
 
 from conftest import load
-from deck_engine import schema, story
+import json
+
+from deck_engine import schema, skills, story
 from deck_engine.docs import Numberer, cjk_w, issuer_pt
 from deck_engine.style import load_pack
 
@@ -138,7 +140,101 @@ def test_chinese_deck_gets_chinese_column_labels_and_whole_notes():
     blocks = [b for s in spec["slides"] for b in s.get("blocks", [])]
     labels = [c["label"] for b in blocks if b["type"] == "table" for c in b["columns"]]
     assert labels == ["地点编号", "容量（公斤）", "负载（%）"]
-    notes = [b["text"] for b in blocks if b["type"] == "callout"]
-    assert "WH-E已装88,000公斤；WH-D只装了31,000公斤。" in notes
-    assert spec["slides"][-1]["items"] == ["调仓至WH-D", "补货"]
+    messages = [s["message"] for s in spec["slides"] if s.get("message")]  # first sentence: the key-message bar
+    assert "WH-E已装88,000公斤；WH-D只装了31,000公斤。" in messages
+    assert [i["title"] for i in spec["slides"][-1]["items"]] == ["调仓至WH-D", "补货"]
 
+
+
+def test_exemplars_are_valid_packed_and_clean():
+    deck = json.loads(skills.EXEMPLARS.read_text(encoding="utf-8"))
+    assert schema.validate(deck) == []
+    pages = skills.exemplars()["pages"]
+    assert len(pages) == 5 and len({p["id"] for p in pages}) == 5
+    for p in pages:
+        d = story.density(p["slide"])
+        assert d["zones"] >= 6 and d["units"] >= 2 * story.PACKED["packed"]["units"], (p["id"], d)
+        assert p["moves"] and p["use_when"] and "exemplar" not in p["slide"]
+    raw = skills.EXEMPLARS.read_text(encoding="utf-8")
+    assert "Huawei" not in raw and "华为" not in raw  # law 2: distilled structure only, no company marks
+    assert "示例数据" in raw
+
+
+def test_packed_asks_more_than_dense():
+    from deck_engine.style import DENSITY, resolve
+    assert story.PACKED["packed"]["units"] > story.PACKED["dense"]["units"]
+    assert DENSITY["packed"]["coverage"] > DENSITY["dense"]["coverage"]
+    packed, dense = resolve({"pack": "huawei-red", "density": "packed"}), resolve({"pack": "huawei-red", "density": "dense"})
+    assert packed.gap < dense.gap and packed.t["body"] == dense.t["body"], "tighter gaps, same text size"
+
+
+def test_density_counts_numbers_next_to_chinese_text():
+    one_chart = {"blocks": [{"type": "chart", "chart": "column", "categories": ["a", "b"], "values": [1, 2]}]}
+    d = story.density(one_chart)
+    assert d == {"zones": 1, "numbers": 2, "chars": 0, "units": 16}
+    notes = {"blocks": [{"type": "bullets", "items": ["收入突破500亿元，海外占比45%"]}]}
+    assert story.density(notes)["numbers"] == 2 and story.density(notes)["chars"] == 10
+
+
+def test_evidence_rule_reads_numbers_glued_to_chinese():
+    spec = copy.deepcopy(load("hw-business-review.json"))
+    assert all(v == [] for v in story.check(spec)["slides"].values())
+    i = next(k for k, s in enumerate(spec["slides"]) if s.get("blocks"))
+    spec["slides"][i]["title"] = "前三季度收入同比增长==99.9%==，利润增速快于收入"
+    msgs = [x["msg"] for x in story.check(spec)["slides"][i]]
+    assert msgs and "99.9" in msgs[0], "a number right after a Chinese character is still a claim"
+
+
+def test_evidence_counts_numbers_shown_in_block_titles():
+    slide = {"layout": "framework", "title": "收入突破500亿元",
+             "blocks": [{"type": "diagram", "diagram": "house", "rows": [{"label": "目标", "items": [{"title": "收入突破500亿元"}]}]}]}
+    assert story.check({"slides": [slide]})["slides"][0] == []
+
+
+def test_brand_validation():
+    from deck_engine import brand
+    assert brand.validate({"accent": "#0052CC", "logo_place": "footer", "name": "Example"}) == []
+    errs = brand.validate({"accent": "blue", "logo_place": "middle", "font": "x</style><script>"})
+    assert any("accent" in e for e in errs) and any("logo_place" in e for e in errs) and any("font" in e for e in errs)
+    spec = copy.deepcopy(load("retail-board.json"))
+    spec["style"]["brand"] = {"accent2": "url(x)"}
+    assert any("style.brand.accent2" in e for e in schema.validate(spec))
+
+
+def test_brand_recolours_the_pack_and_keeps_text_readable():
+    from deck_engine.style import resolve
+    from deck_engine.util import contrast
+    st = resolve({"pack": "huawei-red", "brand": {"accent": "#0052CC", "accent2": "#F2A900"}})
+    assert st.c["accent"] == "#0052CC" and st.c["series"][0] == "#0052CC"
+    assert "#C7000B" not in [v for v in st.c.values() if isinstance(v, str)], "the pack red is gone everywhere"
+    assert "#F2A900" in st.c["series"], "chart fills keep the exact brand colour"
+    for role in ("accent", "accent2", "good", "bad"):
+        assert contrast(st.c[role], st.c["paper"]) >= 4.5, role  # a yellow brand colour is darkened for text
+    st2 = resolve({"pack": "huawei-red", "brand": {"font": "Arial", "font_ea": "DengXian"}})
+    assert st2.fonts["body"][:2] == ["Arial", "DengXian"] and st2.office_font("body") == ("Arial", "DengXian")
+
+
+def test_brand_logo_checks():
+    import base64
+    import pytest
+    from conftest import make_logo_png
+    from deck_engine import brand
+    ok = brand.load_logo("data:image/png;base64," + base64.b64encode(make_logo_png()).decode())
+    assert (ok["w"], ok["h"], ok["mime"]) == (400, 120, "image/png")
+    assert brand.logo_box(ok, 180, 44) == (pytest.approx(146.7, abs=0.1), 44)
+    for bad in ("data:image/png;base64," + base64.b64encode(b"not an image").decode(), "http://example.com/x.png"):
+        with pytest.raises(ValueError):
+            brand.load_logo(bad)
+
+
+def test_brand_extract_from_a_template():
+    import pytest
+    from conftest import make_template
+    from deck_engine import brand
+    r = brand.extract(make_template())
+    b = r["brand"]
+    assert (b["accent"], b["accent2"], b["font"], b["font_ea"]) == ("#0A7D4F", "#F2A900", "Segoe UI", "DengXian")
+    assert b["logo"].startswith("data:image/png;base64,") and r["logos"][0]["corner"]
+    for junk in (b"not a zip", b"PK\x03\x04junk"):
+        with pytest.raises(ValueError):
+            brand.extract(junk)

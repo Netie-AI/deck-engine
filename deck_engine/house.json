@@ -1,0 +1,1995 @@
+{
+ "kind": "deck",
+ "meta": {
+  "title": "House library: work-report page patterns (example data, not real)",
+  "org": "示例公司 交付管理部（示例）",
+  "date": "2026年12月",
+  "lang": "zh",
+  "source": "示例数据，非真实",
+  "label": "示例数据，非真实",
+  "cover_photo": true,
+  "sections": ["结论", "经营", "交付", "体系", "计划", "决策"]
+ },
+ "style": {"pack": "hw-report", "seed": 3, "density": "dense"},
+ "about": "The house library: one working slide per page pattern, in the hw-report pack, with fictional data (a regional delivery centre's year review). The patterns, the measured tokens and the rules were learned from page libraries and project review decks in the user's assets, and phone screenshots of report pages; the reference images stay private and no words or figures were copied. Copy the anatomy and the density of a page, never its words or numbers.",
+ "measured": {
+  "canvas": "1920x1080; side margin 90px (4.7%); the body runs from 19-21% to 95% of the height; footer chrome below 96%",
+  "head": "kicker 18px mono red at 5.5-6.5% y ('2.1 . section'); title 44-46px bold, one line of 25-32 CJK characters with a number; grey sub-line 20-21px at 15-17% y",
+  "cards": "white fill, 1px #E7E7E7 hairline, radius 10-14px, padding 20-24px; 14-18px between peers, 18-24px between zones; no shadow",
+  "card_content": "marker (icon or number) + 2-6 word title + figure with caption + 2-4 short lines; 40-80 CJK characters per card; the low end when 4 or more cards share a row or a card sits in a side column, never a paragraph",
+  "type": "card title 20-24px bold, body 17-21px, tags and source 13-15px grey; KPI figures 34-36px mono, hero figures 72-80px mono",
+  "density": "dense pages: 350-650 CJK characters, 10-45 figures, 8-35 icons, 6-15 zones; template pages: 150-450 characters, 3-8 zones",
+  "colour": "accent #B5333B on 1.5-5% of the pixels; ink #1A1A1C, muted #585860, slate #566472 for secondary figures, pale fill #FBE9EA for the one highlighted card",
+  "emphasis": "one emphasised peer per exhibit: a 2px accent border plus pale fill, or one red bar among grey bars",
+  "closing_band": "most content pages end on a full-width band 52-60px tall at 90-95% y: pink fill, 5px accent rule at the left, one sentence",
+  "status": "slate = done, red = active or key, light grey = planned; green and amber only in check, cross and heat cells",
+  "frameworks": "row bands: a filled label column 8-11% wide with white bold text, equal-width white cards to its right",
+  "icons": "line icons, 1.5-2px stroke, 28-56px, red or dark grey, bare or in a soft tile; one per card, KPI or row head"
+ },
+ "principles": [
+  "One page, one claim: the title states the conclusion with its number, the sub-line gives scope, unit and basis, the key-message bar says why it matters.",
+  "Compose 3 to 8 zones (6 to 15 on a dense page): a KPI strip, one or two exhibits, the cards that read them, and a closing band. A half-empty zone means a zone is missing, never that the text should grow.",
+  "Peers share one lead element: every card in a row opens with an icon, or with a number, or with a status tag. Mixed leads read as noise.",
+  "Emphasise one peer per exhibit: the chosen option, the key step, the latest bar. Everything else stays grey or slate.",
+  "A card is a micro-argument: marker, 2-6 word title, a figure with its caption, one line of context, 2-4 sub-points, then tags or an owner. Never a title in a box.",
+  "Every exhibit has a reading beside it: a takeaway line, notes on the chart, or a comment card that repeats the key numbers in a sentence.",
+  "Growth and gaps are stated on the chart, not left to the axis: label the CAGR, the delta, the target or the gap where the eye lands.",
+  "Frameworks are row bands: a filled label column names the layer or phase, the cards to its right hold the content, so the page reads across and down.",
+  "Icons carry meaning: pick the icon that names the item's subject (users for people, clock for cycle time, shield for quality), one per card, never as decoration.",
+  "Think in tables when items share fields: a register (item, owner, date, status) carries 20 to 40 figures in the space of three bullets.",
+  "Status colours mean the same on every page: slate done, red active or key, grey or dashed planned.",
+  "End each page on one full-width band with the so-what sentence and its figures; end the deck on asks with owners and dates."
+ ],
+ "rules": [
+  "Title: one line of 25-32 CJK characters, never more than 34, contains a number or a named result, and every number in it is shown on the slide.",
+  "Sub-line: gives the scope, period, unit or basis of the numbers; it never repeats the title.",
+  "Content pages carry 3-8 zones (dense pages 6-15) and at least 180 units (characters + 8 per figure); 300-600 units is the target.",
+  "Every number has a unit and a period or basis; every page with figures has a source line, and example data says so.",
+  "Peer cards in one row share the same lead element: all icons, all numbers or all tags.",
+  "A card holds a marker, a title and at least two of: figure with caption, body line, 2-4 points, mini chart, tags, foot. No card is more than 40% empty.",
+  "At most one highlighted peer per exhibit: one card with highlight, one highlighted bar, one highlighted row.",
+  "Charts print values on bars or points and drop gridlines; the key category is accent, the rest grey.",
+  "Every chart carries at least one annotation that states its reading: cagr, delta, target or a note on the key point (a bridge: signed values on every step).",
+  "Every exhibit (chart, table, diagram) has a takeaway line, notes on it, or reading cards next to it.",
+  "Most content pages end on a full-width callout band with one sentence that contains a figure.",
+  "Status uses fixed codes: done slate, active or at risk red, planned grey or dashed; status is a pill or tag, not coloured body text.",
+  "Row-band frameworks: 3-4 rows of 3-4 cards, each row label with an icon and a sub-label.",
+  "Process chains: 3-6 numbered steps joined by arrows, each with a figure (time, volume or rate) and 1-2 points; the key step highlighted.",
+  "Tables: at most 8 rows and 7 columns when the table shares the slide (12 rows on a table-only slide); numbers right-aligned with the unit in the header; one owner per row in registers; an open item names its owner and date, never a blank cell or a question mark.",
+  "Icons: one per card, row head or KPI, chosen for the item's subject; 8-35 per dense page.",
+  "Cover, section and statement pages carry one phrase, one subtitle and at most four facts; no cards.",
+  "The deck ends on a decision page: a decision register (decision, options, recommendation, decider, date) or closing asks, each with the amount or reason, one owner and a date."
+ ],
+ "slides": [
+  {
+   "layout": "cover",
+   "kicker": "年度交付复盘 · 2026",
+   "title": "华东交付中心2026：按期交付率升至==91%==，回款仍比目标慢14天",
+   "subtitle": "186个在交项目的交付、经营与2027年计划（示例数据，非真实）",
+   "meta": [{"value": "2026年12月", "label": "日期"}, {"value": "经营管理团队", "label": "汇报对象"}, {"value": "交付管理部", "label": "汇报部门"}],
+   "image": {"art": "skyline-line", "hero": true},
+   "exemplar": {
+    "id": "cover-photo-wash",
+    "pattern": "Light full-bleed photo with dark type on its calm half: mono kicker, a claim title that carries the headline figure, one subtitle with scope, and a quiet meta row (date, audience, team).",
+    "use_when": "Opening any report deck: the cover already states the period's main result and the open problem.",
+    "reference": {"zones": 3, "numbers": 4, "chars": 70},
+    "moves": [
+     "Write the cover title as the deck's answer with its figure, not as a topic label.",
+     "Keep the photo light and the type dark; no scrim, no second picture.",
+     "Put date, audience and team in a three-cell meta row at the bottom left.",
+     "Say 'example data' in the subtitle when the figures are fictional."
+    ]
+   }
+  },
+  {
+   "layout": "agenda",
+   "title": "目录",
+   "subtitle": "先给结论，再给证据，最后请求决策",
+   "items": [
+    {"title": "结论：交付准了，回款慢了", "text": "一页看完全年：5个指标、3个判断、2项请求"},
+    {"title": "经营：24.6亿元收入从哪里来", "text": "收入走势、六项交付指标、目标差距桥、项目散点"},
+    {"title": "交付：钱卡在哪一步", "text": "四步交付链、四项改进前后对比、商机漏斗"},
+    {"title": "体系：蓝图、平台、角色与区域", "text": "9项机制、四层平台、铁三角、八区对标"},
+    {"title": "计划与风险：2027年怎么干", "text": "重点项目、二期路线图、方案比选、上线评审、风险登记"},
+    {"title": "决策：两项投入、四项安排", "text": "三档行动与责任人、6项决策登记"}
+   ],
+   "current": 0,
+   "exemplar": {
+    "id": "agenda-diagram-card",
+    "pattern": "Contents page: the deck title and a one-line reading guide at the left; chapters as numbered rows at the right, each a chapter claim plus one grey line naming the exhibits inside; the current chapter in accent.",
+    "use_when": "Decks over 6 slides, right after the cover; repeat it between chapters with current moved on.",
+    "reference": {"zones": 2, "numbers": 12, "chars": 120},
+    "moves": [
+     "Name each chapter by what it proves, not by a department.",
+     "Give each row one grey line that lists the exhibits, so the agenda doubles as a map.",
+     "Keep to 4-6 chapters; the first is always the answer.",
+     "Mark the current chapter with current; everything else stays grey."
+    ]
+   }
+  },
+  {
+   "layout": "auto",
+   "tab": 0,
+   "title": "按期交付率升至==91%==、收入超目标7.0%，回款仍比目标慢14天",
+   "subtitle": "2026年1-11月，华东交付中心186个在交项目；2025年同期为基线",
+   "source": "交付管理部项目台账与财务回款系统，2025-2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "callout",
+     "at": "top",
+     "tone": "accent",
+     "label": "结论先行",
+     "text": "交付已经做准了，钱还收得慢：按期率91%、成本偏差3.2%，但交付完成到回款平均82天，比目标多14天，2027年重点转向按期回款。"
+    },
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {"icon": "calendar", "label": "按期交付率", "value": "91", "unit": "%", "delta": "+13pt", "foot": "2025年 78%"},
+      {"icon": "money", "label": "交付收入", "value": "24.6", "unit": "亿元", "delta": "+7.0%", "foot": "目标 23.0亿元"},
+      {
+       "icon": "gauge",
+       "label": "成本偏差",
+       "value": "3.2",
+       "unit": "%",
+       "delta": "-5.3pt",
+       "good": false,
+       "foot": "2025年 8.5%"
+      },
+      {"icon": "star", "label": "客户满意度", "value": "92", "unit": "分", "delta": "+6", "foot": "2025年 86分"},
+      {
+       "icon": "clock",
+       "label": "交付完成到回款",
+       "value": "82",
+       "unit": "天",
+       "delta": "+14天",
+       "good": false,
+       "foot": "目标 68天"
+      }
+     ]
+    },
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "check-circle",
+       "title": "做对了什么",
+       "value": "4/5",
+       "label": "核心交付指标达成",
+       "text": "交付经理前移到投标阶段，工期和资源计划与报价一起评审，开工前资源已锁定。",
+       "points": ["投标交付评审覆盖率100%", "开工首周资源到位率96%", "变更处理3.1天，原7.4天", "重大质量事故0起"],
+       "tags": ["前移评审", "资源锁定"],
+       "foot": "详见：2 经营 · 3 交付"
+      },
+      {
+       "icon": "alert",
+       "title": "还差什么",
+       "value": "34天",
+       "label": "交付完成到验收签字，目标20天",
+       "tone": "warn",
+       "text": "14天差距全部出在验收：资料靠人工整理，客户平均退回1.8次，占用资金约2.1亿元。",
+       "points": ["验收资料一次通过率64%", "验收到回款48天，与目标持平", "超90天未回款项目23个", "南昌区验收得分47分，八区最低"],
+       "tags": ["验收", "回款"],
+       "foot": "详见：3 交付 · 4 体系"
+      },
+      {
+       "icon": "flag",
+       "title": "请求决策",
+       "value": "2项",
+       "label": "需12月经营会审批",
+       "highlight": true,
+       "text": "投入3,800万元建设交付平台二期，新增交付经理40人，2027年回款周期目标68天。",
+       "points": ["二期：验收资料线上化", "交付经理40人，Q2前到岗", "按期交付率目标95%", "可释放资金约2.1亿元"],
+       "tags": ["投入3,800万元"],
+       "foot": "详见：5 计划 · 6 决策"
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "一句话", "text": "交付质量已过关，下一年要管的是验收：把34天的验收压到20天，回款就回到68天的目标。"}
+   ],
+   "exemplar": {
+    "id": "tldr-banner-kpis-pillars",
+    "pattern": "Answer-first summary: a red bottom-line banner under the title, a strip of 5 KPI tiles with icon, figure, delta and basis, three pillar cards (what worked, what is missing, the ask) with the ask highlighted, and a closing band.",
+    "use_when": "The first content slide of any review deck: the whole deck compressed into one page a reader can quote.",
+    "reference": {"zones": 6, "numbers": 60, "chars": 417},
+    "moves": [
+     "Put the bottom line in an accent callout at the top (at: top), one sentence with its figures.",
+     "The KPI strip gives the five figures a reader will repeat; every tile has an icon, a delta and its basis in foot.",
+     "Three pillars share one shape: icon, title, figure with caption, one sentence, four points, tags.",
+     "Highlight only the ask card; give the gap card tone warn so the problem reads without a second red.",
+     "Close with a soft callout that turns the gap into the next year's focus."
+    ]
+   }
+  },
+  {
+   "layout": "panels",
+   "tab": 1,
+   "title": "交付收入四年复合增长==23%==至24.6亿元，运维占比升到31%",
+   "subtitle": "2022-2026年交付收入，亿元；2026年为1-11月实际加12月预测；运维占比 = 运维收入 / 交付收入",
+   "message": "增长的主力换了：运维收入从1.6亿元到7.6亿元，占比从15%升到31%；项目型收入增速放缓到12%。",
+   "source": "财务部收入台账，2022-2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {"icon": "money", "label": "交付收入 2026", "value": "24.6", "unit": "亿元", "delta": "+20%", "foot": "2025年 20.5亿元"},
+      {"icon": "trend-up", "label": "四年复合增长", "value": "23", "unit": "%", "foot": "2022年 10.8亿元起"},
+      {"icon": "gear", "label": "运维收入占比", "value": "31", "unit": "%", "delta": "+16pt", "foot": "2022年 15%"},
+      {"icon": "briefcase", "label": "项目型收入增速", "value": "12", "unit": "%", "delta": "-3pt", "foot": "2025年 15%"},
+      {"icon": "users", "label": "人均产值", "value": "312", "unit": "万元", "delta": "+8%", "foot": "交付人员788人"}
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 0,
+     "col_weight": 1.55,
+     "title": "交付收入",
+     "note": "亿元",
+     "categories": ["2022", "2023", "2024", "2025", "2026"],
+     "values": [10.8, 13.9, 17.2, 20.5, 24.6],
+     "decimals": 1,
+     "highlight": [4],
+     "value_labels": "all",
+     "cagr": {"from": 0, "to": 4},
+     "notes": [{"at": 4, "text": "运维7.6亿元，占31%"}, {"at": 1, "text": "首个三年期运维合同"}],
+     "takeaway": "2026年新增4.1亿元：运维贡献2.3亿元，项目型1.8亿元"
+    },
+    {
+     "type": "bullets",
+     "col": 1,
+     "title": "增长从哪里来",
+     "items": [
+      {"icon": "gear", "title": "运维：增长主力", "value": "7.6亿", "text": "同比+43%；存量项目转运维率68%，三年期合同占运维收入54%"},
+      {"icon": "puzzle", "title": "集成：单项目变大", "value": "1,320万", "text": "平均合同额同比+18%；千万级项目41个，占收入62%"},
+      {
+       "icon": "trend-down",
+       "title": "项目型：增速放缓",
+       "value": "12%",
+       "tone": "accent2",
+       "text": "2025年为15%；新签项目数同比-6%，设备价格下降约4%"
+      },
+      {"icon": "flag", "title": "下一步：先保续约", "value": "88%", "text": "运维续约率从82%提到88%，锁定2027年收入基数"}
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "结论", "text": "收入的质量在变好：每100元收入里有31元来自可续约的运维，2027年的增长靠续约，而不是项目数量。"}
+   ],
+   "exemplar": {
+    "id": "icon-stats-plus-annotated-chart",
+    "pattern": "KPI strip with icons across the top; a wide column chart with the CAGR bracket, the latest bar in accent, notes on the key bars and a takeaway; a side column of four icon driver rows (icon, title, figure, one line); closing band.",
+    "use_when": "A growth or trend claim that needs the size (chart), the rate (CAGR) and the drivers on one page.",
+    "reference": {"zones": 5, "numbers": 62, "chars": 282},
+    "moves": [
+     "State growth on the chart: cagr {from, to} draws the bracket and computes the rate.",
+     "highlight the latest bar and put a note on it with the split the title talks about; a second note marks the turning point.",
+     "value_labels all, no axis: every bar carries its figure; the takeaway under the chart does the arithmetic.",
+     "Side driver rows share one shape: icon, 'subject: claim' title, figure, one line of evidence.",
+     "Let the last driver row be the next step, so the page ends on an action."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 1,
+   "title": "六项交付指标五项改善，验收一次通过率四年只升6pt，仍只有==64%==",
+   "subtitle": "2023-2026年，各指标全年口径；每格：指标、2026年值与变化、四年走势、口径",
+   "message": "过程指标全面改善：按期率91%、成本偏差3.2%、满意度92分；唯一停滞的是验收一次通过率，这是回款慢的源头。",
+   "source": "交付管理部指标库与第三方满意度调研，2023-2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "cards",
+     "cols": 3,
+     "style": "band",
+     "items": [
+      {
+       "title": "按期交付：四年最大升幅",
+       "value": "91",
+       "unit": "%",
+       "label": "+13pt，资源池排班上线后单年跳升",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [70, 74, 78, 91],
+        "highlight": [3],
+        "value_labels": "all",
+        "unit": "%",
+        "delta": {"from": 2, "to": 3}
+       },
+       "foot": "口径：计划完工日前后5个工作日内"
+      },
+      {
+       "title": "成本偏差：压到5%以内",
+       "value": "3.2",
+       "unit": "%",
+       "label": "-5.3pt，月度成本跟踪替代季度结算",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [9.8, 9.1, 8.5, 3.2],
+        "highlight": [3],
+        "value_labels": "all",
+        "decimals": 1,
+        "unit": "%"
+       },
+       "foot": "口径：实际成本 / 预算成本 - 1"
+      },
+      {
+       "title": "客户满意度：首次过90",
+       "value": "92",
+       "unit": "分",
+       "label": "+6分，投诉主要集中在验收环节",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [83, 84, 86, 92],
+        "highlight": [3],
+        "value_labels": "all"
+       },
+       "foot": "口径：第三方调研，百分制"
+      },
+      {
+       "title": "变更处理：快了一倍多",
+       "value": "3.1",
+       "unit": "天",
+       "label": "-4.3天，线上并行审批，48小时升级",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [8.2, 7.9, 7.4, 3.1],
+        "highlight": [3],
+        "value_labels": "all",
+        "decimals": 1
+       },
+       "foot": "口径：变更单提交到批复"
+      },
+      {
+       "title": "人员利用率：接近目标",
+       "value": "82",
+       "unit": "%",
+       "label": "+6pt，外包人天减少1.8万",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [71, 73, 76, 82],
+        "highlight": [3],
+        "value_labels": "all",
+        "unit": "%",
+        "target": {"value": 85, "label": "目标85%"}
+       },
+       "foot": "口径：计费工时 / 可用工时"
+      },
+      {
+       "title": "验收一次通过率：停滞",
+       "value": "64",
+       "unit": "%",
+       "label": "+1pt，资料人工整理，平均退回1.8次",
+       "chart": {
+        "chart": "column",
+        "categories": ["2023", "2024", "2025", "2026"],
+        "values": [58, 61, 63, 64],
+        "highlight": [3],
+        "value_labels": "all",
+        "unit": "%"
+       },
+       "foot": "口径：首次提交即通过的验收单",
+       "highlight": true
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "结论",
+     "text": "五项指标靠机制改进见效，验收一次通过率四年只升6pt：资料线上化是唯一还没做的一步，列为2027年第一优先。"
+    }
+   ],
+   "exemplar": {
+    "id": "metric-tile-bento",
+    "pattern": "Six metric tiles in a 3x2 grid: each tile has a red header band with a 'topic: claim' label, the current figure with a caption that gives the change and its cause, a four-period mini chart with the latest bar in accent and every value printed, and a basis line; the one stalled metric is highlighted; closing band.",
+    "use_when": "A scorecard of 6-9 metrics where each needs its own trend and basis, and one of them is the story.",
+    "reference": {"zones": 8, "numbers": 25, "chars": 282},
+    "moves": [
+     "Write each tile header as 'topic: claim' so the tile reads without its chart.",
+     "Every mini chart shows the same periods; highlight the latest bar and print all values.",
+     "Add one annotation where it matters: a delta on the jump, a target line on the metric with a goal; unit % prints the delta in pt.",
+     "Keep the tile to figure, caption, chart and the basis in foot: no body text, so the mini chart gets the height.",
+     "Highlight the one tile the page is about, usually the problem, not the best result."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 1,
+   "title": "收入超目标1.6亿元：运维续约贡献==1.1亿元==，两个大项目延期拖累0.7亿元",
+   "subtitle": "2026年交付收入，从年初目标到实际的桥，亿元；正数为增加，负数为减少",
+   "message": "超额来自运维续约和集成新签合计2.5亿元；价格下降和两个大项目延期吃掉1.0亿元，延期部分将在2027年Q1确认。",
+   "source": "财务部收入台账与经营计划，2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "waterfall",
+     "title": "超额1.6亿元的构成",
+     "note": "亿元",
+     "categories": ["运维续约", "新签集成", "价格下降", "项目延期", "其他", "超额合计"],
+     "values": [1.1, 1.4, -0.3, -0.7, 0.1, 1.6],
+     "totals": [5],
+     "decimals": 1,
+     "takeaway": "年初目标23.0亿元，实际24.6亿元，完成率107.0%：增加2.6亿元、减少1.0亿元"
+    },
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "sync",
+       "title": "运维续约",
+       "value": "+1.1",
+       "unit": "亿元",
+       "label": "续约率82%，高于计划6pt",
+       "text": "到期合同提前90天启动续约，三年期合同占比提高。",
+       "points": ["三年期续约合同19个", "续约平均单价+5%"],
+       "foot": "责任：运维部"
+      },
+      {
+       "icon": "puzzle",
+       "title": "新签集成",
+       "value": "+1.4",
+       "unit": "亿元",
+       "label": "千万级新签项目9个",
+       "text": "园区和数据平台两类方案复用，报价周期缩短。",
+       "points": ["园区集成6个、数据平台3个", "平均毛利率27%"],
+       "foot": "责任：解决方案部"
+      },
+      {
+       "icon": "hourglass",
+       "title": "项目延期",
+       "value": "-0.7",
+       "unit": "亿元",
+       "label": "2个项目验收推迟到2027年Q1",
+       "tone": "accent2",
+       "highlight": true,
+       "text": "外部条件延误，收入顺延确认，不是丢单。",
+       "points": ["客户机房改造延期4个月", "第三方接口晚交付6周"],
+       "foot": "责任：交付管理部"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "规则",
+     "text": "差距桥的每根柱子都要有主人：续约归运维部、新签归解决方案部、延期归交付管理部，下季度逐项复核0.7亿元的确认进度。"
+    }
+   ],
+   "exemplar": {
+    "id": "waterfall-bridge-drivers",
+    "pattern": "Gap bridge: a waterfall of the signed changes that make up the gap to plan, ending on the net total, with the plan, actual and completion rate in the takeaway; a row of driver cards, one per big bar, each with the signed figure, its cause, two points and an owner; closing band.",
+    "use_when": "Explaining a gap or an over-delivery against plan, budget or last year: the reader must see which items moved the total and who owns each.",
+    "reference": {"zones": 6, "numbers": 34, "chars": 317},
+    "moves": [
+     "Bridge the gap, not the totals: when the steps are small against the base, chart only the signed steps and end on the net (totals [n-1]); put plan and actual in the takeaway.",
+     "Order the steps by owner or by size; keep 'other' small and last.",
+     "One side card per large bar: icon, signed figure, cause, two points, owner in foot.",
+     "Highlight the bar that needs a decision (here the delay), not the biggest positive.",
+     "The takeaway repeats the arithmetic: ups, downs, net, completion rate."
+    ]
+   }
+  },
+  {
+   "layout": "chart_drivers",
+   "tab": 1,
+   "title": "12个大项目中4个延误超30天，这4个项目成本偏差平均==7.8%==",
+   "subtitle": "2026年合同额5,000万元以上的12个项目：横轴工期延误（天），纵轴成本偏差（%）",
+   "message": "大项目的超支几乎都跟着工期走：4个延误超30天的项目贡献了63%的超支金额，其余8个项目偏差都在4%以内。",
+   "source": "交付管理部大项目台账，2026年1-11月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "scatter",
+     "title": "工期延误与成本偏差",
+     "note": "每点一个项目",
+     "points": [
+      {"label": "P01", "x": 4, "y": 0.9},
+      {"label": "P02", "x": 15, "y": 2.4},
+      {"label": "P03", "x": 8, "y": 1.9},
+      {"label": "P04", "x": 23, "y": 3.0},
+      {"label": "P05", "x": 26, "y": 2.2},
+      {"label": "P06", "x": 35, "y": 6.9},
+      {"label": "P07", "x": 41, "y": 8.4},
+      {"label": "P08", "x": 20, "y": 1.6},
+      {"label": "P09", "x": 46, "y": 9.6},
+      {"label": "P10", "x": 33, "y": 6.3},
+      {"label": "P11", "x": 18, "y": 3.8},
+      {"label": "P12", "x": 12, "y": 1.1}
+     ],
+     "x_label": "工期延误（天）",
+     "y_label": "成本偏差（%）",
+     "x_decimals": 0,
+     "y_decimals": 1,
+     "highlight": [5, 6, 8, 9],
+     "quadrants": {"x": 30, "y": 5, "names": ["偏差先行", "高偏差区", "可控区", "延期未超支"]},
+     "takeaway": "每多延误10天，成本偏差约增加2.1pt"
+    },
+    {
+     "type": "cards",
+     "cols": 1,
+     "style": "outline",
+     "items": [
+      {
+       "icon": "alert",
+       "title": "延误超30天，成本跟着失控",
+       "value": "7.8",
+       "unit": "%",
+       "label": "4个项目平均成本偏差",
+       "text": "延误项目要为驻场人员、设备租赁和二次进场付钱，P09延误46天，偏差9.6%。",
+       "points": ["4个项目超支合计4,120万元", "占全部大项目超支的63%"],
+       "highlight": true
+      },
+      {
+       "icon": "check-circle",
+       "title": "30天以内，偏差可控",
+       "value": "2.1",
+       "unit": "%",
+       "label": "其余8个项目平均成本偏差",
+       "text": "8个项目延误都在26天以内，周例会加资源池调度把偏差压在4%以内。",
+       "points": ["最高为P11，3.8%", "8个项目超支合计2,420万元"]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "建议", "text": "管住工期就管住成本：延误超过20天即触发交付总监介入，预计高偏差项目可从4个降到1个。"}
+   ],
+   "exemplar": {
+    "id": "scatter-plus-comment-box",
+    "pattern": "Scatter of items on two measures with quadrant lines and names, labelled points and the problem cluster highlighted; a comment column of two cards, each one full-sentence conclusion with its figure; closing band with the rule that follows.",
+    "use_when": "Showing that one measure drives another across 8-40 items (projects, regions, products) and naming the cluster that matters.",
+    "reference": {"zones": 5, "numbers": 70, "chars": 258},
+    "moves": [
+     "Label every point with a short code; highlight only the cluster the title names.",
+     "Set quadrants at the policy thresholds (30 days, 5%) and name all four quadrants.",
+     "The comment cards carry the reading in full sentences, each with its own figure, so the chart only shows the pattern.",
+     "Put the slope or rule of thumb in the takeaway under the chart.",
+     "End with the threshold you propose to manage by."
+    ]
+   }
+  },
+  {
+   "layout": "section",
+   "number": "03",
+   "kicker": "SECTION 03 · 交付",
+   "title": "交付：钱卡在哪一步",
+   "subtitle": "四步交付链、四项改进的前后对比和商机漏斗：按期交付率已到91%，交付完成到回款仍要82天",
+   "variant": {"section": "split"},
+   "exemplar": {
+    "id": "section-watermark-number",
+    "pattern": "Chapter break: a huge pale chapter number as a watermark, a mono kicker, the chapter title as a short phrase and one subtitle that previews what the chapter will prove, with its key figure.",
+    "use_when": "Between chapters in decks over 10 slides; it resets attention and tells the reader what the next pages prove.",
+    "reference": {"zones": 1, "numbers": 3, "chars": 50},
+    "moves": [
+     "Use the same number as the tab and the kicker of the pages that follow.",
+     "Title the chapter as a question or a short claim, not a department name.",
+     "Let the subtitle carry one figure that the chapter will explain.",
+     "Nothing else on the page: no cards, no chart."
+    ]
+   }
+  },
+  {
+   "layout": "panels",
+   "tab": 2,
+   "title": "交付完成到回款平均82天，比目标多的==14天==全部卡在验收环节",
+   "subtitle": "2026年已回款的128个项目，四个环节的平均用时（天）与目标；验收 = 交付完成到客户签字",
+   "message": "前两步已达标：投标评审5天、实施比计划提前4天；验收34天比目标多14天，验收到回款48天与目标持平。",
+   "source": "交付管理部项目台账与财务回款系统，2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "cards",
+     "col": 0,
+     "col_weight": 3.1,
+     "connect": "arrow",
+     "numbered": true,
+     "style": "top",
+     "items": [
+      {
+       "title": "投标评审",
+       "value": "5",
+       "unit": "天",
+       "label": "报价前完成，目标5天",
+       "chart": {
+        "chart": "column",
+        "categories": ["目标", "实际"],
+        "values": [5, 5],
+        "unit": "天",
+        "highlight": [1],
+        "value_labels": "all"
+       },
+       "text": "交付经理参与报价，工期与资源计划同时过会。",
+       "points": ["评审覆盖率100%", "否决或修改报价37次"],
+       "tags": ["达标"]
+      },
+      {
+       "title": "开工实施",
+       "value": "186",
+       "unit": "天",
+       "label": "平均实施周期，计划190天",
+       "chart": {
+        "chart": "column",
+        "categories": ["目标", "实际"],
+        "values": [190, 186],
+        "unit": "天",
+        "highlight": [1],
+        "value_labels": "all"
+       },
+       "text": "资源池提前4周锁人，变更线上审批。",
+       "points": ["首周资源到位率96%", "变更处理3.1天"],
+       "tags": ["达标"]
+      },
+      {
+       "title": "验收签字",
+       "value": "34",
+       "unit": "天",
+       "label": "目标20天，多14天",
+       "highlight": true,
+       "chart": {
+        "chart": "column",
+        "categories": ["目标", "实际"],
+        "values": [20, 34],
+        "unit": "天",
+        "highlight": [1],
+        "value_labels": "all",
+        "delta": {"from": 0, "to": 1, "label": "+14天"}
+       },
+       "text": "资料靠人工整理，客户退回后再补。",
+       "points": ["一次通过率64%", "平均退回1.8次"],
+       "tags": ["卡点"]
+      },
+      {
+       "title": "开票回款",
+       "value": "48",
+       "unit": "天",
+       "label": "验收到回款，目标48天",
+       "chart": {
+        "chart": "column",
+        "categories": ["目标", "实际"],
+        "values": [48, 48],
+        "unit": "天",
+        "highlight": [1],
+        "value_labels": "all"
+       },
+       "text": "开票后等客户付款审批。",
+       "points": ["验收后开票9天", "客户付款审批39天"],
+       "tags": ["达标"]
+      }
+     ]
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 1,
+     "style": "outline",
+     "title": "验收三条规则",
+     "items": [
+      {
+       "icon": "clipboard",
+       "title": "资料随做随交",
+       "value": "38",
+       "unit": "类",
+       "label": "资料模板",
+       "tint": "cream",
+       "text": "按里程碑上传资料，不在最后补。"
+      },
+      {
+       "icon": "user-check",
+       "title": "验收有人牵头",
+       "value": "20",
+       "unit": "%",
+       "label": "验收周期的考核权重",
+       "tint": "cream",
+       "text": "交付经理对签字负责，计入考核。"
+      },
+      {
+       "icon": "receipt",
+       "title": "开票不过夜",
+       "value": "2",
+       "unit": "天",
+       "label": "签字到开票，现为9天",
+       "tint": "cream",
+       "text": "签字后2个工作日内开票。"
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "结论", "text": "把验收从34天压到20天，交付完成到回款就从82天回到68天，可释放资金约2.1亿元。"}
+   ],
+   "exemplar": {
+    "id": "process-chain-plus-side-rail",
+    "pattern": "A chain of 3-6 numbered step cards joined by red arrows, each with the step's figure, a two-bar target-vs-actual mini chart, one line of how, two points and a status tag, the bottleneck step highlighted with a delta; a narrow side rail of tinted rule cards, each with its own figure; closing band.",
+    "use_when": "Locating where time, cost or volume is lost in a flow, and stating the rules that fix it.",
+    "reference": {"zones": 9, "numbers": 34, "chars": 330},
+    "moves": [
+     "connect: arrow and numbered: true; every step shows its figure, the target in the caption and a target-vs-actual mini chart.",
+     "Highlight the one step that holds the gap and put delta {from: 0, to: 1} on its mini chart; tag every step with the same status vocabulary.",
+     "Keep step text to one line and two points, so the chain reads left to right in seconds.",
+     "The rail (col_weight about 1 against 3) holds 3 tinted items of one kind (rules, deliverables or controls), each with a figure.",
+     "The closing band does the arithmetic: fix the step, and the end-to-end figure returns to target."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 2,
+   "title": "四项交付改进上线一年：变更处理从7.4天降到==3.1天==，资源到位率升到96%",
+   "subtitle": "同一指标改前（2025年）与改后（2026年）对比；每行：改前做法、改后做法、变化",
+   "source": "交付管理部指标库，2025-2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "cards",
+     "connect": "arrow",
+     "style": "outline",
+     "rows": [
+      {
+       "label": "变更审批",
+       "sub": "纸质到线上",
+       "icon": "document",
+       "tone": "accent",
+       "items": [
+        {
+         "title": "改前：5级纸质会签",
+         "value": "7.4",
+         "unit": "天",
+         "label": "平均处理时长",
+         "text": "串行签字，客户等批复期间现场停工",
+         "dashed": true,
+         "tone": "accent2"
+        },
+        {"title": "改后：3级线上并行", "value": "3.1", "unit": "天", "label": "平均处理时长", "text": "48小时未批自动升级到交付总监"},
+        {
+         "title": "变化：-4.3天",
+         "chart": {
+          "chart": "column",
+          "categories": ["改前", "改后"],
+          "values": [7.4, 3.1],
+          "highlight": [1],
+          "value_labels": false,
+          "delta": {"from": 0, "to": 1, "label": "-58%"},
+          "decimals": 1
+         }
+        }
+       ]
+      },
+      {
+       "label": "资源调度",
+       "sub": "自找到资源池",
+       "icon": "users",
+       "tone": "ink",
+       "items": [
+        {
+         "title": "改前：项目经理自找人",
+         "value": "71",
+         "unit": "%",
+         "label": "开工首周资源到位率",
+         "text": "热门技能被先开工的项目占住",
+         "dashed": true,
+         "tone": "accent2"
+        },
+        {"title": "改后：区域资源池排班", "value": "96", "unit": "%", "label": "开工首周资源到位率", "text": "按技能标签排班，提前4周锁人"},
+        {
+         "title": "变化：+25pt",
+         "chart": {
+          "chart": "column",
+          "categories": ["改前", "改后"],
+          "values": [71, 96],
+          "highlight": [1],
+          "value_labels": false,
+          "delta": {"from": 0, "to": 1, "label": "+35%"}
+         }
+        }
+       ]
+      },
+      {
+       "label": "成本跟踪",
+       "sub": "季度到月度",
+       "icon": "coin",
+       "tone": "accent2",
+       "items": [
+        {
+         "title": "改前：季度结算",
+         "value": "8.5",
+         "unit": "%",
+         "label": "成本偏差",
+         "text": "超支到季度末才发现，来不及纠偏",
+         "dashed": true,
+         "tone": "accent2"
+        },
+        {"title": "改后：月度跟踪到项目", "value": "3.2", "unit": "%", "label": "成本偏差", "text": "偏差超过3%当月复盘，少超支约1.3亿元"},
+        {
+         "title": "变化：-5.3pt",
+         "chart": {
+          "chart": "column",
+          "categories": ["改前", "改后"],
+          "values": [8.5, 3.2],
+          "highlight": [1],
+          "value_labels": false,
+          "delta": {"from": 0, "to": 1, "label": "-62%"},
+          "decimals": 1
+         },
+         "highlight": true
+        }
+       ]
+      },
+      {
+       "label": "质量检查",
+       "sub": "完工到过程",
+       "icon": "shield-check",
+       "tone": "soft",
+       "items": [
+        {
+         "title": "改前：完工后集中检查",
+         "value": "2.4",
+         "unit": "次",
+         "label": "平均返工次数",
+         "text": "问题在完工后集中暴露，返工拖工期",
+         "dashed": true,
+         "tone": "accent2"
+        },
+        {"title": "改后：里程碑检查单", "value": "0.9", "unit": "次", "label": "平均返工次数", "text": "检查单24项，问题当周关闭"},
+        {
+         "title": "变化：-1.5次",
+         "chart": {
+          "chart": "column",
+          "categories": ["改前", "改后"],
+          "values": [2.4, 0.9],
+          "highlight": [1],
+          "value_labels": false,
+          "delta": {"from": 0, "to": 1, "label": "-62%"},
+          "decimals": 1
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "结论",
+     "text": "四项改进都没有新增编制：把审批、排班、成本和质量检查搬到线上，换掉事后发现的做法，一年少超支约1.3亿元。"
+    }
+   ],
+   "exemplar": {
+    "id": "before-after-rows",
+    "pattern": "Row-band comparison: one row per changed practice with a filled label (icon, name, what changed); in each row the before card (dashed, slate figure), an arrow, the after card (accent figure), an arrow, and a change card with a two-bar mini chart and a delta pill; closing band.",
+    "use_when": "Showing what an improvement changed, practice by practice, with the same measure before and after.",
+    "reference": {"zones": 10, "numbers": 20, "chars": 333},
+    "moves": [
+     "Same measure, same unit, same card shape on both sides, so the eye compares like with like.",
+     "Make the before card dashed with tone accent2; the after card carries the accent figure.",
+     "The third card is the change: its title gives the absolute change, a two-bar column with delta {from: 0, to: 1, label} the relative one (value_labels false: the figures are already in the cards).",
+     "Use the row label sub-line for the shift in one phrase (for example quarterly to monthly).",
+     "Highlight only the change that matters most to the title or the money."
+    ]
+   }
+  },
+  {
+   "layout": "panels",
+   "tab": 2,
+   "title": "商机到回款转化率==18%==：412个商机只有74个当年回款，方案阶段流失最多",
+   "subtitle": "2026年1-11月新增商机，逐阶段个数与转化率；转化率 = 本阶段个数 / 上一阶段个数",
+   "message": "漏斗最窄处在方案：立项的236个商机只有128个拿出客户认可的方案，流失108个，其中43个因方案与需求不匹配。",
+   "source": "客户经营部商机系统与财务回款系统，2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "funnel",
+     "col": 0,
+     "col_weight": 1.15,
+     "title": "商机漏斗",
+     "levels": [
+      {"label": "商机", "title": "412个 · 预计96亿元", "text": "确认有预算、有时间表；平均单个2,330万元"},
+      {"label": "立项", "title": "236个 · 转化57%", "text": "过立项评审，组建铁三角"},
+      {"label": "方案", "title": "128个 · 转化54%", "text": "方案通过客户技术评审"},
+      {"label": "中标", "title": "96个 · 转化75%", "text": "合同额合计31.2亿元"},
+      {"label": "回款", "title": "74个 · 转化77%", "text": "当年回款，平均82天；商机到回款18%"}
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "col": 1,
+     "title": "各阶段转化率",
+     "note": "%",
+     "categories": ["商机到立项", "立项到方案", "方案到中标", "中标到回款"],
+     "values": [57, 54, 75, 77],
+     "unit": "%",
+     "highlight": [1],
+     "value_labels": "all",
+     "target": {"value": 65, "label": "目标65%"},
+     "notes": [{"at": 1, "text": "流失108个"}],
+     "takeaway": "立项到方案54%，最低，低于目标11pt"
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 2,
+     "style": "outline",
+     "items": [
+      {
+       "icon": "search",
+       "title": "需求没听全",
+       "value": "43",
+       "unit": "个",
+       "label": "因方案不匹配流失",
+       "points": ["技术部门诉求未进方案", "方案平均返工3.4轮", "SR参与需求调研仅52%"]
+      },
+      {
+       "icon": "clock",
+       "title": "立项等太久",
+       "value": "11",
+       "unit": "天",
+       "label": "立项平均审批时长",
+       "points": ["客户窗口期平均30天", "超期立项转化率31%", "立项审批5级，目标3级"]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "测算", "text": "把立项到方案的转化从54%提到65%，同样的商机（412个）可多出19个中标项目，约6.2亿元合同额。"}
+   ],
+   "exemplar": {
+    "id": "conversion-funnel-plus-stage-bars",
+    "pattern": "Funnel of 4-6 stages with the count, value and conversion beside each level; next to it a horizontal bar chart of stage conversion with the weakest stage highlighted, a target line and a note; two cause cards under the bars; closing band with the payoff of fixing the weak stage.",
+    "use_when": "A pipeline or conversion story where the claim is which stage leaks most and what fixing it is worth.",
+    "reference": {"zones": 6, "numbers": 41, "chars": 287},
+    "moves": [
+     "Funnel level title = count and conversion (count and conversion); the text names the gate.",
+     "Restate the stage rates as bars so they compare on one scale; highlight the weakest, add a target.",
+     "A note on the weakest bar gives the absolute loss, not only the rate.",
+     "Two cause cards with icons and counts explain the leak.",
+     "The closing band computes what the target rate would add, with its unit."
+    ]
+   }
+  },
+  {
+   "layout": "statement",
+   "tab": 2,
+   "kicker": "一个数字",
+   "big": {"value": "2.1", "unit": "亿元", "label": "验收拖延占用的资金"},
+   "title": "验收每拖1天，就有==1,500万元==晚到账",
+   "text": "验收比目标多14天，日均回款1,500万元，占用资金约2.1亿元。",
+   "facts": [
+    {"value": "34", "unit": "天", "label": "平均验收周期", "text": "目标20天，多14天"},
+    {"value": "64", "unit": "%", "label": "资料一次通过率", "text": "平均退回1.8次"},
+    {"value": "23", "unit": "个", "label": "超90天未回款项目", "text": "合计4.6亿元"},
+    {"value": "68", "unit": "天", "label": "2027年回款周期目标", "text": "2026年82天"}
+   ],
+   "source": "财务部回款系统，2026年1-11月。示例数据，非真实。",
+   "exemplar": {
+    "id": "big-number-statement-facts",
+    "pattern": "One hero figure with its label, one sentence that turns it into a rule of thumb, one line of arithmetic, and four fact tiles down the right, each a figure, a label and its comparison.",
+    "use_when": "When one number should stay with the audience: the cost of a delay, the size of a gap, the payoff of a fix.",
+    "reference": {"zones": 5, "numbers": 14, "chars": 90},
+    "moves": [
+     "The big figure is the consequence (money, days), not the activity.",
+     "The sentence makes it memorable per unit (per day of delay); the text line shows the arithmetic.",
+     "Four facts at most, each with its comparison (target, last year) in the grey line.",
+     "Use it once or twice per deck, between evidence pages, to change the rhythm."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 3,
+   "title": "交付运营蓝图：三个阶段9项机制已上线7项，缺口全在收尾阶段",
+   "subtitle": "按交付阶段排列的运营机制；每项：2026年效果指标与上线状态",
+   "message": "计划和执行阶段的6项机制都已上线并见效；收尾阶段3项只上线1项，这正是验收34天、回款82天的原因。",
+   "source": "交付管理部运营机制清单，2026年11月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "cards",
+     "style": "outline",
+     "rows": [
+      {
+       "label": "计划",
+       "sub": "投标到开工",
+       "icon": "compass",
+       "tone": "accent",
+       "items": [
+        {
+         "icon": "scale",
+         "title": "投标交付评审",
+         "value": "100",
+         "unit": "%",
+         "label": "评审覆盖率",
+         "points": ["报价前评审工期与资源", "否决或修改报价37次"],
+         "tag": "已上线"
+        },
+        {
+         "icon": "users",
+         "title": "资源池排班",
+         "value": "96",
+         "unit": "%",
+         "label": "首周资源到位率",
+         "points": ["按技能标签提前4周锁人", "外包人天减少1.8万"],
+         "tag": "已上线"
+        },
+        {
+         "icon": "route",
+         "title": "里程碑模板",
+         "value": "14",
+         "unit": "类",
+         "label": "项目模板",
+         "points": ["按项目类型预置里程碑", "计划编制从5天到1天"],
+         "tag": "已上线"
+        }
+       ]
+      },
+      {
+       "label": "执行",
+       "sub": "开工到完工",
+       "icon": "gear",
+       "tone": "ink",
+       "items": [
+        {
+         "icon": "document",
+         "title": "线上变更审批",
+         "value": "3.1",
+         "unit": "天",
+         "label": "平均处理时长",
+         "points": ["48小时未批自动升级", "审批从5级减到3级"],
+         "tag": "已上线"
+        },
+        {
+         "icon": "chart-line",
+         "title": "月度成本跟踪",
+         "value": "3.2",
+         "unit": "%",
+         "label": "成本偏差",
+         "points": ["偏差超3%当月复盘", "少超支约1.3亿元"],
+         "tag": "已上线"
+        },
+        {
+         "icon": "shield-check",
+         "title": "里程碑质量检查",
+         "value": "0.9",
+         "unit": "次",
+         "label": "平均返工次数",
+         "points": ["每个里程碑检查一次", "检查单24项"],
+         "tag": "已上线"
+        }
+       ]
+      },
+      {
+       "label": "收尾",
+       "sub": "完工到回款",
+       "icon": "flag",
+       "tone": "accent2",
+       "items": [
+        {
+         "icon": "clipboard",
+         "title": "验收资料线上化",
+         "value": "64",
+         "unit": "%",
+         "label": "一次通过率，目标90%",
+         "points": ["资料随里程碑上传", "可释放资金约2.1亿元"],
+         "tag": "2027 Q2",
+         "dashed": true,
+         "highlight": true
+        },
+        {
+         "icon": "receipt",
+         "title": "开票不过夜",
+         "value": "9",
+         "unit": "天",
+         "label": "验收后开票，目标2天",
+         "points": ["签字后2个工作日开票", "对接财务开票系统"],
+         "tag": "2027 Q1",
+         "dashed": true
+        },
+        {
+         "icon": "trophy",
+         "title": "回款挂钩激励",
+         "value": "20",
+         "unit": "%",
+         "label": "奖金与回款周期挂钩",
+         "points": ["季度兑现，已执行两季", "覆盖AR与FR共113人"],
+         "tag": "已上线"
+        }
+       ]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "下一步", "text": "2027年上半年补齐资料线上化和开票不过夜两项，9项机制全部上线，回款周期目标68天。"}
+   ],
+   "exemplar": {
+    "id": "blueprint-row-matrix",
+    "pattern": "Row-band framework: 3 rows (phases or layers), each with a filled label column (icon, name, sub-label) and 3 equal cards; every card has an icon, a 2-6 word title, a status tag, a figure with caption and two points; planned items dashed, the key gap highlighted; closing band.",
+    "use_when": "An operating model, blueprint or capability map that must show both the structure and the state of each part on one page.",
+    "reference": {"zones": 11, "numbers": 37, "chars": 403},
+    "moves": [
+     "Rows are phases or layers, not departments; the label sub-line says the scope (for example bid to start).",
+     "Every card opens with an icon and carries a status tag in the same vocabulary (live, or the target quarter).",
+     "Give each mechanism its effect figure, so the framework is evidence, not a diagram.",
+     "dashed for planned items, highlight for the one gap the title names.",
+     "Vary the row label tone (accent, ink, accent2) so rows separate without extra lines."
+    ]
+   }
+  },
+  {
+   "layout": "panels",
+   "tab": 3,
+   "title": "交付平台四层架构：一期==23个==模块已上线，二期补齐验收与回款5个",
+   "subtitle": "交付数字化平台模块地图，标「二期」的为2027年上半年建设；右侧为一期成效与二期投入",
+   "message": "一期23个模块已让计划与执行在线上闭环；二期5个模块补验收、开票和回款，投入3,800万元，可释放资金约2.1亿元。",
+   "source": "交付管理部平台建设规划，2026年11月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "layers",
+     "col": 0,
+     "col_weight": 1.75,
+     "title": "平台分层与模块",
+     "layers": [
+      {
+       "label": "应用层",
+       "icon": "laptop",
+       "items": ["项目看板", "资源排班", "变更审批", "成本跟踪", "质量检查", "验收资料·二期", "开票协同·二期", "回款预警·二期"]
+      },
+      {"label": "服务层", "icon": "api", "items": ["项目主数据", "人员技能库", "合同与里程碑", "审批流引擎", "消息待办", "文档存证·二期", "客户付款接口·二期"]},
+      {"label": "数据层", "icon": "database", "items": ["交付数据湖", "指标字典", "成本明细", "工时明细", "客户主数据", "供应商主数据", "报表服务"]},
+      {"label": "基础层", "icon": "server", "items": ["统一身份", "权限与审计", "移动端", "接口网关", "日志监控", "备份容灾"]}
+     ],
+     "takeaway": "一期打通计划与执行，二期5个模块全部落在收尾环节"
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 1,
+     "style": "top",
+     "items": [
+      {
+       "icon": "check-circle",
+       "title": "一期：已上线",
+       "value": "23",
+       "unit": "个",
+       "label": "覆盖186个项目、1,860名用户",
+       "points": ["项目看板日活1,120人", "变更审批100%线上"]
+      },
+      {
+       "icon": "rocket",
+       "title": "二期：验收与回款",
+       "value": "5",
+       "unit": "个",
+       "label": "2027年6月底前上线",
+       "highlight": true,
+       "points": ["验收资料、开票、回款预警", "对接客户付款系统2套"]
+      },
+      {
+       "icon": "money",
+       "title": "投入与回报",
+       "value": "3,800",
+       "unit": "万元",
+       "label": "二期一次投入",
+       "points": ["可释放资金约2.1亿元", "投资回收期约9个月"]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "原则", "text": "平台按交付环节建、不按部门建：每个模块对应一项蓝图机制，上线当季纳入考核。"}
+   ],
+   "exemplar": {
+    "id": "layered-architecture-bands",
+    "pattern": "Layered architecture: 4 horizontal layers, each a filled label block with an icon and a row of module chips, new or planned modules marked in the chip text; a side column of three cards (what is live, what is next, cost and return) with the next phase highlighted; closing band with the design rule.",
+    "use_when": "A platform, system or capability stack where the reader needs the module map and what the next phase adds.",
+    "reference": {"zones": 9, "numbers": 18, "chars": 356},
+    "moves": [
+     "Order layers top-down from what users touch to what they never see.",
+     "Keep chips to 2-6 characters; mark planned modules in the chip text (a phase suffix on the chip).",
+     "The side cards turn the map into a decision: live count, next count, money.",
+     "Add a takeaway under the diagram that says where the new modules sit.",
+     "Give each layer an icon that names it (laptop, api, database, server)."
+    ]
+   }
+  },
+  {
+   "layout": "panels",
+   "tab": 3,
+   "title": "铁三角覆盖==88%==在交项目，覆盖项目按期率94%，未覆盖仅70%",
+   "subtitle": "交付铁三角：客户经理AR、方案经理SR、交付经理FR对同一项目结果负责；2026年在交186个项目",
+   "source": "交付管理部铁三角运作台账，2026年。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {"icon": "target", "label": "铁三角覆盖率", "value": "88", "unit": "%", "foot": "186个在交项目中164个"},
+      {"icon": "calendar", "label": "覆盖项目按期率", "value": "94", "unit": "%", "delta": "+24pt", "foot": "未覆盖的22个项目：70%"},
+      {"icon": "check-circle", "label": "三方联合评审", "value": "412", "unit": "次", "foot": "否决或修改报价37次"},
+      {"icon": "users", "label": "铁三角人员", "value": "159", "unit": "人", "foot": "AR 52 · SR 46 · FR 61"}
+     ]
+    },
+    {
+     "type": "diagram",
+     "diagram": "cycle",
+     "col": 0,
+     "col_weight": 1.1,
+     "title": "围绕项目结果的闭环",
+     "center": "项目结果",
+     "nodes": [
+      {"label": "AR", "sub": "客户经理", "text": "客户关系、合同与回款；牵头验收签字"},
+      {"label": "SR", "sub": "方案经理", "text": "需求澄清、方案与报价；定技术验收标准"},
+      {"label": "FR", "sub": "交付经理", "text": "交付计划、资源与成本；对按期交付负责"}
+     ]
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 1,
+     "style": "outline",
+     "items": [
+      {
+       "icon": "handshake",
+       "title": "AR 客户经理",
+       "value": "52",
+       "unit": "人",
+       "label": "人均负责3.2个项目",
+       "points": ["回款周期考核权重20%"]
+      },
+      {
+       "icon": "lightbulb",
+       "title": "SR 方案经理",
+       "value": "46",
+       "unit": "人",
+       "label": "编制52人，缺口6人",
+       "points": ["技术验收标准前置到方案"]
+      },
+      {
+       "icon": "gear",
+       "title": "FR 交付经理",
+       "value": "61",
+       "unit": "人",
+       "label": "人均在交3.0个，上限2.5个",
+       "highlight": true,
+       "points": ["2027年需新增约40人"]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "测算", "text": "按2027年250个在交项目、FR人均2.5个测算，需要交付经理100人，比现有61人多约40人。"}
+   ],
+   "exemplar": {
+    "id": "iron-triangle-role-cards",
+    "pattern": "Closed loop: a KPI strip that proves the model works, a three-node cycle around a shared goal with each role's duty beside its node, and one card per role with headcount, load and two points; the role that is the bottleneck highlighted; closing band with the staffing arithmetic.",
+    "use_when": "Explaining a team model, a governance loop or a three-party mechanism, and where it is constrained.",
+    "reference": {"zones": 6, "numbers": 31, "chars": 247},
+    "moves": [
+     "Lead with the evidence that the loop works (covered vs not covered), not with the drawing.",
+     "Cycle nodes carry a short code (AR, SR, FR) and a sub-label; duties go in the node text.",
+     "One card per role in the same order as the cycle, each with headcount and load.",
+     "Highlight the constrained role and size the fix in the closing band."
+    ]
+   }
+  },
+  {
+   "layout": "table",
+   "tab": 3,
+   "title": "八区交付能力对标：验收是共同短板，平均仅==61分==，南昌五项均最低",
+   "subtitle": "2026年下半年交付能力评估，五个维度百分制；综合 = 五项平均；颜色越深分数越高",
+   "message": "八区在计划、质量上差距不大（均分83分以上），差距拉开在资源和验收：验收是每个区域的最低项，南昌资源61分、验收47分。",
+   "source": "交付管理部区域能力评估，2026年10月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {"key": "r", "label": "区域", "width": 0.8},
+      {"key": "p", "label": "计划", "format": "heat", "width": 0.8},
+      {"key": "s", "label": "资源", "format": "heat", "width": 0.8},
+      {"key": "q", "label": "质量", "format": "heat", "width": 0.8},
+      {"key": "c", "label": "成本", "format": "heat", "width": 0.8},
+      {"key": "a", "label": "验收", "format": "heat", "width": 0.8},
+      {"key": "t", "label": "综合", "format": "num", "decimals": 1, "width": 0.8},
+      {
+       "key": "g",
+       "label": "评级",
+       "format": "status",
+       "width": 0.8,
+       "tones": {"领先": "good", "达标": "neutral", "落后": "bad"}
+      }
+     ],
+     "rows": [
+      {"r": "苏州", "p": 92, "s": 88, "q": 90, "c": 86, "a": 71, "t": 85.4, "g": "领先"},
+      {"r": "合肥", "p": 89, "s": 85, "q": 87, "c": 84, "a": 68, "t": 82.6, "g": "领先"},
+      {"r": "上海", "p": 86, "s": 80, "q": 88, "c": 79, "a": 62, "t": 79.0, "g": "达标"},
+      {"r": "宁波", "p": 85, "s": 81, "q": 84, "c": 80, "a": 63, "t": 78.6, "g": "达标"},
+      {"r": "杭州", "p": 84, "s": 82, "q": 83, "c": 81, "a": 60, "t": 78.0, "g": "达标"},
+      {"r": "无锡", "p": 82, "s": 79, "q": 85, "c": 77, "a": 59, "t": 76.4, "g": "达标"},
+      {"r": "南京", "p": 80, "s": 76, "q": 81, "c": 74, "a": 58, "t": 73.8, "g": "达标"},
+      {"r": "南昌", "p": 66, "s": 61, "q": 72, "c": 63, "a": 47, "t": 61.8, "g": "落后"}
+     ],
+     "total": {"r": "八区平均", "p": 83, "s": 79, "q": 84, "c": 78, "a": 61, "t": 77.0},
+     "highlight_rows": [7],
+     "takeaway": "验收列八区平均61分，比其余四项低17-23分"
+    },
+    {
+     "type": "cards",
+     "cols": 1,
+     "style": "outline",
+     "items": [
+      {"icon": "trophy", "title": "苏州：领先", "value": "85.4", "label": "综合第一", "points": ["资源池排班最早上线", "验收71分，八区最高"]},
+      {
+       "icon": "alert",
+       "title": "南昌：落后",
+       "value": "61.8",
+       "label": "低于均值15分",
+       "highlight": true,
+       "points": ["新组建团队，FR仅8人", "资源到位率八区最低"]
+      },
+      {
+       "icon": "clipboard",
+       "title": "验收：共同短板",
+       "value": "61",
+       "unit": "分",
+       "label": "八区平均",
+       "points": ["是每个区域的最低项", "资料线上化优先上线"]
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "用法", "text": "每个区域只改自己最低的一项：南昌先补资源池，其余七区先补验收，2027年6月再评一次。"}
+   ],
+   "exemplar": {
+    "id": "status-matrix-table",
+    "pattern": "Objects x dimensions matrix: one row per region or item, 4-6 score columns as heat cells, a total column and a status pill column, an average row at the bottom, the weakest row highlighted, a takeaway under the table; a side column of three reading cards (leader, laggard, common gap); closing band with how to use it.",
+    "use_when": "Benchmarking 4-8 units on the same 4-6 dimensions, where the pattern across cells is the message.",
+    "reference": {"zones": 6, "numbers": 69, "chars": 241},
+    "moves": [
+     "Use format heat on score columns so the pattern reads before the numbers.",
+     "Add a total row with averages; the common gap then shows in one cell.",
+     "Status pills in the last column use a fixed vocabulary (leading, on target, behind).",
+     "Three side cards read the table: the best row, the worst row, the weakest column.",
+     "Keep to 8 rows and 7 columns; sort by the total."
+    ]
+   }
+  },
+  {
+   "layout": "table",
+   "tab": 4,
+   "title": "8个重点项目5个正常推进，3个风险项目合同额合计==2.9亿元==",
+   "subtitle": "2026年12月10日状态；合同额万元，进度为已完成里程碑占比；按计划验收月份排序",
+   "message": "3个风险项目都卡在外部条件（机房改造、第三方接口、需求变更），已各自升级到交付总监，周跟踪。",
+   "source": "交付管理部重点项目周报，2026年12月10日。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {"key": "n", "label": "项目", "width": 1.35},
+      {"key": "v", "label": "合同额（万元）", "format": "num", "width": 0.95},
+      {"key": "o", "label": "交付经理", "width": 0.75},
+      {"key": "d", "label": "计划验收", "width": 0.85},
+      {"key": "p", "label": "进度", "format": "bar", "unit": "%", "width": 1.1},
+      {
+       "key": "s",
+       "label": "状态",
+       "format": "status",
+       "width": 0.75,
+       "tones": {"已完成": "bad", "按计划": "neutral", "风险": "good"}
+      },
+      {"key": "x", "label": "下一步", "width": 1.6}
+     ],
+     "rows": [
+      {"n": "智慧仓储 C02", "v": 7600, "o": "陈工", "d": "2026-12", "p": 97, "s": "已完成", "x": "12月20日终验"},
+      {"n": "园区安防 A01", "v": 9800, "o": "王工", "d": "2027-01", "p": 92, "s": "按计划", "x": "1月中旬初验"},
+      {"n": "校园网络 G02", "v": 5400, "o": "吴工", "d": "2027-01", "p": 88, "s": "按计划", "x": "割接方案评审"},
+      {"n": "城市运营 D05", "v": 15200, "o": "赵工", "d": "2027-02", "p": 64, "s": "风险", "x": "机房延期，重定工期"},
+      {"n": "医院集成 F04", "v": 8900, "o": "周工", "d": "2027-02", "p": 61, "s": "风险", "x": "接口未交付，已升级"},
+      {"n": "数据中台 B03", "v": 12400, "o": "李工", "d": "2027-03", "p": 78, "s": "按计划", "x": "2月完成迁移"},
+      {"n": "物流调度 H03", "v": 4800, "o": "郑工", "d": "2027-03", "p": 47, "s": "风险", "x": "需求变更，重排计划"},
+      {"n": "能源管理 E01", "v": 6300, "o": "孙工", "d": "2027-04", "p": 55, "s": "按计划", "x": "设备到货验收"}
+     ],
+     "total": {"n": "合计", "v": 70400, "p": 73, "x": "进度为8项平均"},
+     "takeaway": "风险项目平均进度57%，正常项目82%"
+    },
+    {
+     "type": "kpis",
+     "style": "stack",
+     "items": [
+      {
+       "icon": "gauge",
+       "label": "平均进度",
+       "value": "73",
+       "unit": "%",
+       "delta": "-3pt",
+       "spark": [41, 50, 58, 64, 70, 73],
+       "foot": "计划76%；近6个月走势"
+      },
+      {
+       "icon": "check-circle",
+       "label": "完成或按计划",
+       "value": "4.15",
+       "unit": "亿元",
+       "spark": [5.8, 5.5, 5.0, 4.6, 4.15, 4.15],
+       "foot": "5个项目；7月为5.8亿元"
+      },
+      {
+       "icon": "alert",
+       "label": "风险项目合同额",
+       "value": "2.9",
+       "unit": "亿元",
+       "delta": "+1.7",
+       "good": false,
+       "spark": [1.2, 1.6, 2.1, 2.4, 2.9, 2.9],
+       "foot": "3个项目均已升级；7月为1.2亿元"
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "请求", "text": "城市运营D05占风险金额的53%：请经营会出面与客户确认新工期，1月15日前拿到书面确认。"}
+   ],
+   "exemplar": {
+    "id": "register-table-status-pills",
+    "pattern": "Register table: one row per commitment (project, value, one owner, due date, progress bar, status pill, next step), sorted by due date, with a total row and a takeaway; a narrow stack of three KPI tiles with sparklines that show how the register moved; closing band with the one escalation.",
+    "use_when": "Tracking 5-8 projects, milestones or commitments where the reader checks promises, owners and status.",
+    "reference": {"zones": 4, "numbers": 85, "chars": 296},
+    "moves": [
+     "One owner per row, a date per row and a verb-first next step of at most 10 characters.",
+     "Progress as a bar column, status as pills with a fixed vocabulary; red only for at-risk.",
+     "Sort by due date so the next thing to happen is on top.",
+     "Add a total row; the side KPI stack splits it (progress, on track, at risk) and a spark shows the last six months.",
+     "The closing band names the single escalation and its deadline."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 4,
+   "title": "平台二期五个里程碑：已完成1个，6月底八区上线，回款周期目标==68天==",
+   "subtitle": "交付平台二期计划，2026年11月-2027年6月；每卡：交付内容、关键指标、责任部门与完成日",
+   "message": "第2步验收资料模块是关键路径：它晚1个月，整体就晚1个月；其余三步可以并行准备。",
+   "source": "交付管理部平台二期计划，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "timeline",
+     "weight": 0.32,
+     "items": [
+      {"when": "2026-11", "title": "需求定稿"},
+      {"when": "2027-02", "title": "验收资料上线", "current": true},
+      {"when": "2027-03", "title": "开票协同上线"},
+      {"when": "2027-05", "title": "回款预警上线"},
+      {"when": "2027-06", "title": "八区推广与考核"}
+     ]
+    },
+    {
+     "type": "cards",
+     "cols": 5,
+     "numbered": true,
+     "style": "outline",
+     "items": [
+      {
+       "title": "需求定稿",
+       "value": "126",
+       "unit": "条",
+       "label": "需求评审通过",
+       "points": ["对齐蓝图9项机制", "8个区域各派2名骨干"],
+       "tags": ["已完成"],
+       "foot": "交付管理部 · 11月28日"
+      },
+      {
+       "title": "验收资料",
+       "value": "45",
+       "unit": "%",
+       "label": "开发进度，2月28日上线",
+       "highlight": true,
+       "points": ["资料模板38类", "试点苏州、合肥"],
+       "tags": ["进行中"],
+       "foot": "平台组 · 2月28日"
+      },
+      {
+       "title": "开票协同",
+       "value": "2",
+       "unit": "天",
+       "label": "目标：签字到开票",
+       "dashed": true,
+       "points": ["对接财务开票系统", "电子签章"],
+       "tags": ["未开始"],
+       "foot": "财经部 · 3月31日"
+      },
+      {
+       "title": "回款预警",
+       "value": "2",
+       "unit": "套",
+       "label": "客户付款系统对接",
+       "dashed": true,
+       "points": ["超60天自动预警", "回款看板到项目"],
+       "tags": ["未开始"],
+       "foot": "平台组 · 5月31日"
+      },
+      {
+       "title": "推广考核",
+       "value": "68",
+       "unit": "天",
+       "label": "回款周期考核目标",
+       "dashed": true,
+       "points": ["八区全部上线", "纳入季度考核"],
+       "tags": ["未开始"],
+       "foot": "各区域 · 6月30日"
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "关键路径", "text": "五步按期完成，2027年底前可释放资金约2.1亿元；2月28日验收资料模块未上线，即启动方案A兜底。"}
+   ],
+   "exemplar": {
+    "id": "milestone-stepper-cards",
+    "pattern": "Stepper: a timeline line with one node per milestone (dates above, the current node filled red), and under it one numbered card per milestone with a status tag, a figure, two points and owner plus date in foot; done plain, current highlighted, planned dashed; closing band naming the critical path.",
+    "use_when": "A plan or roadmap of 4-6 milestones where the reader must see where we are, what is next and who owns each step.",
+    "reference": {"zones": 8, "numbers": 40, "chars": 267},
+    "moves": [
+     "Encode status three ways: node fill on the line, a status tag at the foot of the card, dashed border for not started.",
+     "Every card ends with owner and date in foot; a milestone without an owner is not a milestone.",
+     "Give each milestone a figure (scope, progress or target), not only a name.",
+     "Keep the timeline thin (weight about 0.3) so the cards carry the content.",
+     "Name the critical path and its fallback in the closing band."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 4,
+   "title": "回款提速三个方案比选：推荐方案B，投入3,800万元，回款周期缩短==14天==",
+   "subtitle": "三个方案按同一组字段比较；回款周期 = 交付完成到回款，2026年82天，目标68天",
+   "message": "三个方案都能缩短周期，只有B解决资料退回这个根因：缩短14天，是A的近3倍，且客户资料不出公司。",
+   "source": "交付管理部方案评估，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "users",
+       "tag": "方案A",
+       "title": "加人：每区设验收专员",
+       "value": "1,200",
+       "unit": "万元/年",
+       "label": "新增18人",
+       "text": "人工整理资料，见效快，但资料退回的根因还在。",
+       "points": ["回款周期缩短约5天", "人员成本逐年递增"],
+       "foot": "可逆：随时撤编"
+      },
+      {
+       "icon": "laptop",
+       "tag": "方案B · 推荐",
+       "title": "平台：验收资料线上化",
+       "value": "3,800",
+       "unit": "万元",
+       "label": "二期一次投入",
+       "text": "资料随里程碑上传、客户在线确认，退回率从36%降到10%。",
+       "highlight": true,
+       "points": ["回款周期缩短14天", "6月底八区上线"],
+       "foot": "复用一期数据底座"
+      },
+      {
+       "icon": "handshake",
+       "tag": "方案C",
+       "title": "外包：第三方代办验收",
+       "value": "2,600",
+       "unit": "万元/年",
+       "label": "按项目计费",
+       "text": "专业团队代办，但客户资料与系统权限外放。",
+       "points": ["回款周期缩短约8天", "信息安全评审未通过"],
+       "foot": "合同期3年"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {"key": "k", "label": "比较项", "width": 0.9},
+      {"key": "a", "label": "方案A 加人", "width": 1.2},
+      {"key": "b", "label": "方案B 平台", "width": 1.2},
+      {"key": "c", "label": "方案C 外包", "width": 1.2}
+     ],
+     "rows": [
+      {"k": "三年总成本", "a": "约3,900万元", "b": "**约4,400万元**", "c": "约7,800万元"},
+      {"k": "可释放资金", "a": "约0.8亿元", "b": "**约2.1亿元**", "c": "约1.2亿元"},
+      {"k": "见效时间", "a": "1个月", "b": "**6个月，分步上线**", "c": "3个月"},
+      {"k": "主要风险", "a": "人员流动，资料仍会退回", "b": "**上线晚1个月，顺延1个月**", "c": "资料外放，安全评审未过"}
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "决策", "text": "建议批准方案B：3,800万元一次投入，回款周期缩短14天；若2月底试点未上线，转为方案A兜底。"}
+   ],
+   "exemplar": {
+    "id": "option-compare-cards",
+    "pattern": "Three option cards with identical fields (icon, tag, title, cost figure, one sentence, two effect points, a foot line), the chosen one highlighted; a short comparison table underneath on the deciding criteria with the chosen column in bold; closing band with the decision and its reversal condition.",
+    "use_when": "Asking for a choice between 2-4 options: investments, vendors, designs, staffing models.",
+    "reference": {"zones": 6, "numbers": 27, "chars": 347},
+    "moves": [
+     "Same fields in the same order on every option, so the cards compare row by row.",
+     "Open every card with an icon for the option's means and a head tag (Option A, Option B recommended, Option C); highlight only the recommendation.",
+     "Keep the table to the 3-4 criteria that decide; bold the recommended column's cells.",
+     "State a reversal condition in the closing band: when we would switch, and to what."
+    ]
+   }
+  },
+  {
+   "layout": "table",
+   "tab": 4,
+   "title": "二期上线前评审：8个检查域6个通过、2个有条件通过，总体==有条件通过==",
+   "subtitle": "交付平台二期上线准备度评审，2026年12月；结论分通过、有条件、不通过三档；条件须在关闭日前提交证据",
+   "source": "交付管理部平台二期上线评审纪要，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "callout",
+     "at": "top",
+     "tone": "accent",
+     "label": "总体结论",
+     "text": "有条件通过：数据安全和客户付款接口两项在2月15日前关闭，验收资料模块2月28日上线；未关闭则启用方案A兜底。"
+    },
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {"key": "a", "label": "检查域", "width": 0.85},
+      {"key": "f", "label": "检查发现", "width": 2.0},
+      {
+       "key": "v",
+       "label": "结论",
+       "format": "status",
+       "width": 0.7,
+       "tones": {"通过": "bad", "有条件": "good", "不通过": "good"}
+      },
+      {"key": "e", "label": "证据", "width": 0.95},
+      {"key": "o", "label": "责任人", "width": 0.8},
+      {"key": "d", "label": "关闭日期", "width": 0.7}
+     ],
+     "rows": [
+      {"a": "需求与范围", "f": "126条需求评审通过，范围已冻结", "v": "通过", "e": "需求说明书", "o": "王工", "d": "已关闭"},
+      {"a": "架构与集成", "f": "复用一期数据底座，新增模块5个", "v": "通过", "e": "架构评审纪要", "o": "李工", "d": "已关闭"},
+      {"a": "数据安全", "f": "38类资料含客户敏感信息，分级授权未完成", "v": "有条件", "e": "安全评审意见", "o": "信息安全部", "d": "2月15日"},
+      {"a": "客户付款接口", "f": "2套客户系统接口未定，先做文件导入", "v": "有条件", "e": "接口清单", "o": "平台组", "d": "2月15日"},
+      {"a": "性能与容量", "f": "压测支撑2,000并发，峰值需求1,200", "v": "通过", "e": "压测报告", "o": "平台组", "d": "已关闭"},
+      {"a": "试点准备", "f": "苏州、合肥各2名骨干到位，数据已迁移", "v": "通过", "e": "试点计划", "o": "交付管理部", "d": "已关闭"},
+      {"a": "培训与推广", "f": "培训材料12套，八区讲师16名", "v": "通过", "e": "培训计划", "o": "人力资源部", "d": "已关闭"},
+      {"a": "运维与支持", "f": "7x24值守排班，故障响应30分钟", "v": "通过", "e": "运维手册", "o": "运维部", "d": "已关闭"}
+     ],
+     "takeaway": "2个条件项都在收尾环节的外部依赖上，其余6项证据齐全"
+    },
+    {
+     "type": "kpis",
+     "style": "stack",
+     "items": [
+      {"icon": "check-circle", "label": "通过", "value": "6", "unit": "个", "foot": "证据已归档"},
+      {"icon": "alert", "label": "有条件通过", "value": "2", "unit": "个", "foot": "2月15日前关闭"},
+      {"icon": "clipboard", "label": "待关闭问题", "value": "5", "unit": "项", "foot": "均有责任人和日期"}
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "放行规则",
+     "text": "2月15日复核：两项条件全部关闭即放行上线；任一项未关闭，验收资料模块推迟，试点区改用方案A加人过渡。"
+    }
+   ],
+   "exemplar": {
+    "id": "verdict-register-table",
+    "pattern": "Verdict register: the overall verdict in an accent band under the title, then one row per check area (finding, verdict pill, evidence, owner, close date); a side stack of KPI tiles counting the verdicts; closing band with the release rule.",
+    "use_when": "Readiness, deliverability or audit reviews: many areas checked against criteria, one overall verdict a meeting must accept.",
+    "reference": {"zones": 4, "numbers": 29, "chars": 428},
+    "moves": [
+     "State the overall verdict first, in a top callout (at: top) with the conditions and their date.",
+     "Verdicts use three states only (pass, conditional, fail) as status pills with fixed tones.",
+     "Every row names its evidence and one owner; an open item carries its close date, never a blank.",
+     "The side KPI stack counts the verdicts, so the table needs no summary row.",
+     "Close on the release rule: what happens on the date if a condition is still open."
+    ]
+   }
+  },
+  {
+   "layout": "auto",
+   "tab": 4,
+   "title": "2027年六项交付风险：两项高风险涉及40人缺口与==2.4亿元==合同",
+   "subtitle": "风险等级 = 可能性 x 影响；每项：风险、规模、对策、责任人与完成日",
+   "source": "交付管理部风险登记册，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {"icon": "alert", "label": "高风险", "value": "2", "unit": "项", "foot": "人员缺口、大项目验收"},
+      {"icon": "info", "label": "中风险", "value": "3", "unit": "项", "foot": "接口、安全、价格"},
+      {"icon": "check", "label": "低风险", "value": "1", "unit": "项", "foot": "续约率波动"},
+      {"icon": "user-check", "label": "已指定责任人", "value": "6/6", "foot": "全部有完成日期"}
+     ]
+    },
+    {
+     "type": "cards",
+     "cols": 3,
+     "style": "outline",
+     "items": [
+      {
+       "icon": "users",
+       "tag": "高",
+       "title": "交付经理缺口",
+       "value": "40",
+       "unit": "人",
+       "label": "2027年需新增，现有61人",
+       "highlight": true,
+       "points": ["校招20人、社招20人", "过渡：资源池跨区调度"],
+       "foot": "人力资源部 · 3月31日"
+      },
+      {
+       "icon": "clock",
+       "tag": "高",
+       "title": "大项目验收延期",
+       "value": "2.4",
+       "unit": "亿元",
+       "label": "D05、F04两项目合同额",
+       "points": ["交付总监每周跟踪", "客户高层每季度对齐"],
+       "foot": "交付总监 · 1月15日"
+      },
+      {
+       "icon": "plug",
+       "tag": "中",
+       "title": "客户付款接口",
+       "value": "2",
+       "unit": "套",
+       "label": "需对接的客户付款系统",
+       "points": ["先做文件导入兜底", "接口方案2月评审"],
+       "foot": "平台组 · 2月28日"
+      },
+      {
+       "icon": "lock",
+       "tag": "中",
+       "title": "资料线上化安全",
+       "value": "38",
+       "unit": "类",
+       "label": "资料模板含客户敏感信息",
+       "points": ["分级授权加水印", "上线前完成安全评审"],
+       "foot": "信息安全部 · 2月15日"
+      },
+      {
+       "icon": "coin",
+       "tag": "中",
+       "title": "设备价格上涨",
+       "value": "6",
+       "unit": "%",
+       "label": "核心设备报价同比涨幅",
+       "points": ["年度框架采购锁价", "报价预留3%浮动"],
+       "foot": "采购部 · 1月31日"
+      },
+      {
+       "icon": "sync",
+       "tag": "低",
+       "title": "运维续约波动",
+       "value": "82",
+       "unit": "%",
+       "label": "2026年续约率，目标88%",
+       "points": ["到期前90天启动续约", "续约纳入AR考核"],
+       "foot": "运维部 · 每季度"
+      }
+     ]
+    },
+    {"type": "callout", "tone": "soft", "label": "升级条件", "text": "3月底前交付经理到岗不足30人，或1月15日仍未拿到两个大项目的验收计划，即升级到经营会。"}
+   ],
+   "exemplar": {
+    "id": "risk-register-cards",
+    "pattern": "Risk register as cards: a KPI strip counting risks by level and ownership, then a 3x2 grid of risk cards, each with an icon for the risk's subject, a level tag, the exposure figure with its caption, two countermeasures and owner plus date in foot; the top risk highlighted; closing band with the escalation trigger.",
+    "use_when": "Presenting 4-9 risks or issues when each needs its size, its countermeasure and its owner on one page.",
+    "reference": {"zones": 8, "numbers": 37, "chars": 335},
+    "moves": [
+     "Size every risk with a figure (people, money, count), not only a level.",
+     "The level is a tag in the card head; the icon names the subject (users, clock, lock).",
+     "Two points are countermeasures, written verb-first; owner and date go in foot.",
+     "Sort by level and highlight one card; nothing without a countermeasure is listed.",
+     "Close with the trigger that escalates, in figures and dates."
+    ]
+   }
+  },
+  {
+   "layout": "auto",
+   "tab": 5,
+   "title": "下一步：本周拍板2项、本月启动3项、一季度上线==2个==模块",
+   "subtitle": "按时间分三档的行动清单；顶部为2027年交付目标",
+   "message": "本周的两个决定（平台二期3,800万元、交付经理40人）决定了一季度能否上线；其余行动已有责任人。",
+   "source": "交付管理部2027年工作计划，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "ring",
+     "items": [
+      {"label": "按期交付率", "value": "95%", "foot": "2026年91%"},
+      {"label": "回款周期", "value": "68天", "foot": "2026年82天"},
+      {"label": "成本偏差", "value": "3.0%", "foot": "2026年3.2%"},
+      {"label": "客户满意度", "value": "94", "foot": "2026年92分"}
+     ]
+    },
+    {
+     "type": "cards",
+     "style": "band",
+     "items": [
+      {
+       "icon": "calendar",
+       "title": "本周（12月第2周）",
+       "value": "2",
+       "unit": "项",
+       "label": "需本次经营会拍板",
+       "text": "两项合计2027年投入约6,200万元，决定一季度能否上线。",
+       "points": ["批准平台二期方案B，3,800万元", "批准新增交付经理40人", "指定D05、F04两项目的总监责任人"],
+       "tags": ["决策"],
+       "foot": "交付管理部 · 12月13日"
+      },
+      {
+       "icon": "flag",
+       "title": "本月（12月）",
+       "value": "3",
+       "unit": "项",
+       "label": "启动准备",
+       "text": "两区试点先跑通资料模板，1月复盘后推广到其余区域。",
+       "points": ["发布验收资料模板38类", "苏州、合肥两区开始试点", "启动校招20人"],
+       "tags": ["准备"],
+       "foot": "平台组、人力资源部 · 12月31日"
+      },
+      {
+       "icon": "rocket",
+       "title": "一季度（2027年Q1）",
+       "value": "2",
+       "unit": "个",
+       "label": "模块上线",
+       "highlight": true,
+       "text": "两个模块上线后，验收周期目标从34天降到25天。",
+       "points": ["2月28日验收资料模块上线", "3月31日开票协同上线", "回款周期纳入季度考核"],
+       "tags": ["上线"],
+       "foot": "各区域交付总监 · 3月31日"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "需要决策",
+     "text": "本周需要两个决定：批准平台二期3,800万元，批准新增交付经理40人；两项合计2027年投入约6,200万元。"
+    }
+   ],
+   "exemplar": {
+    "id": "three-horizon-next-steps",
+    "pattern": "Next steps in three time horizons (this week, this month, this quarter): ringed target figures across the top, three band-header cards each with a count, 3 verb-first actions and owner plus date in foot, the quarter that delivers highlighted; closing band restating what needs a yes today.",
+    "use_when": "The last content page before the close: turning the deck into dated actions with owners.",
+    "reference": {"zones": 6, "numbers": 47, "chars": 311},
+    "moves": [
+     "Horizons are fixed (week / month / quarter); 2-4 actions each, every one verb-first with a figure.",
+     "Ringed figures (kpis style ring) show the targets the actions serve, each with last year's value.",
+     "Band headers carry an icon and the horizon; foot carries owner and date.",
+     "The closing band repeats only what needs a decision in this meeting, with the money."
+    ]
+   }
+  },
+  {
+   "layout": "stack",
+   "tab": 5,
+   "title": "本次经营会6项决定待拍板：==6,200万元==投入本周表决，四项安排1月前定",
+   "subtitle": "每项：事项、影响、可选方案、建议、决策人与截止日期；按截止日期排序；投入为2027年口径",
+   "message": "前两项决定一季度两个模块能否按期上线，请本周表决；其余四项为管理安排，可在1月经营会前完成。",
+   "source": "交付管理部经营会决策事项登记，2026年12月。示例数据，非真实。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {"icon": "flag", "label": "待拍板事项", "value": "6", "unit": "项", "foot": "本周2项、1月前4项"},
+      {"icon": "money", "label": "2027年投入", "value": "6,200", "unit": "万元", "foot": "二期3,800 + 人力2,400"},
+      {"icon": "coin", "label": "可释放资金", "value": "2.1", "unit": "亿元", "foot": "验收周期降到20天"},
+      {
+       "icon": "clock",
+       "label": "回款周期目标",
+       "value": "68",
+       "unit": "天",
+       "delta": "-14天",
+       "good": false,
+       "foot": "2026年82天"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {"key": "k", "label": "决策事项", "width": 0.95},
+      {"key": "i", "label": "影响", "width": 1.4},
+      {"key": "o", "label": "可选方案", "width": 1.25},
+      {"key": "r", "label": "建议", "width": 1.35},
+      {"key": "w", "label": "决策人", "width": 0.8},
+      {"key": "d", "label": "截止", "width": 0.6},
+      {"key": "s", "label": "状态", "format": "status", "width": 0.55, "tones": {"待决": "good", "已建议": "neutral"}}
+     ],
+     "rows": [
+      {
+       "k": "平台二期投入",
+       "i": "回款周期82天到68天，释放约2.1亿元",
+       "o": "A加人 · B平台 · C外包",
+       "r": "**方案B：3,800万元**",
+       "w": "经营管理团队",
+       "d": "12月13日",
+       "s": "待决"
+      },
+      {
+       "k": "新增交付经理",
+       "i": "FR人均在交3.0个，上限2.5个",
+       "o": "一次40人 · 分两批",
+       "r": "**一次40人，Q2前到岗**",
+       "w": "经营管理团队",
+       "d": "12月13日",
+       "s": "待决"
+      },
+      {
+       "k": "风险项目责任人",
+       "i": "D05、F04合同额合计2.4亿元",
+       "o": "区域总监 · 交付总监",
+       "r": "**交付总监每周跟踪**",
+       "w": "交付管理部",
+       "d": "12月20日",
+       "s": "已建议"
+      },
+      {
+       "k": "试点区域",
+       "i": "先试点，降低上线风险",
+       "o": "两区试点 · 八区同上",
+       "r": "**苏州、合肥两区先试点**",
+       "w": "交付管理部",
+       "d": "12月20日",
+       "s": "已建议"
+      },
+      {
+       "k": "回款周期考核",
+       "i": "八区考核口径统一，目标68天",
+       "o": "权重10% · 权重20%",
+       "r": "**权重20%，2027年起**",
+       "w": "财经部",
+       "d": "1月15日",
+       "s": "已建议"
+      },
+      {
+       "k": "超期应收清收",
+       "i": "超90天未回款23个，合计4.6亿元",
+       "o": "区域自清 · 专项清收",
+       "r": "**季度专项，法务支持**",
+       "w": "财经部",
+       "d": "1月15日",
+       "s": "已建议"
+      }
+     ],
+     "takeaway": "两项投入：平台二期3,800万元，交付经理约2,400万元/年；其余四项不新增投入"
+    },
+    {"type": "callout", "tone": "soft", "label": "请求", "text": "请本周表决前两项：通过后2月28日验收资料模块上线，2027年回款周期目标68天。"}
+   ],
+   "exemplar": {
+    "id": "decision-ask-register",
+    "pattern": "Decision register: a KPI strip that sums the asks (count, money, payoff, target), then one row per decision with its impact, the options, the recommendation in bold, one decider, a deadline and a status pill, sorted by deadline; closing band asking for the vote.",
+    "use_when": "The last content page of a review deck: every decision the meeting must take, with options and a recommendation, before the closing asks.",
+    "reference": {"zones": 4, "numbers": 53, "chars": 404},
+    "moves": [
+     "One row per decision; the options cell lists the alternatives, the recommendation cell is bold and names the amount.",
+     "Every row has one decider and one deadline; status is a pill (pending or recommended).",
+     "The KPI strip above the table sums the register: how many decisions, how much money, what it releases.",
+     "Sort rows by deadline; the message says which rows need a vote today."
+    ]
+   }
+  },
+  {
+   "layout": "closing",
+   "kicker": "需要决策",
+   "title": "请批准两项投入：平台二期==3,800万元==、新增交付经理40人",
+   "subtitle": "两项合计2027年投入约6,200万元；回款周期从82天降到68天，可释放资金约2.1亿元（示例数据，非真实）",
+   "items": [
+    {"title": "批准交付平台二期方案B", "text": "3,800万元，2027年6月底八区上线", "owner": "经营管理团队", "date": "12月13日"},
+    {"title": "批准新增交付经理40人", "text": "人力成本约2,400万元/年，Q2前到岗", "owner": "人力资源部", "date": "12月13日"},
+    {"title": "回款周期纳入区域考核", "text": "权重20%，2027年目标68天", "owner": "财经部", "date": "2027年1月"},
+    {"title": "两个风险项目指定总监责任人", "text": "合同额2.4亿元，每周跟踪", "owner": "交付管理部", "date": "12月20日"}
+   ],
+   "exemplar": {
+    "id": "closing-asks-owners",
+    "pattern": "Closing ask: the decision as the title with its amount, a subtitle with the total cost and payoff, and 3-5 numbered action rows, each with the action, its amount or reason, one owner and one date.",
+    "use_when": "The last slide of any deck that needs a decision; never end on a chart or a thank-you.",
+    "reference": {"zones": 2, "numbers": 16, "chars": 130},
+    "moves": [
+     "The title is the ask with its amount, not 'thank you' or 'Q&A'.",
+     "Each row: verb-first action, one line of amount or reason, one owner, one date.",
+     "The subtitle sums the asks and states the payoff in the deck's headline measure.",
+     "Keep the same figures as the summary page; the close must not introduce new numbers."
+    ]
+   }
+  }
+ ]
+}

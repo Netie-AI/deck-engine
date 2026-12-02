@@ -93,6 +93,10 @@ def test_skills_pack_is_versioned_and_complete(client):
         assert "Director guide" in body["director"] and body["prompt"].startswith("# Director guide")
         assert {r["rule"] for r in body["rules"]} >= {"overflow", "evidence", "ending", "source"}
         assert all(p["kind"] == kind for p in body["catalog"]["packs"])
+    deck = client.get("/skills", params={"kind": "deck"}).json()
+    assert len(deck["exemplars"]["pages"]) == 5 and "two-panels-notes" in deck["prompt"]
+    assert "panels" in deck["catalog"]["layouts"]["content"] and "thin" in {r["rule"] for r in deck["rules"]}
+    assert "exemplars" not in client.get("/skills", params={"kind": "doc"}).json()
     assert client.get("/skills", params={"kind": "poster"}).status_code == 422
     assert client.get("/skills").json()["version"] == client.get("/skills").json()["version"]
 
@@ -114,7 +118,7 @@ def test_compose_copies_numbers_and_never_invents(client):
         for r in sec.get("rows", []) + [r for c in sec.get("charts", []) for r in c["rows"]]:
             given.update(float(v) for v in r.values() if isinstance(v, (int, float)))
     assert shown and shown <= given
-    assert spec["slides"][-1]["items"] == ev["asks"]
+    assert [i["title"] for i in spec["slides"][-1]["items"]] == ev["asks"]
 
 
 def test_compose_labels_columns_and_closes_on_the_text_only_tail(client):
@@ -130,11 +134,11 @@ def test_compose_labels_columns_and_closes_on_the_text_only_tail(client):
     tables = [b for s in spec["slides"] for b in s.get("blocks", []) if b["type"] == "table"]
     assert [c["label"] for c in tables[0]["columns"]] == ["Region", "Revenue (万)", "Growth (%)"]
     assert spec["slides"][-1]["layout"] == "closing"
-    assert spec["slides"][-1]["items"] == ["Fund the West team", "review in March"]
+    assert [i["title"] for i in spec["slides"][-1]["items"]] == ["Fund the West team", "review in March"]
     assert not any(s.get("title") == "Next steps" for s in spec["slides"])
     with_asks = dict(ev, asks=["Board - approve - 1 Dec"])
     spec = client.post("/compose", json={"evidence": with_asks}).json()["spec"]
-    assert spec["slides"][-1]["items"] == ["Board - approve - 1 Dec"]
+    assert [i["title"] for i in spec["slides"][-1]["items"]] == ["Board - approve - 1 Dec"]
     assert any(s.get("title") == "Next steps" for s in spec["slides"])
 
 
@@ -152,3 +156,42 @@ def test_compose_doc_and_check_repair_notes(client):
     deck["slides"][1]["title"] = "Overview"
     rep = client.post("/check", json={"spec": deck}).json()
     assert rep["skill_version"] and any("(action_title)" in line and "Fix:" in line for line in rep["repair"])
+
+
+def test_preview_shoots_only_the_slides_asked_for_and_governs_the_whole_deck(client):
+    spec = load("hw-business-review.json")
+    r = client.post("/preview", json={"spec": spec, "shots": [2, 99], "width": 480})
+    assert r.status_code == 200
+    body = r.json()
+    assert list(body["images"]) == ["2"], "out-of-range shots are ignored"
+    assert body["images"]["2"].startswith("data:image/jpeg;base64,")
+    img = Image.open(io.BytesIO(__import__("base64").b64decode(body["images"]["2"].split(",", 1)[1])))
+    assert img.size == (480, 270)
+    rep = body["report"]
+    assert len(rep["slides"]) == len(spec["slides"]) and rep["fails"] == 0 and "repair" in rep
+    assert client.post("/preview", json={"spec": spec, "width": 100}).status_code == 422
+    assert client.post("/preview", json={"spec": load("doc-memo.json")}).status_code == 422
+
+
+def test_studio_is_served_and_samples_are_a_fixed_list(client):
+    r = client.get("/studio")
+    assert r.status_code == 200 and "Deck Studio" in r.text and "/preview" in r.text
+    assert client.get("/", follow_redirects=False).headers["location"] == "/studio"
+    names = {s["name"]: s for s in client.get("/studio/samples").json()}
+    assert names["exemplars"]["kind"] == "deck" and names["evidence-sales-zh"]["kind"] == "evidence"
+    assert client.get("/studio/samples/exemplars").json()["style"]["density"] == "packed"
+    for bad in ("../CLAUDE", "..%2Fdeck_engine%2Fapi", "nope"):
+        assert client.get("/studio/samples/" + bad).status_code == 404
+
+
+def test_brand_extract_route_and_block_boxes(client):
+    import base64
+    from conftest import make_template
+    r = client.post("/brand/extract", json={"pptx": base64.b64encode(make_template()).decode()})
+    assert r.status_code == 200 and r.json()["brand"]["accent"] == "#0A7D4F" and r.json()["logos"]
+    bad = client.post("/brand/extract", json={"pptx": base64.b64encode(b"hello").decode()})
+    assert bad.status_code == 422 and bad.json()["error"] == "template"
+    spec = load("hw-business-review.json")
+    boxes = client.post("/preview", json={"spec": spec, "shots": []}).json()["report"]["boxes"]
+    i = next(k for k, s in enumerate(spec["slides"]) if s.get("blocks"))
+    assert sorted(b["j"] for b in boxes[str(i)]) == list(range(len(spec["slides"][i]["blocks"])))

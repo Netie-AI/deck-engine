@@ -1,5 +1,309 @@
 # Changelog
 
+## 0.8.1 (2026-12-02)
+
+Deck Studio 0.6.1.
+
+Fixes from a side-by-side run against Gemini Notebook on three fictional sample sets
+(`examples/inputs/`: an English business proposal, a Chinese probation defence, a Chinese
+monthly operations review).
+
+- Strip: official Huawei templates, logos, probation working files, bundled HTML loaders and the
+  non-CC0 cover photo are out of the tree (law 2). `huawei-review` uses the CC0 parachute photo.
+  Branch merged onto `main` (image CI from #7).
+
+- Reader: a sheet or CSV with title lines above its table now finds the real header row (the
+  first row of short text cells filling most of the width); the title becomes the table's
+  caption. Total, subtotal and 合计 rows are dropped (the sum stays derivable from the rows). The
+  proposal's benefits and cost sheets used to come out as a one-column table plus a junk
+  `_fields` table.
+- Chart labels: month categories draw short (Jun ... Nov; 26年11月 across years; 4 Jan / 1月4日);
+  the data keeps its own names, so highlights and notes still match. A line chart thins its
+  axis labels to what fits and always shows the last one. The native PPTX chart gets the same
+  labels.
+- Empty panels are measured: ink coverage counts a chart box, not the whole diagram panel, and
+  a tall panel with text inside is a container, not ink. A timeline that fills under half its
+  panel is a `sparse` warn.
+- Layout: a process row, layers stack or timeline given far more height than it draws is sized
+  to it with some air and centred in its slot. After the merge, a table or timeline keeps its
+  rows when a page is squeezed; process diagrams no longer starve them.
+- Studio: the first repair round also sends thin and half-empty pages back to the model (fails
+  always went back; warns never did). If the fuller spec comes back worse, the clean one is kept.
+- Chart floor: a chart's takeaway line counts on top of its plot, so a page that is squeezed no
+  longer takes the takeaway out of the plot. A table next to it gives up to 15 percent of its
+  height by shrinking its type.
+- Funnel and pyramid: the shape takes the width its side notes leave (42 to 70 percent of the
+  box) instead of a fixed share, so long notes do not wrap to four lines.
+- Bullets: two to four short points in a wide box sit side by side (`.bl-row`) instead of a tall
+  column with empty space to the right.
+- Tables count as ink in the emptiness measure; a `.panel` is a container only when it is taller
+  than 200px and holds text, a chart or an image.
+- Chinese month labels: 2026年6月 and 2026年1月4日 shorten like 2026-06 does (6月, 1月4日; 25年12月
+  across years). Table columns with no set width get at least the width of their longest short
+  value, so a month or a number no longer wraps onto two lines.
+- Reader: a column with no canonical name keeps its own header as its key (ASCII-safe) instead of
+  `c4`.
+- Example `hw-business-review.json`, slide 7: the funnel now has a stage conversion table beside
+  it (the funnel alone left half the page empty). Goldens re-approved after looking at the
+  slides: 07 changed on purpose; 04, 05, 06 and 09 moved by the layout fixes.
+
+## 0.8.0 (2026-12-02)
+
+Deck Studio 0.6.0: reads the files like a reviewer, and a deck with nothing in it can no longer score well.
+
+- Content score (`studio/content.py`): a three-slide deck with no information scored 92.5 because
+  governance only measured layout. Each slide's figures (KPI values, chart points, numeric cells)
+  and facts (table rows, full points) are now counted. A content slide with none fails, a title
+  that is a file name fails, a deck under 60 percent of its format's length fails, a deck with no
+  figure although tables were uploaded fails, and a defence or proposal missing three of its
+  sections fails. The score is 35 percent layout and 65 percent content; a content fail caps it at
+  49. Untraced figures and printed identifiers now lower the score too (they only added fails).
+- No-model reader (`studio/ontology.py`): finds the real header row inside report sheets, maps
+  Chinese and English column names to canonical keys, drops total rows, and gives each table a
+  role (work log, plan stats, training schedule, review comments, actions, findings, insights).
+  It reads the person, team, mentors and period, classes each file (courseware is never mined for
+  claims), and takes wins, gaps and plans from the person's own files. Its summary goes first in
+  the model's prompt.
+- Probation defence with no model (`studio/defence.py`): the CN-EN probation template filled from
+  the files, 13 slides on the real test material (overview, work by stage, plan execution, a page
+  per month, training, OJT, insights, recognition with award photos, strengths and weaknesses,
+  open plans, three asks). Every figure is bound to rows; 0 untraced. With a key it is the
+  model's reference draft.
+- huawei-review pack: dark-red bold titles (#990000), Microsoft YaHei and Arial, the Huawei chart
+  order (red, dark grey, light grey, dark red, amber), square cards, no tabs, and the owner's
+  snow-mountain paraglider cover. Used by the Probation defence and Business proposal formats.
+  Packs may now set `colors.title_ink`, `title_weight` and `type.cover`.
+- Language choice on the start page: Auto, Chinese or English.
+- Select-all uploads: a project holds 96 tables and 100 files (was 16 and 40); a spec still binds
+  only the tables it uses.
+- Fixes: 4402.75 was read as the date "year 4402, month 75" and turned a number column into text
+  (merged month-column rule); brand logos were never found on Windows (zip paths built with
+  backslashes); "example" in a file name classed it as an exam; the open-plans count and its table
+  could take different rows. hw-business-review goldens re-approved after looking at slide 4 (row
+  heights from the merged layout code).
+- CLAUDE.md law 2 and LICENCES.md record the owner's decision: material they supplied under
+  `assets/` is licensed for this app; tests and examples stay fictional.
+
+## 0.7.0 (2026-12-01)
+
+Doc Engine and App Engine: two more tabs in the studio, same flow as decks.
+
+- Tabs: Deck | Doc | App at the top of the studio's side bar. `doc_studio/` and `app_studio/` are
+  top-level packages, each with its own FastAPI router (mounted by `deck_engine/studio/app.py`),
+  page, `assets/` and `examples/`. They reuse the studio's model calls, file reading, data
+  parsing, privacy masking, figure guard, panel shape, store and job pool by import; the only
+  change inside `deck_engine/studio/` is the tab bar and the two `include_router` lines.
+- Doc Studio 0.1.0: one composer takes every file, Claude reads them once and asks a few
+  questions, the document is written as a doc spec and rendered by the engine's document path to
+  Word and PDF; changes in words; a review panel per format. Formats: learning summary report
+  (学习总结报告), weekly report (周报), meeting minutes (会议纪要), probation self-review; Chinese or
+  English. Every figure traces to a table or a file and no identifier is printed (repair rounds as
+  for decks). Without a key the files are sorted into the format's sections by rules, in their own
+  words (minutes get a details table and an actions table with owner and due date).
+- App Studio 0.1.0: the same flow ending in a small static web app (dashboard, tracker, handbook,
+  quiz), previewed live in a sandboxed frame and downloaded as a zip. The model is a Cursor cloud
+  agent through the documented Cloud Agents API v1 (`CURSOR_API_KEY`; agents, runs, follow-ups,
+  artifacts). The studio writes the app's data (data.js) from the files itself, with identifiers
+  removed; every build is checked (no network, no external URL, no identifier, no typed figure,
+  index.html loads data.js) and run in headless Chrome with the network blocked; fails go back to
+  the agent. Without a key the template app shows the same data: figures and a chart, a
+  searchable table with filters, sections, flashcards.
+- New variables: APP_STUDIO_CURSOR_MODEL, APP_STUDIO_TIMEOUT, APP_STUDIO_POLL,
+  APP_STUDIO_CURSOR_BASE.
+- Tests: test_doc_studio and test_app_studio (fictional data, no network, no key; the Cursor API
+  through a mocked transport). Goldens unchanged.
+
+## 0.6.0 (2026-12-01)
+
+Deck Studio 0.3.0: drop in every file you have, sit the panel before the real one.
+
+- All files at once: the composer takes tables (CSV, TSV, Excel, JSON) and documents and pictures
+  (Word, PDF, PowerPoint, HTML, text, Markdown, PNG, JPG, WEBP) in one pick (`studio/notes.py`).
+  Text is read locally (Word headings and tables, PDF text, slide text and notes, web pages);
+  pictures and PDF pages with no text layer are kept as images, and Claude reads them (OCR,
+  whiteboards, screenshots, certificates) in the understand call, connecting the same project,
+  person or week across files. A PPTX, PDF or picture can be content or a look to copy; one click
+  swaps it. Figures written in a file may be quoted exactly and the slide names the file.
+- Personal IDs in free text: labelled staff and employee numbers and 8-digit numbers with a
+  leading zero are masked for the model and fail a slide that prints them.
+- Cover photos: the huawei-red pack carries a CC0 cover photo (parachute in the sky) used when a
+  deck sets `meta.cover_photo`; a light photo gets the new `wash` cover (white fade, dark type,
+  accent bar, credit). The studio also finds free photos for the deck online (Wikimedia Commons
+  CC0 or public domain; Pexels with PEXELS_API_KEY), shows them as a picker under the
+  understanding, downloads the chosen one into the project and adds it at render time only.
+  Goldens are unchanged: without the flag the pack draws its art as before.
+- Review panel (`studio/panel.py`): a hard read of the finished deck as the audience would give it.
+  The new Probation defence format is grilled by a line manager, a mentor and HR on results,
+  effectiveness and time spent, evidence, growth, honesty, the plan and the story: a score out of
+  100, a verdict, the questions they would ask with answers drawn from the user's files, and fixes
+  that can be applied in one click. A third model role, review (default Opus 5.5, Deep). Without a
+  key a rules review scores the same criteria; it never passes a defence that is shorter than the
+  format or skips the gaps or the dated plan.
+- House style that improves with use (`studio/library.py`): each reference reading and each change
+  the user asks for is kept in the store; the next deck call gets the patterns that recur and the
+  changes the user keeps asking for. It can be turned off and forgotten in the model panel. No
+  model is trained; nothing leaves the laptop.
+- Finding the key: when the environment lacks ANTHROPIC_API_KEY (or PEXELS_API_KEY), the studio
+  reads `%USERPROFILE%\.deck-studio\.env` (or DECK_STUDIO_ENV), the checkout's gitignored `.env`,
+  and on Windows the saved user and system environment variables, which an app started before
+  they were saved does not see. The model panel says where the key came from, never its value.
+  `DECK_STUDIO_ENV=off` turns the lookup off; the tests set it, so they never read a real key.
+- No-key decks are fuller: a table keyed by a numbered period (week 1, 2, 3) is charted over time,
+  related columns (plans_set and plans_done, hours_*) on one chart, with a headline and a sentence
+  per chart from the first and last period (every figure a cell). A text file's heading line
+  becomes its slide title. A `.txt` is read as a table only when its lines split into the same
+  columns; prose with a stray comma is a document. Titles cut from the brief drop a bracket the
+  cut left open.
+- Engine: an exhibits page with only tables lays them out as exhibits (no division by zero).
+  `/compose` makes the findings page only when there are two findings or a KPI headline (one
+  finding on a page of its own was filler).
+
+## 0.5.0 (2026-12-01)
+
+Deck Studio 0.2.0: ask in words, answer a few questions, get the deck.
+
+- One composer on the home page: the request in your own words, data files, reference slides,
+  an optional format and look. Claude reads it all once (structured output) and comes back with
+  a summary, the data it will use, data worth adding and two to five questions with options. The
+  answers go back in one go and the deck is built. Changes are asked for in words afterwards.
+  Brief, storyline and style pages are gone from the main flow.
+- Formats (`studio/formats.py`): management review, pitch, business proposal, analytical report,
+  minimal, progress review. Each has its own structure, density, length and guide for the model,
+  and three example slides (fictional data) rendered as previews; any format works in any pack.
+- Form-like sheets (payslips, invoices, report pages) are kept as cell grids and read into tidy
+  tables by label, cell by cell, with every value's A1 address (`studio/extract.py`). With a model,
+  Claude chooses the labels, never the values; without one, every labelled number is read and
+  sheets that share their labels become one table, a row per sheet.
+- Personal data (`studio/privacy.py`): identity, tax, EPF, SOCSO, employee and account numbers,
+  phones, emails and names are found, masked for the model and the browser, and a slide that
+  prints an identifier fails governance (rule `sensitive`).
+- Reference slides (copy mode, `studio/refs.py`): PPTX structure and, on Windows, slide pictures
+  through PowerPoint; PDF pages; images. Claude returns slide types, density and palette to mirror;
+  logos and company names are never copied.
+- Models per role, chosen in the app: understand (default Opus 5.5, Light) and write (default
+  Sonnet 5.5, Deep), effort Light, Balanced, Deep or Max. Stored in the store's settings.json;
+  the key still comes only from ANTHROPIC_API_KEY.
+- New UI: Fraunces for reading text, Inter for controls, warm paper and one accent, light and dark,
+  animated question cards, a sticky build bar, a model picker. Density `packed` is selectable.
+- No-model path: month-named sheets chart over time in order, and the chart picks a column that
+  changes.
+
+## 0.5.1 (2026-12-01)
+
+Merged from claude/dreamy-hamilton-u4vrf2 (built on the 0.4.0 studio UI; its backend is in, its UI
+changes were made for the older flow and are not carried into the 0.3.0 composer UI).
+
+Deck Studio: a correct, dense deck faster. Research and ranking in docs/RESEARCH-STUDIO.md.
+
+- Department starter templates (`studio/templates/`): finance month-end close, sales pipeline
+  review, weekly ops review, headcount and attrition, product roadmap review. Brief, answer,
+  storyline, fictional CSVs and a recipe spec bound to the data; one click builds the deck with no
+  model. Each renders with 0 fails and no untraced figure.
+- No-model reading (`studio/insight.py`): chart from field roles (time order kept, rankings sorted,
+  groups summed, rates averaged, actual against plan with the variance), a headline, a message and
+  KPI tiles the figure guard traces. No-key decks no longer title slides with file names.
+- Edit in place: a slide's words edited and saved as a new version with no model, through binding,
+  the guard and governance. Issues in plain words with fix buttons; "Next problem"; Quick deck and
+  Quick layout; progress bar with a time estimate and skeleton slides; template gallery with real
+  renders; keyboard flow; accessible labels; phone layout.
+- compose.py: sections take an optional KPI strip (`kpis`); charts take `highlight` and `takeaway`;
+  the summary page shows each section's headline tile.
+- Fixes: a number such as 1511.5 no longer reads as a date (yyyy.m) and turns its column into
+  text; a bound total row in a `delta`, `bar` or `heat` table column no longer crashes the renderer.
+- Example slides render pixel-identical before and after (25 slides compared on the Linux box).
+
+## 0.4.0 (2026-11-30)
+
+Deck Studio, a local app on the engine, and denser Huawei-style pages.
+
+- Deck Studio (`deck_engine/studio/`, docs/STUDIO.md, `studio.cmd`): data (CSV, TSV, Excel,
+  JSON, pasted cells) -> brief -> storyline Claude proposes and you edit -> style chosen from
+  real renders of every pack -> deck with score, issues per slide, versions, PPTX, PDF, PNG.
+  Shuffle and style switches re-render with no model call; "Change" and "Fix problems" send one
+  instruction or the checker's findings to Claude. 127.0.0.1 only.
+- Claude is called with the Anthropic SDK (claude-opus-5-5, effort high, streamed, cached system
+  prompt, server-side fallback). The key comes from ANTHROPIC_API_KEY and is never stored, logged
+  or returned. Law 3 names the studio as its one exception. Without a key the studio lays the data
+  out through compose.py.
+- Figure guard (`studio/trace.py`): every number on a slide must be a cell or a plain derivation
+  of cells (totals, means, group totals, differences, ratios, shares, at the precision shown).
+  An untraced figure is a fail (rule `untraced`) and goes back to the model.
+- Uploaded tables bind by name; derived datasets use `{"from": "upload", "upload": name, ...}`
+  with the sources.py transform. Typed rows, files, DMS and URLs in a model-written spec are
+  refused.
+- Packed pages: a key-message bar under the title (`message`, label "Key message" / Chinese
+  label), a takeaway line under any chart, table, diagram or text block (`takeaway`), statement
+  fact tiles (`facts`) in place of the image, closing action rows with owner and date, tables
+  that size rows to the data, a chart-and-short-table pair stacked. New warn `sparse`: a table or
+  text block filling under half of a tall card. compose.py puts the first sentence in the message
+  bar and closing items are objects.
+- New example `examples/dms-warehouse-dense.json` (fictional data): 8 dense Chinese pages, 0 fails.
+- Requirements: anthropic 2.14.0, openpyxl 3.1.5.
+
+## 0.4.1 (2026-12-01)
+
+Merged from claude/deck-studio: an editor UI on the engine (`/studio` on the API server) and
+company branding. No deck UI existed in any Netie
+repo (checked: deck-engine PRs, DMS branches, Pointer `feat/slides-coworker` is an Electron
+.pptx writer, not an editor).
+
+- `/studio`: slide rail with check badges and drag reorder, live preview, per-slide checks and
+  ghost deck, inspector (layout, title, kicker, subtitle, source, notes, blocks as JSON, other
+  fields), add slide from the 5 packed patterns or basics, deck settings (pack, density, seed,
+  language, footer label), undo and redo (typing in a field is one step), autosave in the browser,
+  Generate from data (`/compose`) or from a model's spec, Best of 4, export PPTX, PDF, ZIP, strict.
+- `POST /preview {spec, shots?, width?}`: governs the whole deck, shoots JPEG only for the slides
+  asked for. Measured through HTTP on this box: edit loop 0.9 s (6 slides), 1.3 s (40), 1.8 s (80);
+  an 80-slide deck shows its first slide in 3.4 s and all 80 in 11.9 s.
+- Brand kit (`style.brand`: name, logo, logo_place, accent, accent2, font, font_ea), modelled on what
+  Gamma, PowerPoint Designer/Copilot guidance and corporate templates agree on: a saved theme of
+  ordered accents, system fonts and a corner logo, applied to every new deck. The brand recolours
+  the pack wherever it used its own accent; chart fills keep the exact brand colours, and roles drawn
+  as text are darkened to the nearest shade that passes 4.5:1 (a yellow brand colour stays readable).
+  PPTX: the logo is a native picture (listed as `logo` in `pptx_fallbacks`), and the brand colours
+  and fonts are written into the PowerPoint theme, so PowerPoint's colour picker offers them.
+- `POST /brand/extract {pptx}`: reads a company .pptx/.potx back into a brand (theme accents, theme
+  fonts, logo candidates from the slide master and layouts, corner pictures first). Size, part and
+  zip limits; XML parsed with entities and network off.
+- Studio: Brand panel (upload a logo, colours, fonts, import from a template, saved brands), form
+  editors for charts (a data grid), KPIs, bullets, tables and callouts, click a block on the slide to
+  edit it, Present (full screen, arrow keys), preview keys hashed so a 2 MB logo is not copied per slide.
+- Packed pages now fit in 6 of 7 deck packs (was 1). Two root causes: table rows did not leave room
+  for their 1 px borders, so a table 2 px too tall shrank to 76% and still failed; house-diagram rows
+  split height by weight, not by their words. Editorial (88 px margins, airy by design) still fails
+  one packed page and says so.
+- PNG export: `compress_level=6` instead of `optimize=True`. Same pixels (17 example slides compared),
+  4% larger files, 40-slide PNG render 29.8 s to 24.0 s.
+- Fix (governance): a number glued to a Chinese character was invisible to the `evidence` rule
+  (Python `\w` matches CJK), so `升至99%` passed with no 99 on the slide. Every Chinese deck had
+  skipped that check. Numbers in block titles now count as shown on the slide (a diagram box that
+  says 500亿元 proves a title that says 500亿元).
+
+## 0.3.0 (2026-11-30)
+
+Packed pages. Five private leadership-review pages were measured and distilled into exemplars the
+model reads; the raw images stay out of the repo (`refs/` is git-ignored, law 2).
+
+- `deck_engine/exemplars.json`: what was measured (bands, ink share, accent share, margins, title
+  length), 8 principles and 5 working slide specs with fictional data, one per pattern. It is also
+  a deck: `python -m deck_engine render deck_engine/exemplars.json -o out/exemplars`.
+- `GET /skills?kind=deck` returns them under `exemplars` and inside `prompt`. The deck prompt grows
+  from about 15 KB to 30 KB.
+- Layout `panels`: 2 or 3 panels side by side, each an exhibit with its notes under it. Blocks
+  carry `col`; `col_weight` sets a panel's width. Notes and tables take the height they need.
+- Callout `"at": "top"` is a lead band under the title. The default stays the bottom takeaway.
+- Rule `thin` (warn, dense decks only): a page with fewer than 3 zones or under 180 units
+  (text characters + 8 per number). The report carries the count in `metrics.density`.
+  hw-business-review now gets 3 `thin` warns (score 97.6); it is thinner than the reference pages.
+- Density `packed`: same text size as dense, gaps 0.6x, coverage target 60%, `thin` floor 5 zones
+  and 320 units. In `panels`, tables, process and layers diagrams take the height they need, a
+  `kpis` block without `col` is a strip across the top, and panels pages are exempt from `rhythm`.
+- The exemplar pages were rebuilt at `packed` after measuring the first version: 3 of 5 pages had
+  13% to 14% ink against 19% to 28% on the reference pages. They now render at 18.5% to 22.2% ink
+  with 6 to 9 zones each.
+- Fix: `==highlight==` inside an accent or ink callout was accent on accent (invisible). It is now
+  underlined in the callout's text colour.
+
 ## 0.2.1 (2026-11-30)
 
 Found by reading a deck a model designed through the real DMS Create path (warehouse demo data).

@@ -1,0 +1,99 @@
+{
+ "dept": "Product",
+ "name": "Roadmap review",
+ "blurb": "Say/do on last quarter's commitments, delivery by theme, adoption of what shipped, the Now/Next/Later plan with confidence, then the decisions.",
+ "audience": "Leadership team",
+ "brief": "Q4 2026 product roadmap review for Example Co (fictional). What did we commit to and ship, where did we slip and why, is what we shipped being used, and what goes into Q1? Say/do = committed items shipped / committed items.",
+ "answer": "We shipped {{now.shipped}} of {{now.items}} Q4 commitments; the slips are all in Growth and Trust, and bulk export already reaches {{adopt[11].share:.1f}}% of weekly users.",
+ "source": "Fictional example data, not real: Example Co roadmap and product analytics",
+ "pack": "cinematic-blue",
+ "density": "dense",
+ "datasets": [
+  {"file": "roadmap.csv", "label": "Roadmap items, Q4 2026 and after (fictional)"},
+  {"file": "adoption.csv", "label": "Weekly active users and feature adoption, W37 to W48 (fictional)"}
+ ],
+ "evidence": [
+  "",
+  "roadmap, Now items: committed, shipped, say/do; slipped items; adoption KPIs",
+  "roadmap, Now items by theme: committed and shipped",
+  "adoption: bulk export users as a share of weekly active users",
+  "roadmap, Next and Later items with status, owner and confidence",
+  ""
+ ],
+ "spec": {
+  "kind": "deck",
+  "meta": {"title": "Q4 roadmap review: most commitments shipped, Growth slips to Q1", "org": "Example Co (fictional)", "date": "2026-12", "lang": "en",
+           "source": "Fictional example data, not real: Example Co roadmap and product analytics"},
+  "style": {"pack": "cinematic-blue", "density": "dense"},
+  "data": {
+   "now": {"from": "upload", "upload": "roadmap", "filter": {"horizon": "Now"}, "agg": {"items": "count", "shipped": "sum:shipped"},
+           "derive_after": {"say_do": "pct:shipped:items", "slipped": "sub:items:shipped"}},
+   "slipped": {"from": "upload", "upload": "roadmap", "filter": {"status": "Slipped"}},
+   "by_theme": {"from": "upload", "upload": "roadmap", "filter": {"horizon": "Now"}, "group_by": "theme", "agg": {"items": "count", "shipped": "sum:shipped"},
+                "derive_after": {"rate": "pct:shipped:items", "missed": "sub:items:shipped"}, "sort": ["rate", "-items"]},
+   "plan": {"from": "upload", "upload": "roadmap", "filter": {"horizon": ["Next", "Later"]}},
+   "next": {"from": "upload", "upload": "roadmap", "filter": {"horizon": "Next"}, "agg": {"items": "count"}},
+   "adopt": {"from": "upload", "upload": "adoption", "derive": {"share": "pct:bulk_export_users:weekly_active_users"}},
+   "wau": {"from": "upload", "upload": "adoption", "agg": {"w0": "first:weekly_active_users", "w1": "last:weekly_active_users", "s0": "first:dau_mau_pct", "s1": "last:dau_mau_pct"},
+           "derive_after": {"r": "pct:w1:w0", "growth": "sub:r:100", "stick": "sub:s1:s0"}}
+  },
+  "slides": [
+   {"layout": "cover", "kicker": "Roadmap review, Q4 2026", "title": "Q4 roadmap review: most commitments shipped, Growth slips to Q1",
+    "subtitle": "Say/do, adoption and the plan for next quarter. Fictional example data, not real."},
+   {"layout": "dashboard", "kicker": "01 The answer",
+    "title": "We shipped =={{now.shipped}} of {{now.items}}== Q4 commitments; onboarding, billing and EU residency slip to Q1",
+    "message": "Say/do is {{now.say_do:.0f}}%; what shipped is being used: weekly active users grew {{wau.growth:.1f}}% since W37.",
+    "blocks": [
+     {"type": "kpis", "data": "now", "items": [
+      {"label": "Say/do, Q4", "field": "say_do", "format": ".0f", "unit": "%", "delta": "{{now.shipped}} of {{now.items}} shipped"},
+      {"label": "Weekly active users", "value": "{{wau.w1:,.0f}}", "delta": "+{{wau.growth:.1f}}% since W37", "spark": {"data": "adoption", "field": "weekly_active_users"}},
+      {"label": "Bulk export adoption", "value": "{{adopt[11].share:.1f}}", "unit": "%", "delta": "of weekly users"},
+      {"label": "DAU/MAU", "value": "{{wau.s1}}", "unit": "%", "delta": "+{{wau.stick:.1f}} pts"}]},
+     {"type": "chart", "chart": "column", "data": "by_theme", "x": "theme", "y": ["items", "shipped"], "names": {"items": "Committed", "shipped": "Shipped"},
+      "legend": true, "title": "Q4 commitments by theme", "takeaway": "Growth shipped nothing it committed"},
+     {"type": "table", "data": "slipped", "title": "Slipped to Q1",
+      "columns": [{"key": "item", "label": "Item", "width": 1.6}, {"key": "theme", "label": "Theme"}, {"key": "owner", "label": "Owner", "width": 1.3},
+                  {"key": "confidence", "label": "Confidence"}]},
+     {"type": "callout", "label": "So what", "text": "Staff billing self-serve properly or move it to Later: it slipped with low confidence."}]},
+   {"layout": "auto", "kicker": "02 Delivery",
+    "title": "{{by_theme[0].theme}} shipped =={{by_theme[0].shipped}} of {{by_theme[0].items}}== commitments and {{by_theme[1].theme}} {{by_theme[1].shipped}} of {{by_theme[1].items}}; every other theme delivered in full",
+    "subtitle": "Q4 commitments (horizon Now) by theme",
+    "message": "Both slipping squads carried more than one commitment: the growth squad two, the platform squad four.",
+    "blocks": [
+     {"type": "chart", "chart": "hbar", "data": "by_theme", "x": "theme", "y": ["rate"], "unit": "%", "decimals": 0, "highlight": [0, 1],
+      "title": "Shipped, % of committed", "takeaway": "Two themes below 100%"},
+     {"type": "table", "data": "by_theme",
+      "columns": [{"key": "theme", "label": "Theme"}, {"key": "items", "label": "Committed", "format": "num", "decimals": 0},
+                  {"key": "shipped", "label": "Shipped", "format": "num", "decimals": 0},
+                  {"key": "missed", "label": "Slipped", "format": "num", "decimals": 0},
+                  {"key": "rate", "label": "Say/do %", "format": "num", "decimals": 0}],
+      "total": {"theme": "All", "items": "{{now.items}}", "shipped": "{{now.shipped}}", "missed": "{{now.slipped}}", "rate": "{{now.say_do:.0f}}"},
+      "highlight_rows": [0, 1]}]},
+   {"layout": "chart_drivers", "kicker": "03 Adoption",
+    "title": "Bulk export reached =={{adopt[11].share:.1f}}%== of weekly active users ten weeks after launch",
+    "subtitle": "Users of bulk export as a share of weekly active users, by week",
+    "message": "{{adopt[11].bulk_export_users:,.0f}} people used it in W48, out of {{adopt[11].weekly_active_users:,.0f}} weekly active users.",
+    "blocks": [
+     {"type": "chart", "chart": "line", "data": "adopt", "x": "week", "y": ["share"], "unit": "%", "decimals": 1, "title": "Bulk export users, % of weekly active users",
+      "takeaway": "Still climbing in W48"},
+     {"type": "bullets", "style": "numbered", "title": "Usage since W37", "items": [
+      {"title": "Weekly active users", "text": "From {{wau.w0:,.0f}} to {{wau.w1:,.0f}}", "value": "+{{wau.growth:.1f}}%"},
+      {"title": "DAU/MAU", "text": "From {{wau.s0}}% to {{wau.s1}}%", "value": "+{{wau.stick:.1f}} pts"},
+      {"title": "Bulk export users, W48", "text": "Launched in W39", "value": "{{adopt[11].bulk_export_users:,.0f}}"}]}]},
+   {"layout": "table", "kicker": "04 Next and later",
+    "title": "Q1 holds {{next.items}} planned items plus the three slips; two of the planned items are on watch",
+    "subtitle": "Roadmap items beyond this quarter, with status, owner and confidence",
+    "message": "Later items stay unscheduled until a Next item ships: no dates beyond Q1.",
+    "blocks": [
+     {"type": "table", "data": "plan",
+      "columns": [{"key": "item", "label": "Item", "width": 1.6}, {"key": "theme", "label": "Theme"}, {"key": "horizon", "label": "Horizon"},
+                  {"key": "quarter", "label": "Quarter"}, {"key": "status", "label": "Status", "format": "status", "tones": {"Not started": "neutral"}},
+                  {"key": "owner", "label": "Owner", "width": 1.3}, {"key": "confidence", "label": "Confidence"}]},
+     {"type": "callout", "label": "So what", "text": "Decide now whether AI summaries stays in Q2: it is on watch with low confidence."}]},
+   {"layout": "closing", "kicker": "Decisions", "title": "Three decisions for the Q1 plan",
+    "items": [{"title": "Add two engineers to billing self-serve", "text": "It slipped with low confidence; ship it in Q1 or drop it", "owner": "VP Engineering", "date": "2026-12-15"},
+              {"title": "Keep EU data residency in Q1", "text": "Trust commitments come before new features", "owner": "Platform lead", "date": "2026-12-15"},
+              {"title": "Review AI summaries at the Q1 midpoint", "text": "On watch with low confidence", "owner": "Head of product", "date": "2027-02-15"}]}
+  ]
+ }
+}

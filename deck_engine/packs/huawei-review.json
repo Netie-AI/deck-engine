@@ -1,0 +1,29 @@
+{
+  "name": "huawei-review",
+  "label": "Huawei review red: probation defence, DRB and monthly reviews (dark-red bold titles, YaHei and Arial, no wordmark)",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#1D1D1A", "muted": "#595757", "line": "#C5C5C5",
+    "card": "#F2F2F2", "card_line": "#D9D9D9", "accent": "#C7000B", "accent_ink": "#FFFFFF",
+    "accent_soft": "#FBE9EA", "accent2": "#595757", "good": "#C7000B", "bad": "#898989",
+    "warn": "#F8B53C", "neutral": "#B5B5B5", "title_ink": "#990000",
+    "series": ["#C7000B", "#595757", "#B5B5B5", "#78000F", "#F8B53C", "#E98C80"]
+  },
+  "fonts": {
+    "display": ["Microsoft YaHei", "Arial"],
+    "body": ["Microsoft YaHei", "Arial"],
+    "num": ["Arial", "Microsoft YaHei"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei"
+  },
+  "type": {"title": 50, "cover": 80, "subtitle": 26, "h3": 26, "body": 24, "small": 21, "foot": 18, "kpi": 66, "big": 200},
+  "title_weight": 700,
+  "margin": 96, "gap": 20, "radius": 0,
+  "title_styles": ["plain"],
+  "cards": ["filled", "outline"],
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "dense",
+  "hero": {"bg": "linear-gradient(160deg,#FFFFFF 0%,#F4F5F7 60%,#E9ECF0 100%)", "ink": "#1D1D1A", "accent": "#C7000B", "art": ["skyline-line"], "scrim": false,
+           "photo": {"src": "photos/parachute-sky.jpg", "licence": "CC0", "tone": "light", "focus": "50% 40%",
+                     "credit": "Photo: Michel Paz (Unsplash), CC0"}},
+  "photo_filter": "none"
+}

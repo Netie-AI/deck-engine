@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from . import blocks as B
 from . import layouts as L
 from .style import resolve, css_vars
-from .util import esc, rich, mix, SLIDE_W, SLIDE_H
+from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -20,9 +21,14 @@ em.hl{font-style:normal;color:var(--accent)}
 b{font-weight:700}
 /* head */
 .hd{position:absolute}
-.hd-title{font-family:var(--f-display);font-size:var(--t-title);font-weight:700;line-height:1.18;letter-spacing:-.005em;color:var(--ink)}
+.hd-title{font-family:var(--f-display);font-size:var(--t-title);font-weight:var(--title-weight,700);line-height:1.18;letter-spacing:-.005em;color:var(--title-ink,var(--ink))}
 .hd-sub{font-size:var(--t-subtitle);color:var(--muted);line-height:1.4;margin-top:8px}
 .hd-kick{font-size:var(--t-small);font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+.brand-logo{display:block;object-fit:contain}
+.hd-logo{position:absolute;right:0;top:2px}
+.ft-brand{display:flex;align-items:center}
+.fl-logo{position:absolute;z-index:3}
+.cv-logo{display:flex;align-items:center}
 .hd-label{position:absolute;right:0;top:6px;font-size:var(--t-foot);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:right}
 .hd-rule{position:absolute;left:0;right:0;height:1px;background:var(--line)}
 .hd-rule i{position:absolute;left:0;top:-1px;width:96px;height:3px;background:var(--accent)}
@@ -38,6 +44,7 @@ b{font-weight:700}
 .ft-src{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ft-label{font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:var(--t-foot)}
 .ft-page{font-family:var(--f-num);font-weight:700;color:var(--ink)}
+.ft-logo{flex:none;display:block;margin:0 18px}
 .ft-rule{position:absolute;height:1px;background:var(--line)}
 /* panels */
 .panel{position:relative;display:flex;flex-direction:column;overflow:hidden}
@@ -45,8 +52,14 @@ b{font-weight:700}
 .panel-outline{background:var(--paper);border:1px solid var(--card-line);border-radius:var(--radius)}
 .panel-glass{background:var(--card-bg);border:1px solid var(--card-line);border-radius:var(--radius)}
 .panel-strip{background:var(--paper);border:1px solid var(--card-line)}
+/* layering measured on real decks: fade strip heads, halo and drop-shadow panels */
+.panel-fade{background:var(--paper);border:1px solid var(--card-line)}
+.panel-halo{background:var(--paper);border-radius:var(--radius);box-shadow:0 0 12px rgba(0,0,0,.2)}
+.panel-lift{background:var(--paper);border-radius:var(--radius);box-shadow:4px 4px 8px rgba(0,0,0,.3)}
 .p-head{display:flex;align-items:center;gap:12px;flex:none}
-.p-head-filled,.p-head-outline,.p-head-glass{padding:0 20px;margin-top:8px}
+.p-head-filled,.p-head-outline,.p-head-glass,.p-head-halo,.p-head-lift{padding:0 20px;margin-top:8px}
+.p-head-fade{padding:0 18px;border-left:6px solid var(--accent)}
+.p-head-fade .p-title{color:var(--accent)}
 .p-head-strip{background:var(--accent);color:var(--accent-ink);padding:0 16px}
 .p-head-strip .p-title{color:var(--accent-ink);font-size:var(--t-h3)}
 .p-head-none,.p-head-bare{border-bottom:1px solid var(--line);margin-bottom:6px}
@@ -54,15 +67,23 @@ b{font-weight:700}
 .p-note{font-size:var(--t-foot);color:var(--muted);white-space:nowrap}
 .p-head-strip .p-note{color:var(--accent-ink);opacity:.85}
 .p-num{font-family:var(--f-num);font-weight:700;font-size:var(--t-h3);color:var(--accent-ink);padding-right:12px;border-right:1px solid rgba(255,255,255,.5)}
-.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-none .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
+.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-fade .p-num,.p-head-halo .p-num,.p-head-lift .p-num,.p-head-none .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
 .panel-filled .bl-card,.panel-glass .bl-card{background:var(--paper)}
 .bl-card.bl-s-dot{border-left:4px solid var(--accent)}
 .bl-card .bl-dot{display:none}
 .bl-spread{justify-content:space-around}
+.bl.bl-row{flex-direction:row;align-items:flex-start;gap:48px}.bl-row>.bl-item{flex:1 1 0;min-width:0}
 .evs{justify-content:space-around}
 .hs-item{justify-content:center}
 
 .p-body{flex:1;min-height:0;position:relative;overflow:hidden}
+.p-take{flex:none;display:flex;align-items:flex-start;gap:12px;padding-top:10px;border-top:1px solid var(--line);overflow:hidden}
+.p-take-mark{flex:none;width:9px;height:9px;margin-top:.5em;background:var(--accent)}
+.p-take-text{font-size:calc(var(--t-small) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.4}
+/* key message */
+.msg{position:absolute;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
+.msg-label{flex:none;width:126px;font-weight:700;font-size:var(--t-small);color:var(--accent);line-height:1.3}
+.msg-text{flex:1;min-width:0;font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.4;color:var(--ink)}
 /* kpis */
 .kpis{position:relative}
 .kpi{position:absolute;top:0;display:flex;flex-direction:column;padding:18px 22px 16px}
@@ -76,8 +97,8 @@ b{font-weight:700}
 .kpi-unit{font-size:.36em;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
 .kpi-foot{font-size:var(--t-foot);color:var(--muted);margin-top:8px}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:var(--t-foot);font-weight:700;white-space:nowrap;line-height:1.5}
-.pill-good{background:var(--good-soft);color:var(--good)}
-.pill-bad{background:var(--bad-soft);color:var(--bad)}
+.pill-good{background:var(--good-soft);color:var(--good-ink)}
+.pill-bad{background:var(--bad-soft);color:var(--bad-ink)}
 .pill-warn{background:var(--warn-soft);color:var(--warn-ink)}
 .pill-neutral{background:var(--card);color:var(--muted)}
 /* tables */
@@ -87,6 +108,13 @@ b{font-weight:700}
 .tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden}
 .tbl td:first-child,.tbl th:first-child{padding-left:4px}
 .tbl tr.tr-hl td{background:var(--accent-soft)}
+/* glass: translucent header and banded cells with white gaps (fact tables on real decks) */
+.tbl.tbl-glass td,.tbl.tbl-glass th{border:2px solid var(--paper) !important}
+.tbl.tbl-glass th{background:var(--glass-head) !important;color:#FFFFFF !important;text-align:center}
+.tbl.tbl-glass td{background:var(--glass-cell)}
+.tbl.tbl-glass td:first-child{background:var(--glass-key);padding-left:10px}
+.tbl.tbl-glass tr.tr-hl td{background:var(--accent-soft)}
+.tbl.tbl-glass tr.tr-total td{background:var(--glass-key)}
 .tbl tr.tr-total td{font-weight:700;border-top:2px solid var(--ink);border-bottom:none}
 .tbl td:first-child{font-weight:600}
 .pos{color:var(--good);font-weight:700}.neg{color:var(--bad);font-weight:700}
@@ -100,7 +128,7 @@ td{font-variant-numeric:tabular-nums}
 .bl{list-style:none;display:flex;flex-direction:column;gap:calc(16px * var(--fit,1));overflow:hidden}
 .bl-item{display:flex;gap:14px;align-items:flex-start}
 .bl-card{flex:1;background:var(--card-bg);border-radius:var(--radius);padding:16px 20px;align-items:center;min-height:0}
-.panel-outline .bl-card,.panel-strip .bl-card{background:var(--card)}
+.panel-outline .bl-card,.panel-strip .bl-card,.panel-fade .bl-card,.panel-halo .bl-card,.panel-lift .bl-card{background:var(--card)}
 .bl-num{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;
   font-family:var(--f-num);font-weight:700;font-size:var(--t-small)}
 .bl-dot{flex:none;width:8px;height:8px;background:var(--accent);margin-top:.62em}
@@ -119,6 +147,10 @@ td{font-variant-numeric:tabular-nums}
 .co-accent{background:var(--accent);color:var(--accent-ink)}
 .co-soft{background:var(--accent-soft);color:var(--ink)}
 .co-ink{background:var(--ink);color:var(--paper)}
+.co-lift{background:var(--card);color:var(--ink);box-shadow:4px 4px 8px rgba(0,0,0,.3)}
+.co-lift .co-label{background:var(--accent);color:var(--accent-ink)}
+.co-lift .co-text{font-weight:700}
+.co-accent em.hl,.co-ink em.hl{color:inherit;text-decoration:underline;text-underline-offset:5px}
 .co-label{flex:none;font-weight:700;font-size:var(--t-small);padding:4px 14px;border-radius:4px;background:rgba(255,255,255,.2)}
 .co-soft .co-label{background:var(--accent);color:var(--accent-ink)}
 .co-text{font-size:calc(var(--t-body) * var(--fit,1));font-weight:600;line-height:1.4}
@@ -151,6 +183,67 @@ td{font-variant-numeric:tabular-nums}
 .ev-t{font-weight:700;color:var(--ink)}.ev-x{color:var(--muted)}
 .ev-v{flex:none;font-weight:700;font-size:calc(var(--t-small) * var(--fit,1))}
 .v-accent{color:var(--accent)}.v-good{color:var(--good)}.v-bad{color:var(--bad)}.v-warn{color:var(--warn)}.v-neutral{color:var(--muted)}
+/* icons (icons.py): a soft tile marks a list item or card; bare icons sit inline */
+.ico-tile{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:calc(var(--radius) * .8);background:var(--accent-soft)}
+.ico-accent2,.ico-neutral,.ico-ink{background:var(--accent2-soft)}.ico-good{background:var(--good-soft)}.ico-bad{background:var(--bad-soft)}.ico-warn{background:var(--warn-soft)}
+.ico-bare{flex:none;display:inline-flex;align-items:center;justify-content:center}
+.ico-tile svg,.ico-bare svg{display:block}
+.bl-item:has(.bl-ico){align-items:flex-start}
+.bl-card:has(.bl-ico){align-items:center}
+.kpi-top .pill{margin-left:auto}
+.kpi-top:has(.kpi-ico){justify-content:flex-start}
+.ev-has-ico{align-items:center}
+/* cards: icon or number, title, figure, body, points, tags */
+.cds{position:relative}
+.cd{position:absolute;display:flex;flex-direction:column;border-radius:var(--radius);overflow:hidden;background:var(--paper);border:1px solid var(--card-line)}
+.cd-s-soft{background:var(--card);border-color:var(--card)}
+.cd-s-top{border-top:4px solid var(--accent)}
+.cd-s-float{background:var(--paper);border-color:transparent;border-radius:max(var(--radius),14px);box-shadow:6px 8px 18px rgba(0,0,0,.16);overflow:visible}
+.cd-hl{border:2px solid var(--accent);background:var(--accent-soft)}
+.cd-dash{border-style:dashed}
+.cd-chart{flex:none;position:relative}
+.cd-join{position:absolute;display:flex;align-items:center;justify-content:center}
+.cd-tag-head{margin-left:auto;flex:none}
+.bl-tag{margin-left:8px;vertical-align:2px}
+.rl{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 10px;border-radius:var(--radius);text-align:center;overflow:hidden}
+.rl-accent{background:var(--accent);color:var(--accent-ink)}.rl-ink{background:var(--ink);color:var(--paper)}
+.rl-accent2{background:var(--accent2);color:var(--accent-ink)}.rl-soft{background:var(--accent-soft);color:var(--accent)}
+.rl-t{font-size:var(--t-h3);font-weight:700;line-height:1.25}
+.kr{position:absolute;top:0;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.kr-side{flex-direction:row;align-items:center;text-align:left;gap:20px}
+.kr-ring{flex:none;border-radius:50%;border:4px solid var(--accent);display:flex;align-items:center;justify-content:center;background:var(--paper)}
+.kr-accent2,.kr-neutral,.kr-ink{border-color:var(--accent2)}.kr-good{border-color:var(--good)}.kr-bad{border-color:var(--bad)}.kr-warn{border-color:var(--warn)}
+.kr-val{font-family:var(--f-num);font-weight:700;line-height:1;white-space:nowrap;letter-spacing:-.02em}
+.kr-unit{font-size:.45em;margin-left:2px;color:var(--muted)}
+.kr-words{min-width:0;flex:1;overflow:hidden}
+.kr-label{font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.3}
+.kr-foot{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.4;margin-top:4px}
+.panel-tint{border-radius:var(--radius)}
+.dg-ico,.dg-step-ico{display:inline-flex;flex:none}
+.dg-step-ico{margin-bottom:8px}
+.hs-headrow{display:flex;align-items:center;gap:8px}
+.ly-row .dg-ico{margin-right:10px}
+.rl-s{font-size:var(--t-foot);line-height:1.35}
+.cd-band{flex:none;display:flex;align-items:center;gap:12px;padding:14px 22px;background:var(--accent)}
+.cd-band .cd-title{color:var(--accent-ink)}
+.cd-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));padding:calc(20px * var(--fit,1)) 22px calc(18px * var(--fit,1));overflow:hidden}
+.cd-head{display:flex;align-items:center;gap:14px}
+.cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent);line-height:1}
+.cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
+.cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.cd-val{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * .9 * var(--fit,1));line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
+.cd-unit{font-size:.5em;margin-left:3px;color:var(--muted)}
+.cd-lab{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.35}
+.cd-text{font-size:calc(var(--t-body) * var(--fit,1));line-height:1.5;color:var(--ink)}
+.cd-pts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(7px * var(--fit,1))}
+.cd-pt{display:flex;gap:10px;align-items:flex-start;font-size:calc(var(--t-small) * var(--fit,1));line-height:1.45}
+.cd-pt-dot{flex:none;width:6px;height:6px;margin-top:.6em;background:var(--accent)}
+.cd-pt-t{color:var(--muted);min-width:0}
+.cd-end{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.cd-end:empty{display:none}
+.cd-tags{display:flex;flex-wrap:wrap;gap:8px}
+.cd-tag{font-size:calc(var(--t-foot) * var(--fit,1));padding:3px 12px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;line-height:1.4;white-space:nowrap}
+.cd-foot{font-size:calc(var(--t-foot) * var(--fit,1));color:var(--muted);border-top:1px solid var(--line);padding-top:8px;line-height:1.4}
 /* timeline */
 .tl{position:relative}
 .tl-line{position:absolute;left:0;height:2px;background:var(--line)}
@@ -215,19 +308,21 @@ td{font-variant-numeric:tabular-nums}
 .cv-text.dark{color:var(--ink)}
 .cv-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--hero-accent);margin-bottom:22px}
 .cv-text.dark .cv-kicker{color:var(--accent)}
-.cv-title{font-family:var(--f-display);font-size:calc(var(--t-title) * 2.15);line-height:1.06;font-weight:700;letter-spacing:-.02em}
+.cv-title{font-family:var(--f-display);font-size:var(--t-cover,calc(var(--t-title) * 2.15));line-height:1.06;font-weight:700;letter-spacing:-.02em}
 .cv-title em.hl{color:var(--hero-accent)}
 .cv-text.dark .cv-title em.hl{color:var(--accent)}
 .cv-sub{font-size:calc(var(--t-subtitle) * 1.3);line-height:1.45;margin-top:26px;opacity:.88;max-width:1000px}
 .cv-meta{display:flex;gap:80px}
 .cv-meta-v{font-size:var(--t-body);font-weight:700}
 .cv-meta-l{font-size:var(--t-foot);margin-top:4px}
-.cv-credit{font-size:12px;color:rgba(255,255,255,.6)}
+.cv-credit{font-size:14px;color:rgba(255,255,255,.7)}
+.cv-wash-fade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.95) 0%,rgba(255,255,255,.86) 36%,rgba(255,255,255,.35) 58%,rgba(255,255,255,0) 72%)}
+.cv-wash .cv-brand{color:var(--ink)}.cv-wash .cv-conf{color:var(--muted)}.cv-wash .cv-credit{color:var(--muted)}
 .cv-accentbar{position:absolute;width:88px;height:6px;background:var(--accent)}
 .cv-bracket{position:absolute;width:44px;height:44px;border-left:4px solid var(--accent);border-top:4px solid var(--accent)}
 /* section */
 .sc{position:absolute;inset:0;overflow:hidden}
-.sc-wmnum{position:absolute;right:60px;bottom:-120px;font-family:var(--f-num);font-weight:700;font-size:620px;line-height:1;color:var(--hero-ink);opacity:.07}
+.sc-wmnum{position:absolute;right:60px;bottom:0;height:620px;font-family:var(--f-num);font-weight:700;font-size:620px;line-height:1;white-space:nowrap;color:var(--hero-ink)}
 .sc-tag{font-size:var(--t-small);font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--hero-accent);margin-bottom:22px}
 .sc-wm .sc-title{color:var(--hero-ink)}
 .sc-title{font-family:var(--f-display);font-size:calc(var(--t-title) * 2.1);font-weight:700;line-height:1.08;letter-spacing:-.015em}
@@ -239,6 +334,15 @@ td{font-variant-numeric:tabular-nums}
 .st-kicker:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
 .st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin-top:28px;max-height:300px;overflow:hidden}
 .st-note{font-size:var(--t-small);color:var(--muted);margin-top:28px;max-width:640px;line-height:1.5}
+.st-center{display:flex;flex-direction:column}
+.st-center>.st-big{margin-top:auto}
+.st-center>:last-child{margin-bottom:auto}
+.st-center .st-text{font-weight:700}
+.st-fact{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:16px 28px;background:var(--card-bg);border-left:6px solid var(--accent);overflow:hidden}
+.st-fact-val{font-family:var(--f-num);font-weight:700;line-height:1.1;color:var(--ink);letter-spacing:-.02em;white-space:nowrap}
+.st-fact-unit{font-size:.42em;font-weight:600;color:var(--muted);margin-left:8px;letter-spacing:0}
+.st-fact-label{font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.35}
+.st-fact-text{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.45}
 /* agenda */
 .ag-h{font-family:var(--f-display);font-size:calc(var(--t-title) * 1.7);font-weight:700;line-height:1.1}
 .ag-bar{width:92px;height:6px;background:var(--accent);margin:28px 0}
@@ -255,6 +359,26 @@ td{font-variant-numeric:tabular-nums}
 .cl-list{list-style:none;margin-top:44px;display:flex;flex-direction:column;gap:14px}
 .cl-list li{font-size:var(--t-h3);color:var(--hero-ink);padding-left:28px;position:relative}
 .cl-list li:before{content:"";position:absolute;left:0;top:.55em;width:12px;height:3px;background:var(--hero-accent)}
+.cl-left{display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.cl-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--hero-accent);margin-bottom:22px}
+.cl-title-s{font-size:calc(var(--t-title) * 1.45 * var(--fit,1));line-height:1.18}
+.cl-actions .cl-sub{font-size:calc(var(--t-subtitle) * var(--fit,1));line-height:1.5}
+.cl-act{position:absolute;display:flex;align-items:center;gap:28px;padding:0 30px 0 24px;background:var(--paper);border:1px solid var(--card-line);border-left:6px solid var(--accent);overflow:hidden}
+.cl-num{flex:none;width:58px;font-family:var(--f-num);font-weight:700;font-size:40px;color:var(--accent)}
+.cl-body{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.cl-act-t{font-size:calc(var(--t-h3) * 1.1 * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.3}
+.cl-act-x{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.45;margin-top:6px}
+.cl-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:150px;text-align:right}
+.cl-owner{font-size:var(--t-small);font-weight:700;color:var(--ink)}
+.cl-date{font-family:var(--f-num);font-size:var(--t-small);font-weight:700;color:var(--accent)}
+.cl-kpis{display:grid;gap:calc(16px * var(--fit,1)) 22px;margin-top:calc(36px * var(--fit,1))}
+.cl-kpi{border-top:3px solid var(--hero-accent);padding:calc(12px * var(--fit,1)) 2px 0;min-width:0}
+.cl-kpi-v{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * var(--fit,1));line-height:1.15;color:var(--hero-ink);letter-spacing:-.01em;white-space:nowrap}
+.cl-kpi-v.on{color:var(--hero-accent)}
+.cl-kpi-u{font-size:.42em;font-weight:600;margin-left:6px;letter-spacing:0}
+.cl-kpi-l{font-size:calc(var(--t-small) * var(--fit,1));color:var(--hero-ink);line-height:1.4;margin-top:6px}
+.cl-list.cl-points{margin-top:calc(30px * var(--fit,1));gap:calc(10px * var(--fit,1))}
+.cl-points li{font-size:calc(var(--t-body) * var(--fit,1));line-height:1.45}
 .qs-text{font-family:var(--f-display);font-size:calc(var(--t-title) * 1.35);line-height:1.3}
 .qs-by{font-size:var(--t-body);color:var(--muted);margin-top:30px;font-weight:700}
 /* pack accents */
@@ -266,6 +390,26 @@ td{font-variant-numeric:tabular-nums}
 .pk-research .tbl th{border-bottom:1px solid var(--ink)}
 .pk-huawei-red .tbl th{background:var(--accent);color:#fff;border-bottom:none;text-align:center !important;vertical-align:middle;padding-bottom:0;letter-spacing:0;text-transform:none;font-size:calc(var(--t-small) * var(--fit,1))}
 .pk-huawei-red .tbl td{border:1px solid var(--line)}
+/* hw-report: measured from the work-report page library (mono red kicker, 600 title, white hairline cards) */
+.pk-hw-report .hd-kick{font-family:var(--f-num);font-size:18px;font-weight:400;letter-spacing:.12em;text-transform:none;color:var(--accent);margin-bottom:10px}
+.pk-hw-report .hd-title{font-weight:600;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
+.pk-hw-report .cv-title{font-size:calc(var(--t-title) * 1.5);font-weight:600;line-height:1.18;text-wrap:balance}
+.pk-hw-report .tabs{top:-40px;right:0;gap:6px}
+.pk-hw-report .tab{width:auto;height:26px;padding:0 14px;border-radius:999px;background:transparent;border:1px solid var(--line);color:var(--neutral);font-size:14px}
+.pk-hw-report .tab.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.pk-hw-report .p-title{font-weight:600}
+.pk-hw-report .p-num,.pk-hw-report .p-note,.pk-hw-report .msg-label{font-family:var(--f-num);letter-spacing:.08em}
+.pk-hw-report .p-note{color:var(--neutral)}
+.pk-hw-report .kpi-card{background:var(--paper);border:1px solid var(--card-line);border-radius:var(--radius)}
+.pk-hw-report .kpi-val{font-family:var(--f-num);color:var(--accent2);letter-spacing:-.01em}
+.pk-hw-report .kpi:first-child .kpi-val{color:var(--accent)}
+.pk-hw-report .msg{border-left-width:5px;border-radius:10px}
+.pk-hw-report .bl-num{font-family:var(--f-num);width:32px;height:32px}
+.pk-hw-report .tbl th{background:#F2F2F4;color:var(--ink);border-bottom:1px solid var(--card-line);text-transform:none;letter-spacing:.02em;vertical-align:middle;padding-bottom:0}
+.pk-hw-report .callout{border-radius:10px}
+.pk-hw-report .co-soft{border-left:5px solid var(--accent)}
+.pk-hw-report .ft-page{font-family:var(--f-num);color:var(--neutral);font-weight:400}
+.pk-hw-report .ft-src{color:var(--neutral)}
 .pk-cinematic-blue .hd-title{font-weight:700}
 .pk-dark-ops .tbl th{border-bottom-color:var(--line)}
 @page{size:1920px 1080px;margin:0}
@@ -273,14 +417,58 @@ td{font-variant-numeric:tabular-nums}
 """
 
 
+def tone_soft(color: str, st) -> str:
+    """The soft fill of a status pill. A tone close to grey (the slate 'bad' of the red packs) gets a
+    deeper tint, so a bad pill never reads as the neutral grey one."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    k = 0.78 if st.dark else 0.86
+    if not st.dark and max(r, g, b) - min(r, g, b) < 48:
+        k = 0.72
+    return mix(color, st.c["paper"], k)
+
+
+def tone_ink(color: str, bg: str, st) -> str:
+    """Pill text in the tone's own colour, darkened (lightened on dark packs) until it reads at 4.5:1."""
+    to = "#FFFFFF" if st.dark else "#000000"
+    ink = color
+    for _ in range(12):
+        if contrast(ink, bg) >= 4.5:
+            break
+        ink = mix(ink, to, 0.08)
+    return ink
+
+
+def _rgba(hx: str, a: float) -> str:
+    r, g, b = hex_rgb(hx)
+    return f"rgba({r},{g},{b},{a:.2f})"
+
+
+def _glass(c) -> str:
+    """Glass tables tint from a blue the way the reference fact tables do: accent2 when it has colour,
+    else a fixed slate blue (the report packs' accent2 is grey)."""
+    r, g, b = hex_rgb(c["accent2"])
+    return c["accent2"] if max(r, g, b) - min(r, g, b) > 60 and luminance(c["accent2"]) < 0.45 else "#2F6AAE"
+
+
+def _head_alpha(hx: str, paper: str) -> float:
+    """As see-through as white header text allows: from 0.66 (measured) up until 4.6:1 on the paper."""
+    a = 0.66
+    while a < 1 and contrast("#FFFFFF", mix(hx, paper, 1 - a)) < 4.6:
+        a += 0.02
+    return round(min(a, 1.0), 2)
+
+
 def soft_vars(st) -> str:
     c = st.c
     p = c["paper"]
-    k = 0.78 if st.dark else 0.86
-    warn_ink = mix(c["warn"], "#000000", 0.25) if not st.dark else c["warn"]
+    soft = {t: tone_soft(c[t], st) for t in ("good", "bad", "warn")}
+    warn_ink = tone_ink(mix(c["warn"], "#000000", 0.25) if not st.dark else c["warn"], soft["warn"], st)
     bar = c["series"][0] if st.pack["name"] not in ("huawei-red",) else c["accent2"]
-    return (f"--good-soft:{mix(c['good'], p, k)};--bad-soft:{mix(c['bad'], p, k)};--warn-soft:{mix(c['warn'], p, k)};"
-            f"--warn-ink:{warn_ink};--bar:{bar};")
+    glass = _glass(c)
+    return (f"--good-soft:{soft['good']};--bad-soft:{soft['bad']};--warn-soft:{soft['warn']};"
+            f"--good-ink:{tone_ink(c['good'], soft['good'], st)};--bad-ink:{tone_ink(c['bad'], soft['bad'], st)};"
+            f"--warn-ink:{warn_ink};--bar:{bar};--accent2-soft:{mix(c['accent2'], p, 0.88)};"
+            f"--glass-head:{_rgba(glass, _head_alpha(glass, p))};--glass-key:{_rgba(glass, 0.2)};--glass-cell:{_rgba(glass, 0.09)};")
 
 
 def head_html(s, st, fr, deck_meta) -> str:
@@ -302,12 +490,28 @@ def head_html(s, st, fr, deck_meta) -> str:
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
+    logo_right = 0
+    if L.logo_place(st) == "top-right" and not (tabs and st.chrome.get("tabs")):
+        out.append(f'<div class="hd-logo">{L.logo_img(st, L.LOGO_HEAD)}</div>')
+        logo_right = L.logo_box_w(st, L.LOGO_HEAD) + 24
     if tabs and st.chrome.get("tabs"):
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
     elif kick and ts in ("plain", "rule", "bar"):
-        out.append(f'<div data-x="text" class="hd-label">{esc(kick)}</div>')
+        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
     return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
+
+
+def msg_html(s, st, fr, deck_meta) -> str:
+    if not fr.get("msg"):
+        return ""
+    x, y, w, h = fr["msg"]
+    label = s.get("message_label")
+    if label is None:
+        label = "核心观点" if deck_meta.get("lang") == "zh" else "Key message"
+    lab = f'<span data-x="text" class="msg-label">{esc(label)}</span>' if label else ""
+    return (f'<div data-x="box" class="msg" data-fit style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
+            f'{lab}<div data-x="text" class="msg-text">{rich(s["message"])}</div></div>')
 
 
 SOURCE_ZH = {"Source: ": "资料来源：", "Data: ": "数据来源："}
@@ -330,40 +534,71 @@ def foot_html(s, st, fr, idx, total, deck_meta) -> str:
     src_html = f'<span data-x="text" class="ft-src">{esc(source_label(st, deck_meta, src))}{rich(src)}</span>' if src else '<span class="ft-src"></span>'
     label = f'<span data-x="text" class="ft-label">{esc(deck_meta["label"])}</span>' if deck_meta.get("label") else ""
     page = f'<span data-x="text" class="ft-page">{idx + 1}</span>'
+    logo = deck_meta.get("_logo_html", "")   # the caller's own logo (meta.logo); the repo ships none (law 2)
+    if L.logo_place(st) == "footer" or (L.logo_place(st) == "top-right" and s.get("_tabs") and st.chrome.get("tabs")):
+        page = f'<span class="ft-brand">{L.logo_img(st, L.LOGO_FOOT)}</span>' + page
     rule = ""
     if st.chrome.get("footer_rule"):
         rule = f'<div data-x="box" class="ft-rule" style="left:{x:.0f}px;top:{y - 10:.0f}px;width:{w:.0f}px"></div>'
-    return rule + f'<div class="ft" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{src_html}{label}{page}</div>'
+    return rule + f'<div class="ft" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{src_html}{label}{logo}{page}</div>'
 
 
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     st = resolve(spec.get("style"))
+    logo_src = (st.brand or {}).get("logo")
+    if logo_src:
+        from .brand import load_logo
+        st.logo = load_logo(logo_src, base_dir)
     meta = dict(spec.get("meta", {}))
     slides = spec.get("slides", [])
     sections = meta.get("sections")
+    if isinstance(meta.get("logo"), dict) and meta["logo"].get("src"):
+        lg = meta["logo"]
+        lh = int(lg.get("height", 30))
+        src, kind = B.image_src(lg, 200, lh, st, {"slide": "logo", "base_dir": base_dir})
+        path = lg["src"] if not str(lg["src"]).startswith("data:") else ""
+        if path and base_dir and not Path(path).is_absolute():
+            path = str(Path(base_dir) / path)
+        meta["_logo_html"] = (f'<img class="ft-logo" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="0" src="{src}" '
+                              f'style="height:{lh}px;width:auto;object-fit:contain" alt="{esc(lg.get("alt", "logo"))}">')
     parts, info = [], []
+    in_tab: dict[int, int] = {}
     for i, s in enumerate(slides):
         s = dict(s)
         s["_i"] = i
         if sections and st.chrome.get("tabs") and s.get("tab") is not None:
             s["_tabs"], s["_tab"] = sections, s["tab"]
+        tab = s.get("tab")
+        if st.chrome.get("auto_kicker") and sections and isinstance(tab, int) and 0 <= tab < len(sections):
+            in_tab[tab] = in_tab.get(tab, 0) + 1
+            if not s.get("kicker") and s.get("layout") not in ("cover", "closing", "agenda"):
+                s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
         ctx = {"slide": i, "meta": meta, "base_dir": base_dir}
         layout = s.get("layout", "auto")
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
         if layout in L.FULL:
             inner = L.FULL_FN[layout](s, st, ctx)
+            if layout == "statement" and s.get("source"):  # figures on a statement still cite their source
+                inner += foot_html(s, st, L.frame(s, st), i, len(slides), meta)
+            if layout != "cover" and L.logo_place(st) != "none":  # the brand mark sits in the corner of every full-bleed page
+                m = st.margin
+                lw = L.logo_box_w(st, L.LOGO_HEAD)
+                inner += f'<div class="fl-logo" style="left:{SLIDE_W - m - lw:.0f}px;top:{m * 0.6:.0f}px">{L.logo_img(st, L.LOGO_HEAD)}</div>'
             record["layout"] = layout
         else:
-            s["blocks"] = [dict(b) for b in s.get("blocks", [])]
+            s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st)
             record["layout"] = layout
             body = []
             for (x, y, w, h, b) in placed:
-                body.append(f'<div class="abs blk" data-type="{b["type"]}" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
+                # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
+                k = next((j for j, o in enumerate(s["blocks"]) if o is b), None)
+                bk = f' data-bk="blocks[{k}] {b["type"]}"' if k is not None else f' data-bk="{b["type"]}"'
+                body.append(f'<div class="abs blk"{bk} data-type="{b["type"]}" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
                             f'{B.render(b, w, h, st, ctx)}</div>')
-                record["blocks"].append({"type": b["type"], "box": [round(x), round(y), round(w), round(h)],
+                record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
-            inner = head_html(s, st, fr, meta) + "".join(body) + foot_html(s, st, fr, i, len(slides), meta)
+            inner = head_html(s, st, fr, meta) + msg_html(s, st, fr, meta) + "".join(body) + foot_html(s, st, fr, i, len(slides), meta)
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
         parts.append(f'<section class="slide pk-{st.pack["name"]}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}">{inner}</section>')

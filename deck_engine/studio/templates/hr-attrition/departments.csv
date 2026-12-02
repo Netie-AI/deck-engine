@@ -1,0 +1,6 @@
+department,headcount,avg_headcount,leavers_12m,voluntary_12m,regretted_12m,open_roles,time_to_fill_days
+Engineering,420,405,71,58,31,24,63
+Sales,260,262,41,30,12,18,48
+Operations,330,327,34,18,5,9,35
+Finance and HR,110,108,9,8,3,4,41
+Product,92,95,9,9,6,6,55

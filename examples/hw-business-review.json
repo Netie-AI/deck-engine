@@ -99,6 +99,11 @@
        {"type": "diagram", "diagram": "funnel", "levels": [
          {"label": "线索", "text": "1,000"}, {"label": "有效商机", "text": "520"}, {"label": "方案验证", "text": "310"},
          {"label": "投标", "text": "126"}, {"label": "签约", "text": "82（8.2%）"}]},
+       {"type": "table", "title": "各阶段转化率", "columns": [{"key": "s", "label": "阶段"},
+         {"key": "a", "label": "进入", "format": "num", "decimals": 0}, {"key": "b", "label": "转出", "format": "num", "decimals": 0},
+         {"key": "r", "label": "转化率", "format": "pct", "decimals": 1}], "rows": [
+         {"s": "线索→有效商机", "a": 1000, "b": 520, "r": 52.0}, {"s": "有效商机→方案验证", "a": 520, "b": 310, "r": 59.6},
+         {"s": "方案验证→投标", "a": 310, "b": 126, "r": 40.6}, {"s": "投标→签约", "a": 126, "b": 82, "r": 65.1}]},
        {"type": "events", "title": "转化瓶颈与对策", "items": [
          {"title": "方案验证→投标", "text": "流失59%，主要是POC资源不足", "value": "-59%", "tone": "bad"},
          {"title": "对策一", "text": "建立区域POC资源池，响应<5天", "value": "Q1", "tone": "accent"},

@@ -6,6 +6,9 @@
     python -m deck_engine catalog
     python -m deck_engine dms     [--space S] [--dms URL]               DMS tables (and columns) a spec can bind
     python -m deck_engine serve   [--host 127.0.0.1] [--port 8790] [--dms URL]
+    python -m deck_engine studio  [--port 8795] [--open]                Deck Studio, the local app (studio/app.py)
+    python -m deck_engine learn   <pptx|pdf|html|folder|png> [--name N]  measure sample slides into learned/<name>/
+    python -m deck_engine compare <ref dir|png> <render dir|png> [--out page.html] [--pairs 47:01,48:02]
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -37,8 +40,8 @@ def _summary(rep):
     for s in rep.get("slides", []):
         for x in s.get("issues", []):
             lines.append(f"  slide {s['i'] + 1} [{x['severity']}] {x['rule']}: {x['msg']}")
-    for x in rep.get("issues", []):
-        lines.append(f"  [{x['severity']}] {x['rule']}: {x['msg']}")
+    for x in rep.get("issues", []) + rep.get("deck_issues", []):
+        lines.append(f"  deck [{x['severity']}] {x['rule']}: {x['msg']}")
     for f in rep.get("pptx_fallbacks", []) or []:
         lines.append(f"  picture fallback: {f}")
     for n in rep.get("docx_notes", []) or []:
@@ -74,11 +77,48 @@ def main(argv=None):
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8790)
+    st = sub.add_parser("studio", help="the local Deck Studio app")
+    st.add_argument("--port", type=int, default=8795)
+    st.add_argument("--open", action="store_true", help="open the browser")
+    ln = sub.add_parser("learn", help="split sample slides into pages and measure them (private, learned/)")
+    ln.add_argument("src", help=".pptx, .pdf, .html bundle, a folder of images or one image")
+    ln.add_argument("--name", help="folder name under learned/ (default: the file name)")
+    ln.add_argument("--out-root", default="learned")
+    cp = sub.add_parser("compare", help="score rendered pages against the original pages")
+    cp.add_argument("ref", help="original: learned/<name>, a folder of images or one image")
+    cp.add_argument("gen", help="generated: a render folder (its slides/), a folder of images or one image")
+    cp.add_argument("--out", help="HTML page to write (default learned/<name>/compare.html)")
+    cp.add_argument("--name", help="folder name under learned/ for compare.json (default: the original's name)")
+    cp.add_argument("--pairs", help="original:generated page keys, e.g. 47:01,48:02 (file stems or 1-based indexes)")
+    cp.add_argument("--out-root", default="learned")
     for x in (r, c, v, d, s):
         x.add_argument("--dms", help="DMS base URL, e.g. http://127.0.0.1:8091 (default DECK_ENGINE_DMS_URL)")
     a = ap.parse_args(argv)
     if getattr(a, "dms", None):
         sources.POLICY["dms_url"] = a.dms
+
+    if a.cmd in ("learn", "compare"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+        from . import learn
+        if a.cmd == "learn":
+            print(learn.summary(learn.learn(a.src, a.name, a.out_root)))
+            return 0
+        res = learn.compare_decks(a.ref, a.gen, name=a.name, out_root=a.out_root,
+                                  pairs=learn.parse_pairs(a.pairs), html_out=a.out)
+        p = res["parts"]
+        print(f"{res['ref']} vs {res['gen']}: {res['pairs']} pairs, mean score {res['score']}"
+              + (f"  (layout {p['layout']} palette {p['palette']} density {p['density']} bands {p['bands']})" if p else ""))
+        for row in res["rows"]:
+            q = row["parts"]
+            print(f"  {row['ref_page']:>6} vs {row['gen_page']:<6} {row['score']:5.1f}  layout {q['layout']:5.1f}"
+                  f"  palette {q['palette']:5.1f}  density {q['density']:5.1f}  bands {q['bands']:5.1f}")
+            for t in row["differences"][:3]:
+                print(f"         - {t}")
+        print(f"wrote {res['json']} and {res['html']}")
+        return 0
 
     if a.cmd == "catalog":
         from . import art, blocks, charts, diagrams, layouts, schema
@@ -104,6 +144,11 @@ def main(argv=None):
         for t in dms["tables"]:
             print(f"  {t['table']:<24} {t.get('row_count', '?'):>7} rows  {', '.join(t.get('columns') or []) or t.get('error', '')}")
         return 0
+    if a.cmd == "studio":
+        from .studio import app as studio
+        print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set ANTHROPIC_API_KEY'})")
+        studio.serve(port=a.port, open_browser=a.open)
+        return 0
     if a.cmd == "serve":
         import os
         if getattr(a, "dms", None):
@@ -117,8 +162,20 @@ def main(argv=None):
     try:
         if a.cmd == "check":
             res = engine.render(spec, formats=("html",), base_dir=base)
-            print(_summary(res["report"]))
-            return 0 if res["report"]["ok"] else 1
+            rep = res["report"]
+            print(_summary(rep))
+            # the same repair lines and ghost deck POST /check returns, so a model can fix from the CLI too
+            from . import skills
+            fixes = skills.repair_notes(rep)
+            if fixes:
+                print("repair:")
+                for x in fixes:
+                    print(f"  {x}")
+            if rep.get("ghost_deck"):
+                print("ghost deck (titles alone must tell the story):")
+                for x in rep["ghost_deck"]:
+                    print(f"  {x}")
+            return 0 if rep["ok"] else 1
         if a.cmd == "variants":
             out = Path(a.out or f"out/{name}-variants")
             base_seed = spec.get("style", {}).get("seed", 1)

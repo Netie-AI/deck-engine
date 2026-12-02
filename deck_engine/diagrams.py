@@ -5,19 +5,28 @@ from __future__ import annotations
 
 import math
 
-from .util import contrast, on_color, esc, rich, mix
+from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
     kind = spec.get("diagram", "process")
     if kind not in KINDS:
         raise ValueError(f"diagram '{kind}' not in {KINDS}")
+    if kind == "arch":                      # layered architecture: its own module, boxes only (no SVG)
+        from . import arch
+        return arch.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
            "matrix": _matrix, "house": _house, "layers": _layers}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
     return out.replace("<svg width=", '<svg data-x="pic" width=')
+
+
+def _ico(name, px, color):
+    """A line icon (icons.py) inline in a diagram label; a listed picture in PPTX."""
+    from . import icons
+    return f'<span class="dg-ico">{icons.svg(name, px, color, 1.8)}</span>' if name else ""
 
 
 def _abs(x, y, w, h, inner, cls="", style="", bg=None):
@@ -93,7 +102,11 @@ def _pyramid(spec, w, h, st):
     levels = spec.get("levels", [])
     n = max(len(levels), 1)
     funnel = spec.get("diagram") == "funnel"
-    shape_w = w * (0.42 if any(l.get("text") for l in levels) else 0.9)
+    if any(l.get("text") for l in levels):   # the shape takes what its notes leave: short notes ("1,000") a wide shape
+        note = max(text_width(plain(str(l.get(k) or "")), st.t["body"] * 1.3) for l in levels for k in ("title", "text"))
+        shape_w = min(w * 0.7, max(w * 0.42, w - note - 60))
+    else:
+        shape_w = w * 0.9
     gap = 6
     lh = (h - gap * (n - 1)) / n
     out = [f'<svg width="{shape_w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0">']
@@ -157,6 +170,8 @@ def _process(spec, w, h, st):
             body = '<ul class="dg-list">' + "".join(f'<li data-x="text">{rich(it)}</li>' for it in s["items"]) + "</ul>"
         elif s.get("text"):
             body = f'<div data-x="text" class="dg-b">{rich(s["text"])}</div>'
+        if s.get("icon"):
+            body = f'<div class="dg-step-ico">{_ico(s["icon"], 34, st.c["accent"])}</div>' + body
         if body:
             out.append(_abs(x0 + 4, head_h + 14, sw - 18, h - head_h - 14, f'<div class="dg-col" data-fit data-grow>{body}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
@@ -167,7 +182,8 @@ def _process(spec, w, h, st):
 def _matrix(spec, w, h, st):
     cells = spec.get("cells", [])[:4]
     xl, yl = spec.get("x_label", ""), spec.get("y_label", "")
-    pad = 34
+    lh = round(st.t["foot"] * 1.4)          # one line of axis label
+    pad = max(34, lh + 14)                  # the axis gutter: left of the cells and under them
     cw, ch = (w - pad) / 2, (h - pad) / 2
     out = []
     for i, c in enumerate(cells):
@@ -178,8 +194,16 @@ def _matrix(spec, w, h, st):
         out.append(_abs(x + 4, y + 4, cw - 8, ch - 8,
                         f'<div class="dg-cell" data-fit>{_txt(c.get("title", ""), c.get("text", ""), st, inv=hot and not st.dark)}</div>',
                         "", f"background:{bg};border-radius:var(--radius);padding:18px 20px" + (";" if not hot else "")))
-    out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:{pad}px;top:{h - 26:.0f}px;width:{w - pad:.0f}px;text-align:center">{esc(xl)} &#8594;</div>')
-    out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:-{h / 2 - 14:.0f}px;top:{h / 2 - 14:.0f}px;width:{h - pad:.0f}px;text-align:center;transform:rotate(-90deg)">{esc(yl)} &#8594;</div>')
+    if xl:
+        out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:{pad}px;top:{h - pad + (pad - lh) / 2:.0f}px;width:{w - pad:.0f}px;'
+                   f'height:{lh}px;line-height:{lh}px;text-align:center;white-space:nowrap">{esc(xl)} &#8594;</div>')
+    if yl:
+        # Turned a quarter left and centred in the gutter beside the cells: a box as long as the cells
+        # are tall, one line thick, rotated about its own centre (PPTX reads the turn as a 270 rotation).
+        ln = h - pad
+        cx, cy = pad / 2, ln / 2
+        out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:{cx - ln / 2:.0f}px;top:{cy - lh / 2:.0f}px;width:{ln:.0f}px;'
+                   f'height:{lh}px;line-height:{lh}px;text-align:center;white-space:nowrap;transform:rotate(-90deg)">{esc(yl)} &#8594;</div>')
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 
@@ -192,10 +216,36 @@ def _house(spec, w, h, st):
     weights = [r.get("weight", 1) for r in rows]
     tot = sum(weights) or 1
     avail = h - gap * (len(rows) - 1)
+
+    def need(r):
+        """Height the row's fullest box needs: padding, the head line(s) and its body text."""
+        items = r.get("items", [])
+        k = max(len(items), 1)
+        iw = (w - label_w - 10 - gap * (k - 1)) / k - 32
+        best = 0
+        for it in items:
+            hh = est_lines(it.get("title", ""), st.t["body"], iw, bold=True) * st.t["body"] * 1.3 + 15 if it.get("title") else 0
+            if it.get("items"):
+                bh = sum(est_lines(t, st.t["small"], iw - 14) * st.t["small"] * 1.4 + 6 for t in it["items"])
+            elif it.get("text"):
+                bh = est_lines(it["text"], st.t["small"], iw) * st.t["small"] * 1.45
+            elif it.get("rows"):
+                bh = len(it["rows"]) * st.t["small"] * 1.6
+            else:
+                bh = 0
+            best = max(best, 24 + hh + bh + (8 if hh and bh else 0))
+        return best
+    # every row first gets what its text needs, then the rest is shared by weight; a row never
+    # gets a fixed share that is too small for its words (the fit pass would shrink them below 14 px)
+    needs = [need(r) for r in rows]
+    spare = avail - sum(needs)
+    if spare >= 0:
+        heights = [n + spare * wt / tot for n, wt in zip(needs, weights)]
+    else:
+        heights = [n * avail / sum(needs) for n in needs]
     y = 0
     out = []
-    for r, wt in zip(rows, weights):
-        rh = avail * wt / tot
+    for r, wt, rh in zip(rows, weights, heights):
         out.append(_abs(0, y, label_w, rh,
                         f'<div data-x="text" class="hs-label">{rich(r.get("label", ""))}</div>'
                         + (f'<div data-x="text" class="hs-sub">{esc(r.get("sub", ""))}</div>' if r.get("sub") else ""),
@@ -206,6 +256,8 @@ def _house(spec, w, h, st):
         for j, it in enumerate(items):
             x = label_w + 10 + j * (iw + gap)
             head = f'<div data-x="text" class="hs-head">{rich(it.get("title", ""))}</div>' if it.get("title") else ""
+            if it.get("icon"):
+                head = f'<div class="hs-headrow">{_ico(it["icon"], 26, st.c["accent"])}{head}</div>'
             body = ""
             if it.get("rows"):
                 body = '<div class="hs-kv">' + "".join(
@@ -232,6 +284,6 @@ def _layers(spec, w, h, st):
         y = i * (lh + gap)
         chips = "".join(f'<span data-x="box" class="chip">{esc(c)}</span>' for c in ly.get("items", []))
         out.append(_abs(0, y, w, lh,
-                        f'<div class="ly-row"><div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
+                        f'<div class="ly-row">{_ico(ly.get("icon"), 28, st.c["accent"])}<div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
                         "ly-box"))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

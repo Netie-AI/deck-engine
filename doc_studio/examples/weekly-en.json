@@ -1,0 +1,26 @@
+{
+  "kind": "doc",
+  "meta": {"lang": "en", "title": "Weekly report: week 6", "subtitle": "Example document: people, projects and figures are fictional",
+           "org": "Example Co delivery team", "date": "28 November 2026", "source": "Example data, not real: task log and meeting notes"},
+  "style": {"pack": "memo"},
+  "body": [
+    {"type": "heading", "level": 1, "text": "This week: work and learning"},
+    {"type": "table", "caption": "Work items this week",
+     "columns": [{"key": "item", "label": "Item", "width": 2.2}, {"key": "status", "label": "Status", "width": 0.8}, {"key": "evidence", "label": "Evidence", "width": 1.6}],
+     "rows": [{"item": "Pilot site survey for the north depot", "status": "Done", "evidence": "Survey report v1 sent on Tuesday"},
+              {"item": "Deployment script review with the platform team", "status": "In progress", "evidence": "14 of 20 steps reviewed"},
+              {"item": "Container basics course", "status": "Done", "evidence": "Quiz passed, 9 of 10"}]},
+    {"type": "heading", "level": 1, "text": "Last week's plan: done or not"},
+    {"type": "bullets", "items": ["Draft the site checklist: done.", "Book the lab for the failover drill: not done; the lab was taken until Friday, now booked for next Tuesday."]},
+    {"type": "heading", "level": 1, "text": "Issues and support needed"},
+    {"type": "callout", "label": "Ask", "text": "Access to the staging cluster is still pending. I need it by Wednesday to finish the script review."},
+    {"type": "heading", "level": 1, "text": "Reflections and improvements"},
+    {"type": "paragraph", "text": "I lost half a day waiting on the lab booking. From now on I book shared resources when the plan is set, not when the work starts."},
+    {"type": "heading", "level": 1, "text": "Next week's plan"},
+    {"type": "table", "caption": "Plan for week 7",
+     "columns": [{"key": "item", "label": "Item", "width": 2.2}, {"key": "due", "label": "Due", "width": 0.8}, {"key": "measure", "label": "Measure", "width": 1.6}],
+     "rows": [{"item": "Finish the deployment script review", "due": "Wednesday", "measure": "20 of 20 steps signed off"},
+              {"item": "Run the failover drill", "due": "Tuesday", "measure": "Drill log with recovery time"},
+              {"item": "Survey report v2 with the depot's comments", "due": "Friday", "measure": "Sent to the project lead"}]}
+  ]
+}

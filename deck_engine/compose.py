@@ -10,8 +10,10 @@ Evidence:
     {"kind": "deck" | "doc", "title", "subtitle", "audience", "org", "date", "lang": "zh" | "en",
      "pack", "seed", "source",
      "sections": [{"id", "title", "body",
-                   "charts": [{"label", "type", "x", "series": [col, ...], "rows": [{...}]}],
+                   "charts": [{"label", "type", "x", "series": [col, ...], "rows": [{...}],
+                               "highlight": [i], "takeaway"}],
                    "rows": [{...}],            # a result table
+                   "kpis": [{"label", "value", "unit", "delta", "spark"}],   # optional KPI strip
                    "source"}],
      "asks": ["owner - action - date", ...],
      "labels": {"column_key": "display label"}}     # optional; keys are otherwise humanised
@@ -34,7 +36,7 @@ MAX_COLUMN_CATS = 12
 MAX_HBAR_CATS = 15
 # A trailing unit word on a SQL column name (revenue_wan, growth_pct) becomes the label's unit.
 UNITS = {"pct": "%", "percent": "%", "wan": "万", "yi": "亿", "usd": "USD", "rmb": "RMB", "cny": "CNY",
-         "myr": "MYR", "eur": "EUR"}
+         "myr": "MYR", "eur": "EUR", "rm": "RM", "sgd": "SGD", "gbp": "GBP", "kg": "kg"}
 WORDS = {
     "en": {"agenda": "Contents", "summary": "What the data says", "findings": "Key findings", "closing": "Decisions and next steps",
            "source": "Source", "top": "top {n} of {m} rows"},
@@ -198,6 +200,9 @@ def chart_block(ch: dict, notes: list[str], labels: dict | None = None) -> dict 
         block["values"] = vals[0]
         if kind in ("column", "hbar") and len(rows) > 1:
             block["highlight"] = [max(range(len(vals[0])), key=lambda i: vals[0][i] or 0)]
+            given = ch.get("highlight")
+            if isinstance(given, list) and given and all(isinstance(i, int) and 0 <= i < len(rows) for i in given):
+                block["highlight"] = given
     else:
         block["series"] = [{"name": label(s, labels), "values": v} for s, v in zip(series, vals)]
         if kind == "combo":
@@ -206,6 +211,8 @@ def chart_block(ch: dict, notes: list[str], labels: dict | None = None) -> dict 
         block["totals"] = [0, len(cats) - 1]
     if ch.get("unit"):
         block["unit"] = str(ch["unit"])
+    if ch.get("takeaway"):
+        block["takeaway"] = str(ch["takeaway"])
     return block
 
 
@@ -268,8 +275,15 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
         t = table_block(rows, "", words, notes, labels)
         if t:
             blocks.append(t)
+    tiles = [k for k in sec.get("kpis") or [] if isinstance(k, dict) and k.get("label") and k.get("value") not in (None, "")]
+    if tiles and not kpis:   # the caller's KPI strip: figures it computed from the same rows
+        blocks.insert(0, {"type": "kpis", "items": tiles[:5]})
     said = _sentences(body)
     charts_n = sum(1 for b in blocks if b["type"] == "chart")
+    message = ""
+    if said and blocks:
+        # the first sentence is the key message under the title; the rest support the exhibit
+        message, said = said[0], said[1:]
     if said:
         if charts_n == 1 and len(blocks) == 1 and len(said) >= 2:
             blocks.append({"type": "bullets", "style": "numbered", "items": [{"text": s} for s in said]})
@@ -280,6 +294,8 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
     if not blocks:
         blocks.append({"type": "text", "text": [title]})
     slide: dict[str, Any] = {"layout": "auto", "kicker": f"{n:02d}", "title": title, "blocks": blocks}
+    if message:
+        slide["message"] = message
     if any(b["type"] in ("chart", "kpis", "table") for b in blocks):
         slide["source"] = str(sec.get("source") or ev.get("source") or "")
     return slide
@@ -305,7 +321,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
     if kind == "doc":
         return _doc(ev, sections, meta, words, notes), notes
     pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
-    style: dict[str, Any] = {"pack": pack, "density": "standard"}
+    style: dict[str, Any] = {"pack": pack, "density": "dense" if pack == "huawei-red" else "standard"}
     if ev.get("seed") is not None:
         style["seed"] = ev["seed"]
     slides: list[dict] = [{"layout": "cover", "kicker": meta["org"] or str(ev.get("audience") or ""),
@@ -323,7 +339,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         if asks:
             rest = rest[:-1]
             notes.append(f"section '{tail.get('title', '')}' is text only: used as the closing items")
-    if head is not None or len(sections) >= 2:
+    if head is not None or len(rest) >= 2:      # one finding on a page of its own is filler
         found = [{"title": str(s.get("title") or ""), "text": (_sentences(str(s.get("body") or ""), 1) or [""])[0]}
                  for s in rest[:4]]
         blocks: list[dict] = []
@@ -335,11 +351,14 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         if found:
             blocks.insert(1 if head is not None else 0,
                           {"type": "bullets", "style": "numbered", "title": words["findings"], "items": found})
+        tiles = [s["kpis"][0] for s in rest[:4] if isinstance(s.get("kpis"), list) and s["kpis"] and isinstance(s["kpis"][0], dict)]
+        if head is None and len(tiles) >= 2:   # the headline figure of each section, as one strip
+            blocks.insert(0, {"type": "kpis", "items": tiles})
         summary: dict[str, Any] = {"layout": "auto", "kicker": words["summary"],
                                    "title": str(head.get("title") or "") if head is not None else words["findings"],
                                    "blocks": blocks}
-        if head is not None:
-            summary["source"] = str(head.get("source") or ev.get("source") or "")
+        if head is not None or any(b.get("type") == "kpis" for b in blocks):
+            summary["source"] = str((head or {}).get("source") or ev.get("source") or "")
         slides.append(summary)
     if len(rest) >= 5:
         slides.append({"layout": "agenda", "title": words["agenda"],
@@ -347,7 +366,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
     for n, sec in enumerate(rest, 1):
         slides.append(_section_slide(sec, ev, words, notes, n))
     slides.append({"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
-                   "items": asks[:5]})
+                   "items": [{"title": a} for a in asks[:5]]})
     return {"kind": "deck", "meta": meta, "style": style, "slides": slides}, notes
 
 

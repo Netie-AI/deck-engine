@@ -12,8 +12,22 @@ from playwright.sync_api import sync_playwright
 
 from .util import IMAGE_POLICY
 
+# Plain names for the boxes that overflow or shrink, with the spec path of their block.
+WHERE_JS = r"""
+  const NAMES = {'p-body': 'panel body', 'cd-in': 'card', 'cd': 'card', 'kpi': 'KPI tile', 'st-text': 'statement text',
+                 'tx': 'text', 'bl': 'list', 'callout': 'callout', 'ic-body': 'icon card', 'tl-body': 'timeline', 'blk': 'block'};
+  const where = el => {
+    const cls = (el.className.toString().split(' ')[0] || el.tagName.toLowerCase());
+    const b = el.closest('[data-bk]');
+    const s = el.closest('.slide');
+    const part = NAMES[cls] || cls;
+    return (b ? b.dataset.bk + ' ' : (s && el.closest('.cv, .cl') ? 'cover/closing ' : '')) + part;
+  };
+"""
+
 FIT_JS = r"""
 () => {
+""" + WHERE_JS + r"""
   const out = [];
   const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
   const targets = Array.from(document.querySelectorAll('[data-fit], .p-body'));
@@ -22,13 +36,15 @@ FIT_JS = r"""
     if (!over(el)) continue;
     while (over(el) && k > 0.76) { k = +(k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
     const slide = el.closest('.slide');
-    out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40)});
+    out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40), where: where(el)});
   }
   for (const el of document.querySelectorAll('[data-grow]')) {
     if (over(el) || el.style.getPropertyValue('--fit')) continue;
     let k = 1.0;
-    while (k < 1.3) {
-      const nk = +(k + 0.04).toFixed(2);
+    const top = parseFloat(el.dataset.grow) || 1.3;   // data-grow="1.45": cards may grow further than lists
+    while (k < top) {
+      const nk = Math.min(top, +(k + 0.04).toFixed(2));
+      if (nk <= k) break;
       el.style.setProperty('--fit', nk);
       if (over(el)) { el.style.setProperty('--fit', k); break; }
       k = nk;
@@ -40,6 +56,7 @@ FIT_JS = r"""
 
 MEASURE_JS = r"""
 () => {
+""" + WHERE_JS + r"""
   const res = [];
   const parse = c => { const m = c.match(/[\d.]+/g); if (!m) return null; return {r:+m[0], g:+m[1], b:+m[2], a: m.length > 3 ? +m[3] : 1}; };
   const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
@@ -67,7 +84,31 @@ MEASURE_JS = r"""
     // overflow inside clipped containers
     for (const el of slide.querySelectorAll('.p-body, [data-fit], .blk, .kpi, .ic-body, .tl-body')) {
       const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
-      if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${el.className.toString().split(' ')[0] || el.tagName} overflows by ${Math.max(dx, dy)}px`});
+      if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} overflows by ${Math.max(dx, dy)}px`});
+    }
+    // half-empty cards: a table or text that uses little of the card it sits in
+    for (const el of slide.querySelectorAll('.blk table.tbl, .blk .tx, .cd-in, .blk ul.bl:not(.bl-spread), .tl')) {
+      const body = el.classList.contains('cd-in') ? el : (el.closest('.p-body') || el.parentElement);
+      const br = body.getBoundingClientRect();
+      let bottom = el.getBoundingClientRect().bottom;
+      if (el.classList.contains('tx')) { const ps = el.querySelectorAll('p'); if (!ps.length) continue; bottom = ps[ps.length - 1].getBoundingClientRect().bottom; }
+      if (el.classList.contains('cd-in') || el.tagName === 'UL') {
+        // content bottom: the last text that is not pinned to the card foot
+        let last = null;
+        for (const t of el.querySelectorAll('.cd-head, .cd-fig, .cd-chart, .cd-text, .cd-pt, .bl-item')) last = t;
+        if (!last) continue;
+        bottom = last.getBoundingClientRect().bottom;
+      }
+      if (el.classList.contains('tl')) {   // a timeline: its lowest title or text
+        let b = 0; for (const t of el.querySelectorAll('.tl-title, .tl-text')) b = Math.max(b, t.getBoundingClientRect().bottom);
+        if (!b) continue;
+        bottom = b;
+      }
+      const fill = (bottom - br.top) / Math.max(br.height, 1);
+      if (br.height > 260 && fill < 0.5) {
+        const what = el.classList.contains('tl') ? 'timeline' : el.tagName === 'TABLE' ? 'table' : el.classList.contains('cd-in') ? 'card' : el.tagName === 'UL' ? 'list' : 'text';
+        issues.push({rule: 'sparse', severity: 'warn', msg: `a ${what} fills ${Math.round(fill * 100)}% of its card`});
+      }
     }
     // text out of slide, min font, contrast
     let minFont = 999, minProse = 999;
@@ -109,10 +150,13 @@ MEASURE_JS = r"""
       for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { range.selectNodeContents(n); for (const r of range.getClientRects()) mark(r); }
       for (const n of el.querySelectorAll('span,b,em')) for (const r of n.getClientRects()) if (n.textContent.trim()) mark(r);
     }
-    for (const el of slide.querySelectorAll('.chart, .diagram')) mark(el.getBoundingClientRect());
+    // a chart fills its plot; a diagram counts by what it draws (its steps, shapes and words), so a tall
+    // panel holding a short process row reads as the empty space it is
+    for (const el of slide.querySelectorAll('.chart, table')) mark(el.getBoundingClientRect());   // a table fills its ruled rows
     for (const el of slide.querySelectorAll('img, svg rect, svg path, svg polygon, svg polyline, svg circle, svg line, svg text, [data-x="box"]')) {
       const cs = getComputedStyle(el);
       if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
+      if (el.matches('.panel') && el.getBoundingClientRect().height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
       mark(el.getBoundingClientRect());
     }
     // content area = below head, above footer, inside margins
@@ -176,6 +220,19 @@ EXTRACT_JS = r"""
     walk(el);
     return paras.filter(p => p.length).map(p => { p[0].t = p[0].t.replace(/^\s+/, ''); p[p.length - 1].t = p[p.length - 1].t.replace(/\s+$/, ''); return p; });
   }
+  // Lines Chrome actually drew: line boxes from the text's client rects, grouped by vertical centre
+  // (a big figure and its small unit share a line). PPTX turns wrapping off where every paragraph
+  // was one line, so PowerPoint's slightly wider CJK metrics cannot add a line and overlap the next.
+  function lineCount(el) {
+    const rg = document.createRange();
+    rg.selectNodeContents(el);
+    const rs = [...rg.getClientRects()].filter(q => q.width >= 1 && q.height >= 1).map(q => [q.top + q.height / 2, q.height]).sort((a, b) => a[0] - b[0]);
+    let n = 0, c = null, hh = 0;
+    for (const [m, h] of rs) {
+      if (c === null || m - c > Math.min(hh, h) * 0.5) { n++; c = m; hh = h; }
+    }
+    return n;
+  }
   function textItem(el, kind) {
     const cs = getComputedStyle(el);
     const r = rel(el.getBoundingClientRect());
@@ -188,13 +245,51 @@ EXTRACT_JS = r"""
     if (disp.includes('flex') && ((cs.flexDirection !== 'column' && cs.justifyContent === 'center') || (cs.flexDirection === 'column' && cs.alignItems === 'center'))) align = 'center';
     return {kind, ...r, paras: runsOf(el), align, anchor, line_px: lh,
       pad: [parseFloat(cs.paddingLeft), parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom)],
-      nowrap: cs.whiteSpace === 'nowrap', bullet: el.tagName === 'LI' && !!el.closest('.dg-list, .cl-list'),
+      nowrap: cs.whiteSpace === 'nowrap', lines: lineCount(el), bullet: el.tagName === 'LI' && !!el.closest('.dg-list, .cl-list'),
       rotate: cs.transform && cs.transform !== 'none' ? cs.transform : null};
+  }
+  // A plain linear gradient (colour stops only) exports as a native gradient fill with per-stop
+  // alpha: the fades real decks use (accent to transparent, grey floor shadow, header band fade).
+  function parseGrad(v) {
+    if (!v || !v.startsWith('linear-gradient(') || v.includes('url(') || (v.match(/gradient\(/g) || []).length > 1) return null;
+    const body = v.slice(16, -1), parts = [];
+    let depth = 0, cur = '';
+    for (const ch of body) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    parts.push(cur.trim());
+    let angle = 180;
+    if (/deg$/.test(parts[0])) angle = parseFloat(parts.shift());
+    else if (parts[0].startsWith('to ')) { const m = {'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270}; angle = m[parts.shift()]; if (angle === undefined) return null; }
+    const stops = parts.map(p => { const m = p.match(/^(rgba?\([^)]*\))\s*([\d.]+%)?$/); return m ? {c: m[1], p: m[2] ? parseFloat(m[2]) : null} : null; });
+    if (stops.length < 2 || stops.some(x => !x)) return null;
+    stops.forEach((x, i) => { if (x.p === null) x.p = i / (stops.length - 1) * 100; });
+    return {angle, stops};
+  }
+  // First outer box-shadow (computed form: "rgba(0, 0, 0, 0.2) 0px 6px 12px 0px"): exports as a
+  // native outer shadow, the halo and drop-shadow cards of real decks.
+  function parseShadow(v) {
+    if (!v || v === 'none') return null;
+    let depth = 0, cur = '', first = null;
+    for (const ch of v + ',') {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { if (!/inset/.test(cur)) { first = cur.trim(); break; } cur = ''; } else cur += ch;
+    }
+    if (!first) return null;
+    const c = (first.match(/rgba?\([^)]*\)/) || [null])[0];
+    const n = first.replace(/rgba?\([^)]*\)/, '').trim().split(/\s+/).map(parseFloat);
+    if (!c || n.length < 3 || n.some(isNaN)) return null;
+    return {c, x: n[0], y: n[1], blur: n[2], spread: n[3] || 0};
   }
   function boxStyle(el) {
     const cs = getComputedStyle(el);
-    const sides = ['Top','Right','Bottom','Left'].map(s => ({w: parseFloat(cs['border' + s + 'Width']) || 0, c: cs['border' + s + 'Color']}));
-    return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none', radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity};
+    const sides = ['Top','Right','Bottom','Left'].map(s => ({w: parseFloat(cs['border' + s + 'Width']) || 0, c: cs['border' + s + 'Color'], s: cs['border' + s + 'Style']}));
+    const grad = cs.backgroundImage !== 'none' ? parseGrad(cs.backgroundImage) : null;
+    return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none' && !grad, grad, radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity,
+            shadow: parseShadow(cs.boxShadow)};
   }
   const walker = (root) => {
     for (const el of root.children) {
@@ -202,7 +297,7 @@ EXTRACT_JS = r"""
       const x = el.dataset ? el.dataset.x : null;
       const r = el.getBoundingClientRect();
       if (x === 'chart') { items.push({kind: 'chart', ...rel(r), spec: JSON.parse(el.dataset.chart)}); continue; }
-      if (x === 'pic') { items.push({kind: 'pic', ...rel(r), sel: null, idx: items.length, why: el.classList.contains('cv-scrim') ? 'gradient scrim' : 'diagram geometry'}); el.setAttribute('data-pic-id', items.length - 1); continue; }
+      if (x === 'pic') { items.push({kind: 'pic', ...rel(r), sel: null, idx: items.length, why: el.classList.contains('cv-scrim') ? 'gradient scrim' : el.classList.contains('ico') ? 'line icon' : 'diagram geometry'}); el.setAttribute('data-pic-id', items.length - 1); continue; }
       if (x === 'image') {
         items.push({kind: 'image', ...rel(r), src_kind: el.dataset.kind, path: el.dataset.path, gray: el.dataset.gray === '1',
           nw: el.naturalWidth, nh: el.naturalHeight, pos: getComputedStyle(el).objectPosition, opacity: +getComputedStyle(el).opacity});
@@ -224,7 +319,10 @@ EXTRACT_JS = r"""
               align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
               bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],
               bl: [parseFloat(cs.borderLeftWidth) || 0, cs.borderLeftColor], br: [parseFloat(cs.borderRightWidth) || 0, cs.borderRightColor],
-              font: first.fontFamily, padl: parseFloat(cs.paddingLeft), padr: parseFloat(cs.paddingRight)});
+              font: first.fontFamily, padr: parseFloat(cs.paddingRight),
+              tw: td.tagName !== 'TH' && parts.length ? Math.max(...parts.map(q => q.getBoundingClientRect().right)) - Math.min(...parts.map(q => q.getBoundingClientRect().left)) : 0,
+              // a bar drawn before the number: the native cell text starts where Chrome put it, after the bar
+              padl: (td.tagName !== 'TH' && parts[0] && td.querySelector('[data-x]')) ? Math.max(parseFloat(cs.paddingLeft), parts[0].getBoundingClientRect().left - td.getBoundingClientRect().left) : parseFloat(cs.paddingLeft)});
           }
           rows.push({h: tr.getBoundingClientRect().height, cells});
         }
@@ -253,7 +351,7 @@ EXTRACT_JS = r"""
       const cell = el.tagName === 'TD' || el.tagName === 'TH';
       if (!cell && el.classList && (DECO.some(c => el.classList.contains(c)) || (el.getAttribute('style') || '').includes('background'))) {
         const bs = boxStyle(el);
-        const hasBg = !bs.bgimg && bs.bg && bs.bg !== 'rgba(0, 0, 0, 0)';
+        const hasBg = !bs.bgimg && ((bs.bg && bs.bg !== 'rgba(0, 0, 0, 0)') || !!bs.grad);
         const hasBorder = bs.borders.some(b => b.w > 0);
         if (bs.bgimg) { items.push({kind: 'pic', ...rel(r), why: 'gradient background'}); el.setAttribute('data-pic-id', items.length - 1); el.setAttribute('data-pic-bg', '1'); }
         else if (hasBg || hasBorder) items.push({kind: 'box', ...rel(r), style: bs});
@@ -318,6 +416,11 @@ def extract(page, i):
 
 def slide_png(page, i) -> bytes:
     return page.locator(f"#s{i}").screenshot(type="png")
+
+
+def slide_jpeg(page, i, quality=78) -> bytes:
+    """Preview shot: JPEG straight from the browser, no re-encode. A slide is about 80 KB."""
+    return page.locator(f"#s{i}").screenshot(type="jpeg", quality=quality)
 
 
 def element_png(page, i, pic_id) -> bytes:

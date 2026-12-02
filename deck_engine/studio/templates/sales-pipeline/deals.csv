@@ -1,0 +1,23 @@
+deal,account,region,stage,owner,amount,probability_pct,close_month,age_days
+D-101,Harbrook Foods,North,Qualify,A. Rahman,180,10,2026-12,34
+D-102,Lumerra Clinics,East,Qualify,J. Tan,240,10,2026-12,128
+D-103,Kestrova Air,West,Qualify,M. Lee,150,10,2026-12,21
+D-104,Orchidane Retail,South,Qualify,S. Kaur,120,10,2026-12,96
+D-105,Bluvessa Labs,North,Discover,A. Rahman,310,25,2026-12,57
+D-106,Nortavel Rail,East,Discover,J. Tan,420,25,2026-12,141
+D-107,Pinewick Supply,West,Discover,M. Lee,260,25,2026-11,44
+D-108,Saffrel Hotels,South,Discover,S. Kaur,190,25,2026-12,73
+D-109,Tidmoor Ports,West,Discover,R. Ong,380,25,2026-12,38
+D-110,Granvely Savings,North,Propose,A. Rahman,520,50,2026-12,88
+D-111,Velaro Telecom,West,Propose,R. Ong,450,50,2026-11,61
+D-112,Atlorin Mining,East,Propose,J. Tan,290,50,2026-12,112
+D-113,Coralwen Mutual,South,Propose,S. Kaur,330,50,2026-11,49
+D-114,Summora Health,West,Propose,M. Lee,210,50,2026-12,27
+D-115,Rivelka Foods,North,Negotiate,A. Rahman,360,75,2026-11,95
+D-116,Junora Energy,West,Negotiate,R. Ong,610,75,2026-12,70
+D-117,Merivane Freight,South,Negotiate,S. Kaur,280,75,2026-11,52
+D-118,Coppervale Works,East,Negotiate,J. Tan,170,75,2026-12,133
+D-119,Larkholt Learning,West,Commit,M. Lee,340,90,2026-11,41
+D-120,Falcrest Haulage,North,Commit,A. Rahman,230,90,2026-11,66
+D-121,Oakmerra Retail,South,Commit,S. Kaur,410,90,2026-12,58
+D-122,Nimbrel Software,West,Commit,R. Ong,270,90,2026-11,33

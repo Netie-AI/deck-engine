@@ -7,6 +7,10 @@
     GET  /skills?kind=deck|doc                                                    -> the director skill pack for the model that writes specs
     GET  /sources?space_id=                                                       -> data adapters and the DMS tables a spec can bind
     GET  /catalog                                                                 -> packs, layouts, blocks, charts, diagrams, art
+    POST /preview  {spec, shots?, width?, theme?, seed?}                          -> governance report + JPEG of the slides asked for
+    POST /brand/extract {pptx (base64)}                                           -> brand (colours, fonts, logo candidates) read from a .pptx/.potx
+    GET  /studio                                                                  -> Deck Studio, the editor UI (static, talks to this API only)
+    GET  /studio/samples, /studio/samples/{name}                                  -> example specs the editor can open
     GET  /health
 
 Data binding (sources.py): a spec's `data` names datasets (inline rows, or a DMS warehouse table under a
@@ -20,8 +24,10 @@ and the headless browser cannot reach the network. The engine holds no keys and 
 """
 from __future__ import annotations
 
+import base64
 import copy
 import io
+import json
 import os
 import re
 import threading
@@ -30,13 +36,16 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from . import art, blocks, charts, compose, diagrams, engine, layouts, schema, skills, sources
 from .style import list_packs
 from .util import IMAGE_POLICY, plain
 
+STUDIO = Path(__file__).resolve().parent / "studio"
+SAMPLES = {p.stem: p for p in [Path(__file__).resolve().parent / "exemplars.json",
+                               *sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.json"))]}
 ASSETS = os.environ.get("DECK_ENGINE_ASSETS") or str(Path(__file__).resolve().parent.parent / "assets")
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("DECK_ENGINE_WORKERS", "2")))
 MIME = {"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -53,6 +62,18 @@ class RenderReq(BaseModel):
     strict: bool = Field(False, description="refuse (422) when governance finds a failure")
     best_of: int = Field(0, ge=0, le=6, description="decks: try K compositions per slide, keep the best")
     bind_data: bool = Field(False, description="resolve spec.data (inline rows, DMS tables) and bind it")
+
+
+class BrandReq(BaseModel):
+    pptx: str = Field(..., description="the template file, base64", max_length=82_000_000)
+
+
+class PreviewReq(BaseModel):
+    spec: dict
+    shots: list[int] | None = Field(None, description="slide indexes to shoot; omit for every slide", max_length=80)
+    width: int = Field(960, ge=240, le=1920, description="shot width in px")
+    theme: str | None = None
+    seed: int | str | None = None
 
 
 class CheckReq(BaseModel):
@@ -130,7 +151,7 @@ def _run(fn, *a, **kw):
 def create_app() -> FastAPI:
     IMAGE_POLICY.update(confine=True, remote=False)
     sources.POLICY["server"] = True
-    app = FastAPI(title="deck-engine", version="0.3.0",
+    app = FastAPI(title="deck-engine", version="0.6.0",
                   description="Spec JSON in, governed PPTX/DOCX/PDF out. Native text, charts and tables.")
 
     @app.get("/health")
@@ -178,6 +199,49 @@ def create_app() -> FastAPI:
         rep["repair"] = skills.repair_notes(rep)
         rep["skill_version"] = skills.pack(spec.get("kind", "deck"))["version"]
         return rep
+
+    @app.post("/preview")
+    def post_preview(req: PreviewReq):
+        spec = _prep(req.spec, req.theme, req.seed)
+        r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
+        rep = r["report"]
+        rep["repair"] = skills.repair_notes(rep)
+        return {"report": rep, "width": r["width"],
+                "images": {str(i): "data:image/jpeg;base64," + base64.b64encode(b).decode() for i, b in r["images"].items()}}
+
+    @app.post("/brand/extract")
+    def brand_extract(req: BrandReq):
+        from . import brand as BRAND
+        try:
+            data = base64.b64decode(req.pptx.split(",", 1)[-1], validate=False)
+            with SLOTS:
+                return BRAND.extract(data)
+        except ValueError as e:
+            raise HTTPException(422, {"error": "template", "errors": [str(e)]})
+
+    @app.get("/")
+    def root():
+        return RedirectResponse("/studio")
+
+    @app.get("/studio")
+    def studio():
+        return FileResponse(STUDIO / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/studio/samples")
+    def samples():
+        out = []
+        for name, p in SAMPLES.items():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            kind = "evidence" if d.get("sections") and not d.get("slides") and not d.get("body") else d.get("kind", "deck")
+            out.append({"name": name, "kind": kind, "title": plain((d.get("meta") or {}).get("title", name)),
+                        "slides": len(d.get("slides") or []), "pack": (d.get("style") or {}).get("pack")})
+        return out
+
+    @app.get("/studio/samples/{name}")
+    def sample(name: str):
+        if name not in SAMPLES:  # a fixed list: the name never becomes a path
+            raise HTTPException(404, {"error": "sample", "errors": [f"no sample '{name}'"]})
+        return json.loads(SAMPLES[name].read_text(encoding="utf-8"))
 
     @app.post("/best-of")
     def best(req: BestReq):

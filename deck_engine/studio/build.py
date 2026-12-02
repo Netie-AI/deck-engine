@@ -1,0 +1,820 @@
+"""Brief + data -> outline -> spec -> bound, checked, repaired, rendered deck.
+
+Two model calls make a deck: the outline (storyline the user can edit) and the spec. Every chart,
+table and KPI should bind to a dataset, so its numbers are rows by construction; the figure guard
+(trace.py) checks every number the model typed itself. Problems go back to the model in one repair
+call (DECK_STUDIO_REPAIRS rounds, default 2). Without a model key the outline and the deck come from
+compose.py: the data laid out with no model, nothing invented.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+
+from .. import compose, engine, schema, skills, sources
+from . import data as D
+from . import content, defence, formats, insight, model, ontology, privacy, trace
+from ..layouts import ARCHETYPES, CONTENT
+
+REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
+CJK = re.compile(r"[㐀-鿿]")
+STUDIO_KEYS = sources.KEYS | {"upload"}
+
+
+class BuildError(Exception):
+    """A deck could not be made. The message is safe to show."""
+
+
+def lang_of(text: str) -> str:
+    t = str(text or "")
+    return "zh" if t and len(CJK.findall(t)) > len(t) * 0.15 else "en"
+
+
+def system_prompt() -> str:
+    return skills.prompt("deck")
+
+
+BINDING = """## Binding to the data (do this: it keeps every number exact)
+Every dataset above is available by its name. Bind blocks instead of typing numbers:
+- chart: {"type": "chart", "chart": "column", "data": "<dataset>", "x": "<label column>", "y": ["<numeric column>", ...], "names": {"<column>": "<legend label>"}}
+  scatter / bubble: {"type": "chart", "chart": "scatter", "data": "<dataset>", "label": "<column>", "x": "<column>", "y": "<column>", "size": "<column, bubble only>"}
+  Keep chart options (title, unit, highlight, takeaway, labels, legend, decimals) on the block as usual.
+- table: {"type": "table", "data": "<dataset>", "columns": [{"key": "<column>", "label": "...", "format": "num", "decimals": 0}], "total": {...}}
+  All rows of the dataset are shown, so bind a table to a derived dataset with sort and top (at most 10 rows).
+- kpis: {"type": "kpis", "data": "<dataset>", "row": 0, "items": [{"label": "...", "field": "<column>", "unit": "%", "format": ",.1f"}]}
+- text anywhere (titles, messages, takeaways, bullets, callouts): "{{<dataset>.<column>}}" is row 0, "{{<dataset>[2].<column>}}" row 2,
+  "{{<dataset>.#}}" the row count, "{{<dataset>.<column>:,.1f}}" with a Python format spec.
+Derived datasets go in the spec's top-level "data" object, computed by the engine from the full rows:
+  "data": {"<new name>": {"from": "upload", "upload": "<dataset>", "derive": {"<out>": "op:a:b"}, "filter": {"<column>": "value" | ["a", "b"] | {"gt": 0}},
+           "group_by": "<column>" | ["<a>", "<b>"], "agg": {"<out>": "sum:<column>" | "avg:<column>" | "min:<column>" | "max:<column>" | "count"},
+           "derive_after": {"<out>": "op:a:b"}, "select": ["..."], "sort": "-<column>", "top": 8}}
+  op is add | sub | mul | div | pct (a / b * 100); a and b are columns or numbers. agg without group_by gives one total row.
+  Steps run in that order. Names are letters, digits and _ (start with a letter).
+Figures you type yourself (prefer {{...}} references) must be a cell, or a column total, mean, minimum or maximum,
+a group total, a difference, ratio, percentage change or share of cells, written at the precision the data has
+or plainly rounded (12.43 -> 12.4, 1,234,567 -> 1.23m). Never a number that is not in the data or the brief:
+the studio checks every figure and returns the ones it cannot trace."""
+
+OUTLINE = """Plan the storyline only, not the slides' design. Reply with one JSON object and nothing else:
+{"title": "<deck title: the answer in a few words>", "answer": "<the one-sentence answer to the brief, with its key figure>",
+ "slides": [{"kicker": "<section label>", "layout": "<cover | dashboard | auto | statement | chart_drivers | table | panels | closing | ...>",
+             "title": "<the claim this slide proves, with its figure>", "message": "<so-what in one sentence>",
+             "evidence": "<what proves it: dataset, columns, chart or table kind, derived totals>"}]}
+Rules: answer first (slide 2 is the summary), one claim per slide, every figure from the data, end on the decision or ask
+(closing with owner and date per action when the brief allows). Titles alone must tell the story."""
+
+
+def _opts_text(o: dict, sets: list[dict]) -> str:
+    lang = o.get("lang") or lang_of(o.get("brief", ""))
+    n = o.get("slides") or ""
+    guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "",
+                                    _reference_text(o.get("reference")), o.get("learned") or "",
+                                    _privacy_text(sets, o.get("files_private"))) if x)
+    return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
+            f"Audience: {o.get('audience') or 'management'}. Language: {'Chinese (zh)' if lang == 'zh' else 'English (en)'}. "
+            f"Pack: {o.get('pack') or 'huawei-red'}. Density: {o.get('density') or 'dense'}. "
+            + (f"Slides: about {n}, cover and closing included. " if n else "")
+            + (f"Deck title suggested: \"{o['title']}\". " if o.get("title") else "")
+            + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else "")
+            + (f"\n\n{guide}" if guide else "")
+            + f"\n\n## Data\n{D.for_prompt(sets) if sets else '(no tables uploaded: use only figures the brief and the files give)'}"
+            + (f"\n\n{FILES_RULE}\n\n{o['files_text']}" if o.get("files_text") else ""))
+
+
+FILES_RULE = """## The user's files (documents, notes, pictures read by OCR)
+Use them as evidence: facts, dates, results, lessons, quotes. A figure written in a file may be repeated exactly as
+written; name the file in that slide's `source` line (e.g. "Source: weekly report, week 3"). Counts and rates you
+can bind from a table must still be bound. Never invent a figure no table or file holds."""
+
+
+def _reference_text(ref: dict | None) -> str:
+    if not ref:
+        return ""
+    out = ["## Reference slides to mirror (structure and density, never logos or company names)"]
+    if ref.get("summary"):
+        out.append(ref["summary"])
+    if ref.get("slide_types"):
+        out.append("Slide types in order: " + ", ".join(ref["slide_types"]) + ". Follow this order where the story allows.")
+    out += [f"- {p}" for p in ref.get("patterns") or []]
+    return "\n".join(out)
+
+
+def _privacy_text(sets: list[dict], extra: list[dict] | None = None) -> str:
+    kinds = sorted({p["kind"] for ds in sets for p in ds.get("private") or []} | {p["kind"] for p in extra or []})
+    if not kinds:
+        return ""
+    return (f"## Personal data\nThe uploads hold {', '.join(kinds)}. Never print identifiers (shown masked in the data) on a slide; "
+            "the checker fails any slide that does. Refer to people by role unless the brief names them.")
+
+
+def role(o: dict, name: str = "write") -> dict:
+    r = (o.get("roles") or {}).get(name) or {}
+    return {"model": r.get("model"), "effort": r.get("effort")}
+
+
+def _outline_text(outline: dict | None) -> str:
+    if not outline or not outline.get("slides"):
+        return ""
+    rows = [f"{i + 1}. [{s.get('layout', 'auto')}] {s.get('kicker', '')} | {s.get('title', '')}"
+            + (f" | message: {s['message']}" if s.get("message") else "")
+            + (f" | evidence: {s['evidence']}" if s.get("evidence") else "")
+            for i, s in enumerate(outline["slides"])]
+    return ("## Storyline (approved by the user: keep these claims and this order; improve wording only where a figure is wrong)\n"
+            f"Deck title: {outline.get('title', '')}\nAnswer: {outline.get('answer', '')}\n" + "\n".join(rows))
+
+
+# ---------------------------------------------------------------- outline
+
+def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
+    """(outline, usage). Without a model key the outline is one slide per dataset."""
+    if not model.available():
+        return _compose_outline(opts, sets), {"model": None}
+    text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
+                            model=role(opts)["model"], effort=os.environ.get("DECK_STUDIO_OUTLINE_EFFORT", "medium"),
+                            progress=progress)
+    out = model.json_from(text)
+    slides = [s for s in out.get("slides") or [] if isinstance(s, dict) and s.get("title")]
+    if not slides:
+        raise model.ModelError("the model returned an outline with no slides")
+    keep = ("kicker", "layout", "title", "message", "evidence")
+    return {"title": str(out.get("title") or ""), "answer": str(out.get("answer") or ""),
+            "slides": [{k: str(s.get(k) or "") for k in keep} for s in slides[:40]]}, usage
+
+
+def _compose_outline(opts: dict, sets: list[dict]) -> dict:
+    """No model: one claim per table, read off the data (insight.py), so the storyline is findings, not file names."""
+    lang = opts.get("lang") or lang_of(opts.get("brief", ""))
+    title = brief_title(opts.get("brief")) or ("数据汇报" if lang == "zh" else "What the data says")
+    slides = [{"kicker": "", "layout": "cover", "title": title, "message": "", "evidence": ""}]
+    for ds in sets:
+        ins = insight.read(ds, lang)
+        slides.append({"kicker": "", "layout": "auto", "title": ins["title"] or _label(ds), "message": ins["message"],
+                       "evidence": ds["name"]})
+    slides.append({"kicker": "", "layout": "closing", "title": "需要决策的事项与下一步" if lang == "zh" else "Decisions and next steps",
+                   "message": "", "evidence": ""})
+    return {"title": title, "answer": "", "slides": slides}
+
+
+def _label(ds: dict) -> str:
+    return re.sub(r"\.(csv|tsv|txt|json|xlsx|xlsm)$", "", ds["label"], flags=re.I)
+
+
+def _first_line(s) -> str:
+    return next((ln.strip() for ln in str(s or "").splitlines() if ln.strip()), "")[:120]
+
+
+def brief_title(s) -> str:
+    """A deck title from the brief with no model: the part before a colon or the first sentence,
+    cut at a word (or, in Chinese, at a clause), never mid-word."""
+    t = _first_line(s)
+    head = re.split(r"[:：]", t, maxsplit=1)[0].strip()
+    if 8 <= len(head) < len(t):
+        t = head
+    else:
+        t = re.split(r"(?<=[.?!。？！])\s*", t, maxsplit=1)[0].strip()
+    limit = 40 if CJK.search(t) else 80
+    if len(t) > limit:
+        cut = max(t.rfind(ch, 0, limit) for ch in (" ", "，", "、", ","))
+        t = t[:cut if cut > limit // 3 else limit].rstrip(" ,，、")
+    # a bracket the cut left open goes, with what is inside it
+    for o, c in (("(", ")"), ("（", "）")):
+        if t.count(o) > t.count(c) and t.rfind(o) > len(t) // 3:
+            t = t[:t.rfind(o)].rstrip(" ,，、")
+    return t
+
+
+# ---------------------------------------------------------------- binding and checks
+
+def prepare(spec: dict, opts: dict, sets: list[dict]) -> dict:
+    """Studio options win over the model's style; every uploaded dataset is bindable by name."""
+    spec = copy.deepcopy(spec)
+    spec["kind"] = "deck"
+    st = spec.setdefault("style", {})
+    for k in ("pack", "density", "seed", "accent"):
+        if opts.get(k) not in (None, ""):
+            st[k] = opts[k]
+    meta = spec.setdefault("meta", {})
+    meta.setdefault("lang", opts.get("lang") or lang_of(opts.get("brief", "")))
+    if opts.get("source"):
+        meta.setdefault("source", opts["source"])
+    return spec
+
+
+def data_defs(spec: dict, sets: list[dict]) -> dict:
+    """The spec's data section with uploads put in place: {"from": "upload", "upload": name} -> inline rows."""
+    by = {ds["name"]: ds for ds in sets}
+    defs, errs = {}, []
+    for name, d in (spec.get("data") or {}).items():
+        if not isinstance(d, dict):
+            errs.append(f"data.{name}: an object with from: upload")
+            continue
+        extra = sorted(set(d) - STUDIO_KEYS)
+        if extra:
+            errs.append(f"data.{name}: unknown field(s) {extra}")
+            continue
+        if d.get("from") == "upload" or (d.get("from") in (None, "rows") and d.get("upload")):
+            src = d.get("upload")
+            if src not in by:
+                errs.append(f"data.{name}.upload: no dataset '{src}' (have {sorted(by)})")
+                continue
+            defs[name] = {**{k: v for k, v in d.items() if k not in ("from", "upload")}, "from": "rows",
+                          "rows": copy.deepcopy(by[src]["rows"])}
+        elif d.get("from") == "rows" and isinstance(d.get("rows"), list):
+            errs.append(f"data.{name}: typed rows are not allowed in the studio; derive from an uploaded dataset")
+        else:
+            errs.append(f"data.{name}.from: the studio binds uploaded datasets only (from: upload)")
+    if errs:
+        raise sources.DataError(errs)
+    used = _used_names(spec)
+    for ds in sets:   # uploads bound by name; only those the spec uses (the engine takes 20 datasets at most)
+        if ds["name"] in used:
+            defs.setdefault(ds["name"], {"from": "rows", "rows": copy.deepcopy(ds["rows"])})
+    return defs
+
+
+def _used_names(spec: dict) -> set[str]:
+    """Dataset names a spec refers to: a block's data, a {{name...}} in text, a spark's data."""
+    text = json.dumps(spec.get("slides") or spec.get("body") or [], ensure_ascii=False)
+    names = {m.group(1) for m in sources.REF.finditer(text)}
+    names |= set(re.findall(r'"data":\s*"([A-Za-z_][A-Za-z0-9_-]*)"', text))
+    return names
+
+
+def bind(spec: dict, sets: list[dict]) -> tuple[dict, dict, list]:
+    """(bound spec, all datasets incl. derived, provenance). Raises sources.DataError."""
+    if not sets and not spec.get("data"):
+        s = copy.deepcopy(spec)
+        s.pop("data", None)
+        return s, {}, []
+    defs = data_defs(spec, sets)
+    s = copy.deepcopy(spec)
+    s["data"] = defs
+    all_sets, _ = sources.load(defs)
+    bound, prov = sources.resolve(s)
+    for p in prov:
+        up = next((ds for ds in sets if ds["name"] == p["name"]), None)
+        p["origin"] = f"upload:{up['label']}" if up else "derived"
+        if not up:
+            src = (spec.get("data") or {}).get(p["name"], {}).get("upload")
+            if src:
+                p["origin"] = f"derived from {src}"
+    return bound, all_sets, prov
+
+
+def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
+    """Bind and check without rendering images. {stage, errors|report, bound, untraced, prov}."""
+    # schema runs on the spec as the renderer will see it, so binding comes first
+    try:
+        bound, all_sets, prov = bind(spec, sets)
+    except sources.DataError as e:
+        return {"stage": "data", "errors": e.errors}
+    errs = schema.validate(bound)
+    if errs:
+        return {"stage": "spec", "errors": errs}
+    left = sorted({m.group(0) for m in re.finditer(r"\{\{[^{}]*\}\}", json.dumps(bound, ensure_ascii=False))})
+    if left:
+        return {"stage": "data", "errors": [f"unresolved reference {x}" for x in left[:20]]}
+    pool = {**{ds["name"]: ds["rows"] for ds in sets}, **all_sets}   # every upload counts, bound or not
+    untraced = trace.check(bound, pool, opts.get("brief", "") + "\n" + opts.get("audience", "") + "\n"
+                           + (opts.get("files_raw") or "") + "\n" + _cells_text(sets))
+    leaks = privacy.leaks(bound, [p for ds in sets for p in ds.get("private") or []] + list(opts.get("files_private") or []))
+    try:
+        rep = engine.render(bound, formats=("html",))["report"]
+    except engine.SpecError as e:
+        return {"stage": "spec", "errors": e.errors}
+    add_untraced(rep, untraced)
+    add_leaks(rep, leaks)
+    found = content.check(bound, opts, sets)
+    content.apply(rep, found)
+    return {"stage": "checked", "report": rep, "bound": bound, "untraced": untraced, "prov": prov, "leaks": leaks,
+            "content": found}
+
+
+def add_leaks(rep: dict, leaks: list[dict]) -> None:
+    """Personal values on slides: identifiers fail, names warn."""
+    by_slide = {s["i"]: s for s in rep.get("slides") or []}
+    for x in leaks:
+        s = by_slide.get(x["slide"])
+        if s is None:
+            continue
+        s.setdefault("issues", []).append({"rule": "sensitive", "severity": x["severity"],
+                                           "msg": f"prints a {x['kind']} from the uploads ({x['masked']})"})
+        key = "fails" if x["severity"] == "fail" else "warns"
+        rep[key] = rep.get(key, 0) + 1
+        if x["severity"] == "fail":
+            rep["ok"] = False
+    rep["leaks"] = leaks
+
+
+def add_untraced(rep: dict, untraced: list[dict]) -> None:
+    by_slide = {s["i"]: s for s in rep.get("slides") or []}
+    for u in untraced:
+        s = by_slide.get(u["slide"])
+        if s is None:
+            continue
+        s.setdefault("issues", []).append({"rule": "untraced", "severity": "fail",
+                                           "msg": f"{u['figure']} is not in the data (at {u['path']})"})
+        rep["fails"] = rep.get("fails", 0) + 1
+    if untraced:
+        rep["ok"] = False
+    rep["untraced"] = untraced
+
+
+def repair_lines(res: dict) -> list[str]:
+    if res["stage"] in ("data", "spec"):
+        return [f"{res['stage']} error: {e}" for e in res["errors"]]
+    lines = []
+    for u in res.get("untraced") or []:
+        lines.append(f"fail slide {u['slide'] + 1} (untraced): the figure {u['figure']} in {u['path']} is not in the data. "
+                     "Fix: bind the block or use a {{dataset.column}} reference, or use a figure the data shows.")
+    for x in res.get("leaks") or []:
+        lines.append(f"{x['severity']} slide {x['slide'] + 1} (sensitive): it prints a {x['kind']} from the uploads. "
+                     "Fix: remove it; refer to the person or account by role.")
+    lines += [x for x in skills.repair_notes(res["report"], warns=True) if "(untraced)" not in x and "(sensitive)" not in x]
+    return lines
+
+
+THIN = ("coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
+
+
+def thin_pages(res: dict) -> int:
+    rep = res.get("report") or {}
+    return sum(1 for s in rep.get("slides") or [] for x in s.get("issues") or [] if x.get("rule") in THIN)
+
+
+def needs_repair(res: dict, thin: bool = False) -> bool:
+    """Fails always go back to the model. With `thin`, so do half-empty or thin pages: a clean report on
+    a deck of empty panels is not the deck the user asked for."""
+    if res["stage"] != "checked":
+        return True
+    return res["report"].get("fails", 0) > 0 or (thin and thin_pages(res) > 0)
+
+
+# ---------------------------------------------------------------- the spec
+
+def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress=None, recipe: dict | None = None,
+           use_model: bool = True) -> dict:
+    """Write, bind, check and repair. Returns {spec, bound, report, prov, untraced, usage, rounds, notes}.
+    With no key, or use_model False, the deck is laid out with no model: the template recipe when the project
+    has one, else each table read by insight.py and laid out by compose.py."""
+    stage = stage or (lambda *a, **k: None)
+    usage: list[dict] = []
+    if not model.available() or not use_model:
+        why = "no model key" if not model.available() else "quick layout"
+        res, spec, notes = None, None, []
+        draft = defence_draft(opts, sets)
+        if draft:
+            stage("write", "running", f"{why}: writing the defence from what your files hold")
+            spec, notes = draft
+            res = problems(spec, opts, sets)
+            if res["stage"] != "checked":
+                notes.append("the defence draft did not bind (" + "; ".join(res["errors"][:2]) + "); laid out from the tables instead")
+                res, spec = None, None
+        if res is None and recipe and has_refs(plan):
+            stage("write", "running", f"{why}: building the template's slides with your storyline")
+            spec, notes = recipe_spec(recipe, plan, opts, sets)
+            res = problems(spec, opts, sets)
+            if res["stage"] != "checked":   # say so: never a silent fallback
+                notes.append("the template's slides did not bind to this data (" + "; ".join(res["errors"][:2])
+                             + "); laid out from the tables instead")
+                res = None
+        if res is None:
+            stage("write", "running", f"{why}: laying out the data with no model")
+            spec, more = _compose_spec(opts, sets, plan)
+            notes += more
+        stage("write", "done", "laid out with no model")
+        stage("check", "running")
+        if res is None:
+            res = problems(spec, opts, sets)
+        if res["stage"] != "checked":
+            raise BuildError("; ".join(res["errors"][:5]))
+        stage("check", "done", _summ(res))
+        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": notes}
+    ref = ""
+    draft = defence_draft(opts, sets)
+    if draft:
+        ref = ("\n\n## Reference spec (a draft written with no model from the uploads; every figure in it is bound. "
+               "Keep its bindings and its order, improve its words, add what the files show that it misses)\n"
+               + json.dumps(draft[0], ensure_ascii=False))
+    elif recipe:
+        ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
+               "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
+    base = f"{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
+    stage("write", "running", "the model is writing the slides")
+    text, u = model.ask(system_prompt(), base, progress=progress, **role(opts))
+    usage.append(u)
+    spec = prepare(model.json_from(text), opts, sets)
+    stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
+    stage("check", "running", "binding data, checking figures and layout")
+    res = problems(spec, opts, sets)
+    rounds, clean = 0, None
+    while needs_repair(res, thin=rounds == 0) and rounds < REPAIRS:
+        rounds += 1
+        if not needs_repair(res):   # only thin pages: keep this clean spec in case the fuller one comes back worse
+            clean = (spec, res)
+        lines = repair_lines(res)
+        stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
+        prompt = (f"{base}\n\n## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Problems the checker found\n"
+                  + "\n".join(f"- {x}" for x in lines[:60])
+                  + "\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
+                  + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
+                    " never filler.")
+        text, u = model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+        usage.append(u)
+        spec = prepare(model.json_from(text), opts, sets)
+        res = problems(spec, opts, sets)
+    if clean and needs_repair(res):
+        spec, res = clean
+    if res["stage"] != "checked":
+        raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
+    stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
+    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
+
+
+def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: int | None, stage=None, progress=None) -> dict:
+    """One change the user asked for, then the same checks and repairs."""
+    stage = stage or (lambda *a, **k: None)
+    if not model.available():
+        raise BuildError("revising needs a model key (ANTHROPIC_API_KEY)")
+    base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
+    where = f" on slide {slide + 1}" if slide is not None else ""
+    stage("write", "running", "the model is making the change")
+    prompt = (f"{base}\n\n## Current spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Change requested{where}\n{instruction.strip()}\n\n"
+              "Return the whole spec with the change made, as one JSON object. Change nothing else.")
+    text, u = model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+    new = prepare(model.json_from(text), opts, sets)
+    stage("write", "done")
+    stage("check", "running")
+    res = problems(new, opts, sets)
+    usage, rounds = [u], 0
+    while needs_repair(res) and rounds < REPAIRS:
+        rounds += 1
+        lines = repair_lines(res)
+        stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
+        p = (f"{base}\n\n## Your previous spec\n{json.dumps(new, ensure_ascii=False)}\n\n## Problems the checker found\n"
+             + "\n".join(f"- {x}" for x in lines[:60]) + "\n\nReturn the whole corrected spec as one JSON object.")
+        text, u = model.ask(system_prompt(), p, progress=progress, **role(opts))
+        usage.append(u)
+        new = prepare(model.json_from(text), opts, sets)
+        res = problems(new, opts, sets)
+    if res["stage"] != "checked":
+        raise BuildError("the revised spec has errors: " + "; ".join(res["errors"][:5]))
+    stage("check", "done", _summ(res))
+    return {"spec": new, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
+
+
+def defence_draft(opts: dict, sets: list[dict]) -> tuple[dict, list[str]] | None:
+    """The probation-defence deck read from the uploads with no model, when the format is a defence and the files
+    hold enough (a work ledger, plan stats, a schedule, review comments or insights). None otherwise."""
+    if opts.get("format") != "defense":
+        return None
+    try:
+        dz = ontology.dossier(sets, opts.get("notes_read") or [])
+        if not defence.fits(dz):
+            return None
+        spec, notes = defence.build(dz, opts)
+    except Exception:   # a draft is a head start; the other writers still run
+        import traceback
+        traceback.print_exc()
+        return None
+    return prepare(spec, opts, sets), notes
+
+
+def _cells_text(sets: list[dict]) -> str:
+    """Text cells of the uploads: words the user's own files hold, quoted on slides as they are."""
+    return "\n".join(str(v) for ds in sets for r in ds.get("rows") or [] for v in r.values() if isinstance(v, str))
+
+
+def _int(v) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def has_refs(plan: dict | None) -> bool:
+    """A storyline still tied to its template (re-planning from scratch drops the ties)."""
+    return not plan or any(_int(r.get("ref")) is not None for r in plan.get("slides") or [])
+
+
+def recipe_spec(recipe: dict, plan: dict | None, opts: dict, sets: list[dict] | None = None) -> tuple[dict, list[str]]:
+    """A template's recipe in the order and words of the storyline. A row that still reads as the template wrote it
+    keeps the recipe's {{references}} (so its figures follow the data); a row the user rewrote takes their words,
+    and the figure guard checks them like any other. A row the user added gets a section page."""
+    base = recipe["spec"]
+    spec = copy.deepcopy(base)
+    src = base.get("slides") or []
+    titles, messages = recipe.get("titles") or [], recipe.get("messages") or []
+    rows = (plan or {}).get("slides") or [{"ref": i} for i in range(len(src))]
+    slides, notes = [], []
+    for row in rows:
+        i = _int(row.get("ref"))
+        if i is not None and 0 <= i < len(src):
+            s = copy.deepcopy(src[i])
+            for key, said in (("title", titles), ("message", messages)):
+                if key not in row:
+                    continue
+                new = str(row.get(key) or "").strip()
+                if new != (said[i] if i < len(said) else "").strip():
+                    if new:
+                        s[key] = new
+                    else:
+                        s.pop(key, None)
+            if row.get("kicker") is not None and "kicker" in row:
+                s["kicker"] = str(row["kicker"])
+            lay, was = row.get("layout"), s.get("layout", "auto")
+            if lay and lay != was and (lay in CONTENT) == (was in CONTENT) and lay in ARCHETYPES:
+                s["layout"] = lay
+            slides.append(s)
+        elif row.get("evidence") in {ds["name"] for ds in sets or []}:   # a table the user added to the storyline
+            one, _ = _compose_spec(opts, [ds for ds in sets if ds["name"] == row["evidence"]], {"slides": [row]})
+            slides += [sl for sl in one["slides"] if sl.get("blocks") and sl.get("kicker") != compose.WORDS["en"]["summary"]][:1]
+        elif str(row.get("title") or "").strip():
+            slides.append({"layout": "section", "kicker": str(row.get("kicker") or ""), "title": str(row["title"]).strip(),
+                           "subtitle": str(row.get("message") or "").strip()})
+            notes.append(f"'{str(row['title']).strip()[:60]}' has no template slide behind it: laid out as a section page")
+    if not slides:
+        raise BuildError("the storyline is empty: add a slide or plan it again")
+    src_line = str(opts.get("source") or (spec.get("meta") or {}).get("source") or "")
+    for s in slides:   # every slide with figures carries the source line
+        if src_line and not s.get("source") and (s.get("blocks") or s.get("big") or s.get("facts")):
+            s["source"] = src_line
+    spec["slides"] = slides
+    t = str((plan or {}).get("title") or "").strip()
+    if t and t != str(recipe.get("title") or "").strip():
+        spec.setdefault("meta", {})["title"] = t
+    return prepare(spec, opts, []), notes
+
+
+TEXT_KEYS = {"title", "subtitle", "kicker", "message", "source", "text", "takeaway", "note", "caption", "owner", "date", "label"}
+NOT_TEXT = {"data", "columns", "rows", "series", "categories", "values", "points", "names", "image", "spark", "total", "style",
+            "highlight", "highlight_rows", "quadrants", "x", "y", "size", "layout", "type", "chart", "diagram"}
+PATH = re.compile(r"([A-Za-z_]+)|\[(\d+)\]")
+
+
+def text_fields(raw: dict, bound: dict | None = None) -> list[dict]:
+    """The words on one slide a person can edit in place: [{path, where, key, value}]. value is the text as the slide
+    shows it (references filled); the path is the same one the figure guard reports."""
+    out: list[dict] = []
+
+    def walk(r, b, path):
+        if isinstance(r, dict):
+            for k, v in r.items():
+                if k in NOT_TEXT:
+                    continue
+                q = f"{path}.{k}" if path else k
+                bv = b.get(k) if isinstance(b, dict) else None
+                if k in TEXT_KEYS and isinstance(v, str):
+                    out.append({"path": q, "key": k, "value": bv if isinstance(bv, str) else v})
+                elif k in TEXT_KEYS and isinstance(v, list) and all(isinstance(x, str) for x in v):
+                    for n, x in enumerate(v):
+                        bx = bv[n] if isinstance(bv, list) and n < len(bv) and isinstance(bv[n], str) else x
+                        out.append({"path": f"{q}[{n}]", "key": k, "value": bx})
+                elif isinstance(v, (dict, list)):
+                    walk(v, bv, q)
+        elif isinstance(r, list):
+            for n, v in enumerate(r):
+                walk(v, b[n] if isinstance(b, list) and n < len(b) else None, f"{path}[{n}]")
+
+    walk(raw, bound, "")
+    for f in out:
+        f["where"] = _where(raw, f["path"])
+    return out
+
+
+def _where(slide: dict, path: str) -> str:
+    """blocks[2].items[0].text -> 'Block 3 (bullets), item 1'."""
+    toks = [m.group(1) if m.group(1) is not None else int(m.group(2)) for m in PATH.finditer(path)]
+    parts, cur = [], slide
+    for a, b in zip(toks, toks[1:] + [None]):
+        if isinstance(a, int):
+            continue
+        nxt = cur.get(a) if isinstance(cur, dict) else None
+        if a == "blocks" and isinstance(b, int) and isinstance(nxt, list) and b < len(nxt):
+            parts.append(f"Block {b + 1} ({nxt[b].get('type', '')})")
+        elif a in ("items", "facts") and isinstance(b, int):
+            parts.append(f"{a[:-1]} {b + 1}")
+        elif a == "big":
+            parts.append("big number")
+        cur = nxt[b] if isinstance(b, int) and isinstance(nxt, list) and b < len(nxt) else nxt
+    return ", ".join(parts) or "Slide"
+
+
+def set_path(obj, path: str, value: str) -> None:
+    keys = [m.group(1) if m.group(1) is not None else int(m.group(2)) for m in PATH.finditer(path)]
+    cur = obj
+    for k in keys[:-1]:
+        cur = cur[k]
+    cur[keys[-1]] = value
+
+
+def edit_slide(spec: dict, bound: dict | None, slide: int, edits: list[dict]) -> tuple[dict, list[str]]:
+    """Apply in-place text edits to one slide of the spec. Only paths text_fields offers are accepted; a value equal to
+    what the slide shows is left alone, so its {{references}} keep following the data."""
+    slides = spec.get("slides") or []
+    if not 0 <= slide < len(slides):
+        raise BuildError(f"no slide {slide + 1}")
+    bslide = ((bound or {}).get("slides") or [None] * len(slides))[slide] if bound else None
+    fields = {f["path"]: f for f in text_fields(slides[slide], bslide)}
+    out = copy.deepcopy(spec)
+    changed = []
+    for e in edits:
+        path, value = str(e.get("path") or ""), e.get("value")
+        if path not in fields:
+            raise BuildError(f"slide {slide + 1}: '{path}' is not an editable text field")
+        if not isinstance(value, str) or len(value) > 2000:
+            raise BuildError(f"slide {slide + 1}: '{path}' takes text up to 2,000 characters")
+        if value.strip() == str(fields[path]["value"]).strip():
+            continue
+        set_path(out["slides"][slide], path, value.strip())
+        changed.append(path)
+    return out, changed
+
+
+def _pick(res: dict) -> dict:
+    return {"bound": res["bound"], "report": res["report"], "prov": res["prov"], "untraced": res["untraced"],
+            "leaks": res.get("leaks") or [], "content": res.get("content")}
+
+
+def _summ(res: dict) -> str:
+    r = res["report"]
+    return f"score {r.get('score')}, {r.get('fails', 0)} fail(s), {r.get('warns', 0)} warn(s)"
+
+
+def _compose_spec(opts: dict, sets: list[dict], plan: dict | None) -> tuple[dict, list[str]]:
+    """No model: each table becomes a slide with the chart its field roles call for, its rows, a KPI strip and a
+    headline read off the data. The storyline decides which tables, in which order, under which titles."""
+    lang = opts.get("lang") or lang_of(opts.get("brief", ""))
+    by = {ds["name"]: ds for ds in sets if ds.get("role") != "raw"}
+    rows_ = [s for s in (plan or {}).get("slides") or [] if s.get("evidence") in by]
+    order = [(by[s["evidence"]], s) for s in rows_] or [(ds, {}) for ds in by.values()]
+    sections, labels, notes = [], {}, []
+    for ds, row in order:
+        kept = _drop_private(ds["rows"], ds.get("private") or [])
+        if not kept or not kept[0]:
+            continue
+        ds = {**ds, "rows": kept, "columns": [c for c in ds["columns"] if c["key"] in kept[0]]}
+        ins = insight.read(ds, lang)
+        label = _label(ds)
+        rows = ins["rows"] or ds["rows"]
+        sec = {"title": (row.get("title") or "").strip() or ins["title"] or label,
+               "body": (row.get("message") or "").strip() if row else ins["message"],
+               "rows": rows, "source": opts.get("source") or ds["label"]}
+        if row and not sec["body"] and (row.get("title") or "").strip() == ins["title"]:
+            sec["body"] = ins["message"]
+        timed = _time_charts(ds) if lang != "zh" else []
+        if timed and (not ins["chart"] or len(timed) > 1):   # numbered periods with related columns: one chart per group
+            head, body = _time_story(ds, timed)
+            sec["charts"] = timed
+            if not (row.get("title") or "").strip():
+                sec["title"] = head or sec["title"]
+            sec["body"] = sec["body"] or body
+        elif ins["chart"]:
+            sec["charts"] = [ins["chart"]]
+        if ins["kpis"]:
+            sec["kpis"] = ins["kpis"]
+        labels.update(ins.get("labels") or {})
+        if len(rows) > compose.MAX_TABLE_ROWS and ins["kind"] in (None, "time", "pair"):
+            notes.append(f"{label}: the table shows the first {compose.MAX_TABLE_ROWS} of {len(rows)} rows; the chart and figures use all of them")
+        sections.append(sec)
+    for f in opts.get("files_brief") or []:   # documents with no model: one text slide each, their opening lines
+        sections.append({"title": f["title"], "body": f["body"], "source": f["title"]})
+    if not sections:
+        raise BuildError("no data and no model key: upload a table, or set ANTHROPIC_API_KEY to write from the brief")
+    ev = {"kind": "deck", "title": (plan or {}).get("title") or brief_title(opts.get("brief")), "lang": lang,
+          "pack": opts.get("pack") or None, "seed": opts.get("seed"), "source": opts.get("source") or "",
+          "audience": opts.get("audience") or "", "sections": sections, "labels": labels}
+    spec, more = compose.compose(ev)
+    notes += [n for n in more if not n.startswith("table '")]
+    spec = prepare(spec, opts, [])
+    for sl in spec["slides"]:   # the summary page states how many findings follow, not a topic label
+        if sl.get("kicker") == compose.WORDS[lang]["summary"] and sl.get("title") == compose.WORDS[lang]["findings"]:
+            n = len(sections)
+            sl["title"] = f"数据显示的{n}个发现" if lang == "zh" else f"{n} findings from the data, one per slide"
+    if plan:   # a layout the user picked in the storyline wins over the composer's
+        picked = {(s.get("title") or "").strip(): s.get("layout") for s in rows_}
+        for sl in spec["slides"]:
+            lay = picked.get(str(sl.get("title") or "").strip())
+            if lay and lay != "auto" and lay in CONTENT and sl.get("blocks"):
+                sl["layout"] = lay
+    return spec, notes
+
+
+def _drop_private(rows: list[dict], private: list[dict]) -> list[dict]:
+    """The rows without any column that holds a personal value (no model: nothing decides otherwise)."""
+    vals = [p["value"] for p in private if len(p["value"]) >= 4]
+    if not vals:
+        return rows
+    bad = {k for r in rows for k, v in r.items() if isinstance(v, str) and any(x in v for x in vals)}
+    return [{k: v for k, v in r.items() if k not in bad} for r in rows]
+
+
+TIME = re.compile(r"month|date|period|quarter|week|year|day|月|日期|季度|年份", re.I)
+RATE = re.compile(r"pct|percent|rate|ratio|share|margin|avg|mean|score|率|占比", re.I)
+MONTHS = re.compile(r"(?<![a-z])(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?"
+                    r"|nov(ember)?|dec(ember)?)(?![a-z])|\d{1,2}\s*月|(?<![a-z])q[1-4](?![a-z0-9])", re.I)
+
+
+def _num_time(ds: dict) -> str | None:
+    """A numbered period column (week 1, 2, 3...): named like time, whole numbers, one per row."""
+    rows = ds["rows"]
+    for c in ds["columns"]:
+        k = c["key"]
+        vals = [r.get(k) for r in rows]
+        if c["type"] == "number" and TIME.search(k) and len(set(vals)) == len(vals) \
+                and all(isinstance(v, (int, float)) and float(v).is_integer() for v in vals):
+            return k
+    return None
+
+
+def _time_charts(ds: dict) -> list[dict]:
+    """A table keyed by a numbered period: its columns over time, related columns (plans_set and
+    plans_done, hours_*) on one chart, at most two charts."""
+    t = _num_time(ds)
+    rows = ds["rows"]
+    if not t or not (2 <= len(rows) <= 24):
+        return []
+    nums = [c["key"] for c in ds["columns"] if c["type"] == "number" and c["key"] != t
+            and len({r.get(c["key"]) for r in rows if r.get(c["key"]) is not None}) > 1]
+    groups: dict[str, list[str]] = {}
+    for k in nums:
+        groups.setdefault(re.split(r"[_\s-]", k, maxsplit=1)[0].lower(), []).append(k)
+    name = compose.label(t)
+    rows = sorted(rows, key=lambda r: r[t])
+    out = []
+    for g, keys in list(groups.items())[:2]:
+        keys = keys[:4]
+        if any(r.get(k) is None for r in rows for k in keys):
+            continue
+        out.append({"label": compose.label(g) if len(keys) > 1 else compose.label(keys[0]),
+                    "type": "line" if len(rows) > 4 and len(keys) <= 2 else "bar", "x": t, "series": keys,
+                    "rows": [{t: f"{name} {int(r[t])}", **{k: r[k] for k in keys}} for r in rows]})
+    return out
+
+
+def _n(v) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:g}"
+
+
+def _time_story(ds: dict, charts: list[dict]) -> tuple[str, str]:
+    """A headline and a sentence per chart from the first and last period: every figure is a cell."""
+    t = _num_time(ds)
+    rows = sorted(ds["rows"], key=lambda r: r[t])
+    a, b = rows[0], rows[-1]
+    name = compose.label(t)
+    said = []
+    for ch in charts:
+        k = max(ch["series"], key=lambda s: abs(b[s] - a[s]) / max(abs(a[s]), 1))
+        verb = "rose" if b[k] > a[k] else "fell" if b[k] < a[k] else "held"
+        said.append((k, verb, f"{compose.label(k)} {verb} from {_n(a[k])} in {name.lower()} {_n(a[t])} to {_n(b[k])} "
+                              f"in {name.lower()} {_n(b[t])}."))
+    if not said:
+        return "", ""
+    k, verb, _ = said[0]
+    head = f"{compose.label(k)} {verb} from {_n(a[k])} to {_n(b[k])}" if verb != "held" else f"{compose.label(k)} held at {_n(a[k])}"
+    return head, " ".join(s for _, _, s in said)
+
+
+def _auto_chart(ds: dict, label: str) -> dict | None:
+    """No-model chart from one table. Unique labels: a bar of the first number, largest first.
+    A time column and a category with up to 6 values: one series per category over time.
+    Repeated labels: the total of the first additive column per label (never a sum of rates)."""
+    cols, rows = ds["columns"], ds["rows"]
+    nums = [c["key"] for c in cols if c["type"] == "number"]
+    texts = [c for c in cols if c["type"] != "number" and c.get("distinct", 0) > 1]
+    if not nums or not texts or len(rows) < 2:
+        return None
+    units = ds.get("units") or {}
+    additive = [k for k in nums if units.get(k) != "%" and not RATE.search(k)]
+    time = next((c["key"] for c in texts if c["type"] == "date" or TIME.search(c["key"])
+                 or all(MONTHS.search(str(r.get(c["key"]) or "")) for r in rows)), None)
+    cat = next((c["key"] for c in texts if c["key"] != time and c["distinct"] <= 6), None)
+    # a column that changes says more than one that is the same on every row
+    pool = additive or nums
+    val = next((k for k in pool if len({r.get(k) for r in rows if r.get(k) is not None}) > 1), pool[0])
+    if time and cat:
+        grid = {(str(r.get(time)), str(r.get(cat))): r.get(val) for r in rows}
+        times = sorted({t for t, _ in grid})
+        cats = list(dict.fromkeys(str(r.get(cat)) for r in rows))
+        if len(grid) == len(rows) and 2 <= len(times) <= 24 and all(grid.get((t, c)) is not None for t in times for c in cats):
+            pivot = [{time: t, **{c: grid[(t, c)] for c in cats}} for t in times]
+            return {"label": compose.label(val), "type": "line" if len(times) > 4 else "bar", "x": time, "series": cats, "rows": pivot}
+    text = cat or next((c["key"] for c in texts if c["key"] != time), texts[0]["key"])
+    rows = [r for r in rows if r.get(val) is not None]
+    if time and not cat and text == time and len({str(r.get(time)) for r in rows}) == len(rows) and 2 <= len(rows) <= 24:
+        return {"label": compose.label(val), "type": "line" if len(rows) > 4 else "bar", "x": time, "series": [val],
+                "rows": [{time: r[time], val: r[val]} for r in rows]}
+    if len({str(r.get(text)) for r in rows}) == len(rows):
+        rows = sorted(rows, key=lambda r: -float(r[val]))[:compose.MAX_HBAR_CATS]
+        return {"label": compose.label(val), "type": "hbar" if len(rows) > 6 else "bar", "x": text, "series": [val],
+                "rows": [{text: r[text], val: r[val]} for r in rows]}
+    if val not in additive:
+        return None
+    sums: dict[str, float] = {}
+    for r in rows:
+        sums[str(r.get(text))] = sums.get(str(r.get(text)), 0) + r[val]
+    top = sorted(sums.items(), key=lambda kv: -kv[1])[:compose.MAX_HBAR_CATS]
+    return {"label": compose.label(val), "type": "hbar" if len(top) > 6 else "bar", "x": text, "series": [val],
+            "rows": [{text: k, val: round(v, 6)} for k, v in top]}

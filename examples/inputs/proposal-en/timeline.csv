@@ -1,0 +1,4 @@
+﻿Phase,Scope,Start,End,Milestone
+Phase 1,Discovery and integration,2027-01-04,2027-02-26,Claims system connected; 3 document types read
+Phase 2,Pilot with two teams,2027-03-01,2027-04-30,40% of claims routed automatically
+Phase 3,Roll-out and tuning,2027-05-03,2027-06-30,All teams live; error rate under 1%
