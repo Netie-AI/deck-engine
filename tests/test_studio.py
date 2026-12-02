@@ -167,21 +167,8 @@ def test_no_key_lays_out_the_data(monkeypatch):
     assert "chart" in kinds and "table" in kinds and res["report"]["fails"] == 0 and res["untraced"] == []
 
 
-def _sse(text):
-    ev = [("message_start", {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant",
-           "model": "claude-opus-5-5", "content": [], "stop_reason": None, "stop_sequence": None,
-           "usage": {"input_tokens": 12, "output_tokens": 1, "cache_read_input_tokens": 9}}}),
-          ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-          ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
-          ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-          ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 7}}),
-          ("message_stop", {"type": "message_stop"})]
-    return "".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in ev).encode()
-
-
 def test_model_call_against_a_local_stub(monkeypatch):
-    """The real SDK call, pointed at a stub on 127.0.0.1 with a test key: request shape, streaming,
-    and the retry without the fallback beta when an account does not have it."""
+    """HTTP call to a stub on 127.0.0.1: OpenVault path, role name, no model field."""
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
     seen = []
@@ -192,19 +179,14 @@ def test_model_call_against_a_local_stub(monkeypatch):
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            beta = self.headers.get("anthropic-beta") or ""
-            seen.append({"path": self.path, "beta": beta, "body": body})
-            if "fallback" in beta and len(seen) == 1:
-                msg = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "fallbacks: unknown beta"}}).encode()
-                self.send_response(400)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(msg)))
-                self.end_headers()
-                self.wfile.write(msg)
-                return
-            data = _sse('{"title": "ok"}')
+            seen.append({"path": self.path, "body": body, "auth": self.headers.get("Authorization") or ""})
+            data = json.dumps({
+                "choices": [{"message": {"role": "assistant", "content": '{"title": "ok"}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 7,
+                          "prompt_tokens_details": {"cached_tokens": 9}},
+            }).encode()
             self.send_response(200)
-            self.send_header("content-type", "text/event-stream")
+            self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -212,28 +194,30 @@ def test_model_call_against_a_local_stub(monkeypatch):
     srv = HTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-for-local-stub")
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{srv.server_port}")
+        monkeypatch.delenv("DECK_STUDIO_CURSOR", raising=False)
+        monkeypatch.setenv("OPENVAULT_KEY", "test-key-for-local-stub")
+        monkeypatch.setenv("OPENVAULT_URL", f"http://127.0.0.1:{srv.server_port}")
         chars = []
         text, usage = model.ask("SYSTEM", "USER", max_tokens=1000, progress=chars.append)
-        # a structured call on a model that takes no fallbacks parameter
-        schema = {"type": "object", "additionalProperties": False, "required": ["title"], "properties": {"title": {"type": "string"}}}
-        model.ask("SYSTEM", [{"type": "text", "text": "USER"}], model="claude-haiku-5-5", effort="low", schema=schema)
+        schema = {"type": "object", "additionalProperties": False, "required": ["title"],
+                  "properties": {"title": {"type": "string"}}}
+        model.ask("SYSTEM", [{"type": "text", "text": "USER"}], model="ontology", effort="low", schema=schema)
     finally:
         srv.shutdown()
-    assert model.json_from(text) == {"title": "ok"} and chars and usage["output_tokens"] == 7 and usage["cache_read_tokens"] == 9
-    first, second, third = seen
-    assert "server-side-fallback" in first["beta"] and first["body"]["fallbacks"] == "default"
-    assert "fallbacks" not in second["body"] and "server-side-fallback" not in second["beta"]
+    assert model.json_from(text) == {"title": "ok"} and chars and usage["output_tokens"] == 7
+    assert usage["cache_read_tokens"] == 9 and usage["role"] == model.MODEL
+    assert len(seen) == 2
+    first, second = seen
     for s in (first, second):
         b = s["body"]
-        assert s["path"].startswith("/v1/messages") and b["stream"] is True and b["model"] == model.MODEL
-        assert b["output_config"] == {"effort": model.EFFORT} and "thinking" not in b
-        assert b["system"][0]["cache_control"] == {"type": "ephemeral"}
-        assert b["messages"] == [{"role": "user", "content": [{"type": "text", "text": "USER"}]}]
-    b = third["body"]
-    assert b["model"] == "claude-haiku-5-5" and "fallbacks" not in b and "server-side-fallback" not in third["beta"]
-    assert b["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
+        assert s["path"] == "/v1/chat/completions"
+        assert "model" not in b
+        assert b["role"] in model.provider.OV_ROLES
+        assert b["messages"][0] == {"role": "system", "content": "SYSTEM"}
+        assert s["auth"].startswith("Bearer ") and "test-key-for-local-stub" in s["auth"]
+    assert first["body"]["role"] == model.MODEL
+    assert second["body"]["role"] == "ontology"
+    assert second["body"]["response_format"]["type"] == "json_schema"
 
 
 def test_model_reply_json_extraction():

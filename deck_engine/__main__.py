@@ -146,7 +146,7 @@ def main(argv=None):
         return 0
     if a.cmd == "studio":
         from .studio import app as studio
-        print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set ANTHROPIC_API_KEY'})")
+        print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set OPENVAULT_KEY'})")
         studio.serve(port=a.port, open_browser=a.open)
         return 0
     if a.cmd == "serve":

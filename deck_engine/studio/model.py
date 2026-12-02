@@ -1,22 +1,23 @@
 """The one place Deck Studio calls a model.
 
-The key comes from the environment (ANTHROPIC_API_KEY, or any credential the Anthropic SDK
-resolves). When the environment has none, the studio looks, in order, in a private file the user
-writes once (~/.deck-studio/.env, or the file DECK_STUDIO_ENV names; lines of NAME=value), in the
-checkout's own .env (git ignores it), and on Windows in the user's saved environment variables
-(System Properties or setx write them to HKCU\\Environment, which an app started earlier does not
-see). Only the names in ENV_NAMES are read. DECK_STUDIO_ENV=off turns all of this off (the tests do).
-The value is never stored elsewhere, logged, written to a deck or returned to the browser; the
+Generation goes over HTTP to OpenVault (a role name, never a model name) or, when
+DECK_STUDIO_CURSOR is exactly the digit 1, to the Cursor API over HTTP. No SDK.
+The credential comes from the environment (OPENVAULT_KEY / CURSOR_API_KEY). When
+the environment has none, the studio looks, in order, in a private file the user
+writes once (~/.deck-studio/.env, or the file DECK_STUDIO_ENV names; lines of
+NAME=value), in the checkout's own .env (git ignores it), and on Windows in the
+user's saved environment variables. Only the names in ENV_NAMES are read.
+DECK_STUDIO_ENV=off turns all of this off (the tests do). The value is never
+stored elsewhere, logged, written to a deck or returned to the browser; the
 browser only learns whether a key was found and where.
 
-Three roles, each with its own model and effort, chosen in the studio's settings:
-- understand: reads the request, the data and any reference slides, maps form-like sheets, asks
-  the few questions that change the deck. Default Opus 5.5 at low effort: quick and sharp.
-- write: writes and repairs the deck spec. Default Sonnet 5.5 at high effort: fast, near-Opus quality.
-- review: the panel. Reads the finished deck as a strict review panel (a probation defence, a board)
-  and returns a score, the questions it would ask and the fixes. Default Opus 5.5 at high effort.
-DECK_STUDIO_MODEL / DECK_STUDIO_EFFORT set the write defaults, DECK_STUDIO_UNDERSTAND_MODEL /
-DECK_STUDIO_UNDERSTAND_EFFORT the understand ones.
+Three studio jobs, each mapped to an OpenVault role:
+- understand: reads the request and the data, asks the few questions that change
+  the deck. Default role ontology.
+- write: writes and repairs the deck spec. Default role reason.
+- review: the panel. Default role summarize.
+DECK_STUDIO_MODEL / DECK_STUDIO_EFFORT set the write defaults (MODEL must be an
+OpenVault role name; a leftover model id is ignored).
 """
 from __future__ import annotations
 
@@ -25,10 +26,13 @@ import os
 import re
 from pathlib import Path
 
+from . import provider
+
 ENV_OFF = (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off"
 ENV_FILE = Path(os.environ.get("DECK_STUDIO_ENV") or Path.home() / ".deck-studio" / ".env")
 REPO_ENV = Path(__file__).resolve().parents[2] / ".env"
-ENV_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "PEXELS_API_KEY", "CURSOR_API_KEY")
+ENV_NAMES = ("OPENVAULT_KEY", "OPENVAULT_URL", "OPENVAULT_BASE_URL",
+             "CURSOR_API_KEY", "CURSOR_API_BASE", "PEXELS_API_KEY")
 _SOURCE: dict[str, str] = {}     # name -> where it was found: a file path or "windows". Never the value.
 
 
@@ -94,28 +98,30 @@ def load_env() -> list[str]:
 
 load_env()
 
-MODEL = os.environ.get("DECK_STUDIO_MODEL", "claude-sonnet-5-5")
+# "model" on a studio role is an OpenVault role name. A leftover model id is ignored.
+_WRITE_ROLE = provider.clean_ov_role(os.environ.get("DECK_STUDIO_MODEL"), "reason")
 EFFORT = os.environ.get("DECK_STUDIO_EFFORT", "high")
 DEFAULTS = {
-    "understand": {"model": os.environ.get("DECK_STUDIO_UNDERSTAND_MODEL", "claude-opus-5-5"),
+    "understand": {"model": provider.clean_ov_role(os.environ.get("DECK_STUDIO_UNDERSTAND_MODEL"), "ontology"),
                    "effort": os.environ.get("DECK_STUDIO_UNDERSTAND_EFFORT", "low")},
-    "write": {"model": MODEL, "effort": EFFORT},
-    "review": {"model": os.environ.get("DECK_STUDIO_REVIEW_MODEL", "claude-opus-5-5"),
+    "write": {"model": _WRITE_ROLE, "effort": EFFORT},
+    "review": {"model": provider.clean_ov_role(os.environ.get("DECK_STUDIO_REVIEW_MODEL"), "summarize"),
                "effort": os.environ.get("DECK_STUDIO_REVIEW_EFFORT", "high")},
 }
+# Shown in Settings as the "model" list. Ids are OpenVault role names.
 MODELS = [
-    {"id": "claude-opus-5-5", "label": "Opus 5.5", "note": "Best balance of quality and speed"},
-    {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "note": "Faster and cheaper, very capable"},
-    {"id": "claude-haiku-5-5", "label": "Haiku 5.5", "note": "Fastest, for quick drafts"},
-    {"id": "claude-fable-5-2", "label": "Fable 5.2", "note": "Most capable, slowest and dearest"},
+    {"id": "ontology", "label": "Ontology", "note": "Structured JSON: understand the request"},
+    {"id": "reason", "label": "Reason", "note": "Write and repair the deck"},
+    {"id": "summarize", "label": "Summarize", "note": "Panel review"},
+    {"id": "tool", "label": "Tool", "note": "Shorter replies"},
+    {"id": "grain", "label": "Grain", "note": "Short classification"},
 ]
 EFFORTS = [
     {"id": "low", "label": "Light"}, {"id": "medium", "label": "Balanced"}, {"id": "high", "label": "Deep"},
     {"id": "max", "label": "Max"},
 ]
-# On a policy decline the API re-runs the request on a fallback model inside the same call.
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
-NO_FALLBACK = ("claude-haiku",)   # these reject the fallbacks parameter
+# Keep MODEL as the write OpenVault role so older call sites that read model.MODEL still work.
+MODEL = DEFAULTS["write"]["model"]
 
 
 class ModelError(Exception):
@@ -123,25 +129,24 @@ class ModelError(Exception):
 
 
 def available() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    return provider.available()
 
 
 def credential() -> dict:
     """Where the model credential came from: never the value."""
-    names = [n for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") if os.environ.get(n)]
+    name = provider.credential_name()
     src, where = None, None
-    if names:
-        s = _SOURCE.get(names[0])
+    if name:
+        s = _SOURCE.get(name)
         src = "windows" if s == "windows" else "file" if s else "environment"
         where = s if src == "file" else None
-    return {"found": bool(names), "from": src, "file": where or str(ENV_FILE)}
+    return {"found": bool(name), "from": src, "file": where or str(ENV_FILE)}
 
 
 def clean_role(role: str, value: dict | None) -> dict:
     d = dict(DEFAULTS[role])
     v = value or {}
-    if v.get("model") in {m["id"] for m in MODELS} or (isinstance(v.get("model"), str) and v["model"].startswith("claude-")
-                                                        and re.fullmatch(r"[a-z0-9.\-]{6,60}", v["model"])):
+    if v.get("model") in {m["id"] for m in MODELS} or v.get("model") in provider.OV_ROLES:
         d["model"] = v["model"]
     if v.get("effort") in {e["id"] for e in EFFORTS} | {"xhigh"}:
         d["effort"] = v["effort"]
@@ -153,129 +158,61 @@ def info(settings: dict | None = None) -> dict:
     roles = {r: clean_role(r, s.get(r)) for r in DEFAULTS}
     return {"available": available(), "model": roles["write"]["model"] if available() else None,
             "effort": roles["write"]["effort"], "roles": roles, "models": MODELS, "efforts": EFFORTS,
-            "credential": credential()}
+            "credential": credential(), "provider": "cursor" if provider.use_cursor() else "openvault"}
 
 
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
         progress=None, schema: dict | None = None, tools: list[dict] | None = None, run_tool=None, on_tool=None,
         max_turns: int = 6) -> tuple[str, dict]:
-    """One streamed request, or with `tools` an agentic loop. `user` is text or a list of content blocks
-    (text and images). Returns (text, usage). `progress(chars)` is called as text arrives. With `schema`,
-    the reply is constrained to that JSON schema.
+    """One HTTP request, or with `tools` a short loop of them. `user` is text or a list of content blocks
+    (text; pictures become a note). Returns (text, usage). `model` is an OpenVault role name; a leftover
+    model id is ignored.
 
     With `tools` and `run_tool(name, input) -> (text, is_error)`, the model may fetch what it needs in batches
     (several tool calls per turn, up to `max_turns` turns) before it answers; `on_tool(name, input)` reports
-    each call as it starts. The first user turn is cached, so each round re-reads it from the cache."""
+    each call as it starts. The provider sends them as OpenAI-shaped functions."""
     if not available():
-        raise ModelError("no model key: set ANTHROPIC_API_KEY in the environment that starts the studio")
-    import anthropic
-
-    model = model or MODEL
-    client = anthropic.Anthropic(max_retries=3, timeout=900)
-    cfg: dict = {"effort": effort or EFFORT}
-    if schema:
-        cfg["format"] = {"type": "json_schema", "schema": schema}
-    content = user if isinstance(user, list) else [{"type": "text", "text": user}]
-    messages: list[dict] = [{"role": "user", "content": content}]
-    args = dict(model=model, max_tokens=max_tokens, output_config=cfg,
-                # the skill pack is ~9k tokens and the same on every call: cache it
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=messages)
-    if tools and run_tool:
-        # a custom gateway may reject the field; the real API streams tool input as it is written
-        eager = not os.environ.get("ANTHROPIC_BASE_URL")
-        args["tools"] = [{**t, "eager_input_streaming": True} if eager else dict(t) for t in tools]
-        last = dict(content[-1])
-        last["cache_control"] = {"type": "ephemeral"}
-        messages[0] = {"role": "user", "content": content[:-1] + [last]}
-
-    def run(stream_cm):
-        with stream_cm as stream:
-            n = 0
-            for event in stream:
-                if event.type == "content_block_delta" and getattr(event.delta, "type", "") == "text_delta":
-                    n += len(event.delta.text)
-                    if progress:
-                        progress(n)
-            return stream.get_final_message()
-
-    fallback = [not model.startswith(NO_FALLBACK)]
-
-    def call():
-        if fallback[0]:
-            try:
-                return run(client.beta.messages.stream(**args, betas=[FALLBACK_BETA], fallbacks="default"))
-            except anthropic.BadRequestError as e:
-                # an account, model or proxy without the fallback beta: the same request without it
-                if not re.search(r"fallback|beta", _short(e), re.I):
-                    raise
-                fallback[0] = False
-        return run(client.messages.stream(**args))
-
-    total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
+        raise ModelError(provider.missing_message())
+    role = provider.clean_ov_role(model, MODEL)
     try:
-        turn = 0
-        while True:
-            try:
-                msg = call()
-            except ValueError as e:   # tool input the SDK could not parse at all
-                if not args.get("tools") or turn >= max_turns:
-                    raise ModelError(f"the model returned input that could not be read ({str(e)[:80]})") from None
-                turn += 1
-                messages.append({"role": "user", "content": [{"type": "text", "text": "Your last tool call was not valid JSON; send it again."}]})
-                continue
-            u = msg.usage
-            total["input_tokens"] += u.input_tokens
-            total["output_tokens"] += u.output_tokens
-            total["cache_read_tokens"] += getattr(u, "cache_read_input_tokens", 0) or 0
-            total["cache_write_tokens"] += getattr(u, "cache_creation_input_tokens", 0) or 0
-            uses = [b for b in msg.content if b.type == "tool_use"]
-            if msg.stop_reason != "tool_use" or not uses or not run_tool:
-                break   # the answer, a refusal or a cut-off: handled below
-            turn += 1
-            messages.append({"role": "assistant", "content": msg.content})
-            results = []
-            for b in uses:
-                if on_tool:
-                    on_tool(b.name, b.input)
-                if turn > max_turns:
-                    text, err = "Tool budget used up: write the answer now from what you have.", True
-                else:
-                    text, err = run_tool(b.name, b.input)
-                results.append({"type": "tool_result", "tool_use_id": b.id, "content": text, **({"is_error": True} if err else {})})
-            if turn >= max_turns:
-                results.append({"type": "text", "text": "That was the last tool round: write the full answer now, with no more tool calls."})
-            messages.append({"role": "user", "content": results})
-            if turn > max_turns + 1:
-                raise ModelError("the model kept fetching evidence and never wrote the answer")
-    except anthropic.AuthenticationError:
-        raise ModelError("the model API refused the key (401); check ANTHROPIC_API_KEY") from None
-    except anthropic.PermissionDeniedError:
-        raise ModelError(f"the key may not use {model} (403); pick another model in Settings") from None
-    except anthropic.NotFoundError:
-        raise ModelError(f"model '{model}' was not found (404); pick another model in Settings") from None
-    except anthropic.RateLimitError:
-        raise ModelError("the model API is rate limiting this key (429); try again in a minute") from None
-    except anthropic.BadRequestError as e:
-        raise ModelError(f"the model API rejected the request (400): {_short(e)}") from None
-    except anthropic.APIStatusError as e:
-        raise ModelError(f"the model API failed ({e.status_code}); try again") from None
-    except anthropic.APIConnectionError:
-        raise ModelError("cannot reach the model API (network or proxy)") from None
-    if msg.stop_reason == "refusal":
-        raise ModelError("the model declined this request")
-    text = "".join(b.text for b in msg.content if b.type == "text")
-    if msg.stop_reason == "max_tokens":
-        raise ModelError("the answer was cut off at the output limit; shorten the request or send less data")
-    usage = {"model": msg.model, **total}
-    if args.get("tools"):
-        usage["tool_turns"] = sum(1 for m in messages if m["role"] == "assistant")
+        text, usage = provider.complete(role, _messages(system, user), max_tokens=max_tokens, schema=schema,
+                                        progress=progress, tools=tools if run_tool else None, run_tool=run_tool,
+                                        on_tool=on_tool, max_turns=max_turns)
+    except provider.ProviderError as e:
+        raise ModelError(str(e)) from None
     return text, usage
 
 
-def _short(e) -> str:
-    m = getattr(e, "message", "") or str(e)
-    return m[:200]
+def _messages(system: str, user) -> list[dict]:
+    msgs = []
+    if system:
+        msgs.append({"role": "system", "content": system})
+    msgs.append({"role": "user", "content": _user_text(user)})
+    return msgs
+
+
+def _user_text(user) -> str:
+    if isinstance(user, str):
+        return user
+    if not isinstance(user, list):
+        return str(user or "")
+    parts = []
+    for block in user:
+        if isinstance(block, str):
+            parts.append(block)
+            continue
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "text":
+            parts.append(str(block.get("text") or ""))
+        elif kind in ("image", "image_url"):
+            parts.append("[image omitted: the provider call is text only]")
+        else:
+            t = block.get("text")
+            if t:
+                parts.append(str(t))
+    return "\n".join(p for p in parts if p)
 
 
 FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")

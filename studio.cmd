@@ -1,6 +1,6 @@
 @echo off
 rem Deck Studio: starts the local app and opens it in the browser.
-rem Set ANTHROPIC_API_KEY in your environment first to let Claude write the storyline and slides.
+rem Set OPENVAULT_KEY (and OPENVAULT_URL) to let OpenVault write the storyline, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY.
 cd /d "%~dp0"
 if not exist .venv\Scripts\python.exe (
   echo First run: creating .venv and installing requirements. This takes a few minutes.

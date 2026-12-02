@@ -222,11 +222,11 @@ def fallback(req: dict, sets: list[dict], ref_metas: list[dict], note_metas: lis
         bits.append(f"{len(note_metas)} file(s) of notes and documents")
     summary = ("I will build a " + formats.FORMATS[fmt]["label"].lower() + " deck"
                + (" from " + " and ".join(bits) if bits else " from the figures in your request") + ". "
-               + "No model key is set, so the slides lay out the data as it is; set ANTHROPIC_API_KEY for a written storyline"
+               + "No provider is set, so the slides lay out the data as it is; set OPENVAULT_KEY for a written storyline"
                + (" and to read the reference slides" if ref_metas else "")
                + (" and the words on your pictures" if any(m.get("images") for m in note_metas) else "") + ".")
     if zh:
-        summary = f"将用{'、'.join(bits) or '请求中的数字'}制作一份{formats.FORMATS[fmt]['label']}。未设置模型密钥：按数据原样排版；设置 ANTHROPIC_API_KEY 可由 Claude 撰写故事线。"
+        summary = f"将用{'、'.join(bits) or '请求中的数字'}制作一份{formats.FORMATS[fmt]['label']}。未设置模型密钥：按数据原样排版；设置 OPENVAULT_KEY 可由模型撰写故事线。"
     qs = [
         {"id": "q1", "question": "这份演示的用途是？" if zh else "What is this deck for?",
          "options": [formats.FORMATS[k]["label"] for k in ([fmt] + [k for k in formats.ORDER if k != fmt])][:4],

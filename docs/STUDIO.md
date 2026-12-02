@@ -24,11 +24,13 @@ It opens http://127.0.0.1:8795/. First run of `studio.cmd` creates `.venv` and i
 
 ## The model key
 
-Claude understands the request, writes the slides and sits the review panel when a key is set.
+The studio understands the request, writes the slides and sits the review panel when a provider is set.
+The Anthropic SDK was removed: generation is OpenVault over HTTP (a role name, never a model name)
+or the Cursor API over HTTP when `DECK_STUDIO_CURSOR` is exactly `1`.
 The easiest way: make a text file `%USERPROFILE%\.deck-studio\.env` with one line
 
 ```
-ANTHROPIC_API_KEY=<your key>
+OPENVAULT_KEY=<your key>
 ```
 
 and restart the studio. A second line `PEXELS_API_KEY=<key>` adds Pexels to the photo search
@@ -39,12 +41,12 @@ see. A key already in the environment wins over all of these, so this also works
 PowerShell window:
 
 ```
-$env:ANTHROPIC_API_KEY = "<your key>"
+$env:OPENVAULT_KEY = "<your key>"
 .venv\Scripts\python.exe -m deck_engine studio --open
 ```
 
-Only these names are read from the file: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
-ANTHROPIC_BASE_URL, PEXELS_API_KEY, CURSOR_API_KEY. The studio never stores, logs or shows a key,
+Only these names are read from the file: OPENVAULT_KEY, OPENVAULT_URL, OPENVAULT_BASE_URL,
+PEXELS_API_KEY, CURSOR_API_KEY, CURSOR_API_BASE. The studio never stores, logs or shows a key,
 never writes one into a deck and never sends one to the browser; the model panel says only whether
 a key was found and where (a file, the saved Windows variables or the environment). Never paste a
 key into a chat. `DECK_STUDIO_ENV=off` reads none of these places (the tests set it).
@@ -226,23 +228,26 @@ the project folder, never in the repo.
 The model chip at the bottom of the side bar opens the picker. Three roles, each with a model and an
 effort (Light, Balanced, Deep, Max):
 
-| Role | Default | What it does |
+| Role | Default OpenVault role | What it does |
 |------|---------|--------------|
-| Understand | Opus 5.5, Light | reads the request, data and references once; asks the questions |
-| Write | Sonnet 5.5, Deep | writes and repairs the slides |
-| Review | Opus 5.5, Deep | the panel that grills the finished deck |
+| Understand | ontology, Light | reads the request, data and references once; asks the questions |
+| Write | reason, Deep | writes and repairs the slides |
+| Review | summarize, Deep | the panel that grills the finished deck |
 
-The choice is stored in `settings.json` in the store (model ids and efforts only).
+The choice is stored in `settings.json` in the store (OpenVault role names and efforts only).
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
-| `ANTHROPIC_API_KEY` | none | the key; without it the studio runs on rules |
+| `OPENVAULT_KEY` | none | OpenVault key; without a provider the studio runs on rules |
+| `OPENVAULT_URL` | `http://127.0.0.1:5000` | OpenVault base; used when `OPENVAULT_KEY` is set |
+| `DECK_STUDIO_CURSOR` | off | exact digit `1` selects the Cursor API over HTTP |
+| `CURSOR_API_KEY` | none | Cursor key, used when `DECK_STUDIO_CURSOR` is `1` |
 | `DECK_STUDIO_ENV` | `%USERPROFILE%\.deck-studio\.env` | the private file the key is read from |
 | `PEXELS_API_KEY` | none | adds Pexels to the photo search |
 | `DECK_STUDIO_PHOTOS` | `1` | `0` turns the online photo search off |
-| `DECK_STUDIO_REVIEW_MODEL` / `_EFFORT` | `claude-opus-5-5` / `high` | default review role |
-| `DECK_STUDIO_UNDERSTAND_MODEL` / `_EFFORT` | `claude-opus-5-5` / `low` | default understand role |
-| `DECK_STUDIO_MODEL` / `DECK_STUDIO_EFFORT` | `claude-sonnet-5-5` / `high` | default write role |
+| `DECK_STUDIO_REVIEW_MODEL` / `_EFFORT` | `summarize` / `high` | default review OpenVault role |
+| `DECK_STUDIO_UNDERSTAND_MODEL` / `_EFFORT` | `ontology` / `low` | default understand OpenVault role |
+| `DECK_STUDIO_MODEL` / `DECK_STUDIO_EFFORT` | `reason` / `high` | default write OpenVault role |
 | `DECK_STUDIO_OUTLINE_EFFORT` | `medium` | effort for the optional storyline call |
 | `DECK_STUDIO_REPAIRS` | `2` | repair rounds when the checker finds problems |
 | `DECK_STUDIO_STORE` | `%USERPROFILE%\.deck-studio` | where projects and decks are kept |
@@ -307,7 +312,7 @@ Kinds: dashboard, tracker, handbook, quiz.
   `GET /v1/agents/{id}/artifacts` with `/artifacts/download` (a presigned storage URL, fetched only
   from the documented host) when the reply does not carry the files. 429 is retried after
   Retry-After.
-- The key is `CURSOR_API_KEY`, found the same way as the Anthropic key (environment,
+- The key is `CURSOR_API_KEY`, found the same way as OPENVAULT_KEY (environment,
   `%USERPROFILE%\.deck-studio\.env`, the checkout's `.env`, saved Windows variables). It is sent to
   api.cursor.com only and never stored, logged or shown.
 - Variables: `APP_STUDIO_CURSOR_MODEL` (a model id from `GET /v1/models`; default: the account's
@@ -352,7 +357,8 @@ deck_engine/studio/
   privacy.py     personal data: find, mask, check slides
   refs.py        reference slides: PPTX facts and pictures, PDF pages, images
   build.py       write, bind, check, repair; the no-model path through compose.py
-  model.py       the Anthropic SDK call: roles, models, effort, structured output, fallbacks
+  model.py       env keys and roles; HTTP via provider.py (OpenVault or Cursor)
+  provider.py    OpenVault or Cursor HTTP: role name, never a model name
   data.py        uploads and pastes to datasets; the data section of the prompt
   trace.py       the figure guard
   static/        index.html, studio.css, studio.js (no framework, no build step)
@@ -392,15 +398,14 @@ versions hold `site/`, `data.json`, `report.json`, `shot.png`, `app.zip`).
 
 ## Model calls
 
-One streamed request per step through `anthropic`:
+One HTTP request per step (the Anthropic SDK was removed):
 
-- understand: `output_config.format` is a JSON schema (`understand.SCHEMA`), so the reply is
-  always a valid object; images of reference slides go in as base64 blocks;
-- write and repair: the engine's skill pack as the system prompt, marked for prompt caching;
-- `output_config.effort` from the role; no thinking parameter;
-- `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta (not on Haiku); an
-  account without the beta gets the same request without it;
-- refusal, cut-off output and every API error become one plain message in the job's stage list.
+- OpenVault: `POST /v1/chat/completions` with `role` (ontology / reason / summarize), never a
+  model name, `service_id` deck-studio;
+- Cursor: the same path on the Cursor API when `DECK_STUDIO_CURSOR` is exactly `1`;
+- understand: `response_format` is a JSON schema (`understand.SCHEMA`);
+- write and repair: the engine's skill pack as the system prompt;
+- every API error becomes one plain message in the job's stage list. No stack trace.
 
 ## Verify a change
 

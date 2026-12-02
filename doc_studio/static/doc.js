@@ -119,7 +119,7 @@ function modelInfo() {
     m.available ? h("div", { class: "note", style: "display:block" }, h("b", {}, "Claude key found. "), "Doc Studio uses the same three roles as Deck Studio: understand ",
       h("b", {}, m.roles.understand.model), ", write ", h("b", {}, m.roles.write.model), ", review ", h("b", {}, m.roles.review.model), ". Change them in the Deck tab's model picker.")
       : h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No model key. "), "Documents are laid out from your files by rules, in their own words. For written documents, put ",
-        h("code", {}, "ANTHROPIC_API_KEY=your-key"), " in ", h("code", {}, c.file || "~/.deck-studio/.env"), " and restart the studio. Never paste a key into a chat."));
+        h("code", {}, "OPENVAULT_KEY=your-key"), " in ", h("code", {}, c.file || "~/.deck-studio/.env"), " and restart the studio. Never paste a key into a chat."));
   document.body.append(scrim, pop);
 }
 
@@ -235,7 +235,7 @@ function home() {
       keyOn() ? "Claude reads them all once, asks a few questions, then writes the document. " : "", "Every figure is checked against your files. Word and PDF out."),
     comp,
     !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so your files are laid out into the document's sections by rules, in their own words. For a written document put ",
-      h("code", {}, "ANTHROPIC_API_KEY=..."), " in ", h("code", {}, (S.info.model.credential || {}).file || "~/.deck-studio/.env"), " and restart the studio.") : null,
+      h("code", {}, "OPENVAULT_KEY=..."), " in ", h("code", {}, (S.info.model.credential || {}).file || "~/.deck-studio/.env"), " and restart the studio.") : null,
     h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "What the document is. Optional; it is guessed from your words and files if you don't pick one.")),
     grid,
     h("div", { class: "sect" }, h("h2", {}, "Look"), h("span", { class: "muted" }, "Page, type and headers. Change it any time after.")),
@@ -422,7 +422,7 @@ function changeBox() {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; });
   return h("div", { class: "composer" }, ta, h("div", { class: "bar" },
-    h("span", { class: "small muted" }, keyOn() ? "Enter to send. Claude rewrites, the studio checks every figure again." : "Changes in words need a model key (ANTHROPIC_API_KEY). Rebuilding with another format, language or look works without one."),
+    h("span", { class: "small muted" }, keyOn() ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a provider (OPENVAULT_KEY). Rebuilding with another format, language or look works without one."),
     h("span", { class: "sp" }), h("button", { class: "btn accent sm icon", title: "Send", disabled: !keyOn(), onclick: send, html: ICON.send })));
 }
 

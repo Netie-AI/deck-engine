@@ -170,30 +170,23 @@ def test_problems_names_cited_files_and_puts_the_evidence_in_speaker_notes():
 
 # ---------------------------------------------------------------- the model loop, against a local stub
 
-def _events(blocks, stop):
-    ev_ = [("message_start", {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant",
-            "model": "claude-sonnet-5-5", "content": [], "stop_reason": None, "stop_sequence": None,
-            "usage": {"input_tokens": 10, "output_tokens": 1, "cache_read_input_tokens": 4}}})]
-    for i, b in enumerate(blocks):
-        if b["type"] == "text":
-            ev_ += [("content_block_start", {"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": b["text"]}})]
-        else:
-            ev_ += [("content_block_start", {"type": "content_block_start", "index": i, "content_block":
-                     {"type": "tool_use", "id": b["id"], "name": b["name"], "input": {}}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": i, "delta":
-                     {"type": "input_json_delta", "partial_json": json.dumps(b["input"])}})]
-        ev_.append(("content_block_stop", {"type": "content_block_stop", "index": i}))
-    ev_ += [("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}}),
-            ("message_stop", {"type": "message_stop"})]
-    return "".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in ev_).encode()
+def _reply(content=None, calls=None):
+    """One OpenAI-shaped chat completion, as OpenVault or the Cursor API returns it."""
+    msg = {"role": "assistant", "content": content}
+    if calls:
+        msg["tool_calls"] = [{"id": c["id"], "type": "function",
+                              "function": {"name": c["name"], "arguments": json.dumps(c["input"], ensure_ascii=False)}}
+                             for c in calls]
+    return json.dumps({"choices": [{"message": msg, "finish_reason": "tool_calls" if calls else "stop"}],
+                       "usage": {"prompt_tokens": 10, "completion_tokens": 5,
+                                 "prompt_tokens_details": {"cached_tokens": 4}}}).encode()
 
 
 def test_model_fetches_evidence_in_batches_then_answers(monkeypatch):
     seen = []
-    replies = [_events([{"type": "tool_use", "id": "toolu_1", "name": "search_files", "input": {"queries": ["payback", "割接"]}},
-                        {"type": "tool_use", "id": "toolu_2", "name": "read_passages", "input": {"ids": ["E1"]}}], "tool_use"),
-               _events([{"type": "text", "text": '{"title": "ok"}'}], "end_turn")]
+    replies = [_reply(calls=[{"id": "call_1", "name": "search_files", "input": {"queries": ["payback", "割接"]}},
+                             {"id": "call_2", "name": "read_passages", "input": {"ids": ["E1"]}}]),
+               _reply('{"title": "ok"}')]
 
     class Stub(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -204,7 +197,7 @@ def test_model_fetches_evidence_in_batches_then_answers(monkeypatch):
             seen.append(body)
             data = replies[min(len(seen), len(replies)) - 1]
             self.send_response(200)
-            self.send_header("content-type", "text/event-stream")
+            self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -214,9 +207,10 @@ def test_model_fetches_evidence_in_batches_then_answers(monkeypatch):
     research = ev.Research(ledger(), [])
     started = []
     try:
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-for-local-stub")
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{srv.server_port}")
-        text, usage = model.ask("SYSTEM", "USER", model="claude-haiku-5-5", tools=research.tools(), run_tool=research.run,
+        monkeypatch.delenv("DECK_STUDIO_CURSOR", raising=False)
+        monkeypatch.setenv("OPENVAULT_KEY", "test-not-a-real-key")
+        monkeypatch.setenv("OPENVAULT_URL", f"http://127.0.0.1:{srv.server_port}")
+        text, usage = model.ask("SYSTEM", "USER", model="reason", tools=research.tools(), run_tool=research.run,
                                 on_tool=lambda n, i: started.append(n))
     finally:
         srv.shutdown()
@@ -224,10 +218,42 @@ def test_model_fetches_evidence_in_batches_then_answers(monkeypatch):
     assert started == ["search_files", "read_passages"] and usage["tool_turns"] == 1
     assert usage["input_tokens"] == 20 and usage["cache_read_tokens"] == 8
     first, second = seen
-    assert [t["name"] for t in first["tools"]] == ["search_files", "read_passages", "list_quotes"]
-    assert all("eager_input_streaming" not in t for t in first["tools"])   # a custom base URL: left off
-    assert first["messages"][0]["content"][-1]["cache_control"] == {"type": "ephemeral"}
-    results = second["messages"][-1]["content"]
-    assert [r["tool_use_id"] for r in results] == ["toolu_1", "toolu_2"]
+    assert [t["function"]["name"] for t in first["tools"]] == ["search_files", "read_passages", "list_quotes"]
+    assert first["role"] == "reason" and "model" not in first   # a role name, never a model name
+    assert second["messages"][2]["role"] == "assistant" and second["messages"][2]["tool_calls"][0]["id"] == "call_1"
+    results = [m for m in second["messages"] if m["role"] == "tool"]
+    assert [r["tool_call_id"] for r in results] == ["call_1", "call_2"]
     assert "brief.md" in results[0]["content"] and "[E1 |" in results[1]["content"]
-    assert second["messages"][1]["role"] == "assistant"
+
+
+def test_tool_rounds_stop_at_the_budget(monkeypatch):
+    seen = []
+    loop = _reply(calls=[{"id": "call_x", "name": "search_files", "input": {"queries": ["payback"]}}])
+
+    class Stub(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(loop)))
+            self.end_headers()
+            self.wfile.write(loop)
+
+    srv = HTTPServer(("127.0.0.1", 0), Stub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    research = ev.Research(ledger(), [])
+    try:
+        monkeypatch.delenv("DECK_STUDIO_CURSOR", raising=False)
+        monkeypatch.setenv("OPENVAULT_KEY", "test-not-a-real-key")
+        monkeypatch.setenv("OPENVAULT_URL", f"http://127.0.0.1:{srv.server_port}")
+        with pytest.raises(model.ModelError, match="never wrote the answer"):
+            model.ask("SYSTEM", "USER", tools=research.tools(), run_tool=research.run, max_turns=2)
+    finally:
+        srv.shutdown()
+    assert len(seen) == 4   # two tool rounds, one past the budget, then it gives up
+    last = seen[-1]["messages"]
+    assert any(m["role"] == "user" and "last tool round" in m["content"] for m in last)
+    assert any(m["role"] == "tool" and m["content"].startswith("Error: Tool budget used up") for m in last)

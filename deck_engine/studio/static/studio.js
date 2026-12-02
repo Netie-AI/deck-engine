@@ -263,7 +263,7 @@ function home() {
       "Every number on a slide is checked against your files."),
     comp,
     !m.available ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so the studio reads your data with rules and lays it out without a storyline. To let Claude understand and write, put ",
-      h("code", {}, "ANTHROPIC_API_KEY=..."), " in ", h("code", {}, (m.credential || {}).file || "~/.deck-studio/.env"), " (or set it in the environment) and restart the studio.",
+      h("code", {}, "OPENVAULT_KEY=..."), " in ", h("code", {}, (m.credential || {}).file || "~/.deck-studio/.env"), " (or set DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY) and restart the studio.",
       h("button", { class: "btn ghost sm", style: "margin-left:8px", onclick: openSettings }, "How")) : null,
     h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "How the deck reads: words per slide, structure, length. Optional; Claude picks one if you don't.")),
     grid,
@@ -551,7 +551,7 @@ function changeBox() {
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; });
   const m = S.info.model.available;
   return h("div", { class: "composer" }, ta, h("div", { class: "bar" },
-    h("span", { class: "small muted" }, m ? "Enter to send. Claude rewrites, the studio checks every figure again." : "Changes in words need a model key (ANTHROPIC_API_KEY)."),
+    h("span", { class: "small muted" }, m ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a provider (OPENVAULT_KEY)."),
     h("span", { class: "sp" }), h("button", { class: "btn accent sm icon", title: "Send", disabled: !m, onclick: send, html: ICON.send })));
 }
 
@@ -898,7 +898,7 @@ function inspector(d, cur) {
     h("div", { class: "sec" }, h("h3", {}, "Ask for a change"),
       h("div", { class: "change" }, ta, h("div", { style: "display:flex;gap:8px;align-items:center" }, scope, h("span", { style: "flex:1" }),
         h("button", { class: "btn accent sm", disabled: !m, title: m ? "" : "Needs a model key", onclick: () => { if (ta.value.trim()) revise(ta.value, S.scope === "slide" ? S.slide : null); } }, "Apply"))),
-      !m ? h("div", { class: "hint" }, "Changes in words are written by Claude: set ANTHROPIC_API_KEY to enable.") : null),
+      !m ? h("div", { class: "hint" }, "Changes in words need a provider: set OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY.") : null),
     h("div", { class: "sec" }, h("h3", {}, `Slide ${S.slide + 1}`, cur ? h("span", { class: "badge" }, cur.layout || "") : null, cur && cur.score !== undefined ? h("span", { class: "badge", style: "margin-left:auto" }, `score ${cur.score}`) : null),
       issues.length ? h("ul", { class: "issues" }, issues.slice().sort((a, b) => (a.severity === "fail" ? -1 : 0) - (b.severity === "fail" ? -1 : 0)).map((x) => issueItem(x, S.slide)))
         : h("div", { class: "small muted" }, "No issues on this slide.")),
@@ -1076,9 +1076,9 @@ function openSettings() {
     const c = S.info.model.credential || {};
     if (S.info.model.available) return h("div", { class: "note", style: "display:block" }, h("b", {}, "Key found "),
       c.from === "file" ? ["in ", h("code", {}, c.file)] : c.from === "windows" ? "in your saved Windows environment variables" : "in the environment",
-      ". It is never stored, shown or sent anywhere but Anthropic.");
-    return h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No model key. "), "Without it the studio reads with rules and lays out with no storyline. ",
-      "Make a text file ", h("code", {}, c.file || "~/.deck-studio/.env"), " with one line ", h("code", {}, "ANTHROPIC_API_KEY=your-key"),
+      ". It is never stored, shown or sent anywhere but the provider.");
+    return h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No provider. "), "Without it the studio reads with rules and lays out with no storyline. ",
+      "Make a text file ", h("code", {}, c.file || "~/.deck-studio/.env"), " with one line ", h("code", {}, "OPENVAULT_KEY=your-key"),
       " (or save it as a Windows user environment variable), then restart the studio. Never paste the key into a chat.");
   };
   const libBox = () => {

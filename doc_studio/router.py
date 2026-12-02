@@ -545,7 +545,7 @@ def rerender(vid: str, x: Rerender):
 def revise(vid: str, x: Revise):
     pid, _ = _find(vid)
     if not model.available():
-        raise HTTPException(422, {"error": "changes in words need a model key (ANTHROPIC_API_KEY)"})
+        raise HTTPException(422, {"error": "changes in words need a provider (OPENVAULT_KEY)"})
     return _launch(_job("revise", pid, "Revise"), _do_revise, pid, vid, x.instruction)
 
 
@@ -562,7 +562,7 @@ def panel_fix(vid: str, x: PanelFix):
     if not res:
         raise HTTPException(404, {"error": "run the panel first"})
     if not model.available():
-        raise HTTPException(422, {"error": "applying fixes needs a model key (ANTHROPIC_API_KEY)"})
+        raise HTTPException(422, {"error": "applying fixes needs a provider (OPENVAULT_KEY)"})
     text = panel.fix_instruction(res, x.picks)
     if not text:
         raise HTTPException(422, {"error": "no fixes picked"})

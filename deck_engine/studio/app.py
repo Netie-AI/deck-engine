@@ -621,7 +621,7 @@ def _repair_only(o, sets, spec, stage):
         stage("check", "done", "nothing to repair")
         return {"spec": spec, **build._pick(res), "usage": [], "rounds": 0, "notes": []}
     if not model.available():
-        raise build.BuildError("repairing needs a model key (ANTHROPIC_API_KEY)")
+        raise build.BuildError("repairing needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     lines = build.repair_lines(res)
     return build.revise(o, sets, spec, "Fix these problems the checker found:\n" + "\n".join(f"- {x}" for x in lines[:60]),
                         None, stage=lambda *a, **k: stage(*a, **k) if a[0] != "write" else None)

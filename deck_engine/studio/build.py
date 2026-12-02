@@ -566,7 +566,7 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
     """One change the user asked for, then the same checks and repairs."""
     stage = stage or (lambda *a, **k: None)
     if not model.available():
-        raise BuildError("revising needs a model key (ANTHROPIC_API_KEY)")
+        raise BuildError("revising needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
     where = f" on slide {slide + 1}" if slide is not None else ""
     stage("write", "running", "the model is making the change")
@@ -815,7 +815,7 @@ def _compose_spec(opts: dict, sets: list[dict], plan: dict | None) -> tuple[dict
     for f in opts.get("files_brief") or []:   # documents with no model: one text slide each, their opening lines
         sections.append({"title": f["title"], "body": f["body"], "source": f["title"]})
     if not sections:
-        raise BuildError("no data and no model key: upload a table, or set ANTHROPIC_API_KEY to write from the brief")
+        raise BuildError("no data and no provider: upload a table, or set OPENVAULT_KEY to write from the brief")
     ev = {"kind": "deck", "title": (plan or {}).get("title") or brief_title(opts.get("brief")), "lang": lang,
           "pack": opts.get("pack") or None, "seed": opts.get("seed"), "source": opts.get("source") or "",
           "audience": opts.get("audience") or "", "sections": sections, "labels": labels}

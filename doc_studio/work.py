@@ -227,11 +227,11 @@ def fallback(req: dict, sets: list[dict], metas: list[dict]) -> dict:
     what = ("、".join(found) if zh else " and ".join(found)) or ("你的请求" if zh else "your request")
     if zh:
         summary = (f"将根据{what}整理一份{F.label(fmt, 'zh')}。未设置模型密钥：按规则把文件内容归入各章节，保留原文措辞，"
-                   "不翻译、不改写、不补数字；设置 ANTHROPIC_API_KEY 后由 Claude 撰写。")
+                   "不翻译、不改写、不补数字；设置 OPENVAULT_KEY 后由模型撰写。")
     else:
         summary = (f"I will lay out a {F.label(fmt, 'en').lower()} from {what}. No model key is set, so the files are "
                    "sorted into the sections by rules in their own words: nothing is translated, rewritten or added. "
-                   "Set ANTHROPIC_API_KEY for a written document.")
+                   "Set OPENVAULT_KEY for a written document.")
     return {"summary": summary,
             "doc": {"title": "", "format": fmt, "lang": lang, "audience": "", "period": ""},
             "files": [{"file": m["id"], "about": f"{m['kind']}, {m.get('chars', 0):,} " + ("字符" if zh else "characters"),
@@ -370,7 +370,7 @@ def write(o: dict, stage=None, progress=None) -> dict:
 def revise(o: dict, spec: dict, instruction: str, stage=None, progress=None) -> dict:
     stage = stage or (lambda *a, **k: None)
     if not model.available():
-        raise build.BuildError("changes in words need a model key (ANTHROPIC_API_KEY)")
+        raise build.BuildError("changes in words need a provider (OPENVAULT_KEY)")
     stage("write", "running", "Claude is making the change")
     user = (write_context(o) + "\n\n## The current document spec\n" + json.dumps(spec, ensure_ascii=False)
             + f"\n\n## Change requested\n{instruction.strip()}\n\nReply with the whole revised spec.")

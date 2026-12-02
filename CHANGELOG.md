@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0 (2026-12-03)
+
+The open branches merged into main in one go (cherry-picked onto 0.9.0, conflicts resolved by hand).
+
+### Studio generation over HTTP (cursor/studio-provider-http)
+
+Studio generation no longer uses an SDK or a provider key named after that vendor.
+Deck Studio calls OpenVault over HTTP with a role name (never a model name), or the
+Cursor API over HTTP when `DECK_STUDIO_CURSOR` is exactly the digit `1`. Missing
+provider is a plain message, not a stack trace. Offline tests hit a fake HTTP server. The evidence tools from 0.9.0
+still work: the provider sends them as OpenAI-shaped functions and runs the same batched tool
+rounds, with the budget note on the last round (`provider.complete`, tests in
+`tests/test_studio_evidence.py`). The `anthropic` package is no longer a requirement.
+
 ## 0.9.0 (2026-12-02)
 
 Deck Studio 0.7.0. Every claim a deck takes from the uploaded files now points at the passage it

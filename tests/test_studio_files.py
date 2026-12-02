@@ -208,8 +208,8 @@ def test_panel_with_a_stand_in_model(monkeypatch, tmp_path):
     monkeypatch.setattr(model, "ask", ask)
     spec = formats.preview_spec("defense")
     res, usage = panel.review(spec, {"score": 98}, "defense", f"weekly report (masked) {privacy.mask('01234567')}", None,
-                              {"model": "claude-opus-5-5", "effort": "high"}, brief="Probation defence (example data)")
-    assert usage["model"] == "stand-in" and seen["kw"]["schema"] is panel.SCHEMA and seen["kw"]["model"] == "claude-opus-5-5"
+                              {"model": "summarize", "effort": "high"}, brief="Probation defence (example data)")
+    assert usage["model"] == "stand-in" and seen["kw"]["schema"] is panel.SCHEMA and seen["kw"]["model"] == "summarize"
     assert "probation" in seen["system"].lower()
     assert res["score"] == 100 and res["verdict"] == "not yet"
     assert res["criteria"][0] == {"name": "Results", "score": 5, "why": "Clear"} and res["criteria"][1]["score"] == 1
@@ -220,20 +220,21 @@ def test_panel_with_a_stand_in_model(monkeypatch, tmp_path):
 
 def test_key_file_sets_only_allowed_names_and_never_shows_them(tmp_path, monkeypatch):
     f = tmp_path / ".env"
-    f.write_text("# private\nANTHROPIC_API_KEY='test-not-a-real-key'\nexport PEXELS_API_KEY=test-pexels\nPATH=/evil\nOTHER=1\n",
+    f.write_text("# private\nOPENVAULT_KEY='test-not-a-real-key'\nexport PEXELS_API_KEY=test-pexels\nPATH=/evil\nOTHER=1\n",
                  encoding="utf-8")
-    for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "PEXELS_API_KEY"):
+    for n in ("OPENVAULT_KEY", "OPENVAULT_URL", "PEXELS_API_KEY", "CURSOR_API_KEY"):
         monkeypatch.delenv(n, raising=False)
+    monkeypatch.delenv("DECK_STUDIO_CURSOR", raising=False)
     monkeypatch.setattr(model, "_SOURCE", {})
     monkeypatch.setattr(model, "ENV_FILE", f)
     path_before = __import__("os").environ.get("PATH")
-    assert sorted(model.load_env_file(f)) == ["ANTHROPIC_API_KEY", "PEXELS_API_KEY"]
+    assert sorted(model.load_env_file(f)) == ["OPENVAULT_KEY", "PEXELS_API_KEY"]
     assert __import__("os").environ.get("PATH") == path_before and model.available()
     c = model.credential()
     assert c == {"found": True, "from": "file", "file": str(f)}
     info = json.dumps(model.info({}))
     assert "test-not-a-real-key" not in info and "test-pexels" not in info
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "from-env")
+    monkeypatch.setenv("OPENVAULT_KEY", "from-env")
     monkeypatch.delenv("PEXELS_API_KEY")
     assert model.load_env_file(f) == ["PEXELS_API_KEY"]
     assert model.load_env_file(tmp_path / "missing.env") == []
@@ -244,7 +245,7 @@ def test_key_file_sets_only_allowed_names_and_never_shows_them(tmp_path, monkeyp
 def test_key_from_the_saved_windows_environment(monkeypatch):
     import sys
     import types
-    saved = {"ANTHROPIC_API_KEY": "test-not-a-real-key", "PATH": "C:\\evil"}
+    saved = {"OPENVAULT_KEY": "test-not-a-real-key", "PATH": "C:\\evil"}
 
     class Key:
         def __enter__(self):
@@ -264,7 +265,7 @@ def test_key_from_the_saved_windows_environment(monkeypatch):
         monkeypatch.delenv(n, raising=False)
     monkeypatch.setattr(model, "_SOURCE", {})
     path_before = __import__("os").environ.get("PATH")
-    assert model.load_user_env() == ["ANTHROPIC_API_KEY"]
+    assert model.load_user_env() == ["OPENVAULT_KEY"]
     assert __import__("os").environ.get("PATH") == path_before
     c = model.credential()
     assert c["found"] and c["from"] == "windows" and "test-not-a-real-key" not in json.dumps(model.info({}))
@@ -331,8 +332,8 @@ def test_http_all_files_photo_and_panel(tmp_path, monkeypatch, policy):
         fid = p["files"][0]["id"]
         assert c.delete(f"/api/projects/{pid}/files/{fid}").json() == {"ok": True}
         assert c.delete(f"/api/projects/{pid}/files/{fid}").status_code == 404
-        s = c.put("/api/settings", json={"learn": False, "review": {"model": "claude-sonnet-5-5", "effort": "max"}}).json()
-        assert s["learn"] is False and s["roles"]["review"] == {"model": "claude-sonnet-5-5", "effort": "max"} and "library" in s
+        s = c.put("/api/settings", json={"learn": False, "review": {"model": "reason", "effort": "max"}}).json()
+        assert s["learn"] is False and s["roles"]["review"] == {"model": "reason", "effort": "max"} and "library" in s
         assert c.delete("/api/library").json()["library"]["references"] == 0
         assert "test-not-a-real-key" not in json.dumps(c.get("/api/info").json())
     finally:

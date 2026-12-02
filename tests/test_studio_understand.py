@@ -169,8 +169,8 @@ def test_understanding_with_a_stand_in_model(monkeypatch):
     monkeypatch.setattr(model, "available", lambda: True)
     monkeypatch.setattr(model, "ask", ask)
     res, _ = understand.run({"prompt": "Explain the pay (example data)", "format": "minimal"}, sets, None, [],
-                            {"model": "claude-opus-5-5", "effort": "low"})
-    assert seen["kw"]["model"] == "claude-opus-5-5" and seen["kw"]["effort"] == "low" and seen["kw"]["schema"] is understand.SCHEMA
+                            {"model": "ontology", "effort": "low"})
+    assert seen["kw"]["model"] == "ontology" and seen["kw"]["effort"] == "low" and seen["kw"]["schema"] is understand.SCHEMA
     assert IC not in json.dumps(seen["user"]) and NAME not in json.dumps(seen["user"])
     assert res["deck"]["format"] == "minimal" and res["deck"]["slides"] == 40
     assert [d["dataset"] for d in res["data"]] == [sets[0]["name"]]
@@ -221,8 +221,8 @@ def test_http_ask_answer_build(tmp_path, monkeypatch, policy):
         assert [f["key"] for f in info["formats"]] == formats.ORDER and "packed" in info["densities"]
         assert all(p["colors"]["accent"].startswith("#") for p in info["packs"])
         # models are chosen per role and stored; no key ever is
-        s = c.put("/api/settings", json={"understand": {"model": "claude-haiku-5-5", "effort": "max"}, "write": {"model": "not a model", "effort": "?"}}).json()
-        assert s["roles"]["understand"] == {"model": "claude-haiku-5-5", "effort": "max"} and s["roles"]["write"] == model.DEFAULTS["write"]
+        s = c.put("/api/settings", json={"understand": {"model": "grain", "effort": "max"}, "write": {"model": "not a model", "effort": "?"}}).json()
+        assert s["roles"]["understand"] == {"model": "grain", "effort": "max"} and s["roles"]["write"] == model.DEFAULTS["write"]
         assert "key" not in (tmp_path / "settings.json").read_text().lower()
         pid = c.post("/api/projects").json()["id"]
         r = c.post(f"/api/projects/{pid}/data", json={"filename": "payslips.xlsx", "b64": base64.b64encode(workbook()).decode()})
