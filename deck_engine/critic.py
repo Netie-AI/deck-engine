@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from . import story
+from .studio.trace import missing_result_ids
 from .util import plain
 
 BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "world-class", "best-in-class", "cutting-edge", "synergy",
@@ -38,6 +39,10 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     out = []
     fams = [s["family"] for s in info["slides"]]
     plot = story.check(spec)
+    ungrounded: dict[int, list[dict]] = {}
+    if (spec.get("meta") or {}).get("require_result_id"):
+        for miss in missing_result_ids(spec):
+            ungrounded.setdefault(int(miss["slide"]), []).append(miss)
     for rec, m in zip(info["slides"], measured):
         i = rec["i"]
         s = slides[i]
@@ -84,6 +89,9 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         text = " ".join(plain(x) for x in _strings(s))
         if PLACEHOLDER.search(text):
             issues.append({"rule": "placeholder", "severity": "fail", "msg": f"placeholder text left in: '{PLACEHOLDER.search(text).group(0)}'"})
+        for miss in ungrounded.get(i, []):
+            issues.append({"rule": "ungrounded", "severity": "fail",
+                           "msg": miss.get("text") or "data slide has no SQL result id"})
         for w in BANNED:
             if w.lower() in text.lower():
                 issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'; say what was done instead"})

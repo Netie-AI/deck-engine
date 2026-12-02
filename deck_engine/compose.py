@@ -296,6 +296,12 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
     slide: dict[str, Any] = {"layout": "auto", "kicker": f"{n:02d}", "title": title, "blocks": blocks}
     if message:
         slide["message"] = message
+    rid = str(sec.get("result_id") or sec.get("id") or "").strip()
+    if rid:
+        slide["result_id"] = rid
+        for b in blocks:
+            if b.get("type") in ("chart", "kpis", "table"):
+                b["result_id"] = rid
     if any(b["type"] in ("chart", "kpis", "table") for b in blocks):
         slide["source"] = str(sec.get("source") or ev.get("source") or "")
     return slide
@@ -318,6 +324,8 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         ev = {**ev, "labels": _zh_labels(ev, sections)}
     meta = {"title": str(ev.get("title") or sections[0].get("title") or ""), "org": str(ev.get("org") or ""),
             "date": str(ev.get("date") or ""), "lang": lang, "source": str(ev.get("source") or "")}
+    if any(str(s.get("result_id") or "").strip() for s in sections):
+        meta["require_result_id"] = True
     if kind == "doc":
         return _doc(ev, sections, meta, words, notes), notes
     pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
@@ -359,6 +367,12 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
                                    "blocks": blocks}
         if head is not None or any(b.get("type") == "kpis" for b in blocks):
             summary["source"] = str((head or {}).get("source") or ev.get("source") or "")
+        hid = str((head or {}).get("result_id") or (head or {}).get("id") or "").strip()
+        if hid:
+            summary["result_id"] = hid
+            for b in blocks:
+                if b.get("type") in ("chart", "kpis", "table"):
+                    b["result_id"] = hid
         slides.append(summary)
     if len(rest) >= 5:
         slides.append({"layout": "agenda", "title": words["agenda"],

@@ -2,14 +2,10 @@
 
 ## Now
 
-Deck-engine v0.1 is built and verified locally. Next is wiring and widening, in this order:
-
-1. DMS client: one HTTP call, `POST /render` with the spec, store the file, show the report
-   (score, fails, fallbacks). DMS keeps the LLM step (brief to spec) behind OpenVault using
-   `deck_engine/director.md`.
-2. Native target lines in PPTX line charts (dashed series), so the PowerPoint render matches.
-3. Native Word charts in DOCX (chart part + embedded workbook), replacing pictures.
-4. A few CC0/Pexels photos in assets/ for photo-led covers and spotlight slides.
+Deck, app and doc engines follow `docs/ENGINE-PLAN.md`: plan, find a pack/template, generate,
+verify, repair. Style is the pack JSON registry. Open work: Studio should call OpenVault or the
+Cursor API over HTTP (not the Anthropic SDK). Per-style PNG goldens still need Chrome and a look
+at the slides (`tests/test_render.py`).
 
 ## Decisions taken
 

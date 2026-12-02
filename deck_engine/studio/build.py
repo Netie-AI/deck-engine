@@ -314,8 +314,9 @@ def add_untraced(rep: dict, untraced: list[dict]) -> None:
         s = by_slide.get(u["slide"])
         if s is None:
             continue
-        s.setdefault("issues", []).append({"rule": "untraced", "severity": "fail",
-                                           "msg": f"{u['figure']} is not in the data (at {u['path']})"})
+        rule = u.get("rule") or "untraced"
+        msg = u.get("text") if rule == "ungrounded" else f"{u['figure']} is not in the data (at {u['path']})"
+        s.setdefault("issues", []).append({"rule": rule, "severity": "fail", "msg": msg})
         rep["fails"] = rep.get("fails", 0) + 1
     if untraced:
         rep["ok"] = False

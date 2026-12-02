@@ -145,6 +145,7 @@ RULES = [
     {"rule": "contrast", "severity": "fail", "fix": "Text colour is too close to its background. Drop custom colours; let the pack colour it."},
     {"rule": "title", "severity": "fail", "fix": "Every content slide needs a title: aim for one line of 25-32 Chinese characters (about 14 English words); never more than 2 lines or 34 characters."},
     {"rule": "placeholder", "severity": "fail", "fix": "Remove TODO, TBD, XXX, lorem ipsum, ??? or 待补."},
+    {"rule": "ungrounded", "severity": "fail", "fix": "Keep the SQL result_id the evidence carried on every chart, KPI strip and table. Copy it; do not drop it."},
     {"rule": "shrunk", "severity": "fail when still overflowing, else warn", "fix": "The text had to shrink. Cut it by a third."},
     {"rule": "evidence", "severity": "warn", "fix": "A number in the title is not in the slide's data. Use a number that the chart, KPIs or table show."},
     {"rule": "action_title", "severity": "warn", "fix": "The title is a topic label. State the finding with a number or a verb."},

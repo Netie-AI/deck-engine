@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2 (2026-12-02)
+
+Engine plan and CI-wired style tests. The pack JSON folder is the style registry (already in
+0.8.1). Compose stamps SQL `result_id` from evidence onto data slides. `POST /check` fails
+`ungrounded` when `require_result_id` is set and a data block lost its id. `tests/test_engine_plan.py`
+runs in CI: huawei-red, consult and cinematic-blue compose to HTML with no placeholders, every
+figure traced, every data block tagged, and a stripped id is a fail. Plan: `docs/ENGINE-PLAN.md`.
+DMS Create must tag evidence with `result_id` (dms#690 follow-up).
+
 ## 0.8.1 (2026-12-02)
 
 Deck Studio 0.6.1.
