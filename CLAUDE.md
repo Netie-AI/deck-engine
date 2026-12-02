@@ -61,7 +61,10 @@ from the reference decks, plus composition rules; `/skills` serves it as `house`
 frameworks, `connect` for process chains), 111 own-drawn line icons (`icons.py`, listed pictures in
 PPTX), chart annotations (highlight, cagr, notes, target, delta; native in PPTX), kpis style ring,
 zone tints, the `arch` diagram (`arch.py`: dashed or tinted bands, groups of chips, numbered markers,
-legend, side rail; the layered solution page). `python -m deck_engine learn <pptx|pdf|folder|bundle> --name X`
+legend, side rail; the layered solution page), and `frames.py`: `delta` (before/after circles with a
+growth arrow and mini columns, the evidence grid), `stairs` (maturity staircase), `hub` (scenarios round
+one subject). `style.transition` morph|fade writes PowerPoint morph with a fade fallback; blocks sharing a
+`morph` id pair up across slides. docs/LEARNING-LOG.md records each study round. `python -m deck_engine learn <pptx|pdf|folder|bundle> --name X`
 measures sample slides into `learned/X/` (private, git-ignored); `compare` scores a render against the
 original. `python -m deck_engine.composition x.pptx` reads a deck's layers from its XML (fills, alpha,
 gradients, dashes, shadows, panel on panel), numbers only, never text. PPTX keeps what it measured:

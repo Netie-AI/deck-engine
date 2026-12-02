@@ -568,7 +568,7 @@
     "reference": {"zones": 1, "numbers": 3, "chars": 50},
     "moves": [
      "Use the same number as the tab and the kicker of the pages that follow.",
-     "Title the chapter as a question or a short claim, not a department name.",
+     "Title the chapter as a short claim or a noun phrase (never a question), not a department name.",
      "Let the subtitle carry one figure that the chapter will explain.",
      "Nothing else on the page: no cards, no chart."
     ]
@@ -936,7 +936,7 @@
     "id": "conversion-funnel-plus-stage-bars",
     "pattern": "Funnel of 4-6 stages with the count, value and conversion beside each level; next to it a horizontal bar chart of stage conversion with the weakest stage highlighted, a target line and a note; two cause cards under the bars; closing band with the payoff of fixing the weak stage.",
     "use_when": "A pipeline or conversion story where the claim is which stage leaks most and what fixing it is worth.",
-    "reference": {"zones": 6, "numbers": 41, "chars": 287},
+    "reference": {"zones": 10, "numbers": 41, "chars": 287},
     "moves": [
      "Funnel level title = count and conversion (count and conversion); the text names the gate.",
      "Restate the stage rates as bars so they compare on one scale; highlight the weakest, add a target.",
@@ -1255,7 +1255,7 @@
     "id": "iron-triangle-role-cards",
     "pattern": "Closed loop: a KPI strip that proves the model works, a three-node cycle around a shared goal with each role's duty beside its node, and one card per role with headcount, load and two points; the role that is the bottleneck highlighted; closing band with the staffing arithmetic.",
     "use_when": "Explaining a team model, a governance loop or a three-party mechanism, and where it is constrained.",
-    "reference": {"zones": 6, "numbers": 31, "chars": 247},
+    "reference": {"zones": 8, "numbers": 31, "chars": 247},
     "moves": [
      "Lead with the evidence that the loop works (covered vs not covered), not with the drawing.",
      "Cycle nodes carry a short code (AR, SR, FR) and a sub-label; duties go in the node text.",

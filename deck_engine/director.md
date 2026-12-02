@@ -77,7 +77,7 @@ framework, statement or image slides. Use `section` slides in decks over 10 slid
   decoration, and never with smaller text.
 - `palette: "vivid"` adds categorical colours when a chart needs many distinct series.
 
-## 6. Packed pages (density dense or packed: huawei-red, consult, cn-dashboard)
+## 6. Packed pages (density dense or packed: hw-report, huawei-red, consult, cn-dashboard)
 
 A leadership page is full of evidence, not decoration. Each content slide has:
 
@@ -223,10 +223,67 @@ few quiet layers, never from heavy borders.
 - `memo`: answer first in the first paragraph, KPI row, one exhibit per claim, decision callout.
 - Every figure and table gets a caption; numbers need `source` (block) or `meta.source`.
 
+## 8b. Name the relationship, then pick the graphic
+
+Before choosing a chart or diagram, write down which relationship the block shows. The graphic
+follows from that, and each one has a swap and a trap.
+
+| Relationship | First choice | Swap with | Trap |
+|---|---|---|---|
+| change over time | `column` (<= 8 points), `line` | `delta` series, `area` for a growing stock | a dual axis |
+| growth between two points | `delta` pair with the rate under the arrow | two columns, a slope line | using it for more than two points |
+| ranking | `hbar` sorted, the one you talk about highlighted | table with a `bar` column | unsorted bars |
+| part of a whole | `stacked` 100%, `donut` (<= 5 parts) | the share as one big number | a pie of 6+ slices |
+| deviation from plan | `waterfall`, table with `delta` and `status` | `combo` with a target line | colour without a legend |
+| order of steps | `process`, numbered bullets (flow) | timeline, `stairs` when steps rise | numbering things that have no order |
+| maturity, stages | `stairs` | `process` with an active step | equal steps when the gaps differ |
+| hierarchy, scope narrowing | `pyramid`, `funnel` | indented list | an unordered list drawn as a pyramid |
+| peers round one goal | `cycle` with a center | `hub` | four or more items in a triangle |
+| coverage of scenarios | `hub` | cards grid, table | outer labels too long to read |
+| how a system stacks | `arch`, `layers` | `house` | identical chips with no grouping |
+| position on two measures | `scatter`, `bubble` with `quadrants` | heat table | no labels on the points |
+
+A page usually pairs one main graphic (35-75% of the body) with one or two supporting blocks
+(a table of the remaining detail, a short list of conditions, a risk card). Every zone carries at
+least one non-text element: a number, a mini chart, an icon or a numbered circle.
+Each figure appears once on a page, inside the graphic that proves it. The title may repeat the
+headline figure; a closing bar that repeats the title's numbers is noise.
+
+## 8c. Report skeletons
+
+- Progress or review deck (复盘, 周报, 述职): one-page answer (status vs plan, the main result, the
+  main gap) -> results (target, actual, rate; red-amber-green) -> what is not done and why
+  (gap, concrete cause, action taken, owner, date) -> method or lessons -> next period (P0/P1/P2,
+  output, owner, date) -> risks and asks (who, what, by when, what happens if not).
+- Solution deck: the answer -> current pain with numbers -> target architecture (`arch`) -> what
+  changes, stage by stage (`stairs` or `process`) -> cost and payback -> plan and decisions needed.
+- A results page states results, not activities: from X to Y against a baseline or target.
+
 ## 9. Words
 
-No marketing words (赋能, 极致, 重磅, 行业领先, world-class, best-in-class, cutting-edge,
-synergy, revolutionary, game-changing). Say what was done and what it changed. No TODO, TBD,
+Write like the person who did the work, in the register of a real work report.
+
+- Results are results, not activities: write "漫游工单从57单降到41单", not "开展了漫游优化工作".
+- Name the thing and the actor: product, site, team, document, standard. "无线组3月15日前完成信道规划",
+  not "相关团队近期推进相关工作".
+- Plain verbs: "优化" not "进行优化"; "提升了" not "实现了...的提升".
+- Section heads are short nouns or verb-object pairs (风险, 需要支持, 里程碑, 进入下一阶段的条件).
+  Do not write heads as questions ("还差什么？", "为什么？", "下一步怎么办？") and do not write
+  slogans. A review states the answer as the title instead.
+- A gap row carries: the deviation as a number, the concrete cause (the step that failed),
+  what was already done, the owner and the date.
+- An ask carries: who, what, by when, and what happens if not ("1月10日前批复38万元；不批则漫游
+  目标顺延一季度").
+- Planned stays planned and possible stays possible: never turn "计划" into "已完成".
+- Avoid the patterns that mark generated text: "不是X而是Y" contrasts, forced groups of three
+  adjectives, openers such as "随着...的快速发展", endings such as "未来可期" or "任重道远",
+  lead-ins such as "以下几点", vague size words (显著, 大幅, 近期, 大概) where a number exists, and
+  confidence claims ("充分体现", "有力支撑") in place of evidence.
+- Paired phrases are fine in one callout ("存不下、流不动"); do not stack them on every panel.
+
+
+No marketing words (赋能, 极致, 重磅, 行业领先, 打造, 助力, 抓手, 全方位, world-class, best-in-class,
+cutting-edge, synergy, revolutionary, game-changing). Say what was done and what it changed. No TODO, TBD,
 XXX, 待补 or lorem ipsum; the engine fails the render.
 
 ## 10. Spec cheat sheet

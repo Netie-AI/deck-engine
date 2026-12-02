@@ -3,6 +3,7 @@ PPTX exporter makes it a native, editable text box; shapes carry data-x="box".""
 from __future__ import annotations
 
 import base64
+import math
 import mimetypes
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def panel_style(b: dict, st) -> str:
         return "bare"
     if b["type"] in ("kpis", "callout", "image", "image_cards", "big_number", "quote", "spacer", "cards"):
         return "bare"
-    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch"):
+    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch", "delta"):
         return "bare"
     return b.get("panel") or st.card
 
@@ -172,7 +173,9 @@ def _kpis(b, w, h, st, ctx):
         label_h = max(st.t["small"] * 1.3, st.t["foot"] * 1.25 + 10)
         foot_h = st.t["foot"] * 1.4 + 8 if it.get("foot") else 0
         pad_v = 34 if style == "card" else 23
-        val_px = int(max(22, min(st.t["kpi"], (th - pad_v - label_h - 10 - foot_h) / 1.18)))  # 1.18 = .kpi-val line-height
+        # a tall tile (stacked side column) lets the number grow instead of leaving it stranded at the bottom
+        cap = st.t["kpi"] * (1.6 if th > 220 and not it.get("spark") else 1.0)
+        val_px = int(max(22, min(cap, (th - pad_v - label_h - 10 - foot_h) / 1.18)))  # 1.18 = .kpi-val line-height
         delta = it.get("delta")
         tone = it.get("tone") or ("good" if (isinstance(delta, str) and delta.strip().startswith("+")) or (isinstance(delta, (int, float)) and delta > 0) else "bad")
         if it.get("good") is False:
@@ -193,7 +196,7 @@ def _kpis(b, w, h, st, ctx):
             f'<div class="{cls}"{boxattr} style="left:{x:.0f}px;top:{y:.0f}px;width:{tw:.0f}px;height:{th:.0f}px">'
             f'<div class="kpi-top">{icon_html(it.get("icon"), 30, st, it.get("icon_tone", "accent2"), tile=False, cls="kpi-ico")}'
             f'<span data-x="text" class="kpi-label">{rich(it.get("label", ""))}</span>{dl}</div>'
-            f'<div class="kpi-mid"><div data-x="text" class="kpi-val" style="font-size:{val_px}px">{esc(it.get("value", ""))}{unit}</div>{spark}</div>'
+            f'<div class="kpi-mid"{" style=\"align-items:center\"" if th > 220 else ""}><div data-x="text" class="kpi-val" style="font-size:{val_px}px">{esc(it.get("value", ""))}{unit}</div>{spark}</div>'
             f'{foot}</div>')
     return f'<div class="kpis" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
@@ -364,7 +367,7 @@ def _bullets(b, w, h, st, ctx):
         elif style == "numbered":
             mark = f'<span data-x="box" class="bl-num">{it.get("num", i + 1)}</span>'
         elif style == "check":
-            mark = '<span class="bl-check">&#10003;</span>'
+            mark = '<span data-x="text" class="bl-check">&#10003;</span>'
         elif style == "dot":
             mark = '<span data-x="box" class="bl-dot"></span>'
         val = f'<span data-x="text" class="bl-val">{esc(it.get("value", ""))}</span>' if it.get("value") not in (None, "") else ""
@@ -377,6 +380,25 @@ def _bullets(b, w, h, st, ctx):
     if bullet_cols(b, w, st):
         spread = " bl-row"
     grow = " data-grow" if b.get("grow", True) else ""
+    flow = b.get("flow")
+    if flow is None:
+        # a short numbered list in a wide, low box reads as a timeline across, not a column hugging the left
+        flow = style == "numbered" and 2 <= len(items) <= 6 and w >= 2.4 * h and not b.get("cards")
+    if flow:
+        n = len(items)
+        cw = w / n
+        est = 0.0
+        for it in items:
+            it = {"text": it} if isinstance(it, str) else it
+            e = 54 + (st.t["h3"] * 1.3 if it.get("title") else 0)
+            if it.get("text"):
+                e += est_lines(it["text"], st.t["body"], cw - 18) * st.t["body"] * 1.45 + 3
+            est = max(est, e)
+        pad = max(6.0, (h - est) / 2)
+        rail = (f'<span data-x="box" class="bl-rail" style="top:{pad + 21:.0f}px;left:{cw / 2:.0f}px;width:{w - cw:.0f}px"></span>'
+                if n > 1 else "")
+        return (f'<ul class="bl bl-flow" data-fit style="width:{w:.0f}px;height:{h:.0f}px;padding-top:{pad:.0f}px;grid-template-columns:repeat({n},1fr)">'
+                f'{rail}{"".join(out)}</ul>')
     return f'<ul class="bl{spread}" data-fit{grow} style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</ul>'
 
 
@@ -661,6 +683,14 @@ def min_height(b, w, st) -> float:
         return arch.need(b, w, st) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "layers":
         return 62 * len(b.get("layers", [])) + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "delta":
+        n = len(b.get("items", [])) or 1
+        cols = int(b.get("cols") or (3 if n >= 5 else n))
+        return math.ceil(n / max(cols, 1)) * 190
+    if t == "diagram" and b.get("diagram") == "stairs":
+        return 420 + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "hub":
+        return 460 + (PANEL_HEAD if b.get("title") else 0)
     if t == "image":
         return 240
     if t == "cards":

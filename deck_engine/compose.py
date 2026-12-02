@@ -289,6 +289,9 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
             blocks.append({"type": "bullets", "style": "numbered", "items": [{"text": s} for s in said]})
         elif blocks:
             blocks.append({"type": "callout", "label": "So what" if words is WORDS["en"] else "解读", "text": ("" if words is WORDS["zh"] else " ").join(said[:2])})
+        elif len(said) <= 5:
+            # a few short lines and no exhibit: numbered rows, not four lines lost in a page-size panel
+            return {"layout": "closing", "kicker": f"{n:02d}", "title": title, "items": [{"title": x} for x in said]}
         else:
             blocks.append({"type": "text", "text": said})
     if not blocks:
@@ -365,6 +368,9 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         summary: dict[str, Any] = {"layout": "auto", "kicker": words["summary"],
                                    "title": str(head.get("title") or "") if head is not None else words["findings"],
                                    "blocks": blocks}
+        if head is None and not any(b.get("type") == "kpis" for b in blocks):
+            # findings with no figures to show: numbered rows, the closing page's look
+            summary = {"layout": "closing", "kicker": words["summary"], "title": words["findings"], "items": found}
         if head is not None or any(b.get("type") == "kpis" for b in blocks):
             summary["source"] = str((head or {}).get("source") or ev.get("source") or "")
         hid = str((head or {}).get("result_id") or (head or {}).get("id") or "").strip()

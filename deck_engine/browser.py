@@ -164,8 +164,12 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('img, svg rect, svg path, svg polygon, svg polyline, svg circle, svg line, svg text, [data-x="box"]')) {
       const cs = getComputedStyle(el);
       if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
-      if (el.matches('.panel') && el.getBoundingClientRect().height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
-      mark(el.getBoundingClientRect());
+      const br = el.getBoundingClientRect();
+      if (el.matches('.panel') && br.height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
+      // a large frame (panel, card, band) is a container, not content: a blank panel is still blank
+      if (el.matches('[data-x="box"]') && br.width * br.height > 90000 && cs.backgroundImage === 'none'
+          && el.querySelector('[data-x], .chart, .diagram, table, img')) continue;
+      mark(br);
     }
     // content area = below head, above footer, inside margins
     const head = slide.querySelector('.hd'), foot = slide.querySelector('.ft');
@@ -188,8 +192,27 @@ MEASURE_JS = r"""
         prev = tmp;
       }
     }
+    // largest empty rectangle (histogram method): where the page is blank, not only how much
+    const hist = new Array(cols).fill(0);
+    let hole = {a: 0};
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) hist[x] = grid[y * cols + x] ? 0 : hist[x] + 1;
+      const stack = [];
+      for (let x = left; x <= right; x++) {
+        const hgt = x < right ? hist[x] : 0;
+        let start = x;
+        while (stack.length && stack[stack.length - 1][1] >= hgt) {
+          const [sx, sh] = stack.pop();
+          const a = sh * (x - sx);
+          if (a > hole.a) hole = {a, x: sx, y: y - sh + 1, w: x - sx, h: sh};
+          start = sx;
+        }
+        stack.push([start, hgt]);
+      }
+    }
+    const holeOut = hole.a ? {x: hole.x * m, y: hole.y * m, w: hole.w * m, h: hole.h * m, share: +(hole.a / Math.max(tot, 1)).toFixed(3)} : null;
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
-      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m}});
+      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut}});
   }
   return res;
 }
@@ -299,9 +322,16 @@ EXTRACT_JS = r"""
     return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none' && !grad, grad, radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity,
             shadow: parseShadow(cs.boxShadow)};
   }
+  // morph names: a block marked data-morph, or the slide title, gives its shapes a stable name so
+  // PowerPoint's morph transition pairs them across slides (pptx_out names them "!!<id>-<n>")
+  let cur = null;
+  const morphOf = (el) => { if (!el || !el.closest) return null; const m = el.closest('[data-morph]');
+    return m ? m.dataset.morph : (el.closest('.hd-title') ? 'title' : null); };
+  items.push = function (o) { const m = morphOf(cur); if (m && o && o.kind !== 'bg') o.morph = m; return Array.prototype.push.call(this, o); };
   const walker = (root) => {
     for (const el of root.children) {
       if (!vis(el)) continue;
+      cur = el;
       const x = el.dataset ? el.dataset.x : null;
       const r = el.getBoundingClientRect();
       if (x === 'chart') { items.push({kind: 'chart', ...rel(r), spec: JSON.parse(el.dataset.chart)}); continue; }

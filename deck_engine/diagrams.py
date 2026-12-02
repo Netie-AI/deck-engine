@@ -7,7 +7,7 @@ import math
 
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -17,6 +17,9 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind == "arch":                      # layered architecture: its own module, boxes only (no SVG)
         from . import arch
         return arch.render(spec, w, h, st)
+    if kind in ("delta", "stairs", "hub"):  # before/after circles, maturity staircase, scenario hub
+        from . import frames
+        return frames.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
            "matrix": _matrix, "house": _house, "layers": _layers}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top

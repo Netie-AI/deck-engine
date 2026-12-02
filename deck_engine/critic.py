@@ -11,12 +11,25 @@ from . import story
 from .studio.trace import missing_result_ids
 from .util import plain
 
-BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "world-class", "best-in-class", "cutting-edge", "synergy",
+BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "打造", "助力", "抓手", "全方位", "world-class", "best-in-class", "cutting-edge", "synergy",
           "revolutionary", "game-changing", "leverage synergies"]
 # Template guidance never ships either (measured on real review decks: "click to add" prompts and
 # fill-in instructions left on the page).
 PLACEHOLDER = re.compile(r"\b(TODO|TBD|XXX|lorem ipsum)\b|\?\?\?|【待补】|待填写|待补充|\{\{[^{}]*\}\}"
                          r"|\bclick to (add|edit|enter)\b|单击此处|点击此处(添加|输入|编辑)|此处(输入|填写|添加)|请在此(输入|填写)", re.I)
+# Patterns that mark generated text in Chinese and English work reports (web study of de-AI guides and
+# real 周报/复盘 decks): staged openers, formula endings, contrast frames, list lead-ins, vague sizes.
+AI_TELLS = [(re.compile(p), why) for p, why in (
+    (r"随着.{1,16}的(快速|不断|持续|深入)发展", "a staged opener"),
+    (r"未来可期|任重道远|砥砺前行|再创佳绩|扬帆起航", "a formula ending"),
+    (r"不是.{1,14}而是", "a not-X-but-Y frame"),
+    (r"以下几点|如下几个方面", "a list lead-in"),
+    (r"进行(了)?(优化|分析|部署|推进|处理|调整)", "a padded verb (write the verb itself)"),
+    (r"充分体现|有力支撑|显著提升|大幅提升|全面提升|深度融合", "a size word with no number"),
+    (r"\bnot (just|only) .{1,30}\bbut\b", "a not-X-but-Y frame"),
+    (r"\b(in today's|in the ever-evolving|it's worth noting|delve into)\b", "a staged phrase"),
+)]
+QUESTION = re.compile(r"[?？]\s*$")
 DATA_BLOCKS = {"chart", "kpis", "table"}
 CONTENT_FAMILIES = {"dashboard", "evidence", "table", "image", "diagram", "grid", "split", "panels"}
 
@@ -68,7 +81,13 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
             # emptiness
             if met["coverage"] is not None and met["coverage"] < target:
                 issues.append({"rule": "coverage", "severity": "warn", "msg": f"content covers {met['coverage']:.0%} of the body; target for this density is {target:.0%}"})
-            if met["empty_square_px"] >= 400:
+            hole = met.get("empty_rect")
+            if hole and hole["share"] >= 0.10 and hole["w"] >= 240 and hole["h"] >= 160:
+                where = _where(hole)
+                issues.append({"rule": "empty_area", "severity": "fail" if hole["share"] >= 0.30 and info["style"]["density"] == "packed" else "warn",
+                               "msg": f"a blank {hole['w']}x{hole['h']}px area ({hole['share']:.0%} of the body) at the {where}; "
+                                      f"put evidence there (a chart, a table column, numbers with one-line reasons) or give the space to a neighbour"})
+            elif met["empty_square_px"] >= 400:
                 issues.append({"rule": "empty_area", "severity": "warn", "msg": f"an empty square of {met['empty_square_px']}px; fill it or tighten the layout"})
             # a dense deck is packed with evidence, not only covered with ink
             floor = story.PACKED.get(info["style"]["density"])
@@ -95,6 +114,22 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         for w in BANNED:
             if w.lower() in text.lower():
                 issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'; say what was done instead"})
+        for rx, why in AI_TELLS:
+            m = rx.search(text)
+            if m:
+                issues.append({"rule": "ai_tell", "severity": "warn",
+                               "msg": f"'{m.group(0)}' is {why}; state the fact, the number and who did it"})
+        heads = [s.get("title", "")] + [b.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)]
+        heads += [it.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)
+                  for it in (b.get("items") or []) if isinstance(it, dict)]
+        q = next((plain(h) for h in heads if isinstance(h, str) and QUESTION.search(plain(h))), None)
+        if q:
+            issues.append({"rule": "question_head", "severity": "warn",
+                           "msg": f"heading '{q[:30]}' is a question; a report states the answer as the heading"})
+        rep = _repeats(s)
+        if rep:
+            issues.append({"rule": "repeat", "severity": "warn",
+                           "msg": f"{rep} appears in {_repeats(s, True)} blocks; show each figure once, in the graphic that proves it"})
         # rhythm
         if i >= 2 and fams[i] == fams[i - 1] == fams[i - 2] and fams[i] in CONTENT_FAMILIES and fams[i] != "panels":
             issues.append({"rule": "rhythm", "severity": "warn", "msg": f"third '{fams[i]}' slide in a row; vary the layout"})
@@ -107,6 +142,30 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     return {"ok": total_fail == 0, "score": score, "fails": total_fail,
             "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + len(plot["deck"]),
             "deck_issues": plot["deck"], "ghost_deck": plot["ghost"], "slides": out}
+
+
+def _repeats(slide, count=False):
+    """A figure (3+ digits, or with % or a decimal point) shown in three or more blocks."""
+    seen = {}
+    for b in slide.get("blocks", []):
+        if not isinstance(b, dict) or b.get("type") == "table":   # a table is the lookup detail, not a repeat
+            continue
+        toks = set(re.findall(r"\d[\d,]*\.\d+%?|\d[\d,]*%|\d{3,}(?:,\d{3})*", " ".join(plain(x) for x in _strings(b))))
+        for t in toks:
+            if re.fullmatch(r"(19|20)\d\d", t):      # years label things; they are not claims
+                continue
+            seen[t] = seen.get(t, 0) + 1
+    hit = max(seen.items(), key=lambda kv: kv[1], default=(None, 0))
+    if hit[1] >= 3:
+        return hit[1] if count else hit[0]
+    return 0 if count else None
+
+
+def _where(r):
+    cx, cy = r["x"] + r["w"] / 2, r["y"] + r["h"] / 2
+    v = "top" if cy < 420 else "bottom" if cy > 700 else "middle"
+    h = "left" if cx < 700 else "right" if cx > 1220 else "centre"
+    return f"{v} {h}" if (v, h) != ("middle", "centre") else "centre"
 
 
 def _strings(obj):

@@ -44,7 +44,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; meta {title, org, date, lang "zh"|"en", source}; style {pack, seed, density "airy"|"standard"|"dense"|"packed"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; meta {title, org, date, lang "zh"|"en", source}; style {pack, seed, density "airy"|"standard"|"dense"|"packed", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
               "in a panel, notes, tables, process and layers diagrams take the height they need and charts share the rest; "
               "a kpis block without col is a strip across the top; a callout is the takeaway band at the bottom",
@@ -93,7 +93,7 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
                "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
@@ -102,7 +102,22 @@ DECK_FIELDS = {
                "tone blue|green|teal|purple|orange|accent, groups [{title, chips [string | {text, n (numbered red marker), tone, soft}], "
                "tone, chip_tone, n, w (relative width), note}]}] top to bottom (channels, apps, platform, data, infrastructure), "
                "side {title, items, tone} (a rail on the right: storage, security, operations), legend [{n | tone, dash, text}]; "
-               "4-6 bands, 2-4 groups per band, 3-8 chips per group; mark what is new or in scope with n and explain each n in the legend",
+               "4-6 bands, 2-4 groups per band, 3-8 chips per group; mark what is new or in scope with n and explain each n in the legend "
+               "(numbered chips turn solid red and the rest go light, so red itself means new); side items may be {text, note} and line up "
+               "with the bands when there is one item per band; "
+               "delta (evidence grid of before/after pairs: the growth page): items [{title, unit, from {label, value}, to {label, value}, "
+               "rate (CAGR 30% | -62%), note (one fact under the pair, 6-16 characters), series [values between the two points], "
+               "series_labels}] + cols; 4-9 items, each a different metric; the numbers live in the circles, not in sentences; "
+               "stairs (maturity staircase: where we are and what the next step needs): stages [{label (2-6 characters), text (what is "
+               "true at this stage, with a number or a date)}] 3-5 rising, x {label, marks [{char, label}]} (point, line, plane, body), "
+               "y {label, levels [{icon, label}]}; "
+               "hub (coverage round one subject): center {label, icon}, ring [2-6 short words on the inner ring], sectors [{label, icon}] "
+               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]",
+    "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
+                  "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
+                  "move the highlight, count a number up); slide titles morph by themselves",
+    "flow": "bullets flow true|false: a numbered list of 2-6 items in a wide, low box runs across as a timeline (number on a rail, "
+            "label, one line) automatically; flow false keeps it a column",
     "panel": "any panelled block (chart, table, text, bullets, diagram, events, timeline) takes panel filled|outline|glass|strip|none, or the layered looks measured on real decks: fade (thin frame, heading on a grey strip fading to clear behind a red bar: the section heading of dense text pages), halo (white on a soft all-round shadow, no border), lift (white on a drop shadow down-right). Use one panel look per slide, fade for text-heavy pages, halo or lift to separate panels without lines",
     "tint": "any panelled block takes tint lavender|cream|blue|pink|green|peach|grey: a pastel zone that groups its content (one hue per group)",
     "image": "src (asset file or data: URI) + licence, or art (procedural); caption",
@@ -152,10 +167,13 @@ RULES = [
     {"rule": "source", "severity": "warn", "fix": "Slides with charts, KPIs or tables need a source line."},
     {"rule": "coverage", "severity": "warn", "fix": "The page looks empty. Add the supporting evidence or choose a denser layout."},
     {"rule": "thin", "severity": "warn (dense and packed decks)", "fix": "The page says too little for its density. Add a KPI strip, a second exhibit, a table, reading notes under each exhibit and a takeaway; see the exemplars."},
-    {"rule": "empty_area", "severity": "warn", "fix": "A large empty square. Add a callout or a KPI, or pick a layout with fewer areas."},
     {"rule": "sparse", "severity": "warn", "fix": "A card is mostly empty. For a table: add the rest of the rows the evidence has, a total row or a takeaway, or put the table under the chart (layout auto). For cards: give each card a figure with its caption, 2-4 points, tags or a mini chart; or use fewer cards (cols) and add a second zone (a chart, a table or a takeaway callout) under them. For a timeline: give each phase its deliverables, owner or cost, or put a table or KPI strip with it."},
     {"rule": "rhythm", "severity": "warn", "fix": "Third slide of the same family in a row. Change one to a statement, framework or table."},
     {"rule": "banned_word", "severity": "warn", "fix": "Marketing word. Say what was done and what changed."},
+    {"rule": "ai_tell", "severity": "warn", "fix": "A phrase that marks generated text. Rewrite as the fact: what moved, from what to what, who did it, by when."},
+    {"rule": "question_head", "severity": "warn", "fix": "A heading written as a question. Write the answer as the heading (a noun phrase or a claim)."},
+    {"rule": "repeat", "severity": "warn", "fix": "The same figure in three or more blocks. Keep it in the graphic that proves it and in the title at most; use the space for another fact."},
+    {"rule": "empty_area", "severity": "warn", "fix": "A blank area on the page (position given). Add evidence there (another metric, a table column, a mini chart) or give the space to the neighbouring block with weight."},
     {"rule": "answer_first", "severity": "warn", "fix": "The first content slide states the answer (the main finding with its number), then the support follows."},
     {"rule": "signpost", "severity": "deck warn", "fix": "Decks over 6 slides need signposts: an agenda slide or section slides between chapters (an answer-first summary does not count)."},
     {"rule": "repeat_claim", "severity": "deck warn", "fix": "Two titles make the same claim. Merge them or sharpen one."},

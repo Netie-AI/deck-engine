@@ -137,6 +137,13 @@ td{font-variant-numeric:tabular-nums}
 .bl-title{font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.3;color:var(--ink)}
 .bl-text{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.45;margin-top:3px}
 .bl-s-dot .bl-text,.bl-item:not(:has(.bl-title)) .bl-text{font-size:calc(var(--t-body) * var(--fit,1));color:var(--ink);margin-top:0}
+.bl-flow{display:grid;position:relative;gap:0 18px;align-content:start}
+.bl-flow .bl-item{flex-direction:column;align-items:center;text-align:center;gap:10px;position:relative;z-index:1}
+.bl-flow .bl-num{width:44px;height:44px;font-size:var(--t-body);box-shadow:0 0 0 6px var(--paper)}
+.bl-flow .bl-body{width:100%}
+.bl-flow .bl-title{font-size:calc(var(--t-h3) * var(--fit,1));color:var(--accent)}
+.bl-flow .bl-text{color:var(--ink);font-size:calc(var(--t-body) * var(--fit,1))}
+.bl-rail{position:absolute;height:2px;background:var(--accent);opacity:.35;z-index:0}
 .bl-val{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.15 * var(--fit,1));color:var(--accent);margin-left:auto}
 /* text */
 .tx{overflow:hidden}
@@ -594,6 +601,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
                 k = next((j for j, o in enumerate(s["blocks"]) if o is b), None)
                 bk = f' data-bk="blocks[{k}] {b["type"]}"' if k is not None else f' data-bk="{b["type"]}"'
+                if b.get("morph"):
+                    bk += f' data-morph="{esc(str(b["morph"]))}"'
                 body.append(f'<div class="abs blk"{bk} data-type="{b["type"]}" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
                             f'{B.render(b, w, h, st, ctx)}</div>')
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],

@@ -92,8 +92,10 @@ FORMATS: dict[str, dict] = {
                     {"title": "Owner", "text": "Planning"}]}]},
             {"layout": "split", "kicker": "Plan and price", "title": "Live in ==16 weeks== for RM 1.9m", "source": SRC, "blocks": [
                 {"type": "diagram", "diagram": "process", "steps": [
-                    {"title": "Design", "text": "Weeks 1-4"}, {"title": "Build", "text": "Weeks 5-11"},
-                    {"title": "Pilot", "text": "Weeks 12-14"}, {"title": "Go live", "text": "Weeks 15-16"}]},
+                    {"title": "Design", "text": "Weeks 1-4", "items": ["6 workshops with planners", "Target process signed off", "Data sources mapped"]},
+                    {"title": "Build", "text": "Weeks 5-11", "items": ["Slotting rules and screens", "Links to the order system", "Test plan of 120 cases"]},
+                    {"title": "Pilot", "text": "Weeks 12-14", "items": ["One warehouse, two shifts", "Pick rate checked daily", "Fixes before roll-out"]},
+                    {"title": "Go live", "text": "Weeks 15-16", "items": ["All four warehouses", "Hypercare for 2 weeks", "Hand-over to support"]}]},
                 {"type": "table", "columns": [{"key": "i", "label": "Item"}, {"key": "c", "label": "RM k", "format": "num"}],
                  "rows": [{"i": "Software", "c": 620}, {"i": "Equipment", "c": 980}, {"i": "Services", "c": 300}],
                  "total": {"i": "Total", "c": 1900}}]},
@@ -115,13 +117,15 @@ FORMATS: dict[str, dict] = {
                  "takeaway": "North gained 13 points in six months."},
                 {"type": "chart", "chart": "hbar", "title": "Free space, thousand pallets", "categories": ["South", "West", "East", "Central", "North"],
                  "values": [5.8, 4.4, 2.8, 1.4, 0.6], "takeaway": "South holds most of the slack."}]},
-            {"layout": "table", "kicker": "Appendix A", "title": "Site detail", "source": SRC, "blocks": [
+            {"layout": "exhibits", "kicker": "Appendix A", "title": "Site detail: North and Central above ==90%==", "source": SRC, "blocks": [
                 {"type": "table", "columns": [{"key": "s", "label": "Site"}, {"key": "c", "label": "Capacity", "format": "num"},
                                               {"key": "l", "label": "Load", "format": "num"}, {"key": "u", "label": "Load %", "format": "num", "decimals": 0}],
                  "rows": [{"s": "North", "c": 20, "l": 19.4, "u": 97}, {"s": "Central", "c": 20, "l": 18.6, "u": 93},
                           {"s": "East", "c": 20, "l": 17.2, "u": 86}, {"s": "West", "c": 20, "l": 15.6, "u": 78},
                           {"s": "South", "c": 20, "l": 14.2, "u": 71}],
-                 "total": {"s": "Total", "c": 100, "l": 85, "u": 85}}]},
+                 "total": {"s": "Total", "c": 100, "l": 85, "u": 85}},
+                {"type": "chart", "chart": "hbar", "title": "Load by site, % of capacity", "categories": ["North", "Central", "East", "West", "South"],
+                 "values": [97, 93, 86, 78, 71], "highlight": [0, 1], "takeaway": "North and Central run above 90%."}]},
         ],
     },
     "minimal": {

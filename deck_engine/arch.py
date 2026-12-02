@@ -54,7 +54,7 @@ def _pack(chips, px, width, gap):
     """Chips in a tidy grid: equal widths, as many columns as the widest chip allows."""
     if not chips:
         return []
-    widest = min(width, max(text_width(c["text"], px) + 26 for c in chips))
+    widest = min(width, max(text_width(c["text"], px) + 26 + (px * 1.6 + 12 if c.get("n") is not None else 0) for c in chips))
     cols = max(1, min(len(chips), int((width + gap) // (widest + gap))))
     rows_n = math.ceil(len(chips) / cols)
     cols = math.ceil(len(chips) / rows_n)                 # balance: 5 chips in 2 rows go 3 + 2
@@ -122,6 +122,19 @@ def _plan(spec, w, h, st, q=0):
             "lab_px": lab_px, "gt_px": gt_px, "chip_px": chip_px, "leg_h": leg_h, "need": need_h, "T": T}
 
 
+def _deep(hx):
+    """The tone darkened for text on its own light tint (keeps 4.5:1 on a 14-16% wash)."""
+    r, g, b = hex_rgb(hx)
+    return "#{:02X}{:02X}{:02X}".format(int(r * .62), int(g * .62), int(b * .62))
+
+
+def _badge(x, y, d, n, col):
+    """Step number inside a solid chip: a white disc with the number in the chip colour."""
+    return _box(x, y, d, d, f"border-radius:50%;background:#FFFFFF;color:{col};display:flex;align-items:center;justify-content:center;"
+                f"font-weight:800;font-size:{max(14, round(d * 0.66))}px;line-height:1;font-family:var(--f-num)",
+                esc(n), text=True, bg="#FFFFFF")
+
+
 def _marker(x, y, n, st, d=30):
     """A numbered step marker: a solid accent circle with a white ring and a white number."""
     col = st.c["accent"]
@@ -147,6 +160,9 @@ def render(spec, w, h, st) -> str:
     left_w = w - (p["sw"] + gap if p["side"] else 0)
     y = 0.0
     markers = []
+    band_ys = []
+    has_n = any(isinstance(c, dict) and c.get("n") is not None
+                for b in bands for g in b.get("groups", []) if isinstance(g, dict) for c in g.get("chips") or [])
     for b, pl in zip(bands, plans):
         bh = pl["h"] * k
         style = b.get("style", "dashed")
@@ -158,6 +174,7 @@ def render(spec, w, h, st) -> str:
         else:
             frame = f"border:1px solid {st.c['line']};border-radius:6px"
         out.append(_box(0, y, left_w, bh, frame))
+        band_ys.append((y, bh))
         if p["lw"]:
             out.append(_box(14, y + 10, p["lw"] - 20, bh - 20,
                             f"display:flex;align-items:center;font-weight:800;color:{tone};font-size:{p['lab_px']}px;line-height:1.2",
@@ -184,16 +201,23 @@ def render(spec, w, h, st) -> str:
                 cx = x + (gw - rw) / 2
                 for c, cw in row:
                     ct = _tone(c.get("tone") or gd.get("chip_tone"), st, "green")
-                    soft = c.get("soft", gd.get("soft", False))
-                    bgc = "#FFFFFF" if soft else ct
-                    fg = ct if soft else on_color(ct)
+                    numbered = c.get("n") is not None
+                    if numbered:
+                        ct = _tone(c.get("tone"), st, "accent")
+                    # when some chips carry step numbers, those are the point: they go solid accent and
+                    # the rest go light, so the colour itself says "new" or "this phase"
+                    soft = c.get("soft", gd.get("soft", has_n and not numbered))
+                    bgc = _rgba(ct, .14) if soft else ct
+                    fg = _deep(ct) if soft else on_color(ct)
+                    d = max(22.0, g["chip_h"] - 8)
+                    pad = f"padding:0 8px 0 {d + 12:.0f}px;" if numbered else "padding:0 8px;"
                     out.append(_box(cx, cy, cw, g["chip_h"],
                                     f"background:{bgc};color:{fg};border-radius:4px;display:flex;align-items:center;justify-content:center;"
-                                    f"font-size:{p['chip_px']}px;font-weight:600;line-height:1.2;text-align:center;padding:0 8px;"
-                                    + (f"border:1px solid {_rgba(ct, .6)};" if soft else ""),
-                                    rich(c["text"]), text=True, bg=bgc))
-                    if c.get("n") is not None:
-                        markers.append((cx - 3, cy - 3, c["n"], 24))
+                                    f"font-size:{p['chip_px']}px;font-weight:{600 if soft else 700};line-height:1.2;text-align:center;{pad}"
+                                    + (f"border:1px solid {_rgba(ct, .35)};" if soft else ""),
+                                    rich(c["text"]), text=True, bg=None if soft else bgc))
+                    if numbered:
+                        out.append(_badge(cx + 4, cy + (g["chip_h"] - d) / 2, d, c["n"], ct))
                     cx += cw + 8
                 cy += g["chip_h"] + T["rg"]
             if gd.get("note"):
@@ -201,7 +225,7 @@ def render(spec, w, h, st) -> str:
                                 f"text-align:center;color:{st.c['muted']};font-size:{p['chip_px'] - 1}px;line-height:1.35",
                                 rich(gd["note"]), text=True))
             if gd.get("n") is not None:
-                markers.append((x + 4, gy + 4, gd["n"], 30))
+                markers.append((x + 19, gy + 19, gd["n"], 28))
             x += gw + gap
         y += bh + gap
     if p["side"]:
@@ -216,15 +240,26 @@ def render(spec, w, h, st) -> str:
             ty += p["gt_px"] * 1.4 + 10
         items = [_chip(c) for c in sd.get("items", [])]
         if items:
-            ih = min(110.0, (sh - ty - 12 - 10 * (len(items) - 1)) / len(items))
-            for it in items:
-                out.append(_box(sx + 12, ty, p["sw"] - 24, ih,
-                                f"background:#FFFFFF;border:1px solid {_rgba(tone, .45)};border-radius:4px;display:flex;align-items:center;"
-                                f"justify-content:center;text-align:center;font-weight:600;color:{ink};font-size:{p['chip_px']}px;line-height:1.3;padding:0 6px",
-                                rich(it["text"]), text=True, bg="#FFFFFF"))
+            n_px = p["chip_px"] - 1
+            if len(items) == len(band_ys):
+                # one item per band: each sits level with its band, so the rail reads across
+                slots = [(by + 6, bh - 12) for by, bh in band_ys]
+                slots[0] = (max(slots[0][0], ty), slots[0][1] - max(0.0, ty - slots[0][0]))
+            else:
+                ih = (sh - ty - 12 - 8 * (len(items) - 1)) / len(items)
+                slots = [(ty + i * (ih + 8), ih) for i in range(len(items))]
+            deep = _deep(tone)
+            for it, (iy, ih) in zip(items, slots):
+                note = it.get("note")
+                inner = f'<div style="font-weight:700;font-size:{p["gt_px"]}px;line-height:1.25;color:{deep}">{rich(it["text"])}</div>'
+                if note:
+                    inner += f'<div style="margin-top:4px;font-size:{n_px}px;line-height:1.35;color:{ink}">{rich(note)}</div>'
+                out.append(_box(sx + 10, iy, p["sw"] - 20, ih,
+                                f"background:{_rgba(tone, .16)};border-left:4px solid {tone};border-radius:3px;display:flex;flex-direction:column;"
+                                f"justify-content:center;text-align:center;padding:4px 8px",
+                                inner, text=True))
                 if it.get("n") is not None:
-                    markers.append((sx + 14, ty + 2, it["n"], 26))
-                ty += ih + 10
+                    markers.append((sx + 24, iy + 14, it["n"], 24))
     if p["legend"]:
         lx, ly = 0.0, h - p["leg_h"]
         for it in p["legend"]:

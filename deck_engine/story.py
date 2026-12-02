@@ -111,7 +111,10 @@ def density(slide) -> dict:
     walk(slide.get("message") or "")  # the key-message bar is a zone, like a callout at the top
     def _zones(b):
         if b.get("type") == "diagram":
-            return max(1, len(b.get("rows") or b.get("layers") or []))
+            # a framework's own parts are its zones: evidence cells, stages, bands, levels, sectors
+            parts = (b.get("items") or b.get("stages") or b.get("bands") or b.get("levels")
+                     or b.get("rows") or b.get("layers") or b.get("steps") or b.get("nodes") or [])
+            return max(1, min(len(parts), 9))
         if b.get("type") == "cards":   # every card has its own header: a zone each (at most 9 counted)
             n = sum(len(r.get("items", [])) for r in b["rows"] if isinstance(r, dict)) if b.get("rows") else len(b.get("items", []))
             return max(1, min(n, 9))

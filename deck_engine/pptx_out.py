@@ -1096,6 +1096,36 @@ def set_theme_colors(prs, st):
     theme._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
+# ---------------------------------------------------------------- transitions
+
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
+P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+
+
+def set_transition(slide, kind, si):
+    """morph: PowerPoint's morph with a fade fallback, the exact form PowerPoint itself writes (read from
+    a saved deck); shapes named "!!<id>-<n>" pair up across slides, so a block that keeps its morph id
+    moves, grows or changes text smoothly. fade: a plain fade. The first slide gets none."""
+    if kind not in ("morph", "fade") or si == 0:
+        return
+    sld = slide._element
+    if kind == "morph":
+        xml = (f'<mc:AlternateContent xmlns:mc="{MC}" xmlns:p159="{P159}"><mc:Choice Requires="p159">'
+               f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" xmlns:p14="{P14}" spd="slow" p14:dur="1600">'
+               f'<p159:morph option="byObject"/></p:transition></mc:Choice>'
+               f'<mc:Fallback><p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="slow"><p:fade/></p:transition>'
+               f'</mc:Fallback></mc:AlternateContent>')
+    else:
+        xml = f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="med"><p:fade/></p:transition>'
+    el = etree.fromstring(xml)
+    # schema order: cSld, clrMapOvr, transition, timing, extLst
+    anchor = sld.find(qn("p:clrMapOvr"))
+    if anchor is None:
+        anchor = sld.find(qn("p:cSld"))
+    anchor.addnext(el)
+
+
 # ---------------------------------------------------------------- main
 
 def export(page, spec, info, st) -> tuple[bytes, list]:
@@ -1108,8 +1138,10 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     for si, s in enumerate(spec["slides"]):
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
+        mcount = {}
         for idx, it in enumerate(items):
             k = it["kind"]
+            before = len(slide.shapes)
             if k == "bg":
                 hexc, _ = css_color(it["color"])
                 if hexc:
@@ -1132,6 +1164,11 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                 add_picture_bytes(slide, png, it)
                 fallbacks.append({"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
                                   "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
+            if it.get("morph"):
+                for shp in list(slide.shapes)[before:]:
+                    n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1
+                    shp.name = f"!!{it['morph']}-{n}"
+        set_transition(slide, s.get("transition", (spec.get("style") or {}).get("transition")), si)
         if s.get("notes"):
             slide.notes_slide.notes_text_frame.text = s["notes"]
     bio = io.BytesIO()

@@ -68,9 +68,12 @@
                   {"label": "方案经理 SR", "sub": "方案与产品", "text": "负责需求理解、方案设计与竞争分析"},
                   {"label": "交付经理 FR", "sub": "交付与服务", "text": "负责交付规划、风险评估与客户满意"}]},
        {"type": "kpis", "style": "stack", "items": [
-         {"label": "大项目中标率", "value": "46", "unit": "%", "delta": "+12pt（原34%）"},
-         {"label": "投标周期", "value": "23", "unit": "天", "delta": "-21%", "good": "down"},
-         {"label": "首次交付一次通过率", "value": "92", "unit": "%", "delta": "+8pt"}]}
+         {"label": "大项目中标率", "value": "46", "unit": "%", "delta": "+12pt（原34%）", "spark": [34, 36, 39, 41, 44, 46],
+          "foot": "AR、SR同时进场的项目，中标率比单线高19pt"},
+         {"label": "投标周期", "value": "23", "unit": "天", "delta": "-21%", "good": "down", "spark": [29, 28, 27, 25, 24, 23],
+          "foot": "方案评审由三轮并为一轮，平均省6天"},
+         {"label": "首次交付一次通过率", "value": "92", "unit": "%", "delta": "+8pt", "spark": [84, 85, 87, 89, 90, 92],
+          "foot": "FR投标阶段介入，交付风险提前暴露"}]}
      ]},
 
     {"layout": "columns", "kicker": "03 增长引擎",
