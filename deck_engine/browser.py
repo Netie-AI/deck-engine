@@ -1,8 +1,11 @@
 """Playwright layer: fit, measure, screenshot, extract. Uses the installed Chrome (or Edge);
-no browser download is needed."""
+no browser download is needed on a laptop. The container image sets DECK_ENGINE_CHROMIUM_ARGS
+(whitespace-separated Chromium flags) so Playwright Chromium can run there.
+"""
 from __future__ import annotations
 
 import base64
+import os
 from contextlib import contextmanager
 
 from playwright.sync_api import sync_playwright
@@ -267,13 +270,19 @@ EXTRACT_JS = r"""
 """
 
 
+def _chromium_args():
+    raw = os.environ.get("DECK_ENGINE_CHROMIUM_ARGS", "").strip()
+    return raw.split() if raw else []
+
+
 @contextmanager
 def session(scale=1):
+    args = _chromium_args()
     with sync_playwright() as p:
         browser = None
         for ch in ("chrome", "msedge", None):
             try:
-                browser = p.chromium.launch(channel=ch) if ch else p.chromium.launch()
+                browser = p.chromium.launch(channel=ch, args=args) if ch else p.chromium.launch(args=args)
                 break
             except Exception:
                 continue

@@ -1,0 +1,61 @@
+# Main CI, then the image. The image job does not start unless test succeeds.
+# Build and smoke only. docker push runs only when the repository variable
+# PUBLISH_IMAGE is exactly 1, and only on a push to main. That variable is not set.
+# Target: ghcr.io/netie-ai/deck-engine, tags main and the full commit SHA.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: install
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+      - name: fast tests
+        run: python -m pytest tests/test_fast.py -q
+
+  image:
+    name: image
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: docker build -t "ghcr.io/netie-ai/deck-engine:${{ github.sha }}" .
+      - name: smoke
+        run: sh docker/ci-smoke.sh "ghcr.io/netie-ai/deck-engine:${{ github.sha }}"
+      - name: publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGE == '1'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGE == '1'
+        run: |
+          docker tag "ghcr.io/netie-ai/deck-engine:${{ github.sha }}" ghcr.io/netie-ai/deck-engine:main
+          docker push "ghcr.io/netie-ai/deck-engine:${{ github.sha }}"
+          docker push ghcr.io/netie-ai/deck-engine:main

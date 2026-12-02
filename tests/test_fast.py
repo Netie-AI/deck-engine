@@ -107,6 +107,14 @@ def test_heat_is_darker_where_the_value_is_larger():
     assert luminance(bg[0.55]) < luminance(bg[0.18])
 
 
+def test_chromium_args_stay_empty_unless_set(monkeypatch):
+    monkeypatch.delenv("DECK_ENGINE_CHROMIUM_ARGS", raising=False)
+    from deck_engine.browser import _chromium_args
+    assert _chromium_args() == []
+    monkeypatch.setenv("DECK_ENGINE_CHROMIUM_ARGS", "--disable-dev-shm-usage --no-sandbox")
+    assert _chromium_args() == ["--disable-dev-shm-usage", "--no-sandbox"]
+
+
 def test_number_and_unit_never_split():
     from deck_engine.util import rich
     out = rich("缺口最大，为190公斤，增长==12.5%==，RS622XKR，Q3，v1.5")
