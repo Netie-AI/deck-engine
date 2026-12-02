@@ -1,0 +1,122 @@
+[
+  {
+    "name": "evidence",
+    "url": "https://github.com/evidence-dev/evidence",
+    "commit": "74babf6d2cdc3457049816c4e3191a766b7e3c4b",
+    "licence": "MIT",
+    "studied": [
+      "docs/core-concepts/metrics.mdx",
+      "docs/core-concepts/models.mdx",
+      "docs/core-concepts/value-formatting.mdx",
+      "docs/components/big_value.mdx",
+      "docs/components/delta.mdx",
+      "docs/components/target_comparison.mdx",
+      "docs/components/benchmark_comparison.mdx",
+      "docs/components/sparkline.mdx",
+      "docs/components/bar_chart.mdx",
+      "docs/components/line_chart.mdx",
+      "docs/components/area_chart.mdx",
+      "docs/components/horizontal_bar_chart.mdx",
+      "docs/components/waterfall_chart.mdx",
+      "docs/components/funnel_chart.mdx",
+      "docs/components/histogram.mdx",
+      "docs/components/scatter_chart.mdx",
+      "docs/components/bubble_chart.mdx",
+      "docs/components/heatmap.mdx",
+      "docs/components/heat_grid.mdx",
+      "docs/components/map.mdx",
+      "docs/components/pie_chart.mdx",
+      "docs/components/treemap.mdx",
+      "docs/components/sankey_chart.mdx",
+      "docs/components/progress_bars.mdx",
+      "docs/components/reference_line.mdx",
+      "docs/components/reference_area.mdx",
+      "docs/components/calendar_heatmap.mdx",
+      "docs/features/layouts.mdx",
+      "docs/features/page-settings.mdx",
+      "docs/features/evidence-agent.mdx",
+      "core/src/user-components/common/COMPARISON_SYSTEM.md",
+      "core/src/user-components/common/tooltip-fields.ts",
+      "core/src/user-components/tags/delta/delta-status.ts",
+      "cli/test-environment/pages/order-analysis.md"
+    ],
+    "took": "Chart props as the field model (x, y, series, x_sort, date_grain, handle_missing, limit, fmt), metrics defined once and referenced by name, KPI comparison kinds (prior period, prior year, target, benchmark), down_is_good with a neutral band, waterfall start and end totals."
+  },
+  {
+    "name": "lightdash",
+    "url": "https://github.com/lightdash/lightdash",
+    "commit": "5453f40035ea8c128636008149e1c8cb1645ee4e",
+    "licence": "MIT (except packages/backend/src/ee, which has its own licence and was not read)",
+    "studied": [
+      "examples/lightdash-only-demo/lightdash/models/orders.yml",
+      "docs/merge-queries/CONTEXT.md",
+      "docs/ai-agent/prompt-writing-principles.md",
+      "docs/timezones/naive-timestamps-gaps.md",
+      "docs/custom-sql/adr/0001-custom-metric-sql-is-checked-at-save-with-the-run-time-rule.md",
+      "packages/common/src/types/field.ts",
+      "packages/common/src/types/savedCharts.ts",
+      "packages/common/src/types/timeFrames.ts"
+    ],
+    "took": "Metric types with filters and formats on a model with a primary key and declared join relationships, fan-out and row-cap refused before execution instead of repaired, comparison states for NaN and missing bases, rules for writing agent prompts."
+  },
+  {
+    "name": "superset",
+    "url": "https://github.com/apache/superset",
+    "commit": "41f1a8260d85c1f91e1ae09c957d4161f6822e82",
+    "licence": "Apache-2.0",
+    "studied": [
+      "superset-frontend/plugins/*/src/index.ts (chart names, categories, descriptions)",
+      "superset-frontend/plugins/plugin-chart-echarts/src/BigNumber/BigNumberWithTrendline/controlPanel.tsx",
+      "superset-frontend/plugins/plugin-chart-echarts/src/BigNumber/BigNumberPeriodOverPeriod/controlPanel.ts",
+      "superset-frontend/plugins/plugin-chart-echarts/src/BigNumber/BigNumberPeriodOverPeriod/transformProps.ts",
+      "docs/docs/using-superset/using-ai-with-superset.mdx"
+    ],
+    "took": "Chart taxonomy by question (KPI, evolution, part of a whole, ranking, correlation, distribution, flow, map, table), KPI with trendline and period comparison, and the zero-base case it shows as +/-100 percent, which we show as n/a."
+  },
+  {
+    "name": "vanna",
+    "url": "https://github.com/vanna-ai/vanna",
+    "commit": "365d0617c1a4567ffee1b19b40c27feb4206bfcf",
+    "licence": "MIT",
+    "studied": [
+      "papers/ai-sql-accuracy-2023-08-17.md",
+      "src/vanna/core/system_prompt/default.py",
+      "src/vanna/tools/run_sql.py",
+      "src/vanna/tools/visualize_data.py",
+      "src/vanna/integrations/plotly/chart_generator.py"
+    ],
+    "took": "Model-written SQL gets accurate through context (schema, column notes, verified question and SQL pairs picked by relevance), about 3 to 80 percent in their test; a result-shape rule for choosing a chart."
+  },
+  {
+    "name": "sql-eval",
+    "url": "https://github.com/defog-ai/sql-eval",
+    "commit": "b83332416ea2d424b0cd12994a0a9ba100f4b4af",
+    "licence": "Apache-2.0",
+    "studied": [
+      "README.md",
+      "eval/eval.py",
+      "prompts/prompt.md",
+      "prompts/prompt_cot_sqlite.md",
+      "data/questions_gen_sqlite.csv",
+      "data/instruct_basic_sqlite.csv",
+      "data/instruct_advanced_sqlite.csv",
+      "utils/aliases.py"
+    ],
+    "took": "Grade SQL by its results, not its text (order ignored unless asked, alternate gold queries allowed); the error categories (group by, ratio, join, dates, order by); SQLite gold idioms: CAST AS REAL with NULLIF, strftime buckets, NULLs last; metric definitions passed to the model as instructions."
+  },
+  {
+    "name": "cube",
+    "url": "https://github.com/cube-js/cube",
+    "commit": "88e1be4f8f2c723dd16f3c3445a70908b56518de",
+    "licence": "Apache-2.0 by default; some packages MIT (per LICENSE)",
+    "studied": [
+      "docs-mintlify/docs/data-modeling/measures.mdx",
+      "docs-mintlify/reference/data-modeling/measures.mdx",
+      "docs-mintlify/docs/data-modeling/joins.mdx",
+      "docs-mintlify/docs/data-modeling/multi-fact-views.mdx",
+      "docs-mintlify/docs/data-modeling/dimensions.mdx",
+      "docs-mintlify/docs/data-modeling/ai-context.mdx"
+    ],
+    "took": "Measure types and which are additive, filtered and calculated measures, time shift and to-date windows for period comparisons, primary keys against fan-out, and multi-fact queries: aggregate each fact to the shared grain, then join."
+  }
+]

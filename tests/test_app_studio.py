@@ -167,8 +167,10 @@ def test_kinds_and_guessing():
     assert [k["key"] for k in F.public()] == F.ORDER
     assert F.guess("a tracker for site visits", True, False) == "tracker"
     assert F.guess("做一个复习用的测验", False, True) == "quiz"
-    assert F.guess("search our notes", False, False) == "knowledge"
-    assert F.guess("weekly figures", True, False) == "dashboard"
+    assert F.guess("search our notes", False, False) == "handbook"
+    assert F.guess("weekly figures", True, False) == "insights"
+    assert F.guess("a CRM for our pipeline", True, False) == "crm"
+    assert F.norm("dashboard") == "insights" and F.label("knowledge", "en") == "Handbook"
 
 
 # ---------------------------------------------------------------- governance
@@ -264,11 +266,14 @@ def client(tmp_path, monkeypatch, policy):
 
 
 def test_http_flow_without_a_key(client):
+    """No key: the app is written by rules, built full stack (app.db, server, UI), checked in Chrome, previewed
+    through the studio's run route, edited there, zipped with the edits, reviewed and rebuilt as another kind."""
     c = client
     assert c.get("/app/").status_code == 200 and "App Studio" in c.get("/app/").text
     assert 'href="/app/"' in c.get("/").text
     info = c.get("/api/app/info").json()
     assert info["cursor"]["found"] is False and FAKE_KEY not in json.dumps(info)
+    assert [k["key"] for k in info["kinds"]] == F.ORDER
     pid = c.post("/api/app/projects").json()["id"]
     assert c.post(f"/api/app/projects/{pid}/files?filename=site-visits.csv", content=CSV).json()["tables"][0]["rows"] == 8
     assert c.post(f"/api/app/projects/{pid}/files?filename=handbook.md", content=NOTES.encode()).json()["files"]
@@ -281,34 +286,84 @@ def test_http_flow_without_a_key(client):
     assert j["status"] == "done", j
     vid = j["result"]["version"]
     v = c.get(f"/api/app/versions/{vid}").json()
-    assert v["fails"] == 0 and v["by"] == "template" and v["title"] == "Site visits tracker" and v["data"]["tables"][0]["rows"] == 8
-    page = c.get(f"/api/app/versions/{vid}/site/index.html")
-    csp = page.headers["content-security-policy"]
-    assert page.status_code == 200 and "connect-src 'none'" in csp and "sandbox allow-scripts" in csp
-    assert c.get(f"/api/app/versions/{vid}/site/data.js").headers["content-type"].startswith("text/javascript")
-    assert c.get(f"/api/app/versions/{vid}/site/..%2Freport.json").status_code == 404
-    assert c.get(f"/api/app/versions/{vid}/site/meta.json").status_code == 404
+    assert v["engine"] == "stack" and v["by"] == "rules" and v["fails"] == 0, v["issues"]
+    assert v["title"] == "Site visits tracker" and v["data"]["tables"][0]["rows"] == 8 and v["data"]["tables"][0]["edit"]
+    assert {"app.json", "app.db", "server.py", "static/app.js", "run.cmd"} <= {f["path"] for f in v["files"]}
+    run = v["preview"]
+    page = c.get(run)
+    assert page.status_code == 200 and "connect-src 'self'" in page.headers["content-security-policy"]
+    assert c.get(run + "app.js").headers["content-type"].startswith("text/javascript")
+    assert c.get(run + "..%2Fapp.db").status_code == 404 and c.get(run + "..%2F..%2Freport.json").status_code == 404
+    spec = c.get(run + "api/spec").json()
+    assert spec["app"]["title"] == "Site visits tracker"
+    table = next(iter(spec["tables"]))
+    rows = c.get(run + f"api/t/{table}").json()["rows"]
+    assert len(rows) == 8 and any(r.get("site") == "Hilltop Tower" for r in rows)
+    new = {"site": "Check Point Shed", "status": "Open", "visit_date": "2026-11-02"}
+    assert c.post(run + f"api/t/{table}", json=new, headers={"Origin": "http://evil.example"}).status_code == 403
+    made = c.post(run + f"api/t/{table}", json=new, headers={"Origin": "http://testserver"})
+    assert made.status_code == 201, made.text
+    assert len(c.get(run + f"api/t/{table}").json()["rows"]) == 9
     z = zipfile.ZipFile(io.BytesIO(c.get(f"/api/app/versions/{vid}/app.zip").content))
-    assert {"app/index.html", "app/data.js", "app/app.js", "app/app.css"} <= set(z.namelist())
+    names = z.namelist()
+    assert any(n.endswith("/app.db") for n in names) and any(n.endswith("/static/app.js") for n in names)
+    import sqlite3
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "app.db"
+        db.write_bytes(z.read(next(n for n in names if n.endswith("/app.db"))))
+        con = sqlite3.connect(db)
+        assert con.execute(f'SELECT COUNT(*) FROM "{table}" WHERE site = ?', ("Check Point Shed",)).fetchone()[0] == 1
+        con.close()
     assert c.get(f"/api/app/versions/{vid}/shot.png").content[:4] == b"\x89PNG"
+    assert v["shots"] and c.get(f"/api/app/versions/{vid}/check/{v['shots'][0]}").content[:4] == b"\x89PNG"
     assert c.post(f"/api/app/versions/{vid}/revise", json={"instruction": "add a chart"}).status_code == 422
     j = _wait(c, c.post(f"/api/app/versions/{vid}/panel").json()["job"])
     assert j["status"] == "done" and j["result"]["panel"]["by"] == "rules"
-    assert c.post(f"/api/app/versions/{vid}/panel/fix", json={}).status_code == 422
     j = _wait(c, c.post(f"/api/app/versions/{vid}/kind", json={"kind": "dashboard"}).json()["job"])
     assert j["status"] == "done", j
     v2 = c.get(f"/api/app/versions/{j['result']['version']}").json()
-    assert v2["app_kind"] == "dashboard" and v2["parent"] == vid and v2["fails"] == 0
-    assert v2["title"] == "Site visits dashboard"   # a derived title follows the kind
+    assert v2["app_kind"] == "insights" and v2["parent"] == vid and v2["fails"] == 0, v2["issues"]
+    assert v2["title"] == "Site visits insights dashboard"   # a derived title follows the kind
     assert [x["id"] for x in c.get("/api/app/projects").json()] == [pid]
 
 
+VISITS_SPEC = {
+    "version": 1,
+    "app": {"title": "Site visits", "kind": "tracker", "lang": "en", "purpose": "Track site visits and their issues"},
+    "tables": {"visits": {"label": "Visits", "from": "site_visits", "key": "visit_id", "title": "site", "edit": True,
+                          "columns": {"visit_id": {"type": "text", "label": "Visit", "required": True, "unique": True},
+                                      "site": {"type": "text", "label": "Site", "required": True},
+                                      "region": {"type": "text", "label": "Region"},
+                                      "visit_date": {"type": "date", "label": "Date", "default": "today"},
+                                      "status": {"type": "text", "label": "Status", "options": ["Open", "Blocked", "Done"]},
+                                      "issues_found": {"type": "integer", "label": "Issues", "min": 0},
+                                      "hours": {"type": "number", "label": "Hours", "min": 0}}}},
+    "queries": {"kpi": {"about": "open visits and issues", "grain": [],
+                        "sql": "SELECT COUNT(*) AS visits, TOTAL(CASE WHEN status <> 'Done' THEN 1 ELSE 0 END) AS open_visits, "
+                               "TOTAL(issues_found) AS issues FROM visits"},
+                "by_region": {"about": "issues per region", "grain": ["region"], "reconcile": {"with": "kpi", "cols": {"issues": "issues"}},
+                              "sql": "SELECT COALESCE(region, '(blank)') AS region, TOTAL(issues_found) AS issues FROM visits GROUP BY 1 ORDER BY 2 DESC"}},
+    "screens": [{"id": "visits", "title": "Visits", "widgets": [
+        {"type": "kpis", "items": [{"label": "Visits", "query": "kpi", "value": "visits", "format": "int"},
+                                   {"label": "Open", "query": "kpi", "value": "open_visits", "format": "int"},
+                                   {"label": "Issues found", "query": "kpi", "value": "issues", "format": "int"}]},
+        {"type": "chart", "chart": "hbar", "title": "Issues by region", "query": "by_region", "x": "region", "y": ["issues"], "format": "int"},
+        {"type": "board", "table": "visits", "group": "status"},
+        {"type": "records", "table": "visits"}]}],
+    "checks": [{"about": "issues by region add up", "sql": "SELECT (SELECT TOTAL(issues) FROM (SELECT TOTAL(issues_found) AS issues FROM visits GROUP BY region)) = (SELECT TOTAL(issues_found) FROM visits) AS ok"}],
+}
+
+
 def test_http_flow_with_a_stand_in_cursor_agent(client, monkeypatch):
+    """Cursor writes app.json from the prompt pack; a failing spec gets the repair lines and the fixed one ships;
+    a change in words returns a new spec on the same agent."""
     c = client
     calls = []
-    bad = {"files": [{"path": "index.html", "content": INDEX}, {"path": "main.js", "content": 'fetch("https://api.example.com/v");' + GOOD_JS},
-                     {"path": "../evil.js", "content": "x"}], "notes": "a tracker", "gaps": []}
-    good = {"files": [{"path": "main.js", "content": GOOD_JS}], "notes": "fixed", "gaps": []}
+    bad = json.loads(json.dumps(VISITS_SPEC))
+    bad["queries"]["kpi"]["sql"] = bad["queries"]["kpi"]["sql"].replace("issues_found) AS issues", "issue_count) AS issues")
+    changed = json.loads(json.dumps(VISITS_SPEC))
+    changed["app"]["title"] = "Site visits and issues"
 
     def ask(text, agent_id=None, progress=None, fresh=None):
         calls.append((text, agent_id, fresh))
@@ -316,37 +371,38 @@ def test_http_flow_with_a_stand_in_cursor_agent(client, monkeypatch):
             return "bc-7", json.dumps({"summary": "A tracker of 8 site visits.", "app": {"title": "Site visits", "kind": "tracker", "lang": "en", "purpose": "Track visits"},
                                        "files": [], "data": [], "questions": [{"id": "x", "question": "Who updates it?", "options": ["Me", "A team"], "multi": False, "recommended": 0}],
                                        "suggest": []})
-        if text.startswith("The studio checked your files"):
-            return agent_id, json.dumps(good)
+        if text.startswith("The studio built your app.json"):
+            assert "issue_count" in text
+            return agent_id, json.dumps({"spec": VISITS_SPEC, "notes": "fixed", "gaps": []})
         if "review panel for a small web app" in text:
             return "bc-8", json.dumps({"score": 82, "verdict": "pass", "summary": "Clear.", "criteria": [{"name": "Purpose", "score": 4, "why": "ok"}],
-                                       "questions": [], "fixes": [{"slide": 2, "problem": "No filter", "fix": "Add a status filter"}]})
-        if "## Change requested" in text:
-            return agent_id, json.dumps({"files": [{"path": "main.js", "content": GOOD_JS + "\n// status filter"}], "notes": "", "gaps": []})
-        assert "Build the app now." in text and "window.APP_DATA" in text
-        return agent_id, json.dumps(bad)
+                                       "questions": [], "fixes": [{"slide": 1, "problem": "No filter", "fix": "Add a region filter"}]})
+        if text.startswith("## Change requested"):
+            assert '"title": "Site visits"' in text
+            return agent_id, json.dumps({"spec": changed, "notes": "renamed", "gaps": []})
+        assert text.startswith("You are the app designer inside App Studio") and "## Template of a related kind: crm" in text   # tracker has no template of its own
+        return agent_id, json.dumps({"spec": bad, "notes": "a tracker", "gaps": ["no engineer phone numbers"]})
     monkeypatch.setattr(cursor, "available", lambda: True)
     monkeypatch.setattr(cursor, "ask", ask)
-    monkeypatch.setattr(check, "run", lambda site, shot=None, timeout_ms=0: [])
     pid = c.post("/api/app/projects").json()["id"]
     c.post(f"/api/app/projects/{pid}/files?filename=site-visits.csv", content=CSV)
     j = _wait(c, c.post(f"/api/app/projects/{pid}/start", json={"prompt": "A tracker for these site visits"}).json()["job"])
     assert j["status"] == "done", j
     p = c.get(f"/api/app/projects/{pid}").json()
     assert p["understanding"]["by"] == "cursor" and p["has_agent"] and FAKE_KEY not in json.dumps(p)
-    j = _wait(c, c.post(f"/api/app/projects/{pid}/build", json={"answers": {"x": "Me"}}).json()["job"])
+    j = _wait(c, c.post(f"/api/app/projects/{pid}/build", json={"answers": {"q1": "Me"}}).json()["job"])
     assert j["status"] == "done", j
     v = c.get(f"/api/app/versions/{j['result']['version']}").json()
-    assert v["by"] == "cursor" and v["rounds"] == 1 and v["fails"] == 0
-    assert {f["path"] for f in v["files"]} == {"index.html", "main.js", "data.js"}
-    assert calls[1][1] == "bc-7" and "## Tables" in calls[1][2]          # the follow-up, with context for a relaunch
-    data_js = c.get(f"/api/app/versions/{v['id']}/site/data.js").text
-    assert "Hilltop Tower" in data_js and "window.APP_DATA" in data_js    # written by the studio, not the agent
+    assert v["by"] == "cursor" and v["rounds"] == 1 and v["fails"] == 0, v["issues"]
+    assert v["gaps"] == ["no engineer phone numbers"]
+    assert calls[1][1] == "bc-7" and "## The user's datasets" in calls[1][0] and "Who updates it?" in calls[1][0]
+    assert calls[2][1] == "bc-7" and "## Your last app.json" in calls[2][2]          # a relaunch carries the pack and the spec
+    rows = c.get(v["preview"] + "api/q/by_region").json()["rows"]
+    assert sum(r["issues"] for r in rows) == 13
     j = _wait(c, c.post(f"/api/app/versions/{v['id']}/panel").json()["job"])
     assert j["result"]["panel"]["by"] == "cursor" and j["result"]["panel"]["score"] == 82
     j = _wait(c, c.post(f"/api/app/versions/{v['id']}/panel/fix", json={"picks": [0]}).json()["job"])
     assert j["status"] == "done", j
-    assert "File 2 (main.js): No filter -> Add a status filter" in calls[-1][0]
     v3 = c.get(f"/api/app/versions/{j['result']['version']}").json()
-    assert v3["label"] == "Panel fixes applied" and {f["path"] for f in v3["files"]} == {"index.html", "main.js", "data.js"}
-    assert "status filter" in c.get(f"/api/app/versions/{v3['id']}/site/main.js").text
+    assert v3["label"] == "Panel fixes applied" and v3["title"] == "Site visits and issues" and v3["parent"] == v["id"]
+    assert "Add a region filter" in calls[-1][0]

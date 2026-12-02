@@ -21,7 +21,13 @@ CRITERIA = [("Purpose", "The first screen does the job the app is for, for the p
             ("Clarity", "Plain labels in the user's language, a title that says what it is, nothing cryptic"),
             ("Robustness", "Runs with no network and no storage, no script errors, handles empty data"),
             ("Craft", "Fits a phone and a laptop, light and dark, quick to load, consistent")]
-PEOPLE = {"dashboard": "the people who read this dashboard every week and the manager who asked for it",
+LEGACY = {"insights": "dashboard", "crm": "tracker", "tracker": "tracker", "research": "dashboard", "handbook": "knowledge",
+          "quiz": "quiz", "dashboard": "dashboard", "knowledge": "knowledge"}   # the rules below still speak the first four kinds
+PEOPLE = {"crm": "the reps who update deals every day and the sales manager who reads the pipeline every week",
+          "insights": "the managers who read these figures every week and the analyst who answers for them",
+          "research": "the decision maker who acts on the findings and the analyst who checks every source",
+          "handbook": "a new team member looking something up and the person who wrote the material",
+          "dashboard": "the people who read this dashboard every week and the manager who asked for it",
           "tracker": "the people who update the items every day and the lead who checks them",
           "knowledge": "a new team member looking something up and the person who wrote the material",
           "quiz": "a learner revising with it and the trainer who set the material"}
@@ -58,7 +64,7 @@ def review(files: dict[str, bytes], data: dict, report: dict, kind: str, brief: 
     shape = {"tables": [{"label": t["label"], "rows": len(t["rows"]), "columns": [c["label"] for c in t["columns"]]} for t in data.get("tables") or []],
              "docs": [{"name": d["name"], "sections": len(d["sections"])} for d in data.get("docs") or []], "qa": len(data.get("qa") or [])}
     ctx = [system(kind), f"## What the app is for\n{brief.strip() or '(not stated)'}",
-           f"## Kind\n{F.label(kind, 'en')}: {F.KINDS.get(kind, F.KINDS['dashboard'])['guide']}",
+           f"## Kind\n{F.label(kind, 'en')}: {F.KINDS.get(F.norm(kind) or '', F.KINDS['insights'])['guide']}",
            f"## Governance report\n{check.summary_line(report)}\n" + "\n".join(f"- [{x['severity']}] {x['msg']}" for x in report.get("issues") or []),
            "## The data the app gets (data.js, written by the studio)\n" + json.dumps(shape, ensure_ascii=False),
            "## The files, numbered\n" + "\n".join(f"{i}. {p}" for i, p in enumerate(order, 1)),
@@ -81,6 +87,7 @@ def _js(files: dict[str, bytes]) -> str:
 
 
 def rules(files: dict[str, bytes], data: dict, report: dict, kind: str) -> dict:
+    kind = LEGACY.get(kind, "dashboard")
     zh = data.get("lang") == "zh"
     tabs, docs, qa = data.get("tables") or [], data.get("docs") or [], data.get("qa") or []
     nums = any(c["type"] == "number" for t in tabs for c in t["columns"])
@@ -92,13 +99,13 @@ def rules(files: dict[str, bytes], data: dict, report: dict, kind: str) -> dict:
         fixes.append({"slide": n, "problem": problem_zh if zh else problem_en, "fix": fix_zh if zh else fix_en})
 
     fit = {"dashboard": (bool(tabs) and nums, bool(tabs)), "tracker": (bool(tabs), bool(docs)),
-           "knowledge": (bool(docs), bool(tabs)), "quiz": (bool(qa), bool(docs))}[kind if kind in F.KINDS else "dashboard"]
+           "knowledge": (bool(docs), bool(tabs)), "quiz": (bool(qa), bool(docs))}[kind]
     purpose = 5 if fit[0] else 3 if fit[1] else 1
     if not fit[0]:
         need = {"dashboard": ("a table with numbers (CSV or Excel)", "带数字的表格（CSV 或 Excel）"),
                 "tracker": ("a table of items with a status column", "带状态列的事项表"),
                 "knowledge": ("documents with headings", "带标题的文档"),
-                "quiz": ("lines that start with 'Q:' and 'A:' (or 问：/答：)", "以 问： 和 答： 开头的问答行")}[kind if kind in F.KINDS else "dashboard"]
+                "quiz": ("lines that start with 'Q:' and 'A:' (or 问：/答：)", "以 问： 和 答： 开头的问答行")}[kind]
         fix(f"A {F.label(kind, 'en').lower()} needs {need[0]}, and the files have none",
             f"{F.label(kind, 'zh')}需要{need[1]}，文件里没有", f"Add {need[0]}, or pick another kind", f"补充{need[1]}，或换一种应用")
     data_s = 1 if not (tabs or docs or qa) else 2 if "untraced" in rules_hit or "data" in rules_hit else 5 if tabs else 4

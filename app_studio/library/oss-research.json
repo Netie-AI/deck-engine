@@ -1,0 +1,118 @@
+[
+  {
+    "name": "Perplexica (now Vane)",
+    "url": "https://github.com/ItzCrazyKns/Perplexica",
+    "commit": "81b04e803e4b286f5be6b4a937d4d5904542b298",
+    "licence": "MIT",
+    "studied": [
+      "docs/architecture/README.md",
+      "docs/architecture/WORKING.md",
+      "docs/API/SEARCH.md",
+      "src/lib/agents/search/index.ts",
+      "src/lib/agents/search/types.ts",
+      "src/lib/agents/search/researcher/index.ts",
+      "src/lib/agents/search/researcher/actions/scrapeURL.ts",
+      "src/lib/prompts/search/writer.ts",
+      "src/lib/prompts/search/researcher.ts",
+      "src/lib/hooks/useChat.tsx",
+      "src/components/MessageRenderer/Citation.tsx",
+      "src/lib/types.ts",
+      "src/lib/db/schema.ts",
+      "src/lib/config/index.ts",
+      "src/lib/config/types.ts"
+    ],
+    "took": "Classify, capped research loop (2/6/25), sources merged by URL, cite every sentence, widget output marked not citable; avoid its silent drop of unresolved citations and its plain-text key file."
+  },
+  {
+    "name": "Morphic",
+    "url": "https://github.com/miurla/morphic",
+    "commit": "7ef4a3363af266ec39307725986b50999f52bd8f",
+    "licence": "Apache-2.0",
+    "studied": [
+      "lib/utils/citation.ts",
+      "lib/agents/prompts/search-mode-prompts.ts",
+      "lib/types/index.ts",
+      "lib/schema/search.tsx",
+      "lib/schema/question.ts",
+      "lib/tools/fetch.ts",
+      "lib/tools/todo.ts",
+      "lib/utils/safe-fetch.ts",
+      "evals/README.md",
+      "evals/lib/source-cards.ts",
+      "docs/CONFIGURATION.md"
+    ],
+    "took": "Stable source labels S1..Sn never reused, ambiguous label resolves to nothing, grounded-rate eval on pinned results, include/exclude domains, fetch caps and private-address refusal on every redirect."
+  },
+  {
+    "name": "STORM / Co-STORM",
+    "url": "https://github.com/stanford-oval/storm",
+    "commit": "fb951af7744dab086e34962e9bc6fe878e145f83",
+    "licence": "MIT",
+    "studied": [
+      "README.md",
+      "knowledge_storm/interface.py",
+      "knowledge_storm/utils.py",
+      "knowledge_storm/rm.py",
+      "knowledge_storm/dataclass.py",
+      "knowledge_storm/storm_wiki/engine.py",
+      "knowledge_storm/storm_wiki/modules/storm_dataclass.py",
+      "knowledge_storm/storm_wiki/modules/knowledge_curation.py",
+      "knowledge_storm/storm_wiki/modules/retriever.py",
+      "knowledge_storm/storm_wiki/modules/persona_generator.py",
+      "knowledge_storm/storm_wiki/modules/article_generation.py",
+      "knowledge_storm/collaborative_storm/modules/collaborative_storm_utils.py"
+    ],
+    "took": "Perspective-driven sub-questions, a reference table keeping the snippets read per URL with one global citation number, unreliable-domain filter, and an inspectable artefact per stage."
+  },
+  {
+    "name": "dlt",
+    "url": "https://github.com/dlt-hub/dlt",
+    "commit": "6543dd4b25c4ffeb009fb391065a9e67bfdfd1cb",
+    "licence": "Apache-2.0",
+    "studied": [
+      "docs/website/docs/general-usage/credentials/setup.md",
+      "docs/website/docs/general-usage/credentials/advanced.md",
+      "docs/website/docs/general-usage/credentials/complex_types.md",
+      "docs/website/docs/general-usage/incremental-loading.md",
+      "docs/website/docs/general-usage/incremental/cursor.md",
+      "docs/website/docs/general-usage/schema-contracts.md",
+      "docs/website/docs/general-usage/resource.md",
+      "docs/website/docs/general-usage/destination-tables.md",
+      "docs/website/docs/general-usage/data-quality-lifecycle.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/sql_database/configuration.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/rest_api/basic.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/google_sheets.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/salesforce.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/hubspot.md",
+      "docs/website/docs/dlt-ecosystem/verified-sources/filesystem/index.md",
+      "dlt/common/configuration/resolve.py",
+      "dlt/common/configuration/providers/environ.py",
+      "dlt/common/configuration/specs/connection_string_credentials.py"
+    ],
+    "took": "Secrets only from secret providers (error otherwise), env names from config path, log redaction, closed-range cursor with key dedupe, raise on null cursor, schema contracts, a loads table whose status marks complete loads."
+  },
+  {
+    "name": "Airbyte (docs and connector metadata only)",
+    "url": "https://github.com/airbytehq/airbyte",
+    "commit": "52fea093ecb0a8beeaac5b68424bd12dbf937f50",
+    "licence": "ELv2 (Elastic License 2.0, root LICENSE and connector metadata; not Apache as the brief assumed)",
+    "studied": [
+      "docs/platform/understanding-airbyte/airbyte-protocol.md",
+      "docs/platform/understanding-airbyte/secrets.md",
+      "docs/platform/using-airbyte/configuring-schema.md",
+      "docs/platform/using-airbyte/schema-change-management.md",
+      "docs/integrations/sources/postgres.md",
+      "docs/integrations/sources/google-sheets.md",
+      "docs/integrations/sources/file.md",
+      "docs/integrations/sources/hubspot.md",
+      "docs/integrations/sources/http-request.md",
+      "airbyte-integrations/connectors/source-google-sheets/metadata.yaml",
+      "airbyte-integrations/connectors/source-google-sheets/manifest.yaml",
+      "airbyte-integrations/connectors/source-file/source_file/spec.json",
+      "airbyte-integrations/connectors/source-postgres/metadata.yaml",
+      "airbyte-integrations/connectors/source-hubspot/metadata.yaml",
+      "airbyte-integrations/connectors/source-salesforce/metadata.yaml"
+    ],
+    "took": "spec/check/discover/read, configured stream (columns, sync mode, cursor, primary key), secret fields masked and stored as references, allowed hosts per connector, breaking schema changes pause the sync, generic HTTP connector retired."
+  }
+]

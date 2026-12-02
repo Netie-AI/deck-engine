@@ -1,0 +1,374 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Sales insights",
+  "kind": "insights",
+  "lang": "en",
+  "currency": "MYR",
+  "purpose": "Is revenue on target this month, where is the gap, and what changed since last month? Example data, fictional."
+ },
+ "tables": {
+  "orders": {
+   "label": "Order lines",
+   "key": "order_id",
+   "grain": [
+    "order_id"
+   ],
+   "date": "order_date",
+   "columns": {
+    "order_id": {
+     "type": "integer",
+     "label": "Order"
+    },
+    "order_date": {
+     "type": "date",
+     "label": "Date"
+    },
+    "region": {
+     "type": "text",
+     "label": "Region"
+    },
+    "product": {
+     "type": "text",
+     "label": "Product"
+    },
+    "channel": {
+     "type": "text",
+     "label": "Channel",
+     "options": [
+      "Direct",
+      "Partner",
+      "Online"
+     ]
+    },
+    "units": {
+     "type": "integer",
+     "label": "Units"
+    },
+    "revenue": {
+     "type": "money",
+     "label": "Revenue"
+    },
+    "cost": {
+     "type": "money",
+     "label": "Cost"
+    }
+   },
+   "from": "orders"
+  },
+  "targets": {
+   "label": "Monthly targets",
+   "grain": [
+    "month",
+    "region"
+   ],
+   "date": "month",
+   "columns": {
+    "month": {
+     "type": "month",
+     "label": "Month"
+    },
+    "region": {
+     "type": "text",
+     "label": "Region"
+    },
+    "target": {
+     "type": "money",
+     "label": "Target"
+    }
+   },
+   "from": "targets"
+  }
+ },
+ "filters": [
+  {
+   "param": "month",
+   "label": "Month",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT strftime('%Y-%m', order_date) AS month FROM orders ORDER BY 1 DESC",
+   "empty": "Latest full month",
+   "partition": false
+  },
+  {
+   "param": "region",
+   "label": "Region",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT region FROM orders WHERE region IS NOT NULL ORDER BY 1"
+  },
+  {
+   "param": "channel",
+   "label": "Channel",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT channel FROM orders WHERE channel IS NOT NULL ORDER BY 1",
+   "note": "targets have no channel split, so target figures hide while a channel is chosen"
+  }
+ ],
+ "queries": {
+  "kpi": {
+   "about": "One row: the chosen month (default: latest full month) against prior month, same month last year and target.",
+   "grain": [],
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), per AS (SELECT m, strftime('%Y-%m', date(m || '-01', '-1 month')) AS pm, strftime('%Y-%m', date(m || '-01', '-12 months')) AS ly FROM p), o AS (SELECT strftime('%Y-%m', order_date) AS month, order_id, revenue, cost FROM orders WHERE (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel)) SELECT per.m AS month, per.pm AS prev_month, (SELECT MAX(order_date) FROM orders) AS data_through, TOTAL(o.revenue) FILTER (WHERE o.month = per.m) AS revenue, TOTAL(o.revenue) FILTER (WHERE o.month = per.pm) AS revenue_prev, TOTAL(o.revenue) FILTER (WHERE o.month = per.ly) AS revenue_ly, CASE WHEN :channel IS NULL THEN (SELECT SUM(t.target) FROM targets t WHERE t.month = per.m AND (:region IS NULL OR t.region = :region)) END AS target, COUNT(DISTINCT o.order_id) FILTER (WHERE o.month = per.m) AS orders, COUNT(DISTINCT o.order_id) FILTER (WHERE o.month = per.pm) AS orders_prev, TOTAL(o.revenue - o.cost) FILTER (WHERE o.month = per.m) / NULLIF(TOTAL(o.revenue) FILTER (WHERE o.month = per.m), 0) AS margin, TOTAL(o.revenue - o.cost) FILTER (WHERE o.month = per.pm) / NULLIF(TOTAL(o.revenue) FILTER (WHERE o.month = per.pm), 0) AS margin_prev, TOTAL(o.revenue) FILTER (WHERE o.month = per.m) / NULLIF(COUNT(DISTINCT o.order_id) FILTER (WHERE o.month = per.m), 0) AS aov, TOTAL(o.revenue) FILTER (WHERE o.month = per.pm) / NULLIF(COUNT(DISTINCT o.order_id) FILTER (WHERE o.month = per.pm), 0) AS aov_prev FROM per LEFT JOIN o ON o.month IN (per.m, per.pm, per.ly) GROUP BY per.m, per.pm, per.ly"
+  },
+  "trend": {
+   "about": "Revenue and target for the 12 months (fewer when the data starts later) up to the chosen month, one row per month, empty months as zero.",
+   "grain": [
+    "month"
+   ],
+   "sql": "WITH RECURSIVE p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), spine(month, i) AS (SELECT m, 0 FROM p UNION ALL SELECT strftime('%Y-%m', date(month || '-01', '-1 month')), i + 1 FROM spine WHERE i < 11 AND strftime('%Y-%m', date(month || '-01', '-1 month')) >= (SELECT strftime('%Y-%m', MIN(order_date)) FROM orders)), a AS (SELECT strftime('%Y-%m', order_date) AS month, TOTAL(revenue) AS revenue FROM orders WHERE (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1), t AS (SELECT month, SUM(target) AS target FROM targets WHERE (:region IS NULL OR region = :region) GROUP BY 1) SELECT s.month, COALESCE(a.revenue, 0) AS revenue, CASE WHEN :channel IS NULL THEN t.target END AS target FROM spine s LEFT JOIN a ON a.month = s.month LEFT JOIN t ON t.month = s.month ORDER BY s.month"
+  },
+  "spark_revenue": {
+   "about": "Same 12 months (fewer when the data starts later) as trend, revenue only, for the KPI sparkline.",
+   "grain": [
+    "month"
+   ],
+   "sql": "WITH RECURSIVE p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), spine(month, i) AS (SELECT m, 0 FROM p UNION ALL SELECT strftime('%Y-%m', date(month || '-01', '-1 month')), i + 1 FROM spine WHERE i < 11 AND strftime('%Y-%m', date(month || '-01', '-1 month')) >= (SELECT strftime('%Y-%m', MIN(order_date)) FROM orders)), a AS (SELECT strftime('%Y-%m', order_date) AS month, TOTAL(revenue) AS revenue FROM orders WHERE (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1) SELECT s.month, COALESCE(a.revenue, 0) AS revenue FROM spine s LEFT JOIN a ON a.month = s.month ORDER BY s.month"
+  },
+  "by_region": {
+   "about": "Chosen month: revenue against target per region. Regions with a target and no sales still show.",
+   "grain": [
+    "region"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "revenue": "revenue",
+     "target": "target"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), a AS (SELECT COALESCE(region, '(blank)') AS region, TOTAL(revenue) AS revenue FROM orders, p WHERE strftime('%Y-%m', order_date) = p.m AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1), t AS (SELECT region, SUM(target) AS target FROM targets, p WHERE month = p.m AND (:region IS NULL OR region = :region) GROUP BY 1), k AS (SELECT region FROM a UNION SELECT region FROM t) SELECT k.region, COALESCE(a.revenue, 0) AS revenue, CASE WHEN :channel IS NULL THEN t.target END AS target, CASE WHEN :channel IS NULL THEN COALESCE(a.revenue, 0) / NULLIF(t.target, 0) END AS pct_of_target FROM k LEFT JOIN a ON a.region = k.region LEFT JOIN t ON t.region = k.region ORDER BY revenue DESC, k.region"
+  },
+  "bridge": {
+   "about": "Prior month revenue, the change by region, chosen month revenue. First plus changes equals last.",
+   "grain": [
+    "step"
+   ],
+   "reconcile": {
+    "bridge": true,
+    "first": "kpi.revenue_prev",
+    "last": "kpi.revenue",
+    "col": "change"
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), per AS (SELECT m, strftime('%Y-%m', date(m || '-01', '-1 month')) AS pm FROM p), o AS (SELECT COALESCE(region, '(blank)') AS region, strftime('%Y-%m', order_date) AS month, revenue FROM orders, per WHERE strftime('%Y-%m', order_date) IN (per.m, per.pm) AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel)), r AS (SELECT o.region, TOTAL(o.revenue) FILTER (WHERE o.month = per.m) - TOTAL(o.revenue) FILTER (WHERE o.month = per.pm) AS change FROM o, per GROUP BY o.region), steps AS (SELECT 0 AS ord, 0 AS sk, per.pm AS step, (SELECT TOTAL(revenue) FROM o WHERE month = per.pm) AS change FROM per UNION ALL SELECT 1, -ABS(change), region, change FROM r UNION ALL SELECT 2, 0, per.m, (SELECT TOTAL(revenue) FROM o WHERE month = per.m) FROM per) SELECT step, change FROM steps ORDER BY ord, sk, step"
+  },
+  "by_product": {
+   "about": "Chosen month: top 10 products by revenue, the rest folded into Other, with share of the month.",
+   "grain": [
+    "product"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "revenue": "revenue"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders), a AS (SELECT COALESCE(product, '(blank)') AS product, TOTAL(revenue) AS revenue FROM orders, p WHERE strftime('%Y-%m', order_date) = p.m AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1), r AS (SELECT product, revenue, ROW_NUMBER() OVER (ORDER BY revenue DESC, product) AS rk FROM a) SELECT CASE WHEN rk <= 10 THEN product ELSE 'Other' END AS product, TOTAL(revenue) AS revenue, TOTAL(revenue) / NULLIF((SELECT TOTAL(revenue) FROM a), 0) AS share FROM r GROUP BY 1 ORDER BY MIN(rk)"
+  },
+  "by_channel": {
+   "about": "Chosen month: revenue by channel (part of whole, every channel, sums to the month).",
+   "grain": [
+    "channel"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "revenue": "revenue"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders) SELECT COALESCE(channel, '(blank)') AS channel, TOTAL(revenue) AS revenue FROM orders, p WHERE strftime('%Y-%m', order_date) = p.m AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1 ORDER BY revenue DESC, channel"
+  },
+  "product_mix": {
+   "about": "Chosen month: per product revenue, gross margin and units, for the scatter.",
+   "grain": [
+    "product"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "revenue": "revenue"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders) SELECT COALESCE(product, '(blank)') AS product, TOTAL(revenue) AS revenue, TOTAL(revenue - cost) / NULLIF(TOTAL(revenue), 0) AS margin, TOTAL(units) AS units FROM orders, p WHERE strftime('%Y-%m', order_date) = p.m AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) GROUP BY 1 ORDER BY revenue DESC, product"
+  },
+  "detail": {
+   "about": "Chosen month: the order lines behind every figure above, largest first.",
+   "grain": [
+    "order_id"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "revenue": "revenue"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, CASE WHEN strftime('%d', date(MAX(order_date), '+1 day')) = '01' THEN strftime('%Y-%m', MAX(order_date)) ELSE strftime('%Y-%m', date(MAX(order_date), 'start of month', '-1 day')) END) AS m FROM orders) SELECT order_id, order_date, region, product, channel, units, revenue, cost, revenue - cost AS gross_profit FROM orders, p WHERE strftime('%Y-%m', order_date) = p.m AND (:region IS NULL OR region = :region) AND (:channel IS NULL OR channel = :channel) ORDER BY revenue DESC, order_id"
+  }
+ },
+ "checks": [
+  {
+   "about": "one target per month and region (a duplicate would double the target)",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM (SELECT month, region FROM targets GROUP BY month, region HAVING COUNT(*) > 1)"
+  },
+  {
+   "about": "every order date is an ISO date",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM orders WHERE order_date IS NOT NULL AND date(order_date) IS NOT order_date"
+  }
+ ],
+ "screens": [
+  {
+   "id": "overview",
+   "title": "Overview",
+   "widgets": [
+    {
+     "type": "text",
+     "text": "{{kpi.month}} is the latest full month (data through {{kpi.data_through}}). Pick a month, region or channel above: every figure, chart and table below follows it."
+    },
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Revenue",
+       "query": "kpi",
+       "value": "revenue",
+       "target": "target",
+       "format": "money",
+       "good": "up",
+       "spark": {
+        "query": "spark_revenue",
+        "x": "month",
+        "y": "revenue"
+       },
+       "compare": "revenue_prev",
+       "compare_label": "{{kpi.prev_month}}"
+      },
+      {
+       "label": "Gross margin",
+       "query": "kpi",
+       "value": "margin",
+       "compare": "margin_prev",
+       "delta": "pp",
+       "format": "percent",
+       "good": "up"
+      },
+      {
+       "label": "Orders",
+       "query": "kpi",
+       "value": "orders",
+       "compare": "orders_prev",
+       "format": "int",
+       "good": "up"
+      },
+      {
+       "label": "Average order value",
+       "query": "kpi",
+       "value": "aov",
+       "compare": "aov_prev",
+       "format": "money",
+       "good": "up"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "line",
+     "title": "Revenue against target, last 12 months",
+     "query": "trend",
+     "x": "month",
+     "y": [
+      "revenue",
+      "target"
+     ],
+     "format": "money"
+    },
+    {
+     "type": "chart",
+     "chart": "bullet",
+     "title": "Region: revenue against target",
+     "query": "by_region",
+     "x": "region",
+     "y": [
+      "revenue"
+     ],
+     "target": "target",
+     "format": "money",
+     "good": "up"
+    },
+    {
+     "type": "chart",
+     "chart": "waterfall",
+     "title": "What changed since last month, by region",
+     "query": "bridge",
+     "x": "step",
+     "y": [
+      "change"
+     ],
+     "format": "money"
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "title": "Top products by revenue",
+     "query": "by_product",
+     "x": "product",
+     "y": [
+      "revenue"
+     ],
+     "format": "money",
+     "sort": "data"
+    },
+    {
+     "type": "chart",
+     "chart": "donut",
+     "title": "Revenue by channel",
+     "query": "by_channel",
+     "x": "channel",
+     "y": [
+      "revenue"
+     ],
+     "format": "money"
+    },
+    {
+     "type": "table",
+     "title": "Order lines this month",
+     "query": "detail",
+     "formats": {
+      "revenue": "money",
+      "cost": "money",
+      "gross_profit": "money"
+     }
+    }
+   ]
+  },
+  {
+   "id": "products",
+   "title": "Products",
+   "widgets": [
+    {
+     "type": "chart",
+     "chart": "scatter",
+     "title": "Revenue against gross margin by product",
+     "query": "product_mix",
+     "x": "revenue",
+     "y2": "margin",
+     "size": "units",
+     "label": "product",
+     "format": "percent",
+     "x_format": "money",
+     "labels": {
+      "revenue": "Revenue",
+      "margin": "Gross margin"
+     }
+    },
+    {
+     "type": "table",
+     "title": "Product mix",
+     "query": "product_mix",
+     "formats": {
+      "revenue": "money",
+      "margin": "percent",
+      "units": "int"
+     }
+    }
+   ]
+  }
+ ]
+}

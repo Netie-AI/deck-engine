@@ -1,0 +1,526 @@
+order_id,order_date,region,product,channel,units,revenue,cost
+10001,2026-01-20,North,Gateway,Partner,4,5000,3099.01
+10002,2026-01-18,North,Gateway,Online,5,6250,3989.77
+10003,2026-01-19,North,Install service,Partner,1,570.0,414.48
+10004,2026-01-07,South,Install service,Partner,12,6840.0,4736.72
+10005,2026-01-27,Central,Analytics seat,Online,8,720,154.0
+10006,2026-01-10,South,Analytics seat,Partner,11,990,218.58
+10007,2026-01-27,North,Install service,Online,5,3000,2055.44
+10008,2026-01-19,South,Gateway,Direct,10,11250.0,7042.0
+10009,2026-01-15,South,Sensor kit,Direct,12,5040,2729.7
+10010,2026-01-30,Central,Sensor kit,Partner,6,2268.0,1400.22
+10011,2026-01-09,South,Analytics seat,Online,3,270,55.57
+10012,2026-01-06,North,Install service,Direct,1,600,432.66
+10013,2026-01-01,East,Analytics seat,Partner,11,990,227.72
+10014,2026-01-17,East,Analytics seat,Direct,8,684.0,154.97
+10015,2026-01-14,North,Gateway,Direct,11,13062.5,8469.73
+10016,2026-01-13,East,Install service,Direct,9,5130.0,3533.74
+10017,2026-01-13,Central,Sensor kit,Partner,8,3360,2028.34
+10018,2026-01-28,East,Install service,Direct,2,1200,874.82
+10019,2026-01-11,North,Install service,Direct,1,600,438.76
+10020,2026-01-29,North,Gateway,Partner,3,3375.0,2078.98
+10021,2026-01-28,South,Gateway,Direct,3,3375.0,2052.98
+10022,2026-01-14,Central,Install service,Direct,9,5130.0,3676.55
+10023,2026-01-06,Central,Analytics seat,Online,8,684.0,153.12
+10024,2026-01-18,Central,Install service,Online,4,2400,1835.8
+10025,2026-01-24,South,Sensor kit,Partner,1,420,253.75
+10026,2026-01-07,South,Analytics seat,Direct,12,972.0,208.56
+10027,2026-01-30,North,Gateway,Partner,2,2500,1542.32
+10028,2026-01-13,East,Install service,Online,12,6480.0,4243.42
+10029,2026-01-15,North,Gateway,Direct,3,3750,2416.84
+10030,2026-01-04,South,Analytics seat,Partner,9,729.0,159.97
+10031,2026-01-18,Central,Gateway,Online,4,5000,3266.14
+10032,2026-01-06,East,Sensor kit,Partner,3,1197.0,735.62
+10033,2026-01-12,Central,Analytics seat,Partner,6,540,117.4
+10034,2026-01-27,Central,Analytics seat,Partner,2,180,36.68
+10035,2026-01-17,East,Gateway,Online,5,6250,4154.65
+10036,2026-01-16,South,Analytics seat,Online,1,90,19.89
+10037,2026-01-26,North,Analytics seat,Online,1,90,18.58
+10038,2026-01-12,South,Install service,Partner,10,6000,4358.25
+10039,2026-01-24,North,Install service,Online,4,2400,1644.41
+10040,2026-01-06,Central,Analytics seat,Online,4,342.0,79.18
+10041,2026-01-11,East,Analytics seat,Online,10,900,194.22
+10042,2026-01-12,East,Install service,Direct,2,1080.0,786.01
+10043,2026-01-07,North,Install service,Online,3,1800,1264.4
+10044,2026-01-16,Central,Gateway,Online,6,7500,5056.63
+10045,2026-01-23,South,Gateway,Online,5,6250,3875.86
+10046,2026-01-12,South,Analytics seat,Partner,7,598.5,132.17
+10047,2026-01-07,North,Sensor kit,Partner,4,1512.0,939.65
+10048,2026-01-07,North,Install service,Direct,4,2280.0,1552.27
+10049,2026-01-18,North,Gateway,Partner,12,13500.0,8057.01
+10050,2026-01-16,East,Sensor kit,Online,3,1134.0,678.91
+10051,2026-01-22,East,Install service,Direct,8,4800,3300.08
+10052,2026-01-19,South,Gateway,Online,7,8750,5808.81
+10053,2026-01-28,South,Sensor kit,Partner,2,798.0,427.44
+10054,2026-01-09,South,Install service,Online,7,4200,3046.47
+10055,2026-02-01,Central,Sensor kit,Direct,8,3360,1917.12
+10056,2026-02-18,North,Sensor kit,Direct,3,1197.0,664.61
+10057,2026-02-12,North,Analytics seat,Online,2,162.0,35.83
+10058,2026-02-25,Central,Analytics seat,Partner,12,972.0,229.45
+10059,2026-02-01,East,Gateway,Online,2,2250.0,1371.42
+10060,2026-02-25,North,Sensor kit,Direct,10,3780.0,2019.61
+10061,2026-02-20,North,Analytics seat,Partner,5,405.0,92.59
+10062,2026-02-15,East,Sensor kit,Online,9,3402.0,1932.67
+10063,2026-02-07,North,Sensor kit,Partner,12,5040,3139.82
+10064,2026-02-04,South,Sensor kit,Online,2,840,506.99
+10065,2026-02-05,Central,Gateway,Online,4,5000,3197.26
+10066,2026-02-07,South,Gateway,Partner,12,14250.0,9662.81
+10067,2026-02-11,East,Analytics seat,Partner,12,1026.0,231.09
+10068,2026-02-17,South,Install service,Online,2,1200,839.58
+10069,2026-02-26,North,Install service,Online,12,6480.0,4400.23
+10070,2026-02-15,Central,Sensor kit,Online,2,840,484.45
+10071,2026-02-21,Central,Install service,Partner,11,6600,4396.44
+10072,2026-02-08,Central,Gateway,Online,3,3750,2410.77
+10073,2026-02-06,South,Gateway,Online,12,14250.0,8676.51
+10074,2026-02-19,South,Gateway,Partner,7,8750,5579.54
+10075,2026-02-15,South,Sensor kit,Partner,9,3402.0,1824.65
+10076,2026-02-23,East,Install service,Online,5,3000,2020.97
+10077,2026-02-16,South,Gateway,Online,2,2250.0,1503.33
+10078,2026-02-21,North,Sensor kit,Online,1,378.0,208.65
+10079,2026-02-13,Central,Gateway,Online,3,3375.0,2215.48
+10080,2026-02-25,North,Install service,Partner,1,570.0,394.27
+10081,2026-02-05,East,Gateway,Online,6,6750.0,4447.91
+10082,2026-02-26,East,Sensor kit,Online,6,2394.0,1387.87
+10083,2026-02-06,Central,Sensor kit,Direct,9,3591.0,1935.51
+10084,2026-02-27,South,Install service,Partner,11,6600,4658.05
+10085,2026-02-11,North,Install service,Partner,6,3600,2693.71
+10086,2026-02-28,North,Install service,Online,11,6600,4323.7
+10087,2026-02-14,Central,Sensor kit,Direct,1,420,262.56
+10088,2026-02-21,North,Install service,Partner,2,1200,861.38
+10089,2026-02-04,South,Gateway,Direct,12,15000,10235.77
+10090,2026-02-13,Central,Analytics seat,Partner,4,360,82.87
+10091,2026-02-25,East,Install service,Partner,5,3000,2219.42
+10092,2026-02-27,North,Install service,Direct,12,7200,5506.89
+10093,2026-02-25,South,Sensor kit,Direct,1,420,239.83
+10094,2026-02-14,Central,Analytics seat,Partner,3,256.5,54.79
+10095,2026-02-13,Central,Sensor kit,Direct,3,1260,773.14
+10096,2026-02-23,East,Install service,Direct,12,6480.0,4866.23
+10097,2026-03-21,South,Sensor kit,Online,12,4788.0,2659.48
+10098,2026-03-07,North,Gateway,Partner,11,13750,9466.34
+10099,2026-03-02,South,Gateway,Partner,9,10125.0,6486.59
+10100,2026-03-14,North,Install service,Direct,12,6840.0,5192.48
+10101,2026-03-14,North,Analytics seat,Direct,1,85.5,18.71
+10102,2026-03-24,North,Sensor kit,Direct,10,4200,2513.05
+10103,2026-03-06,North,Sensor kit,Partner,4,1596.0,966.04
+10104,2026-03-11,Central,Install service,Online,1,570.0,382.27
+10105,2026-03-13,North,Install service,Partner,11,6600,4703.8
+10106,2026-03-29,South,Install service,Online,10,5700.0,4048.59
+10107,2026-03-10,East,Analytics seat,Online,10,900,195.59
+10108,2026-03-01,East,Install service,Partner,9,4860.0,3718.62
+10109,2026-03-11,Central,Analytics seat,Direct,8,720,150.67
+10110,2026-03-01,Central,Install service,Partner,9,5400,4101.02
+10111,2026-03-23,East,Analytics seat,Online,12,1026.0,227.79
+10112,2026-03-31,East,Install service,Direct,1,540.0,394.82
+10113,2026-03-08,South,Analytics seat,Online,8,684.0,157.61
+10114,2026-03-03,Central,Analytics seat,Partner,1,81.0,16.92
+10115,2026-03-20,South,Gateway,Direct,2,2375.0,1546.72
+10116,2026-03-04,Central,Install service,Online,6,3600,2481.5
+10117,2026-03-06,South,Analytics seat,Online,5,405.0,84.35
+10118,2026-03-29,Central,Analytics seat,Online,3,270,62.0
+10119,2026-03-16,South,Gateway,Online,3,3562.5,2403.23
+10120,2026-03-09,South,Sensor kit,Online,8,3192.0,1750.81
+10121,2026-03-20,South,Analytics seat,Partner,2,171.0,38.5
+10122,2026-03-17,East,Analytics seat,Partner,1,90,20.81
+10123,2026-03-25,South,Analytics seat,Direct,1,90,19.57
+10124,2026-03-04,East,Analytics seat,Online,10,810.0,170.88
+10125,2026-03-05,North,Gateway,Direct,5,5937.5,3712.32
+10126,2026-03-22,East,Install service,Online,10,6000,4405.78
+10127,2026-03-20,East,Gateway,Direct,1,1250,795.24
+10128,2026-03-07,North,Install service,Direct,6,3240.0,2193.81
+10129,2026-03-16,North,Install service,Partner,10,6000,4192.33
+10130,2026-03-06,East,Install service,Partner,5,3000,2182.72
+10131,2026-03-29,South,Install service,Direct,2,1140.0,761.11
+10132,2026-03-15,East,Install service,Partner,7,3990.0,2932.21
+10133,2026-03-02,North,Sensor kit,Direct,12,4536.0,2571.34
+10134,2026-03-28,South,Gateway,Online,10,12500,8312.78
+10135,2026-03-18,East,Analytics seat,Online,5,405.0,86.38
+10136,2026-03-07,North,Gateway,Direct,9,11250,7290.07
+10137,2026-03-07,East,Analytics seat,Partner,7,630,147.85
+10138,2026-03-17,North,Install service,Partner,6,3420.0,2265.51
+10139,2026-03-21,East,Install service,Online,9,5130.0,3610.18
+10140,2026-03-12,North,Install service,Partner,2,1200,784.44
+10141,2026-03-27,Central,Install service,Partner,8,4320.0,3110.15
+10142,2026-03-26,South,Gateway,Online,8,9000.0,5625.45
+10143,2026-03-07,Central,Analytics seat,Direct,6,540,123.14
+10144,2026-03-02,South,Install service,Online,6,3420.0,2512.26
+10145,2026-03-12,Central,Analytics seat,Online,6,540,116.14
+10146,2026-03-13,Central,Sensor kit,Partner,2,840,525.65
+10147,2026-03-01,North,Sensor kit,Online,10,3780.0,2230.68
+10148,2026-04-10,South,Install service,Direct,5,3000,2233.25
+10149,2026-04-03,East,Analytics seat,Online,12,1080,245.1
+10150,2026-04-20,North,Sensor kit,Online,2,840,467.13
+10151,2026-04-19,North,Sensor kit,Online,2,756.0,472.77
+10152,2026-04-10,East,Install service,Online,7,3990.0,2903.11
+10153,2026-04-23,Central,Install service,Direct,7,3780.0,2638.65
+10154,2026-04-01,South,Gateway,Direct,2,2500,1688.77
+10155,2026-04-04,North,Analytics seat,Partner,12,1080,221.75
+10156,2026-04-08,East,Gateway,Online,12,15000,9065.86
+10157,2026-04-07,East,Install service,Direct,5,2700.0,1932.7
+10158,2026-04-17,Central,Analytics seat,Online,12,1080,221.45
+10159,2026-04-13,Central,Analytics seat,Partner,2,171.0,39.97
+10160,2026-04-11,North,Gateway,Direct,4,5000,2975.69
+10161,2026-04-09,East,Sensor kit,Direct,4,1512.0,916.68
+10162,2026-04-23,South,Analytics seat,Partner,7,567.0,121.33
+10163,2026-04-15,Central,Gateway,Direct,11,13750,8603.94
+10164,2026-04-13,Central,Analytics seat,Direct,9,769.5,172.77
+10165,2026-04-28,South,Analytics seat,Direct,4,342.0,79.49
+10166,2026-04-16,Central,Gateway,Partner,5,6250,3760.19
+10167,2026-04-28,East,Sensor kit,Direct,12,5040,2882.28
+10168,2026-04-08,South,Install service,Direct,1,570.0,412.05
+10169,2026-04-09,North,Install service,Online,2,1200,847.95
+10170,2026-04-06,East,Analytics seat,Partner,12,1080,223.51
+10171,2026-04-11,East,Gateway,Partner,11,13750,9000.0
+10172,2026-04-12,East,Gateway,Direct,3,3375.0,2065.84
+10173,2026-04-18,South,Gateway,Online,6,7125.0,4790.57
+10174,2026-04-09,North,Analytics seat,Online,2,180,38.19
+10175,2026-04-20,Central,Gateway,Partner,1,1250,798.14
+10176,2026-04-21,South,Analytics seat,Partner,12,972.0,206.09
+10177,2026-04-25,East,Sensor kit,Direct,6,2520,1555.47
+10178,2026-04-04,East,Analytics seat,Online,12,972.0,201.34
+10179,2026-04-04,East,Analytics seat,Direct,10,900,188.74
+10180,2026-04-10,North,Install service,Direct,4,2160.0,1649.5
+10181,2026-04-29,South,Install service,Online,11,6600,4654.62
+10182,2026-04-03,East,Install service,Partner,8,4800,3513.97
+10183,2026-04-01,North,Sensor kit,Direct,1,399.0,245.63
+10184,2026-04-30,East,Sensor kit,Partner,12,4536.0,2442.75
+10185,2026-04-19,South,Install service,Online,9,5130.0,3456.66
+10186,2026-04-20,East,Gateway,Online,9,10125.0,6071.09
+10187,2026-04-16,North,Analytics seat,Online,8,648.0,140.51
+10188,2026-04-06,South,Analytics seat,Online,3,270,62.95
+10189,2026-04-07,Central,Analytics seat,Direct,6,513.0,115.97
+10190,2026-04-20,Central,Sensor kit,Direct,11,4389.0,2742.47
+10191,2026-04-17,Central,Install service,Partner,11,6600,4384.77
+10192,2026-04-10,North,Analytics seat,Online,11,990,221.73
+10193,2026-04-10,Central,Install service,Online,4,2400,1763.5
+10194,2026-04-25,East,Gateway,Online,6,7500,4938.84
+10195,2026-04-03,Central,Sensor kit,Partner,3,1134.0,606.53
+10196,2026-04-30,Central,Install service,Direct,1,570.0,389.43
+10197,2026-04-22,East,Install service,Partner,10,6000,4191.98
+10198,2026-04-21,South,Analytics seat,Partner,7,598.5,133.39
+10199,2026-04-20,Central,Analytics seat,Online,1,81.0,16.45
+10200,2026-05-26,Central,Analytics seat,Online,9,810,172.03
+10201,2026-05-09,East,Sensor kit,Direct,8,3360,1824.59
+10202,2026-05-09,North,Sensor kit,Partner,8,3024.0,1664.32
+10203,2026-05-30,South,Install service,Direct,3,1620.0,1149.3
+10204,2026-05-06,North,Gateway,Partner,8,10000,6150.66
+10205,2026-05-18,South,Analytics seat,Online,2,180,39.52
+10206,2026-05-08,East,Analytics seat,Partner,2,171.0,37.23
+10207,2026-05-14,East,Install service,Online,9,5400,3559.11
+10208,2026-05-28,South,Analytics seat,Direct,8,648.0,141.46
+10209,2026-05-17,South,Gateway,Online,8,10000,5904.59
+10210,2026-05-20,North,Sensor kit,Online,5,1890.0,1059.15
+10211,2026-05-04,South,Install service,Partner,7,3780.0,2785.23
+10212,2026-05-21,South,Analytics seat,Partner,9,810,189.52
+10213,2026-05-03,North,Sensor kit,Partner,4,1680,1024.73
+10214,2026-05-15,South,Sensor kit,Direct,8,3360,2070.07
+10215,2026-05-07,South,Install service,Online,11,6270.0,4411.97
+10216,2026-05-28,North,Sensor kit,Partner,1,399.0,249.22
+10217,2026-05-15,North,Install service,Online,1,540.0,360.86
+10218,2026-05-14,East,Install service,Online,6,3600,2703.38
+10219,2026-05-21,North,Analytics seat,Online,3,243.0,52.79
+10220,2026-05-23,North,Gateway,Direct,8,9500.0,5961.68
+10221,2026-05-14,North,Gateway,Direct,12,15000,9022.16
+10222,2026-05-17,South,Sensor kit,Partner,7,2793.0,1723.98
+10223,2026-05-26,Central,Gateway,Direct,4,5000,3022.29
+10224,2026-05-11,Central,Analytics seat,Partner,2,180,39.98
+10225,2026-05-09,South,Install service,Partner,5,3000,2196.92
+10226,2026-05-09,South,Analytics seat,Partner,12,1026.0,212.02
+10227,2026-05-21,East,Sensor kit,Direct,10,3990.0,2432.99
+10228,2026-05-22,East,Gateway,Online,6,7500,4535.56
+10229,2026-05-10,East,Gateway,Direct,1,1250,859.3
+10230,2026-05-27,East,Sensor kit,Online,1,378.0,218.85
+10231,2026-05-11,North,Install service,Online,5,3000,2207.37
+10232,2026-05-10,North,Gateway,Online,6,7500,5161.48
+10233,2026-05-01,East,Sensor kit,Online,11,4620,2555.14
+10234,2026-05-22,Central,Gateway,Direct,9,11250,7484.3
+10235,2026-05-22,North,Gateway,Partner,6,6750.0,4453.36
+10236,2026-05-13,Central,Gateway,Partner,11,13750,8480.26
+10237,2026-05-27,South,Analytics seat,Online,12,1026.0,217.36
+10238,2026-05-25,Central,Sensor kit,Online,6,2268.0,1299.84
+10239,2026-05-15,Central,Gateway,Online,7,8312.5,5104.77
+10240,2026-05-17,South,Gateway,Online,1,1250,798.45
+10241,2026-05-26,Central,Install service,Online,11,5940.0,4231.82
+10242,2026-05-05,South,Analytics seat,Online,5,405.0,85.82
+10243,2026-06-15,North,Sensor kit,Partner,10,4200,2351.28
+10244,2026-06-02,South,Analytics seat,Direct,8,720,167.08
+10245,2026-06-29,Central,Install service,Direct,6,3600,2480.98
+10246,2026-06-29,East,Install service,Online,1,540.0,369.74
+10247,2026-06-04,South,Sensor kit,Partner,3,1260,788.79
+10248,2026-06-28,South,Gateway,Online,11,13750,9113.2
+10249,2026-06-11,North,Analytics seat,Direct,2,171.0,39.1
+10250,2026-06-04,North,Analytics seat,Direct,12,1080,256.05
+10251,2026-06-23,South,Sensor kit,Direct,3,1134.0,645.33
+10252,2026-06-28,East,Sensor kit,Direct,12,5040,2767.31
+10253,2026-06-04,Central,Analytics seat,Direct,5,405.0,95.76
+10254,2026-06-22,South,Gateway,Online,11,13750,8324.42
+10255,2026-06-13,South,Gateway,Direct,10,11875.0,7333.36
+10256,2026-06-25,East,Install service,Online,9,4860.0,3694.67
+10257,2026-06-28,South,Analytics seat,Direct,2,180,42.05
+10258,2026-06-15,North,Analytics seat,Direct,1,90,18.52
+10259,2026-06-24,South,Analytics seat,Online,1,81.0,18.61
+10260,2026-06-05,North,Analytics seat,Partner,7,567.0,131.29
+10261,2026-06-26,Central,Analytics seat,Partner,2,180,42.72
+10262,2026-06-15,South,Sensor kit,Partner,10,4200,2275.16
+10263,2026-06-29,East,Install service,Direct,11,6270.0,4230.44
+10264,2026-06-17,North,Sensor kit,Direct,6,2520,1552.51
+10265,2026-06-26,North,Analytics seat,Direct,8,720,147.1
+10266,2026-06-06,Central,Sensor kit,Partner,1,420,252.76
+10267,2026-06-11,East,Sensor kit,Direct,1,378.0,227.66
+10268,2026-06-19,Central,Gateway,Online,6,7125.0,4700.74
+10269,2026-06-17,North,Analytics seat,Online,11,940.5,204.21
+10270,2026-06-10,Central,Install service,Partner,2,1080.0,706.32
+10271,2026-06-24,North,Gateway,Direct,1,1250,859.09
+10272,2026-06-29,East,Install service,Partner,7,4200,2980.37
+10273,2026-06-08,Central,Install service,Direct,6,3240.0,2293.77
+10274,2026-06-08,North,Sensor kit,Partner,6,2520,1443.02
+10275,2026-06-16,Central,Sensor kit,Online,11,4158.0,2223.94
+10276,2026-06-09,South,Analytics seat,Online,4,342.0,75.13
+10277,2026-06-25,East,Analytics seat,Partner,10,900,191.99
+10278,2026-06-24,South,Install service,Online,12,6840.0,4592.03
+10279,2026-06-13,Central,Install service,Online,8,4320.0,3293.67
+10280,2026-06-03,North,Install service,Partner,2,1140.0,778.75
+10281,2026-06-24,East,Sensor kit,Partner,10,3780.0,2111.81
+10282,2026-06-07,Central,Analytics seat,Online,1,90,20.34
+10283,2026-06-14,Central,Sensor kit,Partner,4,1596.0,875.72
+10284,2026-06-22,Central,Install service,Direct,4,2400,1705.97
+10285,2026-06-02,North,Sensor kit,Direct,1,420,256.02
+10286,2026-06-15,East,Install service,Direct,12,7200,5293.92
+10287,2026-06-03,East,Sensor kit,Partner,9,3780,2322.25
+10288,2026-06-15,South,Gateway,Partner,8,10000,6409.05
+10289,2026-06-08,East,Sensor kit,Online,1,399.0,220.35
+10290,2026-06-06,East,Gateway,Partner,11,13750,9075.52
+10291,2026-06-27,East,Install service,Direct,5,2700.0,1898.35
+10292,2026-07-07,South,Analytics seat,Online,7,630,136.57
+10293,2026-07-13,South,Analytics seat,Direct,3,270,55.62
+10294,2026-07-05,East,Gateway,Partner,11,13750,8577.56
+10295,2026-07-14,North,Analytics seat,Direct,5,450,98.14
+10296,2026-07-12,North,Sensor kit,Online,6,2268.0,1260.89
+10297,2026-07-09,East,Analytics seat,Direct,1,90,20.68
+10298,2026-07-21,South,Gateway,Online,8,9500.0,5769.11
+10299,2026-07-01,North,Analytics seat,Online,2,180,40.85
+10300,2026-07-12,North,Analytics seat,Direct,5,450,103.21
+10301,2026-07-07,South,Analytics seat,Partner,8,648.0,135.1
+10302,2026-07-30,North,Gateway,Online,9,10687.5,6764.7
+10303,2026-07-14,North,Sensor kit,Online,10,4200,2385.26
+10304,2026-07-16,South,Analytics seat,Direct,9,769.5,178.1
+10305,2026-07-22,Central,Sensor kit,Online,10,3990.0,2380.09
+10306,2026-07-15,North,Sensor kit,Partner,6,2268.0,1419.07
+10307,2026-07-22,South,Install service,Online,4,2400,1743.9
+10308,2026-07-30,Central,Analytics seat,Direct,11,891.0,187.55
+10309,2026-07-01,Central,Install service,Direct,1,570.0,395.34
+10310,2026-07-19,South,Sensor kit,Direct,5,1890.0,1027.15
+10311,2026-07-15,Central,Analytics seat,Direct,10,810.0,189.12
+10312,2026-07-12,North,Install service,Partner,3,1710.0,1128.75
+10313,2026-07-07,East,Install service,Partner,4,2160.0,1579.22
+10314,2026-07-29,East,Gateway,Direct,7,8750,5254.73
+10315,2026-07-18,South,Install service,Online,12,6840.0,4668.55
+10316,2026-07-02,South,Analytics seat,Partner,6,540,109.64
+10317,2026-07-09,East,Analytics seat,Online,7,630,137.44
+10318,2026-07-02,South,Sensor kit,Direct,10,3780.0,2310.58
+10319,2026-07-26,Central,Install service,Direct,1,600,433.65
+10320,2026-07-21,Central,Install service,Partner,7,3990.0,2639.67
+10321,2026-07-19,North,Analytics seat,Direct,10,900,195.71
+10322,2026-07-13,Central,Analytics seat,Partner,8,648.0,135.09
+10323,2026-07-31,East,Sensor kit,Partner,3,1260,692.04
+10324,2026-07-14,East,Gateway,Partner,3,3750,2496.9
+10325,2026-07-18,South,Install service,Direct,6,3240.0,2274.57
+10326,2026-07-21,South,Gateway,Online,12,13500.0,8612.54
+10327,2026-07-06,North,Install service,Online,2,1140.0,823.04
+10328,2026-07-21,South,Gateway,Online,10,12500,8186.82
+10329,2026-07-19,East,Install service,Online,9,5400,3867.79
+10330,2026-08-31,South,Gateway,Direct,4,5000,3113.35
+10331,2026-08-13,North,Sensor kit,Direct,4,1680,929.61
+10332,2026-08-16,East,Gateway,Direct,5,6250,4161.5
+10333,2026-08-10,East,Analytics seat,Direct,5,450,98.26
+10334,2026-08-21,South,Gateway,Online,6,6750.0,4153.93
+10335,2026-08-26,South,Install service,Partner,12,7200,5128.58
+10336,2026-08-07,Central,Analytics seat,Online,3,256.5,55.29
+10337,2026-08-03,South,Install service,Online,1,540.0,406.5
+10338,2026-08-05,East,Install service,Partner,12,6840.0,5183.54
+10339,2026-08-28,North,Gateway,Online,10,11250.0,7589.45
+10340,2026-08-18,South,Analytics seat,Direct,8,720,159.71
+10341,2026-08-03,South,Install service,Partner,1,600,425.19
+10342,2026-08-13,East,Gateway,Direct,3,3750,2278.68
+10343,2026-08-28,North,Sensor kit,Direct,11,4158.0,2490.25
+10344,2026-08-20,East,Gateway,Online,3,3750,2254.41
+10345,2026-08-22,North,Analytics seat,Online,4,360,74.26
+10346,2026-08-24,Central,Install service,Online,5,3000,2082.84
+10347,2026-08-08,North,Install service,Online,11,6600,4827.87
+10348,2026-08-30,South,Gateway,Direct,6,7500,4976.49
+10349,2026-08-02,North,Analytics seat,Online,1,90,18.54
+10350,2026-08-26,Central,Sensor kit,Direct,3,1134.0,628.42
+10351,2026-08-15,North,Gateway,Online,8,9000.0,5701.57
+10352,2026-08-31,East,Gateway,Direct,8,9500.0,5813.26
+10353,2026-08-10,East,Analytics seat,Online,2,162.0,37.49
+10354,2026-08-18,Central,Sensor kit,Direct,1,420,241.98
+10355,2026-08-24,North,Sensor kit,Online,8,3360,1938.35
+10356,2026-08-26,North,Install service,Direct,3,1800,1185.38
+10357,2026-08-30,North,Install service,Partner,8,4320.0,3207.09
+10358,2026-08-22,Central,Analytics seat,Partner,4,342.0,72.16
+10359,2026-08-01,North,Gateway,Online,10,11875.0,6993.8
+10360,2026-08-10,Central,Analytics seat,Online,11,891.0,199.11
+10361,2026-08-09,South,Sensor kit,Direct,5,1995.0,1141.18
+10362,2026-08-27,Central,Gateway,Direct,12,14250.0,8983.6
+10363,2026-08-04,East,Sensor kit,Direct,8,3360,1804.87
+10364,2026-08-11,North,Install service,Partner,9,5400,3722.26
+10365,2026-08-24,South,Sensor kit,Online,3,1197.0,720.47
+10366,2026-08-06,South,Gateway,Direct,3,3750,2334.75
+10367,2026-08-09,South,Gateway,Partner,6,7500,4773.76
+10368,2026-08-02,South,Analytics seat,Online,5,450,100.15
+10369,2026-08-06,South,Sensor kit,Partner,3,1134.0,674.46
+10370,2026-08-18,North,Sensor kit,Online,9,3402.0,1883.72
+10371,2026-08-23,South,Sensor kit,Partner,11,4620,2716.33
+10372,2026-08-13,Central,Analytics seat,Online,11,940.5,194.27
+10373,2026-08-31,North,Gateway,Direct,6,7500,4594.12
+10374,2026-08-13,Central,Install service,Online,5,3000,2155.94
+10375,2026-08-28,Central,Sensor kit,Online,2,798.0,466.37
+10376,2026-08-11,North,Gateway,Direct,12,15000,8935.28
+10377,2026-08-03,East,Analytics seat,Online,9,769.5,182.11
+10378,2026-08-18,South,Sensor kit,Direct,11,4620,2881.4
+10379,2026-08-04,East,Analytics seat,Direct,5,427.5,94.54
+10380,2026-08-15,Central,Analytics seat,Partner,6,540,117.17
+10381,2026-08-26,East,Install service,Online,6,3240.0,2478.75
+10382,2026-08-17,South,Analytics seat,Partner,7,630,135.6
+10383,2026-08-18,East,Analytics seat,Direct,4,360,78.42
+10384,2026-09-07,East,Install service,Direct,8,4320.0,3153.31
+10385,2026-09-02,Central,Analytics seat,Direct,11,891.0,197.45
+10386,2026-09-01,Central,Gateway,Partner,6,6750.0,4011.59
+10387,2026-09-25,East,Sensor kit,Partner,2,840,463.86
+10388,2026-09-01,South,Analytics seat,Partner,4,342.0,69.63
+10389,2026-09-22,East,Analytics seat,Direct,3,270,58.82
+10390,2026-09-07,Central,Sensor kit,Direct,3,1197.0,689.99
+10391,2026-09-10,East,Analytics seat,Partner,12,1080,233.62
+10392,2026-09-17,South,Install service,Direct,12,7200,5188.84
+10393,2026-09-23,East,Install service,Direct,5,3000,2169.32
+10394,2026-09-23,South,Install service,Direct,7,4200,3189.82
+10395,2026-09-17,South,Install service,Direct,10,5400.0,3851.96
+10396,2026-09-02,East,Sensor kit,Partner,3,1134.0,613.98
+10397,2026-09-05,Central,Analytics seat,Online,8,648.0,139.71
+10398,2026-09-08,East,Install service,Partner,7,4200,3003.19
+10399,2026-09-29,North,Gateway,Partner,12,15000,10011.33
+10400,2026-09-03,Central,Analytics seat,Online,4,360,76.84
+10401,2026-09-03,North,Install service,Direct,11,6270.0,4436.61
+10402,2026-09-11,North,Analytics seat,Partner,2,162.0,35.62
+10403,2026-09-06,South,Install service,Online,1,600,453.3
+10404,2026-09-21,Central,Gateway,Partner,10,11875.0,7691.01
+10405,2026-09-23,North,Install service,Online,1,570.0,411.93
+10406,2026-09-12,North,Install service,Online,7,3990.0,2741.52
+10407,2026-09-07,South,Install service,Online,7,4200,3082.93
+10408,2026-09-11,North,Sensor kit,Direct,6,2520,1347.27
+10409,2026-09-02,South,Gateway,Partner,2,2500,1661.82
+10410,2026-09-17,East,Install service,Partner,7,3990.0,2798.31
+10411,2026-09-20,South,Sensor kit,Partner,5,2100,1240.46
+10412,2026-09-25,East,Sensor kit,Direct,12,5040,3118.48
+10413,2026-09-28,North,Analytics seat,Online,7,630,142.56
+10414,2026-09-22,East,Gateway,Direct,9,10125.0,6866.73
+10415,2026-09-18,North,Install service,Direct,5,2700.0,1799.09
+10416,2026-09-15,North,Install service,Partner,7,3780.0,2886.26
+10417,2026-09-19,North,Analytics seat,Partner,6,486.0,100.84
+10418,2026-09-12,South,Sensor kit,Direct,12,5040,2986.33
+10419,2026-09-28,North,Gateway,Online,10,11875.0,7331.55
+10420,2026-09-07,East,Sensor kit,Partner,9,3402.0,1977.36
+10421,2026-09-12,North,Sensor kit,Direct,2,840,470.3
+10422,2026-09-04,North,Analytics seat,Online,8,720,162.93
+10423,2026-09-20,South,Install service,Partner,12,7200,4952.83
+10424,2026-09-15,South,Analytics seat,Partner,3,243.0,49.43
+10425,2026-09-14,North,Sensor kit,Online,2,798.0,478.24
+10426,2026-09-27,North,Sensor kit,Partner,3,1134.0,698.47
+10427,2026-09-18,South,Analytics seat,Partner,1,90,20.13
+10428,2026-09-20,Central,Install service,Direct,12,7200,4801.21
+10429,2026-09-10,East,Sensor kit,Online,9,3402.0,1912.2
+10430,2026-09-21,East,Sensor kit,Online,12,4788.0,2622.45
+10431,2026-09-28,South,Gateway,Direct,4,4750.0,3177.63
+10432,2026-09-19,North,Analytics seat,Direct,2,180,36.56
+10433,2026-09-22,Central,Install service,Partner,9,5400,3960.22
+10434,2026-09-18,East,Sensor kit,Partner,8,3024.0,1846.42
+10435,2026-10-03,North,Install service,Online,6,3600,2467.12
+10436,2026-10-12,South,Sensor kit,Online,7,2940,1802.23
+10437,2026-10-17,South,Analytics seat,Direct,4,342.0,76.3
+10438,2026-10-25,South,Analytics seat,Online,8,720,163.78
+10439,2026-10-31,East,Gateway,Direct,4,5000,3304.52
+10440,2026-10-28,South,Sensor kit,Partner,1,420,234.4
+10441,2026-10-19,Central,Install service,Partner,10,6000,4111.37
+10442,2026-10-23,Central,Sensor kit,Direct,7,2646.0,1437.52
+10443,2026-10-28,Central,Gateway,Direct,5,6250,4083.24
+10444,2026-10-06,East,Install service,Direct,10,6000,4056.06
+10445,2026-10-30,East,Analytics seat,Direct,8,648.0,152.07
+10446,2026-10-20,East,Gateway,Partner,7,8312.5,5262.68
+10447,2026-10-27,East,Analytics seat,Online,3,256.5,58.57
+10448,2026-10-23,South,Sensor kit,Online,2,840,497.84
+10449,2026-10-19,East,Analytics seat,Partner,12,1080,238.21
+10450,2026-10-14,South,Analytics seat,Direct,9,810,181.2
+10451,2026-10-21,Central,Analytics seat,Direct,1,85.5,18.06
+10452,2026-10-04,South,Sensor kit,Online,6,2268.0,1380.13
+10453,2026-10-30,Central,Install service,Online,6,3600,2398.07
+10454,2026-10-15,East,Analytics seat,Online,5,405.0,90.25
+10455,2026-10-16,Central,Sensor kit,Online,9,3591.0,2192.09
+10456,2026-10-28,South,Install service,Partner,4,2400,1796.24
+10457,2026-10-15,South,Install service,Online,12,7200,4878.28
+10458,2026-10-05,East,Analytics seat,Online,10,900,189.18
+10459,2026-10-20,Central,Gateway,Partner,6,6750.0,4053.51
+10460,2026-10-08,South,Sensor kit,Online,7,2940,1664.64
+10461,2026-10-25,South,Analytics seat,Online,1,81.0,17.02
+10462,2026-10-16,Central,Gateway,Online,12,15000,9598.59
+10463,2026-10-13,Central,Analytics seat,Online,9,810,179.45
+10464,2026-10-10,South,Sensor kit,Direct,5,1995.0,1123.65
+10465,2026-10-18,South,Install service,Online,4,2400,1787.76
+10466,2026-10-22,North,Install service,Online,2,1140.0,869.32
+10467,2026-10-12,Central,Sensor kit,Online,8,3024.0,1729.43
+10468,2026-10-31,Central,Sensor kit,Online,7,2646.0,1632.2
+10469,2026-10-08,South,Sensor kit,Direct,5,1995.0,1213.46
+10470,2026-10-30,East,Analytics seat,Direct,7,630,144.11
+10471,2026-10-17,East,Gateway,Partner,1,1187.5,776.32
+10472,2026-10-31,South,Install service,Partner,7,4200,2991.75
+10473,2026-10-10,Central,Gateway,Partner,1,1250,820.29
+10474,2026-10-03,South,Gateway,Direct,10,11875.0,8115.39
+10475,2026-10-14,North,Install service,Direct,11,6270.0,4444.7
+10476,2026-10-29,South,Analytics seat,Online,1,90,21.28
+10477,2026-10-28,Central,Gateway,Partner,9,11250,7096.94
+10478,2026-10-18,North,Install service,Online,10,5700.0,3880.42
+10479,2026-10-26,East,Analytics seat,Online,6,513.0,108.91
+10480,2026-10-05,Central,Install service,Online,1,600,397.34
+10481,2026-11-04,North,Analytics seat,Online,4,360,83.85
+10482,2026-11-14,East,Analytics seat,Partner,11,891.0,192.4
+10483,2026-11-26,South,Install service,Direct,4,2160.0,1476.08
+10484,2026-11-09,South,Install service,Online,8,4800,3162.82
+10485,2026-11-16,North,Sensor kit,Partner,3,1260,699.15
+10486,2026-11-20,East,Install service,Direct,12,7200,5209.76
+10487,2026-11-30,East,Analytics seat,Partner,2,162.0,32.85
+10488,2026-11-14,East,Sensor kit,Partner,12,5040,2822.04
+10489,2026-11-28,Central,Sensor kit,Direct,9,3780,2142.19
+10490,2026-11-28,Central,Sensor kit,Direct,3,1134.0,655.59
+10491,2026-11-24,East,Analytics seat,Direct,5,427.5,86.84
+10492,2026-11-07,South,Install service,Partner,1,570.0,379.97
+10493,2026-11-09,North,Gateway,Online,4,4750.0,2813.77
+10494,2026-11-20,South,Install service,Direct,5,3000,2046.74
+10495,2026-11-17,North,Install service,Online,1,570.0,374.38
+10496,2026-11-10,East,Gateway,Direct,4,4750.0,2926.21
+10497,2026-11-27,East,Sensor kit,Partner,8,3024.0,1693.7
+10498,2026-11-05,North,Gateway,Online,2,2500,1575.24
+10499,2026-11-26,East,Install service,Online,2,1140.0,808.43
+10500,2026-11-01,Central,Sensor kit,Direct,1,399.0,220.14
+10501,2026-11-30,East,Analytics seat,Online,8,720,163.35
+10502,2026-11-05,Central,Gateway,Partner,12,13500.0,7959.07
+10503,2026-11-28,East,Sensor kit,Direct,4,1512.0,885.34
+10504,2026-11-27,East,Install service,Online,10,6000,4172.74
+10505,2026-11-11,East,Sensor kit,Online,12,4788.0,2723.49
+10506,2026-11-10,North,Install service,Direct,6,3420.0,2445.99
+10507,2026-11-23,Central,Gateway,Online,9,10125.0,6227.07
+10508,2026-11-05,South,Analytics seat,Online,10,900,191.07
+10509,2026-11-24,North,Install service,Direct,6,3600,2527.07
+10510,2026-11-12,South,Sensor kit,Online,10,3990.0,2143.4
+10511,2026-11-13,South,Analytics seat,Direct,5,450,100.62
+10512,2026-11-18,East,Gateway,Online,12,15000,9379.87
+10513,2026-11-09,Central,Sensor kit,Online,8,3192.0,1836.91
+10514,2026-11-19,South,Install service,Online,2,1080.0,770.52
+10515,2026-11-18,East,Analytics seat,Partner,8,684.0,159.06
+10516,2026-11-17,East,Gateway,Online,4,4750.0,3006.06
+10517,2026-11-06,East,Analytics seat,Online,11,990,223.17
+10518,2026-11-17,South,Gateway,Partner,5,6250,3729.03
+10519,2026-11-30,East,Gateway,Direct,3,3750,2233.84
+10520,2026-11-16,Central,Install service,Partner,5,2700.0,1782.34
+10521,2026-11-05,South,Gateway,Online,3,3750,2511.57
+10522,2026-11-22,Central,Gateway,Partner,8,9000.0,5908.84
+10523,2026-11-12,North,Gateway,Online,4,5000,3119.89
+10524,2026-11-25,Central,Install service,Online,8,4320.0,2827.74
+10525,2026-11-06,East,Analytics seat,Direct,10,810.0,188.07

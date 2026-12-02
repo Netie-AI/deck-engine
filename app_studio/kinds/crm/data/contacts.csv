@@ -1,0 +1,23 @@
+id,name,company_id,role,email,phone,owner
+1,Alex Nair,8,CFO,alex.nair@example.com,+00 0000 1001,Ravi Kumar
+2,Siti Abdullah,8,Store Manager,siti.abdullah@example.com,+00 0000 1002,Ravi Kumar
+3,Jason Chen,5,CFO,jason.chen@example.com,+00 0000 1003,Aisha Rahman
+4,Nur Ismail,7,Head of Logistics,nur.ismail@example.com,+00 0000 1004,Mei Ling
+5,Kevin Goh,11,Head of Logistics,kevin.goh@example.com,+00 0000 1005,Mei Ling
+6,Priya Wong,7,CFO,priya.wong@example.com,+00 0000 1006,Mei Ling
+7,Hafiz Wong,6,Procurement Lead,hafiz.wong@example.com,+00 0000 1007,Daniel Tan
+8,Grace Ng,13,CFO,grace.ng@example.com,+00 0000 1008,Aisha Rahman
+9,Wei Jie Lee,4,CFO,weijie.lee@example.com,+00 0000 1009,Ravi Kumar
+10,Farah Nair,4,Operations Manager,farah.nair@example.com,+00 0000 1010,Ravi Kumar
+11,Marcus Ismail,14,Store Manager,marcus.ismail@example.com,+00 0000 1011,Daniel Tan
+12,Lina Ng,5,CFO,lina.ng@example.com,+00 0000 1012,Aisha Rahman
+13,Arun Nair,7,Head of Logistics,arun.nair@example.com,+00 0000 1013,Mei Ling
+14,Chloe Lee,5,COO,chloe.lee@example.com,+00 0000 1014,Aisha Rahman
+15,Imran Ng,8,Procurement Lead,imran.ng@example.com,+00 0000 1015,Ravi Kumar
+16,Yvonne Ng,8,COO,yvonne.ng@example.com,+00 0000 1016,Ravi Kumar
+17,Zul Lim,7,Procurement Lead,zul.lim@example.com,+00 0000 1017,Mei Ling
+18,Sarah Lee,5,Procurement Lead,sarah.lee@example.com,+00 0000 1018,Aisha Rahman
+19,Ben Goh,7,Head of Logistics,ben.goh@example.com,+00 0000 1019,Mei Ling
+20,Anita Raj,13,Store Manager,anita.raj@example.com,+00 0000 1020,Aisha Rahman
+21,Hui Min Ismail,2,COO,huimin.ismail@example.com,+00 0000 1021,Daniel Tan
+22,Omar Ismail,9,IT Director,omar.ismail@example.com,+00 0000 1022,Aisha Rahman

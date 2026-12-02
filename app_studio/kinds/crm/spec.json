@@ -1,0 +1,635 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Sales CRM",
+  "kind": "crm",
+  "lang": "en",
+  "currency": "MYR",
+  "purpose": "Reps log calls and move deals; managers read pipeline, forecast and stale deals. Example data, fictional."
+ },
+ "tables": {
+  "stages": {
+   "label": "Stages",
+   "label_one": "stage",
+   "key": "name",
+   "title": "name",
+   "edit": true,
+   "sort": "position",
+   "assumption": true,
+   "columns": {
+    "name": {
+     "type": "text",
+     "label": "Stage",
+     "required": true
+    },
+    "position": {
+     "type": "integer",
+     "label": "Order",
+     "required": true,
+     "min": 1
+    },
+    "probability": {
+     "type": "percent",
+     "label": "Win probability",
+     "required": true,
+     "min": 0,
+     "max": 1
+    },
+    "outcome": {
+     "type": "text",
+     "options": [
+      "open",
+      "won",
+      "lost"
+     ],
+     "required": true
+    }
+   },
+   "seed": [
+    {
+     "name": "Lead",
+     "position": 1,
+     "probability": 0.1,
+     "outcome": "open"
+    },
+    {
+     "name": "Qualified",
+     "position": 2,
+     "probability": 0.25,
+     "outcome": "open"
+    },
+    {
+     "name": "Proposal",
+     "position": 3,
+     "probability": 0.5,
+     "outcome": "open"
+    },
+    {
+     "name": "Negotiation",
+     "position": 4,
+     "probability": 0.75,
+     "outcome": "open"
+    },
+    {
+     "name": "Won",
+     "position": 5,
+     "probability": 1,
+     "outcome": "won"
+    },
+    {
+     "name": "Lost",
+     "position": 6,
+     "probability": 0,
+     "outcome": "lost"
+    }
+   ]
+  },
+  "companies": {
+   "label": "Companies",
+   "label_one": "company",
+   "from": "companies",
+   "key": "id",
+   "title": "name",
+   "edit": true,
+   "sort": "name",
+   "columns": {
+    "id": {
+     "type": "integer"
+    },
+    "name": {
+     "type": "text",
+     "label": "Company",
+     "required": true,
+     "unique": true
+    },
+    "industry": {
+     "type": "text",
+     "options": [
+      "Logistics",
+      "Retail",
+      "Manufacturing",
+      "Healthcare",
+      "Education",
+      "Finance",
+      "Other"
+     ]
+    },
+    "city": {
+     "type": "text"
+    },
+    "employees": {
+     "type": "integer",
+     "min": 0
+    },
+    "owner": {
+     "type": "text",
+     "default": "me",
+     "required": true
+    }
+   }
+  },
+  "contacts": {
+   "label": "Contacts",
+   "label_one": "contact",
+   "from": "contacts",
+   "key": "id",
+   "title": "name",
+   "edit": true,
+   "sort": "name",
+   "columns": {
+    "id": {
+     "type": "integer"
+    },
+    "name": {
+     "type": "text",
+     "label": "Name",
+     "required": true
+    },
+    "company_id": {
+     "type": "integer",
+     "label": "Company",
+     "ref": "companies",
+     "required": true
+    },
+    "role": {
+     "type": "text"
+    },
+    "email": {
+     "type": "email",
+     "unique": true
+    },
+    "phone": {
+     "type": "phone"
+    },
+    "owner": {
+     "type": "text",
+     "default": "me"
+    }
+   }
+  },
+  "deals": {
+   "label": "Deals",
+   "label_one": "deal",
+   "from": "deals",
+   "key": "id",
+   "title": "name",
+   "edit": true,
+   "sort": "close_date",
+   "columns": {
+    "id": {
+     "type": "integer"
+    },
+    "name": {
+     "type": "text",
+     "label": "Deal",
+     "required": true
+    },
+    "company_id": {
+     "type": "integer",
+     "label": "Company",
+     "ref": "companies",
+     "required": true
+    },
+    "stage": {
+     "type": "text",
+     "required": true,
+     "default": "Lead",
+     "options_from": {
+      "table": "stages",
+      "column": "name",
+      "order": "position"
+     },
+     "ref": "stages"
+    },
+    "amount": {
+     "type": "money",
+     "label": "Amount",
+     "min": 0,
+     "required": true
+    },
+    "close_date": {
+     "type": "date",
+     "label": "Expected close",
+     "required": true
+    },
+    "owner": {
+     "type": "text",
+     "default": "me",
+     "required": true
+    },
+    "next_step": {
+     "type": "text",
+     "label": "Next step"
+    },
+    "next_step_date": {
+     "type": "date",
+     "label": "Next step due"
+    },
+    "created": {
+     "type": "date",
+     "default": "today"
+    }
+   }
+  },
+  "activities": {
+   "label": "Activities",
+   "label_one": "activity",
+   "from": "activities",
+   "key": "id",
+   "title": "summary",
+   "edit": true,
+   "sort": "date",
+   "sort_dir": "desc",
+   "columns": {
+    "id": {
+     "type": "integer"
+    },
+    "deal_id": {
+     "type": "integer",
+     "label": "Deal",
+     "ref": "deals",
+     "required": true
+    },
+    "kind": {
+     "type": "text",
+     "options": [
+      "Call",
+      "Email",
+      "Meeting",
+      "Note"
+     ],
+     "required": true,
+     "default": "Call"
+    },
+    "date": {
+     "type": "date",
+     "default": "today",
+     "required": true
+    },
+    "owner": {
+     "type": "text",
+     "default": "me",
+     "required": true
+    },
+    "summary": {
+     "type": "text",
+     "label": "What happened",
+     "required": true,
+     "long": true
+    }
+   }
+  }
+ },
+ "queries": {
+  "pipeline_kpis": {
+   "about": "open deals, their value and the value weighted by stage probability",
+   "sql": "SELECT COUNT(*) AS open_deals, TOTAL(d.amount) AS open_value, TOTAL(d.amount * s.probability) AS weighted_value FROM deals d JOIN stages s ON s.name = d.stage WHERE s.outcome = 'open' AND (:owner IS NULL OR d.owner = :owner)",
+   "grain": []
+  },
+  "win_kpis": {
+   "about": "won deals and the win rate over closed deals",
+   "sql": "SELECT COUNT(*) FILTER (WHERE s.outcome = 'won') AS won_deals, TOTAL(d.amount) FILTER (WHERE s.outcome = 'won') AS won_value, ROUND(1.0 * COUNT(*) FILTER (WHERE s.outcome = 'won') / NULLIF(COUNT(*) FILTER (WHERE s.outcome IN ('won', 'lost')), 0), 3) AS win_rate FROM deals d JOIN stages s ON s.name = d.stage WHERE (:owner IS NULL OR d.owner = :owner)",
+   "grain": []
+  },
+  "by_stage": {
+   "about": "open pipeline by stage, in stage order",
+   "sql": "SELECT s.name AS stage, COUNT(d.id) AS deals, TOTAL(d.amount) AS value FROM stages s LEFT JOIN deals d ON d.stage = s.name AND (:owner IS NULL OR d.owner = :owner) WHERE s.outcome = 'open' GROUP BY s.name, s.position ORDER BY s.position",
+   "grain": [
+    "stage"
+   ],
+   "reconcile": {
+    "with": "pipeline_kpis",
+    "cols": {
+     "value": "open_value",
+     "deals": "open_deals"
+    }
+   }
+  },
+  "by_owner": {
+   "about": "open and won value per owner",
+   "sql": "SELECT d.owner, TOTAL(d.amount) FILTER (WHERE s.outcome = 'open') AS open_value, TOTAL(d.amount) FILTER (WHERE s.outcome = 'won') AS won_value FROM deals d JOIN stages s ON s.name = d.stage GROUP BY d.owner ORDER BY open_value DESC, d.owner",
+   "grain": [
+    "owner"
+   ]
+  },
+  "won_by_month": {
+   "about": "won value by month of close, from the first win (at most 12 months back) to this month, empty months as zero",
+   "sql": "WITH RECURSIVE w AS (SELECT d.close_date, d.amount FROM deals d JOIN stages s ON s.name = d.stage WHERE s.outcome = 'won' AND (:owner IS NULL OR d.owner = :owner)), m(month) AS (SELECT strftime('%Y-%m', MAX(date('now', 'start of month', '-11 months'), COALESCE((SELECT MIN(close_date) FROM w), date('now')))) UNION ALL SELECT strftime('%Y-%m', date(month || '-01', '+1 month')) FROM m WHERE month < strftime('%Y-%m', 'now')) SELECT m.month, TOTAL(w.amount) AS won_value FROM m LEFT JOIN w ON substr(w.close_date, 1, 7) = m.month GROUP BY m.month ORDER BY m.month",
+   "grain": [
+    "month"
+   ]
+  },
+  "due_next_steps": {
+   "about": "open deals whose next step is due within a week or late",
+   "sql": "SELECT d.id, d.name, c.name AS company, d.stage, d.amount, d.next_step, d.next_step_date FROM deals d LEFT JOIN companies c ON c.id = d.company_id WHERE d.stage IN (SELECT name FROM stages WHERE outcome = 'open') AND d.next_step_date IS NOT NULL AND d.next_step_date <= date('now', '+7 day') AND (:owner IS NULL OR d.owner = :owner) ORDER BY d.next_step_date"
+  },
+  "stale": {
+   "about": "open deals with no activity for the number of days in the 'Stale after' filter",
+   "sql": "SELECT d.id, d.name, d.owner, d.stage, d.amount, MAX(a.date) AS last_activity FROM deals d LEFT JOIN activities a ON a.deal_id = d.id WHERE d.stage IN (SELECT name FROM stages WHERE outcome = 'open') AND (:owner IS NULL OR d.owner = :owner) GROUP BY d.id, d.name, d.owner, d.stage, d.amount HAVING MAX(a.date) IS NULL OR MAX(a.date) < date('now', '-' || COALESCE(:stale_days, 21) || ' day') ORDER BY last_activity"
+  },
+  "recent_activity": {
+   "about": "the latest 12 activities",
+   "sql": "SELECT a.date, a.kind || ': ' || COALESCE(d.name, '') AS title, a.summary AS body FROM activities a LEFT JOIN deals d ON d.id = a.deal_id WHERE (:owner IS NULL OR a.owner = :owner) ORDER BY a.date DESC, a.id DESC LIMIT 12"
+  },
+  "activity_by_week": {
+   "about": "activities per week and kind, last 12 weeks",
+   "sql": "SELECT strftime('%Y-W%W', date) AS week, kind, COUNT(*) AS n FROM activities WHERE date >= date('now', '-84 day') AND (:owner IS NULL OR owner = :owner) GROUP BY week, kind ORDER BY week"
+  },
+  "stale_rule": {
+   "about": "the stale rule in force (one row)",
+   "grain": [],
+   "sql": "SELECT COALESCE(:stale_days, 21) AS days"
+  }
+ },
+ "filters": [
+  {
+   "param": "owner",
+   "label": "Owner",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT owner FROM deals WHERE owner <> '' ORDER BY 1",
+   "column": "owner"
+  },
+  {
+   "param": "stale_days",
+   "label": "Stale after (days)",
+   "type": "number",
+   "default": 21,
+   "note": "a deal with no activity for this many days counts as stale"
+  }
+ ],
+ "screens": [
+  {
+   "id": "today",
+   "title": "My day",
+   "intro": "Pick yourself as owner to see your own deals.",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "query": "pipeline_kpis",
+       "value": "open_value",
+       "label": "Open pipeline",
+       "format": "money"
+      },
+      {
+       "query": "pipeline_kpis",
+       "value": "weighted_value",
+       "label": "Weighted forecast",
+       "format": "money"
+      },
+      {
+       "query": "pipeline_kpis",
+       "value": "open_deals",
+       "label": "Open deals",
+       "format": "int"
+      },
+      {
+       "query": "win_kpis",
+       "value": "win_rate",
+       "label": "Win rate (closed deals)",
+       "format": "percent"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "title": "Next steps due this week or late",
+     "query": "due_next_steps",
+     "width": 3,
+     "columns": [
+      "next_step_date",
+      "name",
+      "company",
+      "stage",
+      {
+       "key": "amount",
+       "format": "money"
+      },
+      "next_step"
+     ],
+     "link": {
+      "table": "deals",
+      "key": "id"
+     }
+    },
+    {
+     "type": "form",
+     "title": "Log an activity",
+     "table": "activities",
+     "width": 1,
+     "fields": [
+      "deal_id",
+      "kind",
+      "date",
+      "summary"
+     ],
+     "submit": "Log it"
+    },
+    {
+     "type": "timeline",
+     "title": "Recent activity",
+     "query": "recent_activity",
+     "date": "date",
+     "title_col": "title",
+     "body": "body",
+     "width": 2
+    },
+    {
+     "type": "chart",
+     "title": "My open pipeline by stage",
+     "query": "by_stage",
+     "chart": "bar",
+     "x": "stage",
+     "y": [
+      "value"
+     ],
+     "format": "money",
+     "width": 2
+    }
+   ]
+  },
+  {
+   "id": "pipeline",
+   "title": "Pipeline",
+   "widgets": [
+    {
+     "type": "board",
+     "table": "deals",
+     "group": "stage",
+     "card": [
+      "company_id",
+      "amount",
+      "close_date",
+      "owner"
+     ],
+     "value": "amount",
+     "width": 4
+    }
+   ]
+  },
+  {
+   "id": "manager",
+   "title": "Manager view",
+   "widgets": [
+    {
+     "type": "text",
+     "text": "Open pipeline is **{{pipeline_kpis.open_value|money}}** across {{pipeline_kpis.open_deals|int}} deals; weighted by stage it is {{pipeline_kpis.weighted_value|money}}. Won so far: {{win_kpis.won_value|money}} from {{win_kpis.won_deals|int}} deals."
+    },
+    {
+     "type": "chart",
+     "title": "Open pipeline by stage",
+     "query": "by_stage",
+     "chart": "bar",
+     "x": "stage",
+     "y": [
+      "value"
+     ],
+     "format": "money"
+    },
+    {
+     "type": "chart",
+     "title": "Open and won value by owner",
+     "query": "by_owner",
+     "chart": "bar",
+     "x": "owner",
+     "y": [
+      "open_value",
+      "won_value"
+     ],
+     "format": "money",
+     "labels": {
+      "open_value": "Open",
+      "won_value": "Won"
+     }
+    },
+    {
+     "type": "chart",
+     "title": "Won value by month",
+     "query": "won_by_month",
+     "chart": "line",
+     "x": "month",
+     "y": [
+      "won_value"
+     ],
+     "format": "money"
+    },
+    {
+     "type": "chart",
+     "title": "Activities per week",
+     "query": "activity_by_week",
+     "chart": "stacked",
+     "x": "week",
+     "y": [
+      "n"
+     ],
+     "series": "kind",
+     "format": "int"
+    },
+    {
+     "type": "table",
+     "title": "Stale deals (no activity for {{stale_rule.days}} days)",
+     "query": "stale",
+     "width": 4,
+     "columns": [
+      "name",
+      "owner",
+      "stage",
+      {
+       "key": "amount",
+       "format": "money"
+      },
+      "last_activity"
+     ],
+     "link": {
+      "table": "deals",
+      "key": "id"
+     }
+    }
+   ]
+  },
+  {
+   "id": "deals",
+   "title": "Deals",
+   "widgets": [
+    {
+     "type": "records",
+     "table": "deals",
+     "columns": [
+      "name",
+      "company_id",
+      "stage",
+      "amount",
+      "close_date",
+      "owner",
+      "next_step_date"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "accounts",
+   "title": "Companies and contacts",
+   "widgets": [
+    {
+     "type": "records",
+     "table": "companies",
+     "columns": [
+      "name",
+      "industry",
+      "city",
+      "employees",
+      "owner"
+     ],
+     "width": 2
+    },
+    {
+     "type": "records",
+     "table": "contacts",
+     "columns": [
+      "name",
+      "company_id",
+      "role",
+      "email"
+     ],
+     "width": 2
+    }
+   ]
+  },
+  {
+   "id": "setup",
+   "title": "Stages",
+   "widgets": [
+    {
+     "type": "records",
+     "table": "stages",
+     "columns": [
+      "name",
+      "position",
+      "probability",
+      "outcome"
+     ],
+     "add": true
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "every deal's stage is a known stage",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM deals WHERE stage NOT IN (SELECT name FROM stages)"
+  },
+  {
+   "about": "every deal points to a company that exists",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM deals WHERE company_id NOT IN (SELECT id FROM companies)"
+  },
+  {
+   "about": "a won or lost deal does not close in the future",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM deals d JOIN stages s ON s.name = d.stage WHERE s.outcome <> 'open' AND d.close_date > date('now')"
+  },
+  {
+   "about": "owner totals add up to all open and won value",
+   "sql": "SELECT ABS((SELECT TOTAL(d.amount) FROM deals d JOIN stages s ON s.name = d.stage WHERE s.outcome IN ('open', 'won')) - (SELECT TOTAL(open_value) + TOTAL(won_value) FROM (SELECT d.owner, TOTAL(d.amount) FILTER (WHERE s.outcome = 'open') AS open_value, TOTAL(d.amount) FILTER (WHERE s.outcome = 'won') AS won_value FROM deals d JOIN stages s ON s.name = d.stage GROUP BY d.owner))) < 0.01 AS ok"
+  }
+ ]
+}

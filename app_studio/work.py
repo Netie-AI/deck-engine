@@ -118,7 +118,7 @@ def sample(data: dict, rows: int = 6, sections: int = 4) -> str:
 # ---------------------------------------------------------------- understand
 
 QUESTIONS = {
-    "dashboard": [
+    "insights": [
         (("Who uses it?", "谁会用？"), (["Just me", "My team", "Management"], ["自己", "团队", "管理层"]), False, 1),
         (("What should the first screen answer?", "首屏回答什么问题？"),
          (["Totals and the trend", "Top and bottom items", "Status by group"], ["合计与趋势", "排名前后的项目", "按分组看状态"]), False, 0),
@@ -127,7 +127,16 @@ QUESTIONS = {
         (("Who updates it?", "谁来更新？"), (["Just me", "A small team"], ["自己", "小团队"]), False, 0),
         (("What comes first in the list?", "列表先显示什么？"), (["Open items", "Due soonest", "Newest"], ["未完成事项", "最快到期", "最新添加"]), False, 0),
     ],
-    "knowledge": [
+    "crm": [
+        (("Who uses it every day?", "谁每天用？"), (["The sales reps", "Just me", "Account managers"], ["销售", "自己", "客户经理"]), False, 0),
+        (("What does the manager look at first?", "经理先看什么？"),
+         (["Pipeline against quota", "Deals that are stuck", "Activity per rep"], ["对比指标的商机", "停滞的商机", "每人的跟进"]), False, 0),
+    ],
+    "research": [
+        (("What should the first screen answer?", "首屏回答什么？"), (["Which option is best", "What each source says", "What changed"], ["哪个方案最好", "各来源怎么说", "有什么变化"]), False, 0),
+        (("Who reads it?", "谁会看？"), (["Management", "The team", "Just me"], ["管理层", "团队", "自己"]), False, 0),
+    ],
+    "handbook": [
         (("Who reads it?", "谁会看？"), (["New staff", "The team", "Just me"], ["新员工", "团队", "自己"]), False, 0),
         (("How is it used?", "主要怎么用？"), (["Look things up", "Read in order"], ["随时查找", "按顺序学习"]), False, 0),
     ],
@@ -144,7 +153,7 @@ def has_qa(files: list[tuple[str, str]]) -> bool:
 
 def fallback(req: dict, sets: list[dict], metas: list[dict], files: list[tuple[str, str]], note: str = "") -> dict:
     text = " ".join([req.get("prompt") or ""] + [m["name"] for m in metas] + [ds.get("label", "") for ds in sets])
-    kind = req.get("kind") or F.guess(text, bool(tidy_sets(sets)), has_qa(files))
+    kind = F.norm(req.get("kind")) or F.guess(text, bool(tidy_sets(sets)), has_qa(files))
     lang = req.get("lang") or build.lang_of(req.get("prompt") or "" or text)
     zh = lang == "zh"
     qs = []
@@ -160,12 +169,12 @@ def fallback(req: dict, sets: list[dict], metas: list[dict], files: list[tuple[s
                          (f"{n_tabs} 张表" if zh else f"{n_tabs} table(s)") if n_tabs else "") if x]
     what = ("、".join(found) if zh else " and ".join(found)) or ("你的请求" if zh else "your request")
     if zh:
-        summary = (f"将根据{what}做一个{F.label(kind, 'zh')}。未设置 Cursor 密钥：使用内置模板，表格、章节和问答都来自你的文件，"
-                   "不改写、不补数字；设置 CURSOR_API_KEY 后由 Cursor 编写专属应用。")
+        summary = (f"将根据{what}做一个{F.label(kind, 'zh')}。未设置 Cursor 密钥：按规则生成，每张表一个页面，带合计、趋势和分组，"
+                   "全部数字来自你的数据并经过核对；设置 CURSOR_API_KEY 后由 Cursor 设计专属应用。")
     else:
-        summary = (f"I will make a {F.label(kind, 'en').lower()} from {what}. No Cursor key is set, so the built-in template "
-                   "shows your tables, sections and questions as they are: nothing is rewritten or added. Set CURSOR_API_KEY "
-                   "for an app written by Cursor.")
+        summary = (f"I will make a {F.label(kind, 'en').lower()} from {what}. No Cursor key is set, so the app is built by "
+                   "rules: a screen per table with totals, a trend and a breakdown, every figure from your rows and checked. "
+                   "Set CURSOR_API_KEY for an app designed by Cursor.")
     if note:
         summary = note + " " + summary
     return {"summary": summary, "app": {"title": "", "kind": kind, "lang": lang, "purpose": ""},
@@ -177,7 +186,7 @@ def fallback(req: dict, sets: list[dict], metas: list[dict], files: list[tuple[s
 
 def normalise(out: dict, req: dict, sets: list[dict], metas: list[dict], files) -> dict:
     a = out.get("app") or {}
-    kind = req.get("kind") or (a.get("kind") if a.get("kind") in F.KINDS else F.guess(req.get("prompt") or "", bool(tidy_sets(sets)), has_qa(files)))
+    kind = F.norm(req.get("kind")) or (F.norm(a.get("kind")) if F.norm(a.get("kind")) in F.KINDS else F.guess(req.get("prompt") or "", bool(tidy_sets(sets)), has_qa(files)))
     lang = req.get("lang") or (a.get("lang") if a.get("lang") in ("zh", "en") else build.lang_of(req.get("prompt") or ""))
     ids = {m["id"] for m in metas}
     by_name = {m["name"]: m["id"] for m in metas}
@@ -226,7 +235,7 @@ def answers_text(und: dict | None, answers: dict | None) -> str:
 
 def settle(und: dict | None, answers: dict | None, req: dict) -> dict:
     a = (und or {}).get("app") or {}
-    kind = req.get("kind") or a.get("kind") or "dashboard"
+    kind = F.norm(req.get("kind")) or F.norm(a.get("kind")) or "insights"
     labels = {F.label(k, l).lower(): k for k in F.ORDER for l in ("zh", "en")}
     for v in (answers or {}).values():
         for x in (v if isinstance(v, list) else [v]):
@@ -245,7 +254,7 @@ def title_of(kind: str, lang: str, prompt: str, files: list[tuple[str, str]], gi
     if given:
         return given[:60]
     tidy = tidy_sets(sets or [])
-    if tidy and (kind in ("dashboard", "tracker") or not files):
+    if tidy and (kind in ("insights", "tracker", "crm", "dashboard") or not files):
         stem = re.sub(r"[_\-]+", " ", re.sub(r"\.(csv|tsv|xlsx|xlsm|json|txt)$", "", tidy[0].get("label") or tidy[0]["name"], flags=re.I)).strip()
         if stem:
             return (f"{stem}{F.label(kind, 'zh')}" if lang == "zh" else f"{stem[:1].upper()}{stem[1:]} {F.label(kind, 'en').lower()}")[:60]

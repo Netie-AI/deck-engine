@@ -1,0 +1,61 @@
+id,deal_id,kind,date,owner,summary
+1,8,Call,2026-09-28,Daniel Tan,Discussed rollout timeline
+2,23,Call,2026-10-08,Ravi Kumar,Agreed pilot scope
+3,18,Note,2026-10-30,Ravi Kumar,Intro call with new stakeholder
+4,34,Email,2026-09-15,Aisha Rahman,Discussed rollout timeline
+5,18,Meeting,2026-10-13,Ravi Kumar,Walked through security questions
+6,31,Meeting,2026-09-30,Aisha Rahman,Agreed pilot scope
+7,33,Call,2026-09-26,Aisha Rahman,Agreed pilot scope
+8,14,Email,2026-09-24,Daniel Tan,Walked through security questions
+9,9,Call,2026-11-18,Aisha Rahman,Discussed rollout timeline
+10,24,Email,2026-11-25,Daniel Tan,Discussed rollout timeline
+11,20,Meeting,2026-10-27,Daniel Tan,Intro call with new stakeholder
+12,25,Call,2026-11-01,Aisha Rahman,Intro call with new stakeholder
+13,18,Call,2026-09-25,Ravi Kumar,Discussed rollout timeline
+14,21,Note,2026-11-20,Ravi Kumar,Followed up on budget approval
+15,11,Note,2026-11-28,Aisha Rahman,Followed up on budget approval
+16,23,Call,2026-09-17,Ravi Kumar,Agreed pilot scope
+17,2,Note,2026-11-21,Mei Ling,Sent revised quote
+18,8,Email,2026-10-19,Daniel Tan,Sent revised quote
+19,4,Email,2026-10-30,Mei Ling,Sent revised quote
+20,14,Email,2026-09-12,Daniel Tan,Agreed pilot scope
+21,34,Call,2026-10-12,Aisha Rahman,Followed up on budget approval
+22,15,Note,2026-09-18,Daniel Tan,Followed up on budget approval
+23,15,Email,2026-11-02,Daniel Tan,Followed up on budget approval
+24,26,Meeting,2026-10-17,Aisha Rahman,Intro call with new stakeholder
+25,20,Call,2026-09-25,Daniel Tan,Followed up on budget approval
+26,28,Note,2026-10-01,Ravi Kumar,Sent revised quote
+27,25,Call,2026-09-30,Aisha Rahman,Intro call with new stakeholder
+28,30,Meeting,2026-10-03,Daniel Tan,Followed up on budget approval
+29,26,Meeting,2026-11-26,Aisha Rahman,Agreed pilot scope
+30,17,Meeting,2026-11-01,Mei Ling,Sent revised quote
+31,16,Note,2026-10-05,Daniel Tan,Discussed rollout timeline
+32,27,Note,2026-10-18,Aisha Rahman,Sent revised quote
+33,17,Meeting,2026-09-10,Mei Ling,Walked through security questions
+34,30,Note,2026-10-10,Daniel Tan,Discussed rollout timeline
+35,13,Note,2026-10-13,Aisha Rahman,Sent revised quote
+36,1,Meeting,2026-10-23,Mei Ling,Intro call with new stakeholder
+37,15,Note,2026-11-03,Daniel Tan,Sent revised quote
+38,32,Email,2026-11-18,Mei Ling,Discussed rollout timeline
+39,12,Call,2026-09-11,Daniel Tan,Followed up on budget approval
+40,15,Call,2026-11-06,Daniel Tan,Agreed pilot scope
+41,24,Note,2026-09-13,Daniel Tan,Agreed pilot scope
+42,4,Note,2026-11-03,Mei Ling,Discussed rollout timeline
+43,25,Email,2026-11-14,Aisha Rahman,Intro call with new stakeholder
+44,8,Note,2026-09-15,Daniel Tan,Walked through security questions
+45,32,Call,2026-11-26,Mei Ling,Walked through security questions
+46,28,Note,2026-10-07,Ravi Kumar,Followed up on budget approval
+47,16,Call,2026-09-18,Daniel Tan,Followed up on budget approval
+48,4,Meeting,2026-09-09,Mei Ling,Agreed pilot scope
+49,2,Email,2026-09-24,Mei Ling,Sent revised quote
+50,21,Meeting,2026-10-25,Ravi Kumar,Sent revised quote
+51,33,Email,2026-10-18,Aisha Rahman,Followed up on budget approval
+52,20,Note,2026-11-30,Daniel Tan,Followed up on budget approval
+53,5,Meeting,2026-11-30,Daniel Tan,Discussed rollout timeline
+54,10,Call,2026-09-29,Ravi Kumar,Sent revised quote
+55,20,Meeting,2026-11-06,Daniel Tan,Discussed rollout timeline
+56,18,Meeting,2026-11-02,Ravi Kumar,Followed up on budget approval
+57,4,Note,2026-09-20,Mei Ling,Sent revised quote
+58,4,Call,2026-09-09,Mei Ling,Followed up on budget approval
+59,33,Email,2026-11-30,Aisha Rahman,Intro call with new stakeholder
+60,18,Call,2026-11-26,Ravi Kumar,Walked through security questions

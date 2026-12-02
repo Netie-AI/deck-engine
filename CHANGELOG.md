@@ -36,6 +36,48 @@ is `rebuild` because `learn` already measures sample slides into `learned/` on m
 - Engine: an image block may set `fit: "contain"` (shown whole, not cropped); a data: picture in
   the PPTX report is labelled as a picture, not as generated artwork.
 
+### App Studio full-stack apps, harness rounds 1 and 2 (claude/app-engine)
+
+- App Studio builds full-stack apps: the model writes app.json only; a fixed runtime (stdlib Python
+  server, SQLite app.db, vanilla JS screens and SVG charts) is copied into every app. Kinds insights,
+  crm, tracker, research, handbook and quiz, each with a checked template (moban) in
+  `app_studio/kinds/`. Old projects open: dashboard is insights, knowledge is handbook.
+- No key: `floor.py` builds a rules-made app from the user's tables (totals, month or period trend,
+  breakdowns reconciled to the totals, a board for status columns, records screens).
+- Governance from harness round 1 (docs/APP-LEARNING-LOG.md): typed figures must be data cells or
+  the request's numbers; bridge ends tie to named KPI cells; rates are weighted, never summed or
+  plain-averaged (unless declared `unweighted`); stocks are not added across periods; unknown spec
+  fields warn; placeholders in every text field are checked. False alarms fixed: empty source
+  columns warn, partitions only on additive columns.
+- Runtime screens: month, date and week axes read Jan / 3 Jan / W01 with the year under them;
+  labels wrap before they are cut; legends and headers use labels, never raw column names; a line
+  axis fits the data (rates no longer flat on 0 to 100%); tick labels carry the digits their step
+  needs; end values sit right of the line; KPI deltas in pp for rates, neutral when they round to
+  zero, `target_label`; same decimals down a table column; total rows bold; a lone half-width
+  widget fills its row; the name prompt shows only when the app uses `me`; the latest period's
+  label is always drawn; months in text and tables read Oct 2026; IDs print without thousands
+  separators; month columns get a month picker in forms.
+- Prompt pack: round-1 rules (months as they are, week order, rate weighting, stocks, prior period
+  with SUM, cost variance sign, snapshot tables, number filters for thresholds, labels, gaps) and
+  per-column notes generated from the user's data.
+- `python -m app_studio refs` finds the open-source references in the main checkout's refs/oss
+  also when run from a worktree. `--data` folders skip JSON files that are not rows (a spec or
+  config next to the data). A browser walk that times out on a busy machine retries once with
+  three times the time, then reports a fail instead of crashing the build.
+- Harness round 2 (six fictional datasets incl. IT tickets and a Chinese store report; 13 of 13 probes
+  behave): columns classed once (rate, per-unit rate, stock, target, average, duration); a stock
+  averaged across categories fails even when `unweighted`; AVG of an inline ratio fails; averages of
+  averages warn; `unweighted` takes output names; number filters run at their default in checks;
+  joins on several keys are not fan-outs; heatmap y2 must be a category; data values outside a
+  column's options fail; a currency nothing names warns; columns and tables people fill in are info
+  (no points). Server: `stamp` fills a done date when a status is reached and clears it on reopen,
+  `after` orders two dates, text keys like IT-4129 number themselves, a busy port is refused on
+  Windows and the next one used. Screens: tables wrap headers and long text, board lanes labelled
+  with done lanes capped and overdue cards marked, 3 significant digits in compact labels, rate
+  axes span 5 points, waterfall baselines, CJK label widths, Chinese months and words, grouped and
+  sorted hbars, scatter x_format, KPI `delta: of` and `good: none`. Prompt pack: rows spread over
+  the file, every value of short columns, and the round-2 rules (docs/APP-LEARNING-LOG.md).
+
 ## 0.9.0 (2026-12-02)
 
 Deck Studio 0.7.0. Every claim a deck takes from the uploaded files now points at the passage it

@@ -45,3 +45,4 @@
 .result .strip.app { max-height: 240px; overflow: hidden; display: block; }
 .result .strip.app img { width: 100%; object-fit: cover; object-position: top; border-radius: 6px; }
 @media (max-width: 960px) { .appview { grid-template-columns: 1fr; } .insp { border-left: 0; border-top: 1px solid var(--line); } .stage iframe { min-height: 480px; } }
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.shots img{width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:6px}

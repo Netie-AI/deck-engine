@@ -1,37 +1,36 @@
-"""The kinds of small app App Studio makes. A kind decides the first screen and what the app is for; the
-data contract is the same for all of them (data.js, written by the studio from the user's files)."""
+"""The kinds of app App Studio makes, as the studio page and the understand step see them. The kinds, their
+guides and their templates live in pack.py and kinds/<kind>/; this module adds the labels, the guess from the
+user's words and the old names (dashboard is insights, knowledge is handbook) so earlier projects still open."""
 from __future__ import annotations
 
-KINDS: dict[str, dict] = {
-    "dashboard": {"label": {"en": "Dashboard", "zh": "数据看板"},
-                  "about": {"en": "Figures, a chart and the tables, searchable and sortable.", "zh": "关键数字、图表和可搜索、可排序的表格。"},
-                  "guide": "A dashboard: the first screen answers the main question with a few figures computed from the rows and one or two charts; the tables are searchable, sortable and filterable below."},
-    "tracker": {"label": {"en": "Tracker", "zh": "事项跟踪"},
-                "about": {"en": "Items with a status: filter, add, export. Kept in the browser.", "zh": "带状态的事项：筛选、新增、导出，保存在浏览器里。"},
-                "guide": "A tracker: the first screen is the list of items with their status, owner and due date; filter by status, search, add an item (kept in localStorage, wrapped in try/catch), export CSV."},
-    "knowledge": {"label": {"en": "Handbook", "zh": "知识手册"},
-                  "about": {"en": "Your documents as searchable sections with contents.", "zh": "把文档变成带目录、可搜索的章节。"},
-                  "guide": "A handbook: the first screen is a contents list and a search box over the sections of the user's documents; a section opens in place with its text and lists."},
-    "quiz": {"label": {"en": "Quiz and flashcards", "zh": "测验与抽认卡"},
-             "about": {"en": "Questions from your files: flip, score, shuffle.", "zh": "从文件中提取问答：翻面、计分、打乱。"},
-             "guide": "A quiz: flashcards from the question and answer pairs in data.js, with flip, 'knew it' and 'not yet' counts kept in localStorage, shuffle, and a short review list of the misses."},
-}
-ORDER = ["dashboard", "tracker", "knowledge", "quiz"]
+from . import pack
+
+KINDS: dict[str, dict] = pack.KINDS
+ORDER = pack.ORDER
+OLD = {"dashboard": "insights", "knowledge": "handbook"}
+
+
+def norm(kind: str | None) -> str | None:
+    return OLD.get(kind or "", kind) if kind else kind
 
 
 def label(kind: str, lang: str) -> str:
-    return KINDS.get(kind, KINDS["dashboard"])["label"]["zh" if lang == "zh" else "en"]
+    return KINDS.get(norm(kind) or "", KINDS["insights"])["label"]["zh" if lang == "zh" else "en"]
 
 
 def guess(text: str, has_tables: bool, has_qa: bool) -> str:
     t = (text or "").lower()
     if any(w in t for w in ("quiz", "flashcard", "flash card", "exam", "test me", "题库", "测验", "考试", "抽认卡", "刷题")) or (has_qa and not has_tables):
         return "quiz"
-    if any(w in t for w in ("track", "todo", "to-do", "task", "status", "跟踪", "待办", "任务", "进度")):
+    if any(w in t for w in ("crm", "pipeline", "deal", "lead", "customer", "client", "account", "sales team", "客户", "商机", "线索", "销售漏斗")):
+        return "crm"
+    if any(w in t for w in ("research", "compare", "competitor", "market scan", "sources", "调研", "对比", "竞品", "市场")):
+        return "research"
+    if any(w in t for w in ("track", "todo", "to-do", "task", "status", "issue", "跟踪", "待办", "任务", "进度")):
         return "tracker"
-    if any(w in t for w in ("handbook", "guide", "wiki", "knowledge", "search", "手册", "指南", "知识", "查询")) or not has_tables:
-        return "knowledge"
-    return "dashboard"
+    if any(w in t for w in ("handbook", "guide", "wiki", "knowledge", "manual", "policy", "手册", "指南", "知识", "查询", "制度")) or not has_tables:
+        return "handbook"
+    return "insights"
 
 
 def public() -> list[dict]:

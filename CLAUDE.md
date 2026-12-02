@@ -124,9 +124,8 @@ DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours m
 
 `deck_engine/studio/`, docs/STUDIO.md. Tabs Deck | Doc | App: `doc_studio/` writes Word and PDF
 documents (learning summary, weekly report, minutes, probation self-review; zh or en) through the
-doc path; `app_studio/` builds small static web apps through a Cursor cloud agent, with data.js
-written by the studio and every build checked and run with the network blocked. Without a key the
-Doc tab lays files out by rules and the App tab uses its template. Data (CSV, Excel, JSON, paste) -> brief -> storyline
+doc path; `app_studio/` builds full-stack apps (see App Studio below). Without a key the Doc tab
+lays files out by rules and the App tab builds a rules-made app (`app_studio/floor.py`). Data (CSV, Excel, JSON, paste) -> brief -> storyline
 (Claude, editable) -> style (real previews per pack) -> deck. Uploaded tables are datasets the
 spec binds by name; derived sets use `{"from": "upload", "upload": name, ...transform}`. The figure
 guard (`studio/trace.py`) traces every number left on a slide to a cell or a plain derivation of
@@ -135,6 +134,30 @@ findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `com
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.
+
+## App Studio (full-stack apps)
+
+The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env) writes one file, app.json;
+the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
+read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
+user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,
+tracker, research, handbook, quiz; each has a checked template in `app_studio/kinds/<kind>/`
+(the moban: change it only by a reviewed commit, and it must keep scoring 100).
+- Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
+- Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
+  `floor.py`.
+- Governance: `spec.validate` (unknown fields warn), `stack.figures` (typed figures must be cells
+  or the request's numbers), `sqlcheck` (SQL runs, grains, reconcile incl. bridge ends tied to KPI
+  cells, partitions on additive columns, rates weighted, stocks not added across periods nor
+  averaged across categories, no AVG of an inline ratio, heatmap rows a category, data values
+  inside options, currency only when named), API round trip, headless Chrome walk with
+  screenshots in `<app>/_check/`. Info lines (columns people fill in) cost no points.
+- Workflow fields the server enforces: `stamp` (a done date filled when a status is reached),
+  `after` (date order), text keys that number themselves.
+- Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
+  `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
+- Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
+  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
 
 ## Verify a change
 

@@ -69,7 +69,8 @@ const ago = (t) => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(t * 1000).toLocaleDateString();
 };
-const kindOf = (k) => (S.info.kinds || []).find((f) => f.key === k);
+const OLD_KIND = { dashboard: "insights", knowledge: "handbook" };
+const kindOf = (k) => (S.info.kinds || []).find((f) => f.key === (OLD_KIND[k] || k));
 const kindLabel = (k, lang) => { const f = kindOf(k); return f ? f.label[lang === "zh" ? "zh" : "en"] : k || ""; };
 const keyOn = () => !!(S.info.cursor && S.info.cursor.found);
 const ART = {
@@ -477,8 +478,12 @@ const VERDICT = { pass: ["good", "Pass"], "pass with conditions": ["warn", "Pass
 
 function paintApp(host) {
   const d = S.ver;
-  const src = `/api/app/versions/${d.id}/site/index.html`;
-  const frame = h("iframe", { src, title: "App preview", sandbox: "allow-scripts", referrerpolicy: "no-referrer", loading: "lazy" });
+  const stack = d.engine === "stack";
+  const src = d.preview || `/api/app/versions/${d.id}/site/index.html`;
+  // a full-stack preview runs the studio's own fixed UI (the model writes only app.json), so it may reach this
+  // origin's run API; a static app's own scripts stay sandboxed with no connections
+  const frame = h("iframe", { src, title: "App preview", referrerpolicy: "no-referrer", loading: "lazy",
+    sandbox: stack ? "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" : "allow-scripts" });
   const stage = h("div", { class: "stage" + (S.device === "phone" ? " phone" : "") });
   const devBox = h("span", {});
   const pickDevice = (v) => { S.device = v; stage.classList.toggle("phone", v === "phone"); paintDevices(); };
@@ -494,17 +499,22 @@ function paintApp(host) {
   fill(host, stage, h("aside", { class: "insp" },
     h("div", { class: "sec" }, h("div", { class: "score" }, h("b", {}, String(d.score ?? "-")), h("span", { class: "muted small" }, "/ 100 governance"),
       h("span", { style: "margin-left:auto", class: "badge " + (d.fails ? "bad" : "good") }, d.fails ? `${d.fails} fail(s): draft` : "ready")),
-      h("div", { class: "small muted" }, `${kindLabel(d.app_kind, d.lang)} · ${d.lang === "zh" ? "中文" : "English"} · ${d.by === "cursor" ? "by Cursor" : "template"} · ${kb(d.bytes || 0)}`)),
+      h("div", { class: "small muted" }, `${kindLabel(d.app_kind, d.lang)} · ${d.lang === "zh" ? "中文" : "English"} · ${d.by === "cursor" ? "by Cursor" : d.by === "rules" ? "by rules" : "template"} · ${kb(d.bytes || 0)}`)),
     h("div", { class: "sec" }, h("h3", {}, "Download"), h("div", { class: "dls" },
-      h("a", { class: "btn sm", href: `/api/app/versions/${d.id}/app.zip`, download: "" }, ic("file"), "Zip (open index.html)"))),
+      h("a", { class: "btn sm", href: `/api/app/versions/${d.id}/app.zip`, download: "" }, ic("file"), stack ? "Zip (run.cmd, or ./run.sh)" : "Zip (open index.html)")),
+      stack ? h("div", { class: "small muted", style: "margin-top:6px" }, "A full app: database, server and screens. Needs Python 3.10+, nothing else. Edits made in the preview are in the zip.") : null),
+    stack && (d.shots || []).length ? h("div", { class: "sec" }, h("h3", {}, "Screens as checked"), h("div", { class: "shots" },
+      d.shots.map((n) => h("a", { href: `/api/app/versions/${d.id}/check/${n}`, target: "_blank", rel: "noopener", title: n },
+        h("img", { src: `/api/app/versions/${d.id}/check/${n}`, loading: "lazy", alt: n }))))) : null,
     panelSec(d),
     h("div", { class: "sec" }, h("h3", {}, "Data from your files"), h("div", { class: "small", style: "display:grid;gap:3px;color:var(--ink-2)" },
-      (dat.tables || []).map((t) => h("div", {}, h("b", {}, t.label), `: ${t.rows} rows, ${t.columns} columns`)),
+      (dat.tables || []).map((t) => h("div", {}, h("b", {}, t.label), `: ${t.rows}${t.of != null && t.of !== t.rows ? ` of ${t.of}` : ""} rows, ${t.columns} columns${t.edit ? ", editable" : ""}`)),
+      (dat.assumptions || []).length ? h("div", { class: "muted" }, `Starting values to check: ${dat.assumptions.map((a) => a.table || a).join(", ")}`) : null,
       dat.sections ? h("div", {}, `${dat.sections} section(s) of text`) : null, dat.cards ? h("div", {}, `${dat.cards} flashcard(s)`) : null,
       !(dat.tables || []).length && !dat.sections && !dat.cards ? h("div", { class: "muted" }, "No data: add a table or a document.") : null)),
     issues.length ? h("div", { class: "sec" }, h("h3", {}, "Checks"), h("div", { class: "issues" }, issues.slice(0, 12).map((x) => h("div", { class: x.severity }, x.msg)))) : null,
     (d.gaps || []).length ? h("div", { class: "sec" }, h("h3", {}, "Not in your files"), h("ul", { class: "gaps" }, d.gaps.map((g) => h("li", {}, g)))) : null,
-    d.by !== "cursor" ? h("div", { class: "sec" }, h("h3", {}, "Kind"), h("div", { class: "kinds" }, S.info.kinds.map((k) => h("button", { class: d.app_kind === k.key ? "on" : "",
+    d.by !== "cursor" || stack ? h("div", { class: "sec" }, h("h3", {}, "Kind"), h("div", { class: "kinds" }, S.info.kinds.map((k) => h("button", { class: d.app_kind === k.key ? "on" : "",
       onclick: () => { if (k.key !== d.app_kind) api(`/api/app/versions/${d.id}/kind`, { body: { kind: k.key } }).then((r) => watch(r.job, "kind")).catch((e) => toast(e.message, true)); } }, k.label.en)))) : null,
     h("div", { class: "sec" }, h("h3", {}, "Files"), h("ol", { class: "flist" }, (d.files || []).map((f) => h("li", {}, f.path, h("span", {}, ` ${kb(f.bytes)}`))))),
     h("div", { class: "sec" }, h("h3", {}, "Change it"), changeBox()),

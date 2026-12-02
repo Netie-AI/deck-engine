@@ -2,16 +2,21 @@
 
     GET  /app/                      the page (static/index.html, appstudio.css, appstudio.js)
     /api/app/...                    projects, files, start (understand), build, versions, revise, kind, panel
+    /api/app/versions/<id>/run/     a full-stack version running: the fixed UI, and its API on the version's app.db
 
 Projects live in the studio store under apps/<id>/: project.json (with the Cursor agent id, never the key),
-data/<name>.json (tables), notes/<id>/ (files, read by deck_engine/studio/notes.py) and versions/<id>/
-(site/ with the app's files, data.json, report.json, meta.json, panel.json, shot.png, app.zip). The preview
-serves site/ with a strict Content-Security-Policy: scripts and styles from the studio only, no connections,
-sandboxed. Jobs run on the Deck Studio pool and are read back through its GET /api/jobs/{id}.
+data/<name>.json (tables), notes/<id>/ (files, read by deck_engine/studio/notes.py) and versions/<id>/.
+A full-stack version (meta engine "stack", every build since 0.2) holds app/ (app.json, app.db, server.py,
+static/: the folder the user downloads and runs), _check/ (a screenshot per screen), report.json, meta.json,
+panel.json and shot.png; its preview runs the same App class as the standalone server, in process, with a
+Content-Security-Policy that allows connections to this studio only. Earlier static versions hold site/ and
+data.json and keep their sandboxed, no-connection preview. Jobs run on the Deck Studio pool and are read back
+through its GET /api/jobs/{id}.
 """
 from __future__ import annotations
 
 import io
+import json
 import re
 import shutil
 import traceback
@@ -27,12 +32,14 @@ from deck_engine.studio import app as deck
 from deck_engine.studio import build, model, notes, privacy
 from deck_engine.studio import data as D
 
-from . import VERSION, check, cursor, formats as F, panel, work
+from . import VERSION, check, cursor, formats as F, fullstack, panel, stack, work
+from .runtime.server import App
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 ID = re.compile(r"^[a-z0-9]{6,32}$")
 check.LOCK = deck.RENDER
+stack.LOCK = deck.RENDER
 STAGES = {
     "understand": [("data", "Read your files"), ("understand", "Understand the request and the files")],
     "build": [("data", "Read the files"), ("write", "Build the app"), ("check", "Check, run and repair"), ("files", "Save the app")],
@@ -43,6 +50,9 @@ STAGES = {
 CSP = ("default-src 'none'; script-src 'self' {o}; style-src 'self' {o} 'unsafe-inline'; img-src 'self' {o} data: blob:; "
        "font-src 'self' {o} data:; media-src 'self' {o} data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; "
        "frame-ancestors 'self'; sandbox allow-scripts")
+RUN_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+           "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+APPS: dict[str, tuple[float, App]] = {}
 
 
 def store() -> Path:
@@ -217,17 +227,52 @@ def _save_version(stage, pid: str, vid: str, out: Path, res: dict, o: dict, extr
     return {"version": vid}
 
 
-def _do_build(stage, pid: str):
+def _stack(d: Path) -> bool:
+    return (d / "app" / "app.json").is_file()
+
+
+def _save_stack(stage, pid: str, vid: str, out: Path, res: dict, o: dict, extra: dict) -> dict:
+    """A full-stack version: app/ and _check/ are already in out (fullstack.write); report, meta, project."""
+    stage("files", "running")
+    rep = {**res["report"], "files": _app_files(out / "app")}
+    rep["bytes"] = sum(f["bytes"] for f in rep["files"])
+    deck._write(out / "report.json", rep)
+    p = _project(pid)
+    meta = {"created": deck._now(), "engine": "stack", "kind": extra.get("kind"), "label": extra.get("label"),
+            "parent": extra.get("parent"), "by": res.get("by"), "app_kind": res["spec"]["app"].get("kind") or o["kind"],
+            "lang": res["spec"]["app"].get("lang") or o["lang"], "title": res["spec"]["app"].get("title") or o.get("title") or "",
+            "gaps": res.get("gaps") or [], "notes": res.get("notes") or "", "rounds": res.get("rounds", 0),
+            "usage": res.get("usage") or [], "rev": len(p.get("versions") or []) + 1}
+    deck._write(out / "meta.json", meta)
+    p.setdefault("versions", []).append(vid)
+    p["current"] = vid
+    p["title"] = meta["title"] or p.get("title") or ""
+    if res.get("agent"):
+        p["agent"] = res["agent"]
+    _save(pid, p)
+    stage("files", "done", f"{rep['score']}/100, {rep['fails']} fail(s), {rep['warns']} warning(s)")
+    return {"version": vid}
+
+
+def _app_files(folder: Path) -> list[dict]:
+    return [{"path": f.relative_to(folder).as_posix(), "bytes": f.stat().st_size}
+            for f in sorted(folder.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+
+
+def _do_build(stage, pid: str, kind: str | None = None, parent: str | None = None):
     stage("data", "running")
     p = _project(pid)
     o = _opts(pid, p)
-    stage("data", "done", f"{F.label(o['kind'], 'en')}, {'Chinese' if o['lang'] == 'zh' else 'English'}")
+    if kind:
+        o["kind"] = kind
+        o["title"] = work.title_of(kind, o["lang"], o["prompt"], o["files"], "", o["sets"])
+    stage("data", "done", f"{F.label(o['kind'], 'en')}, {'Chinese' if o['lang'] == 'zh' else 'English'}, "
+                          f"{len(o['sets'])} table(s), {len(o['files'])} document(s)")
     vid = deck._new_id()
     out = store() / pid / "versions" / vid
-    mat, state = _materialiser(out)
-    res = work.write(o, pid, p.get("agent"), stage=stage, progress=_progress(stage, "write"), materialise=mat)
-    label = "Built by Cursor" if res["by"] == "cursor" else "Template app from your files"
-    return _save_version(stage, pid, vid, out, res, o, {"kind": "build", "label": label}, state)
+    res = fullstack.write(o, p.get("agent"), out, stage=stage, progress=_progress(stage, "write"))
+    label = f"Kind: {F.label(o['kind'], 'en')}" if kind else ("Built by Cursor" if res["by"] == "cursor" else "Built by rules from your files")
+    return _save_stack(stage, pid, vid, out, res, o, {"kind": "kind" if kind else "build", "label": label, "parent": parent})
 
 
 def _do_revise(stage, pid: str, vid: str, instruction: str):
@@ -235,12 +280,16 @@ def _do_revise(stage, pid: str, vid: str, instruction: str):
     p = _project(pid)
     o = _opts(pid, p)
     meta = deck._read(d / "meta.json", {})
-    o["kind"], o["lang"] = meta.get("app_kind") or o["kind"], meta.get("lang") or o["lang"]
+    o["kind"], o["lang"] = F.norm(meta.get("app_kind")) or o["kind"], meta.get("lang") or o["lang"]
     nv = deck._new_id()
     out = store() / pid / "versions" / nv
+    label = "Panel fixes applied" if instruction.startswith("Apply the review panel") else f"Revised: {instruction.strip()[:60]}"
+    if _stack(d):
+        current = deck._read(d / "app" / "app.json", {})
+        res = fullstack.revise(o, p.get("agent"), current, instruction, out, stage=stage, progress=_progress(stage, "write"))
+        return _save_stack(stage, pid, nv, out, res, o, {"kind": "revise", "label": label, "parent": vid})
     mat, state = _materialiser(out)
     res = work.revise(o, pid, p.get("agent"), _site(d), instruction, stage=stage, progress=_progress(stage, "write"), materialise=mat)
-    label = "Panel fixes applied" if instruction.startswith("Apply the review panel") else f"Revised: {instruction.strip()[:60]}"
     return _save_version(stage, pid, nv, out, res, o, {"kind": "revise", "label": label, "parent": vid}, state)
 
 
@@ -268,6 +317,14 @@ def _do_panel(stage, pid: str, vid: str):
     _, d = _find(vid)
     rep, meta, data = deck._read(d / "report.json", {}), deck._read(d / "meta.json", {}), deck._read(d / "data.json", {})
     files = _site(d)
+    if _stack(d):
+        files = {"app.json": (d / "app" / "app.json").read_bytes()}
+        spec = json.loads(files["app.json"])
+        data = {"title": spec["app"].get("title"), "lang": spec["app"].get("lang"), "summary": spec["app"].get("purpose"),
+                "tables": [{"label": t.get("label") or n, "rows": [None] * next((x["rows"] for x in (rep.get("data") or {}).get("tables", []) if x["table"] == n), 0),
+                            "columns": [{"type": "number" if c.get("type") in ("integer", "number", "money", "percent") else "text", "label": c.get("label") or k}
+                                        for k, c in (t.get("columns") or {}).items()]} for n, t in (spec.get("tables") or {}).items()],
+                "docs": [], "qa": []}
     p = _project(pid)
     stage("read", "running")
     stage("read", "done", f"{len(files)} file(s)")
@@ -281,6 +338,8 @@ def _do_panel(stage, pid: str, vid: str):
 
 
 def _summary(pid: str, vid: str, d: Path) -> dict:
+    if _stack(d):
+        return _summary_stack(pid, vid, d)
     meta, rep, data = deck._read(d / "meta.json", {}), deck._read(d / "report.json", {}), deck._read(d / "data.json", {})
     return {"id": vid, "project": pid, "created": meta.get("created"), "label": meta.get("label"), "rev": meta.get("rev"),
             "kind": meta.get("kind"), "parent": meta.get("parent"), "app_kind": meta.get("app_kind"), "by": meta.get("by"),
@@ -291,7 +350,29 @@ def _summary(pid: str, vid: str, d: Path) -> dict:
             "data": {"tables": [{"label": t["label"], "rows": len(t["rows"]), "columns": len(t["columns"])} for t in data.get("tables") or []],
                      "sections": sum(len(x["sections"]) for x in data.get("docs") or []), "cards": len(data.get("qa") or [])},
             "shot": (d / "shot.png").is_file(), "panel": deck._read(d / "panel.json"),
-            "panel_files": panel.file_list({f["path"]: b"" for f in rep.get("files") or []})}
+            "panel_files": panel.file_list({f["path"]: b"" for f in rep.get("files") or []}),
+            "engine": "static", "preview": f"/api/app/versions/{vid}/site/index.html"}
+
+
+def _summary_stack(pid: str, vid: str, d: Path) -> dict:
+    meta, rep = deck._read(d / "meta.json", {}), deck._read(d / "report.json", {})
+    spec = deck._read(d / "app" / "app.json", {})
+    tables = spec.get("tables") or {}
+    loaded = {x["table"]: x for x in (rep.get("data") or {}).get("tables", [])}
+    return {"id": vid, "project": pid, "created": meta.get("created"), "label": meta.get("label"), "rev": meta.get("rev"),
+            "kind": meta.get("kind"), "parent": meta.get("parent"), "app_kind": meta.get("app_kind"), "by": meta.get("by"),
+            "lang": meta.get("lang"), "title": meta.get("title") or (spec.get("app") or {}).get("title", ""),
+            "score": rep.get("score"), "fails": rep.get("fails", 0), "warns": rep.get("warns", 0), "ok": rep.get("ok", False),
+            "issues": rep.get("issues") or [], "files": rep.get("files") or [], "bytes": rep.get("bytes", 0),
+            "gaps": meta.get("gaps") or [], "notes": meta.get("notes") or "", "rounds": meta.get("rounds", 0),
+            "data": {"tables": [{"label": t.get("label") or n, "rows": (loaded.get(n) or {}).get("rows", 0),
+                                 "of": (loaded.get(n) or {}).get("of"), "columns": len(t.get("columns") or {}),
+                                 "edit": bool(t.get("edit"))} for n, t in tables.items()],
+                     "sections": 0, "cards": 0, "assumptions": (rep.get("data") or {}).get("assumptions") or []},
+            "screens": [{"id": s.get("id"), "title": s.get("title")} for s in spec.get("screens") or []],
+            "shots": sorted(f.name for f in (d / "_check").glob("*.png")) if (d / "_check").is_dir() else [],
+            "shot": (d / "shot.png").is_file(), "panel": deck._read(d / "panel.json"),
+            "panel_files": ["app.json"], "engine": "stack", "preview": f"/api/app/versions/{vid}/run/"}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -321,7 +402,7 @@ class PanelFix(BaseModel):
 
 
 def _check_choice(kind, lang):
-    if kind and kind not in F.KINDS:
+    if kind and F.norm(kind) not in F.KINDS:
         raise HTTPException(422, {"error": f"no app kind '{kind}'"})
     if lang and lang not in ("zh", "en"):
         raise HTTPException(422, {"error": "language is zh or en"})
@@ -507,6 +588,15 @@ def site_file(vid: str, path: str, request: Request):
 @router.get("/api/app/versions/{vid}/app.zip")
 def app_zip(vid: str):
     _, d = _find(vid)
+    if _stack(d):
+        rep, meta = deck._read(d / "report.json", {}), deck._read(d / "meta.json", {})
+        title = re.sub(r"[^A-Za-z0-9\-]+", "-", meta.get("title") or "app").strip("-")[:60] or "app"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in _app_files(d / "app"):
+                z.write(d / "app" / f["path"], f"{title}/{f['path']}")
+        return Response(buf.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f"attachment; filename=\"{title}{'-draft' if rep.get('fails') else ''}.zip\""})
     if not (d / "app.zip").is_file():
         raise HTTPException(404, {"error": "no zip"})
     rep, meta = deck._read(d / "report.json", {}), deck._read(d / "meta.json", {})
@@ -523,10 +613,69 @@ def report_json(vid: str):
 
 @router.post("/api/app/versions/{vid}/kind")
 def change_kind(vid: str, x: Kind):
-    pid, _ = _find(vid)
-    if x.kind not in F.KINDS:
+    pid, d = _find(vid)
+    kind = F.norm(x.kind)
+    if kind not in F.KINDS:
         raise HTTPException(422, {"error": f"no app kind '{x.kind}'"})
+    if _stack(d):
+        return _launch(_job("build", pid, "Change the kind"), _do_build, pid, kind, vid)
     return _launch(_job("kind", pid, "Change the kind"), _do_kind, pid, vid, x.kind)
+
+
+@router.get("/api/app/versions/{vid}/check/{name}")
+def check_shot(vid: str, name: str):
+    _, d = _find(vid)
+    if not re.fullmatch(r"[a-z0-9_\-]+\.png", name) or not (d / "_check" / name).is_file():
+        raise HTTPException(404, {"error": "no such screenshot"})
+    return FileResponse(d / "_check" / name, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+def _app(folder: Path) -> App:
+    """One App per version folder, rebuilt when its app.json changes."""
+    key, mt = str(folder), (folder / "app.json").stat().st_mtime
+    hit = APPS.get(key)
+    if not hit or hit[0] != mt:
+        hit = APPS[key] = (mt, App(folder))
+        while len(APPS) > 40:
+            APPS.pop(next(iter(APPS)))
+    return hit[1]
+
+
+@router.get("/api/app/versions/{vid}/run", include_in_schema=False)
+def run_root(vid: str):
+    return RedirectResponse(f"/api/app/versions/{vid}/run/")
+
+
+@router.api_route("/api/app/versions/{vid}/run/{path:path}", methods=["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], include_in_schema=False)
+async def run_app(vid: str, path: str, request: Request):
+    """A full-stack version running: the fixed UI from app/static, its API on app/app.db (the same App class as
+    the standalone server). Writes need this studio's own Origin."""
+    from starlette.concurrency import run_in_threadpool
+    _, d = _find(vid)
+    folder = d / "app"
+    if not _stack(d):
+        raise HTTPException(404, {"error": "not a full-stack version"})
+    if path.startswith("api/"):
+        own = f"{request.url.scheme}://{request.url.netloc}"
+        if request.method not in ("GET", "HEAD") and request.headers.get("origin") not in (None, own):
+            return Response(b'{"error": "cross-site request refused"}', 403, media_type="application/json")
+        if int(request.headers.get("content-length") or 0) > 1_000_000:
+            return Response(b'{"error": "too large"}', 413, media_type="application/json")
+        body = await request.body()
+        from urllib.parse import unquote
+        st, ct, blob = await run_in_threadpool(_app(folder).handle, request.method, "/" + path, request.url.query, body or None,
+                                               unquote(request.headers.get("x-user") or ""))
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        if ct.startswith("text/csv"):
+            headers["Content-Disposition"] = "attachment"
+        return Response(blob, st, media_type=ct.split(";")[0], headers=headers)
+    static = (folder / "static").resolve()
+    f = (static / (path or "index.html")).resolve()
+    if static not in f.parents or not f.is_file():
+        raise HTTPException(404, {"error": "no such file"})
+    return FileResponse(f, media_type=check.EXT.get(f.suffix.lower(), "application/octet-stream"),
+                        headers={"Content-Security-Policy": RUN_CSP, "X-Content-Type-Options": "nosniff",
+                                 "Cache-Control": "no-cache", "Referrer-Policy": "no-referrer"})
 
 
 @router.post("/api/app/versions/{vid}/revise")
@@ -552,6 +701,8 @@ def panel_fix(vid: str, x: PanelFix):
     if not cursor.available():
         raise HTTPException(422, {"error": "applying fixes needs a Cursor key (CURSOR_API_KEY)"})
     text = panel.fix_instruction(res, _site(d), x.picks)
+    if text and _stack(d):
+        text = text.replace("Keep the data.js contract and every rule", "Keep every rule of the pack")
     if not text:
         raise HTTPException(422, {"error": "no fixes picked"})
     return _launch(_job("revise", pid, "Apply panel fixes"), _do_revise, pid, vid, text)

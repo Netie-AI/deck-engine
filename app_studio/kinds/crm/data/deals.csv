@@ -1,0 +1,35 @@
+id,name,company_id,stage,amount,close_date,owner,created,next_step,next_step_date
+1,Kinta Cold chain monitors,3,Negotiation,42000,2027-02-06,Mei Ling,2026-10-07,Demo to ops team,2026-12-22
+2,Peak Cold chain monitors,11,Proposal,120000,2027-02-08,Mei Ling,2026-09-28,Demo to ops team,2026-11-20
+3,Delta POS upgrade,9,Lost,24000,2026-10-26,Aisha Rahman,2026-08-05,,
+4,Orchid Analytics seats,7,Negotiation,24000,2026-08-05,Mei Ling,2026-04-12,Send proposal,2026-12-07
+5,Riverside Support renewal,10,Qualified,24000,2026-08-18,Daniel Tan,2026-06-30,Site visit,2026-11-25
+6,Harbour Warehouse sensors,1,Proposal,120000,2026-09-23,Aisha Rahman,2026-08-21,Pricing call,2026-11-18
+7,Orchid Analytics seats,7,Qualified,42000,2026-09-05,Mei Ling,2026-06-28,Send proposal,2026-12-07
+8,Riverside Analytics seats,10,Won,55000,2026-06-19,Daniel Tan,2026-05-15,,
+9,Harbour Support renewal,1,Qualified,85000,2026-07-15,Aisha Rahman,2026-04-25,Send proposal,2026-12-23
+10,Crescent Cold chain monitors,12,Proposal,42000,2026-09-09,Ravi Kumar,2026-05-24,Site visit,2026-12-17
+11,Harbour Support renewal,1,Lost,68000,2026-11-29,Aisha Rahman,2026-08-20,,
+12,Lotus Analytics seats,2,Qualified,18000,2026-11-30,Daniel Tan,2026-08-13,Send proposal,2026-12-08
+13,Delta Warehouse sensors,9,Negotiation,55000,2026-08-16,Aisha Rahman,2026-03-29,Pricing call,2026-12-07
+14,Lotus Fleet tracking,2,Lead,68000,2026-12-07,Daniel Tan,2026-10-13,Site visit,2026-12-20
+15,Summit Warehouse sensors,6,Won,120000,2026-11-30,Daniel Tan,2026-09-16,,
+16,Summit Support renewal,6,Lead,120000,2026-03-29,Daniel Tan,2026-02-23,Site visit,2026-12-08
+17,Orchid Analytics seats,7,Qualified,18000,2026-08-28,Mei Ling,2026-05-26,Pricing call,2026-12-14
+18,Bayview Support renewal,4,Qualified,42000,2026-08-20,Ravi Kumar,2026-06-28,Pricing call,2026-12-17
+19,Meridian Cold chain monitors,14,Won,24000,2026-08-12,Daniel Tan,2026-05-27,,
+20,Riverside Fleet tracking,10,Qualified,55000,2026-09-21,Daniel Tan,2026-06-27,Send proposal,2026-12-25
+21,Crescent POS upgrade,12,Won,68000,2026-06-09,Ravi Kumar,2026-05-09,,
+22,Meridian Analytics seats,14,Lost,120000,2026-08-25,Daniel Tan,2026-05-07,,
+23,Bayview POS upgrade,4,Won,85000,2026-07-02,Ravi Kumar,2026-03-11,,
+24,Lotus Warehouse sensors,2,Lost,55000,2026-09-12,Daniel Tan,2026-07-10,,
+25,Delta POS upgrade,9,Proposal,85000,2026-12-29,Aisha Rahman,2026-08-02,Send proposal,2026-12-18
+26,Northfield Fleet tracking,5,Lead,150000,2026-10-28,Aisha Rahman,2026-07-26,Send proposal,2026-12-15
+27,Northfield Warehouse sensors,5,Lead,150000,2027-01-16,Aisha Rahman,2026-10-28,Demo to ops team,2026-12-12
+28,Bayview Cold chain monitors,4,Won,85000,2026-11-25,Ravi Kumar,2026-10-02,,
+29,Harbour Fleet tracking,1,Lead,150000,2026-08-21,Aisha Rahman,2026-04-01,Pricing call,2026-11-12
+30,Riverside Cold chain monitors,10,Lead,120000,2026-09-25,Daniel Tan,2026-08-08,Send proposal,2026-11-22
+31,Delta Fleet tracking,9,Lead,68000,2026-08-21,Aisha Rahman,2026-04-16,Send proposal,2026-12-15
+32,Kinta Analytics seats,3,Won,120000,2026-11-28,Mei Ling,2026-08-05,,
+33,Harbour Warehouse sensors,1,Won,150000,2026-08-17,Aisha Rahman,2026-07-07,,
+34,Delta POS upgrade,9,Proposal,55000,2027-03-21,Aisha Rahman,2026-10-22,Demo to ops team,2026-12-12

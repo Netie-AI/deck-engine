@@ -4,6 +4,16 @@ Working end to end on this laptop: decks (HTML, PNG, native PPTX, PDF), document
 DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_DECK_ENGINE`
 (branch claude/create-deck-engine in C:\netie-src\dms-deck, not merged).
 
+## App Studio full-stack apps (branch claude/app-engine, not committed)
+
+- Templates insights and crm score 100 with 0 warnings, browser walk included. Harness rounds 1
+  and 2 (six fictional datasets, agents as the caller model) and their findings are in
+  docs/APP-LEARNING-LOG.md; round 2's 13 probes all behave (9 errors caught, 4 old false alarms quiet).
+- Tests: tests/test_app_studio.py (16, HTTP flow), tests/test_app_checks.py (21, one per rule),
+  tests/test_app_server.py (7: stamps, date order, key numbering, busy port).
+- Not done: a tracker template (the tracker follows the CRM template); a live run on the Cursor API
+  (needs CURSOR_API_KEY in ~/.deck-studio/.env).
+
 ## Verified
 
 - 43 tests pass: schema, storyline evidence, API lock-down, every example renders with 0 fails,
