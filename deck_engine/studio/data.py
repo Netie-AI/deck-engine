@@ -262,6 +262,8 @@ def untidy(ds: dict) -> bool:
         return True
     nums = [c for c in cols if c["type"] == "number"]
     n = max(len(ds.get("rows") or []), 1)
+    if not auto and not labels and n >= 2 and sum(c.get("filled", 0) for c in cols) >= 0.85 * n * len(cols):
+        return False        # every column named and nearly every cell filled: a register (tasks, owners, dates), not a form
     return len(cols) >= 6 and not nums and n <= 60
 
 

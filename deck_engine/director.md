@@ -258,6 +258,12 @@ headline figure; a closing bar that repeats the title's numbers is noise.
 - Solution deck: the answer -> current pain with numbers -> target architecture (`arch`) -> what
   changes, stage by stage (`stairs` or `process`) -> cost and payback -> plan and decisions needed.
 - A results page states results, not activities: from X to Y against a baseline or target.
+- A plan page shows, for every item, the owner and the date when the data has them (a table with
+  owner and date columns, or `tags` on each card holding the owner and the date). A plan without
+  owners and dates reads as a wish list.
+- Cover art matches the subject: abstract art (`mesh`, `rays`, `gradient`) for network, IT and
+  operations reports; `skyline` for cities and sites, `containers` or `road` for logistics,
+  `aisles` for warehouses. Scenic art (`mountains`) only when the subject is outdoors.
 
 ## 9. Words
 

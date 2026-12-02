@@ -450,3 +450,16 @@ def test_engine_reads_a_bound_total_row_in_numeric_columns():
                                                  "total": {"l": "Total", "v": "-37", "b": "8", "x": "n/a"}}]}]}
     rep = engine.render(spec, formats=("html",))["report"]
     assert rep["fails"] == 0
+
+
+def test_a_text_register_stays_a_table_and_a_form_does_not():
+    """A task register is all text (owners, dates, "41 cases", "0%") but every column is named and
+    every cell filled: it stays a table the model can bind. A form with blank headers is a grid."""
+    reg = ("priority,task,now,target,owner,due,status\n"
+           "P0,Roaming fix,41 cases,10 cases,Team C,2027-06-30,open\n"
+           "P1,Baseline check,60%,100%,Team A,2027-04-30,open\n"
+           "P2,Spares board,none,live,Team B,2027-06-30,not started\n")      # example data, not real
+    ds = D.paste(reg, "tasks", set())[0]
+    assert not ds.get("grid") and [c["key"] for c in ds["columns"]][4:6] == ["owner", "due"]
+    form = ",,,,,,\nName:,A. Example,,,,,\n,,,Date:,2026-12-01,,\nItem,,,,,,Note\n"
+    assert D.paste(form, "form", set())[0].get("grid")

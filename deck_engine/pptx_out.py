@@ -612,7 +612,9 @@ def _chart(slide, it, st):
         plot.has_data_labels = True
         dl = plot.data_labels
         dl.number_format_is_linked = False
-        dl.number_format = numfmt if kind != "stacked" else fmt
+        # column labels carry the bare number like the browser render (the unit is in the title);
+        # a word unit makes PowerPoint labels wider and taller than the space the notes left them
+        dl.number_format = numfmt if kind == "hbar" or (unit == "%" and kind != "stacked") else fmt
         dl.position = XL_LABEL_POSITION.OUTSIDE_END if kind != "stacked" else XL_LABEL_POSITION.CENTER
         _font(dl.font, st, 16, st.c["ink"] if kind != "stacked" else "#FFFFFF", True)
         if spec.get("polish"):
