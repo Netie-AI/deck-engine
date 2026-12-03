@@ -478,8 +478,9 @@ def session(scale=1):
 # (分析报 / 告). On load, Intl.Segmenter (built into Chrome) cuts the text into words and a <wbr> goes where a
 # line may break; with word-break:keep-all (html.py) Chrome breaks only there, at punctuation, or, for a run too
 # long for the line, anywhere. The dictionary leaves unknown compounds as single characters (滨|江|新|区), so
-# runs of them pair up two by two; particles (的, 了) never start a line; prepositions, conjunctions, prefixes and
-# numerals and adjective prefixes (从, 和, 本, 四, 新) never end one; digits stay with their characters (降至81单).
+# runs of them pair up two by two; particles (的, 了) never start a line; prepositions, conjunctions, numerals and
+# prefixes (从, 和, 四, 本, 新) never end one; a lone character opening a clause keeps to the next word; digits stay
+# with their characters (降至81单).
 DISPLAY_HEADS = ".cv-title, .sc-title, .ag-h, .cl-title, .st-text"
 WORDS_JS = r"""
 (sel) => {
