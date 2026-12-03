@@ -108,6 +108,11 @@ def _chart(b, p):
     for si, s in enumerate(series):
         if len(s.get("values", [])) != len(cats):
             errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    if k == "dumbbell" and series:
+        if len(series) != 2:
+            errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
+        elif not any(_num(a) and _num(b) for a, b in zip(series[0].get("values", []), series[1].get("values", []))):
+            errs.append(f"{p}.series: a dumbbell needs at least one category with both values")
     return errs
 
 

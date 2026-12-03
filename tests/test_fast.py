@@ -288,3 +288,21 @@ def test_compose_kpis_copy_the_figure_and_nothing_nonzero_reads_as_zero():
     cost = next(c for c in table["columns"] if c["key"] == "cost")
     assert all(round(r["cost"], cost["decimals"]) != 0 for r in table["rows"])
     assert _decimals([812.7, 15.123]) == 2 and _decimals([3.0, 4.0]) == 0 and _decimals([0.5]) == 1
+
+
+def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
+    """Law 4: a picture placed from a file (assets/photos, a logo file) gets a pptx_fallbacks entry."""
+    from pptx import Presentation
+    from conftest import ROOT
+    from deck_engine.pptx_out import add_image
+    photo = ROOT / "assets" / "photos" / "parachute-sky.jpg"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    it = {"kind": "image", "src_kind": "file", "path": str(photo), "x": 100, "y": 80, "w": 640, "h": 360,
+          "nw": 1280, "nh": 853, "gray": True}
+    fallbacks = []
+    add_image(slide, it, None, 2, 0, fallbacks)
+    pictures = [sh for sh in slide.shapes if sh.shape_type == 13]
+    assert len(pictures) == 1
+    assert fallbacks == [{"slide": 3, "kind": "image", "why": "picture file from the spec placed as a picture",
+                          "box": [100, 80, 640, 360]}]
