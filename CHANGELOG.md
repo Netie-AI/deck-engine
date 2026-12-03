@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Native Word charts in the DOCX (#36)
+
+- Doc charts are real Word charts now, not pictures: `deck_engine/docx_charts.py` builds each one
+  with the PPTX chart code (`pptx_out._chart`) in a throwaway presentation and moves the chart part
+  and its embedded workbook into the Word package, inline at the text width. In Word, Edit Data
+  opens the numbers.
+- Native: column, stacked, combo, hbar, line, area, waterfall, donut. Pictures (listed in
+  `docx_notes` with the reason): scatter and bubble, and any chart with `marks` (annotations drawn
+  as shapes).
+- `docx_out.check` reads the chart parts back (each has data and a workbook, count matches).
+- `tests/test_docx_charts.py` (no browser, in CI): parts, content types, workbook link, values
+  equal the spec, unique docPr ids, picture fallback with its note.
+- Not checked yet: opening the DOCX in Word (no Word or LibreOffice on the build VM).
+
 ## 0.10.0 (2026-12-03)
 
 The open branches merged into main in one go (cherry-picked onto 0.9.0, conflicts resolved by hand).

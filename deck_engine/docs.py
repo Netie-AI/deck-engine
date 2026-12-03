@@ -198,7 +198,8 @@ def build_html(spec, base_dir=None, toc_pages=None):
             h = w * b.get("ratio", 0.46)
             svg = charts.render(b, w, h, cst, chart_id=f"d{bi}")
             c = cap("fig", b.get("caption", ""))
-            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b})
+            from .docx_charts import native_spec
+            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b, "native": native_spec(svg), "w": w, "h": h})
             parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px:.0f}px">{svg}</figure><div class="caption">{esc(c)}</div>')
         elif t == "table":
             c = cap("tab", b.get("caption", ""))
@@ -399,7 +400,7 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         data, notes = docx_out.build(spec, pack, info, fig_png, toc_pages if pack.get("toc") else None)
         files["doc.docx"] = data
         report["docx_notes"] = notes
-        report["docx_check"] = docx_out.check(data, pack)
+        report["docx_check"] = docx_out.check(data, pack, notes)
         for c in report["docx_check"]:
             if not c["ok"]:
                 report["issues"].append({"rule": "docx_style", "severity": "fail", "msg": c["msg"]})
