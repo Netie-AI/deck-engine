@@ -41,7 +41,13 @@ def validate(spec: dict) -> list[str]:
             if s.get("image"):
                 errs += _image(s["image"], f"{p}.image")
     else:
-        for j, b in enumerate(spec.get("body", [])):
+        body = spec.get("body", [])
+        if not isinstance(body, list):
+            return errs + ["body: must be a list of blocks"]
+        for j, b in enumerate(body):
+            if not isinstance(b, dict):
+                errs.append(f"body[{j}]: must be an object with a type")
+                continue
             t = b.get("type")
             if t not in DOC_BLOCKS:
                 errs.append(f"body[{j}].type: '{t}' not in {DOC_BLOCKS}")
@@ -49,6 +55,8 @@ def validate(spec: dict) -> list[str]:
                 errs += _chart(b, f"body[{j}]")
             elif t == "image":
                 errs += _image(b, f"body[{j}]")
+            elif t == "table":
+                errs += _table(b, f"body[{j}]")
     if len(spec.get("slides") or []) > MAX_SLIDES:
         errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
     if len(spec.get("body") or []) > MAX_BLOCKS:
@@ -144,6 +152,8 @@ def _points(b, p, *, bubble):
 
 
 def _block(b, p):
+    if not isinstance(b, dict):
+        return [f"{p}: must be an object with a type"]
     t = b.get("type")
     if t not in blocks.TYPES:
         return [f"{p}.type: '{t}' not in {blocks.TYPES}"]
@@ -156,7 +166,24 @@ def _block(b, p):
     if t == "image_cards":
         return [e for k, it in enumerate(b.get("items", [])) if it.get("image") for e in _image(it["image"], f"{p}.items[{k}].image")]
     if t == "table":
-        keys = {c.get("key") for c in b.get("columns", [])}
-        if not keys:
-            return [f"{p}.columns: table needs columns"]
+        return _table(b, p)
     return []
+
+
+def _table(b, p) -> list[str]:
+    """columns: [{key, label, ...}], rows: [{key: value}], total: {key: value}. A model often writes
+    columns as strings and rows as lists; say so instead of failing inside the renderer."""
+    cols = b.get("columns")
+    if not isinstance(cols, list) or not cols:
+        return [f"{p}.columns: table needs columns, a list of {{key, label}} objects"]
+    errs = [f"{p}.columns[{k}]: must be an object {{key, label}}, got {type(c).__name__} {str(c)[:30]!r}"
+            for k, c in enumerate(cols) if not isinstance(c, dict) or not isinstance(c.get("key"), str)]
+    rows = b.get("rows", [])
+    if not isinstance(rows, list):
+        errs.append(f"{p}.rows: must be a list of objects keyed by column key")
+    else:
+        errs += [f"{p}.rows[{k}]: must be an object keyed by column key, got {type(r).__name__}"
+                 for k, r in enumerate(rows) if not isinstance(r, dict)][:5]
+    if "total" in b and not isinstance(b["total"], dict):
+        errs.append(f"{p}.total: must be an object keyed by column key")
+    return errs
