@@ -69,6 +69,21 @@ def block_info(b: dict) -> tuple[int, int]:
         return (1 if FIG.search(s) else 0), (1 if _long(s) else 0)
     if t == "diagram":
         return 0, len(b.get("nodes") or b.get("items") or []) // 2
+    if t == "cards":   # the work-report card: figure, mini chart, body and sub-points, in items or in row bands
+        figs = facts = 0
+        cards = list(b.get("items") or []) + [c for r in b.get("rows") or [] if isinstance(r, dict) for c in r.get("items") or []]
+        for c in cards:
+            if not isinstance(c, dict):
+                continue
+            figs += 1 if FIG.search(str(c.get("value") or "")) else 0
+            ch = c.get("chart")
+            if isinstance(ch, dict):
+                figs += min(sum(1 for v in ch.get("values") or [] if isinstance(v, (int, float))), 6)
+            facts += 1 if _long(str(c.get("text") or "")) else 0
+            for pt in c.get("points") or []:
+                figs += 1 if FIG.search(_text(pt)) else 0
+                facts += 1 if _long(_text(pt)) else 0
+        return min(figs, 12), min(facts, 8)
     return 0, 0
 
 
