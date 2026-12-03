@@ -59,14 +59,15 @@ class Rng:
 
 # ---------- numbers ----------
 
-# A kicker that opens with a section number ("01", "2.1 · Delivery") carries an ordinal, not a figure
-# of the data: page_text reports it under "markers" (data-ordinal). Years and longer numbers stay text.
+# A kicker the engine wrote itself (hw-report's "2.1 · Plan", a slide's "auto_kicker": true) opens with a
+# section number: an ordinal, not a figure of the data. page_text reports it under "markers" (data-ordinal).
+# A kicker the spec wrote is the writer's text and stays text, numbers and all: a guard must see it.
 _ORDINAL_KICKER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)(?=$|\s*[·.:|/-]\s)")
 
 
-def kicker_html(text) -> str:
+def kicker_html(text, engine_wrote=False) -> str:
     text = str(text or "")
-    m = _ORDINAL_KICKER.match(text)
+    m = _ORDINAL_KICKER.match(text) if engine_wrote else None
     if not m:
         return esc(text)
     return f'<span data-ordinal>{esc(m.group(1))}</span>{esc(text[m.end(1):])}'

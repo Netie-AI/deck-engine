@@ -291,12 +291,13 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
             blocks.append({"type": "callout", "label": "So what" if words is WORDS["en"] else "解读", "text": ("" if words is WORDS["zh"] else " ").join(said[:2])})
         elif len(said) <= 5:
             # a few short lines and no exhibit: numbered rows, not four lines lost in a page-size panel
-            return {"layout": "closing", "kicker": f"{n:02d}", "title": title, "items": [{"title": x} for x in said]}
+            return {"layout": "closing", "auto_kicker": True, "title": title, "items": [{"title": x} for x in said]}
         else:
             blocks.append({"type": "text", "text": said})
     if not blocks:
         blocks.append({"type": "text", "text": [title]})
-    slide: dict[str, Any] = {"layout": "auto", "kicker": f"{n:02d}", "title": title, "blocks": blocks}
+    # the engine numbers the section ("01"), so the number is never a figure a guard has to trace
+    slide: dict[str, Any] = {"layout": "auto", "auto_kicker": True, "title": title, "blocks": blocks}
     if message:
         slide["message"] = message
     rid = str(sec.get("result_id") or sec.get("id") or "").strip()

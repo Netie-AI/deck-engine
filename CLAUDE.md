@@ -136,8 +136,9 @@ lays governed evidence out with no model (the floor and the fallback). `/check` 
 lines a caller sends back to its model. Every report (`/check`, `/render`, `/preview`) carries `page_text`: per slide
 `{slide, text, page_number, markers, ticks}` read from the fitted page (SVG chart labels too), per doc page `{page,
 text, page_number}` read from the final PDF. A caller's number guard judges `text`; the footer number, the engine's
-own ordinals (`markers`: 01, 02 on agenda, closing, cards; a section-number kicker such as "2.1 · Plan") and chart
-axis tick labels (`ticks`) are kept apart.
+own ordinals (`markers`: 01, 02 on agenda, closing, cards; the number of a kicker the engine wrote: hw-report's
+"2.1 · Plan" or a slide's `"auto_kicker": true`) and chart axis tick labels (`ticks`) are kept apart. A kicker the spec
+wrote is text.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
 80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
