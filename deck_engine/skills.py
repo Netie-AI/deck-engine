@@ -128,7 +128,7 @@ DECK_FIELDS = {
     "quote_block": "text, by",
     "slide": "every slide also takes: kicker (chapter name, '1.2 · section'), subtitle (scope, unit, date), message (the one-line key point "
              "under the title), source (a source line; every slide with figures needs one), notes (speaker notes, not shown), tab (index of "
-             "the section tab to light in packs with section tabs). Slides are counted from 1 including cover and section slides",
+             "the section tab to light in packs with section tabs). Slides are counted from 1 including cover and section slides. links [{from, to}] (block indexes): a round arrow between two neighbouring panels, side by side or one above the other, for cause and effect or before and after",
     "weight": "any block takes weight (relative share of its stack or row, default 1); use it only to fix a squeezed block",
     "zones": "a zone is one block, one card of a cards block, one row of a house or layers diagram, or the message bar. Dense pages "
              "want 3+ zones, packed pages 5+. To add a zone add a card or a callout; never a second table or chart into a full column",

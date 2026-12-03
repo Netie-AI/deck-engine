@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### An arrow between two panels: slide `links` (T7, #99)
+
+`links [{from, to}]` on a slide (block indexes) draws a round accent arrow between two neighbouring
+blocks: side by side (right or left) or one above the other (down or up), for cause and effect or before
+and after. `layouts.joins` runs after placement, widens that gutter to 76px and moves every block on the
+same edge with it, so the columns stay aligned. A link between blocks that are not neighbours is not
+drawn; governance reports it (`links` warn) with the fix. In PPTX the arrow is a native oval with the
+arrow as its text, so no picture. The schema refuses a link that does not name two different blocks of
+the slide; `/skills` documents the field. Specs without `links` render exactly as before.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

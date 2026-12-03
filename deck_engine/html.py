@@ -7,7 +7,7 @@ from pathlib import Path
 from . import blocks as B
 from . import layouts as L
 from .style import resolve, css_vars
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
+from .util import esc, rich, mix, contrast, hex_rgb, luminance, on_color, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -550,6 +550,19 @@ def foot_html(s, st, fr, idx, total, deck_meta) -> str:
     return rule + f'<div class="ft" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{src_html}{label}{logo}{page}</div>'
 
 
+JOIN_GLYPH = {"right": "&#8594;", "left": "&#8592;", "down": "&#8595;", "up": "&#8593;"}
+
+
+def join_html(cx, cy, d, st) -> str:
+    """The round arrow between two linked panels: an accent disc with a paper ring, so it reads over
+    either panel edge, and the arrow as text (a native oval with its text in PPTX, no picture)."""
+    r = L.JOIN / 2
+    return (f'<div class="abs pjoin" data-x="box" style="left:{cx - r:.0f}px;top:{cy - r:.0f}px;width:{L.JOIN}px;height:{L.JOIN}px;'
+            f'border-radius:50%;background:{st.c["accent"]};border:4px solid {st.c["paper"]};box-sizing:border-box;'
+            f'color:{on_color(st.c["accent"])};font-size:30px;font-weight:700;line-height:{L.JOIN - 8}px;text-align:center">'
+            f'{JOIN_GLYPH[d]}</div>')
+
+
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     st = resolve(spec.get("style"))
     logo_src = (st.brand or {}).get("logo")
@@ -596,7 +609,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         else:
             s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st)
+            placed, jn, skipped = L.joins(placed, s, st)
             record["layout"] = layout
+            record["pre_issues"] = [{"rule": "links", "severity": "warn",
+                                     "msg": f"from {ln.get('from')} to {ln.get('to')} not drawn: {why}; link two blocks that sit next to each other"}
+                                    for ln, why in skipped]
             body = []
             for (x, y, w, h, b) in placed:
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
@@ -608,6 +625,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                             f'{B.render(b, w, h, st, ctx)}</div>')
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
+            body += [join_html(cx, cy, d, st) for cx, cy, d in jn]
             inner = head_html(s, st, fr, meta) + msg_html(s, st, fr, meta) + "".join(body) + foot_html(s, st, fr, i, len(slides), meta)
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)

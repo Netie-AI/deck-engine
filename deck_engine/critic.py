@@ -59,7 +59,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     for rec, m in zip(info["slides"], measured):
         i = rec["i"]
         s = slides[i]
-        issues = list(m["issues"]) + plot["slides"].get(i, [])
+        issues = list(m["issues"]) + plot["slides"].get(i, []) + rec.get("pre_issues", [])
         met = m["metrics"]
         content = rec["family"] in CONTENT_FAMILIES
         # fonts
