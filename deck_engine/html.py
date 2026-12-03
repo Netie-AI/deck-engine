@@ -563,10 +563,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     meta = dict(spec.get("meta", {}))
     slides = spec.get("slides", [])
     sections = meta.get("sections")
+    accepted: dict = {}   # picture files image_ref accepted; the PPTX builder places only these
     if isinstance(meta.get("logo"), dict) and meta["logo"].get("src"):
         lg = meta["logo"]
         lh = int(lg.get("height", 30))
-        src, kind = B.image_src(lg, 200, lh, st, {"slide": "logo", "base_dir": base_dir})
+        src, kind = B.image_src(lg, 200, lh, st, {"slide": "logo", "base_dir": base_dir, "image_files": accepted})
         path = lg["src"] if not str(lg["src"]).startswith("data:") else ""
         if path and base_dir and not Path(path).is_absolute():
             path = str(Path(base_dir) / path)
@@ -584,7 +585,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "closing", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
-        ctx = {"slide": i, "meta": meta, "base_dir": base_dir}
+        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted}
         layout = s.get("layout", "auto")
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
         if layout in L.FULL:
@@ -621,4 +622,5 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
            f'<body>{"".join(parts)}</body></html>')
     return doc, {"style": {"pack": st.pack["name"], "seed": st.seed, "density": st.density,
                            "title_style": st.title_style, "card": st.card},
-                 "coverage_target": st.coverage_target, "slides": info, "_style": st}
+                 "coverage_target": st.coverage_target, "slides": info, "_style": st,
+                 "_image_files": set(accepted)}
