@@ -44,7 +44,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; meta {title, org, date, lang "zh"|"en", source}; style {pack, seed, density "airy"|"standard"|"dense"|"packed", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; meta {title, org, date, lang "zh"|"en", source}; style {pack, seed, density "airy"|"standard"|"dense"|"packed", transition "morph"|"fade", title_align "left"|"center" (centred titles; the pack default when absent)}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
               "in a panel, notes, tables, process and layers diagrams take the height they need and charts share the rest; "
               "a kpis block without col is a strip across the top; a callout is the takeaway band at the bottom",
