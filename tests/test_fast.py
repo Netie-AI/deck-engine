@@ -306,3 +306,30 @@ def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
     assert len(pictures) == 1
     assert fallbacks == [{"slide": 3, "kind": "image", "why": "picture file from the spec placed as a picture",
                           "box": [100, 80, 640, 360]}]
+
+
+def _table_item(n):
+    line = [1, "rgb(200, 200, 200)"]
+    cell = lambda t, w: {"t": t, "w": w, "bg": "rgba(0, 0, 0, 0)", "color": "rgb(20, 20, 20)", "size": 18,
+                         "bold": False, "font": "Arial", "align": "left", "bl": line, "br": line, "bt": line, "bb": line}
+    return {"kind": "table", "x": 80, "y": 120, "w": 800, "h": 30 * n,
+            "rows": [{"h": 30, "cells": [cell(f"row {i}", 500), cell(str(i), 300)]} for i in range(n)]}
+
+
+def test_pptx_table_rows_cost_linear_time_and_keep_their_heights():
+    """add_table sets row heights on the XML and the frame height once (#94): 500 rows build fast, and the
+    table is the same as python-pptx's own per-row setter makes it."""
+    import time
+    from pptx import Presentation
+    from deck_engine import pptx_out
+    from deck_engine.style import resolve
+    st = resolve({"pack": "consult"})
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    t = time.time()
+    pptx_out.add_table(slide, _table_item(500), st)
+    assert time.time() - t < 3
+    gf = slide.shapes[0]
+    assert len(gf.table.rows) == 500
+    assert all(r.height == pptx_out.E(30) for r in gf.table.rows)
+    assert gf.height == pptx_out.E(30) * 500
