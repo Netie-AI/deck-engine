@@ -166,8 +166,10 @@ MEASURE_JS = r"""
       if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
       const br = el.getBoundingClientRect();
       if (el.matches('.panel') && br.height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
-      // a large frame (panel, card, band) is a container, not content: a blank panel is still blank
-      if (el.matches('[data-x="box"]') && br.width * br.height > 90000 && cs.backgroundImage === 'none'
+      // any other large frame (panel, layer cell, tall band) is a container, not content: a blank panel is
+      // still blank. KPI tiles, bullet cards and callouts stay ink, as above; so does a strip under 120px.
+      if (el.matches('[data-x="box"]') && !el.matches('.kpi, .bl-card, .callout') && br.height > 120
+          && br.width * br.height > 90000 && cs.backgroundImage === 'none'
           && el.querySelector('[data-x], .chart, .diagram, table, img')) continue;
       mark(br);
     }

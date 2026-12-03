@@ -442,6 +442,18 @@ def _settle(page, timeout_ms: int):
     return False
 
 
+def _open(page, sid: str, timeout_ms: int) -> bool:
+    """Click a screen's tab, wait until that screen is the one drawn (the runtime marks its tab and draws
+    its widgets in one step), then until its widgets have loaded. Without the first wait a slow browser
+    still shows the last screen and `_settle` passes on it."""
+    page.locator(f"#tab-{sid}").click()
+    try:
+        page.wait_for_selector(f'#tab-{sid}[aria-selected="true"]', timeout=timeout_ms)
+    except Exception:
+        return False
+    return _settle(page, timeout_ms)
+
+
 def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, waiting: set[str] = frozenset()) -> list[dict]:
     out, errors, blocked = [], [], []
     ctx = browser.new_context(viewport={"width": 1366, "height": 900}, service_workers="block")
@@ -462,9 +474,7 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         return [_issue("run", "fail", "the app did not start: " + page.locator(".fatal").inner_text()[:200])]
     spec = json.loads((site / "app.json").read_text(encoding="utf-8"))
     for si, s in enumerate(spec.get("screens") or []):
-        page.locator(f"#tab-{s['id']}").click()
-        page.wait_for_timeout(150)
-        if not _settle(page, timeout_ms):
+        if not _open(page, s["id"], timeout_ms):
             out.append(_issue("run", "fail", f"screens[{si}] ({s.get('title')}): widgets still loading after {timeout_ms // 1000}s", f"screens[{si}]"))
         for e in page.evaluate("() => [...document.querySelectorAll('[data-state=error]')].map(w => w.id + ': ' + (w.querySelector('.w-error') || {}).textContent)"):
             out.append(_issue("run", "fail", f"screens[{si}] ({s.get('title')}): a widget failed: {e}", f"screens[{si}]"))
@@ -498,8 +508,7 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         w = next((w for w in s.get("widgets") or [] if w.get("type") == "records" and (spec["tables"].get(w.get("table")) or {}).get("edit")), None)
         if not w:
             continue
-        page.locator(f"#tab-{s['id']}").click()
-        _settle(page, timeout_ms)
+        _open(page, s["id"], timeout_ms)
         btn = page.locator(".w-records button.primary").first
         if not btn.count():
             out.append(_issue("ui", "fail", f"screens[{si}]: the records list of {w['table']} has no Add button", f"screens[{si}]"))
