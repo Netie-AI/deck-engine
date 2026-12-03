@@ -335,3 +335,22 @@ def test_http_all_files_photo_and_panel(tmp_path, monkeypatch, policy):
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)
+
+
+def test_only_a_defence_starts_with_the_pack_photo(tmp_path, monkeypatch, policy):
+    """The scale run put the same parachute on every hw-report deck: a work report now starts with the pack's drawn art."""
+    from fastapi.testclient import TestClient
+
+    from deck_engine.studio import app as studio
+    monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    monkeypatch.setattr(model, "available", lambda: False)
+    c = TestClient(studio.create_app())
+    pid = c.post("/api/projects").json()["id"]
+    c.post(f"/api/projects/{pid}/files?filename=tickets.csv", content=b"month,tickets\n2026-07,214\n2026-12,81\n")
+    j = _wait(c, c.post(f"/api/projects/{pid}/start",
+                        json={"prompt": "Half-year review of network tickets (example data)", "format": "review", "pack": "hw-report"}).json()["job"])
+    assert j["status"] == "done", j
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["pack_photo"] is True and p["photo"] == {"mode": "none"}

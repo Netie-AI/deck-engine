@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from . import art, blocks, charts, diagrams, icons, layouts, schema
@@ -267,9 +268,63 @@ def pack(kind: str = "deck") -> dict:
 FIX = {r["rule"]: r["fix"] for r in RULES}
 
 
-def repair_notes(report: dict, warns: bool = True) -> list[str]:
-    """One line per problem, worded for the model that must fix the spec. Fails first."""
-    out: list[str] = []
+OVER = re.compile(r"blocks\[(\d+)\][^\n]*?overflows by (\d+)px")
+# which block goes first when a slide holds more than fits: prose before evidence, a second exhibit before the first
+DROP_ORDER = ("bullets", "text", "events", "timeline", "callout", "image_cards", "diagram", "chart", "table", "kpis")
+
+
+def _block_desc(b: dict) -> str:
+    t = b.get("type", "?")
+    if t == "chart":
+        n = len(b.get("categories") or b.get("points") or (b.get("series") or [{}])[0].get("values") or [])
+        return f"{b.get('chart', 'chart')} chart" + (f", {n} points" if n else "")
+    if t == "table":
+        return f"table, {len(b.get('rows') or [])} rows x {len(b.get('columns') or [])} columns"
+    n = len(b.get("items") or b.get("steps") or [])
+    return t + (f" x{n}" if n else "")
+
+
+def overflow_plan(report: dict, spec: dict | None) -> list[str]:
+    """A slide that overflows by more than words can close: what it holds, how far over, what to drop or move.
+    The studio's model trimmed words for two rounds on a stack of chart, table, steps and callout 116px over."""
+    out = []
+    slides = (spec or {}).get("slides") or []
+    for s in report.get("slides") or []:
+        over: dict[int, int] = {}
+        for x in s.get("issues") or []:
+            m = OVER.search(x.get("msg", "")) if x.get("rule") == "overflow" and x.get("severity") == "fail" else None
+            if m:
+                over[int(m.group(1))] = max(over.get(int(m.group(1)), 0), int(m.group(2)))
+        total = sum(over.values())
+        i = s.get("i", 0)
+        if total < 40 or i >= len(slides):
+            continue
+        blocks = [b for b in slides[i].get("blocks") or [] if isinstance(b, dict)]
+        held = "; ".join(f"blocks[{k}] {_block_desc(b)}" for k, b in enumerate(blocks))
+        if len(blocks) < 2:
+            fix = "split it over two slides, or cut its rows or items by a third"
+        else:
+            rank = {t: n for n, t in enumerate(DROP_ORDER)}
+            data = [k for k, b in enumerate(blocks) if b.get("type") in ("chart", "table", "kpis")]
+            cands = [k for k in range(len(blocks)) if not (len(data) == 1 and k == data[0])]
+            k = min(cands, key=lambda k: (rank.get(blocks[k].get("type"), len(rank)), -k))
+            fix = f"drop blocks[{k}] ({_block_desc(blocks[k])}) or move it to a slide of its own"
+            tables = [(j, b) for j, b in enumerate(blocks) if b.get("type") == "table" and j != k]
+            for j, b in tables[:1]:
+                cols, rows = len(b.get("columns") or []), len(b.get("rows") or [])
+                if cols > 4:
+                    fix += f"; or cut the table in blocks[{j}] to 4 columns"
+                elif rows > 5:
+                    fix += f"; or cut the table in blocks[{j}] to 5 rows"
+        out.append(f"fail slide {i + 1} (too_much): the blocks need about {total}px more than the slide has; trimming "
+                   f"words will not close that. It holds: {held}. Fix: {fix}.")
+    return out
+
+
+def repair_notes(report: dict, warns: bool = True, spec: dict | None = None) -> list[str]:
+    """One line per problem, worded for the model that must fix the spec. Fails first. With the spec, a slide
+    that overflows by more than words can fix also gets a plan (overflow_plan)."""
+    out: list[str] = overflow_plan(report, spec) if spec else []
     for want in ("fail", "warn") if warns else ("fail",):
         for s in report.get("slides") or []:
             for x in s.get("issues") or []:

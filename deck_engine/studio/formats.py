@@ -130,6 +130,9 @@ FORMATS: dict[str, dict] = {
     },
     "minimal": {
         "label": "Minimal", "pack": "editorial", "density": "airy", "slides": "6 to 10",
+        # one number or one sentence per slide: a big-number statement is a content slide, and two pieces
+        # of information (the number and the sentence that says what it means) fill one
+        "info": 2, "content_layouts": ["statement"],
         "about": "One sentence or one number per slide. Lots of space. For talks and keynotes.",
         "guide": (
             "A minimal keynote: one sentence or one number per slide, nothing else on it. Titles are full sentences of 12 "

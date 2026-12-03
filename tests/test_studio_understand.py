@@ -256,3 +256,24 @@ def test_http_ask_answer_build(tmp_path, monkeypatch, policy):
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)
+
+
+def test_the_content_target_follows_the_format():
+    """A minimal keynote is one number or one sentence per slide: its own guide. The scale run scored a clean one
+    at 50 on content against the 8-a-slide target of a review (fictional data)."""
+    from deck_engine.studio import content
+    deck = {"slides": [
+        {"layout": "cover", "title": "Branch visits, a year on (example data)"},
+        {"layout": "statement", "title": "Visits are back above the year before the move.",
+         "big": {"value": "412", "unit": "k", "label": "visits across four branches"}},
+        {"layout": "auto", "title": "North doubled its events after the reading room opened",
+         "blocks": [{"type": "chart", "chart": "column", "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [18, 22, 31, 36]}]},
+        {"layout": "statement", "title": "Digital loans grew fastest.", "big": {"value": "38", "unit": "%", "label": "of all loans"}},
+        {"layout": "quote", "title": "We stayed open later, and people came after work.", "by": "Branch lead, North (fictional)"},
+        {"layout": "closing", "title": "Keep the late hours", "items": [{"title": "Fund two late evenings a week at North and Central"}]}]}
+    sets = [{"name": "usage", "rows": [{"branch": "North", "visits_k": 120}]}]
+    mini = content.check(deck, {"format": "minimal"}, sets)
+    assert mini["score"] >= 90 and not mini["slides"], mini
+    assert mini["per"][1] == {"figures": 1, "facts": 1}           # the big number and the sentence that reads it
+    review = content.check(deck, {"format": "review"}, sets)
+    assert review["score"] < 60                                     # the same deck is thin for a management review

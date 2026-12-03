@@ -57,7 +57,9 @@ Derived datasets go in the spec's top-level "data" object, computed by the engin
 Figures you type yourself (prefer {{...}} references) must be a cell, or a column total, mean, minimum or maximum,
 a group total, a difference, ratio, percentage change or share of cells, written at the precision the data has
 or plainly rounded (12.43 -> 12.4, 1,234,567 -> 1.23m). Never a number that is not in the data or the brief:
-the studio checks every figure and returns the ones it cannot trace."""
+the studio checks every figure and returns the ones it cannot trace.
+A column whose name states a scale (orders_k, revenue_m, 骑行次数_万) counts in that scale: write its figures with
+the unit (812k orders, 371万次), also in a {{...}} reference ("{{monthly.骑行次数_万}}万次"), since 371 alone reads as 371."""
 
 OUTLINE = """Plan the storyline only, not the slides' design. Reply with one JSON object and nothing else:
 {"title": "<deck title: the answer in a few words>", "answer": "<the one-sentence answer to the brief, with its key figure>",
@@ -303,6 +305,8 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     pool = {**{ds["name"]: ds["rows"] for ds in sets}, **all_sets}   # every upload counts, bound or not
     given = opts.get("brief", "") + "\n" + opts.get("audience", "") + "\n" + (opts.get("answers") or "")
     untraced = trace.check(bound, pool, given + "\n" + (opts.get("files_raw") or "") + "\n" + _cells_text(sets))
+    # a figure from a column counted in 万 or k, written bare (the cells are not free here: they are the point)
+    untraced += [dict(u, rule="unit") for u in trace.units(bound, pool, given)]
     leaks = privacy.leaks(bound, [p for ds in sets for p in ds.get("private") or []] + list(opts.get("files_private") or []))
     try:
         rep = engine.render(bound, formats=("html",))["report"]
@@ -386,7 +390,13 @@ def add_untraced(rep: dict, untraced: list[dict]) -> None:
         if s is None:
             continue
         rule = u.get("rule") or "untraced"
-        msg = u.get("text") if rule == "ungrounded" else f"{u['figure']} is not in the data (at {u['path']})"
+        if rule == "ungrounded":
+            msg = u.get("text")
+        elif rule == "unit":
+            msg = (f"{u['figure']} comes from {u['column']}, counted in {u['scale']}, but shows no unit "
+                   f"(at {u['path']}); write {u['write']}")
+        else:
+            msg = f"{u['figure']} is not in the data (at {u['path']})"
         s.setdefault("issues", []).append({"rule": rule, "severity": "fail", "msg": msg})
         rep["fails"] = rep.get("fails", 0) + 1
     if untraced:
@@ -399,12 +409,17 @@ def repair_lines(res: dict) -> list[str]:
         return [f"{res['stage']} error: {e}" for e in res["errors"]]
     lines = []
     for u in res.get("untraced") or []:
+        if u.get("rule") == "unit":
+            lines.append(f"fail slide {u['slide'] + 1} (unit): {u['figure']} in {u['path']} comes from the column "
+                         f"{u['column']}, which counts in {u['scale']}; written bare it reads as a different number. "
+                         f"Fix: write {u['write']}, or name the unit in the same sentence.")
+            continue
         lines.append(f"fail slide {u['slide'] + 1} (untraced): the figure {u['figure']} in {u['path']} is not in the data. "
                      "Fix: bind the block or use a {{dataset.column}} reference, or use a figure the data shows.")
     for x in res.get("leaks") or []:
         lines.append(f"{x['severity']} slide {x['slide'] + 1} (sensitive): it prints a {x['kind']} from the uploads. "
                      "Fix: remove it; refer to the person or account by role.")
-    lines += [x for x in skills.repair_notes(res["report"], warns=True) if "(untraced)" not in x and "(sensitive)" not in x]
+    lines += [x for x in skills.repair_notes(res["report"], warns=True, spec=res.get("bound")) if "(untraced)" not in x and "(sensitive)" not in x and "(unit)" not in x]
     return lines
 
 

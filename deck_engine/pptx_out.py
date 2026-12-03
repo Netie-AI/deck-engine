@@ -154,8 +154,28 @@ def one_line(it) -> bool:
     return 0 < n <= len(it.get("paras") or [])
 
 
+def _split_at(text: str, seen: int, cuts: list[int]) -> tuple[list[str], int]:
+    """text cut where the running count of non-space characters reaches each of `cuts`."""
+    parts, cur = [], ""
+    for ch in text:
+        if not ch.isspace():
+            if cuts and seen == cuts[0] and cur:
+                parts.append(cur.rstrip())
+                cur = ""
+                cuts.pop(0)
+            elif cuts and seen == cuts[0]:
+                cuts.pop(0)
+                parts.append("")
+            seen += 1
+        cur += ch
+    parts.append(cur)
+    return parts, seen
+
+
 def write_text(tf, it, st, shrink_guard=True):
-    tf.word_wrap = not one_line(it)
+    tf.word_wrap = not one_line(it) and not it.get("breaks")
+    cuts = list(it.get("breaks") or [])
+    seen = 0
     tf.auto_size = MSO_AUTO_SIZE.NONE
     pl, pt, pr, pb = it.get("pad") or [0, 0, 0, 0]
     tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom = E(pl), E(pt), E(pr), E(pb)
@@ -180,25 +200,37 @@ def write_text(tf, it, st, shrink_guard=True):
         for r in para:
             if not r["t"]:
                 continue
-            run = p.add_run()
-            run.text = r["t"]
-            f = run.font
-            f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
-            f.bold = r["bold"]
-            f.italic = r["italic"]
-            hexc, a = css_color(r["color"])
-            if hexc:
-                f.color.rgb = RGBColor.from_string(hexc)
-                _alpha(run._r.get_or_add_rPr().find(qn("a:solidFill")), a)
-            latin, ea = fonts_of(r["font"], st)
-            f.name = latin
-            rPr = run._r.get_or_add_rPr()
-            lat = rPr.find(qn("a:latin"))
-            ea_el = etree.Element(qn("a:ea"))
-            ea_el.set("typeface", ea)
-            lat.addnext(ea_el)
-            if r.get("ls"):
-                rPr.set("spc", str(int(r["ls"] * 0.5 * 100)))
+            pieces, seen = _split_at(r["t"], seen, cuts) if cuts else ([r["t"]], seen)
+            for k, piece in enumerate(pieces):
+                if k:
+                    p.add_line_break()
+                if piece:
+                    _run(p, piece, r, st)
+        if cuts:   # a break at a paragraph's start is the paragraph itself
+            while cuts and cuts[0] <= seen:
+                cuts.pop(0)
+
+
+def _run(p, text, r, st):
+    run = p.add_run()
+    run.text = text
+    f = run.font
+    f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
+    f.bold = r["bold"]
+    f.italic = r["italic"]
+    hexc, a = css_color(r["color"])
+    if hexc:
+        f.color.rgb = RGBColor.from_string(hexc)
+        _alpha(run._r.get_or_add_rPr().find(qn("a:solidFill")), a)
+    latin, ea = fonts_of(r["font"], st)
+    f.name = latin
+    rPr = run._r.get_or_add_rPr()
+    lat = rPr.find(qn("a:latin"))
+    ea_el = etree.Element(qn("a:ea"))
+    ea_el.set("typeface", ea)
+    lat.addnext(ea_el)
+    if r.get("ls"):
+        rPr.set("spc", str(int(r["ls"] * 0.5 * 100)))
 
 
 def add_text(slide, it, st):

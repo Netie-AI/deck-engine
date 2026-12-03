@@ -115,6 +115,60 @@ def test_guard_reads_a_unit_scale_from_the_column_name():
     assert [u["figure"] for u in trace.check({"slides": [{"title": "Rides reached 371k"}]}, plain_sets)] == ["371k"]
 
 
+def test_a_figure_from_a_scaled_column_needs_its_unit():
+    """371 from 骑行次数_万 written bare reads as 371 rides (studio scale run, round 1; fictional data)."""
+    zh = {"r": [{"月份": "2026-08", "骑行次数_万": 295, "故障车辆占比": 3.6, "车辆": 6000},
+                {"月份": "2026-10", "骑行次数_万": 371, "故障车辆占比": 2.5, "车辆": 6000}]}
+    bare = {"slides": [{"title": "十月骑行量回升到371，比八月多76",
+                        "blocks": [{"type": "bullets", "items": [{"text": "八月降到295，十月增幅25.8%"}]},
+                                   {"type": "chart", "chart": "column", "values": [295, 371]},
+                                   {"type": "kpis", "items": [{"label": "十月骑行", "value": "371", "unit": "万次"}]}]}]}
+    found = trace.units(bare, zh)
+    assert [(u["path"], u["figure"], u["write"]) for u in found] == [
+        ("title", "371", "371万"), ("title", "76", "76万"), ("blocks[0].items[0].text", "295", "295万")]
+    # the guard passes all of them (they are in the data); only the unit is missing
+    assert trace.check(bare, zh) == []
+    # with the unit, a unit named in the sentence, a share, a figure another column gives, the brief's own number
+    ok = {"slides": [{"title": "十月骑行371万次，比八月多76万次"}, {"title": "骑行量（万次）：十月371"},
+                     {"title": "故障车辆占比从3.6降到2.5"}, {"title": "投放6000辆车"}, {"title": "八月是295"}]}
+    assert trace.units(ok, zh, brief="八月是295") == []
+    assert [u["figure"] for u in trace.units({"slides": [{"title": "八月是295"}]}, zh, brief="八月骑行295万次")] == ["295"]
+    # English: burn_k_usd 310 written "310" in a sentence
+    en = {"g": [{"month": "2026-06", "burn_k_usd": 310}, {"month": "2026-11", "burn_k_usd": 276}]}
+    assert [u["write"] for u in trace.units({"slides": [{"message": "Burn fell from 310 to 276 a month"}]}, en)] == ["310k", "276k"]
+    assert trace.units({"slides": [{"message": "Burn fell from 310k to 276k a month"}]}, en) == []
+
+
+def test_a_slide_far_over_gets_a_plan_not_only_word_trims():
+    """The scale run's stacked page (chart, table, steps, callout) stayed 116px over after two rounds of trims."""
+    from deck_engine import skills
+    spec = {"slides": [{"blocks": [
+        {"type": "chart", "chart": "hbar", "categories": ["A", "B", "C", "D"], "values": [5.2, 4.6, 2.9, 2.1]},
+        {"type": "table", "columns": [{"key": k} for k in "abcdef"], "rows": [{"a": 1}] * 4},
+        {"type": "bullets", "style": "steps", "items": ["one", "two", "three"]},
+        {"type": "callout", "text": "So what (example)"}]}]}
+    rep = {"slides": [{"i": 0, "issues": [
+        {"rule": "overflow", "severity": "fail", "msg": "blocks[1] table panel body overflows by 88px"},
+        {"rule": "overflow", "severity": "fail", "msg": "blocks[2] bullets list overflows by 28px"}]}]}
+    plan = skills.overflow_plan(rep, spec)
+    assert len(plan) == 1 and "116px" in plan[0]
+    assert "drop blocks[2] (bullets x3)" in plan[0] and "table in blocks[1] to 4 columns" in plan[0]
+    assert skills.repair_notes(rep, spec=spec)[0] == plan[0]          # the plan leads the repair lines
+    # a few pixels over is a word trim, and without the spec there is no plan
+    small = {"slides": [{"i": 0, "issues": [{"rule": "overflow", "severity": "fail", "msg": "blocks[2] bullets list overflows by 12px"}]}]}
+    assert skills.overflow_plan(small, spec) == [] and skills.repair_notes(rep)[0].startswith("fail slide 1 (overflow)")
+
+
+def test_unit_findings_fail_the_build_and_go_back_for_repair():
+    rep = {"slides": [{"i": 0, "issues": []}], "fails": 0, "ok": True}
+    u = {"slide": 0, "path": "title", "figure": "371", "column": "骑行次数_万", "scale": "万", "write": "371万", "rule": "unit"}
+    build.add_untraced(rep, [u])
+    assert rep["fails"] == 1 and not rep["ok"]
+    assert rep["slides"][0]["issues"][0]["rule"] == "unit" and "write 371万" in rep["slides"][0]["issues"][0]["msg"]
+    lines = build.repair_lines({"stage": "checked", "report": rep, "untraced": [u], "leaks": []})
+    assert any(x.startswith("fail slide 1 (unit)") and "write 371万" in x for x in lines), lines
+
+
 # ---------------------------------------------------------------- binding
 
 def test_bind_uploads_by_name_and_derived_sets():

@@ -519,7 +519,10 @@ def _do_understand(stage, pid: str):
     fmt = req.get("format") or result["deck"].get("format")
     pack = req.get("pack") or (formats.get(fmt) or {}).get("pack")
     if not p.get("photo"):
-        p["photo"] = {"mode": "pack" if _pack_photo(pack) else "none"}
+        # The pack photo (a parachutist, CC0) reads as a first jump: a probation defence. On every other deck it was
+        # the same picture whatever the topic, so they start with the pack's own drawn cover art, which varies by
+        # seed; the photo panel still offers the pack photo and a search.
+        p["photo"] = {"mode": "pack" if _pack_photo(pack) and fmt == "defense" else "none"}
     p["title"] = p.get("title") or result["deck"].get("title") or ""
     p["usage"] = (p.get("usage") or [])[-20:] + [usage]
     _save_project(pid, p)
