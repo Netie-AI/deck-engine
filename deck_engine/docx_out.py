@@ -15,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
-from .docs import Numberer, _cell_text, cjk_w, issuer_pt, signer_indents
+from .docs import Numberer, _cell_text, cjk_w, header_text, issuer_pt, signer_indents
 from .util import plain
 
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
@@ -305,7 +305,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         h = pack.get("header")
         if not h:
             return
-        txt = h["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(h["text"], meta)
         p = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
         p.style = doc.styles["Header"]
         hs = S.get("header", S["body"])
@@ -386,11 +386,13 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         run_fmt(r, pt=12, latin="Segoe UI", ea="Microsoft YaHei")
         r.add_break(_page_break())
     elif cover == "memo":
-        p = para(None)
-        set_par_ind(p._p.get_or_add_pPr())
-        p.paragraph_format.space_after = Pt(6)
-        r = p.add_run(f"{meta.get('org', '')}  ·  {meta.get('date', '')}".upper())
-        run_fmt(r, S["subtitle"], pt=8.5, bold=True, color=C["accent"])
+        kick = "  ·  ".join(x for x in (meta.get("org"), meta.get("date")) if x)
+        if kick:
+            p = para(None)
+            set_par_ind(p._p.get_or_add_pPr())
+            p.paragraph_format.space_after = Pt(6)
+            r = p.add_run(kick.upper())
+            run_fmt(r, S["subtitle"], pt=8.5, bold=True, color=C["accent"])
         p = para(st_title, meta.get("title", ""))
         if meta.get("subtitle"):
             para(st_sub, meta["subtitle"])

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Doc header and memo kicker: no bare separators (#51)
+
+- A doc with no `meta.org` printed the memo running header as "| Title" and the memo kicker as a
+  lone " · " (a stray accent dot under the header), in the PDF and the DOCX. `docs.header_text`
+  fills the pack's header template and drops an empty field with its separator; the kicker joins
+  only what is there and is left out when org and date are both empty. Same in `docx_out`.
+- The three doc examples give byte-identical HTML.
+- `tests/test_doc_header.py` (no browser, in CI).
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
