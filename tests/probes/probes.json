@@ -1,0 +1,219 @@
+[
+ {
+  "id": "r2-hr-avg-headcount-unweighted",
+  "about": "AVG(avg_headcount) over departments, listed unweighted",
+  "set": "hr",
+  "query": {
+   "sql": "SELECT 1.0 * TOTAL(leavers) / AVG(avg_headcount) AS v FROM departments",
+   "unweighted": [
+    "avg_headcount"
+   ]
+  },
+  "expect": {
+   "rule": "stock",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-hr-staff-summed-across-months",
+  "about": "TOTAL(staff) across months (员工人数)",
+  "set": "hr",
+  "query": {
+   "sql": "SELECT TOTAL(staff) AS v FROM staff"
+  },
+  "expect": {
+   "rule": "stock",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-stores-avg-ticket-ratio",
+  "about": "AVG(1.0 * sales / orders) for 客单价",
+  "set": "stores",
+  "query": {
+   "sql": "SELECT AVG(1.0 * sales / orders) AS v FROM stores"
+  },
+  "expect": {
+   "rule": "rate",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-stores-avg-sales-per-area",
+  "about": "AVG(1.0 * sales / area) for 坪效",
+  "set": "stores",
+  "query": {
+   "sql": "SELECT AVG(1.0 * sales / area) AS v FROM stores"
+  },
+  "expect": {
+   "rule": "rate",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-ops-avg-pick-rate",
+  "about": "AVG(pick_rate_lph) over sites, base hours",
+  "set": "ops",
+  "query": {
+   "sql": "SELECT AVG(pick_rate_lph) AS v FROM sites"
+  },
+  "expect": {
+   "rule": "rate",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-ops-avg-dock-to-stock",
+  "about": "AVG(dock_to_stock_h) over sites",
+  "set": "ops",
+  "query": {
+   "sql": "SELECT AVG(dock_to_stock_h) AS v FROM sites"
+  },
+  "expect": {
+   "rule": "average",
+   "severity": "warn"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-tickets-guessed-statuses",
+  "about": "Guessed statuses New, Assigned",
+  "set": "tickets",
+  "set_fields": {
+   "tables.tickets.columns.status.options": [
+    "New",
+    "Assigned",
+    "Resolved",
+    "Closed"
+   ]
+  },
+  "expect": {
+   "rule": "data-options",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-stores-heatmap-number-rows",
+  "about": "Heatmap y2 a number column",
+  "set": "stores",
+  "add_widget": {
+   "query": {
+    "name": "grid",
+    "sql": "SELECT month, store, sales FROM stores ORDER BY month",
+    "grain": [
+     "month",
+     "store"
+    ]
+   },
+   "widget": {
+    "type": "chart",
+    "chart": "heatmap",
+    "query": "grid",
+    "x": "month",
+    "y2": "sales",
+    "y": [
+     "sales"
+    ]
+   }
+  },
+  "expect": {
+   "rule": "bind",
+   "severity": "fail"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-ops-currency-unnamed",
+  "about": "Currency set though nothing names one",
+  "set": "ops",
+  "set_fields": {
+   "app.currency": "MYR"
+  },
+  "expect": {
+   "rule": "currency",
+   "severity": "warn"
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-tickets-threshold-number-filter",
+  "about": ":min_age AS threshold with a number filter (CRM first try)",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT :min_age AS threshold, COUNT(*) AS v FROM tickets WHERE status IN ('Open', 'In progress') AND (:min_age IS NULL OR julianday('2026-02-10') - julianday(opened) >= :min_age)"
+  },
+  "set_fields": {
+   "filters": [
+    {
+     "param": "min_age",
+     "label": "Older than (days)",
+     "type": "number",
+     "default": 5
+    }
+   ]
+  },
+  "expect": {
+   "quiet": [
+    "sql-null",
+    "sql",
+    "sql-all",
+    "bind"
+   ]
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-stores-self-join-prior-month",
+  "about": "Self-join on store and prior month (zh first try)",
+  "set": "stores",
+  "query": {
+   "sql": "SELECT TOTAL(c.sales) - TOTAL(p.sales) AS v FROM stores c JOIN stores p ON p.store = c.store AND p.month = '2026-01' WHERE c.month = '2026-02'"
+  },
+  "expect": {
+   "quiet": [
+    "fanout",
+    "dropped",
+    "sql"
+   ]
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-tickets-avg-sla-hours",
+  "about": "AVG(sla_hours) over tickets",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT AVG(sla_hours) AS v FROM tickets"
+  },
+  "expect": {
+   "quiet": [
+    "rate",
+    "stock",
+    "average"
+   ]
+  },
+  "round": 2
+ },
+ {
+  "id": "r2-tickets-avg-resolution-hours",
+  "about": "AVG(resolution_hours) over tickets",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT AVG(resolution_hours) AS v FROM tickets"
+  },
+  "expect": {
+   "quiet": [
+    "rate",
+    "stock",
+    "average"
+   ]
+  },
+  "round": 2
+ }
+]
