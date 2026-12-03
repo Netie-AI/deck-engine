@@ -104,8 +104,12 @@ def main(argv: list[str] | None = None) -> int:
             spec = K.spec(a.kind)
         else:
             ap.error("give a SPEC file or --kind")
-        data = a.data or ([str(K.data_dir(a.kind or spec.get("app", {}).get("kind")))] if a.kind or not a.spec else [])
-        sets, files = load_dir(data)
+        data = a.data
+        if not data and (a.kind or not a.spec):   # the template's own data, its dates moved to today (issue #34)
+            with tempfile.TemporaryDirectory() as tmp:
+                sets, files = load_dir([str(K.data_today(K.data_dir(a.kind or spec.get("app", {}).get("kind")), Path(tmp)))])
+        else:
+            sets, files = load_dir(data or [])
         if a.cmd == "check" and not a.out:
             with tempfile.TemporaryDirectory() as tmp:
                 rep = _build(spec, sets, files, Path(tmp) / "app", not a.no_browser, a.brief)
