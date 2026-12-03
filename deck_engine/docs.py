@@ -109,6 +109,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
     num = Numberer(pack.get("numbering", []))
     fig_n = tab_n = 0
     parts, heads, figures = [], [], []
+    captions = []       # numbers the engine gave captions ("表 1", "Figure 2:"): page_text markers
 
     def cap(kind, text):
         nonlocal fig_n, tab_n
@@ -120,6 +121,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             pre = f"表 {tab_n}" if lang == "zh" else f"Table {tab_n}:"
         if text and re.match(r"^(图|表|Figure|Table)\s*\d", text):
             return text
+        captions.append({"label": pre, "text": plain(text or "")})
         return f"{pre}  {text}" if text else pre
 
     # cover / title block
@@ -221,7 +223,8 @@ def build_html(spec, base_dir=None, toc_pages=None):
     css = _doc_css(pack, meta)
     html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
             f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
-    return html, {"pack": pack, "heads": heads, "figures": figures, "col_px": col_px, "chart_style": cst}
+    return html, {"pack": pack, "heads": heads, "captions": captions, "figures": figures, "col_px": col_px,
+                  "chart_style": cst}
 
 
 def _img_src(img, w, h, cst, base_dir):
@@ -346,20 +349,53 @@ def _doc_css(pack, meta):
 
 # ---------------------------------------------------------------- orchestration
 
-def pdf_page_text(pdf: bytes, footer_format: str = "{n}") -> list[dict]:
-    """What each page of the final PDF shows, line by line, for a caller's number guard. The footer
-    page number (the pack's footer format filled with that page's number) is kept apart."""
+def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = None,
+                  toc: dict | None = None, toc_word: str | None = None) -> list[dict]:
+    """What each page of the final PDF shows, line by line, for a caller's number guard.
+
+    Kept apart from `text`: the footer page number (`page_number`, the pack's footer format filled with
+    that page's number) and the engine's own numbering (`markers`): a heading's number when the rest of
+    the line is that heading's text (`heads`: label and text per numbered heading and numbered caption,
+    from build_html; a caption with no text is its label alone), and
+    on the contents page the TOC page numbers (`toc`). Tracked text is read without inserted spaces, so
+    "30 NOVEMBER" is not "3 0 N O V E M B E R"."""
     import pymupdf as fitz
+    labels = [(str(h.get("label") or "").strip(), re.sub(r"\s+", "", str(h.get("text") or "")))
+              for h in heads or [] if str(h.get("label") or "").strip()]
+    labels.sort(key=lambda lt: -len(lt[0]))      # "1.10" before "1.1"
+    toc_numbers = {str(v) for v in (toc or {}).values()}
+    flat = lambda t: re.sub(r"\s+", "", t)
     out = []
     d = fitz.open(stream=pdf, filetype="pdf")
     for pno in range(d.page_count):
-        lines = [ln.strip() for ln in d[pno].get_text().splitlines() if ln.strip()]
+        raw = d[pno].get_text(flags=fitz.TEXTFLAGS_TEXT | fitz.TEXT_INHIBIT_SPACES)
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
         mark = footer_format.replace("{nn}", f"{pno + 1:02d}").replace("{n}", str(pno + 1)).strip()
         number = None
         if mark in lines:
             lines.pop(len(lines) - 1 - lines[::-1].index(mark))
             number = mark
-        out.append({"page": pno + 1, "text": lines, "page_number": number})
+        is_toc = bool(toc_word) and any(flat(ln) == toc_word for ln in lines)
+        text, markers = [], []
+        for k, ln in enumerate(lines):
+            if is_toc and ln in toc_numbers:
+                markers.append(ln)
+                continue
+            nxt = flat(lines[k + 1]) if k + 1 < len(lines) else ""
+            for lab, head in labels:
+                if ln == lab and (not head or (nxt and (nxt.startswith(head[:12]) or head.startswith(nxt[:12])))):
+                    markers.append(lab)          # the number alone on its line, its heading next
+                    ln = ""
+                    break
+                if head and ln.startswith(lab) and len(ln) > len(lab):
+                    rest = ln[len(lab):].lstrip(" .、:)")
+                    if rest and flat(rest)[:12] and (head.startswith(flat(rest)[:12]) or flat(rest).startswith(head[:12])):
+                        markers.append(lab)
+                        ln = rest
+                        break
+            if ln:
+                text.append(ln)
+        out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers})
     return out
 
 
@@ -397,7 +433,9 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
             if pack.get("cover") == "report":
                 fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
     report = review_doc(spec, info, pdf, used_fonts)
-    report["page_text"] = pdf_page_text(pdf, pack["footer"]["format"])
+    report["page_text"] = pdf_page_text(pdf, pack["footer"]["format"], info["heads"] + info["captions"],
+                                        toc_pages if pack.get("toc") else None,
+                                        "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents")
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:

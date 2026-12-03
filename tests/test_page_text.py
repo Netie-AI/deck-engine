@@ -24,12 +24,12 @@ def _pdf(pages):
 def test_pdf_page_text_keeps_the_footer_number_apart():
     pdf = _pdf([["Orders rose 15 to 30", "1"], ["Margin 12.5%", "Page two body", "2"]])
     pages = pdf_page_text(pdf, "{n}")
-    assert pages == [{"page": 1, "text": ["Orders rose 15 to 30"], "page_number": "1"},
-                     {"page": 2, "text": ["Margin 12.5%", "Page two body"], "page_number": "2"}]
+    assert pages == [{"page": 1, "text": ["Orders rose 15 to 30"], "page_number": "1", "markers": []},
+                     {"page": 2, "text": ["Margin 12.5%", "Page two body"], "page_number": "2", "markers": []}]
     padded = pdf_page_text(_pdf([["Body 7", "01"]]), "{nn}")
     assert padded[0]["page_number"] == "01" and padded[0]["text"] == ["Body 7"]
     # a body line that happens to equal another page's number stays text
-    assert pdf_page_text(_pdf([["2", "1"]]), "{n}")[0] == {"page": 1, "text": ["2"], "page_number": "1"}
+    assert pdf_page_text(_pdf([["2", "1"]]), "{n}")[0] == {"page": 1, "text": ["2"], "page_number": "1", "markers": []}
 
 
 BYPASS = {"kind": "deck", "meta": {"title": "Orders (fictional)", "lang": "en"}, "style": {"pack": "consult"},
@@ -130,3 +130,34 @@ def test_section_number_kickers_are_ordinals_and_figures_in_kickers_stay_text():
     assert "1.1" in pages[1]["markers"]                          # hw-report's own "1.1 · Delivery"
     assert any("Delivery" in t for t in pages[1]["text"])
     assert "07" in pages[2]["markers"]
+
+
+def test_pdf_page_text_splits_heading_numbers_and_toc_numbers_but_not_figures():
+    """DE-JUDGE-5: heading numbers and TOC page numbers are the engine's numbering, not claims; a body
+    line that opens with a figure is a claim and stays whole."""
+    heads = [{"k": 0, "label": "2.1", "text": "What has to be true"}, {"k": 1, "label": "3.", "text": "Next steps"}]
+    pdf = _pdf([["Contents", "2.1 What has to be true", "03", "3. Next steps", "04", "1"],
+                ["2.1 What has to be true", "2.1 million orders shipped", "3.", "Next steps", "03", "2"]])
+    p1, p2 = pdf_page_text(pdf, "{n}", heads, {0: "03", 1: "04"}, "Contents")
+    assert p1["markers"] == ["2.1", "03", "3.", "04"] and p1["text"] == ["Contents", "What has to be true", "Next steps"]
+    assert p2["markers"] == ["2.1", "3."]
+    assert p2["text"] == ["What has to be true", "2.1 million orders shipped", "Next steps", "03"]   # not the contents page
+
+
+def test_doc_page_text_markers_on_real_docs_and_tracked_text_read_whole():
+    from deck_engine import docs
+    from deck_engine.compose import compose
+    memo = docs.render(load("doc-memo.json"), formats=("pdf",))["report"]["page_text"]
+    assert "2.1" in memo[0]["markers"]
+    assert any("30 NOVEMBER 2026" in t for t in memo[0]["text"])          # tracked kicker, not "3 0 N O V..."
+    assert not any(t.startswith("2.1 ") for p in memo for t in p["text"])
+    ev = {"kind": "doc", "lang": "zh", "title": "年度报告（示例数据）", "sections": [
+        {"title": "收入", "body": "增长。", "rows": [{"region": "华东", "sales": 120.5}, {"region": "华南", "sales": 80.25}]},
+        {"title": "成本", "body": "下降。", "rows": [{"item": "人工", "cost": 30.5}, {"item": "物料", "cost": 22.25}]}],
+        "asks": ["复盘"]}
+    spec, _ = compose(ev)
+    pages = docs.render(spec, formats=("pdf",))["report"]["page_text"]
+    given = {"120.5", "80.25", "30.5", "22.25", "120.50", "80.25", "30.50"}
+    stray = [f for p in pages for f in _figures(p["text"]) if f not in given]
+    assert stray == [], stray                                          # the composed fallback: rows' figures only
+    assert any(p["markers"] for p in pages)
