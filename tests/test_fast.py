@@ -308,6 +308,95 @@ def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
                           "box": [100, 80, 640, 360]}]
 
 
+def test_style_token_fields_must_be_plain_words():
+    """Style tokens (style, tone, align, panel, tones values) go into HTML attributes: plain words only (#62)."""
+    def table(**kw):
+        col = {"key": "a", "label": "A"}
+        col.update(kw.pop("col", {}))
+        b = {"type": "table", "columns": [col], "rows": [{"a": "1"}]}
+        b.update(kw)
+        return {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [b]}]}
+    assert schema.validate(table(style="zebra")) == []
+    assert schema.validate(table(col={"align": "right", "tones": {"ok": "good"}}, panel="none")) == []
+    bad = 'x" data-k="1'
+    for spec in (table(style=bad), table(tone=bad), table(panel=bad), table(col={"align": bad}),
+                 table(col={"tones": {"ok": bad}}), table(style={"a": bad}), table(tone="a b")):
+        errs = schema.validate(spec)
+        assert errs and ("plain word" in errs[0] or "tone name" in errs[0]), errs
+
+
+def _string_paths(o, path=()):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from _string_paths(v, path + (k,))
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            yield from _string_paths(v, path + (i,))
+    elif isinstance(o, str):
+        yield path
+
+
+def test_no_spec_string_leaves_its_html_attribute():
+    """Fuzz: every string field path of the shipped decks (first occurrence of each) gets a value that
+    would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
+    import copy
+    from conftest import ROOT
+    from deck_engine import html
+    payload = 'zq" data-pwn="1'
+    files = sorted((ROOT / "examples").glob("*.json")) + [ROOT / "deck_engine" / "house.json", ROOT / "deck_engine" / "exemplars.json"]
+    seen, leaks, tried = set(), [], 0
+    for f in files:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("kind", "deck") != "deck" or not d.get("slides") or "data" in d:
+            continue
+        for path in _string_paths(d):
+            if path[0] not in ("slides", "meta"):
+                continue
+            pattern = tuple(k for k in path if not isinstance(k, int))
+            if pattern in seen:
+                continue
+            seen.add(pattern)
+            s = copy.deepcopy(d)
+            o = s
+            for k in path[:-1]:
+                o = o[k]
+            o[path[-1]] = payload
+            if schema.validate(s):
+                continue
+            try:
+                doc, _ = html.build(s, base_dir=str(f.parent))
+            except Exception:
+                continue
+            tried += 1
+            if 'data-pwn="1"' in doc:
+                leaks.append(f"{f.name}: {'.'.join(map(str, pattern))}")
+    assert tried > 100
+    assert leaks == [], leaks
+
+
+def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
+    """A file path read back from the page that the build did not accept is never opened (#62)."""
+    import io
+    from PIL import Image
+    from pptx import Presentation
+    from conftest import ROOT
+    from deck_engine import pptx_out
+    photo = ROOT / "assets" / "photos" / "parachute-sky.jpg"
+    shot = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 0, 0)).save(shot, "PNG")
+    monkeypatch.setattr(pptx_out.BR, "element_png", lambda page, si, pid: shot.getvalue())
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    it = {"kind": "image", "src_kind": "file", "path": str(photo), "x": 0, "y": 0, "w": 100, "h": 60, "nw": 1, "nh": 1}
+    fallbacks = []
+    pptx_out.add_image(slide, it, None, 0, 0, fallbacks, allowed=set())
+    blob = slide.shapes[0].image.blob
+    assert blob == shot.getvalue(), "not accepted: shot from the page, the file is not read"
+    assert fallbacks[0]["kind"] == "image"
+    pptx_out.add_image(slide, it, None, 0, 1, fallbacks, allowed={str(photo.resolve())})
+    assert slide.shapes[1].image.blob == photo.read_bytes()
+
+
 def test_caps_inside_a_slide_and_a_doc_block():
     """A deck table past 60 rows, a doc table past 500, any list past 200, any text past 20,000
     characters are refused before Chrome starts (#86): a large table holds a render slot for minutes."""

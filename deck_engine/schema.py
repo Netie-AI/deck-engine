@@ -57,6 +57,8 @@ def validate(spec: dict) -> list[str]:
     if logo is not None:
         errs += _image(logo, "meta.logo") if isinstance(logo, dict) and logo.get("src") else ["meta.logo: {src (asset file or data: URI), licence (own, client)}"]
     _colors(spec, "", errs)
+    _tokens(spec.get("slides"), "slides", errs)
+    _tokens(spec.get("body"), "body", errs)
     _sizes(spec, errs)
     from . import brand as BRAND
     errs += BRAND.validate((spec.get("style") or {}).get("brand"))
@@ -165,6 +167,31 @@ def _block(b, p):
         if not keys:
             return [f"{p}.columns: table needs columns"]
     return []
+
+
+# Fields that name a style token (a card style, a tone, an alignment). They are written into HTML
+# class and style attributes, and the PPTX builder reads the HTML back, so they are plain words only.
+TOKEN_KEYS = ("style", "tone", "align", "panel")
+TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
+
+
+def _tokens(o, p: str, errs: list) -> None:
+    if isinstance(o, list):
+        for i, v in enumerate(o):
+            _tokens(v, f"{p}[{i}]", errs)
+        return
+    if not isinstance(o, dict):
+        return
+    for k, v in o.items():
+        q = f"{p}.{k}"
+        if k in TOKEN_KEYS and not (v is None or isinstance(v, bool) or (isinstance(v, str) and TOKEN.match(v))):
+            errs.append(f"{q}: must be a plain word (letters, digits, - or _), not {str(v)[:40]!r}")
+        elif k == "tones" and isinstance(v, dict):
+            for name, t in v.items():
+                if not (isinstance(t, str) and TOKEN.match(t)):
+                    errs.append(f"{q}.{name}: must be a tone name (a plain word), not {str(t)[:40]!r}")
+        else:
+            _tokens(v, q, errs)
 
 
 def _sizes(spec: dict, errs: list) -> None:
