@@ -12,7 +12,7 @@ from pptx import Presentation
 from deck_engine import engine
 
 WORDS = ["城市", "共享", "单车", "运营", "分析", "报告", "区域", "效率", "调车", "方案", "滨江", "新区", "调出",
-         "负责人", "完成", "日期", "确认", "2000辆车"]   # digits stay with their characters
+         "负责人", "完成", "日期", "确认", "2000辆车", "新平台", "月故障"]   # digits stay with their characters
 SPEC = {
     "kind": "deck", "meta": {"title": "共享单车运营（示例数据）", "lang": "zh", "source": "示例数据，非真实"},
     "style": {"pack": "hw-report", "seed": 2},
@@ -21,6 +21,8 @@ SPEC = {
         {"layout": "agenda", "title": "本报告分四部分：走势、区域效率、调车方案、附录",
          "items": [{"title": "骑行走势"}, {"title": "区域效率"}, {"title": "调车方案"}, {"title": "附录"}]},
         {"layout": "closing", "title": "请批准从滨江新区调出2000辆车，并确认负责人和完成日期"},
+        # a lone character opening a clause (月 after the comma) and a prefix (新) stay with the word after them
+        {"layout": "section", "title": "园区切到新平台后，月故障工单从214降到81"},
     ]}
 
 
@@ -38,7 +40,7 @@ def _headings(pptx: bytes) -> list[str]:
 def test_chinese_display_headings_break_between_words():
     res = engine.render(json.loads(json.dumps(SPEC)), formats=("html", "pptx"))
     heads = _headings(res["files"]["deck.pptx"])
-    assert len(heads) == 3, heads
+    assert len(heads) == 4, heads
     assert sum(h.count("\v") for h in heads) >= 3, heads          # the big titles do wrap
     for h in heads:
         for w in WORDS:

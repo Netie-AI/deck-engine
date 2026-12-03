@@ -479,7 +479,7 @@ def session(scale=1):
 # line may break; with word-break:keep-all (html.py) Chrome breaks only there, at punctuation, or, for a run too
 # long for the line, anywhere. The dictionary leaves unknown compounds as single characters (滨|江|新|区), so
 # runs of them pair up two by two; particles (的, 了) never start a line; prepositions, conjunctions, prefixes and
-# numerals (从, 和, 本, 四) never end one; digits stay with their characters (降至81单).
+# numerals and adjective prefixes (从, 和, 本, 四, 新) never end one; digits stay with their characters (降至81单).
 DISPLAY_HEADS = ".cv-title, .sc-title, .ag-h, .cl-title, .st-text"
 WORDS_JS = r"""
 (sel) => {
@@ -487,7 +487,7 @@ WORDS_JS = r"""
   const seg = new Intl.Segmenter('zh', {granularity: 'word'});
   const HAN = /^[㐀-鿿豈-﫿]+$/;
   const TRAIL = new Set('的了着过吗呢吧啊地得们'.split(''));
-  const LEAD = new Set('从在对把被将由为向给让按请和与及或并而但也就都很更最是本该各每此其一二三四五六七八九十两几百千'.split(''));
+  const LEAD = new Set('从在对把被将由为向给让按请和与及或并而但也就都很更最是本该各每此其一二三四五六七八九十两几百千新老大小总副全高低主次原现'.split(''));
   const han = w => HAN.test(w);
   const one = w => han(w) && w.length === 1 && !TRAIL.has(w) && !LEAD.has(w);
   function breaks(parts) {
@@ -504,7 +504,7 @@ WORDS_JS = r"""
       if (!han(a) || !han(b) || TRAIL.has(b) || LEAD.has(a)) continue;
       if (LEAD.has(b) || TRAIL.has(a)) { allow[k] = true; continue; }
       if (one(b)) { const off = k - start[k]; allow[k] = len[k] >= 2 && off % 2 === 0 && len[k] - off >= 2; continue; }
-      allow[k] = !(one(a) && len[k - 1] === 1 && start[k - 1] === 0);
+      allow[k] = !(one(a) && len[k - 1] === 1 && (start[k - 1] === 0 || !han(parts[start[k - 1] - 1])));   // a lone character opening a clause stays with the next word
     }
     return allow;
   }
