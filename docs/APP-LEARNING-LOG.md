@@ -249,8 +249,9 @@ after, key numbering, link message, busy port).
 ### Still open
 
 - Region rows rounded one by one add to 3,551 against the KPI's 3,549; a total row or a note would settle it.
-- No tracker template yet; the tracker follows the CRM template. A tracker moban (stamps, done lanes, overdue,
-  numbered keys) is the next template.
+- Tracker template added (`app_studio/kinds/tracker/`, issue #22): stamped done date, `after` date order, numbered
+  keys (TRK-101), overdue and due in 7 days from today, done in the last 30 days, the current week marked so far,
+  owner rows reconciled to the team total. 100 with 0 warnings; its browser walk runs in CI.
 - A plain-text account column turned into a companies table (from the deals dataset, keyed on the account) works
   but is neither documented nor tested.
 - `mid` (a heatmap that turns at 100%) works in the runtime but no checked spec uses it yet.

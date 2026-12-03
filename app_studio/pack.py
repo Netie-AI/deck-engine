@@ -87,7 +87,7 @@ def all_kinds() -> list[dict]:
     return [{"key": k, "label": KINDS[k]["label"], "about": KINDS[k]["about"], "template": (ROOT / k / "spec.json").is_file()} for k in ORDER]
 
 
-NEAREST = {"tracker": "crm", "research": "insights", "handbook": "insights", "quiz": "insights"}
+NEAREST = {"tracker": "crm", "research": "insights", "handbook": "insights", "quiz": "insights"}   # used only while a kind has no template
 
 
 def template_kind(kind: str | None) -> str:

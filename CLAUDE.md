@@ -161,7 +161,7 @@ The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env) writes 
 the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
 read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
 user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,
-tracker, research, handbook, quiz; each has a checked template in `app_studio/kinds/<kind>/`
+tracker, research, handbook, quiz; insights, crm and tracker have a checked template in `app_studio/kinds/<kind>/`
 (the moban: change it only by a reviewed commit, and it must keep scoring 100).
 - Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
 - Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
