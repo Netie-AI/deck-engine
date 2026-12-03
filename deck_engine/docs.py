@@ -2,6 +2,7 @@
 plus a native DOCX with real Word styles. Same spec, same charts and artwork as the decks."""
 from __future__ import annotations
 
+import html as html_mod
 import io
 import json
 import re
@@ -110,6 +111,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
     fig_n = tab_n = 0
     parts, heads, figures = [], [], []
     captions = []       # numbers the engine gave captions ("表 1", "Figure 2:"): page_text markers
+    tick_runs = []      # each chart's axis tick labels in drawing order: page_text ticks
 
     def cap(kind, text):
         nonlocal fig_n, tab_n
@@ -199,6 +201,9 @@ def build_html(spec, base_dir=None, toc_pages=None):
             w = 1000
             h = w * b.get("ratio", 0.46)
             svg = charts.render(b, w, h, cst, chart_id=f"d{bi}")
+            ticks = [html_mod.unescape(t) for t in re.findall(r'data-tick="">([^<]*)</text>', svg)]
+            if len(ticks) >= 2:
+                tick_runs.append(ticks)
             c = cap("fig", b.get("caption", ""))
             figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b})
             parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px:.0f}px">{svg}</figure><div class="caption">{esc(c)}</div>')
@@ -223,7 +228,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
     css = _doc_css(pack, meta)
     html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
             f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
-    return html, {"pack": pack, "heads": heads, "captions": captions, "figures": figures, "col_px": col_px,
+    return html, {"pack": pack, "heads": heads, "captions": captions, "tick_runs": tick_runs, "figures": figures, "col_px": col_px,
                   "chart_style": cst}
 
 
@@ -350,20 +355,23 @@ def _doc_css(pack, meta):
 # ---------------------------------------------------------------- orchestration
 
 def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = None,
-                  toc: dict | None = None, toc_word: str | None = None) -> list[dict]:
+                  toc: dict | None = None, toc_word: str | None = None, tick_runs: list | None = None) -> list[dict]:
     """What each page of the final PDF shows, line by line, for a caller's number guard.
 
     Kept apart from `text`: the footer page number (`page_number`, the pack's footer format filled with
     that page's number) and the engine's own numbering (`markers`): a heading's number when the rest of
     the line is that heading's text (`heads`: label and text per numbered heading and numbered caption,
     from build_html; a caption with no text is its label alone), and
-    on the contents page the TOC page numbers (`toc`). Lines come from pdfread.page_lines, which reads
+    on the contents page the TOC page numbers (`toc`). A chart's axis tick labels (`tick_runs`, in the
+    order the SVG draws them) go to `ticks` where they appear as one contiguous run of whole lines, once per
+    chart; a lone "10" in a table never matches a run. Lines come from pdfread.page_lines, which reads
     letter-spaced text whole ("30 NOVEMBER", not "3 0 N O V E M B E R")."""
     from . import pdfread
     labels = [(str(h.get("label") or "").strip(), re.sub(r"\s+", "", str(h.get("text") or "")))
               for h in heads or [] if str(h.get("label") or "").strip()]
     labels.sort(key=lambda lt: -len(lt[0]))      # "1.10" before "1.1"
     toc_numbers = {str(v) for v in (toc or {}).values()}
+    runs = [list(r) for r in tick_runs or [] if len(r) >= 2]
     flat = lambda t: re.sub(r"\s+", "", t)
     out = []
     with pdfread.open_pdf(pdf) as d:
@@ -375,6 +383,14 @@ def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = N
             lines.pop(len(lines) - 1 - lines[::-1].index(mark))
             number = mark
         is_toc = bool(toc_word) and any(flat(ln) == toc_word for ln in lines)
+        ticks = []
+        for run in list(runs):
+            n = len(run)
+            at = next((k for k in range(len(lines) - n + 1) if lines[k:k + n] == run), None)
+            if at is not None:
+                ticks.extend(run)
+                lines = lines[:at] + lines[at + n:]
+                runs.remove(run)
         text, markers = [], []
         for k, ln in enumerate(lines):
             if is_toc and ln in toc_numbers:
@@ -394,7 +410,7 @@ def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = N
                         break
             if ln:
                 text.append(ln)
-        out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers})
+        out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers, "ticks": ticks})
     return out
 
 
@@ -434,7 +450,8 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
     report = review_doc(spec, info, pdf, used_fonts)
     report["page_text"] = pdf_page_text(pdf, pack["footer"]["format"], info["heads"] + info["captions"],
                                         toc_pages if pack.get("toc") else None,
-                                        "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents")
+                                        "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents",
+                                        info["tick_runs"])
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:

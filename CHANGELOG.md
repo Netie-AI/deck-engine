@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Doc chart ticks apart, and a contract for the composed page (DE-JUDGE-6, #100)
+
+- Doc pages in `page_text` gain `ticks`: a chart's axis tick labels, taken where they print as one
+  contiguous run in drawing order, once per chart. A lone "10" in a table is never taken.
+- `tests/test_compose_contract.py` (CI render job): fictional en and zh evidence, deck and doc,
+  goes through `/compose`; every figure left in `page_text.text` must trace to the evidence by the
+  DMS Create judge's rules (value at the precision shown, a number in the evidence text, a column
+  share within one point, a difference of two cells), with 0 governance fails. A test proves the
+  contract catches an invented figure.
+
 ### Doc page_text: the engine's numbering apart, tracked text whole (DE-JUDGE-5, #81)
 
 - Doc pages in `page_text` gain `markers`: heading numbers from the doc numberer ("2.1", "第一章",

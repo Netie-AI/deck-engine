@@ -19,12 +19,12 @@ def _pdf(pages):
 def test_pdf_page_text_keeps_the_footer_number_apart():
     pdf = _pdf([["Orders rose 15 to 30", "1"], ["Margin 12.5%", "Page two body", "2"]])
     pages = pdf_page_text(pdf, "{n}")
-    assert pages == [{"page": 1, "text": ["Orders rose 15 to 30"], "page_number": "1", "markers": []},
-                     {"page": 2, "text": ["Margin 12.5%", "Page two body"], "page_number": "2", "markers": []}]
+    assert pages == [{"page": 1, "text": ["Orders rose 15 to 30"], "page_number": "1", "markers": [], "ticks": []},
+                     {"page": 2, "text": ["Margin 12.5%", "Page two body"], "page_number": "2", "markers": [], "ticks": []}]
     padded = pdf_page_text(_pdf([["Body 7", "01"]]), "{nn}")
     assert padded[0]["page_number"] == "01" and padded[0]["text"] == ["Body 7"]
     # a body line that happens to equal another page's number stays text
-    assert pdf_page_text(_pdf([["2", "1"]]), "{n}")[0] == {"page": 1, "text": ["2"], "page_number": "1", "markers": []}
+    assert pdf_page_text(_pdf([["2", "1"]]), "{n}")[0] == {"page": 1, "text": ["2"], "page_number": "1", "markers": [], "ticks": []}
 
 
 BYPASS = {"kind": "deck", "meta": {"title": "Orders (fictional)", "lang": "en"}, "style": {"pack": "consult"},
