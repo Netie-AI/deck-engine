@@ -986,9 +986,9 @@
    "title": "交付岗位按项目等级配置，==S级项目配齐4个关键角色与4个维护岗位==",
    "source": "天海科技交付管理部岗位设置方案，2026年11月。示例数据，非真实数据。",
    "exemplar": {
-    "id": "tier-table-structure-boxes",
-    "pattern": "Top: a tier table (level, scenario, size, roles). Middle and bottom: the structure as rows of boxes, ending in a row that sums up each line of work.",
-    "use_when": "A policy or organisation page: rules first as a table, then how the roles fit together.",
+    "id": "tier-table-org-tree",
+    "pattern": "Top: a tier table (level, scenario, size, roles). Below: the roles as an org tree (root, the lines of work, the posts under each), then one takeaway band.",
+    "use_when": "A policy or organisation page: rules first as a table, then who reports to whom.",
     "reference": {
      "bands_pct_of_height": [
       [
@@ -1021,10 +1021,10 @@
      }
     },
     "moves": [
-     "Two numbered principles frame the page: principle 1 owns the table, principle 2 owns the structure.",
+     "Two numbered principles frame the page: principle 1 owns the table, principle 2 owns the tree.",
      "The table has 3 rows and 5 columns; the last two columns are role lists joined with +.",
-     "The bottom row gives each line of work a bold name and a two-line purpose.",
-     "Colour marks role type (accent for the must-have posts), a legend in the corner explains it."
+     "The tree puts the coordinating role on top, one column per line of work, and the posts under each with their size (下辖TE 2至6名).",
+     "Accent marks the must-have posts (the line in question and its red-line roles); every other box stays neutral."
     ]
    },
    "blocks": [
@@ -1061,14 +1061,14 @@
      "rows": [
       {
        "l": "**S / A级**",
-       "s": "进入客户核心生产网，多个交付场景，公司级重点网络",
+       "s": "核心生产网，多场景，公司级网络",
        "r": "3000万至5000万元",
        "k": "PD + PM + TD + NPO",
        "m": "SPM + 维护TD + 维护TL + 维护TE"
       },
       {
        "l": "**B / C级**",
-       "s": "省级交付，方案集成，代表处级网络",
+       "s": "省级交付，方案集成",
        "r": "1000万至3000万元",
        "k": "PM + TD + SA",
        "m": "SPM + 维护TD + 维护TE"
@@ -1084,127 +1084,93 @@
     },
     {
      "type": "diagram",
-     "diagram": "house",
-     "weight": 1.5,
+     "diagram": "tree",
+     "weight": 1.15,
      "title": "2. 沿项目管理与技术管理两条主线设置岗位",
-     "rows": [
-      {
-       "label": "客户界面",
-       "weight": 0.8,
-       "items": [
-        {
-         "title": "AR 客户经理",
-         "text": "客户关系与回款"
-        },
-        {
-         "title": "SR 方案经理",
-         "text": "方案与报价"
-        },
-        {
-         "title": "FR 交付经理",
-         "text": "合同履行与验收"
-        },
-        {
-         "title": "AD 客户总监",
-         "text": "统筹三个角色"
-        }
-       ]
-      },
-      {
-       "label": "关键角色",
-       "weight": 1.0,
-       "items": [
-        {
-         "title": "PD 项目总监",
-         "items": [
-          "下辖PM 1至3名",
-          "对项目盈利负责"
-         ]
-        },
-        {
-         "title": "TD 技术总监",
-         "items": [
-          "下辖TE 2至6名",
-          "对技术方案负责"
-         ]
-        },
-        {
-         "title": "==SPM 服务经理==",
-         "items": [
-          "维护合同续约",
-          "客户满意度"
-         ]
-        },
-        {
-         "title": "==维护TD==",
-         "items": [
-          "下辖维护TE 2至4名",
-          "重大故障闭环"
-         ]
-        },
-        {
-         "title": "NPO 网络优化",
-         "items": [
-          "下辖SA 1至2名",
-          "性能与容量"
-         ]
-        }
-       ]
-      },
-      {
-       "label": "弹性资源",
-       "weight": 0.7,
-       "items": [
-        {
-         "title": "TE 技术工程师",
-         "text": "按项目峰值调配，S级6名"
-        },
-        {
-         "title": "PM 项目经理",
-         "text": "每个子项目1名"
-        },
-        {
-         "title": "合作伙伴",
-         "text": "承担40%现场工时"
-        },
-        {
-         "title": "远程交付中心",
-         "text": "承担60%调测与割接"
-        }
-       ]
-      },
-      {
-       "label": "各线职责",
-       "weight": 1.0,
-       "items": [
-        {
-         "title": "销售",
-         "text": "商机管理与销售流程"
-        },
-        {
-         "title": "项目管理 + 首日交付",
-         "text": "一次性工程服务，直接支撑网络建设"
-        },
-        {
-         "title": "网络保障 + 次日运维",
-         "text": "持续运维与优化，形成稳定流水收入"
-        },
-        {
-         "title": "客户体验",
-         "text": "数字化与服务竞争力"
-        },
-        {
-         "title": "交付支撑与监督",
-         "text": "满意度、续约、风险管控与流程标准化"
-        }
-       ]
-      }
-     ]
+     "root": {
+      "label": "AD 客户总监",
+      "sub": "统筹客户界面、交付与维护，管理5条线",
+      "children": [
+       {
+        "label": "AR 客户经理",
+        "sub": "客户关系与回款，覆盖12家客户",
+        "children": [
+         {
+          "label": "AM 1至n",
+          "sub": "按客户群配置"
+         },
+         {
+          "label": "伙伴经理",
+          "sub": "伙伴1至n"
+         }
+        ]
+       },
+       {
+        "label": "SR 方案经理",
+        "sub": "方案与报价，年投标40次",
+        "children": [
+         {
+          "label": "主PSE",
+          "sub": "方案总负责"
+         },
+         {
+          "label": "专业PSE",
+          "sub": "IT/DC、无线、云核、固网"
+         }
+        ]
+       },
+       {
+        "label": "FR 交付经理",
+        "sub": "合同履行与验收，在建项目18个",
+        "accent": true,
+        "children": [
+         {
+          "label": "PD / TD 项目与技术总监",
+          "sub": "下辖PM 1至3名、TE 2至6名"
+         },
+         {
+          "label": "SPM 服务经理",
+          "sub": "维护合同续约",
+          "accent": true
+         },
+         {
+          "label": "维护TD",
+          "sub": "下辖维护TE 2至4名",
+          "accent": true
+         }
+        ]
+       },
+       {
+        "label": "NPO 网络优化",
+        "sub": "性能与容量，月度巡检2次",
+        "children": [
+         {
+          "label": "SA 1至2名",
+          "sub": "方案架构，覆盖3个区域"
+         }
+        ]
+       },
+       {
+        "label": "交付支撑",
+        "sub": "流程与风险管控，月审1次",
+        "children": [
+         {
+          "label": "PCM/EHS",
+          "sub": "质量与安全，季度审计4次"
+         },
+         {
+          "label": "SCM / CEG",
+          "sub": "供应链与采购"
+         }
+        ]
+       }
+      ]
+     }
     },
     {
      "type": "callout",
      "label": "结论",
-     "text": "S级项目固定配置8个岗位，B级5个，D级3个；固定岗位之外的工时由弹性资源承担，其中远程交付中心占60%"
+     "text": "S级项目固定配置8个岗位，B级6个，D级4个；交付经理一线下辖3类岗位，其中服务经理与维护TD是红线岗位"
     }
    ]
   },

@@ -395,3 +395,9 @@ def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
     assert fallbacks[0]["kind"] == "image"
     pptx_out.add_image(slide, it, None, 0, 1, fallbacks, allowed={str(photo.resolve())})
     assert slide.shapes[1].image.blob == photo.read_bytes()
+
+
+def test_density_counts_an_org_tree_by_its_columns():
+    tree = {"type": "diagram", "diagram": "tree", "root": {"label": "Head", "children": [{"label": "A"}, {"label": "B"}, {"label": "C"}]}}
+    assert story.density({"blocks": [tree]})["zones"] == 3
+    assert story.density({"blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Alone"}}]})["zones"] == 1
