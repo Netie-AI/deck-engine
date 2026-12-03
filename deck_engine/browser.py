@@ -223,7 +223,8 @@ MEASURE_JS = r"""
 # What each slide shows, as a reader sees it after the fit: visible text nodes (SVG chart labels too),
 # grouped by the element that holds them, in page order. A caller's number guard judges this, not the
 # spec keys it guesses are text. The footer slide number (page_number) and the ordinals the engine
-# numbers rows with itself (01, 02 on agenda, closing, cards; data-ordinal) are kept apart (markers).
+# numbers rows with itself (01, 02 on agenda, closing, cards; data-ordinal) are kept apart (markers), and so
+# are chart axis tick labels (ticks; data-tick): the scale the engine chose, not a figure of the data.
 PAGE_TEXT_JS = r"""
 () => {
   const HOLD = '[data-x], text, td, th, li, p, h1, h2, h3, figcaption';
@@ -242,6 +243,7 @@ PAGE_TEXT_JS = r"""
     const groups = new Map();
     let pageNo = null;
     const markers = [];
+    const ticks = [];
     const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const t = n.textContent.replace(/\s+/g, ' ');
@@ -249,12 +251,13 @@ PAGE_TEXT_JS = r"""
       if (!t.trim() || !el || el.closest('style, script') || !shown(el)) continue;
       if (el.closest('.ft-page')) { pageNo = t.trim(); continue; }
       if (el.closest('[data-ordinal]')) { markers.push(t.trim()); continue; }
+      if (el.closest('[data-tick]')) { ticks.push(t.trim()); continue; }
       const key = el.closest(HOLD) || el;
       groups.set(key, (groups.get(key) || '') + t);
     }
     const text = [];
     for (const v of groups.values()) { const s = v.replace(/\s+/g, ' ').trim(); if (s) text.push(s); }
-    return {slide: i + 1, text, page_number: pageNo, markers};
+    return {slide: i + 1, text, page_number: pageNo, markers, ticks};
   });
 }
 """

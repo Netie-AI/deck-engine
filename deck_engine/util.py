@@ -59,6 +59,19 @@ class Rng:
 
 # ---------- numbers ----------
 
+# A kicker that opens with a section number ("01", "2.1 · Delivery") carries an ordinal, not a figure
+# of the data: page_text reports it under "markers" (data-ordinal). Years and longer numbers stay text.
+_ORDINAL_KICKER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)(?=$|\s*[·.:|/-]\s)")
+
+
+def kicker_html(text) -> str:
+    text = str(text or "")
+    m = _ORDINAL_KICKER.match(text)
+    if not m:
+        return esc(text)
+    return f'<span data-ordinal>{esc(m.group(1))}</span>{esc(text[m.end(1):])}'
+
+
 def fmt_num(v, decimals=None, unit="", sign=False) -> str:
     if v is None:
         return ""

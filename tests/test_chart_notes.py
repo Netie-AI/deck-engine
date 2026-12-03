@@ -50,6 +50,9 @@ def svg_of(doc):
 # ---------------------------------------------------------------- no new fields: nothing moves
 
 # sha256 of charts.render(spec, 800, 440, frozen(), "x") before the report options existed.
+# DE-JUDGE-4 (#74): axis tick labels gained the attribute data-tick="" (page_text keeps the scale apart from
+# claims). column_axis_hl, line, area and LEGACY_LINE_SVG were re-pinned after checking that removing exactly
+# data-tick="" from the new output gives the old hash for every chart here; nothing else moved.
 PLAIN = {
     "column": {"chart": "column", "categories": CATS, "values": [12.0, 15.5, 14.2, 19.8], "decimals": 1},
     "column_axis_hl": {"chart": "column", "categories": CATS, "values": [3, 5, 4, 6], "axis": True, "highlight": [3]},
@@ -70,19 +73,19 @@ PLAIN = {
 }
 BEFORE = {
     "column": "b9d963ae329e720aa332084ff6d2ac0ef75d1764343824eacde4d9e80ada285b",
-    "column_axis_hl": "d83897c25315ced34312e3c705d5646e2dcdcfd3f3aa2ca2f4212df4ba654690",
+    "column_axis_hl": "cfaa3590a9f026f87f12a6826134ba26cebd069ffab4053eb3fc47405d875b2a",
     "stacked": "d9d6ea0bf1106eb564513b182e20ab7cb073e59a2ffab4039eccc515a4c39e35",
     "combo": "83c0a1c04ff0bbbde6923ae1aff26803cc929695f08eb17e2a3fc953f0407c95",
     "hbar": "32b7fe7dc58af08ad65c613f85b696751c403c2af7fa4a3953241e5fdb2735d6",
     # the legacy numeric target now also reaches the native JSON (frame and marks); its SVG is unchanged
     # (LEGACY_LINE_SVG below)
-    "line": "d3033f020b23ab537c3b2b6eab6aaae64bcaf911d7c8a3467e80f8b58b712728",
-    "area": "f8c416325491f861f8251e7127db64bfeee8af8cb262c83e835f72b817b12378",
+    "line": "f7fea3bbf4d466fed8c21a9ff9a6aedce91a14d97acdc75ddd2543db9c501075",
+    "area": "d15e15410f6a3cb26ab51211c55011919af34842de39bda739c1fff1f23f1de5",
     "waterfall": "81c3f84d70b25ed107459fb016cebbcc66e20ada862877c5f495bfd7bb45b550",
     "waterfall_below_zero": "6367ed410938dea1332bcfc9e01310a3558309dbc8c12b11d62f17081c3170b4",
 }
 # sha256 of the <svg> part of PLAIN["line"] before the numeric target reached the native chart.
-LEGACY_LINE_SVG = "6a1c3b08887153a1b6bc251651f716a9510ff5304565d4b058c8af672237c8cb"
+LEGACY_LINE_SVG = "d49f560a521c41118c6ca6e4951dcf5b1718abeb3967017c6639c9a5fb6295ea"
 
 
 def test_charts_without_the_new_fields_render_byte_for_byte_as_before():

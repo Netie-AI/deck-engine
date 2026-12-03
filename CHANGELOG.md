@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Axis ticks and section numbers are not claims (DE-JUDGE-4, #74)
+
+- Chart axis tick labels (10, 20, 40; 10.00, 20.00 on the composed fallback's line chart) are the
+  scale the engine chose. They now carry `data-tick` and `page_text` lists them under `ticks`, so a
+  guard reading `text` no longer refuses every chart with an axis.
+- A kicker that opens with a section number ("01" from `/compose`, hw-report's "2.1 · Plan") wraps
+  the number in `data-ordinal`, so it goes to `markers`; the section name stays text. Years and
+  figures in kickers ("2024", "12.5%", "Up 9%") stay text.
+- Re-pinned four byte-for-byte chart hashes in `tests/test_chart_notes.py`: removing exactly
+  `data-tick=""` from the new output gives the old hash for all nine charts; nothing else moved.
+
 ### Reports say what each page shows (DE-JUDGE-3, #60)
 
 - DMS Create judged the figures in a spec and skipped keys it took for structure. `kicker`, slide
