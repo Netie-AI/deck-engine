@@ -445,10 +445,20 @@ def _settle(page, timeout_ms: int):
 def _open(page, sid: str, timeout_ms: int) -> bool:
     """Click a screen's tab, wait until that screen is the one drawn (the runtime marks its tab and draws
     its widgets in one step), then until its widgets have loaded. Without the first wait a slow browser
-    still shows the last screen and `_settle` passes on it."""
+    still shows the last screen and `_settle` passes on it. When the click changes the hash (the first
+    screen is drawn with an empty hash, and its tab is then clicked) the tab is already selected and the
+    redraw comes in a later task: the cards drawn before the click are marked and the wait goes on until
+    they are gone, so `_settle` never passes on a screen that is about to be replaced."""
+    redraw = page.evaluate("""sid => {
+      if (location.hash === '#/s/' + encodeURIComponent(sid)) return false;
+      document.querySelectorAll('#main .w').forEach(function (e) { e.setAttribute('data-walk-old', '1'); });
+      return true;
+    }""", sid)
     page.locator(f"#tab-{sid}").click()
     try:
         page.wait_for_selector(f'#tab-{sid}[aria-selected="true"]', timeout=timeout_ms)
+        if redraw:
+            page.wait_for_function("() => !document.querySelector('[data-walk-old]')", timeout=timeout_ms)
     except Exception:
         return False
     return _settle(page, timeout_ms)
