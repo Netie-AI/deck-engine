@@ -64,6 +64,13 @@ def evidence_pool(slide) -> set[float]:
                 if v[0]:
                     pool.add(round((v[-1] / v[0] - 1) * 100, 4))
                 pool.add(round(sum(v), 4))
+        if b.get("chart") == "payback" and series:
+            from .charts import cumulative, payback_point
+            vals = [x if isinstance(x, (int, float)) else 0 for x in series[0].get("values", [])]
+            pool |= {round(c, 4) for c in cumulative(vals)}
+            pt = payback_point(vals)
+            if pt is not None:          # the pill shows one decimal
+                pool.add(round(pt, 1))
     return pool
 
 

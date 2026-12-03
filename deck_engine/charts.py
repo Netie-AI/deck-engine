@@ -18,7 +18,7 @@ import re
 
 from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
-KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell")
+KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell", "payback")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      # 2026-06, 2026/6, 2026年6月
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
@@ -128,7 +128,7 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
         spec["series"] = [{"name": spec.get("name", ""), "values": spec["values"]}]
     fn = {"column": _bars, "stacked": _bars, "hbar": _hbar, "line": _line, "area": _line,
           "combo": _bars, "waterfall": _waterfall, "donut": _donut, "scatter": _points, "bubble": _points,
-          "dumbbell": _dumbbell}[kind]
+          "dumbbell": _dumbbell, "payback": _payback}[kind]
     svg, native = fn(spec, w, h, st)
     native.update({"chart": kind, "unit": spec.get("unit", ""), "decimals": spec.get("decimals"),
                    "labels": spec.get("labels", True), "categories": _labels(spec)})
@@ -1239,6 +1239,175 @@ def _donut(spec, w, h, st):
         out.append(_text(min(w - 4, lx + leg_w), yy + px * 0.3, f"{v / tot * 100:.0f}%", px, st.c["ink"], "end", 700))
     native = {"series": [{"name": spec["series"][0].get("name", ""), "values": vals, "point_colors": colors}]}
     return "".join(out), native
+
+
+# ---------------------------------------------------------------- payback (cash flow, cumulative, break-even)
+
+def payback_point(values):
+    """Where the running sum of the values first goes from below zero to zero or above, counted in
+    periods from the first category (period 0) and interpolated inside the period that crosses, so it
+    is where the drawn cumulative line meets zero. None when it never does."""
+    cum = cumulative(values)
+    for j in range(1, len(cum)):
+        if cum[j - 1] < 0 <= cum[j]:
+            v = values[j] or 0
+            return (j - 1) + (-cum[j - 1] / v if v else 1.0)
+    return None
+
+
+def _far(a, b) -> bool:
+    """Two colours a reader tells apart at a glance (sum of channel gaps)."""
+    from .util import hex_rgb
+    try:
+        return sum(abs(x - y) for x, y in zip(hex_rgb(a), hex_rgb(b))) > 120
+    except Exception:
+        return a.lower() != b.lower()
+
+
+def cumulative(values):
+    out, run = [], 0.0
+    for v in values:
+        run += v or 0
+        out.append(round(run, 6))
+    return out
+
+
+def payback_text(p, n, spec, lang="en") -> str:
+    unit = spec.get("period", "年" if lang == "zh" else "periods")
+    if p is None:
+        return f"{n - 1}{unit}内未回本" if lang == "zh" else f"No payback in {n - 1} {unit}"
+    if lang == "zh":
+        return f"回本期 {p:.1f}{unit}"
+    return f"Payback {p:.1f} {unit}"
+
+
+def _payback(spec, w, h, st):
+    return _annotated(_payback_core, spec, w, h, st)
+
+
+def _payback_core(spec, w, h, st, extra):
+    """Net cash flow per period as columns (outflows grey, inflows in the series colour), the running
+    total as a line on the same axis, and a dashed marker with a pill where the running total first
+    reaches zero. The plot box is pinned so the native rebuild (columns plus a line chart on the same
+    axes) lines up with the marker shapes."""
+    cats = _labels(spec)
+    flows = [v if _isnum(v) else 0 for v in spec["series"][0]["values"]]
+    n = max(len(cats), 1)
+    cum = cumulative(flows)
+    lang = spec.get("_lang") or ("zh" if any(is_cjk(ch) for c in [spec.get("period", "")] + list(cats) for ch in str(c)) else "en")
+    p = payback_point(flows)
+    px = st.t["small"] - 1
+    vpx = st.t["small"]
+    dec = spec.get("decimals")
+    unit = spec.get("unit", "")
+    pol = _polish(st)
+    fam = NUM if pol else BODY
+    paper = st.c["paper"] if not st.dark else st.c["card"]
+    c_cum = st.c["accent"]
+    c_out = _grey(st)
+    c_in = spec["series"][0].get("color")
+    if not c_in:   # the inflow columns never take the line's colour (hw-report's first series is its accent)
+        near = [st.series(i) for i in range(6)]
+        c_in = next((c for c in near if _far(c, c_cum) and _far(c, c_out)), st.c["ink"])
+    show_legend = spec.get("legend", True)
+    top = 12 + (px + 18 if show_legend else 0) + (st.t["small"] * 1.4 + 18)   # room for the payback pill
+    if extra:
+        top += extra["top"]
+    lo = min(flows + cum + [0])
+    hi = max(flows + cum + [0])
+    if hi <= lo:
+        hi = lo + 1
+    ticks, _ = nice_ticks(lo, hi, 4)
+    a, b = ticks[0], ticks[-1]
+    left = max(text_width(fmt_num(b, dec), px), text_width(fmt_num(a, dec), px)) + 16
+    right = 16 + text_width(fmt_num(cum[-1], dec) + unit, px + 1) + 14 + (extra["right"] if extra else 0)
+    pw = w - left - right
+    band = pw / n
+    lines = [_wrap(c, band - 6, px) for c in cats]
+    rows = max((len(x) for x in lines), default=1)
+    bottom = rows * (px + 4) + 14
+    ph = h - top - bottom
+    gw = band * 0.56
+
+    def X(j):
+        return left + band * (j + 0.5)
+
+    def Y(v):
+        return top + ph * (1 - (v - a) / ((b - a) or 1))
+    out, ob, txt = [], [], []
+    for tv in ticks:
+        dash = 'stroke-dasharray="3 5"' if tv != 0 and not pol else ""
+        col = st.c["muted"] if tv == 0 else st.c["line"]
+        out.append(f'<line x1="{left}" x2="{w - right}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{col}" stroke-width="{1.2 if tv == 0 else 1}" {dash}/>')
+        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+    pcols = []
+    an_bar = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": gw, "pt": False}
+    for j, v in enumerate(flows[:n]):
+        col = c_in if v >= 0 else c_out
+        pcols.append(col)
+        y0, y1 = Y(0), Y(v)
+        yt, hh = min(y0, y1), max(abs(y1 - y0), 1)
+        x0 = X(j) - gw / 2
+        out.append(f'<rect x="{x0:.1f}" y="{yt:.1f}" width="{gw:.1f}" height="{hh:.1f}" fill="{col}" rx="1.5"/>')
+        ob.append((x0, yt, x0 + gw, yt + hh))
+        if spec.get("labels", True) is not False:
+            lab = fmt_num(v, dec)
+            ly = yt - 7 if v >= 0 else yt + hh + vpx + 2 + (9 if abs(cum[j] - v) < 1e-9 else 0)   # clear of the line's point
+            out.append(_text(X(j), ly, lab, vpx - 1, st.c["ink"], weight=600, family=fam))
+            lr = _lab_rect(X(j), ly, lab, vpx - 1, pol)
+            ob.append(lr)
+            txt.append(lr)
+        an_bar["cx"][j], an_bar["top"][j], an_bar["ceil"][j], an_bar["val"][j] = X(j), (yt if v >= 0 else yt + hh), yt, v
+    pts = [(X(j), Y(c)) for j, c in enumerate(cum[:n])]
+    out.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts)}" fill="none" stroke="{c_cum}" stroke-width="3" stroke-linejoin="round"/>')
+    ob += _samples(pts)
+    an_cum = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
+    for j, (x, y) in enumerate(pts):
+        out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{paper}" stroke="{c_cum}" stroke-width="2.5"/>')
+        an_cum["cx"][j], an_cum["top"][j], an_cum["ceil"][j], an_cum["val"][j] = x, y - 5, y - 7, cum[j]
+    # the running total at its end, beside the last point (PowerPoint: a right-side data label)
+    lab = fmt_num(cum[-1], dec) + unit
+    lx, ly = pts[-1][0] + 12, pts[-1][1] + px * 0.4
+    out.append(_text(lx, ly, lab, px + 1, c_cum, "start", 700, family=fam))
+    lr = _lab_rect(lx, ly, lab, px + 1, pol, "start")
+    ob.append(lr)
+    txt.append(lr)
+    ink = _Ink()
+    text = spec.get("payback_label") or payback_text(p, n, spec, lang)
+    ppx = max(14, st.t["small"])
+    pw_, ph_ = _pill_wh([text], ppx, False)
+    if p is not None:
+        xp = left + band * (p + 0.5)
+        ink.line([(xp, top - 4), (xp, Y(a))], c_cum, w=1.6, dash=True)
+        ink.dot(xp, Y(0), 6, c_cum, paper, 2)
+        bx0 = min(max(xp - pw_ / 2, 0), w - pw_)
+    else:
+        bx0 = w - right - pw_
+    box = (bx0, top - 10 - ph_, bx0 + pw_, top - 10)
+    ink.pill(box, [text], fill=c_cum if p is not None else paper, stroke=None if p is not None else c_cum,
+             color=on_color(c_cum) if p is not None else c_cum, px=ppx, mono=False, bold=True)
+    ob.append(box)
+    out += ink.svg
+    for j, ls in enumerate(lines):
+        for q, ln in enumerate(ls):
+            out.append(_text(X(j), h - bottom + 16 + px + q * (px + 4) - 4, ln, px, st.c["muted"]))
+    ob.append((0, h - bottom + 6, w, h))
+    names = spec.get("legend_names") or (["净现金流", "累计"] if lang == "zh" else ["Net cash flow", "Cumulative"])
+    if show_legend:
+        leg = {"chart": "combo", "series": [{"name": names[0]}, {"name": names[1], "type": "line"}]}
+        out.append(_legend(leg, [c_in, c_cum], st, left, 12 + px, w - left, pol))
+    native = {"series": [{"name": names[0], "values": flows, "color": c_in, "point_colors": pcols},
+                         {"name": names[1], "values": cum, "color": c_cum, "type": "line"}],
+              "payback": None if p is None else round(p, 4)}
+    if pol:
+        native["polish"] = True
+    frame = {"plot": [round(left / w, 4), round(top / h, 4), round(pw / w, 4), round(ph / h, 4)], "y": [a, b],
+             "gap": round((band - gw) / gw * 100), "step": ticks[1] - ticks[0] if len(ticks) > 1 else None}
+    ceil = [min(an_bar["ceil"][j], an_cum["ceil"][j]) for j in range(n)]
+    geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": {0: an_bar, 1: an_cum}, "main": 0, "ceil": ceil, "ob": ob,
+           "floor": (12 + px + 10) if show_legend else 4, "plot": (left, top, w - right, Y(0)), "Y": Y,
+           "dec": dec, "unit": unit, "line": False, "frame": frame, "marks": ink.marks, "texts": txt, "pin": True}
+    return "".join(out), native, geo
 
 
 # ---------------------------------------------------------------- dumbbell (before / after per item)

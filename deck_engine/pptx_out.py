@@ -558,6 +558,8 @@ def _chart(slide, it, st):
         ch.value_axis.has_major_gridlines = False
         _style_cat_axis(ch, st)
         return ch
+    if kind == "payback":
+        return _payback(slide, spec, st, (x, y, w, h), cats, fmt, numfmt)
     if kind == "donut":
         cd.add_series(series[0].get("name") or "Share", series[0]["values"])
         gf = slide.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, x, y, w, h, cd)
@@ -776,6 +778,97 @@ def _dumbbell(ch, spec, st, numfmt):
         ch.value_axis.visible = False
 
 
+def _payback(slide, spec, st, box, cats, fmt, numfmt):
+    """Cash flow columns and the running total as a line on the same axes (a lineChart that shares the
+    barChart's axis ids), natively. The payback marker and pill are text and line marks over it."""
+    flows, cum = spec["series"][0], spec["series"][1]
+    cd = CategoryChartData()
+    cd.categories = cats
+    cd.add_series(flows.get("name") or "Net cash flow", flows["values"])
+    cd.add_series(cum.get("name") or "Cumulative", cum["values"])
+    gf = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *box, cd)
+    ch = gf.chart
+    ch.font.size = Pt(7.5)
+    ch.font.name = st.office_font()[0]
+    plot = ch.plots[0]
+    plot.gap_width = 78
+    s0 = plot.series[0]
+    s0.invert_if_negative = False
+    s0.format.fill.solid()
+    s0.format.fill.fore_color.rgb = _rgb(flows.get("color") or st.series(0))
+    for j, col in enumerate(flows.get("point_colors") or []):
+        if col and j < len(cats):
+            pt = s0.points[j]
+            pt.format.fill.solid()
+            pt.format.fill.fore_color.rgb = _rgb(col)
+    if spec.get("labels", True) is not False:
+        dl = s0.data_labels
+        dl.show_value = True
+        dl.number_format_is_linked = False
+        dl.number_format = fmt
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END
+        _font(dl.font, st, 15, st.c["ink"], True)
+        if spec.get("polish"):
+            dl.font.name = st.office_font("num")[0]
+    va = ch.value_axis
+    va.has_major_gridlines = True
+    va.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
+    va.format.line.fill.background()
+    va.tick_labels.number_format_is_linked = False
+    va.tick_labels.number_format = fmt
+    _font(va.tick_labels.font, st, 15, st.c["muted"])
+    va.major_tick_mark = XL_TICK_MARK.NONE
+    _style_cat_axis(ch, st)
+    ch.has_legend = True
+    ch.legend.position = XL_LEGEND_POSITION.TOP
+    ch.legend.include_in_layout = False
+    _font(ch.legend.font, st, 15, st.c["muted"])
+    # move the running total into a line chart on the same two axes
+    cs = ch._chartSpace
+    pa = cs.find(".//" + qn("c:plotArea"))
+    bar = pa.find(qn("c:barChart"))
+    ser = bar.findall(qn("c:ser"))[1]
+    bar.remove(ser)
+    for tag in ("c:invertIfNegative", "c:dLbls", "c:dPt"):
+        for e in ser.findall(qn(tag)):
+            ser.remove(e)
+    col = (cum.get("color") or st.c["accent"]).lstrip("#")
+    for e in ser.findall(qn("c:spPr")):
+        ser.remove(e)
+    sp = etree.fromstring(
+        f'<c:spPr xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<a:ln w="{int(E(3))}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill><a:round/></a:ln></c:spPr>')
+    ser.find(qn("c:tx")).addnext(sp)
+    paper = (st.c["paper"] if not st.dark else st.c["card"]).lstrip("#")
+    mk = etree.fromstring(
+        f'<c:marker xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="{paper}"/></a:solidFill>'
+        f'<a:ln w="{int(E(2.5))}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill></a:ln></c:spPr></c:marker>')
+    sp.addnext(mk)
+    last = len(cum["values"]) - 1
+    num_font = st.office_font("num")[0] if spec.get("polish") else st.office_font()[0]
+    dls = etree.fromstring(
+        f'<c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<c:dLbl><c:idx val="{last}"/><c:numFmt formatCode="{esc_attr(numfmt)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+        f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="850" b="1"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill>'
+        f'<a:latin typeface="{esc_attr(num_font)}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+        f'<c:dLblPos val="r"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
+        f'<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl>'
+        f'<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/>'
+        f'<c:showBubbleSize val="0"/></c:dLbls>')
+    mk.addnext(dls)
+    etree.SubElement(ser, qn("c:smooth")).set("val", "0")
+    lc = etree.Element(qn("c:lineChart"))
+    etree.SubElement(lc, qn("c:grouping")).set("val", "standard")
+    etree.SubElement(lc, qn("c:varyColors")).set("val", "0")
+    lc.append(ser)
+    etree.SubElement(lc, qn("c:marker")).set("val", "1")
+    for ax in bar.findall(qn("c:axId")):
+        etree.SubElement(lc, qn("c:axId")).set("val", ax.get("val"))
+    bar.addnext(lc)
+    return ch
+
+
 def _point_labels(s_, lp, number_format, position, st, spec, color):
     """Series data labels on the categories value_labels keeps; the others are deleted one by one
     (a series-level c:dLbls overrides the plot's, so it carries the full label settings)."""
@@ -826,7 +919,7 @@ def _fit_frame(ch, spec):
         primary.minimum_scale, primary.maximum_scale = lo, hi
         if fr.get("step"):
             primary.major_unit = fr["step"]
-    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall"):
+    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall", "payback"):
         ch.plots[0].gap_width = max(0, min(500, int(fr["gap"])))
     if fr.get("mid"):  # line points sit on the plot edges, as in the SVG
         va = primary._element

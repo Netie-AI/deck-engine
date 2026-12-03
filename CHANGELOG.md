@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Payback chart (#63)
+
+`"chart": "payback"` takes the net cash flow per period (`values`, period 0 first, investment
+negative) and draws it as columns (outflows grey), the running total as a line on the same axis, and
+a dashed marker with a pill where the running total first reaches zero, interpolated inside that
+period ("Payback 2.7 years", 回本期 2.7年). When it never reaches zero the pill says so ("No payback
+in 5 years") and no marker is drawn: the engine never claims a payback the rows do not reach. The
+cumulative line is a declared transform of the cells (law 8). PowerPoint gets columns plus a line
+chart on the same two axes, pinned to the SVG plot box; the marker and pill are native shapes. No
+picture. The evidence rule counts the cumulative values and the payback figure as shown. Schema: one
+series, 2 to 24 periods, numbers only. `/skills` and director.md name it; examples/before-after.json
+gains a payback slide (fictional).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
