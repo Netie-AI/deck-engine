@@ -57,12 +57,17 @@ def validate(spec: dict) -> list[str]:
     if logo is not None:
         errs += _image(logo, "meta.logo") if isinstance(logo, dict) and logo.get("src") else ["meta.logo: {src (asset file or data: URI), licence (own, client)}"]
     _colors(spec, "", errs)
+    _sizes(spec, errs)
     from . import brand as BRAND
     errs += BRAND.validate((spec.get("style") or {}).get("brand"))
     return errs
 
 
 MAX_SLIDES, MAX_BLOCKS = 80, 600
+# Caps inside a slide or doc block. Render time of a deck table grows faster than its rows (200 rows
+# 7 s, 1,000 rows over 5 min on one slide), and a render holds one of DECK_ENGINE_WORKERS slots, so a
+# spec past these is refused before Chrome starts. Shipped specs stay far below (tables 12 rows).
+MAX_DECK_TABLE_ROWS, MAX_DOC_TABLE_ROWS, MAX_LIST, MAX_TEXT = 60, 500, 200, 20_000
 COLOR_KEYS = {"accent", "color", "total_color", "up_color", "down_color"}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -160,3 +165,32 @@ def _block(b, p):
         if not keys:
             return [f"{p}.columns: table needs columns"]
     return []
+
+
+def _sizes(spec: dict, errs: list) -> None:
+    deck = spec.get("kind", "deck") == "deck"
+    rows_cap = MAX_DECK_TABLE_ROWS if deck else MAX_DOC_TABLE_ROWS
+
+    def walk(o, p):
+        if isinstance(o, dict):
+            table = o.get("type") == "table" and isinstance(o.get("rows"), list)
+            if table and len(o["rows"]) > rows_cap:
+                errs.append(f"{p}.rows: {len(o['rows'])} rows, the limit for a {'deck' if deck else 'doc'} table is {rows_cap}"
+                            + (" (show the top rows, or split the table)" if deck else ""))
+            for k, v in o.items():
+                if table and k == "rows":
+                    for i, r in enumerate(v[:rows_cap]):
+                        walk(r, f"{p}.rows[{i}]")
+                else:
+                    walk(v, f"{p}.{k}")
+        elif isinstance(o, list):
+            if len(o) > MAX_LIST:
+                errs.append(f"{p}: {len(o)} items, the limit is {MAX_LIST}")
+            for i, v in enumerate(o[:MAX_LIST]):
+                walk(v, f"{p}[{i}]")
+        elif isinstance(o, str) and len(o) > MAX_TEXT and not o.startswith("data:"):
+            errs.append(f"{p}: {len(o)} characters, the limit is {MAX_TEXT}")
+
+    for key in ("meta", "slides", "body"):
+        if key in spec:
+            walk(spec[key], key)
