@@ -15,6 +15,16 @@ picture. The evidence rule counts the cumulative values and the payback figure a
 series, 2 to 24 periods, numbers only. `/skills` and director.md name it; examples/before-after.json
 gains a payback slide (fictional).
 
+### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
+
+- A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
+  refused both figures, so the model's spec (which copies the baseline title) failed twice and the
+  fallback shipped them anyway. The title now says "first rows; full result in the source" with no
+  digits; the counts stay in the compose notes.
+- KPI tiles copy the evidence figure at its own precision (0.004567 stayed 0.00 before).
+- Chart and table display keeps two significant digits for values under 1, so nothing non-zero
+  shows as 0.
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
@@ -27,6 +37,23 @@ PowerPoint gets a native line chart: both series draw no line, only circle marke
 lines are the stems, on the SVG plot box and value range; the change labels are text over it. No
 picture. The schema refuses one or three series. `/skills` and director.md list it; example
 `examples/before-after.json` (fictional) renders with 0 fails in consult, hw-report and dark-ops.
+
+### No AGPL dependency: PyMuPDF replaced by pypdfium2 (#17)
+
+- `deck_engine/pdfread.py` is the one PDF reader (pypdfium2, Apache-2.0 / BSD-3): page text,
+  page PNGs, fonts, text runs with size, font and colour, image and path counts.
+- Callers moved over: doc engine (TOC page numbers, `pdf_fonts`, page count, page previews),
+  `learn.py` (PDF renders and structure facts, renderer name `pdfium`), studio `refs.py`,
+  `learn.py`, `notes.py`. requirements.txt: `pymupdf` out, `pypdfium2==5.15.2` in.
+- Same output: the three doc examples give identical reports and HTML (TOC numbers included)
+  before and after; page pictures differ by about 1/255 per channel (anti-aliasing), and PDFium
+  draws the TOC dot leaders as dots.
+- `learn` PDF facts: numbers are counted per text line of the page, drawings are PDF path objects
+  (PyMuPDF grouped paths), images are image objects. Counts on other PDFs may move a little.
+- `tests/test_pdfread.py` (no browser, in CI): text, runs, fonts, colours, renders, learn facts,
+  and a guard that PyMuPDF does not come back. Test PDFs are built with PDFium (`conftest.make_pdf`).
+- requirements.txt now lists numpy (BSD-3): `learn.py` imports it, and a clean install could not run
+  `python -m deck_engine learn` (CI found it once the learn PDF test ran there).
 
 ## 0.10.0 (2026-12-03)
 
