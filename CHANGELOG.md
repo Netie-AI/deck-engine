@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Doc headings with a typed number fail (double_number, #103)
+
+Doc packs number their headings, so a heading whose text starts with its own number printed it
+twice: "一、一、总体目标", "1. 1. The answer". The /skills pack told models not to type numbers and
+Doc Studio strips them, but a caller's model that did it anyway shipped with 0 fails. Governance
+now fails such a heading (rule `double_number`), naming the typed number and what prints, and
+`/check` sends the repair line back: delete the typed number, or set `"number": false` on that
+heading. Recognised: 一、 （一） 第三章 1. 1、 2.1 (1) Chapter 4. A level the pack does not number
+(memo levels 3 and 4) may keep its own number. Known false alarm: a heading that starts with a decimal
+figure and a space ("1.5 million users") reads as 1.5 and fails; set `"number": false` there.
+Tests: tests/test_doc_numbers.py (CI test job; three tests lay the doc out in Chrome).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

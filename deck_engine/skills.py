@@ -185,6 +185,7 @@ RULES = [
     {"rule": "cite_missing", "severity": "warn (studio)", "fix": "The slide uses a passage of the user's files it does not cite. Add the passage id named in the line to the slide's \"cite\" list and the file to its source line."},
     {"rule": "cite", "severity": "warn (studio)", "fix": "A cite must be a passage id from the files (E1, E2, ...). Remove ids that are not passages."},
     {"rule": "caption", "severity": "warn (docs)", "fix": "Every chart, table and image in a document needs a caption."},
+    {"rule": "double_number", "severity": "fail (docs)", "fix": "Delete the number typed at the start of the heading text (一、, （一）, 第一章, 1., 2.1); the pack numbers headings itself. To keep a typed number, set \"number\": false on that heading."},
     {"rule": "heading_skip", "severity": "warn (docs)", "fix": "Headings go one level at a time (1 then 2), never 1 then 3."},
     {"rule": "docx_style", "severity": "fail (docs)", "fix": "Word style readback failed. Nothing to change in the spec; report it."},
     {"rule": "font_fallback", "severity": "warn (docs)", "fix": "The pack font is not installed on the render host. Nothing to change in the spec."},
