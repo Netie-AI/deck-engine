@@ -238,3 +238,160 @@ def test_brand_extract_from_a_template():
     for junk in (b"not a zip", b"PK\x03\x04junk"):
         with pytest.raises(ValueError):
             brand.extract(junk)
+
+
+def _figures(value, key=""):
+    """Digit runs in the text a composed spec puts on the page (titles, messages, labels, KPI values)."""
+    import re
+    if key in ("kicker", "decimals", "width", "highlight", "totals", "level", "values", "rows", "result_id"):
+        return []
+    if isinstance(value, str):
+        return [float(t.replace(",", "")) for t in re.findall(r"\d[\d,]*(?:\.\d+)?", value)]
+    if isinstance(value, dict):
+        return [f for k, v in value.items() for f in _figures(v, k)]
+    if isinstance(value, list):
+        return [f for v in value for f in _figures(v, key)]
+    return []
+
+
+def test_compose_puts_no_figure_on_the_page_that_the_rows_do_not_say():
+    """DE-JUDGE-1: the DMS Create judge refuses any figure it cannot trace to the evidence. A cut
+    table once carried "(top 12 of 40 rows)": two figures from nowhere, on the model's starting
+    spec and on the fallback that ships."""
+    from deck_engine.compose import compose
+    rows = [{"store": f"Store {chr(65 + i % 26)}{chr(65 + i // 26)}", "sales": 1000 + i * 37.125} for i in range(40)]
+    given = {r["sales"] for r in rows}
+    for kind, lang in (("deck", "en"), ("deck", "zh"), ("doc", "en"), ("doc", "zh")):
+        ev = {"kind": kind, "lang": lang, "title": "Stores" if lang == "en" else "门店",
+              "sections": [{"title": "All stores" if lang == "en" else "全部门店", "body": "x.", "rows": rows},
+                           {"title": "Next" if lang == "en" else "下一步", "body": "y."}]}
+        spec, notes = compose(ev)
+        stray = [f for f in _figures(spec) if f not in given]
+        assert stray == [], (kind, lang, stray)
+        blocks = [b for sl in spec.get("slides", []) for b in sl.get("blocks", [])] + spec.get("body", [])
+        tables = [b for b in blocks if b.get("type") == "table"]
+        assert tables and len(tables[0]["rows"]) == 12
+        assert any("12" in n and "40" in n for n in notes), notes   # the caller still learns the cut
+
+
+def test_compose_kpis_copy_the_figure_and_nothing_nonzero_reads_as_zero():
+    from deck_engine.compose import _decimals, compose
+    ev = {"kind": "deck", "title": "Unit costs", "sections": [
+        {"title": "Headline", "body": "Costs are small.", "rows": [{"cost": 0.004567, "margin_pct": 12.3456, "orders": 845}]},
+        {"title": "By line", "body": "Line A leads.", "rows": [{"line": "A", "cost": 0.0042}, {"line": "B", "cost": 0.0031},
+                                                             {"line": "C", "cost": 0.0018}]},
+        {"title": "Next", "body": "Review in March."}]}
+    spec, _ = compose(ev)
+    kpis = [i["value"] for s in spec["slides"] for b in s.get("blocks", []) if b["type"] == "kpis" for i in b["items"]]
+    assert kpis == ["0.004567", "12.3456", "845"]
+    table = next(b for s in spec["slides"] for b in s.get("blocks", []) if b["type"] == "table")
+    cost = next(c for c in table["columns"] if c["key"] == "cost")
+    assert all(round(r["cost"], cost["decimals"]) != 0 for r in table["rows"])
+    assert _decimals([812.7, 15.123]) == 2 and _decimals([3.0, 4.0]) == 0 and _decimals([0.5]) == 1
+
+
+def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
+    """Law 4: a picture placed from a file (assets/photos, a logo file) gets a pptx_fallbacks entry."""
+    from pptx import Presentation
+    from conftest import ROOT
+    from deck_engine.pptx_out import add_image
+    photo = ROOT / "assets" / "photos" / "parachute-sky.jpg"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    it = {"kind": "image", "src_kind": "file", "path": str(photo), "x": 100, "y": 80, "w": 640, "h": 360,
+          "nw": 1280, "nh": 853, "gray": True}
+    fallbacks = []
+    add_image(slide, it, None, 2, 0, fallbacks)
+    pictures = [sh for sh in slide.shapes if sh.shape_type == 13]
+    assert len(pictures) == 1
+    assert fallbacks == [{"slide": 3, "kind": "image", "why": "picture file from the spec placed as a picture",
+                          "box": [100, 80, 640, 360]}]
+
+
+def test_style_token_fields_must_be_plain_words():
+    """Style tokens (style, tone, align, panel, tones values) go into HTML attributes: plain words only (#62)."""
+    def table(**kw):
+        col = {"key": "a", "label": "A"}
+        col.update(kw.pop("col", {}))
+        b = {"type": "table", "columns": [col], "rows": [{"a": "1"}]}
+        b.update(kw)
+        return {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [b]}]}
+    assert schema.validate(table(style="zebra")) == []
+    assert schema.validate(table(col={"align": "right", "tones": {"ok": "good"}}, panel="none")) == []
+    bad = 'x" data-k="1'
+    for spec in (table(style=bad), table(tone=bad), table(panel=bad), table(col={"align": bad}),
+                 table(col={"tones": {"ok": bad}}), table(style={"a": bad}), table(tone="a b")):
+        errs = schema.validate(spec)
+        assert errs and ("plain word" in errs[0] or "tone name" in errs[0]), errs
+
+
+def _string_paths(o, path=()):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from _string_paths(v, path + (k,))
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            yield from _string_paths(v, path + (i,))
+    elif isinstance(o, str):
+        yield path
+
+
+def test_no_spec_string_leaves_its_html_attribute():
+    """Fuzz: every string field path of the shipped decks (first occurrence of each) gets a value that
+    would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
+    import copy
+    from conftest import ROOT
+    from deck_engine import html
+    payload = 'zq" data-pwn="1'
+    files = sorted((ROOT / "examples").glob("*.json")) + [ROOT / "deck_engine" / "house.json", ROOT / "deck_engine" / "exemplars.json"]
+    seen, leaks, tried = set(), [], 0
+    for f in files:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("kind", "deck") != "deck" or not d.get("slides") or "data" in d:
+            continue
+        for path in _string_paths(d):
+            if path[0] not in ("slides", "meta"):
+                continue
+            pattern = tuple(k for k in path if not isinstance(k, int))
+            if pattern in seen:
+                continue
+            seen.add(pattern)
+            s = copy.deepcopy(d)
+            o = s
+            for k in path[:-1]:
+                o = o[k]
+            o[path[-1]] = payload
+            if schema.validate(s):
+                continue
+            try:
+                doc, _ = html.build(s, base_dir=str(f.parent))
+            except Exception:
+                continue
+            tried += 1
+            if 'data-pwn="1"' in doc:
+                leaks.append(f"{f.name}: {'.'.join(map(str, pattern))}")
+    assert tried > 100
+    assert leaks == [], leaks
+
+
+def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
+    """A file path read back from the page that the build did not accept is never opened (#62)."""
+    import io
+    from PIL import Image
+    from pptx import Presentation
+    from conftest import ROOT
+    from deck_engine import pptx_out
+    photo = ROOT / "assets" / "photos" / "parachute-sky.jpg"
+    shot = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 0, 0)).save(shot, "PNG")
+    monkeypatch.setattr(pptx_out.BR, "element_png", lambda page, si, pid: shot.getvalue())
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    it = {"kind": "image", "src_kind": "file", "path": str(photo), "x": 0, "y": 0, "w": 100, "h": 60, "nw": 1, "nh": 1}
+    fallbacks = []
+    pptx_out.add_image(slide, it, None, 0, 0, fallbacks, allowed=set())
+    blob = slide.shapes[0].image.blob
+    assert blob == shot.getvalue(), "not accepted: shot from the page, the file is not read"
+    assert fallbacks[0]["kind"] == "image"
+    pptx_out.add_image(slide, it, None, 0, 1, fallbacks, allowed={str(photo.resolve())})
+    assert slide.shapes[1].image.blob == photo.read_bytes()

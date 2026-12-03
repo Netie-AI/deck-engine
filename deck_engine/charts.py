@@ -18,7 +18,7 @@ import re
 
 from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
-KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble")
+KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      # 2026-06, 2026/6, 2026年6月
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
@@ -97,7 +97,11 @@ def _legend(spec, colors, st, x, y, w, pol=False):
         name = s.get("name", "")
         if not name:
             continue
-        if pol:  # report look: a small square key for every series, top left
+        if spec.get("chart") == "dumbbell":   # dots, as the chart draws them
+            rr = px * 0.36
+            items.append(f'<circle cx="{cx + rr:.1f}" cy="{y - px * 0.32:.1f}" r="{rr:.1f}" fill="{col}"/>')
+            tx = cx + 2 * rr + 8
+        elif pol:  # report look: a small square key for every series, top left
             q = px * 0.6
             items.append(f'<rect x="{cx:.1f}" y="{y - px * 0.62:.1f}" width="{q:.1f}" height="{q:.1f}" rx="1" fill="{col}"/>')
             tx = cx + q + 8
@@ -123,7 +127,8 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
     if "values" in spec and not spec["series"]:
         spec["series"] = [{"name": spec.get("name", ""), "values": spec["values"]}]
     fn = {"column": _bars, "stacked": _bars, "hbar": _hbar, "line": _line, "area": _line,
-          "combo": _bars, "waterfall": _waterfall, "donut": _donut, "scatter": _points, "bubble": _points}[kind]
+          "combo": _bars, "waterfall": _waterfall, "donut": _donut, "scatter": _points, "bubble": _points,
+          "dumbbell": _dumbbell}[kind]
     svg, native = fn(spec, w, h, st)
     native.update({"chart": kind, "unit": spec.get("unit", ""), "decimals": spec.get("decimals"),
                    "labels": spec.get("labels", True), "categories": _labels(spec)})
@@ -1234,6 +1239,157 @@ def _donut(spec, w, h, st):
         out.append(_text(min(w - 4, lx + leg_w), yy + px * 0.3, f"{v / tot * 100:.0f}%", px, st.c["ink"], "end", 700))
     native = {"series": [{"name": spec["series"][0].get("name", ""), "values": vals, "point_colors": colors}]}
     return "".join(out), native
+
+
+# ---------------------------------------------------------------- dumbbell (before / after per item)
+
+def _dumbbell(spec, w, h, st):
+    return _annotated(_dumbbell_core, spec, w, h, st)
+
+
+def _change_label(a, b, dec, unit) -> str:
+    """The change from the first value to the second, signed; a percent unit moves in points."""
+    d = b - a
+    s = fmt_num(d, dec, sign=True)
+    if d < 0 and not s.startswith("-"):
+        s = "-" + s
+    return s + ("pt" if unit == "%" else (unit or ""))
+
+
+def _dumbbell_core(spec, w, h, st, extra):
+    """Two values per category (series 0 then series 1) joined by a stem: a grey dot for the first,
+    a coloured dot for the second, both values labelled on their outer side and the change beside
+    the stem. The plot box is pinned so the native rebuild (a marker-only line chart with high-low
+    lines) puts its dots where these are; the change labels go over it as frameless text marks."""
+    cats = _labels(spec)
+    series = spec["series"][:2]
+    n = max(len(cats), 1)
+    px = st.t["small"] - 1
+    dec = spec.get("decimals")
+    unit = spec.get("unit", "")
+    pol = _polish(st)
+    fam = NUM if pol else BODY
+    hl = _hl_set(spec, n)
+    vl = _vl(spec)
+    labels_on = spec.get("labels", True) is not False
+    change_on = spec.get("change", True) is not False
+    paper = st.c["paper"] if not st.dark else st.c["card"]
+    c0 = series[0].get("color") or _grey(st)
+    c1 = series[1].get("color") or st.series(0)
+    if hl and not series[1].get("color"):
+        c1 = st.c["accent"]
+    faded = mix(c1, paper, 0.55)
+    stem = mix(st.c["muted"], paper, 0.55)
+    show_legend = spec.get("legend", True)
+    top = 12 + (px + 18 if show_legend else 0) + (px + 14 if labels_on else 6)
+    if extra:
+        top += extra["top"]
+    pairs = [(a, b) for a, b in zip(series[0]["values"], series[1]["values"])]
+    vals = [v for p in pairs for v in p if v is not None]
+    tgt = _target_of(spec)
+    lo = spec.get("y_min", 0 if spec.get("zero") else min(vals + ([tgt["value"]] if tgt else [])))
+    hi = spec.get("y_max", max(vals + ([tgt["value"]] if tgt else [])))
+    if hi <= lo:
+        hi = lo + 1
+    ticks, _ = nice_ticks(lo, hi, 4)
+    left = max(text_width(fmt_num(ticks[-1], dec), px) + 16, 34) if spec.get("axis", True) else 12
+    right = 16 + (extra["right"] if extra else 0)
+    pw = w - left - right
+    band = pw / n
+    lines = [_wrap(c, band - 8, px) for c in cats]
+    rows = max((len(x) for x in lines), default=1)
+    bottom = rows * (px + 4) + 14
+    ph = h - top - bottom
+    # a label under the lowest dot stays inside the plot, clear of the category names (PowerPoint
+    # puts those right under the plot too): lower the axis until it fits
+    need = 11.0 + 7 + px * 1.05 if labels_on else 13.0
+    floor = min(vals)
+    for _ in range(4):
+        a, b = ticks[0], ticks[-1]
+        if spec.get("y_min") is not None or ph * (floor - a) / ((b - a) or 1) >= need:
+            break
+        ticks, _ = nice_ticks(a - (b - a) * 0.12, hi, 4)
+    a, b = ticks[0], ticks[-1]
+
+    def X(j):
+        return left + band * (j + 0.5)
+
+    def Y(v):
+        return top + ph * (1 - (v - a) / ((b - a) or 1))
+    out, ob, txt = [], [], []
+    if spec.get("axis", True):
+        for tv in ticks:
+            dash = 'stroke-dasharray="3 5"' if tv != a and not pol else ""
+            out.append(f'<line x1="{left}" x2="{w - right}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{st.c["line"]}" stroke-width="1" {dash}/>')
+            out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+    ink = _Ink()
+    anchors = {0: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True},
+               1: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}}
+    r0, r1 = 9.0, 11.0
+    for j, (va, vb) in enumerate(pairs[:n]):
+        cx = X(j)
+        on = not hl or j in hl
+        col1 = c1 if on else faded
+        if va is not None and vb is not None:
+            out.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{Y(va):.1f}" y2="{Y(vb):.1f}" stroke="{stem}" stroke-width="6" stroke-linecap="round"/>')
+            ob.append((cx - 4, min(Y(va), Y(vb)), cx + 4, max(Y(va), Y(vb))))
+        for k, v, col, r in ((0, va, c0, r0), (1, vb, col1, r1)):
+            if v is None:
+                continue
+            out.append(f'<circle cx="{cx:.1f}" cy="{Y(v):.1f}" r="{r}" fill="{col}" stroke="{paper}" stroke-width="2"/>')
+            ob.append((cx - r, Y(v) - r, cx + r, Y(v) + r))
+            anchors[k]["cx"][j], anchors[k]["top"][j], anchors[k]["ceil"][j], anchors[k]["val"][j] = cx, Y(v) - r, Y(v) - r - 3, v
+            if not labels_on or not _shows(vl, j, n, hl):
+                continue
+            other = vb if k == 0 else va
+            up = other is None or v >= other          # the higher dot is labelled above, the lower below
+            if k == 0 and other is not None and v == other:
+                up = False
+            base = Y(v) - r - 7 if up else Y(v) + r + 7 + px * 0.8
+            lab = fmt_num(v, dec) + unit
+            out.append(_text(cx, base, lab, px, st.c["ink"] if (k == 1 and on) else st.c["muted"], weight=700 if k == 1 else 400, family=fam))
+            lr = _lab_rect(cx, base, lab, px, pol)
+            ob.append(lr)
+            txt.append(lr)
+            if up:
+                anchors[k]["ceil"][j] = lr[1]
+        if change_on and va is not None and vb is not None and va != vb:
+            lab = _change_label(va, vb, dec, unit)
+            lpx = max(14, px)
+            tw = _tw(lab, lpx, pol, True)
+            my = (Y(va) + Y(vb)) / 2
+            x0 = cx + r1 + 8
+            if x0 + tw + 4 > left + band * (j + 1) or abs(Y(va) - Y(vb)) < lpx * 1.4:
+                continue          # no room beside the stem: the two value labels already tell it
+            box = (x0, my - lpx * 0.7, x0 + tw + 4, my + lpx * 0.7)
+            ink.pill(box, [lab], fill=None, stroke=None, color=col1 if on else st.c["muted"], px=lpx, mono=pol, bold=True, r=0)
+            ob.append(box)
+            txt.append(box)
+    # the pill helper draws a rect; a frameless label wants none in the SVG either
+    out += [s for s in ink.svg if not s.startswith("<rect")]
+    for j, ls in enumerate(lines):
+        for q, ln in enumerate(ls):
+            out.append(_text(X(j), h - bottom + 16 + px + q * (px + 4), ln, px, st.c["muted"]))
+    ob.append((0, h - bottom + 10, w, h))
+    if show_legend:
+        out.append(_legend(spec, [c0, c1], st, left, 12 + px, w - left, pol))
+    native = {"series": [{"name": s.get("name", ""), "values": s["values"], "color": c} for s, c in zip(series, (c0, c1))],
+              "point_colors": [c1 if (not hl or j in hl) else faded for j in range(n)],
+              "dumbbell": {"r": [r0, r1], "stem": stem, "stem_w": 6, "labels": labels_on, "paper": paper,
+                           "label_points": [labels_on and _shows(vl, j, n, hl) for j in range(n)]}}
+    if hl:
+        native["highlight"] = sorted(hl)
+    if pol:
+        native["polish"] = True
+    if spec.get("axis") is False:
+        native["axis"] = False
+    frame = {"plot": [round(left / w, 4), round(top / h, 4), round(pw / w, 4), round(ph / h, 4)], "y": [a, b],
+             "step": ticks[1] - ticks[0] if len(ticks) > 1 else None}
+    ceil = [min([an["ceil"][j] for an in anchors.values() if an["ceil"][j] is not None] or [Y(a)]) for j in range(n)]
+    geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": anchors, "main": 1, "ceil": ceil, "ob": ob,
+           "floor": (12 + px + 10) if show_legend else 4, "plot": (left, top, w - right, Y(a)), "Y": Y,
+           "dec": dec, "unit": unit, "line": True, "frame": frame, "marks": ink.marks, "texts": txt, "pin": True}
+    return "".join(out), native, geo
 
 
 # ---------------------------------------------------------------- scatter / bubble

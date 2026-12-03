@@ -64,20 +64,18 @@ def add(root: Path, filename: str, blob: bytes) -> dict:
 
 
 def _pdf(src: Path, out: Path) -> tuple[int, list[dict]]:
-    import fitz
-    doc = fitz.open(src)
+    from .. import pdfread
     facts, n = [], 0
-    for i, page in enumerate(doc):
-        if i >= MAX_PAGES:
-            break
-        w = page.rect.width or 1
-        pix = page.get_pixmap(matrix=fitz.Matrix(1280 / w, 1280 / w), alpha=False)
-        pix.save(out / f"{i + 1:02d}.png")
-        text = page.get_text("text") or ""
-        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
-        facts.append({"n": i + 1, "title": first[:120], "words": len(re.findall(r"\w+", text)),
-                      "images": len(page.get_images())})
-        n += 1
+    with pdfread.open_pdf(src) as doc:
+        for i, page in enumerate(doc):
+            if i >= MAX_PAGES:
+                break
+            pdfread.save_png(page, out / f"{i + 1:02d}.png", width=1280)
+            text = pdfread.page_text(page)
+            first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+            facts.append({"n": i + 1, "title": first[:120], "words": len(re.findall(r"\w+", text)),
+                          "images": pdfread.count_objects(page, "image")})
+            n += 1
     return n, facts
 
 
@@ -187,18 +185,8 @@ def render_libreoffice(src: Path, out: Path, limit: int, width: int = 1280) -> i
         pdf = next(t.glob("*.pdf"), None)
         if not pdf:
             return 0
-        import pymupdf
-        doc = pymupdf.open(pdf)
-        out.mkdir(parents=True, exist_ok=True)
-        n = 0
-        for i, page in enumerate(doc):
-            if i >= limit:
-                break
-            z = width / (page.rect.width or 1)
-            page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(out / f"{i + 1:02d}.png")
-            n += 1
-        doc.close()
-    return n
+        from .. import pdfread
+        return pdfread.save_pages(pdf, out, width=width, limit=limit)
 
 
 def _powerpoint(src: Path, out: Path, limit: int) -> int:
