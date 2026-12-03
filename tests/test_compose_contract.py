@@ -126,11 +126,9 @@ def test_the_contract_catches_an_invented_figure():
 
 
 def test_doc_chart_ticks_are_taken_as_one_run_only():
-    import pymupdf as fitz
-    d = fitz.open()
-    p = d.new_page()
-    for k, line in enumerate(["Body", "0", "10", "20", "30", "Jan", "Feb", "Table", "10", "1"]):
-        p.insert_text((72, 72 + 18 * k), line)
-    page = pdf_page_text(d.tobytes(), "{n}", tick_runs=[["0", "10", "20", "30"], ["5"]])[0]
+    from conftest import make_pdf
+    lines = ["Body", "0", "10", "20", "30", "Jan", "Feb", "Table", "10", "1"]
+    pdf = make_pdf([{"text": [(72, 720 - 18 * k, 11, line) for k, line in enumerate(lines)]}])
+    page = pdf_page_text(pdf, "{n}", tick_runs=[["0", "10", "20", "30"], ["5"]])[0]
     assert page["ticks"] == ["0", "10", "20", "30"]
     assert page["text"] == ["Body", "Jan", "Feb", "Table", "10"]   # the table's 10 stays: it is not a run

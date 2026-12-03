@@ -6,7 +6,7 @@
 
 - Doc pages in `page_text` gain `ticks`: a chart's axis tick labels, taken where they print as one
   contiguous run in drawing order, once per chart. A lone "10" in a table is never taken.
-- `tests/test_compose_contract.py` (CI page text step): fictional en and zh evidence, deck and doc,
+- `tests/test_compose_contract.py` (CI render job): fictional en and zh evidence, deck and doc,
   goes through `/compose`; every figure left in `page_text.text` must trace to the evidence by the
   DMS Create judge's rules (value at the precision shown, a number in the evidence text, a column
   share within one point, a difference of two cells), with 0 governance fails. A test proves the
@@ -33,8 +33,8 @@
   "01" into the spec. A kicker the spec writes stays text, digits and all ("07", "45 | Revenue up"),
   so a writer cannot hide a figure from the guard there (the verify of 80c9070 caught the first
   version, which marked any leading number).
-- CI's fast step now also runs `tests/test_chart_notes.py` and `tests/test_pack_hw_report.py` (no
-  browser), which guard the chart markup and kickers this change touches.
+- `tests/test_chart_notes.py` and `tests/test_pack_hw_report.py`, which guard the chart markup and
+  kickers this change touches, run in CI's render job (it runs all of `tests/`).
 - Re-pinned four byte-for-byte chart hashes in `tests/test_chart_notes.py`: removing exactly
   `data-tick=""` from the new output gives the old hash for all nine charts; nothing else moved.
 
@@ -47,7 +47,20 @@
   too), with the footer number in `page_number` and the engine's own row ordinals (01, 02 on
   agenda, closing, cards, strip panels; `data-ordinal` in the HTML) in `markers`; per doc page the
   lines of the final PDF. A caller's number guard can judge the page instead of guessing keys.
-- CI runs `tests/test_page_text.py` in its own step with the runner's installed Chrome.
+- CI's render job (the runner's installed Chrome) runs `tests/test_page_text.py`.
+- Doc pages are read with `pdfread.page_lines` (pypdfium2, no AGPL): lines are built from character
+  baselines and gaps, because PDFium's own line breaks glue short lines ("2" over "1" read "21") and
+  space out letter-spaced text ("3 0 N O V E M B E R").
+
+### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
+
+- A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
+  refused both figures, so the model's spec (which copies the baseline title) failed twice and the
+  fallback shipped them anyway. The title now says "first rows; full result in the source" with no
+  digits; the counts stay in the compose notes.
+- KPI tiles copy the evidence figure at its own precision (0.004567 stayed 0.00 before).
+- Chart and table display keeps two significant digits for values under 1, so nothing non-zero
+  shows as 0.
 
 ### Dumbbell chart: before and after per item (#26)
 
@@ -61,6 +74,23 @@ PowerPoint gets a native line chart: both series draw no line, only circle marke
 lines are the stems, on the SVG plot box and value range; the change labels are text over it. No
 picture. The schema refuses one or three series. `/skills` and director.md list it; example
 `examples/before-after.json` (fictional) renders with 0 fails in consult, hw-report and dark-ops.
+
+### No AGPL dependency: PyMuPDF replaced by pypdfium2 (#17)
+
+- `deck_engine/pdfread.py` is the one PDF reader (pypdfium2, Apache-2.0 / BSD-3): page text,
+  page PNGs, fonts, text runs with size, font and colour, image and path counts.
+- Callers moved over: doc engine (TOC page numbers, `pdf_fonts`, page count, page previews),
+  `learn.py` (PDF renders and structure facts, renderer name `pdfium`), studio `refs.py`,
+  `learn.py`, `notes.py`. requirements.txt: `pymupdf` out, `pypdfium2==5.15.2` in.
+- Same output: the three doc examples give identical reports and HTML (TOC numbers included)
+  before and after; page pictures differ by about 1/255 per channel (anti-aliasing), and PDFium
+  draws the TOC dot leaders as dots.
+- `learn` PDF facts: numbers are counted per text line of the page, drawings are PDF path objects
+  (PyMuPDF grouped paths), images are image objects. Counts on other PDFs may move a little.
+- `tests/test_pdfread.py` (no browser, in CI): text, runs, fonts, colours, renders, learn facts,
+  and a guard that PyMuPDF does not come back. Test PDFs are built with PDFium (`conftest.make_pdf`).
+- requirements.txt now lists numpy (BSD-3): `learn.py` imports it, and a clean install could not run
+  `python -m deck_engine learn` (CI found it once the learn PDF test ran there).
 
 ## 0.10.0 (2026-12-03)
 
