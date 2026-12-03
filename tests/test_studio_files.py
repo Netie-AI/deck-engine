@@ -30,14 +30,10 @@ def docx_bytes() -> bytes:
 
 
 def pdf_bytes(scanned: bool) -> bytes:
-    import pymupdf
-    doc = pymupdf.open()
-    page = doc.new_page()
+    from conftest import make_pdf
     if scanned:
-        page.draw_rect(pymupdf.Rect(40, 40, 400, 300), color=(0, 0, 0), fill=(0.8, 0.1, 0.1))
-    else:
-        page.insert_text((72, 72), "Mentor feedback (example data): clear weekly plans, slow on handover.")
-    return doc.tobytes()
+        return make_pdf([{"rect": (40, 40, 400, 300, (204, 25, 25))}])
+    return make_pdf([{"text": [(72, 720, 11, "Mentor feedback (example data): clear weekly plans, slow on handover.")]}])
 
 
 def png_bytes(color=(30, 90, 160), size=(1200, 800)) -> bytes:

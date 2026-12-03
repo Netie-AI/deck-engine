@@ -48,9 +48,9 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
   measure -> `critic.review` (+ `story.check`) -> PNG, PPTX (`pptx_out` rebuilds every marked
   element natively), PDF.
 - Doc: spec -> `docs.build_html` (A4 paged CSS, margin boxes for headers and page numbers) ->
-  Chrome PDF -> TOC page numbers read back from the PDF (PyMuPDF), second pass -> `docx_out.build`
-  (Word styles, odd/even footers with PAGE fields, TOC field pre-filled, native Word charts from
-  `docx_charts.py`) -> `docx_out.check`.
+  Chrome PDF -> TOC page numbers read back from the PDF (`pdfread.py`, pypdfium2), second pass ->
+  `docx_out.build` (Word styles, odd/even footers with PAGE fields, TOC field pre-filled, native
+  Word charts from `docx_charts.py`) -> `docx_out.check`.
 
 ## Packs
 
