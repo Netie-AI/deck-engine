@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A table cell that cuts its figure fails governance (DE-DM-1)
+
+Table cells clip (fixed layout, overflow hidden), so a long figure in a narrow column showed short
+(123,456,789,012 as 123,456,789) and the slide still scored with 0 fails; a header word such as
+WAREHOUSE printed into the next column. The fit pass now measures each cell's text in the browser and,
+before shrinking anything, moves width to a cut column from columns whose text leaves room (bars,
+pills and sparklines give none); PowerPoint reads the widths back. A cell still cutting text after
+fitting is an `overflow` fail, one line per table with the first cut value. Drawings wider than their
+cell are not counted: they change no figure.
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets

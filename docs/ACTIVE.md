@@ -8,8 +8,8 @@ over HTTP (0.10.0), tool rounds included; not yet run against a live OpenVault. 
 goldens still need Chrome and a look at the slides (`tests/test_render.py`).
 
 Data (0.3.0): specs can name datasets and the engine reads them from DMS over HTTP
-(`sources.py`). Next: a governed DMS query route so aggregation and audit stay in DMS; table cell
-clipping in governance.
+(`sources.py`). Next: a governed DMS query route so aggregation and audit stay in DMS. A table cell that cuts
+its text is a governance fail (DE-DM-1).
 
 ## Decisions taken
 

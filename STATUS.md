@@ -151,8 +151,9 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 - DMS exposes raw warehouse rows to the engine (preview route, 500 per page); grouping and sums
   happen in the engine. A governed DMS query route (verified queries, Connect v2) would let DMS do
   the aggregation and the audit; Connect v2 needs Postgres and a bearer, not wired.
-- A narrow side-column table can clip cell text without a governance fail (seen while building
-  dms-warehouse-ops; the example avoids it). The overflow measure misses clipped table cells.
+- Fixed (DE-DM-1): a narrow side-column table clipped cell text with no governance fail. The fit
+  pass now gives a cut column measured room from columns that have it, and a cell still cutting its
+  text is an `overflow` fail.
 - DMS Create's spec guard does not look at `data`; the engine's `bind_data` gate covers it today.
 
 - Native Word charts (DOCX charts are pictures, listed in docx_notes).

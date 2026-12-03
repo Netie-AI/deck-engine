@@ -23,13 +23,62 @@ WHERE_JS = r"""
     const part = NAMES[cls] || cls;
     return (b ? b.dataset.bk + ' ' : (s && el.closest('.cv, .cl') ? 'cover/closing ' : '')) + part;
   };
+  // px of a table cell's text that falls outside its content box (cells clip: overflow hidden, fixed
+  // layout). Text only: a sparkline or bar drawn wider than its cell changes no figure.
+  const textCut = c => {
+    const cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const l = cr.left + parseFloat(cs.borderLeftWidth), r = cr.right - parseFloat(cs.borderRightWidth);
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    let cut = 0;
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim() || n.parentElement.closest('svg')) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const q of rg.getClientRects()) cut = Math.max(cut, Math.round(q.right - r), Math.round(l - q.left));
+    }
+    return cut;
+  };
 """
 
 FIT_JS = r"""
 () => {
 """ + WHERE_JS + r"""
   const out = [];
-  const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  // A word or figure that cannot wrap is cut by its cell. Before any text shrinks, give that column the
+  // pixels it lacks from columns whose text leaves room (measured, so no estimate can be off). Cells with
+  // a bar, pill or sparkline give nothing. The PPTX reads the widths back, so it matches.
+  const textRoom = c => {
+    if (c.querySelector('svg, .cbar, .pill')) return 0;
+    const cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const inner = cr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    let widest = 0;
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const q of rg.getClientRects()) widest = Math.max(widest, q.width);
+    }
+    return Math.max(0, Math.floor(inner - widest) - 2);
+  };
+  for (const tb of document.querySelectorAll('table.tbl')) {
+    const head = tb.querySelector('tr');
+    if (!head) continue;
+    const ths = Array.from(head.children), n = ths.length;
+    const need = new Array(n).fill(0), room = new Array(n).fill(Infinity);
+    for (const tr of tb.querySelectorAll('tr')) {
+      if (tr.children.length !== n) continue;
+      Array.from(tr.children).forEach((c, j) => { need[j] = Math.max(need[j], textCut(c)); room[j] = Math.min(room[j], textRoom(c)); });
+    }
+    const lack = need.reduce((a, b) => a + (b > 0 ? b + 1 : 0), 0);
+    const spare = need.reduce((a, b, j) => a + (b > 0 || !isFinite(room[j]) ? 0 : room[j]), 0);
+    if (!lack || lack > spare) continue;
+    const k = lack / spare;
+    const widths = ths.map((th, j) => th.getBoundingClientRect().width + (need[j] > 0 ? need[j] + 1 : -(isFinite(room[j]) ? room[j] : 0) * k));
+    ths.forEach((th, j) => { th.style.width = widths[j].toFixed(2) + 'px'; });
+  }
+  // Table cells clip (overflow:hidden, fixed layout), so a long figure never makes its block overflow;
+  // count a clipped cell as overflow so the block shrinks, and never grows, into a cut-off number.
+  const clipsCell = el => Array.from(el.querySelectorAll('table.tbl td, table.tbl th')).some(c => textCut(c) > 0);
+  const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 || clipsCell(el);
   const targets = Array.from(document.querySelectorAll('[data-fit], .p-body'));
   for (const el of targets) {
     let k = 1.0;
@@ -85,6 +134,15 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('.p-body, [data-fit], .blk, .kpi, .ic-body, .tl-body')) {
       const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
       if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} overflows by ${Math.max(dx, dy)}px`});
+    }
+    // a table cell that cuts its text: 123,456,789,012 shows as 123,456,789 and the slide reads a wrong number
+    for (const tb of slide.querySelectorAll('table.tbl')) {
+      const cut = Array.from(tb.querySelectorAll('td, th')).map(c => [textCut(c), c]).filter(([dx]) => dx > 0);
+      if (!cut.length) continue;
+      const bk = tb.closest('[data-bk]');
+      const widest = Math.max(...cut.map(([dx]) => dx));
+      issues.push({rule: 'overflow', severity: 'fail',
+                   msg: `${bk ? bk.dataset.bk : 'table'} cuts ${cut.length} cell${cut.length > 1 ? 's' : ''} (widest by ${widest}px), first "${cut[0][1].textContent.trim().slice(0, 30)}": fewer or wider columns, or shorter units`});
     }
     // a line of text wider than its own box (a figure that never wraps runs into the next one)
     for (const el of slide.querySelectorAll('[data-x="text"]')) {
