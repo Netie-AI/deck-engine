@@ -76,3 +76,21 @@ def test_scatter_and_marks_stay_pictures_and_say_so():
     assert any(f"body[{i}] chart inserted as a picture" in n for n in notes)
     assert len(docx_charts.read_back(data)) == 1
     assert docx_charts.why_not({"chart": "column", "marks": [{"kind": "note"}]}) == "annotations (marks) are drawn as shapes"
+
+
+def test_dumbbell_native_without_change_labels_picture_with_them():
+    base = {"type": "chart", "chart": "dumbbell", "caption": "Fictional before and after",
+            "categories": ["North", "South", "East"], "source": "example data",
+            "series": [{"name": "Before", "values": [40, 52, 61]}, {"name": "After", "values": [55, 50, 70]}]}
+    for change, native in ((False, True), (True, False)):
+        spec = copy.deepcopy(load("doc-memo.json"))
+        spec["body"] = [dict(base, change=change)]
+        html, info = docs.build_html(spec)
+        pngs = {f["i"]: make_logo_png() for f in info["figures"] if f["kind"] == "chart"}
+        data, notes = docx_out.build(spec, info["pack"], info, pngs, None)
+        got = docx_charts.read_back(data)
+        if native:
+            assert len(got) == 1 and got[0]["plots"] == ["lineChart"]
+            assert got[0]["series"] == [[40.0, 52.0, 61.0], [55.0, 50.0, 70.0]]
+        else:
+            assert got == [] and any("chart stays a picture: annotations" in n for n in notes)

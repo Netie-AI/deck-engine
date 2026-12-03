@@ -26,7 +26,7 @@ RT_CHART = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/
 RT_PACKAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package"
 NS_C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-KINDS = ("column", "stacked", "combo", "hbar", "line", "area", "waterfall", "donut")
+KINDS = ("column", "stacked", "combo", "hbar", "line", "area", "waterfall", "donut", "dumbbell")
 
 
 def native_spec(chart_html: str) -> dict | None:

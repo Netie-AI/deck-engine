@@ -37,6 +37,7 @@ fails, then the warns that matter, before you render.
 | change over time              | `line` (many points), `column` (<= 8)  | `highlight` the period you talk about   |
 | ranking / comparing items     | `hbar`, sorted                          | highlight the item in the title         |
 | from A to B, what moved it    | `waterfall` with `totals: [0, last]`   | the classic margin or revenue bridge    |
+| before and after, per item    | `dumbbell` (2 series: before, after)   | each item's change; highlight the one you name |
 | parts of a whole              | `stacked` (over time), `donut` (<= 5)  | never a donut with 6+ slices            |
 | plan vs actual, two scales    | `combo` (bars + line on y2), `target`  |                                         |
 | two measures per item, where each sits | `scatter`; `bubble` when a third measure is size | `quadrants` to name the four zones (portfolio, priority) |

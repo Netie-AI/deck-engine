@@ -2,13 +2,27 @@
 
 ## Unreleased
 
+### Dumbbell chart: before and after per item (#26)
+
+`"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
+a stem from the first value to the second, a grey dot for the first and a coloured dot for the
+second, both values labelled on their outer side and the change beside the stem (a % unit changes
+in pt). `highlight` keeps the named item strong and fades the rest; `target` and `notes` work as on
+the other charts; `change: false` drops the change labels. The axis starts low enough that the
+label under the lowest dot stays clear of the category names.
+PowerPoint gets a native line chart: both series draw no line, only circle markers, and high-low
+lines are the stems, on the SVG plot box and value range; the change labels are text over it. No
+picture. The schema refuses one or three series. `/skills` and director.md list it; example
+`examples/before-after.json` (fictional) renders with 0 fails in consult, hw-report and dark-ops.
+
 ### Native Word charts in the DOCX (#36)
 
 - Doc charts are real Word charts now, not pictures: `deck_engine/docx_charts.py` builds each one
   with the PPTX chart code (`pptx_out._chart`) in a throwaway presentation and moves the chart part
   and its embedded workbook into the Word package, inline at the text width. In Word, Edit Data
   opens the numbers.
-- Native: column, stacked, combo, hbar, line, area, waterfall, donut. Pictures (listed in
+- Native: column, stacked, combo, hbar, line, area, waterfall, donut, dumbbell (with
+  `change: false`; its change labels are marks). Pictures (listed in
   `docx_notes` with the reason): scatter and bubble, and any chart with `marks` (annotations drawn
   as shapes).
 - `docx_out.check` reads the chart parts back (each has data and a workbook, count matches).
