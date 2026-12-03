@@ -349,11 +349,11 @@ def _doc_css(pack, meta):
 def pdf_page_text(pdf: bytes, footer_format: str = "{n}") -> list[dict]:
     """What each page of the final PDF shows, line by line, for a caller's number guard. The footer
     page number (the pack's footer format filled with that page's number) is kept apart."""
-    import pymupdf as fitz
+    from . import pdfread
     out = []
-    d = fitz.open(stream=pdf, filetype="pdf")
-    for pno in range(d.page_count):
-        lines = [ln.strip() for ln in d[pno].get_text().splitlines() if ln.strip()]
+    with pdfread.open_pdf(pdf) as d:
+        pages = [pdfread.page_lines(d[i]) for i in range(len(d))]
+    for pno, lines in enumerate(pages):
         mark = footer_format.replace("{nn}", f"{pno + 1:02d}").replace("{n}", str(pno + 1)).strip()
         number = None
         if mark in lines:

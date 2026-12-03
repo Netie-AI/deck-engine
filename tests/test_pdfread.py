@@ -80,3 +80,19 @@ def test_no_agpl_pdf_library():
             continue
         src = p.read_text(encoding="utf-8")
         assert "import pymupdf" not in src and "import fitz" not in src, p
+
+
+def _spaced(text, x, y, size, step):
+    """One text object per character, `step` points apart (advance plus about 1.5 pt): how Chrome prints letter-spaced text."""
+    return [(x + k * step, y, size, ch) for k, ch in enumerate(text) if ch != " "]
+
+
+def test_page_lines_splits_short_lines_and_reads_tracked_text_whole():
+    pdf = make_pdf([{"text": [(72, 720, 11, "2"), (72, 702, 11, "1"), (72, 680, 11, "Total 1,050 and 91.5%"),
+                              (72, 600, 11, "Left"), (400, 600, 11, "Right")]
+                     + _spaced("30 NOV 2026", 72, 560, 8.5, 6.5)}])
+    with pdfread.open_pdf(pdf) as d:
+        lines = pdfread.page_lines(d[0])
+    assert lines[:3] == ["2", "1", "Total 1,050 and 91.5%"]       # PDFium's own text reads "21"
+    assert lines[3:5] == ["Left", "Right"]                          # a wide gap is a new line
+    assert lines[5] == "30 NOV 2026"                                # not "3 0 N O V 2 0 2 6"

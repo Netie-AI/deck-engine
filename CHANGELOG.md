@@ -12,6 +12,9 @@
   agenda, closing, cards, strip panels; `data-ordinal` in the HTML) in `markers`; per doc page the
   lines of the final PDF. A caller's number guard can judge the page instead of guessing keys.
 - CI's render job (the runner's installed Chrome) runs `tests/test_page_text.py`.
+- Doc pages are read with `pdfread.page_lines` (pypdfium2, no AGPL): lines are built from character
+  baselines and gaps, because PDFium's own line breaks glue short lines ("2" over "1" read "21") and
+  space out letter-spaced text ("3 0 N O V E M B E R").
 
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
