@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Doc figures taller than a page fit one page (#91)
+
+An image or chart taller than the text block less 30 mm (room for its caption and the heading
+kept with it) is drawn smaller, same aspect and centred, at the same scale in the PDF and the DOCX
+(`docs.fig_scale`). The report warns per scaled figure (rule `figure_height`, with the scale) so
+the author can lower `ratio`. Before, Chrome sliced such a figure across two pages and left its
+heading alone on the page before; the memo probe (image ratio 1.9, chart ratio 2.0) went from 6
+pages with two sliced figures to 4. The three doc examples render the same pages with no new
+issues. Tests: tests/test_doc_figures.py (CI test job; the last lays the doc out in Chrome).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
