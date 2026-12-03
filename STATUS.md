@@ -61,8 +61,9 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
   export matches the Chrome render.
 - Probation (Chinese): 12 slides, 4 questions asked, 0 fails, 0 untraced; 94.3 in the studio,
   99.0 after the label and table fixes.
-- Not done: the ops review set through either tool; Gemini on the Chinese sets; a before/after
-  (dumbbell) chart kind and a payback chart from real rows, where Gemini's visuals are ahead.
+- Not done: the ops review set through either tool; Gemini on the Chinese sets; a payback chart
+  from real rows, where Gemini's visuals are ahead. The before/after (dumbbell) chart is in (#26);
+  its PPTX is checked by XML readback only, not yet opened in PowerPoint.
 
 ## Deck Studio 0.6.0 (engine 0.8.0)
 
@@ -170,4 +171,4 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 retail-board (consult, EN), hw-business-review (huawei-red, ZH), portfolio-matrix (consult, EN:
 scatter, bubble, heat table), evidence-sales-zh (compose input), doc-gov-notice (gov-official),
 doc-annual-report (report-blue), doc-memo (memo), dms-warehouse-ops (dark-ops, EN, bound live to
-DMS; needs --dms).
+DMS; needs --dms), before-after (consult, EN: dumbbell charts).

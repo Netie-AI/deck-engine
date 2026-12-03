@@ -238,3 +238,21 @@ def test_brand_extract_from_a_template():
     for junk in (b"not a zip", b"PK\x03\x04junk"):
         with pytest.raises(ValueError):
             brand.extract(junk)
+
+
+def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
+    """Law 4: a picture placed from a file (assets/photos, a logo file) gets a pptx_fallbacks entry."""
+    from pptx import Presentation
+    from conftest import ROOT
+    from deck_engine.pptx_out import add_image
+    photo = ROOT / "assets" / "photos" / "parachute-sky.jpg"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    it = {"kind": "image", "src_kind": "file", "path": str(photo), "x": 100, "y": 80, "w": 640, "h": 360,
+          "nw": 1280, "nh": 853, "gray": True}
+    fallbacks = []
+    add_image(slide, it, None, 2, 0, fallbacks)
+    pictures = [sh for sh in slide.shapes if sh.shape_type == 13]
+    assert len(pictures) == 1
+    assert fallbacks == [{"slide": 3, "kind": "image", "why": "picture file from the spec placed as a picture",
+                          "box": [100, 80, 640, 360]}]
