@@ -16,6 +16,8 @@
   (PyMuPDF grouped paths), images are image objects. Counts on other PDFs may move a little.
 - `tests/test_pdfread.py` (no browser, in CI): text, runs, fonts, colours, renders, learn facts,
   and a guard that PyMuPDF does not come back. Test PDFs are built with PDFium (`conftest.make_pdf`).
+- requirements.txt now lists numpy (BSD-3): `learn.py` imports it, and a clean install could not run
+  `python -m deck_engine learn` (CI found it once the learn PDF test ran there).
 
 ## 0.10.0 (2026-12-03)
 

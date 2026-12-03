@@ -50,7 +50,7 @@ render report says so.
 
 playwright (Apache-2.0), python-pptx (MIT), python-docx (MIT), pypdfium2 (Apache-2.0 or BSD-3;
 the PDFium binary inside is BSD-3 and Apache-2.0), Pillow (MIT-CMU), FastAPI (MIT), uvicorn (BSD-3),
-pydantic (MIT), httpx (BSD-3), openpyxl (MIT), pytest (MIT).
+pydantic (MIT), httpx (BSD-3), openpyxl (MIT), numpy (BSD-3), pytest (MIT).
 
 No AGPL package. PyMuPDF (AGPL-3.0) was replaced by pypdfium2 in 0.10.1; every PDF read
 (TOC page numbers, font checks, previews, learn, studio notes) goes through `deck_engine/pdfread.py`.
