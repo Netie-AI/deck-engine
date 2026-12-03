@@ -98,6 +98,23 @@ def test_guard_rounding_follows_the_precision_shown():
     assert [u["figure"] for u in trace.check(bad, sets)] == ["1.3m", "12.5"]
 
 
+def test_guard_reads_a_unit_scale_from_the_column_name():
+    """310 in burn_k_usd is 310k: the studio scale run shipped a pitch with 8 false fails on that (fictional data)."""
+    sets = {"growth": [{"month": "2026-06", "mrr_k_usd": 182, "burn_k_usd": 310},
+                       {"month": "2026-11", "mrr_k_usd": 309, "burn_k_usd": 276}]}
+    ok = {"slides": [{"title": "Burn fell from 310k to 276k USD while MRR rose to 309,000 USD",
+                      "notes": "Burn fell by 34 thousand a month."}]}
+    assert trace.check(ok, sets) == []
+    # a scale stated in the name never makes up a number: 311k is still untraced
+    assert [u["figure"] for u in trace.check({"slides": [{"title": "Burn was 311k"}]}, sets)] == ["311k"]
+    # Chinese unit words in the name: 骑行次数_万 holds ten-thousands
+    zh = {"r": [{"月份": "2026-09", "骑行次数_万": 356}, {"月份": "2026-10", "骑行次数_万": 371}]}
+    assert trace.check({"slides": [{"title": "十月骑行371万次，比九月多15万次"}]}, zh) == []
+    # a plain column has no scale: 356k is not 356
+    plain_sets = {"r": [{"m": "2026-09", "rides": 356}, {"m": "2026-10", "rides": 371}]}
+    assert [u["figure"] for u in trace.check({"slides": [{"title": "Rides reached 371k"}]}, plain_sets)] == ["371k"]
+
+
 # ---------------------------------------------------------------- binding
 
 def test_bind_uploads_by_name_and_derived_sets():

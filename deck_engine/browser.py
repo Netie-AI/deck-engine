@@ -213,8 +213,21 @@ MEASURE_JS = r"""
       }
     }
     const holeOut = hole.a ? {x: hole.x * m, y: hole.y * m, w: hole.w * m, h: hole.h * m, share: +(hole.a / Math.max(tot, 1)).toFixed(3)} : null;
+    // plot height of each chart whose value axis runs up the page (a card's mini chart and horizontal bars
+    // aside): a chart squeezed under a table reads as a strip, its steps too small to see
+    const plots = [];
+    for (const el of slide.querySelectorAll('.chart[data-chart]')) {
+      if (el.closest('.cd-chart')) continue;
+      let sp = null;
+      try { sp = JSON.parse(el.dataset.chart); } catch (e) { continue; }
+      if (!sp || ['hbar', 'donut'].includes(sp.chart)) continue;
+      const f = (sp.frame && sp.frame.plot) || sp.box;
+      if (!f) continue;
+      plots.push({chart: sp.chart, h: Math.round(el.getBoundingClientRect().height * f[3])});
+    }
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
-      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut}});
+      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
+      chart_plots: plots}});
   }
   return res;
 }

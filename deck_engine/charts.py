@@ -935,6 +935,49 @@ def _hbar_core(spec, w, h, st, extra):
 
 # ---------------------------------------------------------------- line / area
 
+def narrow_band(lo: float, hi: float) -> bool:
+    """Values in a band far above zero: the band is under 30% of the top value (93 to 96, 812 to 958).
+    On a zero axis such a band fills a sliver of the plot and a real change reads as flat."""
+    return lo > 0 and hi > 0 and (hi - lo) < 0.3 * hi
+
+
+def plot_overhead(spec: dict, w: float, st, h: float = 600.0) -> float:
+    """The height a chart spends outside its plot at width w: legend, value-label headroom, category
+    labels, axis titles. Layouts add it to the plot a chart needs, so a scatter with axis titles or a
+    column chart with a legend is not drawn as a strip. 0 for kinds whose plot does not run up the page."""
+    kind = spec.get("chart", "column")
+    s = dict(spec)
+    s.setdefault("series", [])
+    if "values" in s and not s["series"]:
+        s["series"] = [{"name": s.get("name", ""), "values": s["values"]}]
+    try:
+        if kind in ("scatter", "bubble"):
+            return h - point_frame(s, w, h, st)["box"][3]
+        core = {"column": _bars_core, "stacked": _bars_core, "combo": _bars_core, "line": _line_core,
+                "area": _line_core, "waterfall": _waterfall_core, "dumbbell": _dumbbell_core}.get(kind)
+        if core is None or not s["series"]:
+            return 0.0
+        return h - core(s, w, h, st, None)[2]["frame"]["plot"][3] * h
+    except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError):
+        return 0.0
+
+
+def _line_floor(spec, vals) -> float:
+    """Where a line chart's value axis starts (y_min, when given, wins before this). zero: true keeps
+    zero; zero: false starts at the lowest value. Unset, a line whose values sit in a narrow band
+    starts just under the band, so the rise the title states shows; other lines, and every area chart
+    (its fill stands on the axis), start at zero."""
+    base = min(vals + [0]) if vals else 0
+    if spec.get("chart") != "line" or not vals or min(vals) <= 0 or spec.get("zero") is True:
+        return base
+    lo, hi = min(vals), max(vals)
+    if spec.get("zero") is False:
+        return lo
+    if not narrow_band(lo, hi):
+        return base
+    return lo - ((hi - lo) * 0.3 or hi * 0.05)
+
+
 def _line(spec, w, h, st):
     return _annotated(_line_core, spec, w, h, st)
 
@@ -960,7 +1003,7 @@ def _line_core(spec, w, h, st, extra):
     if extra:
         top += extra["top"]
     vals = [v for s in series for v in s["values"] if v is not None]
-    lo = spec.get("y_min", min(vals) if spec.get("chart") == "line" and min(vals) > 0 and spec.get("zero") is False else min(vals + [0]))
+    lo = spec.get("y_min", _line_floor(spec, vals))
     hi = spec.get("y_max", max(vals + ([spec["target"]] if isinstance(spec.get("target"), (int, float)) else []) + ([tgt["value"]] if tgt else [])))
     if tgt and spec.get("y_min") is None:
         lo = min(lo, tgt["value"])
@@ -1074,7 +1117,8 @@ def _line_core(spec, w, h, st, extra):
              "step": ticks[1] - ticks[0] if len(ticks) > 1 else None}
     geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": anchors, "main": 0, "ceil": ceil, "ob": ob,
            "floor": (12 + px + 10) if show_legend else 4, "plot": (left, top, w - right, Y(a)), "Y": Y,
-           "dec": dec, "unit": unit, "line": True, "frame": frame, "marks": pre, "texts": txt}
+           "dec": dec, "unit": unit, "line": True, "frame": frame, "marks": pre, "texts": txt,
+           "pin": a > 0 and spec.get("y_min") is None and spec.get("zero") is None}   # the narrow-band floor: PowerPoint takes the same axis
     return "".join(out), native, geo
 
 
@@ -1409,19 +1453,48 @@ def quadrant_split(spec, xs, ys):
     return qx, qy
 
 
+def _dot_box(d):
+    cx, cy, r = d
+    return (cx - r, cy - r, cx + r, cy + r)
+
+
+def _point_label(cx, cy, r, label, px, placed, dots, bounds):
+    """Where a point's label goes: the first of right, left, above and below whose box stays inside the
+    chart and touches no other dot and no label already placed; failing that, the side that overlaps least.
+    Returns (pos, x, baseline, anchor) with pos r|l|t|b."""
+    cands = (("r", cx + r + 8, cy + px * 0.35, "start"), ("l", cx - r - 8, cy + px * 0.35, "end"),
+             ("t", cx, cy - r - 7, "middle"), ("b", cx, cy + r + px + 3, "middle"))
+    ob = placed + dots
+
+    def cost(c):
+        b = _lab_rect(c[1], c[2], label, px, False, c[3])
+        out = (max(0.0, bounds[0] - b[0]) + max(0.0, b[2] - bounds[2]) + max(0.0, bounds[1] - b[1])
+               + max(0.0, b[3] - bounds[3])) * 50
+        over = sum(max(0.0, min(b[2], o[2]) - max(b[0], o[0]) + 2) * max(0.0, min(b[3], o[3]) - max(b[1], o[1]) + 2)
+                   for o in ob if _overlaps(b, o))
+        return out + over
+    for c in cands:
+        if cost(c) == 0:
+            return c
+    return min(cands, key=cost)
+
+
 def point_frame(spec, w, h, st):
     """Plot box and value ranges shared by the SVG and the native PPTX chart, so both agree."""
     pts = [p for p in spec.get("points", []) if isinstance(p, dict) and _isnum(p.get("x")) and _isnum(p.get("y"))]
     px = st.t["small"] - 1
     xs, ys = [p["x"] for p in pts], [p["y"] for p in pts]
     split = quadrant_split(spec, xs, ys)
-    # A bubble's axes usually do not start at zero; a scatter of shares and rates usually does.
+    # A bubble's axes usually do not start at zero; a scatter of shares and rates usually does, unless the
+    # values sit in a narrow band far above zero (utilisation 72 to 94): then zero would pile every point
+    # into one corner, so that axis starts near the band. zero: true or false decides it outright.
     zero = spec.get("zero", spec.get("chart") != "bubble")
+    auto = "zero" not in spec
 
     def span(vals, extra):
         vals = vals + extra or [0, 1]
         lo, hi = min(vals), max(vals)
-        if zero:
+        if zero and not (auto and narrow_band(lo, hi)):
             return min(lo, 0), max(hi, 0) or 1
         pad = (hi - lo) * 0.1 or abs(hi) * 0.1 or 1
         return lo - pad, hi + pad
@@ -1475,7 +1548,7 @@ def _points(spec, w, h, st):
     sizes = [p.get("size") for p in pts if _isnum(p.get("size")) and p.get("size") > 0]
     smax = max(sizes) if sizes else 1
     rmax = max(14.0, min(pw, ph) * 0.085)
-    native_pts = []
+    native_pts, dots = [], []
     for j, p in enumerate(pts):
         col = p.get("color") or ((st.c["accent"] if j in hl else st.c["neutral"]) if hl else st.series(0))
         r = 9.0
@@ -1484,12 +1557,23 @@ def _points(spec, w, h, st):
             r = max(7.0, rmax * math.sqrt(size / smax))
         cx, cy = X(p["x"]), Y(p["y"])
         out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{col}" fill-opacity="{0.78 if bubble else 1}" stroke="{st.c["paper"]}" stroke-width="1.5"/>')
-        label = str(p.get("label") or "")
-        if label and spec.get("labels", True):
-            flip = cx + r + 8 + text_width(label, px) > left + pw
-            out.append(_text(cx - r - 8 if flip else cx + r + 8, cy + px * 0.35, label, px, st.c["ink"],
-                             "end" if flip else "start", 700 if j in hl else 400))
-        native_pts.append({"label": label, "x": p["x"], "y": p["y"], "size": p.get("size"), "color": col})
+        dots.append((cx, cy, r))
+        native_pts.append({"label": str(p.get("label") or ""), "x": p["x"], "y": p["y"], "size": p.get("size"), "color": col})
+    if spec.get("labels", True):
+        # highlighted points choose their label spot first; every label keeps clear of the dots and of the
+        # labels already placed (right, left, above, below), and the PPTX label takes the same side
+        placed = []
+        bounds = (left - 4, top - px - 4, w - 2, top + ph + 2)
+        for j in sorted(range(len(pts)), key=lambda k: (k not in hl, k)):
+            label = native_pts[j]["label"]
+            if not label:
+                continue
+            cx, cy, r = dots[j]
+            pos, tx, ty, anchor = _point_label(cx, cy, r, label, px, placed,
+                                               [_dot_box(d) for k, d in enumerate(dots) if k != j], bounds)
+            out.append(_text(tx, ty, label, px, st.c["ink"], anchor, 700 if j in hl else 400))
+            placed.append(_lab_rect(tx, ty, label, px, False, anchor))
+            native_pts[j]["pos"] = pos
     native = {"series": [], "points": native_pts, "bubble": bubble,
               "x_label": spec.get("x_label", ""), "y_label": spec.get("y_label", ""),
               "x_decimals": xdec, "y_decimals": ydec, "x_ticks": [xt[0], xt[-1]], "y_ticks": [yt[0], yt[-1]],

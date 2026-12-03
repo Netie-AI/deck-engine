@@ -991,7 +991,9 @@ def _add_points(slide, spec, st, it):
             dl = pt.data_label
             dl.has_text_frame = True
             dl.text_frame.text = str(p["label"])
-            dl.position = XL_LABEL_POSITION.RIGHT
+            # the side the SVG chose so labels clear each other (charts._point_label)
+            dl.position = {"l": XL_LABEL_POSITION.LEFT, "t": XL_LABEL_POSITION.ABOVE,
+                           "b": XL_LABEL_POSITION.BELOW}.get(p.get("pos"), XL_LABEL_POSITION.RIGHT)
             _font(dl.font, st, 15, st.c["ink"])
             for run in dl.text_frame.paragraphs[0].runs:
                 _font(run.font, st, 15, st.c["ink"], j in (spec.get("highlight") or []))

@@ -78,15 +78,15 @@ DECK_FIELDS = {
              "notes [{at (category or index), text, series?}] (a short note with a leader line on the outlier), "
              "target {value, label} (dashed reference line), delta {from, to} (a bracket with the gap, +x (+y%)); "
              "waterfall: totals [indexes of total bars], y_min (number or 'auto': start the axis above zero so small steps "
-             "on large totals show; a cut mark is drawn); line: target {value, label} (the number + target_label form also works); title; note; "
+             "on large totals show; a cut mark is drawn); line: target {value, label} (the number + target_label form also works), zero true|false (unset, a line in a narrow band far above zero, 93 to 96, starts just under the band so the change shows; true keeps zero); title; note; "
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
-             "x_decimals, y_decimals, highlight [point index], quadrants true (split at the mean) or {x, y, names [top-left, "
+             "x_decimals, y_decimals, highlight [point index], zero true|false (unset, an axis whose values sit in a narrow band far above zero starts near the band), quadrants true (split at the mean) or {x, y, names [top-left, "
              "top-right, bottom-left, bottom-right]}; "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
              "change false (no change labels); target {value, label}",
     "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
-             "format pct takes the percent itself (36 shows 36.0%, not 0.36); status columns colour pills by word (ok, on track, watch, "
+             "format pct takes the percent itself (36 shows 36.0%, not 0.36); format delta adds a sign and, unless unit is set, a % (a change in counts or money needs unit '' or its unit: net closed 3 shows +3, not +3%; percentage points take unit 'pt'); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
              "reports read red as the strong colour); "
              "rows [{key: value}]; total {key: value}; highlight_rows [index]; style lines|zebra|glass (translucent blue header, tinted key column, white gaps: the fact-table look); title",
@@ -141,7 +141,7 @@ DECK_FIELDS = {
 
 DOC_FIELDS = {
     "spec": 'kind "doc"; meta {title, subtitle, org, date, lang, source, short_title (running header), issuer, doc_no, to, signer, sign_date}; '
-            'style {pack gov-official|report-blue|memo}; body [...]',
+            'style {pack gov-official|report-blue|memo, chapter_break true|false (unset: report-blue starts each chapter on a new page unless most chapters are short, then they follow on)}; body [...]',
     "heading": "level 1-4, text (numbering is automatic: do not type 1. or 一、)",
     "paragraph": "text (supports **bold** and ==highlight==)",
     "bullets": "items [string]",

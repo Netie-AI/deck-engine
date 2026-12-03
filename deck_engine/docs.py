@@ -103,6 +103,9 @@ def build_html(spec, base_dir=None, toc_pages=None):
     meta = spec.get("meta", {})
     lang = meta.get("lang", "zh")
     S, C = pack["styles"], pack["colors"]
+    brk = (spec.get("style") or {}).get("chapter_break")
+    if isinstance(brk, bool):          # the spec (or render, for short chapters) overrides the pack
+        S["h1"]["page_break_before"] = brk
     top, right, bottom, left = pack["page"]["margin_mm"]
     col_px = (210 - left - right) * MM
     cst = resolve({"pack": pack.get("chart_pack", "consult"), "density": "standard"})
@@ -174,7 +177,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             lab = num.next(lv) if b.get("number", True) else ""
             hid = f"h{hk}" if lv <= 2 else ""
             if lv <= 2:
-                heads.append({"k": hk, "text": plain(b["text"]), "label": lab})
+                heads.append({"k": hk, "text": plain(b["text"]), "label": lab, "lv": lv})
                 hk += 1
             if pack["name"] == "report-blue" and lv == 2:
                 parts.append(f'<h3 class="h2 badge-h" id="{hid}"><span class="badge">{esc(lab)}</span><span class="bt">{rich(b["text"])}</span></h3>')
@@ -356,19 +359,17 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         page.set_viewport_size({"width": 1000, "height": 1400})
         BR.load(page, html)
         pdf = page.pdf(prefer_css_page_size=True, print_background=True)
+        flow = short_chapters(spec, info, pdf)
+        if flow:
+            spec = {**spec, "style": {**(spec.get("style") or {}), "chapter_break": False}}
+            html, info = build_html(spec, base_dir)
+            pack = info["pack"]
+            BR.load(page, html)
+            pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         toc_pages = {}
         if pack.get("toc") and info["heads"]:
-            with pdfread.open_pdf(pdf) as d:
-                flat = [re.sub(r"\s+", "", t) for t in pdfread.texts(d)]
-            toc_word = "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents"
-            start = next((p + 1 for p, t in enumerate(flat) if toc_word in t), 0)
-            for h in info["heads"]:
-                needle = re.sub(r"\s+", "", h["label"] + h["text"])
-                for pno in range(start, len(flat)):
-                    if needle in flat[pno]:
-                        toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
-                        start = pno
-                        break
+            for h, pno in head_pages(spec, info, pdf):
+                toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
             html, info = build_html(spec, base_dir, toc_pages)
             BR.load(page, html)
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
@@ -380,6 +381,8 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
             if pack.get("cover") == "report":
                 fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
     report = review_doc(spec, info, pdf, used_fonts)
+    if flow:
+        report["chapter_break"] = flow
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:
@@ -421,6 +424,76 @@ ROLE_SEL = {"title": ".title", "subtitle": ".subtitle", "h1": ".h1", "h2": ".h2 
             "body": "p.body", "caption": ".caption", "table": ".tbl td", "issuer": ".issuer"}
 
 
+# a page under this share of its text area, that is not the last page of the doc, reads as blank;
+# when most chapters end on such a page the pack's break before each chapter is dropped
+THIN_PAGE = 0.35
+CHAPTER_FILL = 0.5
+
+
+def head_pages(spec, info, pdf) -> list[tuple[dict, int]]:
+    """(heading, page index) for each level 1-2 heading found in the PDF, after the contents page."""
+    from . import pdfread
+    with pdfread.open_pdf(pdf) as d:
+        flat = [re.sub(r"\s+", "", t) for t in pdfread.texts(d)]
+    toc_word = "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents"
+    start = next((p + 1 for p, t in enumerate(flat) if toc_word in t), 0) if info["pack"].get("toc") else 0
+    out = []
+    for h in info["heads"]:
+        needle = re.sub(r"\s+", "", h["label"] + h["text"])
+        for pno in range(start, len(flat)):
+            if needle in flat[pno]:
+                out.append((h, pno))
+                start = pno
+                break
+    return out
+
+
+def _text_area_pt(pack) -> tuple[float, float]:
+    top, _, bottom, _ = pack["page"]["margin_mm"]
+    return top / 25.4 * 72, bottom / 25.4 * 72
+
+
+def page_fills(pack, pdf) -> list[float]:
+    from . import pdfread
+    top, bottom = _text_area_pt(pack)
+    with pdfread.open_pdf(pdf) as d:
+        return [pdfread.page_fill(d[i], top, bottom) for i in range(len(d))]
+
+
+def short_chapters(spec, info, pdf) -> str | None:
+    """The pack starts each chapter on a new page (an annual report does). When the chapters are short,
+    that leaves most pages a third full, so the doc flows instead. Measured: the page before each
+    chapter start. A spec that sets style.chapter_break keeps its choice."""
+    pack = info["pack"]
+    if not pack["styles"]["h1"].get("page_break_before") or "chapter_break" in (spec.get("style") or {}):
+        return None
+    starts = sorted({p for h, p in head_pages(spec, info, pdf) if h.get("lv", 1) == 1})
+    ends = [p - 1 for p in starts[1:]]
+    if len(ends) < 2:
+        return None
+    fills = page_fills(pack, pdf)
+    short = [p for p in ends if fills[p] < CHAPTER_FILL]
+    if len(short) * 2 <= len(ends):
+        return None
+    return (f"off: {len(short)} of {len(ends)} chapters ended on a page under {CHAPTER_FILL:.0%} full "
+            f"({', '.join(f'{fills[p]:.0%}' for p in ends)}); chapters now follow on")
+
+
+def thin_pages(spec, info, pdf, fills) -> list[int]:
+    """Pages that read as blank: under THIN_PAGE full, not the cover, the contents or the last page,
+    and not the end of a chapter the pack breaks after."""
+    pack = info["pack"]
+    skip = {len(fills) - 1}
+    if pack.get("cover") == "report":
+        skip.add(0)
+    found = head_pages(spec, info, pdf) if info["heads"] else []
+    if pack.get("toc") and found:
+        skip.add(min(p for _, p in found) - 1)
+    if pack["styles"]["h1"].get("page_break_before"):
+        skip |= {p - 1 for h, p in found if h.get("lv", 1) == 1}
+    return [i for i, f in enumerate(fills) if i not in skip and f < THIN_PAGE]
+
+
 def review_doc(spec, info, pdf, used_fonts=None) -> dict:
     from . import pdfread
     issues = []
@@ -445,6 +518,11 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
         issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
     with pdfread.open_pdf(pdf) as d:
         fonts, n_pages = pdfread.fonts(d), len(d)
+    fills = page_fills(info["pack"], pdf)
+    for pno in thin_pages(spec, info, pdf, fills):
+        issues.append({"rule": "thin_page", "severity": "warn",
+                       "msg": f"page {pno + 1} is {fills[pno]:.0%} full and the next page goes on with the text; "
+                              f"a table or figure that did not fit moved down: shorten it, split it, or move text up"})
     styles = info["pack"]["styles"]
     seen = set()
     for role, used in (used_fonts or {}).items():
@@ -461,4 +539,4 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
     fails = sum(1 for x in issues if x["severity"] == "fail")
     warns = sum(1 for x in issues if x["severity"] == "warn")
     return {"ok": fails == 0, "score": max(0, 100 - 25 * fails - 6 * warns), "fails": fails, "warns": warns,
-            "pages": n_pages, "pdf_fonts": fonts, "fonts_used": used_fonts or {}, "issues": issues, "style": {"pack": info["pack"]["name"]}}
+            "pages": n_pages, "page_fill": fills, "pdf_fonts": fonts, "fonts_used": used_fonts or {}, "issues": issues, "style": {"pack": info["pack"]["name"]}}

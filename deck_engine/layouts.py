@@ -123,6 +123,8 @@ def hsplit(box, fracs, gap):
 
 EXHIBITS = ("chart", "diagram")
 PLOT_MIN = 184       # px of plot a chart needs to read: 280 with a panel title, padding and border
+PLOT_READ = 115      # px of plot inside the chart's own legend, labels and axis titles (a plain column chart
+                     # spends 65-69px on them, so PLOT_MIN holds about this much plot)
 SHAPES_MIN = 250     # px a cycle, pyramid, funnel, matrix or house needs inside its panel
 DONOR_MIN = 220      # other blocks that give height to notes keep at least this much
 GIVER_MIN = 120      # notes, tables and cards give way to an exhibit down to this (their text fits by shrinking)
@@ -130,7 +132,8 @@ GIVER_MIN = 120      # notes, tables and cards give way to an exhibit down to th
 
 def floor_height(b, w, st) -> float:
     """The least height an exhibit can be drawn at and still read, panel chrome included: a chart
-    keeps PLOT_MIN of plot (280px with a title), a process or layers diagram the height its steps
+    keeps PLOT_MIN (280px with a title), more when its legend, value labels or axis titles leave under
+    PLOT_READ of plot inside it, a process or layers diagram the height its steps
     and items need, other frameworks SHAPES_MIN. A chart's takeaway line comes on top of its plot (a
     takeaway taken out of the plot left 130px and flat bars); a diagram's comes out of its shapes.
     0 for notes, tables and cards: they fit by shrinking."""
@@ -141,7 +144,10 @@ def floor_height(b, w, st) -> float:
     if t == "diagram" and b.get("diagram") in ("process", "layers"):
         content = B.min_height(b, w, st) - (B.PANEL_HEAD if b.get("title") else 0)
     else:
-        content = PLOT_MIN if t == "chart" else SHAPES_MIN
+        content = SHAPES_MIN
+        if t == "chart":   # a legend, value labels or axis titles come out of the plot: count them
+            from . import charts
+            content = max(PLOT_MIN, PLOT_READ + charts.plot_overhead(b, B.panel_inner(b, w, 1000, st)[0], st))
     return content + chrome
 
 
@@ -367,6 +373,10 @@ def L_spotlight(s, box, st):
     bl, box, out = _peel_callout(s["blocks"], box, st)
     imgs = [b for b in bl if b["type"] == "image"]
     cards = [b for b in bl if b["type"] == "image_cards"]
+    if not imgs and not cards and isinstance(s.get("image"), dict) and (s["image"].get("src") or s["image"].get("art")):
+        imgs = [{**s["image"], "type": "image"}]   # a slide-level picture (the cover form) is the spotlight's picture
+    if not imgs and not cards:
+        return out + vstack(bl, box, st)           # nothing to spotlight: no empty picture column
     texts = [b for b in bl if b["type"] in ("text", "bullets", "events")]
     rest = [b for b in bl if b not in imgs + cards + texts]
     ratio = _pick(st, "sp_ratio", [0.42, 0.40, 0.45], s)
@@ -374,7 +384,9 @@ def L_spotlight(s, box, st):
     a, b = hsplit(box, [ratio, 1 - ratio] if left_img else [1 - ratio, ratio], st.gap * 1.3)
     lb, rb = (a, b) if left_img else (b, a)
     lx, ly, lw, lh = lb
-    if imgs and texts:
+    # text goes under the picture only when the other column has blocks of its own to hold; beside a lone
+    # KPI strip it joins that column, so neither column is one block stretched over the full height
+    if imgs and texts and len(cards + rest) >= 2:
         th = max(B.min_height(t, (lw - st.gap) / len(texts), st) for t in texts[:2])
         th = min(max(th, lh * 0.28), lh * 0.45)
         out.append((lx, ly, lw, lh - th - st.gap, imgs[0]))

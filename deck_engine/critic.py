@@ -31,6 +31,9 @@ AI_TELLS = [(re.compile(p), why) for p, why in (
 )]
 QUESTION = re.compile(r"[?？]\s*$")
 DATA_BLOCKS = {"chart", "kpis", "table"}
+# plot height floors (px on the 1920 canvas) for charts whose value axis runs up the page; the shipped
+# decks' smallest is a 115px column chart in a dense panel
+SQUEEZED_WARN, SQUEEZED_FAIL = 110, 90
 CONTENT_FAMILIES = {"dashboard", "evidence", "table", "image", "diagram", "grid", "split", "panels"}
 
 
@@ -99,6 +102,12 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
                                    "msg": f"{d['zones']} zones, {d['numbers']} numbers, {d['chars']} characters of text "
                                           f"({d['units']} units); a {info['style']['density']} page carries {floor['zones']}+ zones and "
                                           f"{floor['units']}+ units"})
+        # a chart squeezed into a strip (under a table, beside a tall list): its steps are too small to read
+        for p in met.get("chart_plots") or []:
+            if p["h"] < SQUEEZED_WARN:
+                issues.append({"rule": "squeezed_chart", "severity": "fail" if p["h"] < SQUEEZED_FAIL else "warn",
+                               "msg": f"the {p['chart']} chart's plot is {p['h']}px tall (floor {SQUEEZED_WARN}px); give it room: "
+                                      f"put it beside the table instead of under it, cut table rows or the chart's note, or drop a block"})
         # fit shrink
         for f in fits:
             if f["slide"] == i and f["fit"] < 0.85:

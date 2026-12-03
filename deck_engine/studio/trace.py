@@ -4,8 +4,10 @@ The pool holds every numeric cell of every dataset (uploaded and derived), and t
 would compute from them: column totals, means, minimums and maximums, row counts and distinct counts,
 group totals by each text column, differences, ratios, percentage changes and shares within a column,
 and within a row. A written number matches a pool value when it is that value at the precision shown
-("12.4%" for 12.43, "1.2m" for 1,234,567, "1,200" for 1,234 is not). Years, small counts (up to 12)
-and numbers the user typed in the brief are free.
+("12.4%" for 12.43, "1.2m" for 1,234,567, "1,200" for 1,234 is not). A column whose name states its
+unit scale (burn_k_usd, revenue_m, 骑行次数_万, 收入（亿元）) holds numbers in that unit: 310 in burn_k_usd
+is written "310k" or "310,000", so a figure also matches when, divided by a scale some column states,
+it is a pool value. Years, small counts (up to 12) and numbers the user typed in the brief are free.
 
 The deck is checked after binding, so a chart bound to a dataset is in the pool by construction; what
 the guard catches is a figure the model typed itself.
@@ -35,6 +37,11 @@ SKIP = {"cite", "layout", "seed", "style", "decimals", "x_decimals", "y_decimals
         "current", "num", "row", "align", "tone", "at", "panel", "variant", "legend", "labels", "axis", "hero",
         "cards", "image", "y_max", "higher_is_better", "good", "kind", "pack", "density", "lang"}
 FREE_INT = 12
+# a unit scale stated in a column name: a word between separators (orders_k, mrr_k_usd, revenue_m,
+# sales (thousands)) or a Chinese scale character (骑行次数_万, 收入（亿元）, 千台)
+NAME_SCALE = re.compile(r"(?:^|[_\s(（\-/])(k|thousands?|m|mn|millions?|bn|billions?)(?=$|[_\s)）\-/])|(千|万|亿)", re.I)
+NAME_WORD = {"k": 1e3, "thousand": 1e3, "thousands": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "millions": 1e6,
+             "bn": 1e9, "billion": 1e9, "billions": 1e9, "千": 1e3, "万": 1e4, "亿": 1e8}
 MAX_PAIR = 80   # pairwise figures within a column are computed when it has at most this many values
 
 
@@ -141,6 +148,16 @@ def _pair(pool: set, a: float, b: float):
             _add(pool, (x / y - 1) * 100)
 
 
+def name_scales(sets: dict[str, list[dict]]) -> set[float]:
+    """The unit scales the numeric columns state in their names (see NAME_SCALE)."""
+    out = set()
+    for rows in sets.values():
+        for k in (rows[0] if rows else {}):
+            for m in NAME_SCALE.finditer(str(k)):
+                out.add(NAME_WORD[(m.group(1) or m.group(2)).lower()])
+    return out
+
+
 def free_numbers(text: str) -> set[float]:
     """Numbers the user typed (the brief): free to repeat."""
     out = set()
@@ -230,6 +247,7 @@ def check(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict
     """Untraced figures: [{slide, path, figure, text}]. An empty list means every figure traced."""
     pool = ordered(pool_of(sets))
     free = free_numbers(brief)
+    units = sorted(name_scales(sets))
     out = []
     for i, s in enumerate(spec.get("slides") or []):
         for path, num, text in _strings(s):
@@ -239,6 +257,9 @@ def check(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict
                 if (scale == 1 and dec == 0 and (ax <= FREE_INT or 1900 <= ax <= 2100)) or round(ax, 6) in free:
                     continue
                 if matches(v, dec, scale, pool):
+                    continue
+                # in a column's own unit: "310k" or "310,000" for 310 in burn_k_usd
+                if any(ax >= u and matches(v / u, dec, scale / u, pool) for u in units):
                     continue
                 out.append({"slide": i, "path": path, "figure": _show(v, dec, scale),
                             "text": text if num is None else ""})
