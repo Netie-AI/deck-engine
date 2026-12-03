@@ -19,7 +19,8 @@ for name in sys.argv[1:] or DECKS:
     res = engine.render(spec, formats=("png",), base_dir=str(ROOT / "examples"))
     if not res["report"]["ok"]:
         sys.exit(f"{name}: governance failures, not approving")
-    out = ROOT / "tests" / "golden" / name
+    # Per platform, as tests/test_render.py reads them: Linux renders go to tests/golden/linux.
+    out = ROOT / "tests" / "golden" / ("linux" if sys.platform.startswith("linux") else "") / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     for k, v in res["files"].items():
