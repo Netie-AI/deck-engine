@@ -261,3 +261,33 @@ def test_compose_reads_sections_from_dms(client):
     titles = [s.get("title") for s in body["spec"]["slides"]]
     assert "WH-C is 97% full" in titles
     assert body["data"][0]["rows_out"] == 3
+
+
+def _paged_dms(pages):
+    """A DMS whose answers come from a list: one (row_count, rows) per preview call, in order."""
+    answers = iter(pages)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        count, rows = next(answers)
+        return httpx.Response(200, json={"table": "t", "columns": ["n"], "rows": rows, "row_count": count, "scope": "space:sp_ops"})
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.parametrize("pages, says", [
+    # 1200 rows when the read starts, 1201 by the third page: offset paging would skip or repeat a row
+    ([(1200, [{"n": i} for i in range(500)]), (1200, [{"n": i} for i in range(500, 1000)]),
+      (1201, [{"n": i} for i in range(1000, 1201)])], "changed while it was read (1,200 rows, then 1,201)"),
+    # a page that hands back more rows than the table says it has
+    ([(3, [{"n": 1}, {"n": 2}, {"n": 3}, {"n": 4}])], "read 4 rows of t but DMS reports 3"),
+])
+def test_a_table_that_is_not_one_snapshot_is_refused(pages, says):
+    """Law 8: a dataset the engine cannot read in full, as one table, is refused, never bound in part."""
+    saved = dict(sources.POLICY)
+    sources.POLICY.update(dms_url="http://dms.test:8091", transport=_paged_dms(pages))
+    try:
+        with pytest.raises(sources.DataError) as e:
+            sources.load({"x": {"from": "dms", "table": "t", "space_id": "sp_ops"}})
+    finally:
+        sources.POLICY.clear()
+        sources.POLICY.update(saved)
+    assert e.value.status == 502 and says in e.value.errors[0], e.value.errors

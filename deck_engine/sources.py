@@ -151,7 +151,12 @@ class Dms:
         while True:
             page = self._get(f"/v1/library/warehouse/{quote(table, safe='')}/preview",
                              {"limit": PAGE, "offset": len(rows), "space_id": space_id})
-            total = int(page.get("row_count") or 0) if total is None else total
+            count = int(page.get("row_count") or 0)
+            if total is not None and count != total:
+                # offset paging over a table that changed: rows can be skipped or read twice (law 8)
+                raise DataError([f"dms: {table} changed while it was read ({total:,} rows, then {count:,}); "
+                                 "refusing a table that is not one snapshot. Render again."], status=502)
+            total = count
             scope = page.get("scope") or scope
             columns = page.get("columns") or columns
             if total > MAX_ROWS:
@@ -163,6 +168,9 @@ class Dms:
                 break
         if len(rows) < total:
             raise DataError([f"dms: read {len(rows):,} of {total:,} rows of {table}; refusing a partial table"], status=502)
+        if len(rows) > total:
+            raise DataError([f"dms: read {len(rows):,} rows of {table} but DMS reports {total:,}; "
+                             "refusing a table whose count does not match its rows"], status=502)
         return {"rows": rows, "columns": columns, "total": total, "scope": scope}
 
 

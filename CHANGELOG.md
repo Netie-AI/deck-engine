@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A DMS table that changes while it is paged is refused (DE-DM-3)
+
+The DMS adapter reads a table in pages of 500 by offset and took the row count from the first page
+only. A table that grew or shrank during the read could skip or repeat a row, and the report still
+said every row was read. Every page's `row_count` must now match the first, and the rows read must
+equal it; otherwise the data error is a 502 ("changed while it was read", or "count does not match
+its rows") and nothing renders (law 8).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
