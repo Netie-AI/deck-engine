@@ -158,6 +158,11 @@ class Dms:
                                  "refusing a table that is not one snapshot. Render again."], status=502)
             total = count
             scope = page.get("scope") or scope
+            if space_id and page.get("scope") != f"space:{space_id}":
+                # law 1: the engine reads under the Space it names; rows answered under another scope
+                # (company-wide, or a DMS that ignored space_id) are not that Space's rows
+                raise DataError([f"dms: asked for {table} under space:{space_id} but DMS answered for "
+                                 f"{page.get('scope') or 'no scope'}; refusing rows outside the Space"], status=502)
             columns = page.get("columns") or columns
             if total > MAX_ROWS:
                 raise DataError([f"dms: {table} has {total:,} rows; the engine reads at most {MAX_ROWS:,}. "

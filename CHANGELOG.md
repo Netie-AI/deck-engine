@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rows answered outside the requested Space are refused (DE-DM-4)
+
+A dataset with `space_id` now needs every DMS page to answer with `scope: space:<that id>`. A DMS
+that ignored `space_id` (company-wide rows), answered for another Space, or gave no scope is refused
+with a 502 data error, so a deck never binds rows outside the Space it names (law 1). Without
+`space_id` the scope DMS applies is taken and reported, as before.
+
 ### A DMS table that changes while it is paged is refused (DE-DM-3)
 
 The DMS adapter reads a table in pages of 500 by offset and took the row count from the first page

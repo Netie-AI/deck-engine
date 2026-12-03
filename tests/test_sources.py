@@ -291,3 +291,25 @@ def test_a_table_that_is_not_one_snapshot_is_refused(pages, says):
         sources.POLICY.clear()
         sources.POLICY.update(saved)
     assert e.value.status == 502 and says in e.value.errors[0], e.value.errors
+
+
+@pytest.mark.parametrize("scope", ["company-default", "space:sp_other", None])
+def test_rows_answered_outside_the_requested_space_are_refused(scope):
+    """Law 1: a DMS that ignores space_id (or answers for another Space) must not put its rows on the deck."""
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = {"table": "t", "columns": ["n"], "rows": [{"n": 1}], "row_count": 1}
+        if scope:
+            body["scope"] = scope
+        return httpx.Response(200, json=body)
+    saved = dict(sources.POLICY)
+    sources.POLICY.update(dms_url="http://dms.test:8091", transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(sources.DataError) as e:
+            sources.load({"x": {"from": "dms", "table": "t", "space_id": "sp_ops"}})
+        # no Space asked: whatever scope DMS applies is taken and reported
+        sets, prov = sources.load({"x": {"from": "dms", "table": "t"}})
+    finally:
+        sources.POLICY.clear()
+        sources.POLICY.update(saved)
+    assert e.value.status == 502 and "under space:sp_ops" in e.value.errors[0], e.value.errors
+    assert sets["x"] == [{"n": 1}]
