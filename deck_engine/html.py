@@ -486,9 +486,9 @@ def head_html(s, st, fr, deck_meta) -> str:
     tabs = s.get("_tabs")
     inner = []
     if ts == "band":
-        inner.append(f'<div class="hd-band"><span data-x="text">{kicker_html(kick) if kick else esc(deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
+        inner.append(f'<div class="hd-band"><span data-x="text">{kicker_html(kick, s.get("_kicker_auto")) if kick else esc(deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
     if ts == "kicker" and kick:
-        inner.append(f'<div data-x="text" class="hd-kick">{kicker_html(kick)}</div>')
+        inner.append(f'<div data-x="text" class="hd-kick">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
     pad = 30 if ts == "bar" else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
@@ -505,7 +505,7 @@ def head_html(s, st, fr, deck_meta) -> str:
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
     elif kick and ts in ("plain", "rule", "bar"):
-        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{kicker_html(kick)}</div>')
+        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
     return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
 
@@ -570,6 +570,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                               f'style="height:{lh}px;width:auto;object-fit:contain" alt="{esc(lg.get("alt", "logo"))}">')
     parts, info = [], []
     in_tab: dict[int, int] = {}
+    auto_n = 0          # slides that ask the engine for their section number ("auto_kicker": true)
     for i, s in enumerate(slides):
         s = dict(s)
         s["_i"] = i
@@ -580,6 +581,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "closing", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
+                s["_kicker_auto"] = True
+        if s.get("auto_kicker") is True and not s.get("kicker"):
+            # The engine writes the number, so a spec cannot put a figure here; page_text calls it a marker.
+            auto_n += 1
+            s["kicker"], s["_kicker_auto"] = f"{auto_n:02d}", True
         ctx = {"slide": i, "meta": meta, "base_dir": base_dir}
         layout = s.get("layout", "auto")
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}

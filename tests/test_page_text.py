@@ -113,20 +113,31 @@ def test_axis_ticks_are_the_scale_not_claims():
     assert any(p["ticks"] for p in shown)
 
 
-def test_section_number_kickers_are_ordinals_and_figures_in_kickers_stay_text():
+def test_only_kickers_the_engine_writes_are_ordinals():
+    """A kicker the spec wrote is the writer's text, digits and all: "45 | Revenue up" or "07" in markers
+    would hide a figure from the guard. Only the engine's own numbers (hw-report's "1.1 · Delivery", a
+    slide's "auto_kicker": true) are markers. Verify of #78 at 80c9070 caught the first version of this."""
     from deck_engine import engine
     from deck_engine.util import kicker_html
-    assert kicker_html("2.1 · Delivery") == '<span data-ordinal>2.1</span> · Delivery'
+    assert kicker_html("2.1 · Delivery", True) == '<span data-ordinal>2.1</span> · Delivery'
+    for written in ("2.1 · Delivery", "07", "45 | Revenue up", "3 / 4 sites live", "12.5 - margin", "99"):
+        assert "data-ordinal" not in kicker_html(written), written
     for claim in ("Up 910004%", "2024", "12.5%", "3x growth", "Q3"):
-        assert "data-ordinal" not in kicker_html(claim), claim
+        assert "data-ordinal" not in kicker_html(claim, True), claim
     spec = {"kind": "deck", "meta": {"title": "Tabs (fictional)", "lang": "en", "sections": ["Delivery", "Quality"]},
             "style": {"pack": "hw-report"}, "slides": [
                 {"layout": "cover", "title": "Review"},
                 {"layout": "auto", "tab": 0, "title": "Delivery held", "blocks": [{"type": "text", "text": ["On time."]}]},
-                {"layout": "auto", "tab": 1, "kicker": "07", "title": "Quality rose", "blocks": [{"type": "text", "text": ["Fewer faults."]}]}]}
+                {"layout": "auto", "tab": 1, "kicker": "45 | Revenue up", "title": "Quality rose",
+                 "blocks": [{"type": "text", "text": ["Fewer faults."]}]}]}
     pages = engine.render(spec, formats=("html",))["report"]["page_text"]
-    for p in pages[1:]:
-        assert not _figures(p["text"]), p
-    assert "1.1" in pages[1]["markers"]                          # hw-report's own "1.1 · Delivery"
-    assert any("Delivery" in t for t in pages[1]["text"])
-    assert "07" in pages[2]["markers"]
+    assert "1.1" in pages[1]["markers"] and not _figures(pages[1]["text"])   # hw-report's own "1.1 · Delivery"
+    assert "45" in _figures(pages[2]["text"]) and not pages[2]["markers"]    # the writer's figure: judged
+    plain = {"kind": "deck", "meta": {"title": "Numbers (fictional)", "lang": "en"}, "style": {"pack": "consult"}, "slides": [
+        {"layout": "cover", "title": "Review"},
+        {"layout": "auto", "auto_kicker": True, "title": "First", "blocks": [{"type": "text", "text": ["One."]}]},
+        {"layout": "auto", "kicker": "07", "title": "Own", "blocks": [{"type": "text", "text": ["Two."]}]},
+        {"layout": "auto", "auto_kicker": True, "title": "Second", "blocks": [{"type": "text", "text": ["Three."]}]}]}
+    pages = engine.render(plain, formats=("html",))["report"]["page_text"]
+    assert pages[1]["markers"] == ["01"] and pages[3]["markers"] == ["02"]
+    assert "07" in pages[2]["text"] and not pages[2]["markers"]

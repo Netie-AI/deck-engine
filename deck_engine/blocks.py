@@ -8,7 +8,7 @@ import mimetypes
 from pathlib import Path
 
 from . import art, charts, diagrams, icons
-from .util import image_ref, esc, kicker_html, fmt_num, rich, est_lines, text_width, mix, luminance, hex_rgb
+from .util import image_ref, esc, fmt_num, rich, est_lines, text_width, mix, luminance, hex_rgb
 
 TYPES = ("kpis", "chart", "table", "bullets", "text", "callout", "image", "image_cards",
          "big_number", "events", "diagram", "timeline", "quote", "spacer", "cards")
@@ -443,7 +443,7 @@ def _image_cards(b, w, h, st, ctx):
             f'<div class="ic" style="left:{i * (cw + gap):.0f}px;width:{cw:.0f}px;height:{h:.0f}px">'
             f'<div class="ic-img">{img_tag(it.get("image", {"art": "gradient"}), cw, ih, st, ctx)}{badge}</div>'
             f'<div class="ic-body" data-fit style="height:{h - ih:.0f}px">'
-            + (f'<div data-x="text" class="ic-kicker">{kicker_html(it["kicker"])}</div>' if it.get("kicker") else "")
+            + (f'<div data-x="text" class="ic-kicker">{esc(it["kicker"])}</div>' if it.get("kicker") else "")
             + f'<div data-x="text" class="ic-title">{rich(it.get("title", ""))}</div>'
             + (f'<div data-x="text" class="ic-text">{rich(it["text"])}</div>' if it.get("text") else "")
             + '</div></div>')
