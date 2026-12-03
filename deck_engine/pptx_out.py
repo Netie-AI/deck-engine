@@ -320,6 +320,8 @@ def add_image(slide, it, page, si, pid, fallbacks):
         if it.get("gray"):
             blip = pic._element.find(".//" + qn("a:blip"))
             etree.SubElement(blip, qn("a:grayscl"))
+        fallbacks.append({"slide": si + 1, "kind": "image", "why": "picture file from the spec placed as a picture",
+                          "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
         return
     png = BR.element_png(page, si, pid)
     add_picture_bytes(slide, png, it)
@@ -575,7 +577,8 @@ def _chart(slide, it, st):
         cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
     ctype = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
              "combo": XL_CHART_TYPE.COLUMN_CLUSTERED, "hbar": XL_CHART_TYPE.BAR_CLUSTERED,
-             "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA}[kind]
+             "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA,
+             "dumbbell": XL_CHART_TYPE.LINE_MARKERS}[kind]
     gf = slide.shapes.add_chart(ctype, x, y, w, h, cd)
     ch = gf.chart
     ch.font.size = Pt(7.5)
@@ -587,7 +590,7 @@ def _chart(slide, it, st):
             plot.overlap = 100
     for s_, sp in zip(plot.series, series):
         col = sp.get("color") or st.series(0)
-        if kind in ("line",):
+        if kind in ("line", "dumbbell"):
             s_.format.line.color.rgb = _rgb(col)
             s_.format.line.width = Pt(2.25)
             s_.smooth = False
@@ -690,7 +693,83 @@ def _chart(slide, it, st):
             ch.value_axis.tick_labels.font.name = st.office_font("num")[0]
     if kind == "combo":
         _make_combo(ch, series, st, spec)
+    if kind == "dumbbell":
+        _dumbbell(ch, spec, st, numfmt)
     return ch
+
+
+def _dumbbell(ch, spec, st, numfmt):
+    """Before/after dots joined by a stem, natively: a line chart whose series draw no line, only
+    circle markers, with high-low lines as the stems (they run from the lowest to the highest point
+    of each category, which for two series is the stem). Value labels sit above the higher dot and
+    below the lower one, as in the SVG; the change labels are text marks over the chart."""
+    db = spec.get("dumbbell") or {}
+    r = db.get("r") or [9, 11]
+    paper = db.get("paper") or st.c["paper"]
+    pcs = spec.get("point_colors") or []
+    lp = db.get("label_points") or []
+    series = spec["series"]
+    plot = ch.plots[0]
+    pairs = list(zip(series[0]["values"], series[1]["values"]))
+    for k, (s_, sp) in enumerate(zip(plot.series, series)):
+        s_.format.line.fill.background()
+        mk = s_.marker
+        mk.style = XL_MARKER_STYLE.CIRCLE
+        mk.size = max(2, min(72, int(round(r[k]))))
+        mk.format.fill.solid()
+        mk.format.fill.fore_color.rgb = _rgb(sp.get("color") or st.series(k))
+        mk.format.line.color.rgb = _rgb(paper)
+        mk.format.line.width = E(2)
+        for j, (a, b) in enumerate(pairs):
+            v, other = (a, b) if k == 0 else (b, a)
+            if v is None:
+                continue
+            if k == 1 and j < len(pcs) and pcs[j]:
+                pm = s_.points[j].marker
+                pm.style = XL_MARKER_STYLE.CIRCLE
+                pm.size = mk.size
+                pm.format.fill.solid()
+                pm.format.fill.fore_color.rgb = _rgb(pcs[j])
+                pm.format.line.color.rgb = _rgb(paper)
+                pm.format.line.width = E(2)
+            if not (j < len(lp) and lp[j]):
+                continue
+            up = other is None or v > other or (v == other and k == 1)
+            dl = s_.points[j].data_label
+            dl.position = XL_LABEL_POSITION.ABOVE if up else XL_LABEL_POSITION.BELOW
+            _font(dl.font, st, 15, st.c["ink"] if k == 1 else st.c["muted"], k == 1)
+            if spec.get("polish"):
+                dl.font.name = st.office_font("num")[0]
+            d = dl._get_or_add_dLbl()
+            for old in d.findall(qn("c:numFmt")):
+                d.remove(old)
+            nf = etree.Element(qn("c:numFmt"))
+            nf.set("formatCode", numfmt)
+            nf.set("sourceLinked", "0")
+            d.find(qn("c:idx")).addnext(nf)
+    line_chart = ch._chartSpace.find(".//" + qn("c:lineChart"))
+    hll = etree.Element(qn("c:hiLowLines"))
+    sp_pr = etree.SubElement(hll, qn("c:spPr"))
+    ln = etree.SubElement(sp_pr, qn("a:ln"))
+    ln.set("w", str(int(E(db.get("stem_w", 6)))))
+    ln.set("cap", "rnd")
+    fill = etree.SubElement(ln, qn("a:solidFill"))
+    etree.SubElement(fill, qn("a:srgbClr")).set("val", (db.get("stem") or st.c["line"]).lstrip("#")[:6].upper())
+    etree.SubElement(ln, qn("a:round"))
+    anchor = line_chart.find(qn("c:marker"))
+    if anchor is None:
+        anchor = line_chart.find(qn("c:axId"))
+    anchor.addprevious(hll)
+    va = ValueAxis(ch._chartSpace.valAx_lst[0])._element   # dots on band centres, as in the SVG
+    if va.find(qn("c:crossBetween")) is None:
+        cb = etree.Element(qn("c:crossBetween"))
+        cb.set("val", "between")
+        at = va.find(qn("c:crosses"))
+        if at is None:
+            at = va.find(qn("c:crossesAt"))
+        (at.addnext(cb) if at is not None else va.append(cb))
+    if spec.get("axis") is False:
+        ch.value_axis.visible = False
 
 
 def _point_labels(s_, lp, number_format, position, st, spec, color):
