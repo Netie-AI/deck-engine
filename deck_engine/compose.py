@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal
 from typing import Any
 
 from . import charts as C
@@ -72,16 +73,17 @@ def _num(v: Any) -> float | None:
 
 def _decimals(values: list[float], cap: int = 2) -> int:
     """Places to show: a value's own digits, at most `cap`, but never so few that a non-zero value
-    reads as 0 (0.004567 shows 0.0046). A figure on a slide is a figure the rows say."""
+    reads as 0 (0.004567 shows 0.0046, 1e-07 shows 0.0000001). A figure on a slide is a figure the
+    rows say. Own digits come from 15 significant digits, so float noise (0.1 + 0.2) is not a digit
+    and a value under 1e-6 is not cut to 0 the way a fixed 6-place format cuts it."""
     best = 0
     for v in values:
         if v != int(v):
-            s = f"{v:.6f}".rstrip("0")
-            own = len(s.split(".")[1]) if "." in s else 0
+            own = max(0, -Decimal(f"{v:.15g}").normalize().as_tuple().exponent)
             need = cap
             if 0 < abs(v) < 1:
                 need = max(cap, -math.floor(math.log10(abs(v))) + 1)  # two significant digits
-            best = max(best, min(own, need, 6))
+            best = max(best, min(own, need))
     return best
 
 

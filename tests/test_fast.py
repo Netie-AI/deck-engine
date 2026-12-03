@@ -288,3 +288,32 @@ def test_compose_kpis_copy_the_figure_and_nothing_nonzero_reads_as_zero():
     cost = next(c for c in table["columns"] if c["key"] == "cost")
     assert all(round(r["cost"], cost["decimals"]) != 0 for r in table["rows"])
     assert _decimals([812.7, 15.123]) == 2 and _decimals([3.0, 4.0]) == 0 and _decimals([0.5]) == 1
+
+
+def test_compose_shows_tiny_values_as_themselves_never_zero_or_exponent():
+    """DE-JUDGE-2: a fixed 6-place format read 1e-07 as 0, so the KPI said 0 and a chart of
+    such values had 0 places. The DMS judge allows rounding, so only this test sees it."""
+    import re
+    from deck_engine.compose import _decimals, compose
+    from deck_engine.util import fmt_num
+    tiny = [{"k": "a", "v": 1e-7}, {"k": "b", "v": 2e-7}, {"k": "c", "v": 3.5e-7}]
+    ev = {"kind": "deck", "title": "Trace levels", "sections": [
+        {"title": "Headline", "body": "x.", "rows": [{"p": 1e-7, "q": 2.5e-8}]},
+        {"title": "Table", "body": "y.", "rows": tiny},
+        {"title": "Chart", "body": "z.", "charts": [{"label": "v", "type": "bar", "x": "k", "series": ["v"], "rows": tiny}]}]}
+    spec, _ = compose(ev)
+    blocks = [b for s in spec["slides"] for b in s.get("blocks", [])]
+    kpis = [i["value"] for b in blocks if b["type"] == "kpis" for i in b["items"]]
+    assert kpis == ["0.0000001", "0.000000025"]
+    assert not any(re.search(r"\de-?\d", k) for k in kpis)
+    for b in blocks:
+        if b["type"] == "table":
+            col = next(c for c in b["columns"] if c["key"] == "v")
+            shown = [fmt_num(r["v"], col["decimals"]) for r in b["rows"]]   # one precision per column
+            assert [float(x) for x in shown] == [1e-7, 2e-7, 3.5e-7] and shown[2] == "0.00000035"
+        if b["type"] == "chart":
+            assert all(float(fmt_num(v, b["decimals"])) != 0 for v in b["values"])
+    assert {"table", "chart", "kpis"} <= {b["type"] for b in blocks}
+    stray = [f for f in _figures(spec) if f not in {1e-7, 2.5e-8, 2e-7, 3.5e-7}]
+    assert stray == [], stray
+    assert _decimals([0.1 + 0.2]) == 1 and _decimals([0.004567], cap=6) == 6 and _decimals([12.3456], cap=6) == 4

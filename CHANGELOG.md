@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Values below 1e-6 no longer show as 0 (DE-JUDGE-2, #41)
+
+- `compose._decimals` read a value's digits through a fixed 6-place format, so 1e-07 had no
+  digits: a KPI said 0 and a chart of such values had 0 places. Digits now come from 15
+  significant digits; a non-zero value under 1 keeps two significant digits however small, and
+  KPI values stay positional (0.0000001, never 1e-07, which the Create judge would read as 1 and 07).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
