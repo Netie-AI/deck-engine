@@ -525,6 +525,64 @@ def place(slide, st):
 
 
 SNUG = 1.7   # a content-sized block given more than this times what it draws is sized to it
+JOIN = 56    # px across the round arrow that joins two linked panels (slide `links`)
+
+
+def joins(placed, slide, st):
+    """Slide `links` [{from, to}] (block indexes): an arrow from one panel to its neighbour, for cause and
+    effect or before and after. The two must sit side by side (sharing at least JOIN + 40px of height) or
+    one above the other (sharing that much width). The gutter between them widens to JOIN + 20px; every
+    block on the same edge moves with them, so the columns stay aligned. Returns (placed, joins, skipped):
+    joins are (cx, cy, direction) with direction right|left|down|up; skipped are the links that could not
+    be drawn, with the reason, for governance to report."""
+    links = [l for l in (slide.get("links") or []) if isinstance(l, dict)]
+    if not links:
+        return placed, [], []
+    blocks = slide.get("blocks") or []
+    boxes = [list(p[:4]) for p in placed]
+    where = {id(p[4]): k for k, p in enumerate(placed)}
+    need = JOIN + 20
+    out, skipped = [], []
+    for ln in links:
+        a, b = ln.get("from"), ln.get("to")
+        ka = where.get(id(blocks[a])) if isinstance(a, int) and 0 <= a < len(blocks) else None
+        kb = where.get(id(blocks[b])) if isinstance(b, int) and 0 <= b < len(blocks) else None
+        if ka is None or kb is None or ka == kb:
+            skipped.append((ln, "names no two placed blocks"))
+            continue
+        A, B = boxes[ka], boxes[kb]
+        ov_y = min(A[1] + A[3], B[1] + B[3]) - max(A[1], B[1])
+        ov_x = min(A[0] + A[2], B[0] + B[2]) - max(A[0], B[0])
+        near = st.gap * 1.5 + 2     # neighbours: no other block between them, only the gutter
+        if ov_y >= JOIN + 40 and (0 <= B[0] - (A[0] + A[2]) <= near or 0 <= A[0] - (B[0] + B[2]) <= near):
+            L, R = (A, B) if B[0] >= A[0] + A[2] else (B, A)
+            edge_l, edge_r = L[0] + L[2], R[0]
+            d = max(0.0, (need - (edge_r - edge_l)) / 2)
+            if d:
+                for bx in boxes:     # the whole column on each side of the gutter gives way
+                    if abs(bx[0] + bx[2] - edge_l) < 1.5:
+                        bx[2] -= d
+                    elif abs(bx[0] - edge_r) < 1.5:
+                        bx[0] += d
+                        bx[2] -= d
+            cy = (max(A[1], B[1]) + min(A[1] + A[3], B[1] + B[3])) / 2
+            out.append(((L[0] + L[2] + R[0]) / 2, cy, "right" if L is A else "left"))
+        elif ov_x >= JOIN + 40 and (0 <= B[1] - (A[1] + A[3]) <= near or 0 <= A[1] - (B[1] + B[3]) <= near):
+            T, U = (A, B) if B[1] >= A[1] + A[3] else (B, A)
+            edge_t, edge_u = T[1] + T[3], U[1]
+            d = max(0.0, (need - (edge_u - edge_t)) / 2)
+            if d:
+                for bx in boxes:
+                    if abs(bx[1] + bx[3] - edge_t) < 1.5:
+                        bx[3] -= d
+                    elif abs(bx[1] - edge_u) < 1.5:
+                        bx[1] += d
+                        bx[3] -= d
+            cx = (max(A[0], B[0]) + min(A[0] + A[2], B[0] + B[2])) / 2
+            out.append((cx, (T[1] + T[3] + U[1]) / 2, "down" if T is A else "up"))
+        else:
+            skipped.append((ln, "the two blocks are not side by side or one above the other"))
+    return [(*bx, p[4]) for bx, p in zip(boxes, placed)], out, skipped
 
 
 def _snug(placed, st):
