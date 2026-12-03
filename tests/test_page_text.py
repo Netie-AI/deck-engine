@@ -172,3 +172,13 @@ def test_doc_page_text_markers_on_real_docs_and_tracked_text_read_whole():
     stray = [f for p in pages for f in _figures(p["text"]) if f not in given]
     assert stray == [], stray                                          # the composed fallback: rows' figures only
     assert any(p["markers"] for p in pages)
+
+
+def test_only_captions_the_engine_numbered_are_markers():
+    from deck_engine import docs
+    spec = {"kind": "doc", "meta": {"title": "Captions (fictional)", "lang": "zh"}, "style": {"pack": "memo"}, "body": [
+        {"type": "heading", "level": 1, "text": "收入"},
+        {"type": "table", "caption": "收入", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": 1}]},
+        {"type": "table", "caption": "表 9 作者自编的表号", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": 2}]}]}
+    _, info = docs.build_html(spec)
+    assert info["captions"] == [{"label": "表 1", "text": "收入"}]      # "表 9" is the writer's: it stays text
