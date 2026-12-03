@@ -34,9 +34,11 @@ def dead_breaks(spec, pack) -> set[int]:
     return dead
 
 
-def blank_pages(page_texts) -> list[int]:
+def blank_pages(page_texts, drawn=None) -> list[int]:
     """1-based numbers of pages with nothing on them but running header, footer and page number:
-    every line is a page number or also appears on another page."""
+    every line is a page number or also appears on another page, and (when `drawn` gives each
+    page's (images, paths) counts) no picture and no more vector paths than the fewest a page with
+    text of its own draws (the header rule), so a page holding only a figure is not blank."""
     if len(page_texts) < 2:
         return []
     lines = [{x.strip() for x in t.splitlines() if x.strip()} for t in page_texts]
@@ -45,7 +47,11 @@ def blank_pages(page_texts) -> list[int]:
         for x in ls:
             seen[x] = seen.get(x, 0) + 1
     folio = re.compile(r"^[\W\d_]*$")
-    return [n + 1 for n, ls in enumerate(lines) if all(seen[x] > 1 or folio.match(x) for x in ls)]
+    textless = [all(seen[x] > 1 or folio.match(x) for x in ls) for ls in lines]
+    if drawn:
+        chrome = min((p for (_, p), t in zip(drawn, textless) if not t), default=0)
+        textless = [t and img == 0 and p <= chrome for t, (img, p) in zip(textless, drawn)]
+    return [n + 1 for n, t in enumerate(textless) if t]
 
 
 BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
@@ -483,7 +489,8 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
         issues.append({"rule": "page_break", "severity": "warn", "msg": f"body[{i}]: page break dropped, it could only make an empty page"})
     with pdfread.open_pdf(pdf) as d:
         fonts, n_pages = pdfread.fonts(d), len(d)
-        for n in blank_pages(pdfread.texts(d)):
+        drawn = [(pdfread.count_objects(p, "image"), pdfread.count_objects(p, "path")) for p in d]
+        for n in blank_pages(pdfread.texts(d), drawn):
             issues.append({"rule": "blank_page", "severity": "fail", "msg": f"page {n} is empty (only running header, footer or page number)"})
     styles = info["pack"]["styles"]
     seen = set()

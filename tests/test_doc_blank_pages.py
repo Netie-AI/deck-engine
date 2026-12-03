@@ -36,6 +36,9 @@ def test_blank_pages_ignores_running_header_and_folio():
     assert docs.blank_pages([f"{hdr}\nBody one\n1", f"{hdr}\nBody two\n- 2 -"]) == []
     assert docs.blank_pages(["", "Body\n2"]) == [1]
     assert docs.blank_pages(["only page"]) == []
+    pages = [f"{hdr}\nBody one\n1", f"{hdr}\n2", f"{hdr}\n3", f"{hdr}\n4"]
+    drawn = [(0, 3), (0, 27), (1, 3), (0, 3)]                # figure page, photo page, empty page
+    assert docs.blank_pages(pages, drawn) == [4]
 
 
 def _probe():
@@ -57,6 +60,14 @@ def test_probe_renders_without_an_empty_page():
     rep = docs.render(_probe(), formats=("pdf",))["report"]
     assert rep["fails"] == 0 and not [i for i in rep["issues"] if i["rule"] == "blank_page"]
     assert [i["msg"][:8] for i in rep["issues"] if i["rule"] == "page_break"] == ["body[5]:", "body[12]"]
+
+
+def test_a_page_holding_only_part_of_a_figure_is_not_blank():
+    """A figure taller than the text block runs onto a page with no text of its own (#79 probe)."""
+    spec = copy.deepcopy(load("doc-memo.json"))
+    spec["body"].insert(2, {"type": "image", "art": "mountains", "ratio": 1.9, "caption": "Tall fictional art"})
+    res = docs.render(spec, formats=("pdf",))
+    assert not [i for i in res["report"]["issues"] if i["rule"] == "blank_page"], res["report"]["issues"]
 
 
 def test_an_empty_page_fails(monkeypatch):
