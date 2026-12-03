@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Doc tables break the same way in the PDF and the DOCX (#73)
+
+One rule for both outputs (`docs.keeps_whole`): a table with at most 12 body rows (total included)
+stays whole on one page; a longer one starts where it falls and flows, with its header repeated,
+the header kept with the first 3 body rows and the last 2 rows kept together. No row splits across
+pages (CSS `tr { break-inside: avoid }`, Word `cantSplit`). Before, the PDF pushed every table
+whole to the next page (a 70-row table left page 1 half empty) while Word split any table
+anywhere, so the two outputs broke pages differently. The three doc examples render the same page
+counts as before. Tests: tests/test_doc_tables.py (in the CI test job; the last two lay the doc
+out in Chrome).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
