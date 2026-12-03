@@ -11,6 +11,7 @@ import io
 import math
 import re
 from copy import deepcopy
+from pathlib import Path
 
 from lxml import etree
 from pptx import Presentation
@@ -301,14 +302,17 @@ def add_picture_bytes(slide, png, it):
     return slide.shapes.add_picture(io.BytesIO(png), E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
 
 
-def add_image(slide, it, page, si, pid, fallbacks):
+def add_image(slide, it, page, si, pid, fallbacks, allowed=None):
+    """`allowed`: the picture files the build accepted (resolved paths). A file path read back from the
+    page is placed only when it is one of them; anything else is shot from the page like other art."""
     if it["src_kind"] == "logo" and (it.get("path") or "").startswith("data:image/"):
         raw = base64.b64decode(it["path"].split(",", 1)[1])
         add_picture_bytes(slide, raw, it)
         fallbacks.append({"slide": si + 1, "kind": "logo", "why": "brand logo placed as a picture",
                           "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
         return
-    if it["src_kind"] == "file" and it.get("path") and not it["path"].startswith(("http", "data:")):
+    if (it["src_kind"] == "file" and it.get("path") and not it["path"].startswith(("http", "data:"))
+            and (allowed is None or str(Path(it["path"]).resolve()) in allowed)):
         pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
         nw, nh = it.get("nw") or 1, it.get("nh") or 1
         W, H = it["w"], it["h"]
@@ -1217,6 +1221,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     set_theme_colors(prs, st)
     blank = prs.slide_layouts[6]
     fallbacks = []
+    allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
         budget_check(f"slide {si + 1} pptx")
         items = BR.extract(page, si)
@@ -1241,7 +1246,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
             elif k == "spark":
                 add_spark(slide, it)
             elif k == "image":
-                add_image(slide, it, page, si, idx, fallbacks)
+                add_image(slide, it, page, si, idx, fallbacks, allowed)
             elif k == "pic":
                 png = BR.element_png(page, si, idx)
                 add_picture_bytes(slide, png, it)
