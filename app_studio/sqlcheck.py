@@ -38,6 +38,8 @@ RATE_COL = re.compile(r"(pct|percent|rate|ratio|share|margin|accuracy|otif|yield
 STOCK_COL = re.compile(r"(headcount|backlog|balance|cash(?!_?flow)|inventory(?!_accuracy|_turn)|(?<!to_)stock(?!_turn)|on_hand|open_roles|"
                        r"open_pipeline|weighted_pipeline|floor_area|sales_area|selling_area|area_sqm|area_m2|sqm|sq_?ft)", re.I)
 STOCK_ZH = re.compile(r"(人数|在职|余额|库存|存量|积压|面积)")
+# People who joined or left in a period are a flow that adds up across periods, though the name ends in 人数 (round 3)
+FLOW_ZH = re.compile(r"(离职|入职|新增|新招|招聘|流失|辞职|退休|到岗|净增)")
 RATE_ZH = re.compile(r"(率|占比|比例|比重)")
 RATE_NAME = re.compile(r"(pct|percent|share|accuracy|otif|margin|conversion|attainment|ratio|probability)", re.I)
 PER_COL = re.compile(r"(_per_|_lph$|_uph$|per_hour|per_day|_rate_[a-z]+$)", re.I)
@@ -57,7 +59,7 @@ def col_kind(cn: str, c: dict | None = None) -> str | None:
         return "rate"
     if PER_COL.search(cn) or re.search(r"[/每]|人效|坪效|客单价", txt):
         return "per"
-    if STOCK_COL.search(cn) or STOCK_ZH.search(txt):
+    if STOCK_COL.search(cn) or (STOCK_ZH.search(txt) and not FLOW_ZH.search(txt)):
         return "stock"
     if RATE_COL.search(cn):
         return "rate"
@@ -192,6 +194,28 @@ def _segment(body: str, pos: int) -> str:
             continue
         out.append(ch if depth == 0 else " ")
     return "".join(out)
+
+
+DIFF_HOURS = re.compile(r"\(\s*julianday\s*\(\s*(?:\w+\.)?(\w+)\s*\)\s*-\s*julianday\s*\(\s*(?:\w+\.)?(\w+)\s*\)\s*\)\s*\*\s*(24|1440)\b", re.I)
+
+
+def day_hours(app: App, qn: str, sql: str, used: list[str]) -> list[dict]:
+    """Hours or minutes from two date-only columns: the difference is whole days, so a ticket opened and resolved the
+    same day reads 0 h and the next day 24 h, and a comparison with an SLA in hours is wrong (round 3)."""
+    types = {}
+    for t in used:
+        for cn, c in ((app.tables.get(t) or {}).get("columns") or {}).items():
+            types.setdefault(cn, c.get("type"))
+    out = []
+    for m in DIFF_HOURS.finditer(_strip_strings(sql)):
+        a, b, k = m.group(1), m.group(2), m.group(3)
+        if types.get(a) == "date" and types.get(b) == "date":
+            unit = "hours" if k == "24" else "minutes"
+            out.append(_issue("dayhours", "warn", f"queries.{qn}: (julianday({a}) - julianday({b})) * {k} gives {unit}, but {a} and {b} "
+                              f"hold dates without a time, so it is whole days times {k} (same day 0, next day {k}). Count in days, or "
+                              f"use a filed {unit} column when the data has one", f"queries.{qn}"))
+            break
+    return out
 
 
 def rates_and_stocks(app: App, qn: str, sql: str, used: list[str]) -> list[dict]:
@@ -463,6 +487,7 @@ def run(app: App) -> tuple[list[dict], dict[str, dict]]:
                     issues.append(_issue("dropped", "warn", f"{where}: SUM({a}.{col}) adds up to {got:,.6g} here but {t}.{col} totals {base:,.6g}: "
                                                             f"the join drops rows of {t} that have no match; use LEFT JOIN if they count", where))
         issues += rates_and_stocks(app, qn, sql, used_tables)
+        issues += day_hours(app, qn, sql, used_tables)
         # result columns
         if res["rows"] and filled:
             empty = empty_cols(app, used_tables, cache)
@@ -479,7 +504,8 @@ def run(app: App) -> tuple[list[dict], dict[str, dict]]:
                                                                  "has values; check date formats (dates 'YYYY-MM-DD', months 'YYYY-MM'), join "
                                                                  "keys and the column name", where))
                 nums = [v for v in vals if v is not None]
-                if nums and any("/" in e for e in exprs(sql, col)) and all(isinstance(v, int) for v in nums):
+                # a count is whole whatever divides inside its FILTER or CASE (round 3: COUNT(*) FILTER (WHERE h / 24.0 > d))
+                if nums and any("/" in e and not re.match(r"\s*COUNT\s*\(", e, re.I) for e in exprs(sql, col)) and all(isinstance(v, int) for v in nums):
                     issues.append(_issue("intdiv", "warn", f"{where}: '{col}' is a whole number in every row; if it is a ratio, SQLite "
                                                            "integer division cut it: write 1.0 * a / b", where))
                 if nums and PCT.search(col) and all(isinstance(v, (int, float)) for v in nums) and (min(nums) < -100 or max(nums) > 100.5):
