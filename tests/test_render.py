@@ -1,6 +1,7 @@
 """Render tests: real Chrome, real PPTX/DOCX readback. Slower (about a minute each)."""
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -78,16 +79,15 @@ def test_gov_doc_follows_gb_t_9704():
 
 def test_report_toc_has_real_page_numbers():
     res = rendered("doc-annual-report.json", ("pdf", "docx", "png"))
-    html = res["files"]["doc.pdf"]
-    import pymupdf
-    pdf = pymupdf.open(stream=html, filetype="pdf")
-    toc_page = pdf[1].get_text()
+    from deck_engine import pdfread
+    with pdfread.open_pdf(res["files"]["doc.pdf"]) as pdf:
+        pages = pdfread.texts(pdf)
+    toc_page = pages[1]
     assert "目录" in toc_page
-    # 第二章 starts on the page the TOC says
-    lines = [ln for ln in toc_page.splitlines() if ln.strip()]
-    i = lines.index(next(ln for ln in lines if "第二章" in ln))
-    page_no = int(next(ln for ln in lines[i:] if ln.strip().isdigit()))
-    assert "第二章" in pdf[page_no - 1].get_text()
+    # 第二章 starts on the page the TOC says (the number may sit on its own line or end the entry)
+    after = toc_page[toc_page.index("第二章"):]
+    page_no = int(re.search(r"(\d+)\s*(?:\n|$)", after).group(1))
+    assert "第二章" in pages[page_no - 1]
 
 
 # ---------------------------------------------------------------- goldens: approved renders of our own output

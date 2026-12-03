@@ -72,3 +72,34 @@ def make_template(accent="0A7D4F", accent2="F2A900", font="Segoe UI", font_ea="D
     b = io.BytesIO()
     prs.save(b)
     return b.getvalue()
+
+
+def make_pdf(pages) -> bytes:
+    """A small PDF for tests, built with PDFium. Each page is a dict:
+    {"text": [(x, y, size, "line"), ...], "rect": (x, y, w, h, (r, g, b)), "color": (r, g, b)}.
+    Text uses the standard Helvetica font; y counts up from the bottom of a 612 x 792 page."""
+    import ctypes
+    import io
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    doc = pdfium.PdfDocument.new()
+    for spec in pages:
+        page = doc.new_page(612, 792)
+        for x, y, size, line in spec.get("text", []):
+            obj = raw.FPDFPageObj_NewTextObj(doc.raw, b"Helvetica", size)
+            wide = ctypes.create_string_buffer((line + "\x00").encode("utf-16-le"))
+            raw.FPDFText_SetText(obj, ctypes.cast(wide, ctypes.POINTER(raw.FPDF_WCHAR)))
+            r, g, b = spec.get("color", (0, 0, 0))
+            raw.FPDFPageObj_SetFillColor(obj, r, g, b, 255)
+            raw.FPDFPageObj_Transform(obj, 1, 0, 0, 1, x, y)
+            raw.FPDFPage_InsertObject(page.raw, obj)
+        if spec.get("rect"):
+            x, y, w, h, (r, g, b) = spec["rect"]
+            obj = raw.FPDFPageObj_CreateNewRect(x, y, w, h)
+            raw.FPDFPageObj_SetFillColor(obj, r, g, b, 255)
+            raw.FPDFPath_SetDrawMode(obj, raw.FPDF_FILLMODE_ALTERNATE, False)
+            raw.FPDFPage_InsertObject(page.raw, obj)
+        raw.FPDFPage_GenerateContent(page.raw)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.1 (2026-12-03)
+
+### No AGPL dependency: PyMuPDF replaced by pypdfium2 (#17)
+
+- `deck_engine/pdfread.py` is the one PDF reader (pypdfium2, Apache-2.0 / BSD-3): page text,
+  page PNGs, fonts, text runs with size, font and colour, image and path counts.
+- Callers moved over: doc engine (TOC page numbers, `pdf_fonts`, page count, page previews),
+  `learn.py` (PDF renders and structure facts, renderer name `pdfium`), studio `refs.py`,
+  `learn.py`, `notes.py`. requirements.txt: `pymupdf` out, `pypdfium2==5.15.2` in.
+- Same output: the three doc examples give identical reports and HTML (TOC numbers included)
+  before and after; page pictures differ by about 1/255 per channel (anti-aliasing), and PDFium
+  draws the TOC dot leaders as dots.
+- `learn` PDF facts: numbers are counted per text line of the page, drawings are PDF path objects
+  (PyMuPDF grouped paths), images are image objects. Counts on other PDFs may move a little.
+- `tests/test_pdfread.py` (no browser, in CI): text, runs, fonts, colours, renders, learn facts,
+  and a guard that PyMuPDF does not come back. Test PDFs are built with PDFium (`conftest.make_pdf`).
+
 ## 0.10.0 (2026-12-03)
 
 The open branches merged into main in one go (cherry-picked onto 0.9.0, conflicts resolved by hand).
