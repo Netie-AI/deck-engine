@@ -31,14 +31,6 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
       - name: fast tests
         run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py -q
-      # DMS data path (sources.py, laws 1 and 8) against a fake DMS. One test renders HTML through
-      # the runner's Google Chrome; a missing browser fails the step, it is never skipped.
-      - name: data tests
-        run: python -m pytest tests/test_sources.py -q -rs
-      # HTTP API lock-down (images, colours, limits, strict, listed pictures). Renders through the
-      # runner's Google Chrome; a missing browser fails the step, it is never skipped.
-      - name: api tests
-        run: python -m pytest tests/test_api.py -q -rs
       # The faces the image ships (Dockerfile), with the same Windows-name aliases.
       - name: fonts
         run: |
@@ -46,12 +38,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
           sudo fc-cache -f
-      # Every example deck and doc through Chrome, PPTX and DOCX read back, golden slides at the
-      # approved tolerance. A missing browser fails the step, it is never skipped.
-      - name: render tests
+      # The whole suite, as CLAUDE.md "Verify a change" runs it, so no test file is left out. Covers
+      # the DMS data path (test_sources, laws 1 and 8), the HTTP lock-down (test_api), every example
+      # through Chrome with PPTX/DOCX read back and Linux goldens (test_render), and the studio family
+      # (HTTP mocked, fake keys, law 3). A missing browser fails, never skips; -rs names every skip.
+      - name: all tests
         env:
           DECK_ENGINE_GOLDEN_OUT: out/golden-ci
-        run: python -m pytest tests/test_render.py -q -rs -v --durations=10
+        run: python -m pytest tests -q -rs --durations=15
       # The slides the golden test rendered, kept for 14 days so a person can read a golden diff.
       - name: keep golden renders
         if: always()
