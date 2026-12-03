@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Reports say what each page shows (DE-JUDGE-3, #60)
+
+- DMS Create judged the figures in a spec and skipped keys it took for structure. `kicker`, slide
+  `source` and a KPI `unit` are drawn as text, so a figure put there reached the slide unjudged
+  (probe: `spec_issues == []`, the page showed four invented figures).
+- Every report now carries `page_text`: per slide the visible text after the fit (SVG chart labels
+  too), with the footer number in `page_number` and the engine's own row ordinals (01, 02 on
+  agenda, closing, cards, strip panels; `data-ordinal` in the HTML) in `markers`; per doc page the
+  lines of the final PDF. A caller's number guard can judge the page instead of guessing keys.
+- CI's render job (the runner's installed Chrome) runs `tests/test_page_text.py`.
+- Doc pages are read with `pdfread.page_lines` (pypdfium2, no AGPL): lines are built from character
+  baselines and gaps, because PDFium's own line breaks glue short lines ("2" over "1" read "21") and
+  space out letter-spaced text ("3 0 N O V E M B E R").
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

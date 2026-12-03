@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import io
 import math
+import statistics
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -27,6 +28,64 @@ def page_text(page) -> str:
     tp = page.get_textpage()
     try:
         return tp.get_text_range().replace("\r\n", "\n").replace("\r", "\n")
+    finally:
+        tp.close()
+
+
+def _join(chars):
+    """chars: [(ch, left, right, space_before)]. Letter-spaced text (most pairs carry a generated
+    space) keeps a space only where the gap is well above the line's own letter gap, so tracked
+    "30 NOVEMBER" never reads "3 0 N O V...". A digit and its % stay together."""
+    if not chars:
+        return ""
+    pairs = len(chars) - 1
+    flagged = [k for k in range(1, len(chars)) if chars[k][3]]
+    tracked = pairs >= 4 and len(flagged) > 0.6 * pairs
+    if tracked:
+        gaps = [chars[k][1] - chars[k - 1][2] for k in flagged]
+        cut = 1.6 * statistics.median(gaps)
+    out = []
+    for k, (ch, l, r, sp) in enumerate(chars):
+        if k and sp and (not tracked or l - chars[k - 1][2] > cut) and not (ch in "%‰" and chars[k - 1][0].isdigit()):
+            out.append(" ")
+        out.append(ch)
+    return "".join(out).strip()
+
+
+def page_lines(page, gap: float = 1.2) -> list[str]:
+    """The page's text as visual lines, for page_text. Chrome places every glyph on its own, so
+    PDFium's own line breaks can glue two short lines ("2" over "1" reads "21"). Here characters
+    join while they share a baseline and move right; a jump back, a new baseline or a gap wider
+    than `gap` em starts a new line (table cells, a header's left and right parts). Word spaces are
+    PDFium's generated ones (Chrome writes no space glyphs), except inside letter-spaced text."""
+    tp = page.get_textpage()
+    try:
+        lines, cur, last, space = [], [], None, False
+        x, y = ctypes.c_double(), ctypes.c_double()
+
+        def flush():
+            s = _join(cur)
+            if s:
+                lines.append(s)
+            cur.clear()
+        for i in range(tp.count_chars()):
+            ch = tp.get_text_range(i, 1)
+            if not ch.strip():
+                space = space or ch == " "
+                continue
+            size = raw.FPDFText_GetFontSize(tp.raw, i) or 10
+            raw.FPDFText_GetCharOrigin(tp.raw, i, x, y)
+            l, b, r, t = tp.get_charbox(i)
+            if last is not None:
+                lx, ly, lr, lsize = last
+                if abs(y.value - ly) > 0.4 * max(size, lsize) or l < lx - 0.5 * lsize or l - lr > gap * max(size, lsize):
+                    flush()
+                    space = False
+            cur.append((ch, l, r, space and bool(cur)))
+            space = False
+            last = (l, y.value, r, size)
+        flush()
+        return lines
     finally:
         tp.close()
 

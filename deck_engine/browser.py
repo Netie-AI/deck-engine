@@ -220,6 +220,45 @@ MEASURE_JS = r"""
 }
 """
 
+# What each slide shows, as a reader sees it after the fit: visible text nodes (SVG chart labels too),
+# grouped by the element that holds them, in page order. A caller's number guard judges this, not the
+# spec keys it guesses are text. The footer slide number (page_number) and the ordinals the engine
+# numbers rows with itself (01, 02 on agenda, closing, cards; data-ordinal) are kept apart (markers).
+PAGE_TEXT_JS = r"""
+() => {
+  const HOLD = '[data-x], text, td, th, li, p, h1, h2, h3, figcaption';
+  const seen = new Map();
+  const shown = el => {
+    for (let e = el; e && !e.classList?.contains('slide'); e = e.parentElement) {
+      if (seen.has(e)) { if (!seen.get(e)) return false; continue; }
+      const cs = getComputedStyle(e);
+      const ok = cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.02;
+      seen.set(e, ok);
+      if (!ok) return false;
+    }
+    return true;
+  };
+  return Array.from(document.querySelectorAll('section.slide')).map((slide, i) => {
+    const groups = new Map();
+    let pageNo = null;
+    const markers = [];
+    const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n.textContent.replace(/\s+/g, ' ');
+      const el = n.parentElement;
+      if (!t.trim() || !el || el.closest('style, script') || !shown(el)) continue;
+      if (el.closest('.ft-page')) { pageNo = t.trim(); continue; }
+      if (el.closest('[data-ordinal]')) { markers.push(t.trim()); continue; }
+      const key = el.closest(HOLD) || el;
+      groups.set(key, (groups.get(key) || '') + t);
+    }
+    const text = [];
+    for (const v of groups.values()) { const s = v.replace(/\s+/g, ' ').trim(); if (s) text.push(s); }
+    return {slide: i + 1, text, page_number: pageNo, markers};
+  });
+}
+"""
+
 EXTRACT_JS = r"""
 (i) => {
   const slide = document.getElementById('s' + i);
@@ -448,6 +487,10 @@ def fit(page):
 
 def measure(page):
     return page.evaluate(MEASURE_JS)
+
+
+def page_text(page) -> list[dict]:
+    return page.evaluate(PAGE_TEXT_JS)
 
 
 def extract(page, i):
