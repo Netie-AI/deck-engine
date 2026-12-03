@@ -71,7 +71,7 @@ and three docs, through the real studio HTTP flow (upload, understand, storyline
 | SaaS pitch (en) | pitch, cinematic-blue | 75.3 | 8 | false untraced (310k from a `_k_usd` column); spotlight half blank |
 | forecast proposal (en) | proposal, research | 95.2 | 0 | numbers checked against rows: right |
 | library service note (en) | minimal, editorial | 67.5 | 0 | layout 100, content 50: the content score penalises the minimal format |
-| bike-share report (zh) | report, hw-report | 95.7 | 5 | one stacked page overflows after all repair rounds |
+| bike-share report (zh) | report, cn-dashboard | 95.7 | 5 | one stacked page overflows after all repair rounds |
 | weekly report (zh doc) | weekly, memo | 94 | 0 | CJK font fallback warning only |
 | minutes (en doc) | minutes, memo | 100 | 0 | |
 | learning summary (zh doc) | learning, report-blue | 100 | 0 | seven pages, most a third full |
@@ -108,6 +108,74 @@ Open (next rounds):
 - The bike-share stacked page (bar, table, steps) still overflows after repair; the repair line
   should name which block to drop.
 - The same cover photo on every hw-report and huawei-review deck.
+
+## Studio scale round 2 (Dec 2026, laptop)
+
+PROVIDER: claude-cli, through the same local stand-in as round 1 (Sonnet writes, Opus reads the
+files). The round 1 open items were fixed first (units, minimal score, CJK line breaks, overflow
+plan, cover photo). Then sixteen briefs went through the studio: the eleven from round 1 plus five
+new (huawei-red, dark-ops, a Chinese minimal keynote, a probation report and an English weekly).
+All data is fictional. The studio process was started before the last word-break change, so the
+covers below use the first version of that rule.
+
+| Case | Format, pack | Round 1 | Round 2 | Fails | Read on the page |
+|------|--------------|---------|---------|-------|------------------|
+| cold-chain review (en) | review, consult | 93.5 | 99.2 | 0 | table and chart side by side; no strip |
+| campus network review (zh) | review, hw-report | 99.8 | 100 | 0 | drawn cover art, not the photo |
+| platform progress (zh) | progress, hw-report | 85.1 | 89.5 | 0 | content 87.5 was cards counted as empty (now 100) |
+| probation defense (zh) | defense, huawei-review | 90.6 | 96.5 | 0 | keeps the pack photo (defense only) |
+| SaaS pitch (en) | pitch, cinematic-blue | 75.3 | 83.8 | 0 | layout 100; content 75 against a review's target (now 100) |
+| forecast proposal (en) | proposal, research | 95.2 | 97.5 | 0 | raw cell value Savings_inventory shown as a label |
+| library service note (en) | minimal, editorial | 67.5 | 100 | 0 | one number or sentence a slide, now scored as such |
+| bike-share report (zh) | report, cn-dashboard | 95.7 | 99.8 | 0 | 116px overflow closed by the overflow plan |
+| retail review (zh, new) | review, huawei-red | - | 98.6 | 0 | units right first time; one estimate declared as a transform |
+| ops progress (en, new) | progress, dark-ops | - | 89.7 | 0 | content 84.4 was cards counted as empty (now 96.9) |
+| keynote (zh, new) | minimal, editorial | - | 100 | 0 | |
+| weekly report (zh doc) | weekly, memo | 94 | 94 | 0 | false font warning (now 100) |
+| minutes (en doc) | minutes, memo | 100 | 100 | 0 | |
+| learning summary (zh doc) | learning, report-blue | 100 | 100 | 0 | still seven pages (now four) |
+| probation report (zh doc, new) | probation, memo | - | 94 | 0 | false font warning (now 100); names left as placeholders |
+| weekly report (en doc, new) | weekly, memo | - | 100 | 0 | lone dot above the title (fixed) |
+
+What the round 1 fixes did, read from the repair requests and the pages:
+- Overflow plan: the bike-share stacked page was 116px over on the first build; the repair line
+  said word trims would not close it and listed the blocks. The model moved a block and the
+  repaired deck had no fails.
+- Units: no unit findings in the final decks. The retail deck wrote its sales figures with the
+  ten-thousand-yuan unit, from columns named in that unit, on the first build.
+- Figure guard: the retail model wrote 596.4 (ten-thousand yuan: the south-west store average
+  times four stores) with no source. The guard failed it. The repair declared it as a `derive`
+  (`mul:` of the store-average column by 4) and labelled it an estimate on the slide (law 8).
+- Minimal format: the library note went from 67.5 to 100 and the Chinese keynote scored 100.
+- Photo default: only the defense deck uses the pack photo; reviews get the drawn cover.
+
+Fixed after round 2 (tests in `tests/test_studio_understand.py`, `tests/test_doc_pages.py`,
+`tests/test_cjk_lines.py`):
+- Content score: `cards` blocks count their figures, mini chart points, bodies and sub-points
+  (they counted as empty). Rescored: ops progress 84.4 to 96.9, platform progress 87.5 to 100.
+- Content score: the pitch format sets its own target (one big number with its facts, or one
+  chart, fills a slide), and a statement's side facts count as figures. The pitch scores 100.
+- Docs: the short-chapter rule counts the last chapter too (its end is the last page). The
+  learning summary measured 24%, 55%, 76%, 14% and 17%; two of the first four were short, so
+  the breaks stayed. With the last chapter it is three of five, and the doc is four pages.
+- Docs: a font stack with a Latin face first and the East Asian face next is not a fallback when
+  Chinese text is drawn in the East Asian face. Chinese memo docs now score 100. A face outside
+  the stack still warns.
+- Docs: a memo with no org or date no longer prints a lone dot above the title.
+- Chinese headings: a single character that opens a clause stays with the next word (the month
+  character after a comma was split from the word after it), and adjective prefixes (new, old,
+  total and the like) never end a line.
+
+Open (next rounds):
+- Labels from raw cell values (`Savings_inventory`) show as written; the skill pack could ask the
+  model to label rows in plain words while the cells stay as data.
+- Editorial big numbers set their unit (%, k) very small next to the figure.
+- The exported deck.html has no word-break marks (Chrome adds them at render time); it is a
+  static file with no script.
+- In the narrow editorial cover the segmenter splits the word for work order across two lines
+  (its own word split, not the rule).
+- Plan and risk pages with three or four table rows still leave a band empty under the table
+  (warns: empty_area, sparse).
 
 ## How to feed the engine more examples
 
