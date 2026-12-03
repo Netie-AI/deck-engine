@@ -21,7 +21,7 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,19 +30,35 @@ jobs:
       - name: install
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
       - name: fast tests
-        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py -q
-      # The faces the image ships (Dockerfile), with the same Windows-name aliases.
+        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_pdfread.py -q
+
+  render:
+    # The render path: Chrome fit and measure, native PPTX charts and tables, every picture
+    # listed (law 4), strict refusal (law 5), API lock-down, DMS binding over HTTP (law 8),
+    # studio builds with no key. Uses the runner's installed Chrome (no browser download).
+    # Fonts: Noto CJK and Liberation behind the same alias map as the image (docker/fonts.conf).
+    name: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
-          sudo fc-cache -f
-      # The whole suite, as CLAUDE.md "Verify a change" runs it, so no test file is left out. Covers
-      # the DMS data path (test_sources, laws 1 and 8), the HTTP lock-down (test_api), every example
-      # through Chrome with PPTX/DOCX read back and Linux goldens (test_render), and the studio family
-      # (HTTP mocked, fake keys, law 3). A missing browser fails, never skips; -rs names every skip.
-      - name: all tests
+          fc-cache -f
+      - name: install
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+      - name: chrome
+        run: google-chrome --version
+      - name: render tests
+        # Every golden runs. Goldens are per platform (tests/test_render.py): Linux reads
+        # tests/golden/linux, approved from this runner's renders after looking at them (the
+        # Windows set differs by typeface only: Segoe UI vs Liberation Sans). Same 0.012 tolerance.
         env:
           DECK_ENGINE_GOLDEN_OUT: out/golden-ci
         run: python -m pytest tests -q -rs --durations=15

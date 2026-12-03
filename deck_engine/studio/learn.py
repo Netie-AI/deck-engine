@@ -881,17 +881,8 @@ def _spec_text(obj) -> str:
 def originals(src: Path, out: Path, limit: int) -> int:
     from . import refs
     if src.suffix.lower() == ".pdf":
-        import pymupdf
-        doc = pymupdf.open(src)
-        out.mkdir(parents=True, exist_ok=True)
-        n = 0
-        for i, page in enumerate(doc):
-            if i >= limit:
-                break
-            z = 1280 / (page.rect.width or 1)
-            page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(out / f"{i + 1:02d}.png")
-            n += 1
-        return n
+        from .. import pdfread
+        return pdfread.save_pages(src, out, width=1280, limit=limit)
     return refs.render_pptx(src, out, limit)
 
 
