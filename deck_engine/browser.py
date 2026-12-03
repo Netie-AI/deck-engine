@@ -23,6 +23,23 @@ WHERE_JS = r"""
     const part = NAMES[cls] || cls;
     return (b ? b.dataset.bk + ' ' : (s && el.closest('.cv, .cl') ? 'cover/closing ' : '')) + part;
   };
+  // Table cells hide what does not fit (overflow hidden), so a number or pill wider than its column is cut
+  // off, or spills left into the next column when right-aligned, and no scroll size shows it. The laid-out
+  // box of the cell's contents does: [{text, px}] for every cell whose contents leave its box by over 2px.
+  const clippedCells = root => {
+    const out = [];
+    for (const td of root.querySelectorAll('table.tbl td, table.tbl th')) {
+      if (!td.textContent.trim()) continue;
+      const r = td.getBoundingClientRect();
+      const rg = document.createRange();
+      rg.selectNodeContents(td);
+      const c = rg.getBoundingClientRect();
+      if (!c.width) continue;
+      const px = Math.max(r.left - c.left, c.right - r.right, c.bottom - r.bottom, r.top - c.top);
+      if (px > 2) out.push({text: td.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), px: Math.round(px)});
+    }
+    return out;
+  };
 """
 
 FIT_JS = r"""
@@ -85,6 +102,13 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('.p-body, [data-fit], .blk, .kpi, .ic-body, .tl-body')) {
       const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
       if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} overflows by ${Math.max(dx, dy)}px`});
+    }
+    // a table cell that cuts off its number or pill, or lets it run into the next column
+    for (const tb of slide.querySelectorAll('table.tbl')) {
+      const bad = clippedCells(tb);
+      if (bad.length) issues.push({rule: 'overflow', severity: 'fail',
+        msg: `${where(tb.closest('.p-body') || tb)}: ${bad.length} table cell${bad.length > 1 ? 's' : ''} cut off by the column (` +
+             bad.slice(0, 3).map(x => `"${x.text}" by ${x.px}px`).join(', ') + '); widen the column, shorten the value or drop a column'});
     }
     // a line of text wider than its own box (a figure that never wraps runs into the next one)
     for (const el of slide.querySelectorAll('[data-x="text"]')) {

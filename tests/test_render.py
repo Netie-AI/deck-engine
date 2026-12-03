@@ -203,3 +203,29 @@ def test_packed_pages_fit_in_every_deck_pack(pack):
     spec["style"]["pack"] = pack
     rep = engine.render(spec, formats=("html",))["report"]
     assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]
+
+
+def _table_deck(cols, rows):
+    return {"kind": "deck", "meta": {"title": "Tables", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 3},
+            "slides": [{"layout": "chart_drivers", "title": "Penang leads at 74% first-contact resolution",
+                        "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "column", "categories": ["Penang", "Ipoh"], "values": [74, 71], "unit": "%"},
+                                   {"type": "table", "columns": cols, "rows": rows}]}]}
+
+
+def test_a_table_that_cuts_off_its_cells_fails_and_one_that_fits_does_not():
+    # seven columns in the side panel: the columns are re-shared and the font steps down, nothing is cut off
+    cols = [{"key": "site", "label": "Site"}, {"key": "a", "label": "Claims", "format": "num"},
+            {"key": "b", "label": "Paid", "format": "num", "unit": " RM"}, {"key": "fcr", "label": "FCR", "format": "pct"},
+            {"key": "chg", "label": "Change", "format": "delta", "unit": "pt"}, {"key": "st", "label": "Status", "format": "status"},
+            {"key": "c", "label": "Cost", "format": "num"}]
+    rows = [{"site": "Ipoh", "a": 2234567, "b": 88765432, "fcr": 71.5, "chg": 8.0, "st": "below hurdle", "c": 5567890}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    # twelve wide number columns cannot fit at any size: the clipped cells are named and the deck fails
+    cols = [{"key": k, "label": "Col " + k, "format": "num"} for k in "abcdefghijkl"]
+    rows = [{k: 123456789 for k in "abcdefghijkl"}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    msgs = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] == "overflow"]
+    assert any("cut off by the column" in m and "123,456,789" in m for m in msgs), msgs
