@@ -138,7 +138,7 @@ def floor_height(b, w, st) -> float:
     if t not in EXHIBITS:
         return 0.0
     chrome = 1000 - B.panel_inner(b if t == "chart" else {**b, "takeaway": None}, w, 1000, st)[1]   # head, padding, border
-    if t == "diagram" and b.get("diagram") in ("process", "layers"):
+    if t == "diagram" and b.get("diagram") in ("process", "layers", "tree"):
         content = B.min_height(b, w, st) - (B.PANEL_HEAD if b.get("title") else 0)
     else:
         content = PLOT_MIN if t == "chart" else SHAPES_MIN

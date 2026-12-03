@@ -7,7 +7,7 @@ import math
 
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "tree")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -21,7 +21,7 @@ def render(spec: dict, w: float, h: float, st) -> str:
         from . import frames
         return frames.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
-           "matrix": _matrix, "house": _house, "layers": _layers}[kind](spec, w, h, st)
+           "matrix": _matrix, "house": _house, "layers": _layers, "tree": _tree}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
     return out.replace("<svg width=", '<svg data-x="pic" width=')
 
@@ -289,4 +289,100 @@ def _layers(spec, w, h, st):
         out.append(_abs(0, y, w, lh,
                         f'<div class="ly-row">{_ico(ly.get("icon"), 28, st.c["accent"])}<div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
                         "ly-box"))
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- tree: org or role chart
+
+def tree_sizes(spec, st):
+    """Box heights of an org tree: (head box, leaf box). A head carries a label and a sub line."""
+    lab, sub = st.t["body"] * 1.3, st.t["small"] * 1.35
+    head = 26 + lab + (sub + 2 if _tree_has_sub(spec, deep=False) else 0)
+    leaf = 18 + st.t["small"] * 1.3 + (st.t["foot"] * 1.35 if _tree_has_sub(spec, deep=True) else 0)
+    return head, leaf
+
+
+def _tree_has_sub(spec, deep):
+    root = spec.get("root") or {}
+    kids = [c for c in root.get("children") or [] if isinstance(c, dict)]
+    if deep:
+        return any(isinstance(g, dict) and g.get("sub") for c in kids for g in c.get("children") or [])
+    return bool(root.get("sub")) or any(c.get("sub") for c in kids)
+
+
+def tree_need(spec, st, vgap=40, lgap=8):
+    """Height the tree draws: the root, the first level and the longest column of second-level boxes."""
+    head, leaf = tree_sizes(spec, st)
+    kids = [c for c in ((spec.get("root") or {}).get("children") or []) if isinstance(c, dict)]
+    deep = max((len([g for g in c.get("children") or [] if isinstance(g, dict)]) for c in kids), default=0)
+    return head + (vgap + head if kids else 0) + (14 + deep * (leaf + lgap) if deep else 0)
+
+
+def _tree(spec, w, h, st):
+    """An org or role chart: the root box on top, its children in a row joined by elbow lines, and each
+    child's own reports stacked under it on a spine. Two levels under the root; the boxes, the lines (thin
+    boxes) and every word are native in PPTX, so the tree draws no picture. accent: true marks a node
+    (a new role, the unit in question); the root is the accent block unless a node is marked."""
+    root = spec.get("root") or {}
+    kids = [c for c in root.get("children") or [] if isinstance(c, dict)][:8]
+    head, leaf = tree_sizes(spec, st)
+    vgap, lgap = 40, 8
+    need = tree_need(spec, st, vgap, lgap)
+    if h > need:           # spare height: boxes and gaps grow with it, up to 1.6 times (head boxes 1.4)
+        k = min(1.6, h / need)
+        head, leaf, vgap, lgap = head * min(k, 1.4), leaf * k, vgap * k, lgap * k
+    line = mix(st.c["muted"], st.c["paper"], 0.35)
+    marked = any(n.get("accent") for n in [root] + kids + [g for c in kids for g in (c.get("children") or []) if isinstance(g, dict)])
+    out = []
+
+    def rule(x, y, ww, hh):
+        out.append(f'<div data-x="box" style="position:absolute;left:{x:.1f}px;top:{y:.1f}px;width:{max(ww, 2):.1f}px;'
+                   f'height:{max(hh, 2):.1f}px;background:{line}"></div>')
+
+    def node(x, y, ww, hh, n, level):
+        hot = bool(n.get("accent")) or (level == 0 and not marked)
+        if hot:
+            bg, ink, mut, bd = st.c["accent"], on_color(st.c["accent"]), on_color(st.c["accent"]), st.c["accent"]
+        else:
+            bg, ink, mut, bd = st.c["paper"], st.c["ink"], st.c["muted"], st.c["line"]
+        lpx = st.t["body"] if level < 2 else st.t["small"]
+        spx = st.t["small"] if level < 2 else st.t["foot"]
+        al = "center" if level < 2 else "left"
+        left = f"border-left:4px solid {st.c['accent']};" if level == 2 and not hot else ""
+        sub = (f'<div data-x="text" style="font-size:calc({spx}px*var(--fit,1));line-height:1.3;color:{mut};text-align:{al}">'
+               f'{rich(n["sub"])}</div>') if n.get("sub") else ""
+        out.append(f'<div data-x="box" class="dg-tree-n" style="position:absolute;left:{x:.1f}px;top:{y:.1f}px;width:{ww:.1f}px;'
+                   f'height:{hh:.1f}px;background:{bg};border:1px solid {bd};{left}border-radius:var(--radius);box-sizing:border-box;'
+                   f'padding:{8 if level == 2 else 12}px {12 if level == 2 else 14}px;display:flex;flex-direction:column;justify-content:center;overflow:hidden" data-bg="{bg}">'
+                   f'<div data-x="text" style="font-size:calc({lpx}px*var(--fit,1));line-height:1.25;font-weight:700;color:{ink};text-align:{al}">'
+                   f'{rich(n.get("label", ""))}</div>{sub}</div>')
+
+    n1 = max(len(kids), 1)
+    gap = st.gap
+    rw = min(w, max(280, w * 0.26))
+    rx = (w - rw) / 2
+    node(rx, 0, rw, head, root, 0)
+    if kids:
+        cw = (w - gap * (n1 - 1)) / n1
+        y1 = head + vgap
+        mid = head + vgap / 2
+        rule(w / 2 - 1, head, 2, vgap / 2 + 1)
+        cx = [i * (cw + gap) + cw / 2 for i in range(n1)]
+        if n1 > 1:
+            rule(cx[0] - 1, mid - 1, cx[-1] - cx[0] + 2, 2)
+        for i, c in enumerate(kids):
+            x = i * (cw + gap)
+            rule(cx[i] - 1, mid - 1, 2, vgap / 2 + 1)
+            node(x, y1, cw, head, c, 1)
+            grand = [g for g in (c.get("children") or []) if isinstance(g, dict)][:8]
+            if grand:
+                sx = x + 14
+                top = y1 + head
+                ly = top + 14
+                last = ly + (len(grand) - 1) * (leaf + lgap) + leaf / 2
+                rule(sx - 1, top, 2, last - top + 1)
+                for g in grand:
+                    rule(sx, ly + leaf / 2 - 1, 14, 2)
+                    node(sx + 14, ly, cw - 28, leaf, g, 2)
+                    ly += leaf + lgap
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

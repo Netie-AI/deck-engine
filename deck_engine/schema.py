@@ -145,6 +145,33 @@ def _points(b, p, *, bubble):
     return errs
 
 
+def _tree(b, p):
+    """An org tree: root {label, sub, accent, children [...]}, two levels under it, 1-8 boxes per level."""
+    root = b.get("root")
+    if not isinstance(root, dict) or not str(root.get("label", "")).strip():
+        return [f"{p}.root: an org tree needs root {{label, sub, children}}"]
+    errs = []
+    kids = root.get("children") or []
+    if not isinstance(kids, list) or len(kids) > 8:
+        errs.append(f"{p}.root.children: a list of at most 8 boxes")
+        return errs
+    for i, c in enumerate(kids):
+        q = f"{p}.root.children[{i}]"
+        if not isinstance(c, dict) or not str(c.get("label", "")).strip():
+            errs.append(f"{q}: each box needs a label")
+            continue
+        grand = c.get("children") or []
+        if not isinstance(grand, list) or len(grand) > 8:
+            errs.append(f"{q}.children: a list of at most 8 boxes")
+            continue
+        for k, g in enumerate(grand):
+            if not isinstance(g, dict) or not str(g.get("label", "")).strip():
+                errs.append(f"{q}.children[{k}]: each box needs a label")
+            elif g.get("children"):
+                errs.append(f"{q}.children[{k}].children: the tree draws two levels under the root; split a deeper chart over slides")
+    return errs
+
+
 def _block(b, p):
     t = b.get("type")
     if t not in blocks.TYPES:
@@ -153,6 +180,8 @@ def _block(b, p):
         return _chart(b, p)
     if t == "diagram" and b.get("diagram") not in diagrams.KINDS:
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
+    if t == "diagram" and b.get("diagram") == "tree":
+        return _tree(b, p)
     if t == "image":
         return _image(b, p)
     if t == "image_cards":

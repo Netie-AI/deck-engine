@@ -691,6 +691,8 @@ def min_height(b, w, st) -> float:
         return 420 + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "hub":
         return 460 + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "tree":
+        return diagrams.tree_need(b, st) + 8 + (PANEL_HEAD if b.get("title") else 0)
     if t == "image":
         return 240
     if t == "cards":

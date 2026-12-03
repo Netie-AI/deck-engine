@@ -96,7 +96,7 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|tree. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
                "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
@@ -115,7 +115,10 @@ DECK_FIELDS = {
                "true at this stage, with a number or a date)}] 3-5 rising, x {label, marks [{char, label}]} (point, line, plane, body), "
                "y {label, levels [{icon, label}]}; "
                "hub (coverage round one subject): center {label, icon}, ring [2-6 short words on the inner ring], sectors [{label, icon}] "
-               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]",
+               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]; "
+               "tree (org or role chart): root {label, sub (name or one line), accent, children [{label, sub, accent, children "
+               "[{label, sub, accent}]}]}: two levels under the root, at most 8 boxes per level; accent true marks the node the "
+               "slide is about (a new role, the unit in question)",
     "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
                   "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
                   "move the highlight, count a number up); slide titles morph by themselves",
