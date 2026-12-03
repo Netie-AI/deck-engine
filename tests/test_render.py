@@ -83,7 +83,7 @@ def test_report_toc_has_real_page_numbers():
     with pdfread.open_pdf(res["files"]["doc.pdf"]) as pdf:
         pages = pdfread.texts(pdf)
     toc_page = pages[1]
-    assert "目录" in toc_page
+    assert "目录" in re.sub(r"\s+", "", toc_page)    # the heading is letter-spaced: 目 录
     # 第二章 starts on the page the TOC says (the number may sit on its own line or end the entry)
     after = toc_page[toc_page.index("第二章"):]
     page_no = int(re.search(r"(\d+)\s*(?:\n|$)", after).group(1))
