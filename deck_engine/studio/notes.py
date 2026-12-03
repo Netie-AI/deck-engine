@@ -119,20 +119,19 @@ def _docx(blob: bytes) -> str:
 
 
 def _pdf(blob: bytes, imgdir: Path) -> tuple[str, int]:
-    import pymupdf as fitz
-    doc = fitz.open(stream=blob, filetype="pdf")
+    from .. import pdfread
     out, n_img = [], 0
-    for i, page in enumerate(doc):
-        t = (page.get_text("text") or "").strip()
-        if len(t) >= 40:
-            out.append(f"[page {i + 1}]\n{t}")
-        elif n_img < MAX_IMAGES:   # a scanned page: keep it as a picture for the model to read
-            w = page.rect.width or 1
-            pix = page.get_pixmap(matrix=fitz.Matrix(1400 / w, 1400 / w), alpha=False)
-            n_img += 1
-            _picture(pix.tobytes("png"), imgdir / f"{n_img:02d}.jpg")
-            out.append(f"[page {i + 1}: scanned, read as a picture]")
-    return "\n\n".join(out), len(doc)
+    with pdfread.open_pdf(blob) as doc:
+        for i, page in enumerate(doc):
+            t = pdfread.page_text(page).strip()
+            if len(t) >= 40:
+                out.append(f"[page {i + 1}]\n{t}")
+            elif n_img < MAX_IMAGES:   # a scanned page: keep it as a picture for the model to read
+                n_img += 1
+                _picture(pdfread.render_png(page, width=1400), imgdir / f"{n_img:02d}.jpg")
+                out.append(f"[page {i + 1}: scanned, read as a picture]")
+        pages = len(doc)
+    return "\n\n".join(out), pages
 
 
 def _pptx(blob: bytes) -> str:
