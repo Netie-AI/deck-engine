@@ -13,6 +13,47 @@ from .util import esc, image_ref, rich, plain, mix
 
 MM = 96 / 25.4
 CN = "零一二三四五六七八九十"
+def dead_breaks(spec, pack) -> set[int]:
+    """Body indices of page breaks that can only make an empty page: at the start of a page (after
+    the report cover or the contents, or after another break), at the end of the body, or just
+    before a heading whose style starts a page itself. The PDF and the DOCX both drop them."""
+    body = spec.get("body", [])
+    starts = lambda b: (b.get("type") == "heading" and b.get("level", 1) == 1
+                        and pack["styles"].get("h1", {}).get("page_break_before"))
+    at_start = pack.get("cover") == "report" or bool(pack.get("toc") and spec.get("toc", True))
+    dead = set()
+    for i, b in enumerate(body):
+        if b.get("type") != "pagebreak":
+            at_start = False
+            continue
+        rest = [x for x in body[i + 1:] if x.get("type") != "pagebreak"]
+        if at_start or (not rest and not spec.get("meta", {}).get("signer")) or (rest and starts(rest[0])):
+            dead.add(i)
+        else:
+            at_start = True
+    return dead
+
+
+def blank_pages(page_texts, drawn=None) -> list[int]:
+    """1-based numbers of pages with nothing on them but running header, footer and page number:
+    every line is a page number or also appears on another page, and (when `drawn` gives each
+    page's (images, paths) counts) no picture and no more vector paths than the fewest a page with
+    text of its own draws (the header rule), so a page holding only a figure is not blank."""
+    if len(page_texts) < 2:
+        return []
+    lines = [{x.strip() for x in t.splitlines() if x.strip()} for t in page_texts]
+    seen = {}
+    for ls in lines:
+        for x in ls:
+            seen[x] = seen.get(x, 0) + 1
+    folio = re.compile(r"^[\W\d_]*$")
+    textless = [all(seen[x] > 1 or folio.match(x) for x in ls) for ls in lines]
+    if drawn:
+        chrome = min((p for (_, p), t in zip(drawn, textless) if not t), default=0)
+        textless = [t and img == 0 and p <= chrome for t, (img, p) in zip(textless, drawn)]
+    return [n + 1 for n, t in enumerate(textless) if t]
+
+
 BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
 
 
@@ -167,6 +208,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
         parts.append(f'<section class="toc"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
 
     hk = 0
+    dead = dead_breaks(spec, pack)
     for bi, b in enumerate(body):
         t = b.get("type")
         if t == "heading":
@@ -211,7 +253,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             parts.append(f'<table class="kpis"><tr>{cells}</tr></table>')
         elif t == "quote":
             parts.append(f'<blockquote>{rich(b.get("text", ""))}' + (f'<cite>{esc(b["by"])}</cite>' if b.get("by") else "") + "</blockquote>")
-        elif t == "pagebreak":
+        elif t == "pagebreak" and bi not in dead:
             parts.append('<div class="pb"></div>')
     if meta.get("signer"):
         si, di = signer_indents(meta)
@@ -443,8 +485,13 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
             issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})
     if re.search(r"\b(TODO|TBD|XXX)\b|【待补】", text):
         issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
+    for i in sorted(dead_breaks(spec, info["pack"])):
+        issues.append({"rule": "page_break", "severity": "warn", "msg": f"body[{i}]: page break dropped, it could only make an empty page"})
     with pdfread.open_pdf(pdf) as d:
         fonts, n_pages = pdfread.fonts(d), len(d)
+        drawn = [(pdfread.count_objects(p, "image"), pdfread.count_objects(p, "path")) for p in d]
+        for n in blank_pages(pdfread.texts(d), drawn):
+            issues.append({"rule": "blank_page", "severity": "fail", "msg": f"page {n} is empty (only running header, footer or page number)"})
     styles = info["pack"]["styles"]
     seen = set()
     for role, used in (used_fonts or {}).items():
