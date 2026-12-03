@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Doc page_text: the engine's numbering apart, tracked text whole (DE-JUDGE-5, #81)
+
+- Doc pages in `page_text` gain `markers`: heading numbers from the doc numberer ("2.1", "第一章",
+  "01") when the rest of the line is that heading's text, caption numbers the engine added ("表 1",
+  "Figure 2:"), and TOC page numbers on the contents page. A body line that opens with a figure
+  ("2.1 million orders") and a caption the spec numbered itself stay text.
+- The PDF is read with `TEXT_INHIBIT_SPACES`, so tracked text such as the memo kicker reads
+  "30 NOVEMBER 2026", not "3 0 N O V E M B E R 2 0 2 6".
+- `build_html` returns `captions` (label and text per engine-numbered caption) next to `heads`.
+
 ### Axis ticks and section numbers are not claims (DE-JUDGE-4, #74)
 
 - Chart axis tick labels (10, 20, 40; 10.00, 20.00 on the composed fallback's line chart) are the
