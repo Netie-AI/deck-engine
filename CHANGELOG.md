@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Table cells no longer clip without a fail, and columns make room first (#77)
+
+A table cell hides what does not fit, so a status pill wider than its column was cut off ("below
+hurdl") and a header word ran under the next one with 0 fails. The measure now checks every table
+cell's laid-out contents against its box: a cell that cuts off its text by over 2px is an `overflow`
+fail naming the values, with a fix line. Before that can happen, `blocks._table` gives every column
+at least its widest unbreakable piece (the longest header word in caps, a formatted number, a status
+pill, a bar's number plus a short bar; CJK text breaks anywhere), taking the room from columns with
+some to spare, and steps the body font down through the pack's smaller sizes (never under 14px) when
+the floors do not fit. Bar cells keep their number at its full width and the bar gives way. The rule
+found a real case on the way: the no-model studio deck's WAREHOUSE header ran into LOAD (KG). The
+golden decks render the same HTML.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
