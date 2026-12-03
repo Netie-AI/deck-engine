@@ -1,6 +1,7 @@
 """Render tests: real Chrome, real PPTX/DOCX readback. Slower (about a minute each)."""
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -78,16 +79,15 @@ def test_gov_doc_follows_gb_t_9704():
 
 def test_report_toc_has_real_page_numbers():
     res = rendered("doc-annual-report.json", ("pdf", "docx", "png"))
-    html = res["files"]["doc.pdf"]
-    import pymupdf
-    pdf = pymupdf.open(stream=html, filetype="pdf")
-    toc_page = pdf[1].get_text()
-    assert "目录" in toc_page
-    # 第二章 starts on the page the TOC says
-    lines = [ln for ln in toc_page.splitlines() if ln.strip()]
-    i = lines.index(next(ln for ln in lines if "第二章" in ln))
-    page_no = int(next(ln for ln in lines[i:] if ln.strip().isdigit()))
-    assert "第二章" in pdf[page_no - 1].get_text()
+    from deck_engine import pdfread
+    with pdfread.open_pdf(res["files"]["doc.pdf"]) as pdf:
+        pages = pdfread.texts(pdf)
+    toc_page = pages[1]
+    assert "目录" in re.sub(r"\s+", "", toc_page)    # the heading is letter-spaced: 目 录
+    # 第二章 starts on the page the TOC says (the number may sit on its own line or end the entry)
+    after = toc_page[toc_page.index("第二章"):]
+    page_no = int(re.search(r"(\d+)\s*(?:\n|$)", after).group(1))
+    assert "第二章" in pages[page_no - 1]
 
 
 # ---------------------------------------------------------------- goldens: approved renders of our own output
@@ -229,3 +229,32 @@ def test_a_table_that_cuts_off_its_cells_fails_and_one_that_fits_does_not():
     rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
     msgs = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] == "overflow"]
     assert any("cut off by the column" in m and "123,456,789" in m for m in msgs), msgs
+
+
+def _offline_decks():
+    """Every example deck that renders with no DMS, and the house and exemplar libraries."""
+    out = []
+    for f in sorted((ROOT / "examples").glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("kind", "deck") == "deck" and d.get("slides") and "data" not in d:
+            out.append(f"examples/{f.name}")
+    return out + ["deck_engine/house.json", "deck_engine/exemplars.json"]
+
+
+@pytest.mark.parametrize("rel", _offline_decks())
+def test_every_picture_is_listed_and_every_chart_is_native(rel):
+    """Law 4 on every deck we ship: per slide, the pictures in the PPTX (groups included) are exactly the
+    pptx_fallbacks entries for that slide, and each chart block is a native chart."""
+    spec = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    res = engine.render(spec, formats=("pptx",), base_dir=str((ROOT / rel).parent))
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    assert len(prs.slides) == len(spec["slides"])
+    listed = {}
+    for f in res["report"]["pptx_fallbacks"]:
+        listed[f["slide"]] = listed.get(f["slide"], 0) + 1
+    placed = {i + 1: _pictures(s.shapes) for i, s in enumerate(prs.slides)}
+    assert {k: v for k, v in placed.items() if v} == listed, "pictures per slide against fallbacks per slide"
+    for i, (s, ss) in enumerate(zip(prs.slides, spec["slides"])):
+        native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
+        blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
+        assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
