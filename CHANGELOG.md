@@ -25,6 +25,21 @@ lines are the stems, on the SVG plot box and value range; the change labels are 
 picture. The schema refuses one or three series. `/skills` and director.md list it; example
 `examples/before-after.json` (fictional) renders with 0 fails in consult, hw-report and dark-ops.
 
+### Native Word charts in the DOCX (#36)
+
+- Doc charts are real Word charts now, not pictures: `deck_engine/docx_charts.py` builds each one
+  with the PPTX chart code (`pptx_out._chart`) in a throwaway presentation and moves the chart part
+  and its embedded workbook into the Word package, inline at the text width. In Word, Edit Data
+  opens the numbers.
+- Native: column, stacked, combo, hbar, line, area, waterfall, donut, dumbbell (with
+  `change: false`; its change labels are marks). Pictures (listed in
+  `docx_notes` with the reason): scatter and bubble, and any chart with `marks` (annotations drawn
+  as shapes).
+- `docx_out.check` reads the chart parts back (each has data and a workbook, count matches).
+- `tests/test_docx_charts.py` (no browser, in CI): parts, content types, workbook link, values
+  equal the spec, unique docPr ids, picture fallback with its note.
+- Not checked yet: opening the DOCX in Word (no Word or LibreOffice on the build VM).
+
 ### No AGPL dependency: PyMuPDF replaced by pypdfium2 (#17)
 
 - `deck_engine/pdfread.py` is the one PDF reader (pypdfium2, Apache-2.0 / BSD-3): page text,

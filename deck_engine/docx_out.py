@@ -1,6 +1,7 @@
 """Native Word output. Every look comes from real Word styles (Normal, Title, Heading 1-4, Caption,
 Header, Footer and a few Deck* styles), so a person editing the file in Word keeps the format.
-Charts and photos are inserted as pictures (python-docx has no native charts); each one is listed."""
+Charts are native Word charts (docx_charts.py: the PPTX chart part moved into the package);
+charts with shape annotations, point charts and photos are pictures, each one listed."""
 from __future__ import annotations
 
 import io
@@ -504,10 +505,12 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         elif t in ("image", "chart"):
             png = fig_png.get(bi)
             fig = next((f for f in info["figures"] if f["i"] == bi), None)
+            if t == "chart" and fig and _native_chart(doc, lambda: para(st_fig), fig, info, content_mm, notes, bi):
+                png = None
             if png:
                 w = content_mm * (b.get("width", 1.0) if t == "image" else 1.0)
                 picture(png, w)
-                notes.append(f"body[{bi}] {t} inserted as a picture" + (" (python-docx has no native Word charts; data stays in the spec)" if t == "chart" else ""))
+                notes.append(f"body[{bi}] {t} inserted as a picture")
             if fig:
                 para(st_cap, fig["caption"])
         elif t == "table":
@@ -681,7 +684,24 @@ def _kpis(doc, b, C, st_tab, content_mm, tsty):
 
 # ---------------------------------------------------------------- readback check
 
-def check(data, pack):
+def _native_chart(doc, new_para, fig, info, content_mm, notes, bi) -> bool:
+    """A native Word chart in a new paragraph, or False with the reason in notes (the caller then
+    inserts the picture)."""
+    from . import docx_charts
+    native = fig.get("native")
+    reason = docx_charts.why_not(native)
+    if reason is None:
+        p = new_para()
+        if docx_charts.add(doc, p, native, info["chart_style"], fig["w"], fig["h"], Mm(content_mm)):
+            notes.append(f"body[{bi}] chart is a native Word chart ({native['chart']})")
+            return True
+        p._p.getparent().remove(p._p)
+        reason = "the native builder made no chart"
+    notes.append(f"body[{bi}] chart stays a picture: {reason}")
+    return False
+
+
+def check(data, pack, notes=None):
     """Re-open the .docx and confirm the pack's rules really landed in Word's own settings."""
     d = Document(io.BytesIO(data))
     s = d.sections[0]
@@ -711,4 +731,10 @@ def check(data, pack):
     ok(d.settings.odd_and_even_pages_header_footer == oe, f"odd/even page numbers {'on' if oe else 'off'}")
     fx = s.footer._element.xml
     ok("PAGE" in fx, "footer holds a PAGE field")
+    if notes is not None:
+        from .docx_charts import read_back
+        want = sum(1 for n in notes if "is a native Word chart" in n)
+        got = read_back(data)
+        ok(len(got) == want and all(c["workbook"] and c["series"] for c in got),
+           f"native charts: {len(got)} chart parts with data and workbook (built {want})")
     return out
