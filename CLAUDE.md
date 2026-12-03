@@ -178,7 +178,8 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
   (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
-  tests/test_app_templates.py (every kind template scores 100, browser walk included). CI job `app` runs them
+  tests/test_app_templates.py (every kind template scores 100, browser walk included), tests/test_app_probes.py
+  (the probe corpus in tests/probes/: each round appends its planted errors to probes.json). CI job `app` runs them
   with Playwright Chromium; off CI a test that needs a browser is skipped with the reason, on CI it fails.
 
 ## Verify a change
