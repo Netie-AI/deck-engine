@@ -232,3 +232,16 @@ def test_every_picture_is_listed_and_every_chart_is_native(rel):
         native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
         blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
         assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
+
+
+def test_a_line_chart_target_renders_clean_and_lives_in_the_native_chart():
+    spec = {"kind": "deck", "meta": {"title": "T", "label": "Example data, not real", "lang": "en"}, "style": {"pack": "hw-report"},
+            "slides": [{"layout": "auto", "title": "Resolution reached 74%, under the 80% target", "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2", "Q3", "Q4"],
+                                    "values": [61, 66, 70, 74], "unit": "%", "target": {"value": 80, "label": "Target 80%"}}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    assert res["report"]["fails"] == 0
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    ch = [s for s in slide.shapes if s.has_chart][0].chart
+    assert len(ch.plots[0].series) == 2 and 'prstDash val="dash"' in ch._chartSpace.xml
+    assert "Target 80%" in [s.text_frame.text for s in slide.shapes if s.has_text_frame]
