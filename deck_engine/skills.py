@@ -81,7 +81,10 @@ DECK_FIELDS = {
              "on large totals show; a cut mark is drawn); line: target {value, label} (the number + target_label form also works); title; note; "
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
              "x_decimals, y_decimals, highlight [point index], quadrants true (split at the mean) or {x, y, names [top-left, "
-             "top-right, bottom-left, bottom-right]}",
+             "top-right, bottom-left, bottom-right]}; "
+             "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
+             "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
+             "change false (no change labels); target {value, label}",
     "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
              "format pct takes the percent itself (36 shows 36.0%, not 0.36); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
