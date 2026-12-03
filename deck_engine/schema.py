@@ -108,6 +108,13 @@ def _chart(b, p):
     for si, s in enumerate(series):
         if len(s.get("values", [])) != len(cats):
             errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    if k == "payback":
+        if len(series) != 1:
+            errs.append(f"{p}.values: a payback takes one series, the net cash flow per period (the cumulative line is computed)")
+        elif not 2 <= len(cats) <= 24:
+            errs.append(f"{p}.categories: a payback needs 2 to 24 periods, period 0 first")
+        elif not all(_num(v) for v in series[0].get("values", [])):
+            errs.append(f"{p}.values: every period needs a number (0 for a period with no cash flow)")
     if k == "dumbbell" and series:
         if len(series) != 2:
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")

@@ -82,6 +82,9 @@ DECK_FIELDS = {
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
              "x_decimals, y_decimals, highlight [point index], quadrants true (split at the mean) or {x, y, names [top-left, "
              "top-right, bottom-left, bottom-right]}; "
+             "payback: values [net cash flow per period, investment negative], categories [period 0 first, e.g. Y0..Y5], period ('years'); "
+             "draws the flows as columns, the running total as a line and marks where it first reaches zero (Payback 2.4 years, "
+             "or No payback in 5 years: never claim a payback the rows do not reach); "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
              "change false (no change labels); target {value, label}",
