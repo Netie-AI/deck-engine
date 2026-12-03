@@ -23,13 +23,9 @@ def _memo(n_rows, total=False):
 
 
 def _pages_text(pdf: bytes) -> list[str]:
-    try:
-        import pypdfium2 as pdfium
-        d = pdfium.PdfDocument(pdf)
-        return [d[i].get_textpage().get_text_range() for i in range(len(d))]
-    except ImportError:
-        import pymupdf
-        return [p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf")]
+    from deck_engine import pdfread
+    with pdfread.open_pdf(pdf) as d:
+        return pdfread.texts(d)
 
 
 def _rows(docx: bytes):
