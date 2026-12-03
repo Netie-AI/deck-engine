@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Doc governance: no empty pages (#79)
+
+A page break that can only make an empty page is dropped in the PDF and the DOCX alike
+(`docs.dead_breaks`): one at the start of a page (after the report cover or contents, or after
+another break), one at the end of the body (unless the signer follows), and one just before a
+heading whose style starts a page itself (report-blue h1, where Word would break twice). The
+report warns once per dropped break (rule `page_break`). As a backstop, governance reads every PDF
+page and fails one with nothing on it but running header, footer and page number (rule
+`blank_page`). Before, two breaks in a row gave the memo an empty page 2 and still scored 94 with
+0 fails. The three doc examples render the same pages with no new issues. Tests:
+tests/test_doc_blank_pages.py (CI test job; the last two lay the doc out in Chrome).
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
