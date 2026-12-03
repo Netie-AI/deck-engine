@@ -139,7 +139,8 @@ text, page_number}` read from the final PDF. A caller's number guard judges `tex
 own ordinals (`markers`: 01, 02 on agenda, closing, cards; the number of a kicker the engine wrote: hw-report's
 "2.1 · Plan" or a slide's `"auto_kicker": true`) and chart axis tick labels (`ticks`) are kept apart. A kicker the spec
 wrote is text. Doc pages carry `markers` too: heading and caption numbers the engine gave ("2.1", "表 1") when the rest
-of the line is that heading or caption, and TOC page numbers on the contents page; tracked text is read whole.
+of the line is that heading or caption, and TOC page numbers on the contents page; tracked text is read whole. Doc chart axis ticks go to `ticks`.
+`tests/test_compose_contract.py` holds the line: every figure in `text` on a composed page traces to the evidence.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
 80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file

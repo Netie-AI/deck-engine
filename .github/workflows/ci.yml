@@ -32,7 +32,7 @@ jobs:
       - name: fast tests
         run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_chart_notes.py tests/test_pack_hw_report.py -q
       - name: page text tests (installed Chrome)
-        run: python -m pytest tests/test_page_text.py -q
+        run: python -m pytest tests/test_page_text.py tests/test_compose_contract.py -q
 
   image:
     name: image
