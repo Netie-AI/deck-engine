@@ -10,6 +10,6 @@ Ideas worth doing later. Not commitments.
 - Photo search adapter (Pexels API key through OpenVault, cached into assets/ with licence rows).
 - Brief-to-spec endpoint that calls an LLM through OpenVault (engine itself stays keyless).
 - More doc packs: board paper, research note, press release; bilingual (ZH/EN) report covers.
-- Done in 0.10.1: PyMuPDF (AGPL) replaced with pypdfium2 (`deck_engine/pdfread.py`).
+- Done (#17): PyMuPDF (AGPL) replaced with pypdfium2 (`deck_engine/pdfread.py`).
 - Grow pass for more block types (tables, timelines) when leaders want fuller pages.
 - Theme from a brand colour: derive a full pack from one accent with contrast checks.

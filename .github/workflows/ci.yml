@@ -30,7 +30,7 @@ jobs:
       - name: install
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
       - name: fast tests
-        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_pdfread.py -q
+        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_pdfread.py -q
 
   image:
     name: image

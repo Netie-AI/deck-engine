@@ -14,7 +14,7 @@ from deck_engine import docx_out, engine
 from deck_engine.style import load_pack
 
 GOLDEN = ROOT / "tests" / "golden"
-DECKS = ["retail-board.json", "hw-business-review.json", "portfolio-matrix.json"]
+DECKS = ["retail-board.json", "hw-business-review.json", "portfolio-matrix.json", "before-after.json"]
 DOCS = ["doc-gov-notice.json", "doc-annual-report.json", "doc-memo.json"]
 _cache = {}
 
@@ -48,7 +48,7 @@ def test_pptx_is_native(name):
     assert pictures == len(res["report"]["pptx_fallbacks"])
     # titles are live text
     texts = " ".join(sh.text_frame.text for s in prs.slides for sh in s.shapes if sh.has_text_frame)
-    assert "海外收入占比升至" in texts or "Three moves lift operating margin" in texts or "Home and Beauty" in texts
+    assert "海外收入占比升至" in texts or "Three moves lift operating margin" in texts or "Home and Beauty" in texts or "Handling time fell" in texts
 
 
 def test_pptx_tables_are_native():
@@ -169,6 +169,31 @@ def test_branded_deck_has_native_logo_and_brand_theme():
     assert root.find(".//a:minorFont/a:latin", ns).get("typeface") == "Arial"
     pics = sum(1 for s in prs.slides for sh in s.shapes if sh.shape_type == 13)
     assert pics == len(rep["pptx_fallbacks"])
+
+
+def _pictures(shapes):
+    """Every picture on a slide, inside groups too."""
+    n = 0
+    for sh in shapes:
+        if sh.shape_type == 6:  # group
+            n += _pictures(sh.shapes)
+        elif sh.shape_type == 13:
+            n += 1
+    return n
+
+
+def test_photo_file_is_listed_per_slide():
+    """Law 4: a cover photo given as a file is a picture, so it is in pptx_fallbacks on its slide."""
+    spec = load("portfolio-matrix.json")
+    spec["slides"][0]["image"] = {"src": "../assets/photos/parachute-sky.jpg", "licence": "CC0", "hero": True}
+    res = engine.render(spec, formats=("pptx",), base_dir=str(ROOT / "examples"))
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    listed = {}
+    for f in res["report"]["pptx_fallbacks"]:
+        listed[f["slide"]] = listed.get(f["slide"], 0) + 1
+    placed = {i + 1: _pictures(s.shapes) for i, s in enumerate(prs.slides)}
+    assert placed[1] >= 1, "the cover photo is a picture"
+    assert {k: v for k, v in placed.items() if v} == listed
 
 
 @pytest.mark.parametrize("pack", ["huawei-red", "consult", "dark-ops", "cn-dashboard", "research", "cinematic-blue"])

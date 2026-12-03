@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.10.1 (2026-12-03)
+## Unreleased
+
+### Dumbbell chart: before and after per item (#26)
+
+`"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
+a stem from the first value to the second, a grey dot for the first and a coloured dot for the
+second, both values labelled on their outer side and the change beside the stem (a % unit changes
+in pt). `highlight` keeps the named item strong and fades the rest; `target` and `notes` work as on
+the other charts; `change: false` drops the change labels. The axis starts low enough that the
+label under the lowest dot stays clear of the category names.
+PowerPoint gets a native line chart: both series draw no line, only circle markers, and high-low
+lines are the stems, on the SVG plot box and value range; the change labels are text over it. No
+picture. The schema refuses one or three series. `/skills` and director.md list it; example
+`examples/before-after.json` (fictional) renders with 0 fails in consult, hw-report and dark-ops.
 
 ### No AGPL dependency: PyMuPDF replaced by pypdfium2 (#17)
 

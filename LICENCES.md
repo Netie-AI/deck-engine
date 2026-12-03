@@ -52,6 +52,6 @@ playwright (Apache-2.0), python-pptx (MIT), python-docx (MIT), pypdfium2 (Apache
 the PDFium binary inside is BSD-3 and Apache-2.0), Pillow (MIT-CMU), FastAPI (MIT), uvicorn (BSD-3),
 pydantic (MIT), httpx (BSD-3), openpyxl (MIT), numpy (BSD-3), pytest (MIT).
 
-No AGPL package. PyMuPDF (AGPL-3.0) was replaced by pypdfium2 in 0.10.1; every PDF read
+No AGPL package. PyMuPDF (AGPL-3.0) was replaced by pypdfium2 (#17); every PDF read
 (TOC page numbers, font checks, previews, learn, studio notes) goes through `deck_engine/pdfread.py`.
 `tests/test_pdfread.py` fails if PyMuPDF comes back into requirements.txt or an import.
