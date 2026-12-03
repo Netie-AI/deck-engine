@@ -169,6 +169,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
     hk = 0
     for bi, b in enumerate(body):
         t = b.get("type")
+        n0 = len(parts)
         if t == "heading":
             lv = b.get("level", 1)
             lab = num.next(lv) if b.get("number", True) else ""
@@ -213,6 +214,8 @@ def build_html(spec, base_dir=None, toc_pages=None):
             parts.append(f'<blockquote>{rich(b.get("text", ""))}' + (f'<cite>{esc(b["by"])}</cite>' if b.get("by") else "") + "</blockquote>")
         elif t == "pagebreak":
             parts.append('<div class="pb"></div>')
+        if len(parts) > n0:   # mark the block's first element so governance can name it (no layout change)
+            parts[n0] = re.sub(r"^<(\w+)", rf'<\1 data-b="{bi}"', parts[n0], count=1)
     if meta.get("signer"):
         si, di = signer_indents(meta)
         parts.append(f'<div class="sign"><div style="margin-right:{si}em">{esc(meta["signer"])}</div>'
@@ -303,6 +306,9 @@ def _doc_css(pack, meta):
         f"@page:left{{@bottom-{even_side}{{{box}margin-{even_side}:{'1em' if not pill else '0'}}}}}",
         first_blank,
         "html,body{margin:0;background:#fff}",
+        # a long token (URL, file path, ID) wraps instead of running past the text block, where
+        # Chrome's PDF cuts it off; tables keep their own sizing and are measured instead
+        ".doc p,.doc li,.doc blockquote,.doc .callout,.doc .caption,.doc .subtitle,.doc .title{overflow-wrap:break-word}",
         ".doc{color:%s}" % C["ink"],
         style_css("p.body", S["body"], C), style_css("li", {**S["body"], "indent_chars": 0}, C),
         style_css(".title", S["title"], C), style_css(".subtitle", S["subtitle"], C),
@@ -373,13 +379,14 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
             BR.load(page, html)
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         used_fonts = BR.platform_fonts(page, ROLE_SEL)
+        wide = measure_width(page, info["col_px"])
         if "docx" in formats:
             for f in info["figures"]:
                 el = page.locator(f'[data-fig="{f["i"]}"]')
                 fig_png[f["i"]] = el.screenshot(type="png")
             if pack.get("cover") == "report":
                 fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
-    report = review_doc(spec, info, pdf, used_fonts)
+    report = review_doc(spec, info, pdf, used_fonts, wide)
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:
@@ -421,7 +428,62 @@ ROLE_SEL = {"title": ".title", "subtitle": ".subtitle", "h1": ".h1", "h2": ".h2 
             "body": "p.body", "caption": ".caption", "table": ".tbl td", "issuer": ".issuer"}
 
 
-def review_doc(spec, info, pdf, used_fonts=None) -> dict:
+# Every element laid out at the text block's width: one wider than the block, or whose content is
+# wider than its own box, makes Chrome shrink the whole PDF to fit it (a 10pt body came out at
+# 6.7pt) and what still does not fit is cut off.
+WIDTH_JS = """(W) => {
+  const out = [], seen = new Set();
+  const blockOf = el => {
+    const own = el.closest('[data-b]');
+    if (own) return +own.dataset.b;
+    let top = el;
+    while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+    for (let s = top; s; s = s.previousElementSibling) if (s.dataset && s.dataset.b !== undefined) return +s.dataset.b;
+    return null;
+  };
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('svg') || el.closest('.cover-report')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    const bleedL = Math.max(0, -parseFloat(cs.marginLeft) || 0), bleedR = Math.max(0, -parseFloat(cs.marginRight) || 0);
+    let dx = Math.max(r.right - W - bleedR, -r.left - bleedL);
+    if (cs.display !== 'inline' && cs.overflowX === 'visible' && el.clientWidth) dx = Math.max(dx, el.scrollWidth - el.clientWidth);
+    dx = Math.round(dx);
+    if (dx <= 2) continue;
+    const b = blockOf(el), key = b === null ? 'page' : b;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({b, dx, text: el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)});
+  }
+  return out;
+}"""
+
+
+def measure_width(page, col_px) -> list[dict]:
+    """Lay the doc out at the text block's width and list what is wider (see WIDTH_JS)."""
+    vp = page.viewport_size
+    page.set_viewport_size({"width": int(round(col_px)), "height": vp["height"]})
+    try:
+        return page.evaluate(WIDTH_JS, col_px)
+    finally:
+        page.set_viewport_size(vp)
+
+
+def overflow_issues(wide, body) -> list[dict]:
+    """Governance lines for measure_width's findings: each is a fail (shrunk or cut-off PDF)."""
+    out = []
+    for w in wide or []:
+        b = w.get("b")
+        where = f"body[{b}] ({body[b].get('type')})" if b is not None and 0 <= b < len(body) else "title or cover"
+        out.append({"rule": "overflow", "severity": "fail",
+                    "msg": f"{where} is {w['dx']}px wider than the text block: Chrome shrinks every PDF page to fit it "
+                           f"(type below the pack's sizes) or cuts it off: \"{w.get('text', '')}\""})
+    return out
+
+
+def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
     from . import pdfread
     issues = []
     body = spec.get("body", [])
@@ -441,6 +503,7 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
     for w in BANNED:
         if w.lower() in text.lower():
             issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})
+    issues += overflow_issues(wide, body)
     if re.search(r"\b(TODO|TBD|XXX)\b|【待补】", text):
         issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
     with pdfread.open_pdf(pdf) as d:

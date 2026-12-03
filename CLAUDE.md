@@ -35,7 +35,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 |-------|-------|-----------------|
 | Idea | `director.md`, `exemplars.json`, `story.py` | the answer, the storyline, one claim per slide, evidence; checks every title number is shown on its slide, ghost deck, answer first, ends on an ask |
 | Art direction | `style.py`, `layouts.py`, `packs/*.json`, `art.py` | pack (visual language), seeded choices (title treatment, card style, side swaps, cover composition), density; `best_of` keeps the best composition per slide |
-| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc`, `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
+| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc` (+ `docs.measure_width`), `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
 
 ## Pipeline
 

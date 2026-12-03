@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Doc governance: nothing wider than the text block (#49)
+
+- Found with a fictional probe: anything wider than the text block (a long URL, a table with too
+  many columns) made Chrome shrink every PDF page to fit it (memo body 10pt came out at 6.66pt)
+  and cut off what still did not fit (22 of 184 URL characters lost). The report said 0 fails.
+- Body text, bullets, quotes, callouts, captions and titles wrap long tokens (`overflow-wrap`).
+- `docs.measure_width` lays the doc out in Chrome at the text block's width; anything wider, or
+  with content wider than its own box, is a fail with rule `overflow` naming `body[i]` (negative
+  margins such as the KPI row's bleed are allowed). Each body block's first element carries
+  `data-b` so the message can name it; the layout does not change.
+- The three doc examples still render with 0 fails and the same page counts.
+- `tests/test_doc_width.py` in CI: tagging, message, the URL wraps and passes, an 11-column table
+  fails and `strict` refuses it.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
