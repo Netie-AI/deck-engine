@@ -203,3 +203,24 @@ def test_packed_pages_fit_in_every_deck_pack(pack):
     spec["style"]["pack"] = pack
     rep = engine.render(spec, formats=("html",))["report"]
     assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]
+
+
+@pytest.mark.parametrize("pack", ["consult", "hw-report"])
+def test_stacked_combo_renders_clean_and_native(pack):
+    spec = {"kind": "deck", "meta": {"title": "Segment mix", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": pack, "seed": 3},
+            "slides": [{"layout": "auto", "title": "Revenue grew to 412 in FY2026 while margin rose to 11.4%",
+                        "subtitle": "Revenue by segment, RM m, and operating margin, %", "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "combo", "stacked": True, "decimals": 0,
+                                    "categories": ["FY2022", "FY2023", "FY2024", "FY2025", "FY2026"],
+                                    "series": [{"name": "Motor", "values": [150, 162, 171, 180, 192]},
+                                               {"name": "Property", "values": [90, 96, 104, 113, 121]},
+                                               {"name": "Health", "values": [55, 63, 74, 88, 99]},
+                                               {"name": "Margin", "type": "line", "unit": "%",
+                                                "values": [8.1, 8.9, 9.6, 10.7, 11.4]}]}]}]}
+    res = engine.render(spec, formats=("png", "pptx"))
+    issues = [(x["rule"], x["severity"]) for s in res["report"]["slides"] for x in s["issues"]]
+    assert ("evidence", "warn") not in issues and not [i for i in issues if i[1] == "fail"], issues
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    shapes = list(prs.slides[0].shapes)
+    assert sum(1 for sh in shapes if sh.has_chart) == 1 and not any(sh.shape_type == 13 for sh in shapes)

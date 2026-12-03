@@ -575,10 +575,13 @@ def _chart(slide, it, st):
         return ch
     for s_ in series:
         cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
+    stk = kind == "stacked" or (kind == "combo" and spec.get("stacked") is True)   # combo: stacked bars + a line
     ctype = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
              "combo": XL_CHART_TYPE.COLUMN_CLUSTERED, "hbar": XL_CHART_TYPE.BAR_CLUSTERED,
              "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA,
              "dumbbell": XL_CHART_TYPE.LINE_MARKERS}[kind]
+    if stk:
+        ctype = XL_CHART_TYPE.COLUMN_STACKED
     gf = slide.shapes.add_chart(ctype, x, y, w, h, cd)
     ch = gf.chart
     ch.font.size = Pt(7.5)
@@ -586,7 +589,7 @@ def _chart(slide, it, st):
     plot = ch.plots[0]
     if kind in ("column", "stacked", "combo", "hbar"):
         plot.gap_width = 60 if kind != "hbar" else 45
-        if kind == "stacked":
+        if stk:
             plot.overlap = 100
     for s_, sp in zip(plot.series, series):
         col = sp.get("color") or st.series(0)
@@ -617,15 +620,15 @@ def _chart(slide, it, st):
         dl.number_format_is_linked = False
         # column labels carry the bare number like the browser render (the unit is in the title);
         # a word unit makes PowerPoint labels wider and taller than the space the notes left them
-        dl.number_format = numfmt if kind == "hbar" or (unit == "%" and kind != "stacked") else fmt
-        dl.position = XL_LABEL_POSITION.OUTSIDE_END if kind != "stacked" else XL_LABEL_POSITION.CENTER
-        _font(dl.font, st, 16, st.c["ink"] if kind != "stacked" else "#FFFFFF", True)
+        dl.number_format = numfmt if kind == "hbar" or (unit == "%" and not stk) else fmt
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END if not stk else XL_LABEL_POSITION.CENTER
+        _font(dl.font, st, 16, st.c["ink"] if not stk else "#FFFFFF", True)
         if spec.get("polish"):
             dl.font.name = st.office_font("num")[0]
         if lp is not None:
             bar_like = [s_ for s_, sp in zip(plot.series, series) if sp.get("type") != "line"]
             for s_ in bar_like:
-                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, "#FFFFFF" if kind == "stacked" else st.c["ink"])
+                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, "#FFFFFF" if stk else st.c["ink"])
         ch.value_axis.visible = False
         ch.value_axis.has_major_gridlines = False
     else:

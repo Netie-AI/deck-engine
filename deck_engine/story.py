@@ -64,6 +64,10 @@ def evidence_pool(slide) -> set[float]:
                 if v[0]:
                     pool.add(round((v[-1] / v[0] - 1) * 100, 4))
                 pool.add(round(sum(v), 4))
+        if b.get("chart") == "stacked" or (b.get("chart") == "combo" and b.get("stacked") is True):
+            bars = [s.get("values", []) for s in series if s.get("type") != "line"]
+            for col in zip(*bars):          # the stack totals the chart draws over each column
+                pool.add(round(sum(x for x in col if isinstance(x, (int, float))), 4))
     return pool
 
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Combo chart with stacked bars (#57)
+
+`"chart": "combo", "stacked": true` stacks the bar series (segment labels inside when they fit, the
+stack total above each column) under the line series on its own axis, in the plain look and in
+hw-report's line band. PowerPoint gets a stacked bar chart (grouping stacked, overlap 100) with the
+line chart on the secondary axis; the stack totals are text over it, on the SVG baseline. No picture.
+The evidence rule now counts stack totals as shown (stacked and stacked combo), so a title that
+names a column total no longer warns. Without `stacked` a combo renders as before.
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets

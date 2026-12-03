@@ -82,6 +82,7 @@ DECK_FIELDS = {
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
              "x_decimals, y_decimals, highlight [point index], quadrants true (split at the mean) or {x, y, names [top-left, "
              "top-right, bottom-left, bottom-right]}; "
+             "combo: stacked true stacks the bar series (segments with a total on top) under the line series on its own axis; "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
              "change false (no change labels); target {value, label}",
