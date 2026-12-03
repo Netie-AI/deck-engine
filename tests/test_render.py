@@ -220,3 +220,32 @@ def test_centred_titles_render_clean_and_stay_centred_in_pptx(pack):
     sh = shapes[0]
     assert sh.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
     assert abs((sh.left + sh.width / 2) / prs.slide_width - 0.5) < 0.01
+
+
+def _offline_decks():
+    """Every example deck that renders with no DMS, and the house and exemplar libraries."""
+    out = []
+    for f in sorted((ROOT / "examples").glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("kind", "deck") == "deck" and d.get("slides") and "data" not in d:
+            out.append(f"examples/{f.name}")
+    return out + ["deck_engine/house.json", "deck_engine/exemplars.json"]
+
+
+@pytest.mark.parametrize("rel", _offline_decks())
+def test_every_picture_is_listed_and_every_chart_is_native(rel):
+    """Law 4 on every deck we ship: per slide, the pictures in the PPTX (groups included) are exactly the
+    pptx_fallbacks entries for that slide, and each chart block is a native chart."""
+    spec = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    res = engine.render(spec, formats=("pptx",), base_dir=str((ROOT / rel).parent))
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    assert len(prs.slides) == len(spec["slides"])
+    listed = {}
+    for f in res["report"]["pptx_fallbacks"]:
+        listed[f["slide"]] = listed.get(f["slide"], 0) + 1
+    placed = {i + 1: _pictures(s.shapes) for i, s in enumerate(prs.slides)}
+    assert {k: v for k, v in placed.items() if v} == listed, "pictures per slide against fallbacks per slide"
+    for i, (s, ss) in enumerate(zip(prs.slides, spec["slides"])):
+        native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
+        blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
+        assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
