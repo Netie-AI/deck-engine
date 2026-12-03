@@ -944,7 +944,7 @@ def run(src: Path, out: Path, pack: str | None = None, limit: int = 40, base_dir
             row["measured"] = {"original": _public_measure(orig_m[i]), "rebuilt": _public_measure(gm)}
         rows.append(row)
     scored = [r["scores"]["overall"] for r in rows if r.get("scores")]
-    report = {"source": name or src.name, "slides": len(rows), "pictures": n_orig, "lang": deck["lang"], "fonts": deck["fonts"],
+    report = {"provider": "none", "source": name or src.name, "slides": len(rows), "pictures": n_orig, "lang": deck["lang"], "fonts": deck["fonts"],
               "style": spec["style"], "overall": round(sum(scored) / len(scored), 1) if scored else None,
               "by": {k: round(sum(r["scores"][k] for r in rows if r.get("scores")) / max(len(scored), 1), 1)
                      for k in ("layout", "structure", "words", "colour")},
@@ -1007,7 +1007,7 @@ figcaption{{color:var(--muted);font-size:12px}}.sc div{{display:grid;grid-templa
 .b{{height:6px;background:var(--line);border-radius:3px;overflow:hidden}}.b span{{display:block;height:100%}}.g{{display:block!important;margin-top:6px;color:var(--muted)}}
 ul{{margin:6px 0 0;padding-left:16px;font-size:12px;color:var(--muted)}}
 @media (max-width:900px){{.pair{{grid-template-columns:1fr}}}}</style></head><body><main>
-<h1>Original against rebuilt: {H.escape(rep['source'])}</h1>
+<p class="lead"><b>PROVIDER: {H.escape(rep.get('provider', 'none'))}</b></p><h1>Original against rebuilt: {H.escape(rep['source'])}</h1>
 <p class="lead">Rebuilt with deck-engine only (no model). Pictures, logos and screenshots are not copied; tables and charts are native. Private: this page shows the original slides; do not publish it.</p>
 <div class="kpi"><div><b>{rep['overall']}</b>overall similarity</div><div><b>{by['layout']}</b>layout</div><div><b>{by['structure']}</b>structure</div>
 <div><b>{by['words']}</b>words</div><div><b>{by['colour']}</b>colour</div><div><b>{rep['governance']['fails']}</b>governance fails</div>
