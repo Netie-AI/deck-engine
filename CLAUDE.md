@@ -177,7 +177,9 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
-  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
+  tests/test_app_templates.py (every kind template scores 100, browser walk included). CI job `app` runs them
+  with Playwright Chromium; off CI a test that needs a browser is skipped with the reason, on CI it fails.
 
 ## Verify a change
 

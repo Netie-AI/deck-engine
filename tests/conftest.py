@@ -72,3 +72,39 @@ def make_template(accent="0A7D4F", accent2="F2A900", font="Segoe UI", font_ea="D
     b = io.BytesIO()
     prs.save(b)
     return b.getvalue()
+
+
+_BROWSER = {}
+
+
+def browser_found() -> bool:
+    """True when Playwright can start Chrome, Edge or its own Chromium here (checked once per run)."""
+    if "ok" not in _BROWSER:
+        ok = False
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                for ch in ("chrome", "msedge", None):
+                    try:
+                        b = p.chromium.launch(channel=ch) if ch else p.chromium.launch()
+                        b.close()
+                        ok = True
+                        break
+                    except Exception:
+                        continue
+        except Exception:
+            ok = False
+        _BROWSER["ok"] = ok
+    return _BROWSER["ok"]
+
+
+@pytest.fixture
+def needs_browser():
+    """Tests that open a page in headless Chrome. Without a browser they are skipped with the reason, never passed;
+    where APP_STUDIO_REQUIRE_BROWSER=1 (CI) a missing browser is a failure."""
+    if browser_found():
+        return
+    msg = "no Chrome, Edge or Playwright Chromium can start here (python -m playwright install --with-deps chromium)"
+    if os.environ.get("APP_STUDIO_REQUIRE_BROWSER") == "1":
+        pytest.fail(msg)
+    pytest.skip(msg)
