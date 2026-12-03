@@ -35,6 +35,10 @@ jobs:
       # the runner's Google Chrome; a missing browser fails the step, it is never skipped.
       - name: data tests
         run: python -m pytest tests/test_sources.py -q -rs
+      # HTTP API lock-down (images, colours, limits, strict, listed pictures). Renders through the
+      # runner's Google Chrome; a missing browser fails the step, it is never skipped.
+      - name: api tests
+        run: python -m pytest tests/test_api.py -q -rs
 
   image:
     name: image
