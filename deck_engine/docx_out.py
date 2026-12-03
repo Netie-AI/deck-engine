@@ -505,7 +505,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
             png = fig_png.get(bi)
             fig = next((f for f in info["figures"] if f["i"] == bi), None)
             if png:
-                w = content_mm * (b.get("width", 1.0) if t == "image" else 1.0)
+                w = content_mm * (b.get("width", 1.0) if t == "image" else 1.0) * (fig or {}).get("scale", 1.0)
                 picture(png, w)
                 notes.append(f"body[{bi}] {t} inserted as a picture" + (" (python-docx has no native Word charts; data stays in the spec)" if t == "chart" else ""))
             if fig:
