@@ -232,3 +232,28 @@ def test_every_picture_is_listed_and_every_chart_is_native(rel):
         native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
         blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
         assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
+
+
+def test_a_process_with_short_steps_fills_its_panel_with_native_step_cards(tmp_path):
+    steps = [{"label": "Intake", "items": ["Web form only", "Auto check of policy"], "figure": "2 days", "figure_label": "to register, was 4"},
+             {"label": "Triage", "items": ["Rules route 70%", "Desk sees the rest"], "figure": "70%", "figure_label": "routed by rules"},
+             {"label": "Assess", "items": ["Photo estimate", "Same day call"], "figure": "1 day", "figure_label": "to assess, was 4"},
+             {"label": "Pay", "items": ["Pay in 5 days", "SMS on payment"], "figure": "5 days", "figure_label": "claim to payment"}]
+    spec = {"kind": "deck", "meta": {"title": "Claims", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 2},
+            "slides": [{"layout": "auto", "title": "Four steps take claims from 12 days to 5", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "process", "steps": steps}]}]}
+    res = engine.render(spec, formats=("pptx",), out_dir=tmp_path)
+    rep = res["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.util import Emu
+    slide = Presentation(str(tmp_path / "deck.pptx")).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    for t in ("01", "04", "2 days", "5 days", "to register, was 4", "Web form only"):
+        assert t in texts, t
+    cards = [sh for sh in slide.shapes if sh.shape_type != MSO_SHAPE_TYPE.PICTURE and sh.height > Emu(500 * 6350) and sh.width < Emu(500 * 6350)]
+    assert len(cards) == 4
+    # the chevrons stay one listed picture, as before (law 4); the cards add none
+    assert [f["why"] for f in rep["pptx_fallbacks"]] == ["diagram geometry"]

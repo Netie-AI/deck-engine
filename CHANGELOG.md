@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### A process with short steps fills its panel (T6, #95)
+
+A `process` diagram drew a 140px row of chevrons and two lines per step, and `_snug` shrank its box
+and centred it in an otherwise empty grey panel. With 220px or more under the chevrons, each step is
+now a card from the chevron to the panel bottom: a large step number, the items at body size, and
+an optional `figure` and `figure_label` at the card foot (the measure of that step: "5 days", "70%").
+The chevrons grow to 96px and their labels to the h3 size. The text sits inside each card, so the
+coverage and empty_area measures still read a card with two short lines as the space it leaves; the
+warns stay honest and point the model at the figure fields. Cards are native PPTX boxes; the chevrons
+stay one listed picture. Packed pages (less than 220px under the chevrons) keep the plain row, so the
+three hw examples render as before.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

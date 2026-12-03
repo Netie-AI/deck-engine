@@ -98,7 +98,7 @@ DECK_FIELDS = {
     "timeline": "items [{when, title, text, current}]",
     "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
-               "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
+               "process steps [{label, icon, items | text, figure, figure_label}] (figure: the measure of that step, shown at the foot of its card; short steps in a tall panel become cards down to the panel bottom) + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
                "layers layers [{label, items [...], icon}]; "
                "arch (layered solution architecture, the densest page in real solution decks): bands [{label, style dashed|tint|plain, "
