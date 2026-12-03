@@ -52,6 +52,9 @@ FORMATS: dict[str, dict] = {
     },
     "pitch": {
         "label": "Pitch", "pack": "cinematic-blue", "density": "airy", "slides": "8 to 12",
+        # one idea per slide: a big number with its side facts, or one chart, fills a slide (scale round 2 scored a
+        # clean pitch 75 on content against the 8-a-slide target of a review)
+        "info": 4, "content_layouts": ["statement"],
         "about": "Few words, one big idea per slide. Big numbers, strong images, ends on the ask.",
         "guide": (
             "A pitch to win support (investors, a client, a sponsor). One idea per slide, titles of 8 words or fewer, at most "

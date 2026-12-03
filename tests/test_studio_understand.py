@@ -277,3 +277,22 @@ def test_the_content_target_follows_the_format():
     assert mini["per"][1] == {"figures": 1, "facts": 1}           # the big number and the sentence that reads it
     review = content.check(deck, {"format": "review"}, sets)
     assert review["score"] < 60                                     # the same deck is thin for a management review
+
+
+def test_a_pitch_slide_is_full_with_one_number_and_its_facts():
+    """A pitch is one idea per slide (scale round 2: a clean pitch scored 75 on content). A big number with three
+    side facts, or one six-point chart, fills a pitch slide; the same slides stay thin for a review (fictional)."""
+    from deck_engine.studio import content
+    statement = {"layout": "statement", "title": "MRR grew while burn fell", "big": {"value": "309", "unit": "k USD", "label": "MRR in November"},
+                 "facts": [{"value": "276", "unit": "k USD", "label": "Burn, Nov"}, {"value": "115", "unit": "%", "label": "NRR"},
+                           {"value": "630", "label": "Customers"}]}
+    chart = {"layout": "auto", "title": "MRR rose from 182k to 309k",
+             "blocks": [{"type": "chart", "chart": "column", "categories": list("ABCDEF"), "values": [182, 201, 224, 249, 277, 309]}]}
+    deck = {"slides": [{"layout": "cover", "title": "Growing faster while spending less (example data)"}]
+            + [dict(statement), dict(chart)] * 3
+            + [{"layout": "closing", "title": "We are raising 6m USD", "items": [{"title": "Invest in the 6m USD seed extension for 24 months"}]}]}
+    sets = [{"name": "kpis", "rows": [{"month": "Nov", "mrr_k_usd": 309}]}]
+    pitch = content.check(deck, {"format": "pitch"}, sets)
+    assert pitch["per"][1]["figures"] == 4, pitch["per"]               # the big number and its three side figures
+    assert pitch["score"] >= 95 and not pitch["slides"], pitch
+    assert content.check(deck, {"format": "review"}, sets)["score"] < pitch["score"]

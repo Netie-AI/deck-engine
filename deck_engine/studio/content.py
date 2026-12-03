@@ -85,6 +85,8 @@ def slide_info(sl: dict) -> tuple[int, int]:
     if isinstance(big, dict) and FIG.search(str(big.get("value") or "")):   # a statement's big number
         figs += 1
         facts += 1 if _long(re.sub(r"==|\*\*", "", str(sl.get("title") or "")) + " " + str(big.get("label") or "")) else 0
+    for it in sl.get("facts") or []:   # a statement's side figures (value, label, text)
+        figs += 1 if isinstance(it, dict) and FIG.search(str(it.get("value") or "")) else 0
     return figs, facts
 
 
