@@ -74,3 +74,65 @@ def test_doc_page_text_is_read_from_the_final_pdf():
     heading = next(b["text"] for b in spec["body"] if b.get("type") == "heading")
     assert re.sub(r"\s+", "", heading) in re.sub(r"\s+", "", body)
     assert all(p["page_number"] in (None, str(p["page"])) for p in pages)
+
+
+def test_axis_ticks_are_the_scale_not_claims():
+    """DE-JUDGE-4: tick labels (10, 20, 40) are numbers the engine chose; a guard reading page_text
+    would refuse every chart with an axis, the composed fallback included."""
+    from deck_engine import engine
+    from deck_engine.compose import compose
+    cats = ["Jan", "Feb", "Mar", "Apr"]
+    spec = {"kind": "deck", "meta": {"title": "Axes (fictional)", "lang": "en"}, "style": {"pack": "consult"}, "slides": [
+        {"layout": "cover", "title": "Axes"},
+        {"layout": "auto", "title": "Line", "blocks": [
+            {"type": "chart", "chart": "line", "categories": cats, "values": [12.5, 17.25, 21.5, 33.5], "title": "Orders"}]},
+        {"layout": "auto", "title": "Scatter", "blocks": [
+            {"type": "chart", "chart": "scatter", "title": "Spread",
+             "points": [{"x": 1.5, "y": 2.25, "label": "P"}, {"x": 3.75, "y": 5.5, "label": "Q"}, {"x": 6.25, "y": 4.125, "label": "R"}]}]}]}
+    pages = engine.render(spec, formats=("html",))["report"]["page_text"]
+    line, scatter = pages[1], pages[2]
+    assert line["ticks"] and scatter["ticks"]
+    assert "33.5" in _figures(line["text"])                    # value labels are claims: they stay
+    for p in (line, scatter):
+        assert not set(p["ticks"]) & set(p["text"]), p
+    assert {"2", "4", "6"} <= set(scatter["ticks"])
+    ev = {"kind": "deck", "title": "Trend (fictional)", "sections": [
+        {"title": "Orders rose", "body": "Up.", "charts": [{"label": "Orders", "type": "line", "x": "m", "series": ["o"],
+         "rows": [{"m": "Jan", "o": 12.5}, {"m": "Feb", "o": 17.25}, {"m": "Mar", "o": 21.5}]}]},
+        {"title": "Next", "body": "Fund it."}]}
+    composed, _ = compose(ev)
+    shown = engine.render(composed, formats=("html",))["report"]["page_text"]
+    given = {"12.5", "17.25", "21.5", "12.50", "17.25", "21.50"}
+    stray = [f for p in shown for f in _figures(p["text"]) if f not in given]
+    assert stray == [], stray                                   # the fallback's page: rows' figures only
+    assert any(p["ticks"] for p in shown)
+
+
+def test_only_kickers_the_engine_writes_are_ordinals():
+    """A kicker the spec wrote is the writer's text, digits and all: "45 | Revenue up" or "07" in markers
+    would hide a figure from the guard. Only the engine's own numbers (hw-report's "1.1 · Delivery", a
+    slide's "auto_kicker": true) are markers. Verify of #78 at 80c9070 caught the first version of this."""
+    from deck_engine import engine
+    from deck_engine.util import kicker_html
+    assert kicker_html("2.1 · Delivery", True) == '<span data-ordinal>2.1</span> · Delivery'
+    for written in ("2.1 · Delivery", "07", "45 | Revenue up", "3 / 4 sites live", "12.5 - margin", "99"):
+        assert "data-ordinal" not in kicker_html(written), written
+    for claim in ("Up 910004%", "2024", "12.5%", "3x growth", "Q3"):
+        assert "data-ordinal" not in kicker_html(claim, True), claim
+    spec = {"kind": "deck", "meta": {"title": "Tabs (fictional)", "lang": "en", "sections": ["Delivery", "Quality"]},
+            "style": {"pack": "hw-report"}, "slides": [
+                {"layout": "cover", "title": "Review"},
+                {"layout": "auto", "tab": 0, "title": "Delivery held", "blocks": [{"type": "text", "text": ["On time."]}]},
+                {"layout": "auto", "tab": 1, "kicker": "45 | Revenue up", "title": "Quality rose",
+                 "blocks": [{"type": "text", "text": ["Fewer faults."]}]}]}
+    pages = engine.render(spec, formats=("html",))["report"]["page_text"]
+    assert "1.1" in pages[1]["markers"] and not _figures(pages[1]["text"])   # hw-report's own "1.1 · Delivery"
+    assert "45" in _figures(pages[2]["text"]) and not pages[2]["markers"]    # the writer's figure: judged
+    plain = {"kind": "deck", "meta": {"title": "Numbers (fictional)", "lang": "en"}, "style": {"pack": "consult"}, "slides": [
+        {"layout": "cover", "title": "Review"},
+        {"layout": "auto", "auto_kicker": True, "title": "First", "blocks": [{"type": "text", "text": ["One."]}]},
+        {"layout": "auto", "kicker": "07", "title": "Own", "blocks": [{"type": "text", "text": ["Two."]}]},
+        {"layout": "auto", "auto_kicker": True, "title": "Second", "blocks": [{"type": "text", "text": ["Three."]}]}]}
+    pages = engine.render(plain, formats=("html",))["report"]["page_text"]
+    assert pages[1]["markers"] == ["01"] and pages[3]["markers"] == ["02"]
+    assert "07" in pages[2]["text"] and not pages[2]["markers"]

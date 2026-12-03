@@ -32,7 +32,8 @@ def test_top_margin_is_the_packs_own_and_other_packs_keep_theirs():
 
 def test_section_kickers_are_numbered_and_tabs_do_not_narrow_the_title():
     doc, _ = H.build(SPEC)
-    assert "1.1 · Overview" in doc and "Own kicker" in doc and "2.1 · Plan" not in doc
+    # the section number is an ordinal (page_text markers), the section name stays text (DE-JUDGE-4)
+    assert "<span data-ordinal>1.1</span> · Overview" in doc and "Own kicker" in doc and "2.1</span> · Plan" not in doc
     assert 'class="tabs"' in doc
     st = resolve(SPEC["style"])
     s = dict(SPEC["slides"][1], _tabs=SPEC["meta"]["sections"], _tab=0)

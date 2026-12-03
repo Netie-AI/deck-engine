@@ -76,6 +76,10 @@ def _wrap(label: str, max_w: float, px: float, max_lines=2) -> list[str]:
     return lines
 
 
+# An axis tick label is the scale the engine chose, not a claim: page_text reports it under "ticks".
+TICK = 'data-tick=""'
+
+
 def _text(x, y, s, px, fill, anchor="middle", weight=400, family="var(--f-body)", extra=""):
     px = max(14, px)  # governance floor: nothing on a 1920 slide below 14px
     return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{px}" fill="{fill}" text-anchor="{anchor}" '
@@ -689,7 +693,7 @@ def _bars_core(spec, w, h, st, extra):
         for tv in ticks:
             yy = y(tv)
             out.append(f'<line x1="{left}" x2="{w - right}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{st.c["line"]}" stroke-width="1"/>')
-            out.append(_text(left - 8, yy + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+            out.append(_text(left - 8, yy + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam, extra=TICK))
     # bars
     nb = 1 if stacked else max(len(bar_series), 1)
     gw = band * (0.62 if nb == 1 else 0.78)
@@ -987,7 +991,7 @@ def _line_core(spec, w, h, st, extra):
     for tv in ticks:
         dash = "stroke-dasharray=\"3 5\"" if tv != a and not pol else ""
         out.append(f'<line x1="{left}" x2="{w - right}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{st.c["line"]}" stroke-width="1" {dash}/>')
-        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam, extra=TICK))
     pre = []          # marks this core draws itself, for the native rebuild
     lt = None if tgt else _legacy_target(spec)
     if lt:
@@ -1321,7 +1325,7 @@ def _dumbbell_core(spec, w, h, st, extra):
         for tv in ticks:
             dash = 'stroke-dasharray="3 5"' if tv != a and not pol else ""
             out.append(f'<line x1="{left}" x2="{w - right}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{st.c["line"]}" stroke-width="1" {dash}/>')
-            out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+            out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam, extra=TICK))
     ink = _Ink()
     anchors = {0: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True},
                1: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}}
@@ -1452,9 +1456,9 @@ def _points(spec, w, h, st):
     out = []
     for tv in yt:
         out.append(f'<line x1="{left}" x2="{left + pw:.1f}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{st.c["line"]}" stroke-width="1" {"stroke-dasharray=\"3 5\"" if tv != yt[0] else ""}/>')
-        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, ydec), px, st.c["muted"], "end"))
+        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, ydec), px, st.c["muted"], "end", extra=TICK))
     for tv in xt:
-        out.append(_text(X(tv), top + ph + px + 10, fmt_num(tv, xdec), px, st.c["muted"]))
+        out.append(_text(X(tv), top + ph + px + 10, fmt_num(tv, xdec), px, st.c["muted"], extra=TICK))
     out.append(f'<line x1="{left}" x2="{left}" y1="{top}" y2="{top + ph:.1f}" stroke="{st.c["line"]}" stroke-width="1"/>')
     if spec.get("y_label"):
         out.append(_text(left - 10, top - 14, spec["y_label"], px, st.c["muted"], "start", 600))

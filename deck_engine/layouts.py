@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 
 from . import blocks as B
-from .util import SLIDE_W, SLIDE_H, Rng, esc, rich, est_lines, hex_rgb
+from .util import SLIDE_W, SLIDE_H, Rng, esc, kicker_html, rich, est_lines, hex_rgb
 
 CONTENT = ("auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework",
            "diagram_side", "columns", "grid", "split", "stack", "panels")
@@ -613,7 +613,7 @@ def F_cover(s, st, ctx):
     comp = comp or rng_for(st, s).pick("cover", allowed)
     img = img or {"art": rng_for(st, s).pick("cover-art", st.hero.get("art", ["gradient"])), "hero": True}
     m = st.margin
-    kicker = f'<div data-x="text" class="cv-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else ""
+    kicker = f'<div data-x="text" class="cv-kicker">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>' if s.get("kicker") else ""
     title = f'<h1 data-x="text" class="cv-title">{rich(s.get("title", ""))}</h1>'
     sub = f'<div data-x="text" class="cv-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else ""
     brand_name = ctx["meta"].get("brand") or st.brand.get("name", "")
@@ -681,7 +681,7 @@ def F_section(s, st, ctx):
     wm =f'<div data-x="text" class="sc-wmnum" style="color:rgba({r},{g},{b},.07)">{num}</div>' if num else ""
     return (f'<div class="sc sc-wm" style="background:var(--hero-bg)">{wm}'
             f'<div style="position:absolute;left:{m}px;top:{SLIDE_H * 0.36:.0f}px;width:{SLIDE_W * 0.7:.0f}px">'
-            f'<div data-x="text" class="sc-tag">{esc(s.get("kicker", ""))}</div>{title}{sub}</div></div>')
+            f'<div data-x="text" class="sc-tag">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>{title}{sub}</div></div>')
 
 
 def _facts(facts, x, y, w, h, st):
@@ -713,7 +713,7 @@ def F_statement(s, st, ctx):
     big_h = SLIDE_H * (0.34 if facts else 0.5)
     big = B._big_number({"type": "big_number", **bn}, tw - m, big_h, st, ctx) if bn else ""
     out = [f'<div class="st-wrap{" st-center" if facts else ""}" style="position:absolute;left:{m}px;top:{m:.0f}px;width:{tw - m:.0f}px;height:{SLIDE_H - 2 * m - 40:.0f}px">'
-           + (f'<div data-x="text" class="st-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else "")
+           + (f'<div data-x="text" class="st-kicker">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>' if s.get("kicker") else "")
            + f'<div class="st-big" style="height:{big_h:.0f}px;flex:none">{big}</div>'
            + f'<div data-x="text" class="st-text" data-fit>{rich(s.get("title", ""))}</div>'
            + (f'<div data-x="text" class="st-note">{rich(s.get("text", ""))}</div>' if s.get("text") else "")
@@ -815,7 +815,7 @@ def _closing_actions(s, st, items):
                     + f'</div>{meta}</div>')
     return (f'<div class="cl cl-actions" style="background:var(--hero-bg)">'
             f'<div class="cl-left" data-fit style="position:absolute;left:{m}px;top:{m * 1.3:.0f}px;width:{left_w:.0f}px;height:{SLIDE_H - 2.6 * m:.0f}px">'
-            + (f'<div data-x="text" class="cl-kicker">{esc(s["kicker"])}</div>' if s.get("kicker") else "")
+            + (f'<div data-x="text" class="cl-kicker">{kicker_html(s["kicker"], s.get("_kicker_auto"))}</div>' if s.get("kicker") else "")
             + f'<h1 data-x="text" class="cl-title cl-title-s">{rich(s.get("title", ""))}</h1>'
             + (f'<div data-x="text" class="cl-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else "")
             + _closing_left(s, st, left_w)
