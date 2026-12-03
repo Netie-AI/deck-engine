@@ -306,3 +306,31 @@ def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
     assert len(pictures) == 1
     assert fallbacks == [{"slide": 3, "kind": "image", "why": "picture file from the spec placed as a picture",
                           "box": [100, 80, 640, 360]}]
+
+
+def test_render_budget_stops_a_render_and_is_off_outside_it():
+    """A budget past its deadline stops the render at the next check (#115); the CLI has no budget."""
+    import time
+    import pytest
+    from deck_engine.budget import RenderTimeout, budget, check
+    check("anywhere")                    # no budget open: nothing happens
+    with budget(0):
+        time.sleep(0.01)
+        check("off")                     # 0 means no budget
+    with budget(60):
+        check("in time")
+    with budget(0.001):
+        time.sleep(0.01)
+        with pytest.raises(RenderTimeout, match="0.001 s budget .*slide 3 pptx"):
+            check("slide 3 pptx")
+    check("after")                       # the budget closes with its block
+
+
+def test_api_answers_503_when_a_render_runs_past_its_budget(policy, monkeypatch):
+    from fastapi.testclient import TestClient
+    from deck_engine.api import create_app
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0.000001")
+    spec = {"kind": "deck", "slides": [{"layout": "cover", "title": "T"}]}
+    r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 503 and r.json()["error"] == "timeout"
+    assert "budget (stopped at start)" in r.json()["errors"][0]

@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from . import art, blocks, charts, compose, diagrams, engine, layouts, schema, skills, sources
+from .budget import RenderTimeout, budget
 from .style import list_packs
 from .util import IMAGE_POLICY, plain
 
@@ -134,10 +135,21 @@ def _disposition(spec, fmt):
     return f"attachment; filename=\"{ascii_name}.{fmt}\"; filename*=UTF-8''{quote(f'{name}.{fmt}')}"
 
 
+def _budget_s() -> float:
+    """DECK_ENGINE_RENDER_TIMEOUT: seconds one render may hold its slot (default 180, 0 = no budget)."""
+    try:
+        return float(os.environ.get("DECK_ENGINE_RENDER_TIMEOUT", "180"))
+    except ValueError:
+        return 180.0
+
+
 def _run(fn, *a, **kw):
-    with SLOTS:
+    with SLOTS:   # the budget starts when the request has its slot, not while it waits for one
         try:
-            return fn(*a, **kw)
+            with budget(_budget_s()):
+                return fn(*a, **kw)
+        except RenderTimeout as e:
+            raise HTTPException(503, {"error": "timeout", "errors": [str(e)]})
         except engine.SpecError as e:
             raise HTTPException(422, {"error": "spec", "errors": e.errors})
         except engine.QualityError as e:

@@ -195,3 +195,18 @@ def test_brand_extract_route_and_block_boxes(client):
     boxes = client.post("/preview", json={"spec": spec, "shots": []}).json()["report"]["boxes"]
     i = next(k for k, s in enumerate(spec["slides"]) if s.get("blocks"))
     assert sorted(b["j"] for b in boxes[str(i)]) == list(range(len(spec["slides"][i]["blocks"])))
+
+
+def test_a_long_render_stops_at_its_budget_with_503(client, monkeypatch):
+    """The house library (24 slides) takes well over a second; with a 1 s budget the engine stops at a
+    check between stages and the slot is free again (#115)."""
+    import json as _json
+    from deck_engine import skills
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "1")
+    spec = _json.loads(skills.HOUSE.read_text(encoding="utf-8"))
+    r = client.post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 503 and r.json()["error"] == "timeout", r.text[:300]
+    assert "1 s budget" in r.json()["errors"][0]
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0")
+    small = {"kind": "deck", "slides": [{"layout": "cover", "title": "After the timeout"}]}
+    assert client.post("/render", json={"spec": small, "format": "pptx"}).status_code == 200
