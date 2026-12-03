@@ -150,7 +150,7 @@ def _process(spec, w, h, st):
     tip = 22
     sw = (w + tip * (n - 1) * 0.0) / n
     out = []
-    svg = [f'<svg width="{w:.0f}" height="{head_h:.0f}" style="position:absolute;left:0;top:0">']
+    heads = []      # the chevrons: boxes cut to shape, native chevron (or pentagon) shapes in PPTX, no picture
     pcols = []
     for i in range(n):
         x0 = i * sw
@@ -160,9 +160,12 @@ def _process(spec, w, h, st):
         if st.dark:
             col = st.c["accent"] if i == spec.get("active", n - 1) else st.c["accent_soft"]
         pcols.append(col)
-        svg.append(f'<polygon points="{x0:.1f},0 {x1 - tip:.1f},0 {x1:.1f},{head_h / 2:.1f} {x1 - tip:.1f},{head_h:.1f} {x0:.1f},{head_h:.1f} {x0 + notch:.1f},{head_h / 2:.1f}" fill="{col}"/>')
-    svg.append("</svg>")
-    out.append("".join(svg))
+        cw = x1 - x0
+        cut = (f"polygon(0 0,{cw - tip:.1f}px 0,{cw:.1f}px 50%,{cw - tip:.1f}px 100%,0 100%,{notch:.1f}px 50%)")
+        heads.append(f'<div data-x="box" data-shape="{"chevron" if notch else "pentagon"}" data-tip="{tip}" '
+                     f'style="position:absolute;left:{x0:.1f}px;top:0;width:{cw:.1f}px;height:{head_h:.1f}px;'
+                     f'background:{col};clip-path:{cut}"></div>')
+    out.append("".join(heads))
     for i, s in enumerate(steps):
         x0 = i * sw
         out.append(_abs(x0 + (tip if i else 10), 0, sw - tip * 2 - 6, head_h,
