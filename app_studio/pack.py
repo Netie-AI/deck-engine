@@ -147,7 +147,8 @@ screens. Front end, back end and database are wired by the studio; you decide wh
   per-period totals, and say which in the label ("Headcount, end of {{q.latest_month|month}}"). A stock is never
   "unweighted".
 - When people can edit a row, figures that follow from its dates are computed in the query, not read from a stored
-  column the edit does not update: (julianday(resolved) - julianday(opened)) * 24 AS resolution_hours.
+  column the edit does not update: (julianday(resolved) - julianday(opened)) * 24 AS resolution_hours when both hold a
+  time (datetime). Date-only columns give whole days: count days, or keep the filed hours column for hours.
 - Status words come from the data: the profile lists every value of short columns. Name the done statuses once
   (status IN ('Resolved', 'Closed')) and use the same list for open, overdue and done in every query.
 - Never aggregate a column of the 'one' side after joining the 'many' side (fan-out double counts): aggregate each side in
@@ -256,7 +257,8 @@ def column_notes(sets: list[dict]) -> list[str]:
                                "\"unweighted\" with the label 'average of'")
                 elif kind == "dur" and items:
                     out.append(f"- {name}: a duration per item: AVG over items is right. When people edit the dates, compute it "
-                               "from them in the query instead ((julianday(end) - julianday(start)) * 24 for hours)")
+                               "from them in the query instead ((julianday(end) - julianday(start)) * 24 for hours, only when the dates "
+                               "hold a time; date-only columns give whole days)")
                 elif kind == "dur":
                     out.append(f"- {name}: a duration per row of a table of groups: weight it by the row's count when averaging")
     return out

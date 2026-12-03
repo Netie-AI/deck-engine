@@ -215,5 +215,73 @@
    ]
   },
   "round": 2
+ },
+ {
+  "id": "r3-hr-leavers-summed-across-months",
+  "round": 3,
+  "about": "TOTAL(leavers) across months, leavers from 离职人数 (a flow, not a stock)",
+  "set": "hr",
+  "query": {
+   "sql": "SELECT TOTAL(leavers) AS v FROM staff"
+  },
+  "expect": {
+   "quiet": [
+    "stock"
+   ]
+  }
+ },
+ {
+  "id": "r3-tickets-hours-from-date-only-columns",
+  "round": 3,
+  "about": "(julianday(resolved) - julianday(opened)) * 24 on date-only columns against sla_hours",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT COUNT(*) FILTER (WHERE (julianday(resolved) - julianday(opened)) * 24 > sla_hours) AS v FROM tickets WHERE status IN ('Resolved', 'Closed')"
+  },
+  "expect": {
+   "rule": "dayhours",
+   "severity": "warn"
+  }
+ },
+ {
+  "id": "r3-tickets-days-from-date-only-columns",
+  "round": 3,
+  "about": "julianday(resolved) - julianday(opened) in days on date-only columns",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT AVG(julianday(resolved) - julianday(opened)) AS v FROM tickets WHERE status IN ('Resolved', 'Closed')"
+  },
+  "expect": {
+   "quiet": [
+    "dayhours"
+   ]
+  }
+ },
+ {
+  "id": "r3-tickets-count-with-division-in-filter",
+  "round": 3,
+  "about": "COUNT(*) FILTER (WHERE days > sla_hours / 24.0) is a count, not a cut ratio",
+  "set": "tickets",
+  "query": {
+   "sql": "SELECT COUNT(*) FILTER (WHERE julianday(resolved) - julianday(opened) > sla_hours / 24.0) AS v FROM tickets WHERE status IN ('Resolved', 'Closed')"
+  },
+  "expect": {
+   "quiet": [
+    "intdiv"
+   ]
+  }
+ },
+ {
+  "id": "r3-ops-whole-ratio-still-warns",
+  "round": 3,
+  "about": "picked_lines / receipts without 1.0 * is still integer division",
+  "set": "ops",
+  "query": {
+   "sql": "SELECT TOTAL(picked_lines) AS lines, CAST(TOTAL(picked_lines) AS INTEGER) / CAST(TOTAL(receipts) AS INTEGER) AS v FROM sites"
+  },
+  "expect": {
+   "rule": "intdiv",
+   "severity": "warn"
+  }
  }
 ]

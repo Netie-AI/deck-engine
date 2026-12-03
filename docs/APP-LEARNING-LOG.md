@@ -262,3 +262,63 @@ after, key numbering, link message, busy port).
 
 Round 3: add the tracker template first, then the six datasets plus one new kind of data, fresh agents (or the
 Cursor API once a key is in `~/.deck-studio/.env`), and compare first tries and probes with rounds 1 and 2.
+
+## Round 3 (2026-12-03, issue #39)
+
+Fresh agents (Claude Code subagents on plan usage, no API key) acted as the caller model. Each read only the prompt
+the studio writes (`python -m app_studio prompt --kind K --data D --brief B`) and returned app.json; the studio
+checked it on the same data. Data: the four fictional probe sets in `tests/probes/data` (hr, ops, stores in Chinese,
+tickets) and one new kind of data for the new tracker template (the tickets set as a tracker). Checks ran without
+the browser walk on the VM; the walk runs in CI. Reports and specs are in `out/r3/` (not in the repo).
+
+### First tries
+
+| Case | Kind | First try | After repair | Rounds |
+|------|------|-----------|--------------|--------|
+| HR (departments + monthly staff, 员工人数 / 离职人数) | insights | 100 | | 0 |
+| Ops (sites, pick rate, dock to stock) | insights | 100 | | 0 |
+| Stores (zh: 销售额, 客单价, 坪效) | insights | 100 | | 0 |
+| IT tickets as a tracker | tracker | 100, then 88 under rule `dayhours` | 92, then 100 once `intdiv` stopped a false alarm | 1 |
+
+All four first tries scored 100 under the round-2 rules, so the score alone hid the two real errors below. Each
+spec and each agent's notes were read by hand.
+
+### Missed errors (now caught or fixed)
+
+- **Hours from date-only columns.** The tracker agent judged SLA as `(julianday(resolved) - julianday(opened)) * 24 >
+  sla_hours` on columns that hold dates without a time, so a ticket opened and closed the next day reads 24 h (T-1:
+  filed 6 h, shown 24 h, counted as a breach of its 8 h SLA). The prompt pack itself told it to compute durations
+  from dates. New rule `dayhours` (warning) in `sqlcheck.day_hours`; the pack line and the duration column note now
+  say date-only columns give whole days. After the repair the agent used the filed `resolution_hours` and fell back
+  to days.
+- **离职人数 read as a stock.** Any column whose Chinese name holds 人数 was a stock, so leavers (a flow that adds up
+  over months) were too: the column note told the HR agent never to total leavers across months (its app has no
+  leavers-over-the-period figure), and a correct `TOTAL(leavers)` over months failed `stock`. `col_kind` now leaves
+  flows (离职, 入职, 新增, 新招, 招聘, 流失, 辞职, 退休, 到岗, 净增) out of stocks; 员工人数 is still a stock.
+
+### False alarms (now quiet)
+
+- `intdiv` fired on `COUNT(*) FILTER (WHERE ... sla_hours / 24.0 ...)`: the slash is in the filter, the column is a
+  count. A COUNT column is no longer read as a ratio; a real whole-number division still warns.
+
+### Probes (round 3)
+
+Five probes added to `tests/probes/probes.json` (18 in all with round 2's 13; each runs in CI): leavers summed across
+months stays quiet; hours from date-only columns warns; days from date-only columns stays quiet; a COUNT with a
+division in its filter stays quiet; a real integer division still warns. The first two fail on the round-2 code.
+
+### Harness findings (not about specs)
+
+- The new CI job `app` (issue #20) found the browser walk itself flaky: about 1 run in 6 the app server stopped
+  answering mid-walk (requests to `api/q/...` and `api/t/...` pending, two server threads stuck inside
+  `sqlite3.connect` / `PRAGMA query_only`), reported as "the records list has no Add button". Only when the walk ran
+  in the same process as the earlier studio tests. Fix (issue #38): the walk runs the app's own `server.py` in its
+  own process, as people run it. See PR #28 for the counts.
+- Templates that count back from `date('now')` rot on static data (issue #34): the CRM template drops to 96 about 90
+  days after its data ends. The template test moves dated data to today.
+
+### Next round
+
+Round 4: the six round-2 datasets (not on this VM; bring them from the laptop as fictional copies into
+`tests/probes/data`), a research or handbook kind, and the Cursor API once a key is set. Read every spec, not just
+the score: round 3's two real errors both scored 100.
