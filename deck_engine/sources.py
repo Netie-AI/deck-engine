@@ -42,6 +42,7 @@ import copy
 import csv
 import io
 import json
+import math
 import os
 import re
 from datetime import UTC, datetime
@@ -370,6 +371,29 @@ def transform(rows: list[dict], d: dict, path: str) -> list[dict]:
     return rows
 
 
+NUMERAL = re.compile(r"^[+-]?((\d[\d,]*\.?\d*|\.\d+)([eE][+-]?\d+)?|inf|infinity)$", re.I)
+
+
+def _finite_cells(rows: list[dict], path: str) -> list[str]:
+    """A NaN cell (JSON NaN, a NaN float) is a missing value, as an empty cell is: set to None.
+    An infinite one (JSON Infinity, the text inf or Infinity, a numeral too large for a float such
+    as 1e400) has no figure to show and would drop out of a total unseen, so the dataset is
+    refused, naming the cell."""
+    errs = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            continue
+        for k, v in r.items():
+            if isinstance(v, float) and math.isnan(v):
+                r[k] = None
+            elif (isinstance(v, float) and math.isinf(v)) or (
+                    isinstance(v, str) and NUMERAL.match(v.strip()) and math.isinf(float(v.strip().replace(",", "")))):
+                errs.append(f"{path}: row {i + 1} column '{k}' is {str(v)[:24]!r}, not a finite number")
+                if len(errs) == 5:
+                    return errs
+    return errs
+
+
 def load(defs: Any, base_dir=None) -> tuple[dict[str, list[dict]], list[dict]]:
     """Fetch and transform every dataset. Returns ({name: rows}, provenance)."""
     if not isinstance(defs, dict):
@@ -392,6 +416,9 @@ def load(defs: Any, base_dir=None) -> tuple[dict[str, list[dict]], list[dict]]:
     try:
         for name, d in defs.items():
             got = _fetch(name, d, base_dir, box)
+            bad = _finite_cells(got["rows"], f"data.{name}")
+            if bad:
+                raise DataError(bad)
             rows = transform(got["rows"], d, f"data.{name}")
             sets[name] = rows
             rec = {"name": name, "from": d["from"], "origin": got["origin"], "rows_read": len(got["rows"]),
