@@ -1,6 +1,7 @@
 """Render tests: real Chrome, real PPTX/DOCX readback. Slower (about a minute each)."""
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,13 @@ def test_golden_slides(name):
     if not gdir.exists():
         pytest.skip("no approved goldens yet: run python tests/approve_goldens.py")
     files = rendered(name, ("png", "pptx"))["files"]
+    out = os.environ.get("DECK_ENGINE_GOLDEN_OUT")  # CI keeps the renders so a person can look at a diff
+    if out:
+        odir = Path(out) / Path(name).stem
+        odir.mkdir(parents=True, exist_ok=True)
+        for k, v in files.items():
+            if k.startswith("slides/"):
+                (odir / k.split("/")[1]).write_bytes(v)
     worst = []
     for g in sorted(gdir.glob("*.png")):
         new = files.get(f"slides/{g.name}")

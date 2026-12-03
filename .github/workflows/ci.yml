@@ -49,7 +49,18 @@ jobs:
       # Every example deck and doc through Chrome, PPTX and DOCX read back, golden slides at the
       # approved tolerance. A missing browser fails the step, it is never skipped.
       - name: render tests
-        run: python -m pytest tests/test_render.py -q -rs --durations=10
+        env:
+          DECK_ENGINE_GOLDEN_OUT: out/golden-ci
+        run: python -m pytest tests/test_render.py -q -rs -v --durations=10
+      # The slides the golden test rendered, kept for 14 days so a person can read a golden diff.
+      - name: keep golden renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-renders
+          path: out/golden-ci
+          if-no-files-found: ignore
+          retention-days: 14
 
   image:
     name: image
