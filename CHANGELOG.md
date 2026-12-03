@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
+
+- A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
+  refused both figures, so the model's spec (which copies the baseline title) failed twice and the
+  fallback shipped them anyway. The title now says "first rows; full result in the source" with no
+  digits; the counts stay in the compose notes.
+- KPI tiles copy the evidence figure at its own precision (0.004567 stayed 0.00 before).
+- Chart and table display keeps two significant digits for values under 1, so nothing non-zero
+  shows as 0.
+
 ## 0.10.0 (2026-12-03)
 
 The open branches merged into main in one go (cherry-picked onto 0.9.0, conflicts resolved by hand).

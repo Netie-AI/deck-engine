@@ -23,6 +23,7 @@ become the closing slide's items instead of a slide of their own.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -39,9 +40,11 @@ UNITS = {"pct": "%", "percent": "%", "wan": "万", "yi": "亿", "usd": "USD", "r
          "myr": "MYR", "eur": "EUR", "rm": "RM", "sgd": "SGD", "gbp": "GBP", "kg": "kg"}
 WORDS = {
     "en": {"agenda": "Contents", "summary": "What the data says", "findings": "Key findings", "closing": "Decisions and next steps",
-           "source": "Source", "top": "top {n} of {m} rows"},
+           "source": "Source", "top": "top {n} of {m} rows",
+           "cut": "first rows; full result in the source"},
     "zh": {"agenda": "目录", "summary": "核心结论", "findings": "关键发现", "closing": "需要决策的事项与下一步",
-           "source": "来源", "top": "前 {n} 行，共 {m} 行"},
+           "source": "来源", "top": "前 {n} 行，共 {m} 行",
+           "cut": "仅列前几行，完整结果见来源"},
 }
 
 
@@ -67,12 +70,18 @@ def _num(v: Any) -> float | None:
     return None
 
 
-def _decimals(values: list[float]) -> int:
+def _decimals(values: list[float], cap: int = 2) -> int:
+    """Places to show: a value's own digits, at most `cap`, but never so few that a non-zero value
+    reads as 0 (0.004567 shows 0.0046). A figure on a slide is a figure the rows say."""
     best = 0
     for v in values:
         if v != int(v):
             s = f"{v:.6f}".rstrip("0")
-            best = max(best, min(2, len(s.split(".")[1]) if "." in s else 0))
+            own = len(s.split(".")[1]) if "." in s else 0
+            need = cap
+            if 0 < abs(v) < 1:
+                need = max(cap, -math.floor(math.log10(abs(v))) + 1)  # two significant digits
+            best = max(best, min(own, need, 6))
     return best
 
 
@@ -237,7 +246,9 @@ def table_block(rows: list[dict], title: str, words: dict, notes: list[str], lab
     shown = rows[:MAX_TABLE_ROWS]
     if len(rows) > MAX_TABLE_ROWS:
         notes.append(f"table '{title}': {words['top'].format(n=MAX_TABLE_ROWS, m=len(rows))}")
-        title = f"{title} ({words['top'].format(n=MAX_TABLE_ROWS, m=len(rows))})".strip()
+        # The counts go to the notes, not the page: a row count is not a figure of the rows, and the
+        # caller's number guard (DMS Create judge) refuses a figure it cannot trace.
+        title = f"{title} ({words['cut']})".strip()
     out_rows = [{k: (_num(r.get(k)) if k in numeric else r.get(k)) for k in keys} for r in shown]
     return {"type": "table", "columns": cols, "rows": out_rows, "title": title}
 
@@ -253,7 +264,7 @@ def kpi_block(rows: list[dict], labels: dict | None = None) -> dict | None:
     items = []
     for k in numeric:
         v = _num(r[k])
-        d = _decimals([v]) if v is not None else 0
+        d = _decimals([v], cap=6) if v is not None else 0   # the evidence figure at its own precision
         items.append({"label": label(k, labels), "value": f"{v:,.{d}f}" if v is not None else str(r[k])})
     return {"type": "kpis", "items": items}
 

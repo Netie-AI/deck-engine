@@ -238,3 +238,53 @@ def test_brand_extract_from_a_template():
     for junk in (b"not a zip", b"PK\x03\x04junk"):
         with pytest.raises(ValueError):
             brand.extract(junk)
+
+
+def _figures(value, key=""):
+    """Digit runs in the text a composed spec puts on the page (titles, messages, labels, KPI values)."""
+    import re
+    if key in ("kicker", "decimals", "width", "highlight", "totals", "level", "values", "rows", "result_id"):
+        return []
+    if isinstance(value, str):
+        return [float(t.replace(",", "")) for t in re.findall(r"\d[\d,]*(?:\.\d+)?", value)]
+    if isinstance(value, dict):
+        return [f for k, v in value.items() for f in _figures(v, k)]
+    if isinstance(value, list):
+        return [f for v in value for f in _figures(v, key)]
+    return []
+
+
+def test_compose_puts_no_figure_on_the_page_that_the_rows_do_not_say():
+    """DE-JUDGE-1: the DMS Create judge refuses any figure it cannot trace to the evidence. A cut
+    table once carried "(top 12 of 40 rows)": two figures from nowhere, on the model's starting
+    spec and on the fallback that ships."""
+    from deck_engine.compose import compose
+    rows = [{"store": f"Store {chr(65 + i % 26)}{chr(65 + i // 26)}", "sales": 1000 + i * 37.125} for i in range(40)]
+    given = {r["sales"] for r in rows}
+    for kind, lang in (("deck", "en"), ("deck", "zh"), ("doc", "en"), ("doc", "zh")):
+        ev = {"kind": kind, "lang": lang, "title": "Stores" if lang == "en" else "门店",
+              "sections": [{"title": "All stores" if lang == "en" else "全部门店", "body": "x.", "rows": rows},
+                           {"title": "Next" if lang == "en" else "下一步", "body": "y."}]}
+        spec, notes = compose(ev)
+        stray = [f for f in _figures(spec) if f not in given]
+        assert stray == [], (kind, lang, stray)
+        blocks = [b for sl in spec.get("slides", []) for b in sl.get("blocks", [])] + spec.get("body", [])
+        tables = [b for b in blocks if b.get("type") == "table"]
+        assert tables and len(tables[0]["rows"]) == 12
+        assert any("12" in n and "40" in n for n in notes), notes   # the caller still learns the cut
+
+
+def test_compose_kpis_copy_the_figure_and_nothing_nonzero_reads_as_zero():
+    from deck_engine.compose import _decimals, compose
+    ev = {"kind": "deck", "title": "Unit costs", "sections": [
+        {"title": "Headline", "body": "Costs are small.", "rows": [{"cost": 0.004567, "margin_pct": 12.3456, "orders": 845}]},
+        {"title": "By line", "body": "Line A leads.", "rows": [{"line": "A", "cost": 0.0042}, {"line": "B", "cost": 0.0031},
+                                                             {"line": "C", "cost": 0.0018}]},
+        {"title": "Next", "body": "Review in March."}]}
+    spec, _ = compose(ev)
+    kpis = [i["value"] for s in spec["slides"] for b in s.get("blocks", []) if b["type"] == "kpis" for i in b["items"]]
+    assert kpis == ["0.004567", "12.3456", "845"]
+    table = next(b for s in spec["slides"] for b in s.get("blocks", []) if b["type"] == "table")
+    cost = next(c for c in table["columns"] if c["key"] == "cost")
+    assert all(round(r["cost"], cost["decimals"]) != 0 for r in table["rows"])
+    assert _decimals([812.7, 15.123]) == 2 and _decimals([3.0, 4.0]) == 0 and _decimals([0.5]) == 1
