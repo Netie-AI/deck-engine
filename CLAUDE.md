@@ -14,9 +14,10 @@ and never imports it.
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
    the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
-   `app_studio/`). It calls OpenVault over HTTP with a role name (OPENVAULT_KEY), or the Cursor
-   API over HTTP when DECK_STUDIO_CURSOR is exactly 1 (CURSOR_API_KEY). Keys come from the environment, never stores, logs or returns them, and
-   binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
+   `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+   the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1; apps call the Cursor Cloud
+   Agents API (CURSOR_API_KEY). It reads keys from the environment, never stores, logs or returns
+   them, and binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
 4. Every PPTX picture is listed in the report (`pptx_fallbacks`). Charts and tables stay native.
 5. Governance decides ship or not: a render with `fails > 0` is not shippable (`strict` refuses it).
 6. Estate documents are laptop-ASCII: no em dash, curly quotes or arrow glyphs.

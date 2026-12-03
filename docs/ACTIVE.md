@@ -3,9 +3,9 @@
 ## Now
 
 Deck, app and doc engines follow `docs/ENGINE-PLAN.md`: plan, find a pack/template, generate,
-verify, repair. Style is the pack JSON registry. Open work: Studio should call OpenVault or the
-Cursor API over HTTP (not the Anthropic SDK). Per-style PNG goldens still need Chrome and a look
-at the slides (`tests/test_render.py`).
+verify, repair. Style is the pack JSON registry. Deck Studio calls OpenVault or the Cursor API
+over HTTP (0.10.0), tool rounds included; not yet run against a live OpenVault. Per-style PNG
+goldens still need Chrome and a look at the slides (`tests/test_render.py`).
 
 ## Decisions taken
 

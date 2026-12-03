@@ -1,10 +1,10 @@
-# Status (2026-12-02, 0.9.0)
+# Status (2026-12-03, 0.10.0)
 
 Working end to end on this laptop: decks (HTML, PNG, native PPTX, PDF), documents (HTML, PDF,
 DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_DECK_ENGINE`
 (branch claude/create-deck-engine in C:\netie-src\dms-deck, not merged).
 
-## App Studio full-stack apps (branch claude/app-engine, not committed)
+## App Studio full-stack apps (on main since 0.10.0)
 
 - Templates insights and crm score 100 with 0 warnings, browser walk included. Harness rounds 1
   and 2 (six fictional datasets, agents as the caller model) and their findings are in

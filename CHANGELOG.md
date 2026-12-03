@@ -36,6 +36,27 @@ is `rebuild` because `learn` already measures sample slides into `learned/` on m
 - Engine: an image block may set `fit: "contain"` (shown whole, not cropped); a data: picture in
   the PPTX report is labelled as a picture, not as generated artwork.
 
+### Dense report frames, round 3 (claude/hw-dense-r3)
+
+- `frames.py`: `delta` (before and after circles with a growth arrow and mini columns), `stairs`
+  (maturity staircase), `hub` (scenarios round one subject).
+- `style.transition` morph or fade: PowerPoint morph with a fade fallback; blocks that share a
+  `morph` id pair up across slides.
+- Human wording rules in the review: `ai_tell` (phrases that mark generated text), `question_head`
+  (a heading written as a question), `repeat` (one figure in three or more blocks), and
+  `empty_area` now names where the blank area is. A large frame (panel, card, band) counts as a
+  container, not as content, so a blank panel reads as blank.
+- Compose: findings with no figures become numbered rows on a closing-style page (only when no
+  KPI strip was built from the sections).
+- Live studio run fixes: a task register (all text, every column named and filled) stays a
+  table; plan owners and dates; bare column labels. docs/LEARNING-LOG.md records the rounds.
+
+### Huawei-red consulting recipes (cursor/huawei-style-templates)
+
+Three fictional studio templates in the huawei-red pack (KPI strip, chart plus callout, action
+table) and per-style tests that compose a fixed Chinese spec in huawei-red, consult and
+cinematic-blue: titles fit in two lines, SQL result ids are stamped, the PPTX reopens.
+
 ### App Studio full-stack apps, harness rounds 1 and 2 (claude/app-engine)
 
 - App Studio builds full-stack apps: the model writes app.json only; a fixed runtime (stdlib Python
