@@ -143,10 +143,18 @@ def _pyramid(spec, w, h, st):
 
 # ---------------------------------------------------------------- process chevrons
 
+CARD_ROOM = 220   # px under the chevrons from which each step becomes a card down to the panel bottom
+
+
 def _process(spec, w, h, st):
     steps = spec.get("steps", [])
     n = max(len(steps), 1)
     head_h = min(64, h * 0.22)
+    # Short steps in a tall panel: rather than a thin row over an empty panel, each step is a card from
+    # the chevron to the panel bottom, numbered, its items at body size. Chevrons grow with the room.
+    cards = h - head_h - 14 >= CARD_ROOM
+    if cards:
+        head_h = max(64, min(96, h * 0.13))
     tip = 22
     sw = (w + tip * (n - 1) * 0.0) / n
     out = []
@@ -165,17 +173,34 @@ def _process(spec, w, h, st):
     out.append("".join(svg))
     for i, s in enumerate(steps):
         x0 = i * sw
+        lpx = st.t["h3"] if cards else st.t["body"]
         out.append(_abs(x0 + (tip if i else 10), 0, sw - tip * 2 - 6, head_h,
-                        f'<div data-x="text" class="dg-node" style="color:{on_color(pcols[i]) if i < len(pcols) else "#FFFFFF"};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(s.get("label", ""))}</div>', "dg-center",
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(pcols[i]) if i < len(pcols) else "#FFFFFF"};font-size:calc({lpx}px*var(--fit,1))">{rich(s.get("label", ""))}</div>', "dg-center",
                         bg=pcols[i] if i < len(pcols) else None))
+        size = f' style="font-size:calc({st.t["body"]}px*var(--fit,1))"' if cards else ""
         body = ""
         if s.get("items"):
-            body = '<ul class="dg-list">' + "".join(f'<li data-x="text">{rich(it)}</li>' for it in s["items"]) + "</ul>"
+            body = '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
         elif s.get("text"):
-            body = f'<div data-x="text" class="dg-b">{rich(s["text"])}</div>'
+            body = f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
         if s.get("icon"):
-            body = f'<div class="dg-step-ico">{_ico(s["icon"], 34, st.c["accent"])}</div>' + body
-        if body:
+            body = f'<div class="dg-step-ico">{_ico(s["icon"], 40 if cards else 34, st.c["accent"])}</div>' + body
+        if cards:
+            num = (f'<div data-x="text" class="dg-step-n" style="color:{st.c["accent"]};font-size:calc({round(st.t["kpi"] * 0.6)}px*var(--fit,1))">'
+                   f'{i + 1:02d}</div>')
+            top = head_h + 12
+            if s.get("figure") not in (None, ""):
+                # the step's own measure at the card foot, where a reference page puts it ("5 days", "70%")
+                lab = f'<div data-x="text" class="dg-b">{rich(s.get("figure_label", ""))}</div>' if s.get("figure_label") else ""
+                body += (f'<div class="dg-step-fig"><div data-x="text" class="dg-step-fv" style="font-size:calc({round(st.t["kpi"] * 0.7)}px*var(--fit,1))">'
+                         f'{rich(str(s["figure"]))}</div>{lab}</div>')
+            # the text sits inside the card, so the measure reads the card as a container, not as ink:
+            # a card with two short lines still shows as the space it leaves (coverage, empty_area)
+            out.append(f'<div data-x="box" class="dg-step-card" style="position:absolute;left:{x0 + 2:.0f}px;top:{top:.0f}px;'
+                       f'width:{sw - 14:.0f}px;height:{h - top:.0f}px;background:{st.c["paper"]};border-top:4px solid {pcols[i]};'
+                       f'border-radius:var(--radius)">'
+                       + _abs(20, 20, sw - 54, h - top - 40, f'<div class="dg-col" data-fit data-grow>{num}{body}</div>') + '</div>')
+        elif body:
             out.append(_abs(x0 + 4, head_h + 14, sw - 18, h - head_h - 14, f'<div class="dg-col" data-fit data-grow>{body}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 

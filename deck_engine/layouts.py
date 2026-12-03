@@ -528,14 +528,15 @@ SNUG = 1.7   # a content-sized block given more than this times what it draws is
 
 
 def _snug(placed, st):
-    """A process row, a layers stack or a timeline draws its steps at the top of its box. Given far more
+    """A layers stack or a timeline draws its steps at the top of its box. Given far more
     height than that, the box and its panel stand mostly empty (a short process row in a page-tall grey
     panel). Size such a block to what it draws, with some air, and centre it in the space it was given;
-    the empty-area check still sees the space, so a model repair can fill it with content."""
+    the empty-area check still sees the space, so a model repair can fill it with content.A process keeps its box: with room it
+    draws a card per step down to the bottom (diagrams._process)."""
     out = []
     for x, y, w, h, b in placed:
         t = b.get("type")
-        if t == "timeline" or (t == "diagram" and b.get("diagram") in ("process", "layers")):
+        if t == "timeline" or (t == "diagram" and b.get("diagram") == "layers"):   # a process fills its box with step cards
             need = B.min_height(b, w, st) * 1.35
             if need > 0 and h > need * SNUG:
                 nh = max(need, h * 0.5)
