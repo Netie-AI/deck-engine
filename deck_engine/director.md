@@ -241,6 +241,7 @@ follows from that, and each one has a swap and a trap.
 | hierarchy, scope narrowing | `pyramid`, `funnel` | indented list | an unordered list drawn as a pyramid |
 | peers round one goal | `cycle` with a center | `hub` | four or more items in a triangle |
 | coverage of scenarios | `hub` | cards grid, table | outer labels too long to read |
+| who reports to whom, a new role | `tree` | cards in rows | more than two levels under the root, or more than 8 boxes in a row |
 | how a system stacks | `arch`, `layers` | `house` | identical chips with no grouping |
 | position on two measures | `scatter`, `bubble` with `quadrants` | heat table | no labels on the points |
 

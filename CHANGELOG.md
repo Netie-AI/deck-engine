@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Org or role tree: `diagram: tree` (T8, #109)
+
+`{"type": "diagram", "diagram": "tree", "root": {label, sub, accent, children [{label, sub, accent, children [...]}]}}`
+draws an org or role chart: the root box centred on top, its children in one row joined by elbow lines,
+and each child's own reports stacked under it on a spine. Two levels under the root, at most 8 boxes per
+level; the schema refuses a deeper or wider tree with the fix (split it over slides). `accent: true`
+marks the node the slide is about (a new role, the unit in question); with nothing marked the root
+leads. Spare height grows the boxes and gaps up to 1.6 times; the empty-area check still reports what
+is left. Boxes, lines (thin boxes) and every word are native in PPTX, so the tree adds no picture.
+`/skills` and director.md (exhibit choice table) document it.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

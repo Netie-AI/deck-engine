@@ -232,3 +232,22 @@ def test_every_picture_is_listed_and_every_chart_is_native(rel):
         native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
         blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
         assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
+
+
+def test_org_tree_renders_clean_and_every_box_and_word_is_native():
+    spec = {"kind": "deck", "meta": {"title": "Org", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "hw-report", "seed": 2},
+            "slides": [{"layout": "auto", "title": "A new claims analytics lead joins the 4 claims units", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Claims director", "sub": "Fictional name", "children": [
+                            {"label": "Intake", "sub": "12 staff", "children": [{"label": "Web desk"}, {"label": "Phone desk"}]},
+                            {"label": "Assessment", "sub": "18 staff", "children": [{"label": "Motor"}, {"label": "Property"}]},
+                            {"label": "Payments", "sub": "6 staff"},
+                            {"label": "Claims analytics", "sub": "new, 3 staff", "accent": True}]}}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    assert rep["pptx_fallbacks"] == []
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    for t in ("Claims director", "Intake", "12 staff", "Web desk", "Claims analytics"):
+        assert t in texts, t
