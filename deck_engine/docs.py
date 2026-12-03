@@ -346,6 +346,23 @@ def _doc_css(pack, meta):
 
 # ---------------------------------------------------------------- orchestration
 
+def pdf_page_text(pdf: bytes, footer_format: str = "{n}") -> list[dict]:
+    """What each page of the final PDF shows, line by line, for a caller's number guard. The footer
+    page number (the pack's footer format filled with that page's number) is kept apart."""
+    import pymupdf as fitz
+    out = []
+    d = fitz.open(stream=pdf, filetype="pdf")
+    for pno in range(d.page_count):
+        lines = [ln.strip() for ln in d[pno].get_text().splitlines() if ln.strip()]
+        mark = footer_format.replace("{nn}", f"{pno + 1:02d}").replace("{n}", str(pno + 1)).strip()
+        number = None
+        if mark in lines:
+            lines.pop(len(lines) - 1 - lines[::-1].index(mark))
+            number = mark
+        out.append({"page": pno + 1, "text": lines, "page_number": number})
+    return out
+
+
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
     import pymupdf as fitz
     html, info = build_html(spec, base_dir)
@@ -380,6 +397,7 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
             if pack.get("cover") == "report":
                 fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
     report = review_doc(spec, info, pdf, used_fonts)
+    report["page_text"] = pdf_page_text(pdf, pack["footer"]["format"])
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:

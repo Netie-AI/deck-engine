@@ -421,6 +421,7 @@ def L_columns(s, box, st):
     for i, b in enumerate(bl):
         if st.card == "strip" and not b.get("num"):
             b.setdefault("num", f"{i + 1:02d}")
+            b["_num_auto"] = True   # the engine's ordinal, not a figure of the spec (page_text markers)
         if b["type"] == "bullets" and st.card != "none" and len(b.get("items", [])) <= 5:
             b.setdefault("cards", True)  # tall columns: items become tiles that share the height
     for c, b in zip(hsplit(box, [b.get("weight", 1) for b in bl], st.gap), bl):
@@ -741,7 +742,7 @@ def F_agenda(s, st, ctx):
         it = {"title": it} if isinstance(it, str) else it
         on = cur == i
         rows.append(f'<div class="ag-row{" on" if on else ""}" style="top:{top + i * rh:.0f}px;height:{rh - 10:.0f}px;left:{SLIDE_W * 0.38:.0f}px;width:{SLIDE_W * 0.62 - m:.0f}px">'
-                    f'<span data-x="text" class="ag-num">{i + 1:02d}</span><div><div data-x="text" class="ag-title">{rich(it.get("title", ""))}</div>'
+                    f'<span data-x="text" data-ordinal class="ag-num">{i + 1:02d}</span><div><div data-x="text" class="ag-title">{rich(it.get("title", ""))}</div>'
                     + (f'<div data-x="text" class="ag-text">{rich(it["text"])}</div>' if it.get("text") else "") + '</div></div>')
     return (f'<div class="ag"><div style="position:absolute;left:{m}px;top:{top:.0f}px;width:{SLIDE_W * 0.3:.0f}px">'
             f'<h1 data-x="text" class="ag-h">{rich(s.get("title", "Agenda"))}</h1><div data-x="box" class="ag-bar"></div>'
@@ -808,7 +809,7 @@ def _closing_actions(s, st, items):
         title = it.get("title") or it.get("text", "")
         text = it.get("text", "") if it.get("title") else ""
         rows.append(f'<div data-x="box" class="cl-act" style="left:{rx:.0f}px;top:{top + i * (rh + gap):.0f}px;width:{rw:.0f}px;height:{rh:.0f}px">'
-                    f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
+                    f'<span data-x="text" data-ordinal class="cl-num">{i + 1:02d}</span>'
                     f'<div class="cl-body" data-fit><div data-x="text" class="cl-act-t">{rich(title)}</div>'
                     + (f'<div data-x="text" class="cl-act-x">{rich(text)}</div>' if text else "")
                     + f'</div>{meta}</div>')

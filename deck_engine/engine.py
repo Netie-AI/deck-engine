@@ -82,6 +82,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         measured = BR.measure(page)
         report = critic.review(info, measured, fits, spec)
         report["style"] = info["style"]
+        report["page_text"] = BR.page_text(page)
         if strict and not report["ok"]:
             raise QualityError(report)
         if "html" in formats:
@@ -134,6 +135,7 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         report = critic.review(info, BR.measure(page), fits, spec)
         report["style"] = info["style"]
         report["boxes"] = boxes
+        report["page_text"] = BR.page_text(page)
         for i in want:
             images[i] = BR.slide_jpeg(page, i)
     return {"report": report, "images": images, "width": width}

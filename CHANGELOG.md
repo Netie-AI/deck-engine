@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Reports say what each page shows (DE-JUDGE-3, #60)
+
+- DMS Create judged the figures in a spec and skipped keys it took for structure. `kicker`, slide
+  `source` and a KPI `unit` are drawn as text, so a figure put there reached the slide unjudged
+  (probe: `spec_issues == []`, the page showed four invented figures).
+- Every report now carries `page_text`: per slide the visible text after the fit (SVG chart labels
+  too), with the footer number in `page_number` and the engine's own row ordinals (01, 02 on
+  agenda, closing, cards, strip panels; `data-ordinal` in the HTML) in `markers`; per doc page the
+  lines of the final PDF. A caller's number guard can judge the page instead of guessing keys.
+- CI runs `tests/test_page_text.py` in its own step with the runner's installed Chrome.
+
 ### Dumbbell chart: before and after per item (#26)
 
 `"chart": "dumbbell"` takes exactly two series (before, after) over the categories. Each item gets
