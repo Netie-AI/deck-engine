@@ -214,7 +214,9 @@ and a runtime that left people stuck in their workflow.
 ### Probes (round 2)
 
 Planted in copies of the round-2 final specs and checked on the round-2 data (`out/r2fix/probes/run.py`): 13 of 13
-behave.
+behave. Since then they live in the repo as a CI test: `tests/probes/probes.json` on four small
+fictional sets (hr, ops, stores, tickets), run by `tests/test_app_probes.py` (CI job `app`); each base scores 100
+first, and each probe hits only its own rule.
 
 | Probe | Expected | Result |
 |-------|----------|--------|

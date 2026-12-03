@@ -1,0 +1,7 @@
+month,site,picked_lines,pick_hours,pick_rate_lph,receipts,dock_to_stock_h
+2026-01,North,12000,100,120,300,6.5
+2026-01,South,4000,50,80,120,9.0
+2026-01,East,9000,60,150,200,5.0
+2026-02,North,12600,105,120,320,6.0
+2026-02,South,4400,55,80,110,8.5
+2026-02,East,9300,62,150,210,5.5
