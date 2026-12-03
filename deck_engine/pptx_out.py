@@ -7,6 +7,7 @@ Only diagram geometry, generated art and gradient scrims become pictures, and ea
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import math
 import re
@@ -456,8 +457,79 @@ def add_chart(slide, it, st):
         _keep_negatives_filled(ch)
     if ch is not None and spec.get("frame"):
         _fit_frame(ch, spec)
+    if ch is not None and spec.get("marks") and _target_series(ch, spec, st):
+        it = dict(it, spec=dict(spec, marks=[m for m in spec["marks"] if not (m.get("t") == "line" and "target" in m)]))
+        spec = it["spec"]
     if spec.get("marks"):
         _add_marks(slide, it, st)
+
+
+def _target_series(ch, spec, st) -> bool:
+    """A line or area chart's target line as a series in the chart itself: a dashed constant line with
+    no markers, labels or legend entry, on the same axes. It then moves with the axis when someone edits
+    the data in PowerPoint; a shape over the chart would stay where it was. The points sit on the plot
+    edges (crossBetween midCat), so the line spans the plot as in the SVG. Bar charts keep the shape:
+    there a series would stop at the first and last bar centre. Returns True when the series was added
+    (the caller then drops the drawn line; the label pill stays a shape)."""
+    if spec.get("chart") not in ("line", "area") or not (spec.get("frame") or {}).get("mid"):
+        return False
+    tm = [m for m in spec["marks"] if m.get("t") == "line" and isinstance(m.get("target"), (int, float))]
+    if not tm:
+        return False
+    m = tm[0]
+    pa = ch._chartSpace.find(".//" + qn("c:plotArea"))
+    first = pa.find(qn("c:lineChart")) if spec["chart"] == "line" else pa.find(qn("c:areaChart"))
+    sers = pa.findall(".//" + qn("c:ser"))
+    if first is None or not sers:
+        return False
+    cat = sers[0].find(qn("c:cat"))
+    n = len((spec.get("series") or [{}])[0].get("values") or [])
+    if cat is None or not n:
+        return False
+    idx = max(int(x.find(qn("c:idx")).get("val")) for x in sers) + 1
+    ser = etree.Element(qn("c:ser"))
+    for tag in ("c:idx", "c:order"):
+        etree.SubElement(ser, qn(tag)).set("val", str(idx))
+    etree.SubElement(etree.SubElement(ser, qn("c:tx")), qn("c:v")).text = "Target"
+    sp = etree.SubElement(ser, qn("c:spPr"))
+    ln = etree.SubElement(sp, qn("a:ln"))
+    ln.set("w", str(int(E(m.get("w", 1.4)))))
+    ln.set("cap", "flat")
+    clr = etree.SubElement(etree.SubElement(ln, qn("a:solidFill")), qn("a:srgbClr"))
+    clr.set("val", str(m["color"]).lstrip("#").upper())
+    etree.SubElement(ln, qn("a:prstDash")).set("val", "dash")
+    etree.SubElement(etree.SubElement(ser, qn("c:marker")), qn("c:symbol")).set("val", "none")
+    etree.SubElement(etree.SubElement(ser, qn("c:dLbls")), qn("c:delete")).set("val", "1")
+    ser.append(copy.deepcopy(cat))
+    val = etree.SubElement(ser, qn("c:val"))
+    lit = etree.SubElement(val, qn("c:numLit"))
+    etree.SubElement(lit, qn("c:formatCode")).text = "General"
+    etree.SubElement(lit, qn("c:ptCount")).set("val", str(n))
+    for j in range(n):
+        pt = etree.SubElement(lit, qn("c:pt"))
+        pt.set("idx", str(j))
+        etree.SubElement(pt, qn("c:v")).text = repr(float(m["target"]))
+    etree.SubElement(ser, qn("c:smooth")).set("val", "0")
+    if spec["chart"] == "line":
+        group = first
+        group.findall(qn("c:ser"))[-1].addnext(ser)
+    else:                       # area: a line group of its own on the same two axes, drawn after the area
+        group = etree.Element(qn("c:lineChart"))
+        etree.SubElement(group, qn("c:grouping")).set("val", "standard")
+        etree.SubElement(group, qn("c:varyColors")).set("val", "0")
+        group.append(ser)
+        etree.SubElement(group, qn("c:marker")).set("val", "1")
+        for ax in first.findall(qn("c:axId")):
+            group.append(copy.deepcopy(ax))
+        first.addnext(group)
+    leg = ch._chartSpace.find(".//" + qn("c:legend"))
+    if leg is not None:         # no legend entry for it: the pill names the target
+        le = etree.Element(qn("c:legendEntry"))
+        etree.SubElement(le, qn("c:idx")).set("val", str(idx))
+        etree.SubElement(le, qn("c:delete")).set("val", "1")
+        pos = leg.find(qn("c:legendPos"))
+        (pos.addnext(le) if pos is not None else leg.insert(0, le))
+    return True
 
 
 def _keep_negatives_filled(ch):

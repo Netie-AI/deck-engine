@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A line or area chart's target is a series in the native PPTX chart (T10, #117)
+
+The target line was a native line shape laid over the chart, so it stayed put when someone edited the
+data in PowerPoint and the axis rescaled. On line and area charts it is now a dashed constant series in
+the chart itself: same axes, no markers, no data labels, no legend entry (a line chart gains the series;
+an area chart gets a line group on its two axes). The points sit on the plot edges, so it spans the
+plot as in the browser render. The label pill stays a shape. Bar charts keep the line shape: a series
+there would stop at the first and last bar centres. The SVG is unchanged; the target line marks in the
+native JSON carry `target` (the value), so the line chart's byte pin in test_chart_notes moved and its
+SVG pin did not.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

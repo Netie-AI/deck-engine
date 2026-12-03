@@ -309,7 +309,7 @@ class _Ink:
     def __init__(self):
         self.svg, self.marks = [], []
 
-    def line(self, pts, color, w=1.2, dash=False, arrow=False):
+    def line(self, pts, color, w=1.2, dash=False, arrow=False, target=None):
         pts = [(float(x), float(y)) for x, y in pts]
         body, head = pts, ""
         if arrow and len(pts) >= 2:
@@ -326,7 +326,7 @@ class _Ink:
         self.svg.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in body)}" fill="none" stroke="{color}" '
                         f'stroke-width="{w}"{da} stroke-linejoin="round" stroke-linecap="{cap}"/>{head}')
         self.marks.append({"t": "line", "pts": [[round(x, 1), round(y, 1)] for x, y in pts], "color": color,
-                           "w": w, "dash": dash, "arrow": arrow})
+                           "w": w, "dash": dash, "arrow": arrow, **({"target": target} if target is not None else {})})
 
     def pill(self, box, lines, *, fill, stroke, color, px, mono=True, bold=True, r=None):
         x0, y0, x1, y1 = box
@@ -562,7 +562,7 @@ def _target_v(ink, t, geo, st, ob):
     # the dashed line stops short of any value label it would strike through
     spans = [(o[0], o[2]) for o in geo.get("texts", ()) if o[1] - 2 <= y <= o[3] + 2]
     for x0, x1 in _cut(left, pr, spans):
-        ink.line([(x0, y), (x1, y)], st.c["muted"], 1.4, dash=True)
+        ink.line([(x0, y), (x1, y)], st.c["muted"], 1.4, dash=True, target=t["value"])
     if geo.get("line"):   # inside the plot: left end above the line, then below, then the right end, then the middle
         mid = (left + pr - pw) / 2
         cands = [(left + 6, y - 5 - ph, left + 6 + pw, y - 5), (left + 6, y + 5, left + 6 + pw, y + 5 + ph),
@@ -1001,7 +1001,7 @@ def _line_core(spec, w, h, st, extra):
         lpx = max(14, px)
         bx0, bx1 = lr[0] - 4, lr[2] + 4
         pre += [{"t": "line", "pts": [[round(left, 1), round(ty, 1)], [round(w - right, 1), round(ty, 1)]],
-                 "color": st.c["warn"], "w": 2, "dash": True, "arrow": False},
+                 "color": st.c["warn"], "w": 2, "dash": True, "arrow": False, "target": lt["value"]},
                 {"t": "pill", "box": [round(bx0, 1), round(ty - 8 - lpx * 1.02, 1), round(bx1 - bx0, 1), round(lpx * 1.4, 1)],
                  "r": 0, "fill": None, "stroke": None, "sw": 0, "lines": [str(lt["label"])], "color": st.c["warn"],
                  "px": lpx, "mono": False, "bold": True}]
