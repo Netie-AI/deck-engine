@@ -515,7 +515,13 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         except Exception:
             pass
         if not btn.count():
-            out.append(_issue("ui", "fail", f"screens[{si}]: the records list of {w['table']} has no Add button", f"screens[{si}]"))
+            seen = page.evaluate("""() => {
+              const ws = [...document.querySelectorAll('.w-records')];
+              const tab = document.querySelector('.tabs [aria-selected=true]');
+              return 'tab ' + (tab ? tab.id : 'none') + ', hash ' + location.hash + ', lists ' +
+                (ws.map(w => w.id + ' ' + w.getAttribute('data-state') + ' ' + (w.textContent || '').trim().slice(0, 60)).join('; ') || 'none');
+            }""")
+            out.append(_issue("ui", "fail", f"screens[{si}]: the records list of {w['table']} has no Add button (seen: {seen})", f"screens[{si}]"))
             break
         btn.click()
         page.wait_for_selector("#drawer.open form", timeout=timeout_ms)
