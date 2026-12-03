@@ -13,7 +13,7 @@ from deck_engine import docx_out, engine
 from deck_engine.style import load_pack
 
 GOLDEN = ROOT / "tests" / "golden"
-DECKS = ["retail-board.json", "hw-business-review.json", "portfolio-matrix.json"]
+DECKS = ["retail-board.json", "hw-business-review.json", "portfolio-matrix.json", "before-after.json"]
 DOCS = ["doc-gov-notice.json", "doc-annual-report.json", "doc-memo.json"]
 _cache = {}
 
@@ -47,7 +47,7 @@ def test_pptx_is_native(name):
     assert pictures == len(res["report"]["pptx_fallbacks"])
     # titles are live text
     texts = " ".join(sh.text_frame.text for s in prs.slides for sh in s.shapes if sh.has_text_frame)
-    assert "海外收入占比升至" in texts or "Three moves lift operating margin" in texts or "Home and Beauty" in texts
+    assert "海外收入占比升至" in texts or "Three moves lift operating margin" in texts or "Home and Beauty" in texts or "Handling time fell" in texts
 
 
 def test_pptx_tables_are_native():
