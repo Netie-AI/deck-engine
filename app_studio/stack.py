@@ -508,12 +508,23 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         w = next((w for w in s.get("widgets") or [] if w.get("type") == "records" and (spec["tables"].get(w.get("table")) or {}).get("edit")), None)
         if not w:
             continue
-        _open(page, s["id"], timeout_ms)
         btn = page.locator(".w-records button.primary").first
-        try:   # the records list draws its Add button after its rows load; a redraw can still be under way here
-            btn.wait_for(state="visible", timeout=timeout_ms)
-        except Exception:
-            pass
+        stuck = "() => [...document.querySelectorAll('.w-records')].some(w => w.getAttribute('data-state') === 'loading')"
+        for attempt in range(2):     # a list still loading is not a list without a button: reload once (issue #38)
+            _open(page, s["id"], timeout_ms)
+            try:   # the records list draws its Add button after its rows load
+                btn.wait_for(state="visible", timeout=timeout_ms)
+            except Exception:
+                pass
+            if btn.count() or not page.evaluate(stuck):
+                break
+            if attempt == 0:
+                page.goto(base, wait_until="load", timeout=timeout_ms)
+                page.wait_for_selector(".tabs [role=tab]", timeout=timeout_ms)
+        if not btn.count() and page.evaluate(stuck):
+            out.append(_issue("run", "fail", f"screens[{si}]: the records list of {w['table']} did not load within "
+                                             f"{2 * timeout_ms // 1000} s, also after a reload", f"screens[{si}]"))
+            break
         if not btn.count():
             seen = page.evaluate("""() => {
               const ws = [...document.querySelectorAll('.w-records')];
