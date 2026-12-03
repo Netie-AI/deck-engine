@@ -119,7 +119,7 @@ def test_multi_series_chart_uses_names_and_tables_build_their_own_columns():
                 {"s": {"from": "rows", "rows": rows}}, title="SKU A is short")
     out, _ = sources.resolve(spec)
     chart, table = out["slides"][0]["blocks"]
-    assert [x["name"] for x in chart["series"]] == ["On hand", "Reorder kg"]
+    assert [x["name"] for x in chart["series"]] == ["On hand", "Reorder (kg)"]
     assert chart["series"][1]["values"] == [250, 300]
     assert [c["key"] for c in table["columns"]] == ["sku", "on_hand_kg", "reorder_kg"]
 
