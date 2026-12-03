@@ -353,7 +353,7 @@ def _doc_css(pack, meta):
 # ---------------------------------------------------------------- orchestration
 
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
-    import pymupdf as fitz
+    from . import pdfread
     html, info = build_html(spec, base_dir)
     pack = info["pack"]
     files = {}
@@ -364,13 +364,13 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         toc_pages = {}
         if pack.get("toc") and info["heads"]:
-            d = fitz.open(stream=pdf, filetype="pdf")
-            flat = [re.sub(r"\s+", "", d[p].get_text()) for p in range(d.page_count)]
+            with pdfread.open_pdf(pdf) as d:
+                flat = [re.sub(r"\s+", "", t) for t in pdfread.texts(d)]
             toc_word = "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents"
             start = next((p + 1 for p, t in enumerate(flat) if toc_word in t), 0)
             for h in info["heads"]:
                 needle = re.sub(r"\s+", "", h["label"] + h["text"])
-                for pno in range(start, d.page_count):
+                for pno in range(start, len(flat)):
                     if needle in flat[pno]:
                         toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
                         start = pno
@@ -392,13 +392,12 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
     if "pdf" in formats:
         files["doc.pdf"] = pdf
     if "png" in formats:
-        d = fitz.open(stream=pdf, filetype="pdf")
         pngs = []
-        for pno in range(min(d.page_count, 12)):
-            pix = d[pno].get_pixmap(dpi=110)
-            b = pix.tobytes("png")
-            pngs.append(b)
-            files[f"pages/{pno + 1:02d}.png"] = b
+        with pdfread.open_pdf(pdf) as d:
+            for pno in range(min(len(d), 12)):
+                b = pdfread.render_png(d[pno], dpi=110)
+                pngs.append(b)
+                files[f"pages/{pno + 1:02d}.png"] = b
         from .engine import contact_sheet
         files["contact.png"] = contact_sheet(pngs, cols=4, w=360)
     if "docx" in formats:
@@ -485,7 +484,7 @@ def overflow_issues(wide, body) -> list[dict]:
 
 
 def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
-    import pymupdf as fitz
+    from . import pdfread
     issues = []
     body = spec.get("body", [])
     last = 0
@@ -507,8 +506,8 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
     issues += overflow_issues(wide, body)
     if re.search(r"\b(TODO|TBD|XXX)\b|【待补】", text):
         issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
-    d = fitz.open(stream=pdf, filetype="pdf")
-    fonts = sorted({f[3].split("+")[-1] for p in d for f in p.get_fonts() if f[3]})
+    with pdfread.open_pdf(pdf) as d:
+        fonts, n_pages = pdfread.fonts(d), len(d)
     styles = info["pack"]["styles"]
     seen = set()
     for role, used in (used_fonts or {}).items():
@@ -525,4 +524,4 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
     fails = sum(1 for x in issues if x["severity"] == "fail")
     warns = sum(1 for x in issues if x["severity"] == "warn")
     return {"ok": fails == 0, "score": max(0, 100 - 25 * fails - 6 * warns), "fails": fails, "warns": warns,
-            "pages": d.page_count, "pdf_fonts": fonts, "fonts_used": used_fonts or {}, "issues": issues, "style": {"pack": info["pack"]["name"]}}
+            "pages": n_pages, "pdf_fonts": fonts, "fonts_used": used_fonts or {}, "issues": issues, "style": {"pack": info["pack"]["name"]}}
