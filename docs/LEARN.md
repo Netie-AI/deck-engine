@@ -31,7 +31,7 @@ image; the render can be a render folder (its `slides/`), a folder or one image.
   else LibreOffice, else structure facts only. python-pptx reads shapes, text boxes, pictures,
   charts (types), tables (rows x cols), groups, font sizes (pt to px at 1920 wide), fonts,
   colours (theme colours resolved), rounded-corner radii and shape boxes.
-- `.pdf`: PyMuPDF renders each page and reads font sizes, fonts, colours, characters, numbers.
+- `.pdf`: pypdfium2 (PDFium) renders each page and reads font sizes, fonts, colours, characters, numbers.
 - `.html` bundles with `<section data-label>` pages: installed Chrome or Edge, network blocked.
 - Images or a folder of images: scaled to 1920 wide.
 

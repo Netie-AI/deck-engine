@@ -30,7 +30,43 @@ jobs:
       - name: install
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
       - name: fast tests
-        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_table_schema.py -q
+        run: python -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_pdfread.py tests/test_table_schema.py -q
+
+  render:
+    # The render path: Chrome fit and measure, native PPTX charts and tables, every picture
+    # listed (law 4), strict refusal (law 5), API lock-down, DMS binding over HTTP (law 8),
+    # studio builds with no key. Uses the runner's installed Chrome (no browser download).
+    # Fonts: Noto CJK and Liberation behind the same alias map as the image (docker/fonts.conf).
+    name: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
+          sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
+          fc-cache -f
+      - name: install
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+      - name: chrome
+        run: google-chrome --version
+      - name: render tests
+        # Two pixel goldens are left out, by name, because they cannot match here: they were
+        # approved on Windows, and both English decks use the consult pack, whose Segoe UI
+        # falls back here to Arial (Liberation Sans), so the mean pixel difference per slide
+        # was 0.013 to 0.047 against a 0.012 tolerance (run 47057113897). Every other test runs,
+        # including the hw-business-review golden (Chinese, Noto CJK matches) and the
+        # governance, native PPTX and law 4 checks on these same two decks. Goldens stay a
+        # local check before approve_goldens.py (CLAUDE.md, Verify a change).
+        run: >-
+          python -m pytest tests -q -rs --durations=15
+          --deselect "tests/test_render.py::test_golden_slides[retail-board.json]"
+          --deselect "tests/test_render.py::test_golden_slides[portfolio-matrix.json]"
 
   image:
     name: image
