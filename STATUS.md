@@ -146,8 +146,8 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
   mapping), per-slide history, chart override per exhibit (docs/RESEARCH-STUDIO.md, items 9 to 13).
 
 - Packed pages, gaps against the reference pages: no org or role tree diagram, no arrow between
-  two panels, `combo` cannot stack its bars, a `process` diagram leaves its panel half empty when
-  the steps are short, titles are left-aligned in every pack (4 of 5 reference pages centre them).
+  two panels, a `process` diagram leaves its panel half empty when the steps are short, titles are
+  left-aligned in every pack (4 of 5 reference pages centre them). `combo` stacks its bars (#57).
 - DMS exposes raw warehouse rows to the engine (preview route, 500 per page); grouping and sums
   happen in the engine. A governed DMS query route (verified queries, Connect v2) would let DMS do
   the aggregation and the audit; Connect v2 needs Postgres and a bearer, not wired.

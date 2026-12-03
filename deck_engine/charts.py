@@ -647,7 +647,7 @@ def _bars_core(spec, w, h, st, extra):
     left = 8
     right = 8
     axis = spec.get("axis", False)
-    stacked = kind == "stacked"
+    stacked = kind == "stacked" or (kind == "combo" and spec.get("stacked") is True)   # combo: stacked bars + a line
     if stacked:
         tot = [sum((series[i]["values"][j] or 0) for i in bar_series) for j in range(n)]
         vmax = max(tot + [0])
@@ -754,6 +754,7 @@ def _bars_core(spec, w, h, st, extra):
             tan["cx"][j], tan["top"][j], tan["ceil"][j], tan["val"][j] = left + band * j + band / 2, y(t), y(t), t
         anchors["total"] = tan
         main = "total"
+    pre = []          # marks this core draws itself, for the native rebuild (stacked combo totals)
     if stacked and labels_on and spec.get("totals", True):
         for j in range(n):
             t = sum((series[i]["values"][j] or 0) for i in bar_series)
@@ -763,6 +764,11 @@ def _bars_core(spec, w, h, st, extra):
                 ob.append(lr)
                 txt.append(lr)
                 anchors["total"]["ceil"][j] = min(anchors["total"]["ceil"][j], lr[1])
+                if kind == "combo":   # PowerPoint has no stack total label: a frameless text box on the same baseline
+                    tpx = max(14, vpx)
+                    pre.append({"t": "pill", "box": [round(lr[0] - 4, 1), round(y(t) - 8 - tpx * 1.02, 1), round(lr[2] - lr[0] + 8, 1),
+                                                     round(tpx * 1.4, 1)], "r": 0, "fill": None, "stroke": None, "sw": 0,
+                                "lines": [fmt_num(t, dec)], "color": st.c["ink"], "px": tpx, "mono": pol, "bold": True})
     # line overlay on secondary axis
     y2 = None
     for i in line_series:
@@ -834,6 +840,8 @@ def _bars_core(spec, w, h, st, extra):
     geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": anchors, "main": main, "ceil": ceil, "ob": ob,
            "floor": (10 + px + 10) if show_legend else 4, "plot": (left, top, w - right, y(0)), "Y": y,
            "dec": dec, "unit": unit, "line": False, "frame": frame, "texts": txt}
+    if pre:
+        geo["marks"] = pre
     return "".join(out), native, geo
 
 

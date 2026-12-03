@@ -110,6 +110,8 @@ def _chart(b, p):
     for si, s in enumerate(series):
         if len(s.get("values", [])) != len(cats):
             errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    if k == "combo" and "stacked" in b and not isinstance(b["stacked"], bool):
+        errs.append(f"{p}.stacked: true or false (true stacks the bar series under the line)")
     if k == "dumbbell" and series:
         if len(series) != 2:
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
