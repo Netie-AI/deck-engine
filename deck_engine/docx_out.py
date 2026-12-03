@@ -15,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
-from .docs import Numberer, _cell_text, cjk_w, issuer_pt, signer_indents
+from .docs import Numberer, _cell_text, cjk_w, issuer_pt, keeps_whole, signer_indents
 from .util import plain
 
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
@@ -641,9 +641,19 @@ def _table(doc, b, C, st_tab, content_mm):
                 r.bold = True
             last = i == nrows - 1
             _tc_borders(cell, bottom=(ink, 1.5) if last else (line, 0.5))
-    # repeat header row on page breaks
-    trpr = t.rows[0]._tr.get_or_add_trPr()
-    trpr.append(_el("w:tblHeader"))
+    # repeat header row on page breaks; no row splits across pages; a short table stays whole
+    # (keepNext on every row but the last); a long one keeps its header with 3 body rows and its
+    # last 2 rows together. The same rule the PDF follows (docs.keeps_whole, the .tbl CSS).
+    keep = keeps_whole(b)
+    for i, row in enumerate(t.rows):
+        trpr = row._tr.get_or_add_trPr()
+        trpr.append(_el("w:cantSplit"))
+        if i == 0:
+            trpr.append(_el("w:tblHeader"))
+        if i < nrows - 1 and (keep or i <= 2 or i == nrows - 2):
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    p.paragraph_format.keep_with_next = True
     doc.add_paragraph(style=st_tab).paragraph_format.space_after = Pt(6)
 
 

@@ -13,6 +13,15 @@ from .util import esc, image_ref, rich, plain, mix
 
 MM = 96 / 25.4
 CN = "零一二三四五六七八九十"
+KEEP_TABLE_ROWS = 12   # a table with at most this many body rows (total included) stays on one page
+# a longer table keeps its header with the first 3 body rows and its last 2 rows together
+
+
+def keeps_whole(b) -> bool:
+    """One rule for the PDF and the DOCX: a short table stays whole; a longer one flows from where it falls."""
+    return len(b.get("rows", [])) + (1 if b.get("total") else 0) <= KEEP_TABLE_ROWS
+
+
 BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
 
 
@@ -252,7 +261,7 @@ def _table_html(b, C):
                 col = f"color:{C.get('accent2', '#2E7D32') if v >= 0 else C['accent']};font-weight:700"
             tds.append(f'<td style="text-align:{al};{col}">{esc(txt)}</td>')
         rows.append("<tr>" + "".join(tds) + "</tr>")
-    return f'<table class="tbl"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    return f'<table class="tbl{" keep" if keeps_whole(b) else ""}"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
 def _cell_text(c, v):
@@ -316,7 +325,8 @@ def _doc_css(pack, meta):
         ".fig{margin:6pt 0 0 0;break-inside:avoid;text-align:center}.fig img{display:block;margin:0 auto}",
         ".chartfig .chart{width:100% !important;height:auto !important}.chartfig svg{width:100%;height:auto}",
         ".caption{break-before:avoid}.tcap{break-after:avoid;margin-top:8pt}",
-        f".tbl{{width:100%;border-collapse:collapse;margin:2pt 0 10pt 0;break-inside:avoid}}.tbl th{{font-weight:700;border-bottom:1pt solid {C['ink']};border-top:1.5pt solid {C['ink']};padding:3pt 5pt}}"
+        f".tbl{{width:100%;border-collapse:collapse;margin:2pt 0 10pt 0}}.tbl.keep{{break-inside:avoid}}.tbl tr{{break-inside:avoid}}"
+        f".tbl tbody tr:nth-child(-n+2),.tbl tbody tr:nth-last-child(2){{break-after:avoid}}.tbl th{{font-weight:700;border-bottom:1pt solid {C['ink']};border-top:1.5pt solid {C['ink']};padding:3pt 5pt}}"
         f".tbl td{{border-bottom:0.5pt solid {C['line']};padding:3pt 5pt}}.tbl tr:last-child td{{border-bottom:1.5pt solid {C['ink']}}}",
         f".callout{{background:{C['soft']};border-left:3pt solid {C['accent']};padding:6pt 10pt;margin:6pt 0 10pt 0;font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;line-height:1.5}}.co-l{{color:{C['accent']};margin-right:8pt}}",
         f".kpis{{width:100%;border-collapse:separate;border-spacing:6pt 0;margin:4pt -6pt 10pt -6pt}}.kpis td{{background:{C['soft']};padding:7pt 9pt;vertical-align:top;font-family:{font_css(S['table'])}}}"
