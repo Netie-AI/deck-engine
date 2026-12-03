@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Process chevrons are native PowerPoint shapes (T9, #112)
+
+A `process` diagram drew its chevron row as one SVG, so every process slide carried a picture in the
+PPTX (`diagram geometry`). Each chevron is now a box cut to shape with `clip-path` and marked
+`data-shape` (pentagon for the first step, chevron after it). The exporter makes it a native PENTAGON or
+CHEVRON auto shape with the same tip depth (`adjustments[0] = tip / height`), so a step can be
+recoloured, resized or retyped in PowerPoint. The Chrome PNGs are pixel-identical to before; the hw
+examples keep their scores and each lose one picture (51 to 50, 34 to 33, 70 to 69).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

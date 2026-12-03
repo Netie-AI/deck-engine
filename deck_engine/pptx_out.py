@@ -241,9 +241,13 @@ def add_box(slide, it, st):
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if r > 0.5 else MSO_SHAPE.RECTANGLE
         if r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1:
             kind = MSO_SHAPE.OVAL
+        if s.get("shape") in ("chevron", "pentagon"):   # a process step: the tip depth is tip / height
+            kind = MSO_SHAPE.CHEVRON if s["shape"] == "chevron" else MSO_SHAPE.PENTAGON
         sh = slide.shapes.add_shape(kind, E(x), E(y), E(w), E(h))
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
             sh.adjustments[0] = min(0.5, r / max(min(w, h), 1))
+        elif kind in (MSO_SHAPE.CHEVRON, MSO_SHAPE.PENTAGON) and s.get("tip"):
+            sh.adjustments[0] = min(1.0, s["tip"] / max(h, 1))
         if grad:
             set_grad(sh, grad)
         else:
