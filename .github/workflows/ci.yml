@@ -21,7 +21,7 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,6 +39,17 @@ jobs:
       # runner's Google Chrome; a missing browser fails the step, it is never skipped.
       - name: api tests
         run: python -m pytest tests/test_api.py -q -rs
+      # The faces the image ships (Dockerfile), with the same Windows-name aliases.
+      - name: fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
+          sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
+          sudo fc-cache -f
+      # Every example deck and doc through Chrome, PPTX and DOCX read back, golden slides at the
+      # approved tolerance. A missing browser fails the step, it is never skipped.
+      - name: render tests
+        run: python -m pytest tests/test_render.py -q -rs --durations=10
 
   image:
     name: image
