@@ -64,6 +64,8 @@ def fmt_num(v, decimals=None, unit="", sign=False) -> str:
         return ""
     if isinstance(v, str):
         return v
+    if isinstance(v, float) and not math.isfinite(v):
+        return ""          # never print nan or inf; schema and sources keep them out of specs
     if decimals is None:
         av = abs(v)
         decimals = 0 if av >= 100 or float(v).is_integer() else (1 if av >= 1 else 2)

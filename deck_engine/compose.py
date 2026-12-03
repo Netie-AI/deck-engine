@@ -60,14 +60,15 @@ def _num(v: Any) -> float | None:
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        s = v.strip().replace(",", "")
+        f = float(v)
+    elif isinstance(v, str):
         try:
-            return float(s)
+            f = float(v.strip().replace(",", ""))
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    return f if math.isfinite(f) else None   # NaN is a missing cell; sources refuses an infinite one
 
 
 def _decimals(values: list[float], cap: int = 2) -> int:

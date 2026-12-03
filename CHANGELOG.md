@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### NaN and Infinity in data are a missing cell or a 422, never a crash (#123)
+
+A cell written NaN (pandas and many exports write it for an empty cell) or Infinity, or Python
+json's NaN and Infinity tokens, crashed a bound render in compose._decimals, so POST /render with
+bind_data answered 500. Now: `compose._num` reads NaN and infinity as no number; a NaN cell
+counts as missing, exactly as an empty cell does (same totals, same blank); an infinite cell (JSON
+Infinity, the text inf or Infinity, a numeral too large for a float such as 1e400) refuses the
+dataset with a data error naming dataset, row and column, because it would otherwise drop out of
+a total unseen; a spec carrying a NaN or Infinity number is a spec error naming the path;
+`fmt_num` never prints nan or inf. Text that is not a numeral (Nan Shan, n/a) is left alone.
+Tests: tests/test_non_finite.py (CI test job). Found on the way: a missing value in a bound chart
+is drawn as 0 (#122, separate).
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
