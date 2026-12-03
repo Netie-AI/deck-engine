@@ -195,3 +195,19 @@ def test_brand_extract_route_and_block_boxes(client):
     boxes = client.post("/preview", json={"spec": spec, "shots": []}).json()["report"]["boxes"]
     i = next(k for k, s in enumerate(spec["slides"]) if s.get("blocks"))
     assert sorted(b["j"] for b in boxes[str(i)]) == list(range(len(spec["slides"][i]["blocks"])))
+
+
+def test_every_route_binds_data_only_with_bind_data(client):
+    """Law 8 (#120): /render, /check, /best-of and /preview refuse a data-bound spec without bind_data,
+    and bind it with bind_data."""
+    spec = {"kind": "deck", "meta": {"lang": "en"},
+            "data": {"sales": {"from": "rows", "rows": [{"region": "North", "rev": 4321}]}},
+            "slides": [{"layout": "statement", "title": "Revenue is {{sales.rev}}"}]}
+    routes = (("/render", {"format": "html"}), ("/check", {}), ("/best-of", {"k": 2}), ("/preview", {"shots": [0]}))
+    for path, extra in routes:
+        r = client.post(path, json={"spec": spec, **extra})
+        assert r.status_code == 422 and "bind_data" in r.json()["errors"][0], (path, r.text[:200])
+        r = client.post(path, json={"spec": spec, "bind_data": True, **extra})
+        assert r.status_code == 200, (path, r.text[:200])
+        if path != "/best-of":      # best-of returns the chosen spec with the numbers in it
+            assert "4,321" in r.text or "4321" in r.text, path
