@@ -510,6 +510,10 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
             continue
         _open(page, s["id"], timeout_ms)
         btn = page.locator(".w-records button.primary").first
+        try:   # the records list draws its Add button after its rows load; a redraw can still be under way here
+            btn.wait_for(state="visible", timeout=timeout_ms)
+        except Exception:
+            pass
         if not btn.count():
             out.append(_issue("ui", "fail", f"screens[{si}]: the records list of {w['table']} has no Add button", f"screens[{si}]"))
             break
