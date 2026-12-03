@@ -59,6 +59,7 @@ class Style:
     rng: Rng = field(repr=False, default=None)
     brand: dict = field(default_factory=dict)   # style.brand as given (name, logo_place, ...)
     logo: dict | None = None                     # loaded logo {bytes, mime, w, h, data_uri}; set by html.build
+    title_align: str = "left"                    # left | center (style.title_align, else the pack's)
 
     @property
     def dark(self) -> bool:
@@ -123,6 +124,7 @@ def resolve(style_spec: dict | None) -> Style:
         radius=int(pack.get("radius", 4)), title_style=title_style, card=card,
         fonts=fonts, chrome=dict(pack.get("chrome", {})), hero=hero,
         photo_filter=s.get("photo_filter") or pack.get("photo_filter", "none"), rng=rng, brand=dict(brand),
+        title_align=s.get("title_align") or pack.get("title_align") or "left",
     )
 
 

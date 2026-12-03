@@ -205,6 +205,23 @@ def test_packed_pages_fit_in_every_deck_pack(pack):
     assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]
 
 
+@pytest.mark.parametrize("pack", ["consult", "huawei-red", "hw-report"])
+def test_centred_titles_render_clean_and_stay_centred_in_pptx(pack):
+    from pptx.enum.text import PP_ALIGN
+    spec = load("retail-board.json")
+    spec["style"].update({"pack": pack, "title_align": "center"})
+    res = engine.render(spec, formats=("png", "pptx"), base_dir=str(ROOT / "examples"))
+    rep = res["report"]
+    assert [x for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"] == []
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    title = spec["slides"][1]["title"].replace("==", "")
+    shapes = [sh for sh in prs.slides[1].shapes if sh.has_text_frame and sh.text_frame.text.strip() == title]
+    assert shapes, "the title is live text"
+    sh = shapes[0]
+    assert sh.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
+    assert abs((sh.left + sh.width / 2) / prs.slide_width - 0.5) < 0.01
+
+
 def _offline_decks():
     """Every example deck that renders with no DMS, and the house and exemplar libraries."""
     out = []

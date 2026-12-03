@@ -80,6 +80,8 @@ def frame(slide, st):
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
         right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar") else 0))
     title_w = SLIDE_W - 2 * m - right_reserved
+    if st.title_align == "center":   # mirror the reserved right side, so the title centres on the slide
+        title_w = SLIDE_W - 2 * m - 2 * right_reserved
     hh = head_height(slide, st, title_w)
     foot_h = 34
     body_y = top + hh + st.gap * 0.6

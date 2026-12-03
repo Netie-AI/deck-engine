@@ -17,6 +17,9 @@ def validate(spec: dict) -> list[str]:
     if kind not in ("deck", "doc"):
         errs.append(f"kind: '{kind}' must be 'deck' or 'doc'")
     pack = (spec.get("style") or {}).get("pack")
+    ta = (spec.get("style") or {}).get("title_align")
+    if ta is not None and ta not in ("left", "center"):
+        errs.append(f"style.title_align: '{ta}' is not left or center")
     names = {p["name"]: p["kind"] for p in list_packs()}
     if pack and pack not in names:
         errs.append(f"style.pack: unknown '{pack}', known: {sorted(names)}")

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Centred slide titles (#42)
+
+`style.title_align: "center"` centres the kicker, title and subtitle on content slides; a pack can
+set `title_align` as its default. Left stays the default in every pack, so no existing deck moves.
+The space kept on the right for the kicker label or logo is mirrored on the left, so the title sits
+on the slide centre and clear of them; the bar title style drops its left bar when centred and the
+rule accent centres. PowerPoint gets centred live text (the exporter reads the computed alignment).
+The schema refuses other values; `/skills` names the field. retail-board with centred titles renders
+with 0 fails in consult, huawei-red and hw-report.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
