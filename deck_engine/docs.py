@@ -138,8 +138,9 @@ def build_html(spec, base_dir=None, toc_pages=None):
             f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{src}">'
             f'<div class="cr-org">{esc(meta.get("org", ""))}<br>{esc(meta.get("date", ""))}</div></section>')
     elif cover == "memo":
-        parts.append(f'<div class="memo-kick">{esc(meta.get("org", ""))} &middot; {esc(meta.get("date", ""))}</div>'
-                     f'<h1 class="title">{rich(meta.get("title", ""))}</h1>'
+        kick = " &middot; ".join(esc(str(v)) for v in (meta.get("org"), meta.get("date")) if v)   # no lone dot when either is missing
+        parts.append((f'<div class="memo-kick">{kick}</div>' if kick else "")
+                     + f'<h1 class="title">{rich(meta.get("title", ""))}</h1>'
                      + (f'<div class="subtitle">{rich(meta.get("subtitle", ""))}</div>' if meta.get("subtitle") else "")
                      + '<div class="memo-rule"></div>')
     else:  # gov
@@ -462,16 +463,17 @@ def page_fills(pack, pdf) -> list[float]:
 
 def short_chapters(spec, info, pdf) -> str | None:
     """The pack starts each chapter on a new page (an annual report does). When the chapters are short,
-    that leaves most pages a third full, so the doc flows instead. Measured: the page before each
-    chapter start. A spec that sets style.chapter_break keeps its choice."""
+    that leaves most pages a third full, so the doc flows instead. Measured: the last page of each
+    chapter (the page before the next one starts, and the last page for the last chapter). A spec that
+    sets style.chapter_break keeps its choice."""
     pack = info["pack"]
     if not pack["styles"]["h1"].get("page_break_before") or "chapter_break" in (spec.get("style") or {}):
         return None
     starts = sorted({p for h, p in head_pages(spec, info, pdf) if h.get("lv", 1) == 1})
-    ends = [p - 1 for p in starts[1:]]
-    if len(ends) < 2:
+    if len(starts) < 3:
         return None
     fills = page_fills(pack, pdf)
+    ends = [p - 1 for p in starts[1:]] + [len(fills) - 1]
     short = [p for p in ends if fills[p] < CHAPTER_FILL]
     if len(short) * 2 <= len(ends):
         return None
@@ -529,7 +531,12 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
         want = styles.get(role, {}).get("css", [])
         if not want or not used:
             continue
-        if want[0].replace(" ", "").lower() not in [u.replace(" ", "").lower() for u in used]:
+        names = [w.replace(" ", "").lower() for w in want]
+        got = [u.replace(" ", "").lower() for u in used]
+        latin_first = names[0] == str(styles[role].get("latin", "")).replace(" ", "").lower()
+        if latin_first and all(g in names for g in got):
+            continue   # a Latin face first, Chinese drawn in the stack's East Asian face: the design, not a fallback
+        if names[0] not in got:
             key = (want[0], used[0])
             if key in seen:
                 continue

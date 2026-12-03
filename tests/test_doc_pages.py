@@ -65,3 +65,44 @@ def test_a_page_left_mostly_blank_mid_text_warns(monkeypatch):
     rep = docs.render(spec, formats=("pdf",))["report"]
     thin = [i for i in rep["issues"] if i["rule"] == "thin_page"]
     assert len(thin) == 1 and thin[0]["msg"].startswith("page 1 is 20% full")   # page 3 is the last page
+
+
+def test_the_last_chapter_counts_when_judging_short_chapters():
+    """Scale round 2: a learning summary with chapters short, long, long, short, short kept its breaks,
+    because only the pages before a chapter start were measured (two of four short). The last chapter
+    ends on the last page and counts too: three of five short, so the chapters follow on."""
+    spec = short_summary()
+    long_para = {"type": "paragraph", "text": spec["body"][1]["text"] * 3}
+    body = []
+    for n, head in enumerate(["Overview", "What I read", "What I tried", "What I learned", "Next steps"]):
+        body += [{"type": "heading", "level": 1, "text": head}, dict(spec["body"][1])]
+        if n in (1, 2):
+            body += [dict(long_para) for _ in range(4)]
+    spec["body"] = body
+    rep = docs.render(spec, formats=("pdf",))["report"]
+    assert rep.get("chapter_break", "").startswith("off:"), (rep.get("chapter_break"), rep["page_fill"])
+    assert "3 of 5" in rep["chapter_break"], rep["chapter_break"]
+
+
+def test_a_memo_without_org_or_date_has_no_lone_dot():
+    """Scale round 2: a weekly report with no org or date printed a lone middle dot above its title."""
+    spec = {"kind": "doc", "meta": {"title": "Weekly report, week 49 (example)", "lang": "en"}, "style": {"pack": "memo"},
+            "body": [{"type": "paragraph", "text": "Example text, not real."}]}
+    html, _ = docs.build_html(spec, None)
+    assert 'class="memo-kick"' not in html
+    spec["meta"]["date"] = "2026-12-04"
+    html, _ = docs.build_html(spec, None)
+    assert '<div class="memo-kick">2026-12-04</div>' in html
+
+
+def test_chinese_in_a_latin_first_stack_is_not_a_font_fallback():
+    """Scale rounds 1-2: every Chinese memo scored 94 on a font_fallback warning. The memo stack is Segoe UI then
+    Microsoft YaHei; Chinese drawn in YaHei is the design. A face outside the stack still warns (gov-official)."""
+    spec = {"kind": "doc", "meta": {"title": "本周工作周报（示例数据）", "lang": "zh"}, "style": {"pack": "memo"},
+            "body": [{"type": "heading", "level": 1, "text": "本周完成"}, {"type": "paragraph", "text": "示例文字，非真实数据。"}]}
+    html, info = docs.build_html(spec, None)
+    rep = docs.review_doc(spec, info, docs.render(spec, formats=("pdf",))["files"]["doc.pdf"],
+                          {"title": ["Microsoft YaHei"], "h1": ["Microsoft YaHei"], "body": ["Microsoft YaHei", "Segoe UI"]})
+    assert not [i for i in rep["issues"] if i["rule"] == "font_fallback"], rep["issues"]
+    rep = docs.review_doc(spec, info, docs.render(spec, formats=("pdf",))["files"]["doc.pdf"], {"title": ["SimSun"]})
+    assert [i for i in rep["issues"] if i["rule"] == "font_fallback"]       # outside the stack: a real fallback
