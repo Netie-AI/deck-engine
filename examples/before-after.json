@@ -1,0 +1,29 @@
+{
+  "kind": "deck",
+  "meta": {"title": "The new triage desk cut handling time at every site", "org": "Harbour Claims (fictional)",
+           "date": "December 2026", "label": "Example data, not real", "lang": "en"},
+  "style": {"pack": "consult", "seed": 3},
+  "slides": [
+    {"layout": "auto", "kicker": "01 Handling time",
+     "title": "Handling time fell at all six sites; Penang moved most, from 9.4 to 6.1 minutes",
+     "subtitle": "Average handling time per claim before and after the triage desk, minutes",
+     "source": "Harbour Claims case log, Q2 against Q3 2026. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "dumbbell", "unit": "", "decimals": 1, "highlight": "Penang",
+                 "categories": ["Penang", "Ipoh", "Johor Bahru", "Kuching", "Melaka", "Kota Kinabalu"],
+                 "series": [{"name": "Q2 before", "values": [9.4, 8.1, 7.6, 8.8, 7.2, 8.3]},
+                            {"name": "Q3 after", "values": [6.1, 6.9, 6.4, 7.0, 6.6, 7.1]}]}]},
+    {"layout": "chart_drivers", "kicker": "02 First-contact resolution",
+     "title": "First-contact resolution rose at five sites and passed the 70% target at three",
+     "subtitle": "Claims closed on the first contact, % of claims, before and after",
+     "source": "Harbour Claims case log, Q2 against Q3 2026. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "dumbbell", "unit": "%", "decimals": 0,
+                 "target": {"value": 70, "label": "Target 70%"},
+                 "categories": ["Penang", "Ipoh", "Johor Bahru", "Kuching", "Melaka"],
+                 "series": [{"name": "Before", "values": [58, 63, 66, 61, 69]},
+                            {"name": "After", "values": [74, 71, 68, 60, 72]}]},
+                {"type": "bullets", "style": "numbered", "items": [
+                  {"title": "Penang", "text": "Up 16 points to 74%, the largest gain"},
+                  {"title": "Kuching", "text": "Down 1 point to 60%: the desk opened there last"},
+                  {"title": "Next", "text": "Move the Penang scripts to Kuching in January"}]}]}
+  ]
+}

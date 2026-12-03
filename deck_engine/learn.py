@@ -8,7 +8,7 @@
     compare_decks(ref, gen)       pairs pages, writes compare.json and a portable side-by-side HTML page
 
 Inputs: .pptx (PowerPoint through PowerShell COM, else LibreOffice, else structure only), .pdf
-(PyMuPDF), a folder of images or one image, and .html bundles with <section data-label> pages
+(pypdfium2), a folder of images or one image, and .html bundles with <section data-label> pages
 (installed Chrome or Edge, network blocked).
 
 learned/ is private and git-ignored. Only numbers and structure facts are stored, never slide text.
@@ -211,17 +211,13 @@ def _libreoffice_pdf(src: Path, tmp: Path) -> Path | None:
 
 
 def _pdf_render(pdf: Path, out: Path) -> list[Path]:
-    import pymupdf as fitz
+    from . import pdfread
     out.mkdir(parents=True, exist_ok=True)
     files = []
-    with fitz.open(pdf) as doc:
-        digits = max(2, len(str(doc.page_count)))
+    with pdfread.open_pdf(pdf) as doc:
+        digits = max(2, len(str(len(doc))))
         for i, page in enumerate(doc, 1):
-            z = W / page.rect.width
-            pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)
-            f = out / f"{i:0{digits}d}.png"
-            pix.save(str(f))
-            files.append(f)
+            files.append(pdfread.save_png(page, out / f"{i:0{digits}d}.png", width=W))
     return files
 
 
@@ -414,35 +410,27 @@ def _pptx_facts(path) -> tuple[dict, list[dict]]:
 
 
 def _pdf_facts(pdf) -> tuple[dict, list[dict]]:
-    import pymupdf as fitz
+    from . import pdfread
     pages = []
-    with fitz.open(pdf) as doc:
-        r0 = doc[0].rect if doc.page_count else None
-        deck = {"slides": doc.page_count, "page_pt": [round(r0.width, 1), round(r0.height, 1)] if r0 else None}
+    with pdfread.open_pdf(pdf) as doc:
+        r0 = pdfread.page_size(doc[0]) if len(doc) else None
+        deck = {"slides": len(doc), "page_pt": [round(r0[0], 1), round(r0[1], 1)] if r0 else None}
         for page in doc:
-            k = W / page.rect.width
+            k = W / (pdfread.page_size(page)[0] or 1)
             f = _empty_facts()
-            f.update({"images": 0, "drawings": 0})
-            for b in page.get_text("dict")["blocks"]:
-                if b.get("type") == 1:
-                    f["images"] += 1
+            f["images"] = pdfread.count_objects(page, "image")
+            f["drawings"] = pdfread.count_objects(page, "path")
+            f["numbers"] = sum(len(NUM.findall(line)) for line in pdfread.page_text(page).splitlines())
+            for s in pdfread.text_runs(page):
+                n = _count(s["text"])[0]
+                if not n:
                     continue
-                for line in b.get("lines", []):
-                    f["numbers"] += len(NUM.findall("".join(s["text"] for s in line["spans"])))
-                    for s in line["spans"]:
-                        n = _count(s["text"])[0]
-                        if not n:
-                            continue
-                        f["chars"] += n
-                        f["font_px"][round(s["size"] * k)] += n
-                        nm = _font(s.get("font"))
-                        if nm:
-                            f["fonts"][nm] += n
-                        f["colors"]["#%06X" % s.get("color", 0)] += n
-            try:
-                f["drawings"] = len(page.get_drawings())
-            except Exception:                 # noqa: BLE001
-                pass
+                f["chars"] += n
+                f["font_px"][round(s["size"] * k)] += n
+                nm = _font(s["font"])
+                if nm:
+                    f["fonts"][nm] += n
+                f["colors"][s["color"]] += n
             pages.append(_finish(f))
     return deck, pages
 
@@ -569,7 +557,7 @@ def ingest(src, name: str, out_root="learned") -> dict:
             info["pages"] = _save_pages(files, pages_dir, labels=[None] * len(files))
             for p, f in zip(info["pages"], facts):
                 p["structure"] = f
-            info.update(rendered=True, renderer="pymupdf")
+            info.update(rendered=True, renderer="pdfium")
         elif src.suffix.lower() in (".pptx", ".ppt", ".pptm"):
             info["source"]["kind"] = "pptx"
             facts = []
