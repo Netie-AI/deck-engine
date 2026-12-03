@@ -320,6 +320,8 @@ def add_image(slide, it, page, si, pid, fallbacks):
         if it.get("gray"):
             blip = pic._element.find(".//" + qn("a:blip"))
             etree.SubElement(blip, qn("a:grayscl"))
+        fallbacks.append({"slide": si + 1, "kind": "image", "why": "picture file from the spec placed as a picture",
+                          "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
         return
     png = BR.element_png(page, si, pid)
     add_picture_bytes(slide, png, it)

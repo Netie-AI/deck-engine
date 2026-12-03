@@ -171,6 +171,31 @@ def test_branded_deck_has_native_logo_and_brand_theme():
     assert pics == len(rep["pptx_fallbacks"])
 
 
+def _pictures(shapes):
+    """Every picture on a slide, inside groups too."""
+    n = 0
+    for sh in shapes:
+        if sh.shape_type == 6:  # group
+            n += _pictures(sh.shapes)
+        elif sh.shape_type == 13:
+            n += 1
+    return n
+
+
+def test_photo_file_is_listed_per_slide():
+    """Law 4: a cover photo given as a file is a picture, so it is in pptx_fallbacks on its slide."""
+    spec = load("portfolio-matrix.json")
+    spec["slides"][0]["image"] = {"src": "../assets/photos/parachute-sky.jpg", "licence": "CC0", "hero": True}
+    res = engine.render(spec, formats=("pptx",), base_dir=str(ROOT / "examples"))
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    listed = {}
+    for f in res["report"]["pptx_fallbacks"]:
+        listed[f["slide"]] = listed.get(f["slide"], 0) + 1
+    placed = {i + 1: _pictures(s.shapes) for i, s in enumerate(prs.slides)}
+    assert placed[1] >= 1, "the cover photo is a picture"
+    assert {k: v for k, v in placed.items() if v} == listed
+
+
 @pytest.mark.parametrize("pack", ["huawei-red", "consult", "dark-ops", "cn-dashboard", "research", "cinematic-blue"])
 def test_packed_pages_fit_in_every_deck_pack(pack):
     from deck_engine import skills
