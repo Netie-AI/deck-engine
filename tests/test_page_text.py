@@ -6,19 +6,14 @@ The deck and doc tests need Chrome (CI runs them in their own step); the PDF rea
 """
 import re
 
-from conftest import load
+from conftest import load, make_pdf
 
 from deck_engine.docs import pdf_page_text
 
 
 def _pdf(pages):
-    import pymupdf as fitz
-    d = fitz.open()
-    for lines in pages:
-        p = d.new_page()
-        for k, line in enumerate(lines):
-            p.insert_text((72, 72 + 18 * k), line)
-    return d.tobytes()
+    """One line per entry, top to bottom (conftest.make_pdf: PDFium, Helvetica)."""
+    return make_pdf([{"text": [(72, 720 - 18 * k, 11, line) for k, line in enumerate(lines)]} for lines in pages])
 
 
 def test_pdf_page_text_keeps_the_footer_number_apart():
