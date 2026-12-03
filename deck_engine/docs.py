@@ -13,6 +13,18 @@ from .util import esc, image_ref, rich, plain, mix
 
 MM = 96 / 25.4
 CN = "零一二三四五六七八九十"
+TYPED_NUM = re.compile(r"^\s*(第[一二三四五六七八九十百零〇\d]+[章节部分篇]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）]"
+                       r"|\d{1,2}(?:[.．]\d{1,2})+[.．、]?(?=\s|[^\d%x])|\d{1,2}[.．、](?=\s|[^\d])"
+                       r"|(?:chapter|section|part)\s+\d+\b[.:]?)", re.I)
+
+
+def typed_number(text) -> str | None:
+    """The number a heading's text starts with (一、, （二）, 第三章, 1., 2.1, Chapter 4), if any.
+    A doc pack numbers its headings, so a typed number prints twice (一、一、总体目标)."""
+    m = TYPED_NUM.match(plain(str(text or "")))
+    return m.group(1) if m else None
+
+
 BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
 
 
@@ -426,6 +438,7 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
     issues = []
     body = spec.get("body", [])
     last = 0
+    num = Numberer(info["pack"].get("numbering", []))
     for j, b in enumerate(body):
         t = b.get("type")
         if t == "heading":
@@ -433,6 +446,11 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
             if lv > last + 1:
                 issues.append({"rule": "heading_skip", "severity": "warn", "msg": f"body[{j}]: heading level {lv} follows level {last}"})
             last = lv
+            lab = num.next(lv) if b.get("number", True) else ""
+            typed = typed_number(b.get("text", "")) if lab.strip() else None
+            if typed:
+                issues.append({"rule": "double_number", "severity": "fail",
+                               "msg": f"body[{j}]: heading text starts with its own number '{typed}' and the pack numbers it too, so it prints '{lab.strip()} {plain(str(b.get('text', ''))).strip()}'"})
         if t in ("image", "chart", "table") and not b.get("caption"):
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
