@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Table shape is a schema error, not a crash (#52)
+
+- A table whose columns are strings or whose rows are lists (what a model often writes) crashed
+  `check`, `render` and `POST /check` (500, AttributeError in the renderer). `schema.validate` now
+  says `body[1].columns[0]: must be an object {key, label}, got str 'Region'` (and the same for
+  rows, total, deck table blocks, and blocks or a body that are not objects or a list), so `/check`
+  returns 422 with lines the caller sends back to its model. Doc tables were not validated at all.
+- Binding (`sources`) refuses string columns the same way instead of crashing.
+- `tests/test_table_schema.py` (no browser, in CI); 4 of its 5 tests fail on main.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge
