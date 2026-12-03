@@ -380,7 +380,7 @@ def test_http_flow_with_a_stand_in_cursor_agent(client, monkeypatch):
         if text.startswith("## Change requested"):
             assert '"title": "Site visits"' in text
             return agent_id, json.dumps({"spec": changed, "notes": "renamed", "gaps": []})
-        assert text.startswith("You are the app designer inside App Studio") and "## Template of a related kind: crm" in text   # tracker has no template of its own
+        assert text.startswith("You are the app designer inside App Studio") and "## Template for this kind" in text and '"title": "Team tracker"' in text   # tracker has its own template
         return agent_id, json.dumps({"spec": bad, "notes": "a tracker", "gaps": ["no engineer phone numbers"]})
     monkeypatch.setattr(cursor, "available", lambda: True)
     monkeypatch.setattr(cursor, "ask", ask)
