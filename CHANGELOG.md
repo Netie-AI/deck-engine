@@ -15,6 +15,16 @@
 - `tests/test_history_gate.py` proves both can fail: a private file added and later removed is
   still caught, every listed path is caught, a shallow clone fails loud, the allowed README passes.
 
+### Before-after example: a true title and approved goldens
+
+- Slide 2 said first-contact resolution "rose at five sites"; its own data has it rising at four of
+  the five (Kuching went from 61% to 60%). The title now says "four of five". Governance checks
+  title figures written as digits, not counts written as words, so it passed.
+- The deck now has approved Windows goldens (tests/golden/before-after), so its golden test runs
+  instead of skipping. CI leaves it out by name like the other consult-pack decks (fonts differ).
+- The pre-push hook test found no `sh` on PATH under PowerShell and skipped. It now uses Git for
+  Windows' own sh and fails, never skips, when there is none.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

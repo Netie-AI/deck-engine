@@ -56,17 +56,18 @@ jobs:
       - name: chrome
         run: google-chrome --version
       - name: render tests
-        # Two pixel goldens are left out, by name, because they cannot match here: they were
-        # approved on Windows, and both English decks use the consult pack, whose Segoe UI
+        # Three pixel goldens are left out, by name, because they cannot match here: they were
+        # approved on Windows, and the English decks use the consult pack, whose Segoe UI
         # falls back here to Arial (Liberation Sans), so the mean pixel difference per slide
         # was 0.013 to 0.047 against a 0.012 tolerance (run 47057113897). Every other test runs,
         # including the hw-business-review golden (Chinese, Noto CJK matches) and the
-        # governance, native PPTX and law 4 checks on these same two decks. Goldens stay a
+        # governance, native PPTX and law 4 checks on these same decks. Goldens stay a
         # local check before approve_goldens.py (CLAUDE.md, Verify a change).
         run: >-
           python -m pytest tests -q -rs --durations=15
           --deselect "tests/test_render.py::test_golden_slides[retail-board.json]"
           --deselect "tests/test_render.py::test_golden_slides[portfolio-matrix.json]"
+          --deselect "tests/test_render.py::test_golden_slides[before-after.json]"
 
   image:
     name: image

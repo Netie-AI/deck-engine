@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from deck_engine import engine  # noqa: E402
 
-DECKS = ["retail-board", "hw-business-review", "portfolio-matrix"]
+DECKS = ["retail-board", "hw-business-review", "portfolio-matrix", "before-after"]
 
 for name in sys.argv[1:] or DECKS:
     spec = json.loads((ROOT / "examples" / f"{name}.json").read_text(encoding="utf-8"))
