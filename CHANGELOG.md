@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The last note under the removed marks folder is gone
+
+- `assets/huawei-refs/README.md` is deleted and `.gitignore` no longer lets it back in, so the
+  folder is empty and ignored. The gate and the hook still exempt that one path, because main's
+  history holds it. A forced `git add -f` at that path would therefore pass both; closing that
+  needs the exemption keyed to the old commits instead of the path.
+
 ### History gate: no branch may reach the removed private files
 
 - On 2026-12-03 private working files, official templates and marks were cut out of this
