@@ -215,7 +215,7 @@ def test_reply_paths_are_made_safe():
     assert work.parse_files("not json") == ({}, "", [])
 
 
-def test_the_app_is_run_with_the_network_blocked(tmp_path):
+def test_the_app_is_run_with_the_network_blocked(tmp_path, needs_browser):
     site = tmp_path / "site"
     site.mkdir()
     (site / "index.html").write_text(INDEX, encoding="utf-8")
@@ -265,7 +265,7 @@ def client(tmp_path, monkeypatch, policy):
         sources.POLICY.update(saved)
 
 
-def test_http_flow_without_a_key(client):
+def test_http_flow_without_a_key(client, needs_browser):
     """No key: the app is written by rules, built full stack (app.db, server, UI), checked in Chrome, previewed
     through the studio's run route, edited there, zipped with the edits, reviewed and rebuilt as another kind."""
     c = client
