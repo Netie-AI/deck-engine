@@ -166,6 +166,23 @@ Fixed after round 2 (tests in `tests/test_studio_understand.py`, `tests/test_doc
   character after a comma was split from the word after it), and adjective prefixes (new, old,
   total and the like) never end a line.
 
+Read in Office (PowerPoint and Word through COM on the laptop):
+- The retail and ops decks exported slide by slide match the Chrome renders: native bars, tables,
+  KPI cards, the Chinese title breaks. Mean pixel difference per slide 1.3 to 7.8 (of 255).
+- Line charts lost their values in PowerPoint in every pack but hw-report: the end value and the
+  highlighted value Chrome draws were missing, and every point had a marker. The PPTX writer
+  only did this for hw-report's report look. Fixed: every pack writes the end and highlight labels
+  and no other markers (`tests/test_pptx_fidelity.py`); the chart SVG is unchanged.
+- Word opens the learning summary at four pages and the probation report at two, the same as
+  the engine PDF.
+
+App Studio sample (same retail data): the rules-only floor (PROVIDER: none) scores 100 but its
+overview charts rows per month, which says nothing. Written by the model through `claude -p`
+(PROVIDER: claude-cli, one call, about 90 s) it scores 100 with conclusions first, KPI tiles with
+month-on-month change, three trends, a region bubble chart, an action timeline, and five data gaps
+named (no targets, no store detail). The negative bar label in its region chart prints over the
+category name.
+
 Open (next rounds):
 - Labels from raw cell values (`Savings_inventory`) show as written; the skill pack could ask the
   model to label rows in plain words while the cells stay as data.
@@ -176,6 +193,9 @@ Open (next rounds):
   (its own word split, not the rule).
 - Plan and risk pages with three or four table rows still leave a band empty under the table
   (warns: empty_area, sparse).
+- App runtime hbar: a negative value's label collides with its category name.
+- The rules-only app floor charts row counts when a table has no obvious measure; it should pick
+  the first additive column.
 
 ## How to feed the engine more examples
 
