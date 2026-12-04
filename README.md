@@ -31,7 +31,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
 
-The last line ends with (34 packages, cut here):
+The last line starts like this (34 packages on Windows, 33 on Linux; cut here):
 
 ```
 Successfully installed XlsxWriter-3.3.5 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 ...
@@ -98,8 +98,8 @@ INFO:     Uvicorn running on http://127.0.0.1:8790 (Press CTRL+C to quit)
 In a second terminal, wrap a spec in a request body and ask for a PPTX:
 
 ```powershell
-.venv\Scripts\python.exe -c "import json; json.dump({'spec': json.load(open('examples/before-after.json', encoding='utf-8')), 'format': 'pptx'}, open('body.json', 'w', encoding='utf-8'))"
-curl.exe -s -o before-after.pptx -D - -X POST http://127.0.0.1:8790/render -H "Content-Type: application/json" --data-binary "@body.json"
+.venv\Scripts\python.exe -c "import json; json.dump({'spec': json.load(open('examples/before-after.json', encoding='utf-8')), 'format': 'pptx'}, open('out/body.json', 'w', encoding='utf-8'))"
+curl.exe -s -o out\before-after.pptx -D - -X POST http://127.0.0.1:8790/render -H "Content-Type: application/json" --data-binary "@out\body.json"
 ```
 
 ```
@@ -139,9 +139,23 @@ score 100 (100 - 20 per fail - 4 per warning), 0 fail(s), 0 warning(s); data: or
 Sales insights is running at http://127.0.0.1:8800/  (Ctrl+C to stop)
 ```
 
-`python -m app_studio kinds` lists the templates and their example data.
+`.venv\Scripts\python.exe -m app_studio kinds` lists the six kinds App Studio can build, one line
+each (name, title, description).
 
 ## Run the tests
+
+The CI test job runs this fast set (output from Linux):
+
+```powershell
+.venv\Scripts\python.exe -m pytest tests/test_fast.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_pdfread.py tests/test_history_gate.py -q
+```
+
+```
+.............................................................            [100%]
+61 passed in 7.82s
+```
+
+The full suite (output from Windows):
 
 ```powershell
 .venv\Scripts\python.exe -m pytest tests -q
@@ -161,10 +175,13 @@ Sales insights is running at http://127.0.0.1:8800/  (Ctrl+C to stop)
 ```
 
 The suite renders every example in Chrome, so it takes minutes, not seconds (6 to 16 here,
-depending on free memory). The pixel goldens in `tests/golden` were approved on Windows; on Linux
-the consult-pack decks fall back to other fonts, so CI leaves those three goldens out by name.
-`python tests/history_gate.py --all` checks that no branch reaches files removed from this
-repository's history.
+depending on free memory). The pixel goldens in `tests/golden` were approved on Windows. On Linux
+a plain full run fails the three consult-pack goldens (those decks fall back to other fonts) and,
+without the Noto CJK fonts and `docker/fonts.conf` that the CI render job installs, also the
+Chinese golden and the exemplar deck's coverage check; the CI render job leaves out the
+consult-pack goldens with the three `--deselect` lines in `.github/workflows/ci.yml`.
+`.venv\Scripts\python.exe tests\history_gate.py --all` checks that no branch reaches files removed
+from this repository's history.
 
 ## More
 
