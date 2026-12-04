@@ -28,7 +28,8 @@ PRIVATE = [
     "assets/work-report-deck.html",
     "assets/photos/huawei-snow-paraglider.jpg",
 ]
-# main keeps one note there that says the marks are not stored.
+# Main's history once held a note at this path; it has since been removed. The
+# exemption keeps that history passing. It does not stop the note being added back.
 ALLOWED = ["assets/huawei-refs/README.md"]
 PATHSPEC = PRIVATE + [":(exclude)" + p for p in ALLOWED]
 
