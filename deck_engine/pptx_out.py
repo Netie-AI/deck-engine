@@ -683,29 +683,24 @@ def _chart(slide, it, st):
         ch.legend.include_in_layout = False
         _font(ch.legend.font, st, 15, muted)
     if kind == "line":
-        if spec.get("polish"):  # report look: no markers but the end point, which carries its value
-            for s_, sp in zip(plot.series, series):
-                col = sp.get("color") or st.series(0)
-                s_.marker.style = XL_MARKER_STYLE.NONE
-                pts = [j for j, v in enumerate(sp["values"]) if v is not None]
-                if not pts:
-                    continue
-                last = s_.points[pts[-1]]
-                last.marker.style = XL_MARKER_STYLE.CIRCLE
-                last.marker.size = 7
-                last.marker.format.fill.solid()
-                last.marker.format.fill.fore_color.rgb = _rgb(col)
-                last.marker.format.line.color.rgb = _rgb(col)
-                if spec.get("end_label") and lp is None:
-                    dl = last.data_label
-                    dl.position = XL_LABEL_POSITION.RIGHT
-                    _font(dl.font, st, 17, col, True)
-                    dl.font.name = st.office_font("num")[0]
-                    d = dl._get_or_add_dLbl()       # carries showVal=1 already
-                    nf = etree.Element(qn("c:numFmt"))
-                    nf.set("formatCode", numfmt)
-                    nf.set("sourceLinked", "0")
-                    d.find(qn("c:idx")).addnext(nf)
+        # as the browser draws it, in every pack: no markers but the end point, which carries its value, and the
+        # highlighted points, which carry theirs (scale round 2: PowerPoint showed bare lines outside hw-report)
+        ends = {}
+        for i, (s_, sp) in enumerate(zip(plot.series, series)):
+            col = sp.get("color") or st.series(0)
+            s_.marker.style = XL_MARKER_STYLE.NONE
+            pts = [j for j, v in enumerate(sp["values"]) if v is not None]
+            if not pts:
+                continue
+            ends[i] = pts[-1]
+            last = s_.points[pts[-1]]
+            last.marker.style = XL_MARKER_STYLE.CIRCLE
+            last.marker.size = 7
+            last.marker.format.fill.solid()
+            last.marker.format.fill.fore_color.rgb = _rgb(col)
+            last.marker.format.line.color.rgb = _rgb(col)
+            if spec.get("end_label") and lp is None:
+                _value_label(last, XL_LABEL_POSITION.RIGHT, numfmt, st, spec, col, 17)
         if lp is not None and any(lp):
             for s_, sp in zip(plot.series, series):
                 _point_labels(s_, lp, numfmt, XL_LABEL_POSITION.ABOVE, st, spec, sp.get("color") or st.series(0))
@@ -718,6 +713,8 @@ def _chart(slide, it, st):
                 mk.format.fill.solid()
                 mk.format.fill.fore_color.rgb = _rgb(st.c["accent"])
                 mk.format.line.color.rgb = _rgb(st.c["paper"] if not st.dark else st.c["card"])
+                if lp is None and not (spec.get("end_label") and ends.get(0) == j) and series[0]["values"][j] is not None:
+                    _value_label(first.points[j], XL_LABEL_POSITION.ABOVE, numfmt, st, spec, st.c["accent"], 17)
     if spec.get("polish"):
         ca = ch.category_axis
         ca.format.line.width = Pt(0.5)
@@ -806,6 +803,20 @@ def _dumbbell(ch, spec, st, numfmt):
         (at.addnext(cb) if at is not None else va.append(cb))
     if spec.get("axis") is False:
         ch.value_axis.visible = False
+
+
+def _value_label(pt, position, numfmt, st, spec, color, size):
+    """One point's own value label (an end value or a highlight), in the chart's number format."""
+    dl = pt.data_label
+    dl.position = position
+    _font(dl.font, st, size, color, True)
+    if spec.get("polish"):
+        dl.font.name = st.office_font("num")[0]
+    d = dl._get_or_add_dLbl()       # carries showVal=1 already
+    nf = etree.Element(qn("c:numFmt"))
+    nf.set("formatCode", numfmt)
+    nf.set("sourceLinked", "0")
+    d.find(qn("c:idx")).addnext(nf)
 
 
 def _point_labels(s_, lp, number_format, position, st, spec, color):

@@ -1109,9 +1109,9 @@ def _line_core(spec, w, h, st, extra):
         native["highlight"] = sorted(hl)
     if vl is not None:
         native["label_points"] = [_shows(vl, j, n, hl) for j in range(n)]
+    native["end_label"] = bool(end_labels)   # every pack draws the end value; the PPTX writes the same label
     if pol:
         native["polish"] = True
-        native["end_label"] = bool(end_labels)
     ceil = [min([an["ceil"][j] for an in anchors.values() if an["ceil"][j] is not None] or [Y(a)]) for j in range(n)]
     frame = {"plot": [round(left / w, 4), round(top / h, 4), round(pw / w, 4), round(ph / h, 4)], "y": [a, b], "mid": True,
              "step": ticks[1] - ticks[0] if len(ticks) > 1 else None}
