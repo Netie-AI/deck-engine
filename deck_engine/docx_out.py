@@ -620,9 +620,12 @@ def _table(doc, b, C, st_tab, content_mm):
             cell.width = Mm(content_mm * weights[j] / tw)
     ink, line = C["ink"], C["line"]
     nrows = len(rows) + 1
+    # The grid is built once: Table.cell rebuilds every cell of the table on each call, which made a
+    # 500-row table take 26 s (#105). No cell is merged here, so the grid is row-major, len(cols) wide.
+    grid = t._cells
     for i in range(nrows):
         for j, c in enumerate(cols):
-            cell = t.cell(i, j)
+            cell = grid[i * len(cols) + j]
             p = cell.paragraphs[0]
             p.style = st_tab
             al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "bar", "heat") else "left")
