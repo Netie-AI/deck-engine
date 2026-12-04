@@ -30,6 +30,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     DECK_ENGINE_HOST=0.0.0.0 \
     DECK_ENGINE_PORT=8790 \
+    DECK_STUDIO_CLI_OFF=1 \
     DECK_ENGINE_ASSETS=/app/assets \
     DECK_ENGINE_CHROMIUM_ARGS="--disable-dev-shm-usage --no-sandbox --disable-gpu" \
     HOME=/home/deck

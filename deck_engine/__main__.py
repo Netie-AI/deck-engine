@@ -167,6 +167,7 @@ def main(argv=None):
         except learn.LearnError as e:
             print(e, file=sys.stderr)
             return 2
+        print("PROVIDER: none")
         print(f"{rep['source']}: {rep['slides']} slides, overall {rep['overall']} (layout {rep['by']['layout']}, structure "
               f"{rep['by']['structure']}, words {rep['by']['words']}, colour {rep['by']['colour']}); governance "
               f"{rep['governance']['fails']} fail(s); report {out / 'report.html'}")

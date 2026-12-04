@@ -158,7 +158,8 @@ def info(settings: dict | None = None) -> dict:
     roles = {r: clean_role(r, s.get(r)) for r in DEFAULTS}
     return {"available": available(), "model": roles["write"]["model"] if available() else None,
             "effort": roles["write"]["effort"], "roles": roles, "models": MODELS, "efforts": EFFORTS,
-            "credential": credential(), "provider": "cursor" if provider.use_cursor() else "openvault"}
+            "credential": credential(), "provider": provider.name(), "provider_kind": provider.kind(),
+            "provider_problem": provider.problem()}
 
 
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
@@ -171,8 +172,8 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
     With `tools` and `run_tool(name, input) -> (text, is_error)`, the model may fetch what it needs in batches
     (several tool calls per turn, up to `max_turns` turns) before it answers; `on_tool(name, input)` reports
     each call as it starts. The provider sends them as OpenAI-shaped functions."""
-    if not available():
-        raise ModelError(provider.missing_message())
+    if not available():   # never a silent switch: the chosen provider runs or the call fails with why
+        raise ModelError(provider.problem() or provider.missing_message())
     role = provider.clean_ov_role(model, MODEL)
     try:
         text, usage = provider.complete(role, _messages(system, user), max_tokens=max_tokens, schema=schema,

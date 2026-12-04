@@ -155,3 +155,193 @@ def test_flag_off_uses_openvault_even_when_a_cursor_key_is_set(monkeypatch):
         srv.shutdown()
     assert seen[0]["body"]["role"] == "summarize"
     assert seen[0]["path"] == "/v1/chat/completions"
+
+
+# ---------------------------------------------------------------- the ladder: none, mock, claude-cli, api (rungs 1 to 3)
+
+def _clear(monkeypatch):
+    for k in ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_CURSOR", "OPENVAULT_KEY", "OPENVAULT_URL", "OPENVAULT_BASE_URL",
+              "CURSOR_API_KEY", "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD", "DECK_STUDIO_CLI_OFF",
+              "DECK_STUDIO_CLAUDE", "DECK_STUDIO_PROVIDER_TIMEOUT"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def _fixture(d, name, content=None, label="SIMULATED", **kw):
+    resp = {"id": "chatcmpl-fixture", "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
+    fx = {"label": label, "match": kw.pop("match", {}), "response": kw.pop("response", resp), **kw}
+    if label is None:
+        fx.pop("label")
+    (d / name).write_text(json.dumps(fx), encoding="utf-8")
+
+
+def test_nothing_configured_is_provider_none_and_says_so(monkeypatch):
+    _clear(monkeypatch)
+    assert provider.name() == "none" and provider.kind() == "none" and provider.problem() is None
+    info = model.info()
+    assert info["provider"] == "none" and info["provider_kind"] == "none" and info["available"] is False
+    with pytest.raises(model.ModelError):
+        model.ask("sys", "hello")
+
+
+def test_unknown_provider_fails_loud_everywhere(monkeypatch, tmp_path):
+    from deck_engine.studio import app as studio
+    _clear(monkeypatch)
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "gpt-4")
+    with pytest.raises(provider.ProviderError, match="not a provider"):
+        provider.name()
+    with pytest.raises(provider.ProviderError):
+        model.ask("sys", "hello")
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    with pytest.raises(SystemExit, match="not a provider"):
+        studio.create_app()
+
+
+@pytest.mark.parametrize("env", [{"DECK_STUDIO_PROVIDER": "openvault"}, {"DECK_STUDIO_PROVIDER": "cursor"},
+                                 {"DECK_STUDIO_CURSOR": "1"}, {"DECK_STUDIO_PROVIDER": "mock", "DECK_STUDIO_MOCK_DIR": "/nonexistent-fixtures"}])
+def test_a_chosen_provider_that_cannot_run_never_becomes_none(monkeypatch, tmp_path, env):
+    """No silent fallback: the studio refuses to start, and a call says why, instead of running rules-only."""
+    from deck_engine.studio import app as studio
+    _clear(monkeypatch)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert provider.name() != "none" and provider.problem()
+    assert model.available() is False
+    with pytest.raises(model.ModelError) as e:
+        model.ask("sys", "hello")
+    assert "provider none" not in str(e.value)
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    with pytest.raises(SystemExit, match="will not start"):
+        studio.create_app()
+
+
+def test_mock_replays_the_wire_format_and_labels_it(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    _fixture(tmp_path, "10-outline.json", '{"title": "Warehouse load"}', match={"role": "reason", "contains": ["Plan the storyline"]})
+    _fixture(tmp_path, "20-panel.json", '{"score": 70}', label="VERIFIED-claude-cli", match={"role": "summarize"})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    assert provider.validate() == "mock" and model.info()["provider_kind"] == "mock"
+    text, usage = model.ask("SYS", "Plan the storyline only", model="reason")
+    assert model.json_from(text) == {"title": "Warehouse load"}
+    assert usage["provider"] == "mock" and usage["kind"] == "mock" and usage["label"] == "SIMULATED"
+    assert usage["fixtures"] == ["10-outline.json [SIMULATED]"] and usage["input_tokens"] == 11
+    text, usage = model.ask("SYS", "Review the deck", model="summarize")
+    assert usage["label"] == "VERIFIED" and model.json_from(text) == {"score": 70}
+    with pytest.raises(model.ModelError, match="no fixture matches"):
+        model.ask("SYS", "Something nobody recorded", model="reason")
+
+
+def test_mock_records_an_unknown_request_and_still_fails(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    fx, rec = tmp_path / "fx", tmp_path / "rec"
+    fx.mkdir()
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(fx))
+    monkeypatch.setenv("DECK_STUDIO_MOCK_RECORD", str(rec))
+    with pytest.raises(model.ModelError, match="saved as pending-001"):
+        model.ask("SYS", "A new flow", model="ontology")
+    saved = json.loads((rec / "pending-001.request.json").read_text(encoding="utf-8"))
+    assert saved["turn"] == 0 and saved["body"]["role"] == "ontology" and "model" not in saved["body"]
+    assert saved["body"]["messages"][1]["content"] == "A new flow"
+
+
+def test_mock_scripted_delay_is_a_timeout_and_errors_are_plain(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    _fixture(tmp_path, "10-slow.json", "{}", match={"contains": ["slow"]}, delay_s=5)
+    _fixture(tmp_path, "20-busy.json", match={"contains": ["busy"]}, status=429,
+             response={"error": {"type": "rate_limit_error", "message": "slow down"}})
+    _fixture(tmp_path, "30-unlabelled.json", "{}", label=None, match={"contains": ["nolabel"]})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "0.2")
+    import time as _t
+    t0 = _t.time()
+    with pytest.raises(model.ModelError, match="timed out after 0.2 s"):
+        model.ask("SYS", "a slow one")
+    assert _t.time() - t0 < 2
+    with pytest.raises(model.ModelError, match="rate limiting"):
+        model.ask("SYS", "a busy one")
+    with pytest.raises(model.ModelError, match="no label"):
+        model.ask("SYS", "nolabel")
+
+
+def test_mock_runs_the_tool_loop_like_the_wire(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    call = {"id": "call_1", "type": "function", "function": {"name": "query_table", "arguments": json.dumps({"dataset": "w"})}}
+    _fixture(tmp_path, "10-turn0.json", match={"turn": 0}, response={
+        "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+    _fixture(tmp_path, "20-turn1.json", '{"done": true}', match={"turn": 1, "contains": ["rows: 5"]})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    ran = []
+    text, usage = model.ask("SYS", "write", tools=[{"name": "query_table", "input_schema": {"type": "object"}}],
+                            run_tool=lambda n, i: (ran.append((n, i)) or "rows: 5", False))
+    assert ran == [("query_table", {"dataset": "w"})] and model.json_from(text) == {"done": True}
+    assert usage["tool_turns"] == 1 and usage["input_tokens"] == 16
+
+
+def _fake_claude(tmp_path, reply: dict, code: int = 0):
+    """A stand-in `claude` executable: records its argv and stdin, prints a reply shaped like
+    `claude -p --output-format json`."""
+    import sys
+    log = tmp_path / "claude-call.json"
+    exe = tmp_path / "claude"
+    exe.write_text(f"""#!{sys.executable}
+import json, sys
+open({str(log)!r}, "w").write(json.dumps({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}))
+print(json.dumps({reply!r}))
+sys.exit({code})
+""", encoding="utf-8")
+    exe.chmod(0o755)
+    return exe, log
+
+
+def test_claude_cli_runs_print_mode_json_with_its_tools_off(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    exe, log = _fake_claude(tmp_path, {"type": "result", "subtype": "success", "is_error": False, "result": '{"title": "From the CLI"}',
+                                       "usage": {"input_tokens": 40, "output_tokens": 9, "cache_read_input_tokens": 3}})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "claude-cli")
+    monkeypatch.setenv("DECK_STUDIO_CLAUDE", str(exe))
+    assert provider.validate() == "claude-cli" and provider.kind() == "claude-cli"
+    text, usage = model.ask("THE SKILL PACK", "Plan the storyline", model="reason",
+                            schema={"type": "object", "properties": {"title": {"type": "string"}}})
+    call = json.loads(log.read_text())
+    argv = call["argv"]
+    assert argv[:3] == ["-p", "--output-format", "json"] and "--bare" not in argv
+    assert argv[argv.index("--tools") + 1] == ""                       # Claude Code's own tools are off
+    assert "SYSTEM\nTHE SKILL PACK" in call["stdin"] and "REQUEST\nPlan the storyline" in call["stdin"]
+    assert "JSON schema" in call["stdin"]
+    assert model.json_from(text) == {"title": "From the CLI"}
+    assert usage == {"model": "reason", "role": "reason", "provider": "claude-cli", "kind": "claude-cli",
+                     "input_tokens": 40, "output_tokens": 9, "cache_read_tokens": 3}
+    text, usage = model.ask("S", "write", tools=[{"name": "query_table"}], run_tool=lambda n, i: ("", False))
+    assert "runs no studio tools" in usage["note"]                     # degradation shows in the output
+
+
+def test_claude_cli_errors_and_the_shipping_guard(monkeypatch, tmp_path):
+    from deck_engine.studio import app as studio
+    _clear(monkeypatch)
+    exe, _ = _fake_claude(tmp_path, {"type": "result", "subtype": "error_max_turns", "is_error": True, "result": "limit"})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "claude-cli")
+    monkeypatch.setenv("DECK_STUDIO_CLAUDE", str(exe))
+    with pytest.raises(model.ModelError, match="claude-cli returned an error"):
+        model.ask("S", "x")
+    monkeypatch.setenv("DECK_STUDIO_CLI_OFF", "1")                    # set in the Docker image: it never ships
+    assert "never ships" in provider.problem()
+    with pytest.raises(model.ModelError, match="never ships"):
+        model.ask("S", "x")
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    with pytest.raises(SystemExit, match="never ships"):
+        studio.create_app()
+    monkeypatch.delenv("DECK_STUDIO_CLI_OFF")
+    monkeypatch.setenv("DECK_STUDIO_CLAUDE", str(tmp_path / "no-such-claude"))
+    assert "no claude executable" in provider.problem()
+
+
+def test_the_image_refuses_claude_cli():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    assert "DECK_STUDIO_CLI_OFF=1" in text

@@ -55,6 +55,39 @@ Without a key the studio still works end to end: form-like sheets are read by ru
 are a fixed set (purpose, audience, length, speaker notes), the deck lays out the data with no
 storyline, and the panel review is a rules review. Nothing is invented on that path either.
 
+## Providers, and testing without a key
+
+`DECK_STUDIO_PROVIDER` names the provider; every report, deck footer and the model button start with
+`PROVIDER <kind>` (none, mock, claude-cli or api). Unset, the legacy rule picks Cursor when
+`DECK_STUDIO_CURSOR` is exactly `1`, else OpenVault when it is configured, else none.
+
+| Provider | Kind | What runs | Use it for |
+|----------|------|-----------|------------|
+| `none` | none | no model call; rules read and lay out | validation, refusals, grants, UI (rung 1) |
+| `mock` | mock | fixtures from `DECK_STUDIO_MOCK_DIR` in the exact OpenAI chat.completion wire format, through the same loop as HTTP (tool calls included); `delay_s` scripts a delay, past `DECK_STUDIO_PROVIDER_TIMEOUT` it is a timeout | model-shaped replies without intelligence (rung 2) |
+| `claude-cli` | claude-cli | `claude -p --output-format json --tools ""` on this machine's Claude login (never `--bare`); refused where `DECK_STUDIO_CLI_OFF=1` (the image sets it); runs no studio tools and says so in the deck notes | real inference on your own machine only (rung 3); never ships, never serves others |
+| `openvault`, `cursor` | api | the paid HTTP path | rung 4: ask the owner first, with a cost estimate |
+
+There is no fallback between providers. An unknown name stops the studio at start; a chosen provider
+that cannot run (no key, no fixture folder, no `claude` on PATH, refused here) stops it at start and
+fails every call with the reason. A request no fixture matches fails; with
+`DECK_STUDIO_MOCK_RECORD=<dir>` it is saved there first.
+
+Fixtures carry a `label`: `SIMULATED` (acted out: a User, a Provider and a Recorder subagent played the
+session; not checked against a model), `VERIFIED-claude-cli` or `VERIFIED-api`. A deck built on
+SIMULATED fixtures says so in its notes. To check them, on your own machine:
+
+```
+set DECK_STUDIO_PROVIDER=claude-cli
+set DECK_STUDIO_CLI_RECORD=out\cli-record
+.venv\Scripts\python.exe tests\fixtures\provider\studio-flow\run_flow.py
+```
+
+Each real call is saved as `cli-NNN.json` in the same wire format, labelled VERIFIED-claude-cli. Compare
+it with the SIMULATED fixture of the same step (shape, keys, whether the deck ships); replace the
+fixture's response and label when it holds. The studio flow fixtures are in
+`tests/fixtures/provider/studio-flow/` (understand, write, review on a fictional warehouse table).
+
 ## The flow
 
 1. Ask. One box: what the deck is for, to whom, what it must make them do. Add files: select all
@@ -447,6 +480,7 @@ versions hold `site/`, `data.json`, `report.json`, `shot.png`, `app.zip`).
 
 One HTTP request per step (the Anthropic SDK was removed):
 
+- the provider `DECK_STUDIO_PROVIDER` names (see "Providers, and testing without a key");
 - OpenVault: `POST /v1/chat/completions` with `role` (ontology / reason / summarize), never a
   model name, `service_id` deck-studio;
 - Cursor: the same path on the Cursor API when `DECK_STUDIO_CURSOR` is exactly `1`;

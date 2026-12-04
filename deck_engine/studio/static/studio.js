@@ -115,7 +115,8 @@ function paintModel() {
   const m = S.info.model;
   const r = m.roles || {};
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (m.available ? "ok" : "off") }),
-    h("span", { class: "lbl" }, m.available ? `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes` : "No model key · rules only"),
+    h("span", { class: "lbl" }, `PROVIDER ${m.provider_kind || "none"} · `,
+      m.available ? `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes` : "rules only"),
     ic("right"));
 }
 
@@ -925,7 +926,7 @@ function inspector(d, cur) {
         h("div", { class: "iss-m" }, `in ${u.path}`),
         h("div", { class: "iss-fix" }, h("button", { class: "btn xs", onclick: () => { S.slide = u.slide; openEditor(u.path); } }, ic("pen"), "Edit")))))) : null,
     h("div", { class: "sec small muted" },
-      d.model ? `${d.model} · ${fmtN(tokens.i)} in, ${fmtN(tokens.o)} out, ${fmtN(tokens.c)} cached` + (d.rounds ? ` · ${d.rounds} repair round(s)` : "") : "Laid out with no model.",
+      `PROVIDER ${d.provider || "none"} · ` + (d.model ? `${d.model} · ${fmtN(tokens.i)} in, ${fmtN(tokens.o)} out, ${fmtN(tokens.c)} cached` + (d.rounds ? ` · ${d.rounds} repair round(s)` : "") : "laid out with no model."),
       (d.notes || []).map((x) => h("div", { class: "note-line" }, x))));
 }
 
