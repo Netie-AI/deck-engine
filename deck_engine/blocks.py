@@ -673,7 +673,10 @@ def min_height(b, w, st) -> float:
         n = len(b.get("rows", [])) + (1 if b.get("total") else 0)
         # body-size rows (40px when packed), + panel padding and border, the header line, a takeaway
         row = 40 if st.density == "packed" else 48
-        return 44 + row * n + 32 + (PANEL_HEAD + 12 if b.get("title") else 0) + take_height(b, w - 28, st)
+        # the panel around the table (padding, border, head, takeaway) as panel_inner draws it for this
+        # pack's card style; a fixed guess was 10 to 20 px short for filled and glass cards
+        overhead = 1000 - panel_inner(b, w, 1000, st)[1]
+        return 44 + row * n + (n + 3) + overhead
     if t == "diagram" and b.get("diagram") == "process":
         lines = max((len(s.get("items") or []) or est_lines(s.get("text", ""), st.t["small"], w / max(len(b.get("steps", [])), 1) - 24)
                      for s in b.get("steps", [])), default=0)

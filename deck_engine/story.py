@@ -110,6 +110,10 @@ def density(slide) -> dict:
     walk(blocks)
     walk(slide.get("message") or "")  # the key-message bar is a zone, like a callout at the top
     def _zones(b):
+        if b.get("type") == "diagram" and b.get("diagram") == "tree":
+            # an org tree reads as one column per line of work under the root
+            kids = [c for c in ((b.get("root") or {}).get("children") or []) if isinstance(c, dict)]
+            return max(1, min(len(kids), 9))
         if b.get("type") == "diagram":
             # a framework's own parts are its zones: evidence cells, stages, bands, levels, sectors
             parts = (b.get("items") or b.get("stages") or b.get("bands") or b.get("levels")
