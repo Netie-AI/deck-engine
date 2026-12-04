@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### History gate: no branch may reach the removed private files
+
+- On 2026-12-03 private working files, official templates and marks were cut out of this
+  repository's history. A clone made before then still holds them, and the history freeze that
+  blocked stale pushes is lifted. `tests/history_gate.py` fails when any commit reachable from a
+  ref touches one of those paths; a new `history` workflow runs it with the full history on every
+  branch and tag push and on pull requests. It names the folder, never the file.
+- `tests/pre-push` is the same check as a local hook, self-contained so it also runs in an old
+  clone, and stops the push before anything leaves the machine. Install it once per clone:
+  `cp tests/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"`.
+- `tests/test_history_gate.py` proves both can fail: a private file added and later removed is
+  still caught, every listed path is caught, a shallow clone fails loud, the allowed README passes.
+
 ### Compose writes no figure the Create judge cannot trace (DE-JUDGE-1, #27)
 
 - A table cut to 12 rows said "(top 12 of 40 rows)" in its title. DMS Create's number judge

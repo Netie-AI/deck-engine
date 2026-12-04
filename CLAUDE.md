@@ -115,6 +115,7 @@ as `logo` (law 4). `POST /brand/extract {pptx}` reads a brand from a company tem
 .venv\Scripts\python.exe -m deck_engine render examples\dms-warehouse-ops.json --dms http://127.0.0.1:8091
 .venv\Scripts\python.exe -m pytest tests -q
 .venv\Scripts\python.exe tests\approve_goldens.py                      (only after looking at the slides)
+.venv\Scripts\python.exe tests\history_gate.py --all                   (no ref may reach a removed private path)
 ```
 
 Setup: `py -3.13 -m venv .venv`, `.venv\Scripts\pip install -r requirements.txt`. Playwright uses

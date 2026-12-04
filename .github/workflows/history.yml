@@ -1,0 +1,28 @@
+# History gate: red when any commit reachable from a branch or tag touches a private
+# path (tests/history_gate.py). Those files were cut out of history on 2026-12-03, but a
+# clone made before then still holds them. This runs on every branch and tag push and on
+# pull requests, with the full history, and checks every branch it fetched, so a stale
+# push shows at once. It cannot stop the push itself: tests/pre-push does that locally.
+
+name: history
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    name: history
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: no private path in any fetched history
+        run: python3 tests/history_gate.py --all
