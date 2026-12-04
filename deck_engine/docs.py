@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from . import art, browser as BR, charts
+from .budget import check as budget_check
 from .style import load_pack, resolve
 from .util import esc, image_ref, rich, plain, mix
 
@@ -369,11 +370,13 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
                         toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
                         start = pno
                         break
+            budget_check("doc second pass")
             html, info = build_html(spec, base_dir, toc_pages)
             BR.load(page, html)
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         used_fonts = BR.platform_fonts(page, ROLE_SEL)
         if "docx" in formats:
+            budget_check("doc figures")
             for f in info["figures"]:
                 el = page.locator(f'[data-fig="{f["i"]}"]')
                 fig_png[f["i"]] = el.screenshot(type="png")
@@ -395,6 +398,7 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         files["contact.png"] = contact_sheet(pngs, cols=4, w=360)
     if "docx" in formats:
         from . import docx_out
+        budget_check("docx")
         data, notes = docx_out.build(spec, pack, info, fig_png, toc_pages if pack.get("toc") else None)
         files["doc.docx"] = data
         report["docx_notes"] = notes

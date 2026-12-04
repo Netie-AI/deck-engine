@@ -10,6 +10,7 @@ from PIL import Image
 
 from . import browser as BR
 from . import critic, schema, sources
+from .budget import check as budget_check
 from . import html as H
 
 
@@ -69,6 +70,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     errs = schema.validate(spec)
     if errs:
         raise SpecError(errs)
+    budget_check("start")
     if spec.get("kind") == "doc":
         from . import docs
         return docs.render(spec, formats=formats, out_dir=out_dir, base_dir=base_dir, strict=strict)
@@ -79,9 +81,11 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
         fits = BR.fit(page)
+        budget_check("fit")
         measured = BR.measure(page)
         report = critic.review(info, measured, fits, spec)
         report["style"] = info["style"]
+        budget_check("governance")
         if strict and not report["ok"]:
             raise QualityError(report)
         if "html" in formats:
@@ -89,6 +93,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         if "png" in formats:
             pngs = []
             for i in range(len(spec["slides"])):
+                budget_check(f"slide {i + 1} png")
                 p = _png_1x(BR.slide_png(page, i))
                 pngs.append(p)
                 files[f"slides/{i + 1:02d}.png"] = p
@@ -99,6 +104,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
             files["deck.pptx"] = data
             report["pptx_fallbacks"] = fallbacks
         if "pdf" in formats:
+            budget_check("pdf")
             files["deck.pdf"] = BR.pdf(page)
     files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
     if out_dir:
@@ -135,6 +141,7 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         report["style"] = info["style"]
         report["boxes"] = boxes
         for i in want:
+            budget_check(f"slide {i + 1} preview")
             images[i] = BR.slide_jpeg(page, i)
     return {"report": report, "images": images, "width": width}
 
@@ -152,6 +159,7 @@ def best_of(spec: dict, k: int = 4, base_dir=None) -> tuple[dict, dict]:
     scores = {}
     with BR.session(scale=1) as page:
         for n in range(k):
+            budget_check(f"best-of trial {n + 1}")
             trial = copy.deepcopy(spec)
             for s in trial["slides"]:
                 s["seed"] = f"{base}-{n}"

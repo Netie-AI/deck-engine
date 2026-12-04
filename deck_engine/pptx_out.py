@@ -27,6 +27,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from .budget import check as budget_check
 from .util import EMU_PER_PX, mix
 
 PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
@@ -1222,6 +1223,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        budget_check(f"slide {si + 1} pptx")
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
         mcount = {}
