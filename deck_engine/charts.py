@@ -156,7 +156,7 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
 
 def _polish(st) -> bool:
     """The work-report look (thin axis, mono figures, rounded bar tops, square keys) is hw-report's own."""
-    return st.pack.get("name") == "hw-report"
+    return "hw-report" in (st.pack.get("name"), st.pack.get("look"))
 
 
 def _grey(st) -> str:

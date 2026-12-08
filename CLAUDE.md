@@ -61,7 +61,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 
 ## Packs
 
-Decks: hw-report (work-report look, the default for Chinese reviews), huawei-red,
+Decks: hw-report (work-report look, the default for Chinese reviews), hw-vivid (hw-report made fuller and
+colourful: red and blue leads, six series colours, red title bar; `look: hw-report` shares its CSS and chart polish), huawei-red,
 huawei-review (probation, DRB and monthly reviews), consult, research,
 cn-dashboard, editorial, dark-ops, cinematic-blue.
 Docs: gov-official (GB/T 9704-2012), report-blue (annual report), memo.

@@ -75,3 +75,15 @@ def test_new_kinds_build_native_pptx(tmp_path):
     out = engine.render(spec, formats=("pptx",))
     types = [sh.chart.chart_type for sh in Presentation(io.BytesIO(out["files"]["deck.pptx"])).slides[0].shapes if sh.has_chart]
     assert types == [XL_CHART_TYPE.RADAR_MARKERS, XL_CHART_TYPE.BAR_STACKED, XL_CHART_TYPE.BAR_CLUSTERED]
+
+
+def test_hw_vivid_pack_builds_on_hw_report():
+    from deck_engine import charts as C, html as H, style as S
+    st = S.resolve({"pack": "hw-vivid"})
+    assert st.c["accent"] == "#C7000B" and st.c["accent2"] == "#0062AD"
+    assert len(st.c["series"]) >= 6 and st.title_style == "bar"
+    assert C._polish(st) and not C._polish(S.resolve({"pack": "huawei-red"}))
+    spec = {"kind": "deck", "meta": {"title": "t"}, "style": {"pack": "hw-vivid"},
+            "slides": [{"title": "t", "blocks": [{"type": "text", "text": "x"}]}]}
+    page, _ = H.build(spec)
+    assert 'class="slide pk-hw-vivid pk-hw-report"' in page

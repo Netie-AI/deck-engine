@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+
+### Chart kinds and the hw-vivid pack (8 Dec 2026)
+
+- New chart kinds: radar, gantt (milestones, today line), tornado, stacked100 and pareto (declared transforms of the given
+  values), all rebuilt as native PowerPoint charts; treemap diagram (squarified). tests/test_charts_more.py.
+- Pack hw-vivid: hw-report made fuller and more colourful for leaders who want a dense, colourful page. A pack field `look`
+  lets one pack reuse another's CSS and chart polish. examples/hw-vivid-showcase.json: 32 pages, every chart kind and diagram,
+  fictional data (renders 0 fails, score 97.8).
+
 ### Studio scale rounds 1 and 2 (claude/hw-dense-r3)
 
 Twenty-seven studio runs on a laptop with fictional data: eleven briefs in round 1, sixteen in

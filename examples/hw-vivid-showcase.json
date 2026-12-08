@@ -1,0 +1,3272 @@
+{
+ "kind": "deck",
+ "meta": {
+  "title": "hw-vivid 展示：一份 spec 生成 32 页密集多彩汇报（示例数据）",
+  "org": "示例公司",
+  "date": "2026年12月",
+  "lang": "zh",
+  "source": "示例数据，非真实",
+  "sections": [
+   "痛点",
+   "方法",
+   "看板",
+   "工具",
+   "试点"
+  ]
+ },
+ "style": {
+  "pack": "hw-vivid",
+  "seed": 7,
+  "density": "dense",
+  "palette": "vivid"
+ },
+ "slides": [
+  {
+   "layout": "cover",
+   "kicker": "AI 落地 · 示例公司 交付部",
+   "title": "让一线每周==早一天下班==：AI 作业平台与 Deck Engine",
+   "subtitle": "从记录作业到自动生成汇报，一份数据，五种输出，全部可编辑",
+   "meta": [
+    {
+     "value": "示例团队",
+     "label": "汇报人"
+    },
+    {
+     "value": "示例公司 交付部",
+     "label": "部门"
+    },
+    {
+     "value": "2026年12月",
+     "label": "日期"
+    }
+   ],
+   "image": {
+    "art": "rays",
+    "hero": true
+   }
+  },
+  {
+   "layout": "agenda",
+   "title": "目录",
+   "items": [
+    {
+     "title": "我们听到了什么",
+     "text": "六个部门的共同痛点：重复、返工、找数据"
+    },
+    {
+     "title": "怎么解：一个入口，四步闭环",
+     "text": "记录作业到自动汇报"
+    },
+    {
+     "title": "看得见的效果",
+     "text": "经营、项目、质量、人效四张看板"
+    },
+    {
+     "title": "工具：Deck Engine",
+     "text": "17 种图表、12 种图示，原生可编辑"
+    },
+    {
+     "title": "试点与请求",
+     "text": "两个团队、四周、用数字说话"
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "kicker": "00 · 一页看懂",
+   "title": "一线每人每周花==9.5小时==做重复工作，试点目标砍掉一半，四周用实测数字说话",
+   "subtitle": "交付、运维、PMO、方案、客户经理五类岗位，2026年11月访谈与工时抽样",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "message": "痛点集中在纪要、周报、汇报材料三件事，占重复工时的78%；工具已就绪，缺的是两个试点团队和一位业务接口人。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "label": "每人每周重复工作",
+       "value": "9.5",
+       "unit": "小时",
+       "delta": "+1.2h",
+       "foot": "去年同期 8.3h",
+       "icon": "clock",
+       "good": false,
+       "spark": [
+        7.6,
+        8.0,
+        8.3,
+        8.9,
+        9.5
+       ]
+      },
+      {
+       "label": "三件事占比",
+       "value": "78",
+       "unit": "%",
+       "foot": "纪要 · 周报 · 汇报",
+       "icon": "pie"
+      },
+      {
+       "label": "同一材料重复准备",
+       "value": "5",
+       "unit": "次",
+       "foot": "8个评审点中",
+       "icon": "layers"
+      },
+      {
+       "label": "试点目标省时",
+       "value": "50",
+       "unit": "%",
+       "foot": "4周后实测",
+       "icon": "target"
+      },
+      {
+       "label": "需要的投入",
+       "value": "2",
+       "unit": "个团队",
+       "foot": "+1位业务接口人",
+       "icon": "users"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "pareto",
+     "col": 0,
+     "title": "重复工时排名",
+     "note": "小时/人/周",
+     "categories": [
+      "会议纪要",
+      "周报",
+      "汇报PPT",
+      "PO跟踪",
+      "归档",
+      "其他"
+     ],
+     "values": [
+      3.2,
+      2.4,
+      1.8,
+      1.0,
+      0.7,
+      0.4
+     ],
+     "decimals": 1,
+     "highlight_top": 3,
+     "cum_name": "累计 %"
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 1,
+     "style": "float",
+     "items": [
+      {
+       "icon": "alert",
+       "title": "痛在哪",
+       "value": "78",
+       "unit": "%",
+       "label": "三件事占重复工时",
+       "points": [
+        "纪要手打，平均60分钟"
+       ],
+       "tint": "pink"
+      },
+      {
+       "icon": "bulb",
+       "title": "怎么解",
+       "value": "4",
+       "unit": "步",
+       "label": "记录、生成、预检、归档",
+       "points": [
+        "丢文件就行，只走内网"
+       ],
+       "tint": "blue"
+      },
+      {
+       "icon": "flag",
+       "title": "要什么",
+       "value": "2",
+       "unit": "个团队",
+       "label": "4周试点",
+       "points": [
+        "1月9日用实测数字定推广"
+       ],
+       "tint": "cream",
+       "highlight": true
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "accent",
+     "label": "结论",
+     "text": "先省时间，再提质量：把纪要、周报、汇报三件事自动化，每人每周可拿回约4.7小时。"
+    }
+   ]
+  },
+  {
+   "layout": "section",
+   "number": "01",
+   "title": "我们听到了什么",
+   "subtitle": "六个部门、23位同事、11月找共鸣会",
+   "image": {
+    "art": "skyline-line"
+   }
+  },
+  {
+   "layout": "dashboard",
+   "kicker": "01 · 痛点",
+   "title": "重复工作集中在三件事：会议纪要单项最高，每人每周==3.2小时==",
+   "subtitle": "按岗位与工作类型拆分的周重复工时，小时/人；访谈样本23人",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "rule",
+     "items": [
+      {
+       "label": "会议纪要",
+       "value": "3.2",
+       "unit": "h",
+       "foot": "单项最高"
+      },
+      {
+       "label": "周报",
+       "value": "2.4",
+       "unit": "h"
+      },
+      {
+       "label": "汇报PPT",
+       "value": "1.8",
+       "unit": "h"
+      },
+      {
+       "label": "PO跟踪",
+       "value": "1.0",
+       "unit": "h"
+      },
+      {
+       "label": "文件归档",
+       "value": "0.7",
+       "unit": "h"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "title": "各岗位重复工时构成",
+     "note": "小时/人/周",
+     "categories": [
+      "交付经理",
+      "PMO",
+      "运维工程师",
+      "方案经理",
+      "客户经理"
+     ],
+     "series": [
+      {
+       "name": "纪要",
+       "values": [
+        3.8,
+        3.5,
+        2.6,
+        2.4,
+        1.6
+       ]
+      },
+      {
+       "name": "周报",
+       "values": [
+        2.6,
+        2.8,
+        2.2,
+        1.6,
+        1.0
+       ]
+      },
+      {
+       "name": "汇报PPT",
+       "values": [
+        2.0,
+        1.2,
+        0.8,
+        2.2,
+        1.4
+       ]
+      },
+      {
+       "name": "其他",
+       "values": [
+        1.1,
+        0.5,
+        0.9,
+        0.3,
+        0.3
+       ]
+      }
+     ],
+     "decimals": 1,
+     "value_labels": "all"
+    },
+    {
+     "type": "diagram",
+     "diagram": "treemap",
+     "title": "重复工时去向",
+     "unit": "h",
+     "items": [
+      {
+       "label": "会议纪要",
+       "value": 3.2
+      },
+      {
+       "label": "周报",
+       "value": 2.4
+      },
+      {
+       "label": "汇报PPT",
+       "value": 1.8
+      },
+      {
+       "label": "PO跟踪",
+       "value": 1.0
+      },
+      {
+       "label": "归档",
+       "value": 0.7
+      }
+     ],
+     "decimals": 1
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "看点",
+     "text": "交付经理最重：每周9.5小时，相当于每月少了一个多工作日。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "01 · 痛点",
+   "title": "同一份材料要过多个评审点：交付计划在8个评审点里出现==5次==，口径各不相同",
+   "subtitle": "LTC 与交付流程中常见的评审点，材料出现次数；流程名称为通用叫法",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "table",
+     "col": 0,
+     "col_weight": 1.35,
+     "title": "材料 × 评审点",
+     "style": "glass",
+     "columns": [
+      {
+       "key": "m",
+       "label": "材料",
+       "width": 1.3
+      },
+      {
+       "key": "a",
+       "label": "投标评审",
+       "format": "status",
+       "tones": {
+        "要准备": "good",
+        "部分": "warn",
+        "不需要": "neutral"
+       }
+      },
+      {
+       "key": "b",
+       "label": "DTRB",
+       "format": "status",
+       "tones": {
+        "要准备": "good",
+        "部分": "warn",
+        "不需要": "neutral"
+       }
+      },
+      {
+       "key": "c",
+       "label": "PMO 例会",
+       "format": "status",
+       "tones": {
+        "要准备": "good",
+        "部分": "warn",
+        "不需要": "neutral"
+       }
+      },
+      {
+       "key": "d",
+       "label": "DR 决策",
+       "format": "status",
+       "tones": {
+        "要准备": "good",
+        "部分": "warn",
+        "不需要": "neutral"
+       }
+      },
+      {
+       "key": "e",
+       "label": "验收",
+       "format": "status",
+       "tones": {
+        "要准备": "good",
+        "部分": "warn",
+        "不需要": "neutral"
+       }
+      },
+      {
+       "key": "n",
+       "label": "次数",
+       "format": "bar"
+      }
+     ],
+     "rows": [
+      {
+       "m": "交付计划",
+       "a": "要准备",
+       "b": "要准备",
+       "c": "要准备",
+       "d": "要准备",
+       "e": "要准备",
+       "n": 5
+      },
+      {
+       "m": "风险清单",
+       "a": "部分",
+       "b": "要准备",
+       "c": "要准备",
+       "d": "要准备",
+       "e": "不需要",
+       "n": 4
+      },
+      {
+       "m": "干系人表",
+       "a": "部分",
+       "b": "要准备",
+       "c": "不需要",
+       "d": "要准备",
+       "e": "不需要",
+       "n": 3
+      },
+      {
+       "m": "资源计划",
+       "a": "要准备",
+       "b": "要准备",
+       "c": "不需要",
+       "d": "部分",
+       "e": "不需要",
+       "n": 3
+      },
+      {
+       "m": "验收标准",
+       "a": "不需要",
+       "b": "要准备",
+       "c": "不需要",
+       "d": "不需要",
+       "e": "要准备",
+       "n": 2
+      }
+     ],
+     "highlight_rows": [
+      0
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 0,
+     "title": "每个项目的评审准备工时",
+     "note": "小时",
+     "categories": [
+      "投标评审",
+      "DTRB",
+      "PMO 例会",
+      "DR 决策",
+      "验收"
+     ],
+     "values": [
+      6,
+      9,
+      4,
+      7,
+      8
+     ],
+     "value_labels": "all",
+     "highlight": [
+      1
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "col": 1,
+     "title": "每份材料平均返工轮数",
+     "note": "轮",
+     "categories": [
+      "交付计划",
+      "风险清单",
+      "资源计划",
+      "干系人表",
+      "验收标准"
+     ],
+     "values": [
+      3.4,
+      2.6,
+      2.1,
+      1.8,
+      1.5
+     ],
+     "decimals": 1,
+     "highlight": [
+      0
+     ],
+     "value_labels": "all",
+     "target": {
+      "value": 1.5,
+      "label": "目标1.5轮"
+     }
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "启示",
+     "text": "写一次、多处引用：交付计划统一后，5次准备变1次，返工轮数有望从3.4降到1.5。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "01 · 痛点",
+   "title": "同事最想先解决的是纪要和周报：投票前两名合计拿到==61%==",
+   "subtitle": "找共鸣会投票，每人3票，共69票；原话摘录已去掉姓名",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "donut",
+     "col": 0,
+     "title": "最想先解决",
+     "note": "%",
+     "categories": [
+      "会议纪要",
+      "周报",
+      "汇报PPT",
+      "PO跟踪",
+      "其他"
+     ],
+     "values": [
+      35,
+      26,
+      20,
+      12,
+      7
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "chart",
+     "chart": "stacked100",
+     "col": 1,
+     "title": "各部门投票构成",
+     "categories": [
+      "交付",
+      "运维",
+      "PMO",
+      "方案"
+     ],
+     "series": [
+      {
+       "name": "纪要",
+       "values": [
+        8,
+        5,
+        6,
+        5
+       ]
+      },
+      {
+       "name": "周报",
+       "values": [
+        5,
+        6,
+        5,
+        2
+       ]
+      },
+      {
+       "name": "汇报",
+       "values": [
+        4,
+        2,
+        2,
+        6
+       ]
+      },
+      {
+       "name": "其他",
+       "values": [
+        3,
+        5,
+        3,
+        2
+       ]
+      }
+     ]
+    },
+    {
+     "type": "events",
+     "col": 2,
+     "title": "原话",
+     "items": [
+      {
+       "title": "交付经理",
+       "text": "开完会还要花一个小时整理纪要，第二天客户又要改。",
+       "icon": "chat",
+       "tone": "accent"
+      },
+      {
+       "title": "PMO",
+       "text": "周报的数字要从五张表里抄，每周五下午就没了。",
+       "icon": "chat",
+       "tone": "accent"
+      },
+      {
+       "title": "运维",
+       "text": "PO 状态要一个个问，问完已经过时了。",
+       "icon": "chat",
+       "tone": "neutral"
+      },
+      {
+       "title": "方案经理",
+       "text": "同一个方案改三个版本的 PPT，格式比内容还费时间。",
+       "icon": "chat",
+       "tone": "neutral"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "我们的回应",
+     "text": "纪要35%加周报26%，合计61%。我们是来帮忙的，不是来加活的：第一步只做这两件事。"
+    }
+   ]
+  },
+  {
+   "layout": "quote",
+   "title": "需求从一线来，效果由一线说了算。",
+   "by": "一线团队的共识",
+   "text": "AI 落地先解决一线最痛的事，再谈平台。"
+  },
+  {
+   "layout": "section",
+   "number": "02",
+   "title": "怎么解：一个入口，四步闭环",
+   "subtitle": "先省时间，再提质量，最后给老板一页看清",
+   "image": {
+    "art": "mesh"
+   }
+  },
+  {
+   "layout": "panels",
+   "kicker": "02 · 方法",
+   "title": "海外运营商案例已走通这条路：从记录作业开始，一年做出==22个==用例",
+   "subtitle": "公开分享的做法整理；我们的版本把第一步压到每人每天10分钟",
+   "source": "示例数据，非真实；案例为虚构整理。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "process",
+     "col": 0,
+     "col_weight": 1.5,
+     "title": "作业到技能的四步",
+     "active": 1,
+     "steps": [
+      {
+       "label": "记录作业",
+       "icon": "edit",
+       "items": [
+        "每天10分钟",
+        "4个字段",
+        "做了什么、花多久"
+       ]
+      },
+      {
+       "label": "找重复",
+       "icon": "search",
+       "items": [
+        "按周汇总",
+        "排出前5项",
+        "算可省时间"
+       ]
+      },
+      {
+       "label": "做成技能",
+       "icon": "gear",
+       "items": [
+        "一个用例一个技能",
+        "带模板与规则",
+        "先在团队试"
+       ]
+      },
+      {
+       "label": "推广复用",
+       "icon": "share",
+       "items": [
+        "技能库共享",
+        "月度复盘",
+        "按省时排名"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "timeline",
+     "col": 0,
+     "items": [
+      {
+       "when": "第1月",
+       "title": "记录作业"
+      },
+      {
+       "when": "第3月",
+       "title": "首批5个技能",
+       "current": true
+      },
+      {
+       "when": "第6月",
+       "title": "技能库共享"
+      },
+      {
+       "when": "第12月",
+       "title": "22个用例"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 1,
+     "title": "用例数累计",
+     "note": "个",
+     "categories": [
+      "Q1",
+      "Q2",
+      "Q3",
+      "Q4"
+     ],
+     "values": [
+      3,
+      8,
+      14,
+      22
+     ],
+     "highlight": [
+      3
+     ],
+     "value_labels": "all",
+     "cagr": {
+      "from": 0,
+      "to": 3,
+      "label": "4个季度 ×7"
+     }
+    },
+    {
+     "type": "cards",
+     "col": 1,
+     "cols": 2,
+     "style": "outline",
+     "items": [
+      {
+       "icon": "check-circle",
+       "title": "做对了",
+       "value": "1",
+       "unit": "个入口",
+       "points": [
+        "不让同事换工具",
+        "从最痛的开始"
+       ]
+      },
+      {
+       "icon": "alert",
+       "title": "要避开",
+       "value": "0",
+       "unit": "强制",
+       "points": [
+        "不考核记录量",
+        "不拿来排名个人"
+       ],
+       "tone": "warn"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "我们的改进",
+     "text": "案例第一步要人填表；我们让同事直接丢文件和录音，平台自动识别、脱敏、归类。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "02 · 方法",
+   "title": "一个入口、五层平台：本期新建==6个==模块，公司内容只走内网模型",
+   "subtitle": "AI 作业平台分层架构；红色编号为本期新建，右侧为安全与运维约束",
+   "source": "AI 作业平台设计草案。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "arch",
+     "title": "AI 作业平台架构",
+     "bands": [
+      {
+       "label": "入口",
+       "style": "dashed",
+       "tone": "blue",
+       "groups": [
+        {
+         "title": "同事使用",
+         "chips": [
+          "即时通讯",
+          "网页",
+          {
+           "text": "Deck Studio",
+           "n": 1
+          },
+          "邮件转发",
+          "拖文件"
+         ]
+        }
+       ]
+      },
+      {
+       "label": "应用",
+       "style": "tint",
+       "tone": "accent",
+       "groups": [
+        {
+         "title": "生成",
+         "chips": [
+          {
+           "text": "汇报PPT",
+           "n": 1
+          },
+          {
+           "text": "周报文档",
+           "n": 2
+          },
+          "会议纪要",
+          "小应用"
+         ]
+        },
+        {
+         "title": "评审",
+         "chips": [
+          {
+           "text": "评审预检",
+           "n": 3
+          },
+          "影子评审",
+          "老板摘要"
+         ]
+        },
+        {
+         "title": "归档",
+         "chips": [
+          {
+           "text": "文件收集",
+           "n": 4
+          },
+          "自动分类",
+          "脱敏"
+         ]
+        }
+       ]
+      },
+      {
+       "label": "能力",
+       "style": "plain",
+       "tone": "teal",
+       "groups": [
+        {
+         "title": "模型",
+         "chips": [
+          "内网大模型",
+          "备用模型",
+          "视觉模型"
+         ]
+        },
+        {
+         "title": "OCR",
+         "chips": [
+          "原生文本",
+          "本地 OCR",
+          "模型识图"
+         ]
+        },
+        {
+         "title": "规则",
+         "chips": [
+          {
+           "text": "评审规则库",
+           "n": 5
+          },
+          "模板库",
+          "术语表"
+         ]
+        }
+       ]
+      },
+      {
+       "label": "数据",
+       "style": "tint",
+       "tone": "purple",
+       "groups": [
+        {
+         "title": "目录",
+         "chips": [
+          "作业目录",
+          "模板目录",
+          "评审记录"
+         ]
+        },
+        {
+         "title": "学习",
+         "chips": [
+          {
+           "text": "确认后学规则",
+           "n": 6
+          },
+          "一致性统计",
+          "用例排名"
+         ]
+        }
+       ]
+      },
+      {
+       "label": "基础",
+       "style": "plain",
+       "tone": "blue",
+       "groups": [
+        {
+         "title": "运行",
+         "chips": [
+          "笔记本本地",
+          "内网服务器",
+          "只绑定本机",
+          "每日自检"
+         ]
+        }
+       ]
+      }
+     ],
+     "side": {
+      "title": "安全与运维",
+      "items": [
+       {
+        "text": "内网",
+        "note": "公司内容只走内网"
+       },
+       {
+        "text": "不出电脑",
+        "note": "原文不复制"
+       },
+       {
+        "text": "密钥",
+        "note": "不落盘不记日志"
+       },
+       {
+        "text": "脱敏",
+        "note": "先脱敏再存"
+       },
+       {
+        "text": "自检",
+        "note": "每天一次"
+       }
+      ]
+     },
+     "legend": [
+      {
+       "n": 1,
+       "text": "本期新建"
+      },
+      {
+       "tone": "neutral",
+       "text": "已有能力"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "02 · 方法",
+   "title": "一个平台覆盖一线==8类==日常工作，每类都给出单次耗时目标",
+   "subtitle": "覆盖范围与单次耗时目标；目标为试点后验证",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "hub",
+     "col": 0,
+     "col_weight": 1.6,
+     "center": {
+      "label": "AI 作业平台",
+      "icon": "cpu"
+     },
+     "ring": [
+      "记录",
+      "生成",
+      "预检",
+      "归档"
+     ],
+     "sectors": [
+      {
+       "label": "会议纪要",
+       "icon": "chat"
+      },
+      {
+       "label": "周报",
+       "icon": "calendar"
+      },
+      {
+       "label": "汇报PPT",
+       "icon": "chart"
+      },
+      {
+       "label": "文档",
+       "icon": "file"
+      },
+      {
+       "label": "PO跟踪",
+       "icon": "clipboard"
+      },
+      {
+       "label": "评审预检",
+       "icon": "shield"
+      },
+      {
+       "label": "归档",
+       "icon": "folder"
+      },
+      {
+       "label": "老板摘要",
+       "icon": "flag"
+      }
+     ],
+     "items": [
+      {
+       "title": "会议纪要",
+       "text": "录音到纪要 10分钟"
+      },
+      {
+       "title": "周报",
+       "text": "作业汇总 15分钟"
+      },
+      {
+       "title": "汇报PPT",
+       "text": "spec 生成 30分钟"
+      },
+      {
+       "title": "文档",
+       "text": "4种模板 中英双语"
+      },
+      {
+       "title": "PO跟踪",
+       "text": "表格自动对账"
+      },
+      {
+       "title": "评审预检",
+       "text": "50项检查 草案"
+      },
+      {
+       "title": "归档",
+       "text": "区域 部门 团队"
+      },
+      {
+       "title": "老板摘要",
+       "text": "一页 即时通讯 消息"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "tornado",
+     "col": 1,
+     "title": "单次耗时：现在 vs 目标",
+     "categories": [
+      "会议纪要",
+      "周报",
+      "汇报PPT",
+      "PO跟踪",
+      "归档"
+     ],
+     "series": [
+      {
+       "name": "现在",
+       "values": [
+        60,
+        45,
+        120,
+        30,
+        20
+       ]
+      },
+      {
+       "name": "目标",
+       "values": [
+        10,
+        15,
+        30,
+        10,
+        2
+       ]
+      }
+     ],
+     "unit": "分"
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "读法",
+     "text": "左边越长、右边越短，省得越多：汇报PPT 单次省90分钟，最多。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "02 · 方法",
+   "title": "铁三角各取所需：AR 要老板摘要，SR 要方案PPT，FR 要纪要和周报，==一份数据==三种输出",
+   "subtitle": "客户经理 AR、方案经理 SR、交付经理 FR 对同一项目负责；平台为三个角色各出一种材料",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "cycle",
+     "col": 0,
+     "col_weight": 1.1,
+     "title": "围绕项目的一份数据",
+     "center": "项目作业库",
+     "nodes": [
+      {
+       "label": "AR",
+       "sub": "客户经理",
+       "text": "老板摘要、客户周报"
+      },
+      {
+       "label": "SR",
+       "sub": "方案经理",
+       "text": "方案PPT、评审材料"
+      },
+      {
+       "label": "FR",
+       "sub": "交付经理",
+       "text": "纪要、周报、PO跟踪"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "radar",
+     "col": 1,
+     "title": "三角色最需要的能力（1-5）",
+     "categories": [
+      "纪要",
+      "周报",
+      "PPT",
+      "评审预检",
+      "PO跟踪",
+      "老板摘要"
+     ],
+     "series": [
+      {
+       "name": "AR",
+       "values": [
+        2,
+        3,
+        3,
+        2,
+        2,
+        5
+       ]
+      },
+      {
+       "name": "SR",
+       "values": [
+        3,
+        2,
+        5,
+        4,
+        1,
+        3
+       ]
+      },
+      {
+       "name": "FR",
+       "values": [
+        5,
+        5,
+        3,
+        4,
+        5,
+        2
+       ]
+      }
+     ],
+     "max": 5
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "设计原则",
+     "text": "数据只录一次：FR 的作业记录同时喂给 AR 的摘要和 SR 的方案，不让任何角色重复填。"
+    }
+   ]
+  },
+  {
+   "layout": "section",
+   "number": "03",
+   "title": "看得见的效果：四张看板",
+   "subtitle": "经营、项目、质量、人效；全部由同一份数据生成",
+   "image": {
+    "art": "aisles"
+   }
+  },
+  {
+   "layout": "dashboard",
+   "kicker": "03 · 经营看板",
+   "title": "交付收入四年复合增长==23%==，运维占比升到31%，增长主力换了",
+   "subtitle": "交付收入与构成，亿元；2026年为1-11月实际加12月预测",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "label": "交付收入",
+       "value": "24.6",
+       "unit": "亿元",
+       "delta": "+20%",
+       "icon": "money",
+       "spark": [
+        10.8,
+        13.9,
+        17.2,
+        20.5,
+        24.6
+       ]
+      },
+      {
+       "label": "复合增长",
+       "value": "23",
+       "unit": "%",
+       "icon": "trend-up"
+      },
+      {
+       "label": "运维占比",
+       "value": "31",
+       "unit": "%",
+       "delta": "+16pt",
+       "icon": "gear",
+       "spark": [
+        15,
+        19,
+        24,
+        28,
+        31
+       ]
+      },
+      {
+       "label": "人均产值",
+       "value": "312",
+       "unit": "万元",
+       "delta": "+8%",
+       "icon": "users"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "title": "交付收入",
+     "note": "亿元",
+     "categories": [
+      "2022",
+      "2023",
+      "2024",
+      "2025",
+      "2026"
+     ],
+     "series": [
+      {
+       "name": "项目型",
+       "values": [
+        9.2,
+        11.3,
+        13.1,
+        14.8,
+        17.0
+       ]
+      },
+      {
+       "name": "运维",
+       "values": [
+        1.6,
+        2.6,
+        4.1,
+        5.7,
+        7.6
+       ]
+      }
+     ],
+     "decimals": 1,
+     "value_labels": "all",
+     "takeaway": "运维收入四年翻了近5倍"
+    },
+    {
+     "type": "chart",
+     "chart": "waterfall",
+     "title": "2026 目标到实际",
+     "note": "亿元",
+     "categories": [
+      "目标",
+      "续约",
+      "新签",
+      "价格",
+      "延期",
+      "实际"
+     ],
+     "values": [
+      23.0,
+      1.1,
+      0.9,
+      -0.3,
+      -0.7,
+      24.6
+     ],
+     "totals": [
+      0,
+      5
+     ],
+     "decimals": 1,
+     "y_min": "auto"
+    },
+    {
+     "type": "chart",
+     "chart": "donut",
+     "title": "收入构成 2026",
+     "note": "%",
+     "categories": [
+      "集成",
+      "运维",
+      "咨询",
+      "其他"
+     ],
+     "values": [
+      52,
+      31,
+      11,
+      6
+     ],
+     "unit": "%"
+    }
+   ]
+  },
+  {
+   "layout": "dashboard",
+   "kicker": "03 · 项目看板",
+   "title": "按期率从70%升到==91%==，项目多了24%，积压工单反而少了57%",
+   "subtitle": "2026年月度项目指标；按期 = 计划完工日前后5个工作日内",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "ring",
+     "items": [
+      {
+       "label": "按期交付率",
+       "value": "91",
+       "unit": "%",
+       "foot": "目标90%"
+      },
+      {
+       "label": "资源到位率",
+       "value": "96",
+       "unit": "%",
+       "foot": "开工首周"
+      },
+      {
+       "label": "铁三角覆盖",
+       "value": "88",
+       "unit": "%",
+       "foot": "164/186个项目"
+      },
+      {
+       "label": "变更处理",
+       "value": "3.1",
+       "unit": "天",
+       "foot": "原7.4天"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "combo",
+     "title": "在交项目与按期率",
+     "categories": [
+      "1月",
+      "2月",
+      "3月",
+      "4月",
+      "5月",
+      "6月",
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月"
+     ],
+     "series": [
+      {
+       "name": "在交项目",
+       "values": [
+        150,
+        152,
+        158,
+        160,
+        165,
+        168,
+        170,
+        174,
+        176,
+        180,
+        186
+       ]
+      },
+      {
+       "name": "按期率 %",
+       "values": [
+        70,
+        72,
+        75,
+        78,
+        80,
+        83,
+        85,
+        86,
+        88,
+        90,
+        91
+       ],
+       "type": "line"
+      }
+     ],
+     "value_labels": "last"
+    },
+    {
+     "type": "chart",
+     "chart": "area",
+     "title": "积压工单",
+     "note": "张",
+     "categories": [
+      "1月",
+      "2月",
+      "3月",
+      "4月",
+      "5月",
+      "6月",
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月"
+     ],
+     "series": [
+      {
+       "name": "积压",
+       "values": [
+        420,
+        410,
+        380,
+        360,
+        330,
+        300,
+        270,
+        250,
+        220,
+        200,
+        180
+       ]
+      }
+     ],
+     "value_labels": "last"
+    },
+    {
+     "type": "chart",
+     "chart": "dumbbell",
+     "title": "四项过程指标",
+     "note": "天",
+     "categories": [
+      "变更",
+      "资源",
+      "验收准备",
+      "开票"
+     ],
+     "series": [
+      {
+       "name": "2025",
+       "values": [
+        7.4,
+        6.0,
+        12.0,
+        5.0
+       ]
+      },
+      {
+       "name": "2026",
+       "values": [
+        3.1,
+        2.5,
+        9.0,
+        2.0
+       ]
+      }
+     ],
+     "decimals": 1
+    }
+   ]
+  },
+  {
+   "layout": "chart_drivers",
+   "kicker": "03 · 项目看板",
+   "title": "12个大项目中==4个==同时延误又超支，延误超30天的项目全部超支",
+   "subtitle": "延误天数与成本偏差，气泡大小为合同额（千万元）",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "bubble",
+     "title": "延误 × 超支 × 合同额",
+     "x_label": "延误天数",
+     "y_label": "成本偏差 %",
+     "y_decimals": 1,
+     "points": [
+      {
+       "label": "A",
+       "x": 5,
+       "y": 1.2,
+       "size": 8
+      },
+      {
+       "label": "B",
+       "x": 12,
+       "y": 2.0,
+       "size": 12
+      },
+      {
+       "label": "C",
+       "x": 45,
+       "y": 8.5,
+       "size": 30
+      },
+      {
+       "label": "D",
+       "x": 38,
+       "y": 7.1,
+       "size": 22
+      },
+      {
+       "label": "E",
+       "x": 8,
+       "y": 0.5,
+       "size": 6
+      },
+      {
+       "label": "F",
+       "x": 52,
+       "y": 9.0,
+       "size": 26
+      },
+      {
+       "label": "G",
+       "x": 20,
+       "y": 3.3,
+       "size": 10
+      },
+      {
+       "label": "H",
+       "x": 33,
+       "y": 6.6,
+       "size": 18
+      },
+      {
+       "label": "I",
+       "x": 3,
+       "y": -0.8,
+       "size": 5
+      },
+      {
+       "label": "J",
+       "x": 15,
+       "y": 2.4,
+       "size": 9
+      },
+      {
+       "label": "K",
+       "x": 25,
+       "y": 1.1,
+       "size": 14
+      },
+      {
+       "label": "L",
+       "x": 10,
+       "y": 4.2,
+       "size": 7
+      }
+     ],
+     "highlight": [
+      2,
+      3,
+      5,
+      7
+     ],
+     "quadrants": {
+      "names": [
+       "超支未延误",
+       "延误又超支",
+       "健康",
+       "延误未超支"
+      ]
+     }
+    },
+    {
+     "type": "cards",
+     "cols": 1,
+     "style": "float",
+     "items": [
+      {
+       "icon": "alert",
+       "title": "延误又超支",
+       "value": "4",
+       "unit": "个",
+       "label": "C D F H，合同额9.6千万",
+       "points": [
+        "平均延误42天",
+        "平均超支7.8%"
+       ],
+       "tint": "pink",
+       "highlight": true
+      },
+      {
+       "icon": "check-circle",
+       "title": "健康",
+       "value": "5",
+       "unit": "个",
+       "label": "A B E I J",
+       "points": [
+        "延误<15天，偏差<2.5%"
+       ],
+       "tint": "green"
+      },
+      {
+       "icon": "search",
+       "title": "规律",
+       "value": "30",
+       "unit": "天",
+       "label": "延误超过即超支",
+       "points": [
+        "人员滞留推高成本"
+       ],
+       "tint": "blue"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "动作",
+     "text": "延误到20天自动预警：纪要里出现“延期”“客户未就绪”即进项目风险清单。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "03 · 质量看板",
+   "title": "六项交付指标五项改善，唯一停滞的验收一次通过率仍只有==64%==，五区都弱",
+   "subtitle": "左：2023-2026年指标；右：五区能力得分（百分制）",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "cards",
+     "col": 0,
+     "col_weight": 1.25,
+     "cols": 3,
+     "style": "band",
+     "items": [
+      {
+       "title": "按期交付",
+       "value": "91",
+       "unit": "%",
+       "label": "+13pt",
+       "chart": {
+        "chart": "column",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         70,
+         74,
+         78,
+         91
+        ],
+        "highlight": [
+         3
+        ],
+        "value_labels": "all"
+       }
+      },
+      {
+       "title": "成本偏差",
+       "value": "3.2",
+       "unit": "%",
+       "label": "-5.3pt",
+       "chart": {
+        "chart": "line",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         9.8,
+         9.1,
+         8.5,
+         3.2
+        ],
+        "decimals": 1,
+        "value_labels": "last"
+       }
+      },
+      {
+       "title": "满意度",
+       "value": "92",
+       "unit": "分",
+       "label": "+6分",
+       "chart": {
+        "chart": "column",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         83,
+         84,
+         86,
+         92
+        ],
+        "highlight": [
+         3
+        ],
+        "value_labels": "all"
+       }
+      },
+      {
+       "title": "变更处理",
+       "value": "3.1",
+       "unit": "天",
+       "label": "-4.3天",
+       "chart": {
+        "chart": "area",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         8.2,
+         7.9,
+         7.4,
+         3.1
+        ],
+        "decimals": 1,
+        "value_labels": "last"
+       }
+      },
+      {
+       "title": "人员利用率",
+       "value": "82",
+       "unit": "%",
+       "label": "+6pt",
+       "chart": {
+        "chart": "column",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         71,
+         73,
+         76,
+         82
+        ],
+        "highlight": [
+         3
+        ],
+        "value_labels": "all"
+       }
+      },
+      {
+       "title": "验收一次通过",
+       "value": "64",
+       "unit": "%",
+       "label": "停滞",
+       "highlight": true,
+       "chart": {
+        "chart": "column",
+        "categories": [
+         "23",
+         "24",
+         "25",
+         "26"
+        ],
+        "values": [
+         58,
+         60,
+         63,
+         64
+        ],
+        "highlight": [
+         3
+        ],
+        "value_labels": "all"
+       }
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "col": 1,
+     "title": "五区能力得分",
+     "style": "zebra",
+     "columns": [
+      {
+       "key": "r",
+       "label": "区域"
+      },
+      {
+       "key": "a",
+       "label": "计划",
+       "format": "heat"
+      },
+      {
+       "key": "b",
+       "label": "资源",
+       "format": "heat"
+      },
+      {
+       "key": "c",
+       "label": "质量",
+       "format": "heat"
+      },
+      {
+       "key": "d",
+       "label": "验收",
+       "format": "heat"
+      },
+      {
+       "key": "t",
+       "label": "趋势",
+       "format": "spark"
+      }
+     ],
+     "rows": [
+      {
+       "r": "甲区",
+       "a": 88,
+       "b": 82,
+       "c": 90,
+       "d": 72,
+       "t": [
+        60,
+        66,
+        70,
+        72
+       ]
+      },
+      {
+       "r": "乙区",
+       "a": 84,
+       "b": 79,
+       "c": 85,
+       "d": 66,
+       "t": [
+        58,
+        61,
+        64,
+        66
+       ]
+      },
+      {
+       "r": "丙区",
+       "a": 80,
+       "b": 85,
+       "c": 81,
+       "d": 61,
+       "t": [
+        57,
+        60,
+        60,
+        61
+       ]
+      },
+      {
+       "r": "丁区",
+       "a": 76,
+       "b": 70,
+       "c": 78,
+       "d": 58,
+       "t": [
+        55,
+        56,
+        57,
+        58
+       ]
+      },
+      {
+       "r": "戊区",
+       "a": 70,
+       "b": 66,
+       "c": 72,
+       "d": 47,
+       "t": [
+        50,
+        49,
+        48,
+        47
+       ]
+      }
+     ],
+     "highlight_rows": [
+      4
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "动作",
+     "text": "验收是共性短板：评审预检先查验收资料缺项，目标把一次通过率从64%提到80%。"
+    }
+   ]
+  },
+  {
+   "layout": "dashboard",
+   "kicker": "03 · 人效看板",
+   "title": "试点模拟：两个团队20人，每人每周省==4.7小时==，一年相当于多出4.5个人",
+   "subtitle": "按访谈工时与目标单次耗时测算；试点后用实测替换",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "label": "每人每周省",
+       "value": "4.7",
+       "unit": "小时",
+       "icon": "clock"
+      },
+      {
+       "label": "团队一年省",
+       "value": "4,512",
+       "unit": "小时",
+       "foot": "20人 × 48周",
+       "icon": "calendar"
+      },
+      {
+       "label": "折合人力",
+       "value": "4.5",
+       "unit": "人",
+       "foot": "按每年1,000小时",
+       "icon": "users"
+      },
+      {
+       "label": "投入",
+       "value": "0",
+       "unit": "元",
+       "foot": "工具自研，模型走内网",
+       "icon": "money"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "line",
+     "title": "周省时爬坡（模拟）",
+     "note": "小时/人",
+     "categories": [
+      "W1",
+      "W2",
+      "W3",
+      "W4",
+      "W5",
+      "W6",
+      "W7",
+      "W8"
+     ],
+     "series": [
+      {
+       "name": "交付团队",
+       "values": [
+        0.5,
+        1.6,
+        2.8,
+        3.6,
+        4.2,
+        4.6,
+        4.8,
+        4.9
+       ]
+      },
+      {
+       "name": "运维团队",
+       "values": [
+        0.3,
+        1.1,
+        2.0,
+        2.9,
+        3.6,
+        4.1,
+        4.4,
+        4.5
+       ]
+      }
+     ],
+     "decimals": 1,
+     "value_labels": "last",
+     "target": {
+      "value": 4.7,
+      "label": "目标4.7h"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "title": "每人每周省时来源",
+     "note": "小时",
+     "categories": [
+      "会议纪要",
+      "周报",
+      "汇报PPT",
+      "PO跟踪",
+      "归档"
+     ],
+     "values": [
+      1.8,
+      1.2,
+      0.9,
+      0.5,
+      0.3
+     ],
+     "decimals": 1,
+     "value_labels": "all"
+    },
+    {
+     "type": "chart",
+     "chart": "scatter",
+     "title": "学习成本 × 省时",
+     "x_label": "上手时间（分钟）",
+     "y_label": "周省时（小时）",
+     "points": [
+      {
+       "label": "纪要",
+       "x": 10,
+       "y": 1.8
+      },
+      {
+       "label": "周报",
+       "x": 15,
+       "y": 1.2
+      },
+      {
+       "label": "PPT",
+       "x": 40,
+       "y": 0.9
+      },
+      {
+       "label": "PO",
+       "x": 25,
+       "y": 0.5
+      },
+      {
+       "label": "归档",
+       "x": 5,
+       "y": 0.3
+      }
+     ],
+     "y_decimals": 1,
+     "highlight": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "layout": "section",
+   "number": "04",
+   "title": "工具：Deck Engine",
+   "subtitle": "这一整套 PPT 就是它生成的",
+   "image": {
+    "art": "containers"
+   }
+  },
+  {
+   "layout": "statement",
+   "kicker": "04 · 工具",
+   "big": {
+    "value": "32",
+    "unit": "页",
+    "label": "本套 PPT"
+   },
+   "title": "你正在看的这一套，从写 spec 到出 PPTX，渲染只要==约半分钟==",
+   "text": "图表和表格在 PowerPoint 里都是原生对象，双击就能改数",
+   "facts": [
+    {
+     "value": "17",
+     "unit": "种",
+     "label": "图表",
+     "text": "含本周新增雷达、甘特、龙卷风"
+    },
+    {
+     "value": "12",
+     "unit": "种",
+     "label": "图示",
+     "text": "架构、阶梯、树图等"
+    },
+    {
+     "value": "0",
+     "unit": "失败",
+     "label": "治理检查",
+     "text": "不合格不出文件"
+    },
+    {
+     "value": "5",
+     "unit": "种",
+     "label": "输出格式",
+     "text": "PPTX PDF HTML PNG ZIP"
+    }
+   ],
+   "source": "本套 PPT 的渲染报告。"
+  },
+  {
+   "layout": "panels",
+   "kicker": "04 · 工具",
+   "title": "五步流水线、15项检查：标题里的数字必须能在本页找到，==不合格不出文件==",
+   "subtitle": "spec 进，原生 PPTX 出；中间每一步都有检查",
+   "source": "deck-engine 设计文档。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "process",
+     "col": 0,
+     "col_weight": 1.6,
+     "title": "渲染流水线",
+     "active": 3,
+     "steps": [
+      {
+       "label": "校验",
+       "icon": "check-circle",
+       "items": [
+        "字段与图表类型",
+        "数据行数",
+        "颜色格式"
+       ]
+      },
+      {
+       "label": "排版",
+       "icon": "layers",
+       "items": [
+        "1920×1080 画布",
+        "图表画成 SVG",
+        "风格包配色"
+       ]
+      },
+      {
+       "label": "测量",
+       "icon": "search",
+       "items": [
+        "浏览器实测",
+        "自动缩放 0.76-1.3",
+        "找空白区"
+       ]
+      },
+      {
+       "label": "治理",
+       "icon": "shield",
+       "items": [
+        "15项规则",
+        "打分 0-100",
+        "给修改建议"
+       ]
+      },
+      {
+       "label": "导出",
+       "icon": "download",
+       "items": [
+        "原生 PPTX",
+        "PDF 与 PNG",
+        "检查报告"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 0,
+     "title": "各步大致耗时（本套 PPT）",
+     "note": "秒",
+     "categories": [
+      "校验",
+      "排版",
+      "测量",
+      "治理",
+      "导出"
+     ],
+     "values": [
+      0.3,
+      2.5,
+      12.0,
+      1.2,
+      10.0
+     ],
+     "decimals": 1,
+     "value_labels": "all",
+     "highlight": [
+      2
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "col": 1,
+     "title": "本套 PPT 检查结果",
+     "note": "项",
+     "categories": [
+      "通过",
+      "提醒",
+      "失败"
+     ],
+     "values": [
+      480,
+      25,
+      0
+     ],
+     "value_labels": "all",
+     "highlight": [
+      0
+     ]
+    },
+    {
+     "type": "bullets",
+     "col": 1,
+     "title": "和手工做的区别",
+     "items": [
+      {
+       "icon": "clock",
+       "title": "改一个字",
+       "value": "0分钟",
+       "text": "版式自动适配"
+      },
+      {
+       "icon": "chart",
+       "title": "换一种图",
+       "value": "1个字段",
+       "text": "column 改成 hbar"
+      },
+      {
+       "icon": "palette",
+       "title": "换风格",
+       "value": "1个字段",
+       "text": "配色字体整体切换"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "04 · 图表库",
+   "title": "17种图表按问题选：讲变化、讲排名、讲构成、讲关系、讲计划，==每类至少3种==",
+   "subtitle": "Deck Engine 图表库，按“这页想说什么”分类；全部原生可编辑",
+   "source": "deck-engine 图表清单。",
+   "blocks": [
+    {
+     "type": "table",
+     "col": 0,
+     "col_weight": 1.4,
+     "title": "按问题选图",
+     "style": "glass",
+     "columns": [
+      {
+       "key": "q",
+       "label": "这页想说",
+       "width": 1.1
+      },
+      {
+       "key": "c",
+       "label": "用哪种图",
+       "width": 2.4
+      },
+      {
+       "key": "n",
+       "label": "种数",
+       "format": "bar",
+       "width": 0.9
+      }
+     ],
+     "rows": [
+      {
+       "q": "随时间变化",
+       "c": "柱状、折线、面积、组合、小倍数",
+       "n": 5
+      },
+      {
+       "q": "谁高谁低",
+       "c": "条形、帕累托、哑铃、龙卷风",
+       "n": 4
+      },
+      {
+       "q": "由什么构成",
+       "c": "堆叠、百分比堆叠、环形、树图、瀑布",
+       "n": 5
+      },
+      {
+       "q": "两个量的关系",
+       "c": "散点、气泡、雷达",
+       "n": 3
+      },
+      {
+       "q": "计划与进度",
+       "c": "甘特、时间轴、阶梯",
+       "n": 3
+      },
+      {
+       "q": "细节可查",
+       "c": "热力表、迷你走势、状态灯、条形单元格",
+       "n": 4
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 0,
+     "title": "40页经营汇报样本里各类图出现次数",
+     "note": "次",
+     "categories": [
+      "柱状",
+      "表格",
+      "条形",
+      "折线",
+      "构成",
+      "架构图",
+      "散点"
+     ],
+     "values": [
+      24,
+      21,
+      12,
+      10,
+      9,
+      7,
+      3
+     ],
+     "value_labels": "all",
+     "highlight": [
+      0,
+      1
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "donut",
+     "col": 1,
+     "title": "本套 PPT 用到的图表",
+     "note": "个",
+     "categories": [
+      "趋势类",
+      "排名类",
+      "构成类",
+      "关系类",
+      "计划类"
+     ],
+     "values": [
+      11,
+      8,
+      9,
+      5,
+      3
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "原则",
+     "text": "17种图表加12种图示；先想清楚这页要说的那句话，再选图，一页只讲一个结论。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "04 · 风格",
+   "title": "一个字段换一套风格：9套风格包，配色、字体、卡片、封面==整体切换==",
+   "subtitle": "风格包对比（1-5 分，主观评估）",
+   "source": "deck-engine 风格包清单；评分为示例。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "radar",
+     "col": 0,
+     "title": "三套常用风格包",
+     "categories": [
+      "信息密度",
+      "色彩",
+      "正式度",
+      "图表清晰",
+      "适合汇报"
+     ],
+     "series": [
+      {
+       "name": "hw-report",
+       "values": [
+        5,
+        3,
+        4,
+        5,
+        5
+       ]
+      },
+      {
+       "name": "huawei-review",
+       "values": [
+        4,
+        3,
+        5,
+        4,
+        5
+       ]
+      },
+      {
+       "name": "cinematic-blue",
+       "values": [
+        2,
+        5,
+        2,
+        3,
+        2
+       ]
+      }
+     ],
+     "max": 5
+    },
+    {
+     "type": "table",
+     "col": 1,
+     "title": "怎么选",
+     "style": "zebra",
+     "columns": [
+      {
+       "key": "p",
+       "label": "风格包"
+      },
+      {
+       "key": "u",
+       "label": "适用场景",
+       "width": 2.2
+      },
+      {
+       "key": "d",
+       "label": "密度",
+       "format": "heat"
+      }
+     ],
+     "rows": [
+      {
+       "p": "hw-report",
+       "u": "工作汇报、述职、经营分析",
+       "d": 5
+      },
+      {
+       "p": "huawei-review",
+       "u": "转正、DRB、月度评审",
+       "d": 4
+      },
+      {
+       "p": "huawei-red",
+       "u": "对外方案、客户汇报",
+       "d": 4
+      },
+      {
+       "p": "consult",
+       "u": "咨询式结论先行",
+       "d": 3
+      },
+      {
+       "p": "cn-dashboard",
+       "u": "数据看板、运营大屏",
+       "d": 5
+      },
+      {
+       "p": "cinematic-blue",
+       "u": "发布会、愿景",
+       "d": 2
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "提示",
+     "text": "内容和风格分开：同一份 spec 换 pack 字段即可出另一套风格，内容不用改。"
+    }
+   ]
+  },
+  {
+   "layout": "stack",
+   "kicker": "04 · 前后对比",
+   "title": "用了以后，六项工作单次耗时平均降==72%==，汇报PPT从120分钟到30分钟",
+   "subtitle": "单次耗时，分钟；之前为访谈中位数，之后为工具实测",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "delta",
+     "cols": 3,
+     "items": [
+      {
+       "title": "会议纪要",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "60"
+       },
+       "to": {
+        "label": "之后",
+        "value": "10"
+       },
+       "rate": "-83%",
+       "note": "录音转纪要"
+      },
+      {
+       "title": "周报",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "45"
+       },
+       "to": {
+        "label": "之后",
+        "value": "15"
+       },
+       "rate": "-67%",
+       "note": "作业记录汇总"
+      },
+      {
+       "title": "汇报PPT",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "120"
+       },
+       "to": {
+        "label": "之后",
+        "value": "30"
+       },
+       "rate": "-75%",
+       "note": "spec 生成再微调"
+      },
+      {
+       "title": "PO跟踪",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "30"
+       },
+       "to": {
+        "label": "之后",
+        "value": "10"
+       },
+       "rate": "-67%",
+       "note": "表格自动对账"
+      },
+      {
+       "title": "文件归档",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "20"
+       },
+       "to": {
+        "label": "之后",
+        "value": "2"
+       },
+       "rate": "-90%",
+       "note": "丢进去自动分类"
+      },
+      {
+       "title": "评审准备",
+       "unit": "分钟",
+       "from": {
+        "label": "之前",
+        "value": "90"
+       },
+       "to": {
+        "label": "之后",
+        "value": "45"
+       },
+       "rate": "-50%",
+       "note": "预检先查缺项"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "测算",
+     "text": "六项降幅平均72%；每人每周各做一次，合计省约4.6小时。"
+    }
+   ]
+  },
+  {
+   "layout": "section",
+   "number": "05",
+   "title": "试点与请求",
+   "subtitle": "两个团队、四周、用数字说话",
+   "image": {
+    "art": "road"
+   }
+  },
+  {
+   "layout": "stack",
+   "kicker": "05 · 试点计划",
+   "title": "四周试点七项任务：第2-3周==先省时间==是关键路径，1月9日用实测定推广",
+   "subtitle": "试点计划，周；菱形为里程碑，虚线为今天",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "gantt",
+     "title": "试点甘特图",
+     "categories": [
+      "安全评审",
+      "启动会与安装",
+      "记录作业（每天10分钟）",
+      "先省时间：纪要、周报",
+      "自动归档上线",
+      "评审预检试用",
+      "中期检查",
+      "复盘与推广决定"
+     ],
+     "start": [
+      -0.5,
+      0,
+      0,
+      1,
+      2,
+      2.5,
+      2,
+      4
+     ],
+     "end": [
+      0,
+      0.4,
+      2,
+      3,
+      3.6,
+      4,
+      2,
+      4
+     ],
+     "highlight": [
+      3
+     ],
+     "ticks": [
+      {
+       "at": -0.5,
+       "label": "W0"
+      },
+      {
+       "at": 0,
+       "label": "W1"
+      },
+      {
+       "at": 1,
+       "label": "W2"
+      },
+      {
+       "at": 2,
+       "label": "W3"
+      },
+      {
+       "at": 3,
+       "label": "W4"
+      },
+      {
+       "at": 4,
+       "label": "1月9日"
+      }
+     ],
+     "min": -0.5,
+     "max": 4,
+     "today": 0.2,
+     "weight": 1.8
+    },
+    {
+     "type": "cards",
+     "cols": 4,
+     "style": "top",
+     "items": [
+      {
+       "icon": "shield",
+       "title": "W0 安全",
+       "value": "1",
+       "unit": "次评审",
+       "label": "先过信息安全",
+       "points": [
+        "签字后才开始"
+       ],
+       "tint": "lavender"
+      },
+      {
+       "icon": "flag",
+       "title": "W1 启动",
+       "value": "2",
+       "unit": "个团队",
+       "label": "交付、运维",
+       "points": [
+        "装好工具",
+        "定接口人"
+       ],
+       "tint": "blue"
+      },
+      {
+       "icon": "clock",
+       "title": "W2-3 省时间",
+       "value": "3",
+       "unit": "件事",
+       "label": "纪要 周报 PPT",
+       "points": [
+        "每周记省下的分钟"
+       ],
+       "tint": "pink",
+       "highlight": true
+      },
+      {
+       "icon": "target",
+       "title": "1月9日 决定",
+       "value": "20",
+       "unit": "%",
+       "label": "省时门槛",
+       "points": [
+        "零安全事件",
+        "满意度≥4分"
+       ],
+       "tint": "cream"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "05 · 路线",
+   "title": "AI 落地四级台阶：我们在==第2级==，上第3级的门槛是评审规则库",
+   "subtitle": "从点到体的成熟度；每一级都有可数的进入条件",
+   "source": "示例数据，非真实；仅展示 Deck Engine 版式。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "stairs",
+     "col": 0,
+     "col_weight": 1.35,
+     "title": "成熟度阶梯",
+     "stages": [
+      {
+       "label": "个人工具",
+       "text": "1人用，纪要省50分钟/次"
+      },
+      {
+       "label": "团队试点",
+       "text": "2个团队，4周实测"
+      },
+      {
+       "label": "流程嵌入",
+       "text": "评审预检进 DTRB 流程"
+      },
+      {
+       "label": "平台运营",
+       "text": "全公司，月度复盘"
+      }
+     ],
+     "x": {
+      "label": "范围",
+      "marks": [
+       {
+        "char": "点",
+        "label": "个人"
+       },
+       {
+        "char": "线",
+        "label": "团队"
+       },
+       {
+        "char": "面",
+        "label": "流程"
+       },
+       {
+        "char": "体",
+        "label": "组织"
+       }
+      ]
+     },
+     "y": {
+      "label": "价值",
+      "levels": [
+       {
+        "icon": "clock",
+        "label": "省时间"
+       },
+       {
+        "icon": "check-circle",
+        "label": "提质量"
+       },
+       {
+        "icon": "trend-up",
+        "label": "提效益"
+       }
+      ]
+     }
+    },
+    {
+     "type": "diagram",
+     "diagram": "pyramid",
+     "col": 1,
+     "title": "价值层级",
+     "levels": [
+      {
+       "label": "决策",
+       "title": "老板摘要",
+       "text": "一页看清"
+      },
+      {
+       "label": "质量",
+       "title": "评审预检",
+       "text": "问题前移"
+      },
+      {
+       "label": "效率",
+       "title": "纪要 周报 PPT",
+       "text": "每人每周省4.7小时"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "原则",
+     "text": "规则由各流程 owner 确认，模型只提示、不裁决；准确率低于90%不进流程。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "05 · 风险",
+   "title": "四个风险都有对策，影响最大的是==信息安全==，所以安全评审排在W0",
+   "subtitle": "可能性 × 影响；对策按时间排",
+   "source": "AI 落地试点风险清单（草案）。",
+   "blocks": [
+    {
+     "type": "diagram",
+     "diagram": "matrix",
+     "col": 0,
+     "title": "风险矩阵",
+     "highlight": 1,
+     "x_label": "影响",
+     "y_label": "可能性",
+     "cells": [
+      {
+       "title": "高可能 · 中影响",
+       "text": "没时间记录：每天只记10分钟，4个字段"
+      },
+      {
+       "title": "高可能 · 高影响",
+       "text": "信息安全：公司内容只走内网模型"
+      },
+      {
+       "title": "中低可能 · 中影响",
+       "text": "模型输出不稳：人工确认后才入库"
+      },
+      {
+       "title": "中低可能 · 高影响",
+       "text": "规则误判：只提示不裁决"
+      }
+     ]
+    },
+    {
+     "type": "events",
+     "col": 1,
+     "title": "对策",
+     "items": [
+      {
+       "title": "安全评审",
+       "text": "试点前过一遍信息安全，签字后开始",
+       "value": "W0",
+       "tone": "accent",
+       "icon": "shield"
+      },
+      {
+       "title": "记录门槛",
+       "text": "每天10分钟，模板只有4个字段",
+       "value": "W1",
+       "tone": "accent",
+       "icon": "clock"
+      },
+      {
+       "title": "人工确认",
+       "text": "自动分类结果由上传人确认",
+       "value": "W3",
+       "tone": "neutral",
+       "icon": "check-circle"
+      },
+      {
+       "title": "只做提示",
+       "text": "准确率低于90%不进流程",
+       "value": "持续",
+       "tone": "neutral",
+       "icon": "alert"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "底线",
+     "text": "原文不出电脑、密钥不落盘、日志不含正文：三条底线写进代码，有测试守着。"
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "kicker": "05 · 进展",
+   "title": "五条线代码已就绪、660项自动测试全通过，只差==安全评审==一项",
+   "subtitle": "截至2026年12月；评审规则为草案，各流程 owner 确认后生效",
+   "source": "deck-engine 仓库 docs/LANES.md；测试数为大致分布。",
+   "blocks": [
+    {
+     "type": "table",
+     "col": 0,
+     "col_weight": 2.4,
+     "style": "glass",
+     "columns": [
+      {
+       "key": "lane",
+       "label": "条线",
+       "width": 1.0
+      },
+      {
+       "key": "what",
+       "label": "做什么",
+       "width": 2.4
+      },
+      {
+       "key": "safe",
+       "label": "安全做法",
+       "width": 2.0
+      },
+      {
+       "key": "tests",
+       "label": "测试",
+       "format": "bar",
+       "width": 1.0
+      },
+      {
+       "key": "p",
+       "label": "完成度",
+       "format": "pct",
+       "decimals": 0,
+       "width": 0.8
+      },
+      {
+       "key": "st",
+       "label": "状态",
+       "format": "status",
+       "width": 0.8,
+       "tones": {
+        "正常": "good",
+        "关注": "warn"
+       }
+      }
+     ],
+     "rows": [
+      {
+       "lane": "Deck Studio",
+       "what": "数据到故事线到风格到成品",
+       "safe": "只绑定本机 127.0.0.1",
+       "tests": 60,
+       "p": 95,
+       "st": "正常"
+      },
+      {
+       "lane": "模板库",
+       "what": "每页打标签：质量、风格、密度",
+       "safe": "只上传结构，不含文字数字图片",
+       "tests": 42,
+       "p": 85,
+       "st": "正常"
+      },
+      {
+       "lane": "文件收集",
+       "what": "丢进来自动识别、脱敏、归类",
+       "safe": "原文不复制，先脱敏再存",
+       "tests": 38,
+       "p": 80,
+       "st": "正常"
+      },
+      {
+       "lane": "评审预检",
+       "what": "8个评审点、50项检查",
+       "safe": "模型不裁决",
+       "tests": 35,
+       "p": 60,
+       "st": "关注"
+      },
+      {
+       "lane": "模型接入",
+       "what": "内网模型默认，可用自带密钥",
+       "safe": "公司内容只走内网",
+       "tests": 27,
+       "p": 90,
+       "st": "正常"
+      }
+     ],
+     "highlight_rows": [
+      3
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "col": 1,
+     "title": "完成度",
+     "note": "%",
+     "categories": [
+      "Studio",
+      "模板库",
+      "收集",
+      "预检",
+      "模型"
+     ],
+     "series": [
+      {
+       "name": "已完成",
+       "values": [
+        95,
+        85,
+        80,
+        60,
+        90
+       ]
+      },
+      {
+       "name": "剩余",
+       "values": [
+        5,
+        15,
+        20,
+        40,
+        10
+       ]
+      }
+     ],
+     "value_labels": "all"
+    },
+    {
+     "type": "kpis",
+     "style": "rule",
+     "items": [
+      {
+       "label": "自动测试",
+       "value": "660",
+       "unit": "项",
+       "foot": "全部通过"
+      },
+      {
+       "label": "评审检查",
+       "value": "50",
+       "unit": "项",
+       "foot": "草案"
+      },
+      {
+       "label": "等待",
+       "value": "1",
+       "unit": "项",
+       "foot": "安全评审"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "accent",
+     "label": "卡点",
+     "text": "评审预检完成度60%，规则等 owner 确认；其余四条线可随试点上线。"
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "kicker": "05 · 上手",
+   "title": "同事三步上手：装好、填密钥、打开 Studio，==10分钟==出第一套",
+   "subtitle": "同事自用；公司内容只用内网模型",
+   "source": "docs/QUICKSTART-zh.md。",
+   "blocks": [
+    {
+     "type": "cards",
+     "cols": 3,
+     "style": "float",
+     "numbered": true,
+     "connect": "arrow",
+     "items": [
+      {
+       "icon": "download",
+       "title": "安装",
+       "value": "5",
+       "unit": "分钟",
+       "label": "双击 studio.cmd",
+       "points": [
+        "Python 3.13",
+        "本机 Chrome 或 Edge"
+       ],
+       "tint": "blue"
+      },
+      {
+       "icon": "key",
+       "title": "填密钥",
+       "value": "1",
+       "unit": "行",
+       "label": "写进本机 .env",
+       "points": [
+        "内网模型为默认",
+        "也可 DeepSeek、Qwen"
+       ],
+       "tint": "cream",
+       "highlight": true
+      },
+      {
+       "icon": "chart",
+       "title": "出 PPT",
+       "value": "5",
+       "unit": "分钟",
+       "label": "上传数据，选风格",
+       "points": [
+        "故事线可改",
+        "下载 PPTX 和 PDF"
+       ],
+       "tint": "green"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "column",
+     "col": 0,
+     "title": "上手时间分布（模拟10人）",
+     "note": "人",
+     "categories": [
+      "<5分",
+      "5-10分",
+      "10-15分",
+      "15-20分",
+      ">20分"
+     ],
+     "values": [
+      1,
+      5,
+      3,
+      1,
+      0
+     ],
+     "value_labels": "all",
+     "highlight": [
+      1
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "accent",
+     "label": "一句话",
+     "text": "把时间花在想清楚每页的结论上，排版、图表和检查交给 Deck Engine。"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "kicker": "请求",
+   "title": "请批准==3件事==：两个团队试点四周、一位业务接口人、W0 先过安全评审",
+   "items": [
+    {
+     "title": "两个团队试点",
+     "text": "交付、运维各一个，共约20人",
+     "owner": "各部门主管",
+     "date": "12月12日"
+    },
+    {
+     "title": "一位业务接口人",
+     "text": "收需求、确认规则、对齐口径",
+     "owner": "公司",
+     "date": "12月12日"
+    },
+    {
+     "title": "安全评审",
+     "text": "试点前过一遍，签字后开始",
+     "owner": "信息安全",
+     "date": "12月19日"
+    }
+   ],
+   "kpis": [
+    {
+     "value": "4.7",
+     "unit": "小时",
+     "label": "每人每周省"
+    },
+    {
+     "value": "0",
+     "unit": "元",
+     "label": "额外投入"
+    },
+    {
+     "value": "4",
+     "unit": "周",
+     "label": "见分晓"
+    }
+   ],
+   "points": [
+    "1月9日用实测数字决定是否推广",
+    "不考核记录量，不拿来排名个人"
+   ]
+  }
+ ]
+}

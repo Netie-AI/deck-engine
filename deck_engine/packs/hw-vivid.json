@@ -1,0 +1,107 @@
+{
+  "name": "hw-vivid",
+  "label": "HW vivid: the work-report look, fuller and more colourful (red and blue leads, six series colours, red title bar, floating cards)",
+  "look": "hw-report",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF",
+    "ink": "#1A1A1C",
+    "muted": "#585860",
+    "line": "#E7E7E7",
+    "card": "#F5F5F6",
+    "card_line": "#E2E2E6",
+    "accent": "#C7000B",
+    "accent_ink": "#FFFFFF",
+    "accent_soft": "#FCEDEE",
+    "accent2": "#0062AD",
+    "good": "#C7000B",
+    "bad": "#0062AD",
+    "warn": "#A85F0F",
+    "neutral": "#707078",
+    "series": [
+      "#C7000B",
+      "#0062AD",
+      "#2F9E44",
+      "#F08C00",
+      "#7048E8",
+      "#0CA678",
+      "#A6ADB4",
+      "#3A3A40"
+    ]
+  },
+  "fonts": {
+    "display": [
+      "Noto Sans SC",
+      "HarmonyOS Sans SC",
+      "Microsoft YaHei",
+      "Segoe UI",
+      "Arial"
+    ],
+    "body": [
+      "Noto Sans SC",
+      "HarmonyOS Sans SC",
+      "Microsoft YaHei",
+      "Segoe UI",
+      "Arial"
+    ],
+    "num": [
+      "JetBrains Mono",
+      "Cascadia Mono",
+      "Consolas",
+      "Microsoft YaHei"
+    ],
+    "office_latin": "Arial",
+    "office_ea": "Microsoft YaHei",
+    "office_num_latin": "Consolas"
+  },
+  "type": {
+    "title": 46,
+    "subtitle": 22,
+    "h3": 24,
+    "body": 21,
+    "small": 19,
+    "foot": 15,
+    "kpi": 44,
+    "big": 160
+  },
+  "margin": 90,
+  "margin_y": 52,
+  "gap": 18,
+  "radius": 12,
+  "title_styles": [
+    "bar"
+  ],
+  "cards": [
+    "float",
+    "float",
+    "top"
+  ],
+  "chrome": {
+    "tabs": true,
+    "tabs_bar": true,
+    "auto_kicker": true,
+    "page_number": "br",
+    "footer_rule": false,
+    "brand_text": "",
+    "source_label": "Source: "
+  },
+  "density": "dense",
+  "hero": {
+    "bg": "linear-gradient(160deg,#FFFFFF 0%,#FFFFFF 55%,#F7E3E4 100%)",
+    "ink": "#1A1A1C",
+    "accent": "#B5333B",
+    "art": [
+      "skyline-line",
+      "rays"
+    ],
+    "scrim": false,
+    "photo": {
+      "src": "photos/parachute-sky.jpg",
+      "licence": "CC0",
+      "tone": "light",
+      "focus": "50% 40%",
+      "credit": "Photo: Michel Paz (Unsplash), CC0"
+    }
+  },
+  "photo_filter": "none"
+}
