@@ -4,8 +4,16 @@ OpenVault (default): POST {OPENVAULT_URL}/v1/chat/completions with a role name,
 never a model name. Cursor: the same OpenAI-shaped path when DECK_STUDIO_CURSOR
 is exactly the digit 1 (no strip, no true/yes/01). httpx only; no SDK.
 
-The request never includes a model field. Secrets stay in the Authorization
-header and are never logged, stored or returned.
+Bring your own key (for colleagues without OpenVault): DeepSeek, Qwen (Alibaba
+Model Studio) or any OpenAI-compatible endpoint (an internal gateway, a local
+vLLM). These send a real model id, since they have no roles: one model serves
+all three studio jobs. Picked by DECK_STUDIO_PROVIDER, or found from the key
+that is set (DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, DECK_STUDIO_LLM_BASE_URL).
+Quality does not ride on the model: every figure is traced and every slide
+governed the same way whichever model writes.
+
+OpenVault and Cursor requests never include a model field. Secrets stay in the
+Authorization header and are never logged, stored or returned.
 """
 from __future__ import annotations
 
@@ -19,10 +27,43 @@ CURSOR_FLAG = "DECK_STUDIO_CURSOR"
 DEFAULT_OV_URL = "http://127.0.0.1:5000"
 DEFAULT_CURSOR_BASE = "https://api.cursor.com/v1"
 SERVICE_ID = "deck-studio"
+PROVIDER_ENV = "DECK_STUDIO_PROVIDER"
+# Bring-your-own-key providers. base and model can be overridden with DECK_STUDIO_LLM_BASE_URL and
+# DECK_STUDIO_LLM_MODEL; max_tokens is capped (DECK_STUDIO_LLM_MAX_TOKENS) since these reject asks
+# above their output limit.
+# fallback: models tried in order when the one before fails on a retryable error (timeout, 429, 5xx,
+# "no available channel"); DECK_STUDIO_LLM_FALLBACK (comma list) replaces it. vision: the model that reads
+# pictures (OCR tier 2), DECK_STUDIO_LLM_VISION_MODEL replaces it. proxy False: ignore the system proxy
+# (the Ascend Model Plaza is reached directly on the intranet; DECK_STUDIO_LLM_PROXY=1 turns it back on).
+DIRECT = {
+    # Huawei Ascend Model Plaza (models.ascend.huawei.com, vLLM on Ascend): plain HTTP on the intranet,
+    # W3 key from the plaza, model ids exactly as the plaza lists them.
+    "ascend": {"label": "Ascend Model Plaza", "base": "http://models.ascend.huawei.com/v1",
+               "keys": ("ASCEND_API_KEY",), "model": "deepseek-v4.1-flash", "cap": 32768,
+               "fallback": ("qwen-aw-35b",), "vision": "qwen3.8-27b", "proxy": False},
+    "deepseek": {"label": "DeepSeek", "base": "https://api.deepseek.com",
+                 "keys": ("DEEPSEEK_API_KEY",), "model": "deepseek-flash", "cap": 32768,
+                 "fallback": (), "vision": "deepseek-flash", "proxy": True},
+    "qwen": {"label": "Qwen", "base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+             "keys": ("DASHSCOPE_API_KEY", "QWEN_API_KEY"), "model": "qwen3.5-35b-a3b", "cap": 32768,
+             "fallback": (), "vision": "qwen3.5-35b-a3b", "proxy": True},
+    "custom": {"label": "OpenAI-compatible", "base": "",
+               "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
+               "fallback": (), "vision": "", "proxy": True},
+}
+RETRY_STATUS = (408, 429, 500, 502, 503, 504)
+RETRY_WORDS = ("channel", "\u6e20\u9053", "model_not_found", "does not exist", "overloaded", "busy")
+NAMES = ("openvault",) + tuple(DIRECT)
 
 
 class ProviderError(Exception):
-    """A provider call that did not produce a usable answer. Safe to show."""
+    """A provider call that did not produce a usable answer. Safe to show. `retryable` says whether
+    another model in the fallback chain may succeed where this one failed."""
+
+    def __init__(self, msg: str, *, status: int | None = None, retryable: bool = False):
+        super().__init__(msg)
+        self.status = status
+        self.retryable = retryable
 
 
 def use_cursor() -> bool:
@@ -51,22 +92,131 @@ def cursor_key() -> str:
     return os.environ.get("CURSOR_API_KEY") or ""
 
 
-def available() -> bool:
-    if use_cursor():
-        return bool(cursor_key())
+def _openvault_set() -> bool:
     return bool(openvault_key() or os.environ.get("OPENVAULT_URL") or os.environ.get("OPENVAULT_BASE_URL"))
 
 
-def missing_message() -> str:
+def _direct_key_name(name: str) -> str | None:
+    for k in DIRECT[name]["keys"]:
+        if os.environ.get(k):
+            return k
+    return None
+
+
+def which() -> str:
+    """Which provider answers: cursor (exact digit 1), else DECK_STUDIO_PROVIDER, else the first one
+    configured: OpenVault, DeepSeek, Qwen, a custom endpoint. An unknown DECK_STUDIO_PROVIDER is
+    returned as is, so available() is False and the message names it (no silent fallback)."""
     if use_cursor():
+        return "cursor"
+    p = (os.environ.get(PROVIDER_ENV) or "").strip().lower()
+    if p:
+        return p if p != "cursor" else "cursor without DECK_STUDIO_CURSOR=1"
+    if _openvault_set():
+        return "openvault"
+    for n in ("ascend", "deepseek", "qwen"):
+        if _direct_key_name(n):
+            return n
+    if os.environ.get("DECK_STUDIO_LLM_BASE_URL"):
+        return "custom"
+    return "openvault"
+
+
+def destination() -> str:
+    """which(), except that a direct provider whose base URL is overridden (DECK_STUDIO_LLM_BASE_URL) is `custom`:
+    the provider's name does not say where the text goes, the URL does. Allow lists for company content read this."""
+    n = which()
+    base = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
+    if n in DIRECT and n != "custom" and base and base != DIRECT[n]["base"]:
+        return "custom"
+    return n
+
+
+def is_direct() -> bool:
+    return which() in DIRECT
+
+
+def label() -> str:
+    n = which()
+    if n == "cursor":
+        return "Cursor API"
+    if n in DIRECT:
+        return DIRECT[n]["label"]
+    return "OpenVault"
+
+
+def direct_config() -> dict:
+    """base, model, cap and the key's name for a bring-your-own-key provider. Never the key value."""
+    n = which()
+    d = DIRECT[n]
+    base = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or d["base"]).rstrip("/")
+    mdl = os.environ.get("DECK_STUDIO_LLM_MODEL") or d["model"]
+    try:
+        cap = int(os.environ.get("DECK_STUDIO_LLM_MAX_TOKENS") or d["cap"])
+    except ValueError:
+        cap = d["cap"]
+    fb = os.environ.get("DECK_STUDIO_LLM_FALLBACK")
+    fallback = [m.strip() for m in fb.split(",") if m.strip()] if fb is not None else list(d["fallback"])
+    chain = [mdl] + [m for m in fallback if m != mdl]
+    vision = os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"]
+    proxy_env = os.environ.get("DECK_STUDIO_LLM_PROXY")
+    proxy = d["proxy"] if proxy_env is None else proxy_env == "1"
+    return {"name": n, "label": d["label"], "base": base, "model": mdl, "chain": chain, "vision": vision,
+            "cap": max(256, cap), "proxy": proxy, "key_name": _direct_key_name(n)}
+
+
+def direct_model() -> str | None:
+    return direct_config()["model"] if is_direct() else None
+
+
+def available() -> bool:
+    n = which()
+    if n == "cursor":
+        return bool(cursor_key())
+    if n == "openvault":
+        return _openvault_set()
+    if n == "custom":
+        c = direct_config()
+        return bool(c["base"] and c["model"])
+    if n in DIRECT:
+        return bool(_direct_key_name(n))
+    return False
+
+
+def missing_message() -> str:
+    n = which()
+    if n == "cursor":
         return "no Cursor key: set CURSOR_API_KEY in the environment that starts the studio"
+    if n == "ascend":
+        return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
+                "ASCEND_API_KEY=<key> in ~/.deck-studio/.env and restart the studio")
+    if n == "deepseek":
+        return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
+    if n == "qwen":
+        return "no Qwen key: set DASHSCOPE_API_KEY in ~/.deck-studio/.env and restart the studio"
+    if n == "custom":
+        return ("custom endpoint needs DECK_STUDIO_LLM_BASE_URL and DECK_STUDIO_LLM_MODEL "
+                "(and DECK_STUDIO_LLM_KEY if it asks for one)")
+    if n != "openvault":
+        return (f"unknown {PROVIDER_ENV} '{n[:40]}': use one of {', '.join(NAMES)} "
+                "(Cursor is DECK_STUDIO_CURSOR=1)")
     return ("no provider: set OPENVAULT_KEY (and OPENVAULT_URL if the vault is not on "
-            "127.0.0.1:5000), or set DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
+            "127.0.0.1:5000), or ASCEND_API_KEY (Huawei Ascend Model Plaza), or DEEPSEEK_API_KEY, "
+            "or DASHSCOPE_API_KEY, "
+            "or set DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
 
 
 def credential_name() -> str | None:
-    if use_cursor():
+    n = which()
+    if n == "cursor":
         return "CURSOR_API_KEY" if cursor_key() else None
+    if n in DIRECT:
+        k = _direct_key_name(n)
+        if k:
+            return k
+        return "DECK_STUDIO_LLM_BASE_URL" if n == "custom" and available() else None
+    if n != "openvault":
+        return None
     if openvault_key():
         return "OPENVAULT_KEY"
     if os.environ.get("OPENVAULT_URL") or os.environ.get("OPENVAULT_BASE_URL"):
@@ -92,11 +242,26 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     if not available():
         raise ProviderError(missing_message())
     role = clean_ov_role(role, "reason")
-    if use_cursor():
+    direct = is_direct()
+    if direct:
+        cfg = direct_config()
+        url = cfg["base"] + "/chat/completions"
+        headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "deck-studio"}
+        key = os.environ.get(cfg["key_name"]) if cfg["key_name"] else ""
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        if schema:
+            # json_schema is not supported everywhere (DeepSeek takes json_object only): ask for a JSON
+            # object and put the schema in the system text. The studio validates what comes back.
+            messages = _with_schema_note(messages, schema)
+        body = {"model": cfg["model"], "messages": messages, "max_tokens": min(int(max_tokens), cfg["cap"])}
+        trust_env = cfg["proxy"]
+    elif use_cursor():
         url = cursor_base() + "/chat/completions"
         headers = {"Authorization": f"Bearer {cursor_key()}",
                    "Content-Type": "application/json", "User-Agent": "deck-studio"}
         body: dict[str, Any] = {"messages": messages, "max_tokens": int(max_tokens)}
+        trust_env = True
     else:
         url = openvault_url() + "/v1/chat/completions"
         headers = {"Content-Type": "application/json", "Accept": "application/json",
@@ -106,18 +271,24 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
             headers["Authorization"] = f"Bearer {key}"
         body = {"role": role, "messages": messages, "max_tokens": int(max_tokens),
                 "service_id": SERVICE_ID}
+        trust_env = True
     if schema:
-        body["response_format"] = {"type": "json_schema",
-                                   "json_schema": {"name": "studio", "schema": schema}}
+        body["response_format"] = ({"type": "json_object"} if direct else
+                                   {"type": "json_schema", "json_schema": {"name": "studio", "schema": schema}})
     if tools and run_tool:
         body["tools"] = [_function(t) for t in tools]
-    # never a model name on the wire
-    body.pop("model", None)
+    if not direct:
+        # OpenVault and Cursor: never a model name on the wire
+        body.pop("model", None)
     msgs = body["messages"] = list(messages)
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    fell: list[str] = []
     turn = 0
     while True:
-        data = _post(url, headers, body)
+        if direct:
+            data = _post_chain(url, headers, body, cfg["chain"], fell, trust_env)
+        else:
+            data = _post(url, headers, body, trust_env)
         _add_usage(total, data)
         calls = _tool_calls(data) if body.get("tools") else []
         if not calls:
@@ -125,7 +296,11 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
         turn += 1
         if turn > max_turns + 1:
             raise ProviderError("the model kept fetching evidence and never wrote the answer")
-        msgs.append({"role": "assistant", "content": _content_of(data), "tool_calls": calls})
+        said = {"role": "assistant", "content": _content_of(data), "tool_calls": calls}
+        thought = _message_of(data).get("reasoning_content")
+        if direct and isinstance(thought, str) and thought:
+            said["reasoning_content"] = thought  # DeepSeek thinking mode wants it back within a tool turn
+        msgs.append(said)
         for c in calls:
             fn = c.get("function") or {}
             name, inp = str(fn.get("name") or ""), _arguments(fn.get("arguments"))
@@ -142,12 +317,80 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
             msgs.append({"role": "user", "content": "That was the last tool round: write the full answer now, "
                                                     "with no more tool calls."})
     text = _text_of(data)
+    if direct:
+        text = _drop_thinking(text)
     if progress:
         progress(len(text))
-    usage = {"model": role, "role": role, "provider": "cursor" if use_cursor() else "openvault", **total}
+    usage = {"model": body["model"] if direct else role, "role": role, "provider": which(), **total}
+    if fell:
+        # never silent: which models failed before this one answered, and why
+        usage["fallback_from"] = fell
     if body.get("tools"):
         usage["tool_turns"] = turn
     return text, usage
+
+
+def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: list[str], trust_env: bool) -> dict:
+    """POST with body["model"]; on a retryable failure move down the chain (sticky: later turns keep the model
+    that answered). The first model gets one retry first, since the plaza fails intermittently."""
+    start = chain.index(body["model"]) if body["model"] in chain else 0
+    last: ProviderError | None = None
+    for i in range(start, len(chain)):
+        body["model"] = chain[i]
+        for attempt in range(2 if i == start else 1):
+            try:
+                return _post(url, headers, body, trust_env)
+            except ProviderError as e:
+                last = e
+                if not e.retryable:
+                    raise
+        fell.append(f"{chain[i]}: {last}")
+    raise ProviderError(f"every model in the chain failed ({', '.join(chain)}); last: {last}",
+                        status=last.status if last else None)
+
+
+def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
+    """Ask the provider's vision model about pictures (data: URIs or http URLs). For OCR tier 2 and reading
+    screenshots. Raises ProviderError when no vision model is configured: callers fall back to a person."""
+    if not available():
+        raise ProviderError(missing_message())
+    if not is_direct():
+        raise ProviderError("pictures need a direct provider with a vision model (ASCEND_API_KEY, "
+                            "DEEPSEEK_API_KEY, DASHSCOPE_API_KEY or DECK_STUDIO_LLM_VISION_MODEL)")
+    cfg = direct_config()
+    if not cfg["vision"]:
+        raise ProviderError("no vision model: set DECK_STUDIO_LLM_VISION_MODEL")
+    headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "deck-studio"}
+    key = os.environ.get(cfg["key_name"]) if cfg["key_name"] else ""
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
+    msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
+    body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
+    data = _post(cfg["base"] + "/chat/completions", headers, body, cfg["proxy"])
+    total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    _add_usage(total, data)
+    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}
+
+
+def _with_schema_note(messages: list[dict], schema: dict) -> list[dict]:
+    note = ("Reply with one JSON object only, no prose and no code fence. It must match this JSON Schema:\n"
+            + json.dumps(schema, ensure_ascii=False))
+    out = [dict(m) for m in messages]
+    if out and out[0].get("role") == "system" and isinstance(out[0].get("content"), str):
+        out[0]["content"] = out[0]["content"] + "\n\n" + note
+    else:
+        out.insert(0, {"role": "system", "content": note})
+    return out
+
+
+def _drop_thinking(text: str) -> str:
+    """Local Qwen and similar servers can put <think>...</think> before the answer. Keep the answer."""
+    t = text.lstrip()
+    if t.startswith("<think>") and "</think>" in t:
+        rest = t.split("</think>", 1)[1].strip()
+        return rest or text
+    return text
 
 
 def _function(tool: dict) -> dict:
@@ -197,23 +440,36 @@ def _arguments(raw) -> dict | None:
     return v if isinstance(v, dict) else None
 
 
-def _post(url: str, headers: dict, body: dict) -> dict:
+def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
     import httpx
     try:
-        with httpx.Client(timeout=httpx.Timeout(900.0, connect=15.0)) as c:
+        with httpx.Client(timeout=httpx.Timeout(900.0, connect=15.0), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
+    except httpx.TimeoutException:
+        raise ProviderError(f"the {label()} timed out", retryable=True) from None
     except httpx.HTTPError:
-        kind = "Cursor API" if use_cursor() else "OpenVault"
-        raise ProviderError(f"cannot reach the {kind} (network or proxy)") from None
+        hint = "" if trust_env else " (the system proxy is skipped for this provider; DECK_STUDIO_LLM_PROXY=1 uses it)"
+        raise ProviderError(f"cannot reach the {label()} (network or proxy){hint}", retryable=True) from None
     if r.status_code < 300:
         try:
             data = r.json()
         except ValueError:
-            raise ProviderError("the provider returned something that is not JSON") from None
+            raise ProviderError("the provider returned something that is not JSON", retryable=True) from None
         if not isinstance(data, dict):
             raise ProviderError("the provider returned something that is not a JSON object")
         return data
-    raise ProviderError(_explain(r.status_code, _error_text(r)))
+    msg = _scrub(_error_text(r), headers)
+    # a refusal (key, budget, caller) is final: another model on the same host gets the same key
+    retry = r.status_code not in (401, 402, 403) and (r.status_code in RETRY_STATUS
+                                                       or any(w in msg.lower() for w in RETRY_WORDS))
+    raise ProviderError(_explain(r.status_code, msg), status=r.status_code, retryable=retry)
+
+
+def _scrub(msg: str, headers: dict) -> str:
+    """A provider error can quote the request back. Never let the key through."""
+    auth = str(headers.get("Authorization") or "")
+    key = auth[7:] if auth.startswith("Bearer ") else ""
+    return msg.replace(key, "***") if key else msg
 
 
 def _error_text(r) -> str:
@@ -232,8 +488,11 @@ def _error_text(r) -> str:
 
 
 def _explain(status: int, msg: str) -> str:
-    kind = "Cursor API" if use_cursor() else "OpenVault"
+    kind = label()
     extra = f": {msg}" if msg else ""
+    if status == 400 and is_direct():
+        return (f"the {kind} rejected the request (400){extra}. If it names max_tokens, lower "
+                "DECK_STUDIO_LLM_MAX_TOKENS; if it names the model, set DECK_STUDIO_LLM_MODEL")
     if status == 401:
         return f"the {kind} refused the key (401); check the key in the environment that starts the studio"
     if status == 402:

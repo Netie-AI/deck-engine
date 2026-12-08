@@ -17,9 +17,16 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
    the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
    `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
-   the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1; apps call the Cursor Cloud
-   Agents API (CURSOR_API_KEY). It reads keys from the environment, never stores, logs or returns
-   them, and binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
+   the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
+   own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
+   back to qwen-aw-35b, vision qwen3.8-27b; the colleague default and the only one for company
+   content), DeepSeek (DEEPSEEK_API_KEY), Qwen (DASHSCOPE_API_KEY) or any OpenAI-compatible endpoint
+   (DECK_STUDIO_LLM_BASE_URL, _MODEL, _KEY); those send a model id, one model for every job, and a
+   fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Apps call the Cursor
+   Cloud Agents API (CURSOR_API_KEY) or, without it, the same studio model. The intake and gates
+   lanes (`intake/`, `gates/`) are studio family too. It reads keys from the environment, never
+   stores, logs or returns them, and binds 127.0.0.1 only. Only the studio family imports `studio/`;
+   the engine imports none of it.
 4. Every PPTX picture is listed in the report (`pptx_fallbacks`). Charts and tables stay native.
 5. Governance decides ship or not: a render with `fails > 0` is not shippable (`strict` refuses it).
 6. Estate documents are laptop-ASCII: no em dash, curly quotes or arrow glyphs.
@@ -157,9 +164,37 @@ findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `com
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.
 
+## Lanes: template hub, intake, gates (docs/LANES.md is the contract)
+
+Security line for all three: company content stays on the laptop or the intranet; only structure,
+code and rules leave; company content goes only to the intranet provider (`ascend`).
+- Template hub (docs/HUB.md): `studio/classify.py` labels every slide on the laptop (archetype,
+  quality high|mid|low, style huawei|other, density low|mid|high; thresholds QUALITY, STYLE, DENSITY
+  need calibration on ~200 real pages); `studio/hub.py` contribute, upload, pull;
+  `studio/hub_server.py` the hub (127.0.0.1, sha256-stored tokens, fingerprint dedupe, ed25519-signed
+  manifest, owner-only withdraw). `learn.check_skill` (key allow list, enum values only, SKILL.md must
+  equal `learn.skill_md`) runs on export, before upload, on the hub and on pull. Pulled packs land in
+  STORE/skills/hub-<id>/; `library.text(store, pack)` ranks high quality and matching style first.
+  `python -m deck_engine contribute deck.pptx [--upload]`, `hub serve --root DIR`, `hub pull`,
+  `hub token add|revoke`. The studio pulls once a day when DECK_STUDIO_HUB_URL is set.
+- Intake (docs/INTAKE.md, `intake/`): any file in, a masked, classified record in
+  STORE/intake/catalog.jsonl. OCR tiers 0 native, 1 local RapidOCR, 2 `model.see` only for weak
+  pages, 3 OCR numbers flagged for the uploader. Models only when the provider is in
+  INTAKE_PROVIDERS (default ascend). Originals are never copied into the store; text is masked
+  before it is stored or sent. Confirmations teach `learned_rules.json`. `python -m intake
+  add|watch|confirm|report|forget|import`; routes /api/intake/... mounted by the studio app.
+- Gates (docs/GATES.md, `gates/`): one DRAFT ontology (gates/ontology.json, every gate and check
+  confirmed=false until Jian Hong confirms). Rule pre-check over the catalog (pass|fail|unknown with
+  citations; unknown never passes), shadow reviewer (GATES_MODEL_PROVIDERS default ascend, hidden from
+  authors), human verdicts, agreement (kappa; nothing claimed below 30 cases; a model check reaches
+  advisory only at >= 90% precision over >= 30 flags and never blocks), recurring comments become
+  draft checks, boss summary as WeLink Markdown, deck spec and doc spec (numbers only from results).
+  `python -m gates check|validate|confirm|overlap|shadow|human|agreement|proposals|boss`.
+
 ## App Studio (full-stack apps)
 
-The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env) writes one file, app.json;
+The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env, or without it the studio
+model through `model.ask` with any key) writes one file, app.json;
 the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
 read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
 user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,

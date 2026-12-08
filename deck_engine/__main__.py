@@ -12,6 +12,12 @@
     python -m deck_engine rebuild deck.pptx -o out/learn/x [--pack P] [--limit 40] [--skill skills/name]
                                   rebuild an original deck with the engine, compare slide by slide
                                   (report.html), optionally export the structure as a shareable skill
+    python -m deck_engine contribute deck.pptx [--upload --hub URL --token-file F] [--no-pictures]
+                                  label every slide and export the structure (no words, numbers or pictures)
+                                  to STORE/contrib/<id>/, optionally upload it to the template hub
+    python -m deck_engine hub serve --root DIR [--port 8797] [--public-read]   the template hub (studio/hub_server.py)
+    python -m deck_engine hub pull [--url URL] [--token-file F]                 install the hub's packs as house style
+    python -m deck_engine hub token add|revoke --root DIR --alias NAME          add prints the token once
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -100,6 +106,26 @@ def main(argv=None):
     rb.add_argument("--pack", default=None)
     rb.add_argument("--limit", type=int, default=40)
     rb.add_argument("--skill", default=None, help="export the structure (no words, no numbers) as a skill folder")
+    co = sub.add_parser("contribute", help="label a deck's slides and export its structure for the template hub")
+    co.add_argument("deck")
+    co.add_argument("--upload", action="store_true", help="upload to the hub after the local check")
+    co.add_argument("--hub", default=None, help="hub URL (default DECK_STUDIO_HUB_URL)")
+    co.add_argument("--token-file", default=None)
+    co.add_argument("--no-pictures", action="store_true", help="skip pictures of the slides (geometry only)")
+    hb = sub.add_parser("hub", help="the template hub: serve, pull, tokens")
+    hs = hb.add_subparsers(dest="hub_cmd", required=True)
+    hv = hs.add_parser("serve")
+    hv.add_argument("--root", required=True)
+    hv.add_argument("--host", default="127.0.0.1")
+    hv.add_argument("--port", type=int, default=8797)
+    hv.add_argument("--public-read", action="store_true", help="manifest and packs without a token")
+    hp = hs.add_parser("pull")
+    hp.add_argument("--url", default=None)
+    hp.add_argument("--token-file", default=None)
+    ht = hs.add_parser("token")
+    ht.add_argument("action", choices=("add", "revoke"))
+    ht.add_argument("--root", required=True)
+    ht.add_argument("--alias", required=True)
     for x in (r, c, v, d, s):
         x.add_argument("--dms", help="DMS base URL, e.g. http://127.0.0.1:8091 (default DECK_ENGINE_DMS_URL)")
     a = ap.parse_args(argv)
@@ -175,6 +201,69 @@ def main(argv=None):
             problems = learn.check_skill(sk, out)
             print(f"skill {sk}" + ("" if not problems else "  NOT SAFE TO SHARE: " + "; ".join(problems)))
             return 3 if problems else 0
+        return 0
+    if a.cmd in ("contribute", "hub"):
+        import os
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+        from .studio import hub
+        if a.cmd == "contribute":
+            try:
+                rep = hub.contribute(Path(a.deck), pictures=not a.no_pictures)
+            except hub.HubError as e:
+                print(e, file=sys.stderr)
+                return 2
+            print(f"{rep['source']}: {len(rep['slides'])} slides, contribution {rep['id']}"
+                  + (f"  ({rep['note']})" if rep["note"] else ""))
+            for row in rep["slides"]:
+                lb = row["labels"]
+                print(f"  {row['n']:>3} {row['archetype']:<8} quality {lb['quality']:<4} ({lb['score']:>3})  style {lb['style']:<6}  density {lb['density']}")
+            if rep["problems"]:
+                print("NOT SAFE TO SHARE: " + "; ".join(rep["problems"]), file=sys.stderr)
+                return 3
+            print(f"skill {hub.store() / 'contrib' / rep['id'] / 'skill'}  (structure and labels only)")
+            if a.upload:
+                url = a.hub or os.environ.get("DECK_STUDIO_HUB_URL")
+                if not url:
+                    print("no hub: pass --hub URL or set DECK_STUDIO_HUB_URL", file=sys.stderr)
+                    return 2
+                try:
+                    res = hub.upload(rep["id"], url, hub.token(a.token_file))
+                except hub.HubError as e:
+                    print(f"upload failed: {e}", file=sys.stderr)
+                    return 2
+                print(f"uploaded as hub pack {res.get('id')} (manifest version {res.get('version')})")
+            return 0
+        if a.hub_cmd == "serve":
+            from .studio import hub_server
+            hub_server.serve(Path(a.root), host=a.host, port=a.port, public_read=a.public_read)
+            return 0
+        if a.hub_cmd == "token":
+            from .studio import hub_server
+            if a.action == "add":
+                try:
+                    tok = hub_server.token_add(Path(a.root), a.alias)
+                except ValueError as e:
+                    print(e, file=sys.stderr)
+                    return 2
+                print(f"token for {a.alias} (shown once; give it to them privately, it is not stored):\n{tok}")
+            else:
+                print(f"revoked {hub_server.token_revoke(Path(a.root), a.alias)} token(s) of {a.alias}")
+            return 0
+        url = a.url or os.environ.get("DECK_STUDIO_HUB_URL")
+        if not url:
+            print("no hub: pass --url or set DECK_STUDIO_HUB_URL", file=sys.stderr)
+            return 2
+        try:
+            state = hub.pull(url, tok=hub.token(a.token_file))
+        except Exception as e:  # noqa: BLE001  (shown, with the reason)
+            print(f"pull failed: {e}", file=sys.stderr)
+            return 2
+        print(hub.describe_state(state) + f"; {state['added']} added, {state['removed']} removed")
+        for n in state["notes"]:
+            print(f"  {n}")
         return 0
     if a.cmd == "serve":
         import os

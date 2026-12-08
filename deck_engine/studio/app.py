@@ -187,7 +187,7 @@ def _opts(p: dict) -> dict:
         except Exception:
             traceback.print_exc()
     if _settings().get("learn", True):
-        o["learned"] = library.text(STORE)
+        o["learned"] = library.text(STORE, o.get("pack"))
     return o
 
 
@@ -625,7 +625,7 @@ def _repair_only(o, sets, spec, stage):
         stage("check", "done", "nothing to repair")
         return {"spec": spec, **build._pick(res), "usage": [], "rounds": 0, "notes": []}
     if not model.available():
-        raise build.BuildError("repairing needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
+        raise build.BuildError("repairing needs a provider (OPENVAULT_KEY, DEEPSEEK_API_KEY or DASHSCOPE_API_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     lines = build.repair_lines(res)
     return build.revise(o, sets, spec, "Fix these problems the checker found:\n" + "\n".join(f"- {x}" for x in lines[:60]),
                         None, stage=lambda *a, **k: stage(*a, **k) if a[0] != "write" else None)
@@ -806,6 +806,24 @@ def create_app() -> FastAPI:
     sources.POLICY["server"] = True
     (STORE / "projects").mkdir(parents=True, exist_ok=True)
     app = FastAPI(title="Deck Studio", version=VERSION, docs_url=None, redoc_url=None)
+
+    # Binding 127.0.0.1 keeps the LAN out, not a web page in the user's own browser: refuse a Host that is not
+    # this computer (DNS rebinding) and a write whose Origin is another site (a cross-site form POST).
+    # "testserver" is the test client's host; a single-label name cannot be registered on the internet.
+    local = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+
+    def _host(v: str) -> str:
+        v = v.split("://", 1)[-1].split("/", 1)[0].lower()
+        return v if v.startswith("[") and v.endswith("]") else v.rsplit(":", 1)[0] if v.count(":") == 1 or "]:" in v else v
+
+    @app.middleware("http")
+    async def same_computer(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if _host(request.headers.get("host") or "") not in local or (
+                request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None and _host(origin) not in local):
+            return JSONResponse(status_code=403, content={"error": "the studio answers its own page on this computer only"})
+        return await call_next(request)
+
     packs = {p["name"]: {**p, "colors": {k: v for k, v in load_pack(p["name"])["colors"].items()
                                         if k in ("paper", "ink", "accent", "accent2")}} for p in list_packs("deck")}
 
@@ -820,6 +838,9 @@ def create_app() -> FastAPI:
     from doc_studio.router import router as doc_router
     app.include_router(doc_router)
     app.include_router(app_router)
+    # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
+    from intake.router import router as intake_router
+    app.include_router(intake_router)
 
     @app.get("/api/info")
     def info():
@@ -1342,6 +1363,71 @@ def create_app() -> FastAPI:
         tmp.replace(dest)
         library.add_skill(STORE, learn.house_style(dest), name, "shared")
         return {"name": name}
+
+    # ------------------------------------------------ the template hub (studio/hub.py, docs/HUB.md)
+
+    from . import hub
+
+    def _hub_status() -> dict:
+        s = hub.status(STORE)
+        return {**s, "line": hub.describe_state(s) if s.get("last_pull") or s.get("error") else
+                ("hub: never pulled" if s.get("url") else "hub: not set (DECK_STUDIO_HUB_URL)"),
+                "token": bool(hub.token(st=STORE)), "contrib": hub.contrib_list(STORE)}
+
+    if os.environ.get("DECK_STUDIO_HUB_URL"):   # at most one pull a day; a failure lands in the status, never stops the studio
+        threading.Thread(target=hub.pull_if_due, kwargs={"st": STORE}, daemon=True).start()
+
+    @app.get("/api/hub/status")
+    def hub_status():
+        return _hub_status()
+
+    @app.post("/api/hub/pull")
+    def hub_pull():
+        url = os.environ.get("DECK_STUDIO_HUB_URL")
+        if not url:
+            raise HTTPException(422, {"error": "no hub: set DECK_STUDIO_HUB_URL and restart the studio"})
+        hub.pull_if_due(url, STORE, every=0)
+        return _hub_status()
+
+    @app.post("/api/hub/contribute")
+    async def hub_contribute(request: Request, filename: str):
+        """A deck from this computer: every slide labelled, the structure exported and checked. Nothing leaves yet."""
+        from starlette.concurrency import run_in_threadpool
+        if Path(filename).suffix.lower() != ".pptx":
+            raise HTTPException(422, {"error": f"{filename}: a template is a .pptx"})
+        if int(request.headers.get("content-length") or 0) > refs.MAX_BYTES:
+            raise HTTPException(422, {"error": f"{filename}: over {refs.MAX_BYTES // 1_000_000} MB"})
+        blob = await request.body()
+        tmp = STORE / "contrib" / f".in-{secrets.token_hex(4)}"
+        tmp.mkdir(parents=True, exist_ok=True)
+        src = tmp / "deck.pptx"
+        src.write_bytes(blob)
+        try:
+            def work():
+                with RENDER:
+                    return hub.contribute(src, STORE)
+            rep = await run_in_threadpool(work)
+        except Exception as e:  # noqa: BLE001  (a broken file is the user's to fix; the reason is shown)
+            raise HTTPException(422, {"error": f"{filename}: {str(e)[:200]}"})
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+        rep["source"] = Path(filename).name[:120]
+        hub._write(STORE / "contrib" / rep["id"] / "report.json", rep)
+        return {k: rep[k] for k in ("id", "ok", "problems", "note", "pictures", "source")} | {
+            "slides": [{"n": r["n"], "archetype": r["archetype"], **r["labels"]} for r in rep["slides"]]}
+
+    @app.post("/api/hub/contrib/{cid}/upload")
+    def hub_upload(cid: str):
+        url = os.environ.get("DECK_STUDIO_HUB_URL")
+        if not re.fullmatch(r"[0-9a-f]{16}", cid):
+            raise HTTPException(404, {"error": "no such contribution"})
+        if not url:
+            raise HTTPException(422, {"error": "no hub: set DECK_STUDIO_HUB_URL and restart the studio"})
+        try:
+            return hub.upload(cid, url, hub.token(st=STORE), STORE)
+        except Exception as e:  # noqa: BLE001  (hub down, token refused, check failed: the reason is shown)
+            raise HTTPException(422, {"error": str(e)[:300]})
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):

@@ -1,5 +1,5 @@
 /* Doc Studio front end. No framework, the same shape as Deck Studio's studio.js: an element helper, one
-   state object, hash routes. Flow: composer (words, every file, format, language, look) -> Claude reads it
+   state object, hash routes. Flow: composer (words, every file, format, language, look) -> AI reads it
    once and asks a few questions (rules without a key) -> answers -> the document is written and checked ->
    Word and PDF; changes in words; a review panel. */
 "use strict";
@@ -103,10 +103,15 @@ async function boot() {
   route();
 }
 
+/* Any model key works; colleagues use the Ascend Model Plaza (ASCEND_API_KEY). */
+const KEY_HELP = (file) => [h("code", {}, "ASCEND_API_KEY=your-key"), " (colleagues: the Ascend Model Plaza, models.ascend.huawei.com) or any other model key (",
+  h("code", {}, "OPENVAULT_KEY"), ", ", h("code", {}, "DEEPSEEK_API_KEY"), ", ", h("code", {}, "DASHSCOPE_API_KEY"), ", or ", h("code", {}, "DECK_STUDIO_LLM_BASE_URL"),
+  " for your own endpoint) in ", h("code", {}, file || "~/.deck-studio/.env")];
+
 function paintModel() {
   const m = S.info.model;
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (m.available ? "ok" : "off") }),
-    h("span", { class: "lbl" }, m.available ? `Claude writes (${(m.roles.write || {}).model || ""})` : "No model key · rules only"));
+    h("span", { class: "lbl" }, m.available ? `${m.provider_label || "AI"} writes (${m.llm_model || (m.roles.write || {}).model || ""})` : "No model key · rules only"));
 }
 
 function modelInfo() {
@@ -116,10 +121,13 @@ function modelInfo() {
   const scrim = h("div", { class: "scrim", onclick: close });
   const pop = h("div", { class: "pop", role: "dialog" },
     h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Model"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
-    m.available ? h("div", { class: "note", style: "display:block" }, h("b", {}, "Claude key found. "), "Doc Studio uses the same three roles as Deck Studio: understand ",
+    m.available && m.llm_model ? h("div", { class: "note", style: "display:block" }, h("b", {}, `${m.provider_label || "AI"} key found. `),
+      "One model, ", h("b", {}, m.llm_model), ", reads, writes and reviews every document; the studio traces every figure whichever model writes. ",
+      "Set ", h("code", {}, "DECK_STUDIO_LLM_MODEL"), " to pick another.")
+      : m.available ? h("div", { class: "note", style: "display:block" }, h("b", {}, `${m.provider_label || "AI"} key found. `), "Doc Studio uses the same three roles as Deck Studio: understand ",
       h("b", {}, m.roles.understand.model), ", write ", h("b", {}, m.roles.write.model), ", review ", h("b", {}, m.roles.review.model), ". Change them in the Deck tab's model picker.")
-      : h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No model key. "), "Documents are laid out from your files by rules, in their own words. For written documents, put ",
-        h("code", {}, "OPENVAULT_KEY=your-key"), " in ", h("code", {}, c.file || "~/.deck-studio/.env"), " and restart the studio. Never paste a key into a chat."));
+      : h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No model key. "), "Documents are laid out from your files by rules, in their own words. Any model key gives written documents: put ",
+        ...KEY_HELP(c.file), " and restart the studio. Never paste a key into a chat."));
   document.body.append(scrim, pop);
 }
 
@@ -232,10 +240,10 @@ function home() {
   fill(v, h("div", { class: "hero" },
     h("h1", {}, "What should the document ", h("em", {}, "say"), "?"),
     h("p", { class: "lead" }, "Say it in your own words and drop in every file you have: notes, Word reports, task logs, minutes, screenshots. ",
-      keyOn() ? "Claude reads them all once, asks a few questions, then writes the document. " : "", "Every figure is checked against your files. Word and PDF out."),
+      keyOn() ? "AI reads them all once, asks a few questions, then writes the document. " : "", "Every figure is checked against your files. Word and PDF out."),
     comp,
-    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so your files are laid out into the document's sections by rules, in their own words. For a written document put ",
-      h("code", {}, "OPENVAULT_KEY=..."), " in ", h("code", {}, (S.info.model.credential || {}).file || "~/.deck-studio/.env"), " and restart the studio.") : null,
+    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so your files are laid out into the document's sections by rules, in their own words. Any model key gives a written document: put ",
+      ...KEY_HELP((S.info.model.credential || {}).file), " and restart the studio.") : null,
     h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "What the document is. Optional; it is guessed from your words and files if you don't pick one.")),
     grid,
     h("div", { class: "sect" }, h("h2", {}, "Look"), h("span", { class: "muted" }, "Page, type and headers. Change it any time after.")),
@@ -290,7 +298,7 @@ function vChat() {
       req.lang ? h("span", { class: "chip" }, h("span", {}, req.lang === "zh" ? "中文" : "English")) : null,
       req.pack ? h("span", { class: "chip" }, swatch(packOf(req.pack)), h("span", {}, req.pack)) : null)));
   const j = S.job && S.job.project === S.pid ? S.job : null;
-  if (j && j.kind === "understand" && j.status !== "done") c.append(h("div", { class: "msg" }, who(keyOn() ? "Claude" : "Doc Studio"), progress()));
+  if (j && j.kind === "understand" && j.status !== "done") c.append(h("div", { class: "msg" }, who(keyOn() ? "AI" : "Doc Studio"), progress()));
   if (p.understanding) c.append(understanding(p.understanding));
   if (j && j.kind === "build" && j.status !== "done") c.append(h("div", { class: "msg" }, who("Writing"), progress()));
   if (p.current) {
@@ -304,7 +312,7 @@ function vChat() {
 
 function understanding(u) {
   const p = S.p;
-  const m = h("div", { class: "msg" }, who(u.by ? "Claude" : "Doc Studio"));
+  const m = h("div", { class: "msg" }, who(u.by ? "AI" : "Doc Studio"));
   m.append(h("div", { class: "say" }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const dd = u.doc || {};
@@ -315,12 +323,12 @@ function understanding(u) {
     const n = byId[f.file];
     if (!n) continue;
     facts.append(h("div", { class: "fact" + (f.use ? " data" : "") }, h("span", { class: "k", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by Claude") : null,
+      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
         !f.use ? h("span", { class: "muted" }, " Not used.") : null)));
   }
   for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", {}, t.label), t.untidy ? ": a form-like sheet, read line by line." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
   const priv = [...new Set([...(p.tables || []).flatMap((t) => (t.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
-  if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the document: "), priv.join(", "), keyOn() ? ". Claude only sees it masked." : ".")));
+  if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the document: "), priv.join(", "), keyOn() ? ". AI only sees it masked." : ".")));
   for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
   m.append(facts);
   if (p.current && !S.editing) {
@@ -422,7 +430,7 @@ function changeBox() {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; });
   return h("div", { class: "composer" }, ta, h("div", { class: "bar" },
-    h("span", { class: "small muted" }, keyOn() ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a provider (OPENVAULT_KEY). Rebuilding with another format, language or look works without one."),
+    h("span", { class: "small muted" }, keyOn() ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a model key: any works (colleagues use ASCEND_API_KEY, the Ascend Model Plaza). Rebuilding with another format, language or look works without one."),
     h("span", { class: "sp" }), h("button", { class: "btn accent sm icon", title: "Send", disabled: !keyOn(), onclick: send, html: ICON.send })));
 }
 
@@ -465,9 +473,9 @@ function progress() {
   const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const titles = { understand: "Reading your request and files", build: "Writing your document", revise: "Making the change", render: "Changing the look", panel: "The panel is reviewing" };
   const subs = { understand: keyOn() ? "One look at everything, then only the questions that change the document." : "Reading the files with rules.",
-                 build: keyOn() ? "Claude writes, the studio checks every figure and personal identifier, then lays out Word and PDF." : "Sorting your files into the sections, checking, laying out Word and PDF.",
-                 revise: "Claude rewrites; every figure is checked again.", render: "Same words, another look.",
-                 panel: keyOn() ? "Claude reads it as its readers would: a score, their questions, the fixes." : "Scoring with rules." };
+                 build: keyOn() ? "AI writes, the studio checks every figure and personal identifier, then lays out Word and PDF." : "Sorting your files into the sections, checking, laying out Word and PDF.",
+                 revise: "AI rewrites; every figure is checked again.", render: "Same words, another look.",
+                 panel: keyOn() ? "AI reads it as its readers would: a score, their questions, the fixes." : "Scoring with rules." };
   return h("div", { class: "prog", id: "prog" },
     h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
       j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
@@ -531,7 +539,7 @@ function panelSec(d) {
     h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why }, h("span", {}, c.name),
       h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
-    h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "Claude"}.` : "By rules (no model key): a rough read."));
+    h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "AI"}.` : "By rules (no model key): a rough read."));
 }
 
 function openReview() {
@@ -544,7 +552,7 @@ function openReview() {
   const scrim = h("div", { class: "scrim", onclick: close });
   const picks = new Set((r.fixes || []).map((_, i) => i));
   const [cls, label] = VERDICT[r.verdict] || VERDICT["not yet"];
-  const apply = h("button", { class: "btn accent", disabled: !keyOn(), title: keyOn() ? "" : "Needs a model key", onclick: async () => {
+  const apply = h("button", { class: "btn accent", disabled: !keyOn(), title: keyOn() ? "" : "Needs a model key (any; colleagues use ASCEND_API_KEY)", onclick: async () => {
     try { const x = await api(`/api/doc/versions/${d.id}/panel/fix`, { body: { picks: [...picks] } }); close(); watch(x.job, "revise"); }
     catch (e) { toast(e.message, true); }
   } }, ic("wand"), "Apply the picked fixes");
@@ -562,7 +570,7 @@ function openReview() {
       (r.fixes || []).length ? [h("h3", {}, "Fixes"), h("div", { class: "fixes" }, r.fixes.map((f, i) => {
         const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !keyOn() || !picks.size; } });
         return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Section ${f.slide}` : "Whole document"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
-      })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? "Claude rewrites with these fixes; every figure is checked again." : "Applying fixes needs a model key."), apply)] : null));
+      })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? "AI rewrites with these fixes; every figure is checked again." : "Applying fixes needs a model key: any works (colleagues use ASCEND_API_KEY)."), apply)] : null));
   document.body.append(scrim, dr);
 }
 
