@@ -453,3 +453,14 @@ details.raw .body { padding: 12px 16px; overflow: auto; max-height: 360px; }
 .cmp-f { flex-wrap: wrap; } .cmp-f .small { flex: 1 1 100%; } .cmp-f .field { width: 240px; flex: none; height: 32px; }
 @media (max-width: 900px) { .cmp-f .field { flex: 1; width: auto; } }
 .drawer.wide .dr-b { grid-template-columns: minmax(0, 1fr); } .cmp-p > *, .cmp section { min-width: 0; } .cmp-p .ph { aspect-ratio: 16 / 9; }
+
+/* Huawei-KB: team decks are labelled apart from your own files */
+.kbtag { font-size: 10.5px; font-weight: 600; color: #fff; background: #C7000B; border-radius: 6px; padding: 1px 6px; flex: none; }
+.kbpick { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper, #fff); padding: 12px; display: grid; gap: 10px; }
+.kbhead { display: flex; align-items: center; gap: 10px; } .kbhead .btn { margin-left: auto; }
+.kbq { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+.kblist { display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+.kbitem { display: grid; grid-template-columns: 56px 1fr auto auto; gap: 10px; align-items: center; text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: none; cursor: pointer; font: inherit; color: inherit; }
+.kbitem:hover { border-color: var(--ink-3); } .kbitem.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.kbitem .sw { display: flex; height: 18px; border-radius: 4px; overflow: hidden; } .kbitem .sw i { flex: 1; }
+.kbt { display: grid; min-width: 0; } .kbt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

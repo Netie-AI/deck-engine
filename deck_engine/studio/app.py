@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
 from . import data as D
 
 VERSION = "0.7.0"
@@ -1215,6 +1215,30 @@ def create_app() -> FastAPI:
             meta = await run_in_threadpool(refs.add, _rroot(pid), filename[:200], blob)
         except refs.RefError as e:
             raise HTTPException(422, {"error": str(e)})
+        p = _project(pid)
+        p.setdefault("refs", []).append(meta["id"])
+        _save_project(pid, p)
+        return meta
+
+    # Huawei-KB (team hub on the NAS): read-only search, and a KB deck as a look to copy.
+    @app.get("/api/kb/status")
+    def kb_status():
+        return kb.status()
+
+    @app.get("/api/kb/search")
+    def kb_search(q: str = "", type: str = ""):
+        try:
+            return {"items": kb.search(q, type)}
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
+
+    @app.post("/api/projects/{pid}/refs/kb")
+    def add_kb_ref(pid: str, item: str):
+        _project(pid)
+        try:
+            meta = kb.to_ref(_rroot(pid), item)
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
         p = _project(pid)
         p.setdefault("refs", []).append(meta["id"])
         _save_project(pid, p)

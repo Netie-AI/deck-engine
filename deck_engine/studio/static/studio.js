@@ -5,7 +5,7 @@
 
 const S = { info: null, pid: null, p: null, tab: "chat", deck: null, slide: 0, job: null, jobFor: null, poll: null,
             recent: [], scope: "slide", answers: null, editing: false, photos: null,
-            draft: { prompt: "", files: [], refs: [], format: null, pack: null } };
+            draft: { prompt: "", files: [], refs: [], kb: [], format: null, pack: null } };
 const $ = (sel, el = document) => el.querySelector(sel);
 const TABS = ["chat", "data", "deck"];
 const DATA_EXT = /\.(csv|tsv|json|xlsx|xlsm)$/i;
@@ -28,6 +28,7 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const ICON = {
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
   x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
   left: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4L6 8l4 4"/></svg>',
@@ -208,6 +209,8 @@ function home() {
     ...d.refs.map((f, i) => h("span", { class: "chip ref", title: "Reference slides: the deck mirrors their structure and colours" }, ic("slides"), h("span", {}, f.name),
       h("button", { class: "swap", title: "Read it for content instead", onclick: () => swap(d.refs, d.files, i) }, "copy look"),
       h("button", { title: "Remove", html: ICON.x, onclick: () => { d.refs.splice(i, 1); paintAtt(); } }))),
+    ...(d.kb || []).map((k, i) => h("span", { class: "chip ref kbchip", title: "From the team Huawei-KB: the deck copies its structure, palette and fonts (masked text, no pictures)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, k.title),
+      h("button", { title: "Remove", html: ICON.x, onclick: () => { d.kb.splice(i, 1); paintAtt(); } }))),
     ...(d.files.length + d.refs.length > 1 ? [h("span", { class: "small muted", style: "align-self:center" }, `${d.files.length + d.refs.length} files`)] : []));
   paintAtt();
   const addFiles = (list, asRef) => {
@@ -232,6 +235,7 @@ function home() {
     h("div", { class: "bar" },
       h("button", { class: "btn ghost sm", onclick: () => $("#fileData").click(), title: "Select everything at once: tables (CSV, Excel, JSON), Word, PDF, PowerPoint, notes and pictures (photos of whiteboards, screenshots, scans are read by AI)." }, ic("plus"), "Add files"),
       h("button", { class: "btn ghost sm", onclick: () => $("#fileRef").click(), title: "PPTX, PDF or slide pictures. The deck copies their slide types, density and colours, never logos." }, ic("slides"), "Copy a deck's look"),
+      h("button", { class: "btn ghost sm", onclick: () => kbPicker(d, paintAtt, comp), title: "Pick a team deck from Huawei-KB on the NAS to copy its look. Your own files stay separate." }, ic("search"), "From Huawei-KB"),
       h("span", { class: "sp" }),
       langSeg,
       h("span", { class: "small muted" }, "Ctrl+Enter"), go));
@@ -295,9 +299,14 @@ async function start(btn) {
       try { await api(`/api/projects/${id}/refs?filename=${encodeURIComponent(f.name)}`, { raw: f }); }
       catch (e) { toast(`${f.name}: ${e.message}`, true); }
     }
+    for (const k of d.kb || []) {
+      label(`Fetching ${k.title} from Huawei-KB`);
+      try { await api(`/api/projects/${id}/refs/kb?item=${encodeURIComponent(k.id)}`, { method: "POST" }); }
+      catch (e) { toast(`Huawei-KB: ${e.message}`, true); }
+    }
     label("Handing over");
     const r = await api(`/api/projects/${id}/start`, { body: { prompt: d.prompt, format: d.format, pack: d.pack, lang: d.lang || null } });
-    S.draft = { prompt: "", files: [], refs: [], format: null, pack: null, lang: d.lang || null };
+    S.draft = { prompt: "", files: [], refs: [], kb: [], format: null, pack: null, lang: d.lang || null };
     S.pid = id; S.p = await api(`/api/projects/${id}`); S.tab = "chat"; S.deck = null; S.answers = null; S.editing = false;
     location.hash = `#/p/${id}/chat`;
     watch(r.job, "understand");
@@ -305,6 +314,37 @@ async function start(btn) {
     toast(e.message, true);
     btn.disabled = false; btn.replaceChildren("Start", ic("right"));
   }
+}
+
+/* Huawei-KB picker: search the team library on the NAS, add decks as looks to copy */
+async function kbPicker(d, paintAtt, anchor) {
+  const old = $("#kbPick"); if (old) { old.remove(); return; }
+  const list = h("div", { class: "kblist" }, h("div", { class: "small muted" }, "Checking Huawei-KB…"));
+  const q = h("input", { type: "search", placeholder: "Search team decks: title, e.g. 交付, 汇报, DTRb", class: "kbq" });
+  const box = h("div", { id: "kbPick", class: "kbpick" }, h("div", { class: "kbhead" }, h("b", {}, "Huawei-KB"), h("span", { class: "small muted", id: "kbHost" }, ""),
+    h("button", { class: "btn ghost sm", onclick: () => box.remove() }, "Close")), q, list);
+  anchor.after(box);
+  const st = await api("/api/kb/status").catch((e) => ({ ok: false, error: e.message }));
+  $("#kbHost").textContent = st.host ? `${st.host}${st.ok ? ` · ${st.decks} decks` : ""}` : "";
+  if (!st.configured) { list.replaceChildren(h("div", { class: "small" }, "Not set up. Add DECK_STUDIO_KB_URL and DECK_STUDIO_KB_TOKEN to ~/.deck-studio/.env, then restart the studio.")); return; }
+  if (!st.ok) { list.replaceChildren(h("div", { class: "small" }, st.error || "Huawei-KB is not reachable. Turn Tailscale on.")); return; }
+  let t;
+  const load = async () => {
+    try {
+      const { items } = await api(`/api/kb/search?q=${encodeURIComponent(q.value)}`);
+      list.replaceChildren(...(items.length ? items.map((it) => {
+        const on = (d.kb || []).some((k) => k.id === it.id);
+        return h("button", { class: "kbitem" + (on ? " on" : ""), onclick: () => {
+          d.kb = d.kb || []; const i = d.kb.findIndex((k) => k.id === it.id);
+          if (i >= 0) d.kb.splice(i, 1); else d.kb.push({ id: it.id, title: it.title }); paintAtt(); load(); } },
+          h("span", { class: "sw" }, ...(it.palette || []).slice(0, 4).map((c) => h("i", { style: `background:${c}` }))),
+          h("span", { class: "kbt" }, h("b", {}, it.title), h("span", { class: "small muted" }, [it.work_type, it.slides ? `${it.slides} slides` : "", (it.fonts || [])[0], it.day].filter(Boolean).join(" · "))),
+          it.score != null ? h("span", { class: "badge" }, String(it.score)) : null, on ? h("span", { class: "badge acc" }, "Added") : null);
+      }) : [h("div", { class: "small muted" }, "No decks match.")]));
+    } catch (e) { list.replaceChildren(h("div", { class: "small" }, e.message)); }
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+  load(); q.focus();
 }
 
 /* ---------------------------------------------------------------- the conversation */
@@ -330,7 +370,8 @@ function vChat() {
       loose.map((d) => h("span", { class: "chip" }, ic("table"), h("span", {}, d.label))),
       (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      (p.refs || []).map((r) => h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
+      (p.refs || []).map((r) => r.kind === "kb" ? h("span", { class: "chip ref kbchip", title: "From Huawei-KB (team library on the NAS)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, r.name), h("i", {}, `${(r.facts || []).length} slides`)) :
+        h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
         /\.pptx$/i.test(r.name) ? h("button", { class: "swap", title: "Rebuild this deck with deck-engine and compare it slide by slide (no model)", onclick: () => learnRef(r) },
           "compare") : null)),
       req.format ? h("span", { class: "chip" }, h("span", {}, fmtOf(req.format) ? fmtOf(req.format).label : req.format)) : null,
