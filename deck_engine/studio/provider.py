@@ -39,7 +39,8 @@ DIRECT = {
     # Huawei Ascend Model Plaza (models.ascend.huawei.com, vLLM on Ascend): plain HTTP on the intranet,
     # W3 key from the plaza, model ids exactly as the plaza lists them.
     "ascend": {"label": "Ascend Model Plaza", "base": "http://models.ascend.huawei.com/v1",
-               "keys": ("ASCEND_API_KEY",), "model": "deepseek-v4.1-flash", "cap": 32768,
+               "keys": ("ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE", "ASCEND_API_KEY"),
+               "model": "deepseek-v4.1-flash", "cap": 32768,
                "fallback": ("qwen-aw-35b",), "vision": "qwen3.8-27b", "proxy": False},
     "deepseek": {"label": "DeepSeek", "base": "https://api.deepseek.com",
                  "keys": ("DEEPSEEK_API_KEY",), "model": "deepseek-flash", "cap": 32768,
@@ -96,7 +97,25 @@ def _openvault_set() -> bool:
     return bool(openvault_key() or os.environ.get("OPENVAULT_URL") or os.environ.get("OPENVAULT_BASE_URL"))
 
 
+_ASCEND_TIER = {"MAX": "ASCEND_API_MAX", "DEF": "ASCEND_API_DEF", "FREE": "ASCEND_API_FREE", "KEY": "ASCEND_API_KEY"}
+
+
+def _ascend_key_name() -> str | None:
+    """Which plaza key is used. ASCEND_API_TIER picks one (MAX, DEF, FREE, KEY).
+    With no tier, the first key that is set wins: MAX, then DEF, then FREE, then ASCEND_API_KEY."""
+    tier = (os.environ.get("ASCEND_API_TIER") or "").strip().upper()
+    wanted = _ASCEND_TIER.get(tier)
+    if wanted and os.environ.get(wanted):
+        return wanted
+    for k in DIRECT["ascend"]["keys"]:
+        if os.environ.get(k):
+            return k
+    return None
+
+
 def _direct_key_name(name: str) -> str | None:
+    if name == "ascend":
+        return _ascend_key_name()
     for k in DIRECT[name]["keys"]:
         if os.environ.get(k):
             return k
@@ -189,7 +208,7 @@ def missing_message() -> str:
         return "no Cursor key: set CURSOR_API_KEY in the environment that starts the studio"
     if n == "ascend":
         return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
-                "ASCEND_API_KEY=<key> in ~/.deck-studio/.env and restart the studio")
+                "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio")
     if n == "deepseek":
         return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
     if n == "qwen":

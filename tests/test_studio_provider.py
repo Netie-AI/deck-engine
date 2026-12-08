@@ -107,7 +107,8 @@ def test_cursor_flag_is_on_only_for_exact_digit_1(monkeypatch):
     assert seen[0]["auth"] == "Bearer test-not-a-real-key"
 
 
-DIRECT_NAMES = ("DECK_STUDIO_PROVIDER", "ASCEND_API_KEY", "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL",
+DIRECT_NAMES = ("DECK_STUDIO_PROVIDER", "ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE",
+                "ASCEND_API_TIER", "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL",
                 "DECK_STUDIO_LLM_PROXY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "QWEN_API_KEY",
                 "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_KEY", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS")
 
@@ -367,6 +368,28 @@ def test_see_sends_pictures_to_the_vision_model(monkeypatch):
     assert parts[0] == {"type": "text", "text": "read this page"}
     assert parts[1]["type"] == "image_url" and parts[1]["image_url"]["url"].startswith("data:image/png")
     assert text == "Table: 3 rows"
+
+
+def test_plaza_tier_sends_only_the_named_key(monkeypatch):
+    seen = []
+    srv = _serve(_handler(seen))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("ASCEND_API_MAX", "max-key")
+        monkeypatch.setenv("ASCEND_API_DEF", "def-key")
+        monkeypatch.setenv("ASCEND_API_FREE", "free-key")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+        assert provider.direct_config()["key_name"] == "ASCEND_API_MAX"
+        monkeypatch.setenv("ASCEND_API_TIER", "FREE")
+        assert provider.direct_config()["key_name"] == "ASCEND_API_FREE"
+        model.ask("sys", "hi", max_tokens=40)
+        monkeypatch.setenv("ASCEND_API_TIER", "DEF")
+        model.ask("sys", "hi", max_tokens=40)
+    finally:
+        srv.shutdown()
+    assert seen[0]["auth"] == "Bearer free-key"
+    assert seen[1]["auth"] == "Bearer def-key"
+    assert "max-key" not in json.dumps(seen)
 
 
 def test_see_without_a_vision_model_fails_loud(monkeypatch):

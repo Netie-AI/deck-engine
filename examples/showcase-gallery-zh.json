@@ -1,0 +1,146 @@
+{
+  "kind": "deck",
+  "meta": {"title": "一种入口，十六种图，数字都对得上原表", "org": "天海科技 经营管理部", "date": "2026年12月",
+           "label": "示例数据，非真实数据", "lang": "zh", "brand": "天海科技"},
+  "style": {"pack": "huawei-red", "seed": 9, "density": "dense"},
+  "slides": [
+    {"layout": "cover", "kicker": "能力展示 · 2026年12月",
+     "title": "一种入口，\n==十六种图==，数字都对得上原表",
+     "subtitle": "经营、项目、质量、人效。图是原生的，可以在幻灯片里直接改数。",
+     "image": {"art": "skyline", "hero": true},
+     "meta": [{"value": "2026年12月", "label": "日期"}, {"value": "经营管理团队", "label": "汇报对象"}, {"value": "经营管理部", "label": "汇报部门"}]},
+
+    {"layout": "agenda", "title": "今天看四件事",
+     "items": [{"title": "经营", "text": "收入、利润和区域对比"},
+               {"title": "项目", "text": "计划、里程碑和前后变化"},
+               {"title": "结构", "text": "份额、构成和能力雷达"},
+               {"title": "下一步", "text": "四周试点，先省时间"}]},
+
+    {"layout": "dashboard", "kicker": "01 经营",
+     "title": "前三季度收入 ==286== 亿元，三季度单季 106 亿元",
+     "subtitle": "单位：亿元。示例数据。",
+     "source": "天海科技经营台账，2026年1-9月。示例数据，非真实。",
+     "blocks": [
+       {"type": "kpis", "items": [
+         {"label": "销售收入", "value": "286", "unit": "亿元", "delta": "+18.6%", "spark": [62, 70, 78, 86, 94, 102]},
+         {"label": "经营利润", "value": "41", "unit": "亿元", "delta": "+22%", "spark": [8, 9, 10, 11, 12, 14]},
+         {"label": "回款", "value": "263", "unit": "亿元", "delta": "+9%", "spark": [70, 74, 80, 86, 90, 96]}]},
+       {"type": "chart", "chart": "column", "unit": "亿元", "decimals": 0, "height": 280,
+        "categories": ["Q1", "Q2", "Q3"],
+        "series": [{"name": "收入", "values": [86, 94, 106]}, {"name": "利润", "values": [12, 13, 16]}]}
+     ]},
+
+    {"layout": "chart_drivers", "kicker": "02 区域",
+     "title": "华东收入 92 亿元，华南 68 亿元",
+     "subtitle": "2026年前三季度，亿元",
+     "source": "区域经营月报。示例数据，非真实。",
+     "blocks": [
+       {"type": "chart", "chart": "hbar", "unit": "亿元", "decimals": 0, "highlight": "华东",
+        "categories": ["华东", "华北", "华南", "西部", "海外"],
+        "series": [{"name": "收入", "values": [92, 74, 68, 31, 21]}]},
+       {"type": "bullets", "items": [
+         {"title": "华东", "text": "92 亿元，方案类订单占一半"},
+         {"title": "西部", "text": "31 亿元，验证周期比华东长 20 天"},
+         {"title": "海外", "text": "21 亿元，先做两个国家的试点"}]}
+     ]},
+
+    {"layout": "auto", "kicker": "03 利润桥",
+     "title": "利润从 34 亿元走到 41 亿元，价格贡献 9 亿元",
+     "source": "财务桥表，2025年全年对 2026年前三季度年化。示例数据，非真实。",
+     "blocks": [{"type": "chart", "chart": "waterfall", "unit": "亿元", "decimals": 0,
+                 "categories": ["去年", "销量", "价格", "成本", "费用", "今年"],
+                 "series": [{"name": "利润", "values": [34, 6, 9, -4, -4, 41]}],
+                 "total": [0, 5]}]},
+
+    {"layout": "chart_drivers", "kicker": "04 前后",
+     "title": "六个代表处的处理时长都降了，浦东从 9.4 降到 6.1 分钟",
+     "source": "服务台账，二季度对三季度。示例数据，非真实。",
+     "blocks": [
+       {"type": "chart", "chart": "dumbbell", "unit": "分钟", "decimals": 1, "highlight": "浦东",
+        "categories": ["浦东", "南山", "武昌", "天府", "江北", "滨海"],
+        "series": [{"name": "二季度", "values": [9.4, 8.1, 7.6, 8.8, 7.2, 8.3]},
+                   {"name": "三季度", "values": [6.1, 6.9, 6.4, 7.0, 6.6, 7.1]}]},
+       {"type": "bullets", "items": [
+         {"title": "浦东", "text": "少 3.3 分钟，脚本已经写成步骤"},
+         {"title": "天府", "text": "少 1.8 分钟，十一月才切换"},
+         {"title": "下一步", "text": "把浦东的步骤发给天府"}]}
+     ]},
+
+    {"layout": "auto", "kicker": "05 能力",
+     "title": "四周后图表分从 55 提到 80，评审分从 40 提到 70",
+     "source": "试点自评，满分 100。示例数据，非真实。",
+     "blocks": [{"type": "chart", "chart": "radar", "max": 100, "decimals": 0,
+                 "categories": ["版式", "核对", "速度", "图表", "评审"],
+                 "series": [{"name": "现在", "values": [70, 90, 60, 55, 40]},
+                            {"name": "四周后", "values": [85, 95, 80, 80, 70]}]}]},
+
+    {"layout": "auto", "kicker": "06 增减",
+     "title": "省下的时间里，纪要从 120 分钟降到 40 分钟",
+     "source": "找共鸣会统计。示例数据，非真实。",
+     "blocks": [{"type": "chart", "chart": "tornado", "unit": "分钟", "decimals": 0,
+                 "categories": ["纪要", "周报", "跟踪", "PO", "里程碑"],
+                 "series": [{"name": "现在", "values": [120, 90, 60, 80, 45]},
+                            {"name": "试点后", "values": [40, 35, 25, 30, 20]}]}]},
+
+    {"layout": "chart_drivers", "kicker": "07 构成",
+     "title": "方案收入占华东的 52%，占西部的 21%",
+     "source": "订单分类。示例数据，非真实。",
+     "blocks": [
+       {"type": "chart", "chart": "stacked100", "decimals": 0,
+        "categories": ["华东", "华北", "华南", "西部"],
+        "series": [{"name": "产品", "values": [30, 48, 55, 62]},
+                   {"name": "方案", "values": [52, 34, 28, 21]},
+                   {"name": "服务", "values": [18, 18, 17, 17]}]},
+       {"type": "bullets", "items": [
+         {"title": "华东", "text": "方案已经过半，52%"},
+         {"title": "西部", "text": "还是产品为主，方案 21%"},
+         {"title": "动作", "text": "西部先补方案评审，不加人"}]}
+     ]},
+
+    {"layout": "auto", "kicker": "08 重点",
+     "title": "返工最多的一类是纪要口径，78 次",
+     "source": "质量台账，2026年三季度，共 200 次返工。示例数据，非真实。",
+     "blocks": [{"type": "chart", "chart": "pareto", "unit": "次", "decimals": 0,
+                 "categories": ["纪要口径", "版本不一致", "缺附件", "排期", "其他"],
+                 "series": [{"name": "返工次数", "values": [78, 46, 32, 24, 20]}]}]},
+
+    {"layout": "auto", "kicker": "09 计划",
+     "title": "四周试点：第 2 周交纪要助手，第 4 周交评审预检",
+     "source": "试点计划。周次为示例。",
+     "blocks": [{"type": "chart", "chart": "gantt",
+                 "categories": ["对齐口径", "纪要助手", "周报助手", "评审预检"],
+                 "start": [1, 2, 3, 4], "end": [2, 3, 4, 5], "today": 1,
+                 "ticks": [{"at": 1, "label": "W1"}, {"at": 2, "label": "W2"}, {"at": 3, "label": "W3"}, {"at": 4, "label": "W4"}, {"at": 5, "label": "W5"}]}]},
+
+    {"layout": "chart_drivers", "kicker": "10 时间去哪了",
+     "title": "写材料一周占 14 小时，比客户会多 4 小时",
+     "source": "六个代表处自报。示例数据，非真实。",
+     "blocks": [
+       {"type": "diagram", "diagram": "treemap", "unit": "小时", "decimals": 0, "highlight": 0,
+        "items": [{"label": "写材料", "value": 14, "note": "纪要和周报"},
+                  {"label": "客户会", "value": 10},
+                  {"label": "跟踪", "value": 8},
+                  {"label": "对内对齐", "value": 5},
+                  {"label": "准备PO", "value": 3}]},
+       {"type": "bullets", "items": [
+         {"title": "先做", "text": "写材料 14 小时，助手先吃这一块"},
+         {"title": "不动", "text": "客户会 10 小时，人还是要去"},
+         {"title": "结果", "text": "目标是每周少写 6 小时"}]}
+     ]},
+
+    {"layout": "auto", "kicker": "11 散点",
+     "title": "处理越快的代表处，一次解决率越高，浦东是 74%",
+     "source": "服务台账。示例数据，非真实。",
+     "blocks": [{"type": "chart", "chart": "scatter", "x_label": "处理分钟", "y_label": "一次解决率 %",
+                 "decimals": 1, "highlight": [0],
+                 "points": [{"label": "浦东", "x": 6.1, "y": 74}, {"label": "武昌", "x": 6.4, "y": 68},
+                            {"label": "江北", "x": 6.6, "y": 72}, {"label": "南山", "x": 6.9, "y": 71},
+                            {"label": "天府", "x": 7.0, "y": 60}, {"label": "滨海", "x": 7.1, "y": 66}]}]},
+
+    {"layout": "closing", "kicker": "请拍板",
+     "title": "先批四周，两个团队，每队一位业务接口人",
+     "items": [{"title": "批准试点", "text": "纪要和周报，四周，看少写多少小时"},
+               {"title": "给接口人", "text": "每队一位，每周 30 分钟对步骤"},
+               {"title": "先省时间", "text": "评审助手排在第二步，不跟第一步抢"}]}
+  ]
+}

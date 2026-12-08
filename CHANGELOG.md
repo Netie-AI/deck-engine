@@ -28,6 +28,7 @@ fixes are layout, scoring and the Office readback. Results and open items: docs/
   a font fallback. A memo with no org or date prints no lone dot.
 - Studio: only a probation defence starts with the pack photo; other decks start with drawn art.
 - App runtime: a horizontal bar below zero keeps its value clear of the category name.
+- Plaza keys: `ASCEND_API_MAX`, `ASCEND_API_DEF` and `ASCEND_API_FREE` are read from `~/.deck-studio/.env`. With no `ASCEND_API_TIER`, MAX is used when it is set. `ASCEND_API_TIER=FREE` or `DEF` sends only that key. `examples/showcase-gallery-zh.json` is a dense fictional gallery of the chart types.
 
 ### Template hub, intake and gates lanes (docs/LANES.md)
 
