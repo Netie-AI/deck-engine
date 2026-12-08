@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Studio scale rounds 1 and 2 (claude/hw-dense-r3)
+
+Twenty-seven studio runs on a laptop with fictional data: eleven briefs in round 1, sixteen in
+round 2 (eleven decks, five documents), plus two sample apps. Every figure checked was right; the
+fixes are layout, scoring and the Office readback. Results and open items: docs/LEARNING-LOG.md.
+
+- Charts: line and scatter axes in a narrow band far above zero start near the band (`zero: true`
+  keeps zero). Scatter labels avoid dots and each other. A chart's floor counts its axis titles and
+  legend; `squeezed_chart` warns under 110px of plot and fails under 90px.
+- PPTX: native line charts keep their end value and highlight values in every pack (they were
+  written for hw-report only, so a consult or huawei-red line reached PowerPoint with no numbers).
+- Chinese display headings (cover, section, agenda, statement, closing) break between words, never
+  inside one: Intl.Segmenter marks the breaks, particles never start a line, a lone character that
+  opens a clause stays with the next word, and the PPTX gets Chrome's lines as explicit breaks.
+- Figure guard: a figure from a column counted in a scale (a `_k_usd` or ten-thousand column)
+  written bare in prose is a `unit` fail sent back for repair. The scale is read from the column name.
+- Content score: a pitch slide is full with one number and its facts, a minimal slide with two
+  pieces of information, and `cards` count their figures, mini charts, bodies and points (a card
+  page scored as empty before).
+- Repair notes: a slide 40px or more over gets a plan that names the block to drop or move and the
+  table to cut, so the model stops trimming words.
+- Docs: when most chapters end on a page under half full, report-blue chapters follow on; the last
+  chapter counts; `thin_page` warns. A Latin-first font stack with its East Asian face in use is not
+  a font fallback. A memo with no org or date prints no lone dot.
+- Studio: only a probation defence starts with the pack photo; other decks start with drawn art.
+- App runtime: a horizontal bar below zero keeps its value clear of the category name.
+
 ### Template hub, intake and gates lanes (docs/LANES.md)
 
 - Template hub: `contribute` labels every slide on the laptop (studio/classify.py: archetype,

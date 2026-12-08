@@ -363,6 +363,9 @@ td{font-variant-numeric:tabular-nums}
 .cl{position:absolute;inset:0}
 .cl-title{font-family:var(--f-display);font-size:calc(var(--t-title) * 2.4);font-weight:700;color:var(--hero-ink);line-height:1.05}
 .cl-sub{font-size:calc(var(--t-subtitle) * 1.25);color:var(--hero-ink);opacity:.85;margin-top:24px}
+/* Chinese display headings: Chrome may break between any two characters, so a big title split words
+   (分析报 / 告). The loader marks word boundaries (browser.WORDS_JS); breaks fall only there, lines balanced. */
+:lang(zh) :is(.cv-title,.sc-title,.ag-h,.cl-title,.st-text){word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
 .cl-list{list-style:none;margin-top:44px;display:flex;flex-direction:column;gap:14px}
 .cl-list li{font-size:var(--t-h3);color:var(--hero-ink);padding-left:28px;position:relative}
 .cl-list li:before{content:"";position:absolute;left:0;top:.55em;width:12px;height:3px;background:var(--hero-accent)}

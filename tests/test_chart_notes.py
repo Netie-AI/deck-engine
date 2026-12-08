@@ -75,9 +75,10 @@ BEFORE = {
     "combo": "83c0a1c04ff0bbbde6923ae1aff26803cc929695f08eb17e2a3fc953f0407c95",
     "hbar": "32b7fe7dc58af08ad65c613f85b696751c403c2af7fa4a3953241e5fdb2735d6",
     # the legacy numeric target now also reaches the native JSON (frame and marks); its SVG is unchanged
-    # (LEGACY_LINE_SVG below)
-    "line": "d3033f020b23ab537c3b2b6eab6aaae64bcaf911d7c8a3467e80f8b58b712728",
-    "area": "f8c416325491f861f8251e7127db64bfeee8af8cb262c83e835f72b817b12378",
+    # (LEGACY_LINE_SVG below). Line and area native JSON now carry end_label in every pack (the PPTX writes the
+    # end value Chrome draws); the SVG of both is byte for byte the same.
+    "line": "adf94ec035401b51b3e3b64dc01004dc500c9d0c68f2d19ee807e981ec0fda17",
+    "area": "9a02f10f5bba513bb9688b2c091a8c109855499ff33edc337fbacba4fce7c55b",
     "waterfall": "81c3f84d70b25ed107459fb016cebbcc66e20ada862877c5f495bfd7bb45b550",
     "waterfall_below_zero": "6367ed410938dea1332bcfc9e01310a3558309dbc8c12b11d62f17081c3170b4",
 }

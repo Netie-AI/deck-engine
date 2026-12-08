@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from . import art, blocks, charts, diagrams, icons, layouts, schema
@@ -78,9 +79,9 @@ DECK_FIELDS = {
              "notes [{at (category or index), text, series?}] (a short note with a leader line on the outlier), "
              "target {value, label} (dashed reference line), delta {from, to} (a bracket with the gap, +x (+y%)); "
              "waterfall: totals [indexes of total bars], y_min (number or 'auto': start the axis above zero so small steps "
-             "on large totals show; a cut mark is drawn); line: target {value, label} (the number + target_label form also works); title; note; "
+             "on large totals show; a cut mark is drawn); line: target {value, label} (the number + target_label form also works), zero true|false (unset, a line in a narrow band far above zero, 93 to 96, starts just under the band so the change shows; true keeps zero); title; note; "
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
-             "x_decimals, y_decimals, highlight [point index], quadrants true (split at the mean) or {x, y, names [top-left, "
+             "x_decimals, y_decimals, highlight [point index], zero true|false (unset, an axis whose values sit in a narrow band far above zero starts near the band), quadrants true (split at the mean) or {x, y, names [top-left, "
              "top-right, bottom-left, bottom-right]}; "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
@@ -92,7 +93,7 @@ DECK_FIELDS = {
              "stacked100: 2+ series; each category becomes shares of its total (%, the engine derives them); "
              "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n",
     "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
-             "format pct takes the percent itself (36 shows 36.0%, not 0.36); status columns colour pills by word (ok, on track, watch, "
+             "format pct takes the percent itself (36 shows 36.0%, not 0.36); format delta adds a sign and, unless unit is set, a % (a change in counts or money needs unit '' or its unit: net closed 3 shows +3, not +3%; percentage points take unit 'pt'); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
              "reports read red as the strong colour); "
              "rows [{key: value}]; total {key: value}; highlight_rows [index]; style lines|zebra|glass (translucent blue header, tinted key column, white gaps: the fact-table look); title",
@@ -147,7 +148,7 @@ DECK_FIELDS = {
 
 DOC_FIELDS = {
     "spec": 'kind "doc"; meta {title, subtitle, org, date, lang, source, short_title (running header), issuer, doc_no, to, signer, sign_date}; '
-            'style {pack gov-official|report-blue|memo}; body [...]',
+            'style {pack gov-official|report-blue|memo, chapter_break true|false (unset: report-blue starts each chapter on a new page unless most chapters are short, then they follow on)}; body [...]',
     "heading": "level 1-4, text (numbering is automatic: do not type 1. or 一、)",
     "paragraph": "text (supports **bold** and ==highlight==)",
     "bullets": "items [string]",
@@ -273,9 +274,63 @@ def pack(kind: str = "deck") -> dict:
 FIX = {r["rule"]: r["fix"] for r in RULES}
 
 
-def repair_notes(report: dict, warns: bool = True) -> list[str]:
-    """One line per problem, worded for the model that must fix the spec. Fails first."""
-    out: list[str] = []
+OVER = re.compile(r"blocks\[(\d+)\][^\n]*?overflows by (\d+)px")
+# which block goes first when a slide holds more than fits: prose before evidence, a second exhibit before the first
+DROP_ORDER = ("bullets", "text", "events", "timeline", "callout", "image_cards", "diagram", "chart", "table", "kpis")
+
+
+def _block_desc(b: dict) -> str:
+    t = b.get("type", "?")
+    if t == "chart":
+        n = len(b.get("categories") or b.get("points") or (b.get("series") or [{}])[0].get("values") or [])
+        return f"{b.get('chart', 'chart')} chart" + (f", {n} points" if n else "")
+    if t == "table":
+        return f"table, {len(b.get('rows') or [])} rows x {len(b.get('columns') or [])} columns"
+    n = len(b.get("items") or b.get("steps") or [])
+    return t + (f" x{n}" if n else "")
+
+
+def overflow_plan(report: dict, spec: dict | None) -> list[str]:
+    """A slide that overflows by more than words can close: what it holds, how far over, what to drop or move.
+    The studio's model trimmed words for two rounds on a stack of chart, table, steps and callout 116px over."""
+    out = []
+    slides = (spec or {}).get("slides") or []
+    for s in report.get("slides") or []:
+        over: dict[int, int] = {}
+        for x in s.get("issues") or []:
+            m = OVER.search(x.get("msg", "")) if x.get("rule") == "overflow" and x.get("severity") == "fail" else None
+            if m:
+                over[int(m.group(1))] = max(over.get(int(m.group(1)), 0), int(m.group(2)))
+        total = sum(over.values())
+        i = s.get("i", 0)
+        if total < 40 or i >= len(slides):
+            continue
+        blocks = [b for b in slides[i].get("blocks") or [] if isinstance(b, dict)]
+        held = "; ".join(f"blocks[{k}] {_block_desc(b)}" for k, b in enumerate(blocks))
+        if len(blocks) < 2:
+            fix = "split it over two slides, or cut its rows or items by a third"
+        else:
+            rank = {t: n for n, t in enumerate(DROP_ORDER)}
+            data = [k for k, b in enumerate(blocks) if b.get("type") in ("chart", "table", "kpis")]
+            cands = [k for k in range(len(blocks)) if not (len(data) == 1 and k == data[0])]
+            k = min(cands, key=lambda k: (rank.get(blocks[k].get("type"), len(rank)), -k))
+            fix = f"drop blocks[{k}] ({_block_desc(blocks[k])}) or move it to a slide of its own"
+            tables = [(j, b) for j, b in enumerate(blocks) if b.get("type") == "table" and j != k]
+            for j, b in tables[:1]:
+                cols, rows = len(b.get("columns") or []), len(b.get("rows") or [])
+                if cols > 4:
+                    fix += f"; or cut the table in blocks[{j}] to 4 columns"
+                elif rows > 5:
+                    fix += f"; or cut the table in blocks[{j}] to 5 rows"
+        out.append(f"fail slide {i + 1} (too_much): the blocks need about {total}px more than the slide has; trimming "
+                   f"words will not close that. It holds: {held}. Fix: {fix}.")
+    return out
+
+
+def repair_notes(report: dict, warns: bool = True, spec: dict | None = None) -> list[str]:
+    """One line per problem, worded for the model that must fix the spec. Fails first. With the spec, a slide
+    that overflows by more than words can fix also gets a plan (overflow_plan)."""
+    out: list[str] = overflow_plan(report, spec) if spec else []
     for want in ("fail", "warn") if warns else ("fail",):
         for s in report.get("slides") or []:
             for x in s.get("issues") or []:

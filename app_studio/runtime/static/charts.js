@@ -257,13 +257,15 @@
     var all = [];
     d.series.forEach(function (s) { s.vals.forEach(function (v) { if (v !== null) all.push(v); }); });
     var valW = Math.max.apply(null, all.map(function (v) { return units(F(v, true)); }).concat([3]));
-    var m = { l: labW, r: Math.max(40, Math.ceil(10 + 6.5 * valW)), t: 6 };
-    var W = fr.w - m.l - m.r;
     var hi = Math.max.apply(null, all.concat([0])), lo = Math.min.apply(null, all.concat([0]));
+    /* a value below zero prints left of its bar: keep that room clear of the category names */
+    var negW = Math.max.apply(null, all.filter(function (v) { return v < 0; }).map(function (v) { return units(F(v, true)); }).concat([0]));
+    var m = { l: labW + (negW ? Math.ceil(10 + 6.5 * negW) : 0), r: Math.max(40, Math.ceil(10 + 6.5 * valW)), t: 6 };
+    var W = fr.w - m.l - m.r;
     var span = (hi - lo) || 1, zero = m.l + (-lo) / span * W;
     d.cats.forEach(function (c, i) {
       var y = m.t + i * rowH, top = y + (rowH - (k * bar + (k - 1) * gap)) / 2;
-      text(svg, m.l - 8, y + rowH / 2 + 4, trim(names[i], room), 'cx', 'end');
+      text(svg, labW - 8, y + rowH / 2 + 4, trim(names[i], room), 'cx', 'end');
       d.series.forEach(function (s, j) {
         var v = s.vals[i]; if (v === null) return;
         var w = Math.abs(v) / span * W, x = v >= 0 ? zero : zero - w, by = top + j * (bar + gap);

@@ -256,3 +256,59 @@ def test_http_ask_answer_build(tmp_path, monkeypatch, policy):
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)
+
+
+def test_the_content_target_follows_the_format():
+    """A minimal keynote is one number or one sentence per slide: its own guide. The scale run scored a clean one
+    at 50 on content against the 8-a-slide target of a review (fictional data)."""
+    from deck_engine.studio import content
+    deck = {"slides": [
+        {"layout": "cover", "title": "Branch visits, a year on (example data)"},
+        {"layout": "statement", "title": "Visits are back above the year before the move.",
+         "big": {"value": "412", "unit": "k", "label": "visits across four branches"}},
+        {"layout": "auto", "title": "North doubled its events after the reading room opened",
+         "blocks": [{"type": "chart", "chart": "column", "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [18, 22, 31, 36]}]},
+        {"layout": "statement", "title": "Digital loans grew fastest.", "big": {"value": "38", "unit": "%", "label": "of all loans"}},
+        {"layout": "quote", "title": "We stayed open later, and people came after work.", "by": "Branch lead, North (fictional)"},
+        {"layout": "closing", "title": "Keep the late hours", "items": [{"title": "Fund two late evenings a week at North and Central"}]}]}
+    sets = [{"name": "usage", "rows": [{"branch": "North", "visits_k": 120}]}]
+    mini = content.check(deck, {"format": "minimal"}, sets)
+    assert mini["score"] >= 90 and not mini["slides"], mini
+    assert mini["per"][1] == {"figures": 1, "facts": 1}           # the big number and the sentence that reads it
+    review = content.check(deck, {"format": "review"}, sets)
+    assert review["score"] < 60                                     # the same deck is thin for a management review
+
+
+def test_a_pitch_slide_is_full_with_one_number_and_its_facts():
+    """A pitch is one idea per slide (scale round 2: a clean pitch scored 75 on content). A big number with three
+    side facts, or one six-point chart, fills a pitch slide; the same slides stay thin for a review (fictional)."""
+    from deck_engine.studio import content
+    statement = {"layout": "statement", "title": "MRR grew while burn fell", "big": {"value": "309", "unit": "k USD", "label": "MRR in November"},
+                 "facts": [{"value": "276", "unit": "k USD", "label": "Burn, Nov"}, {"value": "115", "unit": "%", "label": "NRR"},
+                           {"value": "630", "label": "Customers"}]}
+    chart = {"layout": "auto", "title": "MRR rose from 182k to 309k",
+             "blocks": [{"type": "chart", "chart": "column", "categories": list("ABCDEF"), "values": [182, 201, 224, 249, 277, 309]}]}
+    deck = {"slides": [{"layout": "cover", "title": "Growing faster while spending less (example data)"}]
+            + [dict(statement), dict(chart)] * 3
+            + [{"layout": "closing", "title": "We are raising 6m USD", "items": [{"title": "Invest in the 6m USD seed extension for 24 months"}]}]}
+    sets = [{"name": "kpis", "rows": [{"month": "Nov", "mrr_k_usd": 309}]}]
+    pitch = content.check(deck, {"format": "pitch"}, sets)
+    assert pitch["per"][1]["figures"] == 4, pitch["per"]               # the big number and its three side figures
+    assert pitch["score"] >= 95 and not pitch["slides"], pitch
+    assert content.check(deck, {"format": "review"}, sets)["score"] < pitch["score"]
+
+
+def test_cards_count_their_figures_and_points():
+    """Cards are the work-report building block; scale round 2 counted a slide of four full cards as empty
+    (fictional data)."""
+    from deck_engine.studio import content
+    cards = {"type": "cards", "items": [
+        {"icon": "clock", "title": "Recovery follows basics", "value": "84", "unit": "min", "label": "MTTR, week 40",
+         "text": "MTTR fell alongside runbook coverage and auto-rollback.", "points": ["Runbooks 12 Oct", "Rollback 4 Nov"]},
+        {"icon": "alert", "title": "Scope sets the date", "value": "1 of 4", "label": "milestones late",
+         "text": "The one open miss is the paging redesign; smaller scope is how we recover it.",
+         "chart": {"chart": "column", "categories": ["W40", "W41", "W42"], "values": [6, 5, 4]}}]}
+    figs, facts = content.block_info(cards)
+    assert figs == 1 + 2 + 1 + 3 and facts == 2, (figs, facts)     # values, dated points, mini chart; two bodies
+    bands = {"type": "cards", "rows": [{"label": "Now", "items": cards["items"]}]}
+    assert content.block_info(bands) == (figs, facts)
