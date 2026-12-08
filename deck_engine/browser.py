@@ -213,8 +213,21 @@ MEASURE_JS = r"""
       }
     }
     const holeOut = hole.a ? {x: hole.x * m, y: hole.y * m, w: hole.w * m, h: hole.h * m, share: +(hole.a / Math.max(tot, 1)).toFixed(3)} : null;
+    // plot height of each chart whose value axis runs up the page (a card's mini chart and horizontal bars
+    // aside): a chart squeezed under a table reads as a strip, its steps too small to see
+    const plots = [];
+    for (const el of slide.querySelectorAll('.chart[data-chart]')) {
+      if (el.closest('.cd-chart')) continue;
+      let sp = null;
+      try { sp = JSON.parse(el.dataset.chart); } catch (e) { continue; }
+      if (!sp || ['hbar', 'donut'].includes(sp.chart)) continue;
+      const f = (sp.frame && sp.frame.plot) || sp.box;
+      if (!f) continue;
+      plots.push({chart: sp.chart, h: Math.round(el.getBoundingClientRect().height * f[3])});
+    }
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
-      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut}});
+      title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
+      chart_plots: plots}});
   }
   return res;
 }
@@ -266,6 +279,31 @@ EXTRACT_JS = r"""
     }
     return n;
   }
+  // Where Chrome started each new line of a Chinese display heading, counted in characters other than spaces:
+  // PowerPoint gets the same lines instead of breaking inside a word.
+  function breaksOf(el) {
+    if (!el.matches('.cv-title, .sc-title, .ag-h, .cl-title, .st-text') || !/[\u3400-\u9fff]/.test(el.textContent)) return null;
+    const out = [], rg = document.createRange();
+    let seen = 0, last = null, lastH = 0;
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      let p = n.parentElement, own = true;
+      for (; p && p !== el; p = p.parentElement) if (p.dataset && p.dataset.x) { own = false; break; }
+      if (!own || !vis(n.parentElement)) continue;
+      for (let k = 0; k < n.data.length; k++) {
+        if (/\s/.test(n.data[k])) continue;
+        rg.setStart(n, k); rg.setEnd(n, k + 1);
+        const q = rg.getClientRects()[0];
+        if (q && q.height >= 1) {
+          const mid = q.top + q.height / 2;
+          if (last !== null && mid - last > Math.min(lastH, q.height) * 0.5) out.push(seen);
+          last = mid; lastH = q.height;
+        }
+        seen++;
+      }
+    }
+    return out.length ? out : null;
+  }
   function textItem(el, kind) {
     const cs = getComputedStyle(el);
     const r = rel(el.getBoundingClientRect());
@@ -278,7 +316,7 @@ EXTRACT_JS = r"""
     if (disp.includes('flex') && ((cs.flexDirection !== 'column' && cs.justifyContent === 'center') || (cs.flexDirection === 'column' && cs.alignItems === 'center'))) align = 'center';
     return {kind, ...r, paras: runsOf(el), align, anchor, line_px: lh,
       pad: [parseFloat(cs.paddingLeft), parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom)],
-      nowrap: cs.whiteSpace === 'nowrap', lines: lineCount(el), bullet: el.tagName === 'LI' && !!el.closest('.dg-list, .cl-list'),
+      nowrap: cs.whiteSpace === 'nowrap', lines: lineCount(el), breaks: breaksOf(el), bullet: el.tagName === 'LI' && !!el.closest('.dg-list, .cl-list'),
       rotate: cs.transform && cs.transform !== 'none' ? cs.transform : null};
   }
   // A plain linear gradient (colour stops only) exports as a native gradient fill with per-stop
@@ -436,8 +474,67 @@ def session(scale=1):
             browser.close()
 
 
+# Chinese display headings: Chrome may break between any two Chinese characters, so a big title split a word
+# (分析报 / 告). On load, Intl.Segmenter (built into Chrome) cuts the text into words and a <wbr> goes where a
+# line may break; with word-break:keep-all (html.py) Chrome breaks only there, at punctuation, or, for a run too
+# long for the line, anywhere. The dictionary leaves unknown compounds as single characters (滨|江|新|区), so
+# runs of them pair up two by two; particles (的, 了) never start a line; prepositions, conjunctions, numerals and
+# prefixes (从, 和, 四, 本, 新) never end one; a lone character opening a clause keeps to the next word; digits stay
+# with their characters (降至81单).
+DISPLAY_HEADS = ".cv-title, .sc-title, .ag-h, .cl-title, .st-text"
+WORDS_JS = r"""
+(sel) => {
+  if (!(window.Intl && Intl.Segmenter)) return 0;
+  const seg = new Intl.Segmenter('zh', {granularity: 'word'});
+  const HAN = /^[㐀-鿿豈-﫿]+$/;
+  const TRAIL = new Set('的了着过吗呢吧啊地得们'.split(''));
+  const LEAD = new Set('从在对把被将由为向给让按请和与及或并而但也就都很更最是本该各每此其一二三四五六七八九十两几百千新老大小总副全高低主次原现'.split(''));
+  const han = w => HAN.test(w);
+  const one = w => han(w) && w.length === 1 && !TRAIL.has(w) && !LEAD.has(w);
+  function breaks(parts) {
+    const n = parts.length, start = new Array(n).fill(-1), len = new Array(n).fill(0), allow = new Array(n).fill(false);
+    for (let k = 0; k < n; ) {
+      if (!one(parts[k])) { k++; continue; }
+      let j = k;
+      while (j < n && one(parts[j])) j++;
+      for (let m = k; m < j; m++) { start[m] = k; len[m] = j - k; }
+      k = j;
+    }
+    for (let k = 1; k < n; k++) {
+      const a = parts[k - 1], b = parts[k];
+      if (!han(a) || !han(b) || TRAIL.has(b) || LEAD.has(a)) continue;
+      if (LEAD.has(b) || TRAIL.has(a)) { allow[k] = true; continue; }
+      if (one(b)) { const off = k - start[k]; allow[k] = len[k] >= 2 && off % 2 === 0 && len[k] - off >= 2; continue; }
+      allow[k] = !(one(a) && len[k - 1] === 1 && (start[k - 1] === 0 || !han(parts[start[k - 1] - 1])));   // a lone character opening a clause stays with the next word
+    }
+    return allow;
+  }
+  let n = 0;
+  for (const el of document.querySelectorAll(sel)) {
+    const lang = (el.closest('[lang]') || document.documentElement).getAttribute('lang') || '';
+    if (!lang.toLowerCase().startsWith('zh')) continue;
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) nodes.push(t);
+    for (const t of nodes) {
+      const parts = [...seg.segment(t.data)].map(x => x.segment);
+      if (parts.length < 2) continue;
+      const allow = breaks(parts), frag = document.createDocumentFragment();
+      parts.forEach((w, k) => {
+        if (allow[k]) { frag.appendChild(document.createElement('wbr')); n++; }
+        frag.appendChild(document.createTextNode(w));
+      });
+      t.replaceWith(frag);
+    }
+  }
+  return n;
+}
+"""
+
+
 def load(page, html: str):
     page.set_content(html, wait_until="load")
+    page.evaluate(WORDS_JS, DISPLAY_HEADS)
     page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_timeout(50)
 

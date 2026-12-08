@@ -122,3 +122,25 @@ def test_number_after_a_bar_keeps_one_line():
     assert k == 0.85 and pl < 62
     assert P._cell_pad({"t": "96%", "w": 120, "padl": 40, "padr": 8, "tw": 30}) == (40, 8, 1.0)
     assert P._cell_pad({"t": "Owner", "w": 120, "padl": 8, "padr": 8, "tw": 0}) == (8, 8, 1.0)
+
+
+def test_line_values_reach_powerpoint_in_every_pack():
+    """Scale round 2, read in PowerPoint: line charts outside hw-report lost the end value and the highlighted
+    value Chrome draws, and gained a marker on every point. Every pack now writes both labels (fictional data)."""
+    import io
+    import re
+    import zipfile
+
+    from deck_engine import engine
+    for pack in ("consult", "huawei-red", "hw-report"):
+        spec = {"kind": "deck", "meta": {"title": "Example", "lang": "en", "source": "Example data, not real"},
+                "style": {"pack": pack},
+                "slides": [{"layout": "auto", "title": "Price rose every month to 206.0 (example)",
+                            "blocks": [{"type": "chart", "chart": "line", "categories": ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                                        "values": [3.1, 3.4, 2.9, 2.6, 2.4, 2.5], "unit": "%", "decimals": 1, "highlight": [4]}]}]}
+        data = engine.render(spec, formats=("pptx",))["files"]["deck.pptx"]
+        z = zipfile.ZipFile(io.BytesIO(data))
+        xml = next(z.read(n).decode() for n in z.namelist() if n.startswith("ppt/charts/chart") and "lineChart" in z.read(n).decode())
+        labelled = sorted(int(i) for i in re.findall(r'<c:dLbl><c:idx val="(\d+)"/>', xml))
+        assert labelled == [4, 5], (pack, labelled)                       # the highlight and the end value
+        assert '<c:symbol val="none"/>' in xml, pack                      # no marker on the other points

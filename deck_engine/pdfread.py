@@ -118,6 +118,25 @@ def fonts(doc) -> list[str]:
     return sorted(seen)
 
 
+def page_fill(page, top_pt: float, bottom_pt: float) -> float:
+    """How far down the text area the page is drawn: 0 for an empty page, 1 when ink reaches the
+    bottom margin. The text area is the page less `top_pt` and `bottom_pt`; headers, footers and
+    page numbers in the margins are not counted, nor a background as tall as the text area (Chrome
+    paints the body box on every page)."""
+    w, h = page_size(page)
+    hi, lo = h - top_pt, bottom_pt
+    low = hi
+    for o in page.get_objects():
+        try:
+            l, b, r, t = o.get_bounds()
+        except Exception:
+            continue
+        if t > hi + 1 or b < lo - 1 or t <= b or (t >= hi - 1 and b <= lo + 1):
+            continue
+        low = min(low, b)
+    return round(max(0.0, min(1.0, (hi - low) / max(hi - lo, 1))), 3)
+
+
 def count_objects(page, kind: str) -> int:
     """How many 'image' or 'path' objects the page draws (form XObjects included)."""
     t = {"image": raw.FPDF_PAGEOBJ_IMAGE, "path": raw.FPDF_PAGEOBJ_PATH}[kind]

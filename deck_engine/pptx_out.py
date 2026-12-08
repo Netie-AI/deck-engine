@@ -154,8 +154,28 @@ def one_line(it) -> bool:
     return 0 < n <= len(it.get("paras") or [])
 
 
+def _split_at(text: str, seen: int, cuts: list[int]) -> tuple[list[str], int]:
+    """text cut where the running count of non-space characters reaches each of `cuts`."""
+    parts, cur = [], ""
+    for ch in text:
+        if not ch.isspace():
+            if cuts and seen == cuts[0] and cur:
+                parts.append(cur.rstrip())
+                cur = ""
+                cuts.pop(0)
+            elif cuts and seen == cuts[0]:
+                cuts.pop(0)
+                parts.append("")
+            seen += 1
+        cur += ch
+    parts.append(cur)
+    return parts, seen
+
+
 def write_text(tf, it, st, shrink_guard=True):
-    tf.word_wrap = not one_line(it)
+    tf.word_wrap = not one_line(it) and not it.get("breaks")
+    cuts = list(it.get("breaks") or [])
+    seen = 0
     tf.auto_size = MSO_AUTO_SIZE.NONE
     pl, pt, pr, pb = it.get("pad") or [0, 0, 0, 0]
     tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom = E(pl), E(pt), E(pr), E(pb)
@@ -180,25 +200,37 @@ def write_text(tf, it, st, shrink_guard=True):
         for r in para:
             if not r["t"]:
                 continue
-            run = p.add_run()
-            run.text = r["t"]
-            f = run.font
-            f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
-            f.bold = r["bold"]
-            f.italic = r["italic"]
-            hexc, a = css_color(r["color"])
-            if hexc:
-                f.color.rgb = RGBColor.from_string(hexc)
-                _alpha(run._r.get_or_add_rPr().find(qn("a:solidFill")), a)
-            latin, ea = fonts_of(r["font"], st)
-            f.name = latin
-            rPr = run._r.get_or_add_rPr()
-            lat = rPr.find(qn("a:latin"))
-            ea_el = etree.Element(qn("a:ea"))
-            ea_el.set("typeface", ea)
-            lat.addnext(ea_el)
-            if r.get("ls"):
-                rPr.set("spc", str(int(r["ls"] * 0.5 * 100)))
+            pieces, seen = _split_at(r["t"], seen, cuts) if cuts else ([r["t"]], seen)
+            for k, piece in enumerate(pieces):
+                if k:
+                    p.add_line_break()
+                if piece:
+                    _run(p, piece, r, st)
+        if cuts:   # a break at a paragraph's start is the paragraph itself
+            while cuts and cuts[0] <= seen:
+                cuts.pop(0)
+
+
+def _run(p, text, r, st):
+    run = p.add_run()
+    run.text = text
+    f = run.font
+    f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
+    f.bold = r["bold"]
+    f.italic = r["italic"]
+    hexc, a = css_color(r["color"])
+    if hexc:
+        f.color.rgb = RGBColor.from_string(hexc)
+        _alpha(run._r.get_or_add_rPr().find(qn("a:solidFill")), a)
+    latin, ea = fonts_of(r["font"], st)
+    f.name = latin
+    rPr = run._r.get_or_add_rPr()
+    lat = rPr.find(qn("a:latin"))
+    ea_el = etree.Element(qn("a:ea"))
+    ea_el.set("typeface", ea)
+    lat.addnext(ea_el)
+    if r.get("ls"):
+        rPr.set("spc", str(int(r["ls"] * 0.5 * 100)))
 
 
 def add_text(slide, it, st):
@@ -651,29 +683,24 @@ def _chart(slide, it, st):
         ch.legend.include_in_layout = False
         _font(ch.legend.font, st, 15, muted)
     if kind == "line":
-        if spec.get("polish"):  # report look: no markers but the end point, which carries its value
-            for s_, sp in zip(plot.series, series):
-                col = sp.get("color") or st.series(0)
-                s_.marker.style = XL_MARKER_STYLE.NONE
-                pts = [j for j, v in enumerate(sp["values"]) if v is not None]
-                if not pts:
-                    continue
-                last = s_.points[pts[-1]]
-                last.marker.style = XL_MARKER_STYLE.CIRCLE
-                last.marker.size = 7
-                last.marker.format.fill.solid()
-                last.marker.format.fill.fore_color.rgb = _rgb(col)
-                last.marker.format.line.color.rgb = _rgb(col)
-                if spec.get("end_label") and lp is None:
-                    dl = last.data_label
-                    dl.position = XL_LABEL_POSITION.RIGHT
-                    _font(dl.font, st, 17, col, True)
-                    dl.font.name = st.office_font("num")[0]
-                    d = dl._get_or_add_dLbl()       # carries showVal=1 already
-                    nf = etree.Element(qn("c:numFmt"))
-                    nf.set("formatCode", numfmt)
-                    nf.set("sourceLinked", "0")
-                    d.find(qn("c:idx")).addnext(nf)
+        # as the browser draws it, in every pack: no markers but the end point, which carries its value, and the
+        # highlighted points, which carry theirs (scale round 2: PowerPoint showed bare lines outside hw-report)
+        ends = {}
+        for i, (s_, sp) in enumerate(zip(plot.series, series)):
+            col = sp.get("color") or st.series(0)
+            s_.marker.style = XL_MARKER_STYLE.NONE
+            pts = [j for j, v in enumerate(sp["values"]) if v is not None]
+            if not pts:
+                continue
+            ends[i] = pts[-1]
+            last = s_.points[pts[-1]]
+            last.marker.style = XL_MARKER_STYLE.CIRCLE
+            last.marker.size = 7
+            last.marker.format.fill.solid()
+            last.marker.format.fill.fore_color.rgb = _rgb(col)
+            last.marker.format.line.color.rgb = _rgb(col)
+            if spec.get("end_label") and lp is None:
+                _value_label(last, XL_LABEL_POSITION.RIGHT, numfmt, st, spec, col, 17)
         if lp is not None and any(lp):
             for s_, sp in zip(plot.series, series):
                 _point_labels(s_, lp, numfmt, XL_LABEL_POSITION.ABOVE, st, spec, sp.get("color") or st.series(0))
@@ -686,6 +713,8 @@ def _chart(slide, it, st):
                 mk.format.fill.solid()
                 mk.format.fill.fore_color.rgb = _rgb(st.c["accent"])
                 mk.format.line.color.rgb = _rgb(st.c["paper"] if not st.dark else st.c["card"])
+                if lp is None and not (spec.get("end_label") and ends.get(0) == j) and series[0]["values"][j] is not None:
+                    _value_label(first.points[j], XL_LABEL_POSITION.ABOVE, numfmt, st, spec, st.c["accent"], 17)
     if spec.get("polish"):
         ca = ch.category_axis
         ca.format.line.width = Pt(0.5)
@@ -774,6 +803,20 @@ def _dumbbell(ch, spec, st, numfmt):
         (at.addnext(cb) if at is not None else va.append(cb))
     if spec.get("axis") is False:
         ch.value_axis.visible = False
+
+
+def _value_label(pt, position, numfmt, st, spec, color, size):
+    """One point's own value label (an end value or a highlight), in the chart's number format."""
+    dl = pt.data_label
+    dl.position = position
+    _font(dl.font, st, size, color, True)
+    if spec.get("polish"):
+        dl.font.name = st.office_font("num")[0]
+    d = dl._get_or_add_dLbl()       # carries showVal=1 already
+    nf = etree.Element(qn("c:numFmt"))
+    nf.set("formatCode", numfmt)
+    nf.set("sourceLinked", "0")
+    d.find(qn("c:idx")).addnext(nf)
 
 
 def _point_labels(s_, lp, number_format, position, st, spec, color):
@@ -991,7 +1034,9 @@ def _add_points(slide, spec, st, it):
             dl = pt.data_label
             dl.has_text_frame = True
             dl.text_frame.text = str(p["label"])
-            dl.position = XL_LABEL_POSITION.RIGHT
+            # the side the SVG chose so labels clear each other (charts._point_label)
+            dl.position = {"l": XL_LABEL_POSITION.LEFT, "t": XL_LABEL_POSITION.ABOVE,
+                           "b": XL_LABEL_POSITION.BELOW}.get(p.get("pos"), XL_LABEL_POSITION.RIGHT)
             _font(dl.font, st, 15, st.c["ink"])
             for run in dl.text_frame.paragraphs[0].runs:
                 _font(run.font, st, 15, st.c["ink"], j in (spec.get("highlight") or []))

@@ -799,8 +799,11 @@ function paintDeck(host) {
   }
 }
 
+const untracedOnly = (d) => (d.untraced || []).filter((u) => !u.rule || u.rule === "untraced");
+
 const RULES = {
   untraced: ["Number not in your data", "Every figure must trace to a cell, total, share or change in your rows. Edit it to a figure the data shows, or remove it."],
+  unit: ["Number without its unit", "This figure comes from a column counted in thousands, 万 or millions. Add the unit (371万, 310k) or name it in the sentence."],
   overflow: ["Text does not fit", "Shorten the text in this box."],
   offslide: ["Off the slide", "Something sits outside the slide. Shorten it, or shuffle."],
   out_of_bounds: ["Off the slide", "Something sits outside the slide. Shorten it, or shuffle."],
@@ -857,7 +860,7 @@ function evidenceSec(d, cur) {
     h("div", { class: "small muted", style: "margin-top:8px" }, `Deck: grounded ${pct(ev.grounded)} · ${Object.keys(ev.passages || {}).length} of ${fmtN(ev.passages_total || 0)} passages cited`),
     steps.length ? h("details", { class: "evi-trace" }, h("summary", {}, `How Claude got this (${steps.length} step${steps.length > 1 ? "s" : ""})`), h("ol", {}, steps)) : null);
 }
-const TEXTFIX = new Set(["untraced", "overflow", "title", "action_title", "evidence", "min_font", "shrunk", "placeholder", "banned_word", "source", "repeat_claim"]);
+const TEXTFIX = new Set(["untraced", "unit", "overflow", "title", "action_title", "evidence", "min_font", "shrunk", "placeholder", "banned_word", "source", "repeat_claim"]);
 const SHUFFLE = new Set(["rhythm", "empty_area", "contrast", "coverage", "offslide", "out_of_bounds", "sparse"]);
 
 function issueItem(x, slideIdx) {
@@ -901,7 +904,7 @@ function inspector(d, cur) {
       h("div", { class: "score" }, h("b", {}, String(d.score ?? "-")), h("span", { class: "muted small" }, "governance score"),
         h("span", { style: "margin-left:auto", class: "badge " + (ship ? "good" : "bad") }, ship ? "Ready to ship" : `${fails} to fix`)),
       h("div", { class: "kv" }, h("div", {}, h("b", {}, String(fails)), h("span", {}, "fails")), h("div", {}, h("b", {}, String(warns)), h("span", {}, "warns")),
-        h("div", {}, h("b", {}, String((d.untraced || []).length)), h("span", {}, "untraced"))),
+        h("div", {}, h("b", {}, String(untracedOnly(d).length)), h("span", {}, "untraced"))),
       !ship ? h("button", { class: "btn", style: "width:100%;margin-top:12px", disabled: !m, title: m ? "" : "Needs a model key", onclick: () => revise("", null) }, ic("wand"), "Fix the problems") : null),
     panelSec(d, fmt),
     h("div", { class: "sec" }, h("h3", {}, "Ask for a change"),
@@ -920,9 +923,9 @@ function inspector(d, cur) {
       h("div", { class: "hint" }, "PowerPoint text, charts and tables are native and editable.", d.fallbacks && d.fallbacks.length ? ` Pictures: ${d.fallbacks.map((f) => `slide ${f.slide} ${f.why}`).join("; ")}.` : "")),
     (d.data || []).length ? h("div", { class: "sec" }, h("h3", {}, "Data used"),
       h("div", { class: "prov" }, d.data.map((p) => h("div", {}, h("code", {}, p.name), h("span", { class: "muted" }, `${p.origin} · ${fmtN(p.rows_read)} rows to ${fmtN(p.rows_out)}`))))) : null,
-    (d.untraced || []).length ? h("div", { class: "sec" }, h("h3", {}, "Untraced figures"),
+    (d.untraced || []).length ? h("div", { class: "sec" }, h("h3", {}, "Figures to check"),
       h("ul", { class: "issues" }, d.untraced.map((u) => h("li", { class: "fail" }, h("div", { class: "iss-h" }, h("b", {}, `Slide ${u.slide + 1}: ${u.figure}`)),
-        h("div", { class: "iss-m" }, `in ${u.path}`),
+        h("div", { class: "iss-m" }, u.rule === "unit" ? `no unit: write ${u.write} (in ${u.path})` : `not in the data (in ${u.path})`),
         h("div", { class: "iss-fix" }, h("button", { class: "btn xs", onclick: () => { S.slide = u.slide; openEditor(u.path); } }, ic("pen"), "Edit")))))) : null,
     h("div", { class: "sec small muted" },
       d.model ? `${d.model} · ${fmtN(tokens.i)} in, ${fmtN(tokens.o)} out, ${fmtN(tokens.c)} cached` + (d.rounds ? ` · ${d.rounds} repair round(s)` : "") : "Laid out with no model.",

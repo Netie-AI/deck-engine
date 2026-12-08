@@ -4,8 +4,13 @@ The pool holds every numeric cell of every dataset (uploaded and derived), and t
 would compute from them: column totals, means, minimums and maximums, row counts and distinct counts,
 group totals by each text column, differences, ratios, percentage changes and shares within a column,
 and within a row. A written number matches a pool value when it is that value at the precision shown
-("12.4%" for 12.43, "1.2m" for 1,234,567, "1,200" for 1,234 is not). Years, small counts (up to 12)
-and numbers the user typed in the brief are free.
+("12.4%" for 12.43, "1.2m" for 1,234,567, "1,200" for 1,234 is not). A column whose name states its
+unit scale (burn_k_usd, revenue_m, 骑行次数_万, 收入（亿元）) holds numbers in that unit: 310 in burn_k_usd
+is written "310k" or "310,000", so a figure also matches when, divided by a scale some column states,
+it is a pool value. Years, small counts (up to 12) and numbers the user typed in the brief are free.
+Written bare in prose ("骑行量回升到371" for 371 in 骑行次数_万), such a figure reads as a
+different number, so it is a `unit` fail: it must carry the scale ("371万", "310k") unless the same
+sentence names the unit.
 
 The deck is checked after binding, so a chart bound to a dataset is in the pool by construction; what
 the guard catches is a figure the model typed itself.
@@ -35,6 +40,11 @@ SKIP = {"cite", "layout", "seed", "style", "decimals", "x_decimals", "y_decimals
         "current", "num", "row", "align", "tone", "at", "panel", "variant", "legend", "labels", "axis", "hero",
         "cards", "image", "y_max", "higher_is_better", "good", "kind", "pack", "density", "lang"}
 FREE_INT = 12
+# a unit scale stated in a column name: a word between separators (orders_k, mrr_k_usd, revenue_m,
+# sales (thousands)) or a Chinese scale character (骑行次数_万, 收入（亿元）, 千台)
+NAME_SCALE = re.compile(r"(?:^|[_\s(（\-/])(k|thousands?|m|mn|millions?|bn|billions?)(?=$|[_\s)）\-/])|(千|万|亿)", re.I)
+NAME_WORD = {"k": 1e3, "thousand": 1e3, "thousands": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "millions": 1e6,
+             "bn": 1e9, "billion": 1e9, "billions": 1e9, "千": 1e3, "万": 1e4, "亿": 1e8}
 MAX_PAIR = 80   # pairwise figures within a column are computed when it has at most this many values
 
 
@@ -141,6 +151,80 @@ def _pair(pool: set, a: float, b: float):
             _add(pool, (x / y - 1) * 100)
 
 
+def name_scales(sets: dict[str, list[dict]]) -> set[float]:
+    """The unit scales the numeric columns state in their names (see NAME_SCALE)."""
+    out = set()
+    for rows in sets.values():
+        for k in (rows[0] if rows else {}):
+            for m in NAME_SCALE.finditer(str(k)):
+                out.add(NAME_WORD[(m.group(1) or m.group(2)).lower()])
+    return out
+
+
+def _scale_word(col: str) -> str | None:
+    m = NAME_SCALE.search(str(col))
+    return (m.group(1) or m.group(2)) if m else None
+
+
+def scaled_amounts(sets: dict[str, list[dict]]) -> dict[float, str]:
+    """Amounts read in a column's stated unit (cells, totals, means, extremes, differences, group
+    sums), each with the column it came from. Shares and ratios are left out: they carry no unit."""
+    out: dict[float, str] = {}
+
+    def put(x, col):
+        if x is not None and math.isfinite(x):
+            out.setdefault(round(abs(x), 6), col)
+    for rows in sets.values():
+        if not rows:
+            continue
+        cols = {k: v for k, v in _num_cols(rows).items() if _scale_word(k)}
+        text_cols = [k for k in rows[0] if k not in _num_cols(rows)]
+        for k, vals in cols.items():
+            for v in vals:
+                put(v, k)
+            put(sum(vals), k)
+            put(sum(vals) / len(vals), k)
+            if len(vals) <= MAX_PAIR:
+                for a, b in combinations(vals, 2):
+                    put(a - b, k)
+            for g in text_cols:
+                sums: dict[str, float] = defaultdict(float)
+                for r in rows:
+                    if isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool):
+                        sums[str(r.get(g))] += r[k]
+                if 1 < len(sums) < len(rows):
+                    for x in sums.values():
+                        put(x, k)
+    return out
+
+
+def unscaled(sets: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """The datasets without the columns that state a unit scale."""
+    return {n: [{k: v for k, v in r.items() if not _scale_word(k)} for r in rows] for n, rows in sets.items()}
+
+
+# prose fields: a bare figure here is read as written. Chart values, table cells and KPI values carry
+# their unit in their own fields.
+PROSE = {"title", "subtitle", "message", "text", "takeaway", "note", "kicker", "caption", "body", "items",
+         "points", "desc", "detail", "label_note", "notes", "ask", "summary", "lead", "answer"}
+UNIT_AFTER = re.compile(r"\s?(%|％|倍|x\b|×|pp\b|pt\b|bp\b|percent)", re.I)
+UNIT_NAMED = re.compile(r"万|亿|千|\b(k|thousands?|m|mn|millions?|bn|billions?)\b|'000", re.I)
+
+
+def _bare(text: str):
+    """(value, decimals, end) of figures written with no scale word, dates and codes removed."""
+    t = DATES.sub(lambda m: " " * len(m.group(0)), plain(text).replace("−", "-"))
+    for m in TOKEN.finditer(t):
+        if m.group(2) or m.group(3):
+            continue
+        s = m.group(1).replace(",", "")
+        try:
+            v = float(s)
+        except ValueError:
+            continue
+        yield v, (len(s.split(".")[1]) if "." in s else 0), t[m.end():]
+
+
 def free_numbers(text: str) -> set[float]:
     """Numbers the user typed (the brief): free to repeat."""
     out = set()
@@ -230,6 +314,7 @@ def check(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict
     """Untraced figures: [{slide, path, figure, text}]. An empty list means every figure traced."""
     pool = ordered(pool_of(sets))
     free = free_numbers(brief)
+    units = sorted(name_scales(sets))
     out = []
     for i, s in enumerate(spec.get("slides") or []):
         for path, num, text in _strings(s):
@@ -240,8 +325,44 @@ def check(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict
                     continue
                 if matches(v, dec, scale, pool):
                     continue
+                # in a column's own unit: "310k" or "310,000" for 310 in burn_k_usd
+                if any(ax >= u and matches(v / u, dec, scale / u, pool) for u in units):
+                    continue
                 out.append({"slide": i, "path": path, "figure": _show(v, dec, scale),
                             "text": text if num is None else ""})
+    return out
+
+
+SUFFIX = {"k": "k", "thousand": "k", "thousands": "k", "m": "m", "mn": "m", "million": "m", "millions": "m",
+          "bn": "bn", "billion": "bn", "billions": "bn", "千": "千", "万": "万", "亿": "亿"}
+
+
+def units(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict]:
+    """Figures written bare in prose that come from a column counted in a scale (371 from 骑行次数_万):
+    [{slide, path, figure, column, scale, write}]. A figure the other columns also give, a share or
+    ratio (%, 倍, x after it), a sentence that names the unit, and the brief's own numbers pass."""
+    amounts = scaled_amounts(sets) if name_scales(sets) else {}
+    if not amounts:
+        return []
+    free = free_numbers(brief)
+    plain_pool = ordered(pool_of(unscaled(sets)))
+    amount_list = ordered(set(amounts))
+    out = []
+    for i, s in enumerate(spec.get("slides") or []):
+        for path, num, text in _strings(s):
+            key = re.sub(r"\[\d+\]$", "", path.rsplit(".", 1)[-1])
+            if num is not None or key not in PROSE or UNIT_NAMED.search(plain(text)):
+                continue
+            for v, dec, after in _bare(text):
+                ax = abs(v)
+                if ax <= FREE_INT or 1900 <= ax <= 2100 or round(ax, 6) in free or UNIT_AFTER.match(after):
+                    continue
+                if matches(v, dec, 1.0, amount_list) and not matches(v, dec, 1.0, plain_pool):
+                    col = min(amounts.items(), key=lambda kv: abs(kv[0] - ax))[1]
+                    word = _scale_word(col)
+                    fig = _show(v, dec, 1.0)
+                    out.append({"slide": i, "path": path, "figure": fig, "column": col, "scale": word,
+                                "write": fig + SUFFIX.get(word.lower(), word)})
     return out
 
 

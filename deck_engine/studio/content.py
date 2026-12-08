@@ -69,6 +69,21 @@ def block_info(b: dict) -> tuple[int, int]:
         return (1 if FIG.search(s) else 0), (1 if _long(s) else 0)
     if t == "diagram":
         return 0, len(b.get("nodes") or b.get("items") or []) // 2
+    if t == "cards":   # the work-report card: figure, mini chart, body and sub-points, in items or in row bands
+        figs = facts = 0
+        cards = list(b.get("items") or []) + [c for r in b.get("rows") or [] if isinstance(r, dict) for c in r.get("items") or []]
+        for c in cards:
+            if not isinstance(c, dict):
+                continue
+            figs += 1 if FIG.search(str(c.get("value") or "")) else 0
+            ch = c.get("chart")
+            if isinstance(ch, dict):
+                figs += min(sum(1 for v in ch.get("values") or [] if isinstance(v, (int, float))), 6)
+            facts += 1 if _long(str(c.get("text") or "")) else 0
+            for pt in c.get("points") or []:
+                figs += 1 if FIG.search(_text(pt)) else 0
+                facts += 1 if _long(_text(pt)) else 0
+        return min(figs, 12), min(facts, 8)
     return 0, 0
 
 
@@ -81,7 +96,16 @@ def slide_info(sl: dict) -> tuple[int, int]:
         facts += 1 if _long(_text(it)) else 0
     if FIG.search(str(sl.get("message") or "")):
         figs += 1
+    big = sl.get("big")
+    if isinstance(big, dict) and FIG.search(str(big.get("value") or "")):   # a statement's big number
+        figs += 1
+        facts += 1 if _long(re.sub(r"==|\*\*", "", str(sl.get("title") or "")) + " " + str(big.get("label") or "")) else 0
+    for it in sl.get("facts") or []:   # a statement's side figures (value, label, text)
+        figs += 1 if isinstance(it, dict) and FIG.search(str(it.get("value") or "")) else 0
     return figs, facts
+
+
+INFO = 8   # pieces of information (figures and facts) that fill a content slide, unless the format says otherwise
 
 
 def _min_slides(fmt: str | None) -> int:
@@ -93,6 +117,9 @@ def check(bound: dict, opts: dict, sets: list[dict]) -> dict:
     """Findings on a bound spec: {slides: {i: [issue]}, deck: [issue], per: {i: {figures, facts}}, score}."""
     slides = bound.get("slides") or []
     fmt = opts.get("format")
+    spec_fmt = formats.FORMATS.get(fmt or "") or {}
+    target = spec_fmt.get("info") or INFO
+    also = set(spec_fmt.get("content_layouts") or [])
     labels = {str(ds.get("label") or "").strip().lower() for ds in sets} | {str(ds.get("file") or "").strip().lower() for ds in sets}
     labels.discard("")
     out: dict[int, list[dict]] = {}
@@ -107,20 +134,20 @@ def check(bound: dict, opts: dict, sets: list[dict]) -> dict:
         if title and (FILE_TITLE.search(title) or title.lower() in labels):
             issues.append({"rule": "content_title", "severity": "fail",
                            "msg": "the title is a file name; state what the slide shows"})
-        content = (sl.get("layout") or "auto") not in NONCONTENT
+        content = (sl.get("layout") or "auto") not in NONCONTENT or sl.get("layout") in also
         if content:
             n_content += 1
             info = figs + facts
             if info == 0:
                 issues.append({"rule": "information", "severity": "fail",
                                "msg": "says nothing: no figure, no table row, no full point"})
-            elif info < 3:
+            elif info < min(3, target):
                 issues.append({"rule": "information", "severity": "warn",
                                "msg": f"thin: {figs} figure(s), {facts} fact(s); add the rows or figures behind the claim"})
             if title and GENERIC.match(title):
                 issues.append({"rule": "content_title", "severity": "warn",
                                "msg": f"'{title}' is a topic label; say the finding (a claim with its number)"})
-            scores.append(min(100.0, info / 8 * 100))
+            scores.append(min(100.0, info / target * 100))
         if sl.get("layout") == "closing" and not (sl.get("items") or sl.get("blocks")):
             issues.append({"rule": "information", "severity": "warn", "msg": "the closing asks for nothing; name the decision or support wanted"})
         if issues:

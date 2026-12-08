@@ -196,7 +196,7 @@ def create_app() -> FastAPI:
         spec, data = _bind(_prep(req.spec, req.theme, req.seed), req.bind_data)
         r = _run(engine.render, spec, formats=("html",), base_dir=ASSETS, data=data)
         rep = r["report"]
-        rep["repair"] = skills.repair_notes(rep)
+        rep["repair"] = skills.repair_notes(rep, spec=spec)
         rep["skill_version"] = skills.pack(spec.get("kind", "deck"))["version"]
         return rep
 
@@ -205,7 +205,7 @@ def create_app() -> FastAPI:
         spec = _prep(req.spec, req.theme, req.seed)
         r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
         rep = r["report"]
-        rep["repair"] = skills.repair_notes(rep)
+        rep["repair"] = skills.repair_notes(rep, spec=spec)
         return {"report": rep, "width": r["width"],
                 "images": {str(i): "data:image/jpeg;base64," + base64.b64encode(b).decode() for i, b in r["images"].items()}}
 
