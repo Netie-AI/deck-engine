@@ -58,7 +58,7 @@ def hub():
 
 
 @pytest.fixture
-def client(hub, tmp_path, monkeypatch):
+def client(hub, tmp_path, monkeypatch, policy):   # policy: create_app locks image/data policy; restore it after
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     monkeypatch.setenv("DECK_STUDIO_KB_URL", hub)
