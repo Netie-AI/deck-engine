@@ -1,6 +1,7 @@
 """The history gate and the pre-push hook must fail on a private path, and pass otherwise.
 
-Each test builds a throwaway repository, so it needs git and nothing else.
+Each test builds a throwaway repository, so it needs git and nothing else. Nothing here
+skips: without git the gate cannot run, and git always brings the sh that runs its hooks.
 """
 import os
 import shutil
@@ -14,7 +15,18 @@ HERE = Path(__file__).resolve().parent
 GATE = HERE / "history_gate.py"
 HOOK = HERE / "pre-push"
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+
+def _sh():
+    """The sh git runs hooks with: on PATH, or Git for Windows' own (not on PATH in PowerShell)."""
+    found = shutil.which("sh")
+    if found:
+        return found
+    exec_path = subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip()
+    for up in Path(exec_path).parents:                     # .../Git/mingw64/libexec/git-core
+        for cand in (up / "bin" / "sh.exe", up / "usr" / "bin" / "sh.exe"):
+            if cand.exists():
+                return str(cand)
+    pytest.fail("no sh found to run the pre-push hook (git runs hooks with sh)")
 
 
 def _git(repo, *args):
@@ -51,7 +63,7 @@ def _gate(repo, *args):
 
 def _hook(repo, sha):
     line = "refs/heads/main %s refs/heads/main %s\n" % (sha, "0" * 40)
-    return subprocess.run(["sh", str(HOOK)], cwd=repo, input=line,
+    return subprocess.run([_sh(), str(HOOK)], cwd=repo, input=line,
                           capture_output=True, text=True)
 
 
@@ -96,7 +108,6 @@ def test_shallow_clone_fails_loud(tmp_path):
     assert r.returncode == 1 and "shallow" in r.stdout
 
 
-@pytest.mark.skipif(shutil.which("sh") is None, reason="no sh to run the hook")
 def test_pre_push_hook_refuses_old_history_and_allows_clean(tmp_path):
     repo = _repo(tmp_path)
     clean = _git(repo, "rev-parse", "HEAD")

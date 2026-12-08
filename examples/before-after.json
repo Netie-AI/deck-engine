@@ -13,7 +13,7 @@
                  "series": [{"name": "Q2 before", "values": [9.4, 8.1, 7.6, 8.8, 7.2, 8.3]},
                             {"name": "Q3 after", "values": [6.1, 6.9, 6.4, 7.0, 6.6, 7.1]}]}]},
     {"layout": "chart_drivers", "kicker": "02 First-contact resolution",
-     "title": "First-contact resolution rose at five sites and passed the 70% target at three",
+     "title": "First-contact resolution rose at four of five sites and passed the 70% target at three",
      "subtitle": "Claims closed on the first contact, % of claims, before and after",
      "source": "Harbour Claims case log, Q2 against Q3 2026. Example data, not real.",
      "blocks": [{"type": "chart", "chart": "dumbbell", "unit": "%", "decimals": 0,
