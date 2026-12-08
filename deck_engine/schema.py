@@ -103,6 +103,9 @@ def _chart(b, p):
         return [f"{p}.chart: '{k}' not in {charts.KINDS}"]
     if k in charts.POINT_KINDS:
         return _points(b, p, bubble=k == "bubble")
+    from . import charts_more
+    if k in charts_more.NEW_KINDS:
+        return charts_more.check(b, p)
     cats = b.get("categories", [])
     series = b.get("series") or ([{"values": b["values"]}] if "values" in b else [])
     if not series:

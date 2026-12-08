@@ -84,7 +84,13 @@ DECK_FIELDS = {
              "top-right, bottom-left, bottom-right]}; "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
-             "change false (no change labels); target {value, label}",
+             "change false (no change labels); target {value, label}; "
+             "radar: 3 to 10 categories (the axes), 1 to 3 series (now, target, peer), max (the outer ring); "
+             "gantt: categories (tasks, top to bottom), start [n], end [n] (same scale, e.g. weeks; end == start is a milestone diamond), "
+             "ticks [{at, label}], min, max, today (dashed line), highlight [task index]; "
+             "tornado: exactly 2 series [left, right] over the categories (a butterfly: left bars grow left, labels in the middle); "
+             "stacked100: 2+ series; each category becomes shares of its total (%, the engine derives them); "
+             "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n",
     "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
              "format pct takes the percent itself (36 shows 36.0%, not 0.36); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
@@ -96,11 +102,11 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
                "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
-               "layers layers [{label, items [...], icon}]; "
+               "layers layers [{label, items [...], icon}]; treemap items [{label, value, note}] + unit, highlight (index of the accent cell, default 0; up to 12 cells, area = share); "
                "arch (layered solution architecture, the densest page in real solution decks): bands [{label, style dashed|tint|plain, "
                "tone blue|green|teal|purple|orange|accent, groups [{title, chips [string | {text, n (numbered red marker), tone, soft}], "
                "tone, chip_tone, n, w (relative width), note}]}] top to bottom (channels, apps, platform, data, infrastructure), "

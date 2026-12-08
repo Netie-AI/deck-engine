@@ -577,6 +577,8 @@ def _chart(slide, it, st):
         ch.legend.include_in_layout = False
         _font(ch.legend.font, st, 16, st.c["ink"])
         return ch
+    if kind in ("radar", "gantt", "tornado"):
+        return _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt)
     for s_ in series:
         cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
     ctype = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
@@ -699,6 +701,83 @@ def _chart(slide, it, st):
         _make_combo(ch, series, st, spec)
     if kind == "dumbbell":
         _dumbbell(ch, spec, st, numfmt)
+    return ch
+
+
+def _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
+    """Native rebuilds of the charts_more kinds: radar (radar with markers), gantt (stacked bars whose
+    first series, the start, is unfilled), tornado (clustered bars, left series negative, minus signs
+    hidden by the number format)."""
+    cd = CategoryChartData()
+    cd.categories = cats
+    for s_ in series:
+        cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
+    ctype = {"radar": XL_CHART_TYPE.RADAR_MARKERS, "gantt": XL_CHART_TYPE.BAR_STACKED,
+             "tornado": XL_CHART_TYPE.BAR_CLUSTERED}[kind]
+    ch = slide.shapes.add_chart(ctype, x, y, w, h, cd).chart
+    ch.font.size = Pt(9)
+    ch.font.name = st.office_font()[0]
+    ch.has_title = False
+    plot = ch.plots[0]
+    if kind == "radar":
+        for i, (s_, sp) in enumerate(zip(plot.series, series)):
+            col = sp.get("color") or st.series(i)
+            s_.format.line.color.rgb = _rgb(col)
+            s_.format.line.width = Pt(2.25)
+            s_.marker.style = XL_MARKER_STYLE.CIRCLE
+            s_.marker.format.fill.solid(); s_.marker.format.fill.fore_color.rgb = _rgb(col)
+        if spec.get("max"):
+            ch.value_axis.maximum_scale = float(spec["max"])
+        ch.value_axis.minimum_scale = 0
+        ch.has_legend = len(series) > 1
+        if ch.has_legend:
+            ch.legend.position = XL_LEGEND_POSITION.TOP
+            ch.legend.include_in_layout = False
+        return ch
+    ca = ch.category_axis
+    ca.reverse_order = True
+    ca.format.line.fill.background()
+    _font(ca.tick_labels.font, st, 16, st.c["ink"])
+    va = ch.value_axis
+    va.has_major_gridlines = True
+    va.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
+    ch.has_legend = kind == "tornado"
+    if kind == "gantt":
+        plot.gap_width = 45
+        plot.overlap = 100
+        start, length = plot.series[0], plot.series[1]
+        start.format.fill.background()
+        start.format.line.fill.background()
+        hl = set(spec.get("highlight") or [])
+        length.format.fill.solid(); length.format.fill.fore_color.rgb = _rgb(spec.get("accent") or st.c["accent"])
+        if hl:
+            for j, pt in enumerate(length.points):
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _rgb((spec.get("accent") or st.c["accent"]) if j in hl else (spec.get("neutral") or st.c["neutral"]))
+        if spec.get("min") is not None:
+            va.minimum_scale = float(spec["min"])
+        if spec.get("max") is not None:
+            va.maximum_scale = float(spec["max"])
+        va.tick_label_position = XL_TICK_LABEL_POSITION.HIGH
+        return ch
+    # tornado
+    plot.gap_width = 40
+    plot.overlap = 100
+    for i, (s_, sp) in enumerate(zip(plot.series, series)):
+        s_.invert_if_negative = False
+        s_.format.fill.solid(); s_.format.fill.fore_color.rgb = _rgb(sp.get("color") or st.series(i))
+    base = numfmt.split('"')[0].split("\\")[0] or "#,##0"
+    va.tick_labels.number_format = f"{base};{base}"
+    va.tick_labels.number_format_is_linked = False
+    plot.has_data_labels = True
+    dl = plot.data_labels
+    dl.number_format = f"{base};{base}"
+    dl.number_format_is_linked = False
+    dl.position = XL_LABEL_POSITION.OUTSIDE_END
+    _font(dl.font, st, 14, st.c["ink"], bold=True)
+    ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+    ch.legend.position = XL_LEGEND_POSITION.TOP
+    ch.legend.include_in_layout = False
     return ch
 
 
