@@ -31,6 +31,8 @@ KINDS = {
     "qwen": {"label": "Qwen (Alibaba Model Studio)", "key": "DASHSCOPE_API_KEY", "note": "DashScope compatible mode, your own key."},
     "custom": {"label": "OpenAI-compatible", "key": "DECK_STUDIO_LLM_KEY", "note": "Any /v1/chat/completions endpoint: a gateway, vLLM, Ollama."},
 }
+# what a model is for. Only chat models write decks; the others are kept so the list matches the plaza.
+TYPES = ("chat", "image", "speech", "asr", "embedding")
 MODEL_ID = re.compile(r"^[A-Za-z0-9._:/@+\-]{1,120}$")
 URL = re.compile(r"^https?://[^\s'\"<>]{3,300}$")
 SET_BY_PAGE = ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS",
@@ -49,7 +51,7 @@ def preset(kind: str) -> dict:
     d = provider.DIRECT[kind]
     models = [m for m in [d["model"], *d["fallback"], d["vision"]] if m]
     return {"kind": kind, "base": d["base"], "proxy": bool(d["proxy"]),
-            "models": [{"id": m, "max_tokens": d["cap"]} for m in dict.fromkeys(models)],
+            "models": [{"id": m, "max_tokens": d["cap"], "type": "chat"} for m in dict.fromkeys(models)],
             "model": d["model"], "vision": d["vision"], "fallback": list(d["fallback"])}
 
 
@@ -84,14 +86,17 @@ def clean(p: dict) -> dict:
             raise ConfigError(f"{mid}: max output tokens must be a number") from None
         if not 256 <= mt <= 1_000_000:
             raise ConfigError(f"{mid}: max output tokens must be between 256 and 1000000")
+        typ = str((m or {}).get("type") or "chat")
+        if typ not in TYPES:
+            raise ConfigError(f"{mid}: type must be one of {', '.join(TYPES)}")
         if mid not in [x["id"] for x in models]:
-            models.append({"id": mid, "max_tokens": mt})
+            models.append({"id": mid, "max_tokens": mt, "type": typ})
     if len(models) > 40:
         raise ConfigError("at most 40 models per provider")
-    ids = [m["id"] for m in models]
+    ids = [m["id"] for m in models if m["type"] == "chat"]   # decks need a chat model
     model = str(p.get("model") or "").strip() or (ids[0] if ids else "")
-    if ids and model not in ids:
-        raise ConfigError(f"default model {model!r} is not in the model list")
+    if model and model not in ids:
+        raise ConfigError(f"default model {model!r} is not a chat model in the list")
     vision = str(p.get("vision") or "").strip()
     if vision and vision not in ids:
         raise ConfigError(f"picture model {vision!r} is not in the model list")
@@ -263,3 +268,85 @@ def public(store: Path) -> dict:
 def _env_file() -> Path:
     from . import model
     return model.ENV_FILE
+
+
+# ------------------------------------------------------------------ paste a curl
+_CURL_URL = re.compile(r"https?://[^\s'\"\\]+")
+_SUFFIX = re.compile(r"/(chat/completions|completions|images/generations|images/edits|audio/speech|audio/transcriptions|embeddings)/?$")
+_MODEL = re.compile(r"[\"']model[\"']\s*:\s*[\"']([^\"']+)[\"']")
+_BEARER = re.compile(r"Authorization:\s*Bearer\s+([^\s'\"\\]+)", re.I)
+
+
+def model_type(model: str, endpoint: str) -> str:
+    m = model.lower()
+    if "images" in endpoint or re.search(r"(^|[-_])(image|img|sd|flux|wanx)([-_.]|$)", m):
+        return "image"
+    if "audio/speech" in endpoint or "tts" in m:
+        return "speech"
+    if "transcriptions" in endpoint or "asr" in m or "whisper" in m:
+        return "asr"
+    if "embeddings" in endpoint or "embed" in m or "bge" in m:
+        return "embedding"
+    return "chat"
+
+
+def kind_for(base: str) -> str:
+    host = base.split("://", 1)[-1].split("/", 1)[0].lower()
+    for kind in ("ascend", "deepseek", "qwen"):
+        if host == provider.DIRECT[kind]["base"].split("://", 1)[-1].split("/", 1)[0]:
+            return kind
+    if "dashscope" in host:
+        return "qwen"
+    return "custom"
+
+
+def parse_curls(text: str) -> list[dict]:
+    """Every `curl ...` the model plaza (or any OpenAI-compatible site) shows: base URL, endpoint, model, type,
+    and whether a real key (not $NEW_API_KEY) is in it. The key itself is not returned."""
+    out = []
+    for chunk in re.split(r"(?=\bcurl\s)", text or ""):
+        url = _CURL_URL.search(chunk)
+        mdl = _MODEL.search(chunk)
+        if not url or not mdl or not chunk.lstrip().startswith("curl"):
+            continue
+        u = url.group(0).rstrip("/")
+        sfx = _SUFFIX.search(u)
+        base, endpoint = (u[:sfx.start()], sfx.group(1)) if sfx else (u, "")
+        bearer = _BEARER.search(chunk)
+        key = bearer.group(1) if bearer and not bearer.group(1).startswith("$") and "{" not in bearer.group(1) else ""
+        mid = mdl.group(1).strip()
+        if not MODEL_ID.match(mid) or not URL.match(base):
+            continue
+        out.append({"base": base, "endpoint": endpoint, "model": mid, "type": model_type(mid, endpoint),
+                    "kind": kind_for(base), "_key": key})
+    return out
+
+
+def add_from_curls(store: Path, env_file: Path, text: str, save_key: bool = True) -> dict:
+    """Add every model in the pasted curls to its provider (by host). A real key in the paste is saved the same
+    way as from the key box when save_key is on. Returns what was added; never the key."""
+    found = parse_curls(text)
+    if not found:
+        raise ConfigError("no curl with a URL and a \"model\" found in what you pasted")
+    cfg = load(store)
+    by_kind = {p["kind"]: p for p in cfg["providers"]}
+    added, existed, keys = [], [], set()
+    for f in found:
+        p = by_kind[f["kind"]]
+        if f["kind"] == "custom" or not p.get("base"):
+            p["base"] = f["base"]
+        elif p["base"].rstrip("/") != f["base"]:
+            p["base"] = f["base"]          # the paste is the newer truth for this provider's address
+        if f["model"] in [m["id"] for m in p["models"]]:
+            if f["model"] not in [a["model"] for a in added]:   # pasted twice in one go is not "already there"
+                existed.append(f["model"])
+        else:
+            p["models"].append({"id": f["model"], "max_tokens": 32768 if f["type"] == "chat" else 4096, "type": f["type"]})
+            added.append({"model": f["model"], "type": f["type"], "provider": KINDS[f["kind"]]["label"]})
+        if f["_key"] and save_key and f["kind"] not in keys:
+            set_key(env_file, f["kind"], f["_key"])
+            keys.add(f["kind"])
+    kinds = sorted({f["kind"] for f in found})
+    save(store, cfg["active"], [by_kind[k] for k in kinds])
+    return {"added": added, "already": sorted(set(existed)), "providers": [KINDS[k]["label"] for k in kinds],
+            "key_saved": bool(keys), "key_in_paste": any(f["_key"] for f in found)}

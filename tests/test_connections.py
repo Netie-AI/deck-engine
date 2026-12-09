@@ -125,7 +125,7 @@ def test_wrong_key_is_redacted(client, llm):
 
 @pytest.mark.parametrize("bad, words", [
     ({"base": "ftp://x"}, "base URL"),
-    ({"model": "not-listed"}, "not in the model list"),
+    ({"model": "not-listed"}, "not a chat model in the list"),
     ({"models": [{"id": "a b c", "max_tokens": 1000}]}, "characters"),
     ({"vision": "nope"}, "picture model"),
 ])
@@ -146,3 +146,44 @@ def test_no_file_leaves_environment_alone(client, monkeypatch):  # the client fi
     monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
     connections.apply(connections.load(__import__("pathlib").Path(os.environ["DECK_STUDIO_STORE"])))
     assert provider.which() == "deepseek"
+
+
+CURLS = """curl http://models.ascend.huawei.com/v1/chat/completions \\
+  -H "Authorization: Bearer $NEW_API_KEY" -H "Content-Type: application/json" \\
+  -d '{"model": "glm-5.3-flash", "messages": [{"role": "user", "content": "hi"}], "temperature": 0.7}'
+curl http://models.ascend.huawei.com/v1/chat/completions -H "Authorization: Bearer $NEW_API_KEY" \\
+  -d '{ "model": "qwen3-asr-1.7b", "messages": [] }'
+curl http://models.ascend.huawei.com/v1/images/generations -H "Authorization: Bearer $NEW_API_KEY" \\
+  -d '{"model": "qwen-image-2.1", "prompt": "koi", "size": "1024x1024", "n": 1}'
+curl http://models.ascend.huawei.com/v1/chat/completions -d '{"model": "platform-tts", "messages": []}'
+curl http://models.ascend.huawei.com/v1/chat/completions -d '{"model": "platform-tts", "messages": []}'
+"""
+
+
+def test_paste_curls_adds_models_with_types(client, tmp_path):
+    r = client.post("/api/providers/curl", json={"text": CURLS})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert {(a["model"], a["type"]) for a in got["added"]} == {
+        ("glm-5.3-flash", "chat"), ("qwen3-asr-1.7b", "asr"), ("qwen-image-2.1", "image"), ("platform-tts", "speech")}
+    assert got["providers"] == ["Ascend Model Plaza"] and not got["key_in_paste"] and not got["key_saved"]
+    asc = next(p for p in got["state"]["providers"] if p["kind"] == "ascend")
+    assert asc["base"] == "http://models.ascend.huawei.com/v1"
+    assert [m["id"] for m in asc["models"]].count("platform-tts") == 1          # pasted twice, kept once
+    again = client.post("/api/providers/curl", json={"text": CURLS}).json()
+    assert again["added"] == [] and "glm-5.3-flash" in again["already"]
+    # only chat models can be the default
+    bad = dict(asc, model="qwen-image-2.1")
+    r = client.put("/api/providers", json={"active": "ascend", "providers": [{k: bad[k] for k in ("kind", "base", "proxy", "models", "model", "vision", "fallback")}]})
+    assert r.status_code == 422 and "chat model" in r.json()["error"]
+
+
+def test_paste_curl_with_a_real_key_saves_it_never_returns_it(client, llm, tmp_path):
+    text = f'curl {llm}/chat/completions -H "Authorization: Bearer {KEY}" -d \'{{"model": "my-model"}}\''
+    r = client.post("/api/providers/curl", json={"text": text})
+    assert r.status_code == 200 and KEY not in r.text
+    got = r.json()
+    assert got["key_saved"] and got["providers"] == ["OpenAI-compatible"]
+    assert f"DECK_STUDIO_LLM_KEY={KEY}" in (tmp_path / ".env").read_text()
+    assert KEY not in (tmp_path / "providers.json").read_text()
+    assert client.post("/api/providers/curl", json={"text": "hello"}).status_code == 422

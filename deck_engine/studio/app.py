@@ -784,6 +784,12 @@ class Settings(BaseModel):
 class ProviderModel(BaseModel):
     id: str = Field(..., max_length=120)
     max_tokens: int = Field(32768, ge=256, le=1_000_000)
+    type: str = Field("chat", max_length=20)
+
+
+class CurlIn(BaseModel):
+    text: str = Field(..., max_length=60_000)
+    save_key: bool = True
 
 
 class ProviderIn(BaseModel):
@@ -925,6 +931,11 @@ def create_app() -> FastAPI:
     @app.post("/api/providers/test")
     def test_provider(x: TestIn):
         return _conn(lambda: connections.test(x.provider.model_dump(), x.model))
+
+    @app.post("/api/providers/curl")
+    def provider_curl(x: CurlIn):
+        res = _conn(lambda: connections.add_from_curls(STORE, model.ENV_FILE, x.text, x.save_key))
+        return {**res, "state": connections.public(STORE)}
 
     @app.post("/api/providers/models")
     def provider_models(x: ProviderIn):

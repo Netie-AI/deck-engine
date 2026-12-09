@@ -1185,7 +1185,20 @@ function openSettings() {
       " (or save it as a Windows user environment variable), then restart the studio. Never paste the key into a chat.");
   };
   // providers and models (connections.py): like GDE Claw's provider screen, no env file to edit
-  let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false;
+  let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false, curlTxt = "", curlRes = null;
+  const TYPES = { chat: "Chat", image: "Image", speech: "TTS", asr: "ASR", embedding: "Embed" };
+  const addCurl = async () => {
+    try {
+      const r = await api("/api/providers/curl", { body: { text: curlTxt, save_key: true } });
+      prov = r.state; curlTxt = ""; curlRes = r;
+      const hit = prov.providers.find((p) => p.label === r.providers[0]);
+      if (hit) pk = hit.kind;
+      draft = structuredClone(prov.providers.find((p) => p.kind === pk)); testRes = null;
+      toast(r.added.length ? `Added ${r.added.length} model(s) to ${r.providers.join(", ")}.` : "Those models were already in the list.");
+      await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    paint();
+  };
   const loadProv = () => api("/api/providers").then((r) => { prov = r; pk = pk || r.active || r.using in Object.fromEntries(r.providers.map((p) => [p.kind, 1])) && r.using || "ascend"; draft = structuredClone(r.providers.find((p) => p.kind === pk)); paint(); }).catch((e) => toast(e.message, true));
   const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; paint(); };
   const refreshInfo = async () => { try { S.info = await api("/api/info"); paintModel(); } catch (e) {} };
@@ -1223,7 +1236,7 @@ function openSettings() {
   const provBox = () => {
     if (!prov || !draft) return h("div", { class: "small muted" }, "Loading providers");
     const cur = prov.providers.find((p) => p.kind === pk);
-    const ids = draft.models.map((m) => m.id).filter(Boolean);
+    const ids = draft.models.filter((m) => (m.type || "chat") === "chat").map((m) => m.id).filter(Boolean);
     const sel = (v, on, opts, blank) => { const x = h("select", { class: "field", onchange: (e) => on(e.target.value) }, blank ? h("option", { value: "" }, blank) : null, opts.map((o) => h("option", { value: o }, o))); x.value = v || ""; return x; };
     return h("div", { class: "role llmp" },
       h("label", { class: "lab" }, "Model provider", h("span", {}, prov.available ? `in use: ${S.info.model.provider_label}${S.info.model.llm_model ? " · " + S.info.model.llm_model : ""}` : "none in use yet: the studio lays out with rules only")),
@@ -1231,6 +1244,11 @@ function openSettings() {
         h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
       h("div", { class: "small muted" }, cur.note),
       h("div", { class: "pgrid" },
+        h("label", {}, "Paste a curl"), h("div", {},
+          h("textarea", { class: "field", rows: 4, spellcheck: false, placeholder: "Paste one or more curl examples from the model plaza (curl http://.../v1/chat/completions ... \"model\": \"glm-5.3-flash\" ...). Each model is added to the right provider with its type. A real key in the curl is saved too; $NEW_API_KEY is ignored.", value: curlTxt, oninput: (e) => { curlTxt = e.target.value; }, style: "font-family:var(--mono);font-size:12px;min-height:84px" }),
+          h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", onclick: addCurl }, "Add the models in it"),
+            curlRes ? h("span", { class: "small muted" }, [curlRes.added.map((a) => `${a.model} (${TYPES[a.type]})`).join(", ") || "nothing new",
+              curlRes.already.length ? ` · already had ${curlRes.already.join(", ")}` : "", curlRes.key_saved ? " · key saved" : ""].join("")) : null)),
         h("label", {}, "Base URL"), h("div", { class: "row" }, inp(draft.base, (v) => { draft.base = v.trim(); }, { placeholder: "https://host/v1", spellcheck: false }),
           draft.base !== cur.default_base && cur.default_base ? h("button", { class: "btn ghost sm", onclick: () => { draft.base = cur.default_base; paint(); } }, "Default") : null),
         h("label", {}, "Protocol"), h("div", { class: "small" }, "OpenAI-compatible (Chat Completions)"),
@@ -1241,15 +1259,16 @@ function openSettings() {
         h("label", {}, ""), h("div", { class: "small muted" }, cur.key_set ? ["Key saved in ", h("code", {}, prov.env_file), ". Never shown again or sent anywhere but this provider."] : "Kept only on this computer, in your own settings file."),
         h("label", {}, "Network"), h("div", { class: "seg" }, [[false, "Direct"], [true, "System proxy"]].map(([v, t]) => h("button", { class: !!draft.proxy === v ? "on" : "", onclick: () => { draft.proxy = v; paint(); } }, t))),
         h("label", {}, "Models"), h("div", {},
-          h("table", { class: "grid models" }, h("tr", {}, h("th", {}, "Model ID (exactly as the provider lists it)"), h("th", {}, "Max output"), h("th", {}, "")),
+          h("table", { class: "grid models" }, h("tr", {}, h("th", {}, "Model ID (exactly as the provider lists it)"), h("th", {}, "Type"), h("th", {}, "Max output"), h("th", {}, "")),
             draft.models.map((m, i) => h("tr", {},
               h("td", {}, inp(m.id, (v) => { m.id = v.trim(); }, { spellcheck: false, onchange: paint })),
+              h("td", { style: "width:130px" }, (() => { const x = h("select", { class: "field", onchange: (e) => { m.type = e.target.value; paint(); } }, Object.entries(TYPES).map(([k, t]) => h("option", { value: k }, t))); x.value = m.type || "chat"; return x; })()),
               h("td", { style: "width:110px" }, inp(m.max_tokens, (v) => { m.max_tokens = parseInt(v, 10) || 0; }, { type: "number", min: 256, step: 1024 })),
               h("td", { style: "width:34px" }, h("button", { class: "btn ghost sm icon", html: ICON.x, title: "Remove", onclick: () => { draft.models.splice(i, 1); if (draft.model === m.id) draft.model = ""; paint(); } }))))),
           h("div", { class: "row", style: "margin-top:6px" },
-            h("button", { class: "btn ghost sm", onclick: () => { draft.models.push({ id: "", max_tokens: 32768 }); paint(); } }, "+ Add model"),
+            h("button", { class: "btn ghost sm", onclick: () => { draft.models.push({ id: "", max_tokens: 32768, type: "chat" }); paint(); } }, "+ Add model"),
             h("button", { class: "btn ghost sm", onclick: fetchList }, found && found.wait ? "Asking the provider..." : "Get the list from the provider")),
-          Array.isArray(found) ? (found.length ? h("div", { class: "chips" }, found.filter((x) => !ids.includes(x)).slice(0, 60).map((x) => h("button", { class: "chip", onclick: () => { draft.models.push({ id: x, max_tokens: 32768 }); paint(); } }, "+ " + x)))
+          Array.isArray(found) ? (found.length ? h("div", { class: "chips" }, found.filter((x) => !ids.includes(x)).slice(0, 60).map((x) => h("button", { class: "chip", onclick: () => { draft.models.push({ id: x, max_tokens: 32768, type: "chat" }); paint(); } }, "+ " + x)))
             : h("div", { class: "small muted" }, "The provider gave no list. Type the model IDs it shows on its own site.")) : null),
         h("label", {}, "Default model"), sel(draft.model, (v) => { draft.model = v; paint(); }, ids, "choose"),
         h("label", {}, "Picture model"), sel(draft.vision, (v) => { draft.vision = v; }, ids, "none (OCR only)"),
@@ -1337,7 +1356,8 @@ function openSettings() {
   const paint = () => fill(pop,
     h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Settings · models and providers"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
     provBox(),
-    S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? keyBox() : null,
+    // the old key note only when OpenVault or Cursor is really what runs; the page above covers everything else
+    (S.info.model.provider === "openvault" && S.info.model.available) || S.info.model.provider === "cursor" ? keyBox() : null,
     // OpenVault roles only mean something with OpenVault or Cursor; a direct provider uses its one model for every job
     ...(S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? [
       roleBox("understand", "Understand", "reads your files once and asks the questions"),
