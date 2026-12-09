@@ -728,6 +728,14 @@ class Paste(BaseModel):
     name: str = Field("", max_length=80)
 
 
+class ClawAsk(BaseModel):
+    text: str = Field("", max_length=2000)
+
+
+class ClawNote(BaseModel):
+    note: str = Field("", max_length=2000)
+
+
 class Outline(BaseModel):
     title: str = ""
     answer: str = ""
@@ -844,6 +852,39 @@ def create_app() -> FastAPI:
     # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
     from intake.router import router as intake_router
     app.include_router(intake_router)
+
+    from . import claw
+
+    @app.get("/claw")
+    @app.get("/claw/")
+    def claw_page():
+        html = (STATIC / "claw.html").read_text(encoding="utf-8")
+        return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/claw")
+    def claw_status():
+        return claw.snapshot()
+
+    @app.post("/api/claw/ask")
+    def claw_ask(ask: ClawAsk):
+        try:
+            return claw.ask(ask.text)
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    @app.post("/api/claw/start")
+    def claw_start():
+        try:
+            return claw.start()
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    @app.put("/api/claw/keep")
+    def claw_keep(note: ClawNote):
+        try:
+            return claw.save_note(note.note)
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
 
     @app.get("/api/info")
     def info():

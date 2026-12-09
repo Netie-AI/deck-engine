@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
+
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
