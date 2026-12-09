@@ -18,7 +18,8 @@ import re
 
 from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
-KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell")
+KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell",
+         "radar", "gantt", "tornado", "stacked100", "pareto")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      # 2026-06, 2026/6, 2026年6月
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
@@ -126,6 +127,20 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
     spec.setdefault("series", [])
     if "values" in spec and not spec["series"]:
         spec["series"] = [{"name": spec.get("name", ""), "values": spec["values"]}]
+    from . import charts_more
+    if kind == "stacked100":
+        spec = charts_more.stacked100(spec)
+        kind = "stacked"
+    elif kind == "pareto":
+        spec = charts_more.pareto(spec)
+        kind = "combo"
+    if kind in charts_more.DRAW:
+        svg, native = charts_more.DRAW[kind](spec, w, h, st)
+        native.update({"chart": kind, "unit": spec.get("unit", ""), "decimals": spec.get("decimals"),
+                       "labels": spec.get("labels", True), "categories": _labels(spec)})
+        return (f'<div class="chart" data-x="chart" data-id="{esc(chart_id)}" data-chart="{attr_json(native)}" '
+                f'style="width:{w:.0f}px;height:{h:.0f}px">'
+                f'<svg width="{w:.0f}" height="{h:.0f}" viewBox="0 0 {w:.0f} {h:.0f}">{svg}</svg></div>')
     fn = {"column": _bars, "stacked": _bars, "hbar": _hbar, "line": _line, "area": _line,
           "combo": _bars, "waterfall": _waterfall, "donut": _donut, "scatter": _points, "bubble": _points,
           "dumbbell": _dumbbell}[kind]
@@ -141,7 +156,7 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
 
 def _polish(st) -> bool:
     """The work-report look (thin axis, mono figures, rounded bar tops, square keys) is hw-report's own."""
-    return st.pack.get("name") == "hw-report"
+    return "hw-report" in (st.pack.get("name"), st.pack.get("look"))
 
 
 def _grey(st) -> str:

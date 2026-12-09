@@ -1,6 +1,6 @@
 /* App Studio front end. No framework, the same shape as Deck Studio's studio.js and Doc Studio's doc.js: an
    element helper, one state object, hash routes. Flow: composer (words, every file, kind, language) -> a
-   Cursor agent reads it once and asks a few questions (rules without a key) -> answers -> the app is built,
+   Cursor agent or the studio model (any key) reads it once and asks a few questions (rules without a key) -> answers -> the app is built,
    checked and run -> live preview in a sandboxed frame, zip download; changes in words; a review panel. */
 "use strict";
 
@@ -72,7 +72,15 @@ const ago = (t) => {
 const OLD_KIND = { dashboard: "insights", knowledge: "handbook" };
 const kindOf = (k) => (S.info.kinds || []).find((f) => f.key === (OLD_KIND[k] || k));
 const kindLabel = (k, lang) => { const f = kindOf(k); return f ? f.label[lang === "zh" ? "zh" : "en"] : k || ""; };
-const keyOn = () => !!(S.info.cursor && S.info.cursor.found);
+/* Who writes the app: "cursor" (CURSOR_API_KEY), "model" (any studio model key; colleagues use ASCEND_API_KEY) or "rules". */
+const writer = () => S.info.writer || { by: S.info.cursor && S.info.cursor.found ? "cursor" : "rules", label: "Cursor agent" };
+const keyOn = () => writer().by !== "rules";
+const isCursor = () => writer().by === "cursor";
+const writerName = () => (isCursor() ? "Cursor" : `the ${writer().label}`);
+const byName = (by, w) => (by === "cursor" ? "by Cursor" : by === "model" ? `by ${w || "the model"}` : by === "rules" ? "by rules" : "template");
+const KEY_HELP = () => [h("code", {}, "ASCEND_API_KEY=your-key"), " (colleagues: the Ascend Model Plaza, models.ascend.huawei.com) or any other model key (",
+  h("code", {}, "CURSOR_API_KEY"), ", ", h("code", {}, "DEEPSEEK_API_KEY"), ", ", h("code", {}, "DASHSCOPE_API_KEY"), ", ", h("code", {}, "OPENVAULT_KEY"), ") in ",
+  h("code", {}, ((S.info.model || {}).credential || {}).file || (S.info.cursor || {}).file || "~/.deck-studio/.env")];
 const ART = {
   dashboard: () => [h("div", { class: "row" }, h("i"), h("i"), h("i")), h("i", { class: "acc", style: "width:80%" }), h("i", { class: "acc", style: "width:55%" }), h("i", { class: "acc", style: "width:35%" })],
   tracker: () => [h("div", { class: "row" }, h("i", { style: "flex:.35;height:18px" }), h("i", { style: "flex:.35;height:18px" })), h("i"), h("i", { style: "width:90%" }), h("i", { style: "width:70%" }), h("i", { style: "width:85%" })],
@@ -96,7 +104,8 @@ async function boot() {
 
 function paintModel() {
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (keyOn() ? "ok" : "off") }),
-    h("span", { class: "lbl" }, keyOn() ? `Cursor builds${S.info.cursor.model ? ` (${S.info.cursor.model})` : ""}` : "No Cursor key · template app"));
+    h("span", { class: "lbl" }, isCursor() ? `Cursor builds${S.info.cursor.model ? ` (${S.info.cursor.model})` : ""}`
+      : keyOn() ? `${writer().label} builds` : "No model key · rules floor"));
 }
 
 function modelInfo() {
@@ -104,13 +113,16 @@ function modelInfo() {
   const close = () => { scrim.remove(); pop.remove(); };
   const scrim = h("div", { class: "scrim", onclick: close });
   const pop = h("div", { class: "pop", role: "dialog" },
-    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Cursor"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
-    keyOn() ? h("div", { class: "note", style: "display:block" }, h("b", {}, "Cursor key found. "),
+    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Who writes the app"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
+    isCursor() ? h("div", { class: "note", style: "display:block" }, h("b", {}, "Cursor key found. "),
       "Each app is built by a Cursor cloud agent through the Cloud Agents API (", h("code", {}, c.base || "https://api.cursor.com/v1"), "). ",
       "The model is ", h("b", {}, c.model || "your Cursor default"), "; set ", h("code", {}, "APP_STUDIO_CURSOR_MODEL"), " to pick another. ",
       "Your key must be allowed to start an agent without a repository. A build takes a few minutes.")
-      : h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No Cursor key. "), "Apps use the built-in template, filled from your files: tables, sections and flashcards. For an app written by Cursor put ",
-        h("code", {}, "CURSOR_API_KEY=your-key"), " in ", h("code", {}, c.file || "~/.deck-studio/.env"), " and restart the studio. Never paste a key into a chat."));
+      : keyOn() ? h("div", { class: "note", style: "display:block" }, h("b", {}, `${writer().label} writes each app. `),
+        "No Cursor key, so the studio's model writes app.json from the same prompt pack; the studio checks it on your data, runs it in a locked browser and sends problems back for repair rounds. ",
+        "A Cursor key (", h("code", {}, "CURSOR_API_KEY"), ") would use a Cursor cloud agent instead.")
+      : h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No model key. "), "Apps are written by rules from your files (the rules floor). Any model key gives an app designed by a model: put ",
+        ...KEY_HELP(), " and restart the studio. Never paste a key into a chat."));
   document.body.append(scrim, pop);
 }
 
@@ -217,11 +229,11 @@ function home() {
   fill(v, h("div", { class: "hero" },
     h("h1", {}, "What should the app ", h("em", {}, "do"), "?"),
     h("p", { class: "lead" }, "Say it in your own words and drop in every file you have: tables, notes, Word, PDF, screenshots. ",
-      keyOn() ? "A Cursor agent reads them once, asks a few questions, then writes the app. " : "",
+      isCursor() ? "A Cursor agent reads them once, asks a few questions, then writes the app. " : keyOn() ? `${writer().label} reads them, asks a few questions, then writes the app. ` : "",
       "The studio writes the app's data from your files, checks it, runs it, and hands you a zip that works offline."),
     comp,
-    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No Cursor key found, so apps use the built-in template filled from your files. For an app written by Cursor put ",
-      h("code", {}, "CURSOR_API_KEY=..."), " in ", h("code", {}, (S.info.cursor || {}).file || "~/.deck-studio/.env"), " and restart the studio.") : null,
+    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so apps are written by rules from your files. Any model key works for an app designed by a model: put ",
+      ...KEY_HELP(), " and restart the studio.") : null,
     h("div", { class: "sect" }, h("h2", {}, "Kind"), h("span", { class: "muted" }, "What the app is for. Optional; it is guessed from your words and files.")),
     grid,
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),
@@ -277,7 +289,7 @@ function vChat() {
       req.kind ? h("span", { class: "chip" }, h("span", {}, kindLabel(req.kind, req.lang))) : null,
       req.lang ? h("span", { class: "chip" }, h("span", {}, req.lang === "zh" ? "中文" : "English")) : null)));
   const j = S.job && S.job.project === S.pid ? S.job : null;
-  if (j && j.kind === "understand" && j.status !== "done") c.append(h("div", { class: "msg" }, who(keyOn() ? "Cursor" : "App Studio"), progress()));
+  if (j && j.kind === "understand" && j.status !== "done") c.append(h("div", { class: "msg" }, who(isCursor() ? "Cursor" : keyOn() ? writer().label : "App Studio"), progress()));
   if (p.understanding) c.append(understanding(p.understanding));
   if (j && j.kind === "build" && j.status !== "done") c.append(h("div", { class: "msg" }, who("Building"), progress()));
   if (p.current) {
@@ -291,13 +303,14 @@ function vChat() {
 
 function understanding(u) {
   const p = S.p;
-  const m = h("div", { class: "msg" }, who(u.by === "cursor" ? "Cursor" : "App Studio"));
+  const m = h("div", { class: "msg" }, who(u.by === "cursor" ? "Cursor" : u.by === "model" ? (u.writer || "Model") : "App Studio"));
   m.append(h("div", { class: "say" }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const a = u.app || {};
   facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.app }),
     h("div", {}, h("b", {}, kindLabel(a.kind, a.lang)), ` in ${a.lang === "zh" ? "Chinese" : "English"}`, a.title ? `: ${a.title}` : "", a.purpose ? `. ${a.purpose}` : "", ".")));
   if (u.cursor_error) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Cursor did not answer: "), u.cursor_error, ". The template app is used.")));
+  if (u.model_error) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "The model did not answer while reading: "), u.model_error, ". The questions come from rules; the build still asks the model.")));
   const byId = Object.fromEntries((p.files || []).map((n) => [n.id, n]));
   for (const f of u.files || []) {
     const n = byId[f.file];
@@ -307,7 +320,7 @@ function understanding(u) {
   }
   for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", {}, t.label), t.untidy ? ": a form-like sheet, read as text." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
   const priv = [...new Set([...(p.tables || []).flatMap((t) => (t.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
-  if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the app: "), priv.join(", "), keyOn() ? ". Cursor only sees it masked." : ".")));
+  if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the app: "), priv.join(", "), keyOn() ? `. ${isCursor() ? "Cursor" : "The model"} only sees it masked.` : ".")));
   for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
   m.append(facts);
   if (p.current && !S.editing) {
@@ -389,7 +402,7 @@ function resultCard() {
     h("div", { class: "strip app", onclick: () => go("app") }, h("img", { src: `/api/app/versions/${vid}/shot.png`, loading: "lazy", alt: "The app's first screen" })),
     h("div", { class: "rb" }, h("b", {}, S.p.title || "Your app"),
       cur.score !== undefined ? h("span", { class: "badge " + (cur.fails ? "bad" : "good") }, cur.fails ? `${cur.fails} to fix` : `score ${cur.score}`) : null,
-      cur.by ? h("span", { class: "small muted" }, cur.by === "cursor" ? "by Cursor" : "template") : null,
+      cur.by ? h("span", { class: "small muted" }, byName(cur.by)) : null,
       h("span", { style: "flex:1" }),
       h("a", { class: "btn sm", href: `/api/app/versions/${vid}/app.zip`, download: "" }, ic("file"), "Zip"),
       h("button", { class: "btn primary sm", onclick: () => go("app") }, "Open the app", ic("right"))));
@@ -405,7 +418,8 @@ function changeBox() {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; });
   return h("div", { class: "composer" }, ta, h("div", { class: "bar" },
-    h("span", { class: "small muted" }, keyOn() ? "Enter to send. Cursor changes the app, the studio checks and runs it again." : "Changes in words need a Cursor key (CURSOR_API_KEY). Changing the kind works without one."),
+    h("span", { class: "small muted" }, keyOn() ? `Enter to send. ${isCursor() ? "Cursor" : writer().label} changes the app, the studio checks and runs it again.`
+      : "Changes in words need a model key: any works (colleagues use ASCEND_API_KEY, the Ascend Model Plaza). Changing the kind works without one."),
     h("span", { class: "sp" }), h("button", { class: "btn accent sm icon", title: "Send", disabled: !keyOn(), onclick: send, html: ICON.send })));
 }
 
@@ -447,10 +461,13 @@ function progress() {
   const j = S.job || { stages: [] };
   const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const titles = { understand: "Reading your request and files", build: "Building your app", revise: "Making the change", kind: "Changing the kind", panel: "The panel is reviewing" };
-  const subs = { understand: keyOn() ? "A Cursor cloud agent looks at everything once, then asks only what changes the app. Agents take a minute or two to start." : "Reading the files with rules.",
-                 build: keyOn() ? "Cursor writes the app; the studio writes its data from your files, checks it, runs it in a locked browser and repairs it." : "Filling the template from your files, then checking and running it.",
-                 revise: "Cursor changes the app; it is checked and run again.", kind: "Same data, another first screen.",
-                 panel: keyOn() ? "A fresh Cursor agent reads it as its users would: a score, their questions, the fixes." : "Scoring with rules." };
+  const W = isCursor() ? "Cursor" : writer().label;
+  const subs = { understand: isCursor() ? "A Cursor cloud agent looks at everything once, then asks only what changes the app. Agents take a minute or two to start."
+                   : keyOn() ? `${W} reads everything once, then asks only what changes the app.` : "Reading the files with rules.",
+                 build: keyOn() ? `${W} writes the app; the studio writes its data from your files, checks it, runs it in a locked browser and repairs it.` : "No model key: the rules floor writes the app from your files, then it is checked and run.",
+                 revise: `${W} changes the app; it is checked and run again.`, kind: "Same data, another first screen.",
+                 panel: isCursor() ? "A fresh Cursor agent reads it as its users would: a score, their questions, the fixes."
+                   : keyOn() ? `${W} reads it as its users would: a score, their questions, the fixes.` : "Scoring with rules." };
   return h("div", { class: "prog", id: "prog" },
     h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
       j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
@@ -499,7 +516,7 @@ function paintApp(host) {
   fill(host, stage, h("aside", { class: "insp" },
     h("div", { class: "sec" }, h("div", { class: "score" }, h("b", {}, String(d.score ?? "-")), h("span", { class: "muted small" }, "/ 100 governance"),
       h("span", { style: "margin-left:auto", class: "badge " + (d.fails ? "bad" : "good") }, d.fails ? `${d.fails} fail(s): draft` : "ready")),
-      h("div", { class: "small muted" }, `${kindLabel(d.app_kind, d.lang)} · ${d.lang === "zh" ? "中文" : "English"} · ${d.by === "cursor" ? "by Cursor" : d.by === "rules" ? "by rules" : "template"} · ${kb(d.bytes || 0)}`)),
+      h("div", { class: "small muted" }, `${kindLabel(d.app_kind, d.lang)} · ${d.lang === "zh" ? "中文" : "English"} · ${byName(d.by, d.writer)} · ${kb(d.bytes || 0)}`)),
     h("div", { class: "sec" }, h("h3", {}, "Download"), h("div", { class: "dls" },
       h("a", { class: "btn sm", href: `/api/app/versions/${d.id}/app.zip`, download: "" }, ic("file"), stack ? "Zip (run.cmd, or ./run.sh)" : "Zip (open index.html)")),
       stack ? h("div", { class: "small muted", style: "margin-top:6px" }, "A full app: database, server and screens. Needs Python 3.10+, nothing else. Edits made in the preview are in the zip.") : null),
@@ -536,7 +553,7 @@ function panelSec(d) {
     h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why }, h("span", {}, c.name),
       h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
-    h("div", { class: "hint" }, r.by === "cursor" ? "By a Cursor agent." : "By rules (no Cursor key): a rough read."));
+    h("div", { class: "hint" }, r.by === "cursor" ? "By a Cursor agent." : r.by === "model" ? `By the ${r.model || "model"}.` : "By rules (no model key): a rough read."));
 }
 
 function openReview() {
@@ -550,7 +567,7 @@ function openReview() {
   const picks = new Set((r.fixes || []).map((_, i) => i));
   const [cls, label] = VERDICT[r.verdict] || VERDICT["not yet"];
   const files = d.panel_files || [];
-  const apply = h("button", { class: "btn accent", disabled: !keyOn(), title: keyOn() ? "" : "Needs a Cursor key", onclick: async () => {
+  const apply = h("button", { class: "btn accent", disabled: !keyOn(), title: keyOn() ? "" : "Needs a model key (any; colleagues use ASCEND_API_KEY)", onclick: async () => {
     try { const x = await api(`/api/app/versions/${d.id}/panel/fix`, { body: { picks: [...picks] } }); close(); watch(x.job, "revise"); }
     catch (e) { toast(e.message, true); }
   } }, ic("wand"), "Apply the picked fixes");
@@ -568,7 +585,7 @@ function openReview() {
       (r.fixes || []).length ? [h("h3", {}, "Fixes"), h("div", { class: "fixes" }, r.fixes.map((f, i) => {
         const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !keyOn() || !picks.size; } });
         return h("label", {}, cb, h("div", {}, h("b", {}, f.slide && files[f.slide - 1] ? files[f.slide - 1] : "Whole app"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
-      })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? "Cursor changes the app with these fixes; it is checked and run again." : "Applying fixes needs a Cursor key."), apply)] : null));
+      })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? `${isCursor() ? "Cursor" : writer().label} changes the app with these fixes; it is checked and run again.` : "Applying fixes needs a model key: any works (colleagues use ASCEND_API_KEY)."), apply)] : null));
   document.body.append(scrim, dr);
 }
 

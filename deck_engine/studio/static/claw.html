@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claw</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F1C18'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23C15F3C'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/static/studio.css">
+<style>
+.engines{display:flex;gap:2px;padding:2px;margin:2px 0 10px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}
+.engines a{flex:1;text-align:center;height:28px;line-height:28px;border-radius:6px;color:var(--ink-2);font-weight:500;font-size:13px;text-decoration:none}
+.engines a.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.work{display:grid;grid-template-columns:280px 1fr;gap:16px;padding:22px;max-width:1100px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.card h2{margin:0 0 8px;font-size:15px}
+.card ul{margin:0;padding-left:18px;max-height:220px;overflow:auto}
+.card li{margin:4px 0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.chat{display:flex;flex-direction:column;min-height:520px}
+.thread{flex:1;white-space:pre-wrap;margin:8px 0}
+.ask{display:flex;gap:8px}
+.ask textarea,.note{flex:1;min-height:72px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel);color:var(--ink);font:inherit}
+.note{display:block;width:100%;margin-top:8px;box-sizing:border-box}
+.steps{margin:8px 0 0;padding-left:18px}
+@media (max-width:800px){.work{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="/claw/"><span class="brand-mark"></span><b>Claw</b></a>
+    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/claw/" class="on" aria-current="page">Claw</a></nav>
+    <div class="side-foot">
+      <div class="seg" id="theme" title="Theme"><button data-v="light">Light</button><button data-v="auto">System</button><button data-v="dark">Dark</button></div>
+    </div>
+  </aside>
+  <main class="main">
+    <section class="work" id="page">Loading</section>
+  </main>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "onclick") n.onclick = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+}
+function list(rows, empty) {
+  if (!rows || !rows.length) return empty ? h("p", { class: "muted" }, empty) : null;
+  return h("ul", {}, rows.slice(0, 24).map((r) => h("li", {}, r.name, r.about ? " - " + r.about : "", r.enabled === false ? " (off)" : "", r.kept ? " (kept)" : "")));
+}
+function keptCard(s) {
+  const p = s.profile || {};
+  const from = p.from_keep || [];
+  const flag = (k) => from.indexOf(k) >= 0 ? " (kept)" : "";
+  const rows = [];
+  if (p.language) rows.push(["Language", p.language + flag("language")]);
+  if (p.thinking) rows.push(["Thinking", p.thinking + flag("thinking")]);
+  if (p.approval) rows.push(["Approval", p.approval + flag("approval")]);
+  if (p.model) rows.push(["Model", p.model + flag("model")]);
+  if ((p.prompts || []).length) rows.push(["Prompt files", p.prompts.join(", ") + flag("prompts")]);
+  for (const e of (p.extras || []).slice(0, 12)) rows.push([e.name, (e.value || "") + (e.kept ? " (kept)" : "")]);
+  return h("div", { class: "card", style: "margin-top:12px" },
+    h("h2", {}, "Kept here"),
+    h("p", { class: "muted" }, "These lines stay in the studio. A Claw update does not remove them."),
+    rows.map((pair) => h("div", { class: "row" }, h("span", {}, pair[0]), h("b", {}, pair[1]))),
+    (s.agents || []).length ? h("h2", { style: "margin-top:10px" }, "Agents") : null,
+    list(s.agents, ""),
+    (s.mcp || []).length ? h("h2", { style: "margin-top:10px" }, "Tools") : null,
+    list(s.mcp, ""),
+    h("textarea", { id: "note", class: "note", placeholder: "A line you want this page to keep" }, s.note || ""),
+    h("button", { class: "btn", id: "keep", style: "margin-top:8px", onclick: saveNote }, "Save note"));
+}
+function paint(s) {
+  const mem = s.memory || {};
+  const welink = (s.channels || []).find((c) => c.name === "welink");
+  $("#page").replaceChildren(
+    h("div", {},
+      h("div", { class: "card" },
+        h("h2", {}, "Start here"),
+        h("ol", { class: "steps" },
+          h("li", {}, "Double-click studio.cmd. This page opens with Deck, Doc, and App."),
+          h("li", {}, "If the light below is off, press Start Claw. It opens the program already installed on this PC."),
+          h("li", {}, "Type one job in the box. A deck, a note, or a question.")),
+        h("p", {}, s.reachable ? "Claw is answering on this computer" + (s.version ? " (" + s.version + ")." : ".") : (s.error || "Claw is not answering yet.")),
+        s.model ? h("p", {}, "Model already selected: " + s.model) : null,
+        h("button", { class: "btn primary", id: "start", onclick: boot }, s.reachable ? "Claw is already on" : "Start Claw"),
+        h("p", { class: "muted" }, welink && welink.enabled ? "WeLink is on." : "WeLink is off. Turn it on in the Claw window. This page does not send WeLink messages.")),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", {}, "Skills"), list(s.skills, "None yet.")),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", {}, "Channels"),
+        (s.channels || []).filter((c) => c.enabled).concat((s.channels || []).filter((c) => !c.enabled)).slice(0, 8)
+          .map((c) => h("div", { class: "row" }, h("span", {}, c.name + (c.kept ? " (kept)" : "")), h("b", {}, c.enabled ? "on" : "off")))),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", {}, "Memory"),
+        h("div", { class: "row" }, h("span", {}, "Daily"), h("b", {}, String(mem.daily_count || 0))),
+        h("div", { class: "row" }, h("span", {}, "Preferences"), h("b", {}, String(mem.preference_count || 0)))),
+      keptCard(s)),
+    h("div", { class: "card chat" },
+      h("h2", {}, "One job"),
+      h("div", { class: "thread", id: "reply" }, "Ask for a deck, a meeting note, or the next step. If Claw's own window is locked, the studio answers here."),
+      h("div", { class: "ask" },
+        h("textarea", { id: "q", placeholder: "Example: turn yesterday's notes into a 6-page deck" }),
+        h("button", { class: "btn primary", onclick: send }, "Send"))));
+}
+async function send() {
+  const q = $("#q").value.trim();
+  const box = $("#reply");
+  box.textContent = "Working";
+  try {
+    const r = await fetch("/api/claw/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: q }) });
+    const j = await r.json();
+    const detail = j.detail && (j.detail.error || j.detail);
+    box.textContent = j.text || detail || "No reply";
+  } catch (e) { box.textContent = "Could not reach the studio."; }
+}
+async function saveNote() {
+  const b = $("#keep");
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/claw/keep", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: $("#note").value }) });
+    const j = await r.json();
+    if (j.note != null) $("#note").value = j.note;
+    b.textContent = j.note != null ? "Saved" : "Not saved";
+  } catch (e) { b.textContent = "Not saved"; }
+  b.disabled = false;
+}
+async function boot() {
+  const b = $("#start");
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/claw/start", { method: "POST" });
+    const j = await r.json();
+    b.textContent = j.already ? "Already on" : (j.started ? "Opening" : "Not started");
+  } catch (e) { b.textContent = "Could not start"; }
+  b.disabled = false;
+}
+(async function () {
+  try { paint(await (await fetch("/api/claw")).json()); }
+  catch (e) { $("#page").textContent = "Could not read Claw."; }
+  const seg = $("#theme");
+  let cur = "auto";
+  try { cur = localStorage.getItem("ds-theme") || "auto"; } catch (e) {}
+  const mark = () => seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === cur));
+  seg.onclick = (e) => {
+    const btn = e.target.closest("button"); if (!btn) return;
+    cur = btn.dataset.v;
+    if (cur === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = cur;
+    try { cur === "auto" ? localStorage.removeItem("ds-theme") : localStorage.setItem("ds-theme", cur); } catch (err) {}
+    mark();
+  };
+  mark();
+})();
+</script>
+</body>
+</html>

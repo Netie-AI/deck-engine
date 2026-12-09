@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from deck_engine.studio import model
+from deck_engine.studio import jsonfix, model
 from deck_engine.studio import panel as deck_panel
 
 from . import formats as F
@@ -101,7 +101,7 @@ def review(spec: dict, report: dict, fmt: str, files_text: str, role: dict, brie
         ctx.append(f"## The user's files (masked)\n{files_text[:40_000]}")
     text, usage = model.ask(system(fmt), "\n\n".join(ctx), model=role["model"], effort=role["effort"], max_tokens=16000,
                             progress=progress, schema=deck_panel.SCHEMA)
-    return deck_panel.normalise(model.json_from(text), crit, len(sections(spec))), usage
+    return deck_panel.normalise(jsonfix.json_from(text), crit, len(sections(spec))), usage
 
 
 # ---------------------------------------------------------------- no model

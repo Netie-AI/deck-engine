@@ -1,8 +1,10 @@
 """The one place Deck Studio calls a model.
 
 Generation goes over HTTP to OpenVault (a role name, never a model name) or, when
-DECK_STUDIO_CURSOR is exactly the digit 1, to the Cursor API over HTTP. No SDK.
-The credential comes from the environment (OPENVAULT_KEY / CURSOR_API_KEY). When
+DECK_STUDIO_CURSOR is exactly the digit 1, to the Cursor API over HTTP, or with a
+key of your own to DeepSeek, Qwen or any OpenAI-compatible endpoint (provider.py).
+No SDK. The credential comes from the environment (OPENVAULT_KEY / CURSOR_API_KEY /
+DEEPSEEK_API_KEY / DASHSCOPE_API_KEY / DECK_STUDIO_LLM_*). When
 the environment has none, the studio looks, in order, in a private file the user
 writes once (~/.deck-studio/.env, or the file DECK_STUDIO_ENV names; lines of
 NAME=value), in the checkout's own .env (git ignores it), and on Windows in the
@@ -32,7 +34,12 @@ ENV_OFF = (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off"
 ENV_FILE = Path(os.environ.get("DECK_STUDIO_ENV") or Path.home() / ".deck-studio" / ".env")
 REPO_ENV = Path(__file__).resolve().parents[2] / ".env"
 ENV_NAMES = ("OPENVAULT_KEY", "OPENVAULT_URL", "OPENVAULT_BASE_URL",
-             "CURSOR_API_KEY", "CURSOR_API_BASE", "PEXELS_API_KEY")
+             "CURSOR_API_KEY", "CURSOR_API_BASE", "PEXELS_API_KEY",
+             "DECK_STUDIO_PROVIDER", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "QWEN_API_KEY",
+             "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_KEY", "DECK_STUDIO_LLM_MODEL",
+             "DECK_STUDIO_LLM_MAX_TOKENS",
+             "ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE", "ASCEND_API_TIER",
+             "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL", "DECK_STUDIO_LLM_PROXY")
 _SOURCE: dict[str, str] = {}     # name -> where it was found: a file path or "windows". Never the value.
 
 
@@ -158,7 +165,8 @@ def info(settings: dict | None = None) -> dict:
     roles = {r: clean_role(r, s.get(r)) for r in DEFAULTS}
     return {"available": available(), "model": roles["write"]["model"] if available() else None,
             "effort": roles["write"]["effort"], "roles": roles, "models": MODELS, "efforts": EFFORTS,
-            "credential": credential(), "provider": "cursor" if provider.use_cursor() else "openvault"}
+            "credential": credential(), "provider": provider.which(), "provider_label": provider.label(),
+            "llm_model": provider.direct_model() if available() else None}
 
 
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
@@ -181,6 +189,14 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
     except provider.ProviderError as e:
         raise ModelError(str(e)) from None
     return text, usage
+
+
+def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
+    """Ask the vision model about pictures (data: URIs). Raises ModelError when there is none."""
+    try:
+        return provider.see(prompt, images, system=system, max_tokens=max_tokens)
+    except provider.ProviderError as e:
+        raise ModelError(str(e)) from None
 
 
 def _messages(system: str, user) -> list[dict]:

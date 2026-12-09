@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from . import story
-from .studio.trace import missing_result_ids
+from .grounding import missing_result_ids
 from .util import plain
 
 BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "打造", "助力", "抓手", "全方位", "world-class", "best-in-class", "cutting-edge", "synergy",

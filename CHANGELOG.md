@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
+
+
+### Chart kinds and the hw-vivid pack (8 Dec 2026)
+
+- New chart kinds: radar, gantt (milestones, today line), tornado, stacked100 and pareto (declared transforms of the given
+  values), all rebuilt as native PowerPoint charts; treemap diagram (squarified). tests/test_charts_more.py.
+- Pack hw-vivid: hw-report made fuller and more colourful for leaders who want a dense, colourful page. A pack field `look`
+  lets one pack reuse another's CSS and chart polish. examples/hw-vivid-showcase.json: 32 pages, every chart kind and diagram,
+  fictional data (renders 0 fails, score 97.8).
+
 ### Studio scale rounds 1 and 2 (claude/hw-dense-r3)
 
 Twenty-seven studio runs on a laptop with fictional data: eleven briefs in round 1, sixteen in
@@ -28,6 +39,67 @@ fixes are layout, scoring and the Office readback. Results and open items: docs/
   a font fallback. A memo with no org or date prints no lone dot.
 - Studio: only a probation defence starts with the pack photo; other decks start with drawn art.
 - App runtime: a horizontal bar below zero keeps its value clear of the category name.
+- Plaza keys: `ASCEND_API_MAX`, `ASCEND_API_DEF` and `ASCEND_API_FREE` are read from `~/.deck-studio/.env`. With no `ASCEND_API_TIER`, MAX is used when it is set. `ASCEND_API_TIER=FREE` or `DEF` sends only that key. `examples/showcase-gallery-zh.json` is a dense fictional gallery of the chart types.
+
+### Template hub, intake and gates lanes (docs/LANES.md)
+
+- Template hub: `contribute` labels every slide on the laptop (studio/classify.py: archetype,
+  quality, Huawei-like style, density) and exports a structure skill; `hub serve` stores only
+  checked skills (tokens as sha256, fingerprint dedupe, owner-only withdraw, ed25519-signed
+  manifest, UNSIGNED shown when cryptography is missing); `hub pull` verifies signature and sha256,
+  re-checks and installs STORE/skills/hub-<id>/; the deck call ranks high-quality, matching-style
+  patterns first. check_skill: key allow list, enum values only, SKILL.md must equal the one its
+  JSON generates (closes a path where SKILL.md text could leave the laptop). docs/HUB.md.
+- Intake (`intake/`): any file files itself: text with page markers, OCR tiers (native, RapidOCR,
+  intranet vision model for weak pages only, OCR numbers flagged), masking (SG NRIC/FIN and phones,
+  staff IDs, China ID, Indonesia NIK, emails on top of privacy.py), rules-first classification with
+  the model on a closed list and one Chinese question when unsure, org/task matching from json or
+  the work-replication kit's xlsx, confirmations learned, weekly boss lines, team digest, my data
+  and forget. Mounted at /api/intake. docs/INTAKE.md.
+- Gates (`gates/`): draft ontology of ATI, ATB, DTRB, DR1, DR2, PMO, ISDP, maintenance (50 checks,
+  none confirmed); rule pre-check with citations; shadow reviewer, human verdicts, agreement with
+  per-check promotion; recurring comments become draft checks; boss summary as WeLink text, deck
+  spec and doc spec; overlap glossary and artifact x gate reuse matrix. docs/GATES.md.
+- App Studio writes app.json with the studio model when there is no Cursor key (order: Cursor agent,
+  studio model, rules floor; the UI names the writer). studio/jsonfix.py parses model JSON from
+  fences, prose and think blocks at every studio call site; broken JSON still fails.
+- requirements.txt: cryptography (manifest signing). RapidOCR stays optional (docs/INTAKE.md).
+- docs/RESEARCH-NEXT-LEVEL.md: market and method research behind these choices.
+- Adversarial review (a separate agent): fixed free text, IDs and pictures passing check_skill
+  (keys checked by position, list caps, pack must be shipped, font names capped); company text and
+  the Ascend key following a moved base URL (provider.destination() is checked, not the name); file
+  names reaching the model unmasked; boss rewording that swapped numbers; no Host/Origin check on
+  the studio (DNS rebinding, cross-site POST); forget leaving learned cues; refused keys walking the
+  model chain. Then: masking normalizes NFKC and catches lower-case or spaced NRIC, +86 and 65-prefixed
+  phones, W3 IDs; a model fallback shows on the deck stage line and in the build notes; tokens.json
+  stays 0600 after a revoke; the engine no longer imports studio code (grounding.py, law 3).
+  Open: font names can carry a project name (allow list?), intake routes trust the uploader field
+  (local only until WeLink identity), small numeric side channels in skills.
+
+### Studio: Huawei Ascend Model Plaza as the colleague provider
+
+- `ASCEND_API_KEY` selects the intranet Ascend Model Plaza (`http://models.ascend.huawei.com/v1`,
+  vLLM on Ascend): `deepseek-v4.1-flash`, then `qwen-aw-35b` on a retryable failure (timeout, 429,
+  5xx, "no available channel"), first model retried once. A fallback is recorded in usage
+  (`fallback_from`), never silent; a 401 does not walk the chain. The system proxy is skipped
+  (the plaza is reached directly; `DECK_STUDIO_LLM_PROXY=1` turns it back on).
+- `model.see()` sends pictures to the vision model (`qwen3.8-27b`) for OCR and screenshots; no vision
+  model is a plain error.
+- docs/LANES.md: the contract between the template, intake and gates lanes.
+
+### Studio: bring your own key (DeepSeek, Qwen, any OpenAI-compatible endpoint)
+
+- Colleagues without OpenVault can now run Deck and Doc Studio with their own key:
+  `DEEPSEEK_API_KEY` (model `deepseek-flash`), `DASHSCOPE_API_KEY` (Qwen, `qwen3.5-35b-a3b`) or
+  `DECK_STUDIO_LLM_BASE_URL` + `DECK_STUDIO_LLM_MODEL` for an internal gateway or a local vLLM.
+  `DECK_STUDIO_PROVIDER` picks one when several are set; an unknown value fails loud.
+- These send a model id (OpenVault and Cursor still never do). The schema rides in the system text
+  with `json_object`, since DeepSeek has no `json_schema`; `max_tokens` is capped per provider;
+  `<think>` blocks from local Qwen are dropped; DeepSeek's `reasoning_content` goes back within a
+  tool turn; a 400 names the setting to change and never echoes the key.
+- The UI says which provider and model write, and says "AI" where it said "Claude".
+- tests/test_studio_provider.py: 7 new offline tests against a fake server, each shown to fail
+  when its behaviour is removed.
 
 ### History gate: no branch may reach the removed private files
 

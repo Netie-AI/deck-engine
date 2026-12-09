@@ -1076,6 +1076,21 @@ LAYOUT_OF = {"drawing": "diagram (process, cycle or layers) or your own CC0 pict
              "picture": "spotlight (your own CC0 picture) or statement"}
 
 
+def skill_md(name: str, slides: list[dict], style: dict) -> str:
+    """SKILL.md from the skill's own JSON: export writes it and the gate regenerates it, so a hand-edited one is refused."""
+    ms = [s["measured"] for s in slides if s.get("measured")]
+    kinds = Counter(s["archetype"] for s in slides)
+    flow = ", ".join(s["archetype"] for s in slides[:14]) + (" ..." if len(slides) > 14 else "")
+    words = [s["words"] for s in slides if s["archetype"] not in ("cover", "section", "closing")]
+    types = "\n".join(f"   - {k} ({v} slide(s)): {LAYOUT_OF.get(k, 'auto')}" for k, v in kinds.most_common())
+    return SKILL_MD.format(
+        name=name, title=name.replace("-", " ").capitalize(), slides=len(slides), lang=style.get("lang"), pack=style.get("pack"),
+        accent=style.get("accent") or "pack default", fonts=", ".join(style.get("fonts") or []) or "not stated", flow=flow, types=types,
+        words=round(sum(words) / len(words)) if words else 0,
+        ink=round(100 * sum(m["ink"] for m in ms) / len(ms)) if ms else 0,
+        bands=round(sum(m["bands"] for m in ms) / len(ms)) if ms else 0)
+
+
 def export_skill(learn_dir: Path, out: Path, name: str) -> Path:
     """A shareable skill folder from a learn run: SKILL.md, patterns.json, style.json. No words, no numbers."""
     learn_dir, out = Path(learn_dir), Path(out)
@@ -1089,28 +1104,58 @@ def export_skill(learn_dir: Path, out: Path, name: str) -> Path:
              "fonts": deck["fonts"], "palette": [c for c, _ in pal.most_common(6)]}
     (out / "patterns.json").write_text(json.dumps({"slides": deck["slides"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1), encoding="utf-8")
-    kinds = Counter(s["archetype"] for s in deck["slides"])
-    flow = ", ".join(s["archetype"] for s in deck["slides"][:14]) + (" ..." if len(deck["slides"]) > 14 else "")
-    words = [s["words"] for s in deck["slides"] if s["archetype"] not in ("cover", "section", "closing")]
-    types = "\n".join(f"   - {k} ({v} slide(s)): {LAYOUT_OF.get(k, 'auto')}" for k, v in kinds.most_common())
-    (out / "SKILL.md").write_text(SKILL_MD.format(
-        name=name, title=name.replace("-", " ").capitalize(), slides=len(deck["slides"]), lang=deck["lang"], pack=style["pack"],
-        accent=style["accent"] or "pack default", fonts=", ".join(deck["fonts"]) or "not stated", flow=flow, types=types,
-        words=round(sum(words) / len(words)) if words else 0,
-        ink=round(100 * sum(m["ink"] for m in ms) / len(ms)) if ms else 0,
-        bands=round(sum(m["bands"] for m in ms) / len(ms)) if ms else 0), encoding="utf-8")
+    (out / "SKILL.md").write_text(skill_md(name, deck["slides"], style), encoding="utf-8")
     return out
 
 
 SKILL_FILES = {"SKILL.md", "patterns.json", "style.json"}
-SKILL_STR_KEYS = {"kind", "archetype", "chart", "pack", "density", "lang", "accent", "fill", "bg"}
-SKILL_LIST_KEYS = {"fonts", "palette"}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+# The gate: every key a skill may carry, and for every text value the only values it may take. A word, a
+# number written as text, a name or a picture matches none of them. Label enums come from the classifier
+# (studio/classify.py) and are listed here so the gate does not depend on it.
+LABELS = {"quality": ("high", "mid", "low"), "style": ("huawei", "other"), "density": ("low", "mid", "high")}
+SKILL_KEYS = {"slides", "n", "archetype", "words", "elements", "measured", "kind", "box", "px", "lines", "chars", "shape",
+              "chart", "fill", "bg", "ink", "accent", "margins", "bands", "palette", "pack", "density", "lang", "fonts",
+              "labels", "quality", "style", "score"}
+_ENUM = {"kind": {"text", "table", "chart", "picture", "shape", "line"},
+         "archetype": {"cover", "section", "agenda", "table", "chart", "cards", "text", "picture", "closing", "drawing"},
+         "chart": set(CHARTS.values()) | {"column"}, "lang": {"zh", "en"},
+         "density": {"airy", "standard", "dense", "packed"} | set(LABELS["density"]),
+         "quality": set(LABELS["quality"]), "style": set(LABELS["style"])}
+_PACK = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+_PACKS = {p.stem for p in (Path(__file__).resolve().parent.parent / "packs").glob("*.json")}
+# A font name: at most 48 characters and 6 words, no run of 5 digits (an ID or a phone number is not a font).
+_FONT = re.compile(r"^(?!\d+$)(?!.*\d{5})(?!(?:\S+\s+){6})[\w .+\-]{1,48}$")
+# Where each key may sit. A key in the wrong place (a font list inside a slide, a pack inside labels) is refused,
+# and so is a dict or a nested list where a value belongs, so nothing rides along at a depth no one reads.
+_AT = {"patterns": {"slides"}, "slide": {"n", "archetype", "words", "elements", "measured", "labels"},
+       "element": {"kind", "box", "px", "lines", "chars", "shape", "chart", "fill"},
+       "measured": {"bg", "ink", "accent", "margins", "bands", "palette"},
+       "labels": {"quality", "style", "density", "score"},
+       "style": {"pack", "accent", "density", "lang", "fonts", "palette"}}
+_CHILD = {"slides": "slide", "elements": "element", "measured": "measured", "labels": "labels"}
+_MAX_LIST = {"slides": 80, "elements": 300, "fonts": 12}   # any other value list: at most 8 items
+_LISTS = {"box", "px", "shape", "margins", "palette", "fonts"}   # the only keys whose value is a list
+_SKILL_NAME = re.compile(r"^name: ([a-z0-9][a-z0-9-]{0,47})$", re.M)
+MAX_NUMBER = 100000   # geometry, counts, sizes and scores; a figure past this is content, not structure
+
+
+def _value_ok(key: str, v: str) -> bool:
+    if key in _ENUM:
+        return v in _ENUM[key]
+    if key in ("fill", "bg", "accent", "palette"):
+        return bool(HEX.match(v))
+    if key == "pack":
+        return bool(_PACK.match(v)) and v in _PACKS
+    if key == "fonts":
+        return bool(_FONT.match(v))
+    return False
 
 
 def check_skill(skill: Path, learn_dir: Path | None = None) -> list[str]:
-    """Problems that would make a skill unsafe to share. A skill may hold geometry, counts, colours, fonts and
-    slide-type names and nothing else: any other text in its JSON is refused, and so is a picture."""
+    """Problems that would make a skill unsafe to share. A skill may hold geometry, counts, colours, fonts,
+    slide-type names and label enums, and nothing else: an unknown key, any other text in its JSON, a number past
+    MAX_NUMBER or a picture is refused, and SKILL.md must be exactly the one its JSON generates."""
     skill = Path(skill)
     problems = []
     names = {p.name for p in skill.iterdir()} if skill.is_dir() else set()
@@ -1119,6 +1164,7 @@ def check_skill(skill: Path, learn_dir: Path | None = None) -> list[str]:
     for f in ("SKILL.md", "patterns.json", "style.json"):
         if f not in names:
             problems.append(f"missing {f}")
+    objs: dict = {}
     for f in ("patterns.json", "style.json"):
         if f not in names:
             continue
@@ -1130,24 +1176,76 @@ def check_skill(skill: Path, learn_dir: Path | None = None) -> list[str]:
         except ValueError:
             problems.append(f"{f}: not JSON")
             continue
+        objs[f] = obj
         bad: list[str] = []
+        keys: set = set()
+        nums: list = []
+
+        def node(o, at):
+            if not isinstance(o, dict):
+                bad.append(f"{at}={str(o)[:30]!r}")
+                return
+            for k, v in o.items():
+                if k not in SKILL_KEYS or k not in _AT[at]:
+                    keys.add(str(k)[:30])
+                    continue
+                if k in _CHILD:
+                    many = k in ("slides", "elements")
+                    if v is None and not many:
+                        continue
+                    items = v if many and isinstance(v, list) else [v] if not many else None
+                    if items is None or len(items) > _MAX_LIST.get(k, 1):
+                        bad.append(f"{k}: not a list of at most {_MAX_LIST.get(k)}" if many else f"{k}: not an object")
+                        continue
+                    for it in items:
+                        node(it, _CHILD[k])
+                elif isinstance(v, list):
+                    if k not in _LISTS or len(v) > _MAX_LIST.get(k, 8) or any(isinstance(x, (list, dict)) for x in v):
+                        bad.append(f"{k}: a list where none belongs, or longer than {_MAX_LIST.get(k, 8)} plain values")
+                        continue
+                    for x in v:
+                        walk(x, k)
+                elif isinstance(v, dict):
+                    bad.append(f"{k}: an object where a value belongs")
+                else:
+                    walk(v, k)
+            if at == "slide" and (o.get("archetype") not in _ENUM["archetype"] or not isinstance(o.get("elements"), list)):
+                bad.append("a slide without its archetype or elements")
+            if at == "element" and (o.get("kind") not in _ENUM["kind"] or not isinstance(o.get("box"), list)
+                                    or len(o["box"]) != 4 or not all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                                     for x in o["box"])):
+                bad.append("an element without its kind or a box of four numbers")
 
         def walk(o, key=""):
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    walk(v, k)
-            elif isinstance(o, list):
-                for v in o:
-                    walk(v, key)
-            elif isinstance(o, str):
-                ok = (key in SKILL_STR_KEYS and len(o) <= 40) or (key in SKILL_LIST_KEYS and len(o) <= 60) or (key == "accent" and HEX.match(o))
-                if not ok:
+            if isinstance(o, str):
+                if not _value_ok(key, o):
                     bad.append(f"{key}={o[:30]!r}")
-        walk(obj)
+            elif isinstance(o, bool):
+                bad.append(f"{key}={o!r}")
+            elif isinstance(o, (int, float)):
+                if not (abs(o) <= MAX_NUMBER):     # also catches NaN and infinity
+                    nums.append(f"{key}={o!r}")
+        node(obj, "patterns" if f == "patterns.json" else "style")
+        if keys:
+            problems.append(f"{f}: keys a skill does not carry: {sorted(keys)[:5]}")
         if bad:
             problems.append(f"{f}: text a skill must not carry: {bad[:5]}")
-    if "SKILL.md" in names and len((skill / "SKILL.md").read_text(encoding="utf-8")) > 8000:
-        problems.append("SKILL.md is longer than a generated one")
+        if nums:
+            problems.append(f"{f}: numbers too large for structure: {nums[:5]}")
+    if "SKILL.md" in names:
+        md = (skill / "SKILL.md").read_text(encoding="utf-8")
+        m = _SKILL_NAME.search(md)
+        if len(md) > 8000:
+            problems.append("SKILL.md is longer than a generated one")
+        elif not m:
+            problems.append("SKILL.md: no generated name line")
+        elif len(objs) == 2 and not problems:
+            try:
+                same = md == skill_md(m.group(1), objs["patterns.json"].get("slides") or [], objs["style.json"])
+            except Exception:  # noqa: BLE001  (a skill whose JSON lacks what SKILL.md is made from)
+                same = False
+            if not same:
+                problems.append("SKILL.md: not the one its patterns and style generate (edited by hand?)")
     return problems
 
 

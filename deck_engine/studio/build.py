@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, insight, model, ontology, privacy, trace
+from . import content, defence, evidence, formats, insight, jsonfix, model, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -145,7 +145,7 @@ def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
     text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
                             model=role(opts)["model"], effort=os.environ.get("DECK_STUDIO_OUTLINE_EFFORT", "medium"),
                             progress=progress)
-    out = model.json_from(text)
+    out = jsonfix.json_from(text)
     slides = [s for s in out.get("slides") or [] if isinstance(s, dict) and s.get("title")]
     if not slides:
         raise model.ModelError("the model returned an outline with no slides")
@@ -451,7 +451,7 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
                 stage("check", "running", f"repair {repair}: writing {chars:,} characters")
     tools = research.tools() if research else []
     if not tools:
-        return model.ask(system_prompt(), prompt, progress=progress, **role(opts))
+        return _said_fallback(model.ask(system_prompt(), prompt, progress=progress, **role(opts)), stage, key)
 
     def on_tool(name, inp):
         stage(key, "running", (f"repair {repair}: " if repair else "") + _tool_line(name, inp))
@@ -459,7 +459,20 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
     text, u = model.ask(system_prompt(), prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
                         max_turns=evidence.MAX_TURNS, **role(opts))
     opts["research"] = research.trace
-    return text, u
+    return _said_fallback((text, u), stage, key)
+
+
+def _said_fallback(answer, stage, key):
+    """A model that fell back to the next one in the chain says so on the stage line (never silent)."""
+    fell = (answer[1] or {}).get("fallback_from") if isinstance(answer[1], dict) else None
+    if fell:
+        stage(key, "running", f"{answer[1].get('model')} answered after: " + "; ".join(fell)[:300])
+    return answer
+
+
+def fallback_notes(usage: list[dict]) -> list[str]:
+    return [f"written by {u.get('model')} after: " + "; ".join(u["fallback_from"])[:300]
+            for u in usage if isinstance(u, dict) and u.get("fallback_from")]
 
 
 def _tool_line(name: str, inp) -> str:
@@ -543,7 +556,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     research = research_for(opts, sets)
     text, u = _ask(opts, base, research, stage, progress)
     usage.append(u)
-    spec = prepare(model.json_from(text), opts, sets)
+    spec = prepare(jsonfix.json_from(text), opts, sets)
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
@@ -566,7 +579,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
                     " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
         text, u = _ask(opts, prompt, research, stage, progress, repair=rounds)
         usage.append(u)
-        spec = prepare(model.json_from(text), opts, sets)
+        spec = prepare(jsonfix.json_from(text), opts, sets)
         res = problems(spec, opts, sets)
     if clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
         spec, res = clean
@@ -574,7 +587,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
     spec, res = linked(spec, res, opts, sets)
     stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
-    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
+    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": fallback_notes(usage)}
 
 
 def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: int | None, stage=None, progress=None) -> dict:
@@ -589,7 +602,7 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
               "Return the whole spec with the change made, as one JSON object. Change nothing else.")
     research = research_for(opts, sets)
     text, u = _ask(opts, prompt, research, stage, progress)
-    new = prepare(model.json_from(text), opts, sets)
+    new = prepare(jsonfix.json_from(text), opts, sets)
     stage("write", "done")
     stage("check", "running")
     res = problems(new, opts, sets)
@@ -604,13 +617,13 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
              + "\n\nReturn the whole corrected spec as one JSON object.")
         text, u = _ask(opts, p, research, stage, progress, repair=rounds)
         usage.append(u)
-        new = prepare(model.json_from(text), opts, sets)
+        new = prepare(jsonfix.json_from(text), opts, sets)
         res = problems(new, opts, sets)
     if res["stage"] != "checked":
         raise BuildError("the revised spec has errors: " + "; ".join(res["errors"][:5]))
     new, res = linked(new, res, opts, sets)
     stage("check", "done", _summ(res))
-    return {"spec": new, **_pick(res), "usage": usage, "rounds": rounds, "notes": []}
+    return {"spec": new, **_pick(res), "usage": usage, "rounds": rounds, "notes": fallback_notes(usage)}
 
 
 def defence_draft(opts: dict, sets: list[dict]) -> tuple[dict, list[str]] | None:

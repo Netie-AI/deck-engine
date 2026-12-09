@@ -1,5 +1,7 @@
-"""Understand, write, check and repair a document. Claude through deck_engine/studio/model.py; rules
-without a key.
+"""Understand, write, check and repair a document. The studio model through deck_engine/studio/model.py (any
+provider: OpenVault, the Ascend Model Plaza with ASCEND_API_KEY, DeepSeek, Qwen, a custom endpoint); rules
+without a key. Answers are read with studio/jsonfix.py, so a fence, prose or a <think> block round the JSON
+does no harm; direct providers get json_object and the schema in the system text for every structured call.
 
 understand: one structured call reads the request, every table and every file (masked), and the
             pictures; it says what document it will write and asks two to four questions.
@@ -13,7 +15,7 @@ import json
 import re
 
 from deck_engine import schema, skills
-from deck_engine.studio import build, model, notes, privacy, trace
+from deck_engine.studio import build, jsonfix, model, notes, privacy, provider, trace
 from deck_engine.studio import data as D
 
 from . import compose, formats as F
@@ -78,6 +80,26 @@ RULES_W = """## Doc Studio rules (these win over anything above)
 - No placeholders (TODO, TBD, XXX, 待补). Add "studio_gaps": [short strings] at the top level for anything the format
   needs that the files do not give (it is shown to the user, not printed).
 - meta: title, subtitle (one line), date, lang, source; for report-blue also year and short_title."""
+
+
+# The write reply's outer shape, sent only to direct providers (they take json_object plus the schema as text;
+# OpenVault keeps its free-form write). The doc skill pack in the system prompt carries the full spec.
+SCHEMA_W = {"type": "object", "required": ["kind", "meta", "body"],
+            "properties": {"kind": {"type": "string", "enum": ["doc"]}, "meta": {"type": "object"},
+                           "body": {"type": "array", "items": {"type": "object"}},
+                           "studio_gaps": {"type": "array", "items": {"type": "string"}}}}
+NEEDS_A_MODEL = ("needs a model key: any works (colleagues use ASCEND_API_KEY, the Ascend Model Plaza at "
+                 "models.ascend.huawei.com; or OPENVAULT_KEY, DEEPSEEK_API_KEY, DASHSCOPE_API_KEY)")
+
+
+def who(role: dict | None = None) -> str:
+    """Who answers, for the stage lines: 'the Ascend Model Plaza model (deepseek-v4.1-flash)' for a direct provider
+    (one model for every job), else the provider and the role ('OpenVault (reason, high)')."""
+    i = model.info()
+    if i.get("llm_model"):
+        return f"the {i['provider_label']} model ({i['llm_model']})"
+    r = role or i["roles"]["write"]
+    return f"{i['provider_label']} ({r['model']}, {r['effort']})"
 
 
 def system_write(lang: str, pack: str) -> str:
@@ -149,7 +171,7 @@ def understand(req: dict, sets: list[dict], root, metas: list[dict], role: dict,
     sysu = SYSTEM_U.replace("FORMATS", ", ".join(f"{k} ({F.label(k, 'en')})" for k in F.ORDER))
     text, usage = model.ask(sysu, blocks, model=role["model"], effort=role["effort"], max_tokens=16000,
                             progress=progress, schema=SCHEMA_U)
-    return normalise(model.json_from(text), req, sets, metas), usage
+    return normalise(jsonfix.json_from(text), req, sets, metas), usage
 
 
 def normalise(out: dict, req: dict, sets: list[dict], metas: list[dict]) -> dict:
@@ -227,11 +249,13 @@ def fallback(req: dict, sets: list[dict], metas: list[dict]) -> dict:
     what = ("、".join(found) if zh else " and ".join(found)) or ("你的请求" if zh else "your request")
     if zh:
         summary = (f"将根据{what}整理一份{F.label(fmt, 'zh')}。未设置模型密钥：按规则把文件内容归入各章节，保留原文措辞，"
-                   "不翻译、不改写、不补数字；设置 OPENVAULT_KEY 后由模型撰写。")
+                   "不翻译、不改写、不补数字；设置任一模型密钥后由模型撰写（同事用 ASCEND_API_KEY，即 Ascend Model Plaza "
+                   "models.ascend.huawei.com；也可用 OPENVAULT_KEY、DEEPSEEK_API_KEY 或 DASHSCOPE_API_KEY）。")
     else:
         summary = (f"I will lay out a {F.label(fmt, 'en').lower()} from {what}. No model key is set, so the files are "
                    "sorted into the sections by rules in their own words: nothing is translated, rewritten or added. "
-                   "Set OPENVAULT_KEY for a written document.")
+                   "Any model key gives a written document: colleagues use ASCEND_API_KEY (the Ascend Model Plaza, "
+                   "models.ascend.huawei.com); OPENVAULT_KEY, DEEPSEEK_API_KEY or DASHSCOPE_API_KEY work too.")
     return {"summary": summary,
             "doc": {"title": "", "format": fmt, "lang": lang, "audience": "", "period": ""},
             "files": [{"file": m["id"], "about": f"{m['kind']}, {m.get('chars', 0):,} " + ("字符" if zh else "characters"),
@@ -345,8 +369,8 @@ def needs_repair(res: dict) -> bool:
 def _ask(o: dict, user: str, stage=None, progress=None) -> tuple[dict, dict]:
     role = o["roles"]["write"]
     text, usage = model.ask(system_write(o["lang"], o["pack"]), user, model=role["model"], effort=role["effort"],
-                            max_tokens=32000, progress=progress)
-    return model.json_from(text), usage
+                            max_tokens=32000, progress=progress, schema=SCHEMA_W if provider.is_direct() else None)
+    return jsonfix.json_from(text), usage
 
 
 def write(o: dict, stage=None, progress=None) -> dict:
@@ -359,7 +383,7 @@ def write(o: dict, stage=None, progress=None) -> dict:
                                o["pack"])
         stage("write", "done", f"{sum(1 for b in spec['body'] if b.get('type') == 'heading' and b.get('level') == 1)} section(s) from your files")
         return _finish(spec, o, [], 0, stage, gaps=[])
-    stage("write", "running", f"Claude is writing ({o['roles']['write']['model']})")
+    stage("write", "running", f"{who(o['roles']['write'])} is writing")
     raw, usage = _ask(o, write_context(o), progress=progress)
     gaps = [str(g)[:200] for g in raw.pop("studio_gaps", []) or []][:8]
     spec = prepare(raw, o)
@@ -370,8 +394,8 @@ def write(o: dict, stage=None, progress=None) -> dict:
 def revise(o: dict, spec: dict, instruction: str, stage=None, progress=None) -> dict:
     stage = stage or (lambda *a, **k: None)
     if not model.available():
-        raise build.BuildError("changes in words need a provider (OPENVAULT_KEY)")
-    stage("write", "running", "Claude is making the change")
+        raise build.BuildError("changes in words " + NEEDS_A_MODEL)
+    stage("write", "running", f"{who(o['roles']['write'])} is making the change")
     user = (write_context(o) + "\n\n## The current document spec\n" + json.dumps(spec, ensure_ascii=False)
             + f"\n\n## Change requested\n{instruction.strip()}\n\nReply with the whole revised spec.")
     raw, usage = _ask(o, user, progress=progress)

@@ -153,7 +153,7 @@ def _do_understand(stage, pid: str):
         raise build.BuildError("say what the document is for, or add files")
     stage("data", "done", f"{len(metas)} file(s), {len(sets)} table(s)")
     role = model.info(deck._settings())["roles"]["understand"]
-    stage("understand", "running", f"Claude is reading ({role['model']}, {role['effort']})" if model.available()
+    stage("understand", "running", f"{work.who(role)} is reading" if model.available()
           else "no model key: reading by rules")
     res, usage = work.understand(req, sets, _nroot(pid), metas, role, progress=deck._progress(stage, "understand"))
     for f in res.get("files") or []:
@@ -210,7 +210,7 @@ def _do_build(stage, pid: str):
     o = _opts(pid, p)
     stage("data", "done", f"{F.label(o['format'], 'en')}, {'Chinese' if o['lang'] == 'zh' else 'English'}, {o['pack']}")
     res = work.write(o, stage=stage, progress=deck._progress(stage, "write"))
-    return _render(stage, pid, res["spec"], {**res, "kind": "build", "label": "Written" if model.available() else "Laid out from your files",
+    return _render(stage, pid, res["spec"], {**res, "kind": "build", "label": f"Written by {work.who(o['roles']['write'])}" if model.available() else "Laid out from your files",
                                               "format": o["format"]})
 
 
@@ -247,7 +247,7 @@ def _do_panel(stage, pid: str, vid: str):
     stage("read", "running")
     stage("read", "done", f"{len(panel.sections(spec))} section(s), {len(o['files'])} file(s)")
     role = o["roles"]["review"]
-    stage("panel", "running", f"Claude as the panel ({role['model']}, {role['effort']})" if model.available()
+    stage("panel", "running", f"{work.who(role)} as the panel" if model.available()
           else "no model key: reviewing by rules")
     fmt = meta.get("format") or o["format"]
     res, usage = panel.review(spec, rep, fmt, o["files_text"], role, brief=o["prompt"], progress=deck._progress(stage, "panel"))
@@ -545,7 +545,7 @@ def rerender(vid: str, x: Rerender):
 def revise(vid: str, x: Revise):
     pid, _ = _find(vid)
     if not model.available():
-        raise HTTPException(422, {"error": "changes in words need a provider (OPENVAULT_KEY)"})
+        raise HTTPException(422, {"error": "changes in words " + work.NEEDS_A_MODEL})
     return _launch(_job("revise", pid, "Revise"), _do_revise, pid, vid, x.instruction)
 
 
@@ -562,7 +562,7 @@ def panel_fix(vid: str, x: PanelFix):
     if not res:
         raise HTTPException(404, {"error": "run the panel first"})
     if not model.available():
-        raise HTTPException(422, {"error": "applying fixes needs a provider (OPENVAULT_KEY)"})
+        raise HTTPException(422, {"error": "applying fixes " + work.NEEDS_A_MODEL})
     text = panel.fix_instruction(res, x.picks)
     if not text:
         raise HTTPException(422, {"error": "no fixes picked"})
