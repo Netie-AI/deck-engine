@@ -180,8 +180,25 @@ App Studio sample (same retail data): the rules-only floor (PROVIDER: none) scor
 overview charts rows per month, which says nothing. Written by the model through `claude -p`
 (PROVIDER: claude-cli, one call, about 90 s) it scores 100 with conclusions first, KPI tiles with
 month-on-month change, three trends, a region bubble chart, an action timeline, and five data gaps
-named (no targets, no store detail). The negative bar label in its region chart prints over the
-category name.
+named (no targets, no store detail). The negative bar label in its region chart printed over the
+category name (fixed: the value now sits right of the names, `tests/test_app_charts.py`).
+
+What the stand-in got wrong in rounds 1 and 2 (found on 2026-12-08 by a second session; the counts
+were re-checked against the call log):
+- Context: every call also carried the laptop's own global instruction file and account line,
+  because `claude -p` loads the user's settings. The first short call cost 2,221 input tokens; the
+  same call through a stand-in that loads no settings cost 1,138. None of that text is in the saved
+  replies. The model that wrote the decks saw those rules. What that did to the scores was not
+  measured.
+- Saved pairs: 95 calls were logged and 74 request and reply pairs are on disk. The file counter
+  restarted and 21 files were overwritten, so round 2 cannot be replayed in full.
+- Tokens: the logged input count left out cache reads. 808,146 input tokens were logged and
+  2,391,120 were read from cache on top, so the figure counted the way OpenVault counts (input,
+  cache write and cache read) is 3,199,266.
+
+None of this touches the fixes above: they are code with tests that run with no model. It does
+mean the scores in the two tables are a reading from one setup, not a benchmark. The next round
+should use a stand-in that loads no settings, names its pairs by request and can replay them.
 
 Open (next rounds):
 - Labels from raw cell values (`Savings_inventory`) show as written; the skill pack could ask the
@@ -193,7 +210,6 @@ Open (next rounds):
   (its own word split, not the rule).
 - Plan and risk pages with three or four table rows still leave a band empty under the table
   (warns: empty_area, sparse).
-- App runtime hbar: a negative value's label collides with its category name.
 - The rules-only app floor charts row counts when a table has no obvious measure; it should pick
   the first additive column.
 
