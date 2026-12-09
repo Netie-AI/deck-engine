@@ -113,7 +113,7 @@ def test_live_read_keeps_names_and_drops_secrets_and_ask_returns_text(tmp_path, 
     assert seen[0]["body"]["input"][0]["content"][0]["text"] == "write the note"
 
 
-def test_studio_page_lists_claw_and_refuses_a_blank_ask(monkeypatch, tmp_path):
+def test_studio_page_lists_claw_and_refuses_a_blank_ask(monkeypatch, tmp_path, policy):
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     monkeypatch.setenv("GDECLAW_HOME", str(tmp_path))
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path / "store"))
