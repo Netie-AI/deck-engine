@@ -787,6 +787,11 @@ class ProviderModel(BaseModel):
     type: str = Field("chat", max_length=20)
 
 
+class KBLink(BaseModel):
+    url: str | None = Field(None, max_length=300)
+    token: str | None = Field(None, max_length=400)
+
+
 class CurlIn(BaseModel):
     text: str = Field(..., max_length=60_000)
     save_key: bool = True
@@ -1296,6 +1301,11 @@ def create_app() -> FastAPI:
     @app.get("/api/kb/status")
     def kb_status():
         return kb.status()
+
+    @app.put("/api/kb/link")
+    def kb_link(x: KBLink):   # from Settings: no env file to edit; the token is never returned
+        _conn(lambda: connections.set_kb(model.ENV_FILE, x.url, x.token))
+        return {**kb.status(), "url": (os.environ.get("DECK_STUDIO_KB_URL") or "")}
 
     @app.get("/api/kb/search")
     def kb_search(q: str = "", type: str = ""):

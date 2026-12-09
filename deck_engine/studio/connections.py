@@ -155,15 +155,15 @@ def key_set(kind: str) -> bool:
     return bool(os.environ.get(KINDS[kind]["key"]))
 
 
-def set_key(env_file: Path, kind: str, key: str) -> bool:
-    """Save (or with an empty key, remove) the provider's key in the private env file and this process.
-    Returns whether a key is now set. The value is never returned or logged."""
-    if kind not in KINDS:
-        raise ConfigError("unknown provider")
-    name = KINDS[kind]["key"]
-    key = (key or "").strip()
-    if any(c in key for c in "\r\n\0") or len(key) > 4000:
-        raise ConfigError("that does not look like an API key")
+def set_env(env_file: Path, name: str, value: str) -> None:
+    """Write (or with an empty value, remove) one NAME=value line in the private env file, owner-only,
+    and set it in this process. Only names the studio reads at start (model.ENV_NAMES)."""
+    from . import model
+    if name not in model.ENV_NAMES:
+        raise ConfigError(f"{name} is not a studio setting")
+    value = (value or "").strip()
+    if any(c in value for c in "\r\n\0") or len(value) > 4000:
+        raise ConfigError("that value has line breaks or is too long")
     env_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         lines = env_file.read_text("utf-8-sig").splitlines()
@@ -171,19 +171,41 @@ def set_key(env_file: Path, kind: str, key: str) -> bool:
         lines = []
     pat = re.compile(rf"\s*(?:export\s+|set\s+)?{name}\s*=")
     lines = [ln for ln in lines if not pat.match(ln)]
-    if key:
-        lines.append(f"{name}={key}")
+    if value:
+        lines.append(f"{name}={value}")
     tmp = env_file.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + ("\n" if lines else ""))
     tmp.replace(env_file)
-    if key:
-        os.environ[name] = key
-        if kind == "ascend":
-            os.environ["ASCEND_API_TIER"] = "KEY"
+    if value:
+        os.environ[name] = value
     else:
         os.environ.pop(name, None)
+
+
+def set_kb(env_file: Path, url: str | None, token: str | None) -> None:
+    """Huawei-KB link for the studio's KB picker: the hub's tailnet URL and its library token."""
+    if url is not None:
+        url = url.strip().rstrip("/")
+        if url and not URL.match(url):
+            raise ConfigError("KB address must start with http:// or https://")
+        set_env(env_file, "DECK_STUDIO_KB_URL", url)
+    if token is not None and (token.strip() or not url):
+        set_env(env_file, "DECK_STUDIO_KB_TOKEN", token)
+
+
+def set_key(env_file: Path, kind: str, key: str) -> bool:
+    """Save (or with an empty key, remove) the provider's key in the private env file and this process.
+    Returns whether a key is now set. The value is never returned or logged."""
+    if kind not in KINDS:
+        raise ConfigError("unknown provider")
+    key = (key or "").strip()
+    if len(key) > 4000 or any(c in key for c in "\r\n\0"):
+        raise ConfigError("that does not look like an API key")
+    set_env(env_file, KINDS[kind]["key"], key)
+    if key and kind == "ascend":
+        os.environ["ASCEND_API_TIER"] = "KEY"
     return key_set(kind)
 
 

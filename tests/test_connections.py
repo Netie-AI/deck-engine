@@ -187,3 +187,18 @@ def test_paste_curl_with_a_real_key_saves_it_never_returns_it(client, llm, tmp_p
     assert f"DECK_STUDIO_LLM_KEY={KEY}" in (tmp_path / ".env").read_text()
     assert KEY not in (tmp_path / "providers.json").read_text()
     assert client.post("/api/providers/curl", json={"text": "hello"}).status_code == 422
+
+
+def test_kb_link_from_settings(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_KB_URL", "x")
+    monkeypatch.setenv("DECK_STUDIO_KB_TOKEN", "x")
+    monkeypatch.delenv("DECK_STUDIO_KB_URL")
+    monkeypatch.delenv("DECK_STUDIO_KB_TOKEN")
+    assert not client.get("/api/kb/status").json()["configured"]
+    r = client.put("/api/kb/link", json={"url": "http://127.0.0.1:9/", "token": "kb-secret-token"})
+    assert r.status_code == 200 and "kb-secret-token" not in r.text
+    got = r.json()
+    assert got["configured"] and not got["ok"] and got["url"] == "http://127.0.0.1:9"   # saved, nothing listening
+    env = (tmp_path / ".env").read_text()
+    assert "DECK_STUDIO_KB_URL=http://127.0.0.1:9" in env and "DECK_STUDIO_KB_TOKEN=kb-secret-token" in env
+    assert client.put("/api/kb/link", json={"url": "ftp://x"}).status_code == 422

@@ -1282,6 +1282,22 @@ function openSettings() {
         h("button", { class: "btn ghost sm", onclick: () => saveProv(false), disabled: busy }, "Save"),
         h("button", { class: "btn accent sm", onclick: () => saveProv(true), disabled: busy || !draft.model }, prov.active === pk ? "Save and keep using" : "Use this provider")));
   };
+  // Huawei-KB link (team library on the NAS, tailnet): address and token, saved like a provider key
+  let kbS = null, kbUrl = "", kbTok = "";
+  const loadKB = () => api("/api/kb/status").then((r) => { kbS = r; paint(); }).catch(() => {});
+  const saveKB = async () => {
+    try { kbS = await api("/api/kb/link", { method: "PUT", body: { url: kbUrl || null, token: kbTok || null } }); kbTok = ""; toast(kbS.ok ? `Linked: ${kbS.decks} decks in Huawei-KB.` : `Saved, but not reachable: ${kbS.error || "check the address and token"}`, !kbS.ok); }
+    catch (e) { toast(e.message, true); }
+    paint();
+  };
+  const kbBox = () => h("div", { class: "role llmp" },
+    h("label", { class: "lab" }, "Huawei-KB", h("span", {}, kbS ? (kbS.ok ? `linked to ${kbS.host}: ${kbS.decks} decks, ${kbS.files} files to copy looks from` : kbS.configured ? `${kbS.host}: ${kbS.error || "not reachable"}` : "not linked: decks from the team library stay hidden") : "checking")),
+    h("div", { class: "pgrid" },
+      h("label", {}, "Address"), inp(kbUrl, (v) => { kbUrl = v.trim(); }, { placeholder: kbS && kbS.host ? `now ${kbS.host} (type to change)` : "https://netie.tailc6ff2e.ts.net:8766", spellcheck: false }),
+      h("label", {}, "Library token"), h("div", { class: "row" },
+        h("input", { class: "field", type: "password", autocomplete: "off", placeholder: kbS && kbS.configured ? "saved (type to replace)" : "the KB token Jian Hong gives you", value: kbTok, oninput: (e) => { kbTok = e.target.value; } }),
+        h("button", { class: "btn sm", onclick: saveKB }, "Save and test")),
+      h("label", {}, ""), h("div", { class: "small muted" }, "Works on the Tailscale network. Your own uploads stay apart from KB decks in every picker.")));
   const libBox = () => {
     if (!lib) return h("div", { class: "small muted" }, "Loading what the studio has learned");
     const s = lib.library || {};
@@ -1358,6 +1374,7 @@ function openSettings() {
     provBox(),
     // the old key note only when OpenVault or Cursor is really what runs; the page above covers everything else
     (S.info.model.provider === "openvault" && S.info.model.available) || S.info.model.provider === "cursor" ? keyBox() : null,
+    kbBox(),
     // OpenVault roles only mean something with OpenVault or Cursor; a direct provider uses its one model for every job
     ...(S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? [
       roleBox("understand", "Understand", "reads your files once and asks the questions"),
@@ -1367,6 +1384,7 @@ function openSettings() {
     libBox(), skillBox(), hubBox());
   paint();
   loadProv();
+  loadKB();
   loadSkills();
   loadHub();
   document.body.append(scrim, pop);
