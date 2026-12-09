@@ -116,7 +116,7 @@ function paintModel() {
   const m = S.info.model;
   const r = m.roles || {};
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (m.available ? "ok" : "off") }),
-    h("span", { class: "lbl" }, !m.available ? "No model key · rules only" : m.llm_model ? `${m.provider_label} · ${m.llm_model}` : `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes`),
+    h("span", { class: "lbl" }, !m.available ? "Set up a model (rules only now)" : m.llm_model ? `${m.provider_label} · ${m.llm_model}` : `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes`),
     ic("right"));
 }
 
@@ -1166,7 +1166,7 @@ function openSettings() {
       h("div", { style: "display:flex;gap:10px;align-items:center" }, h("div", { style: "width:150px;flex:none" }, sel), h("span", { class: "small muted" }, note)),
       h("div", { class: "seg" }, m.efforts.map((e) => h("button", { class: r.effort === e.id ? "on" : "", onclick: () => save(role, { effort: e.id }) }, e.label))));
   };
-  const pop = h("div", { class: "pop", role: "dialog" });
+  const pop = h("div", { class: "pop wide", role: "dialog", "aria-label": "Models and providers" });
   let lib = null;
   const putSettings = async (body) => {
     try { const r = await api("/api/settings", { method: "PUT", body }); lib = r; paint(); } catch (e) { toast(e.message, true); }
@@ -1183,6 +1183,85 @@ function openSettings() {
     return h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No provider. "), "Without it the studio reads with rules and lays out with no storyline. ",
       "Make a text file ", h("code", {}, c.file || "~/.deck-studio/.env"), " with one line ", h("code", {}, "ASCEND_API_KEY=your-key"), " (key from models.ascend.huawei.com; OpenVault: ", h("code", {}, "OPENVAULT_KEY"), ")",
       " (or save it as a Windows user environment variable), then restart the studio. Never paste the key into a chat.");
+  };
+  // providers and models (connections.py): like GDE Claw's provider screen, no env file to edit
+  let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false;
+  const loadProv = () => api("/api/providers").then((r) => { prov = r; pk = pk || r.active || r.using in Object.fromEntries(r.providers.map((p) => [p.kind, 1])) && r.using || "ascend"; draft = structuredClone(r.providers.find((p) => p.kind === pk)); paint(); }).catch((e) => toast(e.message, true));
+  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; paint(); };
+  const refreshInfo = async () => { try { S.info = await api("/api/info"); paintModel(); } catch (e) {} };
+  const body = () => ({ kind: draft.kind, base: draft.base, proxy: draft.proxy, models: draft.models.filter((m) => m.id.trim()),
+                        model: draft.model, vision: draft.vision || "", fallback: draft.fallback || [] });
+  const saveProv = async (makeActive) => {
+    busy = true; paint();
+    try {
+      prov = await api("/api/providers", { method: "PUT", body: { active: makeActive ? draft.kind : prov.active, providers: [body()] } });
+      draft = structuredClone(prov.providers.find((p) => p.kind === pk));
+      toast(makeActive ? `Deck Studio now uses ${draft.label} · ${draft.model}.` : "Saved.");
+      await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    busy = false; paint();
+  };
+  const saveKey = async (remove) => {
+    try {
+      prov = await api(`/api/providers/${pk}/key`, { method: "PUT", body: { key: remove ? "" : keyIn } });
+      keyIn = ""; toast(remove ? "Key removed from this computer." : "Key saved on this computer."); await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    paint();
+  };
+  const testIt = async () => {
+    testRes = { wait: true }; paint();
+    try { testRes = await api("/api/providers/test", { body: { provider: body(), model: draft.model } }); }
+    catch (e) { testRes = { ok: false, error: e.message }; }
+    paint();
+  };
+  const fetchList = async () => {
+    found = { wait: true }; paint();
+    try { found = (await api("/api/providers/models", { body: body() })).models; } catch (e) { found = []; toast(e.message, true); }
+    paint();
+  };
+  const inp = (v, on, attrs = {}) => h("input", { class: "field", value: v ?? "", oninput: (e) => on(e.target.value), ...attrs });
+  const provBox = () => {
+    if (!prov || !draft) return h("div", { class: "small muted" }, "Loading providers");
+    const cur = prov.providers.find((p) => p.kind === pk);
+    const ids = draft.models.map((m) => m.id).filter(Boolean);
+    const sel = (v, on, opts, blank) => { const x = h("select", { class: "field", onchange: (e) => on(e.target.value) }, blank ? h("option", { value: "" }, blank) : null, opts.map((o) => h("option", { value: o }, o))); x.value = v || ""; return x; };
+    return h("div", { class: "role llmp" },
+      h("label", { class: "lab" }, "Model provider", h("span", {}, prov.available ? `in use: ${S.info.model.provider_label}${S.info.model.llm_model ? " · " + S.info.model.llm_model : ""}` : "none in use yet: the studio lays out with rules only")),
+      h("div", { class: "seg wrap" }, prov.providers.map((p) => h("button", { class: p.kind === pk ? "on" : "", onclick: () => pick(p.kind) },
+        h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
+      h("div", { class: "small muted" }, cur.note),
+      h("div", { class: "pgrid" },
+        h("label", {}, "Base URL"), h("div", { class: "row" }, inp(draft.base, (v) => { draft.base = v.trim(); }, { placeholder: "https://host/v1", spellcheck: false }),
+          draft.base !== cur.default_base && cur.default_base ? h("button", { class: "btn ghost sm", onclick: () => { draft.base = cur.default_base; paint(); } }, "Default") : null),
+        h("label", {}, "Protocol"), h("div", { class: "small" }, "OpenAI-compatible (Chat Completions)"),
+        h("label", {}, "API key"), h("div", { class: "row" },
+          h("input", { class: "field", type: "password", autocomplete: "off", placeholder: cur.key_set ? "saved on this computer (type to replace)" : "paste the key", value: keyIn, oninput: (e) => { keyIn = e.target.value; } }),
+          h("button", { class: "btn sm", onclick: () => saveKey(false), disabled: false }, "Save key"),
+          cur.key_set ? h("button", { class: "btn ghost sm", onclick: () => saveKey(true) }, "Remove") : null),
+        h("label", {}, ""), h("div", { class: "small muted" }, cur.key_set ? ["Key saved in ", h("code", {}, prov.env_file), ". Never shown again or sent anywhere but this provider."] : "Kept only on this computer, in your own settings file."),
+        h("label", {}, "Network"), h("div", { class: "seg" }, [[false, "Direct"], [true, "System proxy"]].map(([v, t]) => h("button", { class: !!draft.proxy === v ? "on" : "", onclick: () => { draft.proxy = v; paint(); } }, t))),
+        h("label", {}, "Models"), h("div", {},
+          h("table", { class: "grid models" }, h("tr", {}, h("th", {}, "Model ID (exactly as the provider lists it)"), h("th", {}, "Max output"), h("th", {}, "")),
+            draft.models.map((m, i) => h("tr", {},
+              h("td", {}, inp(m.id, (v) => { m.id = v.trim(); }, { spellcheck: false, onchange: paint })),
+              h("td", { style: "width:110px" }, inp(m.max_tokens, (v) => { m.max_tokens = parseInt(v, 10) || 0; }, { type: "number", min: 256, step: 1024 })),
+              h("td", { style: "width:34px" }, h("button", { class: "btn ghost sm icon", html: ICON.x, title: "Remove", onclick: () => { draft.models.splice(i, 1); if (draft.model === m.id) draft.model = ""; paint(); } }))))),
+          h("div", { class: "row", style: "margin-top:6px" },
+            h("button", { class: "btn ghost sm", onclick: () => { draft.models.push({ id: "", max_tokens: 32768 }); paint(); } }, "+ Add model"),
+            h("button", { class: "btn ghost sm", onclick: fetchList }, found && found.wait ? "Asking the provider..." : "Get the list from the provider")),
+          Array.isArray(found) ? (found.length ? h("div", { class: "chips" }, found.filter((x) => !ids.includes(x)).slice(0, 60).map((x) => h("button", { class: "chip", onclick: () => { draft.models.push({ id: x, max_tokens: 32768 }); paint(); } }, "+ " + x)))
+            : h("div", { class: "small muted" }, "The provider gave no list. Type the model IDs it shows on its own site.")) : null),
+        h("label", {}, "Default model"), sel(draft.model, (v) => { draft.model = v; paint(); }, ids, "choose"),
+        h("label", {}, "Picture model"), sel(draft.vision, (v) => { draft.vision = v; }, ids, "none (OCR only)"),
+        h("label", {}, "If it fails, try"), h("div", { class: "chips" }, ids.filter((x) => x !== draft.model).map((x) => h("button", { class: "chip" + ((draft.fallback || []).includes(x) ? " on" : ""),
+          onclick: () => { const f = new Set(draft.fallback || []); f.has(x) ? f.delete(x) : f.add(x); draft.fallback = [...f]; paint(); } }, x)),
+          ids.length < 2 ? h("span", { class: "small muted" }, "add a second model to have a fallback") : null)),
+      testRes ? h("div", { class: "note " + (testRes.wait ? "" : testRes.ok ? "good" : "bad"), style: "display:block" },
+        testRes.wait ? "Testing..." : testRes.ok ? `Connected: ${testRes.model} answered "${testRes.reply}" in ${testRes.ms} ms.` : `Not connected: ${testRes.error}`) : null,
+      h("div", { class: "row" },
+        h("button", { class: "btn ghost sm", onclick: testIt, disabled: !draft.model }, "Test connection"),
+        h("button", { class: "btn ghost sm", onclick: () => saveProv(false), disabled: busy }, "Save"),
+        h("button", { class: "btn accent sm", onclick: () => saveProv(true), disabled: busy || !draft.model }, prov.active === pk ? "Save and keep using" : "Use this provider")));
   };
   const libBox = () => {
     if (!lib) return h("div", { class: "small muted" }, "Loading what the studio has learned");
@@ -1256,14 +1335,18 @@ function openSettings() {
       h("button", { class: "btn ghost sm", disabled: reading, onclick: () => upDeck.click() }, reading ? "Reading every slide on this computer..." : "Contribute a template (.pptx)")),
     contrib ? contribView() : null, upDeck);
   const paint = () => fill(pop,
-    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Models"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
-    keyBox(),
-    roleBox("understand", "Understand", "reads your files once and asks the questions"),
-    roleBox("write", "Write", "writes and repairs the slides"),
-    S.info.model.roles.review ? roleBox("review", "Review", "the panel that grills the finished deck") : null,
-    h("div", { class: "hint", style: "margin:0" }, "Light is fastest and cheapest; Max thinks longest. A good default: Opus at Light to understand, Sonnet at Deep to write, Opus at Deep to review."),
+    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Settings · models and providers"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
+    provBox(),
+    S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? keyBox() : null,
+    // OpenVault roles only mean something with OpenVault or Cursor; a direct provider uses its one model for every job
+    ...(S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? [
+      roleBox("understand", "Understand", "reads your files once and asks the questions"),
+      roleBox("write", "Write", "writes and repairs the slides"),
+      S.info.model.roles.review ? roleBox("review", "Review", "the panel that grills the finished deck") : null,
+      h("div", { class: "hint", style: "margin:0" }, "Light is fastest and cheapest; Max thinks longest. A good default: Opus at Light to understand, Sonnet at Deep to write, Opus at Deep to review.")] : []),
     libBox(), skillBox(), hubBox());
   paint();
+  loadProv();
   loadSkills();
   loadHub();
   document.body.append(scrim, pop);

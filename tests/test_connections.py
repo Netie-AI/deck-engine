@@ -1,0 +1,148 @@
+"""Settings page providers (connections.py): add a provider and its models, save the key, test, make it active.
+
+A stand-in OpenAI-compatible endpoint answers /models and /chat/completions. The key must never come back
+from any route or land in providers.json.
+"""
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+KEY = "sk-fake-test-key-123"
+
+
+class FakeLLM(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body):
+        b = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            return self._send(200, {"data": [{"id": "deepseek-v4.1-flash"}, {"id": "qwen-aw-35b"}, {"id": "bad id!"}]})
+        self._send(404, {})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("Authorization") != f"Bearer {KEY}":
+            return self._send(401, {"error": {"message": f"invalid key {self.headers.get('Authorization')}"}})
+        if body["model"] == "glm-5.3-flash":
+            return self._send(503, {"error": {"message": "no available channel for this model"}})
+        self._send(200, {"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+
+@pytest.fixture(scope="module")
+def llm():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLLM)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/v1"
+    srv.shutdown()
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, policy):
+    from deck_engine.studio import connections, model
+    # every name the page may set: monkeypatch puts them back as they were after the test
+    for n in connections.SET_BY_PAGE + tuple(k["key"] for k in connections.KINDS.values()) + (
+            "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE", "OPENVAULT_KEY", "OPENVAULT_URL", "DECK_STUDIO_CURSOR"):
+        monkeypatch.setenv(n, "x")   # setenv first: delenv alone does not record a name that was never set,
+        monkeypatch.delenv(n)        # so a value the page sets later would leak into the next test
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
+    monkeypatch.setattr(model, "ENV_FILE", tmp_path / ".env")
+    import importlib
+    from deck_engine.studio import app as appmod
+    importlib.reload(appmod)
+    from fastapi.testclient import TestClient
+    return TestClient(appmod.create_app())
+
+
+def prov(llm, **kw):
+    p = {"kind": "ascend", "base": llm, "proxy": False,
+         "models": [{"id": "deepseek-v4.1-flash", "max_tokens": 32768}, {"id": "qwen-aw-35b", "max_tokens": 16384},
+                    {"id": "glm-5.3-flash", "max_tokens": 8192}],
+         "model": "deepseek-v4.1-flash", "vision": "", "fallback": ["qwen-aw-35b"]}
+    return {**p, **kw}
+
+
+def test_presets_without_a_file(client):
+    r = client.get("/api/providers").json()
+    assert r["active"] is None and not r["available"]
+    kinds = {p["kind"]: p for p in r["providers"]}
+    assert set(kinds) == {"ascend", "deepseek", "qwen", "custom"}
+    assert kinds["ascend"]["base"] == "http://models.ascend.huawei.com/v1" and not kinds["ascend"]["key_set"]
+
+
+def test_full_flow_key_never_returned(client, llm, tmp_path):
+    from deck_engine.studio import provider
+    r = client.put("/api/providers/ascend/key", json={"key": KEY})
+    assert r.status_code == 200 and KEY not in r.text
+    assert next(p for p in r.json()["providers"] if p["kind"] == "ascend")["key_set"]
+    env = (tmp_path / ".env").read_text()
+    assert f"ASCEND_API_KEY={KEY}" in env
+    if os.name != "nt":
+        assert oct((tmp_path / ".env").stat().st_mode & 0o777) == "0o600"
+
+    t = client.post("/api/providers/test", json={"provider": prov(llm), "model": None}).json()
+    assert t["ok"] and t["reply"] == "ok" and t["model"] == "deepseek-v4.1-flash"
+    bad = client.post("/api/providers/test", json={"provider": prov(llm), "model": "glm-5.3-flash"}).json()
+    assert not bad["ok"] and "not in your key's group" in bad["error"]
+    assert client.post("/api/providers/models", json=prov(llm)).json()["models"] == ["deepseek-v4.1-flash", "qwen-aw-35b"]
+
+    r = client.put("/api/providers", json={"active": "ascend", "providers": [prov(llm)]})
+    assert r.status_code == 200 and KEY not in r.text and r.json()["active"] == "ascend"
+    saved = (tmp_path / "providers.json").read_text()
+    assert KEY not in saved and json.loads(saved)["active"] == "ascend"
+    # provider.py now uses exactly what the page set
+    assert provider.which() == "ascend" and provider.available()
+    c = provider.direct_config()
+    assert (c["base"], c["model"], c["cap"], c["chain"], c["proxy"]) == (
+        llm, "deepseek-v4.1-flash", 32768, ["deepseek-v4.1-flash", "qwen-aw-35b"], False)
+    text, _ = provider.complete("reason", [{"role": "user", "content": "hi"}], max_tokens=100)
+    assert text == "ok"
+    info = client.get("/api/info").json()["model"]
+    assert info["available"] and info["llm_model"] == "deepseek-v4.1-flash" and KEY not in json.dumps(info)
+
+    # removing the key: gone from the file and the process
+    r = client.put("/api/providers/ascend/key", json={"key": ""}).json()
+    assert not next(p for p in r["providers"] if p["kind"] == "ascend")["key_set"]
+    assert KEY not in (tmp_path / ".env").read_text()
+
+
+def test_wrong_key_is_redacted(client, llm):
+    client.put("/api/providers/ascend/key", json={"key": "sk-wrong-key-999"})
+    t = client.post("/api/providers/test", json={"provider": prov(llm)}).json()
+    assert not t["ok"] and t["status"] == 401 and "sk-wrong-key-999" not in json.dumps(t) and "key is wrong" in t["error"]
+
+
+@pytest.mark.parametrize("bad, words", [
+    ({"base": "ftp://x"}, "base URL"),
+    ({"model": "not-listed"}, "not in the model list"),
+    ({"models": [{"id": "a b c", "max_tokens": 1000}]}, "characters"),
+    ({"vision": "nope"}, "picture model"),
+])
+def test_bad_settings_refused(client, llm, bad, words):
+    r = client.put("/api/providers", json={"active": None, "providers": [prov(llm, **bad)]})
+    assert r.status_code == 422 and words in r.json()["error"]
+
+
+def test_active_needs_model_and_other_site_refused(client, llm):
+    r = client.put("/api/providers", json={"active": "custom", "providers": []})
+    assert r.status_code == 422 and "base URL and a model" in r.json()["error"]
+    r = client.put("/api/providers/ascend/key", json={"key": KEY}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+
+
+def test_no_file_leaves_environment_alone(client, monkeypatch):  # the client fixture recorded every name
+    from deck_engine.studio import connections, provider
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
+    connections.apply(connections.load(__import__("pathlib").Path(os.environ["DECK_STUDIO_STORE"])))
+    assert provider.which() == "deepseek"

@@ -15,3 +15,8 @@ assets/huawei-refs/**
 !assets/huawei-refs/README.md
 assets/project-review-refs/
 assets/launcher/
+
+# NetieDeck build output (packaging/build.sh)
+/build/
+/dist/
+/NetieDeck.spec
