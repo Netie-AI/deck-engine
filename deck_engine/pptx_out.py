@@ -422,10 +422,17 @@ def add_table(slide, it, st):
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"  # "No Style, Table Grid" -> then every border is overridden below
     for j, c in enumerate(rows[0]["cells"]):
         tbl.columns[j].width = E(c["w"])
+    # Row heights go on each <a:tr> and the frame height is set once: python-pptx's row height setter
+    # re-sums every row through a linear lookup, which made a 200-row table take 9 s (#94).
+    trs = gf._element.graphic.graphicData.tbl.tr_lst
+    row_objs = list(tbl.rows)
     for i, r in enumerate(rows):
-        tbl.rows[i].height = E(r["h"])
+        trs[i].h = E(r["h"])
+    gf.height = Emu(sum(tr.h for tr in trs))
+    for i, r in enumerate(rows):
+        cells = row_objs[i].cells
         for j, c in enumerate(r["cells"]):
-            cell = tbl.cell(i, j)
+            cell = cells[j]
             pl, pr, fscale = _cell_pad(c)
             cell.margin_left, cell.margin_right = E(pl), E(pr)
             cell.margin_top = cell.margin_bottom = E(2)
