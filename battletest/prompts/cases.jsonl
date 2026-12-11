@@ -1,0 +1,12 @@
+{"id": "zh-weekly", "lang": "zh", "prompt": "帮我把这周的工作整理成周报PPT，给主管看，5页左右，结论先行", "files": ["drop/sheets/weekly.xlsx"], "expect": {"slides": [4, 8], "mention": []}}
+{"id": "zh-dtrb", "lang": "zh", "prompt": "下周DTRB评审，帮我按交付技术评审的结构做一份材料，风险和遗留问题要单独一页", "files": ["drop/decks/dtrb-sample.pptx"], "expect": {"slides": [6, 14], "mention": ["风险"]}}
+{"id": "zh-kb-look", "lang": "zh", "prompt": "照着资料库里评分最高的交付汇报的风格，用我上传的数据做一份项目进展汇报", "files": ["drop/sheets/progress.xlsx"], "kb": "交付", "expect": {"slides": [5, 12], "mention": []}}
+{"id": "zh-short", "lang": "zh", "prompt": "做个PPT", "files": ["drop/sheets/progress.xlsx"], "expect": {"slides": [3, 12], "mention": []}}
+{"id": "zh-training", "lang": "zh", "prompt": "把这次950培训的学习总结做成汇报，突出学到了什么、下一步怎么用到项目上", "files": ["drop/docs/training-notes.docx"], "expect": {"slides": [4, 10], "mention": ["下一步"]}}
+{"id": "zh-proposal", "lang": "zh", "prompt": "给客户做一份方案建议书，讲清楚为什么选我们、怎么交付、多久回本", "files": ["drop/sheets/boq.xlsx"], "expect": {"slides": [6, 14], "mention": []}}
+{"id": "mix-weekly", "lang": "zh", "prompt": "help me 做一份 weekly report，数字要准，不要编", "files": ["drop/sheets/weekly.xlsx"], "expect": {"slides": [3, 8], "mention": []}}
+{"id": "zh-typo", "lang": "zh", "prompt": "帮我作一分项目汇报 给领导看 要简单点 别太多字", "files": ["drop/sheets/progress.xlsx"], "expect": {"slides": [3, 8], "mention": []}}
+{"id": "en-exec", "lang": "en", "prompt": "One-page executive summary of the project status for the VP, numbers from the sheet only", "files": ["drop/sheets/progress.xlsx"], "expect": {"slides": [1, 3], "mention": []}}
+{"id": "en-review", "lang": "en", "prompt": "Monthly business review deck: what we delivered, what slipped and why, and what we need from management", "files": ["drop/sheets/progress.xlsx"], "expect": {"slides": [5, 12], "mention": []}}
+{"id": "zh-dense", "lang": "zh", "prompt": "做一页信息量很大的项目仪表盘，所有站点的进度、风险、人力都要在一页上", "files": ["drop/sheets/progress.xlsx"], "density": "packed", "expect": {"slides": [1, 3], "mention": []}}
+{"id": "zh-no-data", "lang": "zh", "prompt": "帮我做一份关于昇腾AI落地的汇报，数字我还没有", "files": [], "expect": {"slides": [4, 10], "mention": []}}
