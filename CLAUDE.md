@@ -128,7 +128,7 @@ pptx|pdf|html|png|zip, doc docx|pdf|html|png|zip. Headers: X-Deck-Score, X-Deck-
 X-Deck-Warns, X-Deck-Fallbacks. Errors are 422 with `{"error": "spec", "errors": [...]}` or
 `{"error": "governance", "report": {...}}`, and for data `{"error": "data", "errors": [...]}` (422, or
 502 when DMS is unreachable or returns a partial table).
-`POST /preview {spec, shots?, width?}` returns the governance report, block boxes and JPEG data URIs
+`POST /preview {spec, shots?, width?, bind_data?}` returns the governance report, block boxes and JPEG data URIs
 of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template.
 `GET /sources?space_id=` lists the adapters and, when DECK_ENGINE_DMS_URL is set, the DMS tables and
 columns that Space may read. `/compose {evidence, bind_data}` accepts `data` too: a section's `data`
