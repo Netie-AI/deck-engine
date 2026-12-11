@@ -1,4 +1,5 @@
-# Main CI, then the image. The image job does not start unless test succeeds.
+# Main CI, then the image. The image job does not start unless test and app succeed.
+# app runs the App Studio suites with Playwright Chromium; a missing browser fails it.
 # Build and smoke only. docker push runs only when the repository variable
 # PUBLISH_IMAGE is exactly 1, and only on a push to main. That variable is not set.
 # Target: ghcr.io/netie-ai/deck-engine, tags main and the full commit SHA.
@@ -69,9 +70,27 @@ jobs:
           --deselect "tests/test_render.py::test_golden_slides[portfolio-matrix.json]"
           --deselect "tests/test_render.py::test_golden_slides[before-after.json]"
 
+  app:
+    name: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_STUDIO_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: install
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+      - name: chromium
+        run: python -m playwright install --with-deps chromium
+      - name: app studio tests (rules, server, HTTP flow, templates score 100 with the browser walk)
+        run: python -m pytest tests/test_app_checks.py tests/test_app_server.py tests/test_app_studio.py tests/test_app_templates.py -q -rs
+
   image:
     name: image
-    needs: test
+    needs: [test, app]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
