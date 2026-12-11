@@ -138,7 +138,8 @@ lays governed evidence out with no model (the floor and the fallback). `/check` 
 lines a caller sends back to its model.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
-80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
+80 slides or 600 doc blocks max, and inside them 60 rows per deck table, 500 per doc table,
+200 items per list and 20,000 characters per text (checked after data binding, before Chrome); DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
 sources are refused (CLI only), a spec field `url` is refused, 20 datasets and 10,000 rows per
 table max, DECK_ENGINE_DMS_TIMEOUT (default 20 s).
 

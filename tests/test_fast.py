@@ -395,3 +395,45 @@ def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
     assert fallbacks[0]["kind"] == "image"
     pptx_out.add_image(slide, it, None, 0, 1, fallbacks, allowed={str(photo.resolve())})
     assert slide.shapes[1].image.blob == photo.read_bytes()
+
+
+def test_caps_inside_a_slide_and_a_doc_block():
+    """A deck table past 60 rows, a doc table past 500, any list past 200, any text past 20,000
+    characters are refused before Chrome starts (#86): a large table holds a render slot for minutes."""
+    cols = [{"key": "a", "label": "A"}]
+
+    def deck(block):
+        return {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [block]}]}
+
+    def doc(block):
+        return {"kind": "doc", "meta": {"title": "T"}, "body": [block]}
+
+    def table(n):
+        return {"type": "table", "columns": cols, "rows": [{"a": str(i)} for i in range(n)]}
+
+    assert schema.validate(deck(table(60))) == []
+    assert "limit for a deck table is 60" in schema.validate(deck(table(61)))[0]
+    assert schema.validate(doc(table(500))) == []
+    assert "limit for a doc table is 500" in schema.validate(doc(table(501)))[0]
+    assert schema.validate(deck({"type": "bullets", "items": ["x"] * 200})) == []
+    assert "201 items, the limit is 200" in schema.validate(deck({"type": "bullets", "items": ["x"] * 201}))[0]
+    many = {"type": "chart", "chart": "line", "categories": [str(i) for i in range(201)], "series": [{"values": list(range(201))}]}
+    errs = schema.validate(deck(many))
+    assert any("categories: 201 items" in e for e in errs) and any("values: 201 items" in e for e in errs)
+    assert "the limit is 20000" in schema.validate(deck({"type": "callout", "text": "x" * 20_001}))[0]
+    assert schema.validate({"kind": "deck", "meta": {"title": "x" * 20_001}, "slides": [{"layout": "cover", "title": "T"}]})
+    for f in ("hw-business-review.json", "doc-annual-report.json", "hw-iron-triangle.json"):
+        assert schema.validate(load(f)) == []
+
+
+def test_api_refuses_an_oversized_table_at_once(policy):
+    import time
+    from fastapi.testclient import TestClient
+    from deck_engine.api import create_app
+    spec = {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [
+        {"type": "table", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": str(i)} for i in range(1000)]}]}]}
+    t = time.time()
+    r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 422 and r.json()["error"] == "spec"
+    assert "limit for a deck table is 60" in r.json()["errors"][0]
+    assert time.time() - t < 5
