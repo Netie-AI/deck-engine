@@ -20,3 +20,8 @@ assets/launcher/
 /build/
 /dist/
 /NetieDeck.spec
+
+# battle test: company files and results never enter git
+battletest/drop/*
+!battletest/drop/README.md
+battletest/results/

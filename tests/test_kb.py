@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 TOKEN = "kb-test-token"
+KEY = "kbk_colleague-test-key"   # a colleague's personal key from the kb.netie.ai account page
 ITEM = {"id": "a1b2c3d4e5f6", "grp": "slides", "name": "sample-review.pptx", "title": "Sample delivery review (fictional)",
         "work_type": "交付实施", "score": 82, "day": "2026-12-08", "rank": {"strengths": ["clear storyline"]},
         "profile": {"group": "slides", "count": 2, "tone": "formal",
@@ -26,10 +27,17 @@ class FakeHub(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.headers.get("X-Hub-Token") != TOKEN:
-            return self._send(401, {"error": "no"})
         u = urlparse(self.path)
         qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if self.headers.get("X-KB-Key") == KEY and u.path.startswith("/api/kb/"):   # the team page (public side)
+            if u.path == "/api/kb/library":
+                pool = [dict(ITEM), dict(SHEET)]
+                return self._send(200, [r for r in pool if not qs.get("group") or r["grp"] == qs["group"]])
+            if u.path == "/api/kb/item" and qs.get("id") in (ITEM["id"], SHEET["id"]):
+                return self._send(200, {ITEM["id"]: ITEM, SHEET["id"]: SHEET}[qs["id"]])
+            return self._send(404, {"error": "not found"})
+        if self.headers.get("X-Hub-Token") != TOKEN:
+            return self._send(401, {"error": "no"})
         if u.path == "/api/stats":
             return self._send(200, {"status": {"done": 2}, "groups": {"slides": 1, "sheets": 1}})
         if u.path == "/api/library":
@@ -106,3 +114,18 @@ def test_not_configured(client, monkeypatch):
     monkeypatch.delenv("DECK_STUDIO_KB_URL")
     assert client.get("/api/kb/status").json() == {"configured": False, "ok": False, "host": ""}
     assert client.get("/api/kb/search").status_code == 502
+
+
+def test_colleague_key_reads_the_team_page(client, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_KB_TOKEN", KEY)
+    st = client.get("/api/kb/status").json()
+    assert st["ok"] and st["mode"] == "team" and st["decks"] == 1 and st["files"] == 2
+    assert KEY not in json.dumps(st)
+    items = client.get("/api/kb/search").json()["items"]
+    assert [i["id"] for i in items] == [ITEM["id"]]
+    pid = client.post("/api/projects").json()["id"]
+    meta = client.post(f"/api/projects/{pid}/refs/kb", params={"item": ITEM["id"]}).json()
+    assert meta["source"] == "Huawei-KB" and meta["kb_id"] == ITEM["id"]
+    monkeypatch.setenv("DECK_STUDIO_KB_TOKEN", "kbk_revoked")
+    st = client.get("/api/kb/status").json()
+    assert not st["ok"] and "key" in st["error"] and "kbk_revoked" not in json.dumps(st)
