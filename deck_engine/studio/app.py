@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
+from . import provider
 from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
 from . import data as D
 
@@ -116,6 +117,18 @@ def _sets(pid: str) -> list[dict]:
         ds = _read(d / f"{name}.json")
         if ds:
             out.append(ds)
+    return out
+
+
+def _provider_notes(usage: list[dict]) -> list[str]:
+    """What the provider did that a reader must know: fixtures replayed (and whether they are SIMULATED) and any
+    degradation the provider reported (claude-cli runs no studio tools)."""
+    out = []
+    fx = sorted({f for u in usage for f in u.get("fixtures") or []})
+    if fx:
+        sim = any(f.endswith("[SIMULATED]") for f in fx)
+        out.append(f"PROVIDER mock: {len(fx)} fixture(s) replayed" + (", SIMULATED (not checked against a real model)" if sim else ""))
+    out += sorted({u["note"] for u in usage if u.get("note")})
     return out
 
 
@@ -217,7 +230,8 @@ def _deck_summary(pid: str, did: str) -> dict:
             "style": bound.get("style") or {}, "title": (bound.get("meta") or {}).get("title", ""),
             "data": rep.get("data") or [], "untraced": rep.get("untraced") or [], "leaks": rep.get("leaks") or [],
             "evidence": rep.get("evidence"), "fallbacks": rep.get("pptx_fallbacks") or [], "usage": meta.get("usage") or [], "rounds": meta.get("rounds", 0),
-            "notes": meta.get("notes") or [], "model": meta.get("model"), "rev": meta.get("rev", 0),
+            "notes": (meta.get("notes") or []) + _provider_notes(meta.get("usage") or []), "model": meta.get("model"),
+            "provider": meta.get("provider") or "none", "rev": meta.get("rev", 0),
             "files": sorted(k for k in ("deck.pptx", "deck.pdf", "contact.png", "spec.json") if (d / k).is_file())}
 
 
@@ -325,6 +339,7 @@ def _render_version(stage, pid: str, spec: dict, bound: dict, extra: dict, best_
             "untraced": extra.get("untraced") or [], "prov": extra.get("prov") or [], "leaks": extra.get("leaks") or [],
             "content": extra.get("content"), "evidence": extra.get("evidence"),
             "model": (extra.get("usage") or [{}])[-1].get("model") if extra.get("usage") else None,
+            "provider": next((u.get("kind") for u in reversed(extra.get("usage") or []) if u.get("kind")), "none"),
             "rev": len(p.get("decks") or []) + 1}
     _write(out / "meta.json", meta)
     p.setdefault("decks", []).append(did)
@@ -805,6 +820,10 @@ class Revise(BaseModel):
 
 
 def create_app() -> FastAPI:
+    try:   # an unknown provider, or a chosen one that cannot run, stops the studio here, never later in a job
+        provider.validate()
+    except provider.ProviderError as e:
+        raise SystemExit(f"Deck Studio will not start: {e}") from None
     IMAGE_POLICY.update(confine=True, remote=False)
     sources.POLICY["server"] = True
     (STORE / "projects").mkdir(parents=True, exist_ok=True)
