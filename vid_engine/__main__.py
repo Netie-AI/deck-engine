@@ -16,7 +16,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import api, compile as compile_mod, floor, presets, qc, render as render_mod, spec as spec_mod
+from . import api, compile as compile_mod, floor, footage, nl_edit, planner, presets, qc, render as render_mod, spec as spec_mod
 
 
 def _load_json_or_brief(arg: str) -> dict:
@@ -30,7 +30,20 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m vid_engine")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("catalog", help="List packs, 剧情 structures, motion presets, export presets, voices and music")
+    sub.add_parser("catalog", help="List packs, tones, 剧情 structures, motion presets, SFX, voices and music")
+
+    s_pl = sub.add_parser("plan", help="Run 5-stage Director Planner (writes plan.json, director.md, clips & film.json)")
+    s_pl.add_argument("--brief", required=True, help="Brief description")
+    s_pl.add_argument("--url", default=None, help="Optional client URL to research")
+    s_pl.add_argument("--tone", default=None, help="warm | apple-drop | funny-pro | heartwarming")
+    s_pl.add_argument("--aspect", choices=list(presets.EXPORT_PRESETS), default="16:9")
+    s_pl.add_argument("--duration", type=float, default=40.0)
+    s_pl.add_argument("--offline", action="store_true", help="Use offline procedural plates instead of stock search")
+    s_pl.add_argument("-o", "--out", default="out/plan", help="Output folder")
+
+    s_ed = sub.add_parser("edit", help="Apply a natural-language edit to film.json")
+    s_ed.add_argument("spec", help="Path to film.json")
+    s_ed.add_argument("instruction", help="Natural-language instruction (e.g. 'make shot 4 slower')")
 
     s_in = sub.add_parser("intake", help="Run conversational intake turn(s)")
     s_in.add_argument("--brief", default="", help="User video description / message")
@@ -75,13 +88,38 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "catalog":
         cat = api.catalog_payload()
+        print("Tones:          " + ", ".join(t["id"] for t in cat["tones"]))
         print("Packs:          " + ", ".join(p["name"] for p in cat["packs"]))
         print("Structures:     " + ", ".join(f"{s['id']} ({s['arc']}: {s['name']['en']} / {s['name']['zh']})" for s in cat["structures"]))
         print("Motion presets: " + ", ".join(m["id"] for m in cat["motion_presets"]))
-        print("Captions:       " + ", ".join(c["id"] for c in cat["caption_styles"]))
+        print("SFX cues:       " + ", ".join(x["id"] for x in cat["sfx_cues"]))
         print("Export presets: " + ", ".join(f"{e['id']} ({e['width']}x{e['height']})" for e in cat["export_presets"]))
+        print("TTS adapters:   " + ", ".join(f"{p['id']} ({'ready' if p['ready'] else 'optional'})" for p in cat["tts_providers"]))
         print("Kokoro voices:  " + ", ".join(v["id"] for v in cat["voices"]))
         print("Mixkit tracks:  " + ", ".join(f"{t['id']} (#{t['mixkit_id']})" for t in cat["music_tracks"]))
+        return 0
+
+    if a.cmd == "plan":
+        out_d = Path(a.out)
+        out_d.mkdir(parents=True, exist_ok=True)
+        plan = planner.plan_film(
+            {"brief": a.brief, "tone": a.tone, "target_s": a.duration},
+            url=a.url, history_path=out_d / "_tone_history.json", allow_fetch=not a.offline,
+        )
+        (out_d / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        (out_d / "director.md").write_text(planner.render_director_md(plan), encoding="utf-8")
+        fmap = footage.resolve_plan_footage(plan, out_d, aspect=a.aspect, allow_network=not a.offline)
+        sp = planner.plan_to_film_spec(plan, aspect=a.aspect, footage_map=fmap)
+        (out_d / "film.json").write_text(json.dumps(sp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"planned {len(plan['shots'])} shots ({plan['tone']['picked']}, {plan['structure']['id']}) -> {out_d}")
+        return 0
+
+    if a.cmd == "edit":
+        sp_p = Path(a.spec).resolve()
+        sp = json.loads(sp_p.read_text(encoding="utf-8"))
+        patched, summary = nl_edit.apply_instruction(sp, a.instruction, work_dir=sp_p.parent)
+        sp_p.write_text(json.dumps(patched, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(summary)
         return 0
 
     if a.cmd == "intake":

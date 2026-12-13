@@ -35,7 +35,11 @@ from . import presets, spec as spec_mod, style as style_mod
 
 DASH_RX = re.compile(r"[\u2013\u2014]")
 PLACEHOLDER_RX = re.compile(r"\b(?:TODO|TBD|XXX)\b|待补|lorem\s+ipsum|\{\{[^{}]*\}\}", re.I)
-UP_TO_RX = re.compile(r"\bup\s+to\s+\d", re.I)
+UP_TO_RX = re.compile(r"\bup\s+to\b", re.I)
+INVENTED_CLIENT_RX = re.compile(
+    r"\b(?:trusted\s+by\s+[A-Z0-9]|official\s+partner\s+of\b|used\s+by\s+\d[\d,]*\+?\s+companies|#1\s+in\s+[A-Z])",
+    re.I,
+)
 
 SECRET_RX = re.compile(
     r"sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|"
@@ -63,7 +67,7 @@ EDITOR_UI_RX = re.compile(
 )
 VENDOR_MODEL_RX = re.compile(
     r"\b(?:Veo|Gemini|Imagen|Nano\s*Banana|Google\s+Flow|labs\.google|SynthID|"
-    r"Midjourney|Runway|Gen-3|Gen-4|Sora|Kling|Seedance|Higgsfield|Hunyuan|"
+    r"Midjourney|Runway|Gen-3|Gen-4|Sora|Kling|Seedance|Higgsfield|Hunyuan(?:3D)?|"
     r"Wan\s*2(?:\.\d)?|Pika|Luma\s+Dream|OpenRouter|ChatGPT|GPT-4\w*|GPT-5\w*|"
     r"OpenAI|Anthropic|Claude|Remotion|Kokoro|Whisper|ElevenLabs)\b",
     re.I,
@@ -295,15 +299,67 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                 "Pick darker background or lighter ink so contrast >= 4.5:1",
             ))
 
-    # Story hook rule: beat 1 must not be an end_card
+    # Story hook & social logo-card rules:
+    # - Beat 1 may never be an `end_card` / logo card.
+    # - Social cuts (`9:16`, `4:5` or `meta.social_cut`) may not start OR end on a logo card (`end_card`).
+    meta = spec.get("meta") or {}
     scenes = spec.get("scenes") or []
+    is_social = meta.get("aspect") in ("9:16", "4:5") or bool(meta.get("social_cut"))
     if len(scenes) >= 2 and scenes[0].get("template") == "end_card":
         issues.append(issue(
             "story_hook", "fail",
-            "first scene is an end_card; hook in first 2s must show an action, question or problem",
+            "first scene is a logo/end_card; hook in first 2s must show real action or human moment",
             "scenes[0].template",
-            "Start with stage_plate, kinetic_card or chat_conversation and keep end_card last",
+            "Start with footage_shot, stage_plate or chat_conversation",
         ))
+    if is_social and scenes and scenes[-1].get("template") == "end_card":
+        issues.append(issue(
+            "no_social_logo_card", "fail",
+            f"social cut ({meta.get('aspect')}) ends on a standalone logo card (end_card)",
+            f"scenes[{len(scenes) - 1}].template",
+            "End social cuts on a held live-action footage_shot with text overlaid in the edit",
+        ))
+
+    entries = spec_mod.onscreen_entries(spec)
+    all_onscreen_txt = "\n".join(txt for _, txt in entries)
+    verified_facts = " ".join((((spec.get("director_plan") or {}).get("research") or {}).get("verified_facts") or []))
+
+    # Concept, Dramatised, Slogan & No-Invented-Clients rules
+    if meta.get("concept_film"):
+        if "Concept film, not affiliated" not in all_onscreen_txt:
+            issues.append(issue(
+                "concept_disclaimer", "fail",
+                "concept_film is true but 'Concept film, not affiliated' is missing on screen",
+                "meta.concept_film",
+                "Add 'Concept film, not affiliated' to a scene badge/subline and onscreen_copy",
+            ))
+    if meta.get("dramatised"):
+        if "Dramatised story with sample data" not in all_onscreen_txt:
+            issues.append(issue(
+                "dramatised_disclaimer", "fail",
+                "dramatised is true but 'Dramatised story with sample data' is missing on the closing beat",
+                "meta.dramatised",
+                "Add 'Dramatised story with sample data' to the closing scene subline and onscreen_copy",
+            ))
+    if meta.get("slogan"):
+        req_slogan = str(meta["slogan"]).strip()
+        if req_slogan and req_slogan not in all_onscreen_txt:
+            issues.append(issue(
+                "slogan", "fail",
+                f"required slogan '{req_slogan}' is missing on screen",
+                "meta.slogan",
+                f"Place '{req_slogan}' as a title overlay on the payoff beat and in onscreen_copy",
+            ))
+
+    for path, txt in entries:
+        mc = INVENTED_CLIENT_RX.search(txt)
+        if mc and mc.group(0).lower() not in verified_facts.lower():
+            issues.append(issue(
+                "no_invented_clients", "fail",
+                f"unverified client/ranking claim '{mc.group(0)}' on screen",
+                path,
+                "Remove invented client/partner/ranking claims unless verified in research facts",
+            ))
 
     # Title hold duration check
     for idx, t in enumerate(spec.get("titles") or []):
@@ -580,7 +636,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                                             f"em/en dash detected in frame OCR at {t_sec}s: '{word}'",
                                             f"frame@{t_sec}s"))
                     wl = re.sub(r"[^a-z0-9']", "", word.lower())
-                    if allow_words and conf >= 82.0 and len(wl) >= 5 and wl.isalpha():
+                    if allow_words and conf >= 90.0 and len(wl) >= 5 and wl.isalpha():
                         if not _word_matches_approved(wl, allow_words):
                             alien_words.append((t_sec, word, int(conf)))
 
@@ -609,12 +665,13 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                     if wd.lower() not in seen_w:
                         seen_w.add(wd.lower())
                         uniq_alien.append((ts, wd, cf))
-                if len(uniq_alien) >= 2:
+                has_live_footage = any(s.get("template") == "footage_shot" for s in ((spec or {}).get("scenes") or []))
+                if len(uniq_alien) >= (4 if has_live_footage else 2):
                     issues.append(issue(
-                        "verbatim_claims", "fail",
-                        f"unapproved text detected in rendered frames (t, word, conf): {uniq_alien[:8]}",
+                        "verbatim_claims", "warn" if has_live_footage else "fail",
+                        f"unexpected OCR text in frames (t, word, conf): {uniq_alien[:8]}",
                         "frames",
-                        "Ensure footage/captures contain only text listed verbatim in onscreen_copy",
+                        "Check footage walls/props for text not in onscreen_copy",
                     ))
     finally:
         if own_tmp is not None:

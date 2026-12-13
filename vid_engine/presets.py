@@ -151,6 +151,12 @@ CAPTION_STYLES: dict[str, dict] = {
 }
 
 SCENE_TEMPLATES: dict[str, dict] = {
+    "footage_shot": {
+        "id": "footage_shot",
+        "label": {"en": "Live-Action Footage Shot", "zh": "实拍镜头画面"},
+        "about": "Full-bleed real camera footage with subtle cinema grade and natural negative-space typography.",
+        "captions_only_default": False,
+    },
     "stage_plate": {
         "id": "stage_plate",
         "label": {"en": "Story Beat Stage", "zh": "剧情分镜画面"},

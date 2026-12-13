@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import VERSION, audio, compile as compile_mod, floor, presets, qc, render as render_mod, spec as spec_mod, structures, style as style_mod
+from . import VERSION, audio, compile as compile_mod, floor, nl_edit, planner, presets, qc, render as render_mod, sfx as sfx_mod, spec as spec_mod, structures, style as style_mod
 
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("VID_ENGINE_WORKERS", "2")))
 ASSETS = Path(os.environ.get("VID_ENGINE_ASSETS") or (Path(__file__).resolve().parents[1] / "assets"))
@@ -28,6 +28,10 @@ ASSETS = Path(os.environ.get("VID_ENGINE_ASSETS") or (Path(__file__).resolve().p
 def catalog_payload() -> dict:
     return {
         "packs": style_mod.list_packs(),
+        "tones": [
+            {"id": k, "label": v["label"], "pack": v["pack"], "default_structure": v["default_structure"]}
+            for k, v in planner.TONES.items()
+        ],
         "arcs": list(structures.ARCS.values()),
         "structures": [structures.STRUCTURES[k] for k in structures.ORDER],
         "motion_presets": list(presets.MOTION_PRESETS.values()),
@@ -37,7 +41,10 @@ def catalog_payload() -> dict:
         "export_presets": list(presets.EXPORT_PRESETS.values()),
         "fonts": list(presets.SAFE_FONTS),
         "voices": list(audio.KOKORO_VOICES.values()),
+        "tts_providers": audio.available_tts_providers(),
         "music_tracks": list(audio.MIXKIT_TRACKS.values()),
+        "sfx_cues": list(sfx_mod.SFX_LIBRARY.values()),
+        "slogan": planner.SLOGAN,
     }
 
 

@@ -1,0 +1,151 @@
+"""Music beat detection, act pace curve (`setup` slow -> `twist` fast -> `payoff` held), and beat-snapped cuts."""
+from __future__ import annotations
+
+import copy
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+PACE_MULTIPLIERS = {
+    "slow": 1.20,
+    "medium": 1.00,
+    "fast": 0.78,
+    "held": 1.28,
+}
+
+
+def detect_beats(audio_path: Path | None, fallback_bpm: float = 104.0, duration_s: float = 45.0) -> dict:
+    """Detect BPM and beat timestamps `[seconds]` from an audio file via spectral-flux onset autocorrelation."""
+    if audio_path is None or not Path(audio_path).is_file():
+        step = 60.0 / max(60.0, min(180.0, float(fallback_bpm)))
+        beats = [round(i * step, 3) for i in range(int(duration_s / step) + 2)]
+        return {"bpm": round(float(fallback_bpm), 1), "beats": beats, "method": "grid"}
+
+    sr = 22050
+    hop = 220  # ~10 ms per frame
+    proc = subprocess.run([
+        "ffmpeg", "-v", "error", "-i", str(audio_path), "-t", f"{max(8.0, duration_s):.2f}",
+        "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
+    ], capture_output=True, check=False)
+    if proc.returncode != 0 or len(proc.stdout) < sr * 4:
+        step = 60.0 / max(60.0, min(180.0, float(fallback_bpm)))
+        return {"bpm": round(float(fallback_bpm), 1), "beats": [round(i * step, 3) for i in range(int(duration_s / step) + 2)], "method": "grid"}
+
+    samples = np.frombuffer(proc.stdout, dtype=np.float32)
+    n_frames = samples.size // hop
+    if n_frames < 80:
+        step = 60.0 / float(fallback_bpm)
+        return {"bpm": round(float(fallback_bpm), 1), "beats": [round(i * step, 3) for i in range(int(duration_s / step) + 2)], "method": "grid"}
+
+    framed = samples[:n_frames * hop].reshape((n_frames, hop))
+    energy = np.sqrt(np.mean(framed * framed, axis=1) + 1e-9)
+    onset = np.maximum(0.0, np.diff(energy, prepend=energy[0]))
+    if float(onset.max()) > 1e-6:
+        onset = onset / float(onset.max())
+
+    fps_env = sr / float(hop)  # 100.227 Hz
+    # Autocorrelation over 68..160 BPM
+    min_lag = int(round(fps_env * 60.0 / 160.0))
+    max_lag = min(n_frames // 2, int(round(fps_env * 60.0 / 68.0)))
+    best_lag = int(round(fps_env * 60.0 / fallback_bpm))
+    if max_lag > min_lag + 2:
+        centered = onset - float(onset.mean())
+        ac = np.correlate(centered, centered, mode="full")[n_frames - 1:]
+        window = ac[min_lag:max_lag + 1]
+        if window.size > 0 and float(window.max()) > 0:
+            best_lag = min_lag + int(np.argmax(window))
+
+    bpm = round(60.0 * fps_env / max(1, best_lag), 1)
+    beat_period = best_lag / fps_env
+
+    # Phase search: find the phase offset in [0, best_lag) with maximum onset sum
+    best_phase = 0
+    best_score = -1.0
+    for ph in range(best_lag):
+        idxs = np.arange(ph, n_frames, best_lag)
+        sc = float(onset[idxs].sum())
+        if sc > best_score:
+            best_score = sc
+            best_phase = ph
+
+    first_beat = best_phase / fps_env
+    total_target = max(duration_s, samples.size / float(sr))
+    beats: list[float] = [0.0]
+    t = first_beat if first_beat > 0.18 else first_beat + beat_period
+    while t <= total_target + beat_period:
+        beats.append(round(t, 3))
+        t += beat_period
+
+    return {"bpm": bpm, "beats": beats, "method": "onset-autocorr"}
+
+
+def nearest_beat(target_t: float, beats: list[float], min_t: float, max_t: float) -> float:
+    """Snap `target_t` to the closest detected musical beat inside `[min_t, max_t]`."""
+    candidates = [b for b in beats if min_t <= b <= max_t]
+    if not candidates:
+        return round(target_t, 2)
+    return round(min(candidates, key=lambda b: abs(b - target_t)), 2)
+
+
+def snap_spec_to_beats(raw_spec: dict, beats: list[float], min_shot_s: float = 2.4) -> dict:
+    """Snap scene boundaries to musical beats while keeping VO-safe minimums and shifting titles/SFX/cues."""
+    spec = copy.deepcopy(raw_spec)
+    scenes = spec.get("scenes") or []
+    if len(scenes) < 2 or not beats:
+        return spec
+
+    old_starts: list[float] = []
+    acc = 0.0
+    for sc in scenes:
+        old_starts.append(acc)
+        acc += float(sc.get("dur", 4.0))
+    old_total = acc
+
+    # Snap each internal cut point to the nearest beat within +/- 0.45s while respecting VO word counts
+    new_cuts = [0.0]
+    desired = 0.0
+    for i, sc in enumerate(scenes[:-1]):
+        dur = float(sc.get("dur", 4.0))
+        desired += dur
+        vo_words = len(str(sc.get("vo_line") or "").split())
+        vo_floor = max(min_shot_s, vo_words / 2.6 + 0.65) if vo_words else min_shot_s
+        lo = max(new_cuts[-1] + vo_floor, desired - 0.48)
+        hi = max(lo, desired + 0.48)
+        snapped = nearest_beat(desired, beats, lo, hi)
+        new_cuts.append(snapped)
+
+    last_sc = scenes[-1]
+    last_words = len(str(last_sc.get("vo_line") or "").split())
+    last_floor = max(3.2, last_words / 2.5 + 0.9) if last_words else 3.2
+    end_desired = max(new_cuts[-1] + last_floor, old_total)
+    end_snapped = nearest_beat(end_desired, beats, new_cuts[-1] + last_floor, end_desired + 0.65)
+    new_cuts.append(end_snapped)
+
+    new_starts = new_cuts[:-1]
+    for i, sc in enumerate(scenes):
+        sc["dur"] = round(max(1.2, new_cuts[i + 1] - new_cuts[i]), 2)
+
+    def map_time(t_val: float) -> float:
+        for idx in range(len(scenes) - 1, -1, -1):
+            if t_val >= old_starts[idx] - 1e-4:
+                offset = t_val - old_starts[idx]
+                old_d = max(0.2, (old_starts[idx + 1] if idx + 1 < len(scenes) else old_total) - old_starts[idx])
+                ratio = min(1.0, max(0.0, offset / old_d))
+                return round(new_starts[idx] + ratio * float(scenes[idx]["dur"]), 2)
+        return round(t_val, 2)
+
+    for tl in spec.get("titles") or []:
+        tl["at"] = map_time(float(tl.get("at", 0.0)))
+    for sx in spec.get("sfx") or []:
+        sx["at"] = map_time(float(sx.get("at", 0.0)))
+
+    cues = (spec.get("music") or {}).get("cues") or []
+    if cues:
+        for ci, c in enumerate(cues):
+            c["start_s"] = 0.0 if ci == 0 else cues[ci - 1]["end_s"]
+            c["end_s"] = round(new_cuts[-1], 2) if ci == len(cues) - 1 else map_time(float(c.get("end_s", old_total / 2)))
+
+    spec.setdefault("meta", {})["target_s"] = round(new_cuts[-1], 2)
+    return spec

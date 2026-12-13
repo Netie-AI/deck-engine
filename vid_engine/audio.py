@@ -1,25 +1,23 @@
-"""Voiceover (Kokoro Apache-2.0 TTS + script-aligned word timings), Mixkit music registry, and EBU R128 mix.
+"""Expressive voiceover (pluggable commercial-OK TTS + per-character voices + breaths + word subtitles),
+multi-cue Mixkit music (crossfades & stingers), SFX mixing, and 4x-oversampled EBU R128 loudness (-16 LUFS).
 
-Voice rules:
-- Uses `kokoro_onnx` (`kokoro-v1.0.int8.onnx` + `voices-v1.0.bin`) when installed and model files exist in
-  `VID_ENGINE_KOKORO_DIR`, `TTS_MODELS`, or `~/.cache/vid-engine/kokoro/`.
-- Falls back cleanly to a deterministic stdlib speech-envelope guide WAV when running in minimal CI environments
-  without ONNX model weights, keeping identical timeline structure and word timings.
-- Refuses banned voices (`edge-tts`, `lessac`, `amy`, `xtts`, `f5-tts`) and em/en dashes.
-
-Music rules:
-- Curated Mixkit Stock Music Free License registry (`assets.mixkit.co/music/<id>/<id>.mp3`). Raw stock MP3s are
-  never stored in git (per Mixkit standalone-redistribution terms); they live in `~/.cache/vid-engine/music/` or
-  a user project folder, with a deterministic CC0 stereo procedural bed locked to BPM when offline.
+TTS providers (all commercial-OK; banned voices `edge-tts`, `lessac`, `amy`, `xtts`, `f5-tts` refused):
+1. `kokoro` (default, Apache-2.0, `kokoro-onnx` v1.0): per-character voice & blended narrator voice,
+   clause-level pace/pauses, subtle natural inhalation breaths, and warm broadcast mic EQ.
+2. `chatterbox` (Resemble AI `chatterbox-tts`, MIT licence) -- used when installed and requested.
+3. `orpheus` (`orpheus-tts`, Apache-2.0 licence) -- used when installed and requested.
+4. `parler` (`parler-tts`, Apache-2.0 licence) -- used when installed and requested.
+5. `http-local` (`VID_ENGINE_TTS_URL` local OpenAI-compatible speech endpoint for self-hosted open-weight TTS).
+6. `guide-synth` (deterministic stdlib speech-envelope fallback when ONNX weights are absent in CI).
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
 import re
 import shutil
-import struct
 import subprocess
 import tempfile
 import urllib.request
@@ -28,14 +26,26 @@ from pathlib import Path
 
 import numpy as np
 
+from . import sfx as sfx_mod
+
 BANNED_VOICES = {"lessac", "amy", "en_us-lessac", "en_us-amy", "edge-tts", "xtts", "f5-tts"}
+COMMERCIAL_OK_PROVIDERS = {
+    "kokoro": {"id": "kokoro", "licence": "Apache-2.0", "label": "Kokoro-82M v1.0 (Offline Neural)"},
+    "chatterbox": {"id": "chatterbox", "licence": "MIT", "label": "Chatterbox TTS (Open-Weight MIT)"},
+    "orpheus": {"id": "orpheus", "licence": "Apache-2.0", "label": "Orpheus TTS (Open-Weight Apache-2.0)"},
+    "parler": {"id": "parler", "licence": "Apache-2.0", "label": "Parler-TTS (Open-Weight Apache-2.0)"},
+    "http-local": {"id": "http-local", "licence": "self-hosted-open", "label": "Local Open-Weight HTTP TTS"},
+}
+
 KOKORO_VOICES: dict[str, dict] = {
-    "bf_emma": {"id": "bf_emma", "lang": "en-gb", "label": "Emma (British Warm Female)"},
-    "af_heart": {"id": "af_heart", "lang": "en-us", "label": "Heart (US Clear Female)"},
-    "af_bella": {"id": "af_bella", "lang": "en-us", "label": "Bella (US Calm Female)"},
-    "am_adam": {"id": "am_adam", "lang": "en-us", "label": "Adam (US Studio Male)"},
-    "bm_george": {"id": "bm_george", "lang": "en-gb", "label": "George (British Narrator Male)"},
-    "zf_xiaobei": {"id": "zf_xiaobei", "lang": "cmn", "label": "Xiaobei (Mandarin Female)"},
+    "bf_emma": {"id": "bf_emma", "lang": "en-gb", "label": "Emma (Warm Documentary Narrator)"},
+    "warm_narrator": {"id": "warm_narrator", "lang": "en-gb", "blend": [("bf_emma", 0.65), ("af_heart", 0.35)],
+                      "label": "Warm Blended Narrator (Emma + Heart)"},
+    "af_heart": {"id": "af_heart", "lang": "en-us", "label": "Heart (Expressive Character Lead)"},
+    "af_bella": {"id": "af_bella", "lang": "en-us", "label": "Bella (Calm Craft Lead)"},
+    "am_adam": {"id": "am_adam", "lang": "en-us", "label": "Adam (Warm Studio Male)"},
+    "bm_george": {"id": "bm_george", "lang": "en-gb", "label": "George (British Storyteller)"},
+    "zf_xiaobei": {"id": "zf_xiaobei", "lang": "cmn", "label": "Xiaobei (Mandarin Warm Female)"},
     "none": {"id": "none", "lang": "en-gb", "label": "No Voiceover (Music + Captions Only)"},
 }
 
@@ -49,7 +59,7 @@ MIXKIT_TRACKS: dict[str, dict] = {
         "url": "https://assets.mixkit.co/music/32/32.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#musicFree",
-        "mood": "Warm uplifting piano and strings",
+        "mood": "Warm uplifting piano and strings (Payoff cue)",
     },
     "classical-piano": {
         "id": "classical-piano",
@@ -60,7 +70,7 @@ MIXKIT_TRACKS: dict[str, dict] = {
         "url": "https://assets.mixkit.co/music/684/684.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#musicFree",
-        "mood": "Restrained chamber piano",
+        "mood": "Intimate chamber piano (Setup cue)",
     },
     "clean-pulse": {
         "id": "clean-pulse",
@@ -82,7 +92,7 @@ MIXKIT_TRACKS: dict[str, dict] = {
         "url": "https://assets.mixkit.co/music/732/732.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#musicFree",
-        "mood": "Crisp rhythmic pluck for demos and comedy",
+        "mood": "Crisp rhythmic pluck for deadpan and fast turns",
     },
     "beat-drive": {
         "id": "beat-drive",
@@ -101,10 +111,10 @@ MIXKIT_TRACKS: dict[str, dict] = {
         "title": "Pilates and Yoga",
         "artist": "Arulo",
         "bpm": 92,
-        "url": "https://assets.mixkit.co/music/419/419.mp3",
+        "url": "https://assets.mixkit.co/music/419/419-preview.mp3" if False else "https://assets.mixkit.co/music/419/419.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#musicFree",
-        "mood": "Quiet atmospheric pad for chat stories",
+        "mood": "Quiet atmospheric pad",
     },
 }
 
@@ -128,28 +138,66 @@ def kokoro_dir() -> Path:
     return cache_root() / "kokoro"
 
 
+def available_tts_providers() -> list[dict]:
+    """Return installed/configured commercial-OK TTS adapters on this machine."""
+    out = []
+    d = kokoro_dir()
+    kokoro_ok = (d / "kokoro-v1.0.int8.onnx").is_file() and (d / "voices-v1.0.bin").is_file()
+    try:
+        import kokoro_onnx  # noqa: F401
+    except ImportError:
+        kokoro_ok = False
+    out.append({**COMMERCIAL_OK_PROVIDERS["kokoro"], "ready": kokoro_ok})
+
+    for mod_name, key in (("chatterbox", "chatterbox"), ("orpheus_tts", "orpheus"), ("parler_tts", "parler")):
+        ready = False
+        try:
+            __import__(mod_name)
+            ready = True
+        except ImportError:
+            pass
+        out.append({**COMMERCIAL_OK_PROVIDERS[key], "ready": ready})
+
+    out.append({**COMMERCIAL_OK_PROVIDERS["http-local"], "ready": bool(os.environ.get("VID_ENGINE_TTS_URL"))})
+    return out
+
+
 def kokoro_ready() -> bool:
     if (os.environ.get("VID_ENGINE_TTS") or "").strip().lower() == "synth":
         return False
-    d = kokoro_dir()
-    if not ((d / "kokoro-v1.0.int8.onnx").is_file() and (d / "voices-v1.0.bin").is_file()):
-        return False
-    try:
-        import kokoro_onnx  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    return next((p["ready"] for p in available_tts_providers() if p["id"] == "kokoro"), False)
 
 
-def validate_voice(voice: str, script: str) -> None:
+def validate_voice(voice: str, script: str, provider: str = "kokoro") -> None:
     v_low = (voice or "bf_emma").strip().lower()
-    if any(b in v_low for b in BANNED_VOICES):
-        raise ValueError(f"vo.voice: {voice!r} is banned due to licence restrictions; use a Kokoro voice such as 'bf_emma'")
+    p_low = (provider or "kokoro").strip().lower()
+    if any(b in v_low or b in p_low for b in BANNED_VOICES):
+        raise ValueError(
+            f"vo.voice: {voice!r} / provider {provider!r} is banned due to licence restrictions; "
+            "use Kokoro (Apache-2.0) or an approved MIT/Apache-2.0 open-weight adapter"
+        )
     if DASH_RX.search(script or ""):
         raise ValueError("vo.script: contains em/en dashes; use commas, periods or ASCII '-'")
 
 
-def estimate_span_words(text: str, start_s: float, duration_s: float) -> list[dict]:
+def _synth_breath(sr: int = 24000, dur_s: float = 0.13) -> np.ndarray:
+    """Synthesize a soft, natural pre-sentence inhalation breath (`-32 dBFS` shaped formant noise)."""
+    n = max(1, int(round(dur_s * sr)))
+    rng = np.random.default_rng(108)
+    raw = rng.standard_normal(n).astype(np.float32)
+    # Band-shape around soft palatal breath frequencies (~500-1800 Hz) via 2-tap moving difference + lowpass
+    shaped = np.zeros(n, dtype=np.float32)
+    lp = 0.0
+    for i in range(1, n):
+        diff = raw[i] - 0.65 * raw[i - 1]
+        lp += 0.18 * (diff - lp)
+        shaped[i] = lp
+    t = np.linspace(0.0, 1.0, n, dtype=np.float32)
+    env = (np.sin(math.pi * t) ** 1.6) * 0.022
+    return (shaped * env).astype(np.float32)
+
+
+def estimate_span_words(text: str, start_s: float, duration_s: float, speaker: str = "") -> list[dict]:
     """Spread word/phrase timings proportionally inside `[start_s, start_s + duration_s]`."""
     clean = (text or "").strip()
     if not clean:
@@ -164,23 +212,26 @@ def estimate_span_words(text: str, start_s: float, duration_s: float) -> list[di
 
     weights = [max(1.0, float(len(tok))) for tok in tokens]
     pauses = [
-        0.14 if re.search(r"[.!?。！？]$", tok) else (0.07 if re.search(r"[,;，；]$", tok) else 0.02)
+        0.14 if re.search(r"[.!?。！？]$", tok) else (0.07 if re.search(r"[,;:，；]$", tok) else 0.02)
         for tok in tokens
     ]
-    usable = max(0.25, duration_s - 0.05)
+    usable = max(0.20, duration_s - 0.03)
     total_pause = sum(pauses[:-1])
     if total_pause > usable * 0.30:
         scale_p = (usable * 0.30) / max(1e-6, total_pause)
         pauses = [p * scale_p for p in pauses]
         total_pause = sum(pauses[:-1])
 
-    speak_budget = max(0.18, usable - total_pause)
+    speak_budget = max(0.15, usable - total_pause)
     w_sum = sum(weights) or 1.0
     cur = start_s
     out: list[dict] = []
     for idx, tok in enumerate(tokens):
         dur = speak_budget * (weights[idx] / w_sum)
-        out.append({"w": tok, "s": round(cur, 3), "e": round(cur + dur, 3)})
+        rec = {"w": tok, "s": round(cur, 3), "e": round(cur + dur, 3)}
+        if speaker:
+            rec["speaker"] = speaker
+        out.append(rec)
         cur += dur + (pauses[idx] if idx + 1 < len(tokens) else 0.0)
     return out
 
@@ -196,8 +247,61 @@ def _write_wav_mono(path: Path, samples: np.ndarray, sr: int = 24000) -> None:
         wf.writeframes(pcm.tobytes())
 
 
+def _polish_vo_wav(wav_path: Path) -> None:
+    """Apply subtle studio condenser warmth EQ + gentle compression to `vo.wav` via FFmpeg."""
+    polished = wav_path.with_suffix(".eq.wav")
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    af = (
+        "highpass=f=75,"
+        "equalizer=f=240:t=q:w=1.2:g=1.4,"
+        "equalizer=f=3400:t=q:w=1.5:g=1.1,"
+        "acompressor=threshold=-21dB:ratio=2.2:attack=14:release=160:makeup=1.2"
+    )
+    r = subprocess.run([*nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(wav_path), "-af", af, str(polished)],
+                       capture_output=True, check=False)
+    if r.returncode == 0 and polished.is_file():
+        polished.replace(wav_path)
+
+
+def _try_external_open_tts(provider: str, text: str, voice: str, speed: float, sr: int = 24000) -> np.ndarray | None:
+    """Adapter hook for commercial-OK open-weight engines (`http-local`, `chatterbox`, `orpheus`, `parler`)."""
+    tts_url = os.environ.get("VID_ENGINE_TTS_URL")
+    if provider == "http-local" and tts_url:
+        try:
+            payload = json.dumps({"input": text, "voice": voice, "speed": speed, "response_format": "wav"}).encode("utf-8")
+            req = urllib.request.Request(tts_url, data=payload, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                wav_bytes = resp.read()
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                frames = wf.readframes(wf.getnframes())
+                arr = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+                return arr
+        except Exception:
+            return None
+    if provider == "chatterbox":
+        try:
+            from chatterbox.tts import ChatterboxTTS  # type: ignore
+            mdl = ChatterboxTTS.from_pretrained(device="cpu")
+            wav = mdl.generate(text)
+            return np.asarray(wav.squeeze(), dtype=np.float32)
+        except Exception:
+            return None
+    return None
+
+
+def _kokoro_voice_vector(kokoro, voice_id: str):
+    v_meta = KOKORO_VOICES.get(voice_id)
+    if v_meta and v_meta.get("blend"):
+        vec = None
+        for sub_v, weight in v_meta["blend"]:
+            part = kokoro.get_voice_style(sub_v) * float(weight)
+            vec = part if vec is None else (vec + part)
+        return vec, v_meta["lang"]
+    vid = voice_id if voice_id in KOKORO_VOICES and voice_id != "none" else "bf_emma"
+    return vid, KOKORO_VOICES.get(vid, KOKORO_VOICES["bf_emma"])["lang"]
+
+
 def _synth_envelope_segment(words: list[dict], total_samples: int, sr: int = 24000) -> np.ndarray:
-    """Pure-numpy gentle voice-cadence guide waveform for fast offline tests without ONNX weights."""
     if total_samples <= 0 or not words:
         return np.zeros(max(1, total_samples), dtype=np.float32)
     t = np.arange(total_samples, dtype=np.float32) / float(sr)
@@ -222,106 +326,162 @@ def _synth_envelope_segment(words: list[dict], total_samples: int, sr: int = 240
 
 
 def synthesize_vo(spec: dict, out_dir: Path) -> dict:
-    """Synthesize timeline-aligned VO (`vo.wav` + `vo.words.json`), leaving `captions_only` scenes silent."""
+    """Synthesize per-shot character/narrator VO with clause pauses, breaths, and exact word-matched subtitles."""
     scenes = spec.get("scenes") or []
     total_dur = max(1.0, sum(float(s.get("dur", 0)) for s in scenes))
     vo = spec.get("vo") or {}
-    voice = str(vo.get("voice") or "bf_emma").strip()
-    speed = max(0.85, min(1.15, float(vo.get("speed") or 0.97)))
-    delay = max(0.0, float(vo.get("delay") or 0.25))
+    provider = str(os.environ.get("VID_ENGINE_TTS_PROVIDER") or vo.get("provider") or "kokoro").strip().lower()
+    default_voice = str(vo.get("voice") or "warm_narrator").strip()
+    default_speed = max(0.85, min(1.15, float(vo.get("speed") or 0.96)))
+    delay = max(0.0, float(vo.get("delay") or 0.22))
+    use_breaths = bool(vo.get("breaths", True))
 
-    # Collect per-scene spoken lines, or split `vo.script` across non-captions-only scenes
-    scene_spans: list[tuple[float, float, str]] = []
+    # Build shot-level spoken spans (respecting `captions_only` chat scenes!)
+    spans: list[dict] = []
     cur_t = 0.0
     explicit_lines = any(str(s.get("vo_line") or "").strip() for s in scenes)
     spoken_windows: list[tuple[float, float]] = []
+
     for sc in scenes:
         dur = float(sc.get("dur", 3.0))
         if not sc.get("captions_only"):
             spoken_windows.append((cur_t, dur))
-            if explicit_lines and str(sc.get("vo_line") or "").strip():
-                scene_spans.append((cur_t + min(0.25, dur * 0.1), max(0.4, dur - 0.35), str(sc["vo_line"]).strip()))
+            line = str(sc.get("vo_line") or "").strip()
+            if explicit_lines and line:
+                pause_pre = float(sc.get("vo_pause_before") if sc.get("vo_pause_before") is not None else 0.18)
+                pause_post = float(sc.get("vo_pause_after") if sc.get("vo_pause_after") is not None else 0.14)
+                spans.append({
+                    "start": cur_t + min(pause_pre, dur * 0.18),
+                    "budget": max(0.4, dur - pause_pre - pause_post),
+                    "line": line,
+                    "voice": str(sc.get("vo_voice") or default_voice),
+                    "speaker": str(sc.get("vo_speaker") or ""),
+                    "speed": float(sc.get("vo_speed") or default_speed),
+                    "breath": bool(sc.get("vo_breath", use_breaths)),
+                })
         cur_t += dur
 
     full_script = str(vo.get("script") or "").strip()
-    if not scene_spans and full_script and voice != "none" and vo.get("enabled", True):
-        sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", full_script) if s.strip()]
-        if spoken_windows and len(sentences) > 1:
-            # Map sentences onto non-captions-only windows proportionally
+    if not spans and full_script and default_voice != "none" and vo.get("enabled", True):
+        sents = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", full_script) if s.strip()]
+        if spoken_windows and len(sents) > 1:
             groups: list[list[str]] = [[] for _ in spoken_windows]
-            for idx, sent in enumerate(sentences):
-                w_idx = min(len(spoken_windows) - 1, int(idx * len(spoken_windows) / len(sentences)))
+            for idx, sent in enumerate(sents):
+                w_idx = min(len(spoken_windows) - 1, int(idx * len(spoken_windows) / len(sents)))
                 groups[w_idx].append(sent)
             for (ws, wd), grp in zip(spoken_windows, groups, strict=True):
                 if grp:
-                    pad = delay if ws == 0.0 else min(0.22, wd * 0.08)
-                    scene_spans.append((ws + pad, max(0.4, wd - pad - 0.15), " ".join(grp)))
+                    pad = delay if ws == 0.0 else min(0.20, wd * 0.08)
+                    spans.append({
+                        "start": ws + pad, "budget": max(0.4, wd - pad - 0.14),
+                        "line": " ".join(grp), "voice": default_voice, "speaker": "",
+                        "speed": default_speed, "breath": use_breaths,
+                    })
         elif spoken_windows:
             ws, wd = spoken_windows[0]
-            scene_spans.append((ws + delay, max(0.5, total_dur - ws - delay - 0.2), full_script))
-        else:
-            scene_spans.append((delay, max(0.5, total_dur - delay - 0.2), full_script))
+            spans.append({
+                "start": ws + delay, "budget": max(0.5, total_dur - ws - delay - 0.2),
+                "line": full_script, "voice": default_voice, "speaker": "",
+                "speed": default_speed, "breath": use_breaths,
+            })
 
-    combined_script = " ".join(x[2] for x in scene_spans).strip()
-    validate_voice(voice, combined_script or full_script)
+    for sp in spans:
+        validate_voice(sp["voice"], sp["line"], provider=provider)
+    validate_voice(default_voice, full_script, provider=provider)
 
     sr = 24000
     total_samples = max(1, int(round(total_dur * sr)))
     wav_path = out_dir / "vo.wav"
     words_path = out_dir / "vo.words.json"
 
-    if voice == "none" or not scene_spans or not vo.get("enabled", True):
+    if default_voice == "none" or not spans or not vo.get("enabled", True):
         _write_wav_mono(wav_path, np.zeros(total_samples, dtype=np.float32), sr)
         words_path.write_text("[]\n", encoding="utf-8")
-        return {"wav": wav_path, "words": [], "method": "none", "voice": voice, "duration_s": total_dur}
+        return {"wav": wav_path, "words": [], "method": "none", "voice": default_voice, "duration_s": total_dur}
 
-    use_kokoro = kokoro_ready()
     words_all: list[dict] = []
     timeline_audio = np.zeros(total_samples, dtype=np.float32)
 
-    if use_kokoro:
-        from kokoro_onnx import Kokoro
-        kdir = kokoro_dir()
-        kokoro = Kokoro(str(kdir / "kokoro-v1.0.int8.onnx"), str(kdir / "voices-v1.0.bin"))
-        v_meta = KOKORO_VOICES.get(voice, KOKORO_VOICES["bf_emma"])
-        lang_code = str(vo.get("lang") or v_meta["lang"])
-        for seg_start, seg_budget, line in scene_spans:
-            seg_audio, seg_sr = kokoro.create(line, voice=voice if voice in KOKORO_VOICES else "bf_emma",
-                                              speed=speed, lang=lang_code)
-            seg_audio = np.asarray(seg_audio, dtype=np.float32)
-            actual_dur = len(seg_audio) / float(seg_sr)
-            # If spoken audio slightly exceeds its scene slot, trim trailing silence or gently fit
-            i0 = max(0, min(total_samples - 1, int(round(seg_start * seg_sr))))
-            avail = total_samples - i0
-            n_copy = min(len(seg_audio), avail)
-            if n_copy > 0:
-                timeline_audio[i0:i0 + n_copy] += seg_audio[:n_copy]
-            words_all.extend(estimate_span_words(line, seg_start, min(actual_dur, seg_budget + 0.35)))
-        method = "kokoro-onnx"
+    if kokoro_ready() or provider in ("http-local", "chatterbox"):
+        kokoro = None
+        if kokoro_ready():
+            from kokoro_onnx import Kokoro
+            kdir = kokoro_dir()
+            kokoro = Kokoro(str(kdir / "kokoro-v1.0.int8.onnx"), str(kdir / "voices-v1.0.bin"))
+
+        method_used = provider if provider != "kokoro" else "kokoro-onnx"
+        for sp in spans:
+            cursor_t = float(sp["start"])
+            # Optional pre-line natural breath
+            if sp["breath"] and cursor_t >= 0.16:
+                br = _synth_breath(sr=sr, dur_s=0.13)
+                bi0 = max(0, int(round((cursor_t - 0.14) * sr)))
+                bn = min(br.size, total_samples - bi0)
+                if bn > 0:
+                    timeline_audio[bi0:bi0 + bn] += br[:bn]
+
+            # Split line into natural clauses so pauses between sentences/clauses breathe naturally
+            clauses = [c.strip() for c in re.split(r"(?<=[.!?;:,。！？；，])\s+", sp["line"]) if c.strip()] or [sp["line"]]
+            clause_audios: list[tuple[str, np.ndarray, float]] = []
+            for cl in clauses:
+                ext_arr = _try_external_open_tts(provider, cl, sp["voice"], sp["speed"], sr=sr) if provider != "kokoro" else None
+                if ext_arr is not None:
+                    seg_arr = ext_arr
+                elif kokoro is not None:
+                    v_arg, lang_code = _kokoro_voice_vector(kokoro, sp["voice"])
+                    seg_arr, seg_sr = kokoro.create(cl, voice=v_arg, speed=sp["speed"], lang=str(vo.get("lang") or lang_code))
+                    seg_arr = np.asarray(seg_arr, dtype=np.float32)
+                else:
+                    seg_arr = np.zeros(int(max(0.4, len(cl.split()) / 2.6) * sr), dtype=np.float32)
+                    method_used = "guide-synth"
+
+                pause_after = 0.22 if cl.endswith((".", "!", "?", "。", "！", "？")) else 0.11
+                clause_audios.append((cl, seg_arr, pause_after))
+
+            # If total spoken duration slightly exceeds the shot budget, compress inter-clause pauses first
+            raw_speech_s = sum(a.size / float(sr) for _, a, _ in clause_audios)
+            raw_pauses_s = sum(p for _, _, p in clause_audios[:-1])
+            pause_scale = 1.0
+            if raw_speech_s + raw_pauses_s > sp["budget"] and raw_pauses_s > 0:
+                pause_scale = max(0.25, (sp["budget"] - raw_speech_s) / raw_pauses_s)
+
+            for ci, (cl, seg_arr, pause_after) in enumerate(clause_audios):
+                i0 = max(0, min(total_samples - 1, int(round(cursor_t * sr))))
+                n_copy = min(seg_arr.size, total_samples - i0)
+                if n_copy > 0:
+                    timeline_audio[i0:i0 + n_copy] += seg_arr[:n_copy]
+                cl_dur = n_copy / float(sr)
+                words_all.extend(estimate_span_words(cl, cursor_t, max(0.18, cl_dur), speaker=sp["speaker"]))
+                cursor_t += cl_dur + (pause_after * pause_scale if ci + 1 < len(clause_audios) else 0.0)
+
+        _write_wav_mono(wav_path, timeline_audio, sr)
+        if method_used != "guide-synth":
+            _polish_vo_wav(wav_path)
+        method = method_used
     else:
-        for seg_start, seg_budget, line in scene_spans:
-            est_dur = min(seg_budget, max(0.6, len(line.split()) / 2.6))
-            words_all.extend(estimate_span_words(line, seg_start, est_dur))
+        for sp in spans:
+            est_dur = min(sp["budget"], max(0.55, len(sp["line"].split()) / 2.6))
+            words_all.extend(estimate_span_words(sp["line"], sp["start"], est_dur, speaker=sp["speaker"]))
         timeline_audio = _synth_envelope_segment(words_all, total_samples, sr)
+        _write_wav_mono(wav_path, timeline_audio, sr)
         method = "guide-synth"
 
-    _write_wav_mono(wav_path, timeline_audio, sr)
     words_path.write_text(json.dumps(words_all, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "wav": wav_path,
         "words": words_all,
         "method": method,
-        "voice": voice,
+        "voice": default_voice,
         "duration_s": round(total_dur, 3),
     }
 
 
 def write_procedural_music_wav(path: Path, duration_s: float, track: str = "warm-piano",
-                               bpm: float = 112.0, sr: int = 44100) -> Path:
+                               bpm: float = 104.0, sr: int = 44100) -> Path:
     """Synthesize a clean CC0 stereo chord-and-pulse music bed locked to `bpm`."""
     n = max(1, int(round((duration_s + 0.5) * sr)))
     t = np.arange(n, dtype=np.float32) / float(sr)
-    beat_s = 60.0 / max(60.0, min(180.0, float(bpm or 112.0)))
+    beat_s = 60.0 / max(60.0, min(180.0, float(bpm or 104.0)))
     bar_s = beat_s * 4.0
 
     progressions = {
@@ -356,14 +516,12 @@ def write_procedural_music_wav(path: Path, duration_s: float, track: str = "warm
             left += mask * chord_env * tone * (1.0 - pan * 0.35)
             right += mask * chord_env * tone * (0.65 + pan * 0.35)
 
-    # Gentle beat pulse locked to `beat_s`
     beat_phase = np.mod(t, beat_s)
-    pulse_env = np.exp(-14.0 * beat_phase) * 0.16
+    pulse_env = np.exp(-14.0 * beat_phase) * 0.18
     sub = np.sin(2.0 * math.pi * 65.41 * beat_phase) * pulse_env
     left = (left * 0.16) + sub
     right = (right * 0.16) + sub
 
-    # Master fade-in / fade-out
     fade_in = np.minimum(1.0, t / 0.30)
     fade_out = np.minimum(1.0, np.maximum(0.0, ((duration_s + 0.5) - t) / 0.50))
     gain = fade_in * fade_out
@@ -379,25 +537,13 @@ def write_procedural_music_wav(path: Path, duration_s: float, track: str = "warm
     return path
 
 
-def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path | None = None,
-                  allow_fetch: bool = False) -> dict:
-    """Resolve music track from local file, Mixkit cache (`assets.mixkit.co`), or BPM-locked procedural bed."""
-    mus = spec.get("music") or {}
-    track_name = str(mus.get("track") or "warm-piano").strip()
-    if track_name == "none":
-        return {"path": None, "origin": "none", "licence": "own", "meta": None}
-
-    if mus.get("src") and base_dir is not None:
-        cand = (base_dir / str(mus["src"])).resolve()
-        if cand.is_file() and str(cand).startswith(str(base_dir.resolve())):
-            return {"path": cand, "origin": "file", "licence": mus.get("licence", "mixkit"), "meta": None}
-
+def _fetch_single_track(track_name: str, duration_s: float, out_dir: Path, allow_fetch: bool) -> tuple[Path, str, str]:
     info = MIXKIT_TRACKS.get(track_name, MIXKIT_TRACKS["warm-piano"])
-    mixkit_id = int(mus.get("mixkit_id") or info["mixkit_id"])
+    mixkit_id = int(info["mixkit_id"])
     cached = cache_root() / "music" / f"mixkit-{mixkit_id}.mp3"
     fetch_on = allow_fetch or (os.environ.get("VID_ENGINE_MIXKIT_FETCH") or "").strip() == "1"
 
-    if not cached.is_file() and fetch_on:
+    if not cached.is_file() and fetch_on and (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth":
         try:
             cached.parent.mkdir(parents=True, exist_ok=True)
             url = f"https://assets.mixkit.co/music/{mixkit_id}/{mixkit_id}.mp3"
@@ -410,17 +556,116 @@ def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path |
             pass
 
     if cached.is_file() and cached.stat().st_size > 10_000 and (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth":
-        return {"path": cached, "origin": "mixkit-cache", "licence": "mixkit", "meta": info}
+        return cached, "mixkit-cache", "mixkit"
 
-    bpm = float(((spec.get("style") or {}).get("theme") or {}).get("bpm") or info["bpm"])
-    bed = write_procedural_music_wav(out_dir / "music_bed.wav", duration_s, track=track_name, bpm=bpm)
-    return {"path": bed, "origin": "procedural-cc0", "licence": "cc0", "meta": info}
+    bed = write_procedural_music_wav(out_dir / f"bed_{track_name}.wav", duration_s, track=track_name, bpm=info["bpm"])
+    return bed, "procedural-cc0", "cc0"
+
+
+def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path | None = None,
+                  allow_fetch: bool = False) -> dict:
+    """Build single or multi-cue music score (with `crossfade` or `stinger` transitions between cues)."""
+    mus = spec.get("music") or {}
+    track_name = str(mus.get("track") or "warm-piano").strip()
+    if track_name == "none" and not mus.get("cues"):
+        return {"path": None, "origin": "none", "licence": "own", "cues": 0}
+
+    if mus.get("src") and base_dir is not None:
+        cand = (base_dir / str(mus["src"])).resolve()
+        if cand.is_file() and str(cand).startswith(str(base_dir.resolve())):
+            return {"path": cand, "origin": "file", "licence": mus.get("licence", "mixkit"), "cues": 1}
+
+    cues = [c for c in (mus.get("cues") or []) if isinstance(c, dict) and c.get("track") and c.get("track") != "none"]
+    if len(cues) <= 1:
+        single_t = cues[0]["track"] if cues else track_name
+        p, origin, lic = _fetch_single_track(single_t, duration_s, out_dir, allow_fetch=allow_fetch)
+        return {"path": p, "origin": origin, "licence": lic, "cues": 1, "primary_source": p}
+
+    # Multi-cue score: decode each cue segment to 48kHz stereo float32 and join with crossfade or stinger!
+    sr = 48000
+    n_total = max(1, int(round((duration_s + 0.5) * sr)))
+    score = np.zeros((n_total, 2), dtype=np.float32)
+    origins: list[str] = []
+    licences: list[str] = []
+    primary_src: Path | None = None
+    xfade_s = 1.15
+
+    for idx, cue in enumerate(cues):
+        c_start = max(0.0, float(cue.get("start_s", 0.0)))
+        c_end = min(duration_s + 0.4, float(cue.get("end_s", duration_s)))
+        if c_end <= c_start + 0.2:
+            continue
+        trn = str(cue.get("transition_in") or ("crossfade" if idx > 0 else "fade_in"))
+        pad_lead = xfade_s if (idx > 0 and trn == "crossfade") else 0.0
+        seg_start = max(0.0, c_start - pad_lead)
+        seg_dur = (c_end - seg_start) + 0.2
+
+        src_file, origin, lic = _fetch_single_track(str(cue["track"]), seg_dur + 2.0, out_dir, allow_fetch=allow_fetch)
+        if primary_src is None:
+            primary_src = src_file
+        origins.append(origin)
+        licences.append(lic)
+
+        proc = subprocess.run([
+            "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(src_file),
+            "-t", f"{seg_dur:.3f}", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-",
+        ], capture_output=True, check=False)
+        if proc.returncode != 0 or not proc.stdout:
+            continue
+        raw = np.frombuffer(proc.stdout, dtype=np.float32)
+        n_fr = raw.size // 2
+        seg = raw[:n_fr * 2].reshape((n_fr, 2)).copy()
+
+        # Apply transition envelope
+        if idx > 0 and trn == "crossfade":
+            xn = min(n_fr, int(round(xfade_s * sr)))
+            if xn > 4:
+                seg[:xn] *= np.linspace(0.0, 1.0, xn, dtype=np.float32)[:, None]
+        else:
+            fn = min(n_fr, int(round(0.25 * sr)))
+            if fn > 2:
+                seg[:fn] *= np.linspace(0.0, 1.0, fn, dtype=np.float32)[:, None]
+
+        # Fade out cue before next cue crossfades in
+        tail_n = min(n_fr, int(round((xfade_s if idx + 1 < len(cues) else 0.55) * sr)))
+        if tail_n > 4:
+            seg[-tail_n:] *= np.linspace(1.0, 0.0, tail_n, dtype=np.float32)[:, None]
+
+        i0 = min(n_total - 1, int(round(seg_start * sr)))
+        nc = min(n_fr, n_total - i0)
+        if nc > 0:
+            score[i0:i0 + nc] += seg[:nc]
+
+        if idx > 0 and trn == "stinger":
+            st_samples, _ = sfx_mod.load_cue_samples("stinger", 1.0, allow_fetch=allow_fetch, sr=sr)
+            si0 = max(0, min(n_total - 1, int(round(c_start * sr))))
+            snc = min(st_samples.size, n_total - si0)
+            if snc > 0:
+                score[si0:si0 + snc, 0] += st_samples[:snc] * 0.42
+                score[si0:si0 + snc, 1] += st_samples[:snc] * 0.42
+
+    score_wav = out_dir / "music_score.wav"
+    pcm = (np.clip(score, -0.95, 0.95) * 32767.0).astype("<i2")
+    with wave.open(str(score_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+    return {
+        "path": score_wav,
+        "primary_source": primary_src,
+        "origin": "mixkit-multi-cue" if "mixkit-cache" in origins else "procedural-multi-cue",
+        "licence": "mixkit" if "mixkit" in licences else "cc0",
+        "cues": len(cues),
+    }
 
 
 def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path | None,
-                         out_mp4: Path, duration_s: float, target_lufs: float = -16.0,
-                         music_vol: float = 0.24, duck: bool = True, silent: bool = False) -> Path:
-    """Mix VO + music with sidechain ducking and two-pass EBU R128 normalisation (-16 LUFS, <= -1.0 dBTP)."""
+                         out_mp4: Path, duration_s: float, sfx_wav: Path | None = None,
+                         target_lufs: float = -16.0, music_vol: float = 0.24,
+                         duck: bool = True, silent: bool = False) -> Path:
+    """Mix VO + multi-cue music (sidechain-ducked) + SFX track, normalized to -16 LUFS / <= -1.0 dBTP."""
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     nice_prefix = ["nice", "-n", "15"] if shutil.which("nice") else []
 
@@ -430,7 +675,11 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
             capture_output=True, text=True, check=False,
         )
 
-    if silent or (vo_wav is None and music_path is None):
+    has_vo = vo_wav is not None and vo_wav.is_file()
+    has_mu = music_path is not None and music_path.is_file()
+    has_sfx = sfx_wav is not None and sfx_wav.is_file()
+
+    if silent or (not has_vo and not has_mu and not has_sfx):
         res = _ff(["-y", "-v", "error", "-i", str(video_mp4), "-an", "-c:v", "copy", "-movflags", "+faststart", str(out_mp4)])
         if res.returncode != 0:
             raise RuntimeError(f"ffmpeg silent mux failed: {res.stderr[:400]}")
@@ -442,49 +691,63 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
         final_wav = tmp / "mix_final.wav"
         fade_out_st = max(0.0, duration_s - 0.04)
 
-        has_vo = vo_wav is not None and vo_wav.is_file()
-        has_mu = music_path is not None and music_path.is_file()
+        inputs: list[str] = []
+        chains: list[str] = []
+        mix_labels: list[str] = []
+        idx = 0
 
-        if has_vo and has_mu:
-            if duck:
-                graph = (
-                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo][vosc];"
-                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
-                    f"atrim=0:{duration_s:.3f},volume={music_vol:.3f}[mu];"
-                    f"[mu][vosc]sidechaincompress=threshold=0.025:ratio=7:attack=18:release=420:makeup=1[duck];"
-                    f"[vo][duck]amix=inputs=2:duration=first:normalize=0,"
-                    f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
-                )
+        if has_vo:
+            inputs += ["-i", str(vo_wav)]
+            vo_in = idx
+            idx += 1
+            if has_mu and duck:
+                chains.append(f"[{vo_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo][vosc]")
             else:
-                graph = (
-                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[vo];"
-                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
-                    f"atrim=0:{duration_s:.3f},volume={music_vol:.3f}[mu];"
-                    f"[vo][mu]amix=inputs=2:duration=first:normalize=0,"
-                    f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
-                )
-            r1 = _ff(["-y", "-v", "error", "-i", str(vo_wav), "-i", str(music_path),
-                      "-filter_complex", graph, "-map", "[mix]", "-t", f"{duration_s:.3f}", str(pre_wav)])
-        elif has_mu:
-            graph = (
-                f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
-                f"atrim=0:{duration_s:.3f},volume={max(0.35, music_vol):.3f},"
-                f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
-            )
-            r1 = _ff(["-y", "-v", "error", "-i", str(music_path),
-                      "-filter_complex", graph, "-map", "[mix]", "-t", f"{duration_s:.3f}", str(pre_wav)])
-        else:
-            graph = (
-                f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
-            )
-            r1 = _ff(["-y", "-v", "error", "-i", str(vo_wav),
-                      "-filter_complex", graph, "-map", "[mix]", "-t", f"{duration_s:.3f}", str(pre_wav)])
+                chains.append(f"[{vo_in}:a]aformat=sample_rates=48000:channel_layouts=stereo[vo]")
+            mix_labels.append("[vo]")
 
+        if has_mu:
+            inputs += ["-i", str(music_path)]
+            mu_in = idx
+            idx += 1
+            vol = music_vol if has_vo else max(0.35, music_vol)
+            if has_vo and duck:
+                chains.append(
+                    f"[{mu_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
+                    f"atrim=0:{duration_s:.3f},volume={vol:.3f}[mu];"
+                    f"[mu][vosc]sidechaincompress=threshold=0.022:ratio=7.5:attack=16:release=440:makeup=1[duck]"
+                )
+                mix_labels.append("[duck]")
+            else:
+                chains.append(
+                    f"[{mu_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
+                    f"atrim=0:{duration_s:.3f},volume={vol:.3f}[mu]"
+                )
+                mix_labels.append("[mu]")
+
+        if has_sfx:
+            inputs += ["-i", str(sfx_wav)]
+            sfx_in = idx
+            idx += 1
+            chains.append(f"[{sfx_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{duration_s:.3f}[sfx]")
+            mix_labels.append("[sfx]")
+
+        n_mix = len(mix_labels)
+        if n_mix == 1:
+            chains.append(
+                f"{mix_labels[0]}afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
+            )
+        else:
+            chains.append(
+                f"{''.join(mix_labels)}amix=inputs={n_mix}:duration=longest:normalize=0,"
+                f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,alimiter=limit=0.84[mix]"
+            )
+
+        r1 = _ff(["-y", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
+                  "-map", "[mix]", "-t", f"{duration_s:.3f}", str(pre_wav)])
         if r1.returncode != 0:
             raise RuntimeError(f"ffmpeg pre-mix failed: {r1.stderr[:400]}")
 
-        # Pass 1 loudness measurement; 4x-oversampled brickwall limiter guarantees post-AAC true peak <= -1.0 dBTP
         tp_chain = "aresample=192000,alimiter=limit=0.75:attack=5:release=50:level=false,aresample=48000"
         p1 = _ff(["-i", str(pre_wav), "-af", f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11:print_format=json", "-f", "null", "-"])
         m = re.search(r"\{[\s\S]*?\}", (p1.stderr or "") + (p1.stdout or ""))

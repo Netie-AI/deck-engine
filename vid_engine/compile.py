@@ -129,6 +129,35 @@ def _find_gsap_js() -> Path | None:
     return None
 
 
+def prepare_footage_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
+                         fps: int, grade: dict | None, out_mp4: Path) -> Path:
+    """Scale/crop `src_path` to exact `(width, height)`, apply subtle cinema grade, and encode clean MP4."""
+    g = grade or {}
+    warmth = float(g.get("warmth", 1.04))
+    contrast = float(g.get("contrast", 1.04))
+    sat = float(g.get("saturation", 1.03))
+    rs = round((warmth - 1.0) * 0.45 + float(g.get("grade_rs", 0.0)), 3)
+    bs = round(-rs * 0.75, 3)
+    vig = ",vignette=PI/6" if g.get("vignette", True) else ""
+    vf = (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={width}:{height},"
+        f"unsharp=5:5:0.35:5:5:0.0,"
+        f"eq=contrast={contrast:.2f}:saturation={sat:.2f},"
+        f"colorbalance=rs={rs:.3f}:gs=0.008:bs={bs:.3f}{vig},"
+        f"fps={fps},format=yuv420p"
+    )
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur:.3f}",
+        "-i", str(src_path), "-vf", vf, "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out_mp4),
+    ], check=True)
+    return out_mp4
+
+
 def key_greenscreen_clip(clip_path: Path, capture_path: Path, dst_rect: list[int],
                          dur: float, width: int, height: int, fps: int, out_mp4: Path) -> Path:
     """Chroma-key `#00FF00` screen, despill, and composite real capture cleanly via FFmpeg."""
@@ -282,6 +311,7 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
     js.extend(trn_js)
 
     bg_decor = (
+        "" if media_rel else
         f'<div data-layout-ignore style="position:absolute;inset:0;background:'
         f'radial-gradient(circle at 78% 22%, {c["accent"]}26 0%, transparent 52%),'
         f'radial-gradient(circle at 18% 82%, {c["accent2"]}1F 0%, transparent 48%),'
@@ -298,6 +328,9 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                 f'<video id="{comp_id}-vid" class="clip" data-start="0" data-duration="{clip_dur}" '
                 f'src="{_esc(media_rel)}" muted playsinline '
                 f'style="position:absolute;left:0;top:0;width:{W}px;height:{H_px}px;object-fit:cover;z-index:2;"></video>'
+                f'<div data-layout-ignore style="position:absolute;inset:0;z-index:3;pointer-events:none;'
+                f'background:linear-gradient(180deg, rgba(8,10,15,0.46) 0%, rgba(8,10,15,0.06) 28%, '
+                f'rgba(8,10,15,0.10) 64%, rgba(8,10,15,0.68) 100%);"></div>'
             )
         else:
             media_html = (
@@ -308,7 +341,56 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
 
     body_blocks: list[str] = [bg_decor, media_html, trn_html]
 
-    if tpl == "chat_conversation":
+    if tpl == "footage_shot":
+        badge_txt = _esc(sc.get("badge") or "")
+        headline_raw = str(sc.get("headline") or "").strip()
+        subline_raw = str(sc.get("subline") or "").strip().replace(" | ", "  ·  ")
+        sub_bottom = int(H_px * (0.25 if portrait else 0.19))
+
+        overlay_parts: list[str] = []
+        if badge_txt:
+            overlay_parts.append(
+                f'<div id="{comp_id}-badge" style="position:absolute;left:{pad_x}px;top:{int(H_px*0.065)}px;'
+                f'padding:6px 14px;border-radius:999px;background:rgba(10,12,18,0.58);'
+                f'border:1px solid rgba(255,255,255,0.22);color:#F8FAFC;font-family:\'{f["body"]}\',sans-serif;'
+                f'font-size:{int(short_edge*0.019)}px;font-weight:600;letter-spacing:0.03em;">{badge_txt}</div>'
+            )
+            js.append(
+                f'tl.fromTo("#{comp_id}-badge", {{ opacity: 0 }}, '
+                f'{{ opacity: 0.92, duration: 0.30, ease: "power2.out" }}, 0.10);'
+            )
+        if headline_raw:
+            spans, nw = _word_spans(comp_id, "fhw", headline_raw)
+            overlay_parts.append(
+                f'<div id="{comp_id}-fhead" style="position:absolute;left:{pad_x}px;right:{pad_x}px;'
+                f'top:{int(H_px*0.14)}px;color:#FFFFFF;font-family:\'{f["title"]}\',sans-serif;'
+                f'font-size:{int(h1_px*0.78)}px;font-weight:700;line-height:1.14;'
+                f'text-shadow:0 4px 24px rgba(0,0,0,0.82);">{spans or _esc(headline_raw)}</div>'
+            )
+            for wi in range(nw):
+                wst = round(0.12 + wi * 0.065, 3)
+                js.append(
+                    f'tl.fromTo("#{comp_id}-fhw-w{wi}", {{ opacity: 0, filter: "blur(8px)" }}, '
+                    f'{{ opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power3.out" }}, {wst:.3f});'
+                )
+        if subline_raw:
+            overlay_parts.append(
+                f'<div id="{comp_id}-fsub" data-layout-allow-caption-zone style="position:absolute;left:{pad_x}px;right:{pad_x}px;'
+                f'bottom:{int(H_px*0.045)}px;text-align:center;color:rgba(248,250,252,0.88);'
+                f'font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.019)}px;font-weight:500;'
+                f'text-shadow:0 2px 10px rgba(0,0,0,0.85);">{_esc(subline_raw)}</div>'
+            )
+            js.append(
+                f'tl.fromTo("#{comp_id}-fsub", {{ opacity: 0 }}, '
+                f'{{ opacity: 0.92, duration: 0.35, ease: "power2.out" }}, 0.25);'
+            )
+        if overlay_parts:
+            body_blocks.append(
+                f'<div id="{comp_id}-fg-clip" class="clip" data-start="0" data-duration="{clip_dur}" '
+                f'style="position:absolute;inset:0;pointer-events:none;z-index:12;">{"".join(overlay_parts)}</div>'
+            )
+
+    elif tpl == "chat_conversation":
         chat = sc.get("chat") or {}
         device = chat.get("device", "phone")
         hdr = _esc(chat.get("header") or brand["name"] or "Messages")
@@ -592,32 +674,47 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
 
 
 def _overlay_title_subcomposition(comp_id: str, t_obj: dict, st: dict, ep: dict) -> tuple[str, str, list[str]]:
+    """Natural editorial title added in the edit: per-word blur-in (0.13s, 0.067s stagger, dead-still hold)."""
     W, H_px = ep["width"], ep["height"]
     short_edge = min(W, H_px)
-    dur = round(float(t_obj.get("dur", 2.0)), 3)
+    dur = round(float(t_obj.get("dur", 2.4)), 3)
     clip_dur = round(max(0.18, dur - 0.02), 3)
     c = st["colors"]
     f = st["fonts"]
     place = t_obj.get("place", "neg-space")
     mot = t_obj.get("motion", "blur_reveal")
-    sz = int(short_edge * float(t_obj.get("size_pct") or 0.048))
+    sz = int(short_edge * float(t_obj.get("size_pct") or 0.054))
 
     pos_style = {
-        "top-center": f"top:{int(H_px*0.08)}px;left:{int(W*0.10)}px;right:{int(W*0.10)}px;justify-content:center;",
-        "upper-left": f"top:{int(H_px*0.10)}px;left:{int(W*0.10)}px;justify-content:flex-start;",
-        "lower-left": f"bottom:{int(H_px*0.22)}px;left:{int(W*0.10)}px;justify-content:flex-start;",
-        "neg-space": f"top:{int(H_px*0.09)}px;right:{int(W*0.10)}px;justify-content:flex-end;",
-        "center": f"inset:0;align-items:center;justify-content:center;",
-    }.get(place, f"top:{int(H_px*0.09)}px;right:{int(W*0.10)}px;justify-content:flex-end;")
+        "top-center": f"top:{int(H_px*0.11)}px;left:{int(W*0.10)}px;right:{int(W*0.10)}px;justify-content:center;text-align:center;",
+        "upper-left": f"top:{int(H_px*0.12)}px;left:{int(W*0.10)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
+        "lower-left": f"bottom:{int(H_px*0.24)}px;left:{int(W*0.10)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
+        "neg-space": f"top:{int(H_px*0.11)}px;right:{int(W*0.10)}px;left:{int(W*0.10)}px;justify-content:flex-end;text-align:right;",
+        "center": f"inset:0;align-items:center;justify-content:center;text-align:center;",
+    }.get(place, f"top:{int(H_px*0.12)}px;left:{int(W*0.10)}px;justify-content:flex-start;")
 
-    js = _motion_tweens_js(f"#{comp_id}-pill", mot, dur, float(st["motion"].get("bpm") or 112), 0.02)
+    raw_txt = str(t_obj.get("text") or "").replace("|", " ").strip()
+    js: list[str] = []
+    if mot == "blur_reveal" and " " in raw_txt:
+        spans, nw = _word_spans(comp_id, "tw", raw_txt)
+        inner_txt = spans
+        for wi in range(nw):
+            wst = round(0.02 + wi * 0.067, 3)
+            js.append(
+                f'tl.fromTo("#{comp_id}-tw-w{wi}", {{ opacity: 0, filter: "blur(7px)" }}, '
+                f'{{ opacity: 1, filter: "blur(0px)", duration: 0.13, ease: "power3.out" }}, {wst:.3f});'
+            )
+    else:
+        inner_txt = _esc(raw_txt)
+        js = _motion_tweens_js(f"#{comp_id}-pill", mot, dur, float(st["motion"].get("bpm") or 112), 0.02)
+
     inner = (
         f'<div id="{comp_id}-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-allow-overlap '
         f'style="position:absolute;{pos_style}display:flex;pointer-events:none;z-index:50;">'
-        f'<div id="{comp_id}-pill" style="padding:10px 22px;border-radius:14px;background:{c["surface"]}EB;'
-        f'border:1.5px solid {c["accent"]};color:{c["ink"]};font-family:\'{f["title"]}\',sans-serif;'
-        f'font-size:{sz}px;font-weight:700;box-shadow:0 12px 28px rgba(0,0,0,0.32);">'
-        f'{_esc(str(t_obj.get("text") or "").replace("|", " "))}</div></div>'
+        f'<div id="{comp_id}-pill" style="padding:8px 18px;color:#FFFFFF;font-family:\'{f["title"]}\',sans-serif;'
+        f'font-size:{sz}px;font-weight:700;letter-spacing:-0.01em;line-height:1.15;'
+        f'text-shadow:0 4px 28px rgba(0,0,0,0.88), 0 2px 6px rgba(0,0,0,0.92);">'
+        f'{inner_txt}</div></div>'
     )
     tpl_doc = f"""<template>
   <style>
@@ -800,9 +897,19 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
                         key_greenscreen_clip(resolved, cap_p, gs["dst_rect"], dur, W, H_px, fps, assets_dir / keyed_name)
                         media_rel = f"assets/{keyed_name}"
                 if not media_rel:
-                    dst_name = f"media_{idx:02d}{resolved.suffix.lower()}"
-                    shutil.copy2(resolved, assets_dir / dst_name)
-                    media_rel = f"assets/{dst_name}"
+                    dst_ext = resolved.suffix.lower()
+                    if dst_ext in {".mp4", ".mov", ".webm"}:
+                        dst_name = f"media_{idx:02d}.mp4"
+                        grade_cfg = dict((spec.get("style") or {}).get("grade") or {})
+                        prepare_footage_clip(
+                            resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                            grade_cfg, assets_dir / dst_name,
+                        )
+                        media_rel = f"assets/{dst_name}"
+                    else:
+                        dst_name = f"media_{idx:02d}{dst_ext}"
+                        shutil.copy2(resolved, assets_dir / dst_name)
+                        media_rel = f"assets/{dst_name}"
 
         tpl_doc, inner_html, js_lines = _scene_subcomposition(comp_id, sc, st, ep, meta, media_rel)
         (sub_dir / f"{comp_id}.html").write_text(tpl_doc, encoding="utf-8")
@@ -922,9 +1029,10 @@ def build_preview_html(spec: dict, st: dict, ep: dict, total_dur: float, fps: in
     init_js = ["window.__vidTimelines = {};"]
     for m in mounts:
         cid = m["id"]
+        inlined = str(m["html"]).replace('src="assets/', 'src="composition/assets/')
         mount_divs.append(
             f'<div id="host-{cid}" data-start="{m["start"]}" data-dur="{m["dur"]}" '
-            f'style="position:absolute;inset:0;overflow:hidden;z-index:{m["z"]};display:none;">{m["html"]}</div>'
+            f'style="position:absolute;inset:0;overflow:hidden;z-index:{m["z"]};display:none;">{inlined}</div>'
         )
         mount_meta.append({"id": cid, "start": m["start"], "dur": m["dur"]})
         if m["js"]:
@@ -976,6 +1084,10 @@ def build_preview_html(spec: dict, st: dict, ep: dict, total_dur: float, fps: in
         const cs = parseFloat(ce.getAttribute('data-start') || '0');
         const cd = parseFloat(ce.getAttribute('data-duration') || String(m.dur));
         ce.style.visibility = (localT >= cs && localT < cs + cd) ? 'visible' : 'hidden';
+      }}
+      const vids = host.querySelectorAll('video');
+      for (let v = 0; v < vids.length; v++) {{
+        try {{ if (Math.abs((vids[v].currentTime || 0) - localT) > 0.06) vids[v].currentTime = localT; }} catch (e) {{}}
       }}
       const tl = window.__vidTimelines[m.id];
       if (tl) tl.seek(localT, host);

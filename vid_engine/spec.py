@@ -15,8 +15,11 @@ HEX_RX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 SAFE_REL_RX = re.compile(r"^[A-Za-z0-9_./\-]+$")
 ALLOWED_LICENCES = {
     "cc0",
+    "public-domain",
     "pexels",
     "mixkit",
+    "mixkit-video",
+    "mixkit-sfx",
     "own",
     "generated-procedural",
     "generated-flow",
@@ -25,14 +28,15 @@ ALLOWED_LICENCES = {
 
 FIELDS: dict[str, set[str]] = {
     "root": {
-        "kind", "meta", "style", "storyboard", "assets", "scenes", "segments",
-        "titles", "moves", "vo", "captions", "music", "onscreen_copy",
+        "kind", "meta", "style", "director_plan", "storyboard", "assets", "scenes", "segments",
+        "titles", "moves", "sfx", "vo", "captions", "music", "onscreen_copy",
     },
     "meta": {
         "slug", "title", "subtitle", "audience", "lang", "aspect", "fps",
-        "target_s", "spec_work", "concept_label", "source", "silent",
+        "target_s", "spec_work", "concept_film", "concept_label",
+        "dramatised", "dramatised_label", "social_cut", "slogan", "source", "silent",
     },
-    "style": {"pack", "structure", "arc", "brand", "theme"},
+    "style": {"pack", "tone", "structure", "arc", "grade", "brand", "theme"},
     "brand": {"name", "logo", "logo_text", "accent", "accent2", "font", "licence"},
     "theme": {
         "bg", "surface", "ink", "muted", "accent", "accent2", "line",
@@ -40,15 +44,18 @@ FIELDS: dict[str, set[str]] = {
         "default_motion", "default_transition", "caption_style", "bpm",
     },
     "scene": {
-        "id", "beat", "template", "dur", "ss", "asset", "clip", "motion", "transition",
+        "id", "beat", "pace", "template", "dur", "ss", "asset", "clip", "motion", "transition",
+        "framing", "action", "character", "footage_query",
         "kicker", "headline", "subline", "badge", "captions_only", "caption",
-        "visual", "chat", "product", "split", "green_screen", "logo_xy", "vo_line",
+        "visual", "chat", "product", "split", "green_screen", "logo_xy",
+        "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
     },
     "title": {"id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
     "move": {"id", "move", "at", "dur", "target", "text"},
-    "vo": {"script", "text", "voice", "speed", "delay", "lang", "wav", "words", "enabled"},
+    "sfx": {"id", "shot", "cue", "at", "dur", "volume", "licence"},
+    "vo": {"provider", "script", "text", "voice", "speed", "delay", "breaths", "lang", "wav", "words", "enabled"},
     "captions": {"style", "enabled"},
-    "music": {"track", "src", "licence", "mixkit_id", "volume", "duck", "bpm"},
+    "music": {"track", "src", "licence", "mixkit_id", "volume", "duck", "bpm", "cues"},
 }
 
 
@@ -146,6 +153,7 @@ def normalise(raw: dict) -> dict:
     spec["titles"] = norm_titles
 
     spec.setdefault("moves", [])
+    spec.setdefault("sfx", [])
     vo = spec.setdefault("vo", {})
     if "text" in vo and "script" not in vo:
         vo["script"] = vo["text"]
@@ -207,6 +215,8 @@ def check_fields(spec: dict) -> list[str]:
         _chk(t, "title", f"titles[{i}]")
     for i, m in enumerate(spec.get("moves") or []):
         _chk(m, "move", f"moves[{i}]")
+    for i, sx in enumerate(spec.get("sfx") or []):
+        _chk(sx, "sfx", f"sfx[{i}]")
     _chk(spec.get("vo"), "vo", "vo")
     _chk(spec.get("captions"), "captions", "captions")
     _chk(spec.get("music"), "music", "music")
@@ -392,7 +402,9 @@ def onscreen_entries(spec: dict) -> list[tuple[str, str]]:
         for fld in ("kicker", "headline", "subline", "badge", "caption"):
             val = str(sc.get(fld) or "").strip()
             if val:
-                out.append((f"scenes[{i}].{fld}", val))
+                for part in val.split("|"):
+                    if part.strip():
+                        out.append((f"scenes[{i}].{fld}", part.strip()))
         vis = sc.get("visual") or {}
         if isinstance(vis, dict):
             for j, b in enumerate(vis.get("beats") or []):

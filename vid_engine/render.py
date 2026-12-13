@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import audio, compile as compile_mod, presets, qc, spec as spec_mod
+from . import audio, compile as compile_mod, footage, presets, qc, sfx as sfx_mod, spec as spec_mod, tempo
 
 
 class QualityError(Exception):
@@ -205,14 +205,15 @@ def write_packaging_artifacts(mp4_path: Path, out_dir: Path, duration_s: float) 
 
 def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str | None = None,
            strict: bool = False, quality: str = "draft", base_dir: Path | None = None,
-           allow_music_fetch: bool = False) -> dict:
-    """Full end-to-end render: validate -> VO -> compile HyperFrames -> render frames -> mix -> QC gate."""
+           allow_music_fetch: bool = False, snap_beats: bool = False) -> dict:
+    """Full end-to-end render: beat detect -> VO -> SFX -> compile HyperFrames -> render -> mix -> edit.md -> QC."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     spec = spec_mod.normalise(raw_spec)
     if aspect:
         spec["meta"]["aspect"] = aspect
+        spec["meta"]["social_cut"] = aspect in ("9:16", "4:5")
         spec["meta"]["fps"] = presets.export_preset(aspect)["fps"]
     if pack:
         spec["style"]["pack"] = pack
@@ -221,15 +222,26 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
     if errs:
         raise spec_mod.SpecError(errs)
 
-    # 1. Voiceover + word timings
+    # 1. Pre-resolve primary music cue for real beat detection & optional beat-snapped cuts
+    prelim_dur = max(1.0, sum(float(s.get("dur", 0)) for s in spec["scenes"]))
+    fallback_bpm = float(((spec.get("style") or {}).get("theme") or {}).get("bpm") or 104.0)
+    music_pre = audio.resolve_music(spec, prelim_dur, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
+    beat_info = tempo.detect_beats(
+        music_pre.get("primary_source") or music_pre.get("path"),
+        fallback_bpm=fallback_bpm, duration_s=prelim_dur,
+    )
+    if snap_beats and beat_info.get("beats"):
+        spec = tempo.snap_spec_to_beats(spec, beat_info["beats"])
+
+    # 2. Voiceover + word timings (with per-character voices, clause pauses & natural breaths)
     vo_res = audio.synthesize_vo(spec, out_dir)
     vo_words = vo_res["words"]
 
-    # 2. Compile HyperFrames composition + preview HTML
+    # 3. Compile HyperFrames composition + preview HTML
     comp_info = compile_mod.compile_composition(spec, out_dir, vo_words=vo_words, base_dir=base_dir)
     lint_res = lint_composition(comp_info["composition_dir"])
 
-    # 3. Render silent video frames via HyperFrames (fallback to Playwright if unavailable)
+    # 4. Render silent video frames via HyperFrames (fallback to Playwright if unavailable)
     raw_video = out_dir / "_video_silent.mp4"
     hf_bin = hyperframes_bin()
     renderer_used = "playwright-fallback"
@@ -245,29 +257,39 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
             fps=comp_info["fps"], duration_s=comp_info["duration_s"],
         )
 
-    # 4. Resolve music bed and mix with EBU R128 loudness (-16 LUFS, <= -1.0 dBTP)
+    # 5. Resolve final duration music score + SFX track and mix at -16 LUFS / <= -1.0 dBTP
     silent_mode = bool((spec.get("meta") or {}).get("silent"))
     music_res = audio.resolve_music(
         spec, comp_info["duration_s"], out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch,
     )
+    sfx_events = spec.get("sfx") or []
+    sfx_wav = None
+    sfx_res = {"events": 0, "origins": ["none"]}
+    if sfx_events and not silent_mode:
+        sfx_res = sfx_mod.render_sfx_track(
+            sfx_events, comp_info["duration_s"], out_dir / "sfx_track.wav", allow_fetch=allow_music_fetch,
+        )
+        sfx_wav = sfx_res["wav"]
+
     final_mp4 = out_dir / "film.mp4"
     vo_wav_for_mix = vo_res["wav"] if vo_res["method"] != "none" else None
     mus_cfg = spec.get("music") or {}
     audio.mix_audio_onto_video(
         raw_video, vo_wav_for_mix, music_res["path"], final_mp4,
-        duration_s=comp_info["duration_s"], target_lufs=-16.0,
+        duration_s=comp_info["duration_s"], sfx_wav=sfx_wav, target_lufs=-16.0,
         music_vol=float(mus_cfg.get("volume", 0.22)), duck=bool(mus_cfg.get("duck", True)),
         silent=silent_mode,
     )
     raw_video.unlink(missing_ok=True)
     _enforce_size_budget(final_mp4, max_mb=15.0, duration_s=comp_info["duration_s"])
 
-    # 5. Extract poster + contact sheet + frames, write spec & onscreen allowlist
+    # 6. Extract poster + contact sheet + frames, write spec & onscreen allowlist
     pkg = write_packaging_artifacts(final_mp4, out_dir, comp_info["duration_s"])
     (out_dir / "film.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out_dir / "onscreen.txt").write_text("\n".join(spec.get("onscreen_copy") or []) + "\n", encoding="utf-8")
 
-    # 6. Governance / QC gate
+    # 7. Governance / QC gate + edit.md licence ledger
+    size_mb = round(final_mp4.stat().st_size / 1_000_000.0, 2) if final_mp4.is_file() else 0.0
     report = qc.review(
         spec=spec,
         video_path=final_mp4,
@@ -275,18 +297,28 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         frames=pkg["frames"],
         sample_fps=pkg["sample_fps"],
         lint_info=lint_res,
+        base_dir=base_dir,
         extra={
             "renderer": renderer_used,
             "vo_method": vo_res["method"],
             "music_origin": music_res["origin"],
             "music_licence": music_res["licence"],
+            "music_cues": music_res.get("cues", 1),
+            "sfx_events": sfx_res["events"],
+            "sfx_origins": sfx_res["origins"],
+            "detected_bpm": beat_info["bpm"],
+            "beat_method": beat_info["method"],
             "aspect": spec["meta"]["aspect"],
             "width": comp_info["width"],
             "height": comp_info["height"],
             "duration_s": comp_info["duration_s"],
+            "size_mb": size_mb,
         },
     )
     (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    edit_md = footage.write_edit_md(spec, report, out_dir / "edit.md", extra_deliverables=[
+        {"file": "film.mp4", "size_mb": size_mb, "aspect": spec["meta"]["aspect"], "ok": report["ok"]},
+    ])
 
     if strict and not report["ok"]:
         raise QualityError(report)
@@ -295,6 +327,7 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         "video": final_mp4,
         "poster": pkg["poster"],
         "contact": pkg["contact"],
+        "edit_md": edit_md,
         "preview": comp_info["preview_path"],
         "composition": comp_info["composition_dir"],
         "spec": spec,
