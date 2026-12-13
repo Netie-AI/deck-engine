@@ -125,10 +125,11 @@ def test_stand_in_model_repairs_bad_spec_through_shared_harness(tmp_path, monkey
     assert "no_dashes" in prompts_seen[1] and "no_urls" in prompts_seen[1] and "no_vendor_models" in prompts_seen[1]
 
 
-def test_standalone_api_and_studio_video_router_http_flow(tmp_path, monkeypatch):
+def test_standalone_api_and_studio_video_router_http_flow(tmp_path, monkeypatch, policy):
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     monkeypatch.setenv("VID_ENGINE_TTS", "synth")
     monkeypatch.setenv("VID_ENGINE_MUSIC", "synth")
+    monkeypatch.setattr(studio_model, "available", lambda: False)
 
     # 1. Standalone engine HTTP API (`vid_engine.api`, no keys)
     core = TestClient(vid_api.create_app())
@@ -195,7 +196,9 @@ def test_standalone_api_and_studio_video_router_http_flow(tmp_path, monkeypatch)
     pj = c.post(f"/api/video/versions/{vid}/panel").json()["job"]
     while c.get(f"/api/jobs/{pj}").json()["status"] == "running":
         time.sleep(0.1)
-    assert c.get(f"/api/jobs/{pj}").json()["result"]["verdict"] == "pass"
+    pj_res = c.get(f"/api/jobs/{pj}").json()
+    assert pj_res["status"] == "done", pj_res
+    assert pj_res["result"]["verdict"] == "pass"
 
     mp4_bytes = c.get(f"/api/video/versions/{vid}/file/film.mp4").content
     assert len(mp4_bytes) > 1000

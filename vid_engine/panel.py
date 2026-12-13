@@ -37,10 +37,15 @@ def review(spec: dict, report: dict, brief: str = "", role: dict | None = None, 
         f"## QC Report\nscore={report.get('score')}, fails={report.get('fails')}, warns={report.get('warns')}\n\n"
         f"## Film Spec\n{json.dumps(spec, ensure_ascii=False, indent=1)[:30_000]}"
     )
-    text, usage = model.ask(sys_p, ctx, model=role["model"], effort=role["effort"],
-                            max_tokens=8000, progress=progress, schema=deck_panel.SCHEMA)
-    res = deck_panel.normalise(model.json_from(text), CRITERIA, len(spec.get("scenes") or []))
-    return res, usage
+    try:
+        text, usage = model.ask(sys_p, ctx, model=role["model"], effort=role["effort"],
+                                max_tokens=8000, progress=progress, schema=deck_panel.SCHEMA)
+        res = deck_panel.normalise(model.json_from(text), CRITERIA, len(spec.get("scenes") or []))
+        return res, usage
+    except model.ModelError as e:
+        res = rules(spec, report)
+        res["summary"] = f"Provider unavailable ({e}); rules review instead. " + res["summary"]
+        return res, {"model": None}
 
 
 def rules(spec: dict, report: dict) -> dict:
