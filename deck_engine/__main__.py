@@ -72,6 +72,8 @@ def main(argv=None):
     r.add_argument("--seed")
     r.add_argument("--best-of", type=int, default=0)
     r.add_argument("--strict", action="store_true")
+    r.add_argument("--review", action="store_true",
+                   help="vision-model pass (REVIEW_API_KEY); skip if unset; write report.md")
     c = sub.add_parser("check")
     c.add_argument("spec")
     c.add_argument("--pack")
@@ -239,9 +241,21 @@ def main(argv=None):
                 print(f"slide {i + 1}: seed {p['seed']} score {p['score']} (tried {p['tried']})")
         default = engine.FORMATS_DOC if spec.get("kind") == "doc" else engine.FORMATS_DECK
         fm = tuple(a.formats.split(",")) if a.formats else default
-        res = engine.render(spec, formats=fm, out_dir=a.out or f"out/{name}", base_dir=base, strict=a.strict)
+        out_dir = a.out or f"out/{name}"
+        if getattr(a, "review", False) and spec.get("kind", "deck") == "deck":
+            from .review import loop as RV
+            if "png" not in fm:
+                fm = fm + ("png",)
+            def _go(sp):
+                return engine.render(sp, formats=fm, out_dir=out_dir, base_dir=base, strict=a.strict)
+            res, md = RV.run(spec, _go)
+            Path(out_dir).mkdir(parents=True, exist_ok=True)
+            (Path(out_dir) / "report.md").write_text(md, encoding="utf-8")
+            res["files"]["report.md"] = md.encode("utf-8")
+        else:
+            res = engine.render(spec, formats=fm, out_dir=out_dir, base_dir=base, strict=a.strict)
         print(_summary(res["report"]))
-        print("wrote", ", ".join(sorted(k for k in res["files"] if "/" not in k)), "to", a.out or f"out/{name}")
+        print("wrote", ", ".join(sorted(k for k in res["files"] if "/" not in k)), "to", out_dir)
         return 0 if res["report"]["ok"] else 1
     except engine.SpecError as e:
         print("spec errors:\n  " + "\n  ".join(e.errors), file=sys.stderr)
