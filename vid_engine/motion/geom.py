@@ -10,7 +10,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+_FONT_CACHE = Path.home() / ".cache" / "vid-engine" / "fonts"
 FONT_CANDIDATES = (
+    str(_FONT_CACHE / "Manrope.ttf"),
+    str(_FONT_CACHE / "Outfit.ttf"),
     "/usr/share/fonts/truetype/macos/Inter-Bold.ttf",
     "/usr/share/fonts/truetype/macos/Inter-SemiBold.ttf",
     "/usr/share/fonts/truetype/macos/Inter-Regular.ttf",
@@ -18,6 +21,8 @@ FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 )
 FONT_REG_CANDIDATES = (
+    str(_FONT_CACHE / "Manrope.ttf"),
+    str(_FONT_CACHE / "Outfit.ttf"),
     "/usr/share/fonts/truetype/macos/Inter-Regular.ttf",
     "/usr/share/fonts/truetype/macos/Inter-Medium.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
@@ -139,18 +144,92 @@ def tint_mask(mask: Image.Image, rgb: tuple[int, int, int], alpha: int = 255) ->
     return Image.fromarray(out, "RGBA")
 
 
+def gradient_horizontal_3(w: int, h: int, c0: tuple[int, int, int],
+                          c1: tuple[int, int, int], c2: tuple[int, int, int]) -> Image.Image:
+    t = np.linspace(0.0, 1.0, max(1, w), dtype=np.float32)
+    row = np.empty((max(1, w), 4), dtype=np.uint8)
+    mid = t <= 0.5
+    u0 = t * 2.0
+    u1 = (t - 0.5) * 2.0
+    for i in range(3):
+        a = np.where(mid, c0[i] + (c1[i] - c0[i]) * u0, c1[i] + (c2[i] - c1[i]) * u1)
+        row[:, i] = np.clip(a, 0, 255).astype(np.uint8)
+    row[:, 3] = 255
+    return Image.fromarray(np.repeat(row[None, ...], max(1, h), axis=0), "RGBA")
+
+
 def gradient_text(text: str, font: ImageFont.ImageFont, c0: tuple[int, int, int],
-                  c1: tuple[int, int, int], blur_px: float = 0.0) -> Image.Image:
+                  c1: tuple[int, int, int], blur_px: float = 0.0,
+                  c2: tuple[int, int, int] | None = None) -> Image.Image:
     mask = text_mask(text, font, pad=max(8, int(blur_px * 3) + 6))
-    grad = gradient_horizontal(mask.width, mask.height, c0, c1)
-    g_arr = np.asarray(grad)
+    if c2 is None:
+        grad = gradient_horizontal(mask.width, mask.height, c0, c1)
+    else:
+        grad = gradient_horizontal_3(mask.width, mask.height, c0, c1, c2)
+    g_arr = np.asarray(grad).copy()
     m = np.asarray(mask, dtype=np.uint16)
-    g_arr = g_arr.copy()
     g_arr[..., 3] = (g_arr[..., 3].astype(np.uint16) * m // 255).astype(np.uint8)
     im = Image.fromarray(g_arr, "RGBA")
     if blur_px > 0.15:
-        im = im.filter(ImageFilter.GaussianBlur(radius=blur_px))
+        glow = im.filter(ImageFilter.GaussianBlur(radius=blur_px * 2.2))
+        im = Image.alpha_composite(glow, im)
+        im = im.filter(ImageFilter.GaussianBlur(radius=min(1.4, blur_px)))
     return im
+
+
+def lit_stage(w: int, h: int, mode: str = "dark", t: float = 0.0,
+              seed: int = 7) -> Image.Image:
+    """Rich key-lit background (warm paper or cyan-amber night) instead of flat grey."""
+    breath = 0.5 + 0.5 * math.sin(float(t) * 0.55)
+    if mode == "light":
+        inner = (255, 232, 206)
+        outer = (168, 118, 78)
+        leak = (255, 176, 110)
+        cx, cy = 0.38 + 0.04 * breath, 0.28
+    else:
+        inner = (36, 58, 92)
+        outer = (6, 8, 14)
+        leak = (56, 189, 248)
+        cx, cy = 0.62 - 0.05 * breath, 0.32
+    im = radial_bg(w, h, inner, outer, cx=cx, cy=cy)
+    blob = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    br = int(min(w, h) * 0.42)
+    ImageDraw.Draw(blob).ellipse(
+        [int(w * 0.72) - br, -br // 2, int(w * 0.72) + br, br],
+        fill=(*leak, 48),
+    )
+    im.alpha_composite(blob.filter(ImageFilter.GaussianBlur(radius=max(8, min(w, h) * 0.06))))
+    return im
+
+
+def grade(im: Image.Image, t: float = 0.0, seed: int = 7, chroma: float = 0.0,
+          bloom: float = 0.38) -> Image.Image:
+    """Soft bloom, film grain, vignette, optional chromatic aberration."""
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    arr = np.asarray(rgb, dtype=np.float32)
+    if bloom > 0.02:
+        hi = rgb.filter(ImageFilter.GaussianBlur(radius=max(2.0, min(w, h) * 0.018)))
+        ha = np.asarray(hi, dtype=np.float32)
+        lum = ha[..., 0] * 0.3 + ha[..., 1] * 0.59 + ha[..., 2] * 0.11
+        lift = np.clip((lum - 140.0) / 80.0, 0.0, 1.0)[..., None]
+        arr = np.clip(arr + ha * lift * bloom, 0, 255)
+    if chroma > 0.004:
+        shift = max(1, int(round(chroma * w)))
+        out = arr.copy()
+        out[:, shift:, 0] = arr[:, :-shift, 0]
+        out[:, :-shift, 2] = arr[:, shift:, 2]
+        arr = out
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx = (xx / max(1, w) - 0.5) * 1.05
+    dy = (yy / max(1, h) - 0.5)
+    vig = 1.0 - 0.38 * np.clip(dx * dx + dy * dy, 0, 1) ** 1.1
+    arr *= vig[..., None]
+    rng = np.random.default_rng(int(seed) * 1009 + int(t * 30))
+    grain = rng.normal(0.0, 4.6, size=arr.shape[:2]).astype(np.float32)
+    arr += grain[..., None]
+    out = np.clip(arr, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGB").convert("RGBA")
 
 
 def rounded_rect(w: int, h: int, radius: int, fill: tuple[int, int, int, int],

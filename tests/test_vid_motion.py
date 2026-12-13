@@ -38,7 +38,7 @@ def test_every_primitive_is_deterministic_and_previewable(tmp_path):
         "screen_explode", "implode", "light_flash", "text_shatter", "wordmark_slam",
         "camera_pullback", "circle_reveal", "card_pill_morph", "orb_morph",
         "panel_3d", "carousel_3d", "stagger_list", "waveform_ring", "kinetic_type",
-        "button_spark", "speed_ramp",
+        "button_spark", "speed_ramp", "hold_ui", "live_plate", "photo_collage",
     }
     assert required <= set(names)
     w, h = 320, 180
@@ -119,6 +119,26 @@ def test_planner_marks_onset_sync_not_beat_grid():
     assert sp["meta"]["onset_sync"] is True
 
 
+def test_carousel_fills_the_frame_not_a_wedge():
+    im = primitives.render_frame("carousel_3d", 0.55, 1.4, 640, 360, seed=7, n=4)
+    arr = np.asarray(im.convert("RGB"), dtype=np.float32)
+    lum = arr.mean(axis=2)
+    col_hit = (lum > 90).any(axis=0)
+    frac = float(col_hit.sum()) / float(arr.shape[1])
+    assert frac >= 0.55, frac
+    row_hit = (lum > 90).any(axis=1)
+    assert float(row_hit.sum()) / float(arr.shape[0]) >= 0.35
+
+
+def test_hold_ui_fills_sixty_percent_width():
+    im = primitives.render_frame("hold_ui", 0.6, 1.2, 640, 360, seed=3, ui_kind="ledger")
+    arr = np.asarray(im.convert("RGB"), dtype=np.float32)
+    lum = arr.mean(axis=2)
+    col_hit = (lum > 80).any(axis=0)
+    frac = float(col_hit.sum()) / float(arr.shape[1])
+    assert 0.58 <= frac <= 0.92, frac
+
+
 def test_ae_backend_is_stub_numpy_is_ready():
     ids = {b["id"]: b for b in backend.available_backends()}
     assert ids["numpy"]["ready"] is True
@@ -183,4 +203,6 @@ def test_catalog_lists_recipes_and_primitives():
     assert {"launch-vo-kinetic", "explode-demo", "agent-ui-showcase"} <= ids
     prims = {p["id"] for p in cat["motion_primitives"]}
     assert "screen_explode" in prims and "implode" in prims
+    assert "live_plate" in prims and "photo_collage" in prims
     assert any(b["id"] == "numpy" for b in cat["motion_backends"])
+    assert any(b["id"] == "webgl" for b in cat["motion_backends"])

@@ -33,17 +33,31 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
     pal_keys = ("bg", "bg2", "ink", "muted", "accent", "accent2", "paper", "dark", "stage",
                 "ui_kind", "text", "items", "prompt", "button", "pill_text", "mode", "device",
                 "color", "size", "count", "n", "n_lines", "bubbles", "orb_scale", "end_scale",
-                "collapse_s", "burst_s", "rush_s", "pill_t", "per_word")
+                "collapse_s", "burst_s", "rush_s", "pill_t", "per_word", "footage_id",
+                "footage_ids", "fill")
     kw = {k: params[k] for k in pal_keys if k in params}
     kw.update({k: v for k, v in params.items() if k not in kw and k not in ("backend",)})
-    rw = max(320, (int(width * 0.62) // 2) * 2)
-    rh = max(180, (int(height * 0.62) // 2) * 2)
-    if max(width, height) <= 640:
-        rw, rh = width, height
+    use_gl = (
+        name in ("screen_explode", "implode", "carousel_3d", "panel_3d")
+        and max(width, height) > 640
+        and str(params.get("force_numpy") or "") != "1"
+    )
+    if use_gl:
+        try:
+            from . import webgl_r
+            if webgl_r.webgl_available():
+                return webgl_r.render_webgl_clip(name, dur, width, height, fps, out_mp4,
+                                                 seed=seed, params=kw)
+        except Exception:
+            pass
+    rw, rh = width, height
+    if max(width, height) > 1600:
+        rw = max(640, (int(width * 0.88) // 2) * 2)
+        rh = max(360, (int(height * 0.88) // 2) * 2)
     for i in range(n_frames):
         t = i / float(fps)
         img = be.render_frame(name, t, dur, rw, rh, seed=seed, **kw)
-        img.convert("RGB").save(tmp / f"f{i:05d}.jpg", quality=86, optimize=False)
+        img.convert("RGB").save(tmp / f"f{i:05d}.jpg", quality=88, optimize=False)
     _run([
         "ffmpeg", "-y", "-v", "error", "-threads", "2",
         "-framerate", str(fps), "-i", str(tmp / "f%05d.jpg"),
@@ -93,10 +107,20 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
     width, height, fps = ep["width"], ep["height"], int(ep["fps"])
 
     prelim_dur = max(1.0, sum(float(s.get("dur", 0)) for s in spec["scenes"]))
+    try:
+        audio.ensure_kokoro_weights()
+    except Exception:
+        pass
     music_pre = audio.resolve_music(spec, prelim_dur + 12.0, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
     spec, vo_res = audio.build_voice_first_timeline(spec, out_dir, beats=None)
     vo_words = vo_res["words"]
     vo_wav = vo_res["wav"] if vo_res["method"] != "none" else None
+    if vo_res.get("method") == "guide-synth":
+        raise RuntimeError(
+            "Kokoro TTS is required for recipe films (guide-synth is not a shippable voice). "
+            "Install kokoro-onnx and place kokoro-v1.0.int8.onnx + voices-v1.0.bin in "
+            "~/.cache/vid-engine/kokoro (Apache-2.0, hexgrad/Kokoro-82M)."
+        )
 
     onset_info = onsets.detect_onsets(
         music_pre.get("primary_source") or music_pre.get("path"),

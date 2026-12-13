@@ -143,6 +143,32 @@ def kokoro_ready() -> bool:
     return next((p["ready"] for p in available_tts_providers() if p["id"] == "kokoro"), False)
 
 
+def ensure_kokoro_weights() -> Path:
+    """Download Apache-2.0 Kokoro-82M ONNX + voices into the cache if missing (PR #105 path)."""
+    d = kokoro_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    files = {
+        "kokoro-v1.0.int8.onnx": (
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+            "kokoro-v1.0.int8.onnx"
+        ),
+        "voices-v1.0.bin": (
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+            "voices-v1.0.bin"
+        ),
+    }
+    for name, url in files.items():
+        dest = d / name
+        if dest.is_file() and dest.stat().st_size > 1_000_000:
+            continue
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        req = urllib.request.Request(url, headers={"User-Agent": "vid-engine/kokoro"})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            tmp.write_bytes(resp.read())
+        tmp.replace(dest)
+    return d
+
+
 def _get_kokoro():
     global _KOKORO_CACHE
     if _KOKORO_CACHE is None and kokoro_ready():

@@ -79,6 +79,12 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
         "18 files",
         "State", "Ready to send",
         "Run this ledger from my files", "Extract and file",
+        "The same desk", "The desk, the files", "Every desk, every file",
+        "Field names from the desk", "Amounts from the page", "A pack the owner can send",
+        "Inbox full", "Ledger open", "Report still waiting",
+        "You built a back office", "that still runs on people", "and paper",
+        "Meet Netie", "Hi, I am Netie", "Job submitted",
+        "Hours back on the same desk", "Do more. Hire less.",
         "Mon", "Tue", "Wed", "Thu", "Fri",
     ):
         approve(extra)
@@ -178,6 +184,9 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
             }
 
         cue = str(sh.get("sfx") or "")
+        if not cue:
+            from . import primitives as prims_mod
+            cue = prims_mod.default_sfx(prim)
         if cue:
             sfx_events.append({
                 "id": f"sfx_{sid}",
@@ -186,9 +195,20 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
                 "cue": cue,
                 "at": round(t_acc + float(sh.get("sfx_at") or 0.04), 3),
                 "dur": float(sh.get("sfx_dur") or 0.55),
-                "volume": float(sh.get("sfx_vol") or 0.22),
+                "volume": float(sh.get("sfx_vol") or 0.24),
                 "licence": "mixkit",
             })
+            if idx > 1 and cue not in ("whoosh", "impact", "riser"):
+                sfx_events.append({
+                    "id": f"sfx_{sid}_cut",
+                    "shot": sid,
+                    "scene_id": sid,
+                    "cue": "whoosh",
+                    "at": round(t_acc + 0.02, 3),
+                    "dur": 0.42,
+                    "volume": 0.16,
+                    "licence": "mixkit",
+                })
         scenes.append(sc)
         t_acc = round(t_acc + dur, 3)
 

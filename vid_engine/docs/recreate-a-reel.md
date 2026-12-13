@@ -109,8 +109,10 @@ python -m vid_engine recipe render my-recipe --aspect 16:9 -o out/my-16x9
 python -m vid_engine recipe render my-recipe --aspect 4:5  -o out/my-4x5
 ```
 
-The assembler: VO first (Kokoro, or a timed synth fallback), onset-snap,
-primitive frames, SFX, Mixkit bed, mix at -16 LUFS, size <= 15 MB, QC.
+The assembler: VO first (Kokoro-82M via kokoro-onnx; guide-synth is refused),
+onset-snap, primitive frames (Three.js WebGL for explode/implode/carousel,
+numpy fallback), Mixkit desk footage + SFX + music bed with ducking, mix at
+-16 LUFS, size <= 15 MB, QC.
 
 ## 5. Render and QC
 

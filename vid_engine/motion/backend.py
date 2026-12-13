@@ -34,7 +34,16 @@ def available_backends() -> list[dict]:
             "licence": "Apache-2.0 (hyperframes) + GSAP Standard No Charge",
             "headless": True,
             "ready": True,
-            "notes": "Used by the existing film compile path. 3D explode/implode stay on numpy.",
+            "notes": "Used by the existing film compile path. 2D kinetic type stays here.",
+        },
+        {
+            "id": "webgl",
+            "label": "Three.js in headless Chromium (SwiftShader WebGL)",
+            "os": ["linux", "darwin", "win32"],
+            "licence": "MIT (three.js r128)",
+            "headless": True,
+            "ready": True,
+            "notes": "Explode, implode, carousel and panel clips. Numpy is the preview/test fallback.",
         },
         {
             "id": "after-effects",

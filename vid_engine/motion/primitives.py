@@ -48,9 +48,23 @@ def _draw_subline(im: Image.Image, pal: dict, params: dict) -> Image.Image:
 
 def _screen(params: dict, w: int, h: int) -> Image.Image:
     kind = str(params.get("ui_kind") or "ledger")
-    sw = int(params.get("screen_w") or min(840, int(w * 0.52)))
-    sh = int(params.get("screen_h") or min(540, int(h * 0.50)))
-    return ui_mod.cached_screen(kind, sw, sh, int(params.get("seed") or 7))
+    fill = max(0.60, min(0.85, float(params.get("fill") or 0.78)))
+    sw = int(params.get("screen_w") or int(w * fill))
+    sh = int(params.get("screen_h") or int(sw * 0.64))
+    sh = min(sh, int(h * 0.82))
+    return ui_mod.cached_screen(kind, max(160, sw), max(100, sh), int(params.get("seed") or 7))
+
+
+def _cap_px(h: int, frac: float = 0.09) -> int:
+    """Cap height at least ~3% of frame height (phone 4:5 readability)."""
+    return max(int(h * 0.034), int(min(h, 1600) * frac))
+
+
+def _gloss_text(text: str, font, pal: dict, blur_px: float = 0.8) -> Image.Image:
+    return geom.gradient_text(
+        text, font, pal["accent"], pal.get("paper") or (255, 196, 140), blur_px=blur_px,
+        c2=pal["accent2"],
+    )
 
 
 def _clone_layout(n: int, rng: np.random.Generator) -> list[dict]:
@@ -61,91 +75,103 @@ def _clone_layout(n: int, rng: np.random.Generator) -> list[dict]:
         clones.append({
             "ang": ang,
             "speed": speed,
-            "yaw": float(rng.uniform(-0.55, 0.55)),
-            "pitch": float(rng.uniform(-0.22, 0.22)),
-            "z": float(rng.uniform(0.72, 1.55)),
-            "scale": float(rng.uniform(0.22, 0.48)),
+            "yaw": float(rng.uniform(-0.18, 0.18)),
+            "pitch": float(rng.uniform(-0.10, 0.10)),
+            "z": float(rng.uniform(0.88, 1.22)),
+            "scale": float(rng.uniform(0.38, 0.62)),
             "delay": float(rng.uniform(0.0, 0.12)),
-            "spin": float(rng.uniform(-0.35, 0.35)),
+            "spin": float(rng.uniform(-0.12, 0.12)),
         })
     return clones
 
 
+def _kinds() -> tuple[str, ...]:
+    return ("ledger", "extract", "workers", "report", "review", "extract")
+
+
 def screen_explode(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """One UI screen clones into dozens of screens flying out in 3D with directional motion blur, then drifts."""
+    """Dozens of crisp UI planes fly out in 3D with per-object motion blur (numpy fallback)."""
     pal = _palette(params)
-    im = geom.radial_bg(w, h, pal["bg2"], pal["bg"], cx=0.5, cy=0.62)
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     rng = np.random.default_rng(int(seed) + 11)
-    n = int(params.get("n") or 18)
-    screen = _screen(params, w, h)
+    n = int(params.get("n") or 24)
+    kinds = _kinds()
+    screens = [ui_mod.cached_screen(kinds[i % len(kinds)], max(220, int(w * 0.42)),
+                                    max(140, int(h * 0.28)), int(seed) + i) for i in range(min(8, n))]
     clones = _clone_layout(n, rng)
-    burst_s = max(0.18, min(0.55, float(params.get("burst_s") or 0.28)))
+    burst_s = max(0.16, min(0.40, float(params.get("burst_s") or 0.22)))
     u = geom.ease("power4.out", min(1.0, t / max(0.12, burst_s)))
     drift = max(0.0, t - burst_s)
     cx, cy = w * 0.5, h * 0.46
-    # Depth sort: far clones first
     order = sorted(range(n), key=lambda i: clones[i]["z"], reverse=True)
-    reach = min(w, h) * 0.62
-    streak = local_fast = (u > 0.12 and drift < 0.40)
+    reach = min(w, h) * 0.70
+    streak = u > 0.10 and drift < 0.45
     for i in order:
         c = clones[i]
         local = max(0.0, u - c["delay"])
         fly = local * c["speed"] + drift * 0.045
         x = cx + math.cos(c["ang"]) * reach * fly
-        y = cy + math.sin(c["ang"]) * reach * fly * 0.62
-        z = c["z"] + fly * 0.35
-        sc = c["scale"] * (0.55 + 0.45 * local)
-        yaw = c["yaw"] + c["spin"] * fly
+        y = cy + math.sin(c["ang"]) * reach * fly * 0.58
+        z = c["z"] + fly * 0.18
+        sc = c["scale"] * (0.70 + 0.40 * local)
+        yaw = max(-0.20, min(0.20, c["yaw"] + c["spin"] * fly))
         vx = math.cos(c["ang"]) * reach * (c["speed"] / max(0.12, burst_s)) * (1.0 / 30.0)
-        vy = math.sin(c["ang"]) * reach * 0.62 * (c["speed"] / max(0.12, burst_s)) * (1.0 / 30.0)
-        ghosts = geom.directional_ghosts((x, y), (vx, vy), n=3 if streak else 1)
-        card = screen.resize((max(8, int(screen.width * sc)), max(8, int(screen.height * sc))), Image.BILINEAR)
-        op = min(1.0, 0.22 + 0.78 * local)
-        geom.paste_card(im, card, x, y, scale=1.0, yaw=yaw, pitch=c["pitch"], z=z, opacity=op)
-        if len(ghosts) > 1:
-            smear = card.copy()
-            smear.putalpha(smear.getchannel("A").point(lambda a: int(a * 0.35)))
-            for gx, gy, ga in ghosts[1:]:
-                im.alpha_composite(smear, (int(gx - smear.width / 2), int(gy - smear.height / 2)))
-    # Hero screen stays near centre, slightly in front
-    hero_s = 0.72 + 0.08 * u
-    geom.paste_card(im, screen, cx, cy, scale=hero_s * (min(w, h) / 1400.0) * 1.55,
-                    yaw=0.08 * (1.0 - u), pitch=-0.04, z=0.92, opacity=1.0)
+        vy = math.sin(c["ang"]) * reach * 0.58 * (c["speed"] / max(0.12, burst_s)) * (1.0 / 30.0)
+        ghosts = geom.directional_ghosts((x, y), (vx, vy), n=4 if streak else 1)
+        src = screens[i % len(screens)]
+        cw = max(24, int(src.width * sc * (w / max(src.width, 1)) * 0.55))
+        ch = max(16, int(src.height * (cw / max(src.width, 1))))
+        card = src.resize((cw, ch), Image.BILINEAR)
+        op = min(1.0, 0.28 + 0.72 * local)
+        for gi, (gx, gy, ga) in enumerate(ghosts):
+            geom.paste_card(im, card, gx, gy, scale=1.0, yaw=yaw, pitch=c["pitch"],
+                            z=z, opacity=op * (ga if gi else 1.0))
+    hero = screens[0]
+    hero_w = int(w * (0.62 + 0.10 * (1.0 - u)))
+    hero_h = int(hero_w * hero.height / max(hero.width, 1))
+    hero_im = hero.resize((max(40, hero_w), max(28, hero_h)), Image.LANCZOS)
+    geom.paste_card(im, hero_im, cx, cy, scale=1.0, yaw=0.06 * (1.0 - u), pitch=-0.04, z=0.92, opacity=1.0)
     return im
 
 
 def implode(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
     """Scattered screens rush to centre with radial zoom blur, then collapse into a prompt pill."""
     pal = _palette(params)
-    im = geom.radial_bg(w, h, pal["bg2"], pal["bg"], cx=0.5, cy=0.62)
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     rng = np.random.default_rng(int(seed) + 23)
     n = int(params.get("n") or 22)
-    screen = _screen(params, w, h)
+    kinds = _kinds()
+    screens = [ui_mod.cached_screen(kinds[i % len(kinds)], max(200, int(w * 0.40)),
+                                    max(128, int(h * 0.26)), int(seed) + i) for i in range(min(8, n))]
     clones = _clone_layout(n, rng)
-    rush_s = max(0.16, min(0.45, float(params.get("rush_s") or 0.22)))
+    rush_s = max(0.16, min(0.40, float(params.get("rush_s") or 0.20)))
     pill_t = max(rush_s + 0.08, float(params.get("pill_t") or 0.42))
     u = geom.ease("power4.in", min(1.0, t / rush_s))
     cx, cy = w * 0.5, h * 0.48
-    reach = min(w, h) * 0.70
-    geom.radial_streaks(im, cx, cy, strength=min(1.0, u * 1.4), color=pal["accent"], n=42)
+    reach = min(w, h) * 0.72
+    geom.radial_streaks(im, cx, cy, strength=min(1.0, u * 1.5), color=pal["accent"], n=48)
     if t < pill_t:
         for i, c in enumerate(sorted(clones, key=lambda x: x["z"], reverse=True)):
             fly = (1.0 - u) * (0.55 + c["speed"] * 0.6)
             x = cx + math.cos(c["ang"]) * reach * fly
             y = cy + math.sin(c["ang"]) * reach * fly * 0.58
-            sc = c["scale"] * (0.25 + 0.75 * fly)
-            card = screen.resize((max(6, int(screen.width * sc)), max(6, int(screen.height * sc))), Image.BILINEAR)
-            geom.paste_card(im, card, x, y, scale=1.0, yaw=c["yaw"] * fly, pitch=c["pitch"] * fly,
+            src = screens[i % len(screens)]
+            cw = max(18, int(src.width * c["scale"] * (0.35 + 0.75 * fly)))
+            ch = max(12, int(src.height * (cw / max(src.width, 1))))
+            card = src.resize((cw, ch), Image.BILINEAR)
+            yaw = max(-0.16, min(0.16, c["yaw"] * fly))
+            geom.paste_card(im, card, x, y, scale=1.0, yaw=yaw, pitch=c["pitch"] * fly,
                             z=c["z"], opacity=max(0.0, fly * 1.15))
-        hero = max(0.12, 0.70 * (1.0 - u * 0.85))
-        geom.paste_card(im, screen, cx, cy, scale=hero * (min(w, h) / 1400.0) * 1.5,
-                        yaw=0.0, pitch=0.0, z=0.9, opacity=1.0 - u * 0.35)
-    # Collapse into prompt pill
-    if t >= rush_s * 0.65:
-        pu = geom.ease("expo.out", min(1.0, (t - rush_s * 0.65) / max(0.12, dur - rush_s * 0.65)))
-        pw = int(lerp(w * 0.18, w * 0.62, pu))
-        ph = int(lerp(h * 0.035, h * 0.09, pu))
-        bar = ui_mod.paint_prompt_bar(max(120, pw), max(36, ph), t=pu,
+        hero = screens[0]
+        hw = int(w * max(0.18, 0.70 * (1.0 - u * 0.85)))
+        hh = int(hw * hero.height / max(hero.width, 1))
+        geom.paste_card(im, hero.resize((max(32, hw), max(20, hh)), Image.LANCZOS),
+                        cx, cy, scale=1.0, yaw=0.0, pitch=0.0, z=0.9, opacity=1.0 - u * 0.35)
+    if t >= rush_s * 0.55:
+        pu = geom.ease("expo.out", min(1.0, (t - rush_s * 0.55) / max(0.12, dur - rush_s * 0.55)))
+        pw = int(lerp(w * 0.22, w * 0.72, pu))
+        ph = int(lerp(h * 0.05, h * 0.11, pu))
+        bar = ui_mod.paint_prompt_bar(max(160, pw), max(44, ph), t=pu,
                                       text=str(params.get("prompt") or "Run this ledger from my files"))
         im.alpha_composite(bar, ((w - bar.width) // 2, int(cy - bar.height / 2)))
     return im
@@ -228,7 +254,7 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     u = geom.ease("power4.in", min(1.0, t / max(0.12, min(dur, 0.85))))
     scale = lerp(0.22, float(params.get("end_scale") or 6.4), u)
     font = geom.load_font(int(min(w, h) * 0.22 * scale), bold=True)
-    word = geom.gradient_text(text, font, pal["ink"], pal["ink"], blur_px=0.4 * scale)
+    word = geom.gradient_text(text, font, pal["accent"], (255, 196, 140), blur_px=0.5 * scale, c2=pal["accent2"])
     im.alpha_composite(word, (int(w / 2 - word.width / 2), int(h / 2 - word.height / 2)))
     if t < 0.18:
         geom.overlay_color(im, pal["ink"], 0.18 * (1.0 - t / 0.18))
@@ -236,22 +262,22 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
 
 
 def camera_pullback(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Giant type shrinks; a device with the live UI settles on a dark stage."""
+    """Giant type shrinks; a device with the live UI settles filling most of the frame."""
     pal = _palette(params)
-    im = geom.radial_bg(w, h, pal["bg2"], pal["bg"], cx=0.5, cy=0.58)
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     u = geom.ease("power3.out", min(1.0, t / max(0.25, dur * 0.55)))
     text = str(params.get("text") or "Netie")
-    font = geom.load_font(int(min(w, h) * lerp(0.42, 0.08, u)), bold=True)
-    word = geom.gradient_text(text, font, pal["ink"], pal["muted"], blur_px=1.2 * (1.0 - u))
-    im.alpha_composite(word, (int(w / 2 - word.width / 2), int(h * lerp(0.28, 0.12, u) - word.height / 2)))
+    font = geom.load_font(_cap_px(h, lerp(0.22, 0.09, u)), bold=True)
+    word = _gloss_text(text, font, pal, blur_px=1.6 * (1.0 - u))
+    im.alpha_composite(word, (int(w / 2 - word.width / 2), int(h * lerp(0.28, 0.10, u) - word.height / 2)))
     screen = _screen(params, w, h)
     device = ui_mod.paint_device_bezel(screen, kind=str(params.get("device") or "laptop"))
-    ds = lerp(0.18, 0.62, u)
-    dw = max(40, int(device.width * ds * (w / 1600.0)))
-    dh = max(28, int(device.height * ds * (w / 1600.0)))
-    tiny = device.resize((dw, dh), Image.BILINEAR)
-    im.alpha_composite(tiny, ((w - dw) // 2, int(h * 0.42)))
-    geom.overlay_color(im, pal["dark"], 0.25 * (1.0 - u))
+    target_w = lerp(0.28, 0.78, u) * w
+    dw = max(80, int(target_w))
+    dh = max(48, int(device.height * (dw / max(device.width, 1))))
+    tiny = device.resize((dw, dh), Image.LANCZOS)
+    im.alpha_composite(tiny, ((w - dw) // 2, int(h * lerp(0.52, 0.38, u))))
+    geom.overlay_color(im, pal["dark"], 0.22 * (1.0 - u))
     return im
 
 
@@ -337,38 +363,48 @@ PALETTE_DOT = [(56, 189, 248, 230), (244, 162, 97, 230), (52, 211, 153, 230), (2
 
 
 def panel_3d(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """UI panel swings in on a Y-tilt and settles (3D perspective)."""
+    """UI panel swings in on a shallow Y-tilt and settles filling 70%+ of the frame."""
     pal = _palette(params)
-    im = geom.radial_bg(w, h, pal["bg2"], pal["bg"], cx=0.2, cy=0.8)
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     u = geom.ease("power3.out", min(1.0, t / max(0.25, dur * 0.45)))
-    yaw = lerp(0.38, 0.06, u)
-    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract"}, w, h)
-    scale = 0.78 * (min(w, h) / 900.0)
-    geom.paste_card(im, screen, w * 0.5, h * 0.50, scale=scale, yaw=yaw, pitch=-0.06, z=1.0, opacity=0.4 + 0.6 * u)
+    yaw = lerp(0.22, 0.04, u)
+    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.80}, w, h)
+    breath = math.sin(t * 0.7) * 0.012
+    geom.paste_card(im, screen, w * (0.50 + breath), h * 0.50, scale=1.0, yaw=yaw, pitch=-0.05,
+                    z=1.0, opacity=0.45 + 0.55 * u)
+    glass = geom.rounded_rect(int(w * 0.22), int(h * 0.12), 18, fill=(255, 255, 255, 28),
+                              outline=(255, 255, 255, 50), width=1)
+    im.alpha_composite(glass, (int(w * 0.08), int(h * 0.08)))
     return im
 
 
 def carousel_3d(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Several tilted UI cards glide in an isometric carousel."""
+    """Readable 3D carousel: shallow yaw so cards stay screens, not wedges."""
     pal = _palette(params)
-    im = geom.radial_bg(w, h, pal["bg2"], pal["bg"])
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     kinds = ("ledger", "extract", "workers", "report")
     n = int(params.get("n") or 4)
-    spin = (t / max(0.4, dur)) * 1.15
+    spin = (t / max(0.4, dur)) * 0.85
     u = geom.ease("power2.out", min(1.0, t / 0.35))
     cards = []
     for i in range(n):
         ang = spin * math.tau + (i / n) * math.tau
-        z = 1.15 + math.cos(ang) * 0.35
-        x = w * 0.5 + math.sin(ang) * w * 0.28
-        y = h * 0.50 + math.cos(ang) * h * 0.06
-        cards.append((z, x, y, ang, kinds[i % len(kinds)]))
+        depth = 0.92 + 0.10 * (1.0 - math.cos(ang))
+        x = w * 0.5 + math.sin(ang) * w * 0.18
+        y = h * 0.50 + math.cos(ang) * h * 0.04 + math.sin(t * 0.6) * h * 0.01
+        cards.append((depth, x, y, ang, kinds[i % len(kinds)]))
     cards.sort(key=lambda c: -c[0])
+    card_w = int(w * 0.62)
+    card_h = int(h * 0.44)
     for z, x, y, ang, kind in cards:
-        scr = ui_mod.cached_screen(kind, 520, 340, int(seed))
-        sc = (0.42 + 0.18 * (1.4 - z)) * (min(w, h) / 1100.0)
-        geom.paste_card(im, scr, x, y, scale=sc * 1.35, yaw=0.28 + 0.08 * math.sin(ang),
-                        pitch=-0.10, z=max(0.85, min(1.25, z)), opacity=0.35 + 0.65 * u)
+        scr = ui_mod.cached_screen(kind, card_w, card_h, int(seed))
+        facing = 0.78 + 0.22 * (1.0 - abs(math.sin(ang)))
+        cw = max(80, int(card_w * facing))
+        ch = max(52, int(card_h * facing))
+        plate = scr.resize((cw, ch), Image.LANCZOS)
+        yaw = 0.10 * math.sin(ang)
+        geom.paste_card(im, plate, x, y, scale=1.0, yaw=yaw, pitch=-0.05,
+                        z=max(0.90, min(1.12, z)), opacity=0.40 + 0.60 * u)
     return im
 
 
@@ -385,7 +421,7 @@ def stagger_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
         "Report worker drafting the pack",
         "Desk owner checks and sends",
     ]
-    font = geom.load_font(int(min(w, h) * 0.042), bold=True)
+    font = geom.load_font(_cap_px(h, 0.045), bold=True)
     stagger = float(params.get("stagger") or 0.14)
     for i, line in enumerate(items):
         appear = 0.08 + i * stagger
@@ -460,14 +496,13 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     """Word-by-word kinetic type that doubles as captions (reel 1 style). No subtitle track."""
     pal = _palette(params)
     light = str(params.get("stage") or "light") == "light"
-    bg = pal["paper"] if light else pal["bg"]
-    im = geom.solid(w, h, bg)
+    im = geom.lit_stage(w, h, "light" if light else "dark", t=t, seed=seed)
     words = [x for x in str(params.get("text") or "You built a back office").split() if x]
     if not words:
         return im
     per = float(params.get("per_word") or max(0.22, (dur - 0.15) / max(1, len(words))))
     active = min(len(words), int(t / per) + 1)
-    font_px = int(min(w, h) * float(params.get("size") or 0.11))
+    font_px = _cap_px(h, float(params.get("size") or 0.11))
     font = geom.load_font(font_px, bold=True)
     c0, c1 = pal["accent"], pal["accent2"]
     ink = pal["dark"] if light else pal["ink"]
@@ -482,7 +517,7 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
             if blur > 0.4:
                 img = img.filter(ImageFilter.GaussianBlur(radius=blur))
         else:
-            img = geom.gradient_text(wd, font, c0, c1, blur_px=blur)
+            img = geom.gradient_text(wd, font, c0, (255, 196, 140), blur_px=blur, c2=c1)
         rendered.append(img)
     if not rendered:
         return im
@@ -559,27 +594,32 @@ def speed_ramp(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
 
 
 def hold_ui(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Calm UI hold with a gentle push-in (Ken Burns)."""
+    """Calm UI hold: product fills 70-84% of frame width with a slow push-in and parallax."""
     pal = _palette(params)
     light = str(params.get("stage") or "dark") == "light"
-    im = geom.solid(w, h, pal["paper"] if light else pal["bg"])
-    screen = _screen(params, w, h)
+    im = geom.lit_stage(w, h, "light" if light else "dark", t=t, seed=seed)
+    screen = _screen({**params, "fill": float(params.get("fill") or 0.80)}, w, h)
     device = ui_mod.paint_device_bezel(screen, kind=str(params.get("device") or "laptop"))
     u = t / max(0.2, dur)
-    scale = lerp(0.72, 0.82, u) * (min(w, h) / 980.0)
-    dw = max(40, int(device.width * scale))
-    dh = max(28, int(device.height * scale))
-    tiny = device.resize((dw, dh), Image.BILINEAR)
-    im.alpha_composite(tiny, ((w - dw) // 2, (h - dh) // 2))
+    fill = lerp(0.70, 0.84, geom.ease("power2.out", u))
+    dw = max(80, int(w * fill))
+    dh = max(48, int(device.height * (dw / max(device.width, 1))))
+    tiny = device.resize((dw, dh), Image.LANCZOS)
+    ox = int((w - dw) / 2 + math.sin(t * 0.55) * w * 0.012)
+    oy = int((h - dh) / 2 + (1.0 - u) * h * 0.03)
+    im.alpha_composite(tiny, (ox, oy))
+    glass = geom.rounded_rect(int(w * 0.18), int(h * 0.08), 16, fill=(255, 255, 255, 22),
+                              outline=(255, 255, 255, 40), width=1)
+    im.alpha_composite(glass, (int(w * 0.06), int(h * 0.06)))
     return _draw_subline(im, pal, params)
 
 
 def kinetic_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
     """Vertical list with the active word in ink and the others muted (reel 1 Ads/Socials style)."""
     pal = _palette(params)
-    im = geom.solid(w, h, pal["paper"])
+    im = geom.lit_stage(w, h, "light", t=t, seed=seed)
     items = params.get("items") or ["Extract", "File", "Report", "Repeat"]
-    font = geom.load_font(int(min(w, h) * 0.07), bold=True)
+    font = geom.load_font(_cap_px(h, 0.07), bold=True)
     n = max(1, len(items))
     active = min(n - 1, int((t / max(0.2, dur)) * n))
     for i, line in enumerate(items):
@@ -587,25 +627,117 @@ def kinetic_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
         img = geom.tint_mask(geom.text_mask(str(line), font), col)
         y = int(h * 0.22) + i * int(h * 0.14)
         im.alpha_composite(img, (int(w * 0.10), y))
-    # Side UI
-    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract"}, w, h)
-    side = screen.resize((int(w * 0.42), int(h * 0.58)), Image.BILINEAR)
-    im.alpha_composite(side, (int(w * 0.52), int(h * 0.22)))
+    # Side UI fills the right half
+    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.70}, w, h)
+    side = screen.resize((int(w * 0.48), int(h * 0.70)), Image.LANCZOS)
+    im.alpha_composite(side, (int(w * 0.50), int(h * 0.16)))
+    return im
+
+
+def _footage_still(cid: str) -> Image.Image | None:
+    from pathlib import Path
+    import subprocess
+    cache = Path.home() / ".cache" / "vid-engine" / "footage"
+    jpg = cache / f"{cid}_still.jpg"
+    mp4 = cache / f"{cid}.mp4"
+    if jpg.is_file() and jpg.stat().st_size > 800:
+        return Image.open(jpg).convert("RGBA")
+    if mp4.is_file() and mp4.stat().st_size > 20_000:
+        jpg.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-ss", "1.1", "-i", str(mp4),
+             "-frames:v", "1", "-q:v", "3", str(jpg)],
+            check=False,
+        )
+        if jpg.is_file() and jpg.stat().st_size > 800:
+            return Image.open(jpg).convert("RGBA")
+    return None
+
+
+def _ken_burns(still: Image.Image, w: int, h: int, u: float) -> Image.Image:
+    sw, sh = still.size
+    zoom = 1.08 + 0.10 * u
+    cw, ch = int(w * zoom), int(h * zoom)
+    ratio = max(cw / max(sw, 1), ch / max(sh, 1))
+    nw, nh = max(cw, int(sw * ratio)), max(ch, int(sh * ratio))
+    big = still.resize((nw, nh), Image.LANCZOS)
+    ox = int((nw - w) * (0.15 + 0.55 * u))
+    oy = int((nh - h) * (0.20 + 0.40 * u))
+    return big.crop((ox, oy, ox + w, oy + h)).convert("RGBA")
+
+
+def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
+    """Licence-clean Mixkit desk/hands footage with a slow push-in and optional type overlay."""
+    pal = _palette(params)
+    cid = str(params.get("footage_id") or "mk-308")
+    still = _footage_still(cid)
+    u = min(1.0, t / max(0.2, dur))
+    if still is None:
+        im = geom.lit_stage(w, h, "light", t=t, seed=seed)
+        desk = geom.rounded_rect(int(w * 0.82), int(h * 0.18), 8, fill=(92, 64, 40, 220))
+        im.alpha_composite(desk, (int(w * 0.09), int(h * 0.72)))
+    else:
+        im = _ken_burns(still, w, h, u)
+    text = str(params.get("text") or "")
+    if text:
+        font = geom.load_font(_cap_px(h, float(params.get("size") or 0.09)), bold=True)
+        word = _gloss_text(text, font, pal, blur_px=1.1)
+        im.alpha_composite(word, ((w - word.width) // 2, int(h * 0.12)))
+    return _draw_subline(im, pal, params)
+
+
+def photo_collage(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
+    """Reel-3 style photo collage: desk stills + Netie UI polaroids tumbling in."""
+    pal = _palette(params)
+    im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
+    ids = list(params.get("footage_ids") or ("mk-308", "mk-50113", "mk-50112", "mk-50110", "mk-1974"))
+    kinds = _kinds()
+    rng = np.random.default_rng(int(seed) + 77)
+    n = 8
+    u = geom.ease("power3.out", min(1.0, t / max(0.35, dur * 0.55)))
+    for i in range(n):
+        appear = i * 0.07
+        local = geom.ease("power3.out", min(1.0, max(0.0, (t - appear) / 0.28)))
+        if local <= 0.02:
+            continue
+        ang = (i / n) * math.tau + 0.4
+        cx = w * 0.50 + math.cos(ang) * w * 0.22 * (0.4 + 0.6 * u)
+        cy = h * 0.50 + math.sin(ang) * h * 0.20 * (0.4 + 0.6 * u)
+        rot = int(rng.uniform(-18, 18))
+        cw, ch = int(w * 0.34), int(h * 0.28)
+        if i % 2 == 0:
+            still = _footage_still(ids[i % len(ids)])
+            if still is None:
+                still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i)
+            else:
+                still = still.resize((cw, ch), Image.LANCZOS)
+        else:
+            still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i)
+        frame = geom.rounded_rect(cw + 16, ch + 16, 10, fill=(250, 248, 242, int(240 * local)))
+        inner = still.convert("RGBA").resize((cw, ch), Image.LANCZOS)
+        frame.alpha_composite(inner, (8, 8))
+        frame = frame.rotate(rot, resample=Image.BILINEAR, expand=True)
+        im.alpha_composite(frame, (int(cx - frame.width / 2), int(cy - frame.height / 2)))
+    label = str(params.get("text") or "")
+    if label:
+        font = geom.load_font(_cap_px(h, 0.08), bold=True)
+        word = _gloss_text(label, font, pal, blur_px=1.0)
+        im.alpha_composite(word, ((w - word.width) // 2, int(h * 0.06)))
     return im
 
 
 def payoff_counter(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
     """Rising integer over a bar plate. Never uses 'up to'."""
     pal = _palette(params)
-    im = geom.solid(w, h, pal["paper"])
+    im = geom.lit_stage(w, h, "light", t=t, seed=seed)
     target = int(params.get("count") or 18)
     u = geom.ease("power2.out", min(1.0, t / max(0.3, dur * 0.8)))
     n = int(round(target * u))
-    font = geom.load_font(int(min(w, h) * 0.16), bold=True)
-    word = geom.tint_mask(geom.text_mask(f"{n} files", font), pal["dark"])
+    font = geom.load_font(_cap_px(h, 0.16), bold=True)
+    word = _gloss_text(f"{n} files", font, pal, blur_px=1.2)
     im.alpha_composite(word, ((w - word.width) // 2, int(h * 0.32)))
     sub = str(params.get("text") or "cleared this week")
-    sf = geom.load_font(int(min(w, h) * 0.04), bold=False)
+    sf = geom.load_font(_cap_px(h, 0.045), bold=False)
     lab = geom.tint_mask(geom.text_mask(sub, sf), pal["muted"])
     im.alpha_composite(lab, ((w - lab.width) // 2, int(h * 0.58)))
     return im
@@ -688,6 +820,14 @@ PRIMITIVES: dict[str, dict] = {
         "id": "payoff_counter", "fn": payoff_counter, "sfx": "stinger",
         "about": "Rising count over a light plate",
     },
+    "live_plate": {
+        "id": "live_plate", "fn": live_plate, "sfx": "room_tone",
+        "about": "Mixkit desk/hands footage with Ken Burns push-in",
+    },
+    "photo_collage": {
+        "id": "photo_collage", "fn": photo_collage, "sfx": "whoosh",
+        "about": "Photo-collage beat of desk stills and Netie UI polaroids",
+    },
 }
 
 
@@ -704,7 +844,8 @@ def render_frame(name: str, t: float, dur: float, width: int, height: int,
         img = img.convert("RGBA")
     if img.size != (width, height):
         img = img.resize((width, height), Image.BILINEAR)
-    return img
+    chroma = 0.006 if name in ("screen_explode", "implode", "speed_ramp", "wordmark_slam") else 0.0
+    return geom.grade(img, t=float(t), seed=int(seed), chroma=chroma)
 
 
 def default_sfx(name: str) -> str:

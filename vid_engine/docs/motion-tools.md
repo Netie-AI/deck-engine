@@ -18,7 +18,7 @@ GSAP 2D path and FFmpeg packaging.
 | After Effects via aerender / nexrender | Future plug-in only | Adobe commercial | **No** | Yes, if someone authors .aep comps | Needs Windows or macOS + a licence |
 | Remotion | Do not use | Company / source-available | Yes | Limited | Blocked by LICENCES.md and `test_no_remotion` |
 | Motion Canvas | Not picked | MIT | Yes (Node) | Weak 3D | Fine 2D; extra runtime we do not need |
-| Three.js / WebGL | Not picked as default | MIT | Playwright-only | Yes | Non-deterministic GPU, slower CI, extra browser |
+| Three.js / WebGL | Explode / implode / carousel / panel clips | MIT | Playwright + SwiftShader | Yes | Headless Chromium, cached `three.min.js` r128. Numpy is the preview/test fallback. |
 | gl-transitions | Not picked | MIT | ffmpeg-glsl or GL | No (2D xfade only) | Dip-through-white we already do in numpy |
 | Lottie (lottie-web / rlottie) + LottieFiles | Assets later, not the renderer | Lottie MIT; files vary | Possible | No | Free files must be checked one by one for commercial use |
 | Blender bpy | Optional later for device plates | GPL-2.0-or-later | Yes | Yes (best particles / mesh explode) | Heavy; GPL output is fine, GPL as a library import is not |
@@ -69,11 +69,10 @@ flash on the cut.
 
 ### Three.js / WebGL
 
-MIT. Real 3D cameras, instanced planes, motion blur via velocity buffers. To
-run on Linux CI we would drive headless Chrome through Playwright (already a
-vid_engine fallback) and screenshot every frame. That is slower than numpy for
-the card counts we need, and GPU drivers differ across machines so frames would
-not hash-match. Could be a later backend with a software WebGL flag. Not now.
+MIT. Real 3D cameras, dozens of Netie UI planes, shader bloom / grain / radial
+zoom-blur. Round 2 drives headless Chrome (`--use-angle=swiftshader`) through
+Playwright and screenshots each frame (`vid_engine/motion/webgl_r.py`). Numpy
+stays the deterministic preview and the CI fallback when Chrome is missing.
 
 ### gl-transitions
 

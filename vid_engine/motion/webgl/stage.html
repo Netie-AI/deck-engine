@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<style>
+html,body{margin:0;background:#07090f;overflow:hidden}
+canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="three.min.js"></script>
+<script>
+(function () {
+  const canvas = document.getElementById("c");
+  let renderer, scene, camera, meshes = [], rt, quad, quadMat, cfg;
+  const clock = { t: 0, dur: 2 };
+
+  function easeOut4(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 4); }
+  function easeIn4(x) { x = Math.max(0, Math.min(1, x)); return Math.pow(x, 4); }
+
+  const POST = `
+    uniform sampler2D tColor;
+    uniform vec2 res;
+    uniform float burst;
+    uniform float implode;
+    uniform float grain;
+    uniform float time;
+    varying vec2 vUv;
+    float rand(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){
+      vec2 uv = vUv;
+      vec2 c = uv - 0.5;
+      float r = length(c);
+      // radial zoom for implode
+      uv = 0.5 + c * (1.0 - implode * 0.55 * (1.0 - r));
+      float ca = (burst * 0.012 + implode * 0.018);
+      vec3 col;
+      col.r = texture2D(tColor, uv + c * ca).r;
+      col.g = texture2D(tColor, uv).g;
+      col.b = texture2D(tColor, uv - c * ca).b;
+      // cheap bloom
+      vec3 b = vec3(0.0);
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785;
+        vec2 o = vec2(cos(a), sin(a)) * (2.8 / res.x);
+        b += texture2D(tColor, uv + o).rgb;
+      }
+      b /= 8.0;
+      col += max(b - 0.42, 0.0) * 0.85;
+      // vignette + grain
+      col *= 1.0 - 0.42 * r * r;
+      col += (rand(uv * res + time) - 0.5) * grain;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function loadTex(src) {
+    return new Promise(function (resolve) {
+      const img = new Image();
+      img.onload = function () {
+        const tex = new THREE.Texture(img);
+        tex.needsUpdate = true;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        resolve(tex);
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = src;
+    });
+  }
+
+  window.__init = async function (opts) {
+    cfg = opts || {};
+    const w = cfg.width || 1280, h = cfg.height || 720;
+    canvas.width = w; canvas.height = h;
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(w, h, false);
+    renderer.setClearColor(0x07090f, 1);
+    renderer.setPixelRatio(1);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(36, w / h, 0.08, 40);
+    camera.position.set(0, 0.12, 5.4);
+    scene.add(new THREE.AmbientLight(0x9aa8b8, 0.7));
+    const key = new THREE.PointLight(0xffb070, 1.35, 28); key.position.set(2.2, 2.6, 4.2); scene.add(key);
+    const fill = new THREE.PointLight(0x38bdf8, 0.7, 28); fill.position.set(-2.8, -0.6, 3.4); scene.add(fill);
+    const rim = new THREE.PointLight(0xf4a261, 0.45, 18); rim.position.set(0, -2.2, -1); scene.add(rim);
+
+    const n = cfg.n || 28;
+    const texList = cfg.textures || [];
+    const loaded = [];
+    for (let i = 0; i < texList.length; i++) loaded.push(await loadTex(texList[i]));
+    meshes = [];
+    const rng = (function (s) {
+      return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    })((cfg.seed || 7) * 9973 + 13);
+
+    for (let i = 0; i < n; i++) {
+      const tex = loaded[i % Math.max(1, loaded.length)];
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex || null, color: 0xf8fafc, roughness: 0.28, metalness: 0.12, transparent: true
+      });
+      const geo = new THREE.PlaneGeometry(2.35, 1.48);
+      const mesh = new THREE.Mesh(geo, mat);
+      const ang = (i / n) * Math.PI * 2 + rng() * 0.22;
+      const elev = (rng() - 0.5) * 1.15;
+      mesh.userData = {
+        ang: ang,
+        elev: elev,
+        speed: 0.55 + rng() * 0.85,
+        yaw0: (rng() - 0.5) * 0.18,
+        pitch0: (rng() - 0.5) * 0.08,
+        spin: (rng() - 0.5) * 0.12,
+        delay: rng() * 0.12,
+        z0: 0.4 + rng() * 1.6
+      };
+      scene.add(mesh);
+      meshes.push(mesh);
+    }
+
+    rt = new THREE.WebGLRenderTarget(w, h);
+    const qScene = new THREE.Scene();
+    const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    quadMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: rt.texture },
+        res: { value: new THREE.Vector2(w, h) },
+        burst: { value: 0 },
+        implode: { value: 0 },
+        grain: { value: 0.045 },
+        time: { value: 0 }
+      },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }",
+      fragmentShader: POST
+    });
+    const qMesh = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), quadMat);
+    qScene.add(qMesh);
+    window.__q = { scene: qScene, cam: qCam };
+    window.__pill = null;
+    if (cfg.prompt_tex) {
+      const ptex = await loadTex(cfg.prompt_tex);
+      if (ptex) {
+        const pmat = new THREE.MeshBasicMaterial({ map: ptex, transparent: true });
+        window.__pill = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.62), pmat);
+        scene.add(window.__pill);
+      }
+    }
+    window.__seek(0, cfg.dur || 2);
+  };
+
+  window.__seek = function (t, dur) {
+    if (!cfg) return;
+    clock.t = t; clock.dur = dur || cfg.dur || 2;
+    const mode = cfg.mode || "explode";
+    const burstS = cfg.burst_s || 0.22;
+    const rushS = cfg.rush_s || 0.20;
+    let burst = 0, impl = 0, fly = 0;
+
+    if (mode === "explode") {
+      burst = easeOut4(Math.min(1, t / burstS));
+      fly = burst + Math.max(0, t - burstS) * 0.055;
+    } else if (mode === "implode") {
+      impl = easeIn4(Math.min(1, t / rushS));
+      fly = 1.0 - impl;
+      burst = 1.0 - impl;
+    } else if (mode === "carousel") {
+      fly = 1;
+    } else {
+      fly = easeOut4(Math.min(1, t / Math.max(0.28, clock.dur * 0.4)));
+    }
+
+    const camBreath = Math.sin(t * 0.7) * 0.08;
+    camera.position.x = camBreath * 0.4;
+    camera.position.y = 0.12 + Math.sin(t * 0.45) * 0.06;
+    camera.lookAt(0, 0, 0);
+
+    const n = meshes.length;
+    for (let i = 0; i < n; i++) {
+      const m = meshes[i];
+      const d = m.userData;
+      if (mode === "carousel") {
+        const ang = t * 0.55 + (i / Math.max(1, n)) * Math.PI * 2;
+        m.position.set(Math.sin(ang) * 1.55, Math.cos(ang) * 0.16, Math.cos(ang) * 0.42);
+        m.rotation.set(-0.06, Math.sin(ang) * 0.14, 0);
+        m.scale.setScalar(1.65);
+        m.material.opacity = 0.55 + 0.45 * (1.0 - Math.abs(Math.sin(ang)) * 0.35);
+        continue;
+      }
+      if (mode === "panel") {
+        const u = easeOut4(Math.min(1, t / Math.max(0.28, clock.dur * 0.45)));
+        m.visible = i === 0;
+        m.position.set(0, 0, 0);
+        m.rotation.set(-0.04, 0.18 * (1 - u), 0);
+        m.scale.setScalar(2.05);
+        continue;
+      }
+      const local = Math.max(0, fly - d.delay);
+      const reach = 3.35 * d.speed;
+      m.position.set(
+        Math.cos(d.ang) * reach * local,
+        d.elev * reach * local * 0.62,
+        -d.z0 + Math.sin(d.ang * 0.7) * reach * local * 0.45
+      );
+      m.rotation.set(d.pitch0, d.yaw0 + d.spin * local, d.pitch0 * 0.4);
+      const sc = (mode === "implode")
+        ? Math.max(0.08, 1.05 * fly + 0.12)
+        : 0.72 + 0.38 * Math.min(1, local * 1.4);
+      m.scale.setScalar(sc);
+      m.material.opacity = 0.35 + 0.65 * Math.min(1, local * 2.0);
+      if (mode === "implode" && impl > 0.82) {
+        m.scale.set(Math.max(0.04, 1.4 * (1 - impl)), Math.max(0.04, 0.18 * (1 - impl)), 1);
+      }
+    }
+
+    if (window.__pill) {
+      if (mode === "implode" && impl > 0.42) {
+        window.__pill.visible = true;
+        const pu = (impl - 0.42) / 0.58;
+        window.__pill.scale.set(0.35 + pu * 1.15, 0.35 + pu * 0.9, 1);
+        window.__pill.material.opacity = Math.min(1, pu * 1.4);
+      } else {
+        window.__pill.visible = false;
+      }
+    }
+    if (mode === "implode" && impl > 0.72) {
+      camera.position.z = 5.4 - (impl - 0.72) * 3.2;
+    }
+
+    quadMat.uniforms.burst.value = (mode === "explode") ? Math.max(0, 1.0 - (t / burstS)) * (t < burstS + 0.25 ? 1 : 0.15) : 0.0;
+    quadMat.uniforms.implode.value = (mode === "implode") ? impl : 0.0;
+    quadMat.uniforms.time.value = t;
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(window.__q.scene, window.__q.cam);
+  };
+})();
+</script>
+</body>
+</html>
