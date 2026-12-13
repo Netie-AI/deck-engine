@@ -509,13 +509,7 @@ def embed(
 ) -> str:
     """Wrap a primitive SVG for HTML placement and PPTX export (Tier N native or Tier P picture)."""
     fn = PRIMITIVES[name]
-    call = dict(params)
-    spec = __import__("inspect").signature(fn).parameters
-    if w is not None and "w" in spec:
-        call.setdefault("w", w)
-    if h is not None and "h" in spec:
-        call.setdefault("h", h)
-    raw = fn(**call)
+    raw = fn(**params)
     m = _VB_RE.search(raw)
     vw = float(m.group(1)) if m else float(w or 100)
     vh = float(m.group(2)) if m else float(h or 100)

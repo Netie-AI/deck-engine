@@ -53,6 +53,15 @@ def tx(text, size, weight, color, role, width, extra="") -> str:
     )
 
 
+def _note_private(st, ctx, slot: str, archetype: str):
+    """Record a private pack image when one is configured. The ripple ground stays the visible field."""
+    if not isinstance(ctx, dict):
+        return None
+    from . import private_assets as PA
+    preset = getattr(st, "preset", None) or (getattr(st, "pack", None) or {}).get("name")
+    return PA.pick_image(preset, slot=slot, archetype=archetype, used_log=ctx.setdefault("private_assets", []))
+
+
 def items_of(s: dict) -> list[dict]:
     out = []
     for b in s.get("blocks") or []:
@@ -102,6 +111,7 @@ def wrap(inner: str, dark: bool = False) -> str:
 
 
 def p1_cover(s, st, ctx, idx) -> str:
+    _note_private(st, ctx, "cover", "sky-banner-cover")
     facts = [f for f in (s.get("facts") or []) if isinstance(f, dict)][:3]
     pills = []
     for k, f in enumerate(facts):
@@ -124,6 +134,7 @@ def p1_cover(s, st, ctx, idx) -> str:
 
 
 def p2_panel(s, st, ctx, idx) -> str:
+    _note_private(st, ctx, "content", "sky-banner-content-panel")
     rows = items_of(s)[:3]
     cards = []
     for k, it in enumerate(rows):
@@ -146,6 +157,7 @@ def p2_panel(s, st, ctx, idx) -> str:
 
 
 def p3_gold(s, st, ctx, idx) -> str:
+    _note_private(st, ctx, "kpi", "full-bleed-photo-gold-numbers")
     kpis = items_of(s)[:4]
     quote = next((b for b in (s.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "quote"), None)
     tiles = []
@@ -215,6 +227,7 @@ def p4_slices(s, st, ctx, idx) -> str:
 
 
 def p5_agenda(s, st, ctx, idx) -> str:
+    _note_private(st, ctx, "closing", "glass-card-agenda")
     rows = items_of(s)[:4]
     if len(rows) == 2 and s.get("subtitle"):
         rows = rows + [{"icon": "mail", "title": "Direct founder contact", "text": str(s.get("subtitle") or "")}]
@@ -230,6 +243,7 @@ def p5_agenda(s, st, ctx, idx) -> str:
 
 
 def p6_circles(s, st, ctx, idx) -> str:
+    _note_private(st, ctx, "content", "circular-photo-crops")
     from . import pitch_ground
     shot = pitch_ground.uri("day")
     circles = [
