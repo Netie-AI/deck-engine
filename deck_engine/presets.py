@@ -44,7 +44,7 @@ PRESETS: dict[str, dict[str, Any]] = {
         "label": "Light visual pitch (Set B: sky banner, frosted glass panels, photo strips & gold proof numbers)",
         "pack": "pitch-light",
         "adapt": "pitch-light",
-        "density": "airy",
+        "density": "standard",
         "icon_set": "lucide",
         "icon_style": "badge",
         "icon_scale": 1.25,
@@ -53,8 +53,9 @@ PRESETS: dict[str, dict[str, Any]] = {
         "visual_qc": "strict",
         "visual_min": 1,
         "visual_target": 6,
-        "ink_free_max": 0.67,
-        "ler_max": 0.12,
+        "craft": "pitch",
+        "ink_free_max": 0.36,
+        "ler_max": 0.10,
         "visual_share": 0.85,
         "word_limit": 70,
         "sales_use": "Government & enterprise pitch: sky banner cover, frosted panels, photo strips, circular crops & gold proof numbers.",
@@ -732,7 +733,7 @@ def adapt_spec(spec: dict) -> dict:
             elif lay == "process_icons" and cards_b:
                 s["layout"] = "photo-grid-numbered-tiles"
             elif ic_b and len(blocks) == 1:
-                s["layout"] = "sky-banner-content-panel"
+                s["layout"] = "wavy-photo-mask"
             elif lay == "kpi_icons" and kpi_b:
                 s["layout"] = "full-bleed-photo-gold-numbers"
             elif lay == "split":

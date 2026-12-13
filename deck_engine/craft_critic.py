@@ -154,7 +154,7 @@ CRAFT_DOM_JS = r"""
 """
 
 DENSE_SCALE = (16, 18, 20, 24, 26, 28, 32, 44, 52, 64, 88)
-PITCH_SCALE = (18, 22, 26, 30, 32, 38, 56, 72, 108, 128)
+PITCH_SCALE = (18, 22, 24, 26, 30, 34, 40, 56, 64, 72, 96, 120, 160, 320)
 GAP_TOKENS = (8, 12, 16, 24, 32, 48)
 RADIUS_TOKENS = (0, 4, 8, 14, 24, 40, 999)
 PLATE_SIZES = (40, 48, 56, 64, 72, 80, 96)
@@ -168,9 +168,7 @@ def _issue(cid: str, msg: str, sev_override: str | None = None) -> dict:
 
 def _grid_lines(kind: str) -> list[float]:
     if kind == "pitch":
-        # 12 cols: margin 80, gutter 24 -> col_w = (1760 - 264) / 12 = 124.667
-        cw = (1920 - 160 - 11 * 24) / 12
-        return [80 + i * (cw + 24) for i in range(12)]
+        return [108 + i * (120 + 24) for i in range(12)]
     cw = (1920 - 96 - 11 * 16) / 12
     return [48 + i * (cw + 16) for i in range(12)]
 
@@ -366,7 +364,7 @@ def _eval_c1_to_c13(kind: str, slide_spec: dict, rec: dict, dom: dict, is_cover:
     if "tangent" in states or (not is_cover and not (1 <= len(bleeds) <= 4)) or (bleeds and max(max(d["r"][2], d["r"][3]) for d in bleeds) < 380) or deco_area > 0.35:
         issues.append(_issue("C12", f"L1 bleed states={states}, bleed_count={len(bleeds)}, area={deco_area:.2f}"))
     # C13 safe_margin (block)
-    mx, mt, mb = (48, 40, 44) if kind == "dense" else (80, 64, 64)
+    mx, mt, mb = (48, 40, 44) if kind == "dense" else (108, 72, 72)
     for t in non_ghost:
         if t.get("is_source") or is_cover:
             continue
@@ -387,7 +385,7 @@ def evaluate_slide(
     png_bytes: bytes | None,
     palette_hexes: list[str] = (),
 ) -> list[dict]:
-    is_cover = rec["family"] in ("cover", "section") or rec["layout"] in ("cover", "hero_image", "sky-banner-cover", "section")
+    is_cover = rec["family"] in ("cover", "section") or rec["layout"] in ("cover", "hero_image", "sky-banner-cover", "section", "section-divider")
     issues = _eval_c1_to_c13(kind, slide_spec, rec, dom, is_cover)
     texts = [t for t in dom.get("text", []) if not t.get("empty")]
     non_ghost = [t for t in texts if not t.get("ghost")]

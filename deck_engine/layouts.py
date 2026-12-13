@@ -29,6 +29,7 @@ FAMILY = {  # visual family, used by the rhythm rule (no three in a row)
     "exhibits": "evidence", "chart_drivers": "evidence", "chart_callout": "evidence",
     "table": "table", "spotlight": "image", "photo_kpi_overlay": "image",
     "photo-grid-numbered-tiles": "image", "circular-photo-crops": "image", "sliced-photo-strips": "image",
+    "wavy-photo-mask": "image", "angled-photo-cards-callouts": "image", "section-divider": "transition",
     "framework": "diagram", "diagram_side": "diagram", "process_icons": "diagram",
     "strategy-house": "diagram", "central-hub-radial": "diagram",
     "columns": "grid", "grid": "grid", "icon_grid": "grid", "four-column-pillars": "grid",

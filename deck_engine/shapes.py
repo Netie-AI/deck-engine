@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import html as _html
+import inspect
 import json
 import math
 import random
@@ -509,6 +510,11 @@ def embed(
 ) -> str:
     """Wrap a primitive SVG for HTML placement and PPTX export (Tier N native or Tier P picture)."""
     fn = PRIMITIVES[name]
+    names = inspect.signature(fn).parameters
+    if w is not None and "w" in names:
+        params.setdefault("w", w)
+    if h is not None and "h" in names:
+        params.setdefault("h", h)
     raw = fn(**params)
     m = _VB_RE.search(raw)
     vw = float(m.group(1)) if m else float(w or 100)

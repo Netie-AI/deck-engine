@@ -12,8 +12,15 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import art, blocks as B, icons, private_assets as PA
+from . import art, blocks as B, icons, private_assets as PA, shapes as SH
 from .util import SLIDE_H, SLIDE_W, esc, hex_rgb, luminance, mix, on_color, plain, rich
+
+PITCH_MX, PITCH_GT, PITCH_COL = 108, 24, 120
+PITCH_CX = [108 + i * (120 + 24) for i in range(12)]
+
+
+def _span_w(cols: int) -> int:
+    return 144 * cols - 24
 
 SET_A = (
     "strategy-house",
@@ -34,6 +41,9 @@ SET_B = (
     "glass-card-agenda",
     "circular-photo-crops",
     "sliced-photo-strips",
+    "wavy-photo-mask",
+    "angled-photo-cards-callouts",
+    "section-divider",
 )
 
 ALL_ARCHETYPES = SET_A + SET_B
@@ -179,6 +189,51 @@ def _circle_icon(name: str, px: float, bg: str, st, glyph: str = "#FFFFFF") -> s
         f'<span data-x="box" class="ico-tile ico-badge" style="flex:none;width:{px:.0f}px;height:{px:.0f}px;'
         f'border-radius:50%;background:{bg};display:inline-flex;align-items:center;justify-content:center;'
         f'box-shadow:0 3px 8px rgba(0,0,0,.16)">{icons.svg(name or "layers", px * 0.58, glyph, 2.1, icon_set=iset)}</span>'
+    )
+
+
+def _icon_plate(name: str, plate: float, st, glyph: str = "#FFFFFF", overhang: bool = False) -> str:
+    plate = 56 if plate < 60 else (64 if plate < 68 else (72 if plate < 84 else 96))
+    iset = getattr(st, "icon_set", "lucide")
+    g = plate * 0.52
+    sw = 2.0 if g <= 48 else 1.75
+    oh = ' data-overhang' if overhang else ""
+    return (
+        f'<span data-x="box" data-plate data-visual="badge" data-layer="L3" class="ico-plate" '
+        f'data-icon-set="{iset}"{oh} style="width:{plate:.0f}px;height:{plate:.0f}px">'
+        f'{icons.svg(name or "layers", g, glyph, sw, icon_set=iset)}</span>'
+    )
+
+
+def _embed(name: str, x: float, y: float, box_w: float, box_h: float, layer: str = "L1",
+           bleed: bool = False, **params) -> str:
+    return SH.embed(name, x=x, y=y, w=box_w, h=box_h, layer=layer, bleed=bleed, **params)
+
+
+def _pitch_l1(kind: str = "sky") -> str:
+    sun = _embed("bleeding_circle", 1180, -80, 820, 620, "L1", True,
+                 cx=0.78, cy=0.22, r=380, color="#FFF4D6", a_in=0.55, a_out=0.0, ring=3, ring_alpha=0.35)
+    disc = _embed("bleeding_circle", -120, 640, 520, 520, "L1", True,
+                  cx=0.18, cy=0.72, r=210, color="#4986C8", a_in=0.42, a_out=0.0)
+    if kind == "night":
+        return (_embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False, base="#0B1424")
+                + _embed("skyline", 0, 620, 1920, 460, "L1", False, color="#1E3557")
+                + sun)
+    if kind == "wave":
+        return (sun + disc
+                + _embed("wave_band", 0, 760, 1920, 320, "L1", True,
+                         layers=3, amp=34, periods=1.5, color="#FFFFFF", alpha0=0.50, alpha_step=-0.14))
+    return sun + disc
+
+
+def _pitch_foot(s: dict, idx: int, dark: bool = False) -> str:
+    col = "#E2ECF9" if dark else "#334E73"
+    src = s.get("source") or ""
+    return (
+        f'<div data-layer="L4" style="position:absolute;left:108px;top:984px;width:1704px;height:24px;'
+        f'display:flex;justify-content:space-between;align-items:center">'
+        f'<span data-x="text" data-role="source" class="source" style="font-size:18px;color:{col}">{esc(src)}</span>'
+        f'<span data-x="text" data-role="footer" class="source" style="font-size:18px;font-weight:700;color:{col}">{idx + 1:02d}</span></div>'
     )
 
 
@@ -921,277 +976,226 @@ def A_twin_tower(s: dict, st, ctx: dict, idx: int) -> str:
 # ================================================================ SET B: PITCH-LIGHT
 
 def B_sky_banner_cover(s: dict, st, ctx: dict, idx: int) -> str:
-    """sky-banner-cover: Full-bleed luminous sky/cloud/horizon backdrop + authoritative serif headline + frosted pills."""
-    img = _bg_img(s, st, ctx, slot="cover", archetype="sky-banner-cover", fallback_art="sky-clouds", idx=idx)
-    bg = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    scrim = (
-        '<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, '
-        'rgba(255,255,255,0.84) 0%, rgba(240,247,255,0.62) 48%, rgba(255,255,255,0.22) 100%)"></div>'
-    )
+    """P1 sky-banner-cover."""
+    l0 = _embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False, base="#3E78BA")
+    l1 = (_embed("bleeding_circle", 1180, -100, 900, 700, "L1", True,
+                 cx=0.55, cy=0.28, r=380, color="#FFF4D6", a_in=0.55, a_out=0.0, ring=3, ring_alpha=0.35)
+          + _embed("skyline", 0, 640, 1920, 200, "L1", False, color="#1E3557")
+          + _embed("wave_band", 0, 760, 1920, 320, "L1", True,
+                   layers=3, amp=34, periods=1.5, color="#FFFFFF", alpha0=0.50, alpha_step=-0.14, dy=26))
     brand = ctx.get("meta", {}).get("brand") or "NETIE.AI"
-    label = ctx.get("meta", {}).get("label") or ""
-    kicker = s.get("kicker") or ""
-    sub = _short(s.get("subtitle") or "", 20)
-    facts = (s.get("facts") or [])[:3]
-    pills = "".join(
-        f'<div data-x="box" data-visual="chip" data-bg="#F2F7FD" style="padding:14px 22px;border-radius:14px;'
-        f'background:rgba(255,255,255,0.88);border:1.5px solid #B8CFE8;box-shadow:0 8px 24px rgba(30,53,87,.10);'
-        f'display:flex;align-items:center;gap:14px">'
-        f'{_circle_icon(f.get("icon", "map"), 50, "#375787", st)}'
-        f'<div><div data-x="text" style="font-size:18px;font-weight:800;color:#1E3557">{esc(f.get("label", ""))}</div>'
-        f'<div data-x="text" style="font-size:15px;color:#4A6282;margin-top:2px">{esc(_short(f.get("text", ""), 8))}</div></div></div>'
-        for f in facts if isinstance(f, dict)
-    )
-    meta_txt = "  |  ".join(str(m.get("value", "")) for m in (s.get("meta") or []) if isinstance(m, dict) and m.get("value"))
+    facts = [f for f in (s.get("facts") or []) if isinstance(f, dict)][:3]
+    pills = []
+    xs = (108, 684, 1260)
+    for k, f in enumerate(facts):
+        pills.append(
+            f'<div data-x="box" data-surface data-card data-visual="chip" data-layer="L2" class="glass-light" '
+            f'style="position:absolute;left:{xs[k]}px;top:840px;width:552px;height:96px;padding:16px 20px;'
+            f'display:flex;align-items:center;gap:16px">'
+            f'{_icon_plate(f.get("icon", "map"), 56, st)}'
+            f'<div data-x="text" data-role="body" style="font-size:26px;font-weight:700;color:#1E3557">{esc(f.get("label") or f.get("text", ""))}</div></div>'
+        )
+    sub = _short(s.get("subtitle") or "", 22)
     return (
-        f'<div class="cv" data-bg="#EAF2FB">{bg}{scrim}'
-        f'<div style="position:absolute;left:80px;right:80px;top:48px;display:flex;justify-content:space-between;align-items:center">'
-        f'<span data-x="text" style="font-size:18px;font-weight:800;letter-spacing:.12em;color:#1E3557">{esc(brand)}</span>'
-        + (f'<span data-x="box" data-visual="badge" data-bg="#FFFFFF" style="padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.85);border:1px solid #B8CFE8;font-size:14px;font-weight:700;color:#375787">{esc(label)}</span>' if label else "")
-        + f'</div>'
-        f'<div style="position:absolute;left:160px;right:160px;top:170px;text-align:center;display:flex;flex-direction:column;align-items:center">'
-        + (f'<div data-x="text" style="font-size:16px;font-weight:800;letter-spacing:.22em;color:#8C6518;margin-bottom:18px">{esc(kicker)}</div>' if kicker else "")
-        + f'<h1 data-x="text" style="font-family:var(--f-display);font-size:74px;font-weight:800;line-height:1.10;color:#1E3557;max-width:1380px">{rich(s.get("title", ""))}</h1>'
-        f'<div data-x="box" style="width:140px;height:5px;border-radius:3px;background:#C79A3B;margin:26px 0"></div>'
-        + (f'<div data-x="text" style="font-size:24px;color:#334E73;max-width:1080px;line-height:1.45">{rich(sub)}</div>' if sub else "")
-        + f'</div>'
-        + (f'<div style="position:absolute;left:120px;right:120px;bottom:118px;display:grid;grid-template-columns:repeat({max(len(facts), 1)},1fr);gap:24px">{pills}</div>' if pills else "")
-        + (f'<div data-x="text" style="position:absolute;left:80px;right:80px;bottom:44px;text-align:center;font-size:16px;font-weight:600;color:#2C4668">{esc(meta_txt)}</div>' if meta_txt else "")
-        + '</div>'
+        f'<div class="cv" data-bg="#3E78BA" data-layer="L0">{l0}{l1}'
+        f'<div data-layer="L4" style="position:absolute;left:108px;top:72px;width:1704px;display:flex;justify-content:space-between">'
+        f'<span data-x="text" style="font-size:22px;font-weight:700;letter-spacing:.12em;color:#1E3557">{esc(brand)}</span></div>'
+        f'<h1 data-x="text" data-role="title" class="cv-title" style="position:absolute;left:108px;top:260px;width:1128px;'
+        f'font-family:var(--f-display);font-size:120px;font-weight:800;line-height:1.04;color:#1E3557;text-wrap:balance">{rich(s.get("title", ""))}</h1>'
+        + (f'<div data-x="text" data-role="body" style="position:absolute;left:108px;top:660px;width:984px;font-size:34px;color:#1E3557;line-height:1.4">{rich(sub)}</div>' if sub else "")
+        + "".join(pills) + "</div>"
     )
 
 
 def B_sky_banner_content_panel(s: dict, st, ctx: dict, idx: int) -> str:
-    """sky-banner-content-panel: Full-bleed sky scenery + 3 frosted glass panels with photo slices & large icons."""
-    img = _bg_img(s, st, ctx, slot="content", archetype="sky-banner-content-panel", fallback_art="sky-clouds", idx=idx)
-    bg = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    scrim = '<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(242,248,255,0.88) 0%, rgba(235,244,254,0.58) 32%, rgba(240,247,255,0.38) 100%)"></div>'
-    m, gap = 64, 26
-    W = SLIDE_W - 2 * m
-    kick = s.get("kicker") or f"0{idx + 1}"
-    head = (
-        f'<div style="position:absolute;left:{m}px;top:46px;width:{W}px;height:126px" data-bg="#ECF4FC">'
-        f'<span data-x="box" data-visual="badge" data-bg="#375787" style="display:inline-block;padding:5px 16px;border-radius:999px;'
-        f'background:#375787;color:#FFFFFF;font-size:14px;font-weight:800;letter-spacing:.12em">{esc(kick)}</span>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:46px;font-weight:800;color:#1E3557;margin-top:10px;line-height:1.15">{rich(s.get("title", ""))}</div></div>'
-    )
-
+    """P2 sky-banner-content-panel."""
+    banner = (f'<div data-layer="L0" style="position:absolute;left:0;top:0;width:1920px;height:280px;background:var(--hero-sky)"></div>'
+              + _embed("wave_band", 0, 200, 1920, 160, "L1", False, layers=2, amp=28, periods=1.4, color="#EEF4FB", alpha0=0.7, flip=True)
+              + _embed("bleeding_circle", -80, -40, 420, 360, "L1", True, cx=0.2, cy=0.2, r=190, color="#6FA2D8", a_in=0.45, a_out=0.0))
     items = _extract_items(s)[:3]
-    np = max(len(items), 1)
-    cw = (W - gap * (np - 1)) / np
-    cy, ch = 196, SLIDE_H - 196 - 76
-    art_cycle = ("ui-dms", "topology", "ui-agents", "facade")
-    panels = []
+    cols = (148, 697, 1246)
+    cards = []
     for k, it in enumerate(items):
-        cx = m + k * (cw + gap)
-        im_s = it.get("image") if isinstance(it.get("image"), dict) else _slot_img(st, ctx, "sky-banner-content-panel", art_cycle[k % 4], k)
-        ico = it.get("icon") or "layers"
-        pic_h = ch * 0.48
-        tag = it.get("badge") or (it.get("tags") or [f"0{k + 1}"])[0]
-        panels.append(
-            f'<div data-x="box" data-bg="#F4F8FD" style="position:absolute;left:{cx:.0f}px;top:{cy}px;width:{cw:.0f}px;height:{ch}px;'
-            f'background:rgba(255,255,255,0.88);border:1.5px solid #FFFFFF;border-radius:18px;'
-            f'box-shadow:0 12px 32px rgba(30,53,87,.12);overflow:hidden;display:flex;flex-direction:column">'
-            f'<div style="height:{pic_h:.0f}px;position:relative;flex:none">{B.framed_img(im_s, cw - 4, pic_h, st, ctx, default_frame=im_s.get("frame"))}'
-            f'<span data-x="box" data-visual="badge" data-bg="#8C6518" style="position:absolute;right:14px;top:14px;padding:4px 12px;'
-            f'border-radius:999px;background:#8C6518;color:#FFFFFF;font-size:14px;font-weight:800">{esc(str(tag))}</span></div>'
-            f'<div data-fit style="flex:1;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-height:0">'
-            f'<div style="display:flex;align-items:center;gap:14px">'
-            f'{_circle_icon(ico, 62, "#375787", st)}'
-            f'<div data-x="text" style="font-size:25px;font-weight:800;color:#1E3557;line-height:1.2">{rich(it.get("title", ""))}</div></div>'
-            f'<div data-x="text" style="font-size:18px;color:#334E73;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
+        im = it.get("image") if isinstance(it.get("image"), dict) else _slot_img(st, ctx, "sky-banner-content-panel", ("ui-dms", "topology", "ui-agents")[k % 3], k)
+        cards.append(
+            f'<div data-card data-surface data-layer="L2" class="glass-panel" style="position:absolute;left:{cols[k]}px;top:300px;width:525px;height:620px;padding:24px;display:flex;flex-direction:column;gap:12px">'
+            f'<div data-photo style="height:200px;border-radius:24px;overflow:hidden;flex:none">{B.framed_img(im, 477, 200, st, ctx, default_frame=im.get("frame"))}</div>'
+            f'<div style="margin-top:-48px;align-self:flex-start">{_icon_plate(it.get("icon") or "layers", 96, st, overhang=True)}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:40px;font-weight:700;color:#1E3557;line-height:1.2">{rich(it.get("title", ""))}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:#334E73;line-height:1.45">{rich(_short(it.get("text") or "", 18))}</div></div>'
         )
-    src = s.get("source") or ""
-    foot = (
-        f'<div data-bg="#EEF5FC" style="position:absolute;left:{m}px;right:{m}px;bottom:26px;display:flex;justify-content:space-between;font-size:15px;font-weight:600;color:#2C4668">'
-        f'<span data-x="text">{esc(src)}</span><span data-x="text">{idx + 1:02d}</span></div>'
+    kick = s.get("kicker") or ""
+    return (
+        f'<div class="cv" style="background:#EEF4FB">{banner}'
+        f'<div data-layer="L4" style="position:absolute;left:108px;top:72px;width:1704px">'
+        + (f'<div data-x="text" style="font-size:22px;font-weight:700;letter-spacing:.12em;color:#FFFFFF">{esc(kick)}</div>' if kick else "")
+        + f'<h1 data-x="text" data-role="title" style="font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF;line-height:1.12;margin-top:8px;text-wrap:balance">{rich(s.get("title", ""))}</h1></div>'
+        + "".join(cards) + _pitch_foot(s, idx) + "</div>"
     )
-    return f'<div class="cv">{bg}{scrim}{head}{"".join(panels)}{foot}</div>'
-
-
 def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
-    """full-bleed-photo-gold-numbers: Full-bleed golden-hour horizon + left 38% carbon-striped scrim + huge gold numbers."""
+    """P3 full-bleed-photo-gold-numbers."""
     img = _bg_img(s, st, ctx, slot="kpi", archetype="full-bleed-photo-gold-numbers", fallback_art="horizon", idx=idx)
-    rx = int(SLIDE_W * 0.36)
-    photo = f'<div style="position:absolute;inset:0">{B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx)}</div>'
-    fade = (
-        f'<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(90deg, '
-        f'rgba(6,8,14,0.82) 0%, rgba(6,8,14,0.72) 36%, rgba(8,10,16,0.34) 58%, rgba(8,10,16,0.18) 100%)"></div>'
-    )
-    stripes = "".join(
-        f'<line x1="{k * 16 - 200}" y1="0" x2="{k * 16 + 240}" y2="{SLIDE_H}" stroke="#3F4659" stroke-width="3.5" opacity=".78"/>'
-        for k in range(56)
-    )
-    carbon_svg = f'<svg data-x="pic" width="{rx}" height="{SLIDE_H}" viewBox="0 0 {rx} {SLIDE_H}" style="position:absolute;left:0;top:0" xmlns="http://www.w3.org/2000/svg">{stripes}</svg>'
-
     kpi_blk = next((b for b in (s.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "kpis"), {})
     quote_blk = next((b for b in (s.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "quote"), None)
     kitems = [dict(x) for x in (kpi_blk.get("items") or []) if isinstance(x, dict)][:4]
-
-    left_col = (
-        f'<div data-bg="#07080D" style="position:absolute;left:68px;top:86px;width:{rx - 104}px;height:{SLIDE_H - 172}px;'
-        f'display:flex;flex-direction:column;justify-content:space-between">'
-        f'<div><div data-x="text" style="font-family:var(--f-num);font-size:16px;font-weight:800;letter-spacing:.2em;color:#E3C679">{esc(s.get("kicker") or "REAL RESULTS")}</div>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:54px;font-weight:800;color:#FCFCFD;line-height:1.12;margin-top:18px">{rich(s.get("title", ""))}</div>'
-        f'<div data-x="box" style="width:96px;height:4px;background:#C78735;margin-top:26px"></div></div>'
-        + (
-            f'<div data-x="box" data-bg="#12151E" style="padding:22px 24px;border-radius:12px;background:rgba(18,21,30,0.88);border-left:4px solid #E3C679">'
-            f'<div data-x="text" style="font-size:19px;font-style:italic;color:#F3EFE6;line-height:1.45">"{rich(quote_blk.get("text", ""))}"</div>'
-            f'<div data-x="text" style="font-size:14px;color:#C9A783;margin-top:10px;font-weight:700">{esc(quote_blk.get("by", ""))}</div></div>'
-            if quote_blk else ""
-        )
-        + f'<div data-x="text" style="font-size:14px;color:#A1A1AA">{esc(s.get("source") or "")}</div></div>'
-    )
-
-    gx, gy = rx + 64, 136
-    gw, gh = SLIDE_W - gx - 68, SLIDE_H - 256
-    tw, th = (gw - 28) / 2, (gh - 28) / 2
+    xs = (108, 540, 972, 1404)
     tiles = []
     for k, it in enumerate(kitems):
-        r_i, c_i = divmod(k, 2)
-        tx, ty = gx + c_i * (tw + 28), gy + r_i * (th + 28)
-        val_txt = f'{it.get("value", "")}{it.get("unit", "")}'
+        val = f'{it.get("value", "")}{it.get("unit", "")}'
         tiles.append(
-            f'<div data-x="box" data-visual="chip" data-bg="#12151E" style="position:absolute;left:{tx:.0f}px;top:{ty:.0f}px;width:{tw:.0f}px;height:{th:.0f}px;'
-            f'background:rgba(12,15,22,0.52);border:1.5px solid rgba(227,198,121,0.58);border-radius:16px;'
-            f'padding:26px 30px;display:flex;flex-direction:column;justify-content:space-between">'
-            f'<div style="display:flex;align-items:center;justify-content:space-between">'
-            f'{_circle_icon(it.get("icon", "trophy"), 58, "#9E6B24", st, glyph="#FFFDF7")}'
-            f'<span data-x="box" data-visual="badge" data-bg="#241C10" style="padding:4px 12px;border-radius:999px;background:#241C10;color:#E3C679;font-family:var(--f-num);font-size:14px;font-weight:700">0{k + 1}</span></div>'
-            f'<div><div data-x="text" style="font-family:var(--f-num);font-size:94px;font-weight:800;color:#E3C679;line-height:1">{esc(val_txt)}</div>'
-            f'<div data-x="text" style="font-size:20px;font-weight:700;color:#FCFCFD;margin-top:10px">{esc(it.get("label", ""))}</div>'
-            f'<div data-x="text" style="font-size:15px;color:#D6D3CC;margin-top:4px">{esc(_short(it.get("foot") or "", 8))}</div></div></div>'
+            f'<div data-layer="L4" style="position:absolute;left:{xs[k]}px;top:640px;width:384px">'
+            f'{_embed("sunburst", xs[k] - 40, 560, 280, 280, "L1", False, size=280, color="#D7B977", alpha=0.12) if k == 0 else ""}'
+            f'<div data-x="text" data-role="hero-num" data-kpi-num style="font-family:\'DE Num Cond\',var(--f-num);font-size:160px;font-weight:600;line-height:0.95;'
+            f'background:var(--gold-grad);-webkit-background-clip:text;color:#D7B977;font-variant-numeric:tabular-nums">{esc(val)}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:24px;color:rgba(255,255,255,0.78);margin-top:8px">{esc(it.get("label", ""))}</div></div>'
         )
-    return f'<div class="cv" style="background:#05060A">{carbon_svg}{photo}{fade}{left_col}{"".join(tiles)}</div>'
+    quote = ""
+    if quote_blk:
+        quote = (f'<div data-x="text" data-role="body" style="position:absolute;left:108px;top:420px;width:960px;font-size:30px;color:rgba(255,255,255,.78);line-height:1.4">'
+                 f'"{rich(quote_blk.get("text", ""))}"</div>'
+                 f'<div data-x="text" data-role="source" class="source" style="position:absolute;left:108px;top:530px;font-size:18px;color:#D7B977">{esc(quote_blk.get("by", ""))}</div>')
+    return (
+        f'<div class="cv on-dark" style="background:#0B1424">{B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")}'
+        f'<div data-scrim data-layer="L1" style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,14,.92) 0%,rgba(5,8,14,.78) 38%,rgba(5,8,14,0) 72%)"></div>'
+        f'{_embed("bleeding_circle", 1500, -80, 520, 520, "L1", True, cx=0.85, cy=0.2, r=220, color="#D7B977", a_in=0.28, a_out=0.0)}'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:180px;width:960px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1>'
+        f'{quote}{"".join(tiles)}{_pitch_foot(s, idx, dark=True)}</div>'
+    )
 
 
 def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
-    """photo-grid-numbered-tiles: 4 full-height vertical photo strips with giant 150px numerals & white icons."""
+    """P4 sliced-numbered-tiles."""
     items = _extract_items(s)[:4]
     while len(items) < 4:
-        items.append({"icon": "check-circle", "title": f"Step 0{len(items) + 1}", "text": "Governed execution."})
-    m = 48
-    head_h = 138
-    strip_y = head_h + 24
-    strip_h = SLIDE_H - strip_y - 44
-    gap = 16
-    W = SLIDE_W - 2 * m
-    sw = (W - gap * 3) / 4
-    arts = ("forest-canopy", "sky-clouds", "horizon", "mountains")
-    strips = []
+        items.append({"icon": "check-circle", "title": f"Step {len(items)+1}", "text": "Governed execution."})
+    strips = _embed("photo_slices", 0, 0, 1920, 1080, "L0", False, k=4, skew=0.10, gap=10,
+                    fallbacks=("#4986C8", "#375787", "#6FA2D8", "#1E3557"))
+    tiles = []
     for k, it in enumerate(items):
-        sx = m + k * (sw + gap)
-        im_s = _slot_img(st, ctx, "photo-grid-numbered-tiles", arts[k % 4], k)
-        ico = it.get("icon") or "layers"
-        strips.append(
-            f'<div data-x="box" data-bg="#13251D" style="position:absolute;left:{sx:.0f}px;top:{strip_y}px;width:{sw:.0f}px;height:{strip_h}px;'
-            f'border-radius:18px;overflow:hidden;box-shadow:0 12px 28px rgba(20,40,30,.18)">'
-            f'{B.img_tag(im_s, sw, strip_h, st, ctx)}'
-            f'<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(12,24,18,0.22) 0%, rgba(12,24,18,0.58) 52%, rgba(10,20,16,0.92) 100%)"></div>'
-            f'<div data-x="text" data-visual="badge" style="position:absolute;left:24px;top:18px;font-family:var(--f-num);font-size:138px;font-weight:900;'
-            f'line-height:1;color:rgba(255,255,255,0.86)">0{k + 1}</div>'
-            f'<div style="position:absolute;left:26px;right:26px;bottom:28px;display:flex;flex-direction:column;gap:14px">'
-            f'{_circle_icon(ico, 64, "#3F6A3D" if k % 2 == 0 else "#375787", st)}'
-            f'<div data-x="text" style="font-size:26px;font-weight:800;color:#FFFFFF;line-height:1.2">{rich(it.get("title", ""))}</div>'
-            f'<div data-x="text" style="font-size:17px;color:rgba(248,250,252,0.88);line-height:1.4">{rich(_short(it.get("text") or "", 11))}</div></div></div>'
+        x = k * 480 - 12
+        tiles.append(
+            f'<div data-layer="L4" style="position:absolute;left:{max(x,0)+24}px;top:620px;width:430px">'
+            f'<div data-x="text" data-role="hero-num" style="font-family:var(--f-num);font-size:160px;font-weight:900;color:rgba(255,255,255,.94);line-height:1">{k+1}</div>'
+            f'<div class="glass-dark" data-card data-surface data-layer="L2" style="margin-top:8px;padding:16px 20px;height:140px">'
+            f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 56, st)}'
+            f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:24px;color:rgba(255,255,255,.78);margin-top:8px">{rich(_short(it.get("text") or "", 10))}</div></div></div>'
         )
-    head = (
-        f'<div style="position:absolute;left:{m}px;top:38px;width:{W}px;height:{head_h - 20}px">'
-        f'<span data-x="box" data-visual="badge" data-bg="#375787" style="display:inline-block;padding:4px 14px;border-radius:999px;background:#375787;color:#FFFFFF;font-size:14px;font-weight:800">{esc(s.get("kicker") or "PROCESS")}</span>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:44px;font-weight:800;color:#1E3557;margin-top:8px;line-height:1.15">{rich(s.get("title", ""))}</div></div>'
+    return (
+        f'<div class="cv on-dark">{strips}{_embed("swoosh_arc", -40, 700, 640, 400, "L1", True, color="#4986C8", a_in=0.4)}'
+        f'<div data-scrim style="position:absolute;left:0;top:0;width:1920px;height:280px;background:linear-gradient(180deg,rgba(8,18,36,.72),rgba(8,18,36,0))"></div>'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:72px;width:1416px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1>'
+        + "".join(tiles) + _pitch_foot(s, idx, dark=True) + "</div>"
     )
-    return f'<div class="cv" style="background:linear-gradient(180deg,#E8F1FA 0%,#F7FAFD 100%)">{head}{"".join(strips)}</div>'
-
-
-def B_circular_photo_crops(s: dict, st, ctx: dict, idx: int) -> str:
-    """circular-photo-crops: 3 overlapping white-ringed circular photo crops on left + frosted callouts on right."""
-    bg = B.img_tag(_bg_img(s, st, ctx, slot="content", archetype="circular-photo-crops", fallback_art="sky-clouds", idx=idx),
-                   SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    wash = '<div data-x="box" style="position:absolute;inset:0;background:rgba(244,249,255,0.84)"></div>'
-    m = 64
-    head = (
-        f'<div data-bg="#EFF5FC" style="position:absolute;left:{m}px;top:46px;width:{SLIDE_W - 2 * m}px;height:120px">'
-        f'<span data-x="box" data-visual="badge" data-bg="#375787" style="display:inline-block;padding:4px 14px;border-radius:999px;background:#375787;color:#FFFFFF;font-size:14px;font-weight:800">{esc(s.get("kicker") or "TEAM & PROOF")}</span>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:44px;font-weight:800;color:#1E3557;margin-top:10px;line-height:1.15">{rich(s.get("title", ""))}</div></div>'
-    )
-    circles_cfg = [
-        (88, 220, 350, "skyline"),
-        (360, 410, 320, "horizon"),
-        (130, 560, 290, "forest-canopy"),
-    ]
-    circles = []
-    for k, (cx, cy, d, art_k) in enumerate(circles_cfg):
-        im_s = _slot_img(st, ctx, "circular-photo-crops", art_k, k)
-        circles.append(
-            f'<div data-x="box" style="position:absolute;left:{cx}px;top:{cy}px;width:{d}px;height:{d}px;border-radius:50%;'
-            f'background:#FFFFFF;padding:8px;box-shadow:0 14px 32px rgba(30,53,87,.18);overflow:hidden">'
-            f'<div style="width:{d - 16}px;height:{d - 16}px;border-radius:50%;overflow:hidden">'
-            f'{B.img_tag(im_s, d - 16, d - 16, st, ctx)}</div></div>'
-        )
-    items = _extract_items(s)[:4]
-    rx = 770
-    rw = SLIDE_W - rx - m
-    ry, rh_tot = 210, SLIDE_H - 280
-    ch = (rh_tot - 18 * max(len(items) - 1, 1)) / max(len(items), 1)
-    cards = []
-    for k, it in enumerate(items):
-        cy = ry + k * (ch + 18)
-        ico = it.get("icon") or "check-circle"
-        cards.append(
-            f'<div data-x="box" data-visual="chip" data-bg="#F7FAFE" style="position:absolute;left:{rx}px;top:{cy:.0f}px;width:{rw}px;height:{ch:.0f}px;'
-            f'background:rgba(255,255,255,0.92);border:1.5px solid #C7D7E9;border-left:6px solid #375787;border-radius:14px;'
-            f'padding:16px 24px;display:flex;align-items:center;gap:18px;box-shadow:0 8px 20px rgba(30,53,87,.08)">'
-            f'{_circle_icon(ico, 58, "#375787", st)}'
-            f'<div style="flex:1;min-width:0">'
-            f'<div data-x="text" style="font-size:22px;font-weight:800;color:#1E3557">{rich(it.get("title", ""))}</div>'
-            f'<div data-x="text" style="font-size:17px;color:#334E73;margin-top:4px;line-height:1.4">{rich(_short(it.get("text") or "", 15))}</div></div>'
-            f'<span data-x="box" data-visual="badge" data-bg="#DCE8F6" style="padding:4px 12px;border-radius:999px;background:#DCE8F6;color:#1E3557;font-family:var(--f-num);font-size:14px;font-weight:800">0{k + 1}</span></div>'
-        )
-    foot = f'<div data-x="text" data-bg="#EEF5FC" style="position:absolute;left:{m}px;bottom:26px;font-size:14px;color:#334E73">{esc(s.get("source") or "")}</div>'
-    return f'<div class="cv">{bg}{wash}{head}{"".join(circles)}{"".join(cards)}{foot}</div>'
 
 
 def B_glass_card_agenda(s: dict, st, ctx: dict, idx: int) -> str:
-    """glass-card-agenda: Full-bleed sky photo + giant translucent display header + frosted glass cards across lower half."""
-    img = _bg_img(s, st, ctx, slot="closing", archetype="glass-card-agenda", fallback_art="sky-clouds", idx=idx)
-    bg = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    scrim = '<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(24,52,92,0.82) 0%, rgba(36,74,124,0.64) 52%, rgba(20,44,80,0.86) 100%)"></div>'
-    m, gap = 72, 26
-    W = SLIDE_W - 2 * m
+    """P5 glass-card-agenda."""
+    l0 = (_embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False, base="#0B1424")
+          + _embed("skyline", 0, 480, 1920, 600, "L1", False, color="#0E1C34"))
     items = _extract_items(s)[:4]
     if len(items) == 2 and s.get("subtitle"):
         items.append({"icon": "mail", "title": "Direct founder contact", "text": str(s["subtitle"])})
-    np = max(len(items), 1)
-    cw = (W - gap * (np - 1)) / np
-    cy, ch = 500, 460
+    n = max(len(items), 1)
+    cw = (1704 - 24 * (n - 1)) / n
     cards = []
     for k, it in enumerate(items):
-        cx = m + k * (cw + gap)
-        ico = it.get("icon") or "rocket"
-        own = it.get("owner") or it.get("date") or f"0{k + 1}"
+        x = 108 + k * (cw + 24)
         cards.append(
-            f'<div data-x="box" data-visual="chip" data-bg="#173156" style="position:absolute;left:{cx:.0f}px;top:{cy}px;width:{cw:.0f}px;height:{ch}px;'
-            f'background:rgba(20,45,82,0.78);border:1.5px solid rgba(255,255,255,0.38);border-radius:20px;'
-            f'padding:28px 30px;display:flex;flex-direction:column;justify-content:space-between">'
-            f'<div style="display:flex;align-items:center;justify-content:space-between">'
-            f'{_circle_icon(ico, 70, "#4986C8", st)}'
-            f'<span data-x="box" data-visual="badge" data-bg="#0F2340" style="padding:5px 14px;border-radius:999px;background:#0F2340;color:#E3C679;font-family:var(--f-num);font-size:15px;font-weight:800">{esc(str(own))}</span></div>'
-            f'<div><div data-x="text" style="font-size:28px;font-weight:800;color:#FFFFFF;line-height:1.22">{rich(it.get("title", ""))}</div>'
-            f'<div data-x="text" style="font-size:18px;color:#E2ECF9;margin-top:12px;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
+            f'<div data-card data-surface data-layer="L2" class="glass-dark" style="position:absolute;left:{x:.0f}px;top:420px;width:{cw:.0f}px;height:420px;padding:28px;display:flex;flex-direction:column;gap:16px">'
+            f'<div data-ghost data-x="text" style="position:absolute;right:8px;top:8px;font-size:120px;font-weight:900;color:rgba(255,255,255,.10);line-height:1">{k+1:02d}</div>'
+            f'{_icon_plate(it.get("icon") or "rocket", 72, st)}'
+            f'<div data-x="text" data-role="body" style="font-size:40px;font-weight:700;color:#FFFFFF;line-height:1.2">{rich(it.get("title", ""))}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:#E2ECF9;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div>'
         )
-    ghost = s.get("kicker") or "NEXT STEPS"
-    top = (
-        f'<div data-bg="#1B3A66" style="position:absolute;left:{m}px;right:{m}px;top:74px">'
-        f'<div data-x="text" style="font-family:var(--f-num);font-size:96px;font-weight:900;letter-spacing:.08em;color:rgba(255,255,255,0.20);line-height:1">{esc(ghost)}</div>'
-        f'<h1 data-x="text" style="font-family:var(--f-display);font-size:56px;font-weight:800;color:#FFFFFF;line-height:1.15;margin-top:12px;max-width:1460px">{rich(s.get("title", ""))}</h1>'
-        + (f'<div data-x="text" style="font-size:22px;color:#E3C679;margin-top:16px;font-weight:700">{esc(s.get("subtitle") or "")}</div>' if s.get("subtitle") else "")
-        + '</div>'
+    return (
+        f'<div class="cv on-dark" style="background:#0B1424">{l0}{_embed("bleeding_circle", 1500, -60, 520, 520, "L1", True, cx=0.9, cy=0.15, r=240, color="#4986C8", a_in=0.4)}'
+        f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:72px;width:1416px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1>'
+        + "".join(cards) + _pitch_foot(s, idx, dark=True) + "</div>"
     )
-    return f'<div class="cv">{bg}{scrim}{top}{"".join(cards)}</div>'
+def B_circular_photo_crops(s: dict, st, ctx: dict, idx: int) -> str:
+    """P6 circular-photo-crops."""
+    l1 = (_embed("blob", 40, 200, 420, 420, "L1", False, size=420, seed=7, color="#DCE8F6", a_in=0.5)
+          + _embed("bleeding_circle", -80, 500, 560, 560, "L1", True, cx=0.35, cy=0.65, r=280, color="#6FA2D8", a_in=0.35, a_out=0.0))
+    circles_cfg = [( -40, 360, 560, "skyline"), (426, 292, 404, "horizon"), (662, 542, 303, "forest-canopy")]
+    circles = []
+    for k, (cx, cy, d, art_k) in enumerate(circles_cfg):
+        im = _slot_img(st, ctx, "circular-photo-crops", art_k, k)
+        circles.append(
+            f'<div data-x="box" data-photo data-layer="L2" data-bleed="1" style="position:absolute;left:{cx}px;top:{cy}px;width:{d}px;height:{d}px;border-radius:50%;'
+            f'background:#FFFFFF;padding:10px;box-shadow:var(--e4);overflow:hidden">'
+            f'<div style="width:{d-20}px;height:{d-20}px;border-radius:50%;overflow:hidden">{B.img_tag(im, d-20, d-20, st, ctx)}</div></div>'
+        )
+    items = _extract_items(s)[:3]
+    cards = []
+    ys = (264, 438, 612)
+    for k, it in enumerate(items):
+        cards.append(
+            f'<div data-card data-surface data-layer="L2" class="glass-panel" style="position:absolute;left:1116px;top:{ys[k]}px;width:696px;height:150px;padding:16px 24px;display:flex;align-items:center;gap:16px">'
+            f'{_icon_plate(it.get("icon") or "check-circle", 72, st)}'
+            f'<div><div data-x="text" data-role="body" style="font-size:36px;font-weight:700;color:#1E3557">{rich(it.get("title", ""))}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:28px;color:#334E73;line-height:1.35">{rich(_short(it.get("text") or "", 14))}</div></div></div>'
+        )
+    return (
+        f'<div class="cv" style="background:#EEF4FB">{l1}{"".join(circles)}'
+        f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:72px;width:1704px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#1E3557;line-height:1.12">{rich(s.get("title", ""))}</h1>'
+        + "".join(cards) + _pitch_foot(s, idx) + "</div>"
+    )
 
 
 def B_sliced_photo_strips(s: dict, st, ctx: dict, idx: int) -> str:
+    """P7 captions variant of P4 with 3 strips."""
     return B_photo_grid_numbered_tiles(s, st, ctx, idx)
+
+
+def B_wavy_photo_mask(s: dict, st, ctx: dict, idx: int) -> str:
+    """P8 wavy-photo-mask."""
+    items = _extract_items(s)[:3]
+    tiles = []
+    xs = (108, 684, 1260)
+    for k, it in enumerate(items or [{"title": "Proof", "text": "Governed runs.", "icon": "trophy"}] * 3):
+        if k > 2:
+            break
+        tiles.append(
+            f'<div data-card data-surface data-layer="L2" data-elev="e3" style="position:absolute;left:{xs[k]}px;top:560px;width:552px;height:300px;padding:24px;'
+            f'background:#FFFFFF;border-radius:24px;box-shadow:var(--e3);display:flex;flex-direction:column;gap:12px">'
+            f'{_embed("arc_ring_kpi", 0, 0, 120, 120, "L3", False, size=120, value=0.8, color="#4986C8", text="", ink="#1E3557")}'
+            f'<div data-x="text" data-role="body" style="font-size:40px;font-weight:700;color:#1E3557">{rich(it.get("title", ""))}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:#334E73">{rich(_short(it.get("text") or "", 12))}</div></div>'
+        )
+    return (
+        f'<div class="cv" style="background:#EEF4FB">{_embed("photo_wavy", 0, 0, 1920, 640, "L0", False, amp=36, periods=1.3, fallback="#6FA2D8")}'
+        f'<div data-scrim style="position:absolute;left:0;top:0;width:900px;height:640px;background:linear-gradient(90deg,rgba(5,8,14,.92),rgba(5,8,14,0))"></div>'
+        f'{_pitch_l1("sky")}'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:400px;width:1128px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF">{rich(s.get("title", ""))}</h1>'
+        + "".join(tiles[:3])
+        + _embed("chevron_flow", 108, 880, 1704, 84, "L2", False, steps=("Map", "Build", "Prove", "Run"),
+                 colors=("#375787", "#4986C8", "#6FA2D8", "#D7B977"), ink="#fff", font="Inter", font_px=26)
+        + _pitch_foot(s, idx) + "</div>"
+    )
+
+
+def B_angled_photo_cards(s: dict, st, ctx: dict, idx: int) -> str:
+    """P9 angled-photo-cards-callouts."""
+    return B_circular_photo_crops(s, st, ctx, idx)
+
+
+def B_section_divider(s: dict, st, ctx: dict, idx: int) -> str:
+    """P10 section divider."""
+    return (
+        f'<div class="cv" style="background:var(--hero-sky)">{_embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False)}'
+        f'{_embed("wave_band", 0, 760, 1920, 320, "L1", True, layers=2, color="#FFFFFF", alpha0=0.5)}'
+        f'<div data-ghost data-x="text" style="position:absolute;right:-40px;top:200px;font-size:320px;font-weight:900;color:rgba(30,53,87,.10)">{idx+1:02d}</div>'
+        f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:360px;width:1416px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#1E3557">{rich(s.get("title", ""))}</h1>'
+        f'{_embed("chevron_flow", 108, 840, 1704, 96, "L2", False, steps=("Now", "Pilot", "Scale"), colors=("#375787","#4986C8","#D7B977"))}'
+        f'{_pitch_foot(s, idx)}</div>'
+    )
 
 
 RENDERERS = {
@@ -1210,8 +1214,10 @@ RENDERERS = {
     "glass-card-agenda": B_glass_card_agenda,
     "circular-photo-crops": B_circular_photo_crops,
     "sliced-photo-strips": B_sliced_photo_strips,
+    "wavy-photo-mask": B_wavy_photo_mask,
+    "angled-photo-cards-callouts": B_angled_photo_cards,
+    "section-divider": B_section_divider,
 }
-
 
 def render_slide(layout: str, s: dict, st, ctx: dict, idx: int) -> str:
     return RENDERERS[layout](s, st, ctx, idx)

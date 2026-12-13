@@ -291,4 +291,11 @@ def css_vars(st: Style) -> str:
         f"--hero-bg:{st.hero.get('bg', c['paper'])};", f"--hero-ink:{st.hero.get('ink', c['ink'])};",
         f"--hero-accent:{st.hero.get('accent', c['accent'])};",
     ]
+    tokens = st.pack.get("tokens") or {}
+    for k, v in tokens.items():
+        lines.append(f"--{k}:{v};")
+    grid = st.pack.get("grid") or {}
+    if grid:
+        lines.append(f"--g-mx:{int(grid.get('mx', st.margin))}px;--g-my:{int(grid.get('my', 72))}px;")
+        lines.append(f"--g-gutter:{int(grid.get('gutter', st.gap))}px;--g-col:{int(grid.get('col', 120))}px;")
     return "".join(lines)
