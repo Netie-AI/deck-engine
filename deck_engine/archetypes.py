@@ -1028,6 +1028,7 @@ def A_twin_tower(s: dict, st, ctx: dict, idx: int) -> str:
 
 def B_sky_banner_cover(s: dict, st, ctx: dict, idx: int) -> str:
     """P1 sky-banner-cover."""
+    _bg_img(s, st, ctx, slot="cover", archetype="sky-banner-cover", fallback_art="sky-clouds", idx=idx)
     l0 = _embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False, base="#3E78BA")
     l1 = (_embed("bleeding_circle", 1180, -100, 900, 700, "L1", True,
                  cx=0.55, cy=0.28, r=380, color="#FFF4D6", a_in=0.55, a_out=0.0, ring=3, ring_alpha=0.35)
@@ -1117,8 +1118,9 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
         f'{_embed("sunburst", 1400, 80, 480, 480, "L1", True, size=480, color="#D7B977", alpha=0.22)}'
         f'{_embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=10, r=2.4, color="#D7B977", alpha=0.28)}'
         f'{_embed("bleeding_circle", 1500, -80, 520, 520, "L1", True, cx=0.85, cy=0.2, r=220, color="#D7B977", a_in=0.28, a_out=0.0)}'
-        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:120px;width:1128px;'
-        f'font-family:var(--f-display);font-size:72px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1>'
+        f'<div data-scrim data-text-plate data-surface style="position:absolute;left:88px;top:96px;width:1180px;padding:20px 28px;'
+        f'background:linear-gradient(90deg,rgba(11,20,36,.94) 0%,rgba(11,20,36,.82) 72%,rgba(11,20,36,0) 100%);border-radius:24px">'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="font-family:var(--f-display);font-size:72px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1></div>'
         f'{quote}{"".join(tiles)}{_pitch_foot(s, idx, dark=True)}</div>'
     )
 
@@ -1136,9 +1138,9 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
         role = "hero-num" if k == 0 else "body"
         tiles.append(
             f'<div data-layer="L4" style="position:absolute;left:{x}px;top:560px;width:408px">'
-            f'<div data-text-plate data-surface class="glass-dark" style="display:inline-block;padding:4px 18px;border-radius:16px">'
-            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{160 if k==0 else 72}px;font-weight:900;color:rgba(255,255,255,.94);line-height:1">{k+1}</div></div>'
-            f'<div class="glass-dark" data-card data-surface data-layer="L2" style="margin-top:8px;padding:16px 20px;min-height:180px">'
+            f'<div data-text-plate data-surface data-scrim style="display:inline-block;padding:4px 18px;border-radius:16px;background:#0B1424">'
+            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{160 if k==0 else 72}px;font-weight:900;color:#FFFFFF;line-height:1">{k+1}</div></div>'
+            f'<div data-card data-surface data-scrim data-text-plate data-layer="L2" style="margin-top:8px;padding:16px 20px;min-height:180px;background:#0B1424;border:1.5px solid rgba(255,255,255,.22);border-radius:24px">'
             f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
             f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
             f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(_short(it.get("text") or "", 12))}</div></div></div>'

@@ -23,7 +23,10 @@ def _E(px: float) -> Emu:
 
 
 def _rgb(hexc: str) -> RGBColor:
-    return RGBColor.from_string(hexc.lstrip("#")[:6].upper())
+    h = (hexc or "000000").lstrip("#")[:6]
+    if len(h) != 6 or any(c not in "0123456789abcdefABCDEF" for c in h):
+        h = "000000"
+    return RGBColor.from_string(h.upper())
 
 
 def _set_alpha(el, a: float) -> None:

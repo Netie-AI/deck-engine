@@ -474,7 +474,10 @@ def add_table(slide, it, st):
 # ---------------------------------------------------------------- charts
 
 def _rgb(h):
-    return RGBColor.from_string(h.lstrip("#"))
+    hx = (h or "000000").lstrip("#")[:6]
+    if len(hx) != 6:
+        hx = "000000"
+    return RGBColor.from_string(hx)
 
 
 def _font(tf_font, st, px, color=None, bold=False):
