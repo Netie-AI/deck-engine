@@ -2,6 +2,8 @@
   "name": "huawei-dense",
   "label": "Dense enterprise strategy & review (36px margins, 12-20 visuals/slide, #A83B33 red + 3D podium/house/pillars)",
   "kind": "deck",
+  "craft": "dense",
+  "declared_faces": ["DE Sans", "DE Sans CJK", "DE Num", "Inter", "Noto Sans SC", "Barlow"],
   "colors": {
     "paper": "#FBF7F6", "ink": "#221E1F", "muted": "#595556", "line": "#E7B9B7",
     "card": "#FFFFFF", "card_line": "#E4BFBD", "accent": "#A83B33", "accent_ink": "#FFFFFF",
@@ -15,8 +17,8 @@
     "num": ["Barlow", "Inter", "Liberation Sans"],
     "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
   },
-  "type": {"title": 42, "subtitle": 19, "h3": 21, "body": 18, "small": 16, "foot": 14, "kpi": 52, "big": 190},
-  "margin": 36, "margin_y": 28, "gap": 14, "radius": 10,
+  "type": {"title": 56, "subtitle": 26, "h3": 32, "body": 26, "small": 24, "foot": 18, "kpi": 64, "big": 96},
+  "margin": 44, "margin_y": 40, "gap": 16, "radius": 14,
   "title_styles": ["kicker"],
   "cards": ["outline", "halo"],
   "card_block": "band",

@@ -32,6 +32,7 @@ PRESETS: dict[str, dict[str, Any]] = {
         "visual_min": 1,
         "visual_target": 12,
         "visual_fail": 10,
+        "craft": "dense",
         "ink_free_max": 0.35,
         "ler_max": 0.09,
         "visual_share": 0.85,

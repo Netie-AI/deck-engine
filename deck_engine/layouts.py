@@ -793,7 +793,7 @@ def meta_cells(meta) -> list[dict]:
 def _meta_row(meta, color, muted, st):
     meta = meta_cells(meta)
     cells = "".join(f'<div class="cv-meta-cell"><div data-x="text" class="cv-meta-v">{esc(m.get("value", ""))}</div>'
-                    f'<div data-x="text" class="cv-meta-l" style="color:{muted}">{esc(m.get("label", ""))}</div></div>' for m in meta)
+                    f'<div data-x="text" class="cv-meta-l source" data-role="source" style="color:{muted}">{esc(m.get("label", ""))}</div></div>' for m in meta)
     return f'<div class="cv-meta" style="color:{color}">{cells}</div>'
 
 

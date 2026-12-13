@@ -75,7 +75,7 @@ CRAFT_DOM_JS = r"""
         rgb: rgba.slice(0, 3), alpha: +(rgba[3] * effOpacity(e, slide)).toFixed(3),
         lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25,
         clip, empty: !e.textContent.trim(), ghost: !!e.closest('[data-ghost]'),
-        is_source: !!e.closest('.source, .ft, [data-role="source"], [data-role="footer"]'),
+        is_source: !!e.closest('.source, .ft, .cv-meta-l, .cv-credit, .img-burl, [data-role="source"], [data-role="footer"]'),
         is_title: e.matches('.hd-title, .cv-title, .sc-title, [data-role="title"]'),
         is_body: e.matches('.cd-text, .cd-pt-t, .bl-text, p, [data-role="body"]'),
         is_hero: e.matches('[data-role="hero-num"], .bn-val') || parseFloat(cs.fontSize) >= 88,
@@ -415,7 +415,11 @@ def evaluate_slide(
     sample = dom.get("png_no_text") or png_bytes
     if sample:
         for t in non_ghost:
-            if t.get("is_source") or t["r"][2] < 24 or t["r"][3] < 14:
+            if t.get("is_source") or t.get("is_title"):
+                continue
+            if not (t.get("is_hero") or t.get("is_kpi_num") or t.get("over_media") or kind == "pitch"):
+                continue
+            if t["r"][2] < 24 or t["r"][3] < 14:
                 continue
             std, edge, busy = AE.backdrop_busy(sample, tuple(t["r"]))
             if busy:

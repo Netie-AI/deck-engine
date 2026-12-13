@@ -236,7 +236,7 @@ def framed_img(img: dict, w, h, st, ctx, cls="img", default_frame=None) -> str:
         inner_w = max(20, w - 2)
         inner_h = max(20, h - bar_h - 2)
         url_txt = img.get("window_title") or img.get("url") or ""
-        url_el = f'<span data-x="text" class="img-burl">{esc(url_txt)}</span>' if url_txt else ""
+        url_el = f'<span data-x="text" class="img-burl source" data-role="source">{esc(url_txt)}</span>' if url_txt else ""
         dots = (
             '<span data-x="box" class="img-bdot"></span>'
             '<span data-x="box" class="img-bdot"></span>'

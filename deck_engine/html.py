@@ -26,6 +26,8 @@ em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--a
 .ico-plate{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:28%;
   background:var(--plate,linear-gradient(145deg,#6FA2D8,#375787));box-shadow:var(--e2);
   box-shadow:var(--e2),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -3px 6px rgba(15,39,71,.25)}
+.pk-huawei-dense .ico-plate{background:linear-gradient(145deg,#D46A60,#86241C);
+  box-shadow:var(--e2),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -3px 6px rgba(80,16,12,.28)}
 .glass-light{background:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,.16));
   backdrop-filter:blur(24px) saturate(160%);border:1.5px solid rgba(255,255,255,.55);
   box-shadow:var(--e4),inset 0 1px 0 rgba(255,255,255,.70);border-radius:24px}
