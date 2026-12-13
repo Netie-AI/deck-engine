@@ -69,6 +69,22 @@ def test_fonts_loaded_c1():
     assert c1 and c1[0]["severity"] == "fail"
 
 
+def test_empty_highlight_markup_and_pitch_closing_keeps_words():
+    from deck_engine.util import rich
+    from pathlib import Path
+    import json
+    from deck_engine import html as H
+    assert "<em" not in rich("scope a == ==, or partner")
+    assert "<em" not in rich("scope a {hl}{/hl}, or partner")
+    assert '<em class="hl">pilot</em>' in rich("scope a ==pilot==, or partner")
+    spec = json.loads((Path(__file__).resolve().parents[1] / "examples" / "netie-pitch-visual.json").read_text())
+    spec["style"] = {"preset": "pitch-light", "seed": 2}
+    doc, _info = H.build(spec, base_dir=str(Path(__file__).resolve().parents[1] / "examples"))
+    assert "scope a <em class=\"hl\">pilot</em>" in doc
+    assert "<em class=\"hl\">ASEAN</em>" in doc
+    assert "pk-pitch-light" in doc and "em.hl" in doc
+
+
 def test_empty_highlight_c5():
     bad = _render_check(
         '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px Inter;color:#221E1F">Operations <span class="hl"></span> stall</div>',
