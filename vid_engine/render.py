@@ -95,6 +95,15 @@ def _render_via_hyperframes(hf_bin: str, comp_dir: Path, out_mp4: Path, fps: int
     return proc.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 1024
 
 
+def _launch_chromium(playwright, args: list[str]):
+    for ch in ("chrome", "msedge", None):
+        try:
+            return playwright.chromium.launch(channel=ch, args=args) if ch else playwright.chromium.launch(args=args)
+        except Exception:
+            continue
+    raise RuntimeError("No installed Chrome, Edge or Playwright Chromium found")
+
+
 def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height: int,
                            fps: int, duration_s: float) -> None:
     """Deterministic Playwright frame-seeking renderer (locks network, steps `window.__vidSeek`)."""
@@ -107,7 +116,7 @@ def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height
     with tempfile.TemporaryDirectory(prefix="vid-pw-frames-") as tmp_s:
         frames_dir = Path(tmp_s)
         with sync_playwright() as p:
-            browser = p.chromium.launch(args=chrom_args)
+            browser = _launch_chromium(p, chrom_args)
             context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
             # Block external network requests (server lock-down law)
             context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(("file://", "data:")) else route.abort())

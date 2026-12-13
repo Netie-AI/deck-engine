@@ -68,7 +68,10 @@ def _parse_claims(raw_claims, brief: str, brand_name: str, lang: str) -> list[st
 def _brand_from_brief(brief: str, given: str = "", lang: str = "en") -> str:
     if given and clean_copy(given):
         return clean_copy(given)[:36]
-    m = re.search(r"(?:for|about|brand|client)\s+([A-Z][A-Za-z0-9 &]{2,28}?)(?=\s+(?:showing|that|who|in|on|with|to)\b|[,.!]|$)", brief or "")
+    m = re.search(
+        r"(?:for|about|brand|client)\s+([A-Z][A-Za-z0-9 &]{2,28}?)(?=\s+(?:showing|about|how|that|who|in|on|with|to)\b|[,.!(]|$)",
+        brief or "",
+    )
     if m:
         return clean_copy(m.group(1))[:36]
     zh_m = re.search(r"(?:为|给|关于)([\u4e00-\u9fffA-Za-z0-9]{2,14}?)(?:做|制作|拍|生成)", brief or "")

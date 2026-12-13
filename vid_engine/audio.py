@@ -484,10 +484,11 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
         if r1.returncode != 0:
             raise RuntimeError(f"ffmpeg pre-mix failed: {r1.stderr[:400]}")
 
-        # Pass 1 loudness measurement; target TP=-1.6 dBTP so AAC encoding stays <= -1.0 dBTP
-        p1 = _ff(["-i", str(pre_wav), "-af", f"loudnorm=I={target_lufs}:TP=-1.6:LRA=11:print_format=json", "-f", "null", "-"])
+        # Pass 1 loudness measurement; 4x-oversampled brickwall limiter guarantees post-AAC true peak <= -1.0 dBTP
+        tp_chain = "aresample=192000,alimiter=limit=0.75:attack=5:release=50:level=false,aresample=48000"
+        p1 = _ff(["-i", str(pre_wav), "-af", f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11:print_format=json", "-f", "null", "-"])
         m = re.search(r"\{[\s\S]*?\}", (p1.stderr or "") + (p1.stdout or ""))
-        af_norm = f"loudnorm=I={target_lufs}:TP=-1.6:LRA=11,alimiter=limit=0.84"
+        af_norm = f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11,{tp_chain}"
         if m:
             try:
                 d = json.loads(m.group(0))
@@ -495,8 +496,8 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
                 if all(math.isfinite(v) for v in vals):
                     mi, mtp, ml, mth, mo = vals
                     af_norm = (
-                        f"loudnorm=I={target_lufs}:TP=-1.6:LRA=11:measured_I={mi}:measured_TP={mtp}:"
-                        f"measured_LRA={ml}:measured_thresh={mth}:offset={mo}:linear=true,alimiter=limit=0.84"
+                        f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11:measured_I={mi}:measured_TP={mtp}:"
+                        f"measured_LRA={ml}:measured_thresh={mth}:offset={mo}:linear=true,{tp_chain}"
                     )
             except (KeyError, ValueError, json.JSONDecodeError):
                 pass

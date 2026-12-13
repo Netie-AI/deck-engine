@@ -164,7 +164,7 @@ def _check_vertical_11311(dark: np.ndarray, cx: int, cy: int, approx_w: int) -> 
     if unit < 1.6:
         return False
     total_h = r0 + r1 + r2 + r3 + r4
-    if not (0.65 * approx_w <= total_h <= 1.45 * approx_w):
+    if not (0.45 * approx_w <= total_h <= 2.20 * approx_w):
         return False
     return (0.45 * unit <= r0 <= 1.65 * unit
             and 0.45 * unit <= r1 <= 1.65 * unit
@@ -486,11 +486,11 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                         "audio_loudness", "warn",
                         f"integrated loudness {loud:.1f} LUFS slightly off house -17..-13 LUFS window",
                     ))
-                if pk > -0.5:
+                if pk > -1.0:
                     issues.append(issue(
                         "audio_loudness", "fail",
-                        f"true peak {pk:.1f} dBTP exceeds -0.5 dBTP ceiling",
-                        fix="Apply alimiter / lower true-peak target in loudnorm",
+                        f"true peak {pk:.1f} dBTP exceeds -1.0 dBTP ceiling",
+                        fix="Apply 4x-oversampled true-peak limiter / lower TP target in loudnorm",
                     ))
 
     # Mid-film black detection

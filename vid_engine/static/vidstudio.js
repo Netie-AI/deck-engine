@@ -157,7 +157,10 @@
     const aspect = (S.spec && S.spec.meta && S.spec.meta.aspect) || "16:9";
     document.querySelectorAll("#aspectSwitch button").forEach((b) => b.classList.toggle("on", b.dataset.aspect === aspect));
 
-    $("previewFrame").src = `/api/video/versions/${vid}/file/preview.html?t=${Date.now()}`;
+    const pf = $("previewFrame");
+    pf.removeAttribute("srcdoc");
+    pf.onload = () => setPlayhead(S.time);
+    pf.src = `/api/video/versions/${vid}/file/preview.html?t=${Date.now()}`;
     if (v.has_mp4) {
       const mp4Url = `/api/video/versions/${vid}/file/film.mp4?t=${Date.now()}`;
       $("mp4Player").src = mp4Url;
