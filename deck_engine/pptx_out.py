@@ -1290,13 +1290,19 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                 add_table(slide, it, st_s)
             elif k == "spark":
                 add_spark(slide, it)
+            elif k == "shape":
+                from .shapes import add_pptx_shape
+                add_pptx_shape(slide, it, st_s, page=page, si=si, fallbacks=fallbacks, allowed=allowed)
             elif k == "image":
                 add_image(slide, it, page, si, idx, fallbacks, allowed)
             elif k == "pic":
                 png = BR.element_png(page, si, idx)
                 add_picture_bytes(slide, png, it)
-                fallbacks.append({"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
-                                  "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
+                fb_entry = {"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
+                            "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]}
+                if it.get("prim"):
+                    fb_entry["prim"] = it["prim"]
+                fallbacks.append(fb_entry)
             if it.get("morph"):
                 for shp in list(slide.shapes)[before:]:
                     n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1

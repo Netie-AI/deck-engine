@@ -235,7 +235,7 @@ MEASURE_JS = r"""
     const vSteps = slide.querySelectorAll('.bl-flow .bl-num, .tl-item').length;
     const vBadges = slide.querySelectorAll('[data-visual="badge"]').length;
     const vChips = slide.querySelectorAll('[data-visual="chip"]').length;
-    const vDevices = slide.querySelectorAll('svg[data-x="pic"]:not(.ico):not(.cd-arrow):not(.bg-tex)').length;
+    const vDevices = slide.querySelectorAll('svg[data-x="pic"]:not(.ico):not(.cd-arrow):not(.bg-tex), [data-prim]').length;
     const visuals = {
       icons: vIcons, images: vImages, charts: vCharts, diagrams: vDiagrams,
       tables: vTables, kpis: vKpis, image_cards: vImageCards, steps: vSteps,
@@ -393,7 +393,19 @@ EXTRACT_JS = r"""
       const x = el.dataset ? el.dataset.x : null;
       const r = el.getBoundingClientRect();
       if (x === 'chart') { items.push({kind: 'chart', ...rel(r), spec: JSON.parse(el.dataset.chart)}); continue; }
-      if (x === 'pic') { items.push({kind: 'pic', ...rel(r), sel: null, idx: items.length, why: el.classList.contains('cv-scrim') ? 'gradient scrim' : el.classList.contains('ico') ? 'line icon' : 'diagram geometry'}); el.setAttribute('data-pic-id', items.length - 1); continue; }
+      if (x === 'shape') { items.push({kind: 'shape', ...rel(r), shape: JSON.parse(el.dataset.shape), idx: items.length}); el.setAttribute('data-pic-id', items.length - 1); continue; }
+      if (x === 'pic') {
+        const why = el.dataset.why || (el.classList.contains('cv-scrim') ? 'gradient scrim' : el.classList.contains('ico') ? 'line icon' : 'diagram geometry');
+        let bx = rel(r);
+        if (el.dataset.bleed) {
+          const x0 = Math.max(0, bx.x), y0 = Math.max(0, bx.y);
+          const x1 = Math.min(sr.width, bx.x + bx.w), y1 = Math.min(sr.height, bx.y + bx.h);
+          bx = {x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0)};
+        }
+        items.push({kind: 'pic', ...bx, sel: null, idx: items.length, why, prim: el.dataset.prim || null});
+        el.setAttribute('data-pic-id', items.length - 1);
+        continue;
+      }
       if (x === 'image') {
         items.push({kind: 'image', ...rel(r), src_kind: el.dataset.kind, path: el.dataset.path, gray: el.dataset.gray === '1',
           nw: el.naturalWidth, nh: el.naturalHeight, pos: getComputedStyle(el).objectPosition, opacity: +getComputedStyle(el).opacity});
@@ -582,15 +594,21 @@ def element_png(page, i, pic_id) -> bytes:
     """Transparent PNG of one element only: hide the slide, show the element."""
     sel = f'#s{i} [data-pic-id="{pic_id}"]'
     js_on = """([sel]) => {
-      const el = document.querySelector(sel); const slide = el.closest('.slide');
+      const el = document.querySelector(sel); const slide = el.closest('.slide') || el.parentElement;
       document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent';
       slide.style.visibility = 'hidden'; el.style.visibility = 'visible';
       if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = 'hidden'; }
       el.scrollIntoView({block: 'center'});
-      const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height};
+      const r = el.getBoundingClientRect(), sr = slide.getBoundingClientRect();
+      if (el.dataset.bleed) {
+        const x0 = Math.max(sr.left, r.left), y0 = Math.max(sr.top, r.top);
+        const x1 = Math.min(sr.right, r.right), y1 = Math.min(sr.bottom, r.bottom);
+        return {x: Math.max(0, x0), y: Math.max(0, y0), w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0)};
+      }
+      return {x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.max(1, r.width), h: Math.max(1, r.height)};
     }"""
     js_off = """([sel]) => {
-      const el = document.querySelector(sel); const slide = el.closest('.slide');
+      const el = document.querySelector(sel); const slide = el.closest('.slide') || el.parentElement;
       document.documentElement.style.background = ''; document.body.style.background = '';
       slide.style.visibility = ''; el.style.visibility = '';
       if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = ''; }
