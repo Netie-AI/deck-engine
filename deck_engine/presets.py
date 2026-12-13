@@ -732,7 +732,7 @@ def adapt_spec(spec: dict) -> dict:
             elif lay == "process_icons" and cards_b:
                 s["layout"] = "photo-grid-numbered-tiles"
             elif ic_b and len(blocks) == 1:
-                s["layout"] = "sky-banner-content-panel"
+                s["layout"] = "angled-photo-cards"
             elif lay == "kpi_icons" and kpi_b:
                 s["layout"] = "full-bleed-photo-gold-numbers"
             elif lay == "split":

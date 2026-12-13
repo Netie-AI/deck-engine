@@ -34,6 +34,9 @@ SET_B = (
     "glass-card-agenda",
     "circular-photo-crops",
     "sliced-photo-strips",
+    "wavy-photo-mask",
+    "angled-photo-cards",
+    "section-divider",
 )
 
 ALL_ARCHETYPES = SET_A + SET_B
@@ -1214,4 +1217,6 @@ RENDERERS = {
 
 
 def render_slide(layout: str, s: dict, st, ctx: dict, idx: int) -> str:
-    return RENDERERS[layout](s, st, ctx, idx)
+    from . import pitch_layouts as PL
+    fn = PL.RENDERERS.get(layout) or RENDERERS[layout]
+    return fn(s, st, ctx, idx)

@@ -645,7 +645,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
-        if layout in ARCH.RENDERERS:
+        from .pitch_layouts import RENDERERS as PITCH_RENDERERS
+        if layout in ARCH.RENDERERS or layout in PITCH_RENDERERS:
             inner = ARCH.render_slide(layout, s, st_s, ctx, i)
             if layout not in ("sky-banner-cover",) and L.logo_place(st_s) != "none":
                 m = st_s.margin
@@ -689,7 +690,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     declared = list(st.pack.get("declared_faces") or ())
     if st.preset == "pitch-light" or st.pack.get("name") == "pitch-light":
         from .fonts import DECLARED, face_css as _face_css
-        face_css = _face_css()
+        from .pitch_layouts import PITCH_CSS
+        face_css = _face_css() + PITCH_CSS
         declared = [name for name, _ in DECLARED]
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'

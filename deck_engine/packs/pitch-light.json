@@ -16,8 +16,9 @@
     "office_latin": "Arial", "office_ea": "Microsoft YaHei",
     "office_display_latin": "Noto Serif SC", "office_num_latin": "Barlow"
   },
-  "type": {"title": 50, "subtitle": 21, "h3": 23, "body": 19, "small": 16, "foot": 14, "kpi": 76, "big": 240},
-  "margin": 64, "gap": 22, "radius": 14,
+  "type": {"title": 72, "subtitle": 30, "h3": 40, "body": 30, "small": 22, "foot": 18, "kpi": 64, "big": 120, "caption": 24},
+  "margin": 108, "gap": 24, "radius": 24,
+  "craft": "pitch",
   "title_styles": ["kicker", "plain"],
   "cards": ["glass", "halo"],
   "card_block": "float",
