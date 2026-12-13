@@ -523,6 +523,8 @@ def embed(
     attrs = [f'data-prim="{name}"', f'data-tier="{tier}"']
     if layer:
         attrs.append(f'data-layer="{layer}"')
+        if layer == "L1":
+            attrs.append('data-alpha="0.20"')
     if bleed:
         attrs.append('data-bleed="1"')
     if tier == "P":

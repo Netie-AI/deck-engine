@@ -71,12 +71,19 @@ def css_faces(wanted: list[str] | tuple[str, ...] | None = None) -> str:
 
 
 def missing_on_page(page, faces: list[str] | tuple[str, ...]) -> list[str]:
-    """Return requested family names that document.fonts.check rejects after fonts.ready."""
+    """Force-load declared faces, then return any family document.fonts.check still rejects."""
     if not faces:
         return []
     probes = {f: CHECK_PROBES.get(f, "700 32px") for f in faces}
     return page.evaluate(
-        """(probes) => {
+        """async (probes) => {
+          const loads = [];
+          for (const [fam, probe] of Object.entries(probes)) {
+            const spec = probe + ' "' + fam + '"';
+            if (document.fonts && document.fonts.load) loads.push(document.fonts.load(spec));
+          }
+          try { await Promise.all(loads); } catch (e) {}
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
           const miss = [];
           for (const [fam, probe] of Object.entries(probes)) {
             const spec = probe + ' "' + fam + '"';
