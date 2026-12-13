@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "behind-the-scenes",
+  "label": {
+    "en": "Behind the Craft",
+    "zh": "幕后匠心"
+  },
+  "about": "Charcoal documentary look, monospace timecode kickers, clean wipes and boxed captions.",
+  "default_structure": "S7",
+  "colors": {
+    "bg": "#141619",
+    "surface": "#20242A",
+    "ink": "#F4F4F5",
+    "muted": "#D4D4D8",
+    "accent": "#34D399",
+    "accent2": "#10B981",
+    "line": "#30363F"
+  },
+  "fonts": {
+    "title": "Outfit",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "hard_cuts_beat",
+    "default_transition": "wipe",
+    "caption_style": "boxed",
+    "bpm": 104
+  },
+  "music": "calm-ambient"
+}

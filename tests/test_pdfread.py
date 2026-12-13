@@ -75,7 +75,7 @@ def test_learn_reads_pdf_structure(tmp_path):
 def test_no_agpl_pdf_library():
     req = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
     assert "pymupdf" not in req and "fitz" not in req and "pypdfium2" in req
-    for p in [f for d in ("deck_engine", "app_studio", "doc_studio", "tests") for f in (ROOT / d).rglob("*.py")]:
+    for p in [f for d in ("deck_engine", "app_studio", "doc_studio", "vid_engine", "tests") for f in (ROOT / d).rglob("*.py")]:
         if p.name == Path(__file__).name:
             continue
         src = p.read_text(encoding="utf-8")

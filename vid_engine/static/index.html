@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F1C18'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23F4A261'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/video/static/vidstudio.css">
+</head>
+<body>
+<div class="app vid-app">
+  <aside class="side">
+    <a class="brand" href="#/"><span class="brand-mark"></span><b>Video Studio</b><span class="ver" id="ver"></span></a>
+    <nav class="engines" aria-label="Engines">
+      <a href="/">Deck</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/video/" class="on" aria-current="page">Video</a>
+    </nav>
+    <style>.engines{display:flex;gap:2px;padding:2px;margin:2px 0 10px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}.engines a{flex:1;text-align:center;height:28px;line-height:28px;border-radius:6px;color:var(--ink-2);font-weight:500;font-size:13px;text-decoration:none}.engines a.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}.engines a:hover:not(.on){color:var(--ink)}</style>
+    <button class="btn new" id="newBtn" type="button">+ New film</button>
+    <div class="side-h">Director Samples</div>
+    <div class="sample-list" id="sampleList"></div>
+    <div class="side-h">Recent</div>
+    <nav class="recent" id="recent"></nav>
+    <div class="side-foot">
+      <div class="seg" id="theme" title="Theme">
+        <button data-v="light">Light</button><button data-v="auto">System</button><button data-v="dark">Dark</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="vid-workspace">
+    <header class="vid-top">
+      <div class="vid-title-wrap">
+        <h1 id="projTitle">New Film</h1>
+        <span class="qc-badge" id="qcBadge">INTAKE</span>
+      </div>
+      <div class="vid-mode-tabs" id="centerTabs">
+        <button data-mode="stage" class="on">Stage &amp; Timeline</button>
+        <button data-mode="storybook">Storybook</button>
+      </div>
+      <div class="vid-actions">
+        <div class="aspect-group" id="aspectSwitch">
+          <button data-aspect="16:9" class="on">16:9</button>
+          <button data-aspect="4:5">4:5</button>
+          <button data-aspect="9:16">9:16</button>
+        </div>
+        <button class="vbtn primary" id="renderBtn" type="button">Render MP4</button>
+        <a class="vbtn hide" id="directorLink" href="#" target="_blank">director.md</a>
+        <a class="vbtn hide" id="editMdLink" href="#" target="_blank">edit.md</a>
+        <a class="vbtn hide" id="downloadLink" href="#" download>Download MP4</a>
+      </div>
+    </header>
+
+    <div class="job-bar hide" id="jobBar"><span class="spin"></span><span id="jobText">Working...</span></div>
+
+    <div class="vid-middle">
+      <!-- Left: Chat Intake & Natural-Language Edit Panel -->
+      <section class="chat-pane" aria-label="Director Chat">
+        <div class="pane-head">
+          <b>Intake &amp; Director Chat</b>
+          <span class="sub" id="intakeStatus">Describe your film</span>
+        </div>
+        <div class="chat-scroll" id="chatScroll"></div>
+        <div class="chat-foot">
+          <textarea id="chatInput" rows="2" placeholder="Describe brief, or edit: 'make shot 4 slower', 'swap the music to warmer'..."></textarea>
+          <div class="chat-btns">
+            <button class="vbtn" id="sendChatBtn" type="button">Send / Edit</button>
+            <button class="vbtn accent" id="buildDraftBtn" type="button">Plan &amp; Render Film</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Center: Live Stage OR Storybook -->
+      <section class="stage-pane">
+        <div id="stageView" class="stage-view">
+          <div class="stage-toolbar">
+            <div class="seg-mini" id="playerSource">
+              <button data-src="live" class="on">Live Composition</button>
+              <button data-src="mp4">Rendered MP4</button>
+            </div>
+            <label class="safe-toggle"><input type="checkbox" id="safeToggle"> Safe zones</label>
+          </div>
+          <div class="canvas-box" id="canvasBox">
+            <iframe id="previewFrame" title="Live HyperFrames Composition" sandbox="allow-scripts allow-same-origin"></iframe>
+            <video id="mp4Player" class="hide" controls playsinline></video>
+            <div id="safeOverlay" class="safe-overlay hide">
+              <div class="safe-action"></div>
+              <div class="safe-title"></div>
+            </div>
+          </div>
+          <div class="transport">
+            <button class="tbtn" id="stepBackBtn" title="Previous frame">&lt;</button>
+            <button class="tbtn play" id="playBtn" title="Play / Pause">Play</button>
+            <button class="tbtn" id="stepFwdBtn" title="Next frame">&gt;</button>
+            <span class="timecode" id="timecode">00:00.00 / 00:40.00</span>
+            <input type="range" id="scrubRange" min="0" max="40" step="0.033" value="0" class="scrub-slider">
+          </div>
+        </div>
+
+        <div id="storybookView" class="storybook-view hide">
+          <div id="storybookContent" class="sb-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Right: Inspector (Shot/Layer | VO, Music & SFX | Theme | QC) -->
+      <aside class="inspector-pane" aria-label="Inspector">
+        <nav class="insp-tabs" id="inspTabs">
+          <button data-itab="clip" class="on">Inspector</button>
+          <button data-itab="audio">Audio &amp; SFX</button>
+          <button data-itab="theme">Theme</button>
+          <button data-itab="qc">QC Gate</button>
+        </nav>
+        <div class="insp-body" id="inspBody"></div>
+      </aside>
+    </div>
+
+    <!-- Bottom: 6-Track Timeline (Video, Titles, Captions, VO, Music, SFX) -->
+    <section class="timeline-pane" aria-label="Timeline">
+      <div class="tl-toolbar">
+        <div class="tl-tools">
+          <button class="tbtn" id="addSceneBtn">+ Shot</button>
+          <button class="tbtn" id="addChatBtn">+ Chat Beat</button>
+          <button class="tbtn" id="splitSceneBtn">Split</button>
+          <button class="tbtn" id="addTitleBtn">+ Title</button>
+          <button class="tbtn" id="addSfxBtn">+ SFX</button>
+          <button class="tbtn" id="delItemBtn">Delete</button>
+          <button class="tbtn" id="undoBtn" title="Undo">Undo</button>
+        </div>
+        <div class="tl-zoom">
+          <span>Zoom</span>
+          <input type="range" id="zoomRange" min="18" max="95" value="32">
+        </div>
+      </div>
+      <div class="tl-scroll" id="tlScroll">
+        <div class="tl-canvas" id="tlCanvas">
+          <div class="tl-ruler" id="tlRuler"></div>
+          <div class="tl-playhead" id="tlPlayhead"></div>
+          <div class="tl-lanes" id="tlLanes"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<input type="file" id="clipUploadInput" accept=".mp4,.mov,.webm" class="hide">
+<script src="/video/static/vidstudio.js"></script>
+</body>
+</html>

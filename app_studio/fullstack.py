@@ -18,7 +18,7 @@ import json
 import shutil
 from pathlib import Path
 
-from deck_engine.studio import build, model
+from deck_engine.studio import build, harness, model
 
 from . import cursor, floor, pack, stack, template
 
@@ -80,15 +80,7 @@ def _fails(c: dict) -> int:
 
 def _keep(best: dict, out: Path) -> None:
     """The kept candidate becomes out/app and out/_check; every other try-N folder goes."""
-    for name in ("app", "_check"):
-        shutil.rmtree(out / name, ignore_errors=True)
-        if (best["dir"] / name).is_dir():
-            shutil.move(str(best["dir"] / name), str(out / name))
-    for d in out.glob("try-*"):
-        shutil.rmtree(d, ignore_errors=True)
-    shot = sorted((out / "_check").glob("screen-1-*.png")) if (out / "_check").is_dir() else []
-    if shot:
-        shutil.copy2(shot[0], out / "shot.png")
+    harness.keep_candidate(best["dir"], out, ("app", "_check"), shot_src_dir="_check", shot_glob="screen-1-*.png", shot_dest="shot.png")
 
 
 def _floor(o: dict, out: Path, docs, qa, stage, why: str, agent=None, gaps=None) -> dict:
@@ -110,25 +102,28 @@ def _line(rep: dict) -> str:
 
 
 def _repair(best: dict, o: dict, out: Path, docs, qa, agent: str, stage, progress, fresh_base: str) -> tuple[dict, int, str]:
-    rounds = 0
-    while _fails(best) and rounds < build.REPAIRS:
-        rounds += 1
-        lines = stack.repair_lines(best["issues"], 40)
-        stage("check", "running", f"repair round {rounds}: {_fails(best)} problem(s) sent back to Cursor")
+    state = {"agent": agent, "stopped": False}
+
+    def ask_round(_round_no: int, cur_best: dict) -> dict | None:
+        if state["stopped"]:
+            return None
+        lines = stack.repair_lines(cur_best["issues"], 40)
         text = REPAIR.replace("LINES", "\n".join(f"- {x}" for x in lines))
-        fresh = fresh_base + "\n\n## Your last app.json\n" + json.dumps(best["spec"], ensure_ascii=False) + "\n\n" + text
+        fresh = fresh_base + "\n\n## Your last app.json\n" + json.dumps(cur_best["spec"], ensure_ascii=False) + "\n\n" + text
         try:
-            agent, reply = cursor.ask(text, agent, progress=progress, fresh=fresh)
+            state["agent"], reply = cursor.ask(text, state["agent"], progress=progress, fresh=fresh)
         except cursor.CursorError as e:
             stage("check", "running", f"repair stopped: {e}")
-            break
+            state["stopped"] = True
+            return None
         spec, _n, _g = parse(reply)
-        if not spec:
-            continue
-        cand = make(spec, o, out / f"try-{rounds}", docs, qa)
-        if _fails(cand) <= _fails(best):
-            best = cand
-    return best, rounds, agent
+        return spec
+
+    def make_round(spec: dict, round_no: int) -> dict:
+        return make(spec, o, out / f"try-{round_no}", docs, qa)
+
+    best, rounds = harness.repair_loop(best, build.REPAIRS, ask_round, make_round, stage=stage, actor="Cursor")
+    return best, rounds, state["agent"]
 
 
 def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> dict:

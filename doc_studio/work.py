@@ -13,7 +13,7 @@ import json
 import re
 
 from deck_engine import schema, skills
-from deck_engine.studio import build, model, notes, privacy, trace
+from deck_engine.studio import build, harness, model, notes, privacy, trace
 from deck_engine.studio import data as D
 
 from . import compose, formats as F
@@ -86,40 +86,11 @@ def system_write(lang: str, pack: str) -> str:
 
 # ---------------------------------------------------------------- inputs
 
-def grid_sets(sets: list[dict]) -> list[dict]:
-    return [ds for ds in sets if ds.get("grid")]
-
-
-def tidy_sets(sets: list[dict]) -> list[dict]:
-    return [ds for ds in sets if not ds.get("grid") and ds.get("rows")]
-
-
-def private_all(sets: list[dict], metas: list[dict]) -> list[dict]:
-    out = notes.private_of(metas)
-    seen = {(p["kind"], p["value"]) for p in out}
-    for ds in sets:
-        for p in ds.get("private") or []:
-            if (p["kind"], p["value"]) not in seen:
-                out.append(p)
-                seen.add((p["kind"], p["value"]))
-    return out
-
-
-def tables_text(sets: list[dict], private: list[dict]) -> str:
-    """Tidy tables as profile and CSV; form-like sheets as their masked lines."""
-    parts = []
-    tidy = tidy_sets(sets)
-    if tidy:
-        parts.append(D.for_prompt(tidy, cap_rows=200, cap_chars=40_000))
-    for ds in grid_sets(sets):
-        g = privacy.masked_grid(ds["grid"], (ds.get("private") or []) + private)
-        parts.append(f"### Sheet `{ds['name']}` ({ds.get('label', '')}), a form-like sheet as lines\n"
-                     + compose.grid_text({"grid": g})[:12_000])
-    return "\n\n".join(parts)
-
-
-def files_raw(root, metas: list[dict]) -> list[tuple[str, str]]:
-    return [(m["name"], notes.text_of(root, m)) for m in metas]
+grid_sets = harness.grid_sets
+tidy_sets = harness.tidy_sets
+private_all = harness.private_all
+tables_text = harness.tables_text
+files_raw = harness.files_raw
 
 
 def context(req: dict, sets: list[dict], root, metas: list[dict]) -> str:
@@ -165,19 +136,12 @@ def normalise(out: dict, req: dict, sets: list[dict], metas: list[dict]) -> dict
             files.append({"file": fid, "about": str(f.get("about") or "")[:300], "use": bool(f.get("use", True)),
                           "read": str(f.get("read") or "")[:40_000]})
     names = {ds["name"] for ds in sets}
-    qs = []
-    for i, q in enumerate(out.get("questions") or []):
-        opts = [str(o)[:120] for o in q.get("options") or [] if str(o).strip()][:4]
-        if len(opts) < 2 or not str(q.get("question") or "").strip():
-            continue
-        rec = q.get("recommended") if isinstance(q.get("recommended"), int) and 0 <= q["recommended"] < len(opts) else 0
-        qs.append({"id": f"q{len(qs) + 1}", "question": str(q["question"])[:200], "options": opts,
-                   "multi": bool(q.get("multi")), "recommended": rec})
+    qs = harness.normalise_questions(out.get("questions"), limit=4)
     return {"summary": str(out.get("summary") or "")[:1500],
             "doc": {"title": str(d.get("title") or "")[:120], "format": fmt, "lang": lang,
                     "audience": str(d.get("audience") or "")[:200], "period": str(d.get("period") or "")[:80]},
             "files": files, "data": [x for x in out.get("data") or [] if x.get("dataset") in names][:16],
-            "questions": qs[:4], "suggest": [str(s)[:300] for s in out.get("suggest") or []][:4]}
+            "questions": qs, "suggest": [str(s)[:300] for s in out.get("suggest") or []][:4]}
 
 
 QUESTIONS = {
@@ -240,29 +204,14 @@ def fallback(req: dict, sets: list[dict], metas: list[dict]) -> dict:
             "questions": qs, "suggest": []}
 
 
-def answers_text(und: dict | None, answers: dict | None) -> str:
-    if not answers:
-        return ""
-    lines = []
-    for q in (und or {}).get("questions") or []:
-        a = answers.get(q["id"])
-        if a in (None, "", []):
-            continue
-        lines.append(f"- {q['question']} -> {', '.join(a) if isinstance(a, list) else a}")
-    if str(answers.get("_note") or "").strip():
-        lines.append(f"- Anything else: {str(answers['_note']).strip()[:2000]}")
-    return "## The user's answers (follow them)\n" + "\n".join(lines) if lines else ""
+answers_text = harness.answers_text
 
 
 def settle(und: dict | None, answers: dict | None, req: dict) -> dict:
     """Format and language from the request, the understanding and the answers (a format label answers q1)."""
     d = (und or {}).get("doc") or {}
-    fmt = req.get("format") or d.get("format") or "learning"
     labels = {F.label(k, l).lower(): k for k in F.ORDER for l in F.LANGS}
-    for a in (answers or {}).values():
-        for v in (a if isinstance(a, list) else [a]):
-            if str(v or "").strip().lower() in labels and not req.get("format"):
-                fmt = labels[str(v).strip().lower()]
+    fmt = harness.settle_choice(req.get("format"), d.get("format"), answers, labels, "learning")
     lang = req.get("lang") or d.get("lang") or "en"
     return {"format": fmt, "lang": lang, "pack": req.get("pack") or F.FORMATS[fmt]["pack"], "title": d.get("title") or ""}
 

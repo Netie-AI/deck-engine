@@ -14,12 +14,12 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    example puts one on a slide. Images are CC0 or Pexels and listed in LICENCES.md. Example data is
    fictional and says so. Private working files stay out of the tree (`.gitignore` holds them).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
-   through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
-   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
-   `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
-   the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1; apps call the Cursor Cloud
-   Agents API (CURSOR_API_KEY). It reads keys from the environment, never stores, logs or returns
-   them, and binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
+ through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
+ the local studio: Deck Studio (`deck_engine/studio/`) and its Doc, App and Video tabs (`doc_studio/`,
+ `app_studio/`, `vid_engine/`). Decks, docs and videos call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+ the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1; apps call the Cursor Cloud
+ Agents API (CURSOR_API_KEY). It reads keys from the environment, never stores, logs or returns
+ them, and binds 127.0.0.1 only. Only the studio family imports `studio/`; the engine imports none of it.
 4. Every PPTX picture is listed in the report (`pptx_fallbacks`). Charts and tables stay native.
 5. Governance decides ship or not: a render with `fails > 0` is not shippable (`strict` refuses it).
 6. Estate documents are laptop-ASCII: no em dash, curly quotes or arrow glyphs.
@@ -179,7 +179,23 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
-  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+ (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+
+## Video Engine (`vid_engine/`)
+
+Director's video pipeline: brief/URL -> 5-stage planner (`planner.py`: research, tone rotation, logline,
+character bible, 4-act 剧情 beat sheet & shot list -> `plan.json` + `director.md`) -> stock/uploaded
+footage matcher (`footage.py`: Pexels API + Mixkit Free Stock Video + consistency checks -> `edit.md`) ->
+spectral-flux beat detection & act pace curve (`tempo.py`) -> expressive per-character Kokoro TTS with
+breaths & open-weight TTS adapters (`audio.py`) + multi-cue Mixkit music crossfades/stingers + 6-cue
+SFX library (`sfx.py`) -> HeyGen HyperFrames (Apache-2.0, zero Remotion, zero Hunyuan3D) + FFmpeg (-16 LUFS,
+<= -1.0 dBTP) -> strict QC gate (<= 15 MB, slogan `"Do more. Hire less."`, `"Concept film, not affiliated"`,
+`"Dramatised story with sample data"`, no start/end logo card on social cuts, never `"up to"`, no dashes,
+no secrets/emails/URLs/QR/editor UI/vendor models) -> `16:9`, `4:5` and `9:16` MP4 exports.
+Web UI at `/video/` with Storybook shot cards, 6-track timeline and natural-language chat edits (`nl_edit.py`).
+- Commands: `python -m vid_engine catalog`, `... plan --brief "..." -o out/vid`, `... edit film.json "make shot 4 slower"`,
+ `... render film.json -o out/vid --strict`, `... check out/vid/film.mp4 --spec out/vid/film.json`, `... serve --port 8796`.
+- Tests: `tests/test_vid_fast.py` (fast CI), `tests/test_vid_engine.py` (director render, footage swap, NL edits, QR, API, Studio UI).
 
 ## Verify a change
 

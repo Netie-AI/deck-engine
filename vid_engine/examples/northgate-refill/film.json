@@ -1,0 +1,309 @@
+{
+  "kind": "film",
+  "meta": {
+    "slug": "northgate-pharmacy",
+    "title": "Northgate Pharmacy - Ready in 3 minutes",
+    "audience": "busy families and seniors on mobile social",
+    "lang": "en",
+    "aspect": "16:9",
+    "fps": 30,
+    "target_s": 24.0,
+    "spec_work": true,
+    "concept_label": "Concept by Netie",
+    "source": "Fictional example data, not real"
+  },
+  "style": {
+    "pack": "apple-reveal",
+    "structure": "S1",
+    "arc": "twist",
+    "brand": {
+      "name": "Northgate Pharmacy",
+      "logo_text": "NP",
+      "accent": "#38BDF8",
+      "accent2": "#0EA5E9"
+    },
+    "theme": {
+      "bg": "#0B0F17",
+      "surface": "#151D2C",
+      "ink": "#F8FAFC",
+      "muted": "#CBD5E1",
+      "accent": "#38BDF8",
+      "accent2": "#0EA5E9",
+      "font_title": "Inter",
+      "font_body": "Inter",
+      "font_caption": "Inter",
+      "default_motion": "blur_reveal",
+      "default_transition": "cut",
+      "caption_style": "clean",
+      "bpm": 120
+    }
+  },
+  "storyboard": {
+    "arc": "twist",
+    "structure": "S1",
+    "structure_name": "Misdirection Reveal",
+    "brand_name": "Northgate Pharmacy",
+    "total_s": 24.0,
+    "cause_chain": "Because beat 1 opens on an everyday wait, the viewer expects friction; because the chat and backstage turn reveal pre-checked care, Northgate Pharmacy proves 'Ready in 3 minutes'.",
+    "twist_seed": "A checked tray badge sits visible in shot 1, paying off at the turn.",
+    "claims": [
+      "Ready in 3 minutes",
+      "Every refill checked by a pharmacist",
+      "Real status on one screen",
+      "Still waiting in the morning queue?"
+    ],
+    "beats": [
+      {
+        "index": 1,
+        "id": "s1",
+        "role": "hook",
+        "template": "stage_plate",
+        "start": 0.0,
+        "dur": 4.08,
+        "motion": "hard_cuts_beat",
+        "headline": "Still waiting in the morning queue?",
+        "vo_line": "A quiet counter at opening time can look like a delay.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Show the apparent wait or misread moment in the first 2 seconds; plant the twist clue."
+      },
+      {
+        "index": 2,
+        "id": "s2",
+        "role": "warm",
+        "template": "chat_conversation",
+        "start": 4.08,
+        "dur": 5.04,
+        "motion": "blur_reveal",
+        "headline": "Every refill checked by a pharmacist",
+        "vo_line": "",
+        "device": "phone",
+        "chat_messages": [
+          {
+            "sender": "them",
+            "text": "Still waiting in the morning queue?"
+          },
+          {
+            "sender": "me",
+            "text": "Every refill checked by a pharmacist"
+          },
+          {
+            "sender": "me",
+            "text": "Ready in 3 minutes"
+          }
+        ],
+        "why": "Deepen the moment through messages on a phone or laptop screen (captions only)."
+      },
+      {
+        "index": 3,
+        "id": "s3",
+        "role": "twist",
+        "template": "split_compare",
+        "start": 9.12,
+        "dur": 5.28,
+        "motion": "logo_swipe",
+        "headline": "Every refill checked by a pharmacist",
+        "vo_line": "Behind the scenes, every regular order was checked before arrival.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Flip the perspective: show what was actually happening behind the scenes."
+      },
+      {
+        "index": 4,
+        "id": "s4",
+        "role": "product",
+        "template": "product_stage",
+        "start": 14.4,
+        "dur": 5.52,
+        "motion": "scale_slam",
+        "headline": "Ready in 3 minutes",
+        "vo_line": "Ready in 3 minutes. Real status on one screen.",
+        "device": "phone",
+        "chat_messages": [],
+        "why": "Show the real product workflow that made the fast care possible."
+      },
+      {
+        "index": 5,
+        "id": "s5",
+        "role": "payoff",
+        "template": "end_card",
+        "start": 19.92,
+        "dur": 4.08,
+        "motion": "logo_morph",
+        "headline": "Northgate Pharmacy",
+        "vo_line": "Northgate Pharmacy. Ready in 3 minutes.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Close on the human payoff and clean brand lockup."
+      }
+    ]
+  },
+  "assets": [],
+  "scenes": [
+    {
+      "id": "s1",
+      "beat": "hook",
+      "template": "stage_plate",
+      "dur": 4.08,
+      "ss": 0.0,
+      "motion": "hard_cuts_beat",
+      "transition": "cut",
+      "vo_line": "A quiet counter at opening time can look like a delay.",
+      "kicker": "08:00",
+      "headline": "Still waiting in the morning queue?",
+      "subline": "Every refill checked by a pharmacist",
+      "visual": {
+        "mood": "apple-reveal",
+        "beats": [
+          "08:00",
+          "Ready in 3 minutes",
+          "Every refill checked by a pharmacist"
+        ]
+      }
+    },
+    {
+      "id": "s2",
+      "beat": "warm",
+      "template": "chat_conversation",
+      "dur": 5.04,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "logo_swipe",
+      "captions_only": true,
+      "caption": "Every refill checked by a pharmacist",
+      "chat": {
+        "device": "phone",
+        "header": "Northgate Pharmacy",
+        "messages": [
+          {
+            "sender": "them",
+            "text": "Still waiting in the morning queue?"
+          },
+          {
+            "sender": "me",
+            "text": "Every refill checked by a pharmacist"
+          },
+          {
+            "sender": "me",
+            "text": "Ready in 3 minutes"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s3",
+      "beat": "twist",
+      "template": "split_compare",
+      "dur": 5.28,
+      "ss": 0.0,
+      "motion": "logo_swipe",
+      "transition": "cut",
+      "vo_line": "Behind the scenes, every regular order was checked before arrival.",
+      "headline": "Every refill checked by a pharmacist",
+      "split": {
+        "left_label": "FIRST GLANCE",
+        "left_text": "Still waiting in the morning queue?",
+        "right_label": "BEHIND THE GLASS",
+        "right_text": "Every refill checked by a pharmacist"
+      }
+    },
+    {
+      "id": "s4",
+      "beat": "product",
+      "template": "product_stage",
+      "dur": 5.52,
+      "ss": 0.0,
+      "motion": "scale_slam",
+      "transition": "flash_cut",
+      "vo_line": "Ready in 3 minutes. Real status on one screen.",
+      "kicker": "LIVE WORKFLOW",
+      "headline": "Ready in 3 minutes",
+      "product": {
+        "device": "phone",
+        "window_title": "Northgate Pharmacy",
+        "cards": [
+          {
+            "label": "STATUS",
+            "value": "Ready in 3 minutes",
+            "note": "Every refill checked by a pharmacist"
+          },
+          {
+            "label": "CHECK",
+            "value": "Real status on one screen",
+            "note": "Northgate Pharmacy"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s5",
+      "beat": "payoff",
+      "template": "end_card",
+      "dur": 4.08,
+      "ss": 0.0,
+      "motion": "logo_morph",
+      "transition": "logo_morph",
+      "vo_line": "Northgate Pharmacy. Ready in 3 minutes.",
+      "headline": "Ready in 3 minutes",
+      "subline": "Real status on one screen"
+    }
+  ],
+  "titles": [
+    {
+      "id": "t1",
+      "text": "Ready in 3 minutes",
+      "at": 14.75,
+      "dur": 2.8,
+      "place": "neg-space",
+      "motion": "scale_slam",
+      "size_pct": 0.052
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "logo_morph",
+      "at": 19.92,
+      "dur": 1.2,
+      "target": "brand",
+      "text": "Northgate Pharmacy"
+    }
+  ],
+  "vo": {
+    "script": "A quiet counter at opening time can look like a delay. Behind the scenes, every regular order was checked before arrival. Ready in 3 minutes. Real status on one screen. Northgate Pharmacy. Ready in 3 minutes.",
+    "voice": "bf_emma",
+    "speed": 0.97,
+    "delay": 0.25,
+    "enabled": true
+  },
+  "captions": {
+    "style": "clean",
+    "enabled": true
+  },
+  "music": {
+    "track": "warm-piano",
+    "licence": "mixkit",
+    "mixkit_id": 32,
+    "volume": 0.22,
+    "duck": true
+  },
+  "onscreen_copy": [
+    "Ready in 3 minutes",
+    "Every refill checked by a pharmacist",
+    "Real status on one screen",
+    "Still waiting in the morning queue?",
+    "A quiet counter at opening time can look like a delay.",
+    "08:00",
+    "Northgate Pharmacy",
+    "Behind the scenes, every regular order was checked before arrival.",
+    "FIRST GLANCE",
+    "BEHIND THE GLASS",
+    "Ready in 3 minutes. Real status on one screen.",
+    "LIVE WORKFLOW",
+    "STATUS",
+    "CHECK",
+    "Northgate Pharmacy. Ready in 3 minutes.",
+    "Concept by Netie",
+    "A quiet counter at opening time can look like a delay. Behind the scenes, every regular order was checked before arrival. Ready in 3 minutes. Real status on one screen. Northgate Pharmacy. Ready in 3 minutes."
+  ]
+}
