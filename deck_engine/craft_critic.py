@@ -1,4 +1,4 @@
-"""DOM + CDP + PNG aesthetic QA evaluator implementing checks C1-C26 (docs/DESIGN-CRAFT.md sec 12)."""
+"""DOM + CDP + PNG aesthetic QA evaluator implementing checks C1-C27 (docs/DESIGN-CRAFT.md sec 12)."""
 from __future__ import annotations
 
 import io
@@ -411,6 +411,19 @@ def evaluate_slide(
             ler_lim = 0.060 if kind == "dense" else 0.10
             if ifs > ifs_lim or ler > ler_lim:
                 issues.append(_issue("C16", f"empty_area ink_free_share={ifs:.3f} (max {ifs_lim:.2f}), largest_empty_rect={ler:.3f} (max {ler_lim:.3f})"))
+    # C27 text_over_busy_background (block): skyline/windows behind KPI type, etc.
+    sample = dom.get("png_no_text") or png_bytes
+    if sample:
+        for t in non_ghost:
+            if t.get("is_source") or t["r"][2] < 24 or t["r"][3] < 14:
+                continue
+            std, edge, busy = AE.backdrop_busy(sample, tuple(t["r"]))
+            if busy:
+                issues.append(_issue(
+                    "C27",
+                    f"text '{t['txt'][:24]}' over busy backdrop std={std:.1f} edge={edge:.3f}; add a scrim or solid plate",
+                ))
+                break
     # C17 palette (warn)
     if png_bytes and palette_hexes:
         pf = AE.palette_fidelity(png_bytes, palette_hexes, [tuple(p) for p in dom.get("photos", [])])

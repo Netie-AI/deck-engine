@@ -55,6 +55,25 @@ def text_over_image_contrast(png_text_hidden, rect, text_rgb, pctl=5):
     worst = np.percentile(L, 100 - pctl) if tl < .5 else np.percentile(L, pctl)
     hi, lo = max(tl, worst), min(tl, worst); return (hi + .05) / (lo + .05), float(np.std(L * 255)) > 28
 
+def backdrop_busy(png_text_hidden, rect, std_lim=28.0, edge_lim=0.085):
+    """C27: luminance std (0-255) and mean Sobel-like edge density in the bbox behind a text block.
+    Busy when std > std_lim or edge_lim is exceeded. A scrim or solid plate behind the text
+    flattens both scores so the check passes without a DOM exemption."""
+    im = Image.open(io.BytesIO(png_text_hidden)).convert("RGB")
+    W, H = im.size
+    k = W / 1920
+    x, y, w, h = [int(v * k) for v in rect]
+    crop = np.asarray(im.crop((max(0, x), max(0, y), min(W, x + max(w, 1)), min(H, y + max(h, 1)))), dtype=np.float64)
+    if crop.size < 12:
+        return 0.0, 0.0, False
+    L = lum(crop)
+    std = float(np.std(L * 255.0))
+    gy, gx = np.gradient(L)
+    edge = float(np.mean(np.hypot(gx, gy)))
+    # Smooth gradients have high std but near-zero edges; skyline windows trip both.
+    busy = (edge > edge_lim) or (std > std_lim and edge > 0.035)
+    return std, edge, busy
+
 def cluster_edges(values, tol=3):
     vs = sorted(values); out = []
     for v in vs:
@@ -128,6 +147,7 @@ CRAFT_CHECKS: dict[str, tuple[str, str]] = {
     "C24": ("monotony", "warn"),
     "C25": ("pptx_parity", "warn"),
     "C26": ("private_gate", "block"),
+    "C27": ("text_over_busy_background", "block"),
 }
 
 ALLOWED_CRAFT_FONTS = {"Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"}

@@ -25,10 +25,10 @@ def _render_check(body: str, slide_spec: dict | None = None, kind: str = "dense"
 
 
 def test_craft_registry_c1_to_c26():
-    expected_ids = {f"C{k}" for k in range(1, 27)}
+    expected_ids = {f"C{k}" for k in range(1, 28)}
     assert set(AE.CRAFT_CHECKS) == expected_ids
     blocks = {cid for cid, (_, sev) in AE.CRAFT_CHECKS.items() if sev == "block"}
-    assert blocks == {"C1", "C2", "C5", "C9", "C10", "C11", "C13", "C14", "C15", "C16", "C20", "C26"}
+    assert blocks == {"C1", "C2", "C5", "C9", "C10", "C11", "C13", "C14", "C15", "C16", "C20", "C26", "C27"}
 
 
 def test_empty_area_not_fooled_by_faint_dot_texture():
@@ -148,6 +148,27 @@ def test_text_over_photo_c10():
         '<div data-over-media="1"><div data-x="text" style="position:absolute;left:80px;top:80px;font:700 32px Inter;color:#FFFFFF">Readable white text</div></div>'
     )
     assert not any(x["check"] == "C10" for x in with_scrim)
+
+
+def test_text_over_busy_background_c27():
+    """Checkerboard behind text is busy; a solid plate behind the same text is not."""
+    busy = Image.new("RGB", (1920, 1080), (12, 20, 36))
+    dr = ImageDraw.Draw(busy)
+    for y in range(0, 1080, 16):
+        for x in range(0, 1920, 16):
+            if (x // 16 + y // 16) % 2:
+                dr.rectangle([x, y, x + 15, y + 15], fill=(215, 185, 119))
+    buf = io.BytesIO()
+    busy.save(buf, "PNG")
+    std, edge, is_busy = AE.backdrop_busy(buf.getvalue(), (100, 100, 400, 80))
+    assert is_busy and std > 28
+
+    plate = Image.new("RGB", (1920, 1080), (12, 20, 36))
+    ImageDraw.Draw(plate).rectangle([80, 80, 520, 200], fill=(14, 28, 48))
+    buf2 = io.BytesIO()
+    plate.save(buf2, "PNG")
+    std2, edge2, is_busy2 = AE.backdrop_busy(buf2.getvalue(), (100, 100, 400, 80))
+    assert not is_busy2 and std2 < 8
 
 
 def test_collision_c11():

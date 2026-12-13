@@ -226,10 +226,12 @@ def _pitch_l1(kind: str = "sky") -> str:
     return sun + disc
 
 
-def _pitch_ink(dark: bool = False) -> str:
+def _pitch_ink(dark: bool = False, skyline_y: int | None = 700) -> str:
     col = "#0E1C34" if dark else "#375787"
-    return (_embed("skyline", 0, 700, 1920, 380, "L1", False, color=col)
-            + _embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=14, r=3.2, color=col, alpha=0.40))
+    bits = _embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=14, r=3.2, color=col, alpha=0.40)
+    if skyline_y is not None:
+        bits = _embed("skyline", 0, skyline_y, 1920, 380, "L1", False, color=col) + bits
+    return bits
 
 
 def _pitch_foot(s: dict, idx: int, dark: bool = False) -> str:
@@ -1051,7 +1053,8 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
     for k, it in enumerate(kitems):
         val = f'{it.get("value", "")}{it.get("unit", "")}'
         tiles.append(
-            f'<div data-visual="chip" data-layer="L4" style="position:absolute;left:{xs[k]}px;top:620px;width:384px">'
+            f'<div data-visual="chip" data-surface data-text-plate data-layer="L4" class="glass-dark" '
+            f'style="position:absolute;left:{xs[k]}px;top:600px;width:384px;padding:20px 18px;border-radius:24px">'
             f'{_icon_plate(it.get("icon") or "trophy", 72, st)}'
             f'<div data-x="text" data-role="{"hero-num" if k == 0 else "body"}" data-kpi-num style="font-family:\'DE Num Cond\',var(--f-num);font-size:{160 if k == 0 else 96}px;font-weight:600;line-height:0.95;'
             f'color:#D7B977;font-variant-numeric:tabular-nums">{esc(val)}</div>'
@@ -1059,15 +1062,19 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
         )
     quote = ""
     if quote_blk:
-        quote = (f'<div data-x="text" data-role="body" style="position:absolute;left:108px;top:420px;width:960px;font-size:30px;color:rgba(255,255,255,.78);line-height:1.4">'
-                 f'"{rich(quote_blk.get("text", ""))}"</div>'
-                 f'<div data-x="text" data-role="source" class="source" style="position:absolute;left:108px;top:530px;font-size:18px;color:#D7B977">{esc(quote_blk.get("by", ""))}</div>')
+        quote = (f'<div data-surface data-text-plate data-scrim class="glass-dark" style="position:absolute;left:108px;top:400px;width:960px;padding:20px 24px;border-radius:24px">'
+                 f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.88);line-height:1.4">"{rich(quote_blk.get("text", ""))}"</div>'
+                 f'<div data-x="text" data-role="source" class="source" style="font-size:18px;color:#D7B977;margin-top:8px">{esc(quote_blk.get("by", ""))}</div></div>')
     return (
         f'<div class="cv on-dark" style="background:#0B1424">{B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")}'
-        f'<div data-scrim style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,14,.92) 0%,rgba(5,8,14,.78) 38%,rgba(5,8,14,0) 72%)"></div>'
-        f'{_pitch_ink(True)}'
+        f'<div data-scrim style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,14,.92) 0%,rgba(5,8,14,.82) 48%,rgba(5,8,14,.55) 100%)"></div>'
+        f'{_pitch_ink(True, skyline_y=0)}'
+        f'{_embed("skyline", 0, 820, 1920, 260, "L1", False, color="#0E1C34")}'
+        f'{_embed("ridge_layers", 900, 280, 1020, 520, "L1", False, far="#375787", near="#0B1424")}'
+        f'{_embed("sunburst", 1400, 80, 480, 480, "L1", True, size=480, color="#D7B977", alpha=0.22)}'
+        f'{_embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=10, r=2.4, color="#D7B977", alpha=0.28)}'
         f'{_embed("bleeding_circle", 1500, -80, 520, 520, "L1", True, cx=0.85, cy=0.2, r=220, color="#D7B977", a_in=0.28, a_out=0.0)}'
-        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:120px;width:1560px;'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:120px;width:1128px;'
         f'font-family:var(--f-display);font-size:72px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1>'
         f'{quote}{"".join(tiles)}{_pitch_foot(s, idx, dark=True)}</div>'
     )
@@ -1086,7 +1093,8 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
         role = "hero-num" if k == 0 else "body"
         tiles.append(
             f'<div data-layer="L4" style="position:absolute;left:{x}px;top:560px;width:408px">'
-            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{160 if k==0 else 72}px;font-weight:900;color:rgba(255,255,255,.94);line-height:1">{k+1}</div>'
+            f'<div data-text-plate data-surface class="glass-dark" style="display:inline-block;padding:4px 18px;border-radius:16px">'
+            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{160 if k==0 else 72}px;font-weight:900;color:rgba(255,255,255,.94);line-height:1">{k+1}</div></div>'
             f'<div class="glass-dark" data-card data-surface data-layer="L2" style="margin-top:8px;padding:16px 20px;min-height:180px">'
             f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
             f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
@@ -1206,7 +1214,7 @@ def B_wavy_photo_mask(s: dict, st, ctx: dict, idx: int) -> str:
             SH.embed("sparkline", w=504, h=72, layer="L3", vals=(3, 5, 4, 7, 6, 9, 12), color="#375787")
         )
         tiles.append(
-            f'<div data-card data-surface data-layer="L2" data-elev="e3" style="position:absolute;left:{xs[k]}px;top:560px;width:552px;height:300px;'
+            f'<div data-card data-surface data-layer="L2" data-elev="e3" style="position:absolute;left:{xs[k]}px;top:540px;width:552px;height:280px;'
             f'background:#FFFFFF;border-radius:24px;box-shadow:var(--e3);display:flex;flex-direction:column">'
             f'<div style="height:10px;background:linear-gradient(90deg,#375787,#D7B977)"></div>'
             f'<div style="padding:16px 24px 20px;display:flex;flex-direction:column;gap:10px;flex:1">'
@@ -1226,7 +1234,9 @@ def B_wavy_photo_mask(s: dict, st, ctx: dict, idx: int) -> str:
         f'{_embed("wave_band", 0, 480, 1920, 220, "L1", True, layers=3, amp=36, periods=1.3, color="#EEF4FB", alpha0=1.0, alpha_step=-0.22)}'
         f'{_embed("swoosh_arc", 900, -40, 1100, 520, "L1", True, color="#D7B977", a_in=0.45)}'
         f'<div data-scrim style="position:absolute;left:0;top:0;width:960px;height:520px;background:linear-gradient(90deg,rgba(5,8,14,.88),rgba(5,8,14,0))"></div>'
-        f'<h1 class="on-dark" data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:220px;width:1560px;'
+        f'<div data-scrim data-text-plate style="position:absolute;left:72px;top:180px;width:1680px;height:220px;'
+        f'background:linear-gradient(90deg,rgba(5,8,14,.88),rgba(5,8,14,.55) 70%,rgba(5,8,14,0));border-radius:24px"></div>'
+        f'<h1 class="on-dark" data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:200px;width:1560px;'
         f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF">{rich(s.get("title", ""))}</h1>'
         + "".join(tiles[:3])
         + _embed("chevron_flow", 108, 880, 1704, 84, "L2", False, steps=("Map", "Build", "Prove", "Run"),
