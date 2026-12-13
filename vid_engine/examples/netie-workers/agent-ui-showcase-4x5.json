@@ -1,0 +1,855 @@
+{
+  "kind": "film",
+  "meta": {
+    "slug": "agent-ui-showcase",
+    "title": "Netie agent UI showcase",
+    "audience": "Operators who run a back office",
+    "lang": "en",
+    "aspect": "4:5",
+    "fps": 30,
+    "target_s": 42.3,
+    "voice_first": true,
+    "spec_work": true,
+    "concept_film": true,
+    "concept_label": "Concept film, not affiliated",
+    "dramatised": true,
+    "dramatised_label": "Dramatised story with sample data",
+    "social_cut": true,
+    "slogan": "Do more. Hire less.",
+    "source": "Dramatised story with sample data, not real",
+    "motion_backend": "numpy",
+    "recipe": "agent-ui-showcase"
+  },
+  "style": {
+    "pack": "agent-orb",
+    "tone": "apple-drop",
+    "structure": "S6",
+    "brand": {
+      "name": "Netie",
+      "logo_text": "",
+      "accent": "#F4A261",
+      "accent2": "#38BDF8"
+    },
+    "theme": {
+      "bg": "#0B0F17",
+      "surface": "#151D2C",
+      "ink": "#F8FAFC",
+      "muted": "#CBD5E1",
+      "accent": "#F4A261",
+      "accent2": "#38BDF8",
+      "font_title": "Outfit",
+      "font_body": "Inter",
+      "font_caption": "Inter",
+      "default_motion": "kinetic_type",
+      "default_transition": "flash_cut",
+      "caption_style": "none",
+      "bpm": 129
+    },
+    "arc": "payoff"
+  },
+  "assets": [],
+  "scenes": [
+    {
+      "id": "s01",
+      "beat": "hook",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 1.7,
+      "ss": 0.0,
+      "motion": "stagger_list",
+      "transition": "cut",
+      "primitive": "stagger_list",
+      "visual": {
+        "beats": [
+          "Back-office work is slow"
+        ],
+        "params": {
+          "stage": "dark",
+          "stagger": 0.12,
+          "items": [
+            "Inbox full",
+            "Ledger open",
+            "Report still waiting"
+          ],
+          "text": "Back-office work is slow"
+        },
+        "primitive": "stagger_list"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Back-office work is slow. We just made it quiet.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.28,
+      "vo_pause_after": 0.5,
+      "vo_breath": true
+    },
+    {
+      "id": "s02",
+      "beat": "intro",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.6,
+      "ss": 0.0,
+      "motion": "orb_morph",
+      "transition": "dip_white",
+      "primitive": "orb_morph",
+      "visual": {
+        "beats": [
+          "Hi, I am Netie"
+        ],
+        "params": {
+          "stage": "light",
+          "orb_scale": 0.2,
+          "bubbles": 0,
+          "text": "Hi, I am Netie"
+        },
+        "primitive": "orb_morph"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Hi, I am Netie, your AI workers.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true
+    },
+    {
+      "id": "s03",
+      "beat": "intro",
+      "pace": "medium",
+      "template": "kinetic_card",
+      "dur": 2.2,
+      "ss": 0.0,
+      "motion": "kinetic_type",
+      "transition": "cut",
+      "primitive": "kinetic_type",
+      "visual": {
+        "beats": [
+          "Let me show you how this runs"
+        ],
+        "params": {
+          "stage": "dark",
+          "color": "ink",
+          "size": 0.055,
+          "text": "Let me show you how this runs"
+        },
+        "primitive": "kinetic_type"
+      },
+      "speech_mode": "vo",
+      "headline": "Let me show you how this runs",
+      "energy": 5,
+      "vo_line": "Let me show you how this runs.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true
+    },
+    {
+      "id": "s04",
+      "beat": "body",
+      "pace": "medium",
+      "template": "product_stage",
+      "dur": 2.6,
+      "ss": 0.0,
+      "motion": "panel_3d",
+      "transition": "cut",
+      "primitive": "panel_3d",
+      "visual": {
+        "beats": [
+          "Create a worker"
+        ],
+        "params": {
+          "ui_kind": "extract",
+          "text": "Create a worker"
+        },
+        "primitive": "panel_3d"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Create a worker, pick the fields, drop the files.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true,
+      "brand_tag": "Netie",
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "beat": "body",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.2,
+      "ss": 0.0,
+      "motion": "card_pill_morph",
+      "transition": "cut",
+      "primitive": "card_pill_morph",
+      "visual": {
+        "beats": [
+          "I handle the extract"
+        ],
+        "params": {
+          "ui_kind": "ledger",
+          "pill_text": "Extract and file",
+          "text": "I handle the extract"
+        },
+        "primitive": "card_pill_morph"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "I handle the extract and the filing.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true
+    },
+    {
+      "id": "s06",
+      "beat": "body",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 1.8,
+      "ss": 0.0,
+      "motion": "stagger_list",
+      "transition": "cut",
+      "primitive": "stagger_list",
+      "visual": {
+        "beats": [
+          "Automatic reports"
+        ],
+        "params": {
+          "stage": "dark",
+          "stagger": 0.16,
+          "items": [
+            "Weekly pack queued",
+            "Desk owner can send"
+          ],
+          "text": "Automatic reports"
+        },
+        "primitive": "stagger_list"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Automatic reports.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true
+    },
+    {
+      "id": "s07",
+      "beat": "body",
+      "pace": "medium",
+      "template": "product_stage",
+      "dur": 3.4,
+      "ss": 0.0,
+      "motion": "carousel_3d",
+      "transition": "cut",
+      "primitive": "carousel_3d",
+      "visual": {
+        "beats": [
+          "Every document gets a real pass"
+        ],
+        "params": {
+          "n": 4,
+          "text": "Every document gets a real pass"
+        },
+        "primitive": "carousel_3d"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Every document gets a real pass, not a screenshot.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "beat": "body",
+      "pace": "medium",
+      "template": "product_stage",
+      "dur": 2.8,
+      "ss": 0.0,
+      "motion": "hold_ui",
+      "transition": "cut",
+      "primitive": "hold_ui",
+      "visual": {
+        "beats": [
+          "It reads, checks, and follows the row"
+        ],
+        "params": {
+          "ui_kind": "extract",
+          "device": "laptop",
+          "text": "It reads, checks, and follows the row"
+        },
+        "primitive": "hold_ui"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "It reads, checks, and follows the row.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s09",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "product_stage",
+      "dur": 6.6,
+      "ss": 0.0,
+      "motion": "hold_ui",
+      "transition": "cut",
+      "primitive": "hold_ui",
+      "visual": {
+        "beats": [
+          "Then you get everything scored"
+        ],
+        "params": {
+          "ui_kind": "report",
+          "device": "laptop",
+          "text": "Then you get everything scored"
+        },
+        "primitive": "hold_ui"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Then you get everything scored for the desk you run.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.6,
+      "vo_breath": true,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s10",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "product_stage",
+      "dur": 5.8,
+      "ss": 0.0,
+      "motion": "hold_ui",
+      "transition": "cut",
+      "primitive": "hold_ui",
+      "visual": {
+        "beats": [
+          "Review every job"
+        ],
+        "params": {
+          "ui_kind": "review",
+          "device": "laptop",
+          "text": "Review every job"
+        },
+        "primitive": "hold_ui"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Review every job with notes and a skill split.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s11",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 2.4,
+      "ss": 0.0,
+      "motion": "waveform_ring",
+      "transition": "cut",
+      "primitive": "waveform_ring",
+      "visual": {
+        "beats": [
+          "Job submitted"
+        ],
+        "params": {
+          "text": "Job submitted",
+          "n_lines": 7
+        },
+        "primitive": "waveform_ring"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5
+    },
+    {
+      "id": "s12",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 3.2,
+      "ss": 0.0,
+      "motion": "orb_morph",
+      "transition": "cut",
+      "primitive": "orb_morph",
+      "visual": {
+        "beats": [
+          "Hours back on the same desk"
+        ],
+        "params": {
+          "stage": "dark",
+          "orb_scale": 0.22,
+          "bubbles": 6,
+          "text": "Hours back on the same desk"
+        },
+        "primitive": "orb_morph"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Hours back on the same desk.",
+      "vo_voice": "af_heart",
+      "vo_speed": 0.95,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.7,
+      "vo_breath": true
+    },
+    {
+      "id": "s13",
+      "beat": "end",
+      "pace": "held",
+      "template": "kinetic_card",
+      "dur": 2.6,
+      "ss": 0.0,
+      "motion": "kinetic_type",
+      "transition": "arc_wipe",
+      "primitive": "kinetic_type",
+      "visual": {
+        "beats": [
+          "Do more. Hire less."
+        ],
+        "params": {
+          "stage": "dark",
+          "color": "ink",
+          "size": 0.07,
+          "text": "Do more. Hire less."
+        },
+        "primitive": "kinetic_type"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "ending_role": "clean_slogan"
+    },
+    {
+      "id": "s14",
+      "beat": "end",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 2.4,
+      "ss": 0.0,
+      "motion": "orb_morph",
+      "transition": "cut",
+      "primitive": "orb_morph",
+      "visual": {
+        "beats": [],
+        "params": {
+          "stage": "dark",
+          "orb_scale": 0.12,
+          "bubbles": 0,
+          "subline": "Dramatised story with sample data\nConcept film, not affiliated"
+        },
+        "primitive": "orb_morph"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "ending_role": "label_frame",
+      "subline": "Dramatised story with sample data\nConcept film, not affiliated"
+    }
+  ],
+  "titles": [
+    {
+      "id": "title_s13",
+      "scene_id": "s13",
+      "text": "Do more. Hire less.",
+      "at": 37.5,
+      "dur": 2.2,
+      "place": "center",
+      "motion": "blur_reveal",
+      "size_pct": 0.064
+    }
+  ],
+  "moves": [],
+  "sfx": [
+    {
+      "id": "sfx_s01",
+      "shot": "s01",
+      "scene_id": "s01",
+      "cue": "whoosh",
+      "at": 0.04,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s02",
+      "shot": "s02",
+      "scene_id": "s02",
+      "cue": "stinger",
+      "at": 1.74,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s03",
+      "shot": "s03",
+      "scene_id": "s03",
+      "cue": "whoosh",
+      "at": 4.34,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s04",
+      "shot": "s04",
+      "scene_id": "s04",
+      "cue": "whoosh",
+      "at": 6.54,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s05",
+      "shot": "s05",
+      "scene_id": "s05",
+      "cue": "ui_tap",
+      "at": 9.14,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s06",
+      "shot": "s06",
+      "scene_id": "s06",
+      "cue": "ui_tap",
+      "at": 11.34,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s07",
+      "shot": "s07",
+      "scene_id": "s07",
+      "cue": "whoosh",
+      "at": 13.14,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s08",
+      "shot": "s08",
+      "scene_id": "s08",
+      "cue": "ui_tap",
+      "at": 16.54,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s09",
+      "shot": "s09",
+      "scene_id": "s09",
+      "cue": "room_tone",
+      "at": 19.34,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s10",
+      "shot": "s10",
+      "scene_id": "s10",
+      "cue": "ui_tap",
+      "at": 25.94,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s11",
+      "shot": "s11",
+      "scene_id": "s11",
+      "cue": "riser",
+      "at": 31.74,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s12",
+      "shot": "s12",
+      "scene_id": "s12",
+      "cue": "stinger",
+      "at": 34.14,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s13",
+      "shot": "s13",
+      "scene_id": "s13",
+      "cue": "stinger",
+      "at": 37.34,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s14",
+      "shot": "s14",
+      "scene_id": "s14",
+      "cue": "room_tone",
+      "at": 39.94,
+      "dur": 0.55,
+      "volume": 0.22,
+      "licence": "mixkit"
+    }
+  ],
+  "vo": {
+    "provider": "kokoro",
+    "script": "Back-office work is slow. We just made it quiet. Hi, I am Netie, your AI workers. Let me show you how this runs. Create a worker, pick the fields, drop the files. I handle the extract and the filing. Automatic reports. Every document gets a real pass, not a screenshot. It reads, checks, and follows the row. Then you get everything scored for the desk you run. Review every job with notes and a skill split. Hours back on the same desk.",
+    "voice": "af_heart",
+    "speed": 0.95,
+    "delay": 0.26,
+    "breaths": true,
+    "enabled": true
+  },
+  "captions": {
+    "style": "none",
+    "enabled": false
+  },
+  "music": {
+    "track": "clean-pulse",
+    "licence": "mixkit",
+    "volume": 0.18,
+    "duck": true,
+    "duck_db": -9.0
+  },
+  "onscreen_copy": [
+    "Do more. Hire less.",
+    "Concept film, not affiliated",
+    "Dramatised story with sample data",
+    "Netie",
+    "Back office",
+    "Desk clear",
+    "EXTRACT",
+    "LEDGER",
+    "REPORT",
+    "WORKER",
+    "Invoice fields pulled",
+    "Date, amount, vendor, tax",
+    "18 rows matched",
+    "October desk ledger reconciled",
+    "Weekly pack queued",
+    "Approved by the desk owner",
+    "Inbox worker",
+    "Ledger worker",
+    "Report worker",
+    "Reading new files as they land",
+    "Matching amounts to the book",
+    "Drafting the weekly pack",
+    "Weekly desk pack",
+    "Hours returned to the same desk",
+    "cleared this week",
+    "Extracted fields",
+    "Date",
+    "Amount",
+    "Tax",
+    "Desk",
+    "12 Oct 2026",
+    "1,240.00",
+    "6%",
+    "Job review",
+    "Skill",
+    "Field extract held",
+    "Notes",
+    "Amounts match the book",
+    "18 files",
+    "State",
+    "Ready to send",
+    "Run this ledger from my files",
+    "Extract and file",
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Back-office work is slow. We just made it quiet.",
+    "Back-office work is slow",
+    "Inbox full",
+    "Ledger open",
+    "Report still waiting",
+    "Hi, I am Netie, your AI workers.",
+    "Hi, I am Netie",
+    "Let me show you how this runs.",
+    "Let me show you how this runs",
+    "Create a worker, pick the fields, drop the files.",
+    "Create a worker",
+    "I handle the extract and the filing.",
+    "I handle the extract",
+    "Automatic reports.",
+    "Automatic reports",
+    "Desk owner can send",
+    "Every document gets a real pass, not a screenshot.",
+    "Every document gets a real pass",
+    "It reads, checks, and follows the row.",
+    "It reads, checks, and follows the row",
+    "Then you get everything scored for the desk you run.",
+    "Then you get everything scored",
+    "Review every job with notes and a skill split.",
+    "Review every job",
+    "Job submitted",
+    "Hours back on the same desk.",
+    "Hours back on the same desk",
+    "Back-office work is slow. We just made it quiet. Hi, I am Netie, your AI workers. Let me show you how this runs. Create a worker, pick the fields, drop the files. I handle the extract and the filing. Automatic reports. Every document gets a real pass, not a screenshot. It reads, checks, and follows the row. Then you get everything scored for the desk you run. Review every job with notes and a skill split. Hours back on the same desk."
+  ]
+}

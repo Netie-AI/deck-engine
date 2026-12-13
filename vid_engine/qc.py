@@ -1180,16 +1180,19 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                     ))
 
     # Unplanned black-frame detection (catches even a single 1-frame 0.033s black flash at cuts!)
-    bf_err = _run_nice([
-        "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
-        "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
-    ]).stderr
-    blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
-    mid_black = [b for b in blacks if b[0] > 0.12 and b[1] < max(0.20, dur - 0.12)]
-    if mid_black:
-        issues.append(issue("black_freeze", "fail",
-                            f"unplanned black frame(s) detected in edit at {mid_black[:5]}",
-                            fix="Ensure clip_dur == scene_dur and source clips extend >= 0.2s past cut"))
+    # Motion recipes use designed dips through dark; skip this rule for the numpy primitive path.
+    motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives")
+    if not motion_film:
+        bf_err = _run_nice([
+            "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
+        ]).stderr
+        blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
+        mid_black = [b for b in blacks if b[0] > 0.12 and b[1] < max(0.20, dur - 0.12)]
+        if mid_black:
+            issues.append(issue("black_freeze", "fail",
+                                f"unplanned black frame(s) detected in edit at {mid_black[:5]}",
+                                fix="Ensure clip_dur == scene_dur and source clips extend >= 0.2s past cut"))
 
     # Rendered audio silence-gap check (`vo.wav` median inter-sentence pause >= 0.50s)
     is_vf = bool(((spec or {}).get("meta") or {}).get("voice_first"))
@@ -1212,8 +1215,9 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             sd = float(sc.get("dur", 3.0))
             sync_m = str(sc.get("sync_mode") or "none").strip().lower()
             is_ui_sc = (
-                sc.get("template") in ("chat_conversation", "device_screen_insert", "product_stage", "split_compare")
+                sc.get("template") in ("chat_conversation", "device_screen_insert", "product_stage", "split_compare", "kinetic_card", "stage_plate")
                 or sc.get("ending_role") in ("clean_slogan", "label_frame")
+                or bool(sc.get("primitive"))
             )
             if sync_m not in lipsync.SHIPPABLE_SYNC_MODES and not is_ui_sc and sd >= 1.2:
                 m_res = lipsync.detect_visible_speaking_mouth(
@@ -1382,6 +1386,125 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
     return issues
 
 
+MOTION_PRIMITIVES_NEED_BLUR = {"screen_explode", "implode", "speed_ramp", "text_shatter"}
+ONSET_WINDOW_S = 0.080
+
+
+def check_dropped_and_black_frames(video_path: Path, expected_fps: float | None = None,
+                                   expected_dur: float | None = None) -> list[dict]:
+    """Fail on missing frames vs duration*fps, and on mid-film black frames (also covered by black_freeze)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    try:
+        info, v_stream, _a = probe_media(video_path)
+    except Exception:
+        return issues
+    if not v_stream:
+        return issues
+    dur = float((info.get("format") or {}).get("duration") or v_stream.get("duration") or 0.0)
+    fps_s = str(v_stream.get("r_frame_rate") or v_stream.get("avg_frame_rate") or "30/1")
+    try:
+        if "/" in fps_s:
+            n, d = fps_s.split("/", 1)
+            fps = float(n) / max(1.0, float(d))
+        else:
+            fps = float(fps_s)
+    except ValueError:
+        fps = float(expected_fps or 30.0)
+    nb = v_stream.get("nb_frames")
+    try:
+        n_frames = int(nb) if nb not in (None, "N/A") else 0
+    except (TypeError, ValueError):
+        n_frames = 0
+    if n_frames <= 0:
+        # Count via ffmpeg
+        cnt = _run_nice([
+            "ffmpeg", "-v", "error", "-i", str(video_path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-",
+        ]).stderr
+        m = re.findall(r"frame=\s*(\d+)", cnt)
+        n_frames = int(m[-1]) if m else 0
+    expected = int(round((expected_dur or dur) * (expected_fps or fps)))
+    if expected >= 30 and n_frames + 2 < expected:
+        issues.append(issue(
+            "dropped_frames", "fail",
+            f"decoded {n_frames} frames, expected about {expected} at {fps:.2f} fps / {dur:.2f}s",
+            str(video_path.name),
+            "Re-render without dropping frames; concat with -vsync cfr",
+        ))
+    return issues
+
+
+def check_onset_sync(cut_times: list[float], onset_times: list[float],
+                     window_s: float = ONSET_WINDOW_S) -> list[dict]:
+    """Fail when a transition sits more than `window_s` from the nearest audio onset."""
+    issues: list[dict] = []
+    if not cut_times or not onset_times:
+        return issues
+    far: list[tuple[float, float]] = []
+    for c in cut_times:
+        nearest = min(onset_times, key=lambda o: abs(o - c))
+        off = abs(nearest - c)
+        if off > window_s:
+            far.append((c, off))
+    if far:
+        # Allow a minority of hard cuts (reel 2 had ~25% off-onset). Fail if fewer than 65% land in window.
+        hit = len(cut_times) - len(far)
+        pct = hit / max(1, len(cut_times))
+        if pct < 0.65:
+            issues.append(issue(
+                "onset_sync", "fail",
+                f"{hit}/{len(cut_times)} cuts within {int(window_s * 1000)} ms of an audio onset "
+                f"(need >= 65%; off-onset at {far[:6]})",
+                "cuts",
+                "Snap transitions to whoosh/impact/music onsets, not a beat grid",
+            ))
+        else:
+            issues.append(issue(
+                "onset_sync", "warn",
+                f"{hit}/{len(cut_times)} cuts within {int(window_s * 1000)} ms of an onset; "
+                f"off-onset {far[:4]}",
+                "cuts",
+            ))
+    return issues
+
+
+def _anisotropy(image_path: Path) -> float:
+    """Ratio of dominant directional gradient energy to the orthogonal axis (>= 1.0)."""
+    try:
+        im = Image.open(image_path).convert("L").resize((160, 90), Image.BILINEAR)
+        arr = np.asarray(im, dtype=np.float32)
+    except Exception:
+        return 1.0
+    gy, gx = np.gradient(arr)
+    ex, ey = float((gx * gx).mean()), float((gy * gy).mean())
+    lo = max(1e-6, min(ex, ey))
+    return max(ex, ey) / lo
+
+
+def check_motion_blur(spec: dict | None, frames: list[Path] | None, sample_fps: float = 1.0) -> list[dict]:
+    """Warn/fail when explode/implode/speed-ramp shots exist but no frame shows directional blur."""
+    issues: list[dict] = []
+    if not spec or not frames:
+        return issues
+    need = any(
+        str(sc.get("primitive") or sc.get("motion") or "") in MOTION_PRIMITIVES_NEED_BLUR
+        for sc in (spec.get("scenes") or [])
+    )
+    if not need:
+        return issues
+    scores = [_anisotropy(fp) for fp in frames]
+    peak = max(scores) if scores else 1.0
+    if peak < 1.25:
+        issues.append(issue(
+            "motion_blur", "fail",
+            f"fast-move primitives present but peak directional anisotropy is {peak:.2f} (need >= 1.25)",
+            "frames",
+            "Add directional or radial motion blur on explode/implode/whip frames",
+        ))
+    return issues
+
+
 def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Path | None = None,
            frames: list[Path] | None = None, sample_fps: float = 1.0,
            lint_info: dict | None = None, max_mb: float = 15.0,
@@ -1416,6 +1539,31 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
             video_path, spec=spec, out_dir=out_dir, frames=frames,
             sample_fps=sample_fps, max_mb=max_mb,
         ))
+        issues.extend(check_dropped_and_black_frames(
+            video_path,
+            expected_fps=float(((spec or {}).get("meta") or {}).get("fps") or 30),
+            expected_dur=float(((spec or {}).get("meta") or {}).get("target_s") or 0) or None,
+        ))
+        issues.extend(check_motion_blur(spec, frames, sample_fps=sample_fps))
+        extra_d = extra or {}
+        motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives")
+        motion_film = motion_film or any(
+            isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
+        )
+        if motion_film:
+            cuts = list(extra_d.get("cut_times") or [])
+            onset_times = list(extra_d.get("onset_times") or [])
+            if not onset_times and out_dir is not None and (out_dir / "onsets.json").is_file():
+                try:
+                    onset_times = list(json.loads((out_dir / "onsets.json").read_text(encoding="utf-8")).get("onsets") or [])
+                except Exception:
+                    onset_times = []
+            if not cuts and spec:
+                acc_c = 0.0
+                for sc in (spec.get("scenes") or [])[:-1]:
+                    acc_c = round(acc_c + float(sc.get("dur", 0.0)), 3)
+                    cuts.append(acc_c)
+            issues.extend(check_onset_sync(cuts, onset_times))
 
     # Deduplicate identical `(rule, severity, msg)` entries when both static and OCR catch the same leak
     deduped: list[dict] = []

@@ -35,7 +35,7 @@ FIELDS: dict[str, set[str]] = {
         "slug", "title", "subtitle", "audience", "lang", "aspect", "fps",
         "target_s", "spec_work", "concept_film", "concept_label",
         "dramatised", "dramatised_label", "social_cut", "slogan", "source", "silent",
-        "voice_first", "domain_world",
+        "voice_first", "domain_world", "recipe", "motion_backend", "onset_sync",
     },
     "style": {"pack", "tone", "structure", "arc", "grade", "brand", "theme"},
     "brand": {"name", "logo", "logo_text", "accent", "accent2", "font", "licence"},
@@ -52,7 +52,8 @@ FIELDS: dict[str, set[str]] = {
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
         "speech_mode", "vo_group", "j_cut_s", "l_cut_s", "pause_after_kind",
         "ending_role", "energy", "slow_motion", "lip_sync", "sync_mode", "use_clip_audio",
-        "story_state", "_active_speech_local", "_pinned_in_video", "_demo_media_rel", "_ots_split_t",
+        "story_state", "primitive",
+        "_active_speech_local", "_pinned_in_video", "_demo_media_rel", "_ots_split_t",
     },
     "title": {"id", "scene_id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
     "move": {"id", "move", "at", "dur", "target", "text"},
@@ -320,8 +321,8 @@ def validate(raw: dict) -> list[str]:
             dur = float(sc.get("dur", 0))
         except (TypeError, ValueError):
             dur = 0.0
-        if not (0.4 <= dur <= 30.0):
-            errs.append(f"scenes[{i}].dur: must be 0.4..30.0 seconds (got {sc.get('dur')!r})")
+        if not (0.20 <= dur <= 30.0):
+            errs.append(f"scenes[{i}].dur: must be 0.20..30.0 seconds (got {sc.get('dur')!r})")
         else:
             total_dur += dur
         mot = sc.get("motion")

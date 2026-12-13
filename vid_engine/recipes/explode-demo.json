@@ -1,0 +1,107 @@
+{
+  "id": "explode-demo",
+  "title": "Netie explode demo",
+  "pack": "apple-reveal",
+  "tone": "apple-drop",
+  "structure": "S6",
+  "music": "beat-drive",
+  "music_vol": 0.20,
+  "voice": "am_adam",
+  "vo_speed": 0.96,
+  "caption_style": "none",
+  "bpm": 129,
+  "bg": "#0B0F17",
+  "ink": "#F8FAFC",
+  "ref": {
+    "url": "https://www.instagram.com/reel/Dg4K6SFJI2c/",
+    "duration_s": 34.88,
+    "pacing": [0.43, 0.67, 4.43, 1.77, 3.40, 2.60, 3.05, 3.42, 2.86, 2.30, 6.15, 1.57, 1.98, 0.25]
+  },
+  "shots": [
+    {
+      "id": "s01", "role": "hook", "primitive": "light_flash", "dur": 0.45, "transition": "light_flash",
+      "sfx": "impact", "sfx_at": 0.02, "params": {"mode": "leak"}
+    },
+    {
+      "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 3.2, "transition": "dip_white",
+      "text": "Getting the work in is easy",
+      "vo_line": "Getting the work in is easy. Keeping up?",
+      "vo_pause_after": 0.55, "sfx": "whoosh",
+      "params": {"stage": "light", "color": "ink", "size": 0.08}
+    },
+    {
+      "id": "s03", "role": "hook", "primitive": "text_shatter", "dur": 2.2, "transition": "particle_burst",
+      "text": "Keeping up?",
+      "vo_line": "That is where every desk fills up.",
+      "vo_pause_after": 0.50, "sfx": "impact",
+      "params": {"stage": "paper", "collapse_s": 0.38, "burst_s": 0.58}
+    },
+    {
+      "id": "s04", "role": "reveal", "primitive": "wordmark_slam", "dur": 2.2, "transition": "dip_dark",
+      "text": "Netie",
+      "vo_line": "Netie.",
+      "vo_pause_after": 0.65, "sfx": "impact",
+      "params": {"end_scale": 5.8}
+    },
+    {
+      "id": "s05", "role": "body", "primitive": "camera_pullback", "dur": 3.2, "transition": "cut",
+      "text": "Netie",
+      "vo_line": "Run this ledger from my files.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "params": {"ui_kind": "ledger", "device": "laptop"}
+    },
+    {
+      "id": "s06", "role": "body", "primitive": "screen_explode", "dur": 4.0, "transition": "explode",
+      "text": "You get every field",
+      "vo_line": "You get every field, in your own words.",
+      "vo_pause_after": 0.50, "sfx": "whoosh", "sfx_at": 0.04, "brand_tag": "Netie",
+      "params": {"ui_kind": "extract", "n": 18, "burst_s": 0.28}
+    },
+    {
+      "id": "s07", "role": "body", "primitive": "implode", "dur": 3.4, "transition": "implode",
+      "text": "No extra software",
+      "vo_line": "No extra software and no extra headcount.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "prompt": "Run this ledger from my files",
+      "params": {"ui_kind": "ledger", "n": 16, "rush_s": 0.22, "prompt": "Run this ledger from my files"}
+    },
+    {
+      "id": "s08", "role": "body", "primitive": "stagger_list", "dur": 3.8, "transition": "cut",
+      "text": "You name the destination",
+      "vo_line": "You name the destination, not the roadmap.",
+      "vo_pause_after": 0.50, "sfx": "ui_tap",
+      "items": [
+        "Field names from the desk",
+        "Amounts from the page",
+        "A pack the owner can send"
+      ],
+      "params": {"stage": "light"}
+    },
+    {
+      "id": "s09", "role": "payoff", "primitive": "circle_reveal", "dur": 4.2, "transition": "iris",
+      "text": "It learns your desk",
+      "vo_line": "It learns your desk and automates the grind.",
+      "vo_pause_after": 0.55, "sfx": "whoosh",
+      "params": {"ui_kind": "report"}
+    },
+    {
+      "id": "s10", "role": "payoff", "primitive": "hold_ui", "dur": 3.4, "transition": "dip_dark",
+      "text": "Your job is to check and send",
+      "vo_line": "Your job is to check and send.",
+      "vo_pause_after": 0.80, "sfx": "ui_tap",
+      "params": {"ui_kind": "review", "device": "laptop"}
+    },
+    {
+      "id": "s11", "role": "cta", "primitive": "button_spark", "dur": 2.8, "transition": "cut",
+      "text": "Do more. Hire less.",
+      "button": "Send",
+      "ending_role": "clean_slogan", "sfx": "spark",
+      "params": {"button": "Send", "text": "Do more. Hire less.", "collapse_s": 0.40}
+    },
+    {
+      "id": "s12", "role": "end", "primitive": "light_flash", "dur": 2.2, "transition": "cut",
+      "ending_role": "label_frame", "sfx": "room_tone",
+      "params": {"mode": "dark"}
+    }
+  ]
+}
