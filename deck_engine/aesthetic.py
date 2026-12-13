@@ -169,7 +169,11 @@ def truncated_sentence(txt: str, clip: bool = False) -> bool:
     last = t.split()[-1].strip(".,;:!?\"'").lower()
     return last in DANGLE_LAST
 
-ALLOWED_CRAFT_FONTS = {"Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"}
+ALLOWED_CRAFT_FONTS = {
+    "Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed",
+    "DE Sans", "DE Sans CJK", "DE Serif CJK", "DE Num", "DE Num Cond",
+    "JetBrains Mono", "IBM Plex Mono",
+}
 FORBIDDEN_SYSTEM_FONTS = ("liberation", "dejavu", "times", "arial", "segoe", "georgia", "calibri", "courier")
 
 

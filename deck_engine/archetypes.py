@@ -504,31 +504,32 @@ def A_four_column_pillars(s: dict, st, ctx: dict, idx: int) -> str:
         ico = it.get("icon") or ico_cycle[k % 4]
         title = it.get("title") or f"Stage 0{k + 1}"
         body = str(it.get("text") or "Governed step with a named owner and a checked output.")
-        chips = _chips_of(it, 3)
-        while len(chips) < 3:
-            chips.append(f"Gate {k + 1} has a named owner")
+        chips = _chips_of(it, 4)
+        while len(chips) < 4:
+            chips.append(f"Named owner signs gate {k + 1} before the next step")
         frac = (k + 1) / 4
         pct = int(round(frac * 100))
-        circ = 2 * math.pi * 22
+        circ = 2 * math.pi * 26
         ring = (
-            f'<div data-card-part style="position:relative;width:64px;height:64px;flex:none">'
-            f'<svg data-x="pic" width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'
-            f'<circle cx="32" cy="32" r="22" fill="none" stroke="{soft}" stroke-width="7"/>'
-            f'<circle cx="32" cy="32" r="22" fill="none" stroke="{acc}" stroke-width="7" stroke-linecap="round" '
-            f'stroke-dasharray="{circ * frac:.1f} {circ:.1f}" transform="rotate(-90 32 32)"/></svg>'
+            f'<div data-card-part style="position:relative;width:72px;height:72px;flex:none">'
+            f'<svg data-x="pic" width="72" height="72" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">'
+            f'<circle cx="36" cy="36" r="26" fill="{soft}" stroke="{st.c["card_line"]}" stroke-width="1"/>'
+            f'<circle cx="36" cy="36" r="26" fill="none" stroke="#E7B9B7" stroke-width="8"/>'
+            f'<circle cx="36" cy="36" r="26" fill="none" stroke="{acc}" stroke-width="8" stroke-linecap="round" '
+            f'stroke-dasharray="{circ * frac:.1f} {circ:.1f}" transform="rotate(-90 36 36)"/></svg>'
             f'<div data-x="text" data-kpi-num style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
             f'font-family:var(--f-num);font-size:18px;font-weight:800;color:{acc};font-variant-numeric:tabular-nums">{pct}%</div></div>'
         )
         chip_els = "".join(
-            f'<div data-x="box" data-card-part data-visual="chip" style="padding:8px 12px;border-radius:8px;'
+            f'<div data-x="box" data-card-part data-visual="chip" style="padding:9px 12px;border-radius:8px;'
             f'background:{"#FFFFFF" if ci % 2 else soft};border:1px solid {st.c["card_line"]};border-left:5px solid {acc if ci == 0 else acc2}">'
             f'<span data-x="text" style="font-size:18px;font-weight:600;color:{ink};line-height:1.35">{rich(f"{ci + 1}. {ch}")}</span></div>'
-            for ci, ch in enumerate(chips[:3])
+            for ci, ch in enumerate(chips[:4])
         )
         out.append(
             f'<div data-card data-surface data-x="box" data-bg="#FFFFFF" style="position:absolute;left:{x:.0f}px;top:{y0:.0f}px;'
             f'width:{cw:.0f}px;height:{H_pil:.0f}px;background:#FFFFFF;border:2px solid {st.c["card_line"]};border-radius:12px;'
-            f'display:flex;flex-direction:column;overflow:visible">'
+            f'display:flex;flex-direction:column;overflow:hidden">'
             f'<div data-card-part data-x="box" data-bg="{acc if k == 3 else acc2}" style="height:52px;background:{acc if k == 3 else acc2};'
             f'padding:0 14px;display:flex;align-items:center;justify-content:space-between;flex:none">'
             f'<span data-x="text" style="font-family:var(--f-num);font-size:20px;font-weight:800;color:#F8D77B">STEP 0{k + 1}</span>'
@@ -538,8 +539,14 @@ def A_four_column_pillars(s: dict, st, ctx: dict, idx: int) -> str:
             f'{_circle_icon(ico, 56, acc, st)}'
             f'<div data-x="text" style="flex:1;font-size:20px;font-weight:800;color:{ink};line-height:1.25">{rich(title)}</div>{ring}</div>'
             f'<div data-card-part data-x="text" style="padding:10px 14px 4px;font-size:18px;color:{muted};line-height:1.4">{rich(body)}</div>'
-            f'<div data-card-part style="padding:8px 12px;display:flex;flex-direction:column;gap:8px;flex:1">{chip_els}'
-            f'<div data-prim="mini_bars" data-tier="N" style="margin-top:auto">{SH.embed("mini_bars", w=int(cw - 36), h=72, layer="L3", color=acc, hi=k)}</div></div></div>'
+            f'<div data-card-part style="padding:8px 12px;display:flex;flex-direction:column;gap:8px">{chip_els}</div>'
+            f'<div data-card-part data-prim="mini_bars" data-tier="N" style="padding:0 12px">'
+            f'{SH.embed("mini_bars", w=int(cw - 36), h=132, layer="L3", color=acc, hi=k)}</div>'
+            f'<div data-card-part data-x="box" data-bg="{soft}" style="margin-top:auto;padding:10px 12px;background:{soft};'
+            f'border-top:1px solid {st.c["card_line"]};display:flex;justify-content:space-between;align-items:center">'
+            f'<span data-x="text" style="font-size:18px;font-weight:800;color:{acc2}">Gate {k + 1} locked</span>'
+            f'<span data-x="text" data-kpi-num style="font-family:var(--f-num);font-size:18px;font-weight:800;color:{acc};'
+            f'font-variant-numeric:tabular-nums">{pct}%</span></div></div>'
         )
         if k < 3:
             ax = x + cw + 2
@@ -1132,19 +1139,19 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
         x = 108 + k * 432
         role = "hero-num" if k == 0 else "body"
         tiles.append(
-            f'<div data-layer="L4" style="position:absolute;left:{x}px;top:560px;width:408px">'
+            f'<div data-layer="L4" style="position:absolute;left:{x}px;top:500px;width:408px">'
             f'<div data-text-plate data-surface data-scrim style="display:inline-block;padding:4px 18px;border-radius:16px;background:#0B1424">'
-            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{160 if k==0 else 72}px;font-weight:900;color:#FFFFFF;line-height:1">{k+1}</div></div>'
-            f'<div data-card data-surface data-scrim data-text-plate data-layer="L2" style="margin-top:8px;padding:16px 20px;min-height:180px;background:#0B1424;border:1.5px solid rgba(255,255,255,.22);border-radius:24px">'
+            f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{120 if k==0 else 64}px;font-weight:900;color:#FFFFFF;line-height:1">{k+1}</div></div>'
+            f'<div data-card data-surface data-scrim data-text-plate data-layer="L2" style="margin-top:8px;padding:14px 18px;height:220px;overflow:hidden;background:#0B1424;border:1.5px solid rgba(255,255,255,.22);border-radius:24px">'
             f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
-            f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
-            f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(it.get("text") or "")}</div></div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:28px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:26px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(it.get("text") or "")}</div></div></div>'
         )
     return (
         f'<div class="cv on-dark">{strips}{_pitch_ink(True)}{_embed("swoosh_arc", -40, 700, 640, 400, "L1", True, color="#4986C8", a_in=0.4)}'
         f'<div data-scrim style="position:absolute;left:0;top:0;width:1920px;height:280px;background:linear-gradient(180deg,rgba(8,18,36,.72),rgba(8,18,36,0))"></div>'
-        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:72px;width:1416px;'
-        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1>'
+        f'<div data-scrim data-text-plate data-surface style="position:absolute;left:88px;top:56px;width:1744px;padding:16px 24px;background:#0B1424;border-radius:20px">'
+        f'<h1 data-x="text" data-role="title" class="on-dark" style="font-family:var(--f-display);font-size:64px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1></div>'
         + "".join(tiles) + _pitch_foot(s, idx, dark=True) + "</div>"
     )
 

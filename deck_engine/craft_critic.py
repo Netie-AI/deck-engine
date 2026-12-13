@@ -224,6 +224,8 @@ def measure_page(page, n_slides: int, declared_faces: list[str] = ()) -> list[di
 
 
 def _font_allowed(fam_name: str, custom_map: dict) -> bool:
+    if custom_map.get(fam_name):
+        return True
     low = fam_name.lower()
     if any(bad in low for bad in AE.FORBIDDEN_SYSTEM_FONTS):
         return False

@@ -34,6 +34,7 @@ def _load(path, pack=None, seed=None, preset=None, story=None):
         st["pack"] = pack
     if preset:
         st["preset"] = preset
+        st.pop("pack", None)
     if story:
         spec["story"] = story
     if seed is not None:
