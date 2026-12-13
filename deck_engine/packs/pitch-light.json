@@ -9,14 +9,19 @@
     "warn": "#9A7020", "neutral": "#7B93B2",
     "series": ["#375787", "#4986C8", "#D7B977", "#6697C8", "#7B93B2"]
   },
+  "craft": "pitch",
+  "vendored_fonts": true,
+  "declared_faces": ["DE Sans", "DE Sans CJK", "DE Serif CJK", "DE Num", "DE Num Condensed"],
   "fonts": {
-    "display": ["Noto Serif SC", "Source Serif 4", "Liberation Serif", "Noto Serif CJK SC"],
-    "body": ["Inter", "Noto Sans SC", "Liberation Sans", "Noto Sans CJK SC"],
-    "num": ["Barlow", "Inter", "Liberation Sans"],
-    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC", "office_display_latin": "Liberation Serif"
+    "display": ["DE Serif CJK"],
+    "body": ["DE Sans", "DE Sans CJK"],
+    "num": ["DE Num", "DE Sans"],
+    "num_hero": ["DE Num Condensed", "DE Num"],
+    "office_latin": "Inter", "office_ea": "Noto Sans SC", "office_display_latin": "Noto Serif SC"
   },
-  "type": {"title": 50, "subtitle": 21, "h3": 23, "body": 19, "small": 16, "foot": 14, "kpi": 76, "big": 240},
-  "margin": 64, "gap": 22, "radius": 14,
+  "type": {"display": 120, "title": 72, "subtitle": 34, "h3": 40, "body": 30, "small": 24, "caption": 24, "foot": 18, "eyebrow": 22, "kpi": 160, "big": 320},
+  "margin": 108, "gap": 24, "radius": 24,
+  "density": "standard",
   "title_styles": ["kicker", "plain"],
   "cards": ["glass", "halo"],
   "card_block": "float",
@@ -24,7 +29,6 @@
   "icon_style": "badge",
   "icon_scale": 1.25,
   "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
-  "density": "airy",
   "hero": {"bg": "linear-gradient(180deg,#3E78BA 0%,#6FA2D8 55%,#E6F0FA 100%)", "ink": "#1E3557", "accent": "#9A7020",
            "covers": ["full-bleed"], "art": ["sky-clouds", "horizon"], "scrim": false},
   "photo_filter": "none"

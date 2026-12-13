@@ -78,8 +78,10 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
     need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
+    from . import fonts as VF
+    font_base = VF.assets_base_url() if info.get("vendored_fonts") else None
     with BR.session(scale=2 if need_hi else 1) as page:
-        BR.load(page, doc)
+        BR.load(page, doc, base_url=font_base)
         fits = BR.fit(page)
         measured = BR.measure(page)
         pngs: list[bytes] = []

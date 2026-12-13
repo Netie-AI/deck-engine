@@ -9,7 +9,8 @@ from . import blocks as B
 from . import iconpick
 from . import layouts as L
 from . import presets as PR
-from .style import resolve, css_vars, color_css_vars, slide_style
+from . import fonts as VF
+from .style import resolve, css_vars, color_css_vars, slide_style, craft_css_vars
 from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
@@ -19,7 +20,8 @@ body{font-family:var(--f-body);color:var(--ink);-webkit-font-smoothing:antialias
 .slide{width:1920px;height:1080px;position:relative;overflow:hidden;background:var(--paper);color:var(--ink);margin:0 auto 24px;
   font-size:var(--t-body);line-height:1.4;font-kerning:normal}
 .abs{position:absolute}
-em.hl{font-style:normal;color:var(--accent-text,var(--accent))}
+em.hl{font-style:normal;font-weight:800;color:var(--accent-text,var(--accent))}
+.slide[data-tone="dark"] em.hl,.cv-dark em.hl{color:var(--hl-on-dark,#F0D78C)}
 .nw{white-space:nowrap}
 b{font-weight:700}
 /* head */
@@ -687,7 +689,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         parts.append(f'<section class="slide pk-{st.pack["name"]}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{BASE_CSS}</style></head>'
+           f'<style>{VF.face_css() if st.pack.get("vendored_fonts") else ""}'
+           f':root{{{css_vars(st)}{soft_vars(st)}{craft_css_vars(st)}}}{BASE_CSS}</style></head>'
            f'<body>{"".join(parts)}</body></html>')
     style_out = {"pack": st.pack["name"], "seed": st.seed, "density": st.density,
                  "title_style": st.title_style, "card": st.card,
@@ -703,4 +706,5 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                  "ink_free_max": st.ink_free_max, "ler_max": st.ler_max, "craft": st.craft,
                  "palette_hexes": [v for v in st.c.values() if isinstance(v, str) and v.startswith("#")],
                  "declared_faces": list(st.pack.get("declared_faces") or ()),
+                 "vendored_fonts": bool(st.pack.get("vendored_fonts")),
                  "visual_share": st.visual_share, "word_limit": st.word_limit}

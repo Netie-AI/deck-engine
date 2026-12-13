@@ -54,6 +54,26 @@ def test_fonts_loaded_c1():
     assert c1 and c1[0]["severity"] == "fail"
 
 
+def test_empty_highlight_spec_regression():
+    from deck_engine.util import rich
+    assert "class=\"hl\"" not in rich("scope a ==, or partner")
+    html_bit = rich("scope a ==pilot==, or partner")
+    assert "pilot" in html_bit and "class=\"hl\">pilot</em>" in html_bit
+
+
+def test_vendored_fonts_render_pitch_title():
+    from deck_engine import html as H, browser as BR, craft_critic as CC
+    spec = {"kind": "deck", "meta": {"lang": "en"}, "style": {"preset": "pitch-light", "pack": "pitch-light"},
+            "slides": [{"layout": "sky-banner-cover", "title": "Trusted ==AI agents== for ops", "kicker": "PITCH"}]}
+    doc, info = H.build(spec)
+    assert info.get("vendored_fonts")
+    with BR.session(scale=1) as page:
+        BR.load(page, doc, base_url=__import__("deck_engine.fonts", fromlist=["assets_base_url"]).assets_base_url())
+        doms = CC.measure_page(page, 1, declared_faces=info.get("declared_faces") or [])
+    bad = [f for f, ok in (doms[0].get("face_checks") or {}).items() if not ok]
+    assert not bad, bad
+
+
 def test_empty_highlight_c5():
     bad = _render_check(
         '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px Inter;color:#221E1F">Operations <span class="hl"></span> stall</div>',

@@ -277,6 +277,22 @@ def color_css_vars(st: Style) -> str:
     return "".join(lines)
 
 
+def craft_css_vars(st: Style) -> str:
+    """Elevation, glass and pitch grid tokens when pack.craft == pitch (DESIGN-CRAFT sec 4-7)."""
+    if st.craft != "pitch":
+        return ""
+    s = "15,39,71"
+    e2 = f"2px 4px 4px 0 rgba({s},.12),4px 8px 18px -4px rgba({s},.14)"
+    e3 = f"3px 6px 8px 0 rgba({s},.10),8px 16px 32px -8px rgba({s},.18)"
+    e4 = f"4px 8px 12px 0 rgba({s},.08),14px 28px 56px -12px rgba({s},.22)"
+    return (
+        f"--e2:{e2};--e3:{e3};--e4:{e4};"
+        "--hero-sky:linear-gradient(180deg,#3E78BA 0%,#6FA2D8 55%,#E6F0FA 100%);"
+        "--gold-grad:linear-gradient(180deg,#F8E8B8 0%,#D7B977 48%,#A98A45 100%);"
+        "--hl-on-dark:#F0D78C;--pitch-margin:108px;--pitch-gutter:24px;"
+    )
+
+
 def css_vars(st: Style) -> str:
     c = st.c
     lines = [color_css_vars(st)]

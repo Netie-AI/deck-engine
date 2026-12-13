@@ -154,7 +154,7 @@ CRAFT_DOM_JS = r"""
 """
 
 DENSE_SCALE = (16, 18, 20, 24, 26, 28, 32, 44, 52, 64, 88)
-PITCH_SCALE = (18, 22, 26, 30, 32, 38, 56, 72, 108, 128)
+PITCH_SCALE = (18, 22, 24, 26, 28, 30, 34, 40, 56, 64, 72, 96, 120, 160, 320)
 GAP_TOKENS = (8, 12, 16, 24, 32, 48)
 RADIUS_TOKENS = (0, 4, 8, 14, 24, 40, 999)
 PLATE_SIZES = (40, 48, 56, 64, 72, 80, 96)
@@ -168,9 +168,8 @@ def _issue(cid: str, msg: str, sev_override: str | None = None) -> dict:
 
 def _grid_lines(kind: str) -> list[float]:
     if kind == "pitch":
-        # 12 cols: margin 80, gutter 24 -> col_w = (1760 - 264) / 12 = 124.667
-        cw = (1920 - 160 - 11 * 24) / 12
-        return [80 + i * (cw + 24) for i in range(12)]
+        # 12 cols: margin 108, gutter 24, column 120 (DESIGN-CRAFT sec 6.2)
+        return [108 + i * 144 for i in range(12)]
     cw = (1920 - 96 - 11 * 16) / 12
     return [48 + i * (cw + 16) for i in range(12)]
 

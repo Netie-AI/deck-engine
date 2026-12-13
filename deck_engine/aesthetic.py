@@ -130,7 +130,10 @@ CRAFT_CHECKS: dict[str, tuple[str, str]] = {
     "C26": ("private_gate", "block"),
 }
 
-ALLOWED_CRAFT_FONTS = {"Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"}
+ALLOWED_CRAFT_FONTS = {
+    "Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed",
+    "DE Sans", "DE Sans CJK", "DE Serif CJK", "DE Num", "DE Num Condensed",
+}
 FORBIDDEN_SYSTEM_FONTS = ("liberation", "dejavu", "times", "arial", "segoe", "georgia", "calibri", "courier")
 
 
