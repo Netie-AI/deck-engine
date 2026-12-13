@@ -39,7 +39,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import art, blocks, charts, compose, diagrams, engine, layouts, schema, skills, sources
+from . import art, blocks, charts, compose, diagrams, engine, icons, layouts, presets, schema, skills, sources, story
 from .style import list_packs
 from .util import IMAGE_POLICY, plain
 
@@ -57,6 +57,8 @@ FORMATS = {"deck": ("pptx", "pdf", "html", "png", "zip"), "doc": ("docx", "pdf",
 class RenderReq(BaseModel):
     spec: dict
     theme: str | None = Field(None, description="style pack name; overrides spec.style.pack")
+    preset: str | None = Field(None, description="style preset name (consulting-light, dark-minimal-photo, mixed-slate, ...)")
+    story: str | None = Field(None, description="story structure (pyramid, strategic-narrative, classic-pitch)")
     seed: int | str | None = Field(None, description="art-direction seed; a new seed gives a new composition")
     format: str = "pptx"
     strict: bool = Field(False, description="refuse (422) when governance finds a failure")
@@ -73,12 +75,16 @@ class PreviewReq(BaseModel):
     shots: list[int] | None = Field(None, description="slide indexes to shoot; omit for every slide", max_length=80)
     width: int = Field(960, ge=240, le=1920, description="shot width in px")
     theme: str | None = None
+    preset: str | None = None
+    story: str | None = None
     seed: int | str | None = None
 
 
 class CheckReq(BaseModel):
     spec: dict
     theme: str | None = None
+    preset: str | None = None
+    story: str | None = None
     seed: int | str | None = None
     bind_data: bool = False
 
@@ -111,11 +117,15 @@ def _bind(spec, on, evidence=False):
         raise HTTPException(e.status, {"error": "data", "errors": e.errors})
 
 
-def _prep(spec, theme=None, seed=None):
+def _prep(spec, theme=None, seed=None, preset=None, story_mode=None):
     spec = copy.deepcopy(spec)
     st = spec.setdefault("style", {})
     if theme:
         st["pack"] = theme
+    if preset:
+        st["preset"] = preset
+    if story_mode:
+        spec["story"] = story_mode
     if seed is not None:
         st["seed"] = seed
     return spec
@@ -160,7 +170,10 @@ def create_app() -> FastAPI:
 
     @app.get("/catalog")
     def catalog():
-        return {"packs": list_packs(), "layouts": {"content": layouts.CONTENT, "full": layouts.FULL},
+        return {"packs": list_packs(), "presets": presets.list_presets(),
+                "layouts": {"content": layouts.CONTENT, "full": layouts.FULL, "presets": layouts.LAYOUT_PRESETS},
+                "story_structures": story.list_stories(), "icon_sets": icons.ICON_SETS,
+                "image_kinds": schema.IMAGE_KINDS,
                 "blocks": blocks.TYPES, "doc_blocks": schema.DOC_BLOCKS, "charts": charts.KINDS,
                 "diagrams": diagrams.KINDS, "art": art.KINDS, "formats": FORMATS, "data": sources.ADAPTERS,
                 "inline": {"**text**": "bold", "==text==": "accent highlight", "\\n": "line break"}}
@@ -193,7 +206,7 @@ def create_app() -> FastAPI:
 
     @app.post("/check")
     def check(req: CheckReq):
-        spec, data = _bind(_prep(req.spec, req.theme, req.seed), req.bind_data)
+        spec, data = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
         r = _run(engine.render, spec, formats=("html",), base_dir=ASSETS, data=data)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
@@ -202,7 +215,7 @@ def create_app() -> FastAPI:
 
     @app.post("/preview")
     def post_preview(req: PreviewReq):
-        spec = _prep(req.spec, req.theme, req.seed)
+        spec = _prep(req.spec, req.theme, req.seed, req.preset, req.story)
         r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
@@ -253,7 +266,7 @@ def create_app() -> FastAPI:
 
     @app.post("/render")
     def render(req: RenderReq):
-        spec = _prep(req.spec, req.theme, req.seed)
+        spec = _prep(req.spec, req.theme, req.seed, req.preset, req.story)
         kind = spec.get("kind", "deck")
         fmt = req.format.lower()
         if kind not in FORMATS or fmt not in FORMATS[kind]:

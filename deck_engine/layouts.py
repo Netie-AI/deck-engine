@@ -13,14 +13,18 @@ from . import blocks as B
 from .util import SLIDE_W, SLIDE_H, Rng, esc, rich, est_lines, hex_rgb
 
 CONTENT = ("auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework",
-           "diagram_side", "columns", "grid", "split", "stack", "panels")
-FULL = ("cover", "section", "statement", "agenda", "closing", "quote")
+           "diagram_side", "columns", "grid", "split", "stack", "panels",
+           "icon_grid", "kpi_icons", "process_icons", "chart_callout", "bento", "photo_kpi_overlay")
+FULL = ("cover", "hero_image", "section", "statement", "agenda", "closing", "quote")
+LAYOUT_PRESETS = ("hero_image", "icon_grid", "kpi_icons", "process_icons", "chart_callout", "photo_kpi_overlay", "bento")
 ARCHETYPES = CONTENT + FULL
 
 FAMILY = {  # visual family, used by the rhythm rule (no three in a row)
-    "dashboard": "dashboard", "exhibits": "evidence", "chart_drivers": "evidence", "table": "table",
-    "spotlight": "image", "framework": "diagram", "diagram_side": "diagram", "columns": "grid",
-    "grid": "grid", "split": "split", "stack": "split", "panels": "panels", "cover": "cover", "section": "transition",
+    "dashboard": "dashboard", "kpi_icons": "dashboard", "exhibits": "evidence", "chart_drivers": "evidence",
+    "chart_callout": "evidence", "table": "table", "spotlight": "image", "photo_kpi_overlay": "image",
+    "framework": "diagram", "diagram_side": "diagram", "process_icons": "diagram", "columns": "grid",
+    "grid": "grid", "icon_grid": "grid", "bento": "panels", "split": "split", "stack": "split", "panels": "panels",
+    "cover": "cover", "hero_image": "cover", "section": "transition",
     "statement": "statement", "agenda": "toc", "closing": "closing", "quote": "statement",
 }
 
@@ -523,9 +527,201 @@ def L_panels(s, box, st):
     return out
 
 
+def _as_cards_block(bl: list[dict], icon_size: int = 56, connect: str | None = None, numbered: bool = False) -> tuple[dict, list[dict]]:
+    """Coerce a `cards` or `bullets` block into a rich icon-card block, preserving extra blocks."""
+    for idx, b in enumerate(bl):
+        if b["type"] == "cards":
+            nb = dict(b, icon_size=b.get("icon_size", icon_size))
+            if connect and "connect" not in nb:
+                nb["connect"] = connect
+            if numbered and "numbered" not in nb:
+                nb["numbered"] = True
+            return nb, [x for k, x in enumerate(bl) if k != idx]
+        if b["type"] == "bullets":
+            items = []
+            for k, it in enumerate(b.get("items") or []):
+                d = {"title": it} if isinstance(it, str) else dict(it)
+                if not d.get("title") and d.get("text"):
+                    txt = str(d["text"])
+                    parts = txt.split(":", 1) if ":" in txt[:40] else [txt]
+                    if len(parts) == 2:
+                        d["title"], d["text"] = parts[0].strip(), parts[1].strip()
+                    else:
+                        d["title"], d["text"] = f"Point {k + 1:02d}", txt
+                items.append(d)
+            nb = {"type": "cards", "items": items, "icon_size": icon_size, "_j": b.get("_j")}
+            if b.get("title"):
+                nb["title"] = b["title"]
+            if connect:
+                nb["connect"] = connect
+            if numbered:
+                nb["numbered"] = True
+            return nb, [x for m, x in enumerate(bl) if m != idx]
+    return bl[0], bl[1:]
+
+
+def L_icon_grid(s, box, st):
+    """3 to 6 cards in a balanced grid, each carrying a large icon tile/badge, title and concise copy."""
+    bl, box, out = _peel_callout(s["blocks"], box, st)
+    x, y, w, h = box
+    kpis = [b for b in bl if b["type"] == "kpis"]
+    if kpis and len(bl) > 1:
+        kh = B.min_height(kpis[0], w, st)
+        out.append((x, y, w, kh, kpis[0]))
+        y += kh + st.gap
+        h -= kh + st.gap
+        bl = [b for b in bl if b is not kpis[0]]
+    main, rest = _as_cards_block(bl, icon_size=56)
+    if main["type"] == "cards":
+        n = len(main.get("items") or [])
+        if "cols" not in main and n in (4, 6):
+            main["cols"] = 2 if n == 4 and h > 420 else (3 if n == 6 else n)
+    if not rest:
+        out.append((x, y, w, h, main))
+        return out
+    out += vstack([main, *rest], (x, y, w, h), st)
+    return out
+
+
+def L_kpi_icons(s, box, st):
+    """KPI strip or 2x2 / 2x3 icon-KPI grid, balanced cleanly with quotes, callouts or exhibits."""
+    bl, box, out = _peel_callout(s["blocks"], box, st)
+    x, y, w, h = box
+    k_blocks = [b for b in bl if b["type"] == "kpis"]
+    rest = [b for b in bl if b not in k_blocks]
+    if not k_blocks:
+        return out + vstack(bl, box, st)
+    kb = dict(k_blocks[0], icon_tile=b_tile if (b_tile := k_blocks[0].get("icon_tile")) is not None else True, _j=k_blocks[0].get("_j"))
+    if st.card != "none" and "style" not in kb:
+        kb["style"] = "card"
+    n_items = len(kb.get("items") or [])
+    if not rest:
+        if n_items >= 4 and "cols" not in kb:
+            kb["cols"] = 2 if n_items == 4 else 3
+        out.append((x, y, w, h, kb))
+        return out
+    has_heavy = any(r["type"] in ("chart", "table", "diagram", "cards", "image", "image_cards") for r in rest)
+    if not has_heavy:
+        # KPIs are the main visual (e.g. 4 big proof figures + a customer quote below): give the tiles generous room.
+        kh = min(h * 0.56, max(240, h - sum(B.min_height(r, w, st) for r in rest) - st.gap * len(rest) - 40))
+        out.append((x, y, w, kh, kb))
+        ry, rh = y + kh + st.gap, h - kh - st.gap
+        out += vstack(rest, (x, ry, w, rh), st)
+        return out
+    kh = max(B.min_height(kb, w, st), 182 if st.density != "packed" else 140)
+    out.append((x, y, w, kh, kb))
+    ry, rh = y + kh + st.gap, h - kh - st.gap
+    if len(rest) == 1:
+        out.append((x, ry, w, rh, rest[0]))
+    else:
+        a, b = hsplit((x, ry, w, rh), [0.58, 0.42], st.gap)
+        out.append((*a, rest[0]))
+        out += vstack(rest[1:], b, st)
+    return out
+
+
+def L_process_icons(s, box, st):
+    """3 to 6 connected process steps (chevrons or arrow-joined icon cards), plus optional support below."""
+    bl, box, out = _peel_callout(s["blocks"], box, st)
+    x, y, w, h = box
+    diag = next((b for b in bl if b["type"] == "diagram" and b.get("diagram") == "process"), None)
+    if diag is not None:
+        rest = [b for b in bl if b is not diag]
+        if not rest:
+            out.append((x, y, w, h, diag))
+            return out
+        ph = min(h * 0.52, max(220, B.min_height(diag, w, st) * 1.25))
+        out.append((x, y, w, ph, diag))
+        out += vstack(rest, (x, y + ph + st.gap, w, h - ph - st.gap), st)
+        return out
+    proc_cards, rest = _as_cards_block(bl, icon_size=50, connect="arrow", numbered=True)
+    if not rest:
+        out.append((x, y, w, h, proc_cards))
+        return out
+    if len(rest) == 1 and rest[0]["type"] == "timeline":
+        th = min(215.0, h * 0.30)
+        ph = h - th - st.gap
+    else:
+        ph = h * 0.62 if len(rest) == 1 and rest[0]["type"] in ("kpis", "events", "bullets", "text") else h * 0.54
+    out.append((x, y, w, ph, proc_cards))
+    out += vstack(rest, (x, y + ph + st.gap, w, h - ph - st.gap), st)
+    return out
+
+
+def L_chart_callout(s, box, st):
+    """One highlighted message chart paired with 2 to 3 icon insight cards on the side."""
+    bl, box, out = _peel_callout(s["blocks"], box, st)
+    chart = next((b for b in bl if b["type"] == "chart"), bl[0])
+    if chart["type"] == "chart" and "highlight" not in chart and isinstance(chart.get("values"), list) and len(chart["values"]) >= 2:
+        vals = [v if isinstance(v, (int, float)) else float("-inf") for v in chart["values"]]
+        chart = dict(chart, highlight=[max(range(len(vals)), key=lambda idx: vals[idx])], _j=chart.get("_j"))
+    side_raw = [b for b in bl if b is not bl[bl.index(next((b for b in bl if b["type"] == "chart"), bl[0]))]]
+    side = []
+    for b_ in side_raw:
+        if b_["type"] == "bullets":
+            nb = dict(b_, cards=True, panel=False, _j=b_.get("_j"))
+            side.append(nb)
+        elif b_["type"] == "cards":
+            nb = dict(b_, cols=1, icon_size=b_.get("icon_size", 44), _j=b_.get("_j"))
+            side.append(nb)
+        else:
+            side.append(b_)
+    if not side:
+        return out + [(*box, chart)]
+    ratio = _pick(st, "cc_ratio", [0.58, 0.60, 0.56], s)
+    a, b = hsplit(box, [ratio, 1 - ratio], st.gap * 1.3)
+    out.append((*a, chart))
+    out += vstack(side, b, st)
+    return out
+
+
+def L_bento(s, box, st):
+    """Asymmetric Bento modular grid (12x6 concept): hero tile gets the largest box, peers get compact tiles."""
+    bl, box, out = _peel_callout(s["blocks"], box, st)
+    x, y, w, h = box
+    gap = st.gap
+    n = len(bl)
+    if n == 1:
+        return out + [(x, y, w, h, bl[0])]
+    if n == 2:
+        a, b = hsplit(box, [0.58, 0.42], gap)
+        return out + [(*a, bl[0]), (*b, bl[1])]
+    if n == 3:
+        left, right = hsplit(box, [0.56, 0.44], gap)
+        rx, ry, rw, rh = right
+        th = (rh - gap) / 2
+        return out + [(*left, bl[0]), (rx, ry, rw, th, bl[1]), (rx, ry + th + gap, rw, th, bl[2])]
+    if n == 4:
+        if bl[0]["type"] == "kpis":
+            kh = B.min_height(bl[0], w, st)
+            out.append((x, y, w, kh, bl[0]))
+            sub = (x, y + kh + gap, w, h - kh - gap)
+            left, right = hsplit(sub, [0.54, 0.46], gap)
+            rx, ry, rw, rh = right
+            th = (rh - gap) / 2
+            return out + [(*left, bl[1]), (rx, ry, rw, th, bl[2]), (rx, ry + th + gap, rw, th, bl[3])]
+        left, right = hsplit(box, [0.52, 0.48], gap)
+        rx, ry, rw, rh = right
+        top_h = (rh - gap) * 0.52
+        bot_h = rh - gap - top_h
+        b1, b2 = hsplit((rx, ry + top_h + gap, rw, bot_h), [0.5, 0.5], gap)
+        return out + [(*left, bl[0]), (rx, ry, rw, top_h, bl[1]), (*b1, bl[2]), (*b2, bl[3])]
+    # 5+ blocks: top row (2 asymmetric) + bottom row (remaining)
+    top_h = (h - gap) * 0.52
+    bot_h = h - gap - top_h
+    for c, blk in zip(hsplit((x, y, w, top_h), [0.58, 0.42], gap), bl[:2]):
+        out.append((*c, blk))
+    rest = bl[2:]
+    for c, blk in zip(hsplit((x, y + top_h + gap, w, bot_h), [1] * len(rest), gap), rest):
+        out.append((*c, blk))
+    return out
+
+
 CONTENT_FN = {"dashboard": L_dashboard, "exhibits": L_exhibits, "chart_drivers": L_chart_drivers, "table": L_table,
               "spotlight": L_spotlight, "framework": L_framework, "diagram_side": L_diagram_side, "columns": L_columns,
-              "grid": L_grid, "split": L_split, "stack": L_stack, "panels": L_panels}
+              "grid": L_grid, "split": L_split, "stack": L_stack, "panels": L_panels,
+              "icon_grid": L_icon_grid, "kpi_icons": L_kpi_icons, "process_icons": L_process_icons,
+              "chart_callout": L_chart_callout, "bento": L_bento}
 
 
 def place(slide, st):
@@ -644,15 +840,21 @@ def F_cover(s, st, ctx):
                 f'<div style="position:absolute;right:{m}px;bottom:{m * 0.35:.0f}px">{credit}</div></div>')
     if comp == "full-bleed":
         im = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, "cv-bg")
-        return (f'<div class="cv cv-full">{im}<div data-x="pic" class="cv-scrim"></div>'
+        extra_scrim, eff_bg = B.auto_scrim(img, st.hero.get("ink", "#FFFFFF"), st, ctx, min_ratio=4.6)
+        return (f'<div class="cv cv-full" data-bg="{eff_bg}">{im}<div data-x="pic" class="cv-scrim"></div>{extra_scrim}'
                 f'<div class="cv-top" style="left:{m}px;right:{m}px;top:{m * 0.7:.0f}px">{brand}{conf}</div>'
                 f'<div class="cv-text" style="left:{m}px;top:{SLIDE_H * 0.30:.0f}px;width:{SLIDE_W * 0.56:.0f}px">{kicker}{title}{sub}</div>'
-                f'<div style="position:absolute;left:{m}px;bottom:{m * 0.8:.0f}px;right:{m}px">{_meta_row(meta, "var(--hero-ink)", "rgba(255,255,255,.7)", st)}</div>'
+                f'<div style="position:absolute;left:{m}px;bottom:{m * 0.8:.0f}px;right:{m}px">{_meta_row(meta, "var(--hero-ink)", "rgba(255,255,255,.75)", st)}</div>'
                 f'<div style="position:absolute;right:{m}px;bottom:{m * 0.35:.0f}px">{credit}</div></div>')
     if comp == "split":
         iw = SLIDE_W * 0.48
         im = B.img_tag(img, iw, SLIDE_H, st, ctx, "cv-side")
-        return (f'<div class="cv cv-split"><div style="position:absolute;right:0;top:0">{im}</div>'
+        edge_fade = ""
+        if st.dark:
+            pr, pg, pb = hex_rgb(st.c["paper"])
+            edge_fade = (f'<div data-x="box" style="position:absolute;right:{iw - iw * 0.38:.0f}px;top:0;width:{iw * 0.38 + 2:.0f}px;height:{SLIDE_H}px;'
+                         f'background:linear-gradient(90deg, rgb({pr},{pg},{pb}) 0%, rgba({pr},{pg},{pb},0) 100%)"></div>')
+        return (f'<div class="cv cv-split"><div style="position:absolute;right:0;top:0">{im}</div>{edge_fade}'
                 f'<div class="cv-top" style="left:{m}px;width:{SLIDE_W - iw - 2 * m:.0f}px;top:{m * 0.8:.0f}px">{brand}{conf}</div>'
                 f'<div class="cv-text dark" style="left:{m}px;top:{SLIDE_H * 0.28:.0f}px;width:{SLIDE_W - iw - 2 * m:.0f}px">{kicker}{title}{sub}</div>'
                 f'<div style="position:absolute;left:{m}px;bottom:{m * 0.8:.0f}px;width:{SLIDE_W - iw - 2 * m:.0f}px">{_meta_row(meta, "var(--ink)", "var(--muted)", st)}</div>'
@@ -695,6 +897,116 @@ def F_section(s, st, ctx):
             f'<div data-x="text" class="sc-tag">{esc(s.get("kicker", ""))}</div>{title}{sub}</div></div>')
 
 
+def F_hero_image(s, st, ctx):
+    """Cover or section hero with a large image/art, title, lead, and 2 to 4 icon fact chips."""
+    mode = (s.get("variant") or {}).get("hero") if isinstance(s.get("variant"), dict) else None
+    if not mode:
+        mode = "full-bleed" if st.image_use in ("stage-hero", "blurred-divider") else "split"
+    img = _photo_or_own(s, st, ctx) or {"art": rng_for(st, s).pick("hero-art", st.hero.get("art", ["topology"])), "hero": True}
+    m = st.margin
+    brand_name = ctx["meta"].get("brand") or st.brand.get("name", "")
+    brand = f'<div data-x="text" class="cv-brand">{esc(brand_name)}</div>' if brand_name else ""
+    if st.logo and st.brand.get("logo_place") != "none":
+        brand = f'<div class="cv-logo">{logo_img(st, LOGO_COVER)}</div>'
+    conf = f'<div data-x="box" class="cv-conf">{esc(ctx["meta"].get("label", ""))}</div>' if ctx["meta"].get("label") else ""
+    credit = f'<div data-x="text" class="cv-credit">{esc(img.get("credit", ""))}</div>' if img.get("credit") else ""
+    kicker = f'<div data-x="text" class="cv-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else ""
+    title = f'<h1 data-x="text" class="cv-title cv-hero-title">{rich(s.get("title", ""))}</h1>'
+    sub = f'<div data-x="text" class="cv-sub cv-hero-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else ""
+    raw_facts = list(s.get("facts") or s.get("items") or [])[:4]
+    fact_cards = []
+    for f in raw_facts:
+        fd = {"label": f} if isinstance(f, str) else dict(f)
+        ico = B.icon_html(fd.get("icon"), 36, st, fd.get("tone", "accent"), cls="hf-ico") if fd.get("icon") else ""
+        val = f'<span data-x="text" class="hf-val">{esc(fd["value"])}{esc(fd.get("unit", ""))}</span>' if fd.get("value") not in (None, "") else ""
+        lab = f'<div data-x="text" class="hf-label">{rich(fd.get("label") or fd.get("title") or "")}</div>' if (fd.get("label") or fd.get("title")) else ""
+        txt = f'<div data-x="text" class="hf-text">{rich(fd["text"])}</div>' if fd.get("text") else ""
+        fact_cards.append(f'<div data-x="box" class="hf-card">{ico}<div class="hf-body">{val}{lab}{txt}</div></div>')
+    facts_html = f'<div class="hero-facts" style="grid-template-columns:repeat({max(len(fact_cards), 1)},minmax(0,1fr))">{"".join(fact_cards)}</div>' if fact_cards else ""
+    meta = s.get("meta", [])
+    if mode == "full-bleed":
+        im = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, "cv-bg")
+        scrim, eff_bg = B.auto_scrim(img, "#F8FAFC", st, ctx, min_ratio=5.0)
+        if not scrim:
+            scrim = '<div data-x="box" class="auto-scrim" style="position:absolute;inset:0;background:linear-gradient(90deg, rgba(6,10,18,0.92) 0%, rgba(6,10,18,0.72) 55%, rgba(6,10,18,0.35) 100%)"></div>'
+            eff_bg = "#0C121E"
+        return (
+            f'<div class="cv cv-full cv-hero-fb" data-bg="{eff_bg}">{im}{scrim}'
+            f'<div class="cv-top" style="left:{m}px;right:{m}px;top:{m * 0.65:.0f}px">{brand}{conf}</div>'
+            f'<div class="cv-text" data-fit style="left:{m}px;top:{SLIDE_H * 0.20:.0f}px;width:{SLIDE_W * 0.62:.0f}px;max-height:{SLIDE_H * 0.64:.0f}px">{kicker}{title}{sub}{facts_html}</div>'
+            f'<div style="position:absolute;left:{m}px;bottom:{m * 0.65:.0f}px;right:{m}px">{_meta_row(meta, "#F8FAFC", "rgba(255,255,255,.78)", st)}</div>'
+            f'<div style="position:absolute;right:{m}px;bottom:{m * 0.30:.0f}px">{credit}</div></div>'
+        )
+    iw = SLIDE_W * 0.43
+    lw = SLIDE_W - iw - 2 * m
+    im = B.framed_img(img, iw, SLIDE_H, st, ctx, cls="cv-side") if img.get("frame") else B.img_tag(img, iw, SLIDE_H, st, ctx, "cv-side")
+    edge_fade = ""
+    if st.dark and not img.get("frame"):
+        pr, pg, pb = hex_rgb(st.c["paper"])
+        edge_fade = (f'<div data-x="box" style="position:absolute;right:{iw - iw * 0.36:.0f}px;top:0;width:{iw * 0.36 + 2:.0f}px;height:{SLIDE_H}px;'
+                     f'background:linear-gradient(90deg, rgb({pr},{pg},{pb}) 0%, rgba({pr},{pg},{pb},0) 100%)"></div>')
+    return (
+        f'<div class="cv cv-split cv-hero-sp"><div style="position:absolute;right:0;top:0">{im}</div>{edge_fade}'
+        f'<div class="cv-top" style="left:{m}px;width:{lw:.0f}px;top:{m * 0.7:.0f}px">{brand}{conf}</div>'
+        f'<div data-x="box" class="cv-accentbar" style="left:{m}px;top:{SLIDE_H * 0.19 - 22:.0f}px"></div>'
+        f'<div class="cv-text dark" data-fit style="left:{m}px;top:{SLIDE_H * 0.19:.0f}px;width:{lw:.0f}px;max-height:{SLIDE_H * 0.66:.0f}px">{kicker}{title}{sub}{facts_html}</div>'
+        f'<div style="position:absolute;left:{m}px;bottom:{m * 0.65:.0f}px;width:{lw:.0f}px">{_meta_row(meta, "var(--ink)", "var(--muted)", st)}</div>'
+        f'<div style="position:absolute;right:{m * 0.5:.0f}px;bottom:{m * 0.3:.0f}px">{credit}</div></div>'
+    )
+
+
+def render_photo_kpi_overlay(s, st, ctx, slide_idx: int, total_slides: int, deck_meta: dict) -> tuple[str, list[dict]]:
+    """Full-bleed image + automatic contrast scrim + 2 to 4 translucent glass KPI cards + optional quote/callout."""
+    m = st.margin
+    bl = [dict(b, _j=j) for j, b in enumerate(s.get("blocks") or [])]
+    img = _photo_or_own(s, st, ctx)
+    if not img:
+        img_blk = next((b for b in bl if b["type"] == "image"), None)
+        img = img_blk or {"art": rng_for(st, s).pick("pko-art", st.hero.get("art", ["mountains"])), "hero": True}
+    im = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, "cv-bg")
+    scrim, eff_bg = B.auto_scrim({**img, "scrim": max(float(img.get("scrim", 0) or 0), 0.68)}, "#F8FAFC", st, ctx, min_ratio=5.5)
+    card_bg_hex = "#101726"
+    fr = frame(s, st)
+    hx, hy, hw, hh = fr["head"]
+    kick = f'<div data-x="text" class="hd-kick" style="color:{st.hero.get("accent", "#6EFBCB")}">{esc(s["kicker"])}</div>' if s.get("kicker") else ""
+    head = (
+        f'<div class="hd" style="left:{hx:.0f}px;top:{hy:.0f}px;width:{hw:.0f}px;height:{hh:.0f}px">'
+        f'{kick}<div data-x="text" class="hd-title" style="color:#F8FAFC;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>'
+        + (f'<div data-x="text" class="hd-sub" style="color:rgba(248,250,252,0.82);max-width:{fr["title_w"]:.0f}px">{rich(s["subtitle"])}</div>' if s.get("subtitle") else "")
+        + '</div>'
+    )
+    bx, by, bw, bh = fr["body"]
+    kpi_blk = next((b for b in bl if b["type"] == "kpis"), None)
+    if kpi_blk is None and s.get("kpis"):
+        kpi_blk = {"type": "kpis", "items": s["kpis"], "_j": None}
+    others = [b for b in bl if b is not kpi_blk and b["type"] != "image"]
+    import copy as _copy
+    st_dark = _copy.copy(st)
+    st_dark.c = {**st.c, "paper": card_bg_hex, "card": card_bg_hex, "ink": "#F8FAFC", "muted": "#CBD5E1",
+                 "card_line": "#334155", "dark": True}
+    rec_blocks = []
+    body_parts = []
+    if kpi_blk:
+        kb = dict(kpi_blk, style="glass", data_bg=card_bg_hex, icon_tile=True)
+        kh = bh * 0.56 if others else min(bh * 0.72, 340)
+        ky = by + (0 if others else (bh - kh) * 0.35)
+        bk = f' data-bk="blocks[{kb["_j"]}] kpis"' if kb.get("_j") is not None else ' data-bk="kpis"'
+        body_parts.append(f'<div class="abs blk"{bk} data-type="kpis" style="left:{bx:.0f}px;top:{ky:.0f}px;width:{bw:.0f}px;height:{kh:.0f}px">'
+                          f'{B.render(kb, bw, kh, st_dark, ctx)}</div>')
+        rec_blocks.append({"type": "kpis", "j": kb.get("_j"), "box": [round(bx), round(ky), round(bw), round(kh)], "has_source": bool(kb.get("source"))})
+        if others:
+            oy, oh = ky + kh + st.gap, bh - kh - st.gap
+            for ox, oy2, ow2, oh2, ob in vstack(others, (bx, oy, bw, oh), st_dark):
+                obk = f' data-bk="blocks[{ob.get("_j")}] {ob["type"]}"' if ob.get("_j") is not None else f' data-bk="{ob["type"]}"'
+                body_parts.append(f'<div class="abs blk" data-bg="{eff_bg}"{obk} data-type="{ob["type"]}" style="left:{ox:.0f}px;top:{oy2:.0f}px;width:{ow2:.0f}px;height:{oh2:.0f}px">'
+                                  f'{B.render(ob, ow2, oh2, st_dark, ctx)}</div>')
+                rec_blocks.append({"type": ob["type"], "j": ob.get("_j"), "box": [round(ox), round(oy2), round(ow2), round(oh2)], "has_source": bool(ob.get("source"))})
+    fx, fy, fw, fh = fr["foot"]
+    src_txt = s.get("source")
+    src_el = f'<span data-x="text" class="ft-src" style="color:rgba(248,250,252,0.78)">{esc("Source: " if src_txt and ":" not in str(src_txt)[:12] else "")}{rich(src_txt)}</span>' if src_txt else '<span class="ft-src"></span>'
+    foot = f'<div class="ft" style="left:{fx:.0f}px;top:{fy:.0f}px;width:{fw:.0f}px;height:{fh:.0f}px">{src_el}<span data-x="text" class="ft-page" style="color:#F8FAFC">{slide_idx + 1}</span></div>'
+    html = f'<div class="cv pko-wrap" data-bg="{eff_bg}">{im}{scrim}{head}{"".join(body_parts)}{foot}</div>'
+    return html, rec_blocks
 def _facts(facts, x, y, w, h, st):
     """Fact tiles down the right of a statement: the figures that back the sentence."""
     facts = facts[:4]
@@ -707,8 +1019,10 @@ def _facts(facts, x, y, w, h, st):
     for i, f in enumerate(facts):
         f = {"label": f} if isinstance(f, str) else f
         unit = f'<span class="st-fact-unit">{esc(f["unit"])}</span>' if f.get("unit") else ""
+        ico = B.icon_html(f["icon"], 34, st, "accent", cls="st-fact-ico") if f.get("icon") else ""
         out.append(f'<div data-x="box" class="st-fact" data-fit style="left:{x:.0f}px;top:{y + i * (fh + gap):.0f}px;width:{w:.0f}px;height:{fh:.0f}px">'
-                   + (f'<div data-x="text" class="st-fact-val" style="font-size:{val_px}px">{esc(f.get("value", ""))}{unit}</div>' if f.get("value") not in (None, "") else "")
+                   + (f'<div class="st-fact-top">{ico}<div data-x="text" class="st-fact-val" style="font-size:{val_px}px">{esc(f.get("value", ""))}{unit}</div></div>'
+                      if f.get("value") not in (None, "") else ico)
                    + (f'<div data-x="text" class="st-fact-label">{rich(f["label"])}</div>' if f.get("label") else "")
                    + (f'<div data-x="text" class="st-fact-text">{rich(f["text"])}</div>' if f.get("text") else "")
                    + '</div>')
@@ -720,7 +1034,9 @@ def F_statement(s, st, ctx):
     facts = s.get("facts") or []
     img = None if facts else s.get("image")
     tw = SLIDE_W * (0.5 if (img or facts) else 0.8)
-    bn = s.get("big", {})
+    bn = dict(s.get("big") or {})
+    if s.get("offer") and "offer" not in bn:
+        bn["offer"] = s["offer"]
     big_h = SLIDE_H * (0.34 if facts else 0.5)
     big = B._big_number({"type": "big_number", **bn}, tw - m, big_h, st, ctx) if bn else ""
     out = [f'<div class="st-wrap{" st-center" if facts else ""}" style="position:absolute;left:{m}px;top:{m:.0f}px;width:{tw - m:.0f}px;height:{SLIDE_H - 2 * m - 40:.0f}px">'
@@ -819,16 +1135,26 @@ def _closing_actions(s, st, items):
                     + '</div>')
         title = it.get("title") or it.get("text", "")
         text = it.get("text", "") if it.get("title") else ""
+        mark = B.icon_html(it["icon"], 44, st, it.get("tone", "accent"), cls="cl-ico") if it.get("icon") else f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
         rows.append(f'<div data-x="box" class="cl-act" style="left:{rx:.0f}px;top:{top + i * (rh + gap):.0f}px;width:{rw:.0f}px;height:{rh:.0f}px">'
-                    f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
+                    f'{mark}'
                     f'<div class="cl-body" data-fit><div data-x="text" class="cl-act-t">{rich(title)}</div>'
                     + (f'<div data-x="text" class="cl-act-x">{rich(text)}</div>' if text else "")
                     + f'</div>{meta}</div>')
+    offer_el = ""
+    if isinstance(s.get("offer"), dict) and s["offer"].get("value"):
+        of = s["offer"]
+        was_t = f'<span data-x="text" class="offer-was">{esc(of.get("before_label", ""))} <s>{esc(of["before"])}</s></span>' if of.get("before") else ""
+        offer_el = (f'<div data-x="box" class="cl-offer">{was_t}'
+                    f'<div data-x="text" class="cl-offer-val">{esc(of["value"])}'
+                    + (f' <span class="cl-kpi-u">{esc(of["unit"])}</span>' if of.get("unit") else "") + '</div>'
+                    + (f'<div data-x="text" class="cl-kpi-l">{rich(of["label"])}</div>' if of.get("label") else "") + '</div>')
     return (f'<div class="cl cl-actions" style="background:var(--hero-bg)">'
             f'<div class="cl-left" data-fit style="position:absolute;left:{m}px;top:{m * 1.3:.0f}px;width:{left_w:.0f}px;height:{SLIDE_H - 2.6 * m:.0f}px">'
             + (f'<div data-x="text" class="cl-kicker">{esc(s["kicker"])}</div>' if s.get("kicker") else "")
             + f'<h1 data-x="text" class="cl-title cl-title-s">{rich(s.get("title", ""))}</h1>'
             + (f'<div data-x="text" class="cl-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else "")
+            + offer_el
             + _closing_left(s, st, left_w)
             + f'</div>{"".join(rows)}</div>')
 
@@ -840,5 +1166,5 @@ def F_quote(s, st, ctx):
             + (f'<div data-x="text" class="qs-by">{esc(s.get("by", ""))}</div>' if s.get("by") else "") + '</div></div>')
 
 
-FULL_FN = {"cover": F_cover, "section": F_section, "statement": F_statement, "agenda": F_agenda,
-           "closing": F_closing, "quote": F_quote}
+FULL_FN = {"cover": F_cover, "hero_image": F_hero_image, "section": F_section, "statement": F_statement,
+           "agenda": F_agenda, "closing": F_closing, "quote": F_quote}

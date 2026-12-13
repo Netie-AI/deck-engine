@@ -27,6 +27,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from .style import slide_style
 from .util import EMU_PER_PX, mix
 
 PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
@@ -1267,6 +1268,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
         mcount = {}
@@ -1279,13 +1281,13 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                     slide.background.fill.solid()
                     slide.background.fill.fore_color.rgb = RGBColor.from_string(hexc)
             elif k == "box":
-                add_box(slide, it, st)
+                add_box(slide, it, st_s)
             elif k == "text":
-                add_text(slide, it, st)
+                add_text(slide, it, st_s)
             elif k == "chart":
-                add_chart(slide, it, st)
+                add_chart(slide, it, st_s)
             elif k == "table":
-                add_table(slide, it, st)
+                add_table(slide, it, st_s)
             elif k == "spark":
                 add_spark(slide, it)
             elif k == "image":

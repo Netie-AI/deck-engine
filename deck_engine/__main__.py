@@ -26,12 +26,16 @@ from pathlib import Path
 from . import engine, sources
 
 
-def _load(path, pack=None, seed=None):
+def _load(path, pack=None, seed=None, preset=None, story=None):
     p = Path(path)
     spec = json.loads(p.read_text(encoding="utf-8"))
     st = spec.setdefault("style", {})
     if pack:
         st["pack"] = pack
+    if preset:
+        st["preset"] = preset
+    if story:
+        spec["story"] = story
     if seed is not None:
         st["seed"] = seed
     return spec, str(p.parent)
@@ -63,17 +67,22 @@ def main(argv=None):
     r.add_argument("-o", "--out")
     r.add_argument("-f", "--formats")
     r.add_argument("--pack")
+    r.add_argument("--preset")
+    r.add_argument("--story")
     r.add_argument("--seed")
     r.add_argument("--best-of", type=int, default=0)
     r.add_argument("--strict", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("spec")
     c.add_argument("--pack")
+    c.add_argument("--preset")
+    c.add_argument("--story")
     c.add_argument("--seed")
     v = sub.add_parser("variants")
     v.add_argument("spec")
     v.add_argument("-n", type=int, default=3)
     v.add_argument("-o", "--out")
+    v.add_argument("--presets", action="store_true", help="render one contact sheet per primary style preset")
     sub.add_parser("catalog")
     d = sub.add_parser("dms")
     d.add_argument("--space", help="DMS Space id; tables outside its grant are not listed")
@@ -130,9 +139,11 @@ def main(argv=None):
         return 0
 
     if a.cmd == "catalog":
-        from . import art, blocks, charts, diagrams, layouts, schema
+        from . import art, blocks, charts, diagrams, icons, layouts, presets, schema, story
         from .style import list_packs
-        print(json.dumps({"packs": list_packs(), "layouts": {"content": layouts.CONTENT, "full": layouts.FULL},
+        print(json.dumps({"packs": list_packs(), "presets": presets.list_presets(),
+                          "layouts": {"content": layouts.CONTENT, "full": layouts.FULL, "presets": layouts.LAYOUT_PRESETS},
+                          "story_structures": story.list_stories(), "icon_sets": icons.ICON_SETS,
                           "blocks": blocks.TYPES, "doc_blocks": schema.DOC_BLOCKS, "charts": charts.KINDS,
                           "diagrams": diagrams.KINDS, "art": art.KINDS}, ensure_ascii=False, indent=2))
         return 0
@@ -184,7 +195,8 @@ def main(argv=None):
         uvicorn.run("deck_engine.api:create_app", factory=True, host=a.host, port=a.port)
         return 0
 
-    spec, base = _load(a.spec, getattr(a, "pack", None), getattr(a, "seed", None))
+    spec, base = _load(a.spec, getattr(a, "pack", None), getattr(a, "seed", None),
+                       getattr(a, "preset", None), getattr(a, "story", None))
     name = Path(a.spec).stem
     try:
         if a.cmd == "check":
@@ -205,6 +217,14 @@ def main(argv=None):
             return 0 if rep["ok"] else 1
         if a.cmd == "variants":
             out = Path(a.out or f"out/{name}-variants")
+            if getattr(a, "presets", False):
+                from . import presets as PR
+                for pname in PR.PRIMARY_NAMES:
+                    sp = json.loads(json.dumps(spec))
+                    sp.setdefault("style", {})["preset"] = pname
+                    res = engine.render(sp, formats=("png",), out_dir=out / pname, base_dir=base)
+                    print(f"{pname}: score {res['report'].get('score')} fails={res['report'].get('fails')} -> {out / pname / 'contact.png'}")
+                return 0
             base_seed = spec.get("style", {}).get("seed", 1)
             for n in range(a.n):
                 sp = json.loads(json.dumps(spec))

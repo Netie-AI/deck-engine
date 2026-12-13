@@ -82,6 +82,12 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         measured = BR.measure(page)
         report = critic.review(info, measured, fits, spec)
         report["style"] = info["style"]
+        if info.get("auto_icons_enabled") or info.get("auto_icons"):
+            report["auto_icons"] = info.get("auto_icons", [])
+        if info.get("images"):
+            report["images"] = info["images"]
+        if info.get("live_talk"):
+            report["live_talk"] = True
         if strict and not report["ok"]:
             raise QualityError(report)
         if "html" in formats:
@@ -133,6 +139,12 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         fits = BR.fit(page)
         report = critic.review(info, BR.measure(page), fits, spec)
         report["style"] = info["style"]
+        if info.get("auto_icons_enabled") or info.get("auto_icons"):
+            report["auto_icons"] = info.get("auto_icons", [])
+        if info.get("images"):
+            report["images"] = info["images"]
+        if info.get("live_talk"):
+            report["live_talk"] = True
         report["boxes"] = boxes
         for i in want:
             images[i] = BR.slide_jpeg(page, i)

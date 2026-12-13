@@ -35,6 +35,85 @@ DATA_BLOCKS = {"chart", "kpis", "table"}
 # decks' smallest is a 115px column chart in a dense panel
 SQUEEZED_WARN, SQUEEZED_FAIL = 110, 90
 CONTENT_FAMILIES = {"dashboard", "evidence", "table", "image", "diagram", "grid", "split", "panels"}
+VISUAL_FULL_LAYOUTS = {"cover", "hero_image", "section", "quote", "statement"}
+
+
+def _spec_visuals(slide: dict) -> dict:
+    """Fallback visual count from the spec when critic.review is called without a browser measurement."""
+    icons = images = charts = diagrams = tables = kpis = image_cards = steps = 0
+    if isinstance(slide.get("image"), dict) and (slide["image"].get("src") or slide["image"].get("art")):
+        images += 1
+    if slide.get("layout") in ("cover", "hero_image") and not images:
+        images += 1  # cover always renders pack hero art when no image is given
+    if slide.get("big"):
+        kpis += 1
+    for f in slide.get("facts") or []:
+        kpis += 1
+        if isinstance(f, dict) and f.get("icon"):
+            icons += 1
+    for k in slide.get("kpis") or []:
+        kpis += 1
+        if isinstance(k, dict) and k.get("icon"):
+            icons += 1
+    for it in slide.get("items") or []:
+        if isinstance(it, dict) and it.get("icon"):
+            icons += 1
+    for b in slide.get("blocks") or []:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "chart":
+            charts += 1
+        elif t == "diagram":
+            diagrams += 1
+            for stp in (b.get("steps") or b.get("layers") or []):
+                if isinstance(stp, dict) and stp.get("icon"):
+                    icons += 1
+        elif t == "table":
+            tables += 1
+        elif t == "kpis":
+            its = b.get("items") or []
+            kpis += max(len(its), 1)
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+        elif t == "big_number":
+            kpis += 1
+        elif t == "image":
+            images += 1
+        elif t == "image_cards":
+            its = b.get("items") or []
+            image_cards += len(its)
+            images += len(its)
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+        elif t == "timeline":
+            steps += len(b.get("items") or [])
+        elif t in ("cards", "bullets", "events"):
+            rows = b.get("rows") or []
+            its = [x for r in rows if isinstance(r, dict) for x in (r.get("items") or [])] if rows else (b.get("items") or [])
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+            if t == "cards":
+                charts += sum(1 for x in its if isinstance(x, dict) and isinstance(x.get("chart"), dict))
+    tot = icons + images + charts + diagrams + tables + kpis + image_cards + steps
+    return {"icons": icons, "images": images, "charts": charts, "diagrams": diagrams, "tables": tables,
+            "kpis": kpis, "image_cards": image_cards, "steps": steps, "total": tot,
+            "rich": icons + images + image_cards}
+
+
+def _visual_exempt(slide: dict) -> bool:
+    ex = slide.get("visual_exempt")
+    if isinstance(ex, str) and ex.strip():
+        return True
+    if ex is True and isinstance(slide.get("visual_exempt_reason"), str) and slide["visual_exempt_reason"].strip():
+        return True
+    return False
+
+
+def _visual_hint(slide: dict, content: bool) -> str:
+    btypes = {b.get("type") for b in (slide.get("blocks") or []) if isinstance(b, dict)}
+    if btypes & {"cards", "bullets", "events"}:
+        return "slide has 0 visuals; add an icon to each card or item (or set auto_icons: true), or add a chart or image"
+    if not content:
+        return "slide has 0 visuals; add an image or generated art, a big number, or set visual_exempt with visual_exempt_reason"
+    return "slide has 0 visuals; add an icon, image, chart, diagram or KPI tile"
 
 
 def _is_claim(title: str) -> bool:
@@ -55,6 +134,17 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     out = []
     fams = [s["family"] for s in info["slides"]]
     plot = story.check(spec)
+    live_talk = bool(info.get("live_talk") or spec.get("live_talk") or (spec.get("style") or {}).get("live_talk"))
+    vqc = spec.get("visual_qc") or (spec.get("style") or {}).get("visual_qc") or info.get("visual_qc", "warn")
+    if live_talk:
+        vqc = "off"
+    vmin = 0 if vqc == "off" else int(info.get("visual_min", 1))
+    vshare_target = 0.0 if vqc == "off" else float(
+        spec.get("visual_share") if spec.get("visual_share") is not None
+        else (spec.get("style") or {}).get("visual_share", info.get("visual_share", 0.80))
+    )
+    word_limit = info.get("word_limit")
+    slide_visuals: list[dict] = []
     ungrounded: dict[int, list[dict]] = {}
     if (spec.get("meta") or {}).get("require_result_id"):
         for miss in missing_result_ids(spec):
@@ -64,7 +154,21 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         s = slides[i]
         issues = list(m["issues"]) + plot["slides"].get(i, [])
         met = m["metrics"]
+        vis = met.get("visuals") or _spec_visuals(s)
+        met["visuals"] = vis
+        slide_visuals.append(vis)
         content = rec["family"] in CONTENT_FAMILIES
+        # visual_min: block dull text-only content slides (and bare full-bleed slides unless exempted with a reason)
+        needs_visual = content or rec["layout"] in VISUAL_FULL_LAYOUTS
+        if vmin > 0 and needs_visual and vis["total"] < vmin and not _visual_exempt(s):
+            sev = "fail" if vqc == "strict" else "warn"
+            issues.append({"rule": "visual_min", "severity": sev, "msg": _visual_hint(s, content)})
+        if word_limit and content and not live_talk:
+            wc = story.word_count(s)
+            met["words"] = wc
+            if wc > round(word_limit * 1.45):
+                issues.append({"rule": "word_density", "severity": "warn",
+                               "msg": f"slide carries about {wc} words (preset target <= {word_limit}); cut prose or move detail into structured tiles"})
         # fonts
         if met["min_font"] is not None and met["min_font"] < 13.5:
             issues.append({"rule": "min_font", "severity": "fail", "msg": f"text at {met['min_font']}px; floor is 14px on a 1920 canvas"})
@@ -146,11 +250,25 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         warns = sum(1 for x in issues if x["severity"] == "warn")
         out.append({"i": i, "layout": rec["layout"], "family": rec["family"], "title": plain(rec.get("title", ""))[:90],
                     "score": max(0, 100 - 25 * fails - 6 * warns), "issues": issues, "metrics": met})
+    deck_issues = list(plot["deck"])
+    n_slides = len(slides)
+    rich_slides = sum(1 for v in slide_visuals if v.get("rich", 0) > 0)
+    visual_share = round(rich_slides / max(n_slides, 1), 3)
+    is_exemplar_lib = any(isinstance(s, dict) and s.get("exemplar") for s in slides)
+    if (vshare_target > 0 and n_slides >= 2 and not live_talk and not spec.get("visual_exempt")
+            and not is_exemplar_lib and visual_share + 1e-6 < vshare_target):
+        deck_issues.append({
+            "rule": "visual_share",
+            "severity": "warn",
+            "msg": (f"only {rich_slides} of {n_slides} slides ({visual_share:.0%}) carry an icon or image "
+                    f"(target {vshare_target:.0%}); add icons to cards/KPIs (or set auto_icons: true) or add an image"),
+        })
     total_fail = sum(1 for s in out for x in s["issues"] if x["severity"] == "fail")
-    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * len(plot["deck"])), 1)
+    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * len(deck_issues)), 1)
     return {"ok": total_fail == 0, "score": score, "fails": total_fail,
-            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + len(plot["deck"]),
-            "deck_issues": plot["deck"], "ghost_deck": plot["ghost"], "slides": out}
+            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + len(deck_issues),
+            "deck_issues": deck_issues, "ghost_deck": plot["ghost"], "story_structure": plot.get("structure"),
+            "visual_share": visual_share, "slides": out}
 
 
 def _repeats(slide, count=False):

@@ -28,6 +28,8 @@ import re
 from typing import Any
 
 from . import charts as C
+from . import iconpick
+from . import story as STORY
 
 CJK = re.compile(r"[㐀-鿿]")
 TYPE_MAP = {"bar": "column", "column": "column", "hbar": "hbar", "line": "line", "area": "area", "pie": "donut",
@@ -321,6 +323,45 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
     return slide
 
 
+def _cover_art(ev: dict, sections: list[dict]) -> str:
+    txt = (" ".join(str(ev.get(k) or "") for k in ("title", "subtitle", "org", "audience"))
+           + " " + " ".join(str(s.get("title") or "") for s in sections)).lower()
+    if any(w in txt for w in ("warehouse", "sku", "inventory", "shipment", "freight", "仓库", "库存", "补货", "发货", "物流")):
+        return "containers"
+    if any(w in txt for w in ("agent", "ai", "model", "cortex", "dms", "sql", "data", "智能", "数据", "系统", "算力")):
+        return "topology"
+    if any(w in txt for w in ("network", "cloud", "server", "ops", "网络", "运维")):
+        return "mesh"
+    return "skyline"
+
+
+def _add_matched_icons(slides: list[dict]) -> None:
+    """Attach deterministic keyword-matched icons onto composed items without introducing digits."""
+    spec_tmp = {"slides": slides}
+    enriched, _ = iconpick.apply(spec_tmp)
+    for orig_s, new_s in zip(slides, enriched["slides"]):
+        if isinstance(new_s.get("items"), list) and isinstance(orig_s.get("items"), list):
+            for o_it, n_it in zip(orig_s["items"], new_s["items"]):
+                if isinstance(o_it, dict) and isinstance(n_it, dict) and n_it.get("icon") and not any(ch.isdigit() for ch in n_it["icon"]):
+                    o_it["icon"] = n_it["icon"]
+        for o_b, n_b in zip(orig_s.get("blocks") or [], new_s.get("blocks") or []):
+            if not (isinstance(o_b, dict) and isinstance(n_b, dict)):
+                continue
+            if o_b.get("type") in ("kpis", "bullets", "cards", "events") and isinstance(o_b.get("items"), list):
+                used: set[str] = set()
+                for o_it in o_b["items"]:
+                    if isinstance(o_it, dict) and not o_it.get("icon"):
+                        ico, _ = iconpick.pick(
+                            title=str(o_it.get("title") or o_it.get("label") or ""),
+                            label=str(o_it.get("foot") or ""),
+                            text=str(o_it.get("text") or ""),
+                            used=used,
+                        )
+                        if ico and not any(ch.isdigit() for ch in ico):
+                            o_it["icon"] = ico
+                            used.add(ico)
+
+
 def compose(ev: dict) -> tuple[dict, list[str]]:
     """Return (spec, notes). Notes say what was cut or changed, so the caller can show it."""
     if not isinstance(ev, dict):
@@ -344,13 +385,19 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         return _doc(ev, sections, meta, words, notes), notes
     pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
     style: dict[str, Any] = {"pack": pack, "density": "dense" if pack == "huawei-red" else "standard"}
+    if ev.get("preset"):
+        style["preset"] = str(ev["preset"])
     if ev.get("seed") is not None:
         style["seed"] = ev["seed"]
+    story_mode = STORY.resolve_story(ev.get("story")) if ev.get("story") else "pyramid"
     slides: list[dict] = [{"layout": "cover", "kicker": meta["org"] or str(ev.get("audience") or ""),
-                           "title": meta["title"], "subtitle": str(ev.get("subtitle") or "")}]
-    # Answer first: a headline section that is only a KPI row becomes the summary dashboard.
-    head = next((s for s in sections if kpi_block([r for r in s.get("rows") or [] if isinstance(r, dict)])
-                 and not s.get("charts")), None)
+                           "title": meta["title"], "subtitle": str(ev.get("subtitle") or ""),
+                           "image": {"art": _cover_art(ev, sections), "hero": True}}]
+    # Answer first in pyramid mode; in strategic-narrative or classic-pitch, keep narrative change/problem before proof.
+    head = None
+    if story_mode == "pyramid":
+        head = next((s for s in sections if kpi_block([r for r in s.get("rows") or [] if isinstance(r, dict)])
+                     and not s.get("charts")), None)
     rest = [s for s in sections if s is not head]
     labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
     asks = [str(a) for a in ev.get("asks") or [] if str(a).strip()]
@@ -361,7 +408,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         if asks:
             rest = rest[:-1]
             notes.append(f"section '{tail.get('title', '')}' is text only: used as the closing items")
-    if head is not None or len(rest) >= 2:      # one finding on a page of its own is filler
+    if story_mode == "pyramid" and (head is not None or len(rest) >= 2):      # one finding on a page of its own is filler
         found = [{"title": str(s.get("title") or ""), "text": (_sentences(str(s.get("body") or ""), 1) or [""])[0]}
                  for s in rest[:4]]
         blocks: list[dict] = []
@@ -398,7 +445,11 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         slides.append(_section_slide(sec, ev, words, notes, n))
     slides.append({"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
                    "items": [{"title": a} for a in asks[:5]]})
-    return {"kind": "deck", "meta": meta, "style": style, "slides": slides}, notes
+    _add_matched_icons(slides)
+    out_spec: dict[str, Any] = {"kind": "deck", "auto_icons": True, "meta": meta, "style": style, "slides": slides}
+    if ev.get("story"):
+        out_spec["story"] = story_mode
+    return out_spec, notes
 
 
 def _doc(ev: dict, sections: list[dict], meta: dict, words: dict, notes: list[str]) -> dict:

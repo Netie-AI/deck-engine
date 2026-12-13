@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from . import art, blocks, charts, diagrams, icons, layouts, schema
+from . import art, blocks, charts, diagrams, icons, layouts, presets, schema, story
 from .style import list_packs
 
 DIRECTOR = Path(__file__).with_name("director.md")
@@ -45,7 +45,9 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; meta {title, org, date, lang "zh"|"en", source}; style {pack, seed, density "airy"|"standard"|"dense"|"packed", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "presets": "style.preset picks the full visual family (consulting-light, dark-minimal-photo, mixed-slate, light-executive-insight, dark-tech-neon, consulting-red, minimal-light, editorial-data, bento-grid, zukai-diagram, launch-event, swiss-grid; plus variants keynote-minimal, keynote-light, bento-dark, launch-orange, data-journalism, editorial-magazine, glassmorphism, zen-image, takahashi)",
+    "layout_presets": "hero_image (cover/section hero with image/art + 2-4 icon facts), icon_grid (3-6 large-icon cards), kpi_icons (icon KPI strip or 2x2/2x3 grid + quote/exhibit), process_icons (3-6 connected icon steps), chart_callout (highlighted message bar chart + 2-3 icon insight cards), photo_kpi_overlay (full-bleed image + auto contrast scrim + translucent glass KPI cards), bento (asymmetric Bento tile grid)",
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
               "in a panel, notes, tables, process and layers diagrams take the height they need and charts share the rest; "
               "a kpis block without col is a strip across the top; a callout is the takeaway band at the bottom",
@@ -124,8 +126,8 @@ DECK_FIELDS = {
             "label, one line) automatically; flow false keeps it a column",
     "panel": "any panelled block (chart, table, text, bullets, diagram, events, timeline) takes panel filled|outline|glass|strip|none, or the layered looks measured on real decks: fade (thin frame, heading on a grey strip fading to clear behind a red bar: the section heading of dense text pages), halo (white on a soft all-round shadow, no border), lift (white on a drop shadow down-right). Use one panel look per slide, fade for text-heavy pages, halo or lift to separate panels without lines",
     "tint": "any panelled block takes tint lavender|cream|blue|pink|green|peach|grey: a pastel zone that groups its content (one hue per group)",
-    "image": "src (asset file or data: URI) + licence, or art (procedural); caption",
-    "image_cards": "items [{image {art}, kicker, title, text, badge}]",
+    "image": "src (asset file or data: URI) + licence ('CC0'|'Pexels'|'own'|'ai'|'client'), kind 'photo'|'screenshot'|'art'|'ai' (when kind or licence is 'ai', generator is required and prompt_note optional), frame 'browser'|'rounded'|'border' (for finished product screenshots), or art (procedural); caption",
+    "image_cards": "frame 'browser'|'rounded'|'border', items [{image {art | src+licence}, icon, kicker, title, text, badge}]",
     "quote_block": "text, by",
     "slide": "every slide also takes: kicker (chapter name, '1.2 · section'), subtitle (scope, unit, date), message (the one-line key point "
              "under the title), source (a source line; every slide with figures needs one), notes (speaker notes, not shown), tab (index of "
@@ -178,6 +180,12 @@ RULES = [
     {"rule": "question_head", "severity": "warn", "fix": "A heading written as a question. Write the answer as the heading (a noun phrase or a claim)."},
     {"rule": "repeat", "severity": "warn", "fix": "The same figure in three or more blocks. Keep it in the graphic that proves it and in the title at most; use the space for another fact."},
     {"rule": "empty_area", "severity": "warn", "fix": "A blank area on the page (position given). Add evidence there (another metric, a table column, a mini chart) or give the space to the neighbouring block with weight."},
+    {"rule": "visual_min", "severity": "warn (fail when visual_qc is strict)", "fix": "Every slide needs at least 1 visual. Add an icon to each card or item (or set auto_icons: true), or add an image, chart, diagram or KPI tile."},
+    {"rule": "visual_share", "severity": "deck warn", "fix": "Too few slides carry an icon or image. Add icons to cards, KPIs and steps (or set auto_icons: true) or add a hero/spotlight image."},
+    {"rule": "word_density", "severity": "warn", "fix": "Too many words for the chosen style preset. Cut prose and move detail into structured KPIs, cards or tables."},
+    {"rule": "narrative_opening", "severity": "warn", "fix": "In strategic-narrative, open with the shift in the buyer's world before naming product features."},
+    {"rule": "narrative_evidence", "severity": "deck warn", "fix": "In strategic-narrative, include an evidence slide with real figures or a labelled product demo."},
+    {"rule": "pitch_traction", "severity": "deck warn", "fix": "In classic-pitch, include a results or traction slide with concrete figures."},
     {"rule": "answer_first", "severity": "warn", "fix": "The first content slide states the answer (the main finding with its number), then the support follows."},
     {"rule": "signpost", "severity": "deck warn", "fix": "Decks over 6 slides need signposts: an agenda slide or section slides between chapters (an answer-first summary does not count)."},
     {"rule": "repeat_claim", "severity": "deck warn", "fix": "Two titles make the same claim. Merge them or sharpen one."},
@@ -235,7 +243,9 @@ EXAMPLE_DOC = {
 
 
 def catalog() -> dict:
-    return {"packs": list_packs(), "layouts": {"content": list(layouts.CONTENT), "full": list(layouts.FULL)},
+    return {"packs": list_packs(), "presets": presets.list_presets(),
+            "layouts": {"content": list(layouts.CONTENT), "full": list(layouts.FULL), "presets": list(layouts.LAYOUT_PRESETS)},
+            "story_structures": story.list_stories(), "icon_sets": list(icons.ICON_SETS),
             "blocks": list(blocks.TYPES), "doc_blocks": list(schema.DOC_BLOCKS), "charts": list(charts.KINDS),
             "diagrams": list(diagrams.KINDS), "art": list(art.KINDS), "icons": list(icons.NAMES)}
 

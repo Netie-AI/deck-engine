@@ -225,9 +225,23 @@ MEASURE_JS = r"""
       if (!f) continue;
       plots.push({chart: sp.chart, h: Math.round(el.getBoundingClientRect().height * f[3])});
     }
+    const vIcons = slide.querySelectorAll('svg.ico:not(.cd-arrow)').length;
+    const vImages = slide.querySelectorAll('img[data-x="image"]:not(.brand-logo):not(.ft-logo)').length;
+    const vCharts = slide.querySelectorAll('.chart[data-chart]').length;
+    const vDiagrams = slide.querySelectorAll('.diagram, .arch').length;
+    const vTables = slide.querySelectorAll('table[data-x="table"]').length;
+    const vKpis = slide.querySelectorAll('.kpi, .kr, .bn, .st-fact, .cl-kpi').length;
+    const vImageCards = slide.querySelectorAll('.ic').length;
+    const vSteps = slide.querySelectorAll('.bl-flow .bl-num, .tl-item').length;
+    const visuals = {
+      icons: vIcons, images: vImages, charts: vCharts, diagrams: vDiagrams,
+      tables: vTables, kpis: vKpis, image_cards: vImageCards, steps: vSteps,
+      total: vIcons + vImages + vCharts + vDiagrams + vTables + vKpis + vImageCards + vSteps,
+      rich: vIcons + vImages + vImageCards,
+    };
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
       title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
-      chart_plots: plots}});
+      chart_plots: plots, visuals}});
   }
   return res;
 }
