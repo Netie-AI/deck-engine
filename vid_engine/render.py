@@ -1,0 +1,293 @@
+"""Render pipeline: HyperFrames (HTML -> MP4) + FFmpeg packaging + Kokoro VO + Mixkit music + QC gate.
+
+Primary renderer: HeyGen HyperFrames CLI (`hyperframes@0.10.40`, Apache-2.0).
+Fallback renderer: deterministic Playwright frame-by-frame stepper (`window.__vidSeek`) + FFmpeg `libx264`
+when Node 22.19+ / HyperFrames is unavailable (for example in offline Python-only containers).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import audio, compile as compile_mod, presets, qc, spec as spec_mod
+
+
+class QualityError(Exception):
+    def __init__(self, report: dict):
+        self.report = report
+        super().__init__(f"governance failed: {report.get('fails', 1)} fail(s)")
+
+
+def hyperframes_bin() -> str | None:
+    """Locate or bootstrap `hyperframes@0.10.40` CLI binary when Node >= 22.19 is present."""
+    if (os.environ.get("VID_ENGINE_RENDERER") or "").strip().lower() == "playwright":
+        return None
+    explicit = os.environ.get("VID_ENGINE_HYPERFRAMES")
+    if explicit and Path(explicit).is_file():
+        return explicit
+    on_path = shutil.which("hyperframes")
+    if on_path:
+        return on_path
+
+    cache_prefix = audio.cache_root() / "hyperframes"
+    cached_bin = cache_prefix / "node_modules" / ".bin" / "hyperframes"
+    if cached_bin.is_file():
+        return str(cached_bin)
+
+    probe_bin = Path("/tmp/hf-probe/node_modules/.bin/hyperframes")
+    if probe_bin.is_file():
+        return str(probe_bin)
+
+    # Optional auto-bootstrap when npm and Node >= 22.19 are available and network is not disabled
+    npm = shutil.which("npm")
+    node = shutil.which("node")
+    if npm and node and (os.environ.get("VID_ENGINE_BOOTSTRAP_HF", "1") != "0"):
+        try:
+            ver = subprocess.run([node, "-v"], capture_output=True, text=True, timeout=5).stdout.strip().lstrip("v")
+            parts = [int(x) for x in ver.split(".")[:2]]
+            if (parts[0], parts[1]) >= (22, 19):
+                cache_prefix.mkdir(parents=True, exist_ok=True)
+                r = subprocess.run(
+                    [npm, "install", "--no-save", "--prefix", str(cache_prefix), "hyperframes@0.10.40", "gsap@3.14.2"],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if r.returncode == 0 and cached_bin.is_file():
+                    return str(cached_bin)
+        except Exception:
+            pass
+    return None
+
+
+def lint_composition(comp_dir: Path) -> dict:
+    """Run `hyperframes lint` when available; return `{ran, ok, errors, warnings, raw}`."""
+    hf = hyperframes_bin()
+    if not hf:
+        return {"ran": False, "ok": True, "errors": 0, "warnings": 0, "raw": ""}
+    env = {**os.environ, "HYPERFRAMES_TELEMETRY": "0", "CI": "1"}
+    proc = subprocess.run([hf, "lint", str(comp_dir)], capture_output=True, text=True, env=env, timeout=60)
+    raw = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    m = re.search(r"(\d+)\s+error\(s\),\s*(\d+)\s+warning\(s\)", raw)
+    errs = int(m.group(1)) if m else (0 if proc.returncode == 0 else 1)
+    warns = int(m.group(2)) if m else 0
+    return {"ran": True, "ok": proc.returncode == 0 and errs == 0, "errors": errs, "warnings": warns, "raw": raw.strip()}
+
+
+def _render_via_hyperframes(hf_bin: str, comp_dir: Path, out_mp4: Path, fps: int,
+                            width: int, height: int, quality: str = "draft") -> bool:
+    """Render composition to raw silent MP4 via `hyperframes render`."""
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    env = {**os.environ, "HYPERFRAMES_TELEMETRY": "0", "CI": "1"}
+    cmd = [
+        *nice_p, hf_bin, "render", str(comp_dir),
+        "-o", str(out_mp4),
+        "--fps", str(fps),
+        "--quality", quality,
+        "--workers", os.environ.get("VID_ENGINE_HF_WORKERS", "2"),
+        "--quiet",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=420)
+    return proc.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 1024
+
+
+def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height: int,
+                           fps: int, duration_s: float) -> None:
+    """Deterministic Playwright frame-seeking renderer (locks network, steps `window.__vidSeek`)."""
+    from playwright.sync_api import sync_playwright
+
+    total_frames = max(1, int(round(duration_s * fps)))
+    chrom_args = [a for a in (os.environ.get("DECK_ENGINE_CHROMIUM_ARGS") or "--no-sandbox --disable-dev-shm-usage --disable-gpu").split() if a]
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+
+    with tempfile.TemporaryDirectory(prefix="vid-pw-frames-") as tmp_s:
+        frames_dir = Path(tmp_s)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=chrom_args)
+            context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
+            # Block external network requests (server lock-down law)
+            context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(("file://", "data:")) else route.abort())
+            page = context.new_page()
+            page.goto(preview_path.resolve().as_uri(), wait_until="load")
+            page.evaluate("window.__vidFixedScale = true; document.getElementById('stage-wrap').style.transform = 'none';")
+            for fi in range(total_frames):
+                t = fi / float(fps)
+                page.evaluate(f"window.__vidSeek({t:.5f})")
+                page.screenshot(path=str(frames_dir / f"f{fi:05d}.jpg"), type="jpeg", quality=92)
+            browser.close()
+
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+                "-framerate", str(fps),
+                "-i", str(frames_dir / "f%05d.jpg"),
+                "-vf", f"scale={width}:{height}:flags=lanczos",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                str(out_mp4),
+            ],
+            check=True,
+        )
+
+
+def _enforce_size_budget(mp4_path: Path, max_mb: float, duration_s: float) -> None:
+    """If the rendered MP4 exceeds `max_mb`, transcode once with constrained bitrate so it stays under limit."""
+    limit_bytes = int(max_mb * 1_000_000)
+    if not mp4_path.is_file() or mp4_path.stat().st_size <= limit_bytes:
+        return
+    target_kbps = max(400, int((limit_bytes * 8 * 0.85) / max(1.0, duration_s) / 1000) - 160)
+    tmp_out = mp4_path.with_suffix(".capped.mp4")
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    subprocess.run(
+        [
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-i", str(mp4_path),
+            "-c:v", "libx264", "-b:v", f"{target_kbps}k", "-maxrate", f"{int(target_kbps*1.2)}k",
+            "-bufsize", f"{int(target_kbps*2)}k", "-pix_fmt", "yuv420p",
+            "-c:a", "copy", "-movflags", "+faststart", str(tmp_out),
+        ],
+        check=True,
+    )
+    tmp_out.replace(mp4_path)
+
+
+def write_packaging_artifacts(mp4_path: Path, out_dir: Path, duration_s: float) -> dict:
+    """Extract `poster.jpg` (at ~15% into film) and tiled `contact.jpg` sheet."""
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    poster = out_dir / "poster.jpg"
+    poster_t = min(max(0.25, duration_s * 0.12), max(0.1, duration_s - 0.2))
+    subprocess.run(
+        [*nice_p, "ffmpeg", "-y", "-v", "error", "-ss", f"{poster_t:.2f}", "-i", str(mp4_path),
+         "-frames:v", "1", "-q:v", "3", str(poster)],
+        check=False,
+    )
+
+    frames_dir = out_dir / "frames"
+    shutil.rmtree(frames_dir, ignore_errors=True)
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    sample_fps = 1.0 if duration_s <= 36.0 else round(30.0 / duration_s, 3)
+    subprocess.run(
+        [*nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(mp4_path),
+         "-vf", f"fps={sample_fps}", "-q:v", "3", str(frames_dir / "f%03d.jpg")],
+        check=False,
+    )
+    frame_files = sorted(frames_dir.glob("f*.jpg"))
+    if not frame_files and poster.is_file():
+        shutil.copy2(poster, frames_dir / "f001.jpg")
+        frame_files = sorted(frames_dir.glob("f*.jpg"))
+
+    contact = out_dir / "contact.jpg"
+    if frame_files:
+        cols = min(6, len(frame_files))
+        rows = max(1, math.ceil(len(frame_files) / cols))
+        subprocess.run(
+            [*nice_p, "ffmpeg", "-y", "-v", "error", "-pattern_type", "glob",
+             "-i", str(frames_dir / "f*.jpg"),
+             "-vf", f"scale=320:-2,tile={cols}x{rows}", "-frames:v", "1", str(contact)],
+            check=False,
+        )
+    return {"poster": poster, "contact": contact, "frames": frame_files, "sample_fps": sample_fps}
+
+
+def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str | None = None,
+           strict: bool = False, quality: str = "draft", base_dir: Path | None = None,
+           allow_music_fetch: bool = False) -> dict:
+    """Full end-to-end render: validate -> VO -> compile HyperFrames -> render frames -> mix -> QC gate."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    spec = spec_mod.normalise(raw_spec)
+    if aspect:
+        spec["meta"]["aspect"] = aspect
+        spec["meta"]["fps"] = presets.export_preset(aspect)["fps"]
+    if pack:
+        spec["style"]["pack"] = pack
+
+    errs = spec_mod.validate(spec)
+    if errs:
+        raise spec_mod.SpecError(errs)
+
+    # 1. Voiceover + word timings
+    vo_res = audio.synthesize_vo(spec, out_dir)
+    vo_words = vo_res["words"]
+
+    # 2. Compile HyperFrames composition + preview HTML
+    comp_info = compile_mod.compile_composition(spec, out_dir, vo_words=vo_words, base_dir=base_dir)
+    lint_res = lint_composition(comp_info["composition_dir"])
+
+    # 3. Render silent video frames via HyperFrames (fallback to Playwright if unavailable)
+    raw_video = out_dir / "_video_silent.mp4"
+    hf_bin = hyperframes_bin()
+    renderer_used = "playwright-fallback"
+    if hf_bin and _render_via_hyperframes(
+        hf_bin, comp_info["composition_dir"], raw_video,
+        fps=comp_info["fps"], width=comp_info["width"], height=comp_info["height"], quality=quality,
+    ):
+        renderer_used = "hyperframes"
+    else:
+        _render_via_playwright(
+            comp_info["preview_path"], raw_video,
+            width=comp_info["width"], height=comp_info["height"],
+            fps=comp_info["fps"], duration_s=comp_info["duration_s"],
+        )
+
+    # 4. Resolve music bed and mix with EBU R128 loudness (-16 LUFS, <= -1.0 dBTP)
+    silent_mode = bool((spec.get("meta") or {}).get("silent"))
+    music_res = audio.resolve_music(
+        spec, comp_info["duration_s"], out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch,
+    )
+    final_mp4 = out_dir / "film.mp4"
+    vo_wav_for_mix = vo_res["wav"] if vo_res["method"] != "none" else None
+    mus_cfg = spec.get("music") or {}
+    audio.mix_audio_onto_video(
+        raw_video, vo_wav_for_mix, music_res["path"], final_mp4,
+        duration_s=comp_info["duration_s"], target_lufs=-16.0,
+        music_vol=float(mus_cfg.get("volume", 0.22)), duck=bool(mus_cfg.get("duck", True)),
+        silent=silent_mode,
+    )
+    raw_video.unlink(missing_ok=True)
+    _enforce_size_budget(final_mp4, max_mb=15.0, duration_s=comp_info["duration_s"])
+
+    # 5. Extract poster + contact sheet + frames, write spec & onscreen allowlist
+    pkg = write_packaging_artifacts(final_mp4, out_dir, comp_info["duration_s"])
+    (out_dir / "film.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "onscreen.txt").write_text("\n".join(spec.get("onscreen_copy") or []) + "\n", encoding="utf-8")
+
+    # 6. Governance / QC gate
+    report = qc.review(
+        spec=spec,
+        video_path=final_mp4,
+        out_dir=out_dir,
+        frames=pkg["frames"],
+        sample_fps=pkg["sample_fps"],
+        lint_info=lint_res,
+        extra={
+            "renderer": renderer_used,
+            "vo_method": vo_res["method"],
+            "music_origin": music_res["origin"],
+            "music_licence": music_res["licence"],
+            "aspect": spec["meta"]["aspect"],
+            "width": comp_info["width"],
+            "height": comp_info["height"],
+            "duration_s": comp_info["duration_s"],
+        },
+    )
+    (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if strict and not report["ok"]:
+        raise QualityError(report)
+
+    return {
+        "video": final_mp4,
+        "poster": pkg["poster"],
+        "contact": pkg["contact"],
+        "preview": comp_info["preview_path"],
+        "composition": comp_info["composition_dir"],
+        "spec": spec,
+        "report": report,
+    }

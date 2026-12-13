@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "deadpan-comedy",
+  "label": {
+    "en": "Deadpan Professional",
+    "zh": "冷面幽默"
+  },
+  "about": "Bright editorial paper stage, snappy beat cuts, bold scale slams and pop captions.",
+  "default_structure": "S8",
+  "colors": {
+    "bg": "#F6F3EC",
+    "surface": "#EAE4D7",
+    "ink": "#18181B",
+    "muted": "#3F3F46",
+    "accent": "#C83E2B",
+    "accent2": "#1D4ED8",
+    "line": "#D4CBB8"
+  },
+  "fonts": {
+    "title": "Montserrat",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "hard_cuts_beat",
+    "default_transition": "cut",
+    "caption_style": "pop",
+    "bpm": 118
+  },
+  "music": "upbeat-pluck"
+}

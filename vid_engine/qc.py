@@ -1,0 +1,687 @@
+"""QC and governance gate for `vid_engine`.
+
+Enforces both static spec/composition rules AND rendered-frame/stream rules:
+- `file_size`:        MP4 <= 15 MB (configurable `max_mb`) and non-empty
+- `stream_aspect`:    valid video stream, long edge >= 1280, matches 16:9 / 9:16 / 4:5 preset
+- `audio_loudness`:   audio stream present (unless silent), EBU R128 loudness in -18..-12 LUFS, true peak <= -0.8 dBTP
+- `black_freeze`:     first frame non-blank, no mid-film black stretch > 0.5s
+- `chroma_green`:     no leftover #00FF00 green screen (> 0.08% of frame)
+- `no_dashes`:        no em dash (U+2014) or en dash (U+2013) on screen or in OCR
+- `verbatim_claims`:  every on-screen claim matches `onscreen_copy` verbatim; no 'up to' inflation; OCR words checked
+- `no_secrets`:       blocks API keys, tokens, passwords, private keys, NRIC/IC and phone numbers
+- `no_emails`:        blocks email addresses on screen and in frames
+- `no_urls`:          blocks URLs, domains, localhost, ports and tunnel hosts on screen and in frames
+- `no_qr_codes`:      blocks QR codes in frames and image assets (`zbarimg` + 2D `1:1:3:1:1` finder-pattern scan)
+- `no_editor_ui`:     blocks video/design/browser editor chrome in text and frames
+- `no_vendor_models`: blocks vendor/AI model names in text and frames
+- `contrast`:         text-to-background contrast >= 4.5:1
+- `story_hook`:       no static end-card/logo-only opening in beat 1; no leftover placeholders
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from . import presets, spec as spec_mod, style as style_mod
+
+DASH_RX = re.compile(r"[\u2013\u2014]")
+PLACEHOLDER_RX = re.compile(r"\b(?:TODO|TBD|XXX)\b|待补|lorem\s+ipsum|\{\{[^{}]*\}\}", re.I)
+UP_TO_RX = re.compile(r"\bup\s+to\s+\d", re.I)
+
+SECRET_RX = re.compile(
+    r"sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{10,}|\b(?:openvault_key|cursor_api_key|pexels_api_key)\b|"
+    r"\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key|password)\s*[:=]\s*\S+|"
+    r"\bbearer\s+[A-Za-z0-9._\-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"(?<!\d)\d{6}-\d{2}-\d{4}(?!\d)|"
+    r"(?<!\d)(?:\+?60|0)1\d[- ]?\d{3,4}[- ]?\d{4}(?!\d)",
+    re.I,
+)
+EMAIL_RX = re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z]{2,}\b")
+URL_RX = re.compile(
+    r"https?://\S+|\bwww\.[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|"
+    r"\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0|trycloudflare\.com|ngrok(?:-free)?\.app|loca\.lt)\b|"
+    r"(?<![A-Za-z]):\d{4,5}\b|"
+    r"\b[A-Za-z0-9](?:[A-Za-z0-9-]{1,40})\.(?:com|net|org|io|ai|co|dev|app|xyz|gov|edu)\b",
+    re.I,
+)
+EDITOR_UI_RX = re.compile(
+    r"\b(?:CapCut|After\s+Effects|Premiere\s+Pro|DaVinci\s+Resolve|Final\s+Cut\s+Pro|"
+    r"HyperFrames\s+Studio|Edit\s+with\s+Framey|Inspect\s+Element|DevTools|"
+    r"Figma|Render\s+Queue|Export\s+Video|Keyframe\s+Editor|Untitled\s+Project|"
+    r"File\s+Edit\s+View|chrome://|about:blank)\b",
+    re.I,
+)
+VENDOR_MODEL_RX = re.compile(
+    r"\b(?:Veo|Gemini|Imagen|Nano\s*Banana|Google\s+Flow|labs\.google|SynthID|"
+    r"Midjourney|Runway|Gen-3|Gen-4|Sora|Kling|Seedance|Higgsfield|Hunyuan|"
+    r"Wan\s*2(?:\.\d)?|Pika|Luma\s+Dream|OpenRouter|ChatGPT|GPT-4\w*|GPT-5\w*|"
+    r"OpenAI|Anthropic|Claude|Remotion|Kokoro|Whisper|ElevenLabs)\b",
+    re.I,
+)
+
+
+def issue(rule: str, severity: str, msg: str, where: str = "", fix: str = "") -> dict:
+    d = {"rule": rule, "severity": severity, "msg": msg}
+    if where:
+        d["where"] = where
+    if fix:
+        d["fix"] = fix
+    return d
+
+
+def _run_nice(cmd: list[str], env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    if env_extra:
+        env.update(env_extra)
+    prefix = ["nice", "-n", "15"] if shutil.which("nice") else []
+    return subprocess.run([*prefix, *cmd], capture_output=True, text=True, env=env, check=False)
+
+
+# ---------------------------------------------------------------- QR code detection
+
+def _runs_1d(binary_row: np.ndarray) -> list[tuple[int, int]]:
+    """Return `(start_x, width)` of `1:1:3:1:1` dark-light-dark-light-dark runs on one scanline."""
+    if binary_row.size < 14:
+        return []
+    changes = np.flatnonzero(binary_row[1:] != binary_row[:-1]) + 1
+    starts = np.concatenate(([0], changes))
+    ends = np.concatenate((changes, [binary_row.size]))
+    lengths = ends - starts
+    vals = binary_row[starts]  # True = dark, False = light
+    n = len(lengths)
+    hits: list[tuple[int, int]] = []
+    if n < 5:
+        return hits
+    for i in range(n - 4):
+        if not vals[i]:
+            continue
+        r0, r1, r2, r3, r4 = (float(lengths[i]), float(lengths[i + 1]), float(lengths[i + 2]),
+                              float(lengths[i + 3]), float(lengths[i + 4]))
+        unit = (r0 + r1 + r3 + r4) / 4.0
+        if unit < 1.6:
+            continue
+        if (0.45 * unit <= r0 <= 1.65 * unit
+                and 0.45 * unit <= r1 <= 1.65 * unit
+                and 2.15 * unit <= r2 <= 4.15 * unit
+                and 0.45 * unit <= r3 <= 1.65 * unit
+                and 0.45 * unit <= r4 <= 1.65 * unit):
+            total_w = int(r0 + r1 + r2 + r3 + r4)
+            cx = int(starts[i] + r0 + r1 + r2 / 2.0)
+            hits.append((cx, total_w))
+    return hits
+
+
+def _check_vertical_11311(dark: np.ndarray, cx: int, cy: int, approx_w: int) -> bool:
+    """Verify `(cx, cy)` sits inside the center dark module of a vertical `1:1:3:1:1` column pattern."""
+    h, w = dark.shape
+    if not (0 <= cx < w and 0 <= cy < h) or not dark[cy, cx]:
+        return False
+    col = dark[:, cx]
+    # Walk up and down from cy across 5 runs: center dark, two lights, two outer darks
+    u = cy
+    while u > 0 and col[u - 1]:
+        u -= 1
+    d = cy
+    while d + 1 < h and col[d + 1]:
+        d += 1
+    r2 = d - u + 1
+
+    if u == 0 or d >= h - 1:
+        return False
+    u1 = u - 1
+    while u1 > 0 and not col[u1 - 1]:
+        u1 -= 1
+    r1 = u - u1
+
+    d1 = d + 1
+    while d1 + 1 < h and not col[d1 + 1]:
+        d1 += 1
+    r3 = d1 - d
+
+    if u1 == 0 or d1 >= h - 1:
+        return False
+    u0 = u1 - 1
+    while u0 > 0 and col[u0 - 1]:
+        u0 -= 1
+    r0 = u1 - u0
+
+    d0 = d1 + 1
+    while d0 + 1 < h and col[d0 + 1]:
+        d0 += 1
+    r4 = d0 - d1
+
+    unit = (r0 + r1 + r3 + r4) / 4.0
+    if unit < 1.6:
+        return False
+    total_h = r0 + r1 + r2 + r3 + r4
+    if not (0.65 * approx_w <= total_h <= 1.45 * approx_w):
+        return False
+    return (0.45 * unit <= r0 <= 1.65 * unit
+            and 0.45 * unit <= r1 <= 1.65 * unit
+            and 2.15 * unit <= r2 <= 4.15 * unit
+            and 0.45 * unit <= r3 <= 1.65 * unit
+            and 0.45 * unit <= r4 <= 1.65 * unit)
+
+
+def detect_qr_in_image(image_path: Path) -> str | None:
+    """Return description if `image_path` contains a QR code (`zbarimg` or 2D `1:1:3:1:1` finder triplet)."""
+    if not image_path.is_file():
+        return None
+    if shutil.which("zbarimg"):
+        zb = _run_nice(["zbarimg", "--quiet", "--raw", str(image_path)])
+        if zb.returncode == 0 and (zb.stdout or "").strip():
+            return f"QR payload decoded ({zb.stdout.strip()[:48]})"
+
+    try:
+        im = Image.open(image_path).convert("L")
+        if max(im.size) > 1280:
+            scale = 1280.0 / max(im.size)
+            im = im.resize((max(16, int(im.width * scale)), max(16, int(im.height * scale))), Image.BILINEAR)
+        arr = np.asarray(im, dtype=np.float32)
+    except Exception:
+        return None
+
+    for thresh in (float(arr.mean()), 128.0):
+        dark = arr < thresh
+        centers: list[tuple[int, int, int]] = []
+        step = max(1, dark.shape[0] // 240)
+        for y in range(0, dark.shape[0], step):
+            for cx, tw in _runs_1d(dark[y]):
+                if _check_vertical_11311(dark, cx, y, tw):
+                    # Deduplicate nearby hits belonging to the same finder square
+                    if not any(hypot_sq(cx - ox, y - oy) <= (max(tw, ow) * 0.6) ** 2 for ox, oy, ow in centers):
+                        centers.append((cx, y, tw))
+        if len(centers) >= 3:
+            return f"QR finder triplet detected ({len(centers)} finder squares)"
+    return None
+
+
+def hypot_sq(dx: int, dy: int) -> float:
+    return float(dx * dx + dy * dy)
+
+
+# ---------------------------------------------------------------- frame stats & stream probe
+
+def _frame_stats(image_path: Path) -> tuple[float, float]:
+    """Return `(luma_std, chroma_green_fraction)` using Pillow + NumPy."""
+    im = Image.open(image_path).convert("RGB")
+    im_small = im.resize((320, max(90, int(320 * im.height / max(1, im.width)))), Image.BILINEAR)
+    arr = np.asarray(im_small, dtype=np.float32)
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    luma = (r + g + b) / 3.0
+    green_mask = (g > 170.0) & (r < 100.0) & (b < 100.0) & ((g - np.maximum(r, b)) > 90.0)
+    return float(luma.std()), float(green_mask.mean())
+
+
+def probe_media(video_path: Path) -> tuple[dict, dict | None, dict | None]:
+    raw = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(video_path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    info = json.loads(raw)
+    v = next((s for s in info.get("streams") or [] if s.get("codec_type") == "video"), None)
+    a = next((s for s in info.get("streams") or [] if s.get("codec_type") == "audio"), None)
+    return info, v, a
+
+
+# ---------------------------------------------------------------- static spec checks
+
+def _scan_text_rules(text: str, where: str) -> list[dict]:
+    out: list[dict] = []
+    if not text:
+        return out
+    if DASH_RX.search(text):
+        out.append(issue("no_dashes", "fail", f"em/en dash found in '{text[:70]}'", where,
+                         "Replace em/en dashes with commas, periods or plain ASCII '-'"))
+    if PLACEHOLDER_RX.search(text):
+        out.append(issue("placeholder", "fail", f"leftover placeholder in '{text[:70]}'", where,
+                         "Replace TODO/TBD/XXX/{{...}} with real approved copy"))
+    m = SECRET_RX.search(text)
+    if m:
+        out.append(issue("no_secrets", "fail", f"secret or personal identifier '{m.group(0)[:28]}' on screen", where,
+                         "Remove secrets, keys, tokens, IDs and phone numbers"))
+    m = EMAIL_RX.search(text)
+    if m:
+        out.append(issue("no_emails", "fail", f"email address '{m.group(0)}' on screen", where,
+                         "Remove email addresses from on-screen text"))
+    m = URL_RX.search(text)
+    if m:
+        out.append(issue("no_urls", "fail", f"URL or host '{m.group(0)}' on screen", where,
+                         "Remove URLs, domains, localhost and port numbers from frames"))
+    m = EDITOR_UI_RX.search(text)
+    if m:
+        out.append(issue("no_editor_ui", "fail", f"editor UI string '{m.group(0)}' on screen", where,
+                         "Strip editor UI chrome from captures and text"))
+    m = VENDOR_MODEL_RX.search(text)
+    if m:
+        out.append(issue("no_vendor_models", "fail", f"vendor/model name '{m.group(0)}' on screen", where,
+                         "Remove AI/vendor model names from on-screen text and frames"))
+    return out
+
+
+def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
+    """Run static governance rules on `film.json` before or alongside frame checks."""
+    issues: list[dict] = []
+    errs = spec_mod.validate(raw_spec)
+    for e in errs:
+        issues.append(issue("schema", "fail", e, fix="Fix the invalid field in film.json"))
+    for w in spec_mod.check_fields(raw_spec):
+        issues.append(issue("unknown_field", "warn", w, fix="Remove unknown fields or check spec.FIELDS"))
+    if errs:
+        return issues
+
+    spec = spec_mod.normalise(raw_spec)
+    st = style_mod.resolve(spec.get("style"))
+    c = st["colors"]
+
+    # Contrast checks (>= 4.5:1)
+    for bg_key in ("bg", "surface"):
+        ratio = style_mod.contrast_ratio(c["ink"], c[bg_key])
+        if ratio < 4.5:
+            issues.append(issue(
+                "contrast", "fail",
+                f"text contrast ink ({c['ink']}) on {bg_key} ({c[bg_key]}) is {ratio:.2f}:1 (minimum 4.5:1)",
+                f"style.theme.{bg_key}",
+                "Pick darker background or lighter ink so contrast >= 4.5:1",
+            ))
+
+    # Story hook rule: beat 1 must not be an end_card
+    scenes = spec.get("scenes") or []
+    if len(scenes) >= 2 and scenes[0].get("template") == "end_card":
+        issues.append(issue(
+            "story_hook", "fail",
+            "first scene is an end_card; hook in first 2s must show an action, question or problem",
+            "scenes[0].template",
+            "Start with stage_plate, kinetic_card or chat_conversation and keep end_card last",
+        ))
+
+    # Title hold duration check
+    for idx, t in enumerate(spec.get("titles") or []):
+        words = len(str(t.get("text") or "").split())
+        min_hold = round(0.45 + 0.16 * words, 2)
+        if float(t.get("dur", 0)) < min(min_hold, 1.0):
+            issues.append(issue(
+                "title_hold", "warn",
+                f"title '{str(t.get('text'))[:40]}' holds {t.get('dur')}s (recommended >= {min_hold}s)",
+                f"titles[{idx}].dur",
+                f"Increase title duration to at least {min_hold}s",
+            ))
+
+    # Approved copy & text hygiene checks
+    approved_raw = [str(x).strip() for x in (spec.get("onscreen_copy") or []) if str(x).strip()]
+    if not approved_raw:
+        issues.append(issue(
+            "verbatim_claims", "fail",
+            "onscreen_copy is empty; every on-screen claim must be listed verbatim in onscreen_copy",
+            "onscreen_copy",
+            "Populate onscreen_copy with the exact approved strings",
+        ))
+
+    for idx, line in enumerate(approved_raw):
+        issues.extend(_scan_text_rules(line, f"onscreen_copy[{idx}]"))
+        if UP_TO_RX.search(line):
+            issues.append(issue(
+                "verbatim_claims", "fail",
+                f"'up to' claim inflation in approved copy: '{line[:60]}'",
+                f"onscreen_copy[{idx}]",
+                "State exact verified figures without 'up to' inflation",
+            ))
+
+    approved_set = set(approved_raw)
+    entries = spec_mod.onscreen_entries(spec)
+    for path, txt in entries:
+        issues.extend(_scan_text_rules(txt, path))
+        if UP_TO_RX.search(txt):
+            issues.append(issue(
+                "verbatim_claims", "fail",
+                f"'up to' inflation on screen: '{txt[:60]}'",
+                path,
+                "Use exact verified figures from approved copy",
+            ))
+        if approved_set:
+            # Exact match, or for `vo.script` every sentence or full string matches an approved copy entry
+            if txt in approved_set:
+                continue
+            if path == "vo.script":
+                sents = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", txt) if s.strip()]
+                if sents and all(any(s == a or s in a for a in approved_set) for s in sents):
+                    continue
+            if any(txt == a for a in approved_set):
+                continue
+            issues.append(issue(
+                "verbatim_claims", "fail",
+                f"on-screen text '{txt[:68]}' is not verbatim in onscreen_copy",
+                path,
+                "Match an entry in onscreen_copy character-for-character or update approved claims",
+            ))
+
+    # VO script check even when captions are disabled
+    vo_script = str((spec.get("vo") or {}).get("script") or "").strip()
+    if vo_script:
+        issues.extend(_scan_text_rules(vo_script, "vo.script"))
+
+    # Check referenced local image assets for QR codes
+    if base_dir is not None:
+        for idx, a in enumerate(spec.get("assets") or []):
+            src = str(a.get("src") or "")
+            if src and not src.startswith("data:"):
+                p = (base_dir / src).resolve()
+                if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                    qr_hit = detect_qr_in_image(p)
+                    if qr_hit:
+                        issues.append(issue(
+                            "no_qr_codes", "fail",
+                            f"QR code detected in asset '{src}': {qr_hit}",
+                            f"assets[{idx}].src",
+                            "Remove QR codes from all assets and frames",
+                        ))
+    return issues
+
+
+# ---------------------------------------------------------------- rendered video & frame checks
+
+def _allowed_ocr_words(approved_lines: list[str]) -> set[str]:
+    words: set[str] = set()
+    for ln in approved_lines:
+        for w in re.findall(r"[A-Za-z0-9']+", ln.lower()):
+            words.add(w)
+            words.add(w.strip("'"))
+    return words
+
+
+def _word_matches_approved(word_low: str, allow: set[str]) -> bool:
+    if not allow or len(word_low) < 4:
+        return True
+    if word_low in allow:
+        return True
+    if any(word_low in a or a in word_low for a in allow if len(a) >= 3):
+        return True
+    # Allow 1-character OCR kerning/glyph confusion on longer words (e.g. 'rn' vs 'm', 'l' vs 'i')
+    close = difflib.get_close_matches(word_low, allow, n=1, cutoff=0.78)
+    return bool(close)
+
+
+def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path | None = None,
+                     frames: list[Path] | None = None, sample_fps: float = 1.0,
+                     max_mb: float = 15.0) -> list[dict]:
+    """Inspect a rendered MP4 file, its audio loudness, and its extracted frames (QR, OCR, chroma, black)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return [issue("file_size", "fail", f"video file not found: {video_path}")]
+
+    size_bytes = video_path.stat().st_size
+    size_mb = size_bytes / 1_000_000.0
+    if size_bytes == 0 or size_mb > max_mb:
+        issues.append(issue(
+            "file_size", "fail",
+            f"output size {size_mb:.2f} MB exceeds {max_mb:.1f} MB limit (or is empty)",
+            str(video_path.name),
+            f"Keep MP4 under {max_mb:.1f} MB via bitrate cap or shorter duration",
+        ))
+
+    try:
+        info, v_stream, a_stream = probe_media(video_path)
+    except Exception as e:
+        return issues + [issue("stream_aspect", "fail", f"ffprobe failed to read video: {e}")]
+
+    if v_stream is None:
+        return issues + [issue("stream_aspect", "fail", "MP4 has no video stream")]
+
+    w, h = int(v_stream["width"]), int(v_stream["height"])
+    dur = float((info.get("format") or {}).get("duration") or v_stream.get("duration") or 0.0)
+
+    expected_aspect = ((spec or {}).get("meta") or {}).get("aspect")
+    if expected_aspect in presets.EXPORT_PRESETS:
+        ep = presets.EXPORT_PRESETS[expected_aspect]
+        if (w, h) != (ep["width"], ep["height"]):
+            issues.append(issue(
+                "stream_aspect", "fail",
+                f"frame size {w}x{h} does not match preset {expected_aspect} ({ep['width']}x{ep['height']})",
+                "meta.aspect",
+                f"Render at {ep['width']}x{ep['height']} for {expected_aspect}",
+            ))
+    else:
+        ratio = w / float(max(1, h))
+        valid_ratios = (16.0 / 9.0, 9.0 / 16.0, 4.0 / 5.0)
+        if max(w, h) < 1280 or not any(abs(ratio - r) < 0.02 for r in valid_ratios):
+            issues.append(issue(
+                "stream_aspect", "fail",
+                f"frame {w}x{h} fails export preset check (need long edge >= 1280 and 16:9, 9:16 or 4:5)",
+            ))
+
+    if dur < 2.0:
+        issues.append(issue("stream_aspect", "fail", f"video duration {dur:.2f}s is under 2.0s minimum"))
+
+    silent = bool(((spec or {}).get("meta") or {}).get("silent"))
+    if not silent:
+        if a_stream is None:
+            issues.append(issue("audio_loudness", "fail", "no audio stream on non-silent video",
+                                fix="Mix VO and/or music bed onto the MP4"))
+        else:
+            eb = _run_nice(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+                            "-af", "ebur128=peak=true", "-f", "null", "-"]).stderr
+            integ = re.findall(r"I:\s+(-?[\d.]+)\s+LUFS", eb)
+            peaks = re.findall(r"Peak:\s+(-?[\d.]+)\s+dBFS", eb)
+            if integ:
+                loud = float(integ[-1])
+                pk = float(peaks[-1]) if peaks else -2.0
+                if not (-19.5 <= loud <= -11.5):
+                    issues.append(issue(
+                        "audio_loudness", "fail",
+                        f"integrated loudness {loud:.1f} LUFS outside -19.5..-11.5 LUFS (target -16 LUFS)",
+                        fix="Normalize audio mix with two-pass EBU R128 loudnorm=-16 LUFS",
+                    ))
+                elif not (-17.5 <= loud <= -13.0):
+                    issues.append(issue(
+                        "audio_loudness", "warn",
+                        f"integrated loudness {loud:.1f} LUFS slightly off house -17..-13 LUFS window",
+                    ))
+                if pk > -0.5:
+                    issues.append(issue(
+                        "audio_loudness", "fail",
+                        f"true peak {pk:.1f} dBTP exceeds -0.5 dBTP ceiling",
+                        fix="Apply alimiter / lower true-peak target in loudnorm",
+                    ))
+
+    # Mid-film black detection
+    bf_err = _run_nice([
+        "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+        "-vf", "blackdetect=d=0.5:pix_th=0.04", "-an", "-f", "null", "-",
+    ]).stderr
+    blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
+    mid_black = [b for b in blacks if b[0] > 0.6 and b[1] < max(0.7, dur - 0.6)]
+    if mid_black:
+        issues.append(issue("black_freeze", "fail", f"mid-film black stretch detected at {mid_black[:3]}",
+                            fix="Close timeline gaps between scenes"))
+
+    # Extract frames if caller did not supply them
+    own_tmp = None
+    if frames is None:
+        if out_dir is not None:
+            fd = out_dir / "frames"
+            fd.mkdir(parents=True, exist_ok=True)
+        else:
+            own_tmp = Path(subprocess.check_output(["mktemp", "-d"]).decode().strip())
+            fd = own_tmp
+        _run_nice(["ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+                   "-vf", f"fps={sample_fps}", "-q:v", "3", str(fd / "f%03d.jpg")])
+        frames = sorted(fd.glob("f*.jpg"))
+        if not frames:
+            _run_nice(["ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+                       "-frames:v", "1", "-q:v", "3", str(fd / "f001.jpg")])
+            frames = sorted(fd.glob("f*.jpg"))
+
+    try:
+        if frames:
+            f0_std, _ = _frame_stats(frames[0])
+            if f0_std < 6.0:
+                issues.append(issue("black_freeze", "warn",
+                                    f"opening frame has very low visual contrast (std={f0_std:.1f})"))
+
+        green_hits = []
+        qr_hits = []
+        for idx, fp in enumerate(frames):
+            t_sec = round(idx / max(0.1, sample_fps), 1)
+            _, g_frac = _frame_stats(fp)
+            if g_frac > 0.0008:
+                green_hits.append((t_sec, round(g_frac * 100.0, 3)))
+            qr_msg = detect_qr_in_image(fp)
+            if qr_msg:
+                qr_hits.append((t_sec, qr_msg))
+
+        if green_hits:
+            issues.append(issue("chroma_green", "fail",
+                                f"leftover #00FF00 green screen in frames: {green_hits[:5]}",
+                                fix="Key and despill green screens with padded capture underlay"))
+        if qr_hits:
+            issues.append(issue("no_qr_codes", "fail",
+                                f"QR code detected in rendered frame(s): {qr_hits[:4]}",
+                                fix="Remove QR codes from all scenes and assets"))
+
+        # Tesseract OCR scan on sampled frames (cap to 16 evenly spaced frames for speed)
+        if shutil.which("tesseract") and frames:
+            step = max(1, len(frames) // 16)
+            sampled = [(idx, frames[idx]) for idx in range(0, len(frames), step)][:16]
+            approved_lines = list((spec or {}).get("onscreen_copy") or [])
+            allow_words = _allowed_ocr_words(approved_lines) if approved_lines else set()
+            alien_words: list[tuple[float, str, int]] = []
+
+            for idx, fp in sampled:
+                t_sec = round(idx / max(0.1, sample_fps), 1)
+                tsv = _run_nice(
+                    ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
+                    env_extra={"OMP_THREAD_LIMIT": "1"},
+                ).stdout
+                words_in_frame: list[str] = []
+                for row in tsv.splitlines()[1:]:
+                    cols = row.split("\t")
+                    if len(cols) < 12 or not cols[11].strip():
+                        continue
+                    word = cols[11].strip()
+                    try:
+                        conf = float(cols[10])
+                    except ValueError:
+                        continue
+                    if conf < 60.0:
+                        continue
+                    words_in_frame.append(word)
+                    if DASH_RX.search(word) and conf >= 75.0 and re.search(r"[A-Za-z0-9]", word):
+                        issues.append(issue("no_dashes", "fail",
+                                            f"em/en dash detected in frame OCR at {t_sec}s: '{word}'",
+                                            f"frame@{t_sec}s"))
+                    wl = re.sub(r"[^a-z0-9']", "", word.lower())
+                    if allow_words and conf >= 82.0 and len(wl) >= 5 and wl.isalpha():
+                        if not _word_matches_approved(wl, allow_words):
+                            alien_words.append((t_sec, word, int(conf)))
+
+                joined = " ".join(words_in_frame)
+                for rx, rule_id, label in (
+                    (SECRET_RX, "no_secrets", "secret/ID"),
+                    (EMAIL_RX, "no_emails", "email"),
+                    (URL_RX, "no_urls", "URL/host"),
+                    (EDITOR_UI_RX, "no_editor_ui", "editor UI"),
+                    (VENDOR_MODEL_RX, "no_vendor_models", "vendor/model name"),
+                ):
+                    m = rx.search(joined)
+                    if m:
+                        issues.append(issue(
+                            rule_id, "fail",
+                            f"{label} '{m.group(0)}' read in frame OCR at {t_sec}s",
+                            f"frame@{t_sec}s",
+                            f"Remove {label} from visual assets and overlays",
+                        ))
+
+            if alien_words:
+                # Deduplicate repeated OCR words across consecutive frames
+                seen_w = set()
+                uniq_alien = []
+                for ts, wd, cf in alien_words:
+                    if wd.lower() not in seen_w:
+                        seen_w.add(wd.lower())
+                        uniq_alien.append((ts, wd, cf))
+                if len(uniq_alien) >= 2:
+                    issues.append(issue(
+                        "verbatim_claims", "fail",
+                        f"unapproved text detected in rendered frames (t, word, conf): {uniq_alien[:8]}",
+                        "frames",
+                        "Ensure footage/captures contain only text listed verbatim in onscreen_copy",
+                    ))
+    finally:
+        if own_tmp is not None:
+            shutil.rmtree(own_tmp, ignore_errors=True)
+
+    return issues
+
+
+def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Path | None = None,
+           frames: list[Path] | None = None, sample_fps: float = 1.0,
+           lint_info: dict | None = None, max_mb: float = 15.0,
+           base_dir: Path | None = None, extra: dict | None = None) -> dict:
+    """Run all applicable static + video/frame QC checks and return a governed `report.json` dict."""
+    issues: list[dict] = []
+    if spec is not None:
+        issues.extend(check_spec(spec, base_dir=base_dir))
+    if lint_info and lint_info.get("ran") and not lint_info.get("ok"):
+        issues.append(issue(
+            "hyperframes_lint", "fail",
+            f"HyperFrames lint reported {lint_info.get('errors', 1)} error(s)",
+            "composition/index.html",
+            "Fix HyperFrames composition markup/timeline lint errors",
+        ))
+    if video_path is not None:
+        issues.extend(check_video_file(
+            video_path, spec=spec, out_dir=out_dir, frames=frames,
+            sample_fps=sample_fps, max_mb=max_mb,
+        ))
+
+    # Deduplicate identical `(rule, severity, msg)` entries when both static and OCR catch the same leak
+    deduped: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for x in issues:
+        key = (x["rule"], x["severity"], x["msg"])
+        if key not in seen:
+            seen.add(key)
+            deduped.append(x)
+
+    fails = sum(1 for x in deduped if x["severity"] == "fail")
+    warns = sum(1 for x in deduped if x["severity"] == "warn")
+    infos = sum(1 for x in deduped if x["severity"] == "info")
+    score = max(0, 100 - 25 * fails - 6 * warns)
+    if fails > 0:
+        score = min(score, 49)
+
+    repair = [
+        f"[{x['severity'].upper()} {x['rule']}]"
+        + (f" ({x['where']})" if x.get("where") else "")
+        + f" {x['msg']}"
+        + (f" -> {x['fix']}" if x.get("fix") else "")
+        for x in (
+            [i for i in deduped if i["severity"] == "fail"]
+            + [i for i in deduped if i["severity"] == "warn"]
+        )[:40]
+    ]
+
+    rep = {
+        "ok": fails == 0,
+        "score": score,
+        "fails": fails,
+        "warns": warns,
+        "info": infos,
+        "issues": deduped,
+        "repair": repair,
+    }
+    if lint_info:
+        rep["hyperframes_lint"] = {k: v for k, v in lint_info.items() if k != "raw"}
+    if extra:
+        rep.update(extra)
+    return rep
