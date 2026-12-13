@@ -49,12 +49,13 @@ def run_proof(out_root: Path, save_plan_in_repo: bool = False) -> dict:
         history_path=out_root / "_tone_history.json",
         allow_fetch=True,
     )
+    # 2. Resolve real stock footage & run casting step once into shared `out_root`
+    shutil.rmtree(out_root / "clips", ignore_errors=True)
+    shutil.rmtree(out_root / "thumbs", ignore_errors=True)
+    footage_map = footage.resolve_plan_footage(plan, out_root, aspect="16:9", allow_network=True)
     director_md = planner.render_director_md(plan)
     (out_root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out_root / "director.md").write_text(director_md, encoding="utf-8")
-
-    # 2. Resolve real stock footage once into shared `out_root` and copy into 4:5 and 16:9 render folders
-    footage_map = footage.resolve_plan_footage(plan, out_root, aspect="16:9", allow_network=True)
 
     results = {}
     for aspect, sub in (("4:5", "4x5"), ("16:9", "16x9")):

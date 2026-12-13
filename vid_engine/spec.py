@@ -45,9 +45,9 @@ FIELDS: dict[str, set[str]] = {
     },
     "scene": {
         "id", "beat", "pace", "template", "dur", "ss", "asset", "clip", "motion", "transition",
-        "framing", "action", "character", "footage_query",
-        "kicker", "headline", "subline", "badge", "captions_only", "caption",
-        "visual", "chat", "product", "split", "green_screen", "logo_xy",
+        "framing", "framing_mode", "action", "character", "footage_query",
+        "kicker", "headline", "subline", "badge", "brand_tag", "captions_only", "caption",
+        "visual", "chat", "product", "device_insert", "split", "green_screen", "logo_xy",
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
     },
     "title": {"id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
@@ -399,12 +399,22 @@ def onscreen_entries(spec: dict) -> list[tuple[str, str]]:
 
     for i, sc in enumerate(norm.get("scenes") or []):
         tpl = sc.get("template", "stage_plate")
-        for fld in ("kicker", "headline", "subline", "badge", "caption"):
+        for fld in ("kicker", "headline", "subline", "badge", "brand_tag", "caption"):
             val = str(sc.get(fld) or "").strip()
             if val:
                 for part in val.split("|"):
                     if part.strip():
                         out.append((f"scenes[{i}].{fld}", part.strip()))
+        if tpl == "device_screen_insert":
+            di = sc.get("device_insert") or {}
+            for df in ("app_brand", "workspace", "status"):
+                if str(di.get(df) or "").strip():
+                    out.append((f"scenes[{i}].device_insert.{df}", str(di[df]).strip()))
+            for j, r in enumerate(di.get("rows") or []):
+                if isinstance(r, dict):
+                    for rf in ("tag", "title", "detail"):
+                        if str(r.get(rf) or "").strip():
+                            out.append((f"scenes[{i}].device_insert.rows[{j}].{rf}", str(r[rf]).strip()))
         vis = sc.get("visual") or {}
         if isinstance(vis, dict):
             for j, b in enumerate(vis.get("beats") or []):

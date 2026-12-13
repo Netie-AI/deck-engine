@@ -606,15 +606,42 @@ def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path |
         origins.append(origin)
         licences.append(lic)
 
-        proc = subprocess.run([
-            "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(src_file),
-            "-t", f"{seg_dur:.3f}", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-",
-        ], capture_output=True, check=False)
-        if proc.returncode != 0 or not proc.stdout:
+        seg: np.ndarray | None = None
+        if src_file.suffix.lower() == ".wav" or not shutil.which("ffmpeg"):
+            try:
+                with wave.open(str(src_file), "rb") as wf:
+                    in_sr = wf.getframerate()
+                    n_ch = wf.getnchannels()
+                    raw_b = wf.readframes(wf.getnframes())
+                arr = np.frombuffer(raw_b, dtype="<i2").astype(np.float32) / 32768.0
+                if n_ch == 1:
+                    arr = np.stack([arr, arr], axis=1)
+                else:
+                    arr = arr[: (arr.size // n_ch) * n_ch].reshape((-1, n_ch))[:, :2]
+                if in_sr != sr and arr.shape[0] > 4:
+                    idx_r = np.linspace(0, arr.shape[0] - 1, int(round(arr.shape[0] * sr / float(in_sr)))).astype(np.int32)
+                    arr = arr[idx_r]
+                need_fr = max(1, int(round(seg_dur * sr)))
+                if arr.shape[0] < need_fr and arr.shape[0] > 0:
+                    reps = (need_fr // arr.shape[0]) + 1
+                    arr = np.tile(arr, (reps, 1))
+                seg = arr[:need_fr].copy()
+            except Exception:
+                seg = None
+
+        if seg is None and shutil.which("ffmpeg"):
+            proc = subprocess.run([
+                "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(src_file),
+                "-t", f"{seg_dur:.3f}", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-",
+            ], capture_output=True, check=False)
+            if proc.returncode == 0 and proc.stdout:
+                raw = np.frombuffer(proc.stdout, dtype=np.float32)
+                n_fr0 = raw.size // 2
+                seg = raw[:n_fr0 * 2].reshape((n_fr0, 2)).copy()
+
+        if seg is None or seg.shape[0] == 0:
             continue
-        raw = np.frombuffer(proc.stdout, dtype=np.float32)
-        n_fr = raw.size // 2
-        seg = raw[:n_fr * 2].reshape((n_fr, 2)).copy()
+        n_fr = seg.shape[0]
 
         # Apply transition envelope
         if idx > 0 and trn == "crossfade":

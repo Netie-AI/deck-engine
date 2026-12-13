@@ -98,18 +98,30 @@ def swap_shot_footage(raw_spec: dict, shot_index: int, work_dir: Path,
 
     assets = spec.setdefault("assets", [])
     cur_asset = next((a for a in assets if a.get("id") == sc.get("asset")), None)
-    used_ids = {a.get("credit") or a.get("id") for a in assets}
+    shot_char = str(sc.get("character") or "").strip()
+    cast_actor_id = ""
+    if shot_char:
+        # Look up locked cast actor_id from character_bible or peer character shots
+        for ch in ((spec.get("director_plan") or {}).get("character_bible") or []):
+            if ch.get("id") == shot_char and ch.get("cast_actor_id"):
+                cast_actor_id = str(ch["cast_actor_id"])
+                break
+        if not cast_actor_id and cur_asset and cur_asset.get("actor_id"):
+            cast_actor_id = str(cur_asset["actor_id"])
 
     shot_proxy = {
         "id": sid,
+        "character": shot_char,
         "dur_s": sc.get("dur", 4.5),
         "framing": sc.get("framing", ""),
         "action": sc.get("action", ""),
         "footage_query": sc.get("footage_query") or query or sc.get("action") or "coffee shop craft",
         "footage_tags": re.findall(r"[a-z0-9]{3,}", (sc.get("footage_query") or "").lower()),
     }
+    cast_info = {"actor_id": cast_actor_id} if cast_actor_id else None
     cands = footage.search_for_shot(
-        shot_proxy, aspect=(spec.get("meta") or {}).get("aspect", "16:9"),
+        shot_proxy, cast_info=cast_info,
+        aspect=(spec.get("meta") or {}).get("aspect", "16:9"),
         allow_network=allow_network, top_k=8,
     )
     picked = None
@@ -137,6 +149,8 @@ def swap_shot_footage(raw_spec: dict, shot_index: int, work_dir: Path,
         "id": aid,
         "kind": "video",
         "src": f"clips/{dst_mp4.name}",
+        "actor_id": picked.get("actor_id") or cast_actor_id,
+        "framing_mode": picked.get("framing_mode") or ("actor" if shot_char else "object_device"),
         "licence": "generated-procedural" if src_mp4.name.startswith("offline_") else picked["licence"],
         "provider": "generated-procedural" if src_mp4.name.startswith("offline_") else picked["provider"],
         "credit": "Procedural cinema plate (CC0)" if src_mp4.name.startswith("offline_") else picked["credit"],

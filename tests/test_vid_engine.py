@@ -53,7 +53,7 @@ def test_director_smoke_render_with_footage_sfx_multicue_and_edit_md(tmp_path, m
     assert (rep["width"], rep["height"]) == (1080, 1350)
     assert rep["music_cues"] == 2 and rep["sfx_events"] >= 3
     assert res["video"].is_file() and 0 < res["video"].stat().st_size < 15_000_000
-    assert res["edit_md"].is_file() and "Footage Trims, Licences & Credits" in res["edit_md"].read_text(encoding="utf-8")
+    assert res["edit_md"].is_file() and "Footage Trims, Casting, Licences & Credits" in res["edit_md"].read_text(encoding="utf-8")
 
 
 def test_playwright_fallback_renderer_and_16x9_aspect(tmp_path, monkeypatch):
@@ -172,7 +172,7 @@ def test_studio_storybook_single_shot_actions_and_nl_chat_edits(tmp_path, monkey
     assert ver["ok"] is True and ver["has_director_md"] is True and ver["has_edit_md"] is True
     assert c.get(f"/api/video/versions/{vid}/thumb/SH01.jpg").status_code == 200
     assert "Character Bible" in c.get(f"/api/video/versions/{vid}/file/director.md").text
-    assert "Footage Trims, Licences & Credits" in c.get(f"/api/video/versions/{vid}/file/edit.md").text
+    assert "Footage Trims, Casting, Licences & Credits" in c.get(f"/api/video/versions/{vid}/file/edit.md").text
 
     # Natural-language edit through chat ('make shot 4 slower')
     orig_d4 = ver["spec"]["scenes"][3]["dur"]

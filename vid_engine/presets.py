@@ -157,6 +157,12 @@ SCENE_TEMPLATES: dict[str, dict] = {
         "about": "Full-bleed real camera footage with subtle cinema grade and natural negative-space typography.",
         "captions_only_default": False,
     },
+    "device_screen_insert": {
+        "id": "device_screen_insert",
+        "label": {"en": "Device-Screen Insert (Tracked / Keyed Netie UI)", "zh": "实机屏幕合成（Netie 界面）"},
+        "about": "Phone or laptop green-screen or tracked screen composited with live Netie UI (sorted orders, stock alert, dockets ready) and post-composited Netie mark.",
+        "captions_only_default": False,
+    },
     "stage_plate": {
         "id": "stage_plate",
         "label": {"en": "Story Beat Stage", "zh": "剧情分镜画面"},

@@ -214,6 +214,84 @@ def hypot_sq(dx: int, dy: int) -> float:
     return float(dx * dx + dy * dy)
 
 
+# ---------------------------------------------------------------- character appearance & wardrobe embedding
+
+def compute_character_embedding(image_path: Path) -> tuple[np.ndarray, np.ndarray] | None:
+    """Compute `(wardrobe_hist_64, appearance_vec_6)` from a keyframe for character continuity gating.
+
+    - `wardrobe_hist_64`: L2-normalized 4x4x4 RGB colour histogram over torso/sleeve zone (excluding skin & subtitle bands).
+    - `appearance_vec_6`: YCbCr skin chrominance/luminance, forearm/hair gradient texture, horizontal person spread,
+                          and bright-garment ratio (separates male hairy forearms, multi-person shots, and conflicting outfits).
+    """
+    if not image_path.is_file():
+        return None
+    try:
+        im = Image.open(image_path).convert("RGB").resize((160, 160), Image.BILINEAR)
+        arr = np.asarray(im, dtype=np.float32)
+    except Exception:
+        return None
+
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+
+    skin = (cb >= 80.0) & (cb <= 128.0) & (cr >= 133.0) & (cr <= 176.0) & (y >= 40.0) & (y <= 235.0)
+    zone = np.zeros_like(skin)
+    zone[28:132, 16:144] = True
+    ward_mask = zone & (~skin)
+
+    w_pix = arr[ward_mask] if int(ward_mask.sum()) > 50 else arr[28:132, 16:144].reshape((-1, 3))
+    bins = np.clip((w_pix / 64.0).astype(np.int32), 0, 3)
+    idx = bins[:, 0] * 16 + bins[:, 1] * 4 + bins[:, 2]
+    w_hist = np.bincount(idx, minlength=64).astype(np.float32)
+    w_hist /= (float(np.linalg.norm(w_hist)) + 1e-8)
+    bright_garment = float((w_pix.mean(axis=1) > 165.0).mean())
+
+    gy, gx = np.gradient(y)
+    grad = np.hypot(gx, gy)
+    if int(skin.sum()) > 40:
+        sy = float(y[skin].mean() / 255.0)
+        scb = float(cb[skin].mean() / 255.0)
+        scr = float(cr[skin].mean() / 255.0)
+        skin_tex = float(grad[skin].mean() / 40.0)
+        xs = np.where(skin)[1] / 160.0
+        skin_spread = float(xs.std())
+    else:
+        sy, scb, scr, skin_tex, skin_spread = 0.50, 0.42, 0.58, 0.20, 0.10
+
+    app_vec = np.array([sy, scb * 2.0, scr * 2.0, skin_tex, skin_spread, bright_garment], dtype=np.float32)
+    return w_hist, app_vec
+
+
+def compare_character_keyframes(char_id: str, shot_frames: list[tuple[str, Path]]) -> list[dict]:
+    """Compare all keyframes belonging to `char_id`; emit `character_consistency` FAIL on actor/wardrobe mismatch."""
+    if len(shot_frames) < 2:
+        return []
+    embedded: list[tuple[str, np.ndarray, np.ndarray]] = []
+    for sid, fp in shot_frames:
+        emb = compute_character_embedding(fp)
+        if emb is not None:
+            embedded.append((sid, emb[0], emb[1]))
+    if len(embedded) < 2:
+        return []
+
+    ref_sid, ref_w, ref_a = embedded[0]
+    issues: list[dict] = []
+    for sid, w_vec, a_vec in embedded[1:]:
+        w_cos = float(np.dot(ref_w, w_vec))
+        a_dist = float(np.linalg.norm(ref_a - a_vec))
+        if w_cos < 0.56 or a_dist > 0.28:
+            issues.append(issue(
+                "character_consistency", "fail",
+                f"character '{char_id}' differs between {ref_sid} and {sid} "
+                f"(wardrobe similarity={w_cos:.2f} [min 0.56], appearance distance={a_dist:.2f} [max 0.28])",
+                f"{ref_sid} vs {sid}",
+                "Cast one actor/series across character shots, or stage unmatched shots as hands/OTS/silhouette cutaways",
+            ))
+    return issues
+
+
 # ---------------------------------------------------------------- frame stats & stream probe
 
 def _frame_stats(image_path: Path) -> tuple[float, float]:
@@ -360,6 +438,50 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                 path,
                 "Remove invented client/partner/ranking claims unless verified in research facts",
             ))
+
+    # Director-pipeline product & character casting rules:
+    # 1. `product_shown`: director films must show the actual product running on a real device in the twist/product beat.
+    if spec.get("director_plan"):
+        has_device_insert = any(
+            s.get("template") in ("device_screen_insert", "product_stage") or s.get("green_screen") or s.get("device_insert")
+            for s in scenes
+        )
+        if not has_device_insert:
+            issues.append(issue(
+                "product_shown", "fail",
+                "director film never shows the product running on a real device (missing device_screen_insert)",
+                "scenes",
+                "Include a device_screen_insert shot in the twist beat showing sorted orders, stock alerts and dockets",
+            ))
+
+    # 2. `character_consistency`: metadata `actor_id` + thumbnail appearance/wardrobe embedding check per character.
+    assets_by_id = {a["id"]: a for a in (spec.get("assets") or []) if isinstance(a, dict) and a.get("id")}
+    char_actors: dict[str, list[tuple[str, str]]] = {}
+    char_thumbs: dict[str, list[tuple[str, Path]]] = {}
+    for sc in scenes:
+        cid = str(sc.get("character") or "").strip()
+        if not cid or cid == "@Narrator":
+            continue
+        sid = str(sc.get("id") or "")
+        a_obj = assets_by_id.get(sc.get("asset") or "", {})
+        if a_obj.get("actor_id"):
+            char_actors.setdefault(cid, []).append((sid, str(a_obj["actor_id"])))
+        if base_dir is not None and a_obj.get("thumb"):
+            tp = (base_dir / str(a_obj["thumb"])).resolve()
+            if tp.is_file():
+                char_thumbs.setdefault(cid, []).append((sid, tp))
+
+    for cid, pairs in char_actors.items():
+        distinct_actors = {aid for _, aid in pairs}
+        if len(distinct_actors) > 1:
+            issues.append(issue(
+                "character_consistency", "fail",
+                f"character '{cid}' is assigned clips from multiple actors: {pairs}",
+                "scenes",
+                "Use footage.cast_characters to lock one actor/contributor per character or stage cutaways with character=''",
+            ))
+    for cid, t_pairs in char_thumbs.items():
+        issues.extend(compare_character_keyframes(cid, t_pairs))
 
     # Title hold duration check
     for idx, t in enumerate(spec.get("titles") or []):
@@ -603,6 +725,21 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             issues.append(issue("no_qr_codes", "fail",
                                 f"QR code detected in rendered frame(s): {qr_hits[:4]}",
                                 fix="Remove QR codes from all scenes and assets"))
+
+        # Rendered keyframe character consistency check across shots sharing a `character` ID
+        if spec and frames:
+            char_rendered_frames: dict[str, list[tuple[str, Path]]] = {}
+            cur_s = 0.0
+            for sc in (spec.get("scenes") or []):
+                d_s = float(sc.get("dur", 3.0))
+                cid = str(sc.get("character") or "").strip()
+                if cid and cid != "@Narrator":
+                    mid_t = cur_s + d_s * 0.5
+                    f_idx = min(len(frames) - 1, max(0, int(round(mid_t * sample_fps))))
+                    char_rendered_frames.setdefault(cid, []).append((str(sc.get("id") or f"t@{mid_t:.1f}s"), frames[f_idx]))
+                cur_s += d_s
+            for cid, cf_list in char_rendered_frames.items():
+                issues.extend(compare_character_keyframes(cid, cf_list))
 
         # Tesseract OCR scan on sampled frames (cap to 16 evenly spaced frames for speed)
         if shutil.which("tesseract") and frames:

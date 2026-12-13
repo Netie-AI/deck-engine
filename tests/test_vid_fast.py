@@ -123,30 +123,86 @@ def test_director_planner_stages_tone_rotation_and_character_bible(tmp_path):
         assert rep["ok"] is True and rep["fails"] == 0 and rep["score"] == 100, (aspect, rep["issues"])
 
 
-def test_footage_ranking_rejects_hunyuan_and_scores_character_match():
+def test_footage_ranking_casting_and_character_consistency_qc(tmp_path):
     shot = {
         "dur_s": 4.5,
+        "character": "",
         "framing": "Close-Up Hands",
-        "action": "Barista pouring coffee latte art",
-        "footage_query": "barista latte art pouring milk coffee",
-        "footage_tags": ["barista", "coffee", "latte"],
+        "action": "Smooth fingertips pouring cappuccino latte rosette",
+        "footage_query": "serving cappuccino latte milk pouring cup coffee rosette",
+        "footage_tags": ["cappuccino", "coffee", "latte"],
     }
-    char = {"visual_anchors": ["barista", "woman", "hands", "coffee"]}
-    ranked = footage.search_for_shot(shot, character=char, aspect="16:9", allow_network=False, top_k=5)
-    assert ranked and ranked[0]["id"] == "mk-810" and ranked[0]["score"] >= 70.0
+    ranked = footage.search_for_shot(shot, aspect="16:9", allow_network=False, top_k=5)
+    assert ranked and ranked[0]["id"] == "mk-41859" and ranked[0]["score"] >= 70.0
 
-    # Banned Hunyuan3D / cosmic candidates must score negative and never enter results
+    # Banned Hunyuan3D / cosmic candidates must score negative
     bad_cand = {"id": "bad-1", "title": "Hunyuan3D cosmic galaxy orb", "tags": ["hunyuan3d", "coffee"], "width": 1920, "height": 1080}
-    assert footage.score_candidate(bad_cand, shot, character=char) < 0
+    assert footage.score_candidate(bad_cand, shot) < 0
+
+    # Casting step: locks one female actor (`founder_woman_426`) across all `@Lin` shots and rejects male barista (`mk-41856`)
+    plan = planner.plan_film({"brief": "Warm SEA roastery story for Bunga Pagi Roasters", "tone": "warm", "target_s": 40.0})
+    cast_map = footage.cast_characters(plan, list(footage.CURATED_FREE_STOCK))
+    assert cast_map["@Lin"]["actor_id"] == "founder_woman_426"
+    lin_shot = next(s for s in plan["shots"] if s["character"] == "@Lin")
+    male_clip = next(c for c in footage.CURATED_FREE_STOCK if c["id"] == "mk-41856")
+    assert footage.score_candidate(male_clip, lin_shot, cast_info=cast_map["@Lin"]) < 0
+
+    # Character consistency keyframe QC: matching wardrobe/appearance passes; dark-apron mismatch fails!
+    f_lin_a = tmp_path / "lin_a.png"
+    f_lin_b = tmp_path / "lin_b.png"
+    f_wrong = tmp_path / "wrong_actor.png"
+    arr_a = np.full((160, 160, 3), (232, 230, 226), dtype=np.uint8)
+    arr_a[40:90, 60:100] = (198, 152, 126)  # consistent tan skin region
+    arr_b = arr_a.copy()
+    arr_b[42:88, 62:98] = (195, 149, 124)
+    arr_wrong = np.full((160, 160, 3), (22, 24, 30), dtype=np.uint8)  # dark leather apron + hairy high-freq arm
+    rng = np.random.default_rng(7)
+    arr_wrong[40:120, 20:140] = np.clip(120 + rng.integers(-45, 45, size=(80, 120, 3)), 0, 255).astype(np.uint8)
+    Image.fromarray(arr_a).save(f_lin_a)
+    Image.fromarray(arr_b).save(f_lin_b)
+    Image.fromarray(arr_wrong).save(f_wrong)
+
+    assert qc.compare_character_keyframes("@Lin", [("SH02", f_lin_a), ("SH06", f_lin_b)]) == []
+    bad_issues = qc.compare_character_keyframes("@Lin", [("SH02", f_lin_a), ("SH06", f_wrong)])
+    assert any(i["rule"] == "character_consistency" and i["severity"] == "fail" for i in bad_issues)
+
+
+def test_device_screen_insert_planted_clue_and_silent_chat_vo(tmp_path):
+    plan = planner.plan_film({"brief": "Warm 40s SEA roastery film for Bunga Pagi Roasters", "tone": "warm", "target_s": 40.0})
+    sp = planner.plan_to_film_spec(plan, aspect="4:5")
+
+    # 1. Shot 1 plants the sealed parcels clue on screen
+    assert "parcel" in sp["scenes"][0]["action"].lower() or "parcel" in sp["scenes"][0]["footage_query"].lower()
+    # 2. Chat scene stays captions-only with NO VO
+    chat_sc = next(s for s in sp["scenes"] if s["template"] == "chat_conversation")
+    assert chat_sc["captions_only"] is True and not chat_sc.get("vo_line")
+    # 3. Twist beat shows actual Netie UI on a real device (`device_screen_insert`) + mid-film Netie brand_tag
+    dev_sc = next(s for s in sp["scenes"] if s["template"] == "device_screen_insert")
+    assert dev_sc["beat"] == "layered_twist"
+    assert dev_sc["device_insert"]["app_brand"] == "Netie"
+    assert len(dev_sc["device_insert"]["rows"]) == 3
+    assert any(s.get("brand_tag") == "Netie" for s in sp["scenes"])
+
+    comp = compile_mod.compile_composition(sp, tmp_path / "comp_4x5")
+    assert "Netie" in comp["preview_html"] and "30 Morning Bags Sorted" in comp["preview_html"]
+
+    # Stripping `device_screen_insert` from a director film must fail `product_shown` in QC
+    no_prod = copy.deepcopy(sp)
+    for s in no_prod["scenes"]:
+        if s["template"] == "device_screen_insert":
+            s["template"] = "footage_shot"
+            s.pop("device_insert", None)
+    rep_np = qc.review(spec=no_prod)
+    assert any(i["rule"] == "product_shown" and i["severity"] == "fail" for i in rep_np["issues"])
 
 
 def test_beat_detection_and_beat_snapped_cuts(tmp_path):
-    bed = audio.write_procedural_music_wav(tmp_path / "beat120.wav", duration_s=38.0, track="beat-drive", bpm=120.0)
-    det = tempo.detect_beats(bed, fallback_bpm=100.0, duration_s=38.0)
+    bed = audio.write_procedural_music_wav(tmp_path / "beat120.wav", duration_s=48.0, track="beat-drive", bpm=120.0)
+    det = tempo.detect_beats(bed, fallback_bpm=100.0, duration_s=48.0)
     assert det["method"] == "onset-autocorr"
-    assert 112.0 <= det["bpm"] <= 128.0 and len(det["beats"]) >= 20
+    assert 112.0 <= det["bpm"] <= 128.0 and len(det["beats"]) >= 40
 
-    plan = planner.plan_film({"brief": "Coffee shop story", "tone": "warm", "target_s": 24.0})
+    plan = planner.plan_film({"brief": "Coffee shop story", "tone": "warm", "target_s": 36.0})
     sp = planner.plan_to_film_spec(plan, aspect="4:5")
     snapped = tempo.snap_spec_to_beats(sp, det["beats"])
     beat_set = det["beats"]

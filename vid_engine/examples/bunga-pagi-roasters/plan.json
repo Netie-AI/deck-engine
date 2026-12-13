@@ -1,6 +1,6 @@
 {
   "kind": "director_plan",
-  "title": "Bunga Pagi Roasters - The Morning Batch",
+  "title": "Bunga Pagi Roasters - Thirty Parcels Before Dawn",
   "target_s": 40.0,
   "slogan": "Do more. Hire less.",
   "disclaimers": {
@@ -14,8 +14,9 @@
     "page_title": "",
     "business": "Bunga Pagi Roasters",
     "domain_world": "roastery",
-    "setting": "Shophouse coffee roastery and morning espresso bar on Jalan Bunga",
-    "human_moment": "Morning wholesale roast bags and cafe queues used to mean midnight spreadsheet tallying.",
+    "setting": "Southeast Asian shophouse roastery and morning espresso bar on Jalan Bunga",
+    "human_moment": "Co-owner Lin used to miss morning school walks with her seven-year-old daughter because late hotel roast orders had to be reconciled by hand.",
+    "human_stake": "Getting thirty wholesale roast bags out by 6 AM without missing her daughter Mei's morning walk to school.",
     "verified_facts": [],
     "concept_film": true,
     "dramatised": true
@@ -33,54 +34,49 @@
     "saturation": 1.04,
     "vignette": true
   },
-  "logline": "On Jalan Bunga, hotel buyers wonder how Bunga Pagi Roasters ships thirty custom roast bags before 7 AM with a team of two; the twist is that closing-time orders reconcile themselves overnight so morning belongs to the roast.",
+  "logline": "When thirty roast parcels are being sealed at 5:45 AM on Jalan Bunga, everyone assumes owner Lin pulled another all-nighter and missed evening time with her daughter; the two-layer twist reveals Netie sorted every late order, stock alert, and docket on her laptop at 8 PM so her morning roaster sealed the pre-labelled batch in fifteen minutes while Lin walked her daughter to school.",
   "structure": {
     "id": "S1",
     "arc": "twist",
     "name_en": "Misdirection Reveal",
     "name_zh": "误读反转",
-    "twist_clue": "Sealed kraft roast parcels already lined up neatly beside the espresso bar in shot 1.",
+    "twist_clue": "Shot 1 opens on sealing the brown kraft roast parcels at 5:45 AM (the viewer assumes it is Lin after an all-nighter; Layer 2 reveals it is the morning roaster working from Netie's ready dockets).",
     "twist_test": "Seeing the final beat changes the viewer's judgement of shot 1.",
-    "cause_chain": "Opens in media res before dawn with a tangible craft image and planted clue. -> Because the work looks labour-intensive, regulars assume late-night manual admin. -> Because orders arrived and reconciled automatically at closing, the overnight grind is revealed as a myth. -> Because admin runs quietly, a two-person shop thrives and delivers the truth: Do more. Hire less."
+    "cause_chain": "Thirty sealed parcels sit visibly on screen at 5:45 AM, planting the overnight-work assumption. -> Because late hotel orders arrived at 9:52 PM, the driver assumes Lin missed another evening with her daughter. -> Layer 1: Netie sorted orders, stock alerts & dockets on her laptop at closing; Layer 2: Shot 1's parcels took 20 calm morning minutes. -> Because admin ran itself, Lin walks her daughter to school before the bell: Do more. Hire less."
   },
   "character_bible": [
     {
       "id": "@Lin",
       "name": "Lin",
-      "role": "Head roaster and shophouse cafe co-owner",
-      "age_build": "Early 30s Southeast Asian craft roaster, calm steady hands",
-      "face_lock": "Warm approachable expression, dark eyes, neat tied hair",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting_lock": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "gender": "female",
+      "role": "Bunga Pagi Roasters co-owner and mother",
+      "age_build": "Early 30s Southeast Asian small-business owner",
+      "face_lock": "Tan skin, dark curly hair in high ponytail, calm focused gaze",
+      "wardrobe": "White linen jacket over black-and-white checkered top, clean natural nails",
+      "lighting_lock": "Soft warm morning indoor light from camera left",
       "voice": "af_heart",
       "pace": 0.95,
       "visual_anchors": [
-        "barista",
-        "coffee",
         "woman",
-        "hands",
-        "cafe",
-        "warm"
+        "owner",
+        "laptop",
+        "female"
       ],
       "shots_used": [
-        "SH01",
         "SH02",
-        "SH03",
-        "SH04",
-        "SH05",
-        "SH06",
-        "SH07",
-        "SH08"
-      ]
+        "SH06"
+      ],
+      "cast_actor_id": "founder_woman_426"
     },
     {
       "id": "@Narrator",
       "name": "Narrator",
+      "gender": "neutral",
       "role": "Warm documentary storyteller",
       "age_build": "Off-camera voiceover",
       "face_lock": "Off-camera",
       "wardrobe": "Off-camera",
-      "lighting_lock": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "lighting_lock": "Soft warm morning indoor light from camera left",
       "voice": "warm_narrator",
       "pace": 0.95,
       "visual_anchors": []
@@ -92,56 +88,56 @@
       "act": "hook",
       "pace": "medium",
       "start_s": 0.0,
-      "end_s": 4.48,
-      "dur_s": 4.48,
+      "end_s": 4.51,
+      "dur_s": 4.51,
       "shots": [
         "SH01"
       ],
       "music_cue": "classical-piano",
-      "cause": "Opens in media res before dawn with a tangible craft image and planted clue."
+      "cause": "Thirty sealed parcels sit visibly on screen at 5:45 AM, planting the overnight-work assumption."
     },
     {
       "beat_id": "ACT_SETUP",
       "act": "setup",
       "pace": "slow",
-      "start_s": 4.48,
-      "end_s": 15.8,
-      "dur_s": 11.32,
+      "start_s": 4.51,
+      "end_s": 15.59,
+      "dur_s": 11.08,
       "shots": [
         "SH02",
         "SH03"
       ],
       "music_cue": "classical-piano",
-      "cause": "Because the work looks labour-intensive, regulars assume late-night manual admin."
+      "cause": "Because late hotel orders arrived at 9:52 PM, the driver assumes Lin missed another evening with her daughter."
     },
     {
       "beat_id": "ACT_LAYERED_TWIST",
       "act": "layered_twist",
       "pace": "fast",
-      "start_s": 15.8,
-      "end_s": 26.84,
-      "dur_s": 11.04,
+      "start_s": 15.59,
+      "end_s": 27.41,
+      "dur_s": 11.82,
       "shots": [
         "SH04",
         "SH05",
         "SH06"
       ],
       "music_cue": "warm-piano",
-      "cause": "Because orders arrived and reconciled automatically at closing, the overnight grind is revealed as a myth."
+      "cause": "Layer 1: Netie sorted orders, stock alerts & dockets on her laptop at closing; Layer 2: Shot 1's parcels took 20 calm morning minutes."
     },
     {
       "beat_id": "ACT_PAYOFF",
       "act": "payoff",
       "pace": "held",
-      "start_s": 26.84,
+      "start_s": 27.41,
       "end_s": 40.0,
-      "dur_s": 13.16,
+      "dur_s": 12.59,
       "shots": [
         "SH07",
         "SH08"
       ],
       "music_cue": "warm-piano",
-      "cause": "Because admin runs quietly, a two-person shop thrives and delivers the truth: Do more. Hire less."
+      "cause": "Because admin ran itself, Lin walks her daughter to school before the bell: Do more. Hire less."
     }
   ],
   "music_cues": [
@@ -149,7 +145,7 @@
       "id": "cue_1",
       "track": "classical-piano",
       "start_s": 0.0,
-      "end_s": 15.8,
+      "end_s": 15.59,
       "transition_in": "fade_in",
       "mood": "Warm intimate setup",
       "licence": "mixkit"
@@ -157,7 +153,7 @@
     {
       "id": "cue_2",
       "track": "warm-piano",
-      "start_s": 15.8,
+      "start_s": 15.59,
       "end_s": 40.0,
       "transition_in": "crossfade",
       "mood": "Uplifting twist & held payoff",
@@ -170,33 +166,38 @@
       "index": 1,
       "act": "hook",
       "pace": "medium",
+      "template": "footage_shot",
       "start_s": 0.0,
-      "dur_s": 4.48,
-      "framing": "Macro Close-Up",
-      "camera_move": "Slow push-in",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Rich espresso extracting into a warm ceramic cup before the street wakes.",
-      "footage_query": "cup filled coffee machine espresso close up",
+      "dur_s": 4.51,
+      "framing": "Macro Parcel Seal (Planted Clue)",
+      "camera_move": "Crisp tabletop push",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Tape dispenser sealing brown kraft roast parcels at 5:45 AM.",
+      "footage_query": "sealing package parcel boxes tape delivery clue hook",
       "footage_tags": [
-        "coffee",
-        "barista",
-        "espresso"
+        "sealing",
+        "package",
+        "tape",
+        "parcel",
+        "boxes"
       ],
       "captions_only": false,
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Five thirty on Jalan Bunga, and the shophouse shutter is still half down.",
+        "line": "Five forty-five on Jalan Bunga. Thirty roast parcels are already being sealed at the door.",
         "speed": 0.96,
         "pause_before_s": 0.22,
         "pause_after_s": 0.14,
         "breath": false
       },
-      "caption": "Five thirty on Jalan Bunga, and the shophouse shutter is still half down.",
+      "caption": "Five forty-five on Jalan Bunga. Thirty roast parcels are already being sealed at the door.",
       "chat": null,
-      "title_overlay": "",
+      "device_insert": null,
+      "brand_tag": "",
+      "title_overlay": "5:45 AM. Thirty parcels sealed.",
       "sfx": {
         "cue": "room_tone",
         "offset_s": 0.0,
@@ -214,37 +215,42 @@
       "index": 2,
       "act": "setup",
       "pace": "slow",
-      "start_s": 4.48,
-      "dur_s": 5.66,
-      "framing": "Medium Shot",
-      "camera_move": "Calm observational pan",
+      "template": "footage_shot",
+      "start_s": 4.51,
+      "dur_s": 5.54,
+      "framing": "Medium Side-Profile (@Lin)",
+      "camera_move": "Calm observational hold",
       "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Skilled barista working calmly behind the warm timber espresso bar.",
-      "footage_query": "skilled employee working coffee shop barista",
+      "wardrobe": "White linen jacket over black-and-white checkered top, clean natural nails",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Lin at her desk laptop in white jacket over checkered top at closing time.",
+      "footage_query": "entrepreneur woman working laptop desk owner setup",
       "footage_tags": [
-        "barista",
-        "coffee",
-        "cafe"
+        "entrepreneur",
+        "woman",
+        "working",
+        "laptop",
+        "setup"
       ],
       "captions_only": false,
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Regulars think Lin stays up past midnight matching hotel roast orders by hand.",
+        "line": "Everyone assumes Lin stayed up all night counting orders and missed bedtime with her daughter.",
         "speed": 0.93,
         "pause_before_s": 0.16,
         "pause_after_s": 0.14,
         "breath": true
       },
-      "caption": "Regulars think Lin stays up past midnight matching hotel roast orders by hand.",
+      "caption": "Everyone assumes Lin stayed up all night counting orders and missed bedtime with her daughter.",
       "chat": null,
-      "title_overlay": "Thirty bags before seven.",
+      "device_insert": null,
+      "brand_tag": "",
+      "title_overlay": "Did Lin work all night?",
       "sfx": {
         "cue": "room_tone",
         "offset_s": 0.1,
-        "volume": 0.15
+        "volume": 0.14
       },
       "music_cue": {
         "cue_id": "cue_1",
@@ -258,19 +264,21 @@
       "index": 3,
       "act": "setup",
       "pace": "slow",
-      "start_s": 10.14,
-      "dur_s": 5.66,
-      "framing": "Close-Up Hands",
+      "template": "chat_conversation",
+      "start_s": 10.05,
+      "dur_s": 5.54,
+      "framing": "Close-Up Smartphone Hands",
       "camera_move": "Locked-off tabletop",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Hands holding a smartphone at the wooden bench as a buyer message lands.",
-      "footage_query": "hands person typing cell phone desk",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Hands holding smartphone as a late hotel buyer order lands.",
+      "footage_query": "hands typing cell phone smartphone message chat",
       "footage_tags": [
-        "smartphone",
+        "hands",
         "phone",
-        "hands"
+        "smartphone",
+        "chat"
       ],
       "captions_only": true,
       "vo": {
@@ -282,25 +290,27 @@
         "pause_after_s": 0.14,
         "breath": false
       },
-      "caption": "Leaving for your kitchen now.",
+      "caption": "Queued by Netie. Stock verified.",
       "chat": {
         "device": "phone",
         "header": "Straits Hotel Kitchen",
         "messages": [
           {
             "sender": "them",
-            "text": "Need twelve bags of house roast by 7 AM."
+            "text": "9:52 PM: Urgent, add twelve dark roast bags for 6 AM."
           },
           {
             "sender": "me",
-            "text": "Already weighed and ground."
+            "text": "Queued by Netie. Stock verified."
           },
           {
-            "sender": "me",
-            "text": "Leaving for your kitchen now."
+            "sender": "them",
+            "text": "5:48 AM: Wait, all thirty boxes are ready?"
           }
         ]
       },
+      "device_insert": null,
+      "brand_tag": "",
       "title_overlay": "",
       "sfx": {
         "cue": "phone_buzz",
@@ -319,33 +329,60 @@
       "index": 4,
       "act": "layered_twist",
       "pace": "fast",
-      "start_s": 15.8,
-      "dur_s": 3.68,
-      "framing": "Medium Close-Up",
-      "camera_move": "Crisp beat cut",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Woman co-owner glancing once at clean dispatch totals on her laptop.",
-      "footage_query": "entrepreneur woman typing laptop desk",
+      "template": "device_screen_insert",
+      "start_s": 15.59,
+      "dur_s": 3.94,
+      "framing": "Tracked Laptop Screen Insert",
+      "camera_move": "Planar-tracked desk dolly",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Angled laptop on sunlit wooden desk with Netie live UI tracked onto the physical screen.",
+      "footage_query": "laptop screen device insert software dashboard netie dockets",
       "footage_tags": [
-        "small-business",
         "laptop",
-        "woman"
+        "screen",
+        "device",
+        "insert"
       ],
       "captions_only": false,
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "She never stayed late. Every wholesale note sorted itself at closing time.",
-        "speed": 1.01,
+        "line": "She went home at eight. Netie sorted the late order, flagged stock, and queued every docket.",
+        "speed": 1.0,
         "pause_before_s": 0.16,
         "pause_after_s": 0.14,
         "breath": false
       },
-      "caption": "She never stayed late. Every wholesale note sorted itself at closing time.",
+      "caption": "She went home at eight. Netie sorted the late order, flagged stock, and queued every docket.",
       "chat": null,
-      "title_overlay": "Sorted at closing time.",
+      "device_insert": {
+        "device": "laptop",
+        "mode": "tracked_screen",
+        "app_brand": "Netie",
+        "workspace": "Bunga Pagi Roasters",
+        "status": "Sorted at closing",
+        "rows": [
+          {
+            "tag": "ORDERS",
+            "title": "30 Morning Bags Sorted",
+            "detail": "Straits Hotel +12 dark roast queued"
+          },
+          {
+            "tag": "STOCK ALERT",
+            "title": "Sabah Dark Roast Low",
+            "detail": "Supplier reorder draft ready"
+          },
+          {
+            "tag": "DOCKETS",
+            "title": "30 Dispatch Dockets Ready",
+            "detail": "Approved by Lin"
+          }
+        ]
+      },
+      "brand_tag": "",
+      "title_overlay": "Sorted by Netie at closing.",
       "sfx": {
         "cue": "whoosh",
         "offset_s": 0.0,
@@ -363,33 +400,36 @@
       "index": 5,
       "act": "layered_twist",
       "pace": "fast",
-      "start_s": 19.48,
-      "dur_s": 3.68,
-      "framing": "Close-Up",
-      "camera_move": "Tracking pour",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Steamed milk pouring crisp latte art in one smooth motion.",
-      "footage_query": "barista latte art pouring milk coffee",
+      "template": "footage_shot",
+      "start_s": 19.53,
+      "dur_s": 3.94,
+      "framing": "Macro Craft Close-Up",
+      "camera_move": "Smooth push-in",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Fresh morning espresso extracting into a warm ceramic cup.",
+      "footage_query": "cup filled coffee machine espresso close",
       "footage_tags": [
-        "barista",
         "coffee",
-        "latte"
+        "espresso",
+        "machine"
       ],
       "captions_only": false,
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Roast weights, stock alerts, and delivery dockets lined up before she locked the door.",
-        "speed": 1.01,
+        "line": "And the hands sealing boxes at five forty-five? Her morning roaster, working off Netie's ready labels.",
+        "speed": 1.0,
         "pause_before_s": 0.16,
         "pause_after_s": 0.14,
         "breath": false
       },
-      "caption": "Roast weights, stock alerts, and delivery dockets lined up before she locked the door.",
+      "caption": "And the hands sealing boxes at five forty-five? Her morning roaster, working off Netie's ready labels.",
       "chat": null,
-      "title_overlay": "",
+      "device_insert": null,
+      "brand_tag": "",
+      "title_overlay": "Ready labels. Fifteen-minute pack.",
       "sfx": {
         "cue": "ui_tap",
         "offset_s": 0.15,
@@ -407,37 +447,43 @@
       "index": 6,
       "act": "layered_twist",
       "pace": "fast",
-      "start_s": 23.16,
-      "dur_s": 3.68,
-      "framing": "Close-Up Hands",
-      "camera_move": "Brisk bench cut",
+      "template": "footage_shot",
+      "start_s": 23.47,
+      "dur_s": 3.94,
+      "framing": "Three-Quarter Close-Up (@Lin Same Wardrobe)",
+      "camera_move": "Soft settle",
       "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Two pairs of hands sealing brown kraft coffee boxes cleanly with tape.",
-      "footage_query": "hands sealing package tape delivery",
+      "wardrobe": "White linen jacket over black-and-white checkered top, clean natural nails",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Lin in the same white jacket over checkered top approves on her laptop before heading home.",
+      "footage_query": "woman typing computer laptop approve done owner payoff",
       "footage_tags": [
-        "delivery",
-        "package",
-        "hands"
+        "woman",
+        "typing",
+        "computer",
+        "laptop",
+        "approve",
+        "payoff"
       ],
       "captions_only": false,
       "vo": {
-        "speaker": "@Narrator",
-        "voice": "warm_narrator",
-        "line": "No lost slips. No re-typing the same order three times.",
-        "speed": 1.01,
+        "speaker": "@Lin",
+        "voice": "af_heart",
+        "line": "I stopped bringing order books home. I check what Netie flags at eight, approve, and go be a mum.",
+        "speed": 1.0,
         "pause_before_s": 0.16,
         "pause_after_s": 0.14,
         "breath": false
       },
-      "caption": "No lost slips. No re-typing the same order three times.",
+      "caption": "I stopped bringing order books home. I check what Netie flags at eight, approve, and go be a mum.",
       "chat": null,
-      "title_overlay": "Craft stays in human hands.",
+      "device_insert": null,
+      "brand_tag": "Netie",
+      "title_overlay": "",
       "sfx": {
-        "cue": "whoosh",
-        "offset_s": 0.0,
-        "volume": 0.25
+        "cue": "ui_tap",
+        "offset_s": 0.12,
+        "volume": 0.24
       },
       "music_cue": {
         "cue_id": "cue_2",
@@ -451,37 +497,43 @@
       "index": 7,
       "act": "payoff",
       "pace": "held",
-      "start_s": 26.84,
-      "dur_s": 6.04,
-      "framing": "Medium Two-Shot",
-      "camera_move": "Warm steady frame",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Morning regulars chatting warmly across the neighbourhood coffee counter.",
-      "footage_query": "customers chatting counter coffee shop",
+      "template": "footage_shot",
+      "start_s": 27.41,
+      "dur_s": 5.82,
+      "framing": "Back-View Wide Silhouette",
+      "camera_move": "Warm following walk",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Next morning under sunny palms, casual morning walk hand-in-hand to school in uniform.",
+      "footage_query": "mother daughter walking school morning sidewalk palm silhouette back",
       "footage_tags": [
-        "cafe",
-        "customers",
-        "counter"
+        "mother",
+        "daughter",
+        "walking",
+        "school",
+        "silhouette",
+        "back"
       ],
       "captions_only": false,
       "vo": {
-        "speaker": "@Lin",
-        "voice": "af_heart",
-        "line": "Two of us run the roastery and the bar, without taking admin home.",
-        "speed": 0.91,
-        "pause_before_s": 0.28,
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "Next morning, seven fifteen. Off the clock, walking her daughter to the school gate before the bell.",
+        "speed": 0.92,
+        "pause_before_s": 0.26,
         "pause_after_s": 0.24,
         "breath": true
       },
-      "caption": "Two of us run the roastery and the bar, without taking admin home.",
+      "caption": "Next morning, seven fifteen. Off the clock, walking her daughter to the school gate before the bell.",
       "chat": null,
-      "title_overlay": "",
+      "device_insert": null,
+      "brand_tag": "",
+      "title_overlay": "Off the clock for the school walk.",
       "sfx": {
         "cue": "crowd",
         "offset_s": 0.0,
-        "volume": 0.17
+        "volume": 0.15
       },
       "music_cue": {
         "cue_id": "cue_2",
@@ -495,33 +547,38 @@
       "index": 8,
       "act": "payoff",
       "pace": "held",
-      "start_s": 32.88,
-      "dur_s": 7.12,
+      "template": "footage_shot",
+      "start_s": 33.23,
+      "dur_s": 6.77,
       "framing": "Close-Up Hero Hold",
       "camera_move": "Held cinema settle",
-      "character": "@Lin",
-      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
-      "action": "Pouring fresh black kopi into a cup on a sunlit rustic table.",
-      "footage_query": "pouring coffee cup coffee shop table",
+      "character": "",
+      "wardrobe": "Cutaway (no face/wardrobe conflict)",
+      "lighting": "Soft warm morning indoor light from camera left",
+      "action": "Pouring fresh black coffee into a ceramic cup on a sunlit rustic wooden table.",
+      "footage_query": "pouring coffee cup table rustic sunlit hero payoff",
       "footage_tags": [
-        "cafe",
-        "coffee",
         "pouring",
-        "tea"
+        "coffee",
+        "cup",
+        "table",
+        "rustic",
+        "hero"
       ],
       "captions_only": false,
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Made for small teams who build real things. Do more. Hire less.",
-        "speed": 0.91,
-        "pause_before_s": 0.28,
+        "line": "Real craft stays in human hands. Do more. Hire less.",
+        "speed": 0.92,
+        "pause_before_s": 0.26,
         "pause_after_s": 0.24,
         "breath": true
       },
-      "caption": "Made for small teams who build real things. Do more. Hire less.",
+      "caption": "Real craft stays in human hands. Do more. Hire less.",
       "chat": null,
+      "device_insert": null,
+      "brand_tag": "",
       "title_overlay": "Do more. Hire less.",
       "sfx": {
         "cue": "impact",

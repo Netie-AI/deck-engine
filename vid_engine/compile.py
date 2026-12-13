@@ -11,7 +11,11 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from . import presets, spec as spec_mod, style as style_mod
 
@@ -127,6 +131,237 @@ def _find_gsap_js() -> Path | None:
         if c.is_file():
             return c
     return None
+
+
+def _find_bezel_screen_quad(rgb: np.ndarray) -> np.ndarray | None:
+    """Detect the 4 corners `[tl, tr, br, bl]` of a bright rectangular device screen enclosed inside a dark bezel."""
+    h, w, _ = rgb.shape
+    luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    left_pts, right_pts = [], []
+    for y in range(int(h * 0.05), int(h * 0.85), 3):
+        row = luma[y]
+        dark = row < 75.0
+        bright = row > 140.0
+        lx = None
+        for x in range(int(w * 0.04) + 8, int(w * 0.48)):
+            if bright[x] and dark[x - 7:x].sum() >= 4 and bright[x:min(w, x + 90)].mean() > 0.72:
+                lx = x
+                break
+        if lx is None:
+            continue
+        rx = None
+        for x in range(lx + 180, min(w - 10, lx + int(w * 0.58))):
+            if dark[x] and dark[x:min(w, x + 8)].sum() >= 4 and bright[max(0, x - 60):x].mean() > 0.68:
+                rx = x - 1
+                break
+        if rx is not None:
+            left_pts.append((float(lx), float(y)))
+            right_pts.append((float(rx), float(y)))
+
+    if len(left_pts) < 20:
+        return None
+    lp, rp = np.asarray(left_pts), np.asarray(right_pts)
+    ml, cl = np.polyfit(lp[:, 1], lp[:, 0], 1)
+    mr, cr = np.polyfit(rp[:, 1], rp[:, 0], 1)
+
+    x_mid_lo = int(np.median(lp[:, 0]) + 30)
+    x_mid_hi = int(np.median(rp[:, 0]) - 30)
+    top_pts, bot_pts = [], []
+    for x in range(x_mid_lo, max(x_mid_lo + 10, x_mid_hi), 5):
+        col = luma[:, x]
+        dark = col < 75.0
+        bright = col > 140.0
+        ty = None
+        for y in range(12, int(h * 0.45)):
+            if bright[y] and dark[y - 8:y].sum() >= 4 and bright[y:min(h, y + 70)].mean() > 0.72:
+                ty = y
+                break
+        by = None
+        for y in range(int(h * 0.78), int(h * 0.25), -1):
+            if bright[y] and dark[y + 1:min(h, y + 9)].sum() >= 4 and bright[max(0, y - 60):y].mean() > 0.68:
+                by = y
+                break
+        if ty is not None:
+            top_pts.append((float(x), float(ty)))
+        if by is not None:
+            bot_pts.append((float(x), float(by)))
+
+    mt, ct = np.polyfit([p[0] for p in top_pts], [p[1] for p in top_pts], 1) if len(top_pts) >= 8 else (0.0, float(np.percentile(lp[:, 1], 2)))
+    mb, cb_l = np.polyfit([p[0] for p in bot_pts], [p[1] for p in bot_pts], 1) if len(bot_pts) >= 8 else (0.0, float(np.percentile(lp[:, 1], 98)))
+
+    def intersect(mv, cv, mh, ch):
+        denom = 1.0 - mv * mh
+        y = (mh * cv + ch) / (denom if abs(denom) > 1e-6 else 1.0)
+        return [mv * y + cv, y]
+
+    quad = np.array([
+        intersect(ml, cl - 2, mt, ct - 2),
+        intersect(mr, cr + 2, mt, ct - 2),
+        intersect(mr, cr + 2, mb, cb_l + 2),
+        intersect(ml, cl - 2, mb, cb_l + 2),
+    ], dtype=np.float32)
+    area_w = float(quad[1, 0] - quad[0, 0])
+    area_h = float(quad[3, 1] - quad[0, 1])
+    if area_w < w * 0.16 or area_h < h * 0.18:
+        return None
+    return quad
+
+
+def _homography_coeffs(src_quad: np.ndarray, dst_quad: np.ndarray) -> tuple[float, ...]:
+    a_mat, b_vec = [], []
+    for (u, v), (x, y) in zip(src_quad, dst_quad):
+        a_mat.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
+        a_mat.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
+        b_vec.extend([u, v])
+    coeffs = np.linalg.solve(np.asarray(a_mat, dtype=np.float64), np.asarray(b_vec, dtype=np.float64))
+    return tuple(float(c) for c in coeffs)
+
+
+def _render_netie_screen_ui(di: dict, t_sec: float, ui_w: int = 840, ui_h: int = 540) -> Image.Image:
+    """Render one frame of the live Netie product UI (with Netie emblem in the app header & staggered rows)."""
+    im = Image.new("RGBA", (ui_w, ui_h), (12, 18, 30, 255))
+    dr = ImageDraw.Draw(im)
+    font_bold_p = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+    font_reg_p = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+    try:
+        f_hdr = ImageFont.truetype(font_bold_p, 25)
+        f_ttl = ImageFont.truetype(font_bold_p, 26)
+        f_dtl = ImageFont.truetype(font_reg_p, 19)
+        f_tag = ImageFont.truetype(font_bold_p, 15)
+    except Exception:
+        f_hdr = f_ttl = f_dtl = f_tag = ImageFont.load_default()
+
+    app_brand = str(di.get("app_brand") or "Netie")
+    workspace = str(di.get("workspace") or "Order Desk")
+    status_txt = str(di.get("status") or "Sorted at closing")
+
+    # App header bar + Netie geometric 'N' mark
+    dr.rectangle([(0, 0), (ui_w, 66)], fill=(17, 25, 42, 255))
+    dr.rounded_rectangle([(22, 14), (58, 50)], radius=8, fill=(244, 162, 97, 255))
+    dr.line([(31, 42), (31, 22), (49, 42), (49, 22)], fill=(12, 18, 30, 255), width=4)
+    dr.text((72, 19), f"{app_brand}  ·  {workspace}", fill=(248, 250, 252, 255), font=f_hdr)
+    dr.rounded_rectangle([(ui_w - 208, 18), (ui_w - 22, 48)], radius=14, fill=(16, 185, 129, 52), outline=(52, 211, 153, 190), width=2)
+    dr.text((ui_w - 192, 24), status_txt, fill=(52, 211, 153, 255), font=f_tag)
+
+    palette = [(56, 189, 248), (251, 191, 36), (52, 211, 153)]
+    for idx, r_obj in enumerate((di.get("rows") or [])[:3]):
+        appear_t = 0.10 + idx * 0.24
+        alpha = min(1.0, max(0.0, (t_sec - appear_t) / 0.20))
+        if alpha <= 0.02:
+            continue
+        a_i = int(round(alpha * 255))
+        y_slide = int(round((1.0 - alpha) * 10))
+        y0 = 86 + idx * 142 + y_slide
+        col = palette[idx % len(palette)]
+        tag_s = str(r_obj.get("tag") or "ITEM")
+        dr.rounded_rectangle([(22, y0), (ui_w - 22, y0 + 124)], radius=13, fill=(21, 30, 48, a_i), outline=(46, 60, 90, a_i), width=2)
+        dr.rounded_rectangle([(40, y0 + 16), (40 + len(tag_s) * 10 + 22, y0 + 42)], radius=6, fill=(*col, int(0.20 * a_i)))
+        dr.text((50, y0 + 21), tag_s, fill=(*col, a_i), font=f_tag)
+        dr.text((40, y0 + 48), str(r_obj.get("title") or ""), fill=(248, 250, 252, a_i), font=f_ttl)
+        dr.text((40, y0 + 84), str(r_obj.get("detail") or ""), fill=(203, 213, 225, a_i), font=f_dtl)
+        dr.ellipse([(ui_w - 72, y0 + 45), (ui_w - 40, y0 + 77)], fill=(16, 185, 129, int(0.22 * a_i)), outline=(52, 211, 153, a_i), width=2)
+
+    return im.filter(ImageFilter.GaussianBlur(radius=0.45))
+
+
+def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
+                              fps: int, device_insert: dict, grade: dict | None, out_mp4: Path) -> bool:
+    """Planar-track a real physical laptop/tablet screen in `src_path` and corner-pin live Netie UI onto it.
+
+    Returns `True` when a physical bezel-enclosed screen was tracked and composited into `out_mp4`;
+    returns `False` when `src_path` has no physical bright-bezel screen (caller falls back to HTML overlay).
+    """
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    with tempfile.TemporaryDirectory(prefix="vid-track-") as tmp_s:
+        tmp = Path(tmp_s)
+        in_dir = tmp / "in"
+        out_frames = tmp / "out"
+        in_dir.mkdir()
+        out_frames.mkdir()
+
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur:.3f}",
+            "-i", str(src_path), "-vf", f"fps={fps}", "-q:v", "2", str(in_dir / "f%04d.jpg"),
+        ], check=True)
+        frame_files = sorted(in_dir.glob("f*.jpg"))
+        if not frame_files:
+            return False
+
+        # Sample every 5th frame for bezel quad detection, then interpolate & smooth across all frames
+        n_f = len(frame_files)
+        sampled_idx = list(range(0, n_f, 5))
+        if (n_f - 1) not in sampled_idx:
+            sampled_idx.append(n_f - 1)
+        valid_quads: list[tuple[int, np.ndarray]] = []
+        for fi in sampled_idx:
+            arr = np.asarray(Image.open(frame_files[fi]).convert("RGB"), dtype=np.float32)
+            q = _find_bezel_screen_quad(arr)
+            if q is not None:
+                valid_quads.append((fi, q))
+
+        if len(valid_quads) < max(2, len(sampled_idx) // 2):
+            return False
+
+        # Interpolate 4x2 corner coordinates across all `n_f` frames and smooth with 5-tap box filter
+        all_quads = np.zeros((n_f, 4, 2), dtype=np.float32)
+        vx = np.array([k for k, _ in valid_quads], dtype=np.float32)
+        for ci in range(4):
+            for xy in range(2):
+                vy = np.array([q[ci, xy] for _, q in valid_quads], dtype=np.float32)
+                interp = np.interp(np.arange(n_f, dtype=np.float32), vx, vy)
+                if n_f >= 5:
+                    pad = np.pad(interp, (2, 2), mode="edge")
+                    interp = np.convolve(pad, np.ones(5, dtype=np.float32) / 5.0, mode="valid")
+                all_quads[:, ci, xy] = interp
+
+        src_q = np.array([[0, 0], [840, 0], [840, 540], [0, 540]], dtype=np.float32)
+        # Cache UI images at 0.1s steps so row animations render smoothly without redundant font rasterizing
+        ui_cache: dict[int, Image.Image] = {}
+        first_im = Image.open(frame_files[0]).convert("RGB")
+        fw, fh = first_im.size
+        # Compute crop window centered on the tracked screen's mean horizontal center so 4:5 keeps the full laptop!
+        mean_cx = float(all_quads[:, :, 0].mean())
+        target_ratio = width / float(height)
+        src_ratio = fw / float(fh)
+
+        for fi, fp in enumerate(frame_files):
+            t_sec = fi / float(fps)
+            bucket = min(15, int(t_sec * 12))
+            if bucket not in ui_cache:
+                ui_cache[bucket] = _render_netie_screen_ui(device_insert, t_sec, 840, 540)
+            ui_img = ui_cache[bucket]
+            base_im = Image.open(fp).convert("RGB")
+            q = all_quads[fi]
+            coeffs = _homography_coeffs(src_q, q)
+            warped = ui_img.transform((fw, fh), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
+            mask = Image.new("L", (fw, fh), 0)
+            ImageDraw.Draw(mask).polygon([tuple(pt) for pt in q], fill=232)  # 91% UI + 9% real glass reflection
+            comp = Image.composite(warped.convert("RGB"), base_im, mask)
+
+            if abs(src_ratio - target_ratio) > 0.02:
+                if src_ratio > target_ratio:
+                    crop_w = int(round(fh * target_ratio))
+                    x0 = max(0, min(fw - crop_w, int(round(mean_cx - crop_w * 0.46))))
+                    comp = comp.crop((x0, 0, x0 + crop_w, fh))
+                else:
+                    crop_h = int(round(fw / target_ratio))
+                    y0 = max(0, (fh - crop_h) // 2)
+                    comp = comp.crop((0, y0, fw, y0 + crop_h))
+            comp = comp.resize((width, height), Image.Resampling.LANCZOS)
+            comp.save(out_frames / f"f{fi:04d}.jpg", quality=93)
+
+        g = grade or {}
+        contrast = float(g.get("contrast", 1.04))
+        sat = float(g.get("saturation", 1.03))
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-framerate", str(fps), "-i", str(out_frames / "f%04d.jpg"),
+            "-vf", f"eq=contrast={contrast:.2f}:saturation={sat:.2f},format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_mp4),
+        ], check=True)
+        return True
 
 
 def prepare_footage_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
@@ -384,11 +619,124 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                 f'tl.fromTo("#{comp_id}-fsub", {{ opacity: 0 }}, '
                 f'{{ opacity: 0.92, duration: 0.35, ease: "power2.out" }}, 0.25);'
             )
+        brand_tag = _esc(sc.get("brand_tag") or "")
+        if brand_tag:
+            # Post-composited subtle mid-film brand tag with Netie geometric mark (never on start/end of social cuts)
+            overlay_parts.append(
+                f'<div id="{comp_id}-btag" style="position:absolute;right:{pad_x}px;top:{int(H_px*0.065)}px;'
+                f'display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;'
+                f'background:rgba(12,16,24,0.72);border:1px solid {c["accent"]}66;color:#F8FAFC;'
+                f'font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.019)}px;font-weight:700;">'
+                f'<svg width="15" height="15" viewBox="0 0 20 20" fill="none">'
+                f'<rect width="20" height="20" rx="5" fill="{c["accent"]}"/>'
+                f'<path d="M5.5 14.5V5.5L14.5 14.5V5.5" stroke="#0B0F17" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'
+                f'</svg><span>{brand_tag}</span></div>'
+            )
+            js.append(
+                f'tl.fromTo("#{comp_id}-btag", {{ opacity: 0, x: 14 }}, '
+                f'{{ opacity: 0.96, x: 0, duration: 0.28, ease: "power3.out" }}, 0.14);'
+            )
         if overlay_parts:
             body_blocks.append(
                 f'<div id="{comp_id}-fg-clip" class="clip" data-start="0" data-duration="{clip_dur}" '
                 f'style="position:absolute;inset:0;pointer-events:none;z-index:12;">{"".join(overlay_parts)}</div>'
             )
+
+    elif tpl == "device_screen_insert" and sc.get("_pinned_in_video"):
+        # Physical laptop/phone screen in `media_rel` already has live Netie UI planar-tracked & corner-pinned!
+        pass
+
+    elif tpl == "device_screen_insert":
+        # Real laptop or phone clip in background + tracked/corner-pinned physical screen running live Netie UI
+        di = sc.get("device_insert") or {}
+        dev_kind = di.get("device", "laptop")
+        app_brand = _esc(di.get("app_brand") or "Netie")
+        workspace = _esc(di.get("workspace") or brand["name"] or "Order Desk")
+        status_txt = _esc(di.get("status") or "Sorted at closing")
+        rows = di.get("rows") or []
+
+        if dev_kind == "phone":
+            sw = int(W * (0.78 if portrait else 0.36))
+            sh = int(H_px * (0.56 if portrait else 0.68))
+            bezel_r = 32
+        else:
+            sw = int(W * (0.84 if portrait else 0.68))
+            sh = int(H_px * (0.48 if portrait else 0.58))
+            bezel_r = 18
+        sx = (W - sw) // 2
+        sy = int(H_px * (0.20 if portrait else 0.18))
+
+        row_cards = []
+        for ri, r_obj in enumerate(rows[:3]):
+            rid = f"{comp_id}-drow-{ri}"
+            rst = round(0.18 + ri * 0.20, 3)
+            tag_txt = _esc(r_obj.get("tag") or "ITEM")
+            is_alert = "ALERT" in tag_txt.upper() or "LOW" in str(r_obj.get("title") or "").upper()
+            tag_bg = "#F59E0B26" if is_alert else f"{c['accent']}24"
+            tag_col = "#FBBF24" if is_alert else c["accent"]
+            row_cards.append(
+                f'<div id="{rid}" style="opacity:0;display:flex;align-items:center;justify-content:space-between;'
+                f'gap:14px;padding:{int(sh*0.042)}px {int(sw*0.032)}px;border-radius:12px;'
+                f'background:#141C2B;border:1px solid #26334D;margin-bottom:{int(sh*0.024)}px;">'
+                f'<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">'
+                f'<div style="display:flex;align-items:center;gap:8px;">'
+                f'<span style="padding:2px 8px;border-radius:6px;background:{tag_bg};color:{tag_col};'
+                f'font-size:{int(short_edge*0.016)}px;font-weight:800;letter-spacing:0.05em;">{tag_txt}</span>'
+                f'<span style="color:#F8FAFC;font-size:{int(short_edge*0.025)}px;font-weight:700;">{_esc(r_obj.get("title"))}</span>'
+                f'</div>'
+                f'<div style="color:#CBD5E1;font-size:{int(short_edge*0.020)}px;">{_esc(r_obj.get("detail"))}</div>'
+                f'</div>'
+                f'<div style="width:26px;height:26px;border-radius:999px;background:#10B98126;border:1.5px solid #10B981;'
+                f'display:flex;align-items:center;justify-content:center;color:#34D399;font-size:14px;font-weight:900;flex-shrink:0;">&#10003;</div>'
+                f'</div>'
+            )
+            js.append(
+                f'tl.fromTo("#{rid}", {{ opacity: 0, y: 14 }}, '
+                f'{{ opacity: 1, y: 0, duration: 0.24, ease: "power3.out" }}, {rst:.3f});'
+            )
+
+        chin_html = (
+            f'<div style="width:{int(sw*1.08)}px;height:14px;margin-left:{-int(sw*0.04)}px;'
+            f'background:linear-gradient(180deg,#334155,#1E293B);border-radius:0 0 14px 14px;'
+            f'box-shadow:0 22px 48px rgba(0,0,0,0.65);"></div>'
+            if dev_kind == "laptop" else ""
+        )
+
+        body_blocks.append(
+            f'<div id="{comp_id}-dwrap-clip" class="clip" data-start="0" data-duration="{clip_dur}" '
+            f'style="position:absolute;left:{sx}px;top:{sy}px;width:{sw}px;z-index:15;">'
+            f'<div id="{comp_id}-dscreen" style="width:{sw}px;height:{sh}px;background:#0B101B;'
+            f'border:8px solid #1E293B;border-radius:{bezel_r}px;box-sizing:border-box;display:flex;'
+            f'flex-direction:column;overflow:hidden;position:relative;box-shadow:0 28px 68px rgba(0,0,0,0.72);">'
+            # Subtle diagonal screen glass sheen
+            f'<div data-layout-ignore style="position:absolute;inset:0;pointer-events:none;'
+            f'background:linear-gradient(125deg, rgba(255,255,255,0.06) 0%, transparent 42%);"></div>'
+            # Netie App Header with post-composited Netie geometric mark
+            f'<div style="padding:14px 20px;background:#0F172A;border-bottom:1px solid #26334D;'
+            f'display:flex;align-items:center;justify-content:space-between;">'
+            f'<div style="display:flex;align-items:center;gap:10px;">'
+            f'<svg width="22" height="22" viewBox="0 0 20 20" fill="none">'
+            f'<rect width="20" height="20" rx="5" fill="{c["accent"]}"/>'
+            f'<path d="M5.5 14.5V5.5L14.5 14.5V5.5" stroke="#0B0F17" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+            f'</svg>'
+            f'<span style="color:#F8FAFC;font-family:\'{f["title"]}\',sans-serif;font-weight:800;font-size:{int(short_edge*0.024)}px;">{app_brand}</span>'
+            f'<span style="color:#94A3B8;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.021)}px;">·  {workspace}</span>'
+            f'</div>'
+            f'<span style="padding:4px 12px;border-radius:999px;background:#10B98122;border:1px solid #10B98166;'
+            f'color:#34D399;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.018)}px;font-weight:700;">{status_txt}</span>'
+            f'</div>'
+            # Live sorted orders, stock alert, and dockets rows
+            f'<div style="flex:1;padding:18px 20px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">'
+            f'{"".join(row_cards)}'
+            f'</div></div>'
+            f'{chin_html}'
+            f'</div>'
+        )
+        # Subtle tracked-screen optical settle & micro-push matching live camera breathe
+        js.append(
+            f'tl.fromTo("#{comp_id}-dscreen", {{ opacity: 0, scale: 0.95, y: 18 }}, '
+            f'{{ opacity: 1, scale: 1.0, y: 0, duration: 0.30, ease: "power3.out" }}, 0.02);'
+        )
 
     elif tpl == "chat_conversation":
         chat = sc.get("chat") or {}
@@ -901,11 +1249,20 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
                     if dst_ext in {".mp4", ".mov", ".webm"}:
                         dst_name = f"media_{idx:02d}.mp4"
                         grade_cfg = dict((spec.get("style") or {}).get("grade") or {})
-                        prepare_footage_clip(
-                            resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
-                            grade_cfg, assets_dir / dst_name,
-                        )
-                        media_rel = f"assets/{dst_name}"
+                        if sc.get("template") == "device_screen_insert" and sc.get("device_insert"):
+                            pinned = track_and_pin_screen_clip(
+                                resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                                sc["device_insert"], grade_cfg, assets_dir / dst_name,
+                            )
+                            if pinned:
+                                sc = {**sc, "_pinned_in_video": True}
+                                media_rel = f"assets/{dst_name}"
+                        if not media_rel:
+                            prepare_footage_clip(
+                                resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                                grade_cfg, assets_dir / dst_name,
+                            )
+                            media_rel = f"assets/{dst_name}"
                     else:
                         dst_name = f"media_{idx:02d}{dst_ext}"
                         shutil.copy2(resolved, assets_dir / dst_name)

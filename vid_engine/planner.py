@@ -1,12 +1,12 @@
-"""Director Planner: brief or client link -> research -> logline -> 剧情 arc -> character bible -> beat sheet -> shot list.
+"""Director Planner: brief or client link -> research -> logline -> 剧情 arc -> casting & character bible -> beat sheet -> shot list.
 
 Stages:
-1. Research notes (from brief and optional URL fetch, stripping PII/emails/keys)
+1. Research notes (from brief and optional URL fetch, stripping PII/emails/keys) + human stake
 2. Tone rotation (`warm`, `apple-drop`, `funny-pro`, `heartwarming` -- rotates away from the last film's tone)
-3. Logline + 4-act 剧情 structure (`hook`, `setup`, `layered_twist`, `payoff`, reusing S1..S8)
-4. Character bible (same person across shots, matching wardrobe & lighting within one day, assigned voice)
-5. Beat sheet with act pace curve (`setup` slow, `layered_twist` faster, `payoff` held hit) + shot list
-   with framing, action, character, footage query, VO line, caption, SFX cue and music cue.
+3. Logline + 4-act 剧情 structure (`hook` with visible planted clue -> `setup` with misjudgement & human stake
+   -> `layered_twist` with real Netie `device_screen_insert` + Shot-1 recontextualisation -> warm `payoff`)
+4. Character bible & casting discipline (only cast same-actor shots carry `@Lin`/`@Mei`; cutaways use hands/OTS/back-silhouette)
+5. Beat sheet with act pace curve (`setup` slow, `layered_twist` faster, `payoff` held hit) + shot list.
 
 Writes editable `plan.json` and readable laptop-ASCII `director.md`.
 """
@@ -74,10 +74,10 @@ TONES: dict[str, dict] = {
 TONE_ORDER = ("warm", "apple-drop", "funny-pro", "heartwarming")
 
 ACT_PACE = {
-    "hook": {"pace": "medium", "mult": 0.95, "vo_speed": 0.96},
-    "setup": {"pace": "slow", "mult": 1.20, "vo_speed": 0.93},
-    "layered_twist": {"pace": "fast", "mult": 0.78, "vo_speed": 1.01},
-    "payoff": {"pace": "held", "mult": 1.28, "vo_speed": 0.91},
+    "hook": {"pace": "medium", "mult": 0.96, "vo_speed": 0.96},
+    "setup": {"pace": "slow", "mult": 1.18, "vo_speed": 0.93},
+    "layered_twist": {"pace": "fast", "mult": 0.84, "vo_speed": 1.00},
+    "payoff": {"pace": "held", "mult": 1.24, "vo_speed": 0.92},
 }
 
 DASH_RX = re.compile(r"[\u2013\u2014]+")
@@ -95,7 +95,6 @@ def clean_line(text: str) -> str:
 
 
 def pick_rotated_tone(requested_tone: str | None, history_path: Path | None = None) -> dict:
-    """Pick a tone; when none is forced, rotate away from the last film's tone."""
     last_tone = None
     if history_path and history_path.is_file():
         try:
@@ -151,14 +150,14 @@ def pick_rotated_tone(requested_tone: str | None, history_path: Path | None = No
 
 
 def research_source(brief: str, url: str | None = None, allow_fetch: bool = False) -> dict:
-    """Extract structured research notes from a brief and optional public URL."""
     notes = {
         "url": "",
         "page_title": "",
         "business": "",
         "domain_world": "roastery",
-        "setting": "Southeast Asian shophouse roastery and morning cafe",
-        "human_moment": "An owner-operator spending late nights reconciling wholesale orders instead of focusing on the morning craft.",
+        "setting": "Southeast Asian shophouse roastery and morning espresso bar on Jalan Bunga",
+        "human_moment": "Co-owner Lin used to miss morning school walks with her seven-year-old daughter because late hotel roast orders had to be reconciled by hand.",
+        "human_stake": "Getting thirty wholesale roast bags out by 6 AM without missing her daughter Mei's morning walk to school.",
         "verified_facts": [],
         "concept_film": True,
         "dramatised": True,
@@ -169,7 +168,7 @@ def research_source(brief: str, url: str | None = None, allow_fetch: bool = Fals
         if parsed.scheme in ("http", "https") and parsed.hostname and parsed.hostname not in ("localhost", "127.0.0.1"):
             notes["url"] = f"{parsed.scheme}://{parsed.hostname}{parsed.path}"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "VidEnginePlanner/0.2"})
+                req = urllib.request.Request(url, headers={"User-Agent": "VidEnginePlanner/0.3"})
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     raw_html = resp.read(250_000).decode("utf-8", errors="ignore")
                 t_m = re.search(r"<title[^>]*>([\s\S]{1,140}?)</title>", raw_html, re.I)
@@ -184,29 +183,12 @@ def research_source(brief: str, url: str | None = None, allow_fetch: bool = Fals
                 pass
 
     low = (brief or "").lower()
-    # Detect trade world so queries, props and wardrobe match the business
-    if any(k in low for k in ("coffee", "roast", "kopi", "cafe", "barista", "espresso", "kopitiam")):
-        notes["domain_world"] = "roastery"
-        notes["setting"] = "Shophouse coffee roastery and morning espresso bar on Jalan Bunga"
-        notes["human_moment"] = "Morning wholesale roast bags and cafe queues used to mean midnight spreadsheet tallying."
-    elif any(k in low for k in ("bakery", "bread", "pastry", "dough", "cake", "kaya")):
+    if any(k in low for k in ("bakery", "bread", "pastry", "dough", "cake", "kaya")):
         notes["domain_world"] = "bakery"
         notes["setting"] = "Family shophouse bakery kitchen before sunrise"
-        notes["human_moment"] = "Kneading the first batch while juggling wholesale hotel pastry counts."
-    elif any(k in low for k in ("logistics", "freight", "parcel", "dispatch", "delivery", "warehouse")):
-        notes["domain_world"] = "logistics"
-        notes["setting"] = "Regional dispatch bay and neighbourhood delivery route"
-        notes["human_moment"] = "Drivers and dispatchers matching address changes before the morning trucks roll."
-    elif any(k in low for k in ("tea", "teahouse", "matcha", "oolong")):
-        notes["domain_world"] = "teahouse"
-        notes["setting"] = "Heritage tea studio and tasting counter"
-        notes["human_moment"] = "Steeping small-batch leaves while wholesale orders arrive on mobile."
-    else:
-        notes["domain_world"] = "craft_shop"
-        notes["setting"] = "Independent Southeast Asian workshop and storefront"
-        notes["human_moment"] = "A small team keeping craft quality high while daily admin runs quietly behind them."
+        notes["human_moment"] = "Kneading the first batch while late hotel pastry orders threaten family mornings."
+        notes["human_stake"] = "Finishing forty hotel trays before 6:30 AM and still walking her daughter to school."
 
-    # Extract explicit named shop/subject if given in brief (fictional/dramatised)
     m = re.search(
         r"(?:for|about|called|named)\s+([A-Z][A-Za-z0-9 &']{2,30}?)(?=\s+(?:in|on|about|showing|where|that|who|a\b)\b|[,.!(]|$)",
         brief or "",
@@ -220,144 +202,169 @@ def research_source(brief: str, url: str | None = None, allow_fetch: bool = Fals
 
 
 def _world_pack(world: str, business: str) -> dict:
-    """Domain-authentic character bible + 8-shot story blueprint with real stock footage queries."""
-    if world == "bakery":
-        return {
-            "protagonist": {
-                "id": "@Mei",
-                "name": "Mei",
-                "role": "Head baker and second-generation co-owner",
-                "age_build": "Early 30s Southeast Asian woman, calm focused posture",
-                "face_lock": "Warm oval face, dark brown eyes, hair tied back neatly",
-                "wardrobe": "Unbranded cream cotton baker apron over olive linen shirt, rolled sleeves, plain silver watch",
-                "lighting_lock": "Warm 3400K morning bakery oven and window key light from camera left across all shots",
-                "voice": "af_bella",
-                "pace": 0.95,
-                "visual_anchors": ["baker", "woman", "hands", "dough", "kitchen", "warm"],
-            },
-            "narrator_voice": "bf_emma",
-            "logline": (
-                f"At {business}, regulars wonder how Mei bakes forty morning trays with a team of two; "
-                "the twist is that closing-time orders now sort themselves before she unties her apron."
-            ),
-            "twist_clue": "Pre-labelled hotel pastry crates already stacked calmly behind the flour table in shot 1.",
-            "shots": [
-                {"act": "hook", "framing": "Macro Close-Up", "camera_move": "Slow push-in",
-                 "action": "Mixer hooks turning rich morning dough in warm kitchen light.",
-                 "footage_query": "bakery mixer dough kitchen close up", "footage_tags": ["bakery", "dough", "mixer", "kitchen"],
-                 "vo": ("@Narrator", "Five fifteen in the shophouse kitchen, and the street outside is still dark."),
-                 "title": "", "sfx": ("room_tone", 0.0, 0.16)},
-                {"act": "setup", "framing": "Medium Close-Up", "camera_move": "Subtle handheld observation",
-                 "action": "Dusting fine sugar onto fresh warm pastries on a wooden tray.",
-                 "footage_query": "dusting sugar fresh pastry bakery", "footage_tags": ["bread", "pastry", "bakery", "sugar"],
-                 "vo": ("@Narrator", "Neighbours assume Mei stays past midnight counting every cafe and hotel tray by hand."),
-                 "title": "Forty trays before sunrise.", "sfx": ("room_tone", 0.1, 0.14)},
-                {"act": "setup", "framing": "Close-Up Hands", "camera_move": "Locked-off counter",
-                 "action": "Hands tapping a smartphone beside the workbench as a morning order arrives.",
-                 "footage_query": "hands typing cell phone desk", "footage_tags": ["smartphone", "phone", "hands"],
-                 "vo": ("", ""), "title": "",
-                 "chat": {"device": "phone", "header": "Morning Wholesale",
-                          "messages": [
-                              {"sender": "them", "text": "Can we add six sourdough loaves for 7 AM?"},
-                              {"sender": "me", "text": "Already scaled into batch two."},
-                              {"sender": "me", "text": "Warm at the counter by 6:45."},
-                          ]},
-                 "sfx": ("phone_buzz", 0.25, 0.30)},
-                {"act": "layered_twist", "framing": "Medium Shot", "camera_move": "Crisp cut push",
-                 "action": "Woman owner reviewing clean morning batch totals on her laptop.",
-                 "footage_query": "entrepreneur woman typing laptop", "footage_tags": ["small-business", "laptop", "woman"],
-                 "vo": ("@Narrator", "Here is the secret. Nobody stayed late."),
-                 "title": "Zero midnight spreadsheets.", "sfx": ("whoosh", 0.0, 0.28)},
-                {"act": "layered_twist", "framing": "Close-Up", "camera_move": "Tracking hands",
-                 "action": "Shaping dough loaves briskly on the floured bench.",
-                 "footage_query": "chef shaping dough flour kitchen", "footage_tags": ["bread", "dough", "kitchen"],
-                 "vo": ("@Narrator", "Every message, invoice, and flour weight was tallied automatically at closing time."),
-                 "title": "", "sfx": ("ui_tap", 0.15, 0.22)},
-                {"act": "layered_twist", "framing": "Close-Up Hands", "camera_move": "Crisp tabletop",
-                 "action": "Two pairs of hands sealing warm kraft boxes with paper tape for dispatch.",
-                 "footage_query": "hands sealing package tape delivery", "footage_tags": ["delivery", "package", "hands"],
-                 "vo": ("@Narrator", "By six thirty, every wholesale box is sealed and routed."),
-                 "title": "Craft stays in human hands.", "sfx": ("whoosh", 0.0, 0.24)},
-                {"act": "payoff", "framing": "Medium Two-Shot", "camera_move": "Warm steady hold",
-                 "action": "Regulars smiling and talking together across the morning counter.",
-                 "footage_query": "customers chatting counter coffee shop", "footage_tags": ["cafe", "customers", "counter"],
-                 "vo": ("@Mei", "Two of us run the whole bakehouse, and we still make breakfast on time."),
-                 "title": "", "sfx": ("crowd", 0.0, 0.16)},
-                {"act": "payoff", "framing": "Close-Up Hero Hold", "camera_move": "Slow cinema settle",
-                 "action": "Pouring hot morning kopi beside fresh loaves on rustic wood.",
-                 "footage_query": "pouring coffee cup rustic table", "footage_tags": ["coffee", "cafe", "pouring", "tea"],
-                 "vo": ("@Narrator", f"Built for small teams doing real work. {SLOGAN}"),
-                 "title": SLOGAN, "sfx": ("impact", 0.08, 0.28)},
-            ],
-        }
+    """8-shot director blueprint with Shot-1 visual clue, same-actor casting, live Netie device insert, and warm human stake."""
+    item_noun = "pastry boxes" if world == "bakery" else "roast parcels"
+    craft_clip_q = "bakery mixer dough kitchen close" if world == "bakery" else "cup filled coffee machine espresso close"
+    craft_tags = ["bakery", "mixer", "dough"] if world == "bakery" else ["coffee", "espresso", "machine"]
+    alert_title = "Sabah Butter Stock Low" if world == "bakery" else "Sabah Dark Roast Low"
 
-    # Default SEA small-business scenario: shophouse coffee roastery & espresso bar ("Bunga Pagi Roasters", Jalan Bunga)
     return {
         "protagonist": {
             "id": "@Lin",
             "name": "Lin",
-            "role": "Head roaster and shophouse cafe co-owner",
-            "age_build": "Early 30s Southeast Asian craft roaster, calm steady hands",
-            "face_lock": "Warm approachable expression, dark eyes, neat tied hair",
-            "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
-            "lighting_lock": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+            "gender": "female",
+            "role": f"{business} co-owner and mother",
+            "age_build": "Early 30s Southeast Asian small-business owner",
+            "face_lock": "Tan skin, dark curly hair in high ponytail, calm focused gaze",
+            "wardrobe": "White linen jacket over black-and-white checkered top, clean natural nails",
+            "lighting_lock": "Soft warm morning indoor light from camera left",
             "voice": "af_heart",
             "pace": 0.95,
-            "visual_anchors": ["barista", "coffee", "woman", "hands", "cafe", "warm"],
+            "visual_anchors": ["woman", "owner", "laptop", "female"],
         },
-        "narrator_voice": "bf_emma",
+        "narrator_voice": "warm_narrator",
         "logline": (
-            f"On Jalan Bunga, hotel buyers wonder how {business} ships thirty custom roast bags before 7 AM "
-            "with a team of two; the twist is that closing-time orders reconcile themselves overnight so morning belongs to the roast."
+            f"When thirty {item_noun} are being sealed at 5:45 AM on Jalan Bunga, everyone assumes "
+            f"owner Lin pulled another all-nighter and missed evening time with her daughter; the two-layer twist "
+            "reveals Netie sorted every late order, stock alert, and docket on her laptop at 8 PM so her morning "
+            "roaster sealed the pre-labelled batch in fifteen minutes while Lin walked her daughter to school."
         ),
-        "twist_clue": "Sealed kraft roast parcels already lined up neatly beside the espresso bar in shot 1.",
+        "twist_clue": f"Shot 1 opens on sealing the brown kraft {item_noun} at 5:45 AM (the viewer assumes it is Lin after an all-nighter; Layer 2 reveals it is the morning roaster working from Netie's ready dockets).",
         "shots": [
-            {"act": "hook", "framing": "Macro Close-Up", "camera_move": "Slow push-in",
-             "action": "Rich espresso extracting into a warm ceramic cup before the street wakes.",
-             "footage_query": "cup filled coffee machine espresso close up", "footage_tags": ["coffee", "barista", "espresso"],
-             "vo": ("@Narrator", "Five thirty on Jalan Bunga, and the shophouse shutter is still half down."),
-             "title": "", "sfx": ("room_tone", 0.0, 0.16)},
-            {"act": "setup", "framing": "Medium Shot", "camera_move": "Calm observational pan",
-             "action": "Skilled barista working calmly behind the warm timber espresso bar.",
-             "footage_query": "skilled employee working coffee shop barista", "footage_tags": ["barista", "coffee", "cafe"],
-             "vo": ("@Narrator", "Regulars think Lin stays up past midnight matching hotel roast orders by hand."),
-             "title": "Thirty bags before seven.", "sfx": ("room_tone", 0.1, 0.15)},
-            {"act": "setup", "framing": "Close-Up Hands", "camera_move": "Locked-off tabletop",
-             "action": "Hands holding a smartphone at the wooden bench as a buyer message lands.",
-             "footage_query": "hands person typing cell phone desk", "footage_tags": ["smartphone", "phone", "hands"],
-             "vo": ("", ""), "title": "",
-             "chat": {"device": "phone", "header": "Straits Hotel Kitchen",
-                      "messages": [
-                          {"sender": "them", "text": "Need twelve bags of house roast by 7 AM."},
-                          {"sender": "me", "text": "Already weighed and ground."},
-                          {"sender": "me", "text": "Leaving for your kitchen now."},
-                      ]},
-             "sfx": ("phone_buzz", 0.20, 0.30)},
-            {"act": "layered_twist", "framing": "Medium Close-Up", "camera_move": "Crisp beat cut",
-             "action": "Woman co-owner glancing once at clean dispatch totals on her laptop.",
-             "footage_query": "entrepreneur woman typing laptop desk", "footage_tags": ["small-business", "laptop", "woman"],
-             "vo": ("@Narrator", "She never stayed late. Every wholesale note sorted itself at closing time."),
-             "title": "Sorted at closing time.", "sfx": ("whoosh", 0.0, 0.28)},
-            {"act": "layered_twist", "framing": "Close-Up", "camera_move": "Tracking pour",
-             "action": "Steamed milk pouring crisp latte art in one smooth motion.",
-             "footage_query": "barista latte art pouring milk coffee", "footage_tags": ["barista", "coffee", "latte"],
-             "vo": ("@Narrator", "Roast weights, stock alerts, and delivery dockets lined up before she locked the door."),
-             "title": "", "sfx": ("ui_tap", 0.15, 0.22)},
-            {"act": "layered_twist", "framing": "Close-Up Hands", "camera_move": "Brisk bench cut",
-             "action": "Two pairs of hands sealing brown kraft coffee boxes cleanly with tape.",
-             "footage_query": "hands sealing package tape delivery", "footage_tags": ["delivery", "package", "hands"],
-             "vo": ("@Narrator", "No lost slips. No re-typing the same order three times."),
-             "title": "Craft stays in human hands.", "sfx": ("whoosh", 0.0, 0.25)},
-            {"act": "payoff", "framing": "Medium Two-Shot", "camera_move": "Warm steady frame",
-             "action": "Morning regulars chatting warmly across the neighbourhood coffee counter.",
-             "footage_query": "customers chatting counter coffee shop", "footage_tags": ["cafe", "customers", "counter"],
-             "vo": ("@Lin", "Two of us run the roastery and the bar, without taking admin home."),
-             "title": "", "sfx": ("crowd", 0.0, 0.17)},
-            {"act": "payoff", "framing": "Close-Up Hero Hold", "camera_move": "Held cinema settle",
-             "action": "Pouring fresh black kopi into a cup on a sunlit rustic table.",
-             "footage_query": "pouring coffee cup coffee shop table", "footage_tags": ["cafe", "coffee", "pouring", "tea"],
-             "vo": ("@Narrator", f"Made for small teams who build real things. {SLOGAN}"),
-             "title": SLOGAN, "sfx": ("impact", 0.08, 0.28)},
+            # SH01: Hook + Planted Clue VISIBLE on screen (macro box-sealing cutaway, character="")
+            {
+                "act": "hook",
+                "template": "footage_shot",
+                "character": "",
+                "framing": "Macro Parcel Seal (Planted Clue)",
+                "camera_move": "Crisp tabletop push",
+                "action": f"Tape dispenser sealing brown kraft {item_noun} at 5:45 AM.",
+                "footage_query": "sealing package parcel boxes tape delivery clue hook",
+                "footage_tags": ["sealing", "package", "tape", "parcel", "boxes"],
+                "vo": ("@Narrator", f"Five forty-five on Jalan Bunga. Thirty {item_noun} are already being sealed at the door."),
+                "title": "5:45 AM. Thirty parcels sealed.",
+                "sfx": ("room_tone", 0.0, 0.16),
+            },
+            # SH02: Setup -- Misjudgement + Human Stake (`@Lin` cast actor take A: `mk-42651`)
+            {
+                "act": "setup",
+                "template": "footage_shot",
+                "character": "@Lin",
+                "framing": "Medium Side-Profile (@Lin)",
+                "camera_move": "Calm observational hold",
+                "action": "Lin at her desk laptop in white jacket over checkered top at closing time.",
+                "footage_query": "entrepreneur woman working laptop desk owner setup",
+                "footage_tags": ["entrepreneur", "woman", "working", "laptop", "setup"],
+                "vo": ("@Narrator", "Everyone assumes Lin stayed up all night counting orders and missed bedtime with her daughter."),
+                "title": "Did Lin work all night?",
+                "sfx": ("room_tone", 0.1, 0.14),
+            },
+            # SH03: Setup -- Captions-Only Chat Scene (NO VO! `mk-4915` hands on phone)
+            {
+                "act": "setup",
+                "template": "chat_conversation",
+                "character": "",
+                "framing": "Close-Up Smartphone Hands",
+                "camera_move": "Locked-off tabletop",
+                "action": "Hands holding smartphone as a late hotel buyer order lands.",
+                "footage_query": "hands typing cell phone smartphone message chat",
+                "footage_tags": ["hands", "phone", "smartphone", "chat"],
+                "vo": ("", ""),  # Strictly silent VO on chat scene!
+                "title": "",
+                "chat": {
+                    "device": "phone",
+                    "header": "Straits Hotel Kitchen",
+                    "messages": [
+                        {"sender": "them", "text": "9:52 PM: Urgent, add twelve dark roast bags for 6 AM."},
+                        {"sender": "me", "text": "Queued by Netie. Stock verified."},
+                        {"sender": "them", "text": "5:48 AM: Wait, all thirty boxes are ready?"},
+                    ],
+                },
+                "sfx": ("phone_buzz", 0.20, 0.30),
+            },
+            # SH04: Layered Twist Layer 1 -- Actual Netie Product Tracked onto Real Laptop Screen (`device_screen_insert`!)
+            {
+                "act": "layered_twist",
+                "template": "device_screen_insert",
+                "character": "",
+                "framing": "Tracked Laptop Screen Insert",
+                "camera_move": "Planar-tracked desk dolly",
+                "action": "Angled laptop on sunlit wooden desk with Netie live UI tracked onto the physical screen.",
+                "footage_query": "laptop screen device insert software dashboard netie dockets",
+                "footage_tags": ["laptop", "screen", "device", "insert"],
+                "vo": ("@Narrator", "She went home at eight. Netie sorted the late order, flagged stock, and queued every docket."),
+                "title": "Sorted by Netie at closing.",
+                "device_insert": {
+                    "device": "laptop",
+                    "mode": "tracked_screen",
+                    "app_brand": "Netie",
+                    "workspace": business,
+                    "status": "Sorted at closing",
+                    "rows": [
+                        {"tag": "ORDERS", "title": "30 Morning Bags Sorted", "detail": "Straits Hotel +12 dark roast queued"},
+                        {"tag": "STOCK ALERT", "title": alert_title, "detail": "Supplier reorder draft ready"},
+                        {"tag": "DOCKETS", "title": "30 Dispatch Dockets Ready", "detail": "Approved by Lin"},
+                    ],
+                },
+                "sfx": ("whoosh", 0.0, 0.28),
+            },
+            # SH05: Layered Twist Layer 2 -- Recontextualising Who Packed Shot 1's Sealed Parcels (`character: ""`)
+            {
+                "act": "layered_twist",
+                "template": "footage_shot",
+                "character": "",
+                "framing": "Macro Craft Close-Up",
+                "camera_move": "Smooth push-in",
+                "action": "Fresh morning espresso extracting into a warm ceramic cup.",
+                "footage_query": craft_clip_q,
+                "footage_tags": craft_tags,
+                "vo": ("@Narrator", "And the hands sealing boxes at five forty-five? Her morning roaster, working off Netie's ready labels."),
+                "title": "Ready labels. Fifteen-minute pack.",
+                "sfx": ("ui_tap", 0.15, 0.22),
+            },
+            # SH06: Proof -- `@Lin` Same Cast Actor & Same Wardrobe (`mk-42652`) + Mid-Film Netie Tag!
+            {
+                "act": "layered_twist",
+                "template": "footage_shot",
+                "character": "@Lin",
+                "framing": "Three-Quarter Close-Up (@Lin Same Wardrobe)",
+                "camera_move": "Soft settle",
+                "action": "Lin in the same white jacket over checkered top approves on her laptop before heading home.",
+                "footage_query": "woman typing computer laptop approve done owner payoff",
+                "footage_tags": ["woman", "typing", "computer", "laptop", "approve", "payoff"],
+                "vo": ("@Lin", "I stopped bringing order books home. I check what Netie flags at eight, approve, and go be a mum."),
+                "title": "",
+                "brand_tag": "Netie",
+                "sfx": ("ui_tap", 0.12, 0.24),
+            },
+            # SH07: Warm Human Stake Payoff -- Next Morning School Walk (Back-View Silhouette `mk-8717`, `character: ""`)
+            {
+                "act": "payoff",
+                "template": "footage_shot",
+                "character": "",
+                "framing": "Back-View Wide Silhouette",
+                "camera_move": "Warm following walk",
+                "action": "Next morning under sunny palms, casual morning walk hand-in-hand to school in uniform.",
+                "footage_query": "mother daughter walking school morning sidewalk palm silhouette back",
+                "footage_tags": ["mother", "daughter", "walking", "school", "silhouette", "back"],
+                "vo": ("@Narrator", "Next morning, seven fifteen. Off the clock, walking her daughter to the school gate before the bell."),
+                "title": "Off the clock for the school walk.",
+                "sfx": ("crowd", 0.0, 0.15),
+            },
+            # SH08: Held Payoff Hit -- Sunlit Coffee Pour, Slogan + Disclaimers, NO Logo Card (`mk-43941`, `character: ""`)
+            {
+                "act": "payoff",
+                "template": "footage_shot",
+                "character": "",
+                "framing": "Close-Up Hero Hold",
+                "camera_move": "Held cinema settle",
+                "action": "Pouring fresh black coffee into a ceramic cup on a sunlit rustic wooden table.",
+                "footage_query": "pouring coffee cup table rustic sunlit hero payoff",
+                "footage_tags": ["pouring", "coffee", "cup", "table", "rustic", "hero"],
+                "vo": ("@Narrator", f"Real craft stays in human hands. {SLOGAN}"),
+                "title": SLOGAN,
+                "sfx": ("impact", 0.08, 0.28),
+            },
         ],
     }
 
@@ -374,7 +381,6 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
             target_s = nums[0]
     target_s = max(16.0, min(75.0, target_s))
 
-    # Stage 1: Research notes
     research = research_source(brief, url=url or inp.get("url"), allow_fetch=allow_fetch)
     if inp.get("business"):
         research["business"] = clean_line(inp["business"])
@@ -383,17 +389,16 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
     if "concept_film" in inp:
         research["concept_film"] = bool(inp["concept_film"])
 
-    # Stage 2: Tone pick (rotates away from previous film automatically)
     tone = pick_rotated_tone(inp.get("tone") or inp.get("style_tone"), history_path=history_path)
     t_meta = tone["meta"]
 
-    # Stage 3: Structure + Logline + Character Bible
     struct_def = structures.resolve(inp.get("structure") or inp.get("story") or t_meta["default_structure"])
     wp = _world_pack(research["domain_world"], research["business"])
     protagonist = dict(wp["protagonist"])
     narrator = {
         "id": "@Narrator",
         "name": "Narrator",
+        "gender": "neutral",
         "role": "Warm documentary storyteller",
         "age_build": "Off-camera voiceover",
         "face_lock": "Off-camera",
@@ -405,10 +410,8 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
     }
 
     raw_shots = wp["shots"]
-    # Stage 4: Beat sheet with act pace curve (`setup` slow, `layered_twist` faster, `payoff` held)
     raw_weights = [ACT_PACE[s["act"]]["mult"] for s in raw_shots]
-    # Give final payoff shot extra breathing room so slogan + disclaimers land unhurried
-    raw_weights[-1] *= 1.18
+    raw_weights[-1] *= 1.16
     w_sum = sum(raw_weights)
     shot_durs = [round(target_s * w / w_sum, 2) for w in raw_weights]
     drift = round(round(target_s, 2) - sum(shot_durs), 2)
@@ -417,8 +420,6 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
     shots: list[dict] = []
     cur_t = 0.0
     protagonist_shots: list[str] = []
-
-    # Determine music cue change point (at start of `layered_twist`)
     twist_idx = next((i for i, s in enumerate(raw_shots) if s["act"] == "layered_twist"), len(raw_shots) // 2)
 
     for idx, (rs, dur) in enumerate(zip(raw_shots, shot_durs, strict=True), 1):
@@ -427,9 +428,10 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
         pace_info = ACT_PACE[act]
         speaker, vo_line = rs["vo"]
         vo_line = clean_line(vo_line)
-        is_chat = bool(rs.get("chat"))
-        char_id = protagonist["id"] if act in ("setup", "layered_twist", "payoff") else protagonist["id"]
-        protagonist_shots.append(sid)
+        is_chat = rs.get("template") == "chat_conversation"
+        char_id = rs.get("character") or ""
+        if char_id == protagonist["id"]:
+            protagonist_shots.append(sid)
 
         cue_num = 1 if (idx - 1) < twist_idx else 2
         cue_track = t_meta["setup_music"] if cue_num == 1 else t_meta["payoff_music"]
@@ -437,22 +439,20 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
 
         sfx_type, sfx_off, sfx_vol = rs["sfx"]
         voice_id = protagonist["voice"] if speaker == protagonist["id"] else narrator["voice"]
-        caption_txt = (
-            clean_line(rs["chat"]["messages"][-1]["text"])
-            if is_chat else vo_line
-        )
+        caption_txt = clean_line(rs["chat"]["messages"][1]["text"]) if is_chat else vo_line
 
         shot_obj = {
             "id": sid,
             "index": idx,
             "act": act,
             "pace": pace_info["pace"],
+            "template": rs.get("template", "footage_shot"),
             "start_s": round(cur_t, 2),
             "dur_s": dur,
             "framing": rs["framing"],
             "camera_move": rs["camera_move"],
             "character": char_id,
-            "wardrobe": protagonist["wardrobe"],
+            "wardrobe": protagonist["wardrobe"] if char_id else "Cutaway (no face/wardrobe conflict)",
             "lighting": protagonist["lighting_lock"],
             "action": rs["action"],
             "footage_query": rs["footage_query"],
@@ -463,18 +463,16 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
                 "voice": voice_id if vo_line else "none",
                 "line": vo_line,
                 "speed": pace_info["vo_speed"],
-                "pause_before_s": 0.22 if idx == 1 else (0.28 if act == "payoff" else 0.16),
+                "pause_before_s": 0.22 if idx == 1 else (0.26 if act == "payoff" else 0.16),
                 "pause_after_s": 0.24 if act == "payoff" else 0.14,
                 "breath": act in ("setup", "payoff") and bool(vo_line),
             },
             "caption": caption_txt,
             "chat": rs.get("chat"),
+            "device_insert": rs.get("device_insert"),
+            "brand_tag": rs.get("brand_tag") or "",
             "title_overlay": clean_line(rs.get("title") or ""),
-            "sfx": {
-                "cue": sfx_type,
-                "offset_s": sfx_off,
-                "volume": sfx_vol,
-            },
+            "sfx": {"cue": sfx_type, "offset_s": sfx_off, "volume": sfx_vol},
             "music_cue": {
                 "cue_id": f"cue_{cue_num}",
                 "track": cue_track,
@@ -487,16 +485,14 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
 
     protagonist["shots_used"] = protagonist_shots
 
-    # Group shots into the 4-act Beat Sheet
     beat_sheet: list[dict] = []
-    act_Order = ["hook", "setup", "layered_twist", "payoff"]
     act_causes = {
-        "hook": "Opens in media res before dawn with a tangible craft image and planted clue.",
-        "setup": "Because the work looks labour-intensive, regulars assume late-night manual admin.",
-        "layered_twist": "Because orders arrived and reconciled automatically at closing, the overnight grind is revealed as a myth.",
-        "payoff": f"Because admin runs quietly, a two-person shop thrives and delivers the truth: {SLOGAN}",
+        "hook": "Thirty sealed parcels sit visibly on screen at 5:45 AM, planting the overnight-work assumption.",
+        "setup": "Because late hotel orders arrived at 9:52 PM, the driver assumes Lin missed another evening with her daughter.",
+        "layered_twist": "Layer 1: Netie sorted orders, stock alerts & dockets on her laptop at closing; Layer 2: Shot 1's parcels took 20 calm morning minutes.",
+        "payoff": f"Because admin ran itself, Lin walks her daughter to school before the bell: {SLOGAN}",
     }
-    for act_name in act_Order:
+    for act_name in ("hook", "setup", "layered_twist", "payoff"):
         act_shots = [s for s in shots if s["act"] == act_name]
         if not act_shots:
             continue
@@ -536,9 +532,9 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
         },
     ]
 
-    plan = {
+    return {
         "kind": "director_plan",
-        "title": f"{research['business']} - The Morning Batch",
+        "title": f"{research['business']} - Thirty Parcels Before Dawn",
         "target_s": cur_t,
         "slogan": SLOGAN,
         "disclaimers": {
@@ -565,11 +561,9 @@ def plan_film(intake_or_brief: dict | str, url: str | None = None,
         "music_cues": music_cues,
         "shots": shots,
     }
-    return plan
 
 
 def render_director_md(plan: dict) -> str:
-    """Format `plan` as a clean laptop-ASCII `director.md` shooting script & bible."""
     r = plan["research"]
     t = plan["tone"]
     st = plan["structure"]
@@ -585,11 +579,12 @@ def render_director_md(plan: dict) -> str:
         f"- Slogan: `{plan['slogan']}`",
         f"- Labels: `{disc['concept_label'] or 'none'}` | `{disc['dramatised_label'] or 'none'}`",
         "",
-        "## 1. Research Notes",
+        "## 1. Research Notes & Human Stake",
         "",
         f"- Business (fictional/dramatised): {r['business']}",
         f"- Setting: {r['setting']}",
         f"- Human moment: {r['human_moment']}",
+        f"- Human stake: {r.get('human_stake', '')}",
     ]
     if r.get("url"):
         lines.append(f"- Source link inspected: `{r['url']}`")
@@ -598,23 +593,24 @@ def render_director_md(plan: dict) -> str:
 
     lines += [
         "",
-        "## 2. Logline & Twist Test",
+        "## 2. Logline, Planted Clue & Layered Twist",
         "",
         f"{plan['logline']}",
         "",
-        f"- Planted clue in Shot 1: {st['twist_clue']}",
+        f"- Planted visual clue in Shot 1: {st['twist_clue']}",
         f"- Twist test: {st['twist_test']}",
         "",
-        "## 3. Character Bible (Wardrobe & Voice Lock)",
+        "## 3. Character Bible & Casting Lock",
         "",
-        "| ID | Name | Role | Wardrobe (locked within one day) | Lighting Lock | Voice | Shots |",
+        "| ID | Name | Role | Cast Actor Series | Wardrobe Lock | Voice | On-Camera Shots |",
         "|---|---|---|---|---|---|---|",
     ]
     for ch in plan["character_bible"]:
-        shots_str = ", ".join(ch.get("shots_used") or ["VO"])
+        shots_str = ", ".join(ch.get("shots_used") or ["VO only"])
+        cast_id = ch.get("cast_actor_id") or ("off-camera" if ch["id"] == "@Narrator" else "locked-series")
         lines.append(
-            f"| `{ch['id']}` | {ch['name']} | {ch['role']} | {ch['wardrobe']} | "
-            f"{ch['lighting_lock']} | `{ch['voice']}` | {shots_str} |"
+            f"| `{ch['id']}` | {ch['name']} | {ch['role']} | `{cast_id}` | {ch['wardrobe']} | "
+            f"`{ch['voice']}` | {shots_str} |"
         )
 
     lines += [
@@ -634,25 +630,24 @@ def render_director_md(plan: dict) -> str:
         "",
         "## 5. Shot List",
         "",
-        "| Shot | Time | Act / Pace | Framing & Move | Action & Footage Query | VO / Caption | Title in Edit | SFX & Music |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Shot | Time | Template & Cast | Framing & Move | Action & Product/Clue | VO / Caption | SFX & Music |",
+        "|---|---|---|---|---|---|---|",
     ]
     for s in plan["shots"]:
         t0, t1 = s["start_s"], round(s["start_s"] + s["dur_s"], 2)
-        vo_txt = f"{s['vo']['speaker']}: {s['vo']['line']}" if s["vo"]["line"] else f"[Captions-only chat] {s['caption']}"
-        title_txt = s["title_overlay"] or "-"
+        vo_txt = f"{s['vo']['speaker']}: {s['vo']['line']}" if s["vo"]["line"] else f"[Captions-only, no VO] {s['caption']}"
+        cast_tag = s["character"] or "cutaway"
         sfx_txt = f"SFX `{s['sfx']['cue']}` + Music `{s['music_cue']['track']}` ({s['music_cue']['transition']})"
         lines.append(
-            f"| `{s['id']}` | `{t0:.1f}-{t1:.1f}s` | `{s['act']}` ({s['pace']}) | "
-            f"{s['framing']}, {s['camera_move']} | {s['action']} (`{s['footage_query']}`) | "
-            f"{vo_txt} | {title_txt} | {sfx_txt} |"
+            f"| `{s['id']}` | `{t0:.1f}-{t1:.1f}s` | `{s['template']}` ({cast_tag}) | "
+            f"{s['framing']}, {s['camera_move']} | {s['action']} | {vo_txt} | {sfx_txt} |"
         )
     lines.append("")
     return "\n".join(lines)
 
 
 def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, dict] | None = None) -> dict:
-    """Convert a director `plan` + resolved `footage_map` (`shot_id -> asset_dict`) into `film.json`."""
+    """Convert a director `plan` + resolved `footage_map` into `film.json`."""
     from . import presets, spec as spec_mod, style as style_mod
 
     footage_map = footage_map or {}
@@ -688,6 +683,8 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
                 "id": asset_id,
                 "kind": "video",
                 "src": ft["rel_path"],
+                "actor_id": ft.get("actor_id") or "",
+                "framing_mode": ft.get("framing_mode") or "object_device",
                 "licence": ft.get("licence") or "pexels",
                 "provider": ft.get("provider") or "stock",
                 "credit": ft.get("credit") or "",
@@ -697,13 +694,10 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
                 "thumb": ft.get("thumb_rel") or "",
             })
 
-        tpl = "chat_conversation" if sh.get("captions_only") and sh.get("chat") else "footage_shot"
+        tpl = sh.get("template") or ("chat_conversation" if sh.get("captions_only") else "footage_shot")
         trn = "cut"
-        if idx > 0:
-            if sh["act"] == "layered_twist" and plan["shots"][idx - 1]["act"] != "layered_twist":
-                trn = "logo_swipe"
-            elif sh["pace"] == "fast":
-                trn = "cut"
+        if idx > 0 and sh["act"] == "layered_twist" and plan["shots"][idx - 1]["act"] != "layered_twist":
+            trn = "logo_swipe"
 
         sc: dict = {
             "id": sid,
@@ -717,34 +711,55 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
             "transition": trn,
             "framing": sh["framing"],
             "action": sh["action"],
-            "character": sh["character"],
+            "character": sh.get("character") or "",
             "footage_query": sh["footage_query"],
             "captions_only": bool(sh.get("captions_only")),
         }
+
+        if sh.get("brand_tag"):
+            sc["brand_tag"] = approve(sh["brand_tag"])
 
         vo_info = sh.get("vo") or {}
         if vo_info.get("line") and not sc["captions_only"]:
             sc["vo_line"] = approve(vo_info["line"])
             sc["vo_speaker"] = vo_info.get("speaker") or "@Narrator"
-            sc["vo_voice"] = vo_info.get("voice") or "bf_emma"
+            sc["vo_voice"] = vo_info.get("voice") or "warm_narrator"
             sc["vo_speed"] = float(vo_info.get("speed") or 0.96)
             sc["vo_pause_before"] = float(vo_info.get("pause_before_s") or 0.16)
             sc["vo_pause_after"] = float(vo_info.get("pause_after_s") or 0.14)
             sc["vo_breath"] = bool(vo_info.get("breath", False))
 
-        if tpl == "chat_conversation":
+        if tpl == "chat_conversation" and sh.get("chat"):
             chat = sh["chat"]
             hdr = approve(chat.get("header") or plan["research"]["business"])
             msgs = [{"sender": m["sender"], "text": approve(m["text"])} for m in chat["messages"]]
-            sc["caption"] = approve(sh.get("caption") or msgs[-1]["text"])
+            sc["caption"] = approve(sh.get("caption") or msgs[1 % len(msgs)]["text"])
             sc["chat"] = {"device": chat.get("device", "phone"), "header": hdr, "messages": msgs}
 
-        # Titles added in the edit (never burned into raw footage; never a standalone logo card on social cuts)
+        if tpl == "device_screen_insert" and sh.get("device_insert"):
+            di = sh["device_insert"]
+            rows_clean = [
+                {
+                    "tag": approve(r.get("tag") or "ITEM"),
+                    "title": approve(r.get("title") or ""),
+                    "detail": approve(r.get("detail") or ""),
+                }
+                for r in (di.get("rows") or [])
+            ]
+            sc["device_insert"] = {
+                "device": di.get("device", "laptop"),
+                "mode": di.get("mode", "tracked_screen"),
+                "app_brand": approve(di.get("app_brand") or "Netie"),
+                "workspace": approve(di.get("workspace") or plan["research"]["business"]),
+                "status": approve(di.get("status") or "Sorted at closing"),
+                "rows": rows_clean,
+            }
+
         t_text = sh.get("title_overlay") or ""
         if t_text:
             approved_t = approve(t_text)
-            t_at = round(start_s + (0.45 if is_last else 0.35), 2)
-            t_dur = round(max(1.8, dur - (0.65 if is_last else 0.85)), 2)
+            t_at = round(start_s + (0.45 if is_last else 0.30), 2)
+            t_dur = round(max(1.8, dur - (0.65 if is_last else 0.80)), 2)
             titles.append({
                 "id": f"title_{sid.lower()}",
                 "text": approved_t,
@@ -752,10 +767,9 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
                 "dur": t_dur,
                 "place": "center" if is_last else ("top-center" if aspect != "16:9" else "upper-left"),
                 "motion": "blur_reveal",
-                "size_pct": 0.062 if is_last else 0.048,
+                "size_pct": 0.062 if is_last else (0.044 if tpl == "device_screen_insert" else 0.048),
             })
 
-        # Stamp Concept & Dramatised disclaimers cleanly on the opening/closing live-action shots
         if idx == 0 and disc.get("concept_film") and disc.get("concept_label"):
             sc["badge"] = approve(disc["concept_label"])
         if is_last:
@@ -765,11 +779,8 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
             if disc.get("concept_film") and disc.get("concept_label"):
                 closing_notes.append(approve(disc["concept_label"]))
             if closing_notes:
-                sc["subline"] = approve(" | ".join(closing_notes))
-                for part in closing_notes:
-                    approve(part)
+                sc["subline"] = " | ".join(closing_notes)
 
-        # SFX track event per shot
         sfx_info = sh.get("sfx") or {}
         if sfx_info.get("cue"):
             sfx_at = round(start_s + float(sfx_info.get("offset_s") or 0.0), 2)
@@ -852,14 +863,15 @@ def plan_to_film_spec(plan: dict, aspect: str = "16:9", footage_map: dict[str, d
             "total_s": plan["target_s"],
             "cause_chain": plan["structure"]["cause_chain"],
             "twist_seed": plan["structure"]["twist_clue"],
-            "claims": list(approved[:8]),
+            "claims": list(approved[:10]),
             "beats": [
                 {
                     "index": s["index"],
                     "id": s["id"],
                     "role": s["act"],
                     "pace": s["pace"],
-                    "template": "chat_conversation" if s["captions_only"] else "footage_shot",
+                    "template": s["template"],
+                    "character": s["character"],
                     "start": s["start_s"],
                     "dur": s["dur_s"],
                     "framing": s["framing"],
