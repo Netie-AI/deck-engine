@@ -177,12 +177,15 @@ def _grid_lines(kind: str) -> list[float]:
 def measure_page(page, n_slides: int, declared_faces: list[str] = ()) -> list[dict]:
     """Run DOM + CDP font inspection + hidden-text PNG capture per slide on an open Playwright page."""
     doms = page.evaluate(CRAFT_DOM_JS)
-    face_checks = {}
-    if declared_faces:
-        face_checks = page.evaluate(
-            "(faces) => Object.fromEntries(faces.map(f => [f, document.fonts ? document.fonts.check('16px \"' + f + '\"') : true]))",
-            list(declared_faces),
-        )
+
+    def _faces_used(dom: dict) -> set[str]:
+        used = set()
+        for t in dom.get("text", []):
+            for part in (t.get("fam") or "").split(","):
+                name = part.strip().strip("'\"")
+                if name:
+                    used.add(name)
+        return used
     cdp = page.context.new_cdp_session(page)
     try:
         cdp.send("DOM.enable")
@@ -203,7 +206,14 @@ def measure_page(page, n_slides: int, declared_faces: list[str] = ()) -> list[di
                 pass
             doms[i]["platform_fonts"] = fams
             doms[i]["custom_fonts"] = custom_map
-            doms[i]["face_checks"] = face_checks
+            need = _faces_used(doms[i]) & set(declared_faces) if declared_faces else set()
+            if need:
+                doms[i]["face_checks"] = page.evaluate(
+                    "(faces) => Object.fromEntries(faces.map(f => [f, document.fonts.check('16px \"' + f + '\"')]))",
+                    list(need),
+                )
+            else:
+                doms[i]["face_checks"] = {}
     finally:
         cdp.detach()
     for i in range(min(n_slides, len(doms))):
@@ -365,7 +375,7 @@ def _eval_c1_to_c13(kind: str, slide_spec: dict, rec: dict, dom: dict, is_cover:
     if "tangent" in states or (not is_cover and not (1 <= len(bleeds) <= 4)) or (bleeds and max(max(d["r"][2], d["r"][3]) for d in bleeds) < 380) or deco_area > 0.35:
         issues.append(_issue("C12", f"L1 bleed states={states}, bleed_count={len(bleeds)}, area={deco_area:.2f}"))
     # C13 safe_margin (block)
-    mx, mt, mb = (48, 40, 44) if kind == "dense" else (80, 64, 64)
+    mx, mt, mb = (48, 40, 44) if kind == "dense" else (108, 72, 72)
     for t in non_ghost:
         if t.get("is_source") or is_cover:
             continue

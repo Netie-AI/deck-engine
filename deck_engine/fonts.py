@@ -4,6 +4,8 @@ Fonts live under deck_engine/assets/fonts/. Playwright loads HTML with base_url 
 """
 from __future__ import annotations
 
+import base64
+from functools import lru_cache
 from pathlib import Path
 
 ASSETS_DIR = Path(__file__).parent / "assets"
@@ -31,21 +33,27 @@ def assets_base_url() -> str:
     return ASSETS_DIR.as_uri() + "/"
 
 
+@lru_cache(maxsize=8)
+def _woff2_data_uri(filename: str) -> str:
+    raw = base64.b64encode((FONT_DIR / filename).read_bytes()).decode("ascii")
+    return f"url(data:font/woff2;base64,{raw}) format('woff2')"
+
+
 def face_css() -> str:
-  """@font-face block; URLs are relative to deck_engine/assets/."""
-  f = "fonts"
-  return "\n".join([
-    f'@font-face{{font-family:"{DE_SANS}";src:url({f}/Inter-var.woff2) format("woff2");'
+    """@font-face block inlined as data URIs (headless set_content cannot load file:// fonts)."""
+    u = _woff2_data_uri
+    return "\n".join([
+    f'@font-face{{font-family:"{DE_SANS}";src:{u("Inter-var.woff2")};'
     f'font-weight:100 900;font-style:normal;font-display:block}}',
-    f'@font-face{{font-family:"{DE_SANS_CJK}";src:url({f}/NotoSansSC-en.woff2) format("woff2");'
+    f'@font-face{{font-family:"{DE_SANS_CJK}";src:{u("NotoSansSC-en.woff2")};'
     f'font-weight:100 900;font-style:normal;font-display:block}}',
-    f'@font-face{{font-family:"{DE_SERIF_CJK}";src:url({f}/NotoSerifSC-en.woff2) format("woff2");'
+    f'@font-face{{font-family:"{DE_SERIF_CJK}";src:{u("NotoSerifSC-en.woff2")};'
     f'font-weight:200 900;font-style:normal;font-display:block}}',
-    f'@font-face{{font-family:"{DE_NUM}";src:url({f}/Barlow-700.woff2) format("woff2");'
+    f'@font-face{{font-family:"{DE_NUM}";src:{u("Barlow-700.woff2")};'
     f'font-weight:700;font-style:normal;font-display:block}}',
-    f'@font-face{{font-family:"{DE_NUM}";src:url({f}/Barlow-700.woff2) format("woff2");'
+    f'@font-face{{font-family:"{DE_NUM}";src:{u("Barlow-700.woff2")};'
     f'font-weight:800;font-style:normal;font-display:block}}',
-    f'@font-face{{font-family:"{DE_NUM_COND}";src:url({f}/BarlowCondensed-600.woff2) format("woff2");'
+    f'@font-face{{font-family:"{DE_NUM_COND}";src:{u("BarlowCondensed-600.woff2")};'
     f'font-weight:600;font-style:normal;font-display:block}}',
   ])
 

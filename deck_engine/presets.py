@@ -44,7 +44,7 @@ PRESETS: dict[str, dict[str, Any]] = {
         "label": "Light visual pitch (Set B: sky banner, frosted glass panels, photo strips & gold proof numbers)",
         "pack": "pitch-light",
         "adapt": "pitch-light",
-        "density": "airy",
+        "density": "standard",
         "icon_set": "lucide",
         "icon_style": "badge",
         "icon_scale": 1.25,

@@ -563,10 +563,7 @@ WORDS_JS = r"""
 
 
 def load(page, html: str, base_url: str | None = None):
-    kw = {"wait_until": "load"}
-    if base_url:
-        kw["base_url"] = base_url
-    page.set_content(html, kw)
+    page.set_content(html, wait_until="load")
     page.evaluate(WORDS_JS, DISPLAY_HEADS)
     page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_timeout(50)

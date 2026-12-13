@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import art, blocks as B, icons, private_assets as PA
+from . import art, blocks as B, icons, private_assets as PA, shapes as SH
 from .util import SLIDE_H, SLIDE_W, esc, hex_rgb, luminance, mix, on_color, plain, rich
 
 SET_A = (
@@ -175,11 +175,35 @@ def _dense_summary_band(y: float, h: float, st, items: list[tuple[str, str, str]
 
 def _circle_icon(name: str, px: float, bg: str, st, glyph: str = "#FFFFFF") -> str:
     iset = getattr(st, "icon_set", "lucide")
+    pitch = getattr(st, "craft", None) == "pitch" or st.pack.get("name") == "pitch-light"
+    if pitch:
+        stroke = 2.0 if px <= 56 else 1.75
+        fill = "linear-gradient(145deg,#6FA2D8 0%,#375787 55%,#1E3557 100%)"
+        return (
+            f'<span data-x="box" data-visual="badge" class="pitch-plate" style="flex:none;width:{px:.0f}px;height:{px:.0f}px;'
+            f'border-radius:28%;background:{fill};display:inline-flex;align-items:center;justify-content:center;'
+            f'box-shadow:var(--e2,2px 4px 4px rgba(15,39,71,.12));'
+            f'">{icons.svg(name or "layers", px * 0.52, glyph, stroke, icon_set=iset)}</span>'
+        )
     return (
         f'<span data-x="box" class="ico-tile ico-badge" style="flex:none;width:{px:.0f}px;height:{px:.0f}px;'
         f'border-radius:50%;background:{bg};display:inline-flex;align-items:center;justify-content:center;'
         f'box-shadow:0 3px 8px rgba(0,0,0,.16)">{icons.svg(name or "layers", px * 0.58, glyph, 2.1, icon_set=iset)}</span>'
     )
+
+
+PL_M, PL_G = 108, 24
+
+
+def _l1_pic(svg: str, bleed: bool = False) -> str:
+    flag = ' data-bleed="1"' if bleed else ""
+    return f'<div data-layer="L1" style="position:absolute;inset:0;pointer-events:none;z-index:0"{flag}>{svg}</div>'
+
+
+def _abs_shape(svg: str, left: float, top: float, w: float, h: float, bleed: bool = False) -> str:
+    pic = svg.replace("<svg", '<svg data-x="pic"', 1)
+    inner = f'<div style="position:absolute;left:{left}px;top:{top}px;width:{w}px;height:{h}px;overflow:visible;opacity:.42">{pic}</div>'
+    return _l1_pic(inner, bleed=bleed)
 
 
 def _extract_items(s: dict) -> list[dict]:
@@ -921,65 +945,71 @@ def A_twin_tower(s: dict, st, ctx: dict, idx: int) -> str:
 # ================================================================ SET B: PITCH-LIGHT
 
 def B_sky_banner_cover(s: dict, st, ctx: dict, idx: int) -> str:
-    """sky-banner-cover: Full-bleed luminous sky/cloud/horizon backdrop + authoritative serif headline + frosted pills."""
-    img = _bg_img(s, st, ctx, slot="cover", archetype="sky-banner-cover", fallback_art="sky-clouds", idx=idx)
-    bg = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    scrim = (
-        '<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, '
-        'rgba(255,255,255,0.84) 0%, rgba(240,247,255,0.62) 48%, rgba(255,255,255,0.22) 100%)"></div>'
+    """P1 sky-banner-cover: hero sky mesh, bleeding sun, waves, skyline, glass pills (DESIGN-CRAFT 10.3)."""
+    m = PL_M
+    dsp, sub_px = st.t.get("display", 120), st.t.get("subtitle", 34)
+    l0 = f'<div data-layer="L0" style="position:absolute;inset:0;background:var(--hero-sky)"></div>'
+    deco = (
+        _abs_shape(SH.gradient_mesh(SLIDE_W, SLIDE_H, base=st.c["paper"], uid=f"gm{idx}"), 0, 0, SLIDE_W, SLIDE_H, True)
+        + _abs_shape(SH.bleeding_circle(520, 400, cx=.5, cy=.5, r=380, color="#FFF4D6", a_in=.75, uid=f"sun{idx}"), 1360, 20, 520, 400, True)
+        + _abs_shape(SH.skyline(SLIDE_W, 160, color="#1E3557", window="#F8D77B", uid=f"sk{idx}"), 0, 640, SLIDE_W, 160, True)
+        + _abs_shape(SH.wave_band(SLIDE_W, 240, layers=3, amp=32, periods=1.4, color="#FFFFFF", alpha0=.55, dy=22), 0, 760, SLIDE_W, 240, True)
     )
     brand = ctx.get("meta", {}).get("brand") or "NETIE.AI"
     label = ctx.get("meta", {}).get("label") or ""
-    kicker = s.get("kicker") or ""
-    sub = _short(s.get("subtitle") or "", 20)
+    kicker, sub = s.get("kicker") or "", _short(s.get("subtitle") or "", 22)
     facts = (s.get("facts") or [])[:3]
+    pill_w = 552
     pills = "".join(
-        f'<div data-x="box" data-visual="chip" data-bg="#F2F7FD" style="padding:14px 22px;border-radius:14px;'
-        f'background:rgba(255,255,255,0.88);border:1.5px solid #B8CFE8;box-shadow:0 8px 24px rgba(30,53,87,.10);'
-        f'display:flex;align-items:center;gap:14px">'
-        f'{_circle_icon(f.get("icon", "map"), 50, "#375787", st)}'
-        f'<div><div data-x="text" style="font-size:18px;font-weight:800;color:#1E3557">{esc(f.get("label", ""))}</div>'
-        f'<div data-x="text" style="font-size:15px;color:#4A6282;margin-top:2px">{esc(_short(f.get("text", ""), 8))}</div></div></div>'
-        for f in facts if isinstance(f, dict)
+        f'<div data-x="box" data-card data-visual="chip" class="glass-pill" style="position:absolute;left:{m + k * (pill_w + PL_G)}px;'
+        f'top:840px;width:{pill_w}px;height:96px;padding:0 24px;display:flex;align-items:center;gap:16px;'
+        f'background:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,.16));backdrop-filter:blur(24px) saturate(160%);'
+        f'border:1.5px solid rgba(255,255,255,.55);border-radius:24px;box-shadow:var(--e4);">'
+        f'{_circle_icon(f.get("icon", "map"), 56, "#375787", st)}'
+        f'<div data-x="text" style="font-size:26px;font-weight:700;color:#1E3557">{esc(f.get("label", ""))}</div></div>'
+        for k, f in enumerate(facts) if isinstance(f, dict)
     )
-    meta_txt = "  |  ".join(str(m.get("value", "")) for m in (s.get("meta") or []) if isinstance(m, dict) and m.get("value"))
+    meta_txt = "  |  ".join(str(x.get("value", "")) for x in (s.get("meta") or []) if isinstance(x, dict) and x.get("value"))
     return (
-        f'<div class="cv" data-bg="#EAF2FB">{bg}{scrim}'
-        f'<div style="position:absolute;left:80px;right:80px;top:48px;display:flex;justify-content:space-between;align-items:center">'
-        f'<span data-x="text" style="font-size:18px;font-weight:800;letter-spacing:.12em;color:#1E3557">{esc(brand)}</span>'
-        + (f'<span data-x="box" data-visual="badge" data-bg="#FFFFFF" style="padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.85);border:1px solid #B8CFE8;font-size:14px;font-weight:700;color:#375787">{esc(label)}</span>' if label else "")
-        + f'</div>'
-        f'<div style="position:absolute;left:160px;right:160px;top:170px;text-align:center;display:flex;flex-direction:column;align-items:center">'
-        + (f'<div data-x="text" style="font-size:16px;font-weight:800;letter-spacing:.22em;color:#8C6518;margin-bottom:18px">{esc(kicker)}</div>' if kicker else "")
-        + f'<h1 data-x="text" style="font-family:var(--f-display);font-size:74px;font-weight:800;line-height:1.10;color:#1E3557;max-width:1380px">{rich(s.get("title", ""))}</h1>'
-        f'<div data-x="box" style="width:140px;height:5px;border-radius:3px;background:#C79A3B;margin:26px 0"></div>'
-        + (f'<div data-x="text" style="font-size:24px;color:#334E73;max-width:1080px;line-height:1.45">{rich(sub)}</div>' if sub else "")
-        + f'</div>'
-        + (f'<div style="position:absolute;left:120px;right:120px;bottom:118px;display:grid;grid-template-columns:repeat({max(len(facts), 1)},1fr);gap:24px">{pills}</div>' if pills else "")
-        + (f'<div data-x="text" style="position:absolute;left:80px;right:80px;bottom:44px;text-align:center;font-size:16px;font-weight:600;color:#2C4668">{esc(meta_txt)}</div>' if meta_txt else "")
-        + '</div>'
+        f'<div class="cv pk-pitch-cover" data-bg="#EEF4FB">{l0}{deco}'
+        f'<div style="position:absolute;left:{m}px;right:{m}px;top:56px;display:flex;justify-content:space-between;align-items:center;z-index:2">'
+        f'<span data-x="text" style="font-size:{st.t["eyebrow"]}px;font-weight:800;letter-spacing:.12em;color:#1E3557">{esc(brand)}</span>'
+        + (f'<span data-x="box" style="padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.85);font-size:18px;font-weight:700;color:#375787">{esc(label)}</span>' if label else "")
+        + f"</div>"
+        f'<h1 data-x="text" data-role="title" class="cv-title" style="position:absolute;left:{m}px;top:260px;width:1128px;z-index:2;'
+        f'font-family:var(--f-display);font-size:{dsp}px;font-weight:800;line-height:1.04;color:#1E3557">{rich(s.get("title", ""))}</h1>'
+        + (f'<div data-x="text" data-role="body" style="position:absolute;left:{m}px;top:660px;width:984px;z-index:2;font-size:{sub_px}px;line-height:1.45;color:#334E73">{rich(sub)}</div>' if sub else "")
+        + (f'<div data-x="text" style="position:absolute;left:{m}px;top:72px;font-size:{st.t["eyebrow"]}px;font-weight:700;letter-spacing:.12em;color:#8C6518">{esc(kicker)}</div>' if kicker else "")
+        + pills
+        + (f'<div data-x="text" data-role="footer" style="position:absolute;left:{m}px;right:{m}px;bottom:36px;text-align:center;font-size:18px;color:#2C4668">{esc(meta_txt)}</div>' if meta_txt else "")
+        + "</div>"
     )
 
 
 def B_sky_banner_content_panel(s: dict, st, ctx: dict, idx: int) -> str:
-    """sky-banner-content-panel: Full-bleed sky scenery + 3 frosted glass panels with photo slices & large icons."""
-    img = _bg_img(s, st, ctx, slot="content", archetype="sky-banner-content-panel", fallback_art="sky-clouds", idx=idx)
-    bg = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")
-    scrim = '<div data-x="box" style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(242,248,255,0.88) 0%, rgba(235,244,254,0.58) 32%, rgba(240,247,255,0.38) 100%)"></div>'
-    m, gap = 64, 26
+    """P2 sky-banner-content-panel: sky banner + tucked glass panel (DESIGN-CRAFT 10.3)."""
+    m, gap = PL_M, PL_G
     W = SLIDE_W - 2 * m
+    banner_h = 280
+    l0 = f'<div data-layer="L0" style="position:absolute;left:0;top:0;width:{SLIDE_W}px;height:{banner_h}px;background:var(--hero-sky)"></div>'
+    waves = _abs_shape(SH.wave_band(SLIDE_W, 100, layers=2, amp=26, color="#EEF4FB", alpha0=.6, flip=True), 0, banner_h - 80, SLIDE_W, 100)
     kick = s.get("kicker") or f"0{idx + 1}"
     head = (
-        f'<div style="position:absolute;left:{m}px;top:46px;width:{W}px;height:126px" data-bg="#ECF4FC">'
-        f'<span data-x="box" data-visual="badge" data-bg="#375787" style="display:inline-block;padding:5px 16px;border-radius:999px;'
-        f'background:#375787;color:#FFFFFF;font-size:14px;font-weight:800;letter-spacing:.12em">{esc(kick)}</span>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:46px;font-weight:800;color:#1E3557;margin-top:10px;line-height:1.15">{rich(s.get("title", ""))}</div></div>'
+        f'<div style="position:absolute;left:{m}px;top:72px;width:{W}px;z-index:2">'
+        f'<span data-x="text" style="font-size:{st.t.get("eyebrow", 22)}px;font-weight:700;letter-spacing:.12em;color:#FFFFFF">{esc(kick)}</span>'
+        f'<h1 data-x="text" data-role="title" class="cv-title" style="font-family:var(--f-display);font-size:{st.t.get("title", 72)}px;'
+        f'font-weight:800;color:#FFFFFF;margin-top:8px;line-height:1.12">{rich(s.get("title", ""))}</h1></div>'
+    )
+    panel = (
+        f'<div data-x="box" data-card style="position:absolute;left:{m}px;top:248px;width:{W}px;height:700px;z-index:1;'
+        f'background:rgba(255,255,255,.86);backdrop-filter:blur(12px);border:1.5px solid rgba(255,255,255,.9);'
+        f'border-radius:40px;box-shadow:var(--e3);"></div>'
     )
 
     items = _extract_items(s)[:3]
     np = max(len(items), 1)
     cw = (W - gap * (np - 1)) / np
-    cy, ch = 196, SLIDE_H - 196 - 76
+    cy, ch = 292, 560
     art_cycle = ("ui-dms", "topology", "ui-agents", "facade")
     panels = []
     for k, it in enumerate(items):
@@ -998,15 +1028,15 @@ def B_sky_banner_content_panel(s: dict, st, ctx: dict, idx: int) -> str:
             f'<div data-fit style="flex:1;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-height:0">'
             f'<div style="display:flex;align-items:center;gap:14px">'
             f'{_circle_icon(ico, 62, "#375787", st)}'
-            f'<div data-x="text" style="font-size:25px;font-weight:800;color:#1E3557;line-height:1.2">{rich(it.get("title", ""))}</div></div>'
-            f'<div data-x="text" style="font-size:18px;color:#334E73;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
+            f'<div data-x="text" style="font-size:{st.t.get("h3", 40)}px;font-weight:700;color:#1E3557;line-height:1.2">{rich(it.get("title", ""))}</div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:{st.t.get("body", 30)}px;color:#334E73;line-height:1.5">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
         )
     src = s.get("source") or ""
     foot = (
-        f'<div data-bg="#EEF5FC" style="position:absolute;left:{m}px;right:{m}px;bottom:26px;display:flex;justify-content:space-between;font-size:15px;font-weight:600;color:#2C4668">'
-        f'<span data-x="text">{esc(src)}</span><span data-x="text">{idx + 1:02d}</span></div>'
+        f'<div data-x="text" data-role="footer" data-bg="#EEF5FC" style="position:absolute;left:{m}px;right:{m}px;bottom:26px;display:flex;justify-content:space-between;font-size:18px;font-weight:500;color:#2C4668">'
+        f'<span>{esc(src)}</span><span>{idx + 1:02d}</span></div>'
     )
-    return f'<div class="cv">{bg}{scrim}{head}{"".join(panels)}{foot}</div>'
+    return f'<div class="cv" style="background:{st.c["paper"]}">{l0}{waves}{panel}{head}{"".join(panels)}{foot}</div>'
 
 
 def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
@@ -1028,19 +1058,20 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
     quote_blk = next((b for b in (s.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "quote"), None)
     kitems = [dict(x) for x in (kpi_blk.get("items") or []) if isinstance(x, dict)][:4]
 
+    m = PL_M
     left_col = (
-        f'<div data-bg="#07080D" style="position:absolute;left:68px;top:86px;width:{rx - 104}px;height:{SLIDE_H - 172}px;'
+        f'<div data-bg="#07080D" style="position:absolute;left:{m}px;top:86px;width:{rx - 40}px;height:{SLIDE_H - 172}px;'
         f'display:flex;flex-direction:column;justify-content:space-between">'
-        f'<div><div data-x="text" style="font-family:var(--f-num);font-size:16px;font-weight:800;letter-spacing:.2em;color:#E3C679">{esc(s.get("kicker") or "REAL RESULTS")}</div>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:54px;font-weight:800;color:#FCFCFD;line-height:1.12;margin-top:18px">{rich(s.get("title", ""))}</div>'
+        f'<div><div data-x="text" style="font-family:var(--f-num);font-size:{st.t.get("eyebrow", 22)}px;font-weight:800;letter-spacing:.2em;color:#E3C679">{esc(s.get("kicker") or "REAL RESULTS")}</div>'
+        f'<h1 data-x="text" data-role="title" class="cv-title cv-gold" style="font-family:var(--f-display);font-size:{st.t.get("title", 72)}px;font-weight:800;color:#FCFCFD;line-height:1.12;margin-top:18px">{rich(s.get("title", ""))}</h1>'
         f'<div data-x="box" style="width:96px;height:4px;background:#C78735;margin-top:26px"></div></div>'
         + (
             f'<div data-x="box" data-bg="#12151E" style="padding:22px 24px;border-radius:12px;background:rgba(18,21,30,0.88);border-left:4px solid #E3C679">'
-            f'<div data-x="text" style="font-size:19px;font-style:italic;color:#F3EFE6;line-height:1.45">"{rich(quote_blk.get("text", ""))}"</div>'
-            f'<div data-x="text" style="font-size:14px;color:#C9A783;margin-top:10px;font-weight:700">{esc(quote_blk.get("by", ""))}</div></div>'
+            f'<div data-x="text" style="font-size:{st.t.get("body", 30)}px;font-style:italic;color:#F3EFE6;line-height:1.45">"{rich(quote_blk.get("text", ""))}"</div>'
+            f'<div data-x="text" data-role="source" style="font-size:18px;color:#C9A783;margin-top:10px;font-weight:700">{esc(quote_blk.get("by", ""))}</div></div>'
             if quote_blk else ""
         )
-        + f'<div data-x="text" style="font-size:14px;color:#A1A1AA">{esc(s.get("source") or "")}</div></div>'
+        + f'<div data-x="text" data-role="source" style="font-size:18px;color:#A1A1AA">{esc(s.get("source") or "")}</div></div>'
     )
 
     gx, gy = rx + 64, 136
@@ -1057,12 +1088,12 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
             f'padding:26px 30px;display:flex;flex-direction:column;justify-content:space-between">'
             f'<div style="display:flex;align-items:center;justify-content:space-between">'
             f'{_circle_icon(it.get("icon", "trophy"), 58, "#9E6B24", st, glyph="#FFFDF7")}'
-            f'<span data-x="box" data-visual="badge" data-bg="#241C10" style="padding:4px 12px;border-radius:999px;background:#241C10;color:#E3C679;font-family:var(--f-num);font-size:14px;font-weight:700">0{k + 1}</span></div>'
-            f'<div><div data-x="text" style="font-family:var(--f-num);font-size:94px;font-weight:800;color:#E3C679;line-height:1">{esc(val_txt)}</div>'
-            f'<div data-x="text" style="font-size:20px;font-weight:700;color:#FCFCFD;margin-top:10px">{esc(it.get("label", ""))}</div>'
-            f'<div data-x="text" style="font-size:15px;color:#D6D3CC;margin-top:4px">{esc(_short(it.get("foot") or "", 8))}</div></div></div>'
+            f'<span data-x="box" data-visual="badge" data-bg="#241C10" style="padding:4px 12px;border-radius:999px;background:#241C10;color:#E3C679;font-family:var(--f-num);font-size:22px;font-weight:700">0{k + 1}</span></div>'
+            f'<div><div data-x="text" data-kpi-num style="font-family:var(--f-num);font-size:{st.t.get("kpi", 160)}px;font-weight:800;color:#E3C679;line-height:1">{esc(val_txt)}</div>'
+            f'<div data-x="text" style="font-size:{st.t.get("caption", 24)}px;font-weight:700;color:#FCFCFD;margin-top:10px">{esc(it.get("label", ""))}</div>'
+            f'<div data-x="text" style="font-size:22px;color:#D6D3CC;margin-top:4px">{esc(_short(it.get("foot") or "", 8))}</div></div></div>'
         )
-    return f'<div class="cv" style="background:#05060A">{carbon_svg}{photo}{fade}{left_col}{"".join(tiles)}</div>'
+    return f'<div class="cv pk-pitch-kpi cv-gold" style="background:#05060A">{carbon_svg}{photo}{fade}{left_col}{"".join(tiles)}</div>'
 
 
 def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
@@ -1070,10 +1101,10 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
     items = _extract_items(s)[:4]
     while len(items) < 4:
         items.append({"icon": "check-circle", "title": f"Step 0{len(items) + 1}", "text": "Governed execution."})
-    m = 48
-    head_h = 138
-    strip_y = head_h + 24
-    strip_h = SLIDE_H - strip_y - 44
+    m = PL_M
+    head_h = 168
+    strip_y = 264
+    strip_h = 672
     gap = 16
     W = SLIDE_W - 2 * m
     sw = (W - gap * 3) / 4
@@ -1093,14 +1124,14 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
             f'<div style="position:absolute;left:26px;right:26px;bottom:28px;display:flex;flex-direction:column;gap:14px">'
             f'{_circle_icon(ico, 64, "#3F6A3D" if k % 2 == 0 else "#375787", st)}'
             f'<div data-x="text" style="font-size:26px;font-weight:800;color:#FFFFFF;line-height:1.2">{rich(it.get("title", ""))}</div>'
-            f'<div data-x="text" style="font-size:17px;color:rgba(248,250,252,0.88);line-height:1.4">{rich(_short(it.get("text") or "", 11))}</div></div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:{st.t.get("caption", 24)}px;color:rgba(248,250,252,0.88);line-height:1.4">{rich(_short(it.get("text") or "", 11))}</div></div></div>'
         )
     head = (
         f'<div style="position:absolute;left:{m}px;top:38px;width:{W}px;height:{head_h - 20}px">'
-        f'<span data-x="box" data-visual="badge" data-bg="#375787" style="display:inline-block;padding:4px 14px;border-radius:999px;background:#375787;color:#FFFFFF;font-size:14px;font-weight:800">{esc(s.get("kicker") or "PROCESS")}</span>'
-        f'<div data-x="text" style="font-family:var(--f-display);font-size:44px;font-weight:800;color:#1E3557;margin-top:8px;line-height:1.15">{rich(s.get("title", ""))}</div></div>'
+        f'<span data-x="text" style="font-size:{st.t.get("eyebrow", 22)}px;font-weight:700;letter-spacing:.12em;color:#375787">{esc(s.get("kicker") or "PROCESS")}</span>'
+        f'<h1 data-x="text" data-role="title" class="cv-title" style="font-family:var(--f-display);font-size:{st.t.get("title", 72)}px;font-weight:800;color:#1E3557;margin-top:8px;line-height:1.12">{rich(s.get("title", ""))}</h1></div>'
     )
-    return f'<div class="cv" style="background:linear-gradient(180deg,#E8F1FA 0%,#F7FAFD 100%)">{head}{"".join(strips)}</div>'
+    return f'<div class="cv" style="background:{st.c["paper"]}">{head}{"".join(strips)}</div>'
 
 
 def B_circular_photo_crops(s: dict, st, ctx: dict, idx: int) -> str:
@@ -1176,18 +1207,18 @@ def B_glass_card_agenda(s: dict, st, ctx: dict, idx: int) -> str:
             f'<div style="display:flex;align-items:center;justify-content:space-between">'
             f'{_circle_icon(ico, 70, "#4986C8", st)}'
             f'<span data-x="box" data-visual="badge" data-bg="#0F2340" style="padding:5px 14px;border-radius:999px;background:#0F2340;color:#E3C679;font-family:var(--f-num);font-size:15px;font-weight:800">{esc(str(own))}</span></div>'
-            f'<div><div data-x="text" style="font-size:28px;font-weight:800;color:#FFFFFF;line-height:1.22">{rich(it.get("title", ""))}</div>'
-            f'<div data-x="text" style="font-size:18px;color:#E2ECF9;margin-top:12px;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
+            f'<div><div data-x="text" style="font-size:{st.t.get("h3", 40)}px;font-weight:700;color:#FFFFFF;line-height:1.22">{rich(it.get("title", ""))}</div>'
+            f'<div data-x="text" data-role="body" style="font-size:{st.t.get("body", 30)}px;color:#E2ECF9;margin-top:12px;line-height:1.45">{rich(_short(it.get("text") or "", 16))}</div></div></div>'
         )
     ghost = s.get("kicker") or "NEXT STEPS"
     top = (
         f'<div data-bg="#1B3A66" style="position:absolute;left:{m}px;right:{m}px;top:74px">'
         f'<div data-x="text" style="font-family:var(--f-num);font-size:96px;font-weight:900;letter-spacing:.08em;color:rgba(255,255,255,0.20);line-height:1">{esc(ghost)}</div>'
-        f'<h1 data-x="text" style="font-family:var(--f-display);font-size:56px;font-weight:800;color:#FFFFFF;line-height:1.15;margin-top:12px;max-width:1460px">{rich(s.get("title", ""))}</h1>'
+        f'<h1 data-x="text" data-role="title" class="cv-title" style="font-family:var(--f-display);font-size:{st.t.get("title", 72)}px;font-weight:800;color:#FFFFFF;line-height:1.12;margin-top:12px;max-width:1460px">{rich(s.get("title", ""))}</h1>'
         + (f'<div data-x="text" style="font-size:22px;color:#E3C679;margin-top:16px;font-weight:700">{esc(s.get("subtitle") or "")}</div>' if s.get("subtitle") else "")
         + '</div>'
     )
-    return f'<div class="cv">{bg}{scrim}{top}{"".join(cards)}</div>'
+    return f'<div class="cv cv-dark" data-tone="dark">{bg}{scrim}{top}{"".join(cards)}</div>'
 
 
 def B_sliced_photo_strips(s: dict, st, ctx: dict, idx: int) -> str:

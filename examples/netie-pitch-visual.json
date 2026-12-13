@@ -11,8 +11,7 @@
     "source": "Figures and product details as published at https://netie.ai and https://netie.ai/work."
   },
   "style": {
-    "preset": "dark-tech-neon",
-    "pack": "netie-dark",
+    "preset": "pitch-light",
     "seed": 2
   },
   "slides": [

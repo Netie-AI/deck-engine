@@ -68,7 +68,7 @@ def test_vendored_fonts_render_pitch_title():
     doc, info = H.build(spec)
     assert info.get("vendored_fonts")
     with BR.session(scale=1) as page:
-        BR.load(page, doc, base_url=__import__("deck_engine.fonts", fromlist=["assets_base_url"]).assets_base_url())
+        BR.load(page, doc)
         doms = CC.measure_page(page, 1, declared_faces=info.get("declared_faces") or [])
     bad = [f for f, ok in (doms[0].get("face_checks") or {}).items() if not ok]
     assert not bad, bad
