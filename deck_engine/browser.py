@@ -565,8 +565,7 @@ WORDS_JS = r"""
 def load(page, html: str):
     page.set_content(html, wait_until="load")
     page.evaluate(WORDS_JS, DISPLAY_HEADS)
-    page.evaluate("document.fonts.ready.then(() => true)")
-    page.wait_for_timeout(50)
+    page.evaluate("() => document.fonts.ready")
 
 
 def fit(page):

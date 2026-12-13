@@ -10,10 +10,11 @@
     "series": ["#375787", "#4986C8", "#D7B977", "#6697C8", "#7B93B2"]
   },
   "fonts": {
-    "display": ["Noto Serif SC", "Source Serif 4", "Liberation Serif", "Noto Serif CJK SC"],
-    "body": ["Inter", "Noto Sans SC", "Liberation Sans", "Noto Sans CJK SC"],
-    "num": ["Barlow", "Inter", "Liberation Sans"],
-    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC", "office_display_latin": "Liberation Serif"
+    "display": ["Noto Serif SC"],
+    "body": ["Inter"],
+    "num": ["Barlow"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei",
+    "office_display_latin": "Noto Serif SC", "office_num_latin": "Barlow"
   },
   "type": {"title": 50, "subtitle": 21, "h3": 23, "body": 19, "small": 16, "foot": 14, "kpi": 76, "big": 240},
   "margin": 64, "gap": 22, "radius": 14,

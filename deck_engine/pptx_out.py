@@ -31,7 +31,7 @@ from .style import slide_style
 from .util import EMU_PER_PX, mix
 
 PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
-CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong", "Noto Sans CJK SC", "Source Han Sans SC")
+CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong", "Noto Sans CJK SC", "Noto Sans SC", "Noto Serif SC", "Source Han Sans SC")
 
 
 def E(px) -> Emu:
@@ -58,7 +58,8 @@ def css_color(s):
 def fonts_of(css_family: str, st):
     fams = [f.strip().strip("'\"") for f in css_family.split(",") if f.strip()]
     fams = [f for f in fams if f not in ("serif", "sans-serif", "monospace")]
-    latin = PORTABLE.get(fams[0], fams[0]) if fams else st.office_font()[0]
+    vendored = {"Inter", "Noto Serif SC", "Noto Sans SC", "Barlow", "Barlow Condensed"}
+    latin = fams[0] if fams and fams[0] in vendored else (PORTABLE.get(fams[0], fams[0]) if fams else st.office_font()[0])
     ea = next((f for f in fams if f in CJK_FONTS), st.office_font()[1])
     return latin, ea
 

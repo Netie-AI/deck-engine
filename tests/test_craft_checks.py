@@ -45,6 +45,24 @@ def test_empty_area_not_fooled_by_faint_dot_texture():
     assert er["largest_empty_rect"] == 1.0
 
 
+def test_pitch_vendored_fonts_load_and_missing_fails(monkeypatch):
+    from deck_engine import browser as BR
+    from deck_engine import engine
+    from deck_engine.fonts import face_css, missing_faces_js
+    page_html = (
+        '<!doctype html><html><head><style>' + face_css() + '</style></head><body>'
+        '<div style="font:800 72px \'Noto Serif SC\'">Pitch serif</div></body></html>'
+    )
+    with BR.session(scale=1) as page:
+        BR.load(page, page_html)
+        assert page.evaluate(missing_faces_js()) == []
+    monkeypatch.setattr("deck_engine.fonts.missing_faces_js", lambda: "() => ['Noto Serif SC']")
+    spec = {"kind": "deck", "meta": {"title": "t"}, "style": {"preset": "pitch-light"},
+            "slides": [{"layout": "sky-banner-cover", "title": "Make your company run on agents"}]}
+    rep = engine.render(spec, formats=("html",))["report"]
+    assert any(x.get("rule") == "font_fallback" and x.get("severity") == "fail" for x in rep["deck_issues"])
+
+
 def test_fonts_loaded_c1():
     issues = _render_check(
         '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px \'UnloadedNonexistentSerif\', Times, serif;color:#221E1F">Valid claim</div>',

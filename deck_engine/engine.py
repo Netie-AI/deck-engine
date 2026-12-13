@@ -80,6 +80,9 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
+        if info.get("declared_faces"):
+            from .fonts import missing_faces_js
+            info["font_missing"] = page.evaluate(missing_faces_js())
         fits = BR.fit(page)
         measured = BR.measure(page)
         pngs: list[bytes] = []
