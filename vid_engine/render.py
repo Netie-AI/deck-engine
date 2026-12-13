@@ -294,6 +294,7 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
 
     # 7. Governance / QC gate + edit.md licence ledger
     size_mb = round(final_mp4.stat().st_size / 1_000_000.0, 2) if final_mp4.is_file() else 0.0
+    gap_info = qc.measure_vo_utterance_gaps(vo_res["wav"]) if vo_wav_for_mix else {"median_gap_s": 0.0, "gaps": []}
     report = qc.review(
         spec=spec,
         video_path=final_mp4,
@@ -305,11 +306,15 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         vo_words=vo_words,
         subtitle_events=comp_info.get("subtitle_events"),
         lipsync_results=comp_info.get("lipsync_results"),
+        device_pin_metrics=comp_info.get("device_pin_metrics"),
         extra={
             "renderer": renderer_used,
             "voice_first": True,
             "vo_method": vo_res["method"],
             "vo_aligner": vo_res.get("aligner", "dtw"),
+            "median_vo_gap_s": gap_info.get("median_gap_s", 0.0),
+            "vo_gaps_s": gap_info.get("gaps", []),
+            "device_pin_metrics": comp_info.get("device_pin_metrics", {}),
             "music_origin": music_res["origin"],
             "music_licence": music_res["licence"],
             "music_cues": music_res.get("cues", 1),

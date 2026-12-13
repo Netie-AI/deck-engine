@@ -112,8 +112,8 @@ In documentary and commercial post-production (Murch 2001; NewDocEditing rough-c
   - `Rudrabha/Wav2Lip`: **NON-COMMERCIAL ONLY -- BANNED in `vid_engine`**. Trained on the LRS2 dataset; its licence explicitly states *"any form of commercial use is strictly prohibited"*. `vid_engine/lipsync.py` blocks `wav2lip` by name.
   - `bytedance/LatentSync`: **Apache-2.0 License** (commercial-OK; optional CUDA diffusion adapter).
   - `TMElyralab/MuseTalk` (v1.5 code): **MIT License** (optional CUDA adapter when licensed weights are supplied; note HDTF dataset notice).
-  - **`vid_engine/lipsync.py` CPU Acoustic-Viseme Articulator (Apache-2.0 / MIT stack)**: Tracks face & mouth ROI on on-camera `dialogue` and `interview` shots (`opencv-python-headless` Apache-2.0 + pure-NumPy YCbCr/gradient fallback), suppresses unsynced background mouth motion to a neutral closed-lip state during silences/listener moments, and drives 24/30 fps jaw-and-lip aperture + formant width warping (`RMS` + `F1/F2` band energy) locked to the speaker's exact synthesized audio waveform.
-  - **QC enforcement (`lip_sync_integrity`)**: Every spoken turn is tagged `on_camera` (`dialogue` / `interview`) or `vo`. QC fails if an `on_camera` shot lacks applied lip sync, if mouth motion does not correlate with the speech envelope, or if a `vo` B-roll shot shows a visibly speaking face/mouth without sync.
+  - **`vid_engine/lipsync.py` Staging & Real-Sync Policy**: 2D pixel jaw warping (`viseme-articulator`) is permanently disabled and never shipped because 2D warps on stock faces look uncanny. Until a real GPU model (`latentsync` / `musetalk`) or natively generated talking clip (`sync_mode: "native-synced"` via `footage.register_presynced_clip`, e.g. from Google Veo / Flow) is supplied, dialogue is staged in documentary grammar so mouths are not readable (over-the-shoulder from behind the speaker, hands on work, wide departure paths, silhouettes).
+  - **QC enforcement (`lip_sync_integrity`)**: QC fails ANY visible speaking mouth across `dialogue`, `interview`, or `vo` unless real sync (`native-synced`, `latentsync`, or `musetalk`) is applied.
 
 ---
 

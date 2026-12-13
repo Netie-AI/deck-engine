@@ -51,7 +51,8 @@ FIELDS: dict[str, set[str]] = {
         "visual", "chat", "product", "device_insert", "split", "green_screen", "logo_xy",
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
         "speech_mode", "vo_group", "j_cut_s", "l_cut_s", "pause_after_kind",
-        "ending_role", "energy", "slow_motion", "lip_sync", "_active_speech_local", "_pinned_in_video",
+        "ending_role", "energy", "slow_motion", "lip_sync", "sync_mode", "use_clip_audio",
+        "story_state", "_active_speech_local", "_pinned_in_video", "_demo_media_rel", "_ots_split_t",
     },
     "title": {"id", "scene_id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
     "move": {"id", "move", "at", "dur", "target", "text"},
@@ -333,6 +334,14 @@ def validate(raw: dict) -> list[str]:
             errs.append(f"scenes[{i}].asset: unknown asset id {sc['asset']!r}")
         if sc.get("clip") and not _safe_asset_path(str(sc["clip"])):
             errs.append(f"scenes[{i}].clip: unsafe path or external URL")
+        if tpl == "device_screen_insert":
+            di = sc.get("device_insert") or {}
+            if isinstance(di, dict):
+                dmode = str(di.get("mode") or "cutaway")
+                if dmode not in ("cutaway", "locked_pin", "ots_defocus_cutaway", "tracked_screen"):
+                    errs.append(f"scenes[{i}].device_insert.mode: unknown mode {dmode!r}")
+                if di.get("demo_src") and not _safe_asset_path(str(di["demo_src"])):
+                    errs.append(f"scenes[{i}].device_insert.demo_src: unsafe path or external URL")
         if tpl == "chat_conversation":
             chat = sc.get("chat")
             if not isinstance(chat, dict):
@@ -406,19 +415,20 @@ def onscreen_entries(spec: dict) -> list[tuple[str, str]]:
         for fld in ("kicker", "headline", "subline", "badge", "brand_tag", "caption"):
             val = str(sc.get(fld) or "").strip()
             if val:
-                for part in val.split("|"):
+                for part in re.split(r"[\n|]", val):
                     if part.strip():
                         out.append((f"scenes[{i}].{fld}", part.strip()))
         if tpl == "device_screen_insert":
             di = sc.get("device_insert") or {}
-            for df in ("app_brand", "workspace", "status"):
-                if str(di.get(df) or "").strip():
-                    out.append((f"scenes[{i}].device_insert.{df}", str(di[df]).strip()))
-            for j, r in enumerate(di.get("rows") or []):
-                if isinstance(r, dict):
-                    for rf in ("tag", "title", "detail"):
-                        if str(r.get(rf) or "").strip():
-                            out.append((f"scenes[{i}].device_insert.rows[{j}].{rf}", str(r[rf]).strip()))
+            if not di.get("demo_src"):
+                for df in ("app_brand", "workspace", "status"):
+                    if str(di.get(df) or "").strip():
+                        out.append((f"scenes[{i}].device_insert.{df}", str(di[df]).strip()))
+                for j, r in enumerate(di.get("rows") or []):
+                    if isinstance(r, dict):
+                        for rf in ("tag", "title", "detail"):
+                            if str(r.get(rf) or "").strip():
+                                out.append((f"scenes[{i}].device_insert.rows[{j}].{rf}", str(r[rf]).strip()))
         vis = sc.get("visual") or {}
         if isinstance(vis, dict):
             for j, b in enumerate(vis.get("beats") or []):

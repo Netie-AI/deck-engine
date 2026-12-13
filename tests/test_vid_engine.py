@@ -20,22 +20,6 @@ def _short_director_spec(tmp_path: Path, aspect: str = "4:5", dur_s: float = 18.
     plan = planner.plan_film(
         {"brief": "Short warm SEA tuition workshop story for Pelita Maths Studio", "tone": "warm", "target_s": dur_s},
     )
-    # Trim to 5 core beats (dialogue lip-sync, ambient breath, Netie device_screen_insert, clean_slogan, label_frame)
-    picked = [copy.deepcopy(plan["shots"][i]) for i in (0, 2, 5, 8, 9)]
-    picked[2]["vo_group"] = ""
-    cur = 0.0
-    for idx, s in enumerate(picked, 1):
-        s["index"] = idx
-        s["id"] = f"SH0{idx}"
-        s["start_s"] = round(cur, 2)
-        s["dur_s"] = 2.6 if idx < 5 else 2.2
-        cur = round(cur + s["dur_s"], 2)
-    plan["shots"] = picked
-    plan["target_s"] = cur
-    plan["music_cues"][0]["end_s"] = 5.2
-    plan["music_cues"][1]["start_s"] = 5.2
-    plan["music_cues"][1]["end_s"] = cur
-
     work_dir = tmp_path / f"dir_{aspect.replace(':', 'x')}"
     fmap = footage.resolve_plan_footage(plan, work_dir, aspect=aspect, allow_network=False)
     sp = planner.plan_to_film_spec(plan, aspect=aspect, footage_map=fmap)
@@ -105,6 +89,18 @@ def test_greenscreen_keying_and_frame_qc_probes(tmp_path):
         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(qr_vid),
     ], check=True)
     assert any(i["rule"] == "no_qr_codes" for i in qc.check_video_file(qr_vid, max_mb=15.0))
+
+    # Real screen-recording auto-crop (`auto_crop_demo_panel`): strips outer letterbox/chrome & crops active UI panel
+    raw_demo = tmp_path / "screen_rec.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error",
+        "-f", "lavfi", "-i", "color=c=#080A0F:s=1920x1080:r=24:d=1.5",
+        "-vf", "drawbox=x=260:y=140:w=1400:h=820:color=#1E293B:t=fill,drawbox=x='320+t*90':y=260:w=520:h=160:color=#38BDF8:t=fill",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(raw_demo),
+    ], check=True)
+    cropped_demo = tmp_path / "demo_cropped.mp4"
+    cinfo = compile_mod.auto_crop_demo_panel(raw_demo, dst_w=960, dst_h=600, dur=1.2, fps=24, out_mp4=cropped_demo)
+    assert cropped_demo.is_file() and cinfo["crop_rect"][2] < 1920 and cinfo["crop_rect"][0] > 0
 
 
 def test_stand_in_model_repairs_bad_spec_through_shared_harness(tmp_path, monkeypatch):

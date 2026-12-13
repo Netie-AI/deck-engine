@@ -50,11 +50,16 @@ Core modules hold no keys and call no LLM (Law 3); Studio modules share `deck_en
    dialogue & VO first (`kokoro-onnx` Apache-2.0 + `chatterbox`/`orpheus`/`parler`/`http-local`), applies
    subtractive-first per-voice EQ, aligns exact words (`faster-whisper` MIT DTW + 24 kHz fallback), stretches
    shots to speech, and ducks music `-9.0 dB` (`-8 to -10 dB`) with a `-2.5 dB` `3 kHz` presence pocket.
-4. **Licence-Clean Lip-Sync & Planar Screen Tracking (`vid_engine/lipsync.py`, `compile.py`):** Refuses
-   non-commercial `Wav2Lip`; tracks 5 facial landmarks (`face_detection_yunet` MIT + pure-NumPy YCbCr fallback),
-   frames portrait crops on the active speaker, stabilizes closed lips during silences, and drives 24/30 fps
-   jaw-and-lip aperture from the speaker's audio waveform. `device_screen_insert` corner-pins live Netie UI
-   onto real moving laptop bezels (`track_and_pin_screen_clip`).
+4. **Documentary Mouth-Free Staging, Pre-Synced Hook & Zero-Swim Product Cutaways (`lipsync.py`, `compile.py`):**
+   Refuses both non-commercial `Wav2Lip` and 2D pixel jaw warps (`viseme-articulator` is permanently disabled).
+   Provides a clean per-shot hook (`footage.register_presynced_clip` / `sync_mode: "native-synced"`) for natively
+   synced talking clips (e.g. Google Veo / Flow dialogue clips) and optional `LatentSync` / `MuseTalk` GPU hooks,
+   while staging stock-footage dialogue with unreadable mouths (OTS from behind, hands, wide exterior paths).
+   `device_screen_insert` defaults to `mode: "cutaway"` (a clean flat laptop/phone bezel drawn by the engine with
+   a gentle push-in, one cursor/tap click, and auto-cropped live screen recordings via `auto_crop_demo_panel` when
+   `demo_src` / `--demo` is supplied); also supports `locked_pin` (verified `<= 0.50 px/frame` static camera with
+   matched grain, blur & glow), `ots_defocus_cutaway`, and opt-in-only `tracked_screen` (guarded by QC
+   `device_pin_stability` at `<= 0.65 px/frame` corner residual).
 5. **Storybook, 6-Track Timeline & NL Edits (`nl_edit.py`, `router.py`, `static/`):** Storybook page with
    shot thumbnails, mode/lip-sync badges, VO, caption, SFX and music cues + single-shot reorder/swap/upload.
 

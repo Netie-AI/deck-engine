@@ -9,6 +9,7 @@ import html as H
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -239,7 +240,7 @@ def _render_netie_screen_ui(di: dict, t_sec: float, ui_w: int = 840, ui_h: int =
     dr.rectangle([(0, 0), (ui_w, 66)], fill=(17, 25, 42, 255))
     dr.rounded_rectangle([(22, 14), (58, 50)], radius=8, fill=(244, 162, 97, 255))
     dr.line([(31, 42), (31, 22), (49, 42), (49, 22)], fill=(12, 18, 30, 255), width=4)
-    dr.text((72, 19), f"{app_brand}  ·  {workspace}", fill=(248, 250, 252, 255), font=f_hdr)
+    dr.text((72, 19), f"{app_brand}   {workspace}", fill=(248, 250, 252, 255), font=f_hdr)
     dr.rounded_rectangle([(ui_w - 208, 18), (ui_w - 22, 48)], radius=14, fill=(16, 185, 129, 52), outline=(52, 211, 153, 190), width=2)
     dr.text((ui_w - 192, 24), status_txt, fill=(52, 211, 153, 255), font=f_tag)
 
@@ -264,6 +265,302 @@ def _render_netie_screen_ui(di: dict, t_sec: float, ui_w: int = 840, ui_h: int =
     return im.filter(ImageFilter.GaussianBlur(radius=0.45))
 
 
+def _phase_corr_shift(prev_gray: np.ndarray, cur_gray: np.ndarray) -> tuple[float, float]:
+    """Sub-pixel 2D FFT phase correlation `(dx, dy)` between two float32 grayscale patches."""
+    h, w = prev_gray.shape
+    if h < 16 or w < 16:
+        return 0.0, 0.0
+    win_y = np.hanning(h).astype(np.float32)
+    win_x = np.hanning(w).astype(np.float32)
+    win = np.outer(win_y, win_x)
+    a = (prev_gray - float(prev_gray.mean())) * win
+    b = (cur_gray - float(cur_gray.mean())) * win
+    if float(np.std(a)) < 1e-3 or float(np.std(b)) < 1e-3:
+        return 0.0, 0.0
+    fa = np.fft.fft2(a)
+    fb = np.fft.fft2(b)
+    cross = fa * np.conj(fb)
+    denom = np.abs(cross)
+    cross = np.where(denom > 1e-8, cross / denom, 0.0)
+    corr = np.fft.fftshift(np.real(np.fft.ifft2(cross)))
+    py, px = np.unravel_index(int(np.argmax(corr)), corr.shape)
+
+    def _subpix(ym1: float, y0: float, yp1: float) -> float:
+        d = 2.0 * (ym1 - 2.0 * y0 + yp1)
+        return float(np.clip((ym1 - yp1) / d, -0.5, 0.5)) if abs(d) > 1e-6 else 0.0
+
+    sub_x = _subpix(corr[py, (px - 1) % w], corr[py, px], corr[py, (px + 1) % w]) if 0 < px < w - 1 else 0.0
+    sub_y = _subpix(corr[(py - 1) % h, px], corr[py, px], corr[(py + 1) % h, px]) if 0 < py < h - 1 else 0.0
+    dx = (px + sub_x) - (w // 2)
+    dy = (py + sub_y) - (h // 2)
+    return -float(dx), -float(dy)
+
+
+def _background_patches_shift(prev_gray: np.ndarray, cur_gray: np.ndarray) -> tuple[float, float]:
+    """Estimate rigid background camera shift `(dx, dy)` from outer frame border regions (excluding center screen)."""
+    h, w = prev_gray.shape
+    patches = [
+        (prev_gray[:int(h * 0.24), :], cur_gray[:int(h * 0.24), :]),
+        (prev_gray[int(h * 0.18):int(h * 0.82), :int(w * 0.24)], cur_gray[int(h * 0.18):int(h * 0.82), :int(w * 0.24)]),
+        (prev_gray[int(h * 0.18):int(h * 0.82), int(w * 0.76):], cur_gray[int(h * 0.18):int(h * 0.82), int(w * 0.76):]),
+    ]
+    shifts = [_phase_corr_shift(p0, p1) for p0, p1 in patches if p0.shape[0] >= 20 and p0.shape[1] >= 20]
+    if not shifts:
+        return _phase_corr_shift(prev_gray, cur_gray)
+    return float(np.median([s[0] for s in shifts])), float(np.median([s[1] for s in shifts]))
+
+
+def measure_background_motion_px(src_path: Path, ss: float = 0.0, dur: float = 2.5, sample_fps: float = 12.0) -> float:
+    """Measure median per-frame camera motion (`px/frame` at 1280px width) on `src_path`."""
+    if not src_path.is_file() or not shutil.which("ffmpeg"):
+        return 0.0
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    w_s, h_s = 640, 360
+    proc = subprocess.run([
+        *nice_p, "ffmpeg", "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.5, min(dur, 3.0)):.2f}",
+        "-i", str(src_path), "-vf", f"fps={sample_fps:.1f},scale={w_s}:{h_s}", "-f", "rawvideo", "-pix_fmt", "gray", "-",
+    ], capture_output=True, check=False)
+    buf = proc.stdout
+    frame_sz = w_s * h_s
+    if not buf or len(buf) < frame_sz * 2:
+        return 0.0
+    n_f = len(buf) // frame_sz
+    frames = np.frombuffer(buf[:n_f * frame_sz], dtype=np.uint8).reshape((n_f, h_s, w_s)).astype(np.float32)
+    scale_to_720p = 1280.0 / float(w_s)
+    mags = []
+    for i in range(n_f - 1):
+        dx, dy = _background_patches_shift(frames[i], frames[i + 1])
+        mags.append(math.hypot(dx, dy) * scale_to_720p)
+    return round(float(np.median(mags)), 3) if mags else 0.0
+
+
+def measure_pin_jitter_px(src_path: Path, ss: float = 0.0, dur: float = 2.5, sample_fps: float = 12.0) -> dict:
+    """Measure corner-pin residual (`px/frame`) of bezel quad tracking against background optical feature flow."""
+    if not src_path.is_file() or not shutil.which("ffmpeg"):
+        return {"bg_motion_px": 0.0, "corner_residual_px": 0.0, "quad_frames": 0}
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    with tempfile.TemporaryDirectory(prefix="vid-pinqc-") as tmp_s:
+        tmp = Path(tmp_s)
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.6, min(dur, 3.0)):.2f}",
+            "-i", str(src_path), "-vf", f"fps={sample_fps:.1f},scale=640:360", "-q:v", "2", str(tmp / "f%03d.jpg"),
+        ], check=False)
+        fps_list = sorted(tmp.glob("f*.jpg"))
+        if len(fps_list) < 3:
+            return {"bg_motion_px": 0.0, "corner_residual_px": 0.0, "quad_frames": 0}
+
+        rgbs = [np.asarray(Image.open(p).convert("RGB"), dtype=np.float32) for p in fps_list]
+        grays = [0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2] for a in rgbs]
+        quads = [_find_bezel_screen_quad(a) for a in rgbs]
+        scale_720 = 2.0  # 640 -> 1280
+
+        bg_mags: list[float] = []
+        residuals: list[float] = []
+        valid_q = sum(1 for q in quads if q is not None)
+        for i in range(len(rgbs) - 1):
+            dx_bg, dy_bg = _background_patches_shift(grays[i], grays[i + 1])
+            bg_mags.append(math.hypot(dx_bg, dy_bg) * scale_720)
+            if quads[i] is not None and quads[i + 1] is not None:
+                dq = quads[i + 1] - quads[i]  # (4, 2)
+                flow = np.array([dx_bg, dy_bg], dtype=np.float32)
+                err = np.linalg.norm((dq - flow[None, :]) * scale_720, axis=1)
+                residuals.append(float(np.sqrt(np.mean(err ** 2))))
+
+        bg_med = round(float(np.median(bg_mags)), 3) if bg_mags else 0.0
+        # If bezel quad couldn't even lock consistently across frames on a moving clip, residual equals camera motion
+        res_rms = round(float(np.sqrt(np.mean(np.asarray(residuals) ** 2))), 3) if residuals else bg_med
+        return {"bg_motion_px": bg_med, "corner_residual_px": res_rms, "quad_frames": valid_q}
+
+
+def auto_crop_demo_panel(demo_path: Path, dst_w: int, dst_h: int, dur: float, fps: int, out_mp4: Path) -> dict:
+    """Inspect a live screen recording (`demo_path`), strip outer browser/OS bars & letterbox margins,
+    auto-crop to the active product UI panel at exact `dst_w:dst_h` aspect, and encode crisp MP4.
+    """
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    with tempfile.TemporaryDirectory(prefix="vid-democrop-") as tmp_s:
+        tmp = Path(tmp_s)
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(demo_path),
+            "-vf", "fps=2", "-frames:v", "6", "-q:v", "2", str(tmp / "d%02d.jpg"),
+        ], check=False)
+        dfiles = sorted(tmp.glob("d*.jpg"))
+        if not dfiles:
+            raise RuntimeError(f"Could not decode demo recording: {demo_path}")
+
+        arrs = [np.asarray(Image.open(p).convert("RGB"), dtype=np.float32) for p in dfiles]
+        sh, sw = arrs[0].shape[:2]
+        # Combine spatial UI edge density + temporal UI interaction to locate the active panel
+        gray0 = 0.299 * arrs[0][..., 0] + 0.587 * arrs[0][..., 1] + 0.114 * arrs[0][..., 2]
+        gy, gx = np.gradient(gray0)
+        edge = np.hypot(gx, gy)
+        temp_diff = np.zeros_like(gray0)
+        for k in range(len(arrs) - 1):
+            gk0 = 0.299 * arrs[k][..., 0] + 0.587 * arrs[k][..., 1] + 0.114 * arrs[k][..., 2]
+            gk1 = 0.299 * arrs[k + 1][..., 0] + 0.587 * arrs[k + 1][..., 1] + 0.114 * arrs[k + 1][..., 2]
+            temp_diff += np.abs(gk1 - gk0)
+
+        sal = edge * 0.55 + temp_diff * 2.5
+        # Trim top browser/title bar (top 6% if low temporal activity) & outer uniform letterbox margins
+        row_sal = sal.mean(axis=1)
+        col_sal = sal.mean(axis=0)
+        r_thresh = max(1.2, float(np.percentile(row_sal, 18)))
+        c_thresh = max(1.2, float(np.percentile(col_sal, 18)))
+        act_rows = np.where(row_sal > r_thresh)[0]
+        act_cols = np.where(col_sal > c_thresh)[0]
+
+        if act_rows.size >= 16 and act_cols.size >= 16:
+            y0 = max(0, int(np.percentile(act_rows, 2)) - int(sh * 0.03))
+            y1 = min(sh, int(np.percentile(act_rows, 98)) + int(sh * 0.03))
+            x0 = max(0, int(np.percentile(act_cols, 2)) - int(sw * 0.03))
+            x1 = min(sw, int(np.percentile(act_cols, 98)) + int(sw * 0.03))
+        else:
+            x0, y0, x1, y1 = 0, 0, sw, sh
+
+        # Fit bounding box cleanly to target `dst_w / dst_h` aspect without stretching!
+        target_ar = dst_w / float(max(1, dst_h))
+        cw, ch = max(64, x1 - x0), max(64, y1 - y0)
+        cx, cy = x0 + cw * 0.5, y0 + ch * 0.5
+        if (cw / float(ch)) > target_ar:
+            new_h = min(sh, int(round(cw / target_ar)))
+            new_w = min(sw, int(round(new_h * target_ar)))
+        else:
+            new_w = min(sw, int(round(ch * target_ar)))
+            new_h = min(sh, int(round(new_w / target_ar)))
+
+        # Ensure even dimensions for yuv420p encoding
+        new_w = max(64, (new_w // 2) * 2)
+        new_h = max(64, (new_h // 2) * 2)
+        fx0 = max(0, min(sw - new_w, int(round(cx - new_w * 0.5))))
+        fy0 = max(0, min(sh - new_h, int(round(cy - new_h * 0.5))))
+
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        vf = f"crop={new_w}:{new_h}:{fx0}:{fy0},scale={dst_w}:{dst_h}:flags=lanczos,fps={fps},format=yuv420p"
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-stream_loop", "-1", "-t", f"{dur + 0.25:.3f}", "-i", str(demo_path),
+            "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", str(out_mp4),
+        ], check=True)
+        return {"crop_rect": [fx0, fy0, new_w, new_h], "src_size": [sw, sh], "out_mp4": out_mp4}
+
+
+def static_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
+                           fps: int, device_insert: dict, grade: dict | None, out_mp4: Path,
+                           max_bg_motion_px: float = 0.50) -> dict:
+    """Method (b): Static corner pin on a verified locked-off tripod shot (`<= 0.5 px/frame` motion).
+
+    Uses ONE constant 4-corner quad (zero tracking swim!), plus matched optical blur, sensor grain & screen glow.
+    """
+    bg_motion = measure_background_motion_px(src_path, ss=ss, dur=dur)
+    if bg_motion > max_bg_motion_px:
+        return {"applied": False, "bg_motion_px": bg_motion, "corner_residual_px": bg_motion, "reason": "camera_moving"}
+
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    with tempfile.TemporaryDirectory(prefix="vid-staticpin-") as tmp_s:
+        tmp = Path(tmp_s)
+        in_dir, out_frames = tmp / "in", tmp / "out"
+        in_dir.mkdir()
+        out_frames.mkdir()
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
+            "-i", str(src_path), "-vf", f"fps={fps}", "-q:v", "2", str(in_dir / "f%04d.jpg"),
+        ], check=True)
+        frame_files = sorted(in_dir.glob("f*.jpg"))
+        if not frame_files:
+            return {"applied": False, "bg_motion_px": bg_motion, "corner_residual_px": 0.0, "reason": "no_frames"}
+
+        sample_q = []
+        for fi in range(0, len(frame_files), max(1, len(frame_files) // 6)):
+            q = _find_bezel_screen_quad(np.asarray(Image.open(frame_files[fi]).convert("RGB"), dtype=np.float32))
+            if q is not None:
+                sample_q.append(q)
+        if not sample_q:
+            return {"applied": False, "bg_motion_px": bg_motion, "corner_residual_px": 0.0, "reason": "no_bezel_quad"}
+
+        # ONE strictly static quad across the entire shot -- zero per-frame corner drift!
+        static_quad = np.median(np.stack(sample_q, axis=0), axis=0).astype(np.float32)
+        src_q = np.array([[0, 0], [840, 0], [840, 540], [0, 540]], dtype=np.float32)
+        coeffs = _homography_coeffs(src_q, static_quad)
+
+        first_im = Image.open(frame_files[0]).convert("RGB")
+        fw, fh = first_im.size
+        # Measure native sensor grain sigma on a smooth patch of frame 0
+        f0_arr = np.asarray(first_im, dtype=np.float32)
+        grain_sigma = float(np.clip(np.std(f0_arr[:40, :40] - np.mean(f0_arr[:40, :40], axis=(0, 1))), 1.2, 3.8))
+
+        mask_sharp = Image.new("L", (fw, fh), 0)
+        ImageDraw.Draw(mask_sharp).polygon([tuple(pt) for pt in static_quad], fill=236)
+        mask_soft = mask_sharp.filter(ImageFilter.GaussianBlur(radius=0.8))
+        glow_mask = np.asarray(mask_sharp.filter(ImageFilter.GaussianBlur(radius=11)), dtype=np.float32) / 255.0
+
+        ui_cache: dict[int, Image.Image] = {}
+        rng = np.random.default_rng(77)
+        mean_cx = float(static_quad[:, 0].mean())
+        target_ratio = width / float(height)
+        src_ratio = fw / float(fh)
+
+        for fi, fp in enumerate(frame_files):
+            t_sec = fi / float(fps)
+            bucket = min(15, int(t_sec * 12))
+            if bucket not in ui_cache:
+                # Matched optical softness (`radius=0.60`)
+                ui_cache[bucket] = _render_netie_screen_ui(device_insert, t_sec, 840, 540).filter(ImageFilter.GaussianBlur(radius=0.60))
+            warped = ui_cache[bucket].transform((fw, fh), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
+            base_im = Image.open(fp).convert("RGB")
+            comp_pil = Image.composite(warped.convert("RGB"), base_im, mask_soft)
+
+            # Add subtle screen glow bloom + matched sensor grain inside pinned quad
+            comp_arr = np.asarray(comp_pil, dtype=np.float32)
+            glow_tint = np.array([38.0, 62.0, 96.0], dtype=np.float32)
+            edge_only = np.clip(glow_mask - (np.asarray(mask_sharp, dtype=np.float32) / 255.0), 0.0, 1.0)
+            comp_arr += edge_only[:, :, None] * glow_tint * 0.28
+            noise = rng.normal(0.0, grain_sigma, size=(fh, fw, 1)).astype(np.float32)
+            comp_arr += noise * (np.asarray(mask_soft, dtype=np.float32)[:, :, None] / 255.0) * 0.55
+            comp_final = Image.fromarray(np.clip(comp_arr, 0, 255).astype(np.uint8))
+
+            if abs(src_ratio - target_ratio) > 0.02:
+                if src_ratio > target_ratio:
+                    crop_w = int(round(fh * target_ratio))
+                    x0 = max(0, min(fw - crop_w, int(round(mean_cx - crop_w * 0.48))))
+                    comp_final = comp_final.crop((x0, 0, x0 + crop_w, fh))
+                else:
+                    crop_h = int(round(fw / target_ratio))
+                    y0 = max(0, (fh - crop_h) // 2)
+                    comp_final = comp_final.crop((0, y0, fw, y0 + crop_h))
+            comp_final.resize((width, height), Image.Resampling.LANCZOS).save(out_frames / f"f{fi:04d}.jpg", quality=93)
+
+        g = grade or {}
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([
+            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            "-framerate", str(fps), "-i", str(out_frames / "f%04d.jpg"),
+            "-vf", f"eq=contrast={float(g.get('contrast', 1.04)):.2f}:saturation={float(g.get('saturation', 1.03)):.2f},format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_mp4),
+        ], check=True)
+        return {"applied": True, "mode": "locked_pin", "bg_motion_px": bg_motion, "corner_residual_px": bg_motion}
+
+
+def defocus_screen_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
+                        fps: int, grade: dict | None, out_mp4: Path) -> Path:
+    """Method (c) lead-in: softly defocus the OTS shot (`gblur=sigma=8`) before hard-cutting to crisp cutaway."""
+    g = grade or {}
+    vf = (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={width}:{height},gblur=sigma=8,"
+        f"eq=brightness=-0.06:contrast={float(g.get('contrast', 1.02)):.2f}:saturation=0.92,"
+        f"fps={fps},format=yuv420p"
+    )
+    nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
+        "-i", str(src_path), "-vf", vf, "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out_mp4),
+    ], check=True)
+    return out_mp4
+
+
 def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
                               fps: int, device_insert: dict, grade: dict | None, out_mp4: Path) -> bool:
     """Planar-track a real physical laptop/tablet screen in `src_path` and corner-pin live Netie UI onto it.
@@ -281,7 +578,7 @@ def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int,
 
         subprocess.run([
             *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
-            "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur:.3f}",
+            "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
             "-i", str(src_path), "-vf", f"fps={fps}", "-q:v", "2", str(in_dir / "f%04d.jpg"),
         ], check=True)
         frame_files = sorted(in_dir.glob("f*.jpg"))
@@ -391,7 +688,7 @@ def prepare_footage_clip(src_path: Path, ss: float, dur: float, width: int, heig
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
         *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
-        "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur:.3f}",
+        "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
         "-i", str(src_path), "-vf", vf, "-an",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out_mp4),
     ], check=True)
@@ -530,7 +827,7 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
     short_edge = min(W, H_px)
     portrait = H_px > W
     dur = round(float(sc.get("dur", 4.0)), 3)
-    clip_dur = round(max(0.2, dur - 0.02), 3)
+    clip_dur = dur
 
     c = st["colors"]
     f = st["fonts"]
@@ -584,8 +881,7 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
     if tpl == "footage_shot":
         badge_txt = _esc(sc.get("badge") or "")
         headline_raw = str(sc.get("headline") or "").strip()
-        subline_raw = str(sc.get("subline") or "").strip().replace(" | ", "  ·  ")
-        sub_bottom = int(H_px * (0.25 if portrait else 0.19))
+        subline_parts = [p.strip() for p in re.split(r"[\n|]|  ·  ", str(sc.get("subline") or "")) if p.strip()]
 
         overlay_parts: list[str] = []
         if badge_txt:
@@ -613,19 +909,20 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                     f'tl.fromTo("#{comp_id}-fhw-w{wi}", {{ opacity: 0, filter: "blur(8px)" }}, '
                     f'{{ opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power3.out" }}, {wst:.3f});'
                 )
-        if subline_raw:
+        if subline_parts:
             is_label_frame = sc.get("ending_role") == "label_frame"
             sub_pos = (
-                f"inset:0;display:flex;align-items:center;justify-content:center;padding:0 {pad_x}px;"
+                f"inset:0;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;padding:0 {pad_x}px;"
                 if is_label_frame
-                else f"left:{pad_x}px;right:{pad_x}px;bottom:{int(H_px*0.045)}px;"
+                else f"left:{pad_x}px;right:{pad_x}px;bottom:{int(H_px*0.045)}px;display:flex;flex-direction:column;gap:4px;align-items:center;"
             )
-            sub_font_px = int(short_edge * (0.023 if is_label_frame else 0.019))
+            sub_font_px = int(short_edge * (0.025 if is_label_frame else 0.020))
+            stacked_lines_html = "".join(f"<div>{_esc(ln)}</div>" for ln in subline_parts)
             overlay_parts.append(
                 f'<div id="{comp_id}-fsub" data-layout-allow-caption-zone style="position:absolute;{sub_pos}'
-                f'text-align:center;color:rgba(248,250,252,0.90);'
+                f'text-align:center;color:rgba(248,250,252,0.92);'
                 f'font-family:\'{f["body"]}\',sans-serif;font-size:{sub_font_px}px;font-weight:500;line-height:1.45;'
-                f'text-shadow:0 2px 12px rgba(0,0,0,0.88);">{_esc(subline_raw)}</div>'
+                f'text-shadow:0 2px 12px rgba(0,0,0,0.88);">{stacked_lines_html}</div>'
             )
             fade_out_t = round(max(0.45, clip_dur - 0.30), 3)
             js.append(
@@ -664,95 +961,156 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
         pass
 
     elif tpl == "device_screen_insert":
-        # Real laptop or phone clip in background + tracked/corner-pinned physical screen running live Netie UI
+        # Zero-swim Full-Frame Product Cutaway (Method a, default) or OTS-Defocus + Cutaway (Method c)
         di = sc.get("device_insert") or {}
         dev_kind = di.get("device", "laptop")
         app_brand = _esc(di.get("app_brand") or "Netie")
         workspace = _esc(di.get("workspace") or brand["name"] or "Order Desk")
         status_txt = _esc(di.get("status") or "Sorted at closing")
         rows = di.get("rows") or []
+        demo_rel = sc.get("_demo_media_rel")
+        cut_start = round(float(sc.get("_ots_split_t") or 0.0), 3)
+        cut_dur = round(max(0.4, clip_dur - cut_start), 3)
 
         if dev_kind == "phone":
             sw = int(W * (0.78 if portrait else 0.36))
             sh = int(H_px * (0.56 if portrait else 0.68))
             bezel_r = 32
         else:
-            sw = int(W * (0.84 if portrait else 0.68))
-            sh = int(H_px * (0.48 if portrait else 0.58))
+            sw = int(W * (0.86 if portrait else 0.72))
+            sh = int(H_px * (0.48 if portrait else 0.60))
             bezel_r = 18
         sx = (W - sw) // 2
-        sy = int(H_px * (0.20 if portrait else 0.18))
+        sy = int(H_px * (0.17 if portrait else 0.14))
 
-        row_cards = []
-        for ri, r_obj in enumerate(rows[:3]):
-            rid = f"{comp_id}-drow-{ri}"
-            rst = round(0.18 + ri * 0.20, 3)
-            tag_txt = _esc(r_obj.get("tag") or "ITEM")
-            is_alert = "ALERT" in tag_txt.upper() or "LOW" in str(r_obj.get("title") or "").upper()
-            tag_bg = "#F59E0B26" if is_alert else f"{c['accent']}24"
-            tag_col = "#FBBF24" if is_alert else c["accent"]
-            row_cards.append(
-                f'<div id="{rid}" style="opacity:0;display:flex;align-items:center;justify-content:space-between;'
-                f'gap:14px;padding:{int(sh*0.042)}px {int(sw*0.032)}px;border-radius:12px;'
-                f'background:#141C2B;border:1px solid #26334D;margin-bottom:{int(sh*0.024)}px;">'
-                f'<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">'
-                f'<div style="display:flex;align-items:center;gap:8px;">'
-                f'<span style="padding:2px 8px;border-radius:6px;background:{tag_bg};color:{tag_col};'
-                f'font-size:{int(short_edge*0.016)}px;font-weight:800;letter-spacing:0.05em;">{tag_txt}</span>'
-                f'<span style="color:#F8FAFC;font-size:{int(short_edge*0.025)}px;font-weight:700;">{_esc(r_obj.get("title"))}</span>'
+        # Clean studio stage backdrop behind the flat bezel so NO moving stock laptop ever swims behind it!
+        stage_bg_html = (
+            f'<div id="{comp_id}-cutstage" class="clip" data-start="{cut_start}" data-duration="{cut_dur}" data-layout-ignore '
+            f'style="position:absolute;inset:0;z-index:12;background:'
+            f'radial-gradient(circle at 50% 38%, {c["accent"]}24 0%, rgba(16,22,34,0.96) 58%, #0B0F19 100%);"></div>'
+        )
+
+        if demo_rel:
+            # Real live product screen recording auto-cropped to the active panel inside our flat bezel!
+            inner_screen_html = (
+                f'<video id="{comp_id}-demovid" class="clip" data-start="{cut_start}" data-duration="{cut_dur}" '
+                f'src="{_esc(demo_rel)}" muted playsinline '
+                f'style="width:100%;height:100%;object-fit:cover;display:block;"></video>'
+            )
+        else:
+            row_cards = []
+            for ri, r_obj in enumerate(rows[:3]):
+                rid = f"{comp_id}-drow-{ri}"
+                rst = round(cut_start + 0.10 + ri * 0.16, 3)
+                tag_txt = _esc(r_obj.get("tag") or "ITEM")
+                is_alert = "ALERT" in tag_txt.upper() or "LOW" in str(r_obj.get("title") or "").upper()
+                tag_bg = "#F59E0B26" if is_alert else f"{c['accent']}24"
+                tag_col = "#FBBF24" if is_alert else c["accent"]
+                chk_id = f"{comp_id}-dchk-{ri}"
+                row_cards.append(
+                    f'<div id="{rid}" style="opacity:0;display:flex;align-items:center;justify-content:space-between;'
+                    f'gap:14px;padding:{int(sh*0.042)}px {int(sw*0.032)}px;border-radius:12px;'
+                    f'background:#141C2B;border:1px solid #26334D;margin-bottom:{int(sh*0.024)}px;">'
+                    f'<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">'
+                    f'<div style="display:flex;align-items:center;gap:8px;">'
+                    f'<span style="padding:2px 8px;border-radius:6px;background:{tag_bg};color:{tag_col};'
+                    f'font-size:{int(short_edge*0.016)}px;font-weight:800;letter-spacing:0.05em;">{tag_txt}</span>'
+                    f'<span style="color:#F8FAFC;font-size:{int(short_edge*0.025)}px;font-weight:700;">{_esc(r_obj.get("title"))}</span>'
+                    f'</div>'
+                    f'<div style="color:#CBD5E1;font-size:{int(short_edge*0.020)}px;">{_esc(r_obj.get("detail"))}</div>'
+                    f'</div>'
+                    f'<div id="{chk_id}" style="width:28px;height:28px;border-radius:999px;background:#10B98128;border:1.5px solid #10B981;'
+                    f'display:flex;align-items:center;justify-content:center;color:#34D399;font-size:15px;font-weight:900;flex-shrink:0;">&#10003;</div>'
+                    f'</div>'
+                )
+                js.append(
+                    f'tl.fromTo("#{rid}", {{ opacity: 0, y: 12 }}, '
+                    f'{{ opacity: 1, y: 0, duration: 0.22, ease: "power3.out" }}, {rst:.3f});'
+                )
+
+            inner_screen_html = (
+                f'<div style="padding:14px 20px;background:#0F172A;border-bottom:1px solid #26334D;'
+                f'display:flex;align-items:center;justify-content:space-between;">'
+                f'<div style="display:flex;align-items:center;gap:10px;">'
+                f'<svg width="22" height="22" viewBox="0 0 20 20" fill="none">'
+                f'<rect width="20" height="20" rx="5" fill="{c["accent"]}"/>'
+                f'<path d="M5.5 14.5V5.5L14.5 14.5V5.5" stroke="#0B0F17" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+                f'</svg>'
+                f'<span style="color:#F8FAFC;font-family:\'{f["title"]}\',sans-serif;font-weight:800;font-size:{int(short_edge*0.024)}px;">{app_brand}</span>'
+                f'<span style="color:#94A3B8;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.021)}px;">{workspace}</span>'
                 f'</div>'
-                f'<div style="color:#CBD5E1;font-size:{int(short_edge*0.020)}px;">{_esc(r_obj.get("detail"))}</div>'
+                f'<span id="{comp_id}-dpill" style="padding:4px 12px;border-radius:999px;background:#10B98122;border:1px solid #10B98166;'
+                f'color:#34D399;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.018)}px;font-weight:700;">{status_txt}</span>'
                 f'</div>'
-                f'<div style="width:26px;height:26px;border-radius:999px;background:#10B98126;border:1.5px solid #10B981;'
-                f'display:flex;align-items:center;justify-content:center;color:#34D399;font-size:14px;font-weight:900;flex-shrink:0;">&#10003;</div>'
+                f'<div style="flex:1;padding:18px 20px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">'
+                f'{"".join(row_cards)}'
                 f'</div>'
             )
-            js.append(
-                f'tl.fromTo("#{rid}", {{ opacity: 0, y: 14 }}, '
-                f'{{ opacity: 1, y: 0, duration: 0.24, ease: "power3.out" }}, {rst:.3f});'
-            )
+
+        # One crisp cursor / tap action inside the flat screen (glides to primary row checkmark & clicks with ripple)
+        tx_start, ty_start = int(sw * 0.62), int(sh * 0.80)
+        tx_end, ty_end = int(sw * 0.90), int(sh * 0.52)
+        cursor_svg = (
+            f'<div style="width:28px;height:28px;border-radius:999px;background:rgba(255,255,255,0.85);'
+            f'box-shadow:0 4px 14px rgba(0,0,0,0.45);"></div>'
+            if dev_kind == "phone" else
+            f'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="filter:drop-shadow(0 4px 10px rgba(0,0,0,0.65));">'
+            f'<path d="M5 3L19 11.5L12.2 13.2L9.5 19.5L5 3Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.6" stroke-linejoin="round"/>'
+            f'</svg>'
+        )
+        pointer_html = (
+            f'<div id="{comp_id}-ripple" data-layout-ignore style="opacity:0;position:absolute;left:{tx_end - 18}px;top:{ty_end - 18}px;'
+            f'width:36px;height:36px;border-radius:999px;border:2.5px solid #34D399;pointer-events:none;z-index:24;"></div>'
+            f'<div id="{comp_id}-cursor" data-layout-ignore style="opacity:0;position:absolute;left:0;top:0;'
+            f'pointer-events:none;z-index:25;">{cursor_svg}</div>'
+        )
 
         chin_html = (
-            f'<div style="width:{int(sw*1.08)}px;height:14px;margin-left:{-int(sw*0.04)}px;'
-            f'background:linear-gradient(180deg,#334155,#1E293B);border-radius:0 0 14px 14px;'
-            f'box-shadow:0 22px 48px rgba(0,0,0,0.65);"></div>'
+            f'<div style="width:{int(sw*1.10)}px;height:15px;margin-left:{-int(sw*0.05)}px;'
+            f'background:linear-gradient(180deg,#475569,#1E293B);border-radius:0 0 14px 14px;'
+            f'box-shadow:0 28px 60px rgba(0,0,0,0.75);"></div>'
             if dev_kind == "laptop" else ""
         )
 
         body_blocks.append(
-            f'<div id="{comp_id}-dwrap-clip" class="clip" data-start="0" data-duration="{clip_dur}" '
-            f'style="position:absolute;left:{sx}px;top:{sy}px;width:{sw}px;z-index:15;">'
+            f'{stage_bg_html}'
+            f'<div id="{comp_id}-dwrap-clip" class="clip" data-start="{cut_start}" data-duration="{cut_dur}" '
+            f'style="position:absolute;left:{sx}px;top:{sy}px;width:{sw}px;z-index:16;">'
+            f'<div id="{comp_id}-dwrap" style="transform-origin:center center;">'
             f'<div id="{comp_id}-dscreen" style="width:{sw}px;height:{sh}px;background:#0B101B;'
-            f'border:8px solid #1E293B;border-radius:{bezel_r}px;box-sizing:border-box;display:flex;'
-            f'flex-direction:column;overflow:hidden;position:relative;box-shadow:0 28px 68px rgba(0,0,0,0.72);">'
-            # Subtle diagonal screen glass sheen
+            f'border:9px solid #1E293B;border-radius:{bezel_r}px;box-sizing:border-box;display:flex;'
+            f'flex-direction:column;overflow:hidden;position:relative;'
+            f'box-shadow:0 32px 76px rgba(0,0,0,0.78), 0 0 0 1px rgba(255,255,255,0.12);">'
             f'<div data-layout-ignore style="position:absolute;inset:0;pointer-events:none;'
-            f'background:linear-gradient(125deg, rgba(255,255,255,0.06) 0%, transparent 42%);"></div>'
-            # Netie App Header with post-composited Netie geometric mark
-            f'<div style="padding:14px 20px;background:#0F172A;border-bottom:1px solid #26334D;'
-            f'display:flex;align-items:center;justify-content:space-between;">'
-            f'<div style="display:flex;align-items:center;gap:10px;">'
-            f'<svg width="22" height="22" viewBox="0 0 20 20" fill="none">'
-            f'<rect width="20" height="20" rx="5" fill="{c["accent"]}"/>'
-            f'<path d="M5.5 14.5V5.5L14.5 14.5V5.5" stroke="#0B0F17" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
-            f'</svg>'
-            f'<span style="color:#F8FAFC;font-family:\'{f["title"]}\',sans-serif;font-weight:800;font-size:{int(short_edge*0.024)}px;">{app_brand}</span>'
-            f'<span style="color:#94A3B8;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.021)}px;">·  {workspace}</span>'
+            f'background:linear-gradient(125deg, rgba(255,255,255,0.05) 0%, transparent 40%);z-index:20;"></div>'
+            f'{inner_screen_html}'
+            f'{pointer_html}'
             f'</div>'
-            f'<span style="padding:4px 12px;border-radius:999px;background:#10B98122;border:1px solid #10B98166;'
-            f'color:#34D399;font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.018)}px;font-weight:700;">{status_txt}</span>'
-            f'</div>'
-            # Live sorted orders, stock alert, and dockets rows
-            f'<div style="flex:1;padding:18px 20px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">'
-            f'{"".join(row_cards)}'
-            f'</div></div>'
             f'{chin_html}'
-            f'</div>'
+            f'</div></div>'
         )
-        # Subtle tracked-screen optical settle & micro-push matching live camera breathe
+        # Hard-cut entry on phrase boundary + gentle steady push-in (`0.985 -> 1.042`) + one cursor glide & click!
         js.append(
-            f'tl.fromTo("#{comp_id}-dscreen", {{ opacity: 0, scale: 0.95, y: 18 }}, '
-            f'{{ opacity: 1, scale: 1.0, y: 0, duration: 0.30, ease: "power3.out" }}, 0.02);'
+            f'tl.fromTo("#{comp_id}-dwrap", {{ scale: 0.985 }}, '
+            f'{{ scale: 1.042, duration: {max(0.5, cut_dur):.3f}, ease: "none" }}, {cut_start:.3f});'
+        )
+        c_t0 = round(cut_start + min(0.55, cut_dur * 0.18), 3)
+        c_click = round(c_t0 + 0.62, 3)
+        js.append(
+            f'tl.fromTo("#{comp_id}-cursor", {{ opacity: 0, x: {tx_start}, y: {ty_start}, scale: 1 }}, '
+            f'{{ opacity: 1, x: {tx_end}, y: {ty_end}, scale: 1, duration: 0.58, ease: "power2.out" }}, {c_t0:.3f});'
+        )
+        js.append(
+            f'tl.fromTo("#{comp_id}-cursor", {{ x: {tx_end}, y: {ty_end}, scale: 1.0 }}, '
+            f'{{ x: {tx_end}, y: {ty_end}, scale: 0.84, duration: 0.09, ease: "power2.in" }}, {c_click:.3f});'
+        )
+        js.append(
+            f'tl.fromTo("#{comp_id}-cursor", {{ x: {tx_end}, y: {ty_end}, scale: 0.84 }}, '
+            f'{{ x: {tx_end}, y: {ty_end}, scale: 1.0, duration: 0.14, ease: "power2.out" }}, {round(c_click + 0.09, 3):.3f});'
+        )
+        js.append(
+            f'tl.fromTo("#{comp_id}-ripple", {{ opacity: 0.92, scale: 0.35 }}, '
+            f'{{ opacity: 0, scale: 2.15, duration: 0.42, ease: "power2.out" }}, {round(c_click + 0.04, 3):.3f});'
         )
 
     elif tpl == "chat_conversation":
@@ -1245,6 +1603,7 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
     hosts_html: list[str] = []
     preview_mounts: list[dict] = []
     lipsync_results: dict[str, dict] = {}
+    device_pin_metrics: dict[str, dict] = {}
     forbidden_sub_windows: list[tuple[float, float]] = []
 
     cur_t = 0.0
@@ -1255,6 +1614,26 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
         end_role = sc.get("ending_role") or ""
         if end_role in ("clean_slogan", "label_frame"):
             forbidden_sub_windows.append((cur_t, round(cur_t + dur, 3)))
+
+        # Handle 'real demo' screen recording (`device_insert.demo_src`) auto-cropped to active panel!
+        if sc.get("template") == "device_screen_insert" and sc.get("device_insert") and base_dir is not None:
+            di_cfg = sc["device_insert"]
+            demo_src_str = str(di_cfg.get("demo_src") or "").strip()
+            if demo_src_str:
+                demo_p = (base_dir / demo_src_str).resolve()
+                if demo_p.is_file() and str(demo_p).startswith(str(base_dir.resolve())):
+                    portrait_f = H_px > W
+                    dev_k = di_cfg.get("device", "laptop")
+                    dw_p = int(W * ((0.78 if portrait_f else 0.36) if dev_k == "phone" else (0.86 if portrait_f else 0.72)))
+                    dh_p = int(H_px * ((0.56 if portrait_f else 0.68) if dev_k == "phone" else (0.48 if portrait_f else 0.60)))
+                    dw_p, dh_p = max(64, (dw_p // 2) * 2), max(64, (dh_p // 2) * 2)
+                    demo_out_name = f"demo_crop_{idx:02d}.mp4"
+                    crop_info = auto_crop_demo_panel(demo_p, dw_p, dh_p, dur, fps, assets_dir / demo_out_name)
+                    sc = {**sc, "_demo_media_rel": f"assets/{demo_out_name}"}
+                    device_pin_metrics[str(sc.get("id") or comp_id)] = {
+                        "mode": "cutaway_demo", "corner_residual_px": 0.0, "bg_motion_px": 0.0,
+                        "demo_crop_rect": crop_info["crop_rect"],
+                    }
 
         src_candidate = ""
         if sc.get("asset") and sc["asset"] in assets_map:
@@ -1278,24 +1657,56 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
                         dst_name = f"media_{idx:02d}.mp4"
                         grade_cfg = dict((spec.get("style") or {}).get("grade") or {})
                         if sc.get("template") == "device_screen_insert" and sc.get("device_insert"):
-                            pinned = track_and_pin_screen_clip(
-                                resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
-                                sc["device_insert"], grade_cfg, assets_dir / dst_name,
-                            )
-                            if pinned:
-                                sc = {**sc, "_pinned_in_video": True}
+                            di_obj = sc["device_insert"]
+                            dmode = str(di_obj.get("mode") or "cutaway").strip().lower()
+                            sid_key = str(sc.get("id") or comp_id)
+                            if dmode == "cutaway":
+                                # Method (a) Default: full-frame flat-bezel cutaway -- omit moving stock laptop behind it!
+                                device_pin_metrics.setdefault(sid_key, {"mode": "cutaway", "corner_residual_px": 0.0, "bg_motion_px": 0.0})
+                            elif dmode == "locked_pin":
+                                # Method (b): Static corner pin ONLY when camera motion <= 0.50 px/frame!
+                                lp_res = static_pin_screen_clip(
+                                    resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                                    di_obj, grade_cfg, assets_dir / dst_name,
+                                )
+                                device_pin_metrics[sid_key] = {"mode": "locked_pin", **lp_res}
+                                if lp_res.get("applied"):
+                                    sc = {**sc, "_pinned_in_video": True}
+                                    media_rel = f"assets/{dst_name}"
+                            elif dmode == "ots_defocus_cutaway":
+                                # Method (c): OTS with defocused screen for opening beat, then hard-cut to flat cutaway!
+                                split_t = round(min(1.30, dur * 0.28), 3)
+                                defocus_screen_clip(
+                                    resolved, float(sc.get("ss") or 0.0), split_t + 0.15, W, H_px, fps,
+                                    grade_cfg, assets_dir / dst_name,
+                                )
+                                sc = {**sc, "_ots_split_t": split_t}
                                 media_rel = f"assets/{dst_name}"
-                        elif sc.get("lip_sync") or sc.get("speech_mode") in ("dialogue", "interview"):
-                            act_win = sc.get("_active_speech_local")
-                            win_tuples = [(float(w[0]), float(w[1])) for w in act_win] if isinstance(act_win, list) else None
-                            ls_res = lipsync.apply_lipsync_to_clip(
+                                device_pin_metrics[sid_key] = {"mode": "ots_defocus_cutaway", "corner_residual_px": 0.0, "bg_motion_px": 0.0}
+                            elif dmode == "tracked_screen" and di_obj.get("opt_in_tracking"):
+                                # Opt-in ONLY planar tracking; QC enforces `corner_residual_px <= 0.65`!
+                                pj = measure_pin_jitter_px(resolved, ss=float(sc.get("ss") or 0.0), dur=min(3.0, dur))
+                                pinned = track_and_pin_screen_clip(
+                                    resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                                    di_obj, grade_cfg, assets_dir / dst_name,
+                                )
+                                device_pin_metrics[sid_key] = {"mode": "tracked_screen", "pinned": pinned, **pj}
+                                if pinned:
+                                    sc = {**sc, "_pinned_in_video": True}
+                                    media_rel = f"assets/{dst_name}"
+                            else:
+                                # Un-opted `tracked_screen` automatically uses zero-swim `cutaway`
+                                device_pin_metrics[sid_key] = {"mode": "cutaway", "corner_residual_px": 0.0, "bg_motion_px": 0.0}
+                        elif str(sc.get("sync_mode") or "none") in lipsync.SHIPPABLE_SYNC_MODES:
+                            s_mode_sync = str(sc.get("sync_mode"))
+                            ls_res = lipsync.run_real_lipsync_or_presynced(
                                 resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
-                                vo_wav, cur_t, win_tuples, grade_cfg, assets_dir / dst_name,
+                                vo_wav, cur_t, s_mode_sync, assets_dir / dst_name,
                             )
                             lipsync_results[str(sc.get("id") or comp_id)] = ls_res
-                            if ls_res.get("applied"):
+                            if ls_res.get("applied") and (assets_dir / dst_name).is_file():
                                 media_rel = f"assets/{dst_name}"
-                        if not media_rel:
+                        if not media_rel and sc.get("template") != "device_screen_insert":
                             prepare_footage_clip(
                                 resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
                                 grade_cfg, assets_dir / dst_name,
@@ -1322,7 +1733,12 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
 
     total_dur = round(max(0.5, cur_t), 3)
 
-    # Build broadcast-compliant subtitle events FIRST so the title layout pass avoids any zone collision!
+    # 1. Lay out titles first (max 1 concurrent title, >= 1.5s hold, >= 0.35s gap)
+    laid_titles = layout_non_overlapping_titles(spec.get("titles") or [], [], total_dur)
+    for t_obj in laid_titles:
+        forbidden_sub_windows.append((round(max(0.0, float(t_obj["at"]) - 0.08), 3), round(float(t_obj["at"]) + float(t_obj["dur"]) + 0.08, 3)))
+
+    # 2. Build broadcast-compliant subtitle events OUTSIDE all title & clean_slogan/label windows!
     cap_cfg = spec.get("captions") or {}
     cap_style = cap_cfg.get("style", "clean")
     subtitle_events: list[dict] = []
@@ -1332,8 +1748,6 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
             forbidden_windows=forbidden_sub_windows,
         )
 
-    # Non-overlapping title layout pass (max 1 concurrent title, >= 1.5s hold, >= 0.35s gap, clear of captions)
-    laid_titles = layout_non_overlapping_titles(spec.get("titles") or [], subtitle_events, total_dur)
     for tidx, t_obj in enumerate(laid_titles, 1):
         at = round(float(t_obj["at"]), 3)
         tdur = round(float(t_obj["dur"]), 3)
@@ -1411,6 +1825,7 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
         "subtitle_events": subtitle_events,
         "laid_titles": laid_titles,
         "lipsync_results": lipsync_results,
+        "device_pin_metrics": device_pin_metrics,
     }
 
 

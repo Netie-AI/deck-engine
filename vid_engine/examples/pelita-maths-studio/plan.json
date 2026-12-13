@@ -1,9 +1,9 @@
 {
   "kind": "director_plan",
-  "version": 5,
+  "version": 6,
   "voice_first": true,
   "title": "Pelita Maths Studio - Eight PM Ledger",
-  "target_s": 51.06,
+  "target_s": 48.17,
   "slogan": "Do more. Hire less.",
   "disclaimers": {
     "concept_film": true,
@@ -18,7 +18,7 @@
     "domain_world": "tuition_workshop",
     "setting": "Warm timber-shelved neighbourhood maths & science tuition workshop in Petaling Jaya",
     "human_moment": "Mentor Cikgu Harun and his junior tutor nephew Danish used to stay past 10 PM matching parent fee receipts and re-booking Saturday make-up seats by hand.",
-    "human_stake": "Finishing the last Form 5 problem at 8 PM and actually walking out together while the street supper stall is still open.",
+    "human_stake": "Closing the ledger at 8:00 PM and walking out together for supper while the street stall is still open.",
     "verified_facts": [],
     "concept_film": true,
     "dramatised": true
@@ -27,7 +27,7 @@
     "picked": "warm",
     "label": "Warm Real-People Craft",
     "pack": "heartwarming",
-    "previous_tone": "warm",
+    "previous_tone": null,
     "rotated_from_last": false
   },
   "grade": {
@@ -36,16 +36,18 @@
     "saturation": 1.04,
     "vignette": true
   },
-  "logline": "At Pelita Maths Studio, Cikgu Harun and his nephew Danish finish reviewing the last graph at 8:00 PM; instead of losing two more hours to thirty-eight parent fee receipts and Saturday make-up bookings, Netie reconciled the ledger on their workbench laptop so they walk out while the supper stall is still open.",
+  "logline": "At Pelita Maths Studio, Cikgu Harun and his nephew Danish finish checking the last geometry curve at 8:00 PM; instead of losing two hours to thirty-eight parent fee receipts and Saturday make-up bookings, Netie cleared the ledger on their workbench laptop so they step out into the evening for supper.",
   "script_paragraphs": [
-    "@Harun [ON-CAM LIP-SYNC]: \"Wait, read line four again. Why did the curve flatten there?\"  (pause after: 0.28s quick_turn)",
-    "@Danish [ON-CAM LIP-SYNC]: \"Because I carried Friday's column over by mistake.\"  (pause after: 0.62s reflective_turn)",
-    "[Ambient breath 2.4s -- page_turn, no speech]",
-    "[Silent UI chat 5.5s -- them: '7:54 PM: Can Aiman join Saturday's make-up class?' / me: 'Seat confirmed. Worksheet ready.']",
-    "@Narrator [BACK-SCRIPT VO (VG_TWIST)]: \"Most nights, thirty-eight parent messages and fee receipts would steal the rest of their evening.\"  (pause after: 0.54s sentence)",
-    "@Narrator [BACK-SCRIPT VO (VG_TWIST)]: \"Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's worksheets before eight.\"  (pause after: 1.23s reveal_pause)",
-    "@Harun [ON-CAM LIP-SYNC]: \"That is the last sheet. Close the book, let's get supper while the stall is open.\"  (pause after: 1.23s reveal_pause)",
-    "@Narrator [BACK-SCRIPT VO]: \"More hours for the teaching, and the evening after.\"  (pause after: 1.15s payoff_pause)"
+    "@Harun [DIALOGUE -- mouth-free OTS/hands/wide]: \"Wait, look at line four. Why did that curve flatten out?\"  (pause after: 0.54s quick_turn)",
+    "@Danish [DIALOGUE -- mouth-free OTS/hands/wide]: \"Ah, I carried Friday's column over by mistake.\"  (pause after: 0.72s reflective_turn)",
+    "[Ambient breath 2.2s -- page_turn, no speech]",
+    "[Silent UI chat 3.22s -- them: '7:54 PM: Saturday make-up seat free?' / me: 'Booked. Worksheet ready.']",
+    "@Narrator [VO -- mouth-free OTS/hands/wide]: \"Most nights, thirty-eight fee receipts would steal the rest of their evening.\"  (pause after: 0.62s sentence)",
+    "@Narrator [VO -- mouth-free OTS/hands/wide]: \"Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's sheets before eight.\"  (pause after: 1.23s reveal_pause)",
+    "[Title beat 2.1s -- \"8:00 PM. Ledger closed.\" alone, no speech/subtitles]",
+    "@Harun [DIALOGUE -- mouth-free OTS/hands/wide]: \"Ledger is closed. Leave the bag, let's get supper while the stall is open.\"  (pause after: 1.23s reveal_pause)",
+    "@Narrator [VO -- mouth-free OTS/hands/wide]: \"More hours for the teaching, and the evening after.\"  (pause after: 1.20s payoff_pause)",
+    "[Title beat 2.8s -- \"Do more. Hire less.\" alone, no speech/subtitles]"
   ],
   "energy_curve": [
     {
@@ -53,21 +55,21 @@
       "act": "hook",
       "mode": "dialogue",
       "energy": 2,
-      "scale": "OTS Medium Close-Up"
+      "scale": "OTS From Behind Onto Geometry Diagram"
     },
     {
       "shot": "SH02",
       "act": "setup",
       "mode": "dialogue",
       "energy": 3,
-      "scale": "Reverse Medium Shot"
+      "scale": "Close-Up Cream-Hoodie Hands on Notebook"
     },
     {
       "shot": "SH03",
       "act": "setup",
       "mode": "ambient",
       "energy": 2,
-      "scale": "Close-Up Textbook Page Turn"
+      "scale": "Close-Up Study Folder & Lamp Glow"
     },
     {
       "shot": "SH04",
@@ -81,42 +83,49 @@
       "act": "layered_twist",
       "mode": "vo",
       "energy": 6,
-      "scale": "Macro Hands Drawing Graph on Squared Paper"
+      "scale": "Macro Ruler & Graph Paper Hands"
     },
     {
       "shot": "SH06",
       "act": "layered_twist",
       "mode": "vo",
       "energy": 7,
-      "scale": "Planar-Tracked Workbench Laptop"
+      "scale": "Full-Frame Flat-Bezel Netie Cutaway"
     },
     {
       "shot": "SH07",
       "act": "layered_twist",
-      "mode": "dialogue",
-      "energy": 8,
-      "scale": "Wide Study Room Two-Shot"
+      "mode": "ambient",
+      "energy": 7,
+      "scale": "Warm Golden Pine Sunbeams"
     },
     {
       "shot": "SH08",
-      "act": "payoff",
-      "mode": "vo",
-      "energy": 9,
-      "scale": "Wide Golden-Hour Canopy Reveal"
+      "act": "layered_twist",
+      "mode": "dialogue",
+      "energy": 8,
+      "scale": "Wide Tree-Lined Evening Path From Behind"
     },
     {
       "shot": "SH09",
       "act": "payoff",
-      "mode": "ambient",
-      "energy": 4,
-      "scale": "Clean Warm Timber Frame"
+      "mode": "vo",
+      "energy": 9,
+      "scale": "Golden Sunset Promenade Silhouette"
     },
     {
       "shot": "SH10",
       "act": "payoff",
       "mode": "ambient",
+      "energy": 4,
+      "scale": "Softened Golden Sky Plate"
+    },
+    {
+      "shot": "SH11",
+      "act": "payoff",
+      "mode": "ambient",
       "energy": 2,
-      "scale": "Quiet Closing Label Frame"
+      "scale": "Quiet Two-Line Closing Label Frame"
     }
   ],
   "structure": {
@@ -124,9 +133,9 @@
     "arc": "twist",
     "name_en": "Misdirection Reveal",
     "name_zh": "误读反转",
-    "twist_clue": "In Shot 1, thirty-eight graded squared notebooks sit stacked neatly beside an unhurried one-on-one conversation at 7:50 PM.",
+    "twist_clue": "At 7:55 PM, Harun calmly points out one geometry curve with zero ungraded stacks or fee books open on the bench.",
     "twist_test": "Seeing the final beat changes the viewer's judgement of shot 1.",
-    "cause_chain": "Intimate OTS question opens mid-conversation at 7:50 PM, establishing the mentor-apprentice bond. -> Reverse-shot reply + quiet textbook page-turn breath + late parent chat establish evening admin pressure. -> Two-shot VO paragraph bridges hands B-roll to planar-tracked Netie laptop UI, then widens to full sunlit room as ledger closes at 8 PM. -> Slow-motion golden canopy reveal holds calmly, followed by 'Do more. Hire less.' alone on a clean frame, then the quiet closing label."
+    "cause_chain": "OTS from behind opens on Harun pointing out a flattened curve at 7:55 PM. -> Cream-hoodie hands reply + quiet folder breath + crisp 3.2s parent chat establish evening load. -> Two-shot VO paragraph bridges graph hands to planar-tracked Netie laptop UI, then '8:00 PM. Ledger closed.' holds alone before they head out along the evening park path. -> Golden sunset silhouette walk holds in slow motion, followed by 'Do more. Hire less.' alone, then two clean closing label lines."
   },
   "character_bible": [
     {
@@ -135,21 +144,21 @@
       "gender": "male",
       "preferred_actor_id": "mentor_harun_501",
       "role": "Pelita Maths Studio founder and senior maths tutor",
-      "age_build": "Late 40s mentor with wireframe glasses",
-      "face_lock": "Short silver-flecked hair, beard, warm attentive eyes behind glasses",
+      "age_build": "Late 40s mentor",
+      "face_lock": "OTS from behind & guiding hand pointing at geometry diagrams (pre-synced hook ready)",
       "wardrobe": "Blue-and-white plaid button-down shirt, wireframe glasses",
-      "lighting_lock": "Warm swing-arm desk lamp against dark timber bookshelves",
+      "lighting_lock": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
       "voice": "bm_george",
       "pace": 0.95,
       "visual_anchors": [
         "teacher",
-        "mentor",
         "harun",
-        "glasses"
+        "ots",
+        "pointing"
       ],
       "shots_used": [
         "SH01",
-        "SH07"
+        "SH08"
       ],
       "cast_actor_id": "mentor_harun_501"
     },
@@ -159,17 +168,17 @@
       "gender": "male",
       "preferred_actor_id": "student_danish_501",
       "role": "Pelita Maths Studio junior tutor and nephew",
-      "age_build": "Early 20s engineering undergrad and assistant tutor",
-      "face_lock": "Curly brown hair, earnest expressive face",
+      "age_build": "Early 20s assistant tutor",
+      "face_lock": "Cream cotton hoodie sleeves & OTS from behind (pre-synced hook ready)",
       "wardrobe": "Warm cream cotton hoodie",
-      "lighting_lock": "Warm swing-arm desk lamp against dark timber bookshelves",
+      "lighting_lock": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
       "voice": "am_adam",
-      "pace": 0.97,
+      "pace": 0.96,
       "visual_anchors": [
         "student",
         "danish",
         "hoodie",
-        "reverse"
+        "hands"
       ],
       "shots_used": [
         "SH02"
@@ -184,9 +193,9 @@
       "age_build": "Off-camera voiceover",
       "face_lock": "Off-camera (never shown with unsynced lips)",
       "wardrobe": "Off-camera",
-      "lighting_lock": "Warm swing-arm desk lamp against dark timber bookshelves",
+      "lighting_lock": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
       "voice": "warm_narrator",
-      "pace": 0.96,
+      "pace": 0.95,
       "visual_anchors": []
     }
   ],
@@ -197,61 +206,62 @@
       "pace": "medium",
       "energy_range": "2 -> 2/10",
       "start_s": 0.0,
-      "end_s": 5.21,
-      "dur_s": 5.21,
+      "end_s": 5.43,
+      "dur_s": 5.43,
       "shots": [
         "SH01"
       ],
       "music_cue": "classical-piano",
-      "cause": "Intimate OTS question opens mid-conversation at 7:50 PM, establishing the mentor-apprentice bond."
+      "cause": "OTS from behind opens on Harun pointing out a flattened curve at 7:55 PM."
     },
     {
       "beat_id": "ACT_SETUP",
       "act": "setup",
       "pace": "slow",
       "energy_range": "2 -> 5/10",
-      "start_s": 5.21,
-      "end_s": 17.46,
-      "dur_s": 12.25,
+      "start_s": 5.43,
+      "end_s": 15.21,
+      "dur_s": 9.78,
       "shots": [
         "SH02",
         "SH03",
         "SH04"
       ],
       "music_cue": "classical-piano",
-      "cause": "Reverse-shot reply + quiet textbook page-turn breath + late parent chat establish evening admin pressure."
+      "cause": "Cream-hoodie hands reply + quiet folder breath + crisp 3.2s parent chat establish evening load."
     },
     {
       "beat_id": "ACT_LAYERED_TWIST",
       "act": "layered_twist",
       "pace": "fast",
       "energy_range": "6 -> 8/10",
-      "start_s": 17.46,
-      "end_s": 40.59,
-      "dur_s": 23.13,
+      "start_s": 15.21,
+      "end_s": 37.93,
+      "dur_s": 22.72,
       "shots": [
         "SH05",
         "SH06",
-        "SH07"
+        "SH07",
+        "SH08"
       ],
       "music_cue": "warm-piano",
-      "cause": "Two-shot VO paragraph bridges hands B-roll to planar-tracked Netie laptop UI, then widens to full sunlit room as ledger closes at 8 PM."
+      "cause": "Two-shot VO paragraph bridges graph hands to planar-tracked Netie laptop UI, then '8:00 PM. Ledger closed.' holds alone before they head out along the evening park path."
     },
     {
       "beat_id": "ACT_PAYOFF",
       "act": "payoff",
       "pace": "held",
       "energy_range": "2 -> 9/10",
-      "start_s": 40.59,
-      "end_s": 51.06,
-      "dur_s": 10.47,
+      "start_s": 37.93,
+      "end_s": 48.17,
+      "dur_s": 10.24,
       "shots": [
-        "SH08",
         "SH09",
-        "SH10"
+        "SH10",
+        "SH11"
       ],
       "music_cue": "warm-piano",
-      "cause": "Slow-motion golden canopy reveal holds calmly, followed by 'Do more. Hire less.' alone on a clean frame, then the quiet closing label."
+      "cause": "Golden sunset silhouette walk holds in slow motion, followed by 'Do more. Hire less.' alone, then two clean closing label lines."
     }
   ],
   "music_cues": [
@@ -259,18 +269,18 @@
       "id": "cue_1",
       "track": "classical-piano",
       "start_s": 0.0,
-      "end_s": 17.46,
+      "end_s": 15.21,
       "transition_in": "fade_in",
-      "mood": "Intimate chamber piano (-9 dB under dialogue, blooms on page-turn breath)",
+      "mood": "Intimate chamber piano (-9 dB under speech, blooms on folder breath)",
       "licence": "mixkit"
     },
     {
       "id": "cue_2",
       "track": "warm-piano",
-      "start_s": 17.46,
-      "end_s": 51.06,
+      "start_s": 15.21,
+      "end_s": 48.17,
       "transition_in": "crossfade",
-      "mood": "Warm escalating piano & strings swelling into golden payoff",
+      "mood": "Warm escalating piano & strings swelling into golden sunset walk",
       "licence": "mixkit"
     }
   ],
@@ -283,41 +293,43 @@
       "pace": "medium",
       "speech_mode": "dialogue",
       "vo_group": "",
-      "lip_sync": true,
+      "sync_mode": "none",
+      "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "footage_shot",
       "start_s": 0.0,
-      "dur_s": 5.21,
-      "ss": 1.0,
-      "framing": "OTS Medium Close-Up (@Harun Speaks, Lip-Sync)",
+      "dur_s": 5.43,
+      "ss": 0.8,
+      "framing": "OTS From Behind Onto Geometry Diagram (@Harun Speaks, Mouth-Free)",
       "camera_move": "Still locked tripod",
-      "character": "@Harun",
-      "wardrobe": "Blue-and-white plaid button-down shirt, wireframe glasses",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Over Danish's shoulder under the warm desk lamp, Cikgu Harun points to line four on the graph and asks why the curve flattened.",
-      "footage_query": "teacher tutor mentor harun talking speaking dialogue ots glasses",
+      "character": "",
+      "wardrobe": "Blue plaid shirt cuffs, clean guiding hand",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Over Danish's curly-haired shoulder, Harun's finger points to line four of the circular geometry diagram.",
+      "footage_query": "teacher mentor harun ots behind pointing diagram curve dialogue hook",
       "footage_tags": [
         "teacher",
         "harun",
-        "talking",
-        "dialogue",
         "ots",
-        "glasses"
+        "behind",
+        "pointing",
+        "diagram"
       ],
       "captions_only": false,
       "pause_after_kind": "quick_turn",
       "vo": {
         "speaker": "@Harun",
         "voice": "bm_george",
-        "line": "Wait, read line four again. Why did the curve flatten there?",
+        "line": "Wait, look at line four. Why did that curve flatten out?",
         "mode": "dialogue",
-        "speed": 0.96,
-        "pause_before_s": 0.26,
-        "pause_after_s": 0.28,
+        "speed": 0.95,
+        "pause_before_s": 0.3,
+        "pause_after_s": 0.54,
         "breath": false
       },
-      "caption": "Wait, read line four again. Why did the curve flatten there?",
+      "caption": "Wait, look at line four. Why did that curve flatten out?",
       "chat": null,
       "device_insert": null,
       "brand_tag": "",
@@ -332,7 +344,8 @@
         "track": "classical-piano",
         "transition": "start",
         "mood": "intimate setup"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH02",
@@ -342,41 +355,43 @@
       "pace": "slow",
       "speech_mode": "dialogue",
       "vo_group": "",
-      "lip_sync": true,
+      "sync_mode": "none",
+      "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 5.21,
-      "dur_s": 4.37,
+      "start_s": 5.43,
+      "dur_s": 4.36,
       "ss": 0.8,
-      "framing": "Reverse Medium Shot (@Danish Replies, Lip-Sync)",
+      "framing": "Close-Up Cream-Hoodie Hands on Notebook (@Danish Replies, Mouth-Free)",
       "camera_move": "Gentle observational hold",
-      "character": "@Danish",
+      "character": "",
       "wardrobe": "Warm cream cotton hoodie",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Reverse angle across the study desk as Danish looks up at Harun and admits carrying Friday's column over.",
-      "footage_query": "student danish explains talking speaking dialogue reverse hoodie",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Close-up of Danish's hands in his cream hoodie correcting Friday's column on the white notebook page.",
+      "footage_query": "student danish hoodie hands notebook column writing reverse dialogue",
       "footage_tags": [
         "student",
         "danish",
-        "talking",
-        "dialogue",
-        "reverse",
-        "hoodie"
+        "hoodie",
+        "hands",
+        "notebook",
+        "column"
       ],
       "captions_only": false,
       "pause_after_kind": "reflective_turn",
       "vo": {
         "speaker": "@Danish",
         "voice": "am_adam",
-        "line": "Because I carried Friday's column over by mistake.",
+        "line": "Ah, I carried Friday's column over by mistake.",
         "mode": "dialogue",
         "speed": 0.95,
-        "pause_before_s": 0.2,
-        "pause_after_s": 0.62,
+        "pause_before_s": 0.26,
+        "pause_after_s": 0.72,
         "breath": true
       },
-      "caption": "Because I carried Friday's column over by mistake.",
+      "caption": "Ah, I carried Friday's column over by mistake.",
       "chat": null,
       "device_insert": null,
       "brand_tag": "",
@@ -391,7 +406,8 @@
         "track": "classical-piano",
         "transition": "hold",
         "mood": "intimate setup"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH03",
@@ -401,25 +417,27 @@
       "pace": "slow",
       "speech_mode": "ambient",
       "vo_group": "",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 9.58,
-      "dur_s": 2.4,
+      "start_s": 9.79,
+      "dur_s": 2.2,
       "ss": 0.6,
-      "framing": "Close-Up Textbook Page Turn (Ambient Breath, No Speech)",
+      "framing": "Close-Up Study Folder & Lamp Glow (Ambient Breath, No Speech)",
       "camera_move": "Still breathing frame",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Speech-free natural sound beat: turning a heavy textbook page under the warm swing-arm lamp so the scene breathes.",
-      "footage_query": "ambient page book turns quiet breath lamp study",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Speech-free natural sound beat: resting a hand on the blue folder beside highlighters under warm lamp light.",
+      "footage_query": "ambient folder desk quiet breath lamp note study",
       "footage_tags": [
         "ambient",
-        "page",
-        "book",
-        "turns",
+        "folder",
+        "desk",
+        "quiet",
         "lamp"
       ],
       "captions_only": false,
@@ -430,7 +448,7 @@
         "line": "",
         "mode": "ambient",
         "speed": 0.95,
-        "pause_before_s": 0.2,
+        "pause_before_s": 0.26,
         "pause_after_s": 0.0,
         "breath": false
       },
@@ -441,7 +459,7 @@
       "title_overlay": "",
       "sfx": {
         "cue": "page_turn",
-        "offset_s": 0.18,
+        "offset_s": 0.16,
         "volume": 0.22
       },
       "music_cue": {
@@ -449,7 +467,8 @@
         "track": "classical-piano",
         "transition": "hold",
         "mood": "intimate setup"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH04",
@@ -459,19 +478,21 @@
       "pace": "slow",
       "speech_mode": "chat",
       "vo_group": "",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "chat_conversation",
-      "start_s": 11.98,
-      "dur_s": 5.48,
+      "start_s": 11.99,
+      "dur_s": 3.22,
       "ss": 0.4,
-      "framing": "Tabletop Smartphone Insert (Silent Reading Beat)",
+      "framing": "Tabletop Smartphone Insert (3.2s Reading Formula)",
       "camera_move": "Locked tabletop",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Smartphone on the wooden desk buzzes as a parent requests a Saturday make-up seat.",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Smartphone on wooden bench buzzes with a parent make-up request and instant confirmation.",
       "footage_query": "hands typing cell phone smartphone message chat",
       "footage_tags": [
         "hands",
@@ -487,22 +508,22 @@
         "line": "",
         "mode": "chat",
         "speed": 0.95,
-        "pause_before_s": 0.2,
+        "pause_before_s": 0.26,
         "pause_after_s": 0.0,
         "breath": false
       },
-      "caption": "Seat confirmed. Worksheet ready.",
+      "caption": "Booked. Worksheet ready.",
       "chat": {
         "device": "phone",
-        "header": "Puan Nadia (Form 5 Parent)",
+        "header": "Puan Nadia (Form 5)",
         "messages": [
           {
             "sender": "them",
-            "text": "7:54 PM: Can Aiman join Saturday's make-up class?"
+            "text": "7:54 PM: Saturday make-up seat free?"
           },
           {
             "sender": "me",
-            "text": "Seat confirmed. Worksheet ready."
+            "text": "Booked. Worksheet ready."
           }
         ]
       },
@@ -511,7 +532,7 @@
       "title_overlay": "",
       "sfx": {
         "cue": "phone_buzz",
-        "offset_s": 0.18,
+        "offset_s": 0.15,
         "volume": 0.22
       },
       "music_cue": {
@@ -519,7 +540,8 @@
         "track": "classical-piano",
         "transition": "hold",
         "mood": "intimate setup"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH05",
@@ -529,41 +551,42 @@
       "pace": "fast",
       "speech_mode": "vo",
       "vo_group": "VG_TWIST",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 17.46,
-      "dur_s": 7.25,
+      "start_s": 15.21,
+      "dur_s": 5.98,
       "ss": 0.5,
-      "framing": "Macro Hands Drawing Graph on Squared Paper (B-Roll Under VO)",
+      "framing": "Macro Ruler & Graph Paper Hands (B-Roll Under VO)",
       "camera_move": "Smooth tabletop push-in",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Extreme close-up of hands plotting a clean curve with ruler and black pen on squared paper while back-script VO begins.",
-      "footage_query": "hands drawing mathematical chart squared notebook worksheet broll pen",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Hands draw a clean line with ruler and pen on squared paper while back-script VO begins.",
+      "footage_query": "hands drawing mathematical chart squared worksheet broll pen",
       "footage_tags": [
         "hands",
         "drawing",
         "mathematical",
         "chart",
-        "squared",
-        "notebook"
+        "squared"
       ],
       "captions_only": false,
       "pause_after_kind": "sentence",
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Most nights, thirty-eight parent messages and fee receipts would steal the rest of their evening.",
+        "line": "Most nights, thirty-eight fee receipts would steal the rest of their evening.",
         "mode": "vo",
-        "speed": 0.97,
-        "pause_before_s": 0.2,
-        "pause_after_s": 0.54,
+        "speed": 0.96,
+        "pause_before_s": 0.26,
+        "pause_after_s": 0.62,
         "breath": true
       },
-      "caption": "Most nights, thirty-eight parent messages and fee receipts would steal the rest of their evening.",
+      "caption": "Most nights, thirty-eight fee receipts would steal the rest of their evening.",
       "chat": null,
       "device_insert": null,
       "brand_tag": "",
@@ -578,7 +601,8 @@
         "track": "warm-piano",
         "transition": "crossfade",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH06",
@@ -588,19 +612,21 @@
       "pace": "fast",
       "speech_mode": "vo",
       "vo_group": "VG_TWIST",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "working",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "device_screen_insert",
-      "start_s": 24.71,
-      "dur_s": 7.51,
+      "start_s": 21.19,
+      "dur_s": 7.32,
       "ss": 0.4,
-      "framing": "Planar-Tracked Workbench Laptop (New Angle + Live Netie UI)",
-      "camera_move": "Tracked over-the-shoulder dolly",
+      "framing": "Full-Frame Flat-Bezel Netie Cutaway (Zero-Swim UI)",
+      "camera_move": "Gentle push-in + cursor click (hard-cut on phrase boundary)",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Second desk angle: sunlit wooden bench laptop with live Netie ledger corner-pinned onto the physical screen.",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Clean flat laptop bezel cutaway showing live Netie ledger with gentle push-in and one cursor approval click.",
       "footage_query": "laptop screen device insert software dashboard netie worksheets",
       "footage_tags": [
         "laptop",
@@ -613,18 +639,18 @@
       "vo": {
         "speaker": "@Narrator",
         "voice": "warm_narrator",
-        "line": "Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's worksheets before eight.",
+        "line": "Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's sheets before eight.",
         "mode": "vo",
-        "speed": 0.97,
-        "pause_before_s": 0.2,
+        "speed": 0.96,
+        "pause_before_s": 0.26,
         "pause_after_s": 1.23,
         "breath": true
       },
-      "caption": "Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's worksheets before eight.",
+      "caption": "Instead, Netie matched every receipt, booked Saturday's seat, and queued tomorrow's sheets before eight.",
       "chat": null,
       "device_insert": {
         "device": "laptop",
-        "mode": "tracked_screen",
+        "mode": "cutaway",
         "app_brand": "Netie",
         "workspace": "Pelita Maths Studio",
         "status": "8:00 PM ledger clear",
@@ -637,7 +663,7 @@
           {
             "tag": "MAKE-UP",
             "title": "Saturday 10 AM Seat Booked",
-            "detail": "Aiman added, parent notified"
+            "detail": "Parent notified automatically"
           },
           {
             "tag": "CLASSES",
@@ -658,58 +684,60 @@
         "track": "warm-piano",
         "transition": "hold",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH07",
       "index": 7,
       "act": "layered_twist",
-      "energy": 8,
+      "energy": 7,
       "pace": "fast",
-      "speech_mode": "dialogue",
+      "speech_mode": "ambient",
       "vo_group": "",
-      "lip_sync": true,
+      "sync_mode": "none",
+      "lip_sync": false,
+      "story_state": "off_duty",
       "ending_role": "",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 32.22,
-      "dur_s": 8.37,
-      "ss": 1.2,
-      "framing": "Wide Study Room Two-Shot (Expanded Space, Lip-Sync)",
-      "camera_move": "Warm wider reveal",
-      "character": "@Harun",
-      "wardrobe": "Blue-and-white plaid button-down shirt, wireframe glasses",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Wider room angle revealing the sunlit window and full bookshelf wall as Harun taps the closed notebook and invites Danish to supper.",
-      "footage_query": "teacher harun two-shot wide dialogue closing notebook study solved",
+      "start_s": 28.51,
+      "dur_s": 2.1,
+      "ss": 0.5,
+      "framing": "Warm Golden Pine Sunbeams (Dedicated Title Beat, No Subtitles)",
+      "camera_move": "Gentle upward drift",
+      "character": "",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Warm golden sunbeams holding '8:00 PM. Ledger closed.' alone with zero subtitles.",
+      "footage_query": "golden sky branches clean frame slogan calm evening",
       "footage_tags": [
-        "teacher",
-        "harun",
-        "two-shot",
-        "wide",
-        "dialogue",
-        "study"
+        "golden",
+        "sky",
+        "branches",
+        "evening",
+        "calm"
       ],
       "captions_only": false,
-      "pause_after_kind": "reveal_pause",
+      "pause_after_kind": "sentence",
       "vo": {
-        "speaker": "@Harun",
-        "voice": "bm_george",
-        "line": "That is the last sheet. Close the book, let's get supper while the stall is open.",
-        "mode": "dialogue",
-        "speed": 0.97,
-        "pause_before_s": 0.2,
-        "pause_after_s": 1.23,
-        "breath": true
+        "speaker": "",
+        "voice": "none",
+        "line": "",
+        "mode": "ambient",
+        "speed": 0.96,
+        "pause_before_s": 0.26,
+        "pause_after_s": 0.0,
+        "breath": false
       },
-      "caption": "That is the last sheet. Close the book, let's get supper while the stall is open.",
+      "caption": "",
       "chat": null,
       "device_insert": null,
       "brand_tag": "",
       "title_overlay": "8:00 PM. Ledger closed.",
       "sfx": {
         "cue": "door",
-        "offset_s": 0.16,
+        "offset_s": 0.12,
         "volume": 0.18
       },
       "music_cue": {
@@ -717,36 +745,102 @@
         "track": "warm-piano",
         "transition": "hold",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
       "id": "SH08",
       "index": 8,
+      "act": "layered_twist",
+      "energy": 8,
+      "pace": "fast",
+      "speech_mode": "dialogue",
+      "vo_group": "",
+      "sync_mode": "none",
+      "lip_sync": false,
+      "story_state": "off_duty",
+      "ending_role": "",
+      "slow_motion": 1.0,
+      "template": "footage_shot",
+      "start_s": 30.61,
+      "dur_s": 7.32,
+      "ss": 0.8,
+      "framing": "Wide Tree-Lined Evening Path From Behind (Off-Duty Departure)",
+      "camera_move": "Wide open exterior reveal",
+      "character": "",
+      "wardrobe": "Blue plaid shirt cuffs, clean guiding hand",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Stepping out along the tree-lined evening path toward warm light after locking up the studio.",
+      "footage_query": "leaving outdoor path park bicycle supper wide behind off_duty",
+      "footage_tags": [
+        "leaving",
+        "outdoor",
+        "path",
+        "park",
+        "wide",
+        "off_duty"
+      ],
+      "captions_only": false,
+      "pause_after_kind": "reveal_pause",
+      "vo": {
+        "speaker": "@Harun",
+        "voice": "bm_george",
+        "line": "Ledger is closed. Leave the bag, let's get supper while the stall is open.",
+        "mode": "dialogue",
+        "speed": 0.96,
+        "pause_before_s": 0.26,
+        "pause_after_s": 1.23,
+        "breath": true
+      },
+      "caption": "Ledger is closed. Leave the bag, let's get supper while the stall is open.",
+      "chat": null,
+      "device_insert": null,
+      "brand_tag": "",
+      "title_overlay": "",
+      "sfx": {
+        "cue": "footsteps",
+        "offset_s": 0.1,
+        "volume": 0.16
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "hold",
+        "mood": "warm escalating payoff"
+      },
+      "domain_world": "tuition_workshop"
+    },
+    {
+      "id": "SH09",
+      "index": 9,
       "act": "payoff",
       "energy": 9,
       "pace": "held",
       "speech_mode": "vo",
       "vo_group": "",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "off_duty",
       "ending_role": "calm_payoff",
-      "slow_motion": 0.78,
+      "slow_motion": 0.8,
       "template": "footage_shot",
-      "start_s": 40.59,
-      "dur_s": 5.27,
-      "ss": 0.5,
-      "framing": "Wide Golden-Hour Canopy Reveal (Slow Motion Payoff)",
-      "camera_move": "Slow floating upward drift",
+      "start_s": 37.93,
+      "dur_s": 5.14,
+      "ss": 0.8,
+      "framing": "Golden Sunset Promenade Silhouette (Slow-Motion Payoff)",
+      "camera_move": "Calm golden horizon tracking",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Special best-light shot: golden sunbeams stream through warm tropical leaves in 0.78x slow motion, held on the musical swell.",
-      "footage_query": "golden sunbeams sunlight trees canopy wide reveal payoff special",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Special best-light shot: backlit golden sunset walk along the waterfront promenade in 0.80x slow motion.",
+      "footage_query": "sunset golden silhouette walking evening payoff special reveal off_duty",
       "footage_tags": [
+        "sunset",
         "golden",
-        "sunbeams",
-        "sunlight",
-        "trees",
-        "payoff"
+        "silhouette",
+        "walking",
+        "payoff",
+        "off_duty"
       ],
       "captions_only": false,
       "pause_after_kind": "payoff_pause",
@@ -756,8 +850,8 @@
         "line": "More hours for the teaching, and the evening after.",
         "mode": "vo",
         "speed": 0.94,
-        "pause_before_s": 0.3,
-        "pause_after_s": 1.15,
+        "pause_before_s": 0.34,
+        "pause_after_s": 1.2,
         "breath": false
       },
       "caption": "More hours for the teaching, and the evening after.",
@@ -768,42 +862,45 @@
       "sfx": {
         "cue": "crowd",
         "offset_s": 0.0,
-        "volume": 0.12
+        "volume": 0.11
       },
       "music_cue": {
         "cue_id": "cue_2",
         "track": "warm-piano",
         "transition": "hold",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
-      "id": "SH09",
-      "index": 9,
+      "id": "SH10",
+      "index": 10,
       "act": "payoff",
       "energy": 4,
       "pace": "held",
       "speech_mode": "ambient",
       "vo_group": "",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "off_duty",
       "ending_role": "clean_slogan",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 45.86,
-      "dur_s": 3.0,
-      "ss": 2.0,
-      "framing": "Clean Warm Timber Frame (Slogan Alone)",
+      "start_s": 43.07,
+      "dur_s": 2.8,
+      "ss": 1.5,
+      "framing": "Softened Golden Sky Plate (Slogan Alone)",
       "camera_move": "Still calm hold",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Clean darkened warm timber desk plate carrying 'Do more. Hire less.' completely alone.",
-      "footage_query": "wooden desk overhead clean frame slogan calm",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Clean darkened golden sky and pine branch plate holding 'Do more. Hire less.' completely alone.",
+      "footage_query": "golden sky branches clean frame slogan calm evening",
       "footage_tags": [
-        "wooden",
-        "desk",
+        "golden",
+        "sky",
+        "branches",
         "clean",
-        "frame",
         "slogan"
       ],
       "captions_only": false,
@@ -814,7 +911,7 @@
         "line": "",
         "mode": "ambient",
         "speed": 0.94,
-        "pause_before_s": 0.3,
+        "pause_before_s": 0.34,
         "pause_after_s": 0.0,
         "breath": false
       },
@@ -833,36 +930,39 @@
         "track": "warm-piano",
         "transition": "hold",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     },
     {
-      "id": "SH10",
-      "index": 10,
+      "id": "SH11",
+      "index": 11,
       "act": "payoff",
       "energy": 2,
       "pace": "held",
       "speech_mode": "ambient",
       "vo_group": "",
+      "sync_mode": "none",
       "lip_sync": false,
+      "story_state": "off_duty",
       "ending_role": "label_frame",
       "slow_motion": 1.0,
       "template": "footage_shot",
-      "start_s": 48.86,
-      "dur_s": 2.2,
-      "ss": 5.0,
-      "framing": "Quiet Closing Label Frame",
+      "start_s": 45.87,
+      "dur_s": 2.3,
+      "ss": 4.5,
+      "framing": "Quiet Two-Line Closing Label Frame",
       "camera_move": "Dead-still settle",
       "character": "",
-      "wardrobe": "Hands/B-roll/plate (zero mouth conflict)",
-      "lighting": "Warm swing-arm desk lamp against dark timber bookshelves",
-      "action": "Quiet closing frame displaying the dramatised and concept film notice alone after the slogan fades out.",
-      "footage_query": "wooden desk overhead clean frame label calm",
+      "wardrobe": "Documentary mouth-free plate",
+      "lighting": "Warm swing-arm desk lamp transitioning to golden sunset outdoors",
+      "action": "Quiet closing evening sky plate displaying two clean stacked label lines after the slogan fades out.",
+      "footage_query": "golden sky branches clean frame label calm evening",
       "footage_tags": [
-        "wooden",
-        "desk",
+        "golden",
+        "sky",
+        "branches",
         "clean",
-        "label",
-        "calm"
+        "label"
       ],
       "captions_only": false,
       "pause_after_kind": "sentence",
@@ -872,7 +972,7 @@
         "line": "",
         "mode": "ambient",
         "speed": 0.94,
-        "pause_before_s": 0.3,
+        "pause_before_s": 0.34,
         "pause_after_s": 0.0,
         "breath": false
       },
@@ -891,7 +991,8 @@
         "track": "warm-piano",
         "transition": "hold",
         "mood": "warm escalating payoff"
-      }
+      },
+      "domain_world": "tuition_workshop"
     }
   ]
 }

@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     s_pl.add_argument("--tone", default=None, help="warm | apple-drop | funny-pro | heartwarming")
     s_pl.add_argument("--aspect", choices=list(presets.EXPORT_PRESETS), default="16:9")
     s_pl.add_argument("--duration", type=float, default=40.0)
+    s_pl.add_argument("--demo", default=None, help="Optional live product screen recording MP4 for auto-cropped cutaway")
     s_pl.add_argument("--offline", action="store_true", help="Use offline procedural plates instead of stock search")
     s_pl.add_argument("-o", "--out", default="out/plan", help="Output folder")
 
@@ -102,8 +103,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "plan":
         out_d = Path(a.out)
         out_d.mkdir(parents=True, exist_ok=True)
+        demo_rel = ""
+        if a.demo and Path(a.demo).is_file():
+            demo_rel = footage.register_demo_recording(Path(a.demo), out_d)
         plan = planner.plan_film(
-            {"brief": a.brief, "tone": a.tone, "target_s": a.duration},
+            {"brief": a.brief, "tone": a.tone, "target_s": a.duration, "demo_video": demo_rel},
             url=a.url, history_path=out_d / "_tone_history.json", allow_fetch=not a.offline,
         )
         (out_d / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

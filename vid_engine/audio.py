@@ -473,8 +473,7 @@ def synthesize_utterance(line: str, voice_id: str = "warm_narrator", speed: floa
     method_used = provider if provider != "kokoro" else "kokoro-onnx"
 
     for s_idx, sent in enumerate(sentences):
-        # Split clauses gently on semicolons / colons / commas (>= 5 words) for natural breathing prosody
-        clauses_raw = [c.strip() for c in re.split(r"(?<=[;:])\s+|(?<=,)\s+(?=\w+\s+\w+\s+\w+)", sent) if c.strip()] or [sent]
+        clauses_raw = [sent]
         for c_idx, cl in enumerate(clauses_raw):
             ext = _try_external_open_tts(provider, cl, voice_id, safe_speed, sr=sr) if provider != "kokoro" else None
             if ext is not None:
@@ -505,9 +504,9 @@ def synthesize_utterance(line: str, voice_id: str = "warm_narrator", speed: floa
                 parts.append(np.zeros(int(round(pacing.CLAUSE_PAUSE_S * sr)), dtype=np.float32))
 
         if s_idx + 1 < len(sentences):
-            # Corpus-grounded 0.54s inter-sentence pause + subtle breath before next sentence!
-            parts.append(np.zeros(int(round(0.42 * sr)), dtype=np.float32))
-            parts.append(_synth_breath(sr=sr, dur_s=0.13))
+            # Corpus-grounded 0.62s true acoustic silence between sentences + subtle soft breath
+            parts.append(np.zeros(int(round(0.62 * sr)), dtype=np.float32))
+            parts.append(_synth_breath(sr=sr, dur_s=0.11) * 0.45)
 
     full = np.concatenate(parts) if parts else np.zeros(int(0.2 * sr), dtype=np.float32)
     if method_used != "guide-synth":
@@ -578,6 +577,7 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
 
     cur_visual_t = 0.0
     last_audio_end_t = 0.0
+    prev_required_gap_s = 0.0
     i = 0
     turn_counter = 0
 
@@ -594,79 +594,66 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
                 scenes[j]["speech_mode"] = "vo"
                 j += 1
             span_scenes = scenes[i:j]
-            combined_line = " ".join(str(s.get("vo_line") or "").strip() for s in span_scenes if str(s.get("vo_line") or "").strip())
             v_id = str(sc.get("vo_voice") or default_voice)
             spd = float(sc.get("vo_speed") or default_speed)
-            pcm, m_used = synthesize_utterance(combined_line, voice_id=v_id, speed=spd, provider=provider, sr=sr)
-            methods_seen.add(m_used)
 
-            j_cut = min(pacing.J_CUT_PRELAP_MAX_S, max(0.0, float(sc.get("j_cut_s") or 0.0)))
-            lead_pad = max(0.24, float(sc.get("vo_pause_before") or 0.28))
-            utt_start = max(last_audio_end_t + 0.18, cur_visual_t - j_cut + (lead_pad if j_cut == 0 else 0.0))
-            rel_words, al_used = align_words_to_waveform(combined_line, pcm, sr=sr, offset_s=utt_start, speaker=str(sc.get("vo_speaker") or "@Narrator"))
-            aligners_seen.add(al_used)
+            # Synthesize each shot's sentence cleanly with a true 0.72s inter-sentence pause between them
+            lead_pad = max(0.32, float(sc.get("vo_pause_before") or 0.35))
+            utt_start = max(last_audio_end_t + max(0.55, prev_required_gap_s), cur_visual_t + lead_pad)
+            span_pcms: list[np.ndarray] = []
+            rel_words: list[dict] = []
+            sub_cut_points = [cur_visual_t]
+            running_t = utt_start
+
+            for s_k, sub_sc in enumerate(span_scenes):
+                s_line = str(sub_sc.get("vo_line") or "").strip()
+                sub_pcm, m_used = synthesize_utterance(s_line, voice_id=v_id, speed=spd, provider=provider, sr=sr)
+                methods_seen.add(m_used)
+                sw, al_used = align_words_to_waveform(s_line, sub_pcm, sr=sr, offset_s=running_t, speaker=str(sc.get("vo_speaker") or "@Narrator"))
+                aligners_seen.add(al_used)
+                rel_words.extend(sw)
+                span_pcms.append(sub_pcm)
+                running_t += sub_pcm.size / float(sr)
+                if s_k + 1 < len(span_scenes):
+                    inter_gap = 0.74
+                    span_pcms.append(np.zeros(int(round(inter_gap * sr)), dtype=np.float32))
+                    # Place visual cut right in the middle of the 0.74s acoustic silence!
+                    sub_cut_points.append(round(running_t + inter_gap * 0.50, 3))
+                    running_t += inter_gap
+
+            pcm = np.concatenate(span_pcms) if span_pcms else np.zeros(int(0.2 * sr), dtype=np.float32)
             utt_end = utt_start + (pcm.size / float(sr))
-
-            # Split visual cuts across `span_scenes` strictly inside inter-word / clause pauses!
-            n_span = len(span_scenes)
-            if n_span >= 2 and len(rel_words) >= n_span * 2:
-                cut_points = [cur_visual_t]
-                for k_cut in range(1, n_span):
-                    ideal_t = utt_start + (utt_end - utt_start) * (k_cut / float(n_span))
-                    # Find pause gaps `[w[idx].e, w[idx+1].s]` and pick the widest natural pause near `ideal_t`
-                    best_cut_t = None
-                    best_score = -1e9
-                    for wi in range(1, len(rel_words) - 1):
-                        gap_s = float(rel_words[wi - 1]["e"])
-                        gap_e = float(rel_words[wi]["s"])
-                        gap_w = gap_e - gap_s
-                        punct_bonus = 0.35 if str(rel_words[wi - 1]["w"]).endswith((",", ".", ";", ":", "?", "!")) else 0.0
-                        dist_pen = abs(((gap_s + gap_e) * 0.5) - ideal_t) * 0.45
-                        cand_score = gap_w * 2.5 + punct_bonus - dist_pen
-                        if gap_s > cut_points[-1] + 2.0 and cand_score > best_score:
-                            best_score = cand_score
-                            best_cut_t = round((gap_s + gap_e) * 0.5, 3)
-                    cut_points.append(best_cut_t if best_cut_t is not None else round(max(cut_points[-1] + 2.4, ideal_t), 3))
-                pause_kind = str(span_scenes[-1].get("pause_after_kind") or "sentence")
-                tail_pause = max(float(span_scenes[-1].get("vo_pause_after") or 0.0), pacing.pause_for_transition(pause_kind, turn_counter))
-                end_visual = round(max(cut_points[-1] + 2.4, utt_end + tail_pause), 2)
-                if beats:
-                    near = [b for b in beats if end_visual - 0.18 <= b <= end_visual + 0.28 and b >= utt_end + 0.25]
-                    if near:
-                        end_visual = round(min(near, key=lambda b: abs(b - end_visual)), 2)
-                cut_points.append(end_visual)
-                for s_idx, sub_sc in enumerate(span_scenes):
-                    sub_sc["dur"] = round(max(2.0, cut_points[s_idx + 1] - cut_points[s_idx]), 3)
-                cur_visual_t = cut_points[-1]
-            else:
-                tail_pause = max(0.45, float(sc.get("vo_pause_after") or 0.55))
-                total_span_dur = round(max(sum(float(x.get("dur", 3.0)) for x in span_scenes), (utt_end - cur_visual_t) + tail_pause), 2)
-                each_d = round(total_span_dur / n_span, 2)
-                for sub_sc in span_scenes:
-                    sub_sc["dur"] = each_d
-                cur_visual_t = round(cur_visual_t + each_d * n_span, 3)
+            pause_kind = str(span_scenes[-1].get("pause_after_kind") or "reveal_pause")
+            tail_pause = max(float(span_scenes[-1].get("vo_pause_after") or 0.0), pacing.pause_for_transition(pause_kind, turn_counter))
+            end_visual = round(max(sub_cut_points[-1] + 2.4, utt_end + tail_pause * 0.75), 2)
+            sub_cut_points.append(end_visual)
+            for s_idx, sub_sc in enumerate(span_scenes):
+                sub_sc["dur"] = round(max(2.2, sub_cut_points[s_idx + 1] - sub_cut_points[s_idx]), 3)
+            cur_visual_t = sub_cut_points[-1]
 
             utterance_placements.append({
                 "start_s": round(utt_start, 3), "end_s": round(utt_end, 3), "pcm": pcm,
                 "speaker": str(sc.get("vo_speaker") or "@Narrator"), "mode": "vo",
-                "breath": use_breaths and utt_start >= 0.22,
+                "breath": use_breaths and utt_start >= 0.30,
                 "scene_ids": [x["id"] for x in span_scenes],
             })
             words_all.extend(rel_words)
             last_audio_end_t = utt_end
+            prev_required_gap_s = tail_pause
             turn_counter += 1
             i = j
             continue
 
-        # Case 2: Speech-free scenes (`ambient`, `chat`, `clean_slogan`, `label_frame`, or unspoken `calm_payoff`)
+        # Case 2: Speech-free scenes (`ambient`, `chat`, `title_beat`, `clean_slogan`, `label_frame`)
         line = str(sc.get("vo_line") or "").strip()
         if sc.get("captions_only") or mode in ("ambient", "chat") or not line:
-            req_dur = float(sc.get("dur", 3.0))
+            req_dur = float(sc.get("dur", 2.6))
             if sc.get("template") == "chat_conversation":
                 msgs = ((sc.get("chat") or {}).get("messages")) or []
-                req_dur = max(req_dur, pacing.chat_reading_duration_s(msgs))
+                # Enforce exact reading-time formula (`words / 3.5 + 0.65s`), never dragging!
+                req_dur = pacing.chat_reading_duration_s(msgs)
             elif mode == "ambient":
-                req_dur = max(req_dur, pacing.AMBIENT_BREATH_MIN_S)
+                req_dur = max(pacing.AMBIENT_BREATH_MIN_S, min(pacing.AMBIENT_BREATH_MAX_S, req_dur))
             elif sc.get("ending_role") == "calm_payoff":
                 req_dur = max(req_dur, pacing.CALM_PAYOFF_MIN_S)
             elif sc.get("ending_role") == "clean_slogan":
@@ -674,12 +661,7 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
             elif sc.get("ending_role") == "label_frame":
                 req_dur = max(req_dur, pacing.LABEL_FRAME_MIN_S)
 
-            # Ensure previous L-cut audio has finished + clean margin before any new visual beat ends
             target_end = round(max(cur_visual_t + req_dur, last_audio_end_t + 0.35), 2)
-            if beats and sc.get("ending_role") not in ("clean_slogan", "label_frame"):
-                near = [b for b in beats if target_end - 0.20 <= b <= target_end + 0.25 and b >= cur_visual_t + req_dur - 0.10]
-                if near:
-                    target_end = round(min(near, key=lambda b: abs(b - target_end)), 2)
             sc["dur"] = round(target_end - cur_visual_t, 3)
             cur_visual_t = target_end
             i += 1
@@ -692,14 +674,11 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
         pcm, m_used = synthesize_utterance(line, voice_id=v_id, speed=spd, provider=provider, sr=sr)
         methods_seen.add(m_used)
 
-        # J-cut / L-cut rules:
-        # On-camera dialogue/interview lips must be on screen while speaking unless explicitly trailing an L-cut onto B-roll!
-        next_is_broll = (i + 1 < len(scenes)) and (scenes[i + 1].get("speech_mode") in ("vo", "ambient")) and not scenes[i + 1].get("character")
-        j_cut = min(pacing.J_CUT_PRELAP_MAX_S, max(0.0, float(sc.get("j_cut_s") or 0.0))) if mode == "vo" else 0.0
-        l_cut = min(pacing.L_CUT_TRAIL_MAX_S, max(0.0, float(sc.get("l_cut_s") or 0.0))) if next_is_broll else 0.0
-
-        pause_pre_floor = float(sc.get("vo_pause_before") if sc.get("vo_pause_before") is not None else 0.22)
-        utt_start = max(last_audio_end_t + 0.18, (cur_visual_t - j_cut) if j_cut > 0 else (cur_visual_t + pause_pre_floor))
+        pause_pre_floor = float(sc.get("vo_pause_before") if sc.get("vo_pause_before") is not None else 0.28)
+        utt_start = max(
+            (last_audio_end_t + max(0.50, prev_required_gap_s)) if last_audio_end_t > 0 else 0.28,
+            cur_visual_t + pause_pre_floor,
+        )
         rel_words, al_used = align_words_to_waveform(line, pcm, sr=sr, offset_s=utt_start, speaker=spk)
         aligners_seen.add(al_used)
         utt_end = utt_start + (pcm.size / float(sr))
@@ -707,25 +686,25 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
         pause_kind = str(sc.get("pause_after_kind") or ("quick_turn" if mode == "dialogue" and turn_counter % 2 == 0 else "sentence"))
         post_gap = max(float(sc.get("vo_pause_after") or 0.0), pacing.pause_for_transition(pause_kind, turn_counter))
 
-        # Stretch shot so picture cut lands AFTER speech finishes (minus optional L-cut trail onto B-roll), NEVER mid-word!
-        min_visual_end = (utt_end - l_cut) if l_cut > 0 else (utt_end + post_gap)
+        min_visual_end = utt_end + post_gap * 0.78
         desired_end = round(max(cur_visual_t + float(sc.get("dur", 2.8)), min_visual_end), 2)
-        if beats and l_cut == 0.0:
-            near = [b for b in beats if max(utt_end + 0.16, desired_end - 0.22) <= b <= desired_end + 0.28]
+        if beats:
+            near = [b for b in beats if max(utt_end + 0.30, desired_end - 0.20) <= b <= desired_end + 0.25]
             if near:
                 desired_end = round(min(near, key=lambda b: abs(b - desired_end)), 2)
 
-        sc["dur"] = round(max(1.8, desired_end - cur_visual_t), 3)
+        sc["dur"] = round(max(2.0, desired_end - cur_visual_t), 3)
         sc["_active_speech_local"] = [[round(max(0.0, utt_start - cur_visual_t), 3), round(min(sc["dur"], utt_end - cur_visual_t), 3)]]
 
         utterance_placements.append({
             "start_s": round(utt_start, 3), "end_s": round(utt_end, 3), "pcm": pcm,
             "speaker": spk, "mode": mode,
-            "breath": bool(sc.get("vo_breath", use_breaths)) and utt_start - last_audio_end_t >= 0.30,
+            "breath": bool(sc.get("vo_breath", use_breaths)) and (utt_start - last_audio_end_t) >= 0.65,
             "scene_ids": [sc["id"]],
         })
         words_all.extend(rel_words)
         last_audio_end_t = utt_end
+        prev_required_gap_s = post_gap
         cur_visual_t = round(cur_visual_t + sc["dur"], 3)
         turn_counter += 1
         i += 1

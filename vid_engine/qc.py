@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,21 @@ from PIL import Image
 from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
 
 DASH_RX = re.compile(r"[\u2013\u2014]")
+STRAY_SEP_RX = re.compile(r"[A-Za-z0-9]\s*\|\s*[A-Za-z]|[A-Za-z0-9]\s+(?:\.|·|\u00b7)\s+[A-Za-z]")
+OCR_STRAY_LABEL_RX = re.compile(
+    r"(?:data|film|affiliated|story|sample)\s+[.|·\u00b7]\s+(?:concept|dramatised|sample|not|story)",
+    re.I,
+)
+OFF_DUTY_CUE_RX = re.compile(
+    r"\b(?:close\s+the\s+book|ledger\s+closed|kiln\s+(?:ledger\s+closed|sheet\s+is\s+locked)|"
+    r"off\s+the\s+clock|get\s+supper|leave\s+the\s+(?:bag|aprons)|aprons\s+off|locks\s+the\s+shop)\b",
+    re.I,
+)
+DESK_WORK_CONTRADICTION_RX = re.compile(
+    r"\b(?:makes\s+a\s+note|writing\s+notes|student\s+writing|wooden\s+desk\s+with\s+notes|"
+    r"drawing\s+mathematical|typing\s+on\s+(?:her\s+|a\s+)?laptop|working\s+on\s+(?:his\s+|her\s+)?laptop|homework)\b",
+    re.I,
+)
 PLACEHOLDER_RX = re.compile(r"\b(?:TODO|TBD|XXX)\b|待补|lorem\s+ipsum|\{\{[^{}]*\}\}", re.I)
 UP_TO_RX = re.compile(r"\bup\s+to\b", re.I)
 INVENTED_CLIENT_RX = re.compile(
@@ -206,7 +222,21 @@ def detect_qr_in_image(image_path: Path) -> str | None:
                     if not any(hypot_sq(cx - ox, y - oy) <= (max(tw, ow) * 0.6) ** 2 for ox, oy, ow in centers):
                         centers.append((cx, y, tw))
         if len(centers) >= 3:
-            return f"QR finder triplet detected ({len(centers)} finder squares)"
+            for a_i in range(len(centers)):
+                for b_i in range(a_i + 1, len(centers)):
+                    for c_i in range(b_i + 1, len(centers)):
+                        p1, p2, p3 = centers[a_i], centers[b_i], centers[c_i]
+                        ws_t = (p1[2], p2[2], p3[2])
+                        if max(ws_t) > 1.65 * max(1, min(ws_t)):
+                            continue
+                        avg_w = sum(ws_t) / 3.0
+                        max_d2 = max(
+                            hypot_sq(p1[0] - p2[0], p1[1] - p2[1]),
+                            hypot_sq(p1[0] - p3[0], p1[1] - p3[1]),
+                            hypot_sq(p2[0] - p3[0], p2[1] - p3[1]),
+                        )
+                        if (avg_w * 1.8) ** 2 <= max_d2 <= (avg_w * 12.0) ** 2:
+                            return f"QR finder triplet detected ({len(centers)} finder squares)"
     return None
 
 
@@ -483,19 +513,31 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
     for cid, t_pairs in char_thumbs.items():
         issues.extend(compare_character_keyframes(cid, t_pairs))
 
-    # 3. Voice-First Pacing, Lip-Sync / Mouth-Visibility, Non-Overlapping Titles, Captions & Mid-Word Cut rules
+    # 3. Voice-First Pacing, Real Lip-Sync / Mouth-Free Staging, Story Continuity, Chat Formula & Clean Labels
     is_vf = bool(meta.get("voice_first") or (spec.get("director_plan") or {}).get("voice_first"))
     scene_windows: list[tuple[float, float, dict]] = []
     cur_t_acc = 0.0
     total_spoken_words = 0
+    off_duty_reached = False
+
     for sc in scenes:
         d_s = float(sc.get("dur", 3.0))
         scene_windows.append((cur_t_acc, cur_t_acc + d_s, sc))
         cur_t_acc += d_s
         s_mode = str(sc.get("speech_mode") or ("chat" if sc.get("captions_only") else ("vo" if sc.get("vo_line") else "ambient")))
+        sync_m = str(sc.get("sync_mode") or "none").strip().lower()
         vo_ln = str(sc.get("vo_line") or "").strip()
         if vo_ln:
             total_spoken_words += len(vo_ln.split())
+
+        if sync_m == "viseme-articulator":
+            issues.append(issue(
+                "lip_sync_integrity", "fail",
+                f"scene '{sc.get('id')}' enables disabled 2D mouth warp ('viseme-articulator')",
+                f"scenes[{sc.get('id')}].sync_mode",
+                "Never ship 2D mouth warp; use pre-synced clips ('native-synced'), GPU 'latentsync'/'musetalk', or mouth-free OTS/hands",
+            ))
+
         if sc.get("vo_speed") and float(sc["vo_speed"]) > 1.05:
             issues.append(issue(
                 "voice_pacing", "fail",
@@ -504,34 +546,78 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                 "Keep vo_speed in conversational range (0.90..1.02) and stretch shot duration instead",
             ))
 
-        a_obj = assets_by_id.get(sc.get("asset") or "", {})
-        if s_mode in ("dialogue", "interview") and vo_ln:
-            if not sc.get("lip_sync"):
+        # Chat reading-time formula check (`words / 3.5 + 0.65s`, never dragging!)
+        if is_vf and sc.get("template") == "chat_conversation":
+            msgs = ((sc.get("chat") or {}).get("messages")) or []
+            exp_chat_s = pacing.chat_reading_duration_s(msgs)
+            if d_s > exp_chat_s + 0.85 or d_s < exp_chat_s - 0.50:
                 issues.append(issue(
-                    "lip_sync_integrity", "fail",
-                    f"on-camera '{s_mode}' shot '{sc.get('id')}' has spoken dialogue without lip_sync=true",
-                    f"scenes[{sc.get('id')}].lip_sync",
-                    "Enable licence-clean lip_sync on on-camera dialogue/interview shots or stage as off-camera VO over B-roll",
+                    "chat_duration", "fail",
+                    f"chat scene '{sc.get('id')}' holds {d_s:.2f}s vs reading-time formula {exp_chat_s:.2f}s",
+                    f"scenes[{sc.get('id')}].dur",
+                    f"Trim chat hold to reading-time formula (~{exp_chat_s:.2f}s = words/3.5 + 0.65s)",
                 ))
-        elif s_mode == "vo" and vo_ln and not sc.get("lip_sync"):
+
+        # Clean two-line label check (no stray spaced dot/middle-dot separator)
+        raw_sub = str(sc.get("subline") or "")
+        if STRAY_SEP_RX.search(raw_sub):
+            issues.append(issue(
+                "clean_labels", "fail",
+                f"subline in '{sc.get('id')}' contains a spaced dot separator ('{raw_sub[:60]}')",
+                f"scenes[{sc.get('id')}].subline",
+                "Render multi-part labels on two clean lines ('\\n') with no dot or dash separator",
+            ))
+
+        a_obj = assets_by_id.get(sc.get("asset") or "", {})
+        dom_w = str(meta.get("domain_world") or "")
+        a_set = str(a_obj.get("setting") or "")
+        specific_w = {"tuition_workshop", "pottery_workshop", "bakery", "cafe"}
+        if dom_w in specific_w and a_set in specific_w and a_set != dom_w:
+            issues.append(issue(
+                "story_footage_match", "fail",
+                f"shot '{sc.get('id')}' uses '{a_set}' footage ('{a_obj.get('credit') or a_obj.get('id')}') inside a '{dom_w}' film",
+                f"scenes[{sc.get('id')}].asset",
+                f"Match footage setting to '{dom_w}'",
+            ))
+        has_real_sync = sync_m in lipsync.SHIPPABLE_SYNC_MODES
+
+        # Mouth-visibility check across ALL scenes without real sync (`native-synced`, `latentsync`, `musetalk`)
+        if not has_real_sync:
             if a_obj.get("mouth_visible"):
                 issues.append(issue(
                     "lip_sync_integrity", "fail",
-                    f"VO shot '{sc.get('id')}' uses clip '{a_obj.get('id')}' with a visible speaking mouth but no lip sync",
+                    f"shot '{sc.get('id')}' ({s_mode}) uses clip '{a_obj.get('id')}' with a readable/speaking mouth without real sync",
                     f"scenes[{sc.get('id')}].asset",
-                    "Use hands/object/silhouette B-roll for VO lines or mark as on-camera dialogue with lip_sync=true",
+                    "Stage dialogue with mouth-free OTS-from-behind/hands/wide shots, or supply a 'native-synced'/GPU-synced clip",
                 ))
             elif base_dir is not None and a_obj.get("src"):
                 cp = (base_dir / str(a_obj["src"])).resolve()
                 if cp.is_file() and cp.suffix.lower() in {".mp4", ".mov", ".webm"}:
-                    m_chk = lipsync.detect_visible_speaking_mouth(cp, ss=float(sc.get("ss") or 0.0), dur=min(2.5, d_s))
+                    m_chk = lipsync.detect_visible_speaking_mouth(cp, ss=float(sc.get("ss") or 0.0), dur=min(3.0, d_s))
                     if m_chk.get("face_detected") and m_chk.get("mouth_speaking"):
                         issues.append(issue(
                             "lip_sync_integrity", "fail",
-                            f"VO shot '{sc.get('id')}' shows a visibly speaking mouth (motion={m_chk['mouth_motion']}) without lip sync",
+                            f"shot '{sc.get('id')}' ({s_mode}) shows an unsynced speaking mouth (motion={m_chk['mouth_motion']})",
                             f"scenes[{sc.get('id')}]",
-                            "Replace with mouth-free B-roll or apply licence-clean lip sync",
+                            "Replace with mouth-free OTS-from-behind/hands/wide footage or use real sync",
                         ))
+
+        # Story-footage contradiction check: once work is declared finished, reject desk-writing/working clips!
+        if sc.get("story_state") == "off_duty" or sc.get("act") == "payoff" or sc.get("ending_role"):
+            off_duty_reached = True
+        if off_duty_reached and a_obj:
+            act_st = str(a_obj.get("activity_state") or "")
+            clip_desc = f"{a_obj.get('credit', '')} {a_obj.get('query', '')} {sc.get('action', '')}"
+            if act_st in ("working_desk", "device_work") or DESK_WORK_CONTRADICTION_RX.search(clip_desc):
+                issues.append(issue(
+                    "story_footage_match", "fail",
+                    f"off-duty/payoff shot '{sc.get('id')}' shows desk/writing work ('{a_obj.get('credit') or a_obj.get('id')}'), "
+                    "contradicting the completed-work story beat",
+                    f"scenes[{sc.get('id')}].asset",
+                    "Use off-duty outdoor, departure, or calm atmospheric footage after closing the ledger/book",
+                ))
+        if OFF_DUTY_CUE_RX.search(vo_ln):
+            off_duty_reached = True
 
         if sc.get("ending_role") == "clean_slogan":
             if sc.get("subline") or sc.get("badge") or vo_ln:
@@ -541,6 +627,22 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                     f"scenes[{sc.get('id')}]",
                     "Put the slogan alone on clean_slogan and move disclaimers to the following label_frame",
                 ))
+
+    for t_chk in (spec.get("titles") or []):
+        if OFF_DUTY_CUE_RX.search(str(t_chk.get("text") or "")):
+            # Re-verify scenes after an off-duty title (e.g. '8:00 PM. Ledger closed.')
+            t_cut = float(t_chk.get("at", 0.0))
+            for ws, we, wsc in scene_windows:
+                if ws >= t_cut - 0.1:
+                    a_obj = assets_by_id.get(wsc.get("asset") or "", {})
+                    clip_desc = f"{a_obj.get('credit', '')} {a_obj.get('query', '')}"
+                    if str(a_obj.get("activity_state") or "") in ("working_desk", "device_work") or DESK_WORK_CONTRADICTION_RX.search(clip_desc):
+                        issues.append(issue(
+                            "story_footage_match", "fail",
+                            f"shot '{wsc.get('id')}' after '{t_chk.get('text')}' shows desk/writing work ('{a_obj.get('credit') or a_obj.get('id')}')",
+                            f"scenes[{wsc.get('id')}].asset",
+                            "Never show someone still writing at the desk after closing the book/ledger",
+                        ))
 
     if is_vf and cur_t_acc >= 12.0:
         overall_wps = total_spoken_words / max(1.0, cur_t_acc)
@@ -552,9 +654,10 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                 "Cut optional lines in the planner rather than squeezing wall-to-wall speech into every shot",
             ))
 
-    # Title hold duration (>= 1.5s on voice-first films) + Non-overlapping title schedule + Caption zone guard
+    # Title hold duration (>= 1.5s) + STRICT ZERO SIMULTANEOUS TITLE + CAPTION ON SCREEN
     raw_titles = list(spec.get("titles") or [])
     sorted_titles = sorted(enumerate(raw_titles), key=lambda p: float(p[1].get("at", 0.0)))
+    captions_on = bool((spec.get("captions") or {}).get("enabled", True) and (spec.get("captions") or {}).get("style") != "none")
     for order_i, (orig_idx, t) in enumerate(sorted_titles):
         t_at = float(t.get("at", 0.0))
         t_dur = float(t.get("dur", 0.0))
@@ -589,20 +692,20 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
                     "Never stack two titles at once; leave >= 0.35s clear gap between consecutive titles",
                 ))
 
-        # Check if a center/lower title collides with a spoken scene's caption or subline
-        if t.get("place") in ("center", "lower-left"):
-            for ws, we, wsc in scene_windows:
-                if not (we <= t_at + 0.05 or ws >= t_end - 0.05):
-                    has_cap = bool(wsc.get("vo_line")) and (spec.get("captions") or {}).get("enabled", True)
-                    has_sub = bool(wsc.get("subline"))
-                    if has_cap or has_sub:
-                        issues.append(issue(
-                            "no_text_overlap", "fail",
-                            f"title '{str(t.get('text'))[:32]}' at place='{t.get('place')}' collides with active caption/subline in {wsc.get('id')}",
-                            f"titles[{orig_idx}].place",
-                            "Move mid-film titles to 'top-center' or put the slogan alone on its own speech-free clean_slogan frame",
-                        ))
-                        break
+        # STRICT RULE: ANY title + ANY caption/subtitle/subline on screen at the same time is an overlap!
+        for ws, we, wsc in scene_windows:
+            if not (we <= t_at + 0.04 or ws >= t_end - 0.04):
+                has_cap = bool(str(wsc.get("vo_line") or "").strip()) and captions_on
+                has_sub = bool(str(wsc.get("subline") or "").strip() or str(wsc.get("caption") or "").strip())
+                if has_cap or has_sub:
+                    issues.append(issue(
+                        "no_text_overlap", "fail",
+                        f"title '{str(t.get('text'))[:34]}' ({t_at:.2f}-{t_end:.2f}s) appears simultaneously with "
+                        f"subtitles/captions in {wsc.get('id')} ({ws:.2f}-{we:.2f}s)",
+                        f"titles[{orig_idx}]",
+                        "Place titles in dedicated speech-free/caption-free beats so titles and subtitles never appear at once",
+                    ))
+                    break
 
     # Approved copy & text hygiene checks
     approved_raw = [str(x).strip() for x in (spec.get("onscreen_copy") or []) if str(x).strip()]
@@ -686,8 +789,61 @@ def _allowed_ocr_words(approved_lines: list[str]) -> set[str]:
     return words
 
 
-def detect_ocr_tsv_overlap(tsv_text: str) -> str | None:
-    """Inspect Tesseract TSV word/line bounding boxes on one frame and return collision description if boxes overlap."""
+def measure_vo_utterance_gaps(vo_wav_path: Path) -> dict:
+    """Measure true inter-sentence / inter-turn acoustic silence gaps (`seconds`) directly on `vo.wav`."""
+    if not vo_wav_path.is_file():
+        return {"gaps": [], "median_gap_s": 0.0, "islands": 0}
+    try:
+        with wave.open(str(vo_wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            n_ch = wf.getnchannels()
+            raw = wf.readframes(wf.getnframes())
+        if not raw:
+            return {"gaps": [], "median_gap_s": 0.0, "islands": 0}
+        pcm = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if n_ch > 1:
+            pcm = pcm[: (pcm.size // n_ch) * n_ch].reshape((-1, n_ch)).mean(axis=1)
+    except Exception:
+        return {"gaps": [], "median_gap_s": 0.0, "islands": 0}
+
+    hop = max(1, int(0.010 * sr))  # 10 ms frames
+    n_f = pcm.size // hop
+    if n_f < 20:
+        return {"gaps": [], "median_gap_s": 0.0, "islands": 0}
+    rms = np.sqrt(np.mean(pcm[:n_f * hop].reshape((n_f, hop)) ** 2, axis=1))
+    peak = float(rms.max())
+    if peak < 1e-3:
+        return {"gaps": [], "median_gap_s": 0.0, "islands": 0}
+
+    speaking = rms > max(0.008, peak * 0.05)
+    # Bridge intra-sentence comma / plosive pauses <= 0.36s (36 frames) so each island is one complete sentence
+    bridged = speaking.copy()
+    last_on = -999
+    for fi in range(n_f):
+        if speaking[fi]:
+            if 0 < (fi - last_on) <= 36:
+                bridged[last_on:fi] = True
+            last_on = fi
+
+    changes = np.flatnonzero(bridged[1:] != bridged[:-1]) + 1
+    starts = np.concatenate(([0], changes))
+    ends = np.concatenate((changes, [n_f]))
+    islands = [(int(s) * 0.01, int(e) * 0.01) for s, e in zip(starts, ends) if bridged[s] and (e - s) >= 24]
+    gaps = [round(islands[i + 1][0] - islands[i][1], 3) for i in range(len(islands) - 1)]
+    speech_gaps = [g for g in gaps if 0.36 < g <= 5.50]
+    med = round(float(np.median(speech_gaps)), 3) if speech_gaps else (round(float(np.median(gaps)), 3) if gaps else 0.0)
+    return {"gaps": speech_gaps, "all_gaps": gaps, "median_gap_s": med, "islands": len(islands)}
+
+
+def detect_ocr_tsv_overlap(tsv_text: str, frame_h: int = 0, allow_multi_zone_ui: bool = False) -> str | None:
+    """Inspect Tesseract TSV bounding boxes on one frame.
+
+    Fails on:
+    1) 2D bounding-box overlap between text lines, OR
+    2) Simultaneous text in BOTH the upper/middle title region (`cy < 0.62 * frame_h`) AND the lower
+       caption region (`cy >= 0.68 * frame_h`) when `allow_multi_zone_ui` is False (catches any title +
+       subtitle appearing on screen at once!).
+    """
     line_boxes: dict[tuple[int, int, int], list] = {}
     for row in (tsv_text or "").splitlines()[1:]:
         cols = row.split("\t")
@@ -701,7 +857,7 @@ def detect_ocr_tsv_overlap(tsv_text: str) -> str | None:
         except ValueError:
             continue
         word = cols[11].strip()
-        if lvl != 5 or conf < 68.0 or bw < 6 or bh < 8 or not re.search(r"[A-Za-z0-9]", word):
+        if lvl != 5 or conf < 72.0 or bw < 6 or bh < 8 or not re.search(r"[A-Za-z0-9]", word):
             continue
         key = (blk, par, ln)
         if key not in line_boxes:
@@ -720,7 +876,6 @@ def detect_ocr_tsv_overlap(tsv_text: str) -> str | None:
         for j in range(i + 1, len(boxes)):
             k2, (u0, v0, u1, v1, w2) = boxes[j]
             if k1[:2] == k2[:2]:
-                # Lines belonging to the same paragraph block are vertically stacked by design unless overlapping > 35%
                 ix = max(0, min(x1, u1) - max(x0, u0))
                 iy = max(0, min(y1, v1) - max(y0, v0))
                 min_h = max(1, min(y1 - y0, v1 - v0))
@@ -733,7 +888,86 @@ def detect_ocr_tsv_overlap(tsv_text: str) -> str | None:
             min_h = max(1, min(y1 - y0, v1 - v0))
             if (ix / float(min_w)) > 0.30 and (iy / float(min_h)) > 0.32:
                 return f"OCR boxes overlap: '{' '.join(w1)}' vs '{' '.join(w2)}'"
+
+    if frame_h > 100 and not allow_multi_zone_ui and len(boxes) >= 2:
+        def _real_line(words: list[str]) -> bool:
+            return len(" ".join(words)) >= 5 and any(len(re.sub(r"[^A-Za-z0-9]", "", tok)) >= 4 for tok in words)
+
+        upper_lines = [" ".join(w) for _, (_, y0, _, y1, w) in boxes if 0.5 * (y0 + y1) < 0.62 * frame_h and _real_line(w)]
+        lower_lines = [" ".join(w) for _, (_, y0, _, y1, w) in boxes if 0.5 * (y0 + y1) >= 0.68 * frame_h and _real_line(w)]
+        if upper_lines and lower_lines:
+            return f"title '{upper_lines[0]}' and subtitle '{lower_lines[0]}' on screen simultaneously"
     return None
+
+
+MAX_LOCKED_CAMERA_MOTION_PX = 0.50
+MAX_PIN_RESIDUAL_PX = 0.65
+
+
+def check_device_pin_stability(spec: dict | None, base_dir: Path | None = None,
+                               device_pin_metrics: dict[str, dict] | None = None) -> list[dict]:
+    """Enforce zero-swim product shots (`device_pin_stability`):
+    - Planar tracking (`tracked_screen`) is opt-in only (`opt_in_tracking=true`), and fails if corner residual > 0.65 px/frame.
+    - Static corner pin (`locked_pin`) requires verified static camera motion <= 0.50 px/frame.
+    """
+    issues: list[dict] = []
+    if not spec:
+        return issues
+    from . import compile as compile_mod
+
+    is_vf = bool((spec.get("meta") or {}).get("voice_first"))
+    assets_by_id = {a["id"]: a for a in (spec.get("assets") or []) if isinstance(a, dict) and a.get("id")}
+    metrics = device_pin_metrics or {}
+
+    for sc in (spec.get("scenes") or []):
+        if sc.get("template") != "device_screen_insert" or not isinstance(sc.get("device_insert"), dict):
+            continue
+        sid = str(sc.get("id") or "")
+        di = sc["device_insert"]
+        dmode = str(di.get("mode") or "cutaway").strip().lower()
+        m_entry = dict(metrics.get(sid) or {})
+
+        a_obj = assets_by_id.get(sc.get("asset") or "", {})
+        clip_p = None
+        if base_dir is not None and a_obj.get("src"):
+            cand_p = (base_dir / str(a_obj["src"])).resolve()
+            if cand_p.is_file():
+                clip_p = cand_p
+
+        if dmode == "tracked_screen":
+            if is_vf and not di.get("opt_in_tracking"):
+                issues.append(issue(
+                    "device_pin_stability", "fail",
+                    f"shot '{sid}' uses planar tracking without opt_in_tracking=true (planar tracking swims on moving stock)",
+                    f"scenes[{sid}].device_insert.mode",
+                    "Use 'cutaway' (default), 'locked_pin' (<= 0.50 px/frame static camera), or 'ots_defocus_cutaway'",
+                ))
+                continue
+            if "corner_residual_px" not in m_entry and clip_p is not None:
+                m_entry.update(compile_mod.measure_pin_jitter_px(clip_p, ss=float(sc.get("ss") or 0.0), dur=min(3.0, float(sc.get("dur", 3.0)))))
+            res_px = float(m_entry.get("corner_residual_px", 0.0))
+            if res_px > MAX_PIN_RESIDUAL_PX:
+                issues.append(issue(
+                    "device_pin_stability", "fail",
+                    f"tracked screen pin jitter on '{sid}' is {res_px:.2f} px/frame (max {MAX_PIN_RESIDUAL_PX:.2f} px/frame)",
+                    f"scenes[{sid}].device_insert",
+                    "Switch to 'cutaway' (flat bezel) or 'ots_defocus_cutaway' to eliminate screen swim",
+                ))
+        elif dmode == "locked_pin":
+            if "bg_motion_px" not in m_entry and clip_p is not None:
+                m_entry["bg_motion_px"] = compile_mod.measure_background_motion_px(
+                    clip_p, ss=float(sc.get("ss") or 0.0), dur=min(3.0, float(sc.get("dur", 3.0))),
+                )
+            bg_px = float(m_entry.get("bg_motion_px", 0.0))
+            if bg_px > MAX_LOCKED_CAMERA_MOTION_PX or m_entry.get("applied") is False:
+                issues.append(issue(
+                    "device_pin_stability", "fail",
+                    f"locked_pin on '{sid}' requires static camera <= {MAX_LOCKED_CAMERA_MOTION_PX:.2f} px/frame "
+                    f"(measured {bg_px:.2f} px/frame)",
+                    f"scenes[{sid}].device_insert.mode",
+                    "Use a locked-off tripod clip (<= 0.50 px/frame) or switch to 'cutaway'",
+                ))
+    return issues
 
 
 def check_word_and_caption_timing(spec: dict | None, vo_words: list[dict] | None = None,
@@ -813,18 +1047,41 @@ def check_word_and_caption_timing(spec: dict | None, vo_words: list[dict] | None
                     "Leave >= 2 frames (0.084s) clear gap between consecutive captions",
                 ))
 
+    # Check EVERY title against EVERY subtitle event: any simultaneous overlap is a FAIL!
+    for t_idx, t_obj in enumerate(spec.get("titles") or []):
+        ta = float(t_obj.get("at", 0.0))
+        te = ta + float(t_obj.get("dur", 0.0))
+        for s_idx, ev in enumerate(subs or []):
+            es, ee = float(ev.get("s", 0.0)), float(ev.get("e", 0.0))
+            if min(te, ee) - max(ta, es) > 0.03:
+                issues.append(issue(
+                    "no_text_overlap", "fail",
+                    f"title '{str(t_obj.get('text'))[:32]}' ({ta:.2f}-{te:.2f}s) overlaps subtitle #{s_idx + 1} "
+                    f"('{str(ev.get('text'))[:32]}', {es:.2f}-{ee:.2f}s)",
+                    f"titles[{t_idx}]",
+                    "Never show a title and a subtitle at the same time; put titles in dedicated speech-free beats",
+                ))
+                break
+
     if lipsync_results is not None:
         for sc in scenes:
-            if sc.get("speech_mode") in ("dialogue", "interview") and sc.get("vo_line"):
-                sid = str(sc.get("id") or "")
-                ls = lipsync_results.get(sid) or {}
-                if not ls.get("applied"):
-                    issues.append(issue(
-                        "lip_sync_integrity", "fail",
-                        f"on-camera '{sc.get('speech_mode')}' shot '{sid}' rendered without lip-sync ({ls.get('method', 'missing')})",
-                        f"scenes[{sid}]",
-                        "Use a clip with a clear visible speaker face for lip-sync or stage line as off-camera VO over B-roll",
-                    ))
+            sid = str(sc.get("id") or "")
+            ls = lipsync_results.get(sid) or {}
+            if ls.get("method") == "viseme-articulator" or ls.get("mode") == "viseme-articulator":
+                issues.append(issue(
+                    "lip_sync_integrity", "fail",
+                    f"shot '{sid}' used disabled 2D mouth warp ('viseme-articulator')",
+                    f"scenes[{sid}]",
+                    "Disable viseme-articulator; use mouth-free OTS/hands staging or real pre-synced/GPU clips",
+                ))
+            sync_m = str(sc.get("sync_mode") or "none").strip().lower()
+            if sync_m in lipsync.SHIPPABLE_SYNC_MODES and not ls.get("applied"):
+                issues.append(issue(
+                    "lip_sync_integrity", "fail",
+                    f"shot '{sid}' requested sync_mode='{sync_m}' but sync was not applied ({ls.get('mode', 'missing')})",
+                    f"scenes[{sid}]",
+                    "Verify pre-synced clip or GPU lip-sync command, or switch shot to mouth-free staging",
+                ))
     return issues
 
 
@@ -922,16 +1179,55 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                         fix="Apply 4x-oversampled true-peak limiter / lower TP target in loudnorm",
                     ))
 
-    # Mid-film black detection
+    # Unplanned black-frame detection (catches even a single 1-frame 0.033s black flash at cuts!)
     bf_err = _run_nice([
         "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
-        "-vf", "blackdetect=d=0.5:pix_th=0.04", "-an", "-f", "null", "-",
+        "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
     ]).stderr
     blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
-    mid_black = [b for b in blacks if b[0] > 0.6 and b[1] < max(0.7, dur - 0.6)]
+    mid_black = [b for b in blacks if b[0] > 0.12 and b[1] < max(0.20, dur - 0.12)]
     if mid_black:
-        issues.append(issue("black_freeze", "fail", f"mid-film black stretch detected at {mid_black[:3]}",
-                            fix="Close timeline gaps between scenes"))
+        issues.append(issue("black_freeze", "fail",
+                            f"unplanned black frame(s) detected in edit at {mid_black[:5]}",
+                            fix="Ensure clip_dur == scene_dur and source clips extend >= 0.2s past cut"))
+
+    # Rendered audio silence-gap check (`vo.wav` median inter-sentence pause >= 0.50s)
+    is_vf = bool(((spec or {}).get("meta") or {}).get("voice_first"))
+    if is_vf and out_dir is not None and (out_dir / "vo.wav").is_file():
+        gap_stats = measure_vo_utterance_gaps(out_dir / "vo.wav")
+        if gap_stats["islands"] >= 3 and len(gap_stats["gaps"]) >= 2:
+            if gap_stats["median_gap_s"] < pacing.MEDIAN_UTTERANCE_GAP_MIN_S:
+                issues.append(issue(
+                    "voice_pacing", "fail",
+                    f"rendered VO median inter-sentence gap is {gap_stats['median_gap_s']:.2f}s "
+                    f"(minimum {pacing.MEDIAN_UTTERANCE_GAP_MIN_S:.2f}s required; gaps={gap_stats['gaps'][:8]})",
+                    "vo.wav",
+                    "Enforce >= 0.50s corpus pause gaps between spoken sentences and turns",
+                ))
+
+    # Rendered video mouth-visibility scan: fail ANY visible speaking mouth on non-real-sync shots!
+    if spec and (spec.get("scenes") or []):
+        cur_vid_t = 0.0
+        for sc in (spec.get("scenes") or []):
+            sd = float(sc.get("dur", 3.0))
+            sync_m = str(sc.get("sync_mode") or "none").strip().lower()
+            is_ui_sc = (
+                sc.get("template") in ("chat_conversation", "device_screen_insert", "product_stage", "split_compare")
+                or sc.get("ending_role") in ("clean_slogan", "label_frame")
+            )
+            if sync_m not in lipsync.SHIPPABLE_SYNC_MODES and not is_ui_sc and sd >= 1.2:
+                m_res = lipsync.detect_visible_speaking_mouth(
+                    video_path, ss=cur_vid_t + 0.15, dur=min(3.2, max(0.8, sd - 0.30)), sample_fps=5.0,
+                )
+                if m_res.get("face_detected") and m_res.get("mouth_speaking"):
+                    issues.append(issue(
+                        "lip_sync_integrity", "fail",
+                        f"rendered shot '{sc.get('id')}' ({cur_vid_t:.1f}-{cur_vid_t + sd:.1f}s) shows an unsynced "
+                        f"speaking mouth (motion={m_res['mouth_motion']})",
+                        f"scenes[{sc.get('id')}]",
+                        "Stage dialogue with mouth-free OTS-from-behind/hands/wide shots or supply real synced footage",
+                    ))
+            cur_vid_t += sd
 
     # Extract frames if caller did not supply them
     own_tmp = None
@@ -992,27 +1288,36 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             for cid, cf_list in char_rendered_frames.items():
                 issues.extend(compare_character_keyframes(cid, cf_list))
 
-        # Tesseract OCR scan on sampled frames (cap to 16 evenly spaced frames for speed)
+        # Tesseract OCR scan across sampled frames (checks overlap, simultaneous title+caption, stray dots & leaks)
         if shutil.which("tesseract") and frames:
-            step = max(1, len(frames) // 16)
-            sampled = [(idx, frames[idx]) for idx in range(0, len(frames), step)][:16]
+            scene_bounds: list[tuple[float, float, dict]] = []
+            acc_sb = 0.0
+            for sc in ((spec or {}).get("scenes") or []):
+                sd_b = float(sc.get("dur", 3.0))
+                scene_bounds.append((acc_sb, acc_sb + sd_b, sc))
+                acc_sb += sd_b
+
+            step = max(1, len(frames) // 32)
+            sampled = [(idx, frames[idx]) for idx in range(0, len(frames), step)][:32]
             approved_lines = list((spec or {}).get("onscreen_copy") or [])
             allow_words = _allowed_ocr_words(approved_lines) if approved_lines else set()
             alien_words: list[tuple[float, str, int]] = []
 
             for idx, fp in sampled:
                 t_sec = round(idx / max(0.1, sample_fps), 1)
+                active_sc = next((sc for s0, s1, sc in scene_bounds if s0 - 0.05 <= t_sec <= s1 + 0.05), {})
+                is_ui_tpl = active_sc.get("template") in ("device_screen_insert", "chat_conversation", "product_stage", "split_compare") or bool(active_sc.get("brand_tag"))
                 tsv = _run_nice(
                     ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
                     env_extra={"OMP_THREAD_LIMIT": "1"},
                 ).stdout
-                ov_msg = detect_ocr_tsv_overlap(tsv)
+                ov_msg = detect_ocr_tsv_overlap(tsv, frame_h=h, allow_multi_zone_ui=is_ui_tpl)
                 if ov_msg:
                     issues.append(issue(
                         "no_text_overlap", "fail",
-                        f"overlapping text detected in frame OCR at {t_sec}s: {ov_msg}",
+                        f"overlapping or simultaneous title+caption in frame OCR at {t_sec}s: {ov_msg}",
                         f"frame@{t_sec}s",
-                        "Separate titles and captions vertically and never stack two titles at once",
+                        "Never show a title and a subtitle at once, and separate all text layers cleanly",
                     ))
                 words_in_frame: list[str] = []
                 for row in tsv.splitlines()[1:]:
@@ -1043,6 +1348,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                     (URL_RX, "no_urls", "URL/host"),
                     (EDITOR_UI_RX, "no_editor_ui", "editor UI"),
                     (VENDOR_MODEL_RX, "no_vendor_models", "vendor/model name"),
+                    (OCR_STRAY_LABEL_RX, "clean_labels", "stray dot separator"),
                 ):
                     m = rx.search(joined)
                     if m:
@@ -1082,11 +1388,13 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
            base_dir: Path | None = None, vo_words: list[dict] | None = None,
            subtitle_events: list[dict] | None = None,
            lipsync_results: dict[str, dict] | None = None,
+           device_pin_metrics: dict[str, dict] | None = None,
            extra: dict | None = None) -> dict:
-    """Run all applicable static + voice/caption/lipsync + video/frame QC checks and return `report.json`."""
+    """Run all applicable static + voice/caption/lipsync/pin + video/frame QC checks and return `report.json`."""
     issues: list[dict] = []
     if spec is not None:
         issues.extend(check_spec(spec, base_dir=base_dir))
+        issues.extend(check_device_pin_stability(spec, base_dir=base_dir, device_pin_metrics=device_pin_metrics))
         if vo_words is None and out_dir is not None and (out_dir / "vo.words.json").is_file():
             try:
                 vo_words = json.loads((out_dir / "vo.words.json").read_text(encoding="utf-8"))

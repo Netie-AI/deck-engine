@@ -88,7 +88,48 @@ staging architecture as voice-first:
    three-stage ending (`calm_payoff` slow-motion golden reveal -> `"Do more. Hire less."` alone on `clean_slogan`
    -> disclaimers alone on `label_frame`).
 5. **New non-coffee SEA proof film (`vid_engine/examples/pelita-maths-studio/`).**
-   *Pelita Maths Studio - Eight PM Ledger* (`50.56s`, `4:5` `12.66 MB` and `16:9` `12.55 MB`, both `100/100`
-   with `0` fails and `0` warns): Cikgu Harun and his nephew Danish in shot/reverse-shot OTS + wide two-shot
-   lip-synced dialogue, a speech-free textbook page-turn breathing beat, a parent chat card, a 2-shot back-script
-   VO paragraph bridging squared-paper graph B-roll to planar-tracked Netie laptop UI, and the 3-beat calm close.
+   *Pelita Maths Studio - Eight PM Ledger* (`46.18s`, `4:5` `12.60 MB` and `16:9` `12.49 MB`, both `100/100`
+   with `0` fails and `0` warns): Cikgu Harun and his nephew Danish in documentary mouth-free OTS-from-behind
+   and notebook-hands dialogue, a speech-free folder breathing beat, a crisp `3.2s` parent chat card, a 2-shot
+   VO paragraph bridging squared-paper graph B-roll to planar-tracked Netie laptop UI, a dedicated speech-free
+   `"8:00 PM. Ledger closed."` title beat, off-duty park & sunset walk payoff, solitary `"Do more. Hire less."`,
+   and two clean stacked closing label lines.
+
+## Round 5 (2026-12): Independent Video Review Fixes & 6-Gate Postability Enforcement
+
+Independent frame-and-audio review of the initial `pelita-maths-4x5` caught six postability defects that the
+Round 4 gate missed. Upgraded QC to fail all six on the previous render (`score=0, fails=20`), then fixed each
+in the engine:
+
+1. **Disabled `viseme-articulator` 2D jaw warp permanently (`lipsync.py`, `qc.py`).** 2D pixel mouth warping on
+   stock faces looked uncanny (`0:00-0:09`). Banned `viseme-articulator` from shipping, added a clean per-shot
+   drop-in hook (`register_presynced_clip` / `sync_mode: "native-synced"`) for pre-synced dialogue clips (such
+   as Google Veo / Flow) or GPU `LatentSync`/`MuseTalk`, restaged stock dialogue with unreadable mouths (OTS
+   from behind `mk-50114`, hands `mk-50113`, wide path `mk-2002`, sunset silhouette `mk-4629`), and made QC
+   `lip_sync_integrity` fail ANY visible speaking mouth without real sync.
+2. **Eliminated simultaneous title + subtitle on screen (`compile.py`, `qc.py`).** `no_text_overlap` now treats
+   ANY title and ANY subtitle appearing at the same time (even top title + bottom subtitle) as a hard fail in
+   both timeline schedules and multi-zone Tesseract OCR (`detect_ocr_tsv_overlap`); titles sit in dedicated
+   speech-free beats (`SH07` `"8:00 PM. Ledger closed."` and `SH10` `"Do more. Hire less."`).
+3. **Eliminated 1-frame black flashes at cuts (`compile.py`, `qc.py`).** Root cause of the `0:31` black flash
+   was `clip_dur = dur - 0.02` (`20 ms` shorter than host `dur`, exposing `1` frame of `#root` background at
+   `30 fps`). Fixed `clip_dur = dur` + `-t {dur + 0.25}` on encoded clips and tightened `blackdetect` from
+   `d=0.5` to `d=0.03` (1 frame).
+4. **Verified acoustic silence gaps (`>= 0.50s` median) & crisp chat formula (`pacing.py`, `audio.py`, `qc.py`).**
+   `qc.measure_vo_utterance_gaps` measures inter-sentence silence directly on `vo.wav` (new render median
+   `0.90s` across `[0.80, 0.99, 0.81, 3.34, 0.79, 1.54]s`; old render failed at `0.29s`), and `chat_duration`
+   trims silent chat cards to `words / 3.5 + 0.65s` (`3.25s`, never dragging `5.5s`).
+5. **Story-contradiction payoff check (`footage.py`, `qc.py` `story_footage_match`).** Once VO/titles declare
+   work complete (`"ledger closed"`, `"close the book"`, `"get supper"`), QC and candidate scoring reject any
+   clip showing someone still writing or working at a desk (`mk-50111`).
+6. **Two clean closing label lines (`compile.py`, `qc.py` `clean_labels`).** Replaced `' . '` / `' | '` joined
+   disclaimers with two clean stacked `<div>` lines (`Dramatised story with sample data` over `Concept film,
+   not affiliated`) and added `clean_labels` QC to block stray dot/pipe separators.
+7. **Zero-swim product cutaways, real-demo auto-crop & pin-jitter QC (`compile.py`, `qc.py` `device_pin_stability`).**
+   Planar corner tracking on moving stock (`mk-308`) measured `2.25 px/frame` corner residual against `0.62 px/frame`
+   camera motion, causing visible UI swim. Made `tracked_screen` opt-in only (failing `device_pin_stability` above
+   `0.65 px/frame` corner residual), switched the default to `mode: "cutaway"` (clean flat bezel drawn by us, gentle
+   `0.985 -> 1.042` push-in, one cursor glide + click ripple, hard-cut on the sentence boundary), added `locked_pin`
+   for verified static tripod plates (`<= 0.50 px/frame` via 2D FFT phase correlation, with matched blur, grain &
+   screen glow) and `ots_defocus_cutaway`, and added `auto_crop_demo_panel` (`--demo` / `demo_src`) for live product
+   screen recordings.

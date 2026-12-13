@@ -37,28 +37,30 @@ SPEECH_COVERAGE_MEDIAN: float = float(_DIST["speech_coverage_ratio"]["median"]) 
 SPEECH_COVERAGE_MAX: float = 0.76
 
 # --- Pause & Conversational Turn-Taking Distributions (Stivers et al. 2009 PNAS + 20-film corpus) ---
-QUICK_TURN_GAP_MIN_S: float = 0.18
-QUICK_TURN_GAP_MEDIAN_S: float = float(_DIST["quick_turn_gap_s"]["median"])      # 0.23 s
-QUICK_TURN_GAP_MAX_S: float = 0.36
+# Enforced with >= 0.50s median inter-utterance acoustic silence gap in rendered audio!
+QUICK_TURN_GAP_MIN_S: float = 0.44
+QUICK_TURN_GAP_MEDIAN_S: float = 0.52
+QUICK_TURN_GAP_MAX_S: float = 0.64
 
-REFLECTIVE_TURN_GAP_MIN_S: float = 0.55
+REFLECTIVE_TURN_GAP_MIN_S: float = 0.68
 REFLECTIVE_TURN_GAP_MEDIAN_S: float = float(_DIST["reflective_turn_gap_s"]["median"])  # 0.71 s
-REFLECTIVE_TURN_GAP_MAX_S: float = 0.92
+REFLECTIVE_TURN_GAP_MAX_S: float = 0.94
 
-SENTENCE_PAUSE_MIN_S: float = 0.40
-SENTENCE_PAUSE_MEDIAN_S: float = float(_DIST["sentence_pause_s"]["median"])      # 0.58 s
-SENTENCE_PAUSE_MAX_S: float = 0.80
+SENTENCE_PAUSE_MIN_S: float = 0.52
+SENTENCE_PAUSE_MEDIAN_S: float = 0.64
+SENTENCE_PAUSE_MAX_S: float = 0.85
 
-CLAUSE_PAUSE_S: float = 0.22
-PRE_TWIST_PAUSE_MIN_S: float = 1.00
+CLAUSE_PAUSE_S: float = 0.26
+PRE_TWIST_PAUSE_MIN_S: float = 1.05
 PRE_TWIST_PAUSE_MEDIAN_S: float = float(_DIST["pre_twist_pause_s"]["median"])    # 1.225 s
 PRE_TWIST_PAUSE_MAX_S: float = 1.50
-PRE_PAYOFF_PAUSE_S: float = 1.15
+PRE_PAYOFF_PAUSE_S: float = 1.20
+MEDIAN_UTTERANCE_GAP_MIN_S: float = 0.50
 
 # --- Natural-Sound Breathing Moments (zero speech: room tone, page turn, footsteps, door, quiet laugh) ---
 AMBIENT_BREATH_MIN_S: float = 1.80
-AMBIENT_BREATH_TARGET_S: float = 2.40
-AMBIENT_BREATH_MAX_S: float = 3.60
+AMBIENT_BREATH_TARGET_S: float = 2.30
+AMBIENT_BREATH_MAX_S: float = 3.40
 
 # --- J-Cut & L-Cut Split-Edit Ranges (Murch 2001) ---
 J_CUT_PRELAP_MIN_S: float = 0.22
@@ -69,10 +71,11 @@ L_CUT_TRAIL_MIN_S: float = 0.28
 L_CUT_TRAIL_TARGET_S: float = 0.42
 L_CUT_TRAIL_MAX_S: float = 0.60
 
-# --- Chat-Scene UI Reading Rules (3-4 words/s + comprehension beat, zero VO) ---
+# --- Chat-Scene UI Reading Rules (3.5 words/s + ONE 0.65s beat, never dragging!) ---
 CHAT_WORDS_PER_SEC: float = float(_STD["chat_reading"]["words_per_sec"])         # 3.5 wps
-CHAT_COMPREHENSION_BEAT_S: float = float(_STD["chat_reading"]["comprehension_beat_s"])  # 0.85 s per bubble
-CHAT_MIN_SCENE_S: float = float(_STD["chat_reading"]["min_card_s"])              # 2.80 s
+CHAT_COMPREHENSION_BEAT_S: float = 0.65
+CHAT_MIN_SCENE_S: float = 2.40
+CHAT_MAX_SCENE_S: float = 4.20
 
 # --- Subtitle / Caption Rules (Netflix TTSG 2025 + BBC v1.2.5 March 2026) ---
 SUBTITLE_MAX_LINES: int = int(_STD["subtitles"]["max_lines"])                    # 2
@@ -116,13 +119,12 @@ SPEECH_MODES = ("dialogue", "interview", "vo", "ambient", "chat")
 
 
 def pause_for_transition(kind: str, turn_index: int = 0) -> float:
-    """Return varied, corpus-grounded silence gap (seconds) between utterances so dialogue breathes naturally."""
+    """Return varied, unhurried silence gap (seconds) between utterances (median >= 0.55s across film)."""
     if kind == "quick_turn":
-        #Deterministic natural micro-variation across turns inside [0.19, 0.31]s
-        offsets = (0.22, 0.28, 0.19, 0.25, 0.31)
+        offsets = (0.48, 0.54, 0.46, 0.58)
         return offsets[turn_index % len(offsets)]
     if kind == "reflective_turn":
-        offsets = (0.68, 0.78, 0.62, 0.84)
+        offsets = (0.76, 0.88, 0.72, 0.92)
         return offsets[turn_index % len(offsets)]
     if kind == "reveal_pause":
         return PRE_TWIST_PAUSE_MEDIAN_S
@@ -130,18 +132,17 @@ def pause_for_transition(kind: str, turn_index: int = 0) -> float:
         return PRE_PAYOFF_PAUSE_S
     if kind == "ambient":
         return AMBIENT_BREATH_TARGET_S
-    # Default inter-sentence pause inside [0.48, 0.72]s
-    offsets = (0.54, 0.64, 0.48, 0.70, 0.58)
+    offsets = (0.62, 0.72, 0.58, 0.78, 0.66)
     return offsets[turn_index % len(offsets)]
 
 
 def chat_reading_duration_s(messages: list[dict]) -> float:
-    """Compute human-comfortable duration for a silent chat scene (`3.5 words/s` + `0.85s` beat per message)."""
+    """Compute crisp reading duration for a silent chat scene (`3.5 words/s` + ONE `0.65s` beat)."""
     if not messages:
         return CHAT_MIN_SCENE_S
     total_words = sum(len(str(m.get("text") or "").split()) for m in messages)
-    raw = (total_words / CHAT_WORDS_PER_SEC) + len(messages) * CHAT_COMPREHENSION_BEAT_S + 0.35
-    return round(max(CHAT_MIN_SCENE_S, raw), 2)
+    raw = (total_words / CHAT_WORDS_PER_SEC) + CHAT_COMPREHENSION_BEAT_S
+    return round(max(CHAT_MIN_SCENE_S, min(CHAT_MAX_SCENE_S, raw)), 2)
 
 
 def wrap_subtitle_two_lines(text: str, aspect: str = "16:9") -> list[str]:

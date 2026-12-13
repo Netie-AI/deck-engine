@@ -296,17 +296,7 @@ def build_spec(intake: dict) -> dict:
 
         scenes.append(sc)
 
-    # Place one kinetic accent title overlay on the product beat
-    prod_beat = next((b for b in sb["beats"] if b["role"] == "product"), sb["beats"][-2])
-    titles = [{
-        "id": "t1",
-        "text": approve(c0),
-        "at": round(prod_beat["start"] + 0.35, 2),
-        "dur": round(max(1.4, min(2.8, prod_beat["dur"] - 0.5)), 2),
-        "place": "top-center" if aspect != "16:9" else "neg-space",
-        "motion": "scale_slam",
-        "size_pct": 0.052,
-    }]
+    titles: list[dict] = []
 
     end_beat = sb["beats"][-1]
     moves = [{
@@ -379,8 +369,8 @@ def build_spec(intake: dict) -> dict:
             "enabled": voice_id != "none" and bool(vo_script),
         },
         "captions": {
-            "style": intake.get("caption_style") or pack["motion"]["caption_style"],
-            "enabled": (intake.get("caption_style") or pack["motion"]["caption_style"]) != "none",
+            "style": intake.get("caption_style") or "none",
+            "enabled": bool(intake.get("caption_style")) and intake.get("caption_style") != "none",
         },
         "music": {
             "track": music_track,
