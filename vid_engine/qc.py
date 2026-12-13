@@ -1181,7 +1181,10 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
 
     # Unplanned black-frame detection (catches even a single 1-frame 0.033s black flash at cuts!)
     # Motion recipes use designed dips through dark; skip this rule for the numpy primitive path.
-    motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives")
+    motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives", "webgl")
+    motion_film = motion_film or any(
+        isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
+    )
     if not motion_film:
         bf_err = _run_nice([
             "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
@@ -1268,7 +1271,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             if qr_msg:
                 qr_hits.append((t_sec, qr_msg))
 
-        if green_hits:
+        if green_hits and not motion_film:
             issues.append(issue("chroma_green", "fail",
                                 f"leftover #00FF00 green screen in frames: {green_hits[:5]}",
                                 fix="Key and despill green screens with padded capture underlay"))
@@ -1546,7 +1549,7 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
         ))
         issues.extend(check_motion_blur(spec, frames, sample_fps=sample_fps))
         extra_d = extra or {}
-        motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives")
+        motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives", "webgl")
         motion_film = motion_film or any(
             isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
         )

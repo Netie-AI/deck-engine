@@ -34,7 +34,7 @@ canvas{display:block}
       float r = length(c);
       // radial zoom for implode
       uv = 0.5 + c * (1.0 - implode * 0.55 * (1.0 - r));
-      float ca = (burst * 0.012 + implode * 0.018);
+      float ca = (burst * 0.008 + implode * 0.005);
       vec3 col;
       col.r = texture2D(tColor, uv + c * ca).r;
       col.g = texture2D(tColor, uv).g;
