@@ -42,9 +42,10 @@ def _abs(x, y, w, h, inner, style="", mark="text", bg=None):
             f'height:{h:.1f}px;{style}">{inner}</div>')
 
 
-def _ico(name, px, color):
+def _ico(name, px, color, st=None):
     from . import icons
-    return icons.svg(name, px, color, 1.8) if name else ""
+    iset = getattr(st, "icon_set", "house") if st is not None else "house"
+    return icons.svg(name, px, color, 1.8, icon_set=iset) if name else ""
 
 
 def _arrow_defs(col, mid="a"):
@@ -240,7 +241,7 @@ def _stairs(spec, w, h, st):
             dd = min(58.0, lh_ * .55)
             svg.append(f'<circle cx="{left / 2 - 10:.1f}" cy="{cy - 10:.1f}" r="{dd / 2:.1f}" fill="{st.c["paper"]}" stroke="{_grey(st, .25)}" stroke-width="1.5"/>')
             if lv.get("icon"):
-                out.append(_abs(left / 2 - 10 - dd * .3, cy - 10 - dd * .3, dd * .6, dd * .6, _ico(lv["icon"], dd * .6, _grey(st, .55)), mark="pic"))
+                out.append(_abs(left / 2 - 10 - dd * .3, cy - 10 - dd * .3, dd * .6, dd * .6, _ico(lv["icon"], dd * .6, _grey(st, .55), st), mark="pic"))
             out.append(_abs(4, cy - 10 + dd / 2 + 2, left - 28, sm * 1.35, esc(lv.get("label", "")),
                             f"text-align:center;font-weight:700;font-size:{sm}px;line-height:1.3;color:{ink};white-space:nowrap"))
     svg.append("</svg>")
@@ -281,7 +282,7 @@ def _hub(spec, w, h, st):
         lab = str(sc.get("label", ""))
         if sc.get("icon"):
             ip = min(30.0, (R - r1) * .34)
-            out.append(_abs(tx - ip / 2, ty - ip - 1, ip, ip, _ico(sc["icon"], ip, _grey(st, .6)), mark="pic"))
+            out.append(_abs(tx - ip / 2, ty - ip - 1, ip, ip, _ico(sc["icon"], ip, _grey(st, .6), st), mark="pic"))
             out.append(_abs(tx - bw / 2, ty + 1, bw, sm * 1.3, esc(lab),
                             f"text-align:center;font-weight:700;font-size:{sm}px;line-height:1.3;color:{ink};white-space:nowrap", bg=fill))
         else:
@@ -301,7 +302,7 @@ def _hub(spec, w, h, st):
                         f"text-align:center;font-size:{sm - 1}px;line-height:1.3;color:{_deep(acc)};white-space:nowrap"))
     ip = r0 * .7
     if center.get("icon"):
-        out.append(_abs(cx - ip / 2, cy - ip * .78, ip, ip, _ico(center["icon"], ip, "#FFFFFF"), mark="pic"))
+        out.append(_abs(cx - ip / 2, cy - ip * .78, ip, ip, _ico(center["icon"], ip, "#FFFFFF", st), mark="pic"))
     out.append(_abs(cx - r0 * .9, cy + (ip * .22 if center.get("icon") else -body * .7), r0 * 1.8, body * 1.4, rich(center.get("label", "")),
                     f"text-align:center;font-weight:800;font-size:{body}px;line-height:1.4;color:{on_color(acc)};white-space:nowrap", bg=acc))
     # items: half on each side, a tinted head that fades toward the wheel, one line under it
