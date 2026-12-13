@@ -1,0 +1,30 @@
+{
+  "name": "swiss-grid",
+  "label": "Swiss / International modular grid (#FFFFFF / #111111), sharp rules, red accent",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#111111", "muted": "#525252", "line": "#111111",
+    "card": "#F5F5F5", "card_line": "#111111", "accent": "#E2231A", "accent_ink": "#FFFFFF",
+    "accent_soft": "#FCE8E7", "accent2": "#111111", "good": "#0D7A5F", "bad": "#E2231A",
+    "warn": "#B45309", "neutral": "#8C8C8C",
+    "series": ["#E2231A", "#111111", "#525252", "#0D7A5F", "#D9D9D9"]
+  },
+  "fonts": {
+    "display": ["Archivo", "Inter", "Public Sans", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "body": ["Inter", "Public Sans", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["Archivo", "Inter", "Liberation Sans"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 50, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 72, "big": 260},
+  "margin": 80, "gap": 24, "radius": 0,
+  "title_styles": ["band", "rule"],
+  "cards": ["outline"],
+  "card_block": "top",
+  "icon_set": "lucide",
+  "icon_style": "bare",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "#FFFFFF", "ink": "#111111", "accent": "#E2231A",
+           "covers": ["split", "band"], "art": ["facade", "skyline-line"], "scrim": false},
+  "photo_filter": "grayscale"
+}

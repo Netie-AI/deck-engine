@@ -1,0 +1,30 @@
+{
+  "name": "editorial-data",
+  "label": "Editorial data (#F7F5F0), serif findings, IBM Plex sans, rust and navy chart palette",
+  "kind": "deck",
+  "colors": {
+    "paper": "#F7F5F0", "ink": "#14202E", "muted": "#586474", "line": "#D9D4CA",
+    "card": "#FFFFFF", "card_line": "#D9D4CA", "accent": "#C4512B", "accent_ink": "#FFFFFF",
+    "accent_soft": "#F4E4DD", "accent2": "#184A90", "good": "#2B7A5B", "bad": "#C4512B",
+    "warn": "#A8622E", "neutral": "#8F99A8",
+    "series": ["#184A90", "#C4512B", "#A8622E", "#4C90F0", "#5F6B7C"]
+  },
+  "fonts": {
+    "display": ["Instrument Serif", "IBM Plex Serif", "Liberation Serif", "Noto Serif SC", "Noto Serif CJK SC"],
+    "body": ["IBM Plex Sans", "Instrument Sans", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["IBM Plex Sans", "Liberation Sans"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC", "office_display_latin": "Liberation Serif"
+  },
+  "type": {"title": 48, "subtitle": 22, "h3": 21, "body": 19, "small": 16, "foot": 14, "kpi": 68, "big": 240},
+  "margin": 80, "gap": 24, "radius": 6,
+  "title_styles": ["rule", "kicker"],
+  "cards": ["outline", "filled"],
+  "card_block": "outline",
+  "icon_set": "lucide",
+  "icon_style": "soft",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "#F7F5F0", "ink": "#14202E", "accent": "#C4512B",
+           "covers": ["split", "band"], "art": ["gradient", "facade"], "scrim": false},
+  "photo_filter": "none"
+}

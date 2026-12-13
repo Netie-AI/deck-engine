@@ -1,8 +1,9 @@
 """Idea-layer governance: is this a correct deck, not only a tidy one?
 
-evidence   every number a slide title claims must be visible in that slide's own data
-storyline  the titles alone tell the story (ghost deck): answer early, signposts in long decks,
-           no repeated claims, and the deck ends on a decision or next step, not on a chart
+evidence          every number a slide title claims must be visible in that slide's own data
+storyline         the titles alone tell the story (ghost deck), checked against the chosen story
+                  structure (`pyramid` / `action-title`, `strategic-narrative` (Raskin's 5 steps),
+                  or `classic-pitch` (Sequoia / YC)), orthogonal to the visual preset.
 """
 from __future__ import annotations
 
@@ -12,10 +13,48 @@ from .util import plain
 
 # ASCII lookbehind: in Python `\w` also matches CJK, so `升至99%` used to hide its 99 from the evidence rule.
 NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+−]?\d[\d,]*(?:\.\d+)?")
-CONTENT = {"auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework", "diagram_side",
-           "columns", "grid", "split", "stack", "panels"}
+CONTENT = {
+    "auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework", "diagram_side",
+    "columns", "grid", "split", "stack", "panels",
+    "icon_grid", "kpi_icons", "process_icons", "chart_callout", "bento", "photo_kpi_overlay",
+}
 ASK_WORDS = ("decision", "decide", "approve", "next step", "ask", "recommend", "we propose", "action",
-             "决策", "审批", "建议", "下一步", "请", "行动", "落实")
+             "pilot", "partner", "call", "quote", "contact", "start",
+             "决策", "审批", "建议", "下一步", "请", "行动", "落实", "合作", "试点")
+
+STORY_STRUCTURES: dict[str, dict] = {
+    "pyramid": {
+        "name": "pyramid",
+        "aliases": ["action-title", "minto", "scqa"],
+        "label": "Pyramid / Action-title (Minto SCQA: answer first, grouped evidence, decision close)",
+        "beats": ["answer", "context", "evidence", "ask"],
+    },
+    "strategic-narrative": {
+        "name": "strategic-narrative",
+        "aliases": ["raskin", "narrative-sales"],
+        "label": "Strategic narrative (Andy Raskin's 5 steps: change, winners/losers, promised land, magic gifts, evidence + ask)",
+        "beats": ["change", "stakes", "promised_land", "magic_gifts", "evidence", "ask"],
+    },
+    "classic-pitch": {
+        "name": "classic-pitch",
+        "aliases": ["yc", "sequoia", "startup-pitch"],
+        "label": "Classic pitch (purpose, problem, solution, product, traction/results, team, ask)",
+        "beats": ["purpose", "problem", "solution", "product", "traction", "team", "ask"],
+    },
+}
+
+_STORY_ALIAS = {a: k for k, v in STORY_STRUCTURES.items() for a in [k, *v["aliases"]]}
+
+
+def resolve_story(name: str | None) -> str:
+    if not name or not isinstance(name, str):
+        return "pyramid"
+    return _STORY_ALIAS.get(name.strip().lower(), "pyramid")
+
+
+def list_stories() -> list[dict]:
+    return [{"name": v["name"], "aliases": v["aliases"], "label": v["label"], "beats": v["beats"]}
+            for v in STORY_STRUCTURES.values()]
 
 
 def _nums(text) -> list[float]:
@@ -50,10 +89,8 @@ def _walk(obj, skip=("subtitle", "kicker", "notes", "seed", "variant", "layout",
 
 def evidence_pool(slide) -> set[float]:
     """Every number the slide shows, plus the obvious derived ones (series change, totals)."""
-    # inside blocks a title is shown on the slide (panel heads, diagram boxes), so its numbers count;
-    # only the slide's own title, kicker and subtitle are the claim being checked
     pool = set(_walk(slide.get("blocks", []), skip=("notes", "seed", "variant", "layout", "source", "licence", "src", "art")))
-    pool |= set(_walk({k: v for k, v in slide.items() if k in ("items", "stats", "meta", "number", "value")}))
+    pool |= set(_walk({k: v for k, v in slide.items() if k in ("items", "stats", "meta", "number", "value", "facts", "kpis", "offer")}))
     for b in slide.get("blocks", []):
         series = b.get("series") or ([{"values": b["values"]}] if isinstance(b.get("values"), list) else [])
         for s in series:
@@ -76,16 +113,15 @@ def _found(x, pool) -> bool:
     return False
 
 
-# Floors for a page, by density. The five private reference pages (deck_engine/exemplars.json)
-# carry 4 to 6 zones and about 360 to 550 units (counted by eye); the floor is half of the leanest one.
+# Floors for a page, by density.
 PACKED = {"dense": {"zones": 3, "units": 180}, "packed": {"zones": 5, "units": 320}}
 _SKIP = {"type", "chart", "diagram", "format", "key", "style", "tone", "align", "col", "col_weight", "weight", "at",
-         "highlight", "highlight_rows", "totals", "decimals", "width", "art", "src", "licence", "panel", "layout"}
+         "highlight", "highlight_rows", "totals", "decimals", "width", "art", "src", "licence", "panel", "layout",
+         "frame", "kind", "generator", "prompt_note", "span"}
 
 
 def density(slide) -> dict:
-    """How much a slide says. zones = blocks; numbers = figures shown (data values and figures in
-    text); chars = reading text (a CJK character counts 1, a Latin word 2); units = chars + 8 per number."""
+    """How much a slide says. zones = blocks; numbers = figures shown; chars = reading text; units = chars + 8 per number."""
     nums = chars = 0
 
     def walk(o, key=""):
@@ -108,20 +144,30 @@ def density(slide) -> dict:
 
     blocks = slide.get("blocks", [])
     walk(blocks)
-    walk(slide.get("message") or "")  # the key-message bar is a zone, like a callout at the top
+    walk(slide.get("message") or "")
     def _zones(b):
         if b.get("type") == "diagram":
-            # a framework's own parts are its zones: evidence cells, stages, bands, levels, sectors
             parts = (b.get("items") or b.get("stages") or b.get("bands") or b.get("levels")
                      or b.get("rows") or b.get("layers") or b.get("steps") or b.get("nodes") or [])
             return max(1, min(len(parts), 9))
-        if b.get("type") == "cards":   # every card has its own header: a zone each (at most 9 counted)
+        if b.get("type") in ("cards", "image_cards"):
             n = sum(len(r.get("items", [])) for r in b["rows"] if isinstance(r, dict)) if b.get("rows") else len(b.get("items", []))
             return max(1, min(n, 9))
         return 1
     zones = sum(_zones(b) for b in blocks)
     zones += 1 if slide.get("message") else 0
     return {"zones": zones, "numbers": nums, "chars": chars, "units": chars + 8 * nums}
+
+
+def word_count(slide: dict) -> int:
+    """Approximate content word count on a slide (excluding footer source and speaker notes)."""
+    total = 0
+    for s in _strings({k: v for k, v in slide.items() if k not in ("source", "notes", "kicker")}):
+        t = plain(s)
+        cjk = sum(1 for ch in t if "\u4e00" <= ch <= "\u9fff")
+        latin = len(re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*", t))
+        total += latin + round(cjk * 0.6)
+    return total
 
 
 def _is_year(x) -> bool:
@@ -134,7 +180,8 @@ NA = re.compile(r"不适用|不涉及|无此项|\bn/a\b|not applicable|does not 
 def _strings(obj):
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k not in ("icon", "tone", "style", "type", "chart", "diagram", "tint", "src", "licence"):
+            if k not in ("icon", "tone", "style", "type", "chart", "diagram", "tint", "src", "licence",
+                         "frame", "kind", "generator", "prompt_note", "art"):
                 yield from _strings(v)
     elif isinstance(obj, (list, tuple)):
         for v in obj:
@@ -144,21 +191,70 @@ def _strings(obj):
 
 
 def _not_applicable(slide) -> bool:
-    """The blocks say little more than 'not applicable' (real review decks carry whole slides of it)."""
     body = " ".join(plain(t) for t in _strings(slide.get("blocks", [])))
     if not NA.search(body):
         return False
     return len(re.sub(r"[\s\W_]", "", NA.sub("", body))) < 12
 
 
+def _infer_beat(slide: dict, idx: int, total: int, mode: str) -> str:
+    if slide.get("beat"):
+        return str(slide["beat"])
+    lay = slide.get("layout", "auto")
+    txt = (plain(slide.get("kicker", "")) + " " + plain(slide.get("title", ""))).lower()
+    if idx == 0 or lay in ("cover", "hero_image"):
+        return "purpose" if mode == "classic-pitch" else ("change" if mode == "strategic-narrative" else "cover")
+    if idx == total - 1 or lay == "closing":
+        return "ask"
+    if mode == "strategic-narrative":
+        if any(w in txt for w in ("shift", "change", "world", "era", "趋势", "变革", "变化")):
+            return "change"
+        if any(w in txt for w in ("winner", "loser", "problem", "pain", "cost of", "old", "gap", "问题", "痛点", "落后")):
+            return "stakes"
+        if any(w in txt for w in ("promised", "future", "should", "goal", "target", "how it works", "目标", "愿景")):
+            return "promised_land"
+        if any(w in txt for w in ("result", "proof", "evidence", "case", "programme", "customer", "成效", "案例", "结果")):
+            return "evidence"
+        return "magic_gifts"
+    if mode == "classic-pitch":
+        if any(w in txt for w in ("problem", "pain", "challenge", "broken", "问题", "痛点")):
+            return "problem"
+        if any(w in txt for w in ("product", "platform", "demo", "dms", "cortex", "studio", "产品", "平台")):
+            return "product"
+        if any(w in txt for w in ("result", "traction", "growth", "revenue", "programme", "成效", "业绩", "结果")):
+            return "traction"
+        if any(w in txt for w in ("team", "founder", "who we are", "团队")):
+            return "team"
+        return "solution"
+    return "answer" if idx == 1 else "evidence"
+
+
+def _has_proof(slide: dict) -> bool:
+    if slide.get("kpis") or slide.get("facts") or slide.get("big"):
+        return True
+    for b in slide.get("blocks") or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") in ("kpis", "chart", "table", "big_number", "image_cards"):
+            return True
+        if b.get("type") == "cards" and any(isinstance(it, dict) and it.get("value") not in (None, "") for it in (b.get("items") or [])):
+            return True
+    return False
+
+
 def check(spec: dict) -> dict:
     slides = spec.get("slides", [])
+    raw_story = spec.get("story") or (spec.get("meta") or {}).get("story") or (spec.get("style") or {}).get("story")
+    mode = resolve_story(raw_story)
     per = {i: [] for i in range(len(slides))}
     ghost = []
     deck = []
+    beats = []
     for i, s in enumerate(slides):
         lay = s.get("layout", "auto")
         title = plain(s.get("title", "")).replace("\n", " ").strip()
+        beat = _infer_beat(s, i, len(slides), mode)
+        beats.append({"slide": i + 1, "beat": beat, "layout": lay})
         ghost.append(f"{i + 1:>2}. [{lay}] {title}")
         if lay in CONTENT and s.get("blocks"):
             pool = evidence_pool(s)
@@ -171,12 +267,27 @@ def check(spec: dict) -> dict:
             per[i].append({"rule": "not_applicable", "severity": "warn",
                            "msg": "this slide only says a section does not apply; list such sections in one table instead"})
     content = [i for i, s in enumerate(slides) if s.get("layout", "auto") in CONTENT]
-    if len(content) >= 4:
-        first = content[0]
-        t = plain(slides[first].get("title", ""))
-        if not re.search(r"\d", t) and len(t) < 12:
-            per[first].append({"rule": "answer_first", "severity": "warn",
-                               "msg": "the first content slide should state the answer (pyramid: conclusion first, then support)"})
+    if mode == "pyramid":
+        if len(content) >= 4:
+            first = content[0]
+            t = plain(slides[first].get("title", ""))
+            if not re.search(r"\d", t) and len(t) < 12:
+                per[first].append({"rule": "answer_first", "severity": "warn",
+                                   "msg": "the first content slide should state the answer (pyramid: conclusion first, then support)"})
+    elif mode == "strategic-narrative":
+        if content:
+            first = content[0]
+            first_txt = (plain(slides[first].get("kicker", "")) + " " + plain(slides[first].get("title", ""))).lower()
+            if any(w in first_txt for w in ("our product", "features", "architecture", "pricing")) and "change" not in first_txt:
+                per[first].append({"rule": "narrative_opening", "severity": "warn",
+                                   "msg": "strategic-narrative opens with the shift in the buyer's world, not product features"})
+        if len(slides) >= 5 and not any(_has_proof(s) for s in slides):
+            deck.append({"rule": "narrative_evidence", "severity": "warn",
+                         "msg": "strategic-narrative needs an evidence slide (customer figures or a labelled product demo)"})
+    elif mode == "classic-pitch":
+        if len(slides) >= 5 and not any(_has_proof(s) for s in slides):
+            deck.append({"rule": "pitch_traction", "severity": "warn",
+                         "msg": "classic-pitch needs a results or traction slide with concrete figures"})
     if len(slides) > 10 and not any(s.get("layout") in ("section", "agenda") for s in slides):
         deck.append({"rule": "signpost", "severity": "warn", "msg": f"{len(slides)} slides and no agenda or section slides; add signposts"})
     titles = [plain(s.get("title", "")).strip().lower() for s in slides if s.get("title")]
@@ -188,4 +299,4 @@ def check(spec: dict) -> dict:
         text = " ".join(plain(x) for x in [last.get("title", ""), last.get("subtitle", "")] + [str(b) for b in last.get("blocks", [])]).lower()
         if last.get("layout") != "closing" and not any(w in text for w in ASK_WORDS):
             deck.append({"rule": "ending", "severity": "warn", "msg": "the deck ends without a decision, ask or next step"})
-    return {"slides": per, "deck": deck, "ghost": ghost}
+    return {"slides": per, "deck": deck, "ghost": ghost, "structure": {"mode": mode, "beats": beats}}

@@ -1,0 +1,30 @@
+{
+  "name": "bento-grid",
+  "label": "Bento product grid (#F5F5F7), rounded white tiles, Netie teal and indigo accents",
+  "kind": "deck",
+  "colors": {
+    "paper": "#F5F5F7", "ink": "#111318", "muted": "#58606E", "line": "#DDE1E8",
+    "card": "#FFFFFF", "card_line": "#E2E6EE", "accent": "#14B8A6", "accent_ink": "#042F2E",
+    "accent_soft": "#E0F5F2", "accent2": "#4F46E5", "good": "#0D9488", "bad": "#DC2626",
+    "warn": "#D97706", "neutral": "#8A92A0",
+    "series": ["#14B8A6", "#4F46E5", "#111318", "#0EA5E9", "#8A92A0"]
+  },
+  "fonts": {
+    "display": ["Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "body": ["Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["IBM Plex Mono", "Inter", "Liberation Mono"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 46, "subtitle": 21, "h3": 21, "body": 19, "small": 16, "foot": 14, "kpi": 64, "big": 220},
+  "margin": 68, "gap": 18, "radius": 20,
+  "title_styles": ["kicker", "plain"],
+  "cards": ["outline", "halo"],
+  "card_block": "float",
+  "icon_set": "lucide",
+  "icon_style": "soft",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "linear-gradient(135deg,#0B0D12 0%,#151922 60%,#112C2E 100%)", "ink": "#F4F6FA", "accent": "#2DD4BF",
+           "covers": ["full-bleed", "split"], "art": ["ui-agents", "topology"], "scrim": true},
+  "photo_filter": "none"
+}

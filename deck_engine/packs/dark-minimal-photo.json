@@ -1,0 +1,31 @@
+{
+  "name": "dark-minimal-photo",
+  "label": "Dark minimal photo-led (#050505), warm amber accent, big proof numerals",
+  "kind": "deck",
+  "colors": {
+    "paper": "#050505", "ink": "#F5F3EE", "muted": "#BDBDBD", "line": "#262626",
+    "card": "#121212", "card_line": "#2A2A2A", "accent": "#E0A458", "accent_ink": "#0B0B0B",
+    "accent_soft": "#241C11", "accent2": "#D6D3CC", "good": "#34D399", "bad": "#F87171",
+    "warn": "#E0A458", "neutral": "#7A7A7A",
+    "series": ["#E0A458", "#F5F3EE", "#A3A3A3", "#7A7A7A", "#34D399"],
+    "dark": true
+  },
+  "fonts": {
+    "display": ["Host Grotesk", "Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "body": ["Host Grotesk", "Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["IBM Plex Mono", "JetBrains Mono", "Liberation Mono"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 50, "subtitle": 22, "h3": 22, "body": 20, "small": 16, "foot": 14, "kpi": 76, "big": 240},
+  "margin": 84, "gap": 28, "radius": 8,
+  "title_styles": ["kicker", "plain"],
+  "cards": ["outline"],
+  "card_block": "outline",
+  "icon_set": "lucide",
+  "icon_style": "bare",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "airy",
+  "hero": {"bg": "#050505", "ink": "#F5F3EE", "accent": "#E0A458",
+           "covers": ["full-bleed", "type"], "art": ["rays", "mountains"], "scrim": true},
+  "photo_filter": "none"
+}
