@@ -1,74 +1,58 @@
 # Video Studio learning log
 
-What each harness round found while building and probing `vid_engine`, in the same format as
-`docs/APP-LEARNING-LOG.md`. Example brands, scripts and claims in every round are fictional and say so.
+What each harness round found while building and probing `vid_engine`. All example shops, characters
+and sample data in every round are fictional and labelled `"Concept film, not affiliated"` and
+`"Dramatised story with sample data"`.
 
-## Round 1 (2026-12)
+## Round 1 (2026-12): HyperFrames + QC Gate Foundation
 
-Briefs:
-1. Northgate Pharmacy (24s, `16:9`, Twist `S1` Misdirection Reveal, `apple-reveal` pack, phone `chat_conversation`
-   with captions only + `product_stage` + Kokoro `bf_emma` VO + Mixkit #32 *Driving Ambition*).
-2. Harbor Freight Desk (20s, `9:16`, Payoff `S6` Product as Stage, `hero-rescue` pack).
+- Caught post-AAC inter-sample true-peak overshoot (`-0.1 dBTP` vs `-1.0 dBTP` ceiling) on 24s Kokoro +
+  Mixkit mixes; fixed with a 4x-oversampled (`192 kHz`) brickwall limiter (`aresample=192000,alimiter=limit=0.75`)
+  after two-pass `loudnorm`.
+- Eliminated HyperFrames `timeline_track_too_dense` warnings (`0 errors, 0 warnings`) by chunking
+  `captions_XX.html` to at most 3 `.clip` elements per sub-composition.
+- Caught `iframe.srcdoc` masking `iframe.src` in the Web UI stage by inspecting `vid-studio-ui.png`.
+- Verified 12 planted QC defect probes (secrets, emails, URLs, 2D QR codes, editor UI, vendor models,
+  em/en dashes, non-verbatim copy, green-screen spill, over-budget size, and stand-in model repair).
 
-### First tries and defects caught
+## Round 2 (2026-12): Penang-Bar Director's Pipeline
 
-| Case | First try | Final | What failed first and how it was fixed |
-|------|-----------|-------|----------------------------------------|
-| Northgate Pharmacy (24s 16:9) | 49 (1 fail, 3 HyperFrames lint warnings) | 100 (0 fails, 0 lint warnings) | Post-AAC true peak hit `-0.1 dBTP` above `-1.0 dBTP` ceiling; `captions_track.html` had 10 `.clip` nodes |
-| Harbor Freight Desk (20s 9:16) | 100 | 100 | Clean after the audio limiter and caption chunking fixes |
+Feedback from Jian Hong after Round 1: plain graphic cards with a logo end card fall short of the bar set
+by *"A little piece of Penang"* (`40s`, real people and places footage, character continuity, music changing
+with the story, expressive VO with subtitles, SFX, beat-snapped cuts, titles added in the edit, `< 15 MB`).
 
-### Missed errors and pipeline defects fixed in Round 1
+### Architectural & pipeline upgrades
 
-- **Post-AAC inter-sample true-peak overshoot (`audio_loudness`).** `loudnorm=I=-16:TP=-1.6` followed by a
-  48 kHz sample-peak `alimiter` let AAC encoding reconstruct inter-sample peaks at `-0.1 dBTP` on the 24s
-  Kokoro + Mixkit #32 mix, failing the strict `-1.0 dBTP` gate. `audio.mix_audio_onto_video` now targets
-  `TP=-2.2` and runs a 4x-oversampled (`192 kHz`) true-peak brickwall limiter (`aresample=192000,alimiter=limit=0.75`)
-  before resampling to `48 kHz` AAC. Every render now lands cleanly below `-1.0 dBTP`.
-- **HyperFrames `timeline_track_too_dense` warnings.** Putting 4 or more `.clip` nodes in one sub-composition
-  triggered HyperFrames lint warnings. `compile.py` now chunks `captions_XX.html` into groups of at most 3
-  phrase clips per sub-composition and animates chat bubbles / beat chips via `tl.fromTo` inside one outer
-  scene `.clip`. Result: `0 errors, 0 warnings` on `hyperframes lint`.
-- **`4:5` export ratio rejected by legacy `16:9 | 9:16` dimension check.** `qc.py` checks exact preset
-  dimensions (`1920x1080`, `1080x1920`, `1080x1350`) against `spec.meta.aspect`.
-- **Brand extraction on `about` clauses.** `_brand_from_brief` stopped before `showing|that|in` but not
-  `about`, turning `"Northgate Pharmacy about how..."` into `"Northgate Studio"`. Added `about|how` to the
-  delimiter lookahead so brand names extract cleanly.
+1. **5-Stage Director Planner (`vid_engine/planner.py`):** Replaced card composition with `research ->
+   tone rotation -> logline & 4-act 剧情 arc (hook, setup, layered_twist, payoff) -> character bible ->
+   beat sheet & shot list`, saving editable `plan.json` and `director.md`. Four consecutive runs rotate
+   automatically across `warm`, `apple-drop`, `funny-pro` and `heartwarming`.
+2. **Stock Footage & Licence Hygiene (`vid_engine/footage.py`):** Inspecting Mixkit's JSON-LD metadata
+   revealed that some gallery items carry `"copyrightNotice": "Mixkit Restricted License"` (non-commercial)
+   alongside `"Free"` items. `footage.py` strictly filters `copyrightNotice == "Free"` on Mixkit Video
+   (plus Pexels Video API when `PEXELS_API_KEY` is set, Wikimedia CC0, and local uploads), ranks per shot on
+   query/actor/orientation/colour warmth, extracts Storybook stills, and writes per-clip credits to `edit.md`.
+3. **Expressive Per-Character VO & Breath NaN Fix (`vid_engine/audio.py`):** Added blended warm narrator
+   (`0.65 * bf_emma + 0.35 * af_heart`), distinct character voice (`@Lin` on `af_heart`), clause-level
+   pace/pauses, condenser mic EQ, and pluggable commercial-OK open-weight adapters (`chatterbox` MIT,
+   `orpheus` Apache-2.0, `parler` Apache-2.0, `http-local`). Caught a 1-sample float32 `NaN` in
+   `np.sin(pi * t) ** 1.6` at `t = 1.0` (`sin(pi) = -8.7e-8` in float32) during the first 40s render and
+   clamped `np.maximum(0.0, np.sin(pi * t))`.
+4. **Beat Detection, Pace Curve & Multi-Cue Music (`vid_engine/tempo.py`, `audio.py`):** Added spectral-flux
+   onset autocorrelation (`detect_beats`) to measure true BPM (`92.5 BPM` on `classical-piano`), snap cut
+   boundaries to beats along the act pace curve (`setup` slow -> `layered_twist` faster -> `payoff` held),
+   and crossfade/stinger between setup and payoff music cues, sidechain-ducked under VO.
+5. **SFX Track, Storybook & Natural-Language Edits (`sfx.py`, `nl_edit.py`, `static/`):** Added Mixkit/CC0
+   SFX (`room_tone`, `phone_buzz`, `ui_tap`, `whoosh`, `crowd`, `impact`) on a 6th timeline track, Storybook
+   thumbnail cards with single-shot swap/reorder/regenerate, and conversational `film.json` patching.
+6. **Round 2 QC Rules (`vid_engine/qc.py`):** Enforced `"Do more. Hire less."` slogan, `"Concept film, not
+   affiliated"`, `"Dramatised story with sample data"`, strict `\bup\s+to\b` ban (with or without digits),
+   `no_invented_clients`, and `no_social_logo_card` (forbidding logo/end cards at start or end of `4:5`/`9:16`
+   social cuts).
 
-### Screen defects read from `vid-studio-ui.png` and `contact.jpg`
+### Proof renders (`Bunga Pagi Roasters`, Jalan Bunga, 8 live-action shots)
 
-- **`iframe.srcdoc` masking `iframe.src` in the Web UI stage.** Before a draft existed, `openProject` wrote an
-  empty-state message to `previewFrame.srcdoc`. After building a draft, `loadVersion` set `previewFrame.src`
-  without removing `srcdoc`; per the HTML5 spec, `srcdoc` takes precedence over `src`, leaving the placeholder
-  on screen while the timeline was loaded underneath. Reading `vid-studio-ui.png` caught it immediately;
-  `vidstudio.js` now calls `pf.removeAttribute("srcdoc")` before setting `pf.src`.
-
-## Round 2 (2026-12): QC Gate Probes and Harness Tie-Breaking
-
-Planted 12 defect probes into copies of the verified `northgate-refill` spec and synthetic MP4s
-(`tests/test_vid_fast.py` and `tests/test_vid_engine.py`): 12 of 12 caught.
-
-| Probe | Expected | Result |
-|-------|----------|--------|
-| Secret key (`sk-live...`) or NRIC (`900101-14-5521`) on screen | fail (`no_secrets`) | caught |
-| Email (`help@northgate.org`) on screen | fail (`no_emails`) | caught |
-| URL (`https://...`), `localhost:8790`, or bare `.ai` domain | fail (`no_urls`) | caught |
-| Synthetic QR code in asset PNG and in rendered MP4 frame | fail (`no_qr_codes`) | caught |
-| Editor UI string (`CapCut`, `After Effects`, `Edit with Framey`) | fail (`no_editor_ui`) | caught |
-| Vendor model name (`Sora`, `Google Flow`, `Gemini`, `Remotion`) | fail (`no_vendor_models`) | caught |
-| Em dash or en dash in headline, approved copy or VO script | fail (`no_dashes`) | caught |
-| Unapproved headline or `"up to 50%"` claim inflation | fail (`verbatim_claims`) | caught |
-| Unkeyed `#00FF00` green screen in MP4 | fail (`chroma_green`) | caught |
-| Keyed green screen with padded capture underlay | quiet (pass) | quiet |
-| Over-limit MP4 size budget | fail (`file_size`) | caught |
-| Stand-in model first try with 3 fails -> 1 harness repair round | repaired to score 100 | caught & fixed |
-
-### Shared harness improvements (`deck_engine/studio/harness.py`)
-
-- Extracted common studio helpers (`tidy_sets`, `grid_sets`, `private_all`, `tables_text`, `normalise_questions`,
-  `answers_text`, `settle_choice`, `keep_candidate`, `repair_loop`, `StudioTabStore`) out of `doc_studio` and
-  `app_studio` into `deck_engine/studio/harness.py`, removing `app_studio`'s cross-import of `doc_studio.work`.
-- Upgraded candidate comparison in `repair_loop` from `cand_fails <= best_fails` to
-  `candidate_rank = (fails, warns, -score)` so a repair round with equal fails never overwrites a cleaner
-  candidate that had fewer warnings.
-- Added `ConversationalIntake` (`IntakeSlot` + `start_or_turn`) for multi-turn chat intake where missing slots
-  are asked back and answered incrementally in prose or option pills.
+| Cut | Resolution | Duration | Size | Detected BPM | Music Cues | SFX Cues | QC Score |
+|-----|-----------|----------|------|--------------|------------|----------|----------|
+| `4:5` social | `1080x1350` | `40.19s` | `12.9 MB` | `92.5` | `2` (crossfade) | `8` | `100` (`0` fails, `0` warns) |
+| `16:9` master | `1920x1080` | `40.19s` | `12.6 MB` | `92.5` | `2` (crossfade) | `8` | `100` (`0` fails, `0` warns) |

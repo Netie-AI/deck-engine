@@ -27,6 +27,7 @@ def detect_beats(audio_path: Path | None, fallback_bpm: float = 104.0, duration_
     hop = 220  # ~10 ms per frame
     proc = subprocess.run([
         "ffmpeg", "-v", "error", "-i", str(audio_path), "-t", f"{max(8.0, duration_s):.2f}",
+        "-af", "lowpass=f=145,highpass=f=30",
         "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
     ], capture_output=True, check=False)
     if proc.returncode != 0 or len(proc.stdout) < sr * 4:
@@ -40,8 +41,9 @@ def detect_beats(audio_path: Path | None, fallback_bpm: float = 104.0, duration_
         return {"bpm": round(float(fallback_bpm), 1), "beats": [round(i * step, 3) for i in range(int(duration_s / step) + 2)], "method": "grid"}
 
     framed = samples[:n_frames * hop].reshape((n_frames, hop))
-    energy = np.sqrt(np.mean(framed * framed, axis=1) + 1e-9)
-    onset = np.maximum(0.0, np.diff(energy, prepend=energy[0]))
+    energy = np.log1p(100.0 * np.sqrt(np.mean(framed * framed, axis=1)))
+    smooth_e = np.convolve(energy, np.ones(4, dtype=np.float32) / 4.0, mode="same")
+    onset = np.maximum(0.0, np.diff(smooth_e, prepend=smooth_e[0]))
     if float(onset.max()) > 1e-6:
         onset = onset / float(onset.max())
 
@@ -52,10 +54,16 @@ def detect_beats(audio_path: Path | None, fallback_bpm: float = 104.0, duration_
     best_lag = int(round(fps_env * 60.0 / fallback_bpm))
     if max_lag > min_lag + 2:
         centered = onset - float(onset.mean())
-        ac = np.correlate(centered, centered, mode="full")[n_frames - 1:]
-        window = ac[min_lag:max_lag + 1]
-        if window.size > 0 and float(window.max()) > 0:
-            best_lag = min_lag + int(np.argmax(window))
+        raw_ac = np.correlate(centered, centered, mode="full")[n_frames - 1:]
+        norm_counts = np.maximum(1.0, np.arange(n_frames, 0, -1, dtype=np.float32))
+        ac = raw_ac / norm_counts
+        best_val = -1e9
+        for lag in range(min_lag, max_lag + 1):
+            # Ellis harmonic comb: reinforce fundamental beat lag with 2x bar/half-note harmonic
+            score = float(ac[lag]) + (0.5 * float(ac[2 * lag]) if 2 * lag < ac.size else 0.0)
+            if score > best_val:
+                best_val = score
+                best_lag = lag
 
     bpm = round(60.0 * fps_env / max(1, best_lag), 1)
     beat_period = best_lag / fps_env
@@ -112,7 +120,7 @@ def snap_spec_to_beats(raw_spec: dict, beats: list[float], min_shot_s: float = 2
         vo_words = len(str(sc.get("vo_line") or "").split())
         vo_floor = max(min_shot_s, vo_words / 2.6 + 0.65) if vo_words else min_shot_s
         lo = max(new_cuts[-1] + vo_floor, desired - 0.48)
-        hi = max(lo, desired + 0.48)
+        hi = max(lo + 0.85, desired + 0.48)
         snapped = nearest_beat(desired, beats, lo, hi)
         new_cuts.append(snapped)
 

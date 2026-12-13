@@ -1,0 +1,539 @@
+{
+  "kind": "director_plan",
+  "title": "Bunga Pagi Roasters - The Morning Batch",
+  "target_s": 40.0,
+  "slogan": "Do more. Hire less.",
+  "disclaimers": {
+    "concept_film": true,
+    "concept_label": "Concept film, not affiliated",
+    "dramatised": true,
+    "dramatised_label": "Dramatised story with sample data"
+  },
+  "research": {
+    "url": "",
+    "page_title": "",
+    "business": "Bunga Pagi Roasters",
+    "domain_world": "roastery",
+    "setting": "Shophouse coffee roastery and morning espresso bar on Jalan Bunga",
+    "human_moment": "Morning wholesale roast bags and cafe queues used to mean midnight spreadsheet tallying.",
+    "verified_facts": [],
+    "concept_film": true,
+    "dramatised": true
+  },
+  "tone": {
+    "picked": "warm",
+    "label": "Warm Real-People Craft",
+    "pack": "heartwarming",
+    "previous_tone": null,
+    "rotated_from_last": false
+  },
+  "grade": {
+    "warmth": 1.06,
+    "contrast": 1.04,
+    "saturation": 1.04,
+    "vignette": true
+  },
+  "logline": "On Jalan Bunga, hotel buyers wonder how Bunga Pagi Roasters ships thirty custom roast bags before 7 AM with a team of two; the twist is that closing-time orders reconcile themselves overnight so morning belongs to the roast.",
+  "structure": {
+    "id": "S1",
+    "arc": "twist",
+    "name_en": "Misdirection Reveal",
+    "name_zh": "误读反转",
+    "twist_clue": "Sealed kraft roast parcels already lined up neatly beside the espresso bar in shot 1.",
+    "twist_test": "Seeing the final beat changes the viewer's judgement of shot 1.",
+    "cause_chain": "Opens in media res before dawn with a tangible craft image and planted clue. -> Because the work looks labour-intensive, regulars assume late-night manual admin. -> Because orders arrived and reconciled automatically at closing, the overnight grind is revealed as a myth. -> Because admin runs quietly, a two-person shop thrives and delivers the truth: Do more. Hire less."
+  },
+  "character_bible": [
+    {
+      "id": "@Lin",
+      "name": "Lin",
+      "role": "Head roaster and shophouse cafe co-owner",
+      "age_build": "Early 30s Southeast Asian craft roaster, calm steady hands",
+      "face_lock": "Warm approachable expression, dark eyes, neat tied hair",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting_lock": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "voice": "af_heart",
+      "pace": 0.95,
+      "visual_anchors": [
+        "barista",
+        "coffee",
+        "woman",
+        "hands",
+        "cafe",
+        "warm"
+      ],
+      "shots_used": [
+        "SH01",
+        "SH02",
+        "SH03",
+        "SH04",
+        "SH05",
+        "SH06",
+        "SH07",
+        "SH08"
+      ]
+    },
+    {
+      "id": "@Narrator",
+      "name": "Narrator",
+      "role": "Warm documentary storyteller",
+      "age_build": "Off-camera voiceover",
+      "face_lock": "Off-camera",
+      "wardrobe": "Off-camera",
+      "lighting_lock": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "voice": "warm_narrator",
+      "pace": 0.95,
+      "visual_anchors": []
+    }
+  ],
+  "beat_sheet": [
+    {
+      "beat_id": "ACT_HOOK",
+      "act": "hook",
+      "pace": "medium",
+      "start_s": 0.0,
+      "end_s": 4.48,
+      "dur_s": 4.48,
+      "shots": [
+        "SH01"
+      ],
+      "music_cue": "classical-piano",
+      "cause": "Opens in media res before dawn with a tangible craft image and planted clue."
+    },
+    {
+      "beat_id": "ACT_SETUP",
+      "act": "setup",
+      "pace": "slow",
+      "start_s": 4.48,
+      "end_s": 15.8,
+      "dur_s": 11.32,
+      "shots": [
+        "SH02",
+        "SH03"
+      ],
+      "music_cue": "classical-piano",
+      "cause": "Because the work looks labour-intensive, regulars assume late-night manual admin."
+    },
+    {
+      "beat_id": "ACT_LAYERED_TWIST",
+      "act": "layered_twist",
+      "pace": "fast",
+      "start_s": 15.8,
+      "end_s": 26.84,
+      "dur_s": 11.04,
+      "shots": [
+        "SH04",
+        "SH05",
+        "SH06"
+      ],
+      "music_cue": "warm-piano",
+      "cause": "Because orders arrived and reconciled automatically at closing, the overnight grind is revealed as a myth."
+    },
+    {
+      "beat_id": "ACT_PAYOFF",
+      "act": "payoff",
+      "pace": "held",
+      "start_s": 26.84,
+      "end_s": 40.0,
+      "dur_s": 13.16,
+      "shots": [
+        "SH07",
+        "SH08"
+      ],
+      "music_cue": "warm-piano",
+      "cause": "Because admin runs quietly, a two-person shop thrives and delivers the truth: Do more. Hire less."
+    }
+  ],
+  "music_cues": [
+    {
+      "id": "cue_1",
+      "track": "classical-piano",
+      "start_s": 0.0,
+      "end_s": 15.8,
+      "transition_in": "fade_in",
+      "mood": "Warm intimate setup",
+      "licence": "mixkit"
+    },
+    {
+      "id": "cue_2",
+      "track": "warm-piano",
+      "start_s": 15.8,
+      "end_s": 40.0,
+      "transition_in": "crossfade",
+      "mood": "Uplifting twist & held payoff",
+      "licence": "mixkit"
+    }
+  ],
+  "shots": [
+    {
+      "id": "SH01",
+      "index": 1,
+      "act": "hook",
+      "pace": "medium",
+      "start_s": 0.0,
+      "dur_s": 4.48,
+      "framing": "Macro Close-Up",
+      "camera_move": "Slow push-in",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Rich espresso extracting into a warm ceramic cup before the street wakes.",
+      "footage_query": "cup filled coffee machine espresso close up",
+      "footage_tags": [
+        "coffee",
+        "barista",
+        "espresso"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "Five thirty on Jalan Bunga, and the shophouse shutter is still half down.",
+        "speed": 0.96,
+        "pause_before_s": 0.22,
+        "pause_after_s": 0.14,
+        "breath": false
+      },
+      "caption": "Five thirty on Jalan Bunga, and the shophouse shutter is still half down.",
+      "chat": null,
+      "title_overlay": "",
+      "sfx": {
+        "cue": "room_tone",
+        "offset_s": 0.0,
+        "volume": 0.16
+      },
+      "music_cue": {
+        "cue_id": "cue_1",
+        "track": "classical-piano",
+        "transition": "start",
+        "mood": "intimate setup"
+      }
+    },
+    {
+      "id": "SH02",
+      "index": 2,
+      "act": "setup",
+      "pace": "slow",
+      "start_s": 4.48,
+      "dur_s": 5.66,
+      "framing": "Medium Shot",
+      "camera_move": "Calm observational pan",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Skilled barista working calmly behind the warm timber espresso bar.",
+      "footage_query": "skilled employee working coffee shop barista",
+      "footage_tags": [
+        "barista",
+        "coffee",
+        "cafe"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "Regulars think Lin stays up past midnight matching hotel roast orders by hand.",
+        "speed": 0.93,
+        "pause_before_s": 0.16,
+        "pause_after_s": 0.14,
+        "breath": true
+      },
+      "caption": "Regulars think Lin stays up past midnight matching hotel roast orders by hand.",
+      "chat": null,
+      "title_overlay": "Thirty bags before seven.",
+      "sfx": {
+        "cue": "room_tone",
+        "offset_s": 0.1,
+        "volume": 0.15
+      },
+      "music_cue": {
+        "cue_id": "cue_1",
+        "track": "classical-piano",
+        "transition": "hold",
+        "mood": "intimate setup"
+      }
+    },
+    {
+      "id": "SH03",
+      "index": 3,
+      "act": "setup",
+      "pace": "slow",
+      "start_s": 10.14,
+      "dur_s": 5.66,
+      "framing": "Close-Up Hands",
+      "camera_move": "Locked-off tabletop",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Hands holding a smartphone at the wooden bench as a buyer message lands.",
+      "footage_query": "hands person typing cell phone desk",
+      "footage_tags": [
+        "smartphone",
+        "phone",
+        "hands"
+      ],
+      "captions_only": true,
+      "vo": {
+        "speaker": "",
+        "voice": "none",
+        "line": "",
+        "speed": 0.93,
+        "pause_before_s": 0.16,
+        "pause_after_s": 0.14,
+        "breath": false
+      },
+      "caption": "Leaving for your kitchen now.",
+      "chat": {
+        "device": "phone",
+        "header": "Straits Hotel Kitchen",
+        "messages": [
+          {
+            "sender": "them",
+            "text": "Need twelve bags of house roast by 7 AM."
+          },
+          {
+            "sender": "me",
+            "text": "Already weighed and ground."
+          },
+          {
+            "sender": "me",
+            "text": "Leaving for your kitchen now."
+          }
+        ]
+      },
+      "title_overlay": "",
+      "sfx": {
+        "cue": "phone_buzz",
+        "offset_s": 0.2,
+        "volume": 0.3
+      },
+      "music_cue": {
+        "cue_id": "cue_1",
+        "track": "classical-piano",
+        "transition": "hold",
+        "mood": "intimate setup"
+      }
+    },
+    {
+      "id": "SH04",
+      "index": 4,
+      "act": "layered_twist",
+      "pace": "fast",
+      "start_s": 15.8,
+      "dur_s": 3.68,
+      "framing": "Medium Close-Up",
+      "camera_move": "Crisp beat cut",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Woman co-owner glancing once at clean dispatch totals on her laptop.",
+      "footage_query": "entrepreneur woman typing laptop desk",
+      "footage_tags": [
+        "small-business",
+        "laptop",
+        "woman"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "She never stayed late. Every wholesale note sorted itself at closing time.",
+        "speed": 1.01,
+        "pause_before_s": 0.16,
+        "pause_after_s": 0.14,
+        "breath": false
+      },
+      "caption": "She never stayed late. Every wholesale note sorted itself at closing time.",
+      "chat": null,
+      "title_overlay": "Sorted at closing time.",
+      "sfx": {
+        "cue": "whoosh",
+        "offset_s": 0.0,
+        "volume": 0.28
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "crossfade",
+        "mood": "warm uplifting payoff"
+      }
+    },
+    {
+      "id": "SH05",
+      "index": 5,
+      "act": "layered_twist",
+      "pace": "fast",
+      "start_s": 19.48,
+      "dur_s": 3.68,
+      "framing": "Close-Up",
+      "camera_move": "Tracking pour",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Steamed milk pouring crisp latte art in one smooth motion.",
+      "footage_query": "barista latte art pouring milk coffee",
+      "footage_tags": [
+        "barista",
+        "coffee",
+        "latte"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "Roast weights, stock alerts, and delivery dockets lined up before she locked the door.",
+        "speed": 1.01,
+        "pause_before_s": 0.16,
+        "pause_after_s": 0.14,
+        "breath": false
+      },
+      "caption": "Roast weights, stock alerts, and delivery dockets lined up before she locked the door.",
+      "chat": null,
+      "title_overlay": "",
+      "sfx": {
+        "cue": "ui_tap",
+        "offset_s": 0.15,
+        "volume": 0.22
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "hold",
+        "mood": "warm uplifting payoff"
+      }
+    },
+    {
+      "id": "SH06",
+      "index": 6,
+      "act": "layered_twist",
+      "pace": "fast",
+      "start_s": 23.16,
+      "dur_s": 3.68,
+      "framing": "Close-Up Hands",
+      "camera_move": "Brisk bench cut",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Two pairs of hands sealing brown kraft coffee boxes cleanly with tape.",
+      "footage_query": "hands sealing package tape delivery",
+      "footage_tags": [
+        "delivery",
+        "package",
+        "hands"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "No lost slips. No re-typing the same order three times.",
+        "speed": 1.01,
+        "pause_before_s": 0.16,
+        "pause_after_s": 0.14,
+        "breath": false
+      },
+      "caption": "No lost slips. No re-typing the same order three times.",
+      "chat": null,
+      "title_overlay": "Craft stays in human hands.",
+      "sfx": {
+        "cue": "whoosh",
+        "offset_s": 0.0,
+        "volume": 0.25
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "hold",
+        "mood": "warm uplifting payoff"
+      }
+    },
+    {
+      "id": "SH07",
+      "index": 7,
+      "act": "payoff",
+      "pace": "held",
+      "start_s": 26.84,
+      "dur_s": 6.04,
+      "framing": "Medium Two-Shot",
+      "camera_move": "Warm steady frame",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Morning regulars chatting warmly across the neighbourhood coffee counter.",
+      "footage_query": "customers chatting counter coffee shop",
+      "footage_tags": [
+        "cafe",
+        "customers",
+        "counter"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Lin",
+        "voice": "af_heart",
+        "line": "Two of us run the roastery and the bar, without taking admin home.",
+        "speed": 0.91,
+        "pause_before_s": 0.28,
+        "pause_after_s": 0.24,
+        "breath": true
+      },
+      "caption": "Two of us run the roastery and the bar, without taking admin home.",
+      "chat": null,
+      "title_overlay": "",
+      "sfx": {
+        "cue": "crowd",
+        "offset_s": 0.0,
+        "volume": 0.17
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "hold",
+        "mood": "warm uplifting payoff"
+      }
+    },
+    {
+      "id": "SH08",
+      "index": 8,
+      "act": "payoff",
+      "pace": "held",
+      "start_s": 32.88,
+      "dur_s": 7.12,
+      "framing": "Close-Up Hero Hold",
+      "camera_move": "Held cinema settle",
+      "character": "@Lin",
+      "wardrobe": "Unbranded indigo canvas roaster apron over plain stone-grey cotton tee, rolled sleeves, steel watch",
+      "lighting": "Warm golden morning shophouse light from camera left, rich espresso browns and brass highlights",
+      "action": "Pouring fresh black kopi into a cup on a sunlit rustic table.",
+      "footage_query": "pouring coffee cup coffee shop table",
+      "footage_tags": [
+        "cafe",
+        "coffee",
+        "pouring",
+        "tea"
+      ],
+      "captions_only": false,
+      "vo": {
+        "speaker": "@Narrator",
+        "voice": "warm_narrator",
+        "line": "Made for small teams who build real things. Do more. Hire less.",
+        "speed": 0.91,
+        "pause_before_s": 0.28,
+        "pause_after_s": 0.24,
+        "breath": true
+      },
+      "caption": "Made for small teams who build real things. Do more. Hire less.",
+      "chat": null,
+      "title_overlay": "Do more. Hire less.",
+      "sfx": {
+        "cue": "impact",
+        "offset_s": 0.08,
+        "volume": 0.28
+      },
+      "music_cue": {
+        "cue_id": "cue_2",
+        "track": "warm-piano",
+        "transition": "hold",
+        "mood": "warm uplifting payoff"
+      }
+    }
+  ]
+}

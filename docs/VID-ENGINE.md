@@ -1,81 +1,74 @@
 # vid_engine
 
-Conversational video engine next to `deck_engine/`, `doc_studio/` and `app_studio/`.
-A user describes a video in chat; the engine asks back for audience, 剧情 story structure
-(warm, twist or payoff), style, length, assets and verbatim claims; builds a storyboard and flow;
-renders a deterministic MP4 through HeyGen HyperFrames (Apache-2.0, HTML + paused GSAP timelines),
-FFmpeg, Kokoro TTS (Apache-2.0) and Mixkit-licensed music; enforces the QC gate; and opens on an
-editable multi-track timeline (CapCut / After Effects-lite).
+Director's video pipeline next to `deck_engine/`, `doc_studio/` and `app_studio/`.
+Turns a short brief or client URL into a governed, editable film (`35 to 45s` or shorter social cuts)
+with real live-action stock or uploaded footage, expressive per-character voiceover, multi-cue music
+with beat-snapped cuts, sound effects, editorial motion titles, and a 6-track timeline + Storybook UI.
 
-No Remotion code or packages are used (Remotion's free tier stops at teams of 3).
+No Remotion code or packages (Remotion's free tier stops at teams of 3) and no Hunyuan3D assets.
 
-## Pipeline
+## Director Pipeline
 
 ```
-brief in chat -> intake.start_or_turn (asks missing slots: audience, story, style, length, assets, claims)
-             -> storyboard + film.json (work.write via OpenVault/Cursor + director.md, or floor.build_spec)
-             -> audio.synthesize_vo (Kokoro ONNX voiceover + word timings; silent on captions-only scenes)
-             -> compile.compile_composition (HyperFrames index.html + compositions/*.html + preview.html)
-             -> render (hyperframes@0.10.40 -> FFmpeg green-screen key, Mixkit ducked mix at -16 LUFS)
-             -> qc.review (static + frame OCR + 2D QR scan + loudness + size <= 15 MB) -> report.json
+brief / URL -> planner.plan_film (1. research -> 2. tone rotation -> 3. logline & S1..S8 剧情 arc
+                                  -> 4. character bible -> 5. beat sheet & shot list -> plan.json + director.md)
+            -> footage.resolve_plan_footage (Pexels API + Mixkit Free Stock Video + local uploads,
+                                             ranked by query, character, orientation & colour consistency;
+                                             extracts Storybook shot stills)
+            -> tempo.detect_beats + snap_spec_to_beats (spectral-flux onset BPM; setup slow, twist fast, payoff held)
+            -> audio.synthesize_vo (Kokoro v1.0 blended/character voices + breaths + pauses, or open-weight TTS adapter)
+            -> audio.resolve_music + sfx.render_sfx_track (multi-cue Mixkit score with crossfade/stinger + 6 SFX cues)
+            -> compile + render (HeyGen HyperFrames 0.10.x + FFmpeg cinema grade & -16 LUFS ducked mix)
+            -> qc.review + footage.write_edit_md (strict QC gate + per-clip licence & credit ledger in edit.md)
 ```
 
-Core modules (`spec.py`, `presets.py`, `structures.py`, `style.py`, `audio.py`, `floor.py`,
-`compile.py`, `render.py`, `qc.py`, `api.py`) hold no keys and call no LLM (Law 3).
-Studio modules (`intake.py`, `work.py`, `panel.py`, `router.py`) share `deck_engine/studio/harness.py`
-with `doc_studio/` and `app_studio/`.
+Core modules hold no keys and call no LLM (Law 3); Studio modules share `deck_engine/studio/harness.py`.
 
-## Story structures (剧情)
+## Key Modules
 
-Three top-level arcs map to eight named structures (`vid_engine/structures.py`):
+1. **Director Planner (`vid_engine/planner.py`):** Produces research notes, logline, automatic tone rotation
+   (`warm`, `apple-drop`, `funny-pro`, `heartwarming`), 4-act 剧情 beat sheet (`hook`, `setup`,
+   `layered_twist`, `payoff` across `S1..S8`), character bible (locked wardrobe, light and voice within one day),
+   and shot list (`plan.json` + `director.md`).
+2. **Footage Engine (`vid_engine/footage.py`):** Queries Pexels Videos API (`PEXELS_API_KEY`), verified
+   `Mixkit Stock Video Free License` clips (`copyrightNotice == "Free"` only; rejects Restricted), Wikimedia CC0,
+   and user uploads; scores query, actor, orientation and keyframe warmth consistency; writes `edit.md`.
+3. **Expressive Voice (`vid_engine/audio.py`):** Kokoro-82M (`kokoro-onnx` Apache-2.0) default with per-character
+   and blended voices (`warm_narrator`, `af_heart`, `af_bella`, `am_adam`, `bm_george`, `zf_xiaobei`), clause
+   micro-pauses, shaped inhalation breaths and condenser EQ, plus pluggable adapters for commercial-OK open-weight
+   TTS (`chatterbox` MIT, `orpheus` Apache-2.0, `parler` Apache-2.0, `http-local`). Both narration and character
+   dialogue emit word-matched subtitles; `chat_conversation` scenes stay `captions_only: true`.
+4. **Tempo & Multi-Cue Music (`vid_engine/tempo.py`, `audio.py`):** Spectral-flux onset autocorrelation detects
+   BPM and beat timestamps, snapping cuts to beats along the act pace curve (`setup` slow -> `layered_twist`
+   faster -> `payoff` held) and transitioning between music cues via smooth crossfades or stingers, ducked under VO.
+5. **SFX Library (`vid_engine/sfx.py`):** Mixkit SFX Free License + CC0 foley fallback for `whoosh`, `ui_tap`,
+   `phone_buzz`, `room_tone`, `crowd`, `impact` and `stinger`, placed per shot on a dedicated timeline track.
+6. **Storybook, 6-Track Timeline & NL Edits (`nl_edit.py`, `router.py`, `static/`):** Storybook page with one
+   footage-still card per shot (inline VO, caption, SFX, music cue, reorder, swap clip, upload, and single-shot
+   regenerate); 6 timeline tracks (`V1 Video`, `T1 Titles`, `CC Captions`, `VO Voice`, `MU Music`, `FX SFX`);
+   and natural-language edits in chat (`"make shot 4 slower"`, `"swap the music to warmer"`, `"add whoosh on shot 3"`).
 
-| Arc | IDs | Pattern |
-|-----|-----|---------|
-| `warm` | `S2`, `S5` | Small Object Carries It (`小物件载意`), Everyday Detail Callback (`日常细节回调`) |
-| `twist` | `S1`, `S3`, `S7` | Misdirection Reveal (`误读反转`), Role Reversal (`角色反转`), Question First (`设疑再揭晓`) |
-| `payoff` | `S6`, `S4`, `S8` | Product as Stage (`产品即舞台`), Time-Jump Payoff (`时间跳跃回报`), Literal Pun (`字面梗`) |
+## QC Gate (`vid_engine/qc.py`)
 
-## Motion presets, scene templates and export ratios
+Refuses delivery (`ok: false`, `strict` exit 1 / HTTP 422) on any fail:
 
-- Motion presets (`presets.MOTION_PRESETS`): `hard_cuts_beat` (Apple-style beat-locked cuts and micro punch-ins),
-  `logo_swipe`, `logo_morph` (pill-to-emblem morph), `scale_slam` (2.25x -> 1.0x impact + shockwave ring),
-  `blur_reveal` (word-by-word optical de-blur), `mask_wipe_type`, `kinetic_rise`, `ken_burns`.
-- Transitions: `cut`, `logo_swipe`, `logo_morph`, `flash_cut`, `wipe`.
-- Captions (`captions.style`): `clean`, `pop`, `karaoke`, `boxed`, `none`.
-- Scene templates: `stage_plate`, `chat_conversation` (messages appearing sequentially on an unbranded
-  phone or laptop screen with `captions_only: true`), `product_stage`, `kinetic_card`, `split_compare`,
-  `end_card`.
-- Style packs (`vid_engine/packs/*.json`): `apple-reveal`, `heartwarming`, `deadpan-comedy`, `hero-rescue`,
-  `behind-the-scenes`, `chat-story`, plus live editable `style.theme` (colours, fonts, BPM, motion defaults).
-- Export presets: `16:9` (`1920x1080`), `9:16` (`1080x1920`), `4:5` (`1080x1350`).
-
-## QC gate (`vid_engine/qc.py`)
-
-A render with `fails > 0` sets `ok: false`, caps score at 49, and is refused in `--strict` mode:
-
-- `file_size`: MP4 non-empty and `<= 15.0 MB`
-- `stream_aspect`: valid H.264 stream matching `16:9`, `9:16` or `4:5` dimensions (`long edge >= 1280`)
-- `audio_loudness`: EBU R128 integrated loudness around `-16 LUFS` and true peak `<= -1.0 dBTP`
-- `black_freeze` & `chroma_green`: no mid-film black stretches `> 0.5s`; no leftover `#00FF00` (`>= 0.08%`)
-- `no_secrets`: blocks API keys, tokens, passwords, private keys, NRIC/IC and phone numbers
-- `no_emails`: blocks email addresses in spec, DOM and frame OCR
-- `no_urls`: blocks `http(s)://`, `www.`, `localhost`, port numbers and bare domains in spec and frame OCR
-- `no_qr_codes`: blocks QR codes in assets and rendered frames (`zbarimg` + pure-NumPy 2D `1:1:3:1:1` finder detector)
-- `no_editor_ui`: blocks CapCut, After Effects, Premiere, Figma, DevTools and HyperFrames Studio chrome
-- `no_vendor_models`: blocks Veo, Gemini, Sora, Runway, Midjourney, ChatGPT, Claude, Remotion, Kokoro, Whisper
-- `no_dashes`: bans em dash (`U+2014`) and en dash (`U+2013`) across all on-screen strings, VO and frame OCR
-- `verbatim_claims`: every visible string on screen must match `onscreen_copy` verbatim; bans `"up to"` inflation
+- `<= 15.0 MB`, valid H.264 + AAC stream matching `16:9` (`1920x1080`), `4:5` (`1080x1350`) or `9:16` (`1080x1920`)
+- `-16.0 LUFS` integrated loudness (`-19.5..-11.5`), `<= -1.0 dBTP` true peak (4x-oversampled brickwall limiter)
+- Zero em or en dashes (`no_dashes`), never `"up to"` anywhere on screen (`verbatim_claims`)
+- Slogan `"Do more. Hire less."` verified when set (`slogan`)
+- No invented clients (`no_invented_clients`); concept films carry `"Concept film, not affiliated"`
+  (`concept_disclaimer`) and dramatised stories carry `"Dramatised story with sample data"` (`dramatised_disclaimer`)
+- No standalone logo card at the very start or very end on social cuts (`no_social_logo_card`, `story_hook`)
+- Blocks secrets/IDs (`no_secrets`), emails (`no_emails`), URLs/domains/ports (`no_urls`), QR codes (`no_qr_codes`),
+  editor UI (`no_editor_ui`), and vendor/AI model names incl. Hunyuan3D and Remotion (`no_vendor_models`)
 
 ## Commands
 
 ```
 .venv/bin/python -m vid_engine catalog
-.venv/bin/python -m vid_engine intake --brief "Promo for Northgate Pharmacy" -o out/intake.json
-.venv/bin/python -m vid_engine compose vid_engine/examples/northgate-refill/conversation.json -o out/film.json
-.venv/bin/python -m vid_engine render vid_engine/examples/northgate-refill/film.json -o out/northgate --strict
-.venv/bin/python -m vid_engine render vid_engine/examples/northgate-refill/film.json --aspect 9:16 -o out/northgate-9x16
-.venv/bin/python -m vid_engine check out/northgate/film.mp4 --spec out/northgate/film.json
+.venv/bin/python -m vid_engine plan --brief "Warm 40s SEA roastery story" --aspect 4:5 -o out/roasters
+.venv/bin/python -m vid_engine edit out/roasters/film.json "make shot 4 slower"
+.venv/bin/python -m vid_engine render out/roasters/film.json -o out/roasters --strict
+.venv/bin/python vid_engine/examples/bunga-pagi-roasters/run_example.py -o out/bunga-pagi-roasters
 .venv/bin/python -m vid_engine serve --port 8796
 ```
-
-In Deck Studio (`python -m deck_engine studio`), open the fourth tab **Video** at `http://127.0.0.1:8795/video/`.

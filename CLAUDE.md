@@ -183,16 +183,19 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
 
 ## Video Engine (`vid_engine/`)
 
-Conversational intake -> storyboard (剧情 arcs: `warm`, `twist`, `payoff`, structures `S1`..`S8`) ->
-`film.json` -> HeyGen HyperFrames (Apache-2.0, HTML + paused GSAP timelines, no Remotion) + FFmpeg +
-Kokoro TTS (`bf_emma`) + Mixkit-licensed music (-16 LUFS, <= -1.0 dBTP) -> strict QC gate (<= 15 MB,
-no secrets/emails/URLs/QR codes/editor UI/vendor model names, no em/en dashes, verbatim `onscreen_copy`)
--> `16:9`, `9:16` and `4:5` MP4 exports. Shares `deck_engine/studio/harness.py` with `doc_studio/` and
-`app_studio/`. Web UI with chat intake, storyboard and multi-track timeline at `/video/` (`docs/VID-ENGINE.md`,
-`docs/VIDEO-LEARNING-LOG.md`).
-- Commands: `python -m vid_engine catalog`, `... intake --brief "..."`, `... render spec.json -o out/vid --strict`,
- `... check out/vid/film.mp4 --spec out/vid/film.json`, `... serve --port 8796`.
-- Tests: `tests/test_vid_fast.py` (fast CI), `tests/test_vid_engine.py` (render, green-screen, QR, API, Studio UI).
+Director's video pipeline: brief/URL -> 5-stage planner (`planner.py`: research, tone rotation, logline,
+character bible, 4-act 剧情 beat sheet & shot list -> `plan.json` + `director.md`) -> stock/uploaded
+footage matcher (`footage.py`: Pexels API + Mixkit Free Stock Video + consistency checks -> `edit.md`) ->
+spectral-flux beat detection & act pace curve (`tempo.py`) -> expressive per-character Kokoro TTS with
+breaths & open-weight TTS adapters (`audio.py`) + multi-cue Mixkit music crossfades/stingers + 6-cue
+SFX library (`sfx.py`) -> HeyGen HyperFrames (Apache-2.0, zero Remotion, zero Hunyuan3D) + FFmpeg (-16 LUFS,
+<= -1.0 dBTP) -> strict QC gate (<= 15 MB, slogan `"Do more. Hire less."`, `"Concept film, not affiliated"`,
+`"Dramatised story with sample data"`, no start/end logo card on social cuts, never `"up to"`, no dashes,
+no secrets/emails/URLs/QR/editor UI/vendor models) -> `16:9`, `4:5` and `9:16` MP4 exports.
+Web UI at `/video/` with Storybook shot cards, 6-track timeline and natural-language chat edits (`nl_edit.py`).
+- Commands: `python -m vid_engine catalog`, `... plan --brief "..." -o out/vid`, `... edit film.json "make shot 4 slower"`,
+ `... render film.json -o out/vid --strict`, `... check out/vid/film.mp4 --spec out/vid/film.json`, `... serve --port 8796`.
+- Tests: `tests/test_vid_fast.py` (fast CI), `tests/test_vid_engine.py` (director render, footage swap, NL edits, QR, API, Studio UI).
 
 ## Verify a change
 

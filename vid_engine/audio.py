@@ -193,7 +193,7 @@ def _synth_breath(sr: int = 24000, dur_s: float = 0.13) -> np.ndarray:
         lp += 0.18 * (diff - lp)
         shaped[i] = lp
     t = np.linspace(0.0, 1.0, n, dtype=np.float32)
-    env = (np.sin(math.pi * t) ** 1.6) * 0.022
+    env = (np.maximum(0.0, np.sin(math.pi * t)) ** 1.6) * 0.022
     return (shaped * env).astype(np.float32)
 
 
