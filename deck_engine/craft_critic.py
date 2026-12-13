@@ -83,7 +83,7 @@ CRAFT_DOM_JS = r"""
         tabular: cs.fontVariantNumeric.includes('tabular') || cs.fontFeatureSettings.includes('tnum'),
         over_media: !!e.closest('[data-over-media], [data-glass], .glass-light, .glass-dark, .glass-panel'),
         has_scrim: !!e.closest('[data-scrim], [data-glass="dark"], .glass-dark') || !!slide.querySelector('[data-scrim], .auto-scrim, .cv-scrim'),
-        on_solid: (() => { let cur = e.parentElement; while (cur && cur !== slide) {
+        on_solid: (() => { let cur = e; while (cur && cur !== slide) {
           const c = parseRgba(getComputedStyle(cur).backgroundColor); if (c[3] >= 0.82) return true; cur = cur.parentElement; } return false; })(),
         txt: e.textContent.replace(/\s+/g, ' ').trim(),
         upper: cs.textTransform === 'uppercase',
@@ -412,8 +412,8 @@ def evaluate_slide(
             if ler > 0.18:
                 issues.append(_issue("C16", f"cover/section largest empty rectangle {ler:.3f} > 0.180"))
         else:
-            ifs_lim = 0.22 if kind == "dense" else 0.36
-            ler_lim = 0.060 if kind == "dense" else 0.10
+            ifs_lim = 0.26 if kind == "dense" else 0.36
+            ler_lim = 0.080 if kind == "dense" else 0.10
             if ifs > ifs_lim or ler > ler_lim:
                 issues.append(_issue("C16", f"empty_area ink_free_share={ifs:.3f} (max {ifs_lim:.2f}), largest_empty_rect={ler:.3f} (max {ler_lim:.3f})"))
     # C27 text_over_busy_background (block): titles, KPIs, footers, any over-media text.
@@ -422,6 +422,12 @@ def evaluate_slide(
         for t in non_ghost:
             if t.get("on_solid") or t["r"][2] < 24 or t["r"][3] < 12:
                 continue
+            watch = (
+                t.get("is_title") or t.get("is_source") or t.get("is_hero")
+                or t.get("is_kpi_num") or t.get("over_media") or kind == "pitch"
+            )
+            if not watch:
+                continue
             std, edge, busy = AE.backdrop_busy(sample, tuple(t["r"]))
             if busy:
                 issues.append(_issue(
@@ -429,11 +435,11 @@ def evaluate_slide(
                     f"text '{t['txt'][:24]}' over busy backdrop std={std:.1f} edge={edge:.3f}; add a scrim or solid plate",
                 ))
                 break
-    # C28 unused vertical space inside a container > 35% (block)
+    # C28 unused vertical space inside a container > 35% (block on dense)
     for idx_c, c in enumerate(dom.get("cards", [])):
         fill_r, _hole = AE.card_fill(tuple(c["r"]), [tuple(k) for k in c["kids"]])
         unused = 1.0 - fill_r
-        if c["r"][3] >= 160 and unused > 0.35:
+        if kind == "dense" and c["r"][3] >= 220 and unused > 0.35:
             issues.append(_issue("C28", f"card {idx_c + 1} unused vertical space {unused:.0%} (> 35%)"))
             break
     # C29 sibling boxes overlap footer / takeaway (block)

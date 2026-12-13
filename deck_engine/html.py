@@ -23,6 +23,7 @@ body{font-family:var(--f-body);color:var(--ink);-webkit-font-smoothing:antialias
 em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--accent)))}
 .pk-pitch-light em.hl{color:#1E3557}
 .pk-pitch-light .on-dark em.hl{color:#FFFFFF}
+.pk-huawei-dense em.hl{color:#8F2F28}
 .pk-pitch-light .ico-plate,.pk-huawei-dense .ico-plate{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:28%;
   background:var(--plate,linear-gradient(145deg,#6FA2D8,#375787));
   box-shadow:var(--e2),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -3px 6px rgba(15,39,71,.25)}

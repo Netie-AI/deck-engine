@@ -50,13 +50,22 @@ ALL_ARCHETYPES = SET_A + SET_B
 
 
 def _short(txt: str, max_words: int = 12) -> str:
+    from .aesthetic import DANGLE_LAST, truncated_sentence
     s = plain(str(txt or "")).strip()
     if not s:
         return ""
     words = s.split()
-    if len(words) <= max_words:
+    if len(words) <= max_words and not truncated_sentence(s, False):
         return s
-    return " ".join(words[:max_words]).rstrip(",;:") + "."
+    cut = words[:max_words]
+    while cut and cut[-1].strip(".,;:!?").lower() in DANGLE_LAST:
+        cut.pop()
+    if not cut:
+        return s
+    out = " ".join(cut).rstrip(",;:")
+    if not out.endswith("."):
+        out += "."
+    return out
 
 
 def _bg_img(slide: dict, st, ctx: dict, slot: str, archetype: str, fallback_art: str, idx: int = 0) -> dict:
@@ -84,7 +93,7 @@ def _dense_canvas_svg(st) -> str:
     """Architectural grid + subtle dot matrix + warm corner glow so Set A dense slides keep crisp surface structure."""
     acc = st.c["accent"]
     paper = st.c["paper"]
-    grid_c = mix(paper, acc, 0.55)
+    grid_c = acc
     glow_c = mix(paper, acc, 0.16)
     lines = [
         f'<svg data-x="pic" class="bg-tex" width="{SLIDE_W}" height="{SLIDE_H}" viewBox="0 0 {SLIDE_W} {SLIDE_H}" '
@@ -93,9 +102,9 @@ def _dense_canvas_svg(st) -> str:
         f'<stop offset="0" stop-color="{glow_c}"/><stop offset="1" stop-color="{paper}"/></radialGradient>'
         f'<radialGradient id="dg2" cx="0.10" cy="0.88" r="0.55">'
         f'<stop offset="0" stop-color="{glow_c}" stop-opacity=".85"/><stop offset="1" stop-color="{paper}" stop-opacity="0"/></radialGradient>'
-        f'<pattern id="dgrid" width="20" height="20" patternUnits="userSpaceOnUse">'
-        f'<path d="M 20 0 L 0 0 0 20" fill="none" stroke="{grid_c}" stroke-width="1.2"/>'
-        f'<circle cx="10" cy="10" r="1.5" fill="{grid_c}"/></pattern></defs>',
+        f'<pattern id="dgrid" width="16" height="16" patternUnits="userSpaceOnUse">'
+        f'<path d="M 16 0 L 0 0 0 16" fill="none" stroke="{grid_c}" stroke-width="2.2"/>'
+        f'<circle cx="8" cy="8" r="2.0" fill="{grid_c}"/></pattern></defs>',
         f'<rect width="{SLIDE_W}" height="{SLIDE_H}" fill="url(#dg1)"/>',
         f'<rect width="{SLIDE_W}" height="{SLIDE_H}" fill="url(#dg2)"/>',
         f'<rect width="{SLIDE_W}" height="{SLIDE_H}" fill="url(#dgrid)"/>',
@@ -159,7 +168,7 @@ def _dense_ribbon(s: dict, st, idx: int, conclusion: str = "") -> str:
         f'{esc(src[:72])}  |  {idx + 1:02d}</span>'
     )
     return (
-        f'<div data-x="box" data-bg="{acc}" style="position:absolute;left:{m}px;top:{SLIDE_H - 80}px;width:{SLIDE_W - 2 * m}px;height:44px;'
+        f'<div data-takeaway data-x="box" data-bg="{acc}" style="position:absolute;left:{m}px;top:{SLIDE_H - 88}px;width:{SLIDE_W - 2 * m}px;height:40px;'
         f'background:linear-gradient(90deg, {acc2} 0%, {acc} 65%, {acc2} 100%);border-radius:8px;padding:0 20px;'
         f'display:flex;align-items:center;gap:14px;color:#FFFFFF">'
         f'<span data-x="box" data-visual="badge" data-bg="#FFFFFF" style="flex:none;padding:3px 10px;border-radius:4px;'
@@ -237,7 +246,7 @@ def _pitch_l1(kind: str = "sky") -> str:
 
 def _pitch_ink(dark: bool = False, skyline_y: int | None = 700) -> str:
     col = "#0E1C34" if dark else "#375787"
-    bits = _embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=14, r=3.2, color=col, alpha=0.40)
+    bits = _embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=10, r=2.8, color=col, alpha=0.55)
     if skyline_y is not None:
         bits = _embed("skyline", 0, skyline_y, 1920, 380, "L1", False, color=col) + bits
     return bits
@@ -246,9 +255,10 @@ def _pitch_ink(dark: bool = False, skyline_y: int | None = 700) -> str:
 def _pitch_foot(s: dict, idx: int, dark: bool = False) -> str:
     col = "#E2ECF9" if dark else "#334E73"
     src = s.get("source") or ""
+    bg = "#0B1424" if dark else "#EEF4FB"
     return (
-        f'<div data-layer="L4" style="position:absolute;left:108px;top:984px;width:1704px;height:24px;'
-        f'display:flex;justify-content:space-between;align-items:center">'
+        f'<div data-footer data-scrim data-layer="L4" style="position:absolute;left:0;top:1016px;width:1920px;height:64px;'
+        f'background:{bg};display:flex;justify-content:space-between;align-items:center;padding:0 108px">'
         f'<span data-x="text" data-role="source" class="source" style="font-size:18px;color:{col}">{esc(src)}</span>'
         f'<span data-x="text" data-role="footer" class="source" style="font-size:18px;font-weight:700;color:{col}">{idx + 1:02d}</span></div>'
     )
@@ -285,21 +295,12 @@ def _extract_items(s: dict) -> list[dict]:
 
 
 def _chips_of(it: dict, fallback_count: int = 3) -> list[str]:
-    pts = [str(p) for p in (it.get("points") or it.get("items") or []) if p]
-    if it.get("text"):
-        clauses = [c.strip() for c in str(it["text"]).replace(";", ".").split(".") if c.strip()]
-        for c in clauses:
-            if len(pts) < fallback_count:
-                pts.insert(0, _short(c, 9))
+    pts = [str(p).strip() for p in (it.get("points") or it.get("items") or []) if p]
     if it.get("tags"):
         for tg in it["tags"]:
             if len(pts) < fallback_count:
                 pts.append(str(tg))
-    if it.get("owner") or it.get("date"):
-        meta = " - ".join(x for x in (it.get("owner"), it.get("date")) if x)
-        if meta:
-            pts.append(meta)
-    return pts[:4] or [_short(it.get("title") or it.get("label") or "Verified step", 6)]
+    return pts[:4] or [str(it.get("title") or it.get("label") or "Verified step")]
 
 
 # ================================================================ SET A: HUAWEI-DENSE
@@ -326,7 +327,7 @@ def A_strategy_house(s: dict, st, ctx: dict, idx: int) -> str:
     roof_txt = (
         f'<div data-x="text" data-bg="{acc}" style="position:absolute;left:{m + 140}px;top:{y0 + 34:.0f}px;width:{W - 280}px;height:56px;'
         f'display:flex;align-items:center;justify-content:center;text-align:center;color:#FFFFFF;font-size:24px;font-weight:800">'
-        f'{rich(s.get("title", ""))}</div>'
+        f'{esc(plain(s.get("title", "")))}</div>'
     )
 
     # 2. Pillars (middle ~60% height, 3 or 4 pillars)
@@ -409,14 +410,14 @@ def A_podium_stack(s: dict, st, ctx: dict, idx: int) -> str:
     rib = _dense_ribbon(s, st, idx)
     m, gap = 36, 16
     W = SLIDE_W - 2 * m
-    H = (SLIDE_H - 68 - 12) - y0
     acc, acc2, soft, ink, muted = st.c["accent"], st.c["accent2"], st.c["accent_soft"], st.c["ink"], st.c["muted"]
 
     items = _extract_items(s)[:4]
     np = max(len(items), 1)
     band_h = 90
     dais_h = 136
-    H_main = H - band_h - gap
+    band_y = SLIDE_H - 88 - 16 - band_h
+    H_main = band_y - gap - y0
     cards_h = H_main - dais_h + 24
     cw = (W - 40 - gap * (np - 1)) / np
 
@@ -442,7 +443,7 @@ def A_podium_stack(s: dict, st, ctx: dict, idx: int) -> str:
         f'<div style="position:absolute;left:{m + 100}px;top:{dy + dais_h * 0.54:.0f}px;width:{W - 200}px;height:40px;'
         f'display:flex;align-items:center;justify-content:space-around">{dais_badges}</div>'
     )
-    bot_band = _dense_summary_band(y0 + H_main + gap, band_h, st, [
+    bot_band = _dense_summary_band(band_y, band_h, st, [
         ("cloud", "Cloud or On-Prem", "Runs inside your VPC or servers"),
         ("plug", "Existing Stack", "Excel, ERP, PostgreSQL, chat"),
         ("lock", "Access Control", "Scoped accounts you switch off"),
@@ -483,21 +484,18 @@ def A_podium_stack(s: dict, st, ctx: dict, idx: int) -> str:
 
 
 def A_four_column_pillars(s: dict, st, ctx: dict, idx: int) -> str:
-    """four-column-pillars: 4 chevron-headed pillars + circle icons + progress rings + 12 chips + inter-column arrows."""
+    """four-column-pillars: filled columns, labeled rings, full sentences, band clear of takeaway."""
     bg_svg = _dense_canvas_svg(st)
     head, y0 = _dense_header(s, st, idx)
     rib = _dense_ribbon(s, st, idx)
-    m = 36
+    m, gx, band_h = 48, 20, 108
     W = SLIDE_W - 2 * m
-    H = (SLIDE_H - 68 - 12) - y0
-    acc, acc2, soft, ink = st.c["accent"], st.c["accent2"], st.c["accent_soft"], st.c["ink"]
-
+    band_y = SLIDE_H - 88 - 12 - band_h
+    H_pil = band_y - 12 - y0
+    acc, acc2, soft, ink, muted = st.c["accent"], st.c["accent2"], st.c["accent_soft"], st.c["ink"], st.c["muted"]
     items = _extract_items(s)[:4]
     while len(items) < 4:
-        items.append({"icon": "check-circle", "title": f"Stage 0{len(items) + 1}", "text": "Verified step."})
-    band_h = 88
-    H_pil = H - band_h - 14
-    gx = 28
+        items.append({"icon": "check-circle", "title": f"Stage 0{len(items) + 1}", "text": "Verified step with a named owner."})
     cw = (W - gx * 3) / 4
     ico_cycle = ("users", "network", "database-search", "robot")
     out = []
@@ -505,57 +503,56 @@ def A_four_column_pillars(s: dict, st, ctx: dict, idx: int) -> str:
         x = m + k * (cw + gx)
         ico = it.get("icon") or ico_cycle[k % 4]
         title = it.get("title") or f"Stage 0{k + 1}"
+        body = str(it.get("text") or "Governed step with a named owner and a checked output.")
         chips = _chips_of(it, 3)
         while len(chips) < 3:
-            chips.append(f"Gate 0{k + 1} verified")
+            chips.append(f"Gate {k + 1} has a named owner")
         frac = (k + 1) / 4
-        circ = 2 * math.pi * 24
-        ring_svg = (
-            f'<svg data-x="pic" width="60" height="60" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">'
-            f'<circle cx="30" cy="30" r="24" fill="none" stroke="{soft}" stroke-width="6"/>'
-            f'<circle cx="30" cy="30" r="24" fill="none" stroke="{acc}" stroke-width="6" stroke-linecap="round" '
-            f'stroke-dasharray="{circ * frac:.1f} {circ:.1f}" transform="rotate(-90 30 30)"/></svg>'
+        pct = int(round(frac * 100))
+        circ = 2 * math.pi * 22
+        ring = (
+            f'<div data-card-part style="position:relative;width:64px;height:64px;flex:none">'
+            f'<svg data-x="pic" width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'
+            f'<circle cx="32" cy="32" r="22" fill="none" stroke="{soft}" stroke-width="7"/>'
+            f'<circle cx="32" cy="32" r="22" fill="none" stroke="{acc}" stroke-width="7" stroke-linecap="round" '
+            f'stroke-dasharray="{circ * frac:.1f} {circ:.1f}" transform="rotate(-90 32 32)"/></svg>'
+            f'<div data-x="text" data-kpi-num style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
+            f'font-family:var(--f-num);font-size:18px;font-weight:800;color:{acc};font-variant-numeric:tabular-nums">{pct}%</div></div>'
         )
         chip_els = "".join(
-            f'<div data-x="box" data-visual="chip" data-bg="{soft if ci % 2 == 0 else "#FFFFFF"}" '
-            f'style="padding:10px 14px;border-radius:8px;background:{soft if ci % 2 == 0 else "#FFFFFF"};'
-            f'border:1px solid {st.c["card_line"]};border-left:5px solid {acc if ci == 0 else acc2};'
-            f'display:flex;align-items:flex-start;gap:10px">'
-            f'<span data-x="box" data-visual="badge" data-bg="{acc}" style="flex:none;width:24px;height:24px;border-radius:50%;'
-            f'background:{acc};color:#FFFFFF;font-family:var(--f-num);font-size:18px;font-weight:700;'
-            f'display:inline-flex;align-items:center;justify-content:center">{ci + 1}</span>'
-            f'<span data-x="text" style="font-size:18px;font-weight:600;color:{ink};line-height:1.3">{rich(ch)}</span></div>'
+            f'<div data-x="box" data-card-part data-visual="chip" style="padding:8px 12px;border-radius:8px;'
+            f'background:{"#FFFFFF" if ci % 2 else soft};border:1px solid {st.c["card_line"]};border-left:5px solid {acc if ci == 0 else acc2}">'
+            f'<span data-x="text" style="font-size:18px;font-weight:600;color:{ink};line-height:1.35">{rich(f"{ci + 1}. {ch}")}</span></div>'
             for ci, ch in enumerate(chips[:3])
         )
         out.append(
-            f'<div data-x="box" data-bg="#FFFFFF" style="position:absolute;left:{x:.0f}px;top:{y0:.0f}px;width:{cw:.0f}px;height:{H_pil:.0f}px;'
-            f'background:rgba(255,255,255,0.74);border:2px solid {st.c["card_line"]};border-radius:12px;overflow:hidden;'
-            f'box-shadow:0 6px 16px rgba(134,36,28,.08);display:flex;flex-direction:column">'
-            f'<div data-x="box" data-bg="{acc if k == 3 else acc2}" style="height:64px;background:{acc if k == 3 else acc2};'
-            f'padding:0 18px;display:flex;align-items:center;justify-content:space-between;color:#FFFFFF;flex:none">'
-            f'<span data-x="text" style="font-family:var(--f-num);font-size:22px;font-weight:800;color:#F8D77B">STEP 0{k + 1}</span>'
-            f'<span data-x="box" data-visual="badge" data-bg="#FFFFFF" style="padding:3px 10px;border-radius:999px;background:#FFFFFF;color:{acc2};font-size:18px;font-weight:800">'
+            f'<div data-card data-surface data-x="box" data-bg="#FFFFFF" style="position:absolute;left:{x:.0f}px;top:{y0:.0f}px;'
+            f'width:{cw:.0f}px;height:{H_pil:.0f}px;background:#FFFFFF;border:2px solid {st.c["card_line"]};border-radius:12px;'
+            f'display:flex;flex-direction:column;overflow:visible">'
+            f'<div data-card-part data-x="box" data-bg="{acc if k == 3 else acc2}" style="height:52px;background:{acc if k == 3 else acc2};'
+            f'padding:0 14px;display:flex;align-items:center;justify-content:space-between;flex:none">'
+            f'<span data-x="text" style="font-family:var(--f-num);font-size:20px;font-weight:800;color:#F8D77B">STEP 0{k + 1}</span>'
+            f'<span data-x="text" style="padding:2px 10px;border-radius:999px;background:#FFFFFF;color:{acc2};font-size:18px;font-weight:800">'
             f'{esc((it.get("tags") or [f"Phase {k + 1}"])[0])}</span></div>'
-            f'<div style="padding:14px 16px 8px;display:flex;align-items:center;gap:12px;border-bottom:1px dashed {st.c["card_line"]}">'
-            f'{_circle_icon(ico, 64, acc, st)}'
-            f'<div data-x="text" style="flex:1;font-size:20px;font-weight:800;color:{ink};line-height:1.2">{rich(title)}</div>'
-            f'{ring_svg}</div>'
-            f'<div style="flex:1;padding:12px 14px;display:flex;flex-direction:column;justify-content:flex-start;gap:8px;min-height:0">{chip_els}'
-            f'{SH.embed("mini_bars", w=200, h=48, layer="L3", color=acc, hi=k)}</div></div>'
+            f'<div data-card-part style="padding:10px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px dashed {st.c["card_line"]}">'
+            f'{_circle_icon(ico, 56, acc, st)}'
+            f'<div data-x="text" style="flex:1;font-size:20px;font-weight:800;color:{ink};line-height:1.25">{rich(title)}</div>{ring}</div>'
+            f'<div data-card-part data-x="text" style="padding:10px 14px 4px;font-size:18px;color:{muted};line-height:1.4">{rich(body)}</div>'
+            f'<div data-card-part style="padding:8px 12px;display:flex;flex-direction:column;gap:8px;flex:1">{chip_els}'
+            f'<div data-prim="mini_bars" data-tier="N" style="margin-top:auto">{SH.embed("mini_bars", w=int(cw - 36), h=72, layer="L3", color=acc, hi=k)}</div></div></div>'
         )
         if k < 3:
             ax = x + cw + 2
-            ay = y0 + H_pil * 0.46
             out.append(
-                f'<div data-x="box" data-visual="badge" data-bg="{acc}" style="position:absolute;left:{ax:.0f}px;top:{ay:.0f}px;'
-                f'width:24px;height:48px;border-radius:6px;background:{acc};display:flex;align-items:center;justify-content:center">'
-                f'{icons.svg("arrow-right", 18, "#FFFFFF", 2.4, icon_set=st.icon_set)}</div>'
+                f'<div data-x="box" data-visual="badge" data-bg="{acc}" style="position:absolute;left:{ax:.0f}px;top:{y0 + 220:.0f}px;'
+                f'width:16px;height:36px;border-radius:6px;background:{acc};display:flex;align-items:center;justify-content:center">'
+                f'{icons.svg("arrow-right", 14, "#FFFFFF", 2.4, icon_set=st.icon_set)}</div>'
             )
-    bot_band = _dense_summary_band(y0 + H_pil + 14, band_h, st, [
-        ("handshake", "Embedded Engineers", "Forward-deployed beside teams"),
-        ("database", "Read-Only Data", "Verified SQL over company tables"),
-        ("shield-check", "Approval Gate", "Person signs off outbound actions"),
-        ("key", "Full Handover", "Code, checks & runbooks owned"),
+    bot_band = _dense_summary_band(band_y, band_h, st, [
+        ("handshake", "Embedded", "Engineers sit with the team"),
+        ("database", "Read-only", "SQL over company tables"),
+        ("shield-check", "Approval", "Person signs outbound actions"),
+        ("key", "Handover", "Code, checks, runbooks owned"),
     ])
     return bg_svg + head + "".join(out) + bot_band + rib
 
@@ -584,7 +581,8 @@ def A_kpi_tile_band_rings(s: dict, st, ctx: dict, idx: int) -> str:
     cw = W * 0.37
     rw = W - lw - cw - 2 * gap
     band_h = 90
-    H_top = H - band_h - gap
+    band_y = SLIDE_H - 88 - 16 - band_h
+    H_top = band_y - gap - y0
 
     # Left Zone: Double-Ring Gauge + 2 caption chips
     try:
@@ -698,7 +696,7 @@ def A_kpi_tile_band_rings(s: dict, st, ctx: dict, idx: int) -> str:
         f'<div data-x="box" data-bg="#FFFFFF" style="padding:10px 12px;border-radius:8px;background:#FFFFFF;border:1px solid {st.c["card_line"]};display:flex;flex-direction:column;gap:8px">{bar_rows}</div>'
         f'<div style="display:flex;flex-direction:column;gap:8px">{vc_html}</div></div></div>'
     )
-    bot_band = _dense_summary_band(y0 + H_top + gap, band_h, st, [
+    bot_band = _dense_summary_band(band_y, band_h, st, [
         ("users", "Mapped Roles", f'{kitems[0].get("value", "75")} roles handed to agents'),
         ("checklist", "Repeat Tasks", f'{kitems[1].get("value", "410") if len(kitems) > 1 else "410"} tasks automated'),
         ("coin", "Cost Reduction", f'{hval} lower cost on moved work'),
@@ -721,7 +719,8 @@ def A_vs_comparison(s: dict, st, ctx: dict, idx: int) -> str:
     while len(items) < 3:
         items.append({"icon": "alert", "title": "Operational bottleneck", "text": "Manual step."})
     band_h = 88
-    H_vs = H - band_h - 14
+    band_y = SLIDE_H - 88 - 16 - band_h
+    H_vs = band_y - 14 - y0
     col_w = (W - 124) / 2
     rx_right = m + col_w + 124
 
@@ -803,11 +802,11 @@ def A_vs_comparison(s: dict, st, ctx: dict, idx: int) -> str:
         f'<stop offset="0" stop-color="#D9534F"/><stop offset=".6" stop-color="{acc}"/><stop offset="1" stop-color="{acc2}"/></radialGradient></defs>'
         f'<circle cx="64" cy="64" r="60" fill="#FFFFFF" stroke="#F8D77B" stroke-width="5"/>'
         f'<circle cx="64" cy="64" r="50" fill="url(#vsg)" stroke="#FFFFFF" stroke-width="3"/></svg>'
-        f'<div data-x="text" data-bg="{acc}" style="position:absolute;left:{vs_cx - 50:.0f}px;top:{vs_cy - 28:.0f}px;width:100px;height:56px;'
-        f'display:flex;align-items:center;justify-content:center;font-family:var(--f-num);font-size:42px;font-weight:900;'
+        f'<div data-x="text" data-text-plate data-bg="{acc}" style="position:absolute;left:{vs_cx - 50:.0f}px;top:{vs_cy - 28:.0f}px;width:100px;height:56px;'
+        f'background:{acc};border-radius:12px;display:flex;align-items:center;justify-content:center;font-family:var(--f-num);font-size:42px;font-weight:900;'
         f'font-style:italic;color:#FFFFFF;letter-spacing:-.03em">VS</div>'
     )
-    bot_band = _dense_summary_band(y0 + H_vs + 14, band_h, st, [
+    bot_band = _dense_summary_band(band_y, band_h, st, [
         ("search", "Source Tracing", "Every figure links to exact rows"),
         ("user-check", "Human Gate", "Nothing sent without approval"),
         ("network", "Company Map", "ERP, drives & tickets connected"),
@@ -905,7 +904,8 @@ def A_path_roadmap(s: dict, st, ctx: dict, idx: int) -> str:
     rw = W - lw - gap
     rx = m + lw + gap
     band_h = 88
-    H_top = H - band_h - gap
+    band_y = SLIDE_H - 88 - 16 - band_h
+    H_top = max(320.0, band_y - 16 - y0)
 
     # Left Hub: 3D Isometric Cube + Contact/Scope chips
     cube_svg = (
@@ -962,16 +962,12 @@ def A_path_roadmap(s: dict, st, ctx: dict, idx: int) -> str:
         own = stn.get("owner") or stn.get("date") or f"Station 0{k + 1}"
         dt = stn.get("date") or "Governed gate"
         st_cards.append(
-            f'<div data-x="box" data-visual="badge" data-bg="{acc}" style="position:absolute;left:{sx + sw / 2 - 52:.0f}px;top:{y0 + 20:.0f}px;'
-            f'width:104px;height:38px;border-radius:999px;background:{acc};border:2px solid #FFFFFF;color:#FFFFFF;'
-            f'display:flex;align-items:center;justify-content:center;font-family:var(--f-num);font-size:18px;font-weight:800">'
-            f'PATH 0{k + 1}</div>'
             f'<div data-x="box" data-bg="#FFFFFF" style="position:absolute;left:{sx:.0f}px;top:{cy:.0f}px;width:{sw:.0f}px;height:{ch:.0f}px;'
             f'background:rgba(255,255,255,0.68);border:2px solid {st.c["card_line"]};border-top:6px solid {acc if k % 2 == 0 else "#D8A44A"};border-radius:12px;'
             f'padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden">'
             f'<div style="display:flex;align-items:center;justify-content:space-between">'
             f'{_circle_icon(ico, 56, acc if k % 2 == 0 else acc2, st)}'
-            f'<span data-x="box" data-visual="chip" data-bg="{soft}" style="padding:3px 9px;border-radius:6px;background:{soft};border:1px solid {st.c["card_line"]};color:{acc2};font-size:18px;font-weight:800">{esc(own)}</span></div>'
+            f'<span data-visual="chip" style="padding:3px 9px;border-radius:6px;background:{soft};border:1px solid {st.c["card_line"]};color:{acc2};font-size:18px;font-weight:800">{esc(own)}</span></div>'
             f'<div data-x="box" data-bg="#FFFFFF" style="padding:12px 14px;border-radius:10px;background:#FFFFFF;border:1px solid {st.c["card_line"]};border-left:4px solid {acc}">'
             f'<div data-x="text" style="font-size:19px;font-weight:800;color:{ink};line-height:1.22">{rich(stn.get("title", ""))}</div>'
             f'<div data-x="text" style="font-size:18px;color:{muted};margin-top:6px;line-height:1.35">{rich(_short(stn.get("text", ""), 14))}</div></div>'
@@ -980,11 +976,11 @@ def A_path_roadmap(s: dict, st, ctx: dict, idx: int) -> str:
             f'{icons.svg("arrow-right", 18, "#F8D77B", 2.2, icon_set=st.icon_set)}</div>'
             f'{SH.embed("mini_bars", w=160, h=36, layer="L3", color=acc, hi=k)}</div>'
         )
-    bot_band = _dense_summary_band(y0 + H_top + gap, band_h, st, [
+    bot_band = _dense_summary_band(band_y, band_h, st, [
         ("map", "ASEAN On-Site", "Malaysia, Singapore & Indonesia"),
         ("receipt", "Commercials", "Fixed fee per phase, milestone POs"),
         ("server", "Deployment", "Cloud region or private AI servers"),
-        ("key", "Ownership", "Code & runbooks handed over"),
+        ("key", "Ownership", "Code and runbooks owned"),
     ])
     return bg_svg + head + left_hub + ribbon_svg + "".join(st_cards) + bot_band + rib
 
@@ -1097,8 +1093,8 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
     for k, it in enumerate(kitems):
         val = f'{it.get("value", "")}{it.get("unit", "")}'
         tiles.append(
-            f'<div data-visual="chip" data-surface data-text-plate data-layer="L4" class="glass-dark" '
-            f'style="position:absolute;left:{xs[k]}px;top:600px;width:384px;padding:20px 18px;border-radius:24px">'
+            f'<div data-visual="chip" data-surface data-text-plate data-scrim data-layer="L4" '
+            f'style="position:absolute;left:{xs[k]}px;top:520px;width:384px;padding:20px 18px;border-radius:24px;background:#0B1424">'
             f'{_icon_plate(it.get("icon") or "trophy", 72, st)}'
             f'<div data-x="text" data-role="{"hero-num" if k == 0 else "body"}" data-kpi-num style="font-family:\'DE Num Cond\',var(--f-num);font-size:{160 if k == 0 else 96}px;font-weight:600;line-height:0.95;'
             f'color:#D7B977;font-variant-numeric:tabular-nums">{esc(val)}</div>'
@@ -1106,21 +1102,20 @@ def B_full_bleed_photo_gold_numbers(s: dict, st, ctx: dict, idx: int) -> str:
         )
     quote = ""
     if quote_blk:
-        quote = (f'<div data-surface data-text-plate data-scrim class="glass-dark" style="position:absolute;left:108px;top:400px;width:960px;padding:20px 24px;border-radius:24px">'
+        quote = (f'<div data-surface data-text-plate data-scrim style="position:absolute;left:108px;top:360px;width:960px;padding:20px 24px;border-radius:24px;background:#0B1424">'
                  f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.88);line-height:1.4">"{rich(quote_blk.get("text", ""))}"</div>'
                  f'<div data-x="text" data-role="source" class="source" style="font-size:18px;color:#D7B977;margin-top:8px">{esc(quote_blk.get("by", ""))}</div></div>')
     return (
         f'<div class="cv on-dark" style="background:#0B1424">{B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, cls="cv-bg")}'
-        f'<div data-scrim style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,14,.92) 0%,rgba(5,8,14,.82) 48%,rgba(5,8,14,.55) 100%)"></div>'
-        f'{_pitch_ink(True, skyline_y=0)}'
-        f'{_embed("skyline", 0, 820, 1920, 260, "L1", False, color="#0E1C34")}'
-        f'{_embed("ridge_layers", 900, 280, 1020, 520, "L1", False, far="#375787", near="#0B1424")}'
-        f'{_embed("sunburst", 1400, 80, 480, 480, "L1", True, size=480, color="#D7B977", alpha=0.22)}'
-        f'{_embed("dot_grid", 0, 0, 1920, 1080, "L1", False, step=10, r=2.4, color="#D7B977", alpha=0.28)}'
-        f'{_embed("bleeding_circle", 1500, -80, 520, 520, "L1", True, cx=0.85, cy=0.2, r=220, color="#D7B977", a_in=0.28, a_out=0.0)}'
-        f'<div data-scrim data-text-plate data-surface style="position:absolute;left:88px;top:96px;width:1180px;padding:20px 28px;'
-        f'background:linear-gradient(90deg,rgba(11,20,36,.94) 0%,rgba(11,20,36,.82) 72%,rgba(11,20,36,0) 100%);border-radius:24px">'
-        f'<h1 data-x="text" data-role="title" data-over-media="1" style="font-family:var(--f-display);font-size:72px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1></div>'
+        f'<div data-scrim style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,8,14,.55) 0%,rgba(5,8,14,.28) 48%,rgba(5,8,14,.70) 100%)"></div>'
+        f'{_pitch_ink(True, skyline_y=None)}'
+        f'{_embed("ridge_layers", 980, 180, 940, 520, "L1", False, far="#375787", near="#0B1424")}'
+        f'{_embed("skyline", 0, 768, 1920, 248, "L1", False, color="#0E1C34")}'
+        f'{_embed("sunburst", 1420, 36, 380, 380, "L1", True, size=380, color="#D7B977", alpha=0.18)}'
+        f'{_embed("dot_grid", 0, 0, 1920, 760, "L1", False, step=8, r=2.6, color="#D7B977", alpha=0.42)}'
+        f'<div data-scrim data-text-plate data-surface style="position:absolute;left:88px;top:72px;width:1744px;padding:20px 28px;'
+        f'background:#0B1424;border-radius:24px">'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="font-family:var(--f-display);font-size:64px;font-weight:800;line-height:1.12;color:#D7B977">{rich(s.get("title", ""))}</h1></div>'
         f'{quote}{"".join(tiles)}{_pitch_foot(s, idx, dark=True)}</div>'
     )
 
@@ -1143,7 +1138,7 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
             f'<div data-card data-surface data-scrim data-text-plate data-layer="L2" style="margin-top:8px;padding:16px 20px;min-height:180px;background:#0B1424;border:1.5px solid rgba(255,255,255,.22);border-radius:24px">'
             f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
             f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
-            f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(_short(it.get("text") or "", 12))}</div></div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(it.get("text") or "")}</div></div></div>'
         )
     return (
         f'<div class="cv on-dark">{strips}{_pitch_ink(True)}{_embed("swoosh_arc", -40, 700, 640, 400, "L1", True, color="#4986C8", a_in=0.4)}'
@@ -1177,10 +1172,10 @@ def B_glass_card_agenda(s: dict, st, ctx: dict, idx: int) -> str:
         )
     return (
         f'<div class="cv on-dark" style="background:#0B1424">{l0}{_embed("ridge_layers", 0, 400, 1920, 680, "L0", False, near="#0E1C34", far="#375787")}{_pitch_ink(True)}'
-        f'<div style="position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.14) 0 3px,transparent 3px 9px);pointer-events:none"></div>'
+        f'<div style="position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.22) 0 4px,transparent 4px 10px);pointer-events:none"></div>'
         f'{_embed("bleeding_circle", 1500, 700, 520, 420, "L1", True, cx=0.88, cy=0.82, r=240, color="#4986C8", a_in=0.4)}'
-        f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:72px;width:1704px;'
-        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1>'
+        f'<div data-scrim data-text-plate style="position:absolute;left:88px;top:56px;width:1744px;padding:16px 24px;background:#0B1424;border-radius:20px">'
+        f'<h1 data-x="text" data-role="title" style="font-family:var(--f-display);font-size:64px;font-weight:800;color:#FFFFFF;line-height:1.12">{rich(s.get("title", ""))}</h1></div>'
         + "".join(cards) + _pitch_foot(s, idx, dark=True) + "</div>"
     )
 def B_circular_photo_crops(s: dict, st, ctx: dict, idx: int) -> str:

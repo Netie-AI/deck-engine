@@ -154,8 +154,8 @@ CRAFT_CHECKS: dict[str, tuple[str, str]] = {
 }
 
 DANGLE_LAST = frozenset(
-    "a an the of in to for with from at by into onto over under and or but every each "
-    "this that these those your our their its more most such vs per".split()
+    "a an the of in to for with from at by into onto and or but every each "
+    "this that these those your our their its more most such per".split()
 )
 
 
