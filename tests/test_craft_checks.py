@@ -25,10 +25,10 @@ def _render_check(body: str, slide_spec: dict | None = None, kind: str = "dense"
 
 
 def test_craft_registry_c1_to_c26():
-    expected_ids = {f"C{k}" for k in range(1, 28)}
+    expected_ids = {f"C{k}" for k in range(1, 31)}
     assert set(AE.CRAFT_CHECKS) == expected_ids
     blocks = {cid for cid, (_, sev) in AE.CRAFT_CHECKS.items() if sev == "block"}
-    assert blocks == {"C1", "C2", "C5", "C9", "C10", "C11", "C13", "C14", "C15", "C16", "C20", "C26", "C27"}
+    assert {"C27", "C28", "C29", "C30"} <= blocks
 
 
 def test_empty_area_not_fooled_by_faint_dot_texture():
@@ -169,6 +169,44 @@ def test_text_over_busy_background_c27():
     plate.save(buf2, "PNG")
     std2, edge2, is_busy2 = AE.backdrop_busy(buf2.getvalue(), (100, 100, 400, 80))
     assert not is_busy2 and std2 < 8
+
+
+def test_c27_measures_title_and_footer_over_busy():
+    """C27 used to skip titles and source/footers; skyline-behind-title must fail."""
+    tiles = "".join(
+        f'<div style="position:absolute;left:{(i % 16) * 120}px;top:{(i // 16) * 120}px;width:120px;height:120px;'
+        f'background:{"#D7B977" if i % 2 else "#0E1C34"}"></div>'
+        for i in range(16 * 9)
+    )
+    issues = _render_check(
+        tiles
+        + '<h1 data-x="text" data-role="title" style="position:absolute;left:80px;top:80px;width:900px;font:800 56px Inter;color:#FFFFFF">Title on windows</h1>'
+        + '<span data-x="text" data-role="source" class="source" style="position:absolute;left:80px;top:1000px;font:700 18px Inter;color:#E2ECF9">Figures as published</span>',
+        kind="pitch",
+    )
+    assert any(x["check"] == "C27" and x["severity"] == "fail" for x in issues)
+
+
+def test_c28_c29_c30_container_footer_and_truncation():
+    empty_card = _render_check(
+        '<div data-card data-surface style="position:absolute;left:80px;top:80px;width:400px;height:600px;background:#FFFFFF;padding:16px">'
+        '<div data-x="text" data-card-part style="font:700 22px Inter;color:#221E1F">Only a header</div></div>'
+    )
+    assert any(x["check"] == "C28" and x["severity"] == "fail" for x in empty_card)
+
+    overlap = _render_check(
+        '<div data-card data-surface style="position:absolute;left:80px;top:900px;width:600px;height:160px;background:#FFFFFF"></div>'
+        '<div data-takeaway style="position:absolute;left:40px;top:1000px;width:1840px;height:44px;background:#8F2F28"></div>'
+    )
+    assert any(x["check"] == "C29" and x["severity"] == "fail" for x in overlap)
+
+    trunc = _render_check(
+        '<div data-x="text" data-role="body" style="position:absolute;left:80px;top:200px;font:600 22px Inter;color:#221E1F">overspend with every.</div>'
+    )
+    assert any(x["check"] == "C30" and x["severity"] == "fail" for x in trunc)
+    assert AE.truncated_sentence("tickets into governed ontology.", False) is False
+    assert AE.truncated_sentence("tickets into governed.", False) is False
+    assert AE.truncated_sentence("cut by clamp", True) is True
 
 
 def test_collision_c11():

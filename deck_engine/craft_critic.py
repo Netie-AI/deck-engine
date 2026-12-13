@@ -1,4 +1,4 @@
-"""DOM + CDP + PNG aesthetic QA evaluator implementing checks C1-C27 (docs/DESIGN-CRAFT.md sec 12)."""
+"""DOM + CDP + PNG aesthetic QA evaluator implementing checks C1-C30 (docs/DESIGN-CRAFT.md sec 12)."""
 from __future__ import annotations
 
 import io
@@ -83,6 +83,8 @@ CRAFT_DOM_JS = r"""
         tabular: cs.fontVariantNumeric.includes('tabular') || cs.fontFeatureSettings.includes('tnum'),
         over_media: !!e.closest('[data-over-media], [data-glass], .glass-light, .glass-dark, .glass-panel'),
         has_scrim: !!e.closest('[data-scrim], [data-glass="dark"], .glass-dark') || !!slide.querySelector('[data-scrim], .auto-scrim, .cv-scrim'),
+        on_solid: (() => { let cur = e.parentElement; while (cur && cur !== slide) {
+          const c = parseRgba(getComputedStyle(cur).backgroundColor); if (c[3] >= 0.82) return true; cur = cur.parentElement; } return false; })(),
         txt: e.textContent.replace(/\s+/g, ' ').trim(),
         upper: cs.textTransform === 'uppercase',
         lines: lc.count, per_line: lc.per_line, last_words: lc.last_words, last_cjk: lc.last_cjk, cjk_heavy: lc.cjk_heavy,
@@ -139,6 +141,7 @@ CRAFT_DOM_JS = r"""
     const plates = [...slide.querySelectorAll('[data-plate], .ico-plate, .ico-tile')].filter(vis).map(e => {
       const r = R(e); return {sz: Math.round(Math.max(r[2], r[3])), iset: e.dataset.iconSet || ''};
     });
+    const bands = [...slide.querySelectorAll('[data-takeaway], [data-footer], .ft')].filter(vis).map(R);
     const photos = [...slide.querySelectorAll('[data-photo], img[data-x="image"]:not(.brand-logo):not(.ft-logo)')].filter(vis).map(R);
     const prims = [...slide.querySelectorAll('[data-prim]')].filter(vis).map(e => ({name: e.dataset.prim, tier: e.dataset.tier}));
     const vtypes = {
@@ -148,7 +151,7 @@ CRAFT_DOM_JS = r"""
       photo: photos.length > 0 || slide.querySelectorAll('.prim-photo_circle, .prim-photo_wavy, .prim-photo_slices, .prim-ridge_layers, .prim-skyline').length > 0,
       badge_kpi: slide.querySelectorAll('[data-visual="badge"], [data-visual="chip"], .kpi, .kr, .bn, .prim-tab_header, .prim-ribbon_banner, .prim-callout').length > 0,
     };
-    return {fonts_status: fontsReady, text, spans, cards, deco, overhangs, outside, surfaces, gaps, seq, text_before_l1: textBeforeL1, plates, photos, prims, vtypes};
+    return {fonts_status: fontsReady, text, spans, cards, deco, overhangs, outside, surfaces, gaps, seq, text_before_l1: textBeforeL1, plates, photos, bands, prims, vtypes};
   });
 }
 """
@@ -206,15 +209,17 @@ def measure_page(page, n_slides: int, declared_faces: list[str] = ()) -> list[di
     finally:
         cdp.detach()
     for i in range(min(n_slides, len(doms))):
-        needs_bg_shot = any(t.get("over_media") for t in doms[i]["text"]) or len(doms[i]["photos"]) > 0
-        if needs_bg_shot:
-            page.evaluate(f"() => {{ for (const e of document.querySelectorAll('#s{i} [data-x=\"text\"], #s{i} svg text')) e.dataset._prevVis = e.style.visibility, e.style.visibility = 'hidden'; }}")
-            try:
-                doms[i]["png_no_text"] = page.locator(f"#s{i}").screenshot(type="png")
-            finally:
-                page.evaluate(f"() => {{ for (const e of document.querySelectorAll('#s{i} [data-x=\"text\"], #s{i} svg text')) {{ e.style.visibility = e.dataset._prevVis || ''; delete e.dataset._prevVis; }} }}")
-        else:
-            doms[i]["png_no_text"] = None
+        page.evaluate(
+            f"() => {{ for (const e of document.querySelectorAll('#s{i} [data-x=\"text\"], #s{i} svg text')) "
+            f"e.dataset._prevVis = e.style.visibility, e.style.visibility = 'hidden'; }}"
+        )
+        try:
+            doms[i]["png_no_text"] = page.locator(f"#s{i}").screenshot(type="png")
+        finally:
+            page.evaluate(
+                f"() => {{ for (const e of document.querySelectorAll('#s{i} [data-x=\"text\"], #s{i} svg text')) "
+                f"{{ e.style.visibility = e.dataset._prevVis || ''; delete e.dataset._prevVis; }} }}"
+            )
     return doms
 
 
@@ -411,15 +416,11 @@ def evaluate_slide(
             ler_lim = 0.060 if kind == "dense" else 0.10
             if ifs > ifs_lim or ler > ler_lim:
                 issues.append(_issue("C16", f"empty_area ink_free_share={ifs:.3f} (max {ifs_lim:.2f}), largest_empty_rect={ler:.3f} (max {ler_lim:.3f})"))
-    # C27 text_over_busy_background (block): skyline/windows behind KPI type, etc.
+    # C27 text_over_busy_background (block): titles, KPIs, footers, any over-media text.
     sample = dom.get("png_no_text") or png_bytes
     if sample:
         for t in non_ghost:
-            if t.get("is_source") or t.get("is_title"):
-                continue
-            if not (t.get("is_hero") or t.get("is_kpi_num") or t.get("over_media") or kind == "pitch"):
-                continue
-            if t["r"][2] < 24 or t["r"][3] < 14:
+            if t.get("on_solid") or t["r"][2] < 24 or t["r"][3] < 12:
                 continue
             std, edge, busy = AE.backdrop_busy(sample, tuple(t["r"]))
             if busy:
@@ -428,6 +429,23 @@ def evaluate_slide(
                     f"text '{t['txt'][:24]}' over busy backdrop std={std:.1f} edge={edge:.3f}; add a scrim or solid plate",
                 ))
                 break
+    # C28 unused vertical space inside a container > 35% (block)
+    for idx_c, c in enumerate(dom.get("cards", [])):
+        fill_r, _hole = AE.card_fill(tuple(c["r"]), [tuple(k) for k in c["kids"]])
+        unused = 1.0 - fill_r
+        if c["r"][3] >= 160 and unused > 0.35:
+            issues.append(_issue("C28", f"card {idx_c + 1} unused vertical space {unused:.0%} (> 35%)"))
+            break
+    # C29 sibling boxes overlap footer / takeaway (block)
+    bands = [tuple(b) for b in dom.get("bands", [])]
+    sibs = [tuple(c.get("outer") or c["r"]) for c in dom.get("cards", [])] + [tuple(s["r"]) for s in dom.get("surfaces", [])]
+    if bands and AE.text_collisions(sibs, bands, min_area=24):
+        issues.append(_issue("C29", "card or surface overlaps the footer or takeaway band"))
+    # C30 truncated sentences (block)
+    for t in non_ghost:
+        if AE.truncated_sentence(t.get("txt") or "", bool(t.get("clip"))):
+            issues.append(_issue("C30", f"truncated sentence '{t['txt'][:40]}'"))
+            break
     # C17 palette (warn)
     if png_bytes and palette_hexes:
         pf = AE.palette_fidelity(png_bytes, palette_hexes, [tuple(p) for p in dom.get("photos", [])])

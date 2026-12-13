@@ -55,7 +55,7 @@ def text_over_image_contrast(png_text_hidden, rect, text_rgb, pctl=5):
     worst = np.percentile(L, 100 - pctl) if tl < .5 else np.percentile(L, pctl)
     hi, lo = max(tl, worst), min(tl, worst); return (hi + .05) / (lo + .05), float(np.std(L * 255)) > 28
 
-def backdrop_busy(png_text_hidden, rect, std_lim=28.0, edge_lim=0.085):
+def backdrop_busy(png_text_hidden, rect, std_lim=22.0, edge_lim=0.055):
     """C27: luminance std (0-255) and mean Sobel-like edge density in the bbox behind a text block.
     Busy when std > std_lim or edge_lim is exceeded. A scrim or solid plate behind the text
     flattens both scores so the check passes without a DOM exemption."""
@@ -70,8 +70,8 @@ def backdrop_busy(png_text_hidden, rect, std_lim=28.0, edge_lim=0.085):
     std = float(np.std(L * 255.0))
     gy, gx = np.gradient(L)
     edge = float(np.mean(np.hypot(gx, gy)))
-    # Smooth gradients have high std but near-zero edges; skyline windows trip both.
-    busy = (edge > edge_lim) or (std > std_lim and edge > 0.035)
+    # Smooth gradients: mid std, near-zero edges. Lit windows: high std even if edges are coarse.
+    busy = (std > 40.0) or (edge > edge_lim) or (std > std_lim and edge > 0.028)
     return std, edge, busy
 
 def cluster_edges(values, tol=3):
@@ -148,7 +148,26 @@ CRAFT_CHECKS: dict[str, tuple[str, str]] = {
     "C25": ("pptx_parity", "warn"),
     "C26": ("private_gate", "block"),
     "C27": ("text_over_busy_background", "block"),
+    "C28": ("unused_container_space", "block"),
+    "C29": ("footer_collision", "block"),
+    "C30": ("truncated_sentence", "block"),
 }
+
+DANGLE_LAST = frozenset(
+    "a an the of in to for with from at by into onto over under and or but every each "
+    "this that these those your our their its more most such vs per".split()
+)
+
+
+def truncated_sentence(txt: str, clip: bool = False) -> bool:
+    """C30: overflow clamp, or last token is a dangling preposition / article / weak adjective."""
+    if clip:
+        return True
+    t = (txt or "").strip()
+    if not t:
+        return False
+    last = t.split()[-1].strip(".,;:!?\"'").lower()
+    return last in DANGLE_LAST
 
 ALLOWED_CRAFT_FONTS = {"Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"}
 FORBIDDEN_SYSTEM_FONTS = ("liberation", "dejavu", "times", "arial", "segoe", "georgia", "calibri", "courier")
