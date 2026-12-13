@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Style presets (百花齐放), Lucide icons, auto-pick icons, image slots and visual QC
+
+- First-class style presets (`deck_engine/presets.py`, `style.preset`, `--preset` on CLI, `preset` on
+  `/render`, `/check` and `/preview`): 12 primary presets (`consulting-light`, `dark-minimal-photo`,
+  `mixed-slate` with alternating `#1E293B` dark slate and `#F1F2ED` cream slides, `light-executive-insight`,
+  `dark-tech-neon` reconciled with `netie-dark` using `netie.ai` CSS tokens `#07090E`, `#38BDF8` and
+  `#6EFBCB`, `consulting-red`, `minimal-light`, `editorial-data`, `bento-grid` with mixed-size tiles,
+  `zukai-diagram`, `launch-event` with stage glow and strike-through offer reveals, and `swiss-grid`)
+  plus lightweight variants (`keynote-minimal`, `keynote-light`, `bento-dark`, `launch-orange`,
+  `data-journalism`, `editorial-magazine`, `glassmorphism`, `zen-image`, and `takahashi` gated behind
+  `live_talk: true`). All new packs use open-licence font stacks.
+- Story structures (`story.py`, orthogonal to visual preset): `pyramid` (`action-title`),
+  `strategic-narrative` (Raskin's 5 steps) and `classic-pitch` (Sequoia / YC arc), supported in
+  `story.check`, `/compose`, `/catalog` and `/skills`.
+- Icon system (`deck_engine/icons.py`, `deck_engine/assets_icons/lucide/`): optional `icon_set`
+  `"house"` (default, 115 own-drawn icons incl. `agent`, `database-search`, `map`, `video`) or
+  `"lucide"` (174 vendored Lucide 0.460.0 SVGs under ISC, mapped across every house name and alias),
+  plus `icon_style` `"soft"` | `"badge"` (filled accent circle) | `"bare"`.
+- Deterministic icon auto-picker (`deck_engine/iconpick.py`): English and Chinese keyword matching
+  from item titles, labels and text; deduplicates within a row, never overwrites author icons, falls
+  back to numbered markers (`01`, `02`), and logs picks in `report.json` (`auto_icons`). Enabled by
+  default on `/compose` output alongside automatic CC0 cover art.
+- Image kinds, framing and contrast (`schema.py`, `blocks.py`, `art.py`): `kind` `photo` |
+  `screenshot` (`licence: "own"`) | `art` (added CC0 `topology`, `ui-dms`, `ui-agents`) | `ai`
+  (requires `licence: "ai"` and `generator`, recorded in `report.json`), product screenshot framing
+  (`frame: "browser" | "rounded" | "border"` rebuilt as native shapes in PPTX), `photo_kpi_overlay`
+  layout with translucent glass KPI cards, and automatic contrast scrims over bright images.
+- Layout presets (`layouts.py`): `hero_image`, `icon_grid`, `kpi_icons`, `process_icons`,
+  `chart_callout`, `photo_kpi_overlay` and `bento`, exposed in `/catalog`, `director.md` and `/skills`.
+- Visual governance (`browser.py`, `critic.py`): `visual_min` counts DOM visuals per slide (warn by
+  default, fail when `visual_qc` is `"strict"`, relaxed only when `live_talk: true` or `visual_exempt`
+  carries a reason) and `visual_share` warns when too few slides carry an icon or image.
+- Fixed Linux slide-6 overflow and shrink on `examples/hw-iron-triangle.json` when short icon bullet
+  lists sit in compact panels; added icons to plain examples and added `examples/netie-pitch-visual.json`.
+
 ### Studio scale rounds 1 and 2 (claude/hw-dense-r3)
 
 Twenty-seven studio runs on a laptop with fictional data: eleven briefs in round 1, sixteen in

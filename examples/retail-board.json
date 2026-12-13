@@ -14,10 +14,10 @@
        {"type": "chart", "chart": "waterfall", "categories": ["FY2026 actual", "Assortment", "Automation", "Pricing", "Wage inflation", "FY2027 plan"],
         "values": [8.1, 1.2, 0.9, 0.7, -0.4, 10.5], "totals": [0, 5], "unit": "%", "decimals": 1, "panel": "none"},
        {"type": "bullets", "style": "numbered", "items": [
-         {"title": "Assortment rationalisation", "text": "Cut the tail 18% of SKUs that sell under 2 units a week per store.", "value": "+1.2"},
-         {"title": "Fulfilment automation", "text": "Goods-to-person at Johor and Penang; cost per order down 14%.", "value": "+0.9"},
-         {"title": "Pricing and promo discipline", "text": "Promo depth capped at 25%, markdown spend back to FY24 levels.", "value": "+0.7"},
-         {"title": "Headwind: wage inflation", "text": "Assumes 5% store wage growth across SEA; each extra point costs 0.1pt.", "value": "-0.4"}]}
+         {"icon": "cart", "title": "Assortment rationalisation", "text": "Cut the tail 18% of SKUs that sell under 2 units a week per store.", "value": "+1.2"},
+         {"icon": "robot", "title": "Fulfilment automation", "text": "Goods-to-person at Johor and Penang; cost per order down 14%.", "value": "+0.9"},
+         {"icon": "money", "title": "Pricing and promo discipline", "text": "Promo depth capped at 25%, markdown spend back to FY24 levels.", "value": "+0.7"},
+         {"icon": "alert", "title": "Headwind: wage inflation", "text": "Assumes 5% store wage growth across SEA; each extra point costs 0.1pt.", "value": "-0.4"}]}
      ]}
   ]
 }

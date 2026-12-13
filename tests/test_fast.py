@@ -395,3 +395,19 @@ def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
     assert fallbacks[0]["kind"] == "image"
     pptx_out.add_image(slide, it, None, 0, 1, fallbacks, allowed={str(photo.resolve())})
     assert slide.shapes[1].image.blob == photo.read_bytes()
+
+
+def test_fast_lucide_iconpick_presets_and_image_licences():
+    from deck_engine import iconpick, icons, presets
+    assert len(presets.PRIMARY_NAMES) == 12
+    assert icons.has("robot", icon_set="lucide") and icons.has("agent", icon_set="lucide")
+    assert icons.RING in icons.svg("unknown-xyz", icon_set="lucide")
+    ico, _ = iconpick.pick(title="Repeat manual work")
+    assert ico in ("cycle", "clock")
+    zh_ico, _ = iconpick.pick(title="大项目中标率")
+    assert zh_ico == "trophy"
+    assert schema.validate(load("netie-pitch-visual.json")) == []
+    bad_ai = {"kind": "deck", "slides": [{"layout": "cover", "title": "x", "image": {"src": "data:image/png;base64,AA==", "licence": "ai"}}]}
+    assert any("generator" in e for e in schema.validate(bad_ai))
+    ok_ai = {"kind": "deck", "slides": [{"layout": "cover", "title": "x", "image": {"src": "data:image/png;base64,AA==", "licence": "ai", "generator": "Gemini"}}]}
+    assert schema.validate(ok_ai) == []

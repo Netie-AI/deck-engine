@@ -47,10 +47,10 @@
        {"type": "chart", "chart": "hbar", "data": "util", "x": "location_id", "y": "load_pct", "unit": "%", "decimals": 0,
         "highlight": [0, 1], "title": "Load vs capacity"},
        {"type": "kpis", "data": "site", "items": [
-         {"label": "Capacity", "field": "capacity_t", "unit": " t"},
-         {"label": "Load", "field": "load_t", "unit": " t"},
-         {"label": "Utilisation", "field": "load_pct", "unit": "%", "decimals": 0, "good": false},
-         {"label": "Free", "field": "free_t", "unit": " t"}]}
+         {"icon": "warehouse", "label": "Capacity", "field": "capacity_t", "unit": " t"},
+         {"icon": "box", "label": "Load", "field": "load_t", "unit": " t"},
+         {"icon": "gauge", "label": "Utilisation", "field": "load_pct", "unit": "%", "decimals": 0, "good": false},
+         {"icon": "check-circle", "label": "Free", "field": "free_t", "unit": " t"}]}
      ]},
 
     {"layout": "auto", "kicker": "02 Stock value",
@@ -93,8 +93,8 @@
 
     {"layout": "closing", "title": "Three decisions for this week",
      "subtitle": "Owners and dates are examples.",
-     "items": ["Move overflow from {{util[0].location_id}} to {{util[4].location_id}} - Site lead - Friday",
-               "Expedite {{late[0].shipment_id}} and {{late[1].shipment_id}} - Logistics - 2 days",
-               "Reorder {{short[0].sku}}, {{short[1].sku}} and {{short[2].sku}} - Purchasing - Wednesday"]}
+     "items": [{"icon": "warehouse", "title": "Move overflow from {{util[0].location_id}} to {{util[4].location_id}} - Site lead - Friday"},
+               {"icon": "truck", "title": "Expedite {{late[0].shipment_id}} and {{late[1].shipment_id}} - Logistics - 2 days"},
+               {"icon": "cart", "title": "Reorder {{short[0].sku}}, {{short[1].sku}} and {{short[2].sku}} - Purchasing - Wednesday"}]}
   ]
 }
