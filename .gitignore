@@ -8,6 +8,11 @@ out/
 .env.*
 refs/
 learned/
+private_assets/
+private/
+**/do_not_publish*/
+deck_engine/packs/*/refs/
+deck_engine/packs/*/manifest.json
 
 # Official templates, wordmarks and private working material stay off this tree.
 assets/Probation/
