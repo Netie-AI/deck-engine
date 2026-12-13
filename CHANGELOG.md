@@ -2,17 +2,27 @@
 
 ## Unreleased
 
-### Style presets (百花齐放), Lucide icons, auto-pick icons, image slots and visual QC
+### Style presets (百花齐放), Set A/B archetypes, Lucide & auto-pick icons, private asset loader and visual QC
 
 - First-class style presets (`deck_engine/presets.py`, `style.preset`, `--preset` on CLI, `preset` on
-  `/render`, `/check` and `/preview`): 12 primary presets (`consulting-light`, `dark-minimal-photo`,
-  `mixed-slate` with alternating `#1E293B` dark slate and `#F1F2ED` cream slides, `light-executive-insight`,
-  `dark-tech-neon` reconciled with `netie-dark` using `netie.ai` CSS tokens `#07090E`, `#38BDF8` and
-  `#6EFBCB`, `consulting-red`, `minimal-light`, `editorial-data`, `bento-grid` with mixed-size tiles,
-  `zukai-diagram`, `launch-event` with stage glow and strike-through offer reveals, and `swiss-grid`)
-  plus lightweight variants (`keynote-minimal`, `keynote-light`, `bento-dark`, `launch-orange`,
-  `data-journalism`, `editorial-magazine`, `glassmorphism`, `zen-image`, and `takahashi` gated behind
-  `live_talk: true`). All new packs use open-licence font stacks.
+  `/render`, `/check` and `/preview`): 14 primary presets (`huawei-dense`, `pitch-light`,
+  `consulting-light`, `dark-minimal-photo`, `mixed-slate`, `light-executive-insight`,
+  `dark-tech-neon` reconciled with `netie-dark`, `consulting-red`, `minimal-light`,
+  `editorial-data`, `bento-grid`, `zukai-diagram`, `launch-event`, and `swiss-grid`) plus variants
+  (`huawei-dense-blue`, `pitch-cinematic-gold`, `pitch-nature`, `keynote-minimal`, `keynote-light`,
+  `bento-dark`, `launch-orange`, `data-journalism`, `editorial-magazine`, `glassmorphism`,
+  `zen-image`, and `takahashi` gated behind `live_talk: true`). Presets structurally adapt layouts,
+  word density, icon banners and imagery rather than only swapping colours.
+- Set A (`huawei-dense`) and Set B (`pitch-light`) archetypes (`deck_engine/archetypes.py`):
+  `strategy-house`, `3d-podium-platform-stack`, `four-column-pillars`, `central-hub-radial`,
+  `kpi-tile-band-rings`, `path-roadmap-numbered-stations`, `vs-comparison`, `twin-tower`,
+  `sky-banner-cover`, `sky-banner-content-panel`, `full-bleed-photo-gold-numbers`,
+  `photo-grid-numbered-tiles`, `circular-photo-crops`, `sliced-photo-strips` and `glass-card-agenda`.
+- Optional private asset loader (`deck_engine/private_assets.py`): reads confined local assets and
+  `refs/` from `DECK_ENGINE_PRIVATE_ASSETS/packs/<preset>/manifest.json` when set, marks the report
+  `do_not_publish: true`, falls back cleanly to public CC0 procedural art (`sky-clouds`,
+  `forest-canopy`, `horizon`, `stage-beam`, `topology`, `ui-dms`, `ui-agents`) when unset, and guards
+  with `.gitignore` and `check_repo_clean()` so no `do_not_publish` asset can enter the repo.
 - Story structures (`story.py`, orthogonal to visual preset): `pyramid` (`action-title`),
   `strategic-narrative` (Raskin's 5 steps) and `classic-pitch` (Sequoia / YC arc), supported in
   `story.check`, `/compose`, `/catalog` and `/skills`.
@@ -33,7 +43,10 @@
   `chart_callout`, `photo_kpi_overlay` and `bento`, exposed in `/catalog`, `director.md` and `/skills`.
 - Visual governance (`browser.py`, `critic.py`): `visual_min` counts DOM visuals per slide (warn by
   default, fail when `visual_qc` is `"strict"`, relaxed only when `live_talk: true` or `visual_exempt`
-  carries a reason) and `visual_share` warns when too few slides carry an icon or image.
+  carries a reason), `visual_target` enforces preset visual-element floors (`>= 12` on `huawei-dense`,
+  `>= 6` on `pitch-light`), `flat_area` measures the rendered PNG empty/flat-cell ratio on a 640x360
+  16px grid (`<= 0.25` target on `huawei-dense`, `<= 0.45` on `pitch-light`), and `visual_share` warns
+  when too few slides carry an icon or image.
 - Fixed Linux slide-6 overflow and shrink on `examples/hw-iron-triangle.json` when short icon bullet
   lists sit in compact panels; added icons to plain examples and added `examples/netie-pitch-visual.json`.
 

@@ -398,8 +398,10 @@ def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
 
 
 def test_fast_lucide_iconpick_presets_and_image_licences():
-    from deck_engine import iconpick, icons, presets
-    assert len(presets.PRIMARY_NAMES) == 12
+    from conftest import ROOT
+    from deck_engine import iconpick, icons, presets, private_assets
+    assert len(presets.PRIMARY_NAMES) == 14
+    assert {"huawei-dense", "pitch-light"} <= set(presets.PRIMARY_NAMES)
     assert icons.has("robot", icon_set="lucide") and icons.has("agent", icon_set="lucide")
     assert icons.RING in icons.svg("unknown-xyz", icon_set="lucide")
     ico, _ = iconpick.pick(title="Repeat manual work")
@@ -407,6 +409,7 @@ def test_fast_lucide_iconpick_presets_and_image_licences():
     zh_ico, _ = iconpick.pick(title="大项目中标率")
     assert zh_ico == "trophy"
     assert schema.validate(load("netie-pitch-visual.json")) == []
+    assert private_assets.check_repo_clean(ROOT) == []
     bad_ai = {"kind": "deck", "slides": [{"layout": "cover", "title": "x", "image": {"src": "data:image/png;base64,AA==", "licence": "ai"}}]}
     assert any("generator" in e for e in schema.validate(bad_ai))
     ok_ai = {"kind": "deck", "slides": [{"layout": "cover", "title": "x", "image": {"src": "data:image/png;base64,AA==", "licence": "ai", "generator": "Gemini"}}]}

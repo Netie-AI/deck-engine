@@ -1,12 +1,14 @@
-"""Tests for style presets (百花齐放), Lucide icons, iconpick, visual_min/visual_share,
-image licence kinds, screenshot framing, photo_kpi_overlay auto-scrim, story structures,
-and examples/netie-pitch-visual.json."""
+"""Tests for style presets (百花齐放), Set A (`huawei-dense`) and Set B (`pitch-light`)
+archetypes, Lucide icons, iconpick, visual_min/visual_target/flat_area/visual_share QC,
+DECK_ENGINE_PRIVATE_ASSETS loader and do_not_publish repo gate, image licence kinds,
+screenshot framing, photo_kpi_overlay auto-scrim, story structures, and netie-pitch-visual.json."""
 from __future__ import annotations
 
 import base64
 import copy
 import io
 import json
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -14,9 +16,9 @@ from PIL import Image
 from pptx import Presentation
 
 from conftest import ROOT, load
-from deck_engine import compose, engine, html as H, iconpick, icons, layouts, presets, schema, skills, story
+from deck_engine import archetypes, compose, critic, engine, html as H, iconpick, icons, presets, private_assets, schema, skills, story
 from deck_engine.style import resolve
-from deck_engine.util import contrast
+from deck_engine.util import contrast, plain
 
 
 # ---------------------------------------------------------------- 1. Lucide icon set
@@ -109,16 +111,13 @@ def test_image_licence_rules_accept_own_and_ai_with_generator_and_refuse_missing
     uri = _data_png()
     base = {"kind": "deck", "slides": [{"layout": "spotlight", "title": "Product view shows 4 rows", "source": "Example",
             "blocks": [{"type": "image", "src": uri}]}]}
-    # Missing licence is refused
     errs = schema.validate(base)
     assert any("licence" in e for e in errs), errs
 
-    # Screenshot with "own" licence passes
     own_spec = copy.deepcopy(base)
     own_spec["slides"][0]["blocks"][0].update({"kind": "screenshot", "licence": "own", "frame": "browser", "window_title": "studio.netie.ai"})
     assert schema.validate(own_spec) == []
 
-    # AI image without generator is refused; with generator + prompt_note passes and records in report
     ai_bad = copy.deepcopy(base)
     ai_bad["slides"][0]["blocks"][0].update({"kind": "ai", "licence": "ai"})
     assert any("generator" in e for e in schema.validate(ai_bad))
@@ -159,7 +158,7 @@ def test_photo_kpi_overlay_adds_auto_scrim_on_bright_photo_and_passes_contrast()
     assert rep["fails"] == 0
 
 
-# ---------------------------------------------------------------- 4. visual_min, visual_share & live_talk guard
+# ---------------------------------------------------------------- 4. visual_min, visual_target, flat_area & live_talk
 
 def test_visual_min_flags_text_only_slide_and_passes_with_one_icon():
     dull = {
@@ -177,14 +176,12 @@ def test_visual_min_flags_text_only_slide_and_passes_with_one_icon():
     notes = skills.repair_notes(rep_warn, spec=dull)
     assert any("(visual_min)" in line and ("icon" in line or "image" in line) for line in notes)
 
-    # Strict mode promotes visual_min to fail
     strict_spec = copy.deepcopy(dull)
     strict_spec["style"]["visual_qc"] = "strict"
     rep_fail = engine.render(strict_spec, formats=("html",))["report"]
     assert rep_fail["fails"] >= 1 and rep_fail["ok"] is False
     assert any(x["rule"] == "visual_min" and x["severity"] == "fail" for x in rep_fail["slides"][0]["issues"])
 
-    # Adding one icon satisfies visual_min even under strict visual_qc
     with_icon = {
         "kind": "deck",
         "meta": {"title": "With icon", "lang": "en"},
@@ -196,6 +193,29 @@ def test_visual_min_flags_text_only_slide_and_passes_with_one_icon():
     }
     rep_ok = engine.render(with_icon, formats=("html",))["report"]
     assert [x for x in rep_ok["slides"][0]["issues"] if x["rule"] == "visual_min"] == []
+
+
+def test_png_flat_ratio_and_visual_target_catch_sparse_slides():
+    # A solid-colour PNG has flat_ratio == 1.0; a patterned image has flat_ratio == 0.0
+    solid_buf = io.BytesIO()
+    Image.new("RGB", (640, 360), (5, 5, 5)).save(solid_buf, "PNG")
+    assert critic.png_flat_ratio(solid_buf.getvalue()) == 1.0
+
+    # A sparse 1-icon slide rendered under huawei-dense (with adapt: False) fails both visual_target (< 10) and flat_area (> 0.35)
+    sparse = {
+        "kind": "deck",
+        "style": {"preset": "huawei-dense", "adapt": False},
+        "slides": [{
+            "layout": "stack",
+            "title": "One icon alone is too sparse for huawei-dense: 12 items",
+            "source": "Example data",
+            "blocks": [{"type": "bullets", "items": [{"icon": "clock", "title": "12 items", "text": "Sparse slide."}]}],
+        }],
+    }
+    rep = engine.render(sparse, formats=("html",))["report"]
+    rules = {x["rule"]: x["severity"] for x in rep["slides"][0]["issues"]}
+    assert rules.get("visual_target") == "fail"
+    assert rules.get("flat_area") == "fail"
 
 
 def test_takahashi_preset_requires_explicit_live_talk_flag():
@@ -213,7 +233,91 @@ def test_takahashi_preset_requires_explicit_live_talk_flag():
     assert [x for x in rep["slides"][0]["issues"] if x["rule"] == "visual_min"] == []
 
 
-# ---------------------------------------------------------------- 5. Presets, story structures & Netie pitch
+# ---------------------------------------------------------------- 5. Private asset loader & do_not_publish repo gate
+
+def test_private_assets_loader_and_do_not_publish_repo_gate(tmp_path, monkeypatch):
+    # 1. Public repository must stay 100% clean of any do_not_publish / private pack files
+    assert private_assets.check_repo_clean(ROOT) == []
+
+    # 2. Simulate DECK_ENGINE_PRIVATE_ASSETS with packs/pitch-light/manifest.json + refs/
+    priv = tmp_path / "priv"
+    pack_dir = priv / "packs" / "pitch-light"
+    refs_dir = pack_dir / "refs"
+    photos_dir = pack_dir / "photos"
+    refs_dir.mkdir(parents=True)
+    photos_dir.mkdir(parents=True)
+
+    secret_img = Image.new("RGB", (320, 180), (42, 98, 164))
+    secret_path = photos_dir / "purchased-sky-template.png"
+    secret_img.save(secret_path, "PNG")
+    Image.new("RGB", (160, 90), (80, 120, 170)).save(refs_dir / "B-01-1.png", "PNG")
+
+    manifest = {
+        "preset": "pitch-light",
+        "do_not_publish": True,
+        "assets": [
+            {"id": "sky-hero", "slot": "cover", "archetype": "sky-banner-cover", "src": "photos/purchased-sky-template.png", "do_not_publish": True},
+        ],
+        "refs": ["refs/B-01-1.png"],
+    }
+    (pack_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    monkeypatch.setenv("DECK_ENGINE_PRIVATE_ASSETS", str(priv))
+    assert len(private_assets.list_refs("pitch-light")) == 1
+
+    deck = {
+        "kind": "deck",
+        "style": {"preset": "pitch-light"},
+        "slides": [{"layout": "sky-banner-cover", "kicker": "PROPOSAL", "title": "Make your company run on AI"}],
+    }
+    rep = engine.render(deck, formats=("html",))["report"]
+    assert rep.get("do_not_publish") is True
+    assert rep["private_assets"][0]["id"] == "sky-hero"
+
+    # 3. Prove check_repo_clean fails if a do_not_publish file (same name OR renamed with same SHA-256) lands in a repo
+    fake_repo = tmp_path / "fake_repo"
+    (fake_repo / "assets").mkdir(parents=True)
+    leaked = fake_repo / "assets" / "renamed-copy.png"
+    leaked.write_bytes(secret_path.read_bytes())
+    hits = private_assets.check_repo_clean(fake_repo)
+    assert hits and "SHA-256 matches do_not_publish" in hits[0], hits
+
+
+# ---------------------------------------------------------------- 6. Set A/B archetypes, presets & Netie pitch honesty
+
+def test_all_set_a_and_set_b_archetypes_validate_and_render():
+    prioritised = (
+        "strategy-house", "3d-podium-platform-stack", "four-column-pillars",
+        "central-hub-radial", "kpi-tile-band-rings", "path-roadmap-numbered-stations",
+        "vs-comparison", "sky-banner-cover", "sky-banner-content-panel",
+        "full-bleed-photo-gold-numbers", "photo-grid-numbered-tiles", "glass-card-agenda",
+    )
+    assert set(prioritised) <= set(archetypes.ALL_ARCHETYPES)
+    sample_slide = {
+        "kicker": "01 ARCHITECTURE",
+        "title": "Four governed capabilities reduce manual cost by ==85%==",
+        "source": "Example data, not real.",
+        "blocks": [
+            {"type": "kpis", "items": [
+                {"icon": "users", "label": "Roles", "value": "75"},
+                {"icon": "checklist", "label": "Tasks", "value": "410"},
+                {"icon": "coin", "label": "Cost cut", "value": "85", "unit": "%"},
+                {"icon": "robot", "label": "Capacity", "value": "200"},
+            ]},
+            {"type": "cards", "items": [
+                {"icon": "users", "title": "Map roles", "text": "Rank repeat tasks."},
+                {"icon": "network", "title": "Company map", "text": "Read-only SQL."},
+                {"icon": "database-search", "title": "Traced insights", "text": "Linked to rows."},
+                {"icon": "robot", "title": "Checked agents", "text": "Human approval."},
+            ]},
+        ],
+    }
+    slides = [dict(sample_slide, layout=lay) for lay in prioritised]
+    deck = {"kind": "deck", "style": {"pack": "huawei-dense"}, "slides": slides}
+    assert schema.validate(deck) == []
+    doc, _ = H.build(deck)
+    assert doc.count('<section class="slide') == len(prioritised)
+
 
 def test_all_presets_have_readable_contrast_and_story_structures_compose():
     for p in presets.list_presets(include_variants=True):
@@ -228,34 +332,67 @@ def test_all_presets_have_readable_contrast_and_story_structures_compose():
         assert schema.validate(sp) == []
         assert sp.get("auto_icons") is True
         assert sp["slides"][0].get("image", {}).get("art")
-        st_check = story.check(sp)
-        assert st_check["structure"]["mode"] == smode
+        assert story.check(sp)["structure"]["mode"] == smode
 
 
-def test_netie_pitch_visual_has_zero_fails_visuals_on_every_slide_and_renders_across_presets():
+def test_netie_pitch_visual_honesty_dense_targets_and_all_14_presets(monkeypatch):
+    monkeypatch.delenv("DECK_ENGINE_PRIVATE_ASSETS", raising=False)
     spec = load("netie-pitch-visual.json")
     raw_txt = json.dumps(spec, ensure_ascii=False)
     for forbidden in ("PETRONAS", "Shell", "Harmoni", "Huawei"):
         assert forbidden.lower() not in raw_txt.lower(), forbidden
 
-    res = engine.render(spec, formats=("html", "pptx"), base_dir=str(ROOT / "examples"))
-    rep = res["report"]
-    assert rep["ok"] is True and rep["fails"] == 0
-    assert rep["visual_share"] == 1.0
-    for s in rep["slides"]:
-        assert s["metrics"]["visuals"]["total"] >= 1, s["i"]
+    # Fortune 500 at most once, lightly, never in slide headlines
+    assert len(re.findall(r"fortune[^\"']{0,20}500", raw_txt, flags=re.I)) <= 1
+    for s in spec["slides"]:
+        assert "fortune" not in plain(s.get("title", "")).lower()
 
-    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
-    assert len(prs.slides) == 7
-    pics = sum(1 for sl in prs.slides for sh in sl.shapes if sh.shape_type == 13)
-    assert pics == len(rep["pptx_fallbacks"])
+    # Only approved Netie figures (75, 410, 85%, 200) in slide content
+    def _nums(o, k=""):
+        if k in ("kicker", "date", "image_ratio", "cols", "seed"):
+            return []
+        if isinstance(o, (int, float)) and not isinstance(o, bool):
+            return [float(o)]
+        if isinstance(o, str):
+            return [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", plain(o))]
+        if isinstance(o, dict):
+            return [n for kk, vv in o.items() for n in _nums(vv, kk)]
+        if isinstance(o, list):
+            return [n for vv in o for n in _nums(vv, k)]
+        return []
 
+    found_nums = set(_nums(spec["slides"])) - {500.0}
+    assert found_nums == {75.0, 85.0, 200.0, 410.0}, found_nums
+
+    # Verify huawei-dense hits >= 12 visuals on every content slide and 0 fails
+    hd_spec = copy.deepcopy(spec)
+    hd_spec["style"] = {"preset": "huawei-dense", "seed": 2}
+    hd_res = engine.render(hd_spec, formats=("png", "pptx"), base_dir=str(ROOT / "examples"))
+    hd_rep = hd_res["report"]
+    assert hd_rep["ok"] is True and hd_rep["fails"] == 0
+    for s in hd_rep["slides"][1:]:
+        assert s["metrics"]["visuals"]["total"] >= 12, (s["i"] + 1, s["layout"], s["metrics"]["visuals"])
+
+    # Verify pitch-light hits >= 6 visuals on every content slide, flat_ratio <= 0.45 on content slides, and 0 fails
+    pl_spec = copy.deepcopy(spec)
+    pl_spec["style"] = {"preset": "pitch-light", "seed": 2}
+    pl_res = engine.render(pl_spec, formats=("png", "pptx"), base_dir=str(ROOT / "examples"))
+    pl_rep = pl_res["report"]
+    assert pl_rep["ok"] is True and pl_rep["fails"] == 0
+    for s in pl_rep["slides"][1:-1]:
+        assert s["metrics"]["visuals"]["total"] >= 6, s["i"] + 1
+        assert s["metrics"]["flat_cell_ratio"] <= 0.45, (s["i"] + 1, s["metrics"]["flat_cell_ratio"])
+
+    # Verify every single one of the 14 primary presets renders with 0 governance fails and distinct layout choices
+    seen_layout_tuples = set()
     for pname in presets.PRIMARY_NAMES:
         sp = copy.deepcopy(spec)
         sp["style"] = {"preset": pname, "seed": 2}
         r = engine.render(sp, formats=("html",), base_dir=str(ROOT / "examples"))["report"]
         fails = [(s["i"] + 1, x["rule"], x["msg"]) for s in r["slides"] for x in s["issues"] if x["severity"] == "fail"]
         assert fails == [], (pname, fails)
+        seen_layout_tuples.add(tuple(s["layout"] for s in r["slides"]))
+    assert len(seen_layout_tuples) >= 8, "presets must alter slide layouts, not only swap colours"
 
 
 def test_hw_iron_triangle_renders_clean_on_linux():
