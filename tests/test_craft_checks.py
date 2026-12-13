@@ -85,6 +85,24 @@ def test_empty_highlight_markup_and_pitch_closing_keeps_words():
     assert "pk-pitch-light" in doc and "em.hl" in doc
 
 
+def test_pitch_light_closing_highlight_keeps_words():
+    """Highlighted title words must stay visible. The old bug dropped them: 'scope a , or partner'."""
+    from deck_engine import engine
+    title = "Speak with an engineer to scope a ==pilot==, or partner to scale across ==ASEAN=="
+    spec = {
+        "kind": "deck", "meta": {"title": "t"},
+        "style": {"preset": "pitch-light", "seed": 2},
+        "slides": [{"layout": "closing", "kicker": "06 THE ASK", "title": title}],
+    }
+    res = engine.render(spec, formats=("html",))
+    html = res["files"]["deck.html"].decode("utf-8")
+    assert '<em class="hl">pilot</em>' in html
+    assert '<em class="hl">ASEAN</em>' in html
+    assert "scope a ," not in html
+    fails = [x for x in res["report"]["slides"][0]["issues"] if x["severity"] == "fail"]
+    assert not any(x.get("check") == "C5" for x in fails), fails
+
+
 def test_empty_highlight_c5():
     bad = _render_check(
         '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px Inter;color:#221E1F">Operations <span class="hl"></span> stall</div>',

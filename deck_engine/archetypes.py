@@ -1162,8 +1162,34 @@ def B_circular_photo_crops(s: dict, st, ctx: dict, idx: int) -> str:
 
 
 def B_sliced_photo_strips(s: dict, st, ctx: dict, idx: int) -> str:
-    """P7 captions variant of P4 with 3 strips."""
-    return B_photo_grid_numbered_tiles(s, st, ctx, idx)
+    """P7 sliced-photo-strips: 3 caption strips, numerals 160 px."""
+    items = _extract_items(s)[:3]
+    while len(items) < 3:
+        items.append({"icon": "layers", "title": f"Track {len(items)+1}", "text": "Governed run."})
+    strips = _embed("photo_slices", 0, 0, 1920, 1080, "L0", False, k=3, skew=0.10, gap=12,
+                    fallbacks=("#1E3557", "#4986C8", "#D7B977"))
+    tiles = []
+    for k, it in enumerate(items):
+        x = 108 + k * 576
+        tiles.append(
+            f'<div data-layer="L4" style="position:absolute;left:{x}px;top:520px;width:528px">'
+            f'<div data-x="text" data-role="{"hero-num" if k == 0 else "body"}" style="font-family:var(--f-num);'
+            f'font-size:160px;font-weight:900;color:rgba(255,255,255,.94);line-height:0.9">{k+1}</div>'
+            f'<div class="glass-dark" data-card data-surface data-layer="L2" style="margin-top:8px;padding:20px 24px">'
+            f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
+            f'<div data-x="text" data-role="body" style="font-size:40px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px">'
+            f'{rich(_short(it.get("text") or "", 12))}</div></div></div>'
+        )
+    return (
+        f'<div class="cv on-dark">{strips}{_pitch_ink(True)}'
+        f'{_embed("swoosh_arc", -60, 680, 720, 420, "L1", True, color="#4986C8", a_in=0.38)}'
+        f'<div data-scrim style="position:absolute;left:0;top:0;width:1920px;height:280px;'
+        f'background:linear-gradient(180deg,rgba(8,18,36,.78),rgba(8,18,36,0))"></div>'
+        f'<h1 data-x="text" data-role="title" data-over-media="1" style="position:absolute;left:108px;top:72px;width:1704px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#FFFFFF">{rich(s.get("title", ""))}</h1>'
+        + "".join(tiles) + _pitch_foot(s, idx, dark=True) + "</div>"
+    )
 
 
 def B_wavy_photo_mask(s: dict, st, ctx: dict, idx: int) -> str:
@@ -1211,7 +1237,35 @@ def B_wavy_photo_mask(s: dict, st, ctx: dict, idx: int) -> str:
 
 def B_angled_photo_cards(s: dict, st, ctx: dict, idx: int) -> str:
     """P9 angled-photo-cards-callouts."""
-    return B_circular_photo_crops(s, st, ctx, idx)
+    items = _extract_items(s)[:3]
+    while len(items) < 3:
+        items.append({"icon": "layers", "title": "Proof", "text": "Governed run."})
+    arts = ("skyline", "horizon", "forest-canopy")
+    cards, calls = [], []
+    centres = ((480, 520), (960, 480), (1440, 520))
+    rots = (-4, 0, 4)
+    for k, it in enumerate(items):
+        cx, cy = centres[k]
+        im = it.get("image") if isinstance(it.get("image"), dict) else _slot_img(st, ctx, "angled-photo-cards-callouts", arts[k], k)
+        cards.append(
+            f'<div data-photo data-layer="L2" data-elev="e4" style="position:absolute;left:{cx-240}px;top:{cy-160}px;'
+            f'width:480px;height:320px;border-radius:24px;background:#FFFFFF;padding:8px;box-shadow:var(--e4);'
+            f'transform:rotate({rots[k]}deg)">{B.framed_img(im, 464, 304, st, ctx)}</div>'
+        )
+        calls.append(
+            _embed("callout", cx - 80, cy + 180, 300, 120, "L3", False, text=_short(it.get("title") or "", 4),
+                   ink="#1E3557", color="#FFFFFF", stroke="#4986C8", font_px=24)
+        )
+    return (
+        f'<div class="cv" style="background:#EEF4FB">{_embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False, base="#EEF4FB")}'
+        f'{_pitch_ink(False)}{_embed("wave_band", 0, 860, 1920, 240, "L1", True, layers=2, color="#FFFFFF", alpha0=0.7)}'
+        f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:72px;width:1704px;'
+        f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#1E3557">{rich(s.get("title", ""))}</h1>'
+        + "".join(cards) + "".join(calls)
+        + _embed("curved_connector", 480, 780, 900, 140, "L1", False, color="#4986C8")
+        + _embed("curly_brace", 1760, 360, 48, 280, "L2", False, color="#4986C8")
+        + _pitch_foot(s, idx) + "</div>"
+    )
 
 
 def B_section_divider(s: dict, st, ctx: dict, idx: int) -> str:
