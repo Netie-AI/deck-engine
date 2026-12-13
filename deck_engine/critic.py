@@ -5,13 +5,12 @@ placeholder left in). warn = a designer would fix it (empty areas, no source, we
 same layout three times in a row)."""
 from __future__ import annotations
 
-import io
 import re
+from pathlib import Path
 
-import numpy as np
-from PIL import Image
-
+from . import aesthetic as AE
 from . import archetypes as ARCH
+from . import craft_critic as CC
 from . import story
 from .studio.trace import missing_result_ids
 from .util import plain
@@ -121,16 +120,9 @@ def _visual_hint(slide: dict, content: bool) -> str:
     return "slide has 0 visuals; add an icon, image, chart, diagram or KPI tile"
 
 
-def png_flat_ratio(png_bytes: bytes, cell: int = 16, std_thresh: float = 3.5) -> float:
-    """Measure the empty/flat-area ratio on the rendered slide PNG at reference 640x360 scale (16x16px cells,
-    40x22 grid). Lossless browser PNGs carry no JPEG noise, so cells with max-channel std < 3.5 are flat."""
-    im = Image.open(io.BytesIO(png_bytes)).convert("RGB").resize((640, 360), Image.BILINEAR)
-    arr = np.asarray(im, dtype=np.float32)
-    ny, nx = 360 // cell, 640 // cell
-    cropped = arr[:ny * cell, :nx * cell, :]
-    blocks = cropped.reshape(ny, cell, nx, cell, 3).transpose(0, 2, 1, 3, 4).reshape(ny, nx, cell * cell, 3)
-    stds = blocks.std(axis=2).max(axis=2)
-    return round(float((stds < std_thresh).mean()), 3)
+def png_empty_report(png_bytes: bytes) -> dict:
+    """Measure ink-free 20px cells (luminance range < 30 at 640x360) and largest empty rectangle (check C16)."""
+    return AE.empty_report(png_bytes)
 
 
 def _is_claim(title: str) -> bool:
@@ -145,7 +137,7 @@ def _is_claim(title: str) -> bool:
     return len(t.split()) >= 6
 
 
-def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> dict:
+def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
     spec = info.get("_adapted_spec") or spec
     slides = spec.get("slides", [])
     target = info["coverage_target"]
@@ -156,11 +148,12 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     vqc = spec.get("visual_qc") or (spec.get("style") or {}).get("visual_qc") or info.get("visual_qc", "warn")
     if live_talk:
         vqc = "off"
+    craft_kind = None if vqc == "off" else info.get("craft")
     vmin = 0 if vqc == "off" else int(info.get("visual_min", 1))
     vtarget = None if vqc == "off" else info.get("visual_target")
     vfail = None if vqc == "off" else info.get("visual_fail")
-    fmax = None if vqc == "off" else info.get("flat_ratio_max")
-    ffail = None if vqc == "off" else info.get("flat_ratio_fail")
+    ifmax = None if vqc == "off" else info.get("ink_free_max")
+    lermax = None if vqc == "off" else info.get("ler_max")
     vshare_target = 0.0 if vqc == "off" else float(
         spec.get("visual_share") if spec.get("visual_share") is not None
         else (spec.get("style") or {}).get("visual_share", info.get("visual_share", 0.80))
@@ -192,13 +185,22 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
             sev = "fail" if (vqc == "strict" and vfail and vis["total"] < vfail) else "warn"
             issues.append({"rule": "visual_target", "severity": sev,
                            "msg": f"slide carries {vis['total']} visual elements; preset '{info['style'].get('preset')}' targets >= {vtarget} (icons, badges, chips, rings, charts or images)"})
-        # flat_area: PNG empty/flat-cell ratio check (16px cells with RGB std < 5)
-        fcr = met.get("flat_cell_ratio")
-        if fmax is not None and fcr is not None and check_target and rec["layout"] not in ("closing", "glass-card-agenda") and not _visual_exempt(s):
-            if fcr > fmax:
-                sev = "fail" if (vqc == "strict" and ffail and fcr > ffail) else "warn"
-                issues.append({"rule": "flat_area", "severity": sev,
-                               "msg": f"rendered PNG empty/flat-area ratio is {fcr:.2f} (preset ceiling {fmax:.2f}); add structured chips, badges, charts or background imagery"})
+        # empty_area (C16): ink-free 20px cells (luminance range < 30 at 640x360) and largest empty rectangle
+        er = met.get("empty_report")
+        if not craft_kind and er is not None and (ifmax is not None or lermax is not None) and check_target and rec["layout"] not in ("closing", "glass-card-agenda") and not _visual_exempt(s):
+            ifs, ler = er["ink_free_share"], er["largest_empty_rect"]
+            over_ifs = ifmax is not None and ifs > ifmax
+            over_ler = lermax is not None and ler > lermax
+            if over_ifs or over_ler:
+                sev = "fail" if (vqc == "strict" and ((ifmax is not None and ifs > ifmax + 0.10) or (lermax is not None and ler > lermax + 0.05))) else "warn"
+                issues.append({"check": "C16", "rule": "empty_area", "severity": sev,
+                               "msg": f"ink-free share {ifs:.2f} (max {ifmax}) / largest empty rect {ler:.3f} (max {lermax}); add structured rows, viz bands, charts or imagery"})
+        if craft_kind and craft_doms and i < len(craft_doms) and not _visual_exempt(s):
+            png_i = pngs[i] if (pngs and i < len(pngs)) else None
+            issues.extend(CC.evaluate_slide(
+                craft_kind, s, rec, craft_doms[i], vis["total"], er, png_i,
+                palette_hexes=info.get("palette_hexes") or (),
+            ))
         if word_limit and content and not live_talk:
             wc = story.word_count(s)
             met["words"] = wc
@@ -287,6 +289,9 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         out.append({"i": i, "layout": rec["layout"], "family": rec["family"], "title": plain(rec.get("title", ""))[:90],
                     "score": max(0, 100 - 25 * fails - 6 * warns), "issues": issues, "metrics": met})
     deck_issues = list(plot["deck"])
+    if craft_kind and craft_doms:
+        repo_root = Path(__file__).resolve().parent.parent
+        deck_issues.extend(CC.evaluate_deck(craft_kind, [r["layout"] for r in info["slides"]], craft_doms, repo_root=repo_root))
     n_slides = len(slides)
     rich_slides = sum(1 for v in slide_visuals if v.get("rich", 0) > 0)
     visual_share = round(rich_slides / max(n_slides, 1), 3)
@@ -299,10 +304,11 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
             "msg": (f"only {rich_slides} of {n_slides} slides ({visual_share:.0%}) carry an icon or image "
                     f"(target {vshare_target:.0%}); add icons to cards/KPIs (or set auto_icons: true) or add an image"),
         })
-    total_fail = sum(1 for s in out for x in s["issues"] if x["severity"] == "fail")
-    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * len(deck_issues)), 1)
+    total_fail = sum(1 for s in out for x in s["issues"] if x["severity"] == "fail") + sum(1 for x in deck_issues if x["severity"] == "fail")
+    deck_warns = sum(1 for x in deck_issues if x["severity"] == "warn")
+    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * deck_warns - 25 * sum(1 for x in deck_issues if x["severity"] == "fail")), 1)
     return {"ok": total_fail == 0, "score": score, "fails": total_fail,
-            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + len(deck_issues),
+            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + deck_warns,
             "deck_issues": deck_issues, "ghost_deck": plot["ghost"], "story_structure": plot.get("structure"),
             "visual_share": visual_share, "slides": out}
 

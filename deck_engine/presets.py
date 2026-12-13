@@ -32,8 +32,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "visual_min": 1,
         "visual_target": 12,
         "visual_fail": 10,
-        "flat_ratio_max": 0.25,
-        "flat_ratio_fail": 0.35,
+        "ink_free_max": 0.35,
+        "ler_max": 0.09,
         "visual_share": 0.85,
         "word_limit": 210,
         "sales_use": "High-density enterprise review & proposal: strategy-house, 3d-podium, 4-column pillars, KPI rings, VS & roadmap.",
@@ -53,8 +53,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "visual_qc": "strict",
         "visual_min": 1,
         "visual_target": 6,
-        "flat_ratio_max": 0.45,
-        "flat_ratio_fail": 0.55,
+        "ink_free_max": 0.67,
+        "ler_max": 0.12,
         "visual_share": 0.85,
         "word_limit": 70,
         "sales_use": "Government & enterprise pitch: sky banner cover, frosted panels, photo strips, circular crops & gold proof numbers.",
@@ -532,8 +532,9 @@ def list_presets(include_variants: bool = True) -> list[dict[str, Any]]:
     out = [
         {"name": p["name"], "rank": p["rank"], "label": p["label"], "pack": p["pack"],
          "density": p["density"], "icon_set": p["icon_set"], "icon_style": p["icon_style"],
-         "visual_qc": p["visual_qc"], "visual_target": p.get("visual_target"),
-         "flat_ratio_max": p.get("flat_ratio_max"), "word_limit": p["word_limit"], "sales_use": p["sales_use"]}
+        "visual_qc": p["visual_qc"], "visual_target": p.get("visual_target"),
+         "ink_free_max": p.get("ink_free_max"), "ler_max": p.get("ler_max"),
+         "word_limit": p["word_limit"], "sales_use": p["sales_use"]}
         for p in PRESETS.values()
     ]
     if include_variants:
@@ -544,7 +545,7 @@ def list_presets(include_variants: bool = True) -> list[dict[str, Any]]:
                 "name": k, "variant_of": v["base"], "label": p["label"], "pack": p["pack"],
                 "density": p["density"], "icon_set": p["icon_set"], "icon_style": p["icon_style"],
                 "visual_qc": p["visual_qc"], "visual_target": p.get("visual_target"),
-                "flat_ratio_max": p.get("flat_ratio_max"), "word_limit": p["word_limit"],
+                "ink_free_max": p.get("ink_free_max"), "ler_max": p.get("ler_max"), "word_limit": p["word_limit"],
                 "requires_live_talk": bool(p.get("requires_live_talk")),
             })
     return out

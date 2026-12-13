@@ -195,13 +195,14 @@ def test_visual_min_flags_text_only_slide_and_passes_with_one_icon():
     assert [x for x in rep_ok["slides"][0]["issues"] if x["rule"] == "visual_min"] == []
 
 
-def test_png_flat_ratio_and_visual_target_catch_sparse_slides():
-    # A solid-colour PNG has flat_ratio == 1.0; a patterned image has flat_ratio == 0.0
+def test_png_empty_report_and_visual_target_catch_sparse_slides():
+    # A solid-colour PNG has ink_free_share == 1.0 and largest_empty_rect == 1.0
     solid_buf = io.BytesIO()
     Image.new("RGB", (640, 360), (5, 5, 5)).save(solid_buf, "PNG")
-    assert critic.png_flat_ratio(solid_buf.getvalue()) == 1.0
+    er = critic.png_empty_report(solid_buf.getvalue())
+    assert er["ink_free_share"] == 1.0 and er["largest_empty_rect"] == 1.0
 
-    # A sparse 1-icon slide rendered under huawei-dense (with adapt: False) fails both visual_target (< 10) and flat_area (> 0.35)
+    # A sparse 1-icon slide rendered under huawei-dense (with adapt: False) fails both visual_target (< 10) and empty_area
     sparse = {
         "kind": "deck",
         "style": {"preset": "huawei-dense", "adapt": False},
@@ -215,7 +216,7 @@ def test_png_flat_ratio_and_visual_target_catch_sparse_slides():
     rep = engine.render(sparse, formats=("html",))["report"]
     rules = {x["rule"]: x["severity"] for x in rep["slides"][0]["issues"]}
     assert rules.get("visual_target") == "fail"
-    assert rules.get("flat_area") == "fail"
+    assert rules.get("empty_area") == "fail"
 
 
 def test_takahashi_preset_requires_explicit_live_talk_flag():
@@ -381,7 +382,7 @@ def test_netie_pitch_visual_honesty_dense_targets_and_all_14_presets(monkeypatch
     assert pl_rep["ok"] is True and pl_rep["fails"] == 0
     for s in pl_rep["slides"][1:-1]:
         assert s["metrics"]["visuals"]["total"] >= 6, s["i"] + 1
-        assert s["metrics"]["flat_cell_ratio"] <= 0.45, (s["i"] + 1, s["metrics"]["flat_cell_ratio"])
+        assert s["metrics"]["ink_free_share"] <= 0.67, (s["i"] + 1, s["metrics"]["ink_free_share"])
 
     # Verify every single one of the 14 primary presets renders with 0 governance fails and distinct layout choices
     seen_layout_tuples = set()

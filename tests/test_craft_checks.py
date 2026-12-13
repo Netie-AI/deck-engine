@@ -1,0 +1,109 @@
+"""Tests for aesthetic.py and craft_critic.py checks C1-C26 (docs/DESIGN-CRAFT.md sec 12)."""
+from __future__ import annotations
+
+import io
+from PIL import Image, ImageDraw
+
+from deck_engine import aesthetic as AE
+from deck_engine import browser as BR
+from deck_engine import craft_critic as CC
+
+
+def _render_check(body: str, slide_spec: dict | None = None, kind: str = "dense", declared_faces: tuple[str, ...] = ()) -> list[dict]:
+    html_doc = (
+        '<!doctype html><html><body style="margin:0">'
+        f'<section id="s0" class="slide" style="position:relative;width:1920px;height:1080px;overflow:hidden;background:#F7F2EE">{body}</section>'
+        "</body></html>"
+    )
+    with BR.session(scale=1) as page:
+        BR.load(page, html_doc)
+        doms = CC.measure_page(page, 1, declared_faces=list(declared_faces))
+        png = BR.slide_png(page, 0)
+    er = AE.empty_report(png)
+    rec = {"i": 0, "layout": "four-column-pillars", "family": "grid"}
+    return CC.evaluate_slide(kind, slide_spec or {"title": "Valid claim"}, rec, doms[0], 18, er, png)
+
+
+def test_craft_registry_c1_to_c26():
+    expected_ids = {f"C{k}" for k in range(1, 27)}
+    assert set(AE.CRAFT_CHECKS) == expected_ids
+    blocks = {cid for cid, (_, sev) in AE.CRAFT_CHECKS.items() if sev == "block"}
+    assert blocks == {"C1", "C2", "C5", "C9", "C10", "C11", "C13", "C14", "C15", "C16", "C20", "C26"}
+
+
+def test_empty_area_not_fooled_by_faint_dot_texture():
+    # Faint dot-grid (range ~8, std ~3.8) fooled old flat_cells(std<3.5), but ink_free_cells(range<30) catches it
+    im = Image.new("RGB", (640, 360), (247, 242, 238))
+    dr = ImageDraw.Draw(im)
+    for y in range(0, 360, 6):
+        for x in range(0, 640, 6):
+            dr.rectangle([x, y, x + 2, y + 2], fill=(238, 232, 228))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    er = AE.empty_report(buf.getvalue())
+    assert er["ink_free_share"] == 1.0
+    assert er["largest_empty_rect"] == 1.0
+
+
+def test_fonts_loaded_c1():
+    issues = _render_check(
+        '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px \'UnloadedNonexistentSerif\', Times, serif;color:#221E1F">Valid claim</div>',
+        declared_faces=("UnloadedNonexistentSerif",),
+    )
+    c1 = [x for x in issues if x["check"] == "C1"]
+    assert c1 and c1[0]["severity"] == "fail"
+
+
+def test_empty_highlight_c5():
+    bad = _render_check(
+        '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px Inter;color:#221E1F">Operations <span class="hl"></span> stall</div>',
+        slide_spec={"title": "Operations ==repeat work== stall"},
+    )
+    assert any(x["check"] == "C5" and x["severity"] == "fail" for x in bad)
+
+    good = _render_check(
+        '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px Inter;color:#221E1F">Operations <span class="hl" style="color:#8F2F28">repeat work</span> stall</div>',
+        slide_spec={"title": "Operations ==repeat work== stall"},
+    )
+    assert not any(x["check"] == "C5" for x in good)
+
+
+def test_bleed_tangent_c12():
+    # Circle at x = W - 10 (1910..2110? Wait: x=1710, w=200 -> right edge 1910, d=10 < safe 24 -> tangent!)
+    assert AE.bleed_state((1710, 100, 200, 200)) == "tangent"
+    # Circle crossing edge cleanly (x=1800, w=400 -> d=-280 <= -0.06*400 -> bleed!)
+    assert AE.bleed_state((1800, -80, 400, 400)) == "bleed"
+    assert AE.bleed_state((100, 100, 200, 200)) == "inside"
+
+
+def test_card_fill_c9():
+    # 3 short rows in a 664px card leaves bottom half empty -> C9 fails on dense
+    sparse_fill, _ = AE.card_fill((0, 0, 400, 664), [(0, 0, 400, 60), (0, 76, 400, 60), (0, 152, 400, 60)])
+    assert sparse_fill < 0.80
+    # Adding a viz band + footer chips fills >= 0.80 -> C9 passes
+    full_fill, hole = AE.card_fill((0, 0, 400, 664), [(0, 0, 400, 72), (0, 88, 400, 180), (0, 284, 400, 220), (0, 520, 400, 130)])
+    assert full_fill >= 0.80 and hole <= 48
+
+
+def test_text_over_photo_c10():
+    # Bright sky backdrop: white text without scrim fails C10; with dark scrim passes C10
+    no_scrim = _render_check(
+        '<div data-photo="1" style="position:absolute;inset:0;background:#EAF3FC"></div>'
+        '<div data-over-media="1"><div data-x="text" style="position:absolute;left:80px;top:80px;font:700 32px Inter;color:#FFFFFF">Unreadable white text</div></div>'
+    )
+    assert any(x["check"] == "C10" and x["severity"] == "fail" for x in no_scrim)
+
+    with_scrim = _render_check(
+        '<div data-photo="1" style="position:absolute;inset:0;background:#EAF3FC"></div>'
+        '<div data-scrim="1" style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,18,36,.78),rgba(8,18,36,.88))"></div>'
+        '<div data-over-media="1"><div data-x="text" style="position:absolute;left:80px;top:80px;font:700 32px Inter;color:#FFFFFF">Readable white text</div></div>'
+    )
+    assert not any(x["check"] == "C10" for x in with_scrim)
+
+
+def test_collision_c11():
+    collided = _render_check(
+        '<div data-x="text" style="position:absolute;left:100px;top:100px;width:200px;height:40px;font:700 28px Inter;color:#221E1F">First box text</div>'
+        '<div data-x="text" style="position:absolute;left:150px;top:110px;width:200px;height:40px;font:700 28px Inter;color:#221E1F">Second box text</div>'
+    )
+    assert any(x["check"] == "C11" and x["severity"] == "fail" for x in collided)

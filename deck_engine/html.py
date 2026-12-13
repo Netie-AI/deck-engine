@@ -700,5 +700,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                  "images": images_used, "private_assets": private_used, "live_talk": st.live_talk,
                  "visual_qc": st.visual_qc, "visual_min": st.visual_min,
                  "visual_target": st.visual_target, "visual_fail": st.visual_fail,
-                 "flat_ratio_max": st.flat_ratio_max, "flat_ratio_fail": st.flat_ratio_fail,
+                 "ink_free_max": st.ink_free_max, "ler_max": st.ler_max, "craft": st.craft,
+                 "palette_hexes": [v for v in st.c.values() if isinstance(v, str) and v.startswith("#")],
+                 "declared_faces": list(st.pack.get("declared_faces") or ()),
                  "visual_share": st.visual_share, "word_limit": st.word_limit}

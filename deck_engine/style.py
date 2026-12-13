@@ -100,8 +100,9 @@ class Style:
     visual_min: int = 1
     visual_target: int | None = None
     visual_fail: int | None = None
-    flat_ratio_max: float | None = None
-    flat_ratio_fail: float | None = None
+    ink_free_max: float | None = None
+    ler_max: float | None = None
+    craft: str | None = None
     visual_share: float = 0.80
     word_limit: int | None = None
     live_talk: bool = False
@@ -224,8 +225,10 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     visual_min = 0 if is_live else int(s.get("visual_min", active_p.get("visual_min", 1) if active_p else 1))
     visual_target = None if is_live else s.get("visual_target", active_p.get("visual_target") if active_p else None)
     visual_fail = None if is_live else s.get("visual_fail", active_p.get("visual_fail") if active_p else None)
-    flat_ratio_max = None if is_live else s.get("flat_ratio_max", active_p.get("flat_ratio_max") if active_p else None)
-    flat_ratio_fail = None if is_live else s.get("flat_ratio_fail", active_p.get("flat_ratio_fail") if active_p else None)
+    ink_free_max = None if is_live else s.get("ink_free_max", active_p.get("ink_free_max") if active_p else None)
+    ler_max = None if is_live else s.get("ler_max", active_p.get("ler_max") if active_p else None)
+    raw_craft = None if is_live else (s.get("craft") if "craft" in s else (pack.get("craft") or (active_p.get("craft") if active_p else None)))
+    craft = str(raw_craft) if raw_craft else None
     visual_share = 0.0 if is_live else float(s.get("visual_share", active_p.get("visual_share", 0.80) if active_p else 0.80))
     word_limit = s.get("word_limit") if "word_limit" in s else (active_p.get("word_limit") if preset else None)
     return Style(
@@ -242,8 +245,9 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         visual_qc=visual_qc, visual_min=visual_min,
         visual_target=int(visual_target) if visual_target is not None else None,
         visual_fail=int(visual_fail) if visual_fail is not None else None,
-        flat_ratio_max=float(flat_ratio_max) if flat_ratio_max is not None else None,
-        flat_ratio_fail=float(flat_ratio_fail) if flat_ratio_fail is not None else None,
+        ink_free_max=float(ink_free_max) if ink_free_max is not None else None,
+        ler_max=float(ler_max) if ler_max is not None else None,
+        craft=craft,
         visual_share=visual_share,
         word_limit=word_limit, live_talk=is_live, alternate=alternate,
     )

@@ -77,18 +77,26 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     eff_spec = info.pop("_adapted_spec", spec)
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
-    need_flat_png = "png" in formats or info.get("flat_ratio_max") is not None
+    need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
         fits = BR.fit(page)
         measured = BR.measure(page)
         pngs: list[bytes] = []
-        if need_flat_png:
+        if need_empty_png:
+            from . import aesthetic as AE
             for i in range(len(eff_spec["slides"])):
                 p = _png_1x(BR.slide_png(page, i))
                 pngs.append(p)
-                measured[i]["metrics"]["flat_cell_ratio"] = critic.png_flat_ratio(p)
-        report = critic.review(info, measured, fits, eff_spec)
+                er = AE.empty_report(p)
+                measured[i]["metrics"]["empty_report"] = er
+                measured[i]["metrics"]["ink_free_share"] = er["ink_free_share"]
+                measured[i]["metrics"]["largest_empty_rect"] = er["largest_empty_rect"]
+        craft_doms = None
+        if info.get("craft"):
+            from . import craft_critic as CC
+            craft_doms = CC.measure_page(page, len(eff_spec["slides"]), declared_faces=info.get("declared_faces") or ())
+        report = critic.review(info, measured, fits, eff_spec, craft_doms=craft_doms, pngs=pngs)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])
@@ -113,6 +121,12 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
             data, fallbacks = pptx_out.export(page, eff_spec, info, st)
             files["deck.pptx"] = data
             report["pptx_fallbacks"] = fallbacks
+            if craft_doms is not None:
+                from . import craft_critic as CC
+                c25 = CC.check_pptx_parity(data, craft_doms, fallbacks)
+                if c25:
+                    report["deck_issues"].extend(c25)
+                    report["warns"] += len(c25)
         if "pdf" in formats:
             files["deck.pdf"] = BR.pdf(page)
     files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
