@@ -5,8 +5,13 @@ placeholder left in). warn = a designer would fix it (empty areas, no source, we
 same layout three times in a row)."""
 from __future__ import annotations
 
+import io
 import re
 
+import numpy as np
+from PIL import Image
+
+from . import archetypes as ARCH
 from . import story
 from .studio.trace import missing_result_ids
 from .util import plain
@@ -116,6 +121,18 @@ def _visual_hint(slide: dict, content: bool) -> str:
     return "slide has 0 visuals; add an icon, image, chart, diagram or KPI tile"
 
 
+def png_flat_ratio(png_bytes: bytes, cell: int = 16, std_thresh: float = 3.5) -> float:
+    """Measure the empty/flat-area ratio on the rendered slide PNG at reference 640x360 scale (16x16px cells,
+    40x22 grid). Lossless browser PNGs carry no JPEG noise, so cells with max-channel std < 3.5 are flat."""
+    im = Image.open(io.BytesIO(png_bytes)).convert("RGB").resize((640, 360), Image.BILINEAR)
+    arr = np.asarray(im, dtype=np.float32)
+    ny, nx = 360 // cell, 640 // cell
+    cropped = arr[:ny * cell, :nx * cell, :]
+    blocks = cropped.reshape(ny, cell, nx, cell, 3).transpose(0, 2, 1, 3, 4).reshape(ny, nx, cell * cell, 3)
+    stds = blocks.std(axis=2).max(axis=2)
+    return round(float((stds < std_thresh).mean()), 3)
+
+
 def _is_claim(title: str) -> bool:
     t = plain(title).strip()
     if not t:
@@ -129,6 +146,7 @@ def _is_claim(title: str) -> bool:
 
 
 def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> dict:
+    spec = info.get("_adapted_spec") or spec
     slides = spec.get("slides", [])
     target = info["coverage_target"]
     out = []
@@ -139,6 +157,10 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
     if live_talk:
         vqc = "off"
     vmin = 0 if vqc == "off" else int(info.get("visual_min", 1))
+    vtarget = None if vqc == "off" else info.get("visual_target")
+    vfail = None if vqc == "off" else info.get("visual_fail")
+    fmax = None if vqc == "off" else info.get("flat_ratio_max")
+    ffail = None if vqc == "off" else info.get("flat_ratio_fail")
     vshare_target = 0.0 if vqc == "off" else float(
         spec.get("visual_share") if spec.get("visual_share") is not None
         else (spec.get("style") or {}).get("visual_share", info.get("visual_share", 0.80))
@@ -158,11 +180,25 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         met["visuals"] = vis
         slide_visuals.append(vis)
         content = rec["family"] in CONTENT_FAMILIES
+        is_arch = rec["layout"] in ARCH.ALL_ARCHETYPES
         # visual_min: block dull text-only content slides (and bare full-bleed slides unless exempted with a reason)
-        needs_visual = content or rec["layout"] in VISUAL_FULL_LAYOUTS
+        needs_visual = content or rec["layout"] in VISUAL_FULL_LAYOUTS or is_arch
         if vmin > 0 and needs_visual and vis["total"] < vmin and not _visual_exempt(s):
             sev = "fail" if vqc == "strict" else "warn"
             issues.append({"rule": "visual_min", "severity": sev, "msg": _visual_hint(s, content)})
+        # visual_target: preset-level visual density floor (e.g. >= 12 on huawei-dense, >= 6 on pitch-light)
+        check_target = (content or rec["layout"] in ARCH.SET_A) and rec["layout"] not in ("cover", "hero_image", "sky-banner-cover", "section")
+        if vtarget and check_target and vis["total"] < vtarget and not _visual_exempt(s):
+            sev = "fail" if (vqc == "strict" and vfail and vis["total"] < vfail) else "warn"
+            issues.append({"rule": "visual_target", "severity": sev,
+                           "msg": f"slide carries {vis['total']} visual elements; preset '{info['style'].get('preset')}' targets >= {vtarget} (icons, badges, chips, rings, charts or images)"})
+        # flat_area: PNG empty/flat-cell ratio check (16px cells with RGB std < 5)
+        fcr = met.get("flat_cell_ratio")
+        if fmax is not None and fcr is not None and check_target and rec["layout"] not in ("closing", "glass-card-agenda") and not _visual_exempt(s):
+            if fcr > fmax:
+                sev = "fail" if (vqc == "strict" and ffail and fcr > ffail) else "warn"
+                issues.append({"rule": "flat_area", "severity": sev,
+                               "msg": f"rendered PNG empty/flat-area ratio is {fcr:.2f} (preset ceiling {fmax:.2f}); add structured chips, badges, charts or background imagery"})
         if word_limit and content and not live_talk:
             wc = story.word_count(s)
             met["words"] = wc
@@ -185,27 +221,27 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
             # data must cite
             if any(b["type"] in DATA_BLOCKS for b in rec["blocks"]) and not s.get("source"):
                 issues.append({"rule": "source", "severity": "warn", "msg": "numbers on this slide have no source line"})
-            # emptiness
-            if met["coverage"] is not None and met["coverage"] < target:
-                issues.append({"rule": "coverage", "severity": "warn", "msg": f"content covers {met['coverage']:.0%} of the body; target for this density is {target:.0%}"})
-            hole = met.get("empty_rect")
-            if hole and hole["share"] >= 0.10 and hole["w"] >= 240 and hole["h"] >= 160:
-                where = _where(hole)
-                issues.append({"rule": "empty_area", "severity": "fail" if hole["share"] >= 0.30 and info["style"]["density"] == "packed" else "warn",
-                               "msg": f"a blank {hole['w']}x{hole['h']}px area ({hole['share']:.0%} of the body) at the {where}; "
-                                      f"put evidence there (a chart, a table column, numbers with one-line reasons) or give the space to a neighbour"})
-            elif met["empty_square_px"] >= 400:
-                issues.append({"rule": "empty_area", "severity": "warn", "msg": f"an empty square of {met['empty_square_px']}px; fill it or tighten the layout"})
-            # a dense deck is packed with evidence, not only covered with ink
-            floor = story.PACKED.get(info["style"]["density"])
-            if floor:
-                d = story.density(s)
-                met["density"] = d
-                if d["zones"] < floor["zones"] or d["units"] < floor["units"]:
-                    issues.append({"rule": "thin", "severity": "warn",
-                                   "msg": f"{d['zones']} zones, {d['numbers']} numbers, {d['chars']} characters of text "
-                                          f"({d['units']} units); a {info['style']['density']} page carries {floor['zones']}+ zones and "
-                                          f"{floor['units']}+ units"})
+            # emptiness (standard block layouts; Set A/B archetypes use PNG flat_area + visual_target directly)
+            if not is_arch:
+                if met["coverage"] is not None and met["coverage"] < target:
+                    issues.append({"rule": "coverage", "severity": "warn", "msg": f"content covers {met['coverage']:.0%} of the body; target for this density is {target:.0%}"})
+                hole = met.get("empty_rect")
+                if hole and hole["share"] >= 0.10 and hole["w"] >= 240 and hole["h"] >= 160:
+                    where = _where(hole)
+                    issues.append({"rule": "empty_area", "severity": "fail" if hole["share"] >= 0.30 and info["style"]["density"] == "packed" else "warn",
+                                   "msg": f"a blank {hole['w']}x{hole['h']}px area ({hole['share']:.0%} of the body) at the {where}; "
+                                          f"put evidence there (a chart, a table column, numbers with one-line reasons) or give the space to a neighbour"})
+                elif met["empty_square_px"] >= 400:
+                    issues.append({"rule": "empty_area", "severity": "warn", "msg": f"an empty square of {met['empty_square_px']}px; fill it or tighten the layout"})
+                floor = story.PACKED.get(info["style"]["density"])
+                if floor:
+                    d = story.density(s)
+                    met["density"] = d
+                    if d["zones"] < floor["zones"] or d["units"] < floor["units"]:
+                        issues.append({"rule": "thin", "severity": "warn",
+                                       "msg": f"{d['zones']} zones, {d['numbers']} numbers, {d['chars']} characters of text "
+                                              f"({d['units']} units); a {info['style']['density']} page carries {floor['zones']}+ zones and "
+                                              f"{floor['units']}+ units"})
         # a chart squeezed into a strip (under a table, beside a tall list): its steps are too small to read
         for p in met.get("chart_plots") or []:
             if p["h"] < SQUEEZED_WARN:

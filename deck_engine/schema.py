@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import art, blocks, charts, diagrams, icons, layouts, presets, story
+from . import archetypes, art, blocks, charts, diagrams, icons, layouts, presets, story
 from .style import list_packs
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
@@ -65,7 +65,8 @@ def validate(spec: dict) -> list[str]:
                 errs.append(f"{p}.layout: '{lay}' not in {layouts.ARCHETYPES}")
             if lay in layouts.CONTENT:
                 bl = s.get("blocks")
-                if not bl and not (lay == "photo_kpi_overlay" and s.get("kpis")):
+                has_arch_data = lay in archetypes.ALL_ARCHETYPES and (s.get("items") or s.get("facts") or s.get("kpis"))
+                if not bl and not (lay == "photo_kpi_overlay" and s.get("kpis")) and not has_arch_data:
                     errs.append(f"{p}.blocks: a content slide needs blocks")
                 for j, b in enumerate(bl or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
@@ -220,7 +221,7 @@ def _block(b, p):
 
 # Fields that name a style token (a card style, a tone, an alignment). They are written into HTML
 # class and style attributes, and the PPTX builder reads the HTML back, so they are plain words only.
-TOKEN_KEYS = ("style", "tone", "align", "panel", "frame", "icon_tone")
+TOKEN_KEYS = ("style", "tone", "align", "panel", "frame", "icon_tone", "surface")
 TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 
 

@@ -233,11 +233,15 @@ MEASURE_JS = r"""
     const vKpis = slide.querySelectorAll('.kpi, .kr, .bn, .st-fact, .cl-kpi').length;
     const vImageCards = slide.querySelectorAll('.ic').length;
     const vSteps = slide.querySelectorAll('.bl-flow .bl-num, .tl-item').length;
+    const vBadges = slide.querySelectorAll('[data-visual="badge"]').length;
+    const vChips = slide.querySelectorAll('[data-visual="chip"]').length;
+    const vDevices = slide.querySelectorAll('svg[data-x="pic"]:not(.ico):not(.cd-arrow):not(.bg-tex)').length;
     const visuals = {
       icons: vIcons, images: vImages, charts: vCharts, diagrams: vDiagrams,
       tables: vTables, kpis: vKpis, image_cards: vImageCards, steps: vSteps,
-      total: vIcons + vImages + vCharts + vDiagrams + vTables + vKpis + vImageCards + vSteps,
-      rich: vIcons + vImages + vImageCards,
+      badges: vBadges, chips: vChips, devices: vDevices,
+      total: vIcons + vImages + vCharts + vDiagrams + vTables + vKpis + vImageCards + vSteps + vBadges + vChips + vDevices,
+      rich: vIcons + vImages + vImageCards + vDevices,
     };
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
       title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,

@@ -15,8 +15,8 @@
     "num": ["Inter", "Liberation Sans"],
     "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
   },
-  "type": {"title": 48, "subtitle": 22, "h3": 22, "body": 20, "small": 16, "foot": 14, "kpi": 66, "big": 220},
-  "margin": 86, "gap": 28, "radius": 8,
+  "type": {"title": 52, "subtitle": 23, "h3": 24, "body": 21, "small": 17, "foot": 14, "kpi": 78, "big": 250},
+  "margin": 96, "gap": 32, "radius": 8,
   "title_styles": ["kicker", "bar"],
   "cards": ["outline"],
   "card_block": "top",

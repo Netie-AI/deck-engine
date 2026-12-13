@@ -74,18 +74,30 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         return docs.render(spec, formats=formats, out_dir=out_dir, base_dir=base_dir, strict=strict)
     doc, info = H.build(spec, base_dir=base_dir)
     st = info.pop("_style")
+    eff_spec = info.pop("_adapted_spec", spec)
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
+    need_flat_png = "png" in formats or info.get("flat_ratio_max") is not None
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
         fits = BR.fit(page)
         measured = BR.measure(page)
-        report = critic.review(info, measured, fits, spec)
+        pngs: list[bytes] = []
+        if need_flat_png:
+            for i in range(len(eff_spec["slides"])):
+                p = _png_1x(BR.slide_png(page, i))
+                pngs.append(p)
+                measured[i]["metrics"]["flat_cell_ratio"] = critic.png_flat_ratio(p)
+        report = critic.review(info, measured, fits, eff_spec)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])
         if info.get("images"):
             report["images"] = info["images"]
+        if info.get("private_assets"):
+            report["private_assets"] = info["private_assets"]
+            if any(x.get("do_not_publish") for x in info["private_assets"]):
+                report["do_not_publish"] = True
         if info.get("live_talk"):
             report["live_talk"] = True
         if strict and not report["ok"]:
@@ -93,15 +105,12 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         if "html" in formats:
             files["deck.html"] = doc.encode("utf-8")
         if "png" in formats:
-            pngs = []
-            for i in range(len(spec["slides"])):
-                p = _png_1x(BR.slide_png(page, i))
-                pngs.append(p)
+            for i, p in enumerate(pngs):
                 files[f"slides/{i + 1:02d}.png"] = p
             files["contact.png"] = contact_sheet(pngs)
         if "pptx" in formats:
             from . import pptx_out
-            data, fallbacks = pptx_out.export(page, spec, info, st)
+            data, fallbacks = pptx_out.export(page, eff_spec, info, st)
             files["deck.pptx"] = data
             report["pptx_fallbacks"] = fallbacks
         if "pdf" in formats:
@@ -132,12 +141,13 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
     width = max(240, min(int(width), 1920))
     doc, info = H.build(spec, base_dir=base_dir)
     info.pop("_style")
+    eff_spec = info.pop("_adapted_spec", spec)
     images = {}
     boxes = {r["i"]: [{"j": b.get("j"), "type": b["type"], "box": b["box"]} for b in r["blocks"]] for r in info["slides"]}
     with BR.session(scale=width / 1920) as page:
         BR.load(page, doc)
         fits = BR.fit(page)
-        report = critic.review(info, BR.measure(page), fits, spec)
+        report = critic.review(info, BR.measure(page), fits, eff_spec)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])

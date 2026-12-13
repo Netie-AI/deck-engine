@@ -9,23 +9,35 @@ import base64
 import math
 from pathlib import Path
 
+from . import archetypes as ARCH
 from . import blocks as B
 from .util import SLIDE_W, SLIDE_H, Rng, esc, rich, est_lines, hex_rgb
 
+ARCH_CONTENT = tuple(x for x in ARCH.ALL_ARCHETYPES if x not in ("sky-banner-cover", "glass-card-agenda"))
+ARCH_FULL = ("sky-banner-cover", "glass-card-agenda")
+
 CONTENT = ("auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework",
            "diagram_side", "columns", "grid", "split", "stack", "panels",
-           "icon_grid", "kpi_icons", "process_icons", "chart_callout", "bento", "photo_kpi_overlay")
-FULL = ("cover", "hero_image", "section", "statement", "agenda", "closing", "quote")
-LAYOUT_PRESETS = ("hero_image", "icon_grid", "kpi_icons", "process_icons", "chart_callout", "photo_kpi_overlay", "bento")
+           "icon_grid", "kpi_icons", "process_icons", "chart_callout", "bento", "photo_kpi_overlay") + ARCH_CONTENT
+FULL = ("cover", "hero_image", "section", "statement", "agenda", "closing", "quote") + ARCH_FULL
+LAYOUT_PRESETS = ("hero_image", "icon_grid", "kpi_icons", "process_icons", "chart_callout", "photo_kpi_overlay", "bento") + ARCH.ALL_ARCHETYPES
 ARCHETYPES = CONTENT + FULL
 
 FAMILY = {  # visual family, used by the rhythm rule (no three in a row)
-    "dashboard": "dashboard", "kpi_icons": "dashboard", "exhibits": "evidence", "chart_drivers": "evidence",
-    "chart_callout": "evidence", "table": "table", "spotlight": "image", "photo_kpi_overlay": "image",
-    "framework": "diagram", "diagram_side": "diagram", "process_icons": "diagram", "columns": "grid",
-    "grid": "grid", "icon_grid": "grid", "bento": "panels", "split": "split", "stack": "split", "panels": "panels",
-    "cover": "cover", "hero_image": "cover", "section": "transition",
-    "statement": "statement", "agenda": "toc", "closing": "closing", "quote": "statement",
+    "dashboard": "dashboard", "kpi_icons": "dashboard", "kpi-tile-band-rings": "dashboard",
+    "full-bleed-photo-gold-numbers": "dashboard",
+    "exhibits": "evidence", "chart_drivers": "evidence", "chart_callout": "evidence",
+    "table": "table", "spotlight": "image", "photo_kpi_overlay": "image",
+    "photo-grid-numbered-tiles": "image", "circular-photo-crops": "image", "sliced-photo-strips": "image",
+    "framework": "diagram", "diagram_side": "diagram", "process_icons": "diagram",
+    "strategy-house": "diagram", "central-hub-radial": "diagram",
+    "columns": "grid", "grid": "grid", "icon_grid": "grid", "four-column-pillars": "grid",
+    "bento": "panels", "3d-podium-platform-stack": "panels", "sky-banner-content-panel": "panels",
+    "split": "split", "stack": "split", "vs-comparison": "split", "twin-tower": "split",
+    "panels": "panels", "cover": "cover", "hero_image": "cover", "sky-banner-cover": "cover",
+    "section": "transition", "statement": "statement", "agenda": "toc",
+    "closing": "closing", "path-roadmap-numbered-stations": "closing", "glass-card-agenda": "closing",
+    "quote": "statement",
 }
 
 
@@ -571,7 +583,7 @@ def L_icon_grid(s, box, st):
         y += kh + st.gap
         h -= kh + st.gap
         bl = [b for b in bl if b is not kpis[0]]
-    main, rest = _as_cards_block(bl, icon_size=56)
+    main, rest = _as_cards_block(bl, icon_size=72)
     if main["type"] == "cards":
         n = len(main.get("items") or [])
         if "cols" not in main and n in (4, 6):
@@ -634,7 +646,7 @@ def L_process_icons(s, box, st):
         out.append((x, y, w, ph, diag))
         out += vstack(rest, (x, y + ph + st.gap, w, h - ph - st.gap), st)
         return out
-    proc_cards, rest = _as_cards_block(bl, icon_size=50, connect="arrow", numbered=True)
+    proc_cards, rest = _as_cards_block(bl, icon_size=68, connect="arrow", numbered=True)
     if not rest:
         out.append((x, y, w, h, proc_cards))
         return out
@@ -917,7 +929,7 @@ def F_hero_image(s, st, ctx):
     fact_cards = []
     for f in raw_facts:
         fd = {"label": f} if isinstance(f, str) else dict(f)
-        ico = B.icon_html(fd.get("icon"), 36, st, fd.get("tone", "accent"), cls="hf-ico") if fd.get("icon") else ""
+        ico = B.icon_html(fd.get("icon"), 50, st, fd.get("tone", "accent"), cls="hf-ico") if fd.get("icon") else ""
         val = f'<span data-x="text" class="hf-val">{esc(fd["value"])}{esc(fd.get("unit", ""))}</span>' if fd.get("value") not in (None, "") else ""
         lab = f'<div data-x="text" class="hf-label">{rich(fd.get("label") or fd.get("title") or "")}</div>' if (fd.get("label") or fd.get("title")) else ""
         txt = f'<div data-x="text" class="hf-text">{rich(fd["text"])}</div>' if fd.get("text") else ""
@@ -964,8 +976,11 @@ def render_photo_kpi_overlay(s, st, ctx, slide_idx: int, total_slides: int, deck
         img_blk = next((b for b in bl if b["type"] == "image"), None)
         img = img_blk or {"art": rng_for(st, s).pick("pko-art", st.hero.get("art", ["mountains"])), "hero": True}
     im = B.img_tag(img, SLIDE_W, SLIDE_H, st, ctx, "cv-bg")
-    scrim, eff_bg = B.auto_scrim({**img, "scrim": max(float(img.get("scrim", 0) or 0), 0.68)}, "#F8FAFC", st, ctx, min_ratio=5.5)
-    card_bg_hex = "#101726"
+    # Directional left-heavy scrim so the right half of full-bleed scenery stays vivid while text reads >= 5.5:1
+    scrim = ('<div data-x="box" class="auto-scrim" style="position:absolute;inset:0;'
+             'background:linear-gradient(90deg, rgba(5,8,15,0.88) 0%, rgba(5,8,15,0.68) 52%, rgba(5,8,15,0.34) 100%)"></div>')
+    eff_bg = "#0C111C"
+    card_bg_hex = "#0F1624"
     fr = frame(s, st)
     hx, hy, hw, hh = fr["head"]
     kick = f'<div data-x="text" class="hd-kick" style="color:{st.hero.get("accent", "#6EFBCB")}">{esc(s["kicker"])}</div>' if s.get("kicker") else ""
@@ -1135,7 +1150,7 @@ def _closing_actions(s, st, items):
                     + '</div>')
         title = it.get("title") or it.get("text", "")
         text = it.get("text", "") if it.get("title") else ""
-        mark = B.icon_html(it["icon"], 44, st, it.get("tone", "accent"), cls="cl-ico") if it.get("icon") else f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
+        mark = B.icon_html(it["icon"], 58, st, it.get("tone", "accent"), cls="cl-ico") if it.get("icon") else f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
         rows.append(f'<div data-x="box" class="cl-act" style="left:{rx:.0f}px;top:{top + i * (rh + gap):.0f}px;width:{rw:.0f}px;height:{rh:.0f}px">'
                     f'{mark}'
                     f'<div class="cl-body" data-fit><div data-x="text" class="cl-act-t">{rich(title)}</div>'

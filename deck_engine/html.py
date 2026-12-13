@@ -4,9 +4,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import archetypes as ARCH
 from . import blocks as B
 from . import iconpick
 from . import layouts as L
+from . import presets as PR
 from .style import resolve, css_vars, color_css_vars, slide_style
 from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
 
@@ -177,6 +179,8 @@ td{font-variant-numeric:tabular-nums}
 .img-cap{font-size:var(--t-foot);color:var(--muted);font-style:italic;line-height:1.4;padding-top:8px}
 .icards{position:relative}
 .ic{position:absolute;top:0;display:flex;flex-direction:column;background:var(--card-bg);border:1px solid var(--card-line);border-radius:var(--radius);overflow:hidden}
+.ic.ic-horiz{flex-direction:row;align-items:stretch}
+.ic-horiz .ic-body{display:flex;flex-direction:column;justify-content:center;padding:16px 20px}
 .ic-img{position:relative;flex:none;display:flex;justify-content:center}
 .ic-badge{position:absolute;top:12px;right:12px;background:var(--paper);color:var(--ink);font-weight:700;font-size:var(--t-foot);padding:3px 10px;border-radius:4px;border:1px solid var(--card-line)}
 .ic-body{padding:14px 18px 12px;overflow:hidden}
@@ -187,6 +191,7 @@ td{font-variant-numeric:tabular-nums}
 .offer-was{font-family:var(--f-num);font-size:var(--t-small);color:var(--muted);text-decoration:line-through;margin-bottom:4px}
 /* big number */
 .bn{display:flex;flex-direction:column;justify-content:flex-end}
+.blk .bn{justify-content:center;padding-bottom:18px}
 .bn-label{font-size:var(--t-small);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-text,var(--accent));margin-bottom:12px}
 .bn-row{display:flex;align-items:flex-end;gap:14px}
 .bn-val{font-family:var(--f-num);font-weight:700;color:var(--ink);letter-spacing:-.03em}
@@ -248,6 +253,17 @@ td{font-variant-numeric:tabular-nums}
 .cd-band .cd-title{color:var(--accent-ink)}
 .cd-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));padding:calc(20px * var(--fit,1)) 22px calc(18px * var(--fit,1));overflow:hidden}
 .cd-head{display:flex;align-items:center;gap:14px}
+.cd-head-stack{flex-direction:column;align-items:flex-start;gap:14px}
+.cd-toprow{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px}
+.cd-num-right{margin-left:auto;opacity:.55}
+.cd-ibanner{flex:none;display:flex;align-items:center;justify-content:center;position:relative;background:var(--accent-soft);border-bottom:1px solid var(--card-line)}
+.cd-ban-num{position:absolute;right:18px;top:16px;opacity:.45}
+.cd-surf-dark .cd-ibanner,.cd-surf-accent .cd-ibanner{background:rgba(255,255,255,.07);border-bottom-color:rgba(255,255,255,.14)}
+.cd-surf-dark .cd-title,.cd-surf-dark .cd-val,.cd-surf-accent .cd-title,.cd-surf-accent .cd-val{color:#FFFFFF}
+.cd-surf-dark .cd-num,.cd-surf-accent .cd-num{color:rgba(255,255,255,.86)}
+.cd-surf-dark .cd-text,.cd-surf-dark .cd-pt-t,.cd-surf-dark .cd-lab{color:#CBD5E1}
+.cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
+.cd-surf-dark .cd-tag,.cd-surf-accent .cd-tag{background:rgba(255,255,255,.16);color:#FFFFFF}
 .cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent-text,var(--accent));line-height:1}
 .cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
 .cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
@@ -448,8 +464,11 @@ td{font-variant-numeric:tabular-nums}
 .cl-ico{flex:none}
 .cl-offer{margin-top:22px;padding:14px 18px;border-left:4px solid var(--hero-accent);background:rgba(255,255,255,.06);border-radius:var(--radius)}
 .cl-offer-val{font-family:var(--f-num);font-size:calc(var(--t-kpi) * 1.05 * var(--fit,1));font-weight:800;color:var(--hero-accent);line-height:1.1}
-.pk-bento-grid .cd,.pk-bento-grid .panel-outline,.pk-bento-grid .kpi-card,.pk-bento-grid .ic{border:1px solid var(--card-line);box-shadow:0 2px 10px rgba(17,19,24,.05)}
-.pk-swiss-grid .hd-title{letter-spacing:-.02em}
+.pk-bento-grid .cd,.pk-bento-grid .panel-outline,.pk-bento-grid .kpi-card,.pk-bento-grid .ic{border:1px solid var(--card-line);box-shadow:0 4px 16px rgba(17,19,24,.06)}
+.pk-bento-grid .qt{background:var(--card);border:1px solid var(--card-line);border-radius:var(--radius);padding:22px 28px;box-shadow:0 4px 16px rgba(17,19,24,.06)}
+.pk-swiss-grid .hd-title{letter-spacing:-.025em}
+.pk-swiss-grid .cd,.pk-swiss-grid .panel-outline,.pk-swiss-grid .ic,.pk-swiss-grid .kpi-card{border-width:2px}
+.pk-editorial-data .cd-s-top{background:transparent;border-left:none;border-right:none;border-bottom:1px solid var(--line);border-radius:0}
 .pk-netie-dark .tbl th,.pk-dark-minimal-photo .tbl th,.pk-mixed-slate .tbl th{border-bottom-color:var(--line)}
 .pk-cinematic-blue .hd-title{font-weight:700}
 .pk-dark-ops .tbl th{border-bottom-color:var(--line)}
@@ -585,6 +604,7 @@ def foot_html(s, st, fr, idx, total, deck_meta) -> str:
 
 
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
+    spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
     picked_icons: list[dict] = []
@@ -599,6 +619,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     sections = meta.get("sections")
     accepted: dict = {}   # picture files image_ref accepted; the PPTX builder places only these
     images_used: list[dict] = []
+    private_used: list[dict] = []
     if isinstance(meta.get("logo"), dict) and meta["logo"].get("src"):
         lg = meta["logo"]
         lh = int(lg.get("height", 30))
@@ -618,13 +639,20 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         tab = s.get("tab")
         if st.chrome.get("auto_kicker") and sections and isinstance(tab, int) and 0 <= tab < len(sections):
             in_tab[tab] = in_tab.get(tab, 0) + 1
-            if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "closing", "agenda"):
+            if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "sky-banner-cover", "closing", "glass-card-agenda", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
-        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used}
+        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used}
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
-        if layout in L.FULL:
+        if layout in ARCH.RENDERERS:
+            inner = ARCH.render_slide(layout, s, st_s, ctx, i)
+            if layout not in ("sky-banner-cover",) and L.logo_place(st_s) != "none":
+                m = st_s.margin
+                lw = L.logo_box_w(st_s, L.LOGO_HEAD)
+                inner += f'<div class="fl-logo" style="left:{SLIDE_W - m - lw:.0f}px;top:{m * 0.6:.0f}px">{L.logo_img(st_s, L.LOGO_HEAD)}</div>'
+            record["layout"] = layout
+        elif layout in L.FULL:
             inner = L.FULL_FN[layout](s, st_s, ctx)
             if layout == "statement" and s.get("source"):  # figures on a statement still cite their source
                 inner += foot_html(s, st_s, L.frame(s, st_s), i, len(slides), meta)
@@ -667,8 +695,10 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     if st.preset:
         style_out["preset"] = st.preset
     return doc, {"style": style_out,
-                 "coverage_target": st.coverage_target, "slides": info, "_style": st,
+                 "coverage_target": st.coverage_target, "slides": info, "_style": st, "_adapted_spec": spec,
                  "_image_files": set(accepted), "auto_icons": picked_icons, "auto_icons_enabled": want_auto_icons,
-                 "images": images_used, "live_talk": st.live_talk,
-                 "visual_qc": st.visual_qc, "visual_min": st.visual_min, "visual_share": st.visual_share,
-                 "word_limit": st.word_limit}
+                 "images": images_used, "private_assets": private_used, "live_talk": st.live_talk,
+                 "visual_qc": st.visual_qc, "visual_min": st.visual_min,
+                 "visual_target": st.visual_target, "visual_fail": st.visual_fail,
+                 "flat_ratio_max": st.flat_ratio_max, "flat_ratio_fail": st.flat_ratio_fail,
+                 "visual_share": st.visual_share, "word_limit": st.word_limit}

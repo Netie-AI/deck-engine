@@ -98,6 +98,10 @@ class Style:
     image_use: str = "standard"
     visual_qc: str = "warn"                      # "warn" | "strict" | "off"
     visual_min: int = 1
+    visual_target: int | None = None
+    visual_fail: int | None = None
+    flat_ratio_max: float | None = None
+    flat_ratio_fail: float | None = None
     visual_share: float = 0.80
     word_limit: int | None = None
     live_talk: bool = False
@@ -197,8 +201,9 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         base_type.update(active_p["type_overrides"])
     t = {k: round(v * d["k"]) for k, v in base_type.items()}
     t["foot"] = max(t["foot"], 14)
-    title_style = s.get("title_style") or rng.pick("title_style", pack.get("title_styles", ["plain"]))
+    title_style = s.get("title_style") or (active_p.get("title_style") if active_p and active_p.get("title_style") else None) or rng.pick("title_style", pack.get("title_styles", ["plain"]))
     card = s.get("card") or (active_p.get("card") if active_p and active_p.get("card") else None) or rng.pick("card", pack.get("cards", ["filled"]))
+    margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or pack.get("margin", 72))
     icon_set = s.get("icon_set") or (active_p.get("icon_set") if active_p else None) or pack.get("icon_set", "house")
     if icon_set not in ("house", "lucide"):
         icon_set = "house"
@@ -217,11 +222,15 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     if is_live:
         visual_qc = "off"
     visual_min = 0 if is_live else int(s.get("visual_min", active_p.get("visual_min", 1) if active_p else 1))
+    visual_target = None if is_live else s.get("visual_target", active_p.get("visual_target") if active_p else None)
+    visual_fail = None if is_live else s.get("visual_fail", active_p.get("visual_fail") if active_p else None)
+    flat_ratio_max = None if is_live else s.get("flat_ratio_max", active_p.get("flat_ratio_max") if active_p else None)
+    flat_ratio_fail = None if is_live else s.get("flat_ratio_fail", active_p.get("flat_ratio_fail") if active_p else None)
     visual_share = 0.0 if is_live else float(s.get("visual_share", active_p.get("visual_share", 0.80) if active_p else 0.80))
     word_limit = s.get("word_limit") if "word_limit" in s else (active_p.get("word_limit") if preset else None)
     return Style(
         pack=pack, seed=seed, density=density, c=c, t=t,
-        margin=int(pack.get("margin", 72)), gap=int(round(pack.get("gap", 24) * d["gap"])),
+        margin=margin_px, gap=int(round(pack.get("gap", 24) * d["gap"])),
         radius=int(pack.get("radius", 4)), title_style=title_style, card=card,
         fonts=fonts, chrome=dict(pack.get("chrome", {})), hero=hero,
         photo_filter=s.get("photo_filter") or pack.get("photo_filter", "none"), rng=rng, brand=dict(brand),
@@ -230,7 +239,12 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         auto_icons=auto_icons,
         connect_cards=s.get("connect_cards") or (active_p.get("connect_cards") if active_p else None),
         image_use=active_p.get("image_use", "standard") if active_p else "standard",
-        visual_qc=visual_qc, visual_min=visual_min, visual_share=visual_share,
+        visual_qc=visual_qc, visual_min=visual_min,
+        visual_target=int(visual_target) if visual_target is not None else None,
+        visual_fail=int(visual_fail) if visual_fail is not None else None,
+        flat_ratio_max=float(flat_ratio_max) if flat_ratio_max is not None else None,
+        flat_ratio_fail=float(flat_ratio_fail) if flat_ratio_fail is not None else None,
+        visual_share=visual_share,
         word_limit=word_limit, live_talk=is_live, alternate=alternate,
     )
 

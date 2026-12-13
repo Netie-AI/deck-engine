@@ -272,19 +272,19 @@ def icon_html(name, px, st, tone="accent", tile=True, cls="") -> str:
     scale = getattr(st, "icon_scale", 1.0)
     color = tone_color(tone, st)
     if not tile:
-        s_px = px * min(scale, 1.2)
-        return f'<span class="ico-bare {cls}">{icons.svg(name, s_px, color, 1.75, icon_set=iset)}</span>'
-    if istyle == "bare":
-        s_px = px * 0.68 * min(scale, 1.25)
+        s_px = px * min(max(scale, 0.8), 1.65)
         return f'<span class="ico-bare {cls}">{icons.svg(name, s_px, color, 1.9, icon_set=iset)}</span>'
-    t_px = px * min(max(scale, 0.8), 1.3)
+    if istyle == "bare":
+        s_px = px * 0.88 * min(max(scale, 0.8), 1.75)
+        return f'<span class="ico-bare {cls}">{icons.svg(name, s_px, color, 2.15, icon_set=iset)}</span>'
+    t_px = px * min(max(scale, 0.8), 1.85)
     if istyle == "badge":
         glyph = "#FFFFFF" if luminance(color) < 0.45 else "#0B1018"
         return (f'<span data-x="box" class="ico-tile ico-badge ico-{tone if tone in TONES else "accent"} {cls}" '
                 f'style="width:{t_px:.0f}px;height:{t_px:.0f}px;background:{color};border-radius:50%">'
-                f'{icons.svg(name, t_px * 0.54, glyph, 2.0, icon_set=iset)}</span>')
+                f'{icons.svg(name, t_px * 0.60, glyph, 2.1, icon_set=iset)}</span>')
     return (f'<span data-x="box" class="ico-tile ico-{tone if tone in TONES else "accent"} {cls}" style="width:{t_px:.0f}px;height:{t_px:.0f}px">'
-            f'{icons.svg(name, t_px * 0.56, color, 1.8, icon_set=iset)}</span>')
+            f'{icons.svg(name, t_px * 0.60, color, 2.0, icon_set=iset)}</span>')
 
 
 # ---------------------------------------------------------------- blocks
@@ -309,7 +309,8 @@ def _kpis(b, w, h, st, ctx):
         tw, th = (w - gap * (n - 1)) / n, h
     compact = th < 150
     style = b.get("style") if b.get("style") in ("card", "rule", "glass") else st.rng.pick(f"kpi:{ctx.get('slide')}", ["card", "card", "rule"] if st.card != "none" else ["rule"])
-    use_badge = getattr(st, "icon_style", "soft") == "badge" or bool(b.get("icon_tile"))
+    has_preset = bool(getattr(st, "preset", None))
+    use_tile = getattr(st, "icon_style", "soft") == "badge" or bool(b.get("icon_tile")) or (has_preset and getattr(st, "icon_style", "soft") != "bare")
     out = []
     for i, it in enumerate(items):
         if cols == 1 and stack:
@@ -317,8 +318,10 @@ def _kpis(b, w, h, st, ctx):
         else:
             r_idx, c_idx = divmod(i, cols)
             x, y = c_idx * (tw + gap), r_idx * (th + gap)
+        kpi_ico_px = (68 if th >= 220 else 52) if (has_preset or b.get("icon_tile")) else (34 if use_tile else 30)
+        eff_ico_h = round(kpi_ico_px * min(getattr(st, "icon_scale", 1.0), 1.6)) if (use_tile and it.get("icon")) else 0
         # the number gets whatever height is left after padding, label row and foot, so tiles never overflow
-        label_h = max(st.t["small"] * 1.3, st.t["foot"] * 1.25 + 10, 36 if (use_badge and it.get("icon")) else 0)
+        label_h = max(st.t["small"] * 1.3, st.t["foot"] * 1.25 + 10, eff_ico_h)
         foot_h = st.t["foot"] * 1.4 + 8 if it.get("foot") else 0
         pad_v = 34 if style in ("card", "glass") else 23
         # a tall tile (stacked side column or kpi_icons hero) lets the number grow instead of leaving it stranded at the bottom
@@ -341,8 +344,8 @@ def _kpis(b, w, h, st, ctx):
         cls = "kpi kpi-glass" if style == "glass" else ("kpi kpi-card" if style == "card" else "kpi kpi-rule")
         boxattr = ' data-x="box"' if style in ("card", "glass") else ""
         databg = f' data-bg="{b["data_bg"]}"' if style == "glass" and b.get("data_bg") else ""
-        ico = icon_html(it.get("icon"), 34 if use_badge else 30, st, it.get("icon_tone", "accent" if use_badge else "accent2"),
-                        tile=use_badge, cls="kpi-ico")
+        ico = icon_html(it.get("icon"), kpi_ico_px, st, it.get("icon_tone", "accent" if use_tile else "accent2"),
+                        tile=use_tile, cls="kpi-ico")
         out.append(
             f'<div class="{cls}"{boxattr}{databg} style="left:{x:.0f}px;top:{y:.0f}px;width:{tw:.0f}px;height:{th:.0f}px">'
             f'<div class="kpi-top">{ico}'
@@ -591,16 +594,51 @@ def _image_cards(b, w, h, st, ctx):
     items = b.get("items", [])
     n = max(len(items), 1)
     gap = st.gap
-    cw = (w - gap * (n - 1)) / n
-    ih = h * b.get("image_ratio", 0.52)
     def_frame = b.get("frame")
     out = []
+    # Bento product showcase: 1 large hero tile (54% width, full height) + 2 stacked horizontal tiles on the right
+    if st.pack.get("name") == "bento-grid" and n == 3 and h >= 360 and w >= 1100:
+        lw = (w - gap) * 0.54
+        rw = w - gap - lw
+        rh = (h - gap) / 2
+        coords = [(0, 0, lw, h, False), (lw + gap, 0, rw, rh, True), (lw + gap, rh + gap, rw, rh, True)]
+        for it, (ix, iy, iw, ih_card, horiz) in zip(items, coords):
+            im_spec = dict(it.get("image") or {"art": "gradient"})
+            if it.get("frame") is not None and "frame" not in im_spec:
+                im_spec["frame"] = it["frame"]
+            badge = f'<span data-x="box" class="ic-badge">{esc(it["badge"])}</span>' if it.get("badge") else ""
+            ico = icon_html(it.get("icon"), 46, st, it.get("tone", "accent"), cls="ic-ico") if it.get("icon") else ""
+            head_row = f'<div class="ic-head">{ico}<div data-x="text" class="ic-title">{rich(it.get("title", ""))}</div></div>'
+            if horiz:
+                pic_w = iw * 0.46
+                out.append(
+                    f'<div class="ic ic-horiz" data-x="box" style="left:{ix:.0f}px;top:{iy:.0f}px;width:{iw:.0f}px;height:{ih_card:.0f}px">'
+                    f'<div class="ic-img" style="width:{pic_w:.0f}px;height:{ih_card - 2:.0f}px">{framed_img(im_spec, pic_w, ih_card - 2, st, ctx, default_frame=def_frame)}{badge}</div>'
+                    f'<div class="ic-body" data-fit style="width:{iw - pic_w - 2:.0f}px;height:{ih_card - 2:.0f}px">'
+                    + (f'<div data-x="text" class="ic-kicker">{esc(it["kicker"])}</div>' if it.get("kicker") else "")
+                    + head_row
+                    + (f'<div data-x="text" class="ic-text">{rich(it["text"])}</div>' if it.get("text") else "")
+                    + '</div></div>')
+            else:
+                pic_h = ih_card * 0.64
+                out.append(
+                    f'<div class="ic" data-x="box" style="left:{ix:.0f}px;top:{iy:.0f}px;width:{iw:.0f}px;height:{ih_card:.0f}px">'
+                    f'<div class="ic-img">{framed_img(im_spec, iw - 2, pic_h, st, ctx, default_frame=def_frame)}{badge}</div>'
+                    f'<div class="ic-body" data-fit style="height:{ih_card - pic_h - 2:.0f}px">'
+                    + (f'<div data-x="text" class="ic-kicker">{esc(it["kicker"])}</div>' if it.get("kicker") else "")
+                    + head_row
+                    + (f'<div data-x="text" class="ic-text">{rich(it["text"])}</div>' if it.get("text") else "")
+                    + '</div></div>')
+        return f'<div class="icards" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+    cw = (w - gap * (n - 1)) / n
+    ih = h * b.get("image_ratio", 0.56)
     for i, it in enumerate(items):
         im_spec = dict(it.get("image") or {"art": "gradient"})
         if it.get("frame") is not None and "frame" not in im_spec:
             im_spec["frame"] = it["frame"]
         badge = f'<span data-x="box" class="ic-badge">{esc(it["badge"])}</span>' if it.get("badge") else ""
-        ico = icon_html(it.get("icon"), 34, st, it.get("tone", "accent"), cls="ic-ico") if it.get("icon") else ""
+        ico = icon_html(it.get("icon"), 46, st, it.get("tone", "accent"), cls="ic-ico") if it.get("icon") else ""
         head_row = f'<div class="ic-head">{ico}<div data-x="text" class="ic-title">{rich(it.get("title", ""))}</div></div>'
         out.append(
             f'<div class="ic" data-x="box" style="left:{i * (cw + gap):.0f}px;width:{cw:.0f}px;height:{h:.0f}px">'
@@ -614,7 +652,11 @@ def _image_cards(b, w, h, st, ctx):
 
 
 def _big_number(b, w, h, st, ctx):
-    px = min(st.t["big"], int(h * 0.56), int(w / max(len(str(b.get("value", ""))), 1) / 0.62))
+    overhead = (st.t["small"] * 1.4 + 14 if b.get("label") else 0) + (st.t["small"] * 1.4 + 8 if (b.get("offer") or b.get("before")) else 0)
+    if b.get("text"):
+        overhead += est_lines(str(b["text"]), st.t["body"], max(w - 8, 80)) * st.t["body"] * 1.5 + 16
+    avail_h = max(48.0, h - overhead - 10)
+    px = max(40, min(st.t["big"], int(avail_h / 0.96), int(w / max(len(str(b.get("value", ""))) + (1.2 if b.get("unit") else 0), 1) / 0.62)))
     unit = f'<span data-x="text" class="bn-unit">{esc(b["unit"])}</span>' if b.get("unit") else ""
     was = ""
     offer = b.get("offer") if isinstance(b.get("offer"), dict) else None
@@ -667,19 +709,49 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
     tone = it.get("tone", "accent")
     num = it.get("num", f"{i + 1:02d}" if b.get("numbered") else None)
     iset = getattr(st, "icon_set", "house")
-    ico_sz = int(b.get("icon_size", 48))
+    has_preset = bool(getattr(st, "preset", None))
+    default_ico = 84 if (has_preset and ch >= 260) else (64 if has_preset else 48)
+    ico_sz = int(b.get("icon_size", default_ico))
+    surf = it.get("surface")  # optional Bento colour-blocked tile ('dark' | 'accent' | 'soft')
+    ibanner = bool((b.get("icon_banner") or it.get("icon_banner")) and it.get("icon") and style != "band" and ch >= 320 and cw >= 250)
+    stack_ico = not ibanner and bool(b.get("icon_top") or (has_preset and style != "band" and it.get("icon") and ch >= 265 and cw >= 250
+                                                           and len(it.get("points") or []) <= 2 and not it.get("chart") and not b.get("rows")))
     if it.get("icon") and style == "band":
         band_col = "#FFFFFF" if luminance(st.c["accent"]) < 0.45 else st.c["accent_ink"]
-        mark = f'<span class="ico-bare cd-ico">{icons.svg(it["icon"], 34, band_col, 1.8, icon_set=iset)}</span>'
+        mark = f'<span class="ico-bare cd-ico">{icons.svg(it["icon"], 46 if has_preset else 34, band_col, 2.1, icon_set=iset)}</span>'
+    elif ibanner:
+        b_px = min(132, max(96, int(ch * 0.24)))
+        if surf in ("dark", "accent"):
+            mark = (f'<span data-x="box" class="ico-tile cd-ico" style="width:{b_px}px;height:{b_px}px;border-radius:28px;'
+                    f'background:rgba(255,255,255,0.14)">{icons.svg(it["icon"], b_px * 0.62, "#FFFFFF", 2.2, icon_set=iset)}</span>')
+        else:
+            mark = icon_html(it["icon"], b_px, st, tone, cls="cd-ico")
     elif it.get("icon"):
-        mark = icon_html(it["icon"], ico_sz, st, tone, cls="cd-ico")
+        if surf in ("dark", "accent"):
+            s_px = round((ico_sz + (12 if stack_ico else 0)) * min(getattr(st, "icon_scale", 1.0), 1.5))
+            mark = (f'<span data-x="box" class="ico-tile cd-ico" style="width:{s_px}px;height:{s_px}px;border-radius:20px;'
+                    f'background:rgba(255,255,255,0.15)">{icons.svg(it["icon"], s_px * 0.62, "#FFFFFF", 2.15, icon_set=iset)}</span>')
+        else:
+            mark = icon_html(it["icon"], ico_sz + (12 if stack_ico else 0), st, tone, cls="cd-ico")
     elif num is not None:
         mark = f'<span data-x="text" class="cd-num">{esc(num)}</span>'
     else:
         mark = ""
     tag1 = f'<span data-x="box" class="cd-tag cd-tag-head">{esc(it["tag"])}</span>' if it.get("tag") else ""
     title = f'<div data-x="text" class="cd-title">{rich(it.get("title", ""))}</div>' if it.get("title") else ""
-    head = f'<div class="cd-head">{mark}{title}{tag1}</div>' if (mark or title or tag1) else ""
+    banner_el = ""
+    if ibanner:
+        bh_ban = min(196, max(136, int(ch * 0.35)))
+        num_badge = f'<span data-x="text" class="cd-num cd-ban-num">{esc(num)}</span>' if num is not None else ""
+        banner_el = f'<div data-x="box" class="cd-ibanner" style="height:{bh_ban}px">{mark}{num_badge}</div>'
+        head = f'<div class="cd-head">{title}{tag1}</div>' if (title or tag1) else ""
+    elif stack_ico:
+        num_badge = f'<span data-x="text" class="cd-num cd-num-right">{esc(num)}</span>' if (num is not None and it.get("icon")) else ""
+        head = f'<div class="cd-head cd-head-stack"><div class="cd-toprow">{mark}{num_badge or tag1}</div>{title}</div>'
+        if num_badge and tag1:
+            head = f'<div class="cd-head cd-head-stack"><div class="cd-toprow">{mark}{num_badge}{tag1}</div>{title}</div>'
+    else:
+        head = f'<div class="cd-head">{mark}{title}{tag1}</div>' if (mark or title or tag1) else ""
     band = f'<div data-x="box" class="cd-band">{mark}{title}{tag1}</div>' if style == "band" else ""
     fig = ""
     if it.get("value") not in (None, ""):
@@ -707,14 +779,23 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
     foot = f'<div data-x="text" class="cd-foot">{rich(it["foot"])}</div>' if it.get("foot") else ""
     cls = f"cd cd-s-{style}" + (" cd-hl" if it.get("highlight") else "") + (" cd-dash" if it.get("dashed") else "")
     tint = TINTS.get(it.get("tint", ""))
-    if tint and not it.get("highlight"):
+    if surf == "dark":
+        cls += ' cd-surf-dark" data-bg="#111318'
+        y_style = "background:#111318;border-color:#1E2430;color:#F8FAFC;"
+    elif surf == "accent":
+        cls += ' cd-surf-accent" data-bg="#0F766E'
+        y_style = "background:#0F766E;border-color:#0F766E;color:#FFFFFF;"
+    elif surf == "soft":
+        cls += f'" data-bg="{st.c["accent_soft"]}'
+        y_style = f'background:{st.c["accent_soft"]};border-color:{st.c["card_line"]};'
+    elif tint and not it.get("highlight"):
         cls += f'" data-bg="{tint}'
         y_style = f"background:{tint};border-color:{tint};"
     else:
         y_style = ""
     body = f'{head if style != "band" else ""}{fig}{chart}{text}{pts}<div class="cd-end">{tags}{foot}</div>'
     return (f'<div class="{cls}" data-x="box" style="{y_style}left:{x:.0f}px;top:{y:.0f}px;width:{cw:.0f}px;height:{ch:.0f}px">'
-            f'{band}<div class="cd-in" data-fit data-grow="1.45">{body}</div></div>')
+            f'{band}{banner_el}<div class="cd-in" data-fit data-grow="1.45">{body}</div></div>')
 
 
 def _arrow(x, y, gw, ch, st, kind="arrow") -> str:

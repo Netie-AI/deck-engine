@@ -17,6 +17,10 @@ CONTENT = {
     "auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework", "diagram_side",
     "columns", "grid", "split", "stack", "panels",
     "icon_grid", "kpi_icons", "process_icons", "chart_callout", "bento", "photo_kpi_overlay",
+    "strategy-house", "3d-podium-platform-stack", "four-column-pillars", "central-hub-radial",
+    "kpi-tile-band-rings", "vs-comparison", "twin-tower",
+    "sky-banner-content-panel", "full-bleed-photo-gold-numbers", "photo-grid-numbered-tiles",
+    "circular-photo-crops", "sliced-photo-strips",
 }
 ASK_WORDS = ("decision", "decide", "approve", "next step", "ask", "recommend", "we propose", "action",
              "pilot", "partner", "call", "quote", "contact", "start",
@@ -297,6 +301,6 @@ def check(spec: dict) -> dict:
     if len(slides) >= 5:
         last = slides[-1]
         text = " ".join(plain(x) for x in [last.get("title", ""), last.get("subtitle", "")] + [str(b) for b in last.get("blocks", [])]).lower()
-        if last.get("layout") != "closing" and not any(w in text for w in ASK_WORDS):
+        if last.get("layout") not in ("closing", "path-roadmap-numbered-stations", "glass-card-agenda") and not any(w in text for w in ASK_WORDS):
             deck.append({"rule": "ending", "severity": "warn", "msg": "the deck ends without a decision, ask or next step"})
     return {"slides": per, "deck": deck, "ghost": ghost, "structure": {"mode": mode, "beats": beats}}

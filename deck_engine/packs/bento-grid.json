@@ -3,9 +3,9 @@
   "label": "Bento product grid (#F5F5F7), rounded white tiles, Netie teal and indigo accents",
   "kind": "deck",
   "colors": {
-    "paper": "#F5F5F7", "ink": "#111318", "muted": "#58606E", "line": "#DDE1E8",
-    "card": "#FFFFFF", "card_line": "#E2E6EE", "accent": "#14B8A6", "accent_ink": "#042F2E",
-    "accent_soft": "#E0F5F2", "accent2": "#4F46E5", "good": "#0D9488", "bad": "#DC2626",
+    "paper": "#EAECEF", "ink": "#111318", "muted": "#525A68", "line": "#D4D9E2",
+    "card": "#FFFFFF", "card_line": "#D8DDE6", "accent": "#14B8A6", "accent_ink": "#042F2E",
+    "accent_soft": "#DCF5F1", "accent2": "#4F46E5", "good": "#0D9488", "bad": "#DC2626",
     "warn": "#D97706", "neutral": "#8A92A0",
     "series": ["#14B8A6", "#4F46E5", "#111318", "#0EA5E9", "#8A92A0"]
   },
