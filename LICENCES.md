@@ -62,7 +62,13 @@ docs/RESEARCH-STUDIO.md); no vendor slide template was used.
 
 ## Fonts
 
-No fonts are bundled. Legacy packs name fonts installed with Windows and Office (Microsoft YaHei,
+Pitch-light vendors SIL Open Font License 1.1 woff2 files in `deck_engine/assets/fonts/` (full OFL
+text in `OFL-Inter.txt`, `OFL-Barlow.txt`, `OFL-Noto.txt`): Inter (variable, rsms/inter v4.1),
+Noto Sans SC and Noto Serif SC (google/fonts, GB2312 subset), Barlow 700/800 and Barlow Condensed 600
+(latin). `@font-face` loads them as DE Sans / DE Sans CJK / DE Serif CJK / DE Num / DE Num Cond.
+A render fails (`font_fallback` / C1) if a requested family is not loaded.
+
+Legacy packs still name fonts installed with Windows and Office (Microsoft YaHei,
 SimSun, SimHei, FangSong, KaiTi, STZhongsong, Segoe UI, Georgia, Times New Roman). The
 gov-official pack names FZXiaoBiaoSong (Founder) for the title as GB/T 9704 requires; it is not
 bundled and is a licensed font. Where it is missing, the PDF falls back to STZhongsong and the

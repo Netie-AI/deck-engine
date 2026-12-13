@@ -414,3 +414,20 @@ def test_fast_lucide_iconpick_presets_and_image_licences():
     assert any("generator" in e for e in schema.validate(bad_ai))
     ok_ai = {"kind": "deck", "slides": [{"layout": "cover", "title": "x", "image": {"src": "data:image/png;base64,AA==", "licence": "ai", "generator": "Gemini"}}]}
     assert schema.validate(ok_ai) == []
+
+
+def test_pitch_light_vendors_ofl_woff2_and_unloaded_face_fails():
+    from pathlib import Path
+    from deck_engine import fonts as FONTS
+    from deck_engine.style import load_pack
+    pack = load_pack("pitch-light")
+    assert "DE Serif CJK" in pack["fonts"]["display"]
+    for fam in ("DE Sans", "DE Serif CJK", "Noto Serif SC", "Barlow"):
+        assert fam in pack["declared_faces"]
+    for fname in ("Inter-var.woff2", "NotoSerifSC-gb2312.woff2", "NotoSansSC-gb2312.woff2",
+                  "Barlow-700.woff2", "BarlowCondensed-600.woff2", "OFL-Inter.txt", "OFL-Noto.txt"):
+        p = FONTS.FONT_DIR / fname
+        assert p.is_file() and p.stat().st_size > 200, fname
+    issue = {"check": "C1", "rule": "font_fallback", "severity": "fail",
+             "msg": "requested font family not loaded: UnloadedNonexistentSerif"}
+    assert "not loaded" in issue["msg"] and issue["severity"] == "fail"

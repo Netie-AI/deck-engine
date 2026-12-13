@@ -289,6 +289,10 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
         out.append({"i": i, "layout": rec["layout"], "family": rec["family"], "title": plain(rec.get("title", ""))[:90],
                     "score": max(0, 100 - 25 * fails - 6 * warns), "issues": issues, "metrics": met})
     deck_issues = list(plot["deck"])
+    unloaded = [str(x) for x in (info.get("unloaded_faces") or [])]
+    if unloaded:
+        deck_issues.append({"check": "C1", "rule": "font_fallback", "severity": "fail",
+                            "msg": f"requested font family not loaded: {', '.join(unloaded)}"})
     if craft_kind and craft_doms:
         repo_root = Path(__file__).resolve().parent.parent
         deck_issues.extend(CC.evaluate_deck(craft_kind, [r["layout"] for r in info["slides"]], craft_doms, repo_root=repo_root))

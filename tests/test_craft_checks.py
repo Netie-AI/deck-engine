@@ -45,6 +45,21 @@ def test_empty_area_not_fooled_by_faint_dot_texture():
     assert er["largest_empty_rect"] == 1.0
 
 
+def test_unloaded_declared_family_fails_review():
+    from deck_engine import critic as CR
+    spec = {"kind": "deck", "meta": {"title": "Font gate"},
+            "slides": [{"layout": "cover", "title": "Hello", "blocks": []}]}
+    info = {
+        "coverage_target": 0.2, "visual_qc": "warn", "visual_min": 0, "unloaded_faces": ["DE Serif CJK"],
+        "slides": [{"i": 0, "layout": "cover", "family": "cover", "title": "Hello", "blocks": []}],
+        "style": {"preset": "pitch-light"},
+    }
+    measured = [{"issues": [], "metrics": {"min_font": 30, "min_prose": 30, "title_lines": 1, "visuals": {"total": 2, "rich": 1}}}]
+    rep = CR.review(info, measured, [], spec)
+    assert rep["ok"] is False and rep["fails"] >= 1
+    assert any(x.get("rule") == "font_fallback" and x["severity"] == "fail" for x in rep["deck_issues"])
+
+
 def test_fonts_loaded_c1():
     issues = _render_check(
         '<div data-x="text" data-role="title" style="position:absolute;left:64px;top:48px;font:800 52px \'UnloadedNonexistentSerif\', Times, serif;color:#221E1F">Valid claim</div>',

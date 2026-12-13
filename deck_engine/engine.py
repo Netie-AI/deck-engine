@@ -80,6 +80,8 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
+        from . import fonts as FONTS
+        info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         fits = BR.fit(page)
         measured = BR.measure(page)
         pngs: list[bytes] = []
@@ -160,6 +162,8 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
     boxes = {r["i"]: [{"j": b.get("j"), "type": b["type"], "box": b["box"]} for b in r["blocks"]] for r in info["slides"]}
     with BR.session(scale=width / 1920) as page:
         BR.load(page, doc)
+        from . import fonts as FONTS
+        info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         fits = BR.fit(page)
         report = critic.review(info, BR.measure(page), fits, eff_spec)
         report["style"] = info["style"]

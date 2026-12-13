@@ -125,7 +125,8 @@ class Style:
         generic = "serif" if role == "display" and any(
             f in ("Georgia", "Bodoni FLF", "Didot", "STZhongsong", "SimSun", "Times New Roman",
                   "Liberation Serif", "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC",
-                  "Instrument Serif", "IBM Plex Serif", "Source Serif 4", "Newsreader", "Fraunces", "Playfair Display")
+                  "DE Serif CJK", "Instrument Serif", "IBM Plex Serif", "Source Serif 4",
+                  "Newsreader", "Fraunces", "Playfair Display")
             for f in stack[:1]) else "sans-serif"
         return ", ".join(f"'{f}'" for f in stack) + f", {generic}"
 

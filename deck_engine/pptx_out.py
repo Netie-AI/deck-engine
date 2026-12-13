@@ -30,8 +30,13 @@ from . import browser as BR
 from .style import slide_style
 from .util import EMU_PER_PX, mix
 
-PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
-CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong", "Noto Sans CJK SC", "Source Han Sans SC")
+PORTABLE = {
+    "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
+    "DE Sans": "Inter", "DE Sans CJK": "Noto Sans SC", "DE Serif CJK": "Noto Serif SC",
+    "DE Num": "Barlow", "DE Num Cond": "Barlow Condensed",
+}
+CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong",
+             "Noto Sans CJK SC", "Noto Sans SC", "Noto Serif SC", "Source Han Sans SC")
 
 
 def E(px) -> Emu:

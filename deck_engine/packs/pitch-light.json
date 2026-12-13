@@ -10,13 +10,15 @@
     "series": ["#375787", "#4986C8", "#D7B977", "#6697C8", "#7B93B2"]
   },
   "fonts": {
-    "display": ["Noto Serif SC", "Source Serif 4", "Liberation Serif", "Noto Serif CJK SC"],
-    "body": ["Inter", "Noto Sans SC", "Liberation Sans", "Noto Sans CJK SC"],
-    "num": ["Barlow", "Inter", "Liberation Sans"],
-    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC", "office_display_latin": "Liberation Serif"
+    "display": ["DE Serif CJK", "Noto Serif SC"],
+    "body": ["DE Sans", "DE Sans CJK"],
+    "num": ["DE Num", "DE Sans"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei", "office_display_latin": "Noto Serif SC",
+    "office_display_ea": "Noto Serif SC"
   },
-  "type": {"title": 50, "subtitle": 21, "h3": 23, "body": 19, "small": 16, "foot": 14, "kpi": 76, "big": 240},
-  "margin": 64, "gap": 22, "radius": 14,
+  "declared_faces": ["DE Sans", "DE Sans CJK", "DE Serif CJK", "DE Num", "DE Num Cond", "Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"],
+  "type": {"title": 72, "subtitle": 34, "h3": 40, "body": 30, "small": 24, "foot": 18, "kpi": 64, "big": 160},
+  "margin": 108, "gap": 24, "radius": 24,
   "title_styles": ["kicker", "plain"],
   "cards": ["glass", "halo"],
   "card_block": "float",

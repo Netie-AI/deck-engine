@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import archetypes as ARCH
 from . import blocks as B
+from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
 from . import presets as PR
@@ -685,9 +686,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         info.append(record)
         s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""
         parts.append(f'<section class="slide pk-{st.pack["name"]}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
+    declared = list(st.pack.get("declared_faces") or ())
+    face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{BASE_CSS}</style></head>'
+           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}</style></head>'
            f'<body>{"".join(parts)}</body></html>')
     style_out = {"pack": st.pack["name"], "seed": st.seed, "density": st.density,
                  "title_style": st.title_style, "card": st.card,
@@ -702,5 +705,5 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                  "visual_target": st.visual_target, "visual_fail": st.visual_fail,
                  "ink_free_max": st.ink_free_max, "ler_max": st.ler_max, "craft": st.craft,
                  "palette_hexes": [v for v in st.c.values() if isinstance(v, str) and v.startswith("#")],
-                 "declared_faces": list(st.pack.get("declared_faces") or ()),
+                 "declared_faces": declared,
                  "visual_share": st.visual_share, "word_limit": st.word_limit}
