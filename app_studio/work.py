@@ -14,18 +14,18 @@ from __future__ import annotations
 import json
 import re
 
-from deck_engine.studio import build, model, notes
+from deck_engine.studio import build, harness, model, notes
 
-from doc_studio import work as doc_work
-from doc_studio.compose import TITLE_RX, lines_of, title_line
+from doc_studio.compose import lines_of, title_line
 
 from . import check, cursor, formats as F, template
 
-private_all = doc_work.private_all
-files_raw = doc_work.files_raw
-tidy_sets = doc_work.tidy_sets
-grid_sets = doc_work.grid_sets
-tables_text = doc_work.tables_text
+TITLE_RX = harness.TITLE_RX
+private_all = harness.private_all
+files_raw = harness.files_raw
+tidy_sets = harness.tidy_sets
+grid_sets = harness.grid_sets
+tables_text = harness.tables_text
 
 UNDERSTAND = """You are the analyst inside an app studio. The user dropped in their files and said what small web app they want.
 Read the request, the tables and the files below, then decide what app to build and what to ask. Do not build
@@ -196,19 +196,12 @@ def normalise(out: dict, req: dict, sets: list[dict], metas: list[dict], files) 
         if fid:
             fl.append({"file": fid, "about": str(f.get("about") or "")[:300], "use": f.get("use") is not False})
     names = {ds["name"] for ds in sets}
-    qs = []
-    for q in out.get("questions") or []:
-        opts = [str(o)[:120] for o in q.get("options") or [] if str(o).strip()][:4]
-        if len(opts) < 2 or not str(q.get("question") or "").strip():
-            continue
-        rec = q.get("recommended") if isinstance(q.get("recommended"), int) and 0 <= q["recommended"] < len(opts) else 0
-        qs.append({"id": f"q{len(qs) + 1}", "question": str(q["question"])[:200], "options": opts,
-                   "multi": bool(q.get("multi")), "recommended": rec})
+    qs = harness.normalise_questions(out.get("questions"), limit=4)
     return {"summary": str(out.get("summary") or "")[:1500],
             "app": {"title": str(a.get("title") or "")[:120], "kind": kind, "lang": lang, "purpose": str(a.get("purpose") or "")[:300]},
             "files": fl, "data": [{"dataset": x["dataset"], "about": str(x.get("about") or "")[:300], "use": x.get("use") is not False}
                                   for x in out.get("data") or [] if isinstance(x, dict) and x.get("dataset") in names][:16],
-            "questions": qs[:4], "suggest": [str(s)[:300] for s in out.get("suggest") or []][:4]}
+            "questions": qs, "suggest": [str(s)[:300] for s in out.get("suggest") or []][:4]}
 
 
 def understand(req: dict, sets: list[dict], root, metas: list[dict], progress=None) -> tuple[dict, str | None]:
@@ -229,18 +222,13 @@ def understand(req: dict, sets: list[dict], root, metas: list[dict], progress=No
         return und, None
 
 
-def answers_text(und: dict | None, answers: dict | None) -> str:
-    return doc_work.answers_text(und, answers)
+answers_text = harness.answers_text
 
 
 def settle(und: dict | None, answers: dict | None, req: dict) -> dict:
     a = (und or {}).get("app") or {}
-    kind = F.norm(req.get("kind")) or F.norm(a.get("kind")) or "insights"
     labels = {F.label(k, l).lower(): k for k in F.ORDER for l in ("zh", "en")}
-    for v in (answers or {}).values():
-        for x in (v if isinstance(v, list) else [v]):
-            if str(x or "").strip().lower() in labels and not req.get("kind"):
-                kind = labels[str(x).strip().lower()]
+    kind = harness.settle_choice(F.norm(req.get("kind")), F.norm(a.get("kind")), answers, labels, "insights")
     return {"kind": kind, "lang": req.get("lang") or a.get("lang") or "en", "title": a.get("title") or "",
             "purpose": a.get("purpose") or ""}
 

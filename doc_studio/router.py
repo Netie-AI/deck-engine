@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from deck_engine import engine
 from deck_engine.style import list_packs, load_pack
 from deck_engine.studio import app as deck
-from deck_engine.studio import build, model, notes, privacy
+from deck_engine.studio import build, harness, model, notes, privacy
 from deck_engine.studio import data as D
 
 from . import VERSION, compose, formats as F, panel, work
@@ -32,7 +32,7 @@ from . import VERSION, compose, formats as F, panel, work
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 EXAMPLES = ROOT / "examples"
-ID = re.compile(r"^[a-z0-9]{6,32}$")
+ID = harness.ID_RX
 STAGES = {
     "understand": [("data", "Read your files"), ("understand", "Understand the request and the files")],
     "build": [("data", "Read the files"), ("write", "Write the document"), ("check", "Check figures and personal data"),
@@ -42,90 +42,27 @@ STAGES = {
     "render": [("render", "Lay out the pages"), ("files", "Build Word and PDF")],
     "panel": [("read", "Read the document and your files"), ("panel", "The panel reviews it")],
 }
+_TAB = harness.StudioTabStore("docs", "doc", STAGES, project_noun="document project", version_noun="document")
+_KNOWN_ERRORS = (model.ModelError, build.BuildError, D.DataInputError, engine.SpecError, notes.NoteError)
 
-
-def store() -> Path:
-    return deck.STORE / "docs"     # read at call time: the tests point the deck store elsewhere
-
-
-def _pdir(pid: str) -> Path:
-    if not ID.match(pid or ""):
-        raise HTTPException(404, {"error": "not found"})
-    d = store() / pid
-    if not (d / "project.json").is_file():
-        raise HTTPException(404, {"error": "no such document project"})
-    return d
-
-
-def _project(pid: str) -> dict:
-    return deck._read(_pdir(pid) / "project.json")
-
-
-def _save(pid: str, p: dict) -> None:
-    p["updated"] = deck._now()
-    deck._write(store() / pid / "project.json", p)
-
-
-def _sets(pid: str, p: dict | None = None) -> list[dict]:
-    p = p or _project(pid)
-    return [ds for ds in (deck._read(_pdir(pid) / "data" / f"{n}.json") for n in p.get("datasets") or []) if ds]
-
-
-def _nroot(pid: str) -> Path:
-    return _pdir(pid) / "notes"
-
-
-def _notes(pid: str, p: dict | None = None) -> list[dict]:
-    p = p or _project(pid)
-    return [m for m in (notes.load(_nroot(pid), nid) for nid in p.get("notes") or []) if m]
-
-
-def _find(vid: str) -> tuple[str, Path]:
-    if not ID.match(vid or ""):
-        raise HTTPException(404, {"error": "not found"})
-    for d in store().glob(f"*/versions/{vid}"):
-        if (d / "meta.json").is_file():
-            return d.parent.parent.name, d
-    raise HTTPException(404, {"error": "no such document"})
-
-
-# ---------------------------------------------------------------- jobs (the Deck Studio pool and job table)
-
-def _job(kind: str, pid: str, label: str) -> dict:
-    j = {"id": deck._new_id(), "kind": kind, "engine": "doc", "project": pid, "label": label, "status": "running",
-         "created": deck._now(), "result": None, "error": None,
-         "stages": [{"key": k, "label": t, "state": "pending", "detail": "", "ms": None} for k, t in STAGES[kind]]}
-    with deck.LOCK:
-        deck.JOBS[j["id"]] = j
-        for x in sorted(deck.JOBS.values(), key=lambda x: x["created"])[:-200]:
-            deck.JOBS.pop(x["id"], None)
-    return j
+store = _TAB.root
+_pdir = _TAB.pdir
+_project = _TAB.project
+_save = _TAB.save
+_sets = _TAB.sets
+_nroot = _TAB.nroot
+_notes = _TAB.notes
+_find = _TAB.find_version
+_job = _TAB.job
 
 
 def _launch(j: dict, fn, *a) -> dict:
-    stage = deck._stager(j)
-
-    def run():
-        try:
-            j["result"] = fn(stage, *a)
-            j["status"] = "done"
-        except (model.ModelError, build.BuildError, D.DataInputError, engine.SpecError, notes.NoteError) as e:
-            deck._fail(j, stage, "; ".join(e.errors[:6]) if hasattr(e, "errors") else str(e))
-        except Exception as e:  # keep the app up; the trace goes to the console, not the browser
-            traceback.print_exc()
-            deck._fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
-    deck.POOL.submit(run)
-    return {"job": j["id"]}
+    return _TAB.launch(j, fn, *a, known_errors=_KNOWN_ERRORS)
 
 
 # ---------------------------------------------------------------- work
 
-def _used(p: dict, metas: list[dict], sets: list[dict]) -> tuple[list[dict], list[dict]]:
-    """The files and tables the understanding said to use (all of them when it did not say)."""
-    und = p.get("understanding") or {}
-    skip_f = {f["file"] for f in und.get("files") or [] if f.get("use") is False}
-    skip_d = {d["dataset"] for d in und.get("data") or [] if d.get("use") is False}
-    return [m for m in metas if m["id"] not in skip_f], [ds for ds in sets if ds["name"] not in skip_d]
+_used = harness.used_inputs
 
 
 def _opts(pid: str, p: dict) -> dict:
