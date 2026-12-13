@@ -80,7 +80,7 @@ canvas{display:block}
     renderer.setPixelRatio(1);
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(36, w / h, 0.08, 40);
-    camera.position.set(0, 0.12, 5.4);
+    camera.position.set(0, 0.12, 4.35);
     scene.add(new THREE.AmbientLight(0x9aa8b8, 0.7));
     const key = new THREE.PointLight(0xffb070, 1.35, 28); key.position.set(2.2, 2.6, 4.2); scene.add(key);
     const fill = new THREE.PointLight(0x38bdf8, 0.7, 28); fill.position.set(-2.8, -0.6, 3.4); scene.add(fill);
@@ -204,7 +204,7 @@ canvas{display:block}
       m.rotation.set(d.pitch0, d.yaw0 + d.spin * local, d.pitch0 * 0.4);
       const sc = (mode === "implode")
         ? Math.max(0.08, 1.05 * fly + 0.12)
-        : 0.72 + 0.38 * Math.min(1, local * 1.4);
+        : 1.05 + 0.45 * Math.min(1, local * 1.4);
       m.scale.setScalar(sc);
       m.material.opacity = 0.35 + 0.65 * Math.min(1, local * 2.0);
       if (mode === "implode" && impl > 0.82) {

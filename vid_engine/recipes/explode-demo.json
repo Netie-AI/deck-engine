@@ -53,29 +53,23 @@
       "params": {"ui_kind": "ledger", "device": "laptop", "fill": 0.80}
     },
     {
-      "id": "s06", "role": "body", "primitive": "live_plate", "dur": 1.70, "transition": "cut",
-      "sfx": "riser",
-      "params": {"footage_id": "mk-308"}
-    },
-    {
       "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 1.60, "transition": "explode",
       "text": "You get every field",
-      "vo_line": "You get every field, in your own words.",
-      "vo_pause_after": 0.50, "sfx": "whoosh", "sfx_at": 0.04, "brand_tag": "Netie",
+      "sfx": "whoosh", "sfx_at": 0.04, "brand_tag": "Netie",
       "params": {"ui_kind": "extract", "n": 28, "burst_s": 0.22, "fill": 0.78}
     },
     {
       "id": "s08", "role": "body", "primitive": "implode", "dur": 1.50, "transition": "implode",
       "text": "No extra software",
-      "vo_line": "No extra software and no extra headcount.",
-      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "sfx": "whoosh",
       "prompt": "Run this ledger from my files",
       "params": {"ui_kind": "ledger", "n": 22, "rush_s": 0.20, "prompt": "Run this ledger from my files"}
     },
     {
-      "id": "s09", "role": "body", "primitive": "photo_collage", "dur": 2.40, "transition": "cut",
+      "id": "s09", "role": "body", "primitive": "photo_collage", "dur": 2.80, "transition": "cut",
       "text": "The desk, the files",
-      "sfx": "whoosh",
+      "vo_line": "You get every field, in your own words. No extra software and no extra headcount.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
       "params": {"footage_ids": ["mk-308", "mk-50113", "mk-50112", "mk-50110"]}
     },
     {
@@ -98,7 +92,7 @@
       "params": {"ui_kind": "report", "fill": 0.82}
     },
     {
-      "id": "s12", "role": "payoff", "primitive": "live_plate", "dur": 3.20, "transition": "dip_dark",
+      "id": "s12", "role": "payoff", "primitive": "live_plate", "dur": 3.80, "transition": "dip_dark",
       "sfx": "room_tone",
       "params": {"footage_id": "mk-308"}
     },

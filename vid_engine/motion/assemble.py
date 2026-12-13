@@ -14,9 +14,17 @@ from .. import audio, footage, presets, qc, render as render_mod, sfx as sfx_mod
 from . import backend, onsets, primitives, recipes as recipes_mod
 
 
+def _ffmpeg_env() -> dict:
+    env = os.environ.copy()
+    ld = env.get("LD_LIBRARY_PATH") or ""
+    if "tmux-root" in ld or "exec-daemon" in ld:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     nice = ["nice", "-n", "15"] if shutil.which("nice") else []
-    return subprocess.run([*nice, *cmd], capture_output=True, text=True, check=False)
+    return subprocess.run([*nice, *cmd], capture_output=True, text=True, check=False, env=_ffmpeg_env())
 
 
 def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: int,
@@ -178,12 +186,14 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
 
     concat_list = out_dir / "concat.txt"
     concat_list.write_text("".join(f"file '{p.resolve()}'\n" for p in clip_paths), encoding="utf-8")
-    silent = out_dir / "_video_silent.mp4"
-    _run([
+    silent = Path("/tmp") / f"{out_dir.name}_video_silent.mp4"
+    r_cat = _run([
         "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-r", str(fps), "-vsync", "cfr", "-an", str(silent),
     ])
+    if r_cat.returncode != 0 or not silent.is_file() or silent.stat().st_size < 800:
+        raise RuntimeError(f"concat failed: {(r_cat.stderr or '')[:400]}")
     duration_s = round(sum(float(s.get("dur", 0)) for s in spec["scenes"]), 3)
 
     music_res = audio.resolve_music(spec, duration_s, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
@@ -196,15 +206,18 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
         sfx_wav = sfx_res["wav"]
 
     final_mp4 = out_dir / "film.mp4"
+    tmp_final = Path("/tmp") / f"{out_dir.name}_film.mp4"
     mus_cfg = spec.get("music") or {}
     mix_stats = audio.mix_audio_onto_video(
-        silent, vo_wav, music_res["path"], final_mp4,
+        silent, vo_wav, music_res["path"], tmp_final,
         duration_s=duration_s, sfx_wav=sfx_wav, target_lufs=-16.0,
         music_vol=float(mus_cfg.get("volume", 0.20)), duck=bool(mus_cfg.get("duck", True)),
         duck_db=float(mus_cfg.get("duck_db", -9.0)), silent=silent_mode,
     )
     silent.unlink(missing_ok=True)
-    render_mod._enforce_size_budget(final_mp4, max_mb=15.0, duration_s=duration_s)
+    render_mod._enforce_size_budget(tmp_final, max_mb=15.0, duration_s=duration_s)
+    shutil.copy2(tmp_final, final_mp4)
+    tmp_final.unlink(missing_ok=True)
 
     pkg = render_mod.write_packaging_artifacts(final_mp4, out_dir, duration_s)
     (out_dir / "film.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

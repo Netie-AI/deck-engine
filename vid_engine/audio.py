@@ -1095,9 +1095,13 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
     nice_prefix = ["nice", "-n", "15"] if shutil.which("nice") else []
 
     def _ff(args: list[str]) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        ld = env.get("LD_LIBRARY_PATH") or ""
+        if "tmux-root" in ld or "exec-daemon" in ld:
+            env.pop("LD_LIBRARY_PATH", None)
         return subprocess.run(
             [*nice_prefix, "ffmpeg", "-hide_banner", "-nostats", "-threads", "2", *args],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, check=False, env=env,
         )
 
     has_vo = vo_wav is not None and vo_wav.is_file()
