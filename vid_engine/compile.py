@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import presets, spec as spec_mod, style as style_mod
+from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
 
 # Minimal deterministic GSAP-compatible paused timeline shim used when local gsap.min.js is unavailable.
 GSAP_SHIM_JS = """(function(){
@@ -365,20 +365,25 @@ def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int,
 
 
 def prepare_footage_clip(src_path: Path, ss: float, dur: float, width: int, height: int,
-                         fps: int, grade: dict | None, out_mp4: Path) -> Path:
-    """Scale/crop `src_path` to exact `(width, height)`, apply subtle cinema grade, and encode clean MP4."""
+                         fps: int, grade: dict | None, out_mp4: Path,
+                         slow_motion: float = 1.0, clean_plate: bool = False) -> Path:
+    """Scale/crop `src_path` to exact `(width, height)`, support slow-motion & clean end-plates, and encode MP4."""
     g = grade or {}
     warmth = float(g.get("warmth", 1.04))
     contrast = float(g.get("contrast", 1.04))
-    sat = float(g.get("saturation", 1.03))
+    sat = float(g.get("saturation", 0.80 if clean_plate else 1.03))
+    bright = -0.22 if clean_plate else 0.0
     rs = round((warmth - 1.0) * 0.45 + float(g.get("grade_rs", 0.0)), 3)
     bs = round(-rs * 0.75, 3)
     vig = ",vignette=PI/6" if g.get("vignette", True) else ""
+    slow_pts = f"setpts={1.0 / max(0.45, min(1.0, float(slow_motion))):.3f}*PTS," if slow_motion and slow_motion < 0.98 else ""
+    blur_plate = ",gblur=sigma=6" if clean_plate else ""
     vf = (
+        f"{slow_pts}"
         f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={width}:{height},"
-        f"unsharp=5:5:0.35:5:5:0.0,"
-        f"eq=contrast={contrast:.2f}:saturation={sat:.2f},"
+        f"unsharp=5:5:0.35:5:5:0.0{blur_plate},"
+        f"eq=brightness={bright:.2f}:contrast={contrast:.2f}:saturation={sat:.2f},"
         f"colorbalance=rs={rs:.3f}:gs=0.008:bs={bs:.3f}{vig},"
         f"fps={fps},format=yuv420p"
     )
@@ -609,15 +614,27 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                     f'{{ opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power3.out" }}, {wst:.3f});'
                 )
         if subline_raw:
-            overlay_parts.append(
-                f'<div id="{comp_id}-fsub" data-layout-allow-caption-zone style="position:absolute;left:{pad_x}px;right:{pad_x}px;'
-                f'bottom:{int(H_px*0.045)}px;text-align:center;color:rgba(248,250,252,0.88);'
-                f'font-family:\'{f["body"]}\',sans-serif;font-size:{int(short_edge*0.019)}px;font-weight:500;'
-                f'text-shadow:0 2px 10px rgba(0,0,0,0.85);">{_esc(subline_raw)}</div>'
+            is_label_frame = sc.get("ending_role") == "label_frame"
+            sub_pos = (
+                f"inset:0;display:flex;align-items:center;justify-content:center;padding:0 {pad_x}px;"
+                if is_label_frame
+                else f"left:{pad_x}px;right:{pad_x}px;bottom:{int(H_px*0.045)}px;"
             )
+            sub_font_px = int(short_edge * (0.023 if is_label_frame else 0.019))
+            overlay_parts.append(
+                f'<div id="{comp_id}-fsub" data-layout-allow-caption-zone style="position:absolute;{sub_pos}'
+                f'text-align:center;color:rgba(248,250,252,0.90);'
+                f'font-family:\'{f["body"]}\',sans-serif;font-size:{sub_font_px}px;font-weight:500;line-height:1.45;'
+                f'text-shadow:0 2px 12px rgba(0,0,0,0.88);">{_esc(subline_raw)}</div>'
+            )
+            fade_out_t = round(max(0.45, clip_dur - 0.30), 3)
             js.append(
                 f'tl.fromTo("#{comp_id}-fsub", {{ opacity: 0 }}, '
-                f'{{ opacity: 0.92, duration: 0.35, ease: "power2.out" }}, 0.25);'
+                f'{{ opacity: 0.94, duration: 0.30, ease: "power2.out" }}, 0.16);'
+            )
+            js.append(
+                f'tl.fromTo("#{comp_id}-fsub", {{ opacity: 0.94 }}, '
+                f'{{ opacity: 0, duration: 0.26, ease: "power2.out" }}, {fade_out_t:.3f});'
             )
         brand_tag = _esc(sc.get("brand_tag") or "")
         if brand_tag:
@@ -1022,24 +1039,24 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
 
 
 def _overlay_title_subcomposition(comp_id: str, t_obj: dict, st: dict, ep: dict) -> tuple[str, str, list[str]]:
-    """Natural editorial title added in the edit: per-word blur-in (0.13s, 0.067s stagger, dead-still hold)."""
+    """Editorial title overlay: >= 1.5s hold with smooth IN and OUT motion, dead-still hold, zero overlap."""
     W, H_px = ep["width"], ep["height"]
     short_edge = min(W, H_px)
     dur = round(float(t_obj.get("dur", 2.4)), 3)
-    clip_dur = round(max(0.18, dur - 0.02), 3)
+    clip_dur = round(max(0.24, dur - 0.02), 3)
     c = st["colors"]
     f = st["fonts"]
-    place = t_obj.get("place", "neg-space")
+    place = t_obj.get("place", "top-center")
     mot = t_obj.get("motion", "blur_reveal")
-    sz = int(short_edge * float(t_obj.get("size_pct") or 0.054))
+    sz = int(short_edge * float(t_obj.get("size_pct") or 0.052))
 
     pos_style = {
-        "top-center": f"top:{int(H_px*0.11)}px;left:{int(W*0.10)}px;right:{int(W*0.10)}px;justify-content:center;text-align:center;",
-        "upper-left": f"top:{int(H_px*0.12)}px;left:{int(W*0.10)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
-        "lower-left": f"bottom:{int(H_px*0.24)}px;left:{int(W*0.10)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
-        "neg-space": f"top:{int(H_px*0.11)}px;right:{int(W*0.10)}px;left:{int(W*0.10)}px;justify-content:flex-end;text-align:right;",
+        "top-center": f"top:{int(H_px*0.105)}px;left:{int(W*0.09)}px;right:{int(W*0.09)}px;justify-content:center;text-align:center;",
+        "upper-left": f"top:{int(H_px*0.115)}px;left:{int(W*0.09)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
+        "lower-left": f"bottom:{int(H_px*0.26)}px;left:{int(W*0.09)}px;right:{int(W*0.14)}px;justify-content:flex-start;text-align:left;",
+        "neg-space": f"top:{int(H_px*0.105)}px;right:{int(W*0.09)}px;left:{int(W*0.09)}px;justify-content:flex-end;text-align:right;",
         "center": f"inset:0;align-items:center;justify-content:center;text-align:center;",
-    }.get(place, f"top:{int(H_px*0.12)}px;left:{int(W*0.10)}px;justify-content:flex-start;")
+    }.get(place, f"top:{int(H_px*0.11)}px;left:{int(W*0.09)}px;justify-content:center;text-align:center;")
 
     raw_txt = str(t_obj.get("text") or "").replace("|", " ").strip()
     js: list[str] = []
@@ -1047,14 +1064,22 @@ def _overlay_title_subcomposition(comp_id: str, t_obj: dict, st: dict, ep: dict)
         spans, nw = _word_spans(comp_id, "tw", raw_txt)
         inner_txt = spans
         for wi in range(nw):
-            wst = round(0.02 + wi * 0.067, 3)
+            wst = round(0.02 + wi * 0.062, 3)
             js.append(
                 f'tl.fromTo("#{comp_id}-tw-w{wi}", {{ opacity: 0, filter: "blur(7px)" }}, '
-                f'{{ opacity: 1, filter: "blur(0px)", duration: 0.13, ease: "power3.out" }}, {wst:.3f});'
+                f'{{ opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power3.out" }}, {wst:.3f});'
             )
     else:
         inner_txt = _esc(raw_txt)
         js = _motion_tweens_js(f"#{comp_id}-pill", mot, dur, float(st["motion"].get("bpm") or 112), 0.02)
+
+    # Smooth OUT motion at the end of the hold so titles never pop off abruptly
+    fade_out_dur = min(pacing.TITLE_FADE_OUT_S, max(0.18, clip_dur * 0.18))
+    fade_out_st = round(max(0.45, clip_dur - fade_out_dur - 0.02), 3)
+    js.append(
+        f'tl.fromTo("#{comp_id}-pill", {{ opacity: 1, y: 0 }}, '
+        f'{{ opacity: 0, y: -6, duration: {fade_out_dur:.3f}, ease: "power2.inOut" }}, {fade_out_st:.3f});'
+    )
 
     inner = (
         f'<div id="{comp_id}-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-allow-overlap '
@@ -1082,66 +1107,29 @@ def _overlay_title_subcomposition(comp_id: str, t_obj: dict, st: dict, ep: dict)
     return tpl_doc, inner, js
 
 
-def _group_caption_phrases(words: list[dict], max_words: int = 5) -> list[dict]:
-    """Group timed words into legible lower-third caption phrases."""
-    groups: list[dict] = []
-    cur: list[dict] = []
-    for w in words:
-        cur.append(w)
-        ends_sent = str(w.get("w") or "").endswith((".", "!", "?", ",", ";", "。", "！", "？", "，"))
-        if len(cur) >= max_words or ends_sent:
-            groups.append({
-                "s": round(float(cur[0]["s"]), 3),
-                "e": round(float(cur[-1]["e"]) + 0.08, 3),
-                "words": list(cur),
-            })
-            cur = []
-    if cur:
-        groups.append({
-            "s": round(float(cur[0]["s"]), 3),
-            "e": round(float(cur[-1]["e"]) + 0.10, 3),
-            "words": list(cur),
-        })
-    # Prevent overlap between consecutive phrase groups
-    for i in range(len(groups) - 1):
-        if groups[i]["e"] > groups[i + 1]["s"]:
-            groups[i]["e"] = round(max(groups[i]["s"] + 0.12, groups[i + 1]["s"] - 0.02), 3)
-    return groups
-
-
-def _captions_subcomposition(comp_id: str, words: list[dict], cap_style: str,
-                             total_dur: float, st: dict, ep: dict) -> tuple[str, str, list[str]]:
+def _captions_subcomposition_events(comp_id: str, sub_events: list[dict], cap_style: str,
+                                    chunk_start: float, chunk_dur: float,
+                                    st: dict, ep: dict) -> tuple[str, str, list[str]]:
+    """Render broadcast-compliant 2-line max subtitle events (`>= 1.0s` hold, `<= 17 cps`, `>= 2` frame gap)."""
     W, H_px = ep["width"], ep["height"]
     short_edge = min(W, H_px)
     c = st["colors"]
     f = st["fonts"]
     bottom_px = int(H_px * ep["caption_bottom_pct"])
-    pad_x = int(W * 0.10)
-    font_px = int(short_edge * 0.032)
+    pad_x = int(W * 0.09)
+    font_px = int(short_edge * 0.030)
 
-    phrases = _group_caption_phrases(words)
     blocks: list[str] = []
     js: list[str] = []
 
-    for gi, grp in enumerate(phrases):
-        gs = grp["s"]
-        gd = round(min(total_dur - 0.02, grp["e"]) - gs, 3)
-        if gd <= 0.08 or gs >= total_dur - 0.05:
+    for gi, ev in enumerate(sub_events):
+        gs = round(max(0.0, float(ev["s"]) - chunk_start), 3)
+        gd = round(min(chunk_dur - 0.01, float(ev["e"]) - chunk_start) - gs, 3)
+        if gd <= 0.15 or gs >= chunk_dur - 0.05:
             continue
         gid = f"{comp_id}-p{gi}"
-        if cap_style == "karaoke":
-            w_spans = []
-            for wi, w in enumerate(grp["words"]):
-                wid = f"{gid}-w{wi}"
-                w_spans.append(f'<span id="{wid}" style="display:inline-block;margin:0 4px;">{_esc(w["w"])}</span>')
-                ws = max(gs, float(w["s"]))
-                js.append(
-                    f'tl.fromTo("#{wid}", {{ opacity: 0.62, scale: 1 }}, '
-                    f'{{ opacity: 1, scale: 1.06, duration: 0.10, ease: "power2.out" }}, {ws:.3f});'
-                )
-            txt_html = "".join(w_spans)
-        else:
-            txt_html = _esc(" ".join(w["w"] for w in grp["words"]))
+        lines = ev.get("lines") or [ev.get("text") or ""]
+        txt_html = "<br>".join(_esc(ln) for ln in lines[:2])
 
         pill_bg = f"{c['accent']}" if cap_style == "boxed" else f"{c['surface']}EC"
         pill_ink = "#0B0F17" if (cap_style == "boxed" and style_mod.luminance(c["accent"]) > 0.35) else c["ink"]
@@ -1151,20 +1139,25 @@ def _captions_subcomposition(comp_id: str, words: list[dict], cap_style: str,
             f'<div id="{gid}-clip" class="clip" data-start="{gs}" data-duration="{gd}" data-layout-allow-caption-zone '
             f'style="position:absolute;left:{pad_x}px;right:{pad_x}px;bottom:{bottom_px}px;'
             f'display:flex;justify-content:center;pointer-events:none;z-index:90;">'
-            f'<div id="{gid}" style="padding:10px 24px;border-radius:14px;background:{pill_bg};border:{border};'
+            f'<div id="{gid}" style="padding:10px 22px;border-radius:14px;background:{pill_bg};border:{border};'
             f'color:{pill_ink};font-family:\'{f["caption"]}\',sans-serif;font-size:{font_px}px;font-weight:700;'
-            f'text-align:center;line-height:1.3;box-shadow:0 10px 26px rgba(0,0,0,0.38);">{txt_html}</div></div>'
+            f'text-align:center;line-height:1.32;box-shadow:0 10px 26px rgba(0,0,0,0.38);">{txt_html}</div></div>'
         )
+        fade_out_st = round(gs + max(0.35, gd - 0.15), 3)
         if cap_style == "pop":
             js.append(
-                f'tl.fromTo("#{gid}", {{ scale: 0.86, opacity: 0 }}, '
+                f'tl.fromTo("#{gid}", {{ scale: 0.90, opacity: 0 }}, '
                 f'{{ scale: 1, opacity: 1, duration: 0.14, ease: "power3.out" }}, {gs:.3f});'
             )
         else:
             js.append(
-                f'tl.fromTo("#{gid}", {{ opacity: 0, y: 8 }}, '
-                f'{{ opacity: 1, y: 0, duration: 0.14, ease: "power2.out" }}, {gs:.3f});'
+                f'tl.fromTo("#{gid}", {{ opacity: 0, y: 6 }}, '
+                f'{{ opacity: 1, y: 0, duration: 0.14, ease: "power3.out" }}, {gs:.3f});'
             )
+        js.append(
+            f'tl.fromTo("#{gid}", {{ opacity: 1 }}, '
+            f'{{ opacity: 0, duration: 0.13, ease: "power2.out" }}, {fade_out_st:.3f});'
+        )
 
     inner = "\n".join(blocks)
     no_tl_attr = ' data-no-timeline="true"' if not js else ""
@@ -1190,8 +1183,38 @@ def _captions_subcomposition(comp_id: str, words: list[dict], cap_style: str,
     return tpl_doc, inner, js
 
 
+def layout_non_overlapping_titles(titles: list[dict], sub_events: list[dict], total_dur: float) -> list[dict]:
+    """Guarantee at most ONE active title at a time (`>= 1.5s` hold, `>= 0.35s` gap) and zero collision with captions."""
+    if not titles:
+        return []
+    ordered = sorted([dict(t) for t in titles], key=lambda x: float(x.get("at", 0.0)))
+    clean: list[dict] = []
+    prev_end = -1.0
+
+    for t in ordered:
+        at = round(max(0.0, float(t.get("at", 0.0))), 3)
+        dur = round(max(pacing.TITLE_MIN_HOLD_S, float(t.get("dur", 2.0))), 3)
+        if prev_end >= 0 and at < prev_end + pacing.TITLE_MIN_GAP_S:
+            at = round(prev_end + pacing.TITLE_MIN_GAP_S, 3)
+        if at >= total_dur - 0.5:
+            continue
+        dur = round(min(dur, total_dur - at - 0.04), 3)
+        if dur < 0.8:
+            continue
+        end_t = at + dur
+        # If any subtitle is active during `[at, end_t]`, keep title strictly in the upper safe zone!
+        overlaps_sub = any(not (ev["e"] <= at or ev["s"] >= end_t) for ev in sub_events)
+        if overlaps_sub and t.get("place") in ("center", "lower-left"):
+            t["place"] = "top-center"
+        t["at"] = at
+        t["dur"] = dur
+        prev_end = end_t
+        clean.append(t)
+    return clean
+
+
 def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | None = None,
-                        base_dir: Path | None = None) -> dict:
+                        base_dir: Path | None = None, vo_wav: Path | None = None) -> dict:
     """Compile `film.json` into a HyperFrames project in `out_dir` + interactive `preview.html`."""
     spec = spec_mod.normalise(raw_spec)
     errs = spec_mod.validate(spec)
@@ -1221,12 +1244,17 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
     assets_map = {a["id"]: a for a in (spec.get("assets") or []) if isinstance(a, dict) and a.get("id")}
     hosts_html: list[str] = []
     preview_mounts: list[dict] = []
+    lipsync_results: dict[str, dict] = {}
+    forbidden_sub_windows: list[tuple[float, float]] = []
 
     cur_t = 0.0
     for idx, sc in enumerate(spec["scenes"], 1):
         comp_id = f"scene_{idx:02d}"
         dur = round(float(sc["dur"]), 3)
         media_rel = None
+        end_role = sc.get("ending_role") or ""
+        if end_role in ("clean_slogan", "label_frame"):
+            forbidden_sub_windows.append((cur_t, round(cur_t + dur, 3)))
 
         src_candidate = ""
         if sc.get("asset") and sc["asset"] in assets_map:
@@ -1257,10 +1285,22 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
                             if pinned:
                                 sc = {**sc, "_pinned_in_video": True}
                                 media_rel = f"assets/{dst_name}"
+                        elif sc.get("lip_sync") or sc.get("speech_mode") in ("dialogue", "interview"):
+                            act_win = sc.get("_active_speech_local")
+                            win_tuples = [(float(w[0]), float(w[1])) for w in act_win] if isinstance(act_win, list) else None
+                            ls_res = lipsync.apply_lipsync_to_clip(
+                                resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
+                                vo_wav, cur_t, win_tuples, grade_cfg, assets_dir / dst_name,
+                            )
+                            lipsync_results[str(sc.get("id") or comp_id)] = ls_res
+                            if ls_res.get("applied"):
+                                media_rel = f"assets/{dst_name}"
                         if not media_rel:
                             prepare_footage_clip(
                                 resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
                                 grade_cfg, assets_dir / dst_name,
+                                slow_motion=float(sc.get("slow_motion") or 1.0),
+                                clean_plate=end_role in ("clean_slogan", "label_frame"),
                             )
                             media_rel = f"assets/{dst_name}"
                     else:
@@ -1282,14 +1322,23 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
 
     total_dur = round(max(0.5, cur_t), 3)
 
-    # Standalone title overlays on lane 1
-    for tidx, t_obj in enumerate(spec.get("titles") or [], 1):
-        at = round(float(t_obj.get("at", 0.0)), 3)
-        tdur = round(min(float(t_obj.get("dur", 2.0)), max(0.2, total_dur - at)), 3)
-        if at >= total_dur - 0.1 or tdur <= 0.15:
-            continue
+    # Build broadcast-compliant subtitle events FIRST so the title layout pass avoids any zone collision!
+    cap_cfg = spec.get("captions") or {}
+    cap_style = cap_cfg.get("style", "clean")
+    subtitle_events: list[dict] = []
+    if cap_cfg.get("enabled", True) and cap_style != "none" and vo_words:
+        subtitle_events = pacing.build_subtitles_from_words(
+            vo_words, total_dur=total_dur, aspect=str(meta.get("aspect") or "16:9"),
+            forbidden_windows=forbidden_sub_windows,
+        )
+
+    # Non-overlapping title layout pass (max 1 concurrent title, >= 1.5s hold, >= 0.35s gap, clear of captions)
+    laid_titles = layout_non_overlapping_titles(spec.get("titles") or [], subtitle_events, total_dur)
+    for tidx, t_obj in enumerate(laid_titles, 1):
+        at = round(float(t_obj["at"]), 3)
+        tdur = round(float(t_obj["dur"]), 3)
         comp_id = f"title_{tidx:02d}"
-        tpl_doc, inner_html, js_lines = _overlay_title_subcomposition(comp_id, {**t_obj, "dur": tdur}, st, ep)
+        tpl_doc, inner_html, js_lines = _overlay_title_subcomposition(comp_id, t_obj, st, ep)
         (sub_dir / f"{comp_id}.html").write_text(tpl_doc, encoding="utf-8")
         hosts_html.append(
             f'    <div id="{comp_id}" data-composition-id="{comp_id}" '
@@ -1300,30 +1349,16 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
         )
         preview_mounts.append({"id": comp_id, "start": at, "dur": tdur, "z": 50 + tidx, "html": inner_html, "js": js_lines})
 
-    # Global captions on lane 2 in chunks of <= 4 clips per sub-composition (keeps hyperframes lint 0 warnings)
-    cap_cfg = spec.get("captions") or {}
-    cap_style = cap_cfg.get("style", "clean")
-    if cap_cfg.get("enabled", True) and cap_style != "none" and vo_words:
-        all_phrases = [
-            p for p in _group_caption_phrases(vo_words)
-            if p["s"] < total_dur - 0.05 and (min(total_dur - 0.02, p["e"]) - p["s"]) > 0.08
-        ]
+    # Global captions on lane 2 in chunks of <= 3 events per sub-composition (keeps hyperframes lint 0 warnings)
+    if subtitle_events:
         chunk_sz = 3
-        for ci, off in enumerate(range(0, len(all_phrases), chunk_sz), 1):
-            chunk = all_phrases[off:off + chunk_sz]
+        for ci, off in enumerate(range(0, len(subtitle_events), chunk_sz), 1):
+            chunk = subtitle_events[off:off + chunk_sz]
             c_start = round(chunk[0]["s"], 3)
             c_end = round(min(total_dur, chunk[-1]["e"] + 0.04), 3)
-            c_dur = round(max(0.15, c_end - c_start), 3)
-            local_words = []
-            for grp in chunk:
-                for w in grp["words"]:
-                    local_words.append({
-                        "w": w["w"],
-                        "s": round(max(0.0, float(w["s"]) - c_start), 3),
-                        "e": round(max(0.05, min(c_dur - 0.02, float(w["e"]) - c_start)), 3),
-                    })
+            c_dur = round(max(0.20, c_end - c_start), 3)
             comp_id = f"captions_{ci:02d}"
-            tpl_doc, inner_html, js_lines = _captions_subcomposition(comp_id, local_words, cap_style, c_dur, st, ep)
+            tpl_doc, inner_html, js_lines = _captions_subcomposition_events(comp_id, chunk, cap_style, c_start, c_dur, st, ep)
             (sub_dir / f"{comp_id}.html").write_text(tpl_doc, encoding="utf-8")
             hosts_html.append(
                 f'    <div id="{comp_id}" data-composition-id="{comp_id}" '
@@ -1373,6 +1408,9 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
         "height": H_px,
         "fps": fps,
         "duration_s": total_dur,
+        "subtitle_events": subtitle_events,
+        "laid_titles": laid_titles,
+        "lipsync_results": lipsync_results,
     }
 
 

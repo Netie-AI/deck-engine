@@ -24,8 +24,18 @@ QC gate. Any `fails > 0` refuses delivery.
    `https://`, `www.`, bare `.com`/`.ai`/`.io` domains, `localhost`), QR codes, editor UI labels
    (`Timeline`, `CapCut`, `After Effects`, `Figma`), or vendor/model names (`Veo`, `Gemini`, `Sora`,
    `Runway`, `Midjourney`, `ChatGPT`, `Claude`, `Remotion`, `Kokoro`).
-7. **Spec work label.** When `meta.spec_work` is `true`, set `meta.concept_label` to `"Concept by Netie"`
-   (plain words, no domain URL) and include `"Concept by Netie"` in `onscreen_copy`.
+7. **Spec work & dramatised labels.** When `meta.spec_work` or `meta.concept_film` is `true`, set
+   `meta.concept_label` to `"Concept film, not affiliated"`; when `meta.dramatised` is `true`, set
+   `meta.dramatised_label` to `"Dramatised story with sample data"`. Place them cleanly on the closing
+   `label_frame` after the solitary `"Do more. Hire less."` `clean_slogan` frame, and list both in `onscreen_copy`.
+8. **Voice-first multi-mode pacing (`vid_engine/pacing.py`).** Mix modes across one film:
+   - `dialogue`: two or more people conversing in shot/reverse-shot/OTS with `"lip_sync": true` and varied
+     turn-taking gaps (`quick_turn` 0.19-0.31s vs `reflective_turn` 0.62-0.84s).
+   - `interview`: contributor facing camera or slightly off-axis with `"lip_sync": true`.
+   - `vo`: back-script narration over mouth-free B-roll (a single `vo_group` paragraph may span 2+ shots).
+   - `ambient`: speech-free natural-sound breathing beat (`page_turn`, `footsteps`, `door`, `room_tone`).
+   - Never speed up speech (`vo_speed <= 1.02`), never stack two titles at once (`>= 1.5s` hold + `>= 0.35s`
+     gap), hold every caption `>= 1.0s` (`<= 2` lines, `<= 17` cps), and never cut mid-word.
 
 ## 1. Story structures (`style.structure`)
 

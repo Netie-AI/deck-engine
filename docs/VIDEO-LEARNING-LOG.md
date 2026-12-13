@@ -54,3 +54,41 @@ Round 2 QC gate had let through:
 4. **Pure-Python WAV path for CI `test` container.** CI's fast `test` job runs without `ffmpeg` installed;
    `tempo.py` and `audio.py` now decode `.wav` files directly via stdlib `wave` + NumPy IIR filtering when
    `ffmpeg` is absent.
+
+## Round 4 (2026-12): Voice-First Multi-Mode Rebuild, Lip-Sync, Pacing Corpus & Calm Ending
+
+Direct review of Round 3 *Bunga Pagi* identified five deeper filmmaking issues: squeezed wall-to-wall sentences,
+beat-snapping crushing `SH07` and stacking closing titles/captions, lack of real conversational turn-taking and
+ambient breathing room, unsynced mouths vs voiceover, and over-reliance on coffee themes. Rebuilt the timing and
+staging architecture as voice-first:
+
+1. **20-film empirical pacing corpus (`vid_engine/docs/pacing-research.md`, `data/pacing_corpus.json`, `pacing.py`).**
+   Measured 20 public short brand films, warm Asian festive dramas (Tokyo Gas, Thai Life, Petronas, MCYS SG,
+   Gov.sg, Pantene Thailand, 7-Eleven Taiwan, Grab, Singtel), and Apple/Google/Nike/Shopify/Squarespace ads,
+   plus Stivers et al. (2009, PNAS) turn-taking and Netflix/BBC subtitle standards:
+   - Articulated speech median `139.1 WPM` (`2.32 wps`), while overall film speech coverage median is `56.7%`
+     (`1.30` overall words/s), leaving ~43% of the film for varied turn-taking gaps (`0.19-0.31s` quick vs
+     `0.62-0.84s` reflective), `1.08-1.45s` pre-twist pauses, `~2.4s` speech-free `ambient` moments, silent
+     `chat` reading (`3.5 wps + 0.85s` beat), and a three-beat calm ending.
+2. **Voice-first synthesis & real forced alignment (`audio.build_voice_first_timeline`).**
+   Synthesizes complete dialogue turns and multi-shot `vo_group` paragraphs FIRST, applies subtractive-first
+   per-voice EQ (`80/105 Hz` HPF, `-2 dB` at `260 Hz`, `+2.2 dB` presence at `3.2 kHz`), runs MIT-licensed
+   `faster-whisper` cross-attention DTW word alignment (with 24 kHz syllable-envelope DTW fallback in offline
+   CI), stretches shot durations to the speech (never speeding up or truncating), places visual cuts strictly
+   inside pauses (`cut_mid_word == 0`), and ducks music `-9.0 dB` with a `-2.5 dB` `3 kHz` presence pocket.
+3. **On-camera lip-sync & mouth-visibility QC (`vid_engine/lipsync.py`).**
+   Audited lip-sync licences: excluded `Rudrabha/Wav2Lip` (non-commercial LRS2 dataset restriction), documented
+   `LatentSync` (Apache-2.0) and `MuseTalk` (MIT code), and built `viseme-articulator` (OpenCV Zoo YuNet MIT
+   5-landmark face/mouth tracker + smart speaker-centered `4:5` portrait crop + silent-beat closed-lip
+   stabilization + 24 fps audio RMS/formant jaw-and-lip warp). QC (`lip_sync_integrity`) fails if an on-camera
+   `dialogue`/`interview` shot lacks lip sync or if a `vo` B-roll shot shows a visibly speaking mouth.
+4. **Zero-overlap layout & three-beat calm ending (`compile.py`, `qc.py`).**
+   Enforces max 1 active title (`>= 1.5s` hold with smooth in+out fades, `>= 0.35s` gap), `>= 1.0s` 2-line
+   subtitles (`caption_timing`), Tesseract OCR TSV bounding-box collision checks (`no_text_overlap`), and a
+   three-stage ending (`calm_payoff` slow-motion golden reveal -> `"Do more. Hire less."` alone on `clean_slogan`
+   -> disclaimers alone on `label_frame`).
+5. **New non-coffee SEA proof film (`vid_engine/examples/pelita-maths-studio/`).**
+   *Pelita Maths Studio - Eight PM Ledger* (`50.56s`, `4:5` `12.66 MB` and `16:9` `12.55 MB`, both `100/100`
+   with `0` fails and `0` warns): Cikgu Harun and his nephew Danish in shot/reverse-shot OTS + wide two-shot
+   lip-synced dialogue, a speech-free textbook page-turn breathing beat, a parent chat card, a 2-shot back-script
+   VO paragraph bridging squared-paper graph B-roll to planar-tracked Netie laptop UI, and the 3-beat calm close.

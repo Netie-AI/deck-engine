@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import presets, spec as spec_mod, style as style_mod
+from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
 
 DASH_RX = re.compile(r"[\u2013\u2014]")
 PLACEHOLDER_RX = re.compile(r"\b(?:TODO|TBD|XXX)\b|待补|lorem\s+ipsum|\{\{[^{}]*\}\}", re.I)
@@ -483,17 +483,126 @@ def check_spec(raw_spec: dict, base_dir: Path | None = None) -> list[dict]:
     for cid, t_pairs in char_thumbs.items():
         issues.extend(compare_character_keyframes(cid, t_pairs))
 
-    # Title hold duration check
-    for idx, t in enumerate(spec.get("titles") or []):
-        words = len(str(t.get("text") or "").split())
-        min_hold = round(0.45 + 0.16 * words, 2)
-        if float(t.get("dur", 0)) < min(min_hold, 1.0):
+    # 3. Voice-First Pacing, Lip-Sync / Mouth-Visibility, Non-Overlapping Titles, Captions & Mid-Word Cut rules
+    is_vf = bool(meta.get("voice_first") or (spec.get("director_plan") or {}).get("voice_first"))
+    scene_windows: list[tuple[float, float, dict]] = []
+    cur_t_acc = 0.0
+    total_spoken_words = 0
+    for sc in scenes:
+        d_s = float(sc.get("dur", 3.0))
+        scene_windows.append((cur_t_acc, cur_t_acc + d_s, sc))
+        cur_t_acc += d_s
+        s_mode = str(sc.get("speech_mode") or ("chat" if sc.get("captions_only") else ("vo" if sc.get("vo_line") else "ambient")))
+        vo_ln = str(sc.get("vo_line") or "").strip()
+        if vo_ln:
+            total_spoken_words += len(vo_ln.split())
+        if sc.get("vo_speed") and float(sc["vo_speed"]) > 1.05:
             issues.append(issue(
-                "title_hold", "warn",
-                f"title '{str(t.get('text'))[:40]}' holds {t.get('dur')}s (recommended >= {min_hold}s)",
-                f"titles[{idx}].dur",
-                f"Increase title duration to at least {min_hold}s",
+                "voice_pacing", "fail",
+                f"scene '{sc.get('id')}' speeds up speech to {sc['vo_speed']}x (voice-first forbids speeding up voices)",
+                f"scenes[{sc.get('id')}].vo_speed",
+                "Keep vo_speed in conversational range (0.90..1.02) and stretch shot duration instead",
             ))
+
+        a_obj = assets_by_id.get(sc.get("asset") or "", {})
+        if s_mode in ("dialogue", "interview") and vo_ln:
+            if not sc.get("lip_sync"):
+                issues.append(issue(
+                    "lip_sync_integrity", "fail",
+                    f"on-camera '{s_mode}' shot '{sc.get('id')}' has spoken dialogue without lip_sync=true",
+                    f"scenes[{sc.get('id')}].lip_sync",
+                    "Enable licence-clean lip_sync on on-camera dialogue/interview shots or stage as off-camera VO over B-roll",
+                ))
+        elif s_mode == "vo" and vo_ln and not sc.get("lip_sync"):
+            if a_obj.get("mouth_visible"):
+                issues.append(issue(
+                    "lip_sync_integrity", "fail",
+                    f"VO shot '{sc.get('id')}' uses clip '{a_obj.get('id')}' with a visible speaking mouth but no lip sync",
+                    f"scenes[{sc.get('id')}].asset",
+                    "Use hands/object/silhouette B-roll for VO lines or mark as on-camera dialogue with lip_sync=true",
+                ))
+            elif base_dir is not None and a_obj.get("src"):
+                cp = (base_dir / str(a_obj["src"])).resolve()
+                if cp.is_file() and cp.suffix.lower() in {".mp4", ".mov", ".webm"}:
+                    m_chk = lipsync.detect_visible_speaking_mouth(cp, ss=float(sc.get("ss") or 0.0), dur=min(2.5, d_s))
+                    if m_chk.get("face_detected") and m_chk.get("mouth_speaking"):
+                        issues.append(issue(
+                            "lip_sync_integrity", "fail",
+                            f"VO shot '{sc.get('id')}' shows a visibly speaking mouth (motion={m_chk['mouth_motion']}) without lip sync",
+                            f"scenes[{sc.get('id')}]",
+                            "Replace with mouth-free B-roll or apply licence-clean lip sync",
+                        ))
+
+        if sc.get("ending_role") == "clean_slogan":
+            if sc.get("subline") or sc.get("badge") or vo_ln:
+                issues.append(issue(
+                    "no_text_overlap", "fail",
+                    f"clean_slogan frame '{sc.get('id')}' must show the slogan alone (found subline/badge/VO)",
+                    f"scenes[{sc.get('id')}]",
+                    "Put the slogan alone on clean_slogan and move disclaimers to the following label_frame",
+                ))
+
+    if is_vf and cur_t_acc >= 12.0:
+        overall_wps = total_spoken_words / max(1.0, cur_t_acc)
+        if overall_wps > pacing.OVERALL_WPS_MAX:
+            issues.append(issue(
+                "voice_pacing", "fail",
+                f"film speech density is {overall_wps:.2f} words/s (max {pacing.OVERALL_WPS_MAX} wps from 20-film corpus)",
+                "scenes",
+                "Cut optional lines in the planner rather than squeezing wall-to-wall speech into every shot",
+            ))
+
+    # Title hold duration (>= 1.5s on voice-first films) + Non-overlapping title schedule + Caption zone guard
+    raw_titles = list(spec.get("titles") or [])
+    sorted_titles = sorted(enumerate(raw_titles), key=lambda p: float(p[1].get("at", 0.0)))
+    for order_i, (orig_idx, t) in enumerate(sorted_titles):
+        t_at = float(t.get("at", 0.0))
+        t_dur = float(t.get("dur", 0.0))
+        t_end = t_at + t_dur
+        if is_vf and t_dur < pacing.TITLE_MIN_HOLD_S - 0.02:
+            issues.append(issue(
+                "title_hold", "fail",
+                f"title '{str(t.get('text'))[:40]}' holds {t_dur:.2f}s (minimum {pacing.TITLE_MIN_HOLD_S:.1f}s required)",
+                f"titles[{orig_idx}].dur",
+                f"Hold every title at least {pacing.TITLE_MIN_HOLD_S:.1f}s with smooth in/out motion",
+            ))
+        elif not is_vf:
+            words = len(str(t.get("text") or "").split())
+            min_hold = round(0.45 + 0.16 * words, 2)
+            if t_dur < min(min_hold, 1.0):
+                issues.append(issue(
+                    "title_hold", "warn",
+                    f"title '{str(t.get('text'))[:40]}' holds {t_dur}s (recommended >= {min_hold}s)",
+                    f"titles[{orig_idx}].dur",
+                    f"Increase title duration to at least {min_hold}s",
+                ))
+
+        if order_i + 1 < len(sorted_titles):
+            nxt_idx, nxt_t = sorted_titles[order_i + 1]
+            nxt_at = float(nxt_t.get("at", 0.0))
+            if t_end > nxt_at - 0.10:
+                issues.append(issue(
+                    "no_text_overlap", "fail",
+                    f"titles[{orig_idx}] ('{str(t.get('text'))[:28]}') overlaps or crowds titles[{nxt_idx}] "
+                    f"('{str(nxt_t.get('text'))[:28]}'): {t_at:.2f}-{t_end:.2f}s vs {nxt_at:.2f}s",
+                    f"titles[{orig_idx}]",
+                    "Never stack two titles at once; leave >= 0.35s clear gap between consecutive titles",
+                ))
+
+        # Check if a center/lower title collides with a spoken scene's caption or subline
+        if t.get("place") in ("center", "lower-left"):
+            for ws, we, wsc in scene_windows:
+                if not (we <= t_at + 0.05 or ws >= t_end - 0.05):
+                    has_cap = bool(wsc.get("vo_line")) and (spec.get("captions") or {}).get("enabled", True)
+                    has_sub = bool(wsc.get("subline"))
+                    if has_cap or has_sub:
+                        issues.append(issue(
+                            "no_text_overlap", "fail",
+                            f"title '{str(t.get('text'))[:32]}' at place='{t.get('place')}' collides with active caption/subline in {wsc.get('id')}",
+                            f"titles[{orig_idx}].place",
+                            "Move mid-film titles to 'top-center' or put the slogan alone on its own speech-free clean_slogan frame",
+                        ))
+                        break
 
     # Approved copy & text hygiene checks
     approved_raw = [str(x).strip() for x in (spec.get("onscreen_copy") or []) if str(x).strip()]
@@ -575,6 +684,148 @@ def _allowed_ocr_words(approved_lines: list[str]) -> set[str]:
             words.add(w)
             words.add(w.strip("'"))
     return words
+
+
+def detect_ocr_tsv_overlap(tsv_text: str) -> str | None:
+    """Inspect Tesseract TSV word/line bounding boxes on one frame and return collision description if boxes overlap."""
+    line_boxes: dict[tuple[int, int, int], list] = {}
+    for row in (tsv_text or "").splitlines()[1:]:
+        cols = row.split("\t")
+        if len(cols) < 12 or not cols[11].strip():
+            continue
+        try:
+            lvl = int(cols[0])
+            blk, par, ln = int(cols[2]), int(cols[3]), int(cols[4])
+            left, top, bw, bh = int(cols[6]), int(cols[7]), int(cols[8]), int(cols[9])
+            conf = float(cols[10])
+        except ValueError:
+            continue
+        word = cols[11].strip()
+        if lvl != 5 or conf < 68.0 or bw < 6 or bh < 8 or not re.search(r"[A-Za-z0-9]", word):
+            continue
+        key = (blk, par, ln)
+        if key not in line_boxes:
+            line_boxes[key] = [left, top, left + bw, top + bh, [word]]
+        else:
+            b = line_boxes[key]
+            b[0] = min(b[0], left)
+            b[1] = min(b[1], top)
+            b[2] = max(b[2], left + bw)
+            b[3] = max(b[3], top + bh)
+            b[4].append(word)
+
+    boxes = list(line_boxes.items())
+    for i in range(len(boxes)):
+        k1, (x0, y0, x1, y1, w1) = boxes[i]
+        for j in range(i + 1, len(boxes)):
+            k2, (u0, v0, u1, v1, w2) = boxes[j]
+            if k1[:2] == k2[:2]:
+                # Lines belonging to the same paragraph block are vertically stacked by design unless overlapping > 35%
+                ix = max(0, min(x1, u1) - max(x0, u0))
+                iy = max(0, min(y1, v1) - max(y0, v0))
+                min_h = max(1, min(y1 - y0, v1 - v0))
+                if ix > 20 and (iy / float(min_h)) > 0.42:
+                    return f"'{' '.join(w1)}' collides with '{' '.join(w2)}'"
+                continue
+            ix = max(0, min(x1, u1) - max(x0, u0))
+            iy = max(0, min(y1, v1) - max(y0, v0))
+            min_w = max(1, min(x1 - x0, u1 - u0))
+            min_h = max(1, min(y1 - y0, v1 - v0))
+            if (ix / float(min_w)) > 0.30 and (iy / float(min_h)) > 0.32:
+                return f"OCR boxes overlap: '{' '.join(w1)}' vs '{' '.join(w2)}'"
+    return None
+
+
+def check_word_and_caption_timing(spec: dict | None, vo_words: list[dict] | None = None,
+                                  subtitle_events: list[dict] | None = None,
+                                  lipsync_results: dict[str, dict] | None = None) -> list[dict]:
+    """Enforce zero cuts mid-word (`cut_mid_word`), `>= 1.0s` caption duration (`caption_timing`),
+    zero speaker overlap (`speaker_overlap`), and applied lip-sync on on-camera shots (`lip_sync_integrity`).
+    """
+    issues: list[dict] = []
+    if not spec:
+        return issues
+
+    scenes = spec.get("scenes") or []
+    cuts: list[float] = []
+    acc = 0.0
+    for sc in scenes[:-1]:
+        acc = round(acc + float(sc.get("dur", 0.0)), 3)
+        cuts.append(acc)
+
+    words = list(vo_words or [])
+    for w_i, w in enumerate(words):
+        ws, we = float(w.get("s", 0.0)), float(w.get("e", 0.0))
+        if w_i + 1 < len(words):
+            nw = words[w_i + 1]
+            if float(nw.get("s", 0.0)) < we - 0.03:
+                issues.append(issue(
+                    "speaker_overlap", "fail",
+                    f"word '{w.get('w')}' ({ws:.2f}-{we:.2f}s) overlaps next word '{nw.get('w')}' ({nw.get('s'):.2f}s)",
+                    "vo.words",
+                    "Keep speech strictly sequential with natural pauses and zero overlapping speakers",
+                ))
+        for cut_t in cuts:
+            if (ws + 0.035) < cut_t < (we - 0.035):
+                issues.append(issue(
+                    "cut_mid_word", "fail",
+                    f"visual cut at {cut_t:.2f}s slices mid-word inside '{w.get('w')}' ({ws:.2f}-{we:.2f}s)",
+                    f"cut@{cut_t:.2f}s",
+                    "Place visual cuts inside inter-sentence pauses, turn-taking gaps, or J/L-cut bridges",
+                ))
+
+    subs = subtitle_events
+    if subs is None and words and (spec.get("captions") or {}).get("enabled", True) and (spec.get("captions") or {}).get("style") != "none":
+        total_d = max(1.0, sum(float(s.get("dur", 0.0)) for s in scenes))
+        forb = []
+        ct = 0.0
+        for s in scenes:
+            sd = float(s.get("dur", 0.0))
+            if s.get("ending_role") in ("clean_slogan", "label_frame"):
+                forb.append((ct, ct + sd))
+            ct += sd
+        subs = pacing.build_subtitles_from_words(words, total_dur=total_d, aspect=str((spec.get("meta") or {}).get("aspect") or "16:9"), forbidden_windows=forb)
+
+    for idx, ev in enumerate(subs or []):
+        dur_ev = round(float(ev.get("e", 0.0)) - float(ev.get("s", 0.0)), 3)
+        if dur_ev < pacing.SUBTITLE_MIN_DUR_S - 0.02:
+            issues.append(issue(
+                "caption_timing", "fail",
+                f"caption #{idx + 1} ('{str(ev.get('text'))[:36]}') lasts {dur_ev:.2f}s (minimum {pacing.SUBTITLE_MIN_DUR_S:.1f}s required)",
+                f"captions[{idx}]",
+                "Hold every subtitle event at least 1.0s on screen",
+            ))
+        lines = ev.get("lines") or [str(ev.get("text") or "")]
+        if len(lines) > pacing.SUBTITLE_MAX_LINES:
+            issues.append(issue(
+                "caption_timing", "fail",
+                f"caption #{idx + 1} wraps to {len(lines)} lines (maximum {pacing.SUBTITLE_MAX_LINES} lines allowed)",
+                f"captions[{idx}]",
+                "Split long sentences into separate >= 1.0s subtitle events of <= 2 lines",
+            ))
+        if idx + 1 < len(subs or []):
+            nxt_s = float(subs[idx + 1].get("s", 0.0))
+            if float(ev.get("e", 0.0)) > nxt_s - 0.02:
+                issues.append(issue(
+                    "caption_timing", "fail",
+                    f"caption #{idx + 1} overlaps or touches caption #{idx + 2} without a clear frame gap",
+                    f"captions[{idx}]",
+                    "Leave >= 2 frames (0.084s) clear gap between consecutive captions",
+                ))
+
+    if lipsync_results is not None:
+        for sc in scenes:
+            if sc.get("speech_mode") in ("dialogue", "interview") and sc.get("vo_line"):
+                sid = str(sc.get("id") or "")
+                ls = lipsync_results.get(sid) or {}
+                if not ls.get("applied"):
+                    issues.append(issue(
+                        "lip_sync_integrity", "fail",
+                        f"on-camera '{sc.get('speech_mode')}' shot '{sid}' rendered without lip-sync ({ls.get('method', 'missing')})",
+                        f"scenes[{sid}]",
+                        "Use a clip with a clear visible speaker face for lip-sync or stage line as off-camera VO over B-roll",
+                    ))
+    return issues
 
 
 def _word_matches_approved(word_low: str, allow: set[str]) -> bool:
@@ -755,6 +1006,14 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                     ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
                     env_extra={"OMP_THREAD_LIMIT": "1"},
                 ).stdout
+                ov_msg = detect_ocr_tsv_overlap(tsv)
+                if ov_msg:
+                    issues.append(issue(
+                        "no_text_overlap", "fail",
+                        f"overlapping text detected in frame OCR at {t_sec}s: {ov_msg}",
+                        f"frame@{t_sec}s",
+                        "Separate titles and captions vertically and never stack two titles at once",
+                    ))
                 words_in_frame: list[str] = []
                 for row in tsv.splitlines()[1:]:
                     cols = row.split("\t")
@@ -820,11 +1079,23 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
 def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Path | None = None,
            frames: list[Path] | None = None, sample_fps: float = 1.0,
            lint_info: dict | None = None, max_mb: float = 15.0,
-           base_dir: Path | None = None, extra: dict | None = None) -> dict:
-    """Run all applicable static + video/frame QC checks and return a governed `report.json` dict."""
+           base_dir: Path | None = None, vo_words: list[dict] | None = None,
+           subtitle_events: list[dict] | None = None,
+           lipsync_results: dict[str, dict] | None = None,
+           extra: dict | None = None) -> dict:
+    """Run all applicable static + voice/caption/lipsync + video/frame QC checks and return `report.json`."""
     issues: list[dict] = []
     if spec is not None:
         issues.extend(check_spec(spec, base_dir=base_dir))
+        if vo_words is None and out_dir is not None and (out_dir / "vo.words.json").is_file():
+            try:
+                vo_words = json.loads((out_dir / "vo.words.json").read_text(encoding="utf-8"))
+            except Exception:
+                vo_words = None
+        if vo_words is not None or subtitle_events is not None or lipsync_results is not None:
+            issues.extend(check_word_and_caption_timing(
+                spec, vo_words=vo_words, subtitle_events=subtitle_events, lipsync_results=lipsync_results,
+            ))
     if lint_info and lint_info.get("ran") and not lint_info.get("ok"):
         issues.append(issue(
             "hyperframes_lint", "fail",

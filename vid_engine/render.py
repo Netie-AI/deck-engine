@@ -222,23 +222,28 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
     if errs:
         raise spec_mod.SpecError(errs)
 
-    # 1. Pre-resolve primary music cue for real beat detection & optional beat-snapped cuts
+    # 1. Pre-resolve primary music cue for beat detection, then run VOICE-FIRST synthesis & forced alignment!
     prelim_dur = max(1.0, sum(float(s.get("dur", 0)) for s in spec["scenes"]))
     fallback_bpm = float(((spec.get("style") or {}).get("theme") or {}).get("bpm") or 104.0)
-    music_pre = audio.resolve_music(spec, prelim_dur, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
+    music_pre = audio.resolve_music(spec, prelim_dur + 12.0, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
     beat_info = tempo.detect_beats(
         music_pre.get("primary_source") or music_pre.get("path"),
-        fallback_bpm=fallback_bpm, duration_s=prelim_dur,
+        fallback_bpm=fallback_bpm, duration_s=prelim_dur + 12.0,
     )
-    if snap_beats and beat_info.get("beats"):
+
+    # 2. Voice-first engine default: synthesize full dialogue & VO FIRST, measure real word timings, stretch scenes!
+    spec, vo_res = audio.build_voice_first_timeline(
+        spec, out_dir, beats=beat_info.get("beats") if snap_beats else None,
+    )
+    if vo_res["method"] == "none" and snap_beats and beat_info.get("beats"):
         spec = tempo.snap_spec_to_beats(spec, beat_info["beats"])
-
-    # 2. Voiceover + word timings (with per-character voices, clause pauses & natural breaths)
-    vo_res = audio.synthesize_vo(spec, out_dir)
     vo_words = vo_res["words"]
+    vo_wav_for_mix = vo_res["wav"] if vo_res["method"] != "none" else None
 
-    # 3. Compile HyperFrames composition + preview HTML
-    comp_info = compile_mod.compile_composition(spec, out_dir, vo_words=vo_words, base_dir=base_dir)
+    # 3. Compile HyperFrames composition + planar laptop tracking + on-camera lip-sync + 2-line broadcast captions
+    comp_info = compile_mod.compile_composition(
+        spec, out_dir, vo_words=vo_words, base_dir=base_dir, vo_wav=vo_wav_for_mix,
+    )
     lint_res = lint_composition(comp_info["composition_dir"])
 
     # 4. Render silent video frames via HyperFrames (fallback to Playwright if unavailable)
@@ -257,7 +262,7 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
             fps=comp_info["fps"], duration_s=comp_info["duration_s"],
         )
 
-    # 5. Resolve final duration music score + SFX track and mix at -16 LUFS / <= -1.0 dBTP
+    # 5. Resolve final duration music score + SFX track and mix (-9 dB speech ducking, -16 LUFS, <= -1.0 dBTP)
     silent_mode = bool((spec.get("meta") or {}).get("silent"))
     music_res = audio.resolve_music(
         spec, comp_info["duration_s"], out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch,
@@ -272,13 +277,12 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         sfx_wav = sfx_res["wav"]
 
     final_mp4 = out_dir / "film.mp4"
-    vo_wav_for_mix = vo_res["wav"] if vo_res["method"] != "none" else None
     mus_cfg = spec.get("music") or {}
-    audio.mix_audio_onto_video(
+    mix_stats = audio.mix_audio_onto_video(
         raw_video, vo_wav_for_mix, music_res["path"], final_mp4,
         duration_s=comp_info["duration_s"], sfx_wav=sfx_wav, target_lufs=-16.0,
-        music_vol=float(mus_cfg.get("volume", 0.22)), duck=bool(mus_cfg.get("duck", True)),
-        silent=silent_mode,
+        music_vol=float(mus_cfg.get("volume", 0.26)), duck=bool(mus_cfg.get("duck", True)),
+        duck_db=float(mus_cfg.get("duck_db", -9.0)), silent=silent_mode,
     )
     raw_video.unlink(missing_ok=True)
     _enforce_size_budget(final_mp4, max_mb=15.0, duration_s=comp_info["duration_s"])
@@ -298,14 +302,22 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         sample_fps=pkg["sample_fps"],
         lint_info=lint_res,
         base_dir=base_dir,
+        vo_words=vo_words,
+        subtitle_events=comp_info.get("subtitle_events"),
+        lipsync_results=comp_info.get("lipsync_results"),
         extra={
             "renderer": renderer_used,
+            "voice_first": True,
             "vo_method": vo_res["method"],
+            "vo_aligner": vo_res.get("aligner", "dtw"),
             "music_origin": music_res["origin"],
             "music_licence": music_res["licence"],
             "music_cues": music_res.get("cues", 1),
+            "music_duck_db": mix_stats.get("music_duck_db", -9.0),
+            "speech_to_music_db": mix_stats.get("speech_to_music_db", 9.0),
             "sfx_events": sfx_res["events"],
             "sfx_origins": sfx_res["origins"],
+            "lipsync_shots": list((comp_info.get("lipsync_results") or {}).keys()),
             "detected_bpm": beat_info["bpm"],
             "beat_method": beat_info["method"],
             "aspect": spec["meta"]["aspect"],

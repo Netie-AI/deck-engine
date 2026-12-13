@@ -1,12 +1,16 @@
 """Licence-clean SFX library (Mixkit SFX Free License + CC0 acoustic foley fallback) and timeline renderer.
 
-Required cue types:
-- `whoosh`:     hard cut / fast twist transition (Mixkit #1490)
+Supports both editorial accents and natural-sound (`ambient`) breathing cues:
+- `whoosh`:     twist / location shift transition (Mixkit #1490)
 - `ui_tap`:     chat bubble / UI button tap (Mixkit #2582)
-- `phone_buzz`: incoming order / message alert on phone (Mixkit #2356)
-- `room_tone`:  warm indoor workshop / kitchen ambience (Mixkit #447)
-- `crowd`:      gentle cafe / morning market chatter (Mixkit #444)
-- `impact`:     logo swipe / payoff title hit (Mixkit #1143)
+- `phone_buzz`: incoming order / parent message alert on phone (Mixkit #2356)
+- `room_tone`:  warm indoor workshop / study room ambience (Mixkit #447)
+- `crowd`:      gentle morning street / courtyard ambience (Mixkit #444)
+- `footsteps`:  calm footsteps across timber workshop floorboards (Mixkit #536)
+- `door`:       wooden shop / studio door latch & soft chime (Mixkit #2857)
+- `page_turn`:  turning heavy notebook / ledger pages under desk lamp (Mixkit #1104)
+- `laughter`:   warm quiet shared chuckle / breath (Mixkit #423)
+- `impact`:     soft low hit (Mixkit #1143)
 - `stinger`:    musical transition chime between cues (Mixkit #3108)
 """
 from __future__ import annotations
@@ -24,14 +28,14 @@ import numpy as np
 SFX_LIBRARY: dict[str, dict] = {
     "whoosh": {
         "id": "whoosh",
-        "label": "Hard-Cut Whoosh",
+        "label": "Soft Transition Whoosh",
         "mixkit_id": 1490,
         "title": "Fast whoosh transition",
         "url": "https://assets.mixkit.co/active_storage/sfx/1490/1490-preview.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 0.52,
-        "default_vol": 0.26,
+        "default_vol": 0.22,
     },
     "ui_tap": {
         "id": "ui_tap",
@@ -42,7 +46,7 @@ SFX_LIBRARY: dict[str, dict] = {
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 0.22,
-        "default_vol": 0.22,
+        "default_vol": 0.20,
     },
     "phone_buzz": {
         "id": "phone_buzz",
@@ -53,7 +57,7 @@ SFX_LIBRARY: dict[str, dict] = {
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 0.60,
-        "default_vol": 0.28,
+        "default_vol": 0.24,
     },
     "room_tone": {
         "id": "room_tone",
@@ -64,29 +68,73 @@ SFX_LIBRARY: dict[str, dict] = {
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 4.50,
-        "default_vol": 0.14,
+        "default_vol": 0.13,
     },
     "crowd": {
         "id": "crowd",
-        "label": "Cafe & Street Crowd",
+        "label": "Courtyard & Morning Street",
         "mixkit_id": 444,
-        "title": "Cafe crowd talking ambience",
+        "title": "Quiet street and courtyard ambience",
         "url": "https://assets.mixkit.co/active_storage/sfx/444/444-preview.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 4.50,
-        "default_vol": 0.16,
+        "default_vol": 0.14,
+    },
+    "footsteps": {
+        "id": "footsteps",
+        "label": "Timber Floor Footsteps",
+        "mixkit_id": 536,
+        "title": "Slow footsteps on wooden floor",
+        "url": "https://assets.mixkit.co/active_storage/sfx/536/536-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 2.40,
+        "default_vol": 0.20,
+    },
+    "door": {
+        "id": "door",
+        "label": "Studio Door Latch & Chime",
+        "mixkit_id": 2857,
+        "title": "Shop door bell and wooden latch",
+        "url": "https://assets.mixkit.co/active_storage/sfx/2857/2857-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 1.60,
+        "default_vol": 0.20,
+    },
+    "page_turn": {
+        "id": "page_turn",
+        "label": "Notebook Page Turn",
+        "mixkit_id": 1104,
+        "title": "Crisp paper page turn",
+        "url": "https://assets.mixkit.co/active_storage/sfx/1104/1104-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 1.40,
+        "default_vol": 0.22,
+    },
+    "laughter": {
+        "id": "laughter",
+        "label": "Warm Quiet Chuckle",
+        "mixkit_id": 423,
+        "title": "Soft friendly chuckle",
+        "url": "https://assets.mixkit.co/active_storage/sfx/423/423-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 1.50,
+        "default_vol": 0.18,
     },
     "impact": {
         "id": "impact",
-        "label": "Swipe / Payoff Impact",
+        "label": "Soft Reveal Hit",
         "mixkit_id": 1143,
-        "title": "Cinematic whoosh deep impact",
+        "title": "Cinematic soft impact",
         "url": "https://assets.mixkit.co/active_storage/sfx/1143/1143-preview.mp3",
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 0.85,
-        "default_vol": 0.28,
+        "default_vol": 0.22,
     },
     "stinger": {
         "id": "stinger",
@@ -97,7 +145,7 @@ SFX_LIBRARY: dict[str, dict] = {
         "licence": "mixkit",
         "licence_url": "https://mixkit.co/license/#sfxFree",
         "default_dur": 1.10,
-        "default_vol": 0.24,
+        "default_vol": 0.20,
     },
 }
 
@@ -115,9 +163,8 @@ def _synth_foley_samples(cue: str, dur_s: float, sr: int = 48000) -> np.ndarray:
     t = np.arange(n, dtype=np.float32) / float(sr)
     rng = np.random.default_rng(abs(hash(cue)) % 10000)
     noise = rng.standard_normal(n).astype(np.float32)
-    # Simple 1-pole lowpass smoothing so noise is warm, never harsh static
     smooth = np.zeros(n, dtype=np.float32)
-    alpha = 0.08 if cue in ("room_tone", "crowd") else 0.22
+    alpha = 0.08 if cue in ("room_tone", "crowd") else 0.24
     acc = 0.0
     for i in range(n):
         acc += alpha * (noise[i] - acc)
@@ -126,28 +173,60 @@ def _synth_foley_samples(cue: str, dur_s: float, sr: int = 48000) -> np.ndarray:
     if cue == "whoosh":
         env = np.sin(np.pi * np.clip(t / max(0.15, dur_s), 0, 1)) ** 2
         sweep = np.sin(2.0 * math.pi * (140.0 + 380.0 * (t / max(0.1, dur_s))) * t)
-        sig = (0.65 * smooth + 0.35 * sweep) * env * 0.55
+        sig = (0.65 * smooth + 0.35 * sweep) * env * 0.50
     elif cue == "ui_tap":
         env = np.exp(-38.0 * t)
-        sig = (np.sin(2.0 * math.pi * 1150.0 * t) + 0.5 * np.sin(2.0 * math.pi * 2300.0 * t)) * env * 0.50
+        sig = (np.sin(2.0 * math.pi * 1150.0 * t) + 0.5 * np.sin(2.0 * math.pi * 2300.0 * t)) * env * 0.45
     elif cue == "phone_buzz":
         pulse = ((t < 0.16) | ((t > 0.24) & (t < 0.42))).astype(np.float32)
-        sig = np.sin(2.0 * math.pi * 165.0 * t) * pulse * 0.45 + np.sin(2.0 * math.pi * 880.0 * t) * np.exp(-9.0 * t) * 0.25
+        sig = np.sin(2.0 * math.pi * 165.0 * t) * pulse * 0.42 + np.sin(2.0 * math.pi * 880.0 * t) * np.exp(-9.0 * t) * 0.22
+    elif cue == "footsteps":
+        # Three gentle wooden floor steps at t=0.25s, 0.90s, 1.55s
+        sig = np.zeros(n, dtype=np.float32)
+        for st in (0.25, 0.90, 1.55, 2.20):
+            if st < dur_s - 0.1:
+                dt = np.maximum(0.0, t - st)
+                mask = (t >= st).astype(np.float32)
+                thud = (np.sin(2.0 * math.pi * 92.0 * dt) * np.exp(-26.0 * dt) + 0.35 * smooth * np.exp(-42.0 * dt)) * mask
+                sig += thud * 0.48
+    elif cue == "door":
+        click_env = np.exp(-35.0 * t)
+        chime_t = np.maximum(0.0, t - 0.12)
+        chime_m = (t >= 0.12).astype(np.float32)
+        chime = (np.sin(2.0 * math.pi * 659.25 * chime_t) + 0.5 * np.sin(2.0 * math.pi * 987.77 * chime_t)) * np.exp(-2.8 * chime_t) * chime_m
+        sig = smooth * click_env * 0.45 + chime * 0.30
+    elif cue == "page_turn":
+        # Soft paper rustle arc peaking around 0.45s
+        rustle_t = np.clip((t - 0.18) / 0.55, 0.0, 1.0)
+        env = (np.maximum(0.0, np.sin(math.pi * rustle_t)) ** 1.8) * ((t >= 0.18) & (t <= 0.73)).astype(np.float32)
+        crisp = np.diff(noise, prepend=noise[0]) * 0.32
+        sig = (0.55 * crisp + 0.45 * smooth) * env * 0.52
+    elif cue == "laughter":
+        # Two gentle breathy formant puffs
+        sig = np.zeros(n, dtype=np.float32)
+        for st, f0 in ((0.18, 210.0), (0.42, 195.0)):
+            if st < dur_s - 0.1:
+                dt = np.maximum(0.0, t - st)
+                m = ((t >= st) & (t <= st + 0.18)).astype(np.float32)
+                env = (np.maximum(0.0, np.sin(math.pi * np.clip(dt / 0.18, 0.0, 1.0))) ** 1.5) * m
+                sig += (0.45 * np.sin(2.0 * math.pi * f0 * dt) + 0.55 * smooth) * env * 0.32
     elif cue == "impact":
         env = np.exp(-5.5 * t)
         sub = np.sin(2.0 * math.pi * (95.0 * np.exp(-3.0 * t) + 38.0) * t)
-        sig = (0.75 * sub + 0.25 * smooth) * env * 0.65
+        sig = (0.75 * sub + 0.25 * smooth) * env * 0.58
     elif cue == "stinger":
         env = np.exp(-3.2 * t)
-        sig = (np.sin(2.0 * math.pi * 523.25 * t) + 0.6 * np.sin(2.0 * math.pi * 783.99 * t)) * env * 0.40
+        sig = (np.sin(2.0 * math.pi * 523.25 * t) + 0.6 * np.sin(2.0 * math.pi * 783.99 * t)) * env * 0.38
     else:  # room_tone / crowd
         fade = np.minimum(1.0, np.minimum(t / 0.15, np.maximum(0.0, (dur_s - t) / 0.15)))
-        hum = 0.12 * np.sin(2.0 * math.pi * 110.0 * t)
-        sig = (smooth * 0.35 + hum) * fade * 0.30
+        hum = 0.10 * np.sin(2.0 * math.pi * 110.0 * t)
+        sig = (smooth * 0.32 + hum) * fade * 0.28
     return np.clip(sig, -0.95, 0.95).astype(np.float32)
 
 
 def _decode_to_mono_48k(audio_file: Path, max_dur: float, sr: int = 48000) -> np.ndarray | None:
+    if not shutil.which("ffmpeg"):
+        return None
     proc = subprocess.run([
         "ffmpeg", "-v", "error", "-i", str(audio_file), "-t", f"{max_dur:.3f}",
         "-af", "silenceremove=start_periods=1:start_threshold=-42dB",
@@ -183,7 +262,6 @@ def load_cue_samples(cue: str, dur_s: float, allow_fetch: bool = True, sr: int =
     if not offline and mp3_path.is_file():
         decoded = _decode_to_mono_48k(mp3_path, max_dur=max(0.15, dur_s), sr=sr)
         if decoded is not None and decoded.size > 100:
-            # Apply clean 20ms tail fade so trimmed SFX never clicks
             fade_n = min(decoded.size // 3, int(0.025 * sr))
             if fade_n > 2:
                 decoded[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
@@ -214,7 +292,6 @@ def render_sfx_track(sfx_events: list[dict], total_dur_s: float, out_wav: Path,
         avail = n_total - i0
         if avail <= 0:
             continue
-        # Loop ambient cues (`room_tone`, `crowd`) smoothly if `dur_s` exceeds sample length
         need = min(avail, int(round(dur_s * sr)))
         if cue in ("room_tone", "crowd") and samples.size < need and samples.size > 0:
             reps = (need // samples.size) + 1

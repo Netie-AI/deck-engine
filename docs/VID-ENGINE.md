@@ -1,66 +1,76 @@
 # vid_engine
 
-Director's video pipeline next to `deck_engine/`, `doc_studio/` and `app_studio/`.
-Turns a short brief or client URL into a governed, editable film (`35 to 45s` or shorter social cuts)
-with real live-action stock or uploaded footage, same-actor casting, planar-tracked physical device
-screen inserts showing live Netie UI, expressive per-character voiceover, multi-cue music with
-beat-snapped cuts, sound effects, editorial motion titles, and a 6-track timeline + Storybook UI.
+Voice-first director's video pipeline next to `deck_engine/`, `doc_studio/` and `app_studio/`.
+Turns a short brief or client URL into a governed, editable film (`40 to 55s` or shorter social cuts)
+mixing on-camera lip-synced dialogue (shot / reverse-shot / OTS / two-shot), back-script narration
+over tactile B-roll, planar-tracked physical device screen inserts showing live Netie UI, speech-free
+natural-sound breathing beats, multi-cue music (`-9 dB` look-ahead ducking under speech), broadcast
+two-line subtitles, and a calm three-beat ending (`calm_payoff` -> solitary `clean_slogan` -> `label_frame`).
 
-No Remotion code or packages (Remotion's free tier stops at teams of 3) and no Hunyuan3D assets.
+No Remotion code or packages, no `Wav2Lip` (LRS2 non-commercial restriction), and no Hunyuan3D assets.
 
-## Director Pipeline
+## Voice-First Pipeline
 
 ```
-brief / URL -> planner.plan_film (1. research + human stake -> 2. tone rotation -> 3. logline,
-                                  Shot-1 planted visual clue & 4-act 剧情 layered twist
-                                  -> 4. character bible & casting -> 5. beat sheet & shot list)
-            -> footage.resolve_plan_footage (cast_characters locks one Pexels contributor or Mixkit shoot
-                                             series per character; stages cutaways without face/sleeve conflicts;
-                                             writes per-clip licences & credits to edit.md)
-            -> tempo.detect_beats + snap_spec_to_beats (low-band onset BPM; setup slow, twist fast, payoff held)
-            -> audio.synthesize_vo (Kokoro v1.0 blended/character voices + breaths + pauses; silent on chat scenes)
-            -> audio.resolve_music + sfx.render_sfx_track (multi-cue Mixkit score with crossfade/stinger + 6 SFX cues)
-            -> compile + render (4-corner planar screen tracking for device_screen_insert + HeyGen HyperFrames 0.10.x
-                                 + FFmpeg cinema grade & -16 LUFS ducked mix)
-            -> qc.review (character appearance/wardrobe embedding check, product_shown check, <= 15 MB, zero leaks)
+brief / URL -> planner.plan_film (corpus-driven from vid_engine/data/pacing_corpus.json:
+                                  1. research + SEA non-coffee world -> 2. tone rotation ->
+                                  3. spoken script paragraphs + multi-mode shots [dialogue, interview,
+                                     vo, ambient, chat] -> 4. multi-character casting bible ->
+                                  5. escalating storyboard energy curve)
+            -> footage.resolve_plan_footage (cast_characters locks one actor series per character;
+                                             mouth-visibility routing keeps VO B-roll free of unsynced lips)
+            -> audio.build_voice_first_timeline (synthesizes full dialogue & VO FIRST via Kokoro v1.0 +
+                                                 per-voice 80/105Hz HPF, 260Hz mud cut & 3.2kHz presence EQ;
+                                                 measures real word timestamps via faster-whisper DTW or
+                                                 24kHz energy-island DTW; stretches shots to speech + varied
+                                                 pauses; cuts inside pauses, zero truncation, zero mid-word cuts)
+            -> compile + lipsync + render (YuNet 5-landmark face/mouth tracking + 24fps acoustic-viseme lip-sync
+                                           on dialogue/interview shots; 4-corner planar screen tracking on
+                                           device_screen_insert; <=2-line >=1.0s subtitles; HeyGen HyperFrames
+                                           + FFmpeg -16 LUFS master with -9 dB look-ahead music ducking)
+            -> qc.review (lip_sync_integrity, no_text_overlap [layout + OCR TSV boxes], caption_timing >= 1.0s,
+                          cut_mid_word == 0, character_consistency, product_shown, <= 15 MB, zero leaks)
 ```
 
 Core modules hold no keys and call no LLM (Law 3); Studio modules share `deck_engine/studio/harness.py`.
 
 ## Key Modules
 
-1. **Director Planner (`vid_engine/planner.py`):** Produces research notes & human stake, automatic tone
-   rotation (`warm`, `apple-drop`, `funny-pro`, `heartwarming`), Shot-1 visible planted clue, layered
-   misjudgement twist (`hook -> setup -> layered_twist -> payoff` across `S1..S8`), character bible, and
-   shot list (`plan.json` + `director.md`).
-2. **Casting & Footage Engine (`vid_engine/footage.py`):** `cast_characters` selects ONE actor series /
-   contributor across all on-camera shots of a character (`@Lin`, `@Mei`) and aligns the character bible's
-   wardrobe to the cast footage; cutaways use macro objects, hands, or back-view silhouettes so conflicting
-   faces or forearms never appear. Queries Pexels API (`PEXELS_API_KEY`), verified `Mixkit Stock Video Free
-   License` (`copyrightNotice == "Free"`), and local uploads; extracts Storybook stills and writes `edit.md`.
-3. **Planar-Tracked Product Device Insert (`vid_engine/compile.py`):** `device_screen_insert` detects the 4
-   bezel-enclosed corners of a real moving laptop/tablet screen (`track_and_pin_screen_clip`), smooths corner
-   trajectories temporally, and projectively warps live Netie UI (`Orders Sorted`, `Stock Alert`, `Dockets Ready`,
-   plus the `Netie` emblem on the app header and optional mid-film `brand_tag`) onto the physical glass screen
-   while preserving real screen reflections.
-4. **Expressive Voice, Tempo, Multi-Cue Music & SFX (`audio.py`, `tempo.py`, `sfx.py`):** Per-character Kokoro
-   TTS with breaths and commercial-OK open-weight adapters (`chatterbox` MIT, `orpheus` Apache-2.0, `parler`
-   Apache-2.0, `http-local`); `chat_conversation` scenes stay strictly `captions_only: true` with no VO;
-   low-band onset beat detection snaps cuts and crossfades/stingers music cues alongside 6 Mixkit/CC0 SFX cues.
+1. **Empirical Pacing Module (`vid_engine/pacing.py` & `vid_engine/docs/pacing-research.md`):** Encodes
+   distributions measured across 20 public short brand films, warm Asian festive dramas, and Apple/Google/Nike
+   ads (`vid_engine/data/pacing_corpus.json`), including ~139 WPM conversational speech, varied turn-taking
+   gaps (`0.19-0.31s` quick vs `0.62-0.84s` reflective, Stivers et al. 2009 PNAS), `1.0-1.5s` pre-twist pauses,
+   `3.5 wps + 0.85s` silent chat reading, and Netflix/BBC subtitle rules (`<= 2` lines, `<= 17` cps, `>= 1.0s`).
+2. **Voice-First Director Planner (`vid_engine/planner.py`):** Defaults to non-coffee Southeast Asian worlds
+   (*Pelita Maths Studio* tuition workshop, *Tanah & Kiln Workshop* pottery studio, *Kampung Loaf House*),
+   writes complete spoken sentences and multi-shot `vo_group` paragraphs, includes `ambient` breathing moments,
+   escalates visual scale act by act (`energy_curve` in `director.md`), and trims optional lines in the planner
+   if total runtime exceeds budget rather than rushing speech in the edit.
+3. **Voice-First Synthesis, Alignment & Mix (`vid_engine/audio.py`, `tempo.py`, `sfx.py`):** Synthesizes full
+   dialogue & VO first (`kokoro-onnx` Apache-2.0 + `chatterbox`/`orpheus`/`parler`/`http-local`), applies
+   subtractive-first per-voice EQ, aligns exact words (`faster-whisper` MIT DTW + 24 kHz fallback), stretches
+   shots to speech, and ducks music `-9.0 dB` (`-8 to -10 dB`) with a `-2.5 dB` `3 kHz` presence pocket.
+4. **Licence-Clean Lip-Sync & Planar Screen Tracking (`vid_engine/lipsync.py`, `compile.py`):** Refuses
+   non-commercial `Wav2Lip`; tracks 5 facial landmarks (`face_detection_yunet` MIT + pure-NumPy YCbCr fallback),
+   frames portrait crops on the active speaker, stabilizes closed lips during silences, and drives 24/30 fps
+   jaw-and-lip aperture from the speaker's audio waveform. `device_screen_insert` corner-pins live Netie UI
+   onto real moving laptop bezels (`track_and_pin_screen_clip`).
 5. **Storybook, 6-Track Timeline & NL Edits (`nl_edit.py`, `router.py`, `static/`):** Storybook page with
-   shot thumbnails, VO, caption, SFX and music cues + single-shot reorder/swap/upload/regenerate; 6 timeline
-   tracks (`V1 Video`, `T1 Titles`, `CC Captions`, `VO Voice`, `MU Music`, `FX SFX`); and chat patching.
+   shot thumbnails, mode/lip-sync badges, VO, caption, SFX and music cues + single-shot reorder/swap/upload.
 
 ## QC Gate (`vid_engine/qc.py`)
 
 Refuses delivery (`ok: false`, `strict` exit 1 / HTTP 422) on any fail:
 
-- `character_consistency`: compares YCbCr skin/forearm appearance + 64-bin torso wardrobe colour embeddings
-  (and `actor_id` metadata) across all keyframes sharing a `character` ID; fails when shots show different people
-- `product_shown`: director films must show the actual product running on a device (`device_screen_insert`)
-- `file_size <= 15.0 MB`, valid `16:9` (`1920x1080`), `4:5` (`1080x1350`) or `9:16` (`1080x1920`) stream
-- `audio_loudness`: `-16.0 LUFS` integrated, `<= -1.0 dBTP` true peak (4x-oversampled brickwall limiter)
-- `no_dashes`, never `"up to"`, `no_invented_clients`, `"Do more. Hire less."` (`slogan`), `"Concept film,
-  not affiliated"` (`concept_disclaimer`), `"Dramatised story with sample data"` (`dramatised_disclaimer`),
-  and `no_social_logo_card` (no standalone logo card at start or end of social cuts)
-- `no_secrets`, `no_emails`, `no_urls`, `no_qr_codes`, `no_editor_ui`, and `no_vendor_models` (incl. Hunyuan3D & Remotion)
+- `lip_sync_integrity`: fails if on-camera `dialogue`/`interview` speech lacks applied lip-sync or if a `vo`
+  B-roll shot displays a visibly speaking mouth without sync
+- `no_text_overlap`: fails on concurrent titles, title-caption zone collisions, cluttered `clean_slogan` frames,
+  or overlapping Tesseract OCR TSV bounding boxes on rendered frames
+- `caption_timing` & `cut_mid_word`: fails on any subtitle `< 1.0s` or `> 2` lines, speaker overlap, or any
+  visual cut slicing mid-word
+- `title_hold` & `voice_pacing`: enforces `>= 1.5s` title hold, zero speech speed-up (`<= 1.05x`), and corpus
+  speech density ceiling (`<= 1.95` overall words/s)
+- `character_consistency`, `product_shown`, `file_size <= 15.0 MB`, `stream_aspect`, `audio_loudness`
+  (`-16.0 LUFS`, `<= -1.0 dBTP`), `no_dashes`, never `"up to"`, `slogan`, `concept_disclaimer`,
+  `dramatised_disclaimer`, `no_social_logo_card`, `no_secrets`, `no_emails`, `no_urls`, `no_qr_codes`,
+  `no_editor_ui`, and `no_vendor_models`

@@ -16,22 +16,24 @@ from vid_engine import api as vid_api, compile as compile_mod, floor, footage, p
 from test_vid_fast import _make_qr_png
 
 
-def _short_director_spec(tmp_path: Path, aspect: str = "4:5", dur_s: float = 16.0) -> tuple[dict, Path]:
+def _short_director_spec(tmp_path: Path, aspect: str = "4:5", dur_s: float = 18.0) -> tuple[dict, Path]:
     plan = planner.plan_film(
-        {"brief": "Short warm SEA roastery story for Bunga Pagi Roasters", "tone": "warm", "target_s": dur_s},
+        {"brief": "Short warm SEA tuition workshop story for Pelita Maths Studio", "tone": "warm", "target_s": dur_s},
     )
-    # Trim to 4 core beats (hook, setup, twist, payoff) for fast CI smoke render
-    plan["shots"] = [plan["shots"][0], plan["shots"][2], plan["shots"][3], plan["shots"][-1]]
+    # Trim to 5 core beats (dialogue lip-sync, ambient breath, Netie device_screen_insert, clean_slogan, label_frame)
+    picked = [copy.deepcopy(plan["shots"][i]) for i in (0, 2, 5, 8, 9)]
+    picked[2]["vo_group"] = ""
     cur = 0.0
-    for idx, s in enumerate(plan["shots"], 1):
+    for idx, s in enumerate(picked, 1):
         s["index"] = idx
         s["id"] = f"SH0{idx}"
         s["start_s"] = round(cur, 2)
-        s["dur_s"] = 2.0 if idx < 4 else 2.6
+        s["dur_s"] = 2.6 if idx < 5 else 2.2
         cur = round(cur + s["dur_s"], 2)
+    plan["shots"] = picked
     plan["target_s"] = cur
-    plan["music_cues"][0]["end_s"] = 4.0
-    plan["music_cues"][1]["start_s"] = 4.0
+    plan["music_cues"][0]["end_s"] = 5.2
+    plan["music_cues"][1]["start_s"] = 5.2
     plan["music_cues"][1]["end_s"] = cur
 
     work_dir = tmp_path / f"dir_{aspect.replace(':', 'x')}"
@@ -158,7 +160,7 @@ def test_studio_storybook_single_shot_actions_and_nl_chat_edits(tmp_path, monkey
                    "Assets: phone chat + bf_emma + warm-piano. Claims: Fresh batch at 6 AM | Sorted at closing",
     })
     jid = c.post(f"/api/video/projects/{pid}/build", json={"director": True}).json()["job"]
-    deadline = time.time() + 120
+    deadline = time.time() + 180
     job = None
     while time.time() < deadline:
         job = c.get(f"/api/jobs/{jid}").json()

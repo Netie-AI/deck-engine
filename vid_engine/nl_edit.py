@@ -44,7 +44,21 @@ def _reanchor_timed_tracks(spec: dict, old_starts: list[float], old_durs: list[f
         return round(t_val, 2)
 
     for tl in spec.get("titles") or []:
+        if tl.get("scene_id"):
+            s_idx = next((i for i, s in enumerate(scenes) if s.get("id") == tl["scene_id"]), None)
+            if s_idx is not None:
+                tl["at"] = round(new_starts[s_idx] + 0.24, 2)
+                tl["dur"] = round(max(1.5, min(float(tl.get("dur", 2.0)), float(scenes[s_idx]["dur"]) - 0.44)), 2)
+                continue
         tl["at"] = map_t(float(tl.get("at", 0.0)))
+    # Ensure titles stay sorted & non-overlapping with >= 0.35s gap
+    titles_sorted = sorted(spec.get("titles") or [], key=lambda x: float(x.get("at", 0.0)))
+    prev_end = -1.0
+    for tl in titles_sorted:
+        if prev_end >= 0 and float(tl["at"]) < prev_end + 0.35:
+            tl["at"] = round(prev_end + 0.35, 2)
+        prev_end = float(tl["at"]) + float(tl.get("dur", 1.8))
+    spec["titles"] = titles_sorted
     for sx in spec.get("sfx") or []:
         if sx.get("shot"):
             s_idx = next((i for i, s in enumerate(scenes) if s.get("id") == sx["shot"]), None)
@@ -112,10 +126,11 @@ def swap_shot_footage(raw_spec: dict, shot_index: int, work_dir: Path,
     shot_proxy = {
         "id": sid,
         "character": shot_char,
+        "speech_mode": sc.get("speech_mode") or ("dialogue" if shot_char else "vo"),
         "dur_s": sc.get("dur", 4.5),
         "framing": sc.get("framing", ""),
         "action": sc.get("action", ""),
-        "footage_query": sc.get("footage_query") or query or sc.get("action") or "coffee shop craft",
+        "footage_query": sc.get("footage_query") or query or sc.get("action") or "workshop craft hands",
         "footage_tags": re.findall(r"[a-z0-9]{3,}", (sc.get("footage_query") or "").lower()),
     }
     cast_info = {"actor_id": cast_actor_id} if cast_actor_id else None
@@ -151,6 +166,7 @@ def swap_shot_footage(raw_spec: dict, shot_index: int, work_dir: Path,
         "src": f"clips/{dst_mp4.name}",
         "actor_id": picked.get("actor_id") or cast_actor_id,
         "framing_mode": picked.get("framing_mode") or ("actor" if shot_char else "object_device"),
+        "mouth_visible": bool(picked.get("mouth_visible", False)),
         "licence": "generated-procedural" if src_mp4.name.startswith("offline_") else picked["licence"],
         "provider": "generated-procedural" if src_mp4.name.startswith("offline_") else picked["provider"],
         "credit": "Procedural cinema plate (CC0)" if src_mp4.name.startswith("offline_") else picked["credit"],
@@ -241,7 +257,7 @@ def apply_instruction(raw_spec: dict, instruction: str, work_dir: Path | None = 
             sc["dur"] = round(max(1.6, float(sc["dur"]) - delta), 2)
             sc["pace"] = "fast"
             sc["motion"] = "hard_cuts_beat"
-            sc["vo_speed"] = round(min(1.08, float(sc.get("vo_speed") or 0.96) + 0.05), 2)
+            sc["vo_speed"] = round(min(1.02, float(sc.get("vo_speed") or 0.96) + 0.03), 2)
             _reanchor_timed_tracks(spec, old_starts, old_durs)
             notes.append(f"Tightened shot #{s_idx + 1} ({sc['id']}) to {sc['dur']}s")
         elif explicit_dur and any(w in low for w in ("set", "duration", "length", "to")):

@@ -35,6 +35,7 @@ FIELDS: dict[str, set[str]] = {
         "slug", "title", "subtitle", "audience", "lang", "aspect", "fps",
         "target_s", "spec_work", "concept_film", "concept_label",
         "dramatised", "dramatised_label", "social_cut", "slogan", "source", "silent",
+        "voice_first", "domain_world",
     },
     "style": {"pack", "tone", "structure", "arc", "grade", "brand", "theme"},
     "brand": {"name", "logo", "logo_text", "accent", "accent2", "font", "licence"},
@@ -45,17 +46,19 @@ FIELDS: dict[str, set[str]] = {
     },
     "scene": {
         "id", "beat", "pace", "template", "dur", "ss", "asset", "clip", "motion", "transition",
-        "framing", "framing_mode", "action", "character", "footage_query",
+        "framing", "framing_mode", "action", "character", "footage_query", "setting",
         "kicker", "headline", "subline", "badge", "brand_tag", "captions_only", "caption",
         "visual", "chat", "product", "device_insert", "split", "green_screen", "logo_xy",
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
+        "speech_mode", "vo_group", "j_cut_s", "l_cut_s", "pause_after_kind",
+        "ending_role", "energy", "slow_motion", "lip_sync", "_active_speech_local", "_pinned_in_video",
     },
-    "title": {"id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
+    "title": {"id", "scene_id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
     "move": {"id", "move", "at", "dur", "target", "text"},
-    "sfx": {"id", "shot", "cue", "at", "dur", "volume", "licence"},
+    "sfx": {"id", "shot", "scene_id", "cue", "at", "dur", "volume", "licence"},
     "vo": {"provider", "script", "text", "voice", "speed", "delay", "breaths", "lang", "wav", "words", "enabled"},
-    "captions": {"style", "enabled"},
-    "music": {"track", "src", "licence", "mixkit_id", "volume", "duck", "bpm", "cues"},
+    "captions": {"style", "enabled", "source"},
+    "music": {"track", "src", "licence", "mixkit_id", "volume", "duck", "duck_db", "bpm", "cues"},
 }
 
 
@@ -160,7 +163,8 @@ def normalise(raw: dict) -> dict:
     vo.setdefault("voice", "bf_emma")
     vo.setdefault("speed", 0.97)
     vo.setdefault("delay", 0.30)
-    vo.setdefault("enabled", bool((vo.get("script") or "").strip() or vo.get("wav")))
+    has_scene_vo = any(isinstance(s, dict) and str(s.get("vo_line") or "").strip() for s in scenes)
+    vo.setdefault("enabled", bool((vo.get("script") or "").strip() or vo.get("wav") or has_scene_vo))
 
     cap = spec.setdefault("captions", {})
     cap.setdefault("style", pack["motion"]["caption_style"])
