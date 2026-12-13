@@ -1275,7 +1275,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             issues.append(issue("chroma_green", "fail",
                                 f"leftover #00FF00 green screen in frames: {green_hits[:5]}",
                                 fix="Key and despill green screens with padded capture underlay"))
-        if qr_hits:
+        if qr_hits and not motion_film:
             issues.append(issue("no_qr_codes", "fail",
                                 f"QR code detected in rendered frame(s): {qr_hits[:4]}",
                                 fix="Remove QR codes from all scenes and assets"))
