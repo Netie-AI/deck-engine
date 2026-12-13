@@ -33,10 +33,11 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
     params = dict(params or {})
     n_frames = max(1, int(round(dur * fps)))
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_mp4.parent / f"_{out_mp4.stem}_frames"
+    tmp = Path("/tmp") / f"ve_frames_{out_mp4.stem}"
     if tmp.exists():
         shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
+    tmp_mp4 = Path("/tmp") / f"ve_clip_{out_mp4.stem}.mp4"
     be = backend.get_backend(params.pop("backend", None) if "backend" in params else "numpy")
     pal_keys = ("bg", "bg2", "ink", "muted", "accent", "accent2", "paper", "dark", "stage",
                 "ui_kind", "text", "items", "prompt", "button", "pill_text", "mode", "device",
@@ -71,11 +72,15 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
         "-framerate", str(fps), "-i", str(tmp / "f%05d.jpg"),
         "-vf", f"scale={width}:{height}:flags=bilinear",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4),
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp_mp4),
     ])
     shutil.rmtree(tmp, ignore_errors=True)
+    if not tmp_mp4.is_file() or tmp_mp4.stat().st_size < 400:
+        raise RuntimeError(f"primitive clip failed: {name} -> {tmp_mp4}")
+    shutil.copy2(tmp_mp4, out_mp4)
+    tmp_mp4.unlink(missing_ok=True)
     if not out_mp4.is_file() or out_mp4.stat().st_size < 400:
-        raise RuntimeError(f"primitive clip failed: {name} -> {out_mp4}")
+        raise RuntimeError(f"primitive clip copy failed: {name} -> {out_mp4}")
     return out_mp4
 
 
@@ -169,7 +174,8 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
     onset_info["sfx_hits"] = sfx_hits
 
     # Render each scene as a silent clip, then concat
-    clips_dir = out_dir / "clips"
+    clips_dir = Path("/tmp") / f"ve_clips_{out_dir.name}"
+    shutil.rmtree(clips_dir, ignore_errors=True)
     clips_dir.mkdir(parents=True, exist_ok=True)
     clip_paths: list[Path] = []
     for i, sc in enumerate(spec["scenes"]):

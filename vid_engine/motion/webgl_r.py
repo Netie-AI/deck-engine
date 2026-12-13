@@ -64,9 +64,10 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
     prompt_tex = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     chrome = "/usr/bin/google-chrome-stable" if Path("/usr/bin/google-chrome-stable").is_file() else shutil.which("google-chrome")
     n_frames = max(1, int(round(dur * fps)))
-    tmp = out_mp4.parent / f"_{out_mp4.stem}_gl"
+    tmp = Path("/tmp") / f"ve_gl_{out_mp4.stem}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
+    tmp_mp4 = Path("/tmp") / f"ve_glclip_{out_mp4.stem}.mp4"
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -101,11 +102,14 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
         "-framerate", str(fps), "-i", str(tmp / "f%05d.jpg"),
         "-vf", f"scale={width}:{height}:flags=bilinear",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4),
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp_mp4),
     ], check=False)
     shutil.rmtree(tmp, ignore_errors=True)
-    if not out_mp4.is_file() or out_mp4.stat().st_size < 800:
+    if not tmp_mp4.is_file() or tmp_mp4.stat().st_size < 800:
         raise RuntimeError(f"webgl clip failed: {mode}")
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(tmp_mp4, out_mp4)
+    tmp_mp4.unlink(missing_ok=True)
     return out_mp4
 
 
