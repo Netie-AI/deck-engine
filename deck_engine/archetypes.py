@@ -1144,8 +1144,8 @@ def B_photo_grid_numbered_tiles(s: dict, st, ctx: dict, idx: int) -> str:
             f'<div data-x="text" data-role="{role}" style="font-family:var(--f-num);font-size:{120 if k==0 else 64}px;font-weight:900;color:#FFFFFF;line-height:1">{k+1}</div></div>'
             f'<div data-card data-surface data-scrim data-text-plate data-layer="L2" style="margin-top:8px;padding:14px 18px;height:220px;overflow:hidden;background:#0B1424;border:1.5px solid rgba(255,255,255,.22);border-radius:24px">'
             f'<div style="display:flex;align-items:center;gap:12px">{_icon_plate(it.get("icon") or "layers", 72, st)}'
-            f'<div data-x="text" data-role="body" style="font-size:28px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
-            f'<div data-x="text" data-role="body" style="font-size:26px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(it.get("text") or "")}</div></div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;font-weight:700;color:#FFFFFF">{rich(it.get("title", ""))}</div></div>'
+            f'<div data-x="text" data-role="body" style="font-size:30px;color:rgba(255,255,255,.78);margin-top:8px;line-height:1.35">{rich(it.get("text") or "")}</div></div></div>'
         )
     return (
         f'<div class="cv on-dark">{strips}{_pitch_ink(True)}{_embed("swoosh_arc", -40, 700, 640, 400, "L1", True, color="#4986C8", a_in=0.4)}'
