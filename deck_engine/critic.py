@@ -168,6 +168,12 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
         i = rec["i"]
         s = slides[i]
         issues = list(m["issues"]) + plot["slides"].get(i, [])
+        if rec.get("invented"):   # never invent words: a layout shows only what the spec gave it
+            ex = "; ".join(f'"{t[:40]}"' for t in rec["invented"][:3])
+            zh = str((spec.get("meta") or {}).get("lang", "")).startswith("zh")
+            issues.append({"rule": "invented_text", "severity": "fail" if zh else "warn",   # English sample copy on a Chinese deck always fails
+                           "msg": f"layout '{rec['layout']}' shows {len(rec['invented'])} text(s) the spec never gave it ({ex}); "
+                                  f"give it enough items of your own, or pick another layout"})
         met = m["metrics"]
         vis = met.get("visuals") or _spec_visuals(s)
         met["visuals"] = vis

@@ -28,6 +28,8 @@ import json
 import shutil
 from pathlib import Path
 
+from deck_engine.studio import lessons
+
 from deck_engine.studio import build, jsonfix, model
 
 from . import cursor, floor, pack, stack, template
@@ -209,6 +211,9 @@ def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> d
     who = "Cursor" if w["by"] == "cursor" else f"The {w['label']}"
     stage("write", "running", _start_line(w, "designing the app" if w["by"] == "cursor" else "writing app.json"))
     text = pack.prompt(o["kind"], o["sets"], o.get("files") or [], brief(o), o.get("lang"))
+    learned = lessons.preamble("app")
+    if learned:   # after the pack, so the pack's own opening stays first
+        text = f"{text}\n\n{learned}"
     ses = Session(w, agent, progress)
     try:
         reply = ses.ask(text, fresh=text)
@@ -222,6 +227,7 @@ def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> d
     stage("write", "done", f"{len(spec.get('screens') or [])} screen(s), {len(spec.get('queries') or {})} queries from the {w['label']}")
     stage("check", "running", "loading every row, running every query and screen")
     best = make(spec, o, out / "try-0", docs, qa)
+    lessons.record("app", best["issues"])   # what the first answer got wrong, for the next run's prompt
     best, rounds = _repair(best, o, out, docs, qa, ses, stage, text)
     _keep(best, out)
     stage("check", "done", _line(best["report"]))

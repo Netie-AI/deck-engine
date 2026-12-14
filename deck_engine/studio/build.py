@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, insight, jsonfix, model, ontology, privacy, trace
+from . import content, defence, evidence, formats, insight, jsonfix, lessons, model, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -423,6 +423,16 @@ def repair_lines(res: dict) -> list[str]:
     return lines
 
 
+def first_fails(res: dict) -> list[dict]:
+    """The fail rules of one check result, flattened for lessons.record."""
+    if res.get("stage") in ("data", "spec"):
+        return [{"rule": res["stage"], "severity": "fail", "msg": e} for e in res.get("errors") or []]
+    out = [{"rule": "untraced", "severity": "fail", "msg": f"figure {u.get('figure')} not in the data"} for u in res.get("untraced") or []]
+    for s in (res.get("report") or {}).get("slides") or []:
+        out += [x for x in s.get("issues") or [] if x.get("severity") == "fail"]
+    return out
+
+
 THIN = ("coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
 CITES = ("cite_missing", "cite")   # file evidence used but not cited: sent back in the first round with the thin pages
 
@@ -551,7 +561,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     elif recipe:
         ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
-    base = f"{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
+    base = f"{lessons.preamble('deck')}{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
     stage("write", "running", "the model is writing the slides")
     research = research_for(opts, sets)
     text, u = _ask(opts, base, research, stage, progress)
@@ -560,6 +570,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
+    lessons.record("deck", first_fails(res))   # what the first answer got wrong, for the next run's prompt
     rounds, clean = 0, None
     while needs_repair(res, thin=True) and rounds < REPAIRS:
         if not needs_repair(res):   # only thin or uncited pages: keep the best clean spec in case a fuller one is worse

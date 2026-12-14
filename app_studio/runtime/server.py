@@ -23,7 +23,7 @@ API (JSON unless noted):
     POST   /api/undo/<audit id>               undo one change
     GET    /api/docs?q=                       full-text search over the user's documents
     GET    /api/qa                            question and answer cards
-    GET    /api/export/q/<query>.csv, /api/export/t/<table>.csv
+    GET    /api/export/q/<query>.csv|.xlsx, /api/export/t/<table>.csv|.xlsx
 
 Reads run on a read-only connection with an authorizer that allows SELECT only; writes go to tables the spec
 marks "edit": true, with columns, types, options, required fields and references checked here. Every write
@@ -656,6 +656,13 @@ class App:
                 return self._json({"rows": self.search_docs((args.get("q") or [""])[0])})
             if method == "GET" and p == ["qa"]:
                 return self._json(self.run_sql("SELECT q, a, doc FROM _qa ORDER BY id", {}, 2000))
+            if method == "GET" and len(p) == 3 and p[0] == "export" and p[2].endswith(".xlsx"):
+                nm = p[2][:-5]
+                res = self.run_query(nm, args) if p[1] == "q" else self.list_rows(nm, {**args, "limit": ["1000"]}) if p[1] == "t" else None
+                if res is None:
+                    raise ApiError(404, "not found")
+                return (200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        xlsx_bytes(res["columns"], res["rows"], nm))
             if method == "GET" and len(p) == 3 and p[0] == "export" and p[2].endswith(".csv"):
                 nm = p[2][:-4]
                 res = self.run_query(nm, args) if p[1] == "q" else self.list_rows(nm, {**args, "limit": ["1000"]}) if p[1] == "t" else None
@@ -674,6 +681,95 @@ class App:
     @staticmethod
     def _json(obj, status: int = 200) -> tuple[int, str, bytes]:
         return status, "application/json; charset=utf-8", json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
+
+
+def _xcol(n: int) -> str:
+    out = ""
+    n += 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def xlsx_bytes(columns: list, rows: list, sheet: str = "Sheet1") -> bytes:
+    """A formatted Excel file with the standard library only (the runtime has no extra packages):
+    bold tinted header, frozen header row, filter on every column, widths from the content,
+    numbers kept as numbers, thousands separators on whole numbers and two decimals on the rest."""
+    from xml.sax.saxutils import escape as _e
+    import zipfile as _z
+
+    def num(v):
+        if isinstance(v, bool) or v is None:
+            return None
+        if isinstance(v, (int, float)):
+            return v
+        return None
+
+    def wlen(v) -> float:
+        t = "" if v is None else str(v)
+        return sum(2 if ord(c) > 0x2E80 else 1 for c in t)
+
+    widths = [min(60, max(8, wlen(c) + 2, *[wlen(r.get(c)) + 2 for r in rows[:500]])) for c in columns]
+    xml_rows = ['<row r="1">' + "".join(f'<c r="{_xcol(j)}1" t="inlineStr" s="1"><is><t>{_e(str(c))}</t></is></c>'
+                                        for j, c in enumerate(columns)) + "</row>"]
+    for i, r in enumerate(rows, start=2):
+        cells = []
+        for j, c in enumerate(columns):
+            v = r.get(c)
+            ref = f"{_xcol(j)}{i}"
+            n = num(v)
+            if n is not None:
+                st = 2 if float(n).is_integer() else 3
+                cells.append(f'<c r="{ref}" s="{st}"><v>{n}</v></c>')
+            elif v is not None and v != "":
+                cells.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{_e(str(v))}</t></is></c>')
+        xml_rows.append(f'<row r="{i}">' + "".join(cells) + "</row>")
+    last = f"{_xcol(max(0, len(columns) - 1))}{max(1, len(rows) + 1)}"
+    ws = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+          '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+          '<cols>' + "".join(f'<col min="{j + 1}" max="{j + 1}" width="{w:.1f}" customWidth="1"/>' for j, w in enumerate(widths)) + '</cols>'
+          '<sheetData>' + "".join(xml_rows) + '</sheetData>'
+          f'<autoFilter ref="A1:{last}"/></worksheet>')
+    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+              '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>'
+              '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
+              '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+              '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill></fills>'
+              '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+              '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+              '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+              '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+              '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+              '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+              '</styleSheet>')
+    name = _e((re.sub(r"[\\/*?:\[\]]", "_", sheet) or "Sheet1")[:31])
+    wb = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+          f'<sheets><sheet name="{name}" sheetId="1" r:id="rId1"/></sheets>'
+          f'<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'{name}\'!$A$1:${last.rstrip("0123456789")}${last.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}</definedName></definedNames></workbook>')
+    files = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+        "xl/workbook.xml": wb, "xl/worksheets/sheet1.xml": ws, "xl/styles.xml": styles,
+    }
+    buf = io.BytesIO()
+    with _z.ZipFile(buf, "w", _z.ZIP_DEFLATED) as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- the standalone server
@@ -714,7 +810,7 @@ def make_handler(app: App):
                     return self._send(413, "application/json", b'{"error": "too large"}')
                 body = self.rfile.read(n) if n else None
                 st, ct, blob = app.handle(self.command, u.path, u.query, body, unquote(self.headers.get("X-User") or ""))
-                extra = {"Content-Disposition": "attachment"} if ct.startswith("text/csv") else None
+                extra = {"Content-Disposition": "attachment"} if ct.startswith(("text/csv", "application/vnd.openxmlformats")) else None
                 return self._send(st, ct, blob, extra)
             rel = unquote(u.path).lstrip("/") or "index.html"
             f = (static / rel).resolve()

@@ -222,3 +222,27 @@ Open (next rounds):
    text forms and counts. Patterns that repeat become a diagram kind, a block option, a pack
    value or a critic rule, and one fictional exemplar in `house.json`.
 4. Every change is judged by rendering, exporting through PowerPoint and reading the slides.
+
+## Shim three ways, 14 Dec 2026 (Opus, Sonnet, Haiku, same briefs, fictional 人力资源管控 data)
+
+Brief: examples/inputs/hc-demo-zh (90 settlement rows, 30 quota rows, fictional). Each model got the exact
+studio prompt pack (app: `app_studio prompt --kind insights`; deck: `skills.prompt("deck")` + brief), wrote a
+first answer with no checking, then repaired from the check output (at most 2 rounds).
+
+| Model | App first | App final | Deck first | Deck final |
+|---|---|---|---|---|
+| Opus | 40 (3 fails) | 100 after 1 round | 95.2 (0 fails) | 100 after 1 round |
+| Sonnet | 76 (1 fail) | 96 after 1 round | 91.0 (0 fails) | 93.7 after 2 rounds |
+| Haiku | 80 (1 fail) | 100 after 1 round | spec error (chart "bar") | 93.7 after 2 rounds |
+
+What the checks caught: all three typed a constant (100%) in app text (figure guard); Sonnet double counted a
+partition; Haiku used a chart kind that does not exist; deck warnings were thin pages, icons, a title figure not
+shown on its slide.
+
+Changes from this round: app pack rule on typed constants; lessons store (`studio/lessons.py`, first-answer
+fails lead the next prompt); `invented_text` rule (a layout may not show words the spec never gave it; fail on
+zh decks, warn on en); formatted xlsx export in the app runtime; table columns as strings are a spec error.
+Demos kept: examples/hc-review-zh.json and examples/apps/hc-insights-zh.json (Opus finals, fictional data).
+
+Not solved: decks still use the engine's own layouts, not the owner's reference templates. That needs the
+Huawei-KB extraction (docs/KB-MSI-RUN.md) so `kb.find_templates` has real templates to fill.

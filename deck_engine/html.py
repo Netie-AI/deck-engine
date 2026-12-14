@@ -620,6 +620,38 @@ def foot_html(s, st, fr, idx, total, deck_meta) -> str:
     return rule + f'<div class="ft" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{src_html}{label}{logo}{page}</div>'
 
 
+_TAG = re.compile(r"<(style|script)\b.*?</\1>|<[^>]+>", re.S)
+_WORDY = re.compile(r"[A-Za-z]{3,}|[\u4e00-\u9fff]{2,}")
+
+
+def _spec_strings(obj, out: list) -> list:
+    if isinstance(obj, str):
+        out.append(re.sub(r"\s+", " ", obj.replace("==", "")).strip())
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _spec_strings(v, out)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _spec_strings(v, out)
+    return out
+
+
+def invented_text(inner: str, slide: dict, meta: dict) -> list[str]:
+    """Words a layout put on the slide that the spec never gave it (built-in sample copy, English
+    filler on a Chinese deck). A layout may arrange, shorten and number the user's words, never add its own."""
+    import html as _h
+    known = _spec_strings(slide, _spec_strings(meta, []))
+    blob = "\n".join(known)
+    bad = []
+    for run in _TAG.sub("\n", inner).split("\n"):
+        t = re.sub(r"\s+", " ", _h.unescape(run)).strip().rstrip("\u2026.").strip()
+        if not t or not _WORDY.search(t) or t in blob:
+            continue
+        if t not in bad:
+            bad.append(t)
+    return bad
+
+
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
@@ -664,6 +696,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
         if layout in ARCH.RENDERERS:
             inner = ARCH.render_slide(layout, s, st_s, ctx, i)
+            record["invented"] = invented_text(inner, s, meta)
             if layout not in ("sky-banner-cover",) and L.logo_place(st_s) != "none":
                 m = st_s.margin
                 lw = L.logo_box_w(st_s, L.LOGO_HEAD)

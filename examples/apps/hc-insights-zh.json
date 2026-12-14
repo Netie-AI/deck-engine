@@ -1,0 +1,618 @@
+{
+ "version": 1,
+ "app": {
+  "title": "人力资源管控看板",
+  "kind": "insights",
+  "lang": "zh",
+  "purpose": "交付管理者按系统部逐月对照结算实际人月与额度、预测，找出超额度的系统部并跟踪资源准确率。示例数据，虚构。"
+ },
+ "tables": {
+  "quota": {
+   "label": "额度与预测",
+   "from": "quota",
+   "grain": [
+    "month",
+    "dept"
+   ],
+   "date": "month",
+   "columns": {
+    "month": {
+     "type": "month",
+     "from": "月份",
+     "label": "月份"
+    },
+    "dept": {
+     "type": "text",
+     "from": "系统部",
+     "label": "系统部"
+    },
+    "quota_pm": {
+     "type": "number",
+     "from": "额度_人月",
+     "label": "额度（人月）"
+    },
+    "forecast_pm": {
+     "type": "number",
+     "from": "预测_人月",
+     "label": "预测（人月）"
+    },
+    "revenue": {
+     "type": "number",
+     "from": "收入_万元",
+     "label": "收入（万元）"
+    }
+   }
+  },
+  "settlement": {
+   "label": "结算",
+   "from": "settlement",
+   "grain": [
+    "month",
+    "dept",
+    "resource_type"
+   ],
+   "date": "month",
+   "columns": {
+    "month": {
+     "type": "month",
+     "from": "月份",
+     "label": "月份"
+    },
+    "dept": {
+     "type": "text",
+     "from": "系统部",
+     "label": "系统部"
+    },
+    "customer_group": {
+     "type": "text",
+     "from": "客户群",
+     "label": "客户群",
+     "options": [
+      "运营商",
+      "政企",
+      "金融"
+     ]
+    },
+    "resource_type": {
+     "type": "text",
+     "from": "资源类型",
+     "label": "资源类型",
+     "options": [
+      "自有",
+      "呼唤",
+      "ASP"
+     ]
+    },
+    "person_months": {
+     "type": "number",
+     "from": "人月",
+     "label": "实际人月"
+    },
+    "amount": {
+     "type": "number",
+     "from": "金额_万元",
+     "label": "金额（万元）"
+    }
+   }
+  }
+ },
+ "filters": [
+  {
+   "param": "month",
+   "label": "月份",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT month FROM quota ORDER BY 1 DESC",
+   "empty": "最新月份",
+   "partition": false
+  },
+  {
+   "param": "dept",
+   "label": "系统部",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT dept FROM quota WHERE dept IS NOT NULL ORDER BY 1"
+  }
+ ],
+ "queries": {
+  "kpi": {
+   "about": "一行：所选月份（默认最新月份）与上月的结算实际人月、额度、预测、差异、资源准确率。",
+   "grain": [],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept), per AS (SELECT p.m AS m, (SELECT MAX(month) FROM quota WHERE month < p.m) AS pm FROM p) SELECT per.m AS month, per.pm AS prev_month, TOTAL(j.actual) FILTER (WHERE j.month = per.m) AS actual, SUM(CASE WHEN j.month = per.pm THEN j.actual END) AS actual_prev, TOTAL(j.quota) FILTER (WHERE j.month = per.m) AS quota, SUM(CASE WHEN j.month = per.pm THEN j.quota END) AS quota_prev, TOTAL(j.forecast) FILTER (WHERE j.month = per.m) AS forecast, SUM(CASE WHEN j.month = per.pm THEN j.forecast END) AS forecast_prev, TOTAL(j.actual - j.quota) FILTER (WHERE j.month = per.m) AS over_quota, SUM(CASE WHEN j.month = per.pm THEN j.actual - j.quota END) AS over_quota_prev, 1.0 * TOTAL(j.forecast) FILTER (WHERE j.month = per.m) / NULLIF(TOTAL(j.actual) FILTER (WHERE j.month = per.m), 0) AS accuracy, 1.0 * SUM(CASE WHEN j.month = per.pm THEN j.forecast END) / NULLIF(SUM(CASE WHEN j.month = per.pm THEN j.actual END), 0) AS accuracy_prev, COUNT(*) FILTER (WHERE j.month = per.m AND j.actual > j.quota) AS over_depts, SUM(CASE WHEN j.month = per.pm THEN CASE WHEN j.actual > j.quota THEN 1 ELSE 0 END END) AS over_depts_prev, TOTAL(j.amount) FILTER (WHERE j.month = per.m) AS amount, SUM(CASE WHEN j.month = per.pm THEN j.amount END) AS amount_prev FROM per LEFT JOIN j ON j.month IN (per.m, per.pm) GROUP BY per.m, per.pm"
+  },
+  "over_list": {
+   "about": "一行：所选月份超额度的系统部名单（按超出人月从多到少）。",
+   "grain": [],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept) SELECT COALESCE(GROUP_CONCAT(dept, '、'), '无') AS over_list, COUNT(*) AS over_count FROM (SELECT j.dept FROM j, p WHERE j.month = p.m AND j.actual > j.quota ORDER BY j.actual - j.quota DESC)"
+  },
+  "trend": {
+   "about": "每月一行（截至所选月份）：结算实际人月、额度、预测。",
+   "grain": [
+    "month"
+   ],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept) SELECT j.month, TOTAL(j.actual) AS actual, TOTAL(j.quota) AS quota, TOTAL(j.forecast) AS forecast, 1.0 * TOTAL(j.forecast) / NULLIF(TOTAL(j.actual), 0) AS accuracy FROM j, p WHERE j.month <= p.m GROUP BY j.month ORDER BY j.month"
+  },
+  "by_dept": {
+   "about": "所选月份每个系统部一行：额度、预测、实际、差异、准确率、是否超额度。",
+   "grain": [
+    "dept"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "actual": "actual",
+     "quota": "quota",
+     "forecast": "forecast",
+     "over_quota": "over_quota",
+     "amount": "amount"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept) SELECT j.dept, j.quota, j.forecast, j.actual, j.actual - j.quota AS over_quota, j.forecast - j.actual AS forecast_gap, 1.0 * j.forecast / NULLIF(j.actual, 0) AS accuracy, 1.0 * j.actual / NULLIF(j.quota, 0) AS usage, CASE WHEN j.actual > j.quota THEN '超额度' ELSE '额度内' END AS status, j.amount FROM j, p WHERE j.month = p.m ORDER BY over_quota DESC, j.dept"
+  },
+  "bridge": {
+   "about": "所选月份：从额度合计，加上各系统部（实际-额度），到结算实际合计。",
+   "grain": [
+    "step"
+   ],
+   "reconcile": {
+    "bridge": true,
+    "first": "kpi.quota",
+    "last": "kpi.actual",
+    "col": "change"
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept), steps AS (SELECT 0 AS ord, 0 AS sk, '额度合计' AS step, (SELECT TOTAL(j.quota) FROM j, p WHERE j.month = p.m) AS change UNION ALL SELECT 1, -ABS(j.actual - j.quota), j.dept, j.actual - j.quota FROM j, p WHERE j.month = p.m UNION ALL SELECT 2, 0, '结算实际合计', (SELECT TOTAL(j.actual) FROM j, p WHERE j.month = p.m)) SELECT step, change FROM steps ORDER BY ord, sk, step"
+  },
+  "by_type": {
+   "about": "所选月份每个资源类型一行：结算人月、金额、人月占比。",
+   "grain": [
+    "resource_type"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "person_months": "actual",
+     "amount": "amount"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m) SELECT resource_type, TOTAL(person_months) AS person_months, TOTAL(amount) AS amount, TOTAL(person_months) / NULLIF(SUM(TOTAL(person_months)) OVER (), 0) AS share FROM settlement, p WHERE month = p.m AND (:dept IS NULL OR dept = :dept) GROUP BY resource_type ORDER BY person_months DESC, resource_type"
+  },
+  "type_trend": {
+   "about": "每月每个资源类型一行（截至所选月份）：结算人月。",
+   "grain": [
+    "month",
+    "resource_type"
+   ],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m) SELECT month, resource_type, TOTAL(person_months) AS person_months FROM settlement, p WHERE month <= p.m AND (:dept IS NULL OR dept = :dept) GROUP BY month, resource_type ORDER BY month, resource_type"
+  },
+  "dept_type": {
+   "about": "所选月份每个系统部一行：自有、呼唤、ASP 的结算人月与额度。",
+   "grain": [
+    "dept"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "total": "actual"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), a AS (SELECT dept, TOTAL(CASE WHEN resource_type = '自有' THEN person_months END) AS own, TOTAL(CASE WHEN resource_type = '呼唤' THEN person_months END) AS huhuan, TOTAL(CASE WHEN resource_type = 'ASP' THEN person_months END) AS asp, TOTAL(person_months) AS total FROM settlement, p WHERE month = p.m AND (:dept IS NULL OR dept = :dept) GROUP BY dept) SELECT a.dept, a.own, a.huhuan, a.asp, a.total, 1.0 * a.huhuan / NULLIF(a.total, 0) AS huhuan_share FROM a ORDER BY a.total DESC, a.dept"
+  },
+  "dept_month": {
+   "about": "每月每个系统部一行（截至所选月份）：实际/额度，用于热力图。",
+   "grain": [
+    "month",
+    "dept"
+   ],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept) SELECT j.month, j.dept, 1.0 * j.actual / NULLIF(j.quota, 0) AS usage FROM j, p WHERE j.month <= p.m ORDER BY j.month, j.dept"
+  },
+  "dept_month_table": {
+   "about": "每月每个系统部一行（截至所选月份，新月份在前）：额度、预测、实际、差异、准确率。",
+   "grain": [
+    "month",
+    "dept"
+   ],
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m), q AS (SELECT month, dept, TOTAL(quota_pm) AS quota, TOTAL(forecast_pm) AS forecast FROM quota WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), s AS (SELECT month, dept, TOTAL(person_months) AS actual, TOTAL(amount) AS amount FROM settlement WHERE (:dept IS NULL OR dept = :dept) GROUP BY month, dept), k AS (SELECT month, dept FROM q UNION SELECT month, dept FROM s), j AS (SELECT k.month, k.dept, COALESCE(q.quota, 0) AS quota, COALESCE(q.forecast, 0) AS forecast, COALESCE(s.actual, 0) AS actual, COALESCE(s.amount, 0) AS amount FROM k LEFT JOIN q ON q.month = k.month AND q.dept = k.dept LEFT JOIN s ON s.month = k.month AND s.dept = k.dept) SELECT j.month, j.dept, j.quota, j.forecast, j.actual, j.actual - j.quota AS over_quota, 1.0 * j.forecast / NULLIF(j.actual, 0) AS accuracy, CASE WHEN j.actual > j.quota THEN '超额度' ELSE '额度内' END AS status FROM j, p WHERE j.month <= p.m ORDER BY j.month DESC, over_quota DESC, j.dept"
+  },
+  "detail": {
+   "about": "所选月份的结算明细：每个系统部每个资源类型一行。",
+   "grain": [
+    "dept",
+    "resource_type"
+   ],
+   "reconcile": {
+    "with": "kpi",
+    "cols": {
+     "person_months": "actual",
+     "amount": "amount"
+    }
+   },
+   "sql": "WITH p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM quota)) AS m) SELECT dept, customer_group, resource_type, person_months, amount FROM settlement, p WHERE month = p.m AND (:dept IS NULL OR dept = :dept) ORDER BY person_months DESC, dept, resource_type"
+  }
+ },
+ "checks": [
+  {
+   "about": "额度表每个月每个系统部只有一行（重复会让额度翻倍）",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM (SELECT month, dept FROM quota GROUP BY month, dept HAVING COUNT(*) > 1)"
+  },
+  {
+   "about": "每条结算的月份和系统部在额度表里都有对应行",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM settlement s WHERE NOT EXISTS (SELECT 1 FROM quota q WHERE q.month = s.month AND q.dept = s.dept)"
+  },
+  {
+   "about": "按资源类型拆分的人月之和等于结算总人月",
+   "sql": "SELECT ABS((SELECT TOTAL(person_months) FROM settlement) - (SELECT TOTAL(t) FROM (SELECT resource_type, TOTAL(person_months) AS t FROM settlement GROUP BY resource_type))) < 0.001 AS ok"
+  },
+  {
+   "about": "按系统部拆分的人月之和等于结算总人月",
+   "sql": "SELECT ABS((SELECT TOTAL(person_months) FROM settlement) - (SELECT TOTAL(t) FROM (SELECT dept, TOTAL(person_months) AS t FROM settlement GROUP BY dept))) < 0.001 AS ok"
+  },
+  {
+   "about": "资源类型只有自有、呼唤、ASP",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM settlement WHERE resource_type NOT IN ('自有', '呼唤', 'ASP')"
+  },
+  {
+   "about": "月份都是 YYYY-MM 格式",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM (SELECT month FROM quota UNION ALL SELECT month FROM settlement) WHERE month NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'"
+  }
+ ],
+ "screens": [
+  {
+   "id": "overview",
+   "title": "总览",
+   "widgets": [
+    {
+     "type": "text",
+     "text": "{{kpi.month|month}} 超额度的系统部：**{{over_list.over_list}}**。超额度指结算实际人月高于当月额度，请先核对这些系统部的呼唤和 ASP 用量。资源准确率 = 预测人月 / 结算实际人月，预测等于实际时最准，高于实际说明预测偏高。选择上方月份或系统部，下面所有数字都随之变化。"
+    },
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "结算实际人月，{{kpi.month|month}}",
+       "query": "kpi",
+       "value": "actual",
+       "format": "number",
+       "decimals": 1,
+       "compare": "actual_prev",
+       "compare_label": "{{kpi.prev_month|month}}",
+       "target": "quota",
+       "target_label": "额度",
+       "good": "down"
+      },
+      {
+       "label": "额度人月",
+       "query": "kpi",
+       "value": "quota",
+       "format": "number",
+       "decimals": 1,
+       "compare": "quota_prev",
+       "good": "none"
+      },
+      {
+       "label": "预测人月",
+       "query": "kpi",
+       "value": "forecast",
+       "format": "number",
+       "decimals": 1,
+       "compare": "forecast_prev",
+       "good": "none"
+      },
+      {
+       "label": "超额度人月（实际-额度）",
+       "query": "kpi",
+       "value": "over_quota",
+       "format": "number",
+       "decimals": 1,
+       "compare": "over_quota_prev",
+       "delta": "abs",
+       "good": "down"
+      },
+      {
+       "label": "超额度系统部数",
+       "query": "kpi",
+       "value": "over_depts",
+       "format": "int",
+       "compare": "over_depts_prev",
+       "delta": "abs",
+       "good": "down"
+      },
+      {
+       "label": "资源准确率（预测/实际），{{kpi.month|month}}",
+       "query": "kpi",
+       "value": "accuracy",
+       "format": "percent",
+       "compare": "accuracy_prev",
+       "delta": "pp",
+       "good": "none"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "chart": "line",
+     "title": "每月结算实际、额度与预测（人月）",
+     "query": "trend",
+     "x": "month",
+     "y": [
+      "actual",
+      "quota",
+      "forecast"
+     ],
+     "format": "number",
+     "decimals": 1,
+     "labels": {
+      "actual": "结算实际",
+      "quota": "额度",
+      "forecast": "预测"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "bullet",
+     "title": "各系统部实际人月对照额度，{{kpi.month|month}}",
+     "query": "by_dept",
+     "x": "dept",
+     "y": [
+      "actual"
+     ],
+     "target": "quota",
+     "target_label": "额度",
+     "format": "number",
+     "decimals": 1,
+     "good": "down",
+     "labels": {
+      "actual": "结算实际人月",
+      "quota": "额度人月"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "waterfall",
+     "title": "从额度到实际：各系统部超出或节省的人月，{{kpi.month|month}}",
+     "query": "bridge",
+     "x": "step",
+     "y": [
+      "change"
+     ],
+     "format": "number",
+     "decimals": 1,
+     "good": "down",
+     "labels": {
+      "change": "人月"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "hbar",
+     "title": "各系统部资源准确率（预测/实际），{{kpi.month|month}}",
+     "query": "by_dept",
+     "x": "dept",
+     "y": [
+      "accuracy"
+     ],
+     "format": "percent",
+     "decimals": 1,
+     "sort": "desc",
+     "labels": {
+      "accuracy": "资源准确率"
+     }
+    },
+    {
+     "type": "table",
+     "title": "各系统部额度、预测与实际，{{kpi.month|month}}",
+     "query": "by_dept",
+     "columns": [
+      "dept",
+      "status",
+      "quota",
+      "forecast",
+      "actual",
+      "over_quota",
+      "forecast_gap",
+      "accuracy",
+      "usage",
+      "amount"
+     ],
+     "labels": {
+      "dept": "系统部",
+      "status": "状态",
+      "quota": "额度（人月）",
+      "forecast": "预测（人月）",
+      "actual": "实际（人月）",
+      "over_quota": "超额度人月（实际-额度）",
+      "forecast_gap": "预测偏差（预测-实际）",
+      "accuracy": "资源准确率",
+      "usage": "额度使用率（实际/额度）",
+      "amount": "结算金额（万元）"
+     },
+     "formats": {
+      "quota": "number",
+      "forecast": "number",
+      "actual": "number",
+      "over_quota": "number",
+      "forecast_gap": "number",
+      "accuracy": "percent",
+      "usage": "percent",
+      "amount": "number"
+     },
+     "decimals": {
+      "quota": 1,
+      "forecast": 1,
+      "actual": 1,
+      "over_quota": 1,
+      "forecast_gap": 1,
+      "accuracy": 1,
+      "usage": 1,
+      "amount": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "resource",
+   "title": "资源类型",
+   "widgets": [
+    {
+     "type": "chart",
+     "chart": "donut",
+     "title": "结算人月按资源类型，{{kpi.month|month}}",
+     "query": "by_type",
+     "x": "resource_type",
+     "y": [
+      "person_months"
+     ],
+     "format": "number",
+     "decimals": 1,
+     "labels": {
+      "person_months": "结算人月"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "title": "每月结算人月按资源类型",
+     "query": "type_trend",
+     "x": "month",
+     "y": [
+      "person_months"
+     ],
+     "series": "resource_type",
+     "format": "number",
+     "decimals": 1,
+     "labels": {
+      "person_months": "结算人月"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "stacked",
+     "title": "各系统部结算人月按资源类型，{{kpi.month|month}}",
+     "query": "dept_type",
+     "x": "dept",
+     "y": [
+      "own",
+      "huhuan",
+      "asp"
+     ],
+     "format": "number",
+     "decimals": 1,
+     "width": 4,
+     "labels": {
+      "own": "自有",
+      "huhuan": "呼唤",
+      "asp": "ASP"
+     }
+    },
+    {
+     "type": "table",
+     "title": "资源类型汇总，{{kpi.month|month}}",
+     "query": "by_type",
+     "labels": {
+      "resource_type": "资源类型",
+      "person_months": "结算人月",
+      "amount": "结算金额（万元）",
+      "share": "人月占比"
+     },
+     "formats": {
+      "person_months": "number",
+      "amount": "number",
+      "share": "percent"
+     },
+     "decimals": {
+      "person_months": 1,
+      "amount": 1,
+      "share": 1
+     }
+    },
+    {
+     "type": "table",
+     "title": "结算明细，{{kpi.month|month}}",
+     "query": "detail",
+     "labels": {
+      "dept": "系统部",
+      "customer_group": "客户群",
+      "resource_type": "资源类型",
+      "person_months": "结算人月",
+      "amount": "结算金额（万元）"
+     },
+     "formats": {
+      "person_months": "number",
+      "amount": "number"
+     },
+     "decimals": {
+      "person_months": 1,
+      "amount": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "depts",
+   "title": "系统部逐月",
+   "widgets": [
+    {
+     "type": "chart",
+     "chart": "heatmap",
+     "title": "额度使用率（实际/额度），按系统部和月份",
+     "note": "实际高于额度的格子即超额度",
+     "query": "dept_month",
+     "x": "month",
+     "y2": "dept",
+     "y": [
+      "usage"
+     ],
+     "format": "percent",
+     "decimals": 0,
+     "mid": 1,
+     "width": 4,
+     "labels": {
+      "usage": "额度使用率"
+     }
+    },
+    {
+     "type": "chart",
+     "chart": "line",
+     "title": "每月资源准确率（预测/实际）",
+     "query": "trend",
+     "x": "month",
+     "y": [
+      "accuracy"
+     ],
+     "format": "percent",
+     "decimals": 1,
+     "labels": {
+      "accuracy": "资源准确率"
+     }
+    },
+    {
+     "type": "table",
+     "title": "系统部逐月额度、预测与实际",
+     "query": "dept_month_table",
+     "labels": {
+      "month": "月份",
+      "dept": "系统部",
+      "quota": "额度（人月）",
+      "forecast": "预测（人月）",
+      "actual": "实际（人月）",
+      "over_quota": "超额度人月（实际-额度）",
+      "accuracy": "资源准确率",
+      "status": "状态"
+     },
+     "formats": {
+      "month": "month",
+      "quota": "number",
+      "forecast": "number",
+      "actual": "number",
+      "over_quota": "number",
+      "accuracy": "percent"
+     },
+     "decimals": {
+      "quota": 1,
+      "forecast": 1,
+      "actual": 1,
+      "over_quota": 1,
+      "accuracy": 1
+     }
+    }
+   ]
+  }
+ ]
+}
