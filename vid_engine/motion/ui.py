@@ -68,10 +68,17 @@ def paint_netie_screen(kind: str = "ledger", w: int = 840, h: int = 540, t: floa
     dr.rectangle([(0, 0), (w, int(h * 0.122))], fill=(*NETIE_HDR, 255))
     mark_s = max(22, int(h * 0.072))
     _n_mark(dr, int(w * 0.026), int(h * 0.026), mark_s)
-    dr.text((int(w * 0.026) + mark_s + 12, int(h * 0.034)), f"Netie   {workspace}", fill=NETIE_INK, font=f_hdr)
+    nx = int(w * 0.026) + mark_s + 12
+    dr.text((nx, int(h * 0.034)), "Netie", fill=NETIE_INK, font=f_hdr)
+    ws = str(workspace or "Back office")
+    wx = nx + int(w * 0.14)
+    wy0, wy1 = int(h * 0.028), int(h * 0.092)
+    if wy1 > wy0 + 2:
+        dr.rounded_rectangle([(wx, wy0), (wx + int(w * 0.28), wy1)], radius=8, fill=(255, 252, 245, 255))
+        dr.text((wx + 8, int(h * 0.038)), ws, fill=(0, 0, 0), font=f_tag)
     pill = (w - int(w * 0.28), int(h * 0.032), w - int(w * 0.026), int(h * 0.090))
-    dr.rounded_rectangle(pill, radius=14, fill=(16, 185, 129, 52), outline=(*NETIE_OK, 190), width=2)
-    dr.text((pill[0] + 14, pill[1] + 6), status, fill=NETIE_OK, font=f_tag)
+    dr.rounded_rectangle(pill, radius=14, fill=(255, 252, 245, 255), outline=(*NETIE_OK, 190), width=2)
+    dr.text((pill[0] + 10, pill[1] + 6), status, fill=(0, 0, 0), font=f_tag)
 
     if kind in ("report", "kpi"):
         _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t)
@@ -165,11 +172,11 @@ def _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         ky0, ky1 = y + int(rh * 0.18), y + int(rh * 0.82)
         if ky1 > ky0 + 2:
             dr.rounded_rectangle([(int(w * 0.06), ky0), (int(w * 0.28), ky1)],
-                                 radius=5, fill=(255, 246, 232, 255))
+                                 radius=5, fill=(255, 252, 245, 255))
             dr.rounded_rectangle([(int(w * 0.32), ky0), (w - int(w * 0.06), ky1)],
-                                 radius=5, fill=(255, 246, 232, 255))
-        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=(17, 24, 39), font=f_tag)
-        dr.text((int(w * 0.34), y + int(h * 0.03)), v, fill=(17, 24, 39), font=f_dtl)
+                                 radius=5, fill=(255, 252, 245, 255))
+        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=(0, 0, 0), font=f_tag)
+        dr.text((int(w * 0.34), y + int(h * 0.03)), v, fill=(0, 0, 0), font=f_dtl)
 
 
 def _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
@@ -189,11 +196,11 @@ def _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         ky0, ky1 = y + int(rh * 0.18), y + int(rh * 0.82)
         if ky1 > ky0 + 2:
             dr.rounded_rectangle([(int(w * 0.06), ky0), (int(w * 0.26), ky1)],
-                                 radius=5, fill=(255, 246, 232, a))
+                                 radius=5, fill=(255, 252, 245, a))
             dr.rounded_rectangle([(int(w * 0.30), ky0), (w - int(w * 0.06), ky1)],
-                                 radius=5, fill=(255, 246, 232, a))
-        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(17, 24, 39, a), font=f_tag)
-        dr.text((int(w * 0.32), y + int(h * 0.04)), v, fill=(17, 24, 39, a), font=f_dtl)
+                                 radius=5, fill=(255, 252, 245, a))
+        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(0, 0, 0, a), font=f_tag)
+        dr.text((int(w * 0.32), y + int(h * 0.04)), v, fill=(0, 0, 0, a), font=f_dtl)
 
 
 def paint_prompt_bar(w: int = 720, h: int = 88, t: float = 1.0, text: str = "Run this ledger from my files") -> Image.Image:
@@ -234,10 +241,4 @@ def paint_device_bezel(screen: Image.Image, kind: str = "laptop") -> Image.Image
 @lru_cache(maxsize=96)
 def cached_screen(kind: str, w: int, h: int, seed: int = 7, t_key: int = 12) -> Image.Image:
     t = max(0.08, min(1.0, t_key / 12.0))
-    spaces = ("Back office", "Inbox", "Ledger desk", "Weekly pack", "Extract", "Review")
-    statuses = ("Desk clear", "Reading", "Filing", "Queued", "In review", "Done")
-    return paint_netie_screen(
-        kind, w, h, t=t,
-        workspace=spaces[seed % len(spaces)],
-        status=statuses[(seed // 3) % len(statuses)],
-    )
+    return paint_netie_screen(kind, w, h, t=t, workspace="Back office", status="Desk clear")

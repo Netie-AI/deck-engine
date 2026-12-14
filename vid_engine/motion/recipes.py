@@ -77,7 +77,7 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
         "Date", "Amount", "Tax", "Desk", "12 Oct 2026", "1,240.00", "6%",
         "Job review", "Skill", "Field extract held", "Notes", "Amounts match the book",
         "18 files",
-        "State", "Ready to send",
+        "State", "Ready to send", "Weekly pack",
         "Run this ledger from my files", "Extract and file",
         "The same desk", "The desk, the files", "Every desk, every file",
         "Field names from the desk", "Amounts from the page", "A pack the owner can send",
@@ -147,10 +147,8 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
             sc["vo_group"] = str(sh["vo_group"])
         if sh.get("pin_dur") or prim in (
             "screen_explode", "implode", "camera_pullback", "stagger_list",
-            "button_spark", "hold_ui", "kinetic_type", "orb_morph",
-            "photo_collage", "wordmark_slam", "text_shatter", "live_plate",
-            "panel_3d", "carousel_3d", "kinetic_list", "waveform_ring",
-            "circle_reveal", "card_pill_morph",
+            "button_spark", "hold_ui", "photo_collage", "live_plate",
+            "panel_3d", "carousel_3d", "waveform_ring",
         ):
             sc["pin_dur"] = True
         if ending:

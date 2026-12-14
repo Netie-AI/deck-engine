@@ -42,8 +42,8 @@ def _three_js() -> Path:
 def _tex_files(n: int, seed: int, dest: Path) -> list[str]:
     kinds = ("ledger", "workers", "report", "kpi", "review", "extract", "inbox", "workers", "report", "ledger")
     sizes = ((720, 450), (520, 720), (880, 500), (640, 400), (480, 640), (800, 520), (560, 420), (900, 540))
-    spaces = ("Back office", "Inbox", "Ledger desk", "Weekly pack", "Extract", "Review", "Filing")
-    statuses = ("Desk clear", "Reading", "Filing", "Queued", "In review", "Done", "Matched")
+    spaces = ("Back office", "Back office", "Back office", "Weekly pack", "Back office", "Back office", "Back office")
+    statuses = ("Desk clear", "Desk clear", "Desk clear", "Desk clear", "Desk clear", "Desk clear", "Desk clear")
     dest.mkdir(parents=True, exist_ok=True)
     out = []
     n_tex = max(16, min(24, n))
