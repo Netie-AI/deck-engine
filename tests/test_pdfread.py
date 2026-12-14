@@ -80,3 +80,36 @@ def test_no_agpl_pdf_library():
             continue
         src = p.read_text(encoding="utf-8")
         assert "import pymupdf" not in src and "import fitz" not in src, p
+
+
+def test_text_blocks_and_blank_page(tmp_path):
+    with pdfread.open_pdf(make_pdf(PAGES)) as d:
+        bl = pdfread.text_blocks(d[0])
+        assert [b["text"] for b in bl] == ["Chapter one 2025", "Revenue 4,402.75 and 12 sites"]
+        assert [round(b["size"]) for b in bl] == [24, 12] and bl[0]["color"] == "#C81E28"
+        x0, y0, x1, y1 = bl[0]["box"]
+        assert 70 <= x0 < x1 and 792 - 720 - 26 < y0 < y1 < 792 - 720 + 8
+        assert pdfread.remove_text(d[0]) == 2 and pdfread.page_text(d[0]).strip() == ""
+        assert pdfread.remove_text(d[1]) == 0 and pdfread.count_objects(d[1], "path") == 1
+
+
+def test_kb_extract_explode_pdf(tmp_path):
+    from deck_engine.studio import kb_extract
+    src = tmp_path / "in.pdf"
+    src.write_bytes(make_pdf(PAGES))
+    out = tmp_path / "kb"
+    st = kb_extract.explode_pdf(src, out, "set", "item", kb_extract.Assets(out), {})
+    assert st["pages"] == 2 and st["new"] == 2
+    d = out / "set" / "item"
+    assert {p.name for p in d.glob("p001.*")} == {"p001.json", "p001.text.json", "p001.page.jpg", "p001.blank.jpg"}
+    page, blank = Image.open(d / "p001.page.jpg"), Image.open(d / "p001.blank.jpg")
+    assert page.width == blank.width == 1280
+    # the red title is on the page picture and gone from the blank one
+    def red(im):
+        import numpy as np
+        a = np.asarray(im.convert("RGB")).astype(int)
+        return int(((a[..., 0] > 150) & (a[..., 1] < 90) & (a[..., 2] < 90)).sum())
+    assert red(page) > 100 and red(blank) < 10
+    import json
+    spec = json.loads((d / "p001.json").read_text("utf-8"))
+    assert len(spec["slots"]) == 2 and spec["size"] == [1280, round(1280 * 792 / 612)]

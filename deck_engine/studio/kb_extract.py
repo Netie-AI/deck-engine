@@ -648,16 +648,17 @@ def _score(counts: dict, pics: float) -> int:
 
 # ------------------------------------------------------------------ pdf, docx, xlsx
 def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, seen_exact: dict) -> dict:
-    """Page pictures, blank pages (text redacted, art kept), text spans as slots, embedded pictures."""
-    import fitz
+    """Page pictures, blank pages (text removed, art kept), text blocks as slots, embedded pictures."""
+    from deck_engine import pdfread
     item_dir = out / setname / item
     item_dir.mkdir(parents=True, exist_ok=True)
-    doc = fitz.open(str(src))
+    doc = pdfread.open_pdf(src)
     stats = {"pages": len(doc), "new": 0, "dup": 0, "skipped_done": 0, "pictures_missing": 0}
-    for i, page in enumerate(doc, 1):
+    for i in range(1, len(doc) + 1):
+        page = doc[i - 1]
         stem = item_dir / f"p{i:03d}"
-        txt = page.get_text("text")
-        exact = sha((txt + str(len(page.get_images()))).encode())[:20]
+        txt = pdfread.page_text(page)
+        exact = sha((txt + str(pdfread.count_objects(page, "image"))).encode())[:20]
         if exact in seen_exact and seen_exact[exact] != f"{setname}/{item}/p{i:03d}":
             stats["dup"] += 1
             continue
@@ -665,34 +666,28 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
         if stem.with_suffix(".json").exists():
             stats["skipped_done"] += 1
             continue
-        Wp, Hp = page.rect.width, page.rect.height
-        zoom = 1280 / Wp
-        page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(str(item_dir / f"p{i:03d}.page.jpg"))
+        Wp, Hp = pdfread.page_size(page)
+        pdfread.save_jpg(page, item_dir / f"p{i:03d}.page.jpg", width=1280)
         slots, texts = [], {}
-        blocks = page.get_text("dict")["blocks"]
+        for im in pdfread.images(page):
+            try:
+                x0, y0, x1, y1 = im["box"]
+                bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
+                area = (x1 - x0) * (y1 - y0) / (Wp * Hp)
+                assets.add(im["png"], ".png", {"set": setname, "item": item, "page": i, "box": bn},
+                           bn, area, _is_logo(bn, area, 0, 1))
+            except Exception:
+                stats["pictures_missing"] += 1
+        blocks = pdfread.text_blocks(page)
+        title_size = max([b["size"] for b in blocks] or [24])
         k = 0
-        sizes = [s["size"] for bl in blocks for ln in bl.get("lines", []) for s in ln["spans"] if s["text"].strip()]
-        title_size = max(sizes or [24])
         for bl in blocks:
-            if bl.get("type") == 1:
-                try:
-                    img = bl.get("image")
-                    if img:
-                        x0, y0, x1, y1 = bl["bbox"]
-                        bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
-                        area = (x1 - x0) * (y1 - y0) / (Wp * Hp)
-                        aid = assets.add(img, "." + bl.get("ext", "png"), {"set": setname, "item": item, "page": i, "box": bn},
-                                         bn, area, _is_logo(bn, area, 0, 1))
-                except Exception:
-                    pass
-                continue
-            t = "\n".join("".join(s["text"] for s in ln["spans"]) for ln in bl.get("lines", [])).strip()
+            t = bl["text"].strip()
             if not t:
                 continue
-            spans = [s for ln in bl["lines"] for s in ln["spans"] if s["text"].strip()]
-            size = max(s["size"] for s in spans)
-            col = "#%06X" % spans[0].get("color", 0x333333)
-            x0, y0, x1, y1 = bl["bbox"]
+            size = bl["size"]
+            col = bl["color"]
+            x0, y0, x1, y1 = bl["box"]
             bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
             if BRAND.search(t) and (x1 - x0) * (y1 - y0) / (Wp * Hp) < 0.08:
                 continue
@@ -702,14 +697,9 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
             slots.append({"id": sid, "role": role, "box": bn, "chars": round(cjk_len(t), 1), "lines": t.count("\n") + 1,
                           "size_pt": round(size, 1), "color": col, "instruction": INSTR[role].format(n=max(1, round(cjk_len(t))))})
             texts[sid] = _mask(t)
-        # blank: redact all words, keep pictures and vector art
-        for w in page.get_text("words"):
-            page.add_redact_annot(fitz.Rect(w[:4]), fill=False)
-        try:
-            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=0)
-        except TypeError:
-            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
-        page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(str(item_dir / f"p{i:03d}.blank.jpg"))
+        # blank: take the words off, keep pictures and vector art
+        pdfread.remove_text(page)
+        pdfread.save_jpg(page, item_dir / f"p{i:03d}.blank.jpg", width=1280)
         counts: dict[str, int] = {}
         for s in slots:
             counts[s["role"]] = counts.get(s["role"], 0) + 1
@@ -721,6 +711,7 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
         (item_dir / f"p{i:03d}.text.json").write_text(json.dumps(texts, ensure_ascii=False), "utf-8")
         stem.with_suffix(".json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), "utf-8")
         stats["new"] += 1
+    doc.close()
     return stats
 
 
