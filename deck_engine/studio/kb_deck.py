@@ -1,0 +1,358 @@
+"""A bound deck spec rebuilt on real KB templates: every page full, like the template it came from.
+
+    reuse > adapt > generate (docs/KB-ORCHESTRATION.md). For each slide:
+    1. rich content: the slide's words plus groups read from its own table rows and chart points
+       (header = category, kpi = its value, label and body = its other cells), so every figure is a cell
+    2. pick: kb.candidates ranks local templates (the 49 cut by hand plus everything kb_extract wrote) for
+       that content; a template is used once per deck; pages with a chart or table prefer templates with
+       a chart or table slot, and the native block goes into that slot
+    3. write: every text slot gets words in reading order, by role, cut to the slot's char budget
+       (a model rewrites them when one is set up: one small JSON call per slide, numbers checked
+       against the material, repaired once, rules if it still fails)
+    4. compose: a canvas slide (blank art + native text boxes + native chart/table) that the engine
+       renders and governs like any other slide; an editable template also gets the native slide
+       (kb_extract.fill_native: the template's own shapes, fonts and colours) in native/
+
+    python -m deck_engine.studio.kb_deck examples/hc-review-zh.json --store ~/.deck-studio -o out/hc-kb
+
+Company templates stay in the store: the output folder is the user's, never the repo (law 2).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+from . import kb, restyle
+
+NUM = re.compile(r"-?\d+(?:[.,]\d+)*%?")
+PUNCT = "，。；;,、：:）) "
+
+
+def _fmt(v, unit: str = "", decimals: int | None = None) -> str:
+    if isinstance(v, (int, float)):
+        d = 1 if decimals is None else decimals
+        s = f"{v:,.{d}f}" if isinstance(v, float) or d else f"{v:,}"
+        if "." in s:
+            s = s.rstrip("0").rstrip(".") if decimals is None else s
+        return f"{s}{unit}"
+    return str(v)
+
+
+def groups_of(slide: dict) -> list[dict]:
+    """One group per table row or chart point: {header, kpi, label, body}, every number a cell."""
+    out: list[dict] = []
+    for b in slide.get("blocks") or []:
+        if b.get("type") == "table" and b.get("rows"):
+            cols = b.get("columns") or []
+            keys = [c["key"] if isinstance(c, dict) else c for c in cols]
+            labs = {(c["key"] if isinstance(c, dict) else c): (c.get("label", c["key"]) if isinstance(c, dict) else c) for c in cols}
+            fmt = {c["key"]: c for c in cols if isinstance(c, dict)}
+            for r in b["rows"][:8]:
+                name_k = next((k for k in keys if isinstance(r.get(k), str)), keys[0] if keys else None)
+                nums = [k for k in keys if isinstance(r.get(k), (int, float))]
+                if not name_k or not nums:
+                    continue
+                def cell(k):
+                    c = fmt.get(k, {})
+                    unit = "%" if c.get("format") == "pct" else (c.get("unit") or "")
+                    v = r[k]
+                    s = _fmt(v, unit, c.get("decimals"))
+                    return ("+" + s) if c.get("format") == "delta" and isinstance(v, (int, float)) and v > 0 else s
+                kk = next((k for k in nums if fmt.get(k, {}).get("format") == "delta"), nums[0])
+                rest = [k for k in nums if k != kk]
+                out.append({"header": str(r[name_k]), "kpi": cell(kk), "kpi_label": re.sub(r"\(.*?\)|（.*?）", "", labs.get(kk, "")),
+                            "label": f"{re.sub(r'[(（].*?[)）]', '', labs.get(rest[0], ''))} {cell(rest[0])}" if rest else "",
+                            "body": "，".join(f"{re.sub(r'[(（].*?[)）]', '', labs.get(k, ''))}{cell(k)}" for k in rest[:3])})
+            if out:
+                return out
+    for b in slide.get("blocks") or []:
+        if b.get("type") == "chart" and b.get("categories") and (b.get("values") or b.get("series")):
+            unit = b.get("unit") or ""
+            series = b.get("series") or [{"name": b.get("title", ""), "values": b["values"]}]
+            totals = set(b.get("totals") or [])
+            for i, cat in enumerate(b["categories"][:8]):
+                if i in totals:
+                    continue
+                vals = [(s.get("name", ""), s["values"][i]) for s in series if i < len(s.get("values") or [])]
+                if not vals:
+                    continue
+                out.append({"header": str(cat), "kpi": _fmt(vals[0][1], unit, b.get("decimals")), "kpi_label": vals[0][0],
+                            "label": f"{vals[1][0]} {_fmt(vals[1][1], unit, b.get('decimals'))}" if len(vals) > 1 else "",
+                            "body": "，".join(f"{n}{_fmt(v, unit, b.get('decimals'))}" for n, v in vals[1:4])})
+    return out
+
+
+def rich(slide: dict) -> dict:
+    c = restyle.content(slide)
+    g = groups_of(slide)
+    c["groups"] = g
+    extra_bodies = []
+    for b in slide.get("blocks") or []:
+        for k in ("takeaway",):
+            if b.get(k):
+                extra_bodies.append(restyle._clean(b[k]))
+    c["bodies"] = list(dict.fromkeys([x for x in c["bodies"] + extra_bodies if x]))
+    c["tables"] = [b for b in slide.get("blocks") or [] if b.get("type") == "table"]
+    c["chart_blocks"] = [b for b in slide.get("blocks") or [] if b.get("type") == "chart"]
+    return c
+
+
+def need_of(c: dict) -> dict:
+    g = c.get("groups") or []
+    return {"title": 1 if c.get("title") else 0,
+            "header": max(len(c.get("headers") or []), len(g)), "kpi": max(len(c.get("kpis") or []), len(g)),
+            "label": len(c.get("labels") or []) + sum(1 for x in g if x.get("label")),
+            "body": len(c.get("bodies") or []) + sum(1 for x in g if x.get("body")),
+            "chart": len(c.get("chart_blocks") or []) + len(c.get("tables") or [])}
+
+
+def reading_order(slots: list[dict]) -> list[dict]:
+    """Rows top to bottom (centres within 3% of the slide height are one row), left to right in a row."""
+    text = sorted(slots, key=lambda s: ((s["box"][1] + s["box"][3]) / 2, s["box"][0]))
+    rows: list[list[dict]] = []
+    for s in text:
+        cy = (s["box"][1] + s["box"][3]) / 2
+        if rows and abs(cy - rows[-1][0]["_cy"]) < 0.03:
+            rows[-1].append(dict(s, _cy=cy))
+        else:
+            rows.append([dict(s, _cy=cy)])
+    return [{k: v for k, v in s.items() if k != "_cy"} for r in rows for s in sorted(r, key=lambda s: s["box"][0])]
+
+
+def fit_text(t: str, chars: float, slack: float = 1.25) -> str:
+    """Cut to the slot's budget at a natural break; never mid-number."""
+    t = re.sub(r"\s+", " ", (t or "").replace("==", "").replace("**", "")).strip()
+    cap = max(2.0, chars * slack)
+    if kb.cjk_len(t) <= cap:
+        return t
+    out, n = "", 0.0
+    for ch in t:
+        n += 1 if ord(ch) > 0x2E80 else 0.5
+        if n > cap:
+            break
+        out += ch
+    cut = max(out.rfind(p) for p in PUNCT)
+    if cut >= len(out) * 0.5:
+        out = out[:cut]
+    while out and (out[-1].isdigit() or out[-1] in ".,"):   # no half numbers
+        m = re.search(r"[\d.,]+$", out)
+        out = out[: m.start()] if m else out[:-1]
+    return out.rstrip(PUNCT) or t[: max(1, int(cap))]
+
+
+def write_rules(tpl: dict, c: dict) -> dict:
+    """Slot id -> text with no model. Groups go card by card; every slot that can take words gets some."""
+    g = c.get("groups") or []
+    pools = {
+        "title": [c.get("title")] if c.get("title") else [],
+        "header": [x["header"] for x in g] + list(c.get("headers") or []),
+        "kpi": [x["kpi"] for x in g] + list(c.get("kpis") or []),
+        "label": [x["kpi_label"] for x in g if x.get("kpi_label")] + [x["label"] for x in g if x.get("label")] + list(c.get("labels") or []),
+        "body": list(c.get("bodies") or []) + [x["body"] for x in g if x.get("body")],
+    }
+    spill = {"header": ["label", "body"], "label": ["header", "body"], "kpi": [], "body": ["label", "header"], "title": []}
+    out = {}
+    for s in reading_order([s for s in tpl["slots"] if s["role"] in pools]):
+        role = s["role"]
+        t = ""
+        for r in [role] + spill.get(role, []):
+            if pools.get(r):
+                t = pools[r].pop(0)
+                break
+        out[s["id"]] = fit_text(t, float(s.get("chars") or 6)) if t else ""
+    return out
+
+
+def material_numbers(c: dict) -> set[str]:
+    blob = json.dumps(c, ensure_ascii=False)
+    return {m.group(0).rstrip("%").replace(",", "") for m in NUM.finditer(blob)}
+
+
+def check_texts(tpl: dict, texts: dict, c: dict) -> list[str]:
+    """Repair lines: unknown slot ids, numbers not in the material, text over budget."""
+    ids = {s["id"] for s in tpl["slots"]}
+    nums = material_numbers(c) | {str(i) for i in range(0, 13)}
+    bad = [f"{k}: not a slot of this template" for k in texts if k not in ids]
+    for k, v in texts.items():
+        for m in NUM.finditer(str(v)):
+            if m.group(0).rstrip("%").replace(",", "") not in nums:
+                bad.append(f"{k}: number {m.group(0)} is not in the material; use only numbers given")
+    bad += [r["repair"] for r in kb.budget_report(tpl, {k: str(v) for k, v in texts.items()}, slack=0.3)]
+    return bad
+
+
+def write_model(tpl: dict, c: dict, ask) -> tuple[dict, list[str]]:
+    """One JSON call per slide; a weak model is fine because the job is small and checked.
+    ask(prompt) -> str. Returns (texts, issues left)."""
+    slots = [{"id": s["id"], "role": s["role"], "chars": round(float(s.get("chars") or 6))}
+             for s in reading_order([s for s in tpl["slots"] if s["role"] in ("title", "header", "kpi", "label", "body")])][:60]
+    material = {k: c.get(k) for k in ("title", "headers", "kpis", "labels", "bodies", "groups") if c.get(k)}
+    draft = write_rules(tpl, c)
+    prompt = ("你在往一页现成的PPT模板里填字。只输出一个JSON对象: 键是槽位id, 值是要填的文字。\n"
+              "规则: 1) 每个槽位都要填, 字数不超过chars; 2) 只用材料里出现过的数字, 不编数字; "
+              "3) title写结论; header写短名词; kpi只写数字加单位; label写2到6字; body写一句话。\n"
+              f"槽位(按阅读顺序): {json.dumps(slots, ensure_ascii=False)}\n"
+              f"材料: {json.dumps(material, ensure_ascii=False)}\n"
+              f"参考草稿(可以改得更好): {json.dumps(draft, ensure_ascii=False)}\n只输出JSON。")
+    issues: list[str] = []
+    for attempt in range(2):
+        try:
+            raw = ask(prompt if attempt == 0 else prompt + "\n上一次的问题, 这次改掉:\n" + "\n".join(issues[:20]))
+            m = re.search(r"\{.*\}", raw, re.S)
+            texts = json.loads(m.group(0)) if m else {}
+        except Exception as e:
+            issues = [f"reply was not JSON ({type(e).__name__})"]
+            continue
+        texts = {k: str(v) for k, v in texts.items() if isinstance(v, (str, int, float))}
+        issues = check_texts(tpl, texts, c)
+        if not issues:
+            return {s["id"]: texts.get(s["id"], draft.get(s["id"], "")) for s in tpl["slots"] if s["role"] in draft or s["id"] in texts}, []
+    return draft, issues
+
+
+def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
+    """Canvas slide: blank art + every filled slot as a native text box + native chart/table blocks in the
+    template's own chart and table slots (else free ground)."""
+    cv = restyle.to_canvas(dict(slide, blocks=[]), dict(tpl, slots=[s for s in tpl["slots"] if s["role"] not in ("chart", "table")]),
+                           bg, keep_chart=False)
+    by_id = {s["id"]: s for s in tpl["slots"]}
+    boxes = []
+    for s in reading_order([s for s in tpl["slots"] if s["role"] in ("title", "header", "kpi", "label", "body")]):
+        t = texts.get(s["id"], "")
+        if not t:
+            continue
+        a, b, cc, d = s["box"]
+        size = restyle._px(s)
+        if s.get("size_pt"):
+            size = round(float(s["size_pt"]) * 1080 / 540 * 0.75 * 1.333, 1)   # pt on a 7.5in high page -> px at 1080
+        over = kb.cjk_len(t) / max(1.0, float(s.get("chars") or 1))
+        if over > 1.1:
+            size = round(size * max(0.7, 1 / over ** 0.5), 1)
+        boxes.append({"x": round(a, 4), "y": round(b, 4), "w": round(cc - a, 4), "h": round(d - b, 4), "text": t,
+                      "role": s["role"], "size": max(14.0, size), "color": s.get("color", "#333333").upper(),
+                      "bold": s["role"] in ("title", "header", "kpi") or bool(s.get("bold")),
+                      "wrap": s["role"] == "body" or (s.get("lines") or 1) > 1, "slot": s["id"]})
+    grounds = restyle._grounds(bg, [[x["x"], x["y"], x["x"] + x["w"], x["y"] + x["h"]] for x in boxes])
+    for bx, g in zip(boxes, grounds):
+        bx["color"] = restyle.readable(bx["color"], g)
+    blocks = list(c.get("chart_blocks") or []) + list(c.get("tables") or [])
+    holes = [s for s in tpl["slots"] if s["role"] in ("chart", "table")]
+    holes.sort(key=lambda s: -(s["box"][2] - s["box"][0]) * (s["box"][3] - s["box"][1]))
+    for blk in blocks[: max(1, len(holes))]:
+        if holes:
+            s = holes.pop(0)
+            a, b, cc, d = s["box"]
+            boxes.append({"x": a, "y": b, "w": cc - a, "h": d - b, "block": blk, "role": blk.get("type", "chart")})
+        else:
+            boxes.append({**restyle.chart_area([], boxes, tpl), "block": blk, "role": blk.get("type", "chart")})
+    cv["boxes"] = boxes
+    cv["template"] = {"id": tpl.get("id"), "archetype": tpl.get("archetype"), "ref": tpl.get("_ref")}
+    return cv
+
+
+def _ask_from_env():
+    """The studio model when one is set up (ascend first for company work), else None (rules only)."""
+    try:
+        from . import provider
+        if not provider.available():
+            return None
+    except Exception:
+        return None
+
+    def ask(prompt: str) -> str:
+        r = provider.complete("deck_writer", [{"role": "user", "content": prompt}], max_tokens=3000)
+        return r[0] if isinstance(r, tuple) else (r.get("text") if isinstance(r, dict) else str(r))
+    return ask
+
+
+def kind_of(slide: dict) -> str:
+    lay = slide.get("layout", "auto")
+    return lay if lay in ("cover", "agenda", "closing", "section") else "content"
+
+
+WANT = {"cover": "cover 封面", "agenda": "agenda 目录", "closing": "closing 结束 ask", "section": "divider 过渡"}
+
+
+def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log=print) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    used, slides, picks = set(), [], []
+    pack = (spec.get("style") or {}).get("pack")
+    for i, sl in enumerate(spec["slides"]):
+        c = rich(sl)
+        k = kind_of(sl)
+        intent = WANT.get(k, "") + " " + c["title"] + " " + " ".join(b.get("chart", "") for b in c["chart_blocks"])
+        need = need_of(c)
+        cands = kb.rank([x for x in kb.local_catalog(store) if x["ref"] not in used], intent, need)
+        if k != "content":
+            cands = sorted(cands, key=lambda x: -(x["score"] + (0.3 if any(w in (x["archetype"] + x["purpose"]).lower()
+                                                                           for w in WANT[k].split()) else 0)))
+        if need["chart"]:
+            cands = sorted(cands, key=lambda x: -(x["score"] + 0.15 * min(need["chart"], (x["counts"].get("chart", 0) + x["counts"].get("table", 0)))
+                                                  + 0.05 * bool(x.get("free"))))
+        cands = sorted(cands, key=lambda x: -(x["score"] + (0.06 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0)))
+        if not cands:
+            slides.append(sl)
+            picks.append({"slide": i + 1, "template": None, "why": "no template left"})
+            continue
+        best = cands[0]
+        used.add(best["ref"])
+        bg, tpl = kb.local_files(store, best["ref"])
+        tpl = dict(tpl, _ref=best["ref"])
+        texts, issues = (write_model(tpl, c, ask) if ask else (write_rules(tpl, c), []))
+        cv = compose(sl, tpl, bg, texts, c)
+        if sl.get("source"):
+            cv["source"] = sl["source"]
+        slides.append(cv)
+        filled = sum(1 for v in texts.values() if v)
+        textual = sum(1 for s in tpl["slots"] if s["role"] in ("title", "header", "kpi", "label", "body"))
+        picks.append({"slide": i + 1, "template": best["ref"], "archetype": best.get("archetype"), "score": best["score"],
+                      "fit": best["fit"], "slots_filled": filled, "slots_text": textual, "issues": issues[:5]})
+        log(f"slide {i + 1}: {best['ref']} ({best.get('archetype')}) filled {filled}/{textual}")
+        if native and (tpl.get("editable") or {}).get("deck"):
+            try:
+                from .kb_extract import fill_native
+                root = kb.local_root(store)
+                tables = {s["id"]: _table_rows(c["tables"][0]) for s in tpl["slots"] if s["role"] == "table" and c["tables"]}
+                fill_native(root, tpl, texts, out / "native" / f"slide{i + 1:02d}.pptx", tables=tables)
+            except Exception as e:
+                picks[-1]["native"] = f"failed {type(e).__name__}"
+    new = copy.deepcopy(spec)
+    new["slides"] = slides
+    (out / "kb-spec.json").write_text(json.dumps(new, ensure_ascii=False, indent=1), "utf-8")
+    (out / "picks.json").write_text(json.dumps(picks, ensure_ascii=False, indent=1), "utf-8")
+    return {"spec": new, "picks": picks}
+
+
+def _table_rows(t: dict) -> list[list[str]]:
+    cols = t.get("columns") or []
+    keys = [c["key"] if isinstance(c, dict) else c for c in cols]
+    head = [c.get("label", c["key"]) if isinstance(c, dict) else c for c in cols]
+    return [head] + [[_fmt(r.get(k, ""), "", None) for k in keys] for r in t.get("rows") or []]
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="kb_deck")
+    ap.add_argument("spec")
+    ap.add_argument("-o", "--out", required=True)
+    ap.add_argument("--store", default=os.environ.get("DECK_STUDIO_STORE") or str(Path.home() / ".deck-studio"))
+    ap.add_argument("--no-model", action="store_true")
+    ap.add_argument("--no-render", action="store_true")
+    a = ap.parse_args(argv)
+    spec = json.loads(Path(a.spec).read_text("utf-8"))
+    out = Path(a.out)
+    ask = None if a.no_model else _ask_from_env()
+    r = build(spec, Path(a.store), out, ask=ask)
+    if not a.no_render:
+        import subprocess
+        subprocess.run([sys.executable, "-m", "deck_engine", "render", str(out / "kb-spec.json"), "-o", str(out)], check=False)
+    print(json.dumps(r["picks"], ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
