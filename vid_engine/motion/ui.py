@@ -107,19 +107,10 @@ def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
         col = PALETTE[idx % len(PALETTE)]
         tag_s = str(r_obj.get("tag") or "ITEM")
         dr.rounded_rectangle([(int(w * 0.026), y0), (w - int(w * 0.026), y0 + rh)],
-                             radius=13, fill=(*NETIE_CARD, a_i), outline=(*NETIE_LINE, a_i), width=2)
-        tw = int(len(tag_s) * (w * 0.012) + w * 0.028)
-        dr.rounded_rectangle([(int(w * 0.046), y0 + int(rh * 0.12)),
-                              (int(w * 0.046) + tw, y0 + int(rh * 0.34))],
-                             radius=6, fill=(*col, int(0.22 * a_i)))
-        dr.text((int(w * 0.056), y0 + int(rh * 0.15)), tag_s, fill=(*col, a_i), font=f_tag)
-        dr.text((int(w * 0.046), y0 + int(rh * 0.40)), str(r_obj.get("title") or ""), fill=(*NETIE_INK, a_i), font=f_ttl)
-        y1 = y0 + max(6, rh)
-        chip_y = min(y0 + max(2, int(rh * 0.64)), y1 - 4)
-        if y1 > chip_y + 2:
-            dr.rounded_rectangle([(int(w * 0.046), chip_y), (w - int(w * 0.046), y1)],
-                                 radius=4, fill=(255, 246, 232, a_i))
-            dr.text((int(w * 0.056), chip_y), str(r_obj.get("detail") or ""), fill=(17, 24, 39, a_i), font=f_dtl)
+                             radius=13, fill=(255, 252, 245, a_i), outline=(*col, a_i), width=3)
+        dr.text((int(w * 0.056), y0 + int(rh * 0.12)), tag_s, fill=(0, 0, 0, a_i), font=f_tag)
+        dr.text((int(w * 0.046), y0 + int(rh * 0.38)), str(r_obj.get("title") or ""), fill=(0, 0, 0, a_i), font=f_ttl)
+        dr.text((int(w * 0.046), y0 + int(rh * 0.66)), str(r_obj.get("detail") or ""), fill=(0, 0, 0, a_i), font=f_dtl)
         cx0 = w - int(w * 0.086)
         cy0 = y0 + int(rh * 0.36)
         dr.ellipse([(cx0, cy0), (cx0 + int(h * 0.058), cy0 + int(h * 0.058))],
@@ -127,8 +118,10 @@ def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
 
 
 def _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
-    dr.text((int(w * 0.046), int(h * 0.18)), "Weekly desk pack", fill=NETIE_INK, font=f_ttl)
-    dr.text((int(w * 0.046), int(h * 0.28)), "Hours returned to the same desk", fill=NETIE_INK, font=f_dtl)
+    dr.rounded_rectangle([(int(w * 0.04), int(h * 0.16)), (int(w * 0.56), int(h * 0.34))],
+                         radius=8, fill=(255, 252, 245, 255))
+    dr.text((int(w * 0.046), int(h * 0.18)), "Weekly desk pack", fill=(0, 0, 0), font=f_ttl)
+    dr.text((int(w * 0.046), int(h * 0.26)), "Hours returned to the same desk", fill=(0, 0, 0), font=f_dtl)
     bars = (0.42, 0.61, 0.78, 0.93, 1.0)
     labels = ("Mon", "Tue", "Wed", "Thu", "Fri")
     base_y = int(h * 0.86)

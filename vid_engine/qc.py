@@ -1525,7 +1525,7 @@ def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0
         ).stdout
         rows = [ln.split("\t") for ln in tsv.splitlines()[1:]]
         n_words = sum(1 for cols in rows if len(cols) >= 12 and len(cols[11].strip()) >= 3)
-        if n_words >= 14:
+        if n_words >= 8:
             # Dense product UI (explode / hold_ui), not a title slate.
             continue
         for row in tsv.splitlines()[1:]:

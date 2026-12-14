@@ -78,11 +78,11 @@ def _edge_bars(im: Image.Image, t: float, pal: dict) -> None:
     w, h = im.size
     dr = ImageDraw.Draw(im)
     cols = (pal["accent"], pal["accent2"], pal.get("paper") or (244, 239, 230), (52, 211, 153))
-    for i in range(4):
-        x = int(w * (0.07 + i * 0.23) + math.sin(t * 2.1 + i) * w * 0.012)
-        y = int(h * 0.86 + math.cos(t * 1.6 + i) * h * 0.012)
+    for i in range(8):
+        x = int(w * (0.04 + (i % 4) * 0.24) + math.sin(t * 2.4 + i) * w * 0.018)
+        y = int(h * (0.08 if i < 4 else 0.86) + math.cos(t * 1.8 + i) * h * 0.016)
         bw, bh = int(w * 0.18), int(h * 0.07)
-        dr.rounded_rectangle([x, y, x + bw, y + bh], radius=8, fill=(*cols[i % 4], 210))
+        dr.rounded_rectangle([x, y, x + bw, y + bh], radius=8, fill=(*cols[i % 4], 220))
 
 
 def _cap_px(h: int, frac: float = 0.09) -> int:
@@ -368,9 +368,11 @@ def card_pill_morph(t: float, dur: float, w: int, h: int, seed: int = 7, **param
         font = geom.load_font(int(ch * 0.32), bold=False)
         label = str(params.get("pill_text") or "Extract and file")
         dr.text((ox + orb_r * 2 + 16, oy - int(ch * 0.18)), label, fill=pal["ink"], font=font)
-    ox = (w - cw) // 2 + int(math.sin(t * 1.1) * w * 0.02)
-    oy = (h - ch) // 2 + int(math.cos(t * 0.9) * h * 0.016)
+    ox = (w - cw) // 2 + int(math.sin(t * 1.6) * w * 0.03)
+    oy = (h - ch) // 2 + int(math.cos(t * 1.3) * h * 0.024)
     im.alpha_composite(card, (ox, oy))
+    _pointer(im, ox + cw * (0.55 + 0.2 * math.sin(t * 2.1)), oy + ch * (0.45 + 0.2 * math.cos(t * 1.8)))
+    _edge_bars(im, t, pal)
     return im
 
 
@@ -425,12 +427,15 @@ def panel_3d(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> I
     u = geom.ease("power3.out", min(1.0, t / max(0.25, dur * 0.45)))
     yaw = lerp(0.22, 0.04, u)
     screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.80}, w, h, t=t)
-    breath = math.sin(t * 0.7) * 0.012
-    geom.paste_card(im, screen, w * (0.50 + breath), h * 0.50, scale=1.0, yaw=yaw, pitch=-0.05,
+    breath = math.sin(t * 1.6) * 0.028
+    geom.paste_card(im, screen, w * (0.50 + breath), h * (0.50 + 0.02 * math.cos(t * 1.3)),
+                    scale=1.0, yaw=yaw + 0.08 * math.sin(t * 1.4), pitch=-0.05,
                     z=1.0, opacity=0.45 + 0.55 * u)
     glass = geom.rounded_rect(int(w * 0.22), int(h * 0.12), 18, fill=(255, 255, 255, 28),
                               outline=(255, 255, 255, 50), width=1)
     im.alpha_composite(glass, (int(w * 0.08), int(h * 0.08)))
+    _pointer(im, w * (0.62 + 0.12 * math.sin(t * 2.0)), h * (0.42 + 0.16 * math.cos(t * 1.7)))
+    _edge_bars(im, t, pal)
     return im
 
 
@@ -570,16 +575,14 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     font_px = _cap_px(h, float(params.get("size") or 0.11))
     font = geom.load_font(font_px, bold=True)
     c0, c1 = pal["accent"], pal["accent2"]
-    ink = (8, 8, 10) if light else pal["ink"]
-    mode = str(params.get("color") or "gradient")
-    if light:
-        mode = "ink"
+    ink = (8, 8, 10)
+    mode = "ink"
     _edge_bars(im, t, pal)
     # Layout as a centred wrapped line
     rendered: list[Image.Image] = []
     for i, wd in enumerate(words[:active]):
         local = min(1.0, max(0.0, (t - i * per) / 0.22))
-        blur = (1.0 - geom.ease("power3.out", local)) * 2.2
+        blur = 0.0
         if mode == "ink":
             img = geom.tint_mask(geom.text_mask(wd, font), ink)
             if blur > 0.4:
@@ -605,7 +608,7 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     pad_x, pad_y = int(font_px * 0.42), int(font_px * 0.32)
     plate = geom.rounded_rect(
         total_w + pad_x * 2, total_h + pad_y * 2, int(font_px * 0.22),
-        fill=(255, 252, 245, 250) if light else (8, 10, 16, 240),
+        fill=(255, 252, 245, 250),
     )
     y = pad_y
     for ln in lines:
@@ -717,12 +720,13 @@ def kinetic_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     font = geom.load_font(_cap_px(h, 0.07), bold=True)
     n = max(1, len(items))
     active = min(n - 1, int((t / max(0.2, dur)) * n))
-    mute = (55, 48, 42)
     for i, line in enumerate(items):
-        col = pal["dark"] if i == active else mute
-        img = geom.tint_mask(geom.text_mask(str(line), font), col)
+        img = geom.tint_mask(geom.text_mask(str(line), font), (8, 8, 10))
         y = int(h * 0.22) + i * int(h * 0.14)
-        im.alpha_composite(img, (int(w * 0.10), y))
+        pad = 10
+        plate = geom.rounded_rect(img.width + pad * 2, img.height + pad, 8, fill=(255, 252, 245, 250))
+        plate.alpha_composite(img, (pad, pad // 2))
+        im.alpha_composite(plate, (int(w * 0.08), y))
     # Side UI fills the right half
     screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.70}, w, h, t=t)
     side = screen.resize((int(w * 0.48), int(h * 0.70)), Image.LANCZOS)
