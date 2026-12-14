@@ -1802,7 +1802,10 @@ def create_app() -> FastAPI:
         except Exception:   # geometry is a help for selection; the spec still edits without it
             traceback.print_exc()
             geo = []
-        return {"id": did, "spec": spec, "geometry": geo}
+        bound_text = [{"title": s.get("title"), "message": s.get("message"),
+                       "boxes": [b.get("text") if isinstance(b, dict) else None for b in s.get("boxes") or []]}
+                      for s in bound.get("slides") or []]   # what {{name.field}} reads as, for the live slide
+        return {"id": did, "spec": spec, "geometry": geo, "bound": bound_text}
 
     @app.post("/api/decks/{did}/check")
     def deck_check(did: str, x: Patch):

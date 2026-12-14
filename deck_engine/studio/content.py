@@ -92,6 +92,16 @@ def slide_info(sl: dict) -> tuple[int, int]:
     for b in sl.get("blocks") or []:
         f, x = block_info(b)
         figs, facts = figs + f, facts + x
+    for bx in sl.get("boxes") or []:   # a free-layout slide: its blocks and its words count the same
+        if not isinstance(bx, dict):
+            continue
+        if isinstance(bx.get("block") or bx.get("chart"), dict):
+            f, x = block_info(bx.get("block") or {"type": "chart", **bx["chart"]})
+            figs, facts = figs + f, facts + x
+        elif bx.get("role") not in ("title", "source") and isinstance(bx.get("text"), str):
+            for line in bx["text"].split("\n"):
+                figs += 1 if FIG.search(line) else 0
+                facts += 1 if _long(line) else 0
     for it in sl.get("items") or []:   # closing and agenda items
         facts += 1 if _long(_text(it)) else 0
     if FIG.search(str(sl.get("message") or "")):

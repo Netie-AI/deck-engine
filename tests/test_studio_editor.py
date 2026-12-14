@@ -133,3 +133,19 @@ def test_http_spec_check_patch_and_chat(tmp_path, monkeypatch, policy):
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)
+
+
+def test_free_layout_geometry_is_not_a_figure_but_its_words_are():
+    """A free-layout box's place and size and the motion timings are layout; the figure guard still reads
+    the words and the chart points, and the content check counts a free slide's blocks and words."""
+    from deck_engine.studio import content, trace
+    spec = {"slides": [{"layout": "canvas", "transition": {"kind": "push", "ms": 900},
+                        "boxes": [{"x": 0.0333, "y": 0.088, "w": 0.5, "h": 0.1306, "size": 44.5, "line_w": 3, "text": "Rose to 9,431"},
+                                  {"x": 0.1, "y": 0.3, "w": 0.4, "h": 0.4, "block": {"type": "chart", "chart": "scatter", "points": [{"x": 0.3417, "y": 7.5}]}}],
+                        "animations": [{"target": "boxes[0]", "duration": 650, "delay": 1234}]}]}
+    found = sorted((u["figure"], u["path"]) for u in trace.check(spec, {}, ""))
+    assert found == [("0.3417", "boxes[1].block.points[0].x"), ("7.5", "boxes[1].block.points[0].y"), ("9,431", "boxes[0].text")]
+    figs, facts = content.slide_info({"layout": "canvas", "boxes": [
+        {"text": "A title", "role": "title"}, {"block": {"type": "kpis", "items": [{"value": "1,212", "label": "Headcount"}]}},
+        {"text": "Headcount grew by 48 people to 1,212 at the end of November.", "role": "body"}]})
+    assert figs >= 2 and facts >= 1
