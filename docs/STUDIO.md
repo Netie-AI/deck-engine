@@ -454,7 +454,8 @@ deck_engine/studio/
   provider.py    OpenVault or Cursor HTTP: role name, never a model name
   data.py        uploads and pastes to datasets; the data section of the prompt
   trace.py       the figure guard
-  static/        index.html, studio.css, studio.js (no framework, no build step)
+  editor.py      the editor's patch mechanism: apply, check, geometry, the chat prompt
+  static/        index.html, studio.css, studio.js, workbench.js, editor.js, editor.css (no framework, no build step)
 
 doc_studio/                 the Doc tab; imports deck_engine/studio, never the other way round
   router.py      FastAPI router mounted by studio/app.py: /doc/ and /api/doc/...
@@ -542,6 +543,76 @@ a KB template (layout `canvas`, free boxes); every other slide is laid out by th
 | Export | PPTX, PDF, contact sheet, spec JSON | (had it) |
 | Code | spec.json download | edit a slide's JSON in the app, checked before it applies |
 | Chat | "Ask for a change": the model rewrites the deck as a new version | AI edits as the same patch as hand edits, with undo |
+
+## The editor (deck view)
+
+The deck view edits the slide in place, the way PowerPoint does. Files: `static/editor.js` and
+`static/editor.css` (loaded after `studio.js` and `workbench.js`; no framework, no build step, no CDN).
+
+- One mechanism for change. Every edit (drag, type, align, animate, the Code pane, the AI chat) is a
+  JSON patch (RFC 6902) on the version's `spec.json`. The browser applies it to its own copy at once
+  and keeps the inverse, so undo and redo go back 300 steps, AI edits included. Edits are saved
+  through `POST /api/decks/{id}/patch` (autosave after a pause, or Ctrl+S): the same binding, figure
+  guard and governance as every build, then a new version. The status beside the ribbon tabs says
+  unsaved, saving, saved or not saved (with the reason).
+- Free layout. A slide laid out by the engine shows its render with the title, key message and each
+  block selectable (animate them, edit the words, copy a block). Home > Free layout turns it into
+  boxes at the places they render: text boxes for the title and message, a box per block (charts and
+  tables stay native), the source line. KB template slides are free already. On a free slide every
+  box is live: text, shapes and pictures are drawn by the browser; a chart or table box shows its
+  last render until the save draws it again.
+- Editing: click, Shift or Ctrl+click, drag on empty space to box-select; groups select together.
+  Move and resize (eight handles, Shift keeps the shape or the line) with snapping to the slide edges
+  and centre and to other boxes, shown as guide lines (Alt moves freely). Align (to the slide for one
+  box), distribute, to front, forward, backward, to back, group and ungroup, copy, cut and paste
+  between slides, duplicate, delete, nudge. Double-click a text box to type in place. Right-click for
+  the menu. Zoom (Ctrl+wheel, Ctrl+plus and minus, View tab), rulers, snap on or off.
+- Insert: text box, rectangle, rounded rectangle, ellipse, picture (own, up to 4 MB), table and chart.
+  A new table or chart is bound to the first uploaded table when there is one (numbers from rows); a
+  typed one is checked by the figure guard like any typed figure.
+- Panes (right dock): Format (position and size in px, text: font, size, colour, bold, italic,
+  underline, bullets, alignment, line spacing; fill, see-through, line, shape; corner, shadow; chart
+  data: the bound table and columns, or typed values), Motion (the animation list in play order:
+  effect, trigger, direction, duration, delay, reorder, remove; the transition), Notes (speaker
+  notes, shown in presenter view and written into PowerPoint), Code (the slide's JSON, checked as you
+  type through `POST /check`, applied as one undo step), plus Review and Templates as before.
+- Motion: per element entrance (appear, fade, fly in, wipe, zoom), emphasis (pulse, grow, spin) and
+  exit (fade, fly, zoom out), on click, with previous or after previous, with delay and duration;
+  per slide transitions fade, push, wipe (direction, duration) and morph (parts with the same name
+  move between slides: titles, free boxes by id, blocks with a `morph` id). All are previewed with
+  the Web Animations API and written into PowerPoint natively (`deck_engine/motion.py`: p:timing,
+  p:transition). LibreOffice reads them too.
+- Slide Show tab: from the beginning or this slide, full screen; click, Space or Right steps through
+  the animations, then the next slide with its transition; Left goes back; Esc ends. Presenter view
+  (or P during the show) opens a window with the notes, the next slide, a clock and clicks left.
+- Slides: drag thumbnails to reorder; right-click for new, duplicate, delete, move. Thumbnails show a
+  grey mark for a transition and a blue dot for animations.
+- AI: "Ask AI" (Format pane, or Home > Ask AI) sends the words to `POST /api/decks/{id}/chat`, which
+  returns ops only; the editor applies them like a hand edit (Ctrl+Z takes them back) and saves them
+  through `/patch`. With no key the box says so.
+- Keys: Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z), Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Ctrl+G, Ctrl+Shift+G,
+  Ctrl+A, Ctrl+S, Delete, arrows (1 px), Shift+arrows (10 px), Page Up and Down, Esc, F5 (Shift+F5
+  from this slide).
+
+Spec fields the editor writes (all checked by `schema.validate`): free boxes take `fill`,
+`line_color`, `line_w`, `dash`, `radius`, `shape` rect|round|ellipse, `shadow`, `opacity`, `italic`,
+`underline`, `font` (sans, serif, arial, yahei, georgia, mono), `line` (spacing), `bullets`, `valign`,
+`id`, `group`; slides take `transition` and `animations` (see `deck_engine/motion.py`). The figure
+guard reads a free box's words and chart points, never its place, size or motion timings.
+
+Not done yet: rotation, connectors and arrows, crop of pictures, text with mixed formats inside one
+box (one style per box; ==accent== and **bold** marks work), rich tables edited cell by cell on the
+slide, a grid slide sorter view, motion paths, animation by paragraph, sound. Groups are an editor
+idea: PowerPoint gets the shapes, not a group shape.
+
+## HTTP additions (editor)
+
+| Call | What it does |
+|------|--------------|
+| `GET /api/decks/{id}/spec` | the editor's working copy: `spec`, `geometry` (title, message and block boxes per slide, px on 1920x1080, no browser), `bound` (the words as bound) |
+| `POST /api/decks/{id}/check {ops}` | would these ops make a valid deck: `{ok, errors}`; nothing is written |
+| `POST /api/decks/{id}/patch {ops, label}` | apply a JSON patch to the spec; 422 with the schema's words, else a job that binds, checks and renders a new version (`kind: patch`) |
+| `POST /api/decks/{id}/chat {instruction, slide}` | words in, `{ops, say, errors}` out (one repair round); applies nothing; 409 with no model key |
 
 ## HTTP additions (0.5.0)
 
