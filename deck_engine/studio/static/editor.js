@@ -378,6 +378,9 @@ function paintBoxes() {
     }
   }
   kids.push(h("div", { class: "ed-guides" }), h("div", { class: "ed-sel" }));
+  const was = stage.querySelector(":scope > img.ed-bg");   // keep the decoded picture: no flash on an edit
+  const k0 = kids.findIndex((x) => x.classList && x.classList.contains("ed-bg") && x.tagName === "IMG");
+  if (was && k0 >= 0 && was.getAttribute("src") === kids[k0].getAttribute("src")) kids[k0] = was;
   stage.replaceChildren(...kids);
   paintSel();
 }
