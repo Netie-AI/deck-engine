@@ -13,4 +13,4 @@ COPY intake /app/intake
 COPY packaging/kb_extract_loop.py /app/kb_extract_loop.py
 ENV PYTHONUNBUFFERED=1 HOME=/tmp
 USER 1000:1000
-ENTRYPOINT ["python", "/app/kb_extract_loop.py", "--store", "/src", "--out", "/out"]
+ENTRYPOINT ["python", "/app/kb_extract_loop.py", "--store", "/src", "--out", "/out", "--work", "/work"]

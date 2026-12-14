@@ -37,7 +37,7 @@ def originals(store: Path) -> list[Path]:
     return out
 
 
-def round_once(store: Path, out: Path, budget: float, batch: int) -> dict:
+def round_once(store: Path, out: Path, budget: float, batch: int, work: str = "") -> dict:
     files = originals(store)
     t0 = time.time()
     status = {"started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "originals": len(files), "batches": 0, "errors": 0}
@@ -47,7 +47,7 @@ def round_once(store: Path, out: Path, budget: float, batch: int) -> dict:
             status["stopped"] = "budget"
             break
         cmd = [sys.executable, "-m", "deck_engine.studio.kb_extract", "run", *map(str, files[i:i + batch]),
-               "--out", str(out), "--set", "huawei-kb", "--budget", str(int(left))]
+               "--out", str(out), "--set", "huawei-kb", "--budget", str(int(left))] + (["--work", work] if work else [])
         r = subprocess.run(cmd, capture_output=True, text=True)
         status["batches"] += 1
         if r.returncode != 0:
@@ -74,13 +74,14 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=float, default=1500)
     ap.add_argument("--sleep", type=float, default=3600)
     ap.add_argument("--batch", type=int, default=25)
+    ap.add_argument("--work", default="", help="scratch folder (LibreOffice profile, PDFs); default <out>-work")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args(argv)
     store, out = Path(a.store), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     while True:
         try:
-            s = round_once(store, out, a.budget, a.batch)
+            s = round_once(store, out, a.budget, a.batch, a.work)
             print(json.dumps({k: v for k, v in s.items() if k != "report"}), flush=True)
             unfinished = s.get("stopped") == "budget"
         except Exception as e:   # one bad round never stops the service
