@@ -1,0 +1,22 @@
+{
+  "id": "deck-studio",
+  "name": "deck-studio",
+  "version": "0.1.0",
+  "type": "business_extension",
+  "display_name": {
+    "zh": "Deck Studio",
+    "en": "Deck Studio"
+  },
+  "description": {
+    "zh": "把本机 Deck Studio 嵌进 GDE Claw 窗口。",
+    "en": "Puts the local Deck Studio inside the GDE Claw window."
+  },
+  "author": "deck-engine",
+  "entry": {
+    "backend": "plugin.py"
+  },
+  "dependencies": [],
+  "meta": {
+    "skills": ["deck-studio"]
+  }
+}

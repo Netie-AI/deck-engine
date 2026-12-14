@@ -116,9 +116,14 @@ content-type: application/vnd.openxmlformats-officedocument.presentationml.prese
 ```
 
 The `x-deck-*` headers carry the governance result. Add `"strict": true` to the body and a spec
-that fails a check comes back as 422 with the report instead of a file. Other formats are `pdf`,
-`html`, `png` and `zip`; `GET /catalog` lists layouts and packs. The full API, the
-laws the engine keeps and the pipeline are in [CLAUDE.md](CLAUDE.md).
+that fails a check comes back as 422 with the report instead of a file. Pass `--preset` on the CLI
+(or `"preset"` in `style` / `/render`) to render the same deck spec across the 12 style presets
+(`consulting-light`, `dark-minimal-photo`, `mixed-slate`, `light-executive-insight`, `dark-tech-neon`,
+`consulting-red`, `minimal-light`, `editorial-data`, `bento-grid`, `zukai-diagram`, `launch-event`,
+`swiss-grid`) and `--story` (`pyramid`, `strategic-narrative`, `classic-pitch`) to select the
+narrative arc. Other formats are `pdf`, `html`, `png` and `zip`; `GET /catalog` lists layouts,
+presets, story structures and packs. The full API, the laws the engine keeps and the pipeline are
+in [CLAUDE.md](CLAUDE.md).
 
 ## Build an app
 

@@ -1,0 +1,30 @@
+{
+  "name": "consulting-light",
+  "label": "Consulting-dense light, client-tintable teal (#14B8A6), circle icon badges",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#3D3935", "muted": "#5F6366", "line": "#D3D8D8",
+    "card": "#F3F5F5", "card_line": "#E6E6E6", "accent": "#14B8A6", "accent_ink": "#042F2E",
+    "accent_soft": "#E3F4F3", "accent2": "#0C817D", "good": "#0C817D", "bad": "#B23A3A",
+    "warn": "#B45309", "neutral": "#8A8580",
+    "series": ["#14B8A6", "#0C817D", "#3D3935", "#66C7C4", "#8A8580", "#B23A3A"]
+  },
+  "fonts": {
+    "display": ["Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "body": ["Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["Barlow", "Inter", "Liberation Sans"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 46, "subtitle": 22, "h3": 22, "body": 20, "small": 17, "foot": 15, "kpi": 58, "big": 210},
+  "margin": 76, "gap": 20, "radius": 10,
+  "title_styles": ["kicker", "rule"],
+  "cards": ["outline", "filled"],
+  "card_block": "outline",
+  "icon_set": "lucide",
+  "icon_style": "badge",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "dense",
+  "hero": {"bg": "linear-gradient(135deg,#0B2E2D 0%,#0C817D 58%,#14B8A6 100%)", "ink": "#FFFFFF", "accent": "#99F6E4",
+           "covers": ["split", "full-bleed"], "art": ["topology", "skyline-line"], "scrim": true},
+  "photo_filter": "none"
+}

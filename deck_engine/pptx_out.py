@@ -27,10 +27,16 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from .style import slide_style
 from .util import EMU_PER_PX, mix
 
-PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
-CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong", "Noto Sans CJK SC", "Source Han Sans SC")
+PORTABLE = {
+    "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
+    "DE Sans": "Inter", "DE Sans CJK": "Noto Sans SC", "DE Serif CJK": "Noto Serif SC",
+    "DE Num": "Barlow", "DE Num Cond": "Barlow Condensed",
+}
+CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong",
+             "Noto Sans CJK SC", "Noto Sans SC", "Noto Serif SC", "Source Han Sans SC")
 
 
 def E(px) -> Emu:
@@ -344,15 +350,20 @@ def add_image(slide, it, page, si, pid, fallbacks, allowed=None):
         return
     if (it["src_kind"] == "file" and it.get("path") and not it["path"].startswith(("http", "data:"))
             and (allowed is None or str(Path(it["path"]).resolve()) in allowed)):
-        pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
         nw, nh = it.get("nw") or 1, it.get("nh") or 1
         W, H = it["w"], it["h"]
-        sc = max(W / nw, H / nh)
-        dw, dh = nw * sc, nh * sc
         pos = [float(v.strip("%")) / 100 if v.endswith("%") else 0.5 for v in (it.get("pos") or "50% 50%").split()[:2]]
-        ox, oy = (dw - W) * pos[0], (dh - H) * pos[1]
-        pic.crop_left, pic.crop_right = ox / dw, (dw - W - ox) / dw
-        pic.crop_top, pic.crop_bottom = oy / dh, (dh - H - oy) / dh
+        if it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
+            sc = min(W / nw, H / nh)
+            dw, dh = nw * sc, nh * sc
+            pic = slide.shapes.add_picture(it["path"], E(it["x"] + (W - dw) * pos[0]), E(it["y"] + (H - dh) * pos[1]), E(dw), E(dh))
+        else:
+            pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(W), E(H))
+            sc = max(W / nw, H / nh)
+            dw, dh = nw * sc, nh * sc
+            ox, oy = (dw - W) * pos[0], (dh - H) * pos[1]
+            pic.crop_left, pic.crop_right = ox / dw, (dw - W - ox) / dw
+            pic.crop_top, pic.crop_bottom = oy / dh, (dh - H - oy) / dh
         if it.get("gray"):
             blip = pic._element.find(".//" + qn("a:blip"))
             etree.SubElement(blip, qn("a:grayscl"))
@@ -468,7 +479,10 @@ def add_table(slide, it, st):
 # ---------------------------------------------------------------- charts
 
 def _rgb(h):
-    return RGBColor.from_string(h.lstrip("#"))
+    hx = (h or "000000").lstrip("#")[:6]
+    if len(hx) != 6:
+        hx = "000000"
+    return RGBColor.from_string(hx)
 
 
 def _font(tf_font, st, px, color=None, bold=False):
@@ -609,6 +623,8 @@ def _chart(slide, it, st):
         ch.legend.include_in_layout = False
         _font(ch.legend.font, st, 16, st.c["ink"])
         return ch
+    if kind in ("radar", "gantt", "tornado"):
+        return _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt)
     for s_ in series:
         cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
     ctype = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
@@ -728,6 +744,83 @@ def _chart(slide, it, st):
         _make_combo(ch, series, st, spec)
     if kind == "dumbbell":
         _dumbbell(ch, spec, st, numfmt)
+    return ch
+
+
+def _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
+    """Native rebuilds of the charts_more kinds: radar (radar with markers), gantt (stacked bars whose
+    first series, the start, is unfilled), tornado (clustered bars, left series negative, minus signs
+    hidden by the number format)."""
+    cd = CategoryChartData()
+    cd.categories = cats
+    for s_ in series:
+        cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
+    ctype = {"radar": XL_CHART_TYPE.RADAR_MARKERS, "gantt": XL_CHART_TYPE.BAR_STACKED,
+             "tornado": XL_CHART_TYPE.BAR_CLUSTERED}[kind]
+    ch = slide.shapes.add_chart(ctype, x, y, w, h, cd).chart
+    ch.font.size = Pt(9)
+    ch.font.name = st.office_font()[0]
+    ch.has_title = False
+    plot = ch.plots[0]
+    if kind == "radar":
+        for i, (s_, sp) in enumerate(zip(plot.series, series)):
+            col = sp.get("color") or st.series(i)
+            s_.format.line.color.rgb = _rgb(col)
+            s_.format.line.width = Pt(2.25)
+            s_.marker.style = XL_MARKER_STYLE.CIRCLE
+            s_.marker.format.fill.solid(); s_.marker.format.fill.fore_color.rgb = _rgb(col)
+        if spec.get("max"):
+            ch.value_axis.maximum_scale = float(spec["max"])
+        ch.value_axis.minimum_scale = 0
+        ch.has_legend = len(series) > 1
+        if ch.has_legend:
+            ch.legend.position = XL_LEGEND_POSITION.TOP
+            ch.legend.include_in_layout = False
+        return ch
+    ca = ch.category_axis
+    ca.reverse_order = True
+    ca.format.line.fill.background()
+    _font(ca.tick_labels.font, st, 16, st.c["ink"])
+    va = ch.value_axis
+    va.has_major_gridlines = True
+    va.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
+    ch.has_legend = kind == "tornado"
+    if kind == "gantt":
+        plot.gap_width = 45
+        plot.overlap = 100
+        start, length = plot.series[0], plot.series[1]
+        start.format.fill.background()
+        start.format.line.fill.background()
+        hl = set(spec.get("highlight") or [])
+        length.format.fill.solid(); length.format.fill.fore_color.rgb = _rgb(spec.get("accent") or st.c["accent"])
+        if hl:
+            for j, pt in enumerate(length.points):
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _rgb((spec.get("accent") or st.c["accent"]) if j in hl else (spec.get("neutral") or st.c["neutral"]))
+        if spec.get("min") is not None:
+            va.minimum_scale = float(spec["min"])
+        if spec.get("max") is not None:
+            va.maximum_scale = float(spec["max"])
+        va.tick_label_position = XL_TICK_LABEL_POSITION.HIGH
+        return ch
+    # tornado
+    plot.gap_width = 40
+    plot.overlap = 100
+    for i, (s_, sp) in enumerate(zip(plot.series, series)):
+        s_.invert_if_negative = False
+        s_.format.fill.solid(); s_.format.fill.fore_color.rgb = _rgb(sp.get("color") or st.series(i))
+    base = numfmt.split('"')[0].split("\\")[0] or "#,##0"
+    va.tick_labels.number_format = f"{base};{base}"
+    va.tick_labels.number_format_is_linked = False
+    plot.has_data_labels = True
+    dl = plot.data_labels
+    dl.number_format = f"{base};{base}"
+    dl.number_format_is_linked = False
+    dl.position = XL_LABEL_POSITION.OUTSIDE_END
+    _font(dl.font, st, 14, st.c["ink"], bold=True)
+    ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+    ch.legend.position = XL_LEGEND_POSITION.TOP
+    ch.legend.include_in_layout = False
     return ch
 
 
@@ -1267,6 +1360,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
         mcount = {}
@@ -1279,22 +1373,28 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                     slide.background.fill.solid()
                     slide.background.fill.fore_color.rgb = RGBColor.from_string(hexc)
             elif k == "box":
-                add_box(slide, it, st)
+                add_box(slide, it, st_s)
             elif k == "text":
-                add_text(slide, it, st)
+                add_text(slide, it, st_s)
             elif k == "chart":
-                add_chart(slide, it, st)
+                add_chart(slide, it, st_s)
             elif k == "table":
-                add_table(slide, it, st)
+                add_table(slide, it, st_s)
             elif k == "spark":
                 add_spark(slide, it)
+            elif k == "shape":
+                from .shapes import add_pptx_shape
+                add_pptx_shape(slide, it, st_s, page=page, si=si, fallbacks=fallbacks, allowed=allowed)
             elif k == "image":
                 add_image(slide, it, page, si, idx, fallbacks, allowed)
             elif k == "pic":
                 png = BR.element_png(page, si, idx)
                 add_picture_bytes(slide, png, it)
-                fallbacks.append({"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
-                                  "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
+                fb_entry = {"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
+                            "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]}
+                if it.get("prim"):
+                    fb_entry["prim"] = it["prim"]
+                fallbacks.append(fb_entry)
             if it.get("morph"):
                 for shp in list(slide.shapes)[before:]:
                     n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1

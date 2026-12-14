@@ -5,14 +5,14 @@
   var S = { spec: null, filters: {}, user: '', lang: 'en', screen: null, refCache: {}, timers: [] };
   var WORDS = {
     en: { you: 'You', change: 'change', search: 'Search', add: 'Add', save: 'Save', cancel: 'Cancel', del: 'Delete', undo: 'Undo',
-      saved: 'Saved', created: 'Added', deleted: 'Deleted', undone: 'Undone', export: 'Export CSV', all: 'All', close: 'Close',
+      saved: 'Saved', created: 'Added', deleted: 'Deleted', undone: 'Undone', export: 'Export CSV', exportx: 'Export Excel', all: 'All', close: 'Close',
       history: 'History', related: 'Related', none: 'Nothing here yet.', loading: 'Loading', required: 'required', rows: 'rows',
       confirmDel: 'Delete this record? You can undo it right after.', yourName: 'Your name (used for owner and history)', setName: 'Set your name', pickName: 'Pick your name as it appears in the data', assumption: 'Set when the app was made, not read from your files: check and edit.',
       knew: 'Knew it', notyet: 'Not yet', flip: 'Show answer', next: 'Next', shuffle: 'Shuffle', score: 'Score',
       contents: 'Contents', results: 'results', source: 'Source', open: 'Open', moveTo: 'Move to', of: 'of', prior: 'prior', target: 'target', vs: 'vs ', nameFirst: 'Set your name first (top right), then save.', pctOf: '{p} of {t}', other: 'Other', overdue: 'Overdue', ofPrev: 'of prev', showMore: 'Show {n} more', auto: 'Filled automatically', meFirst: 'Showing everyone. Set your name to see only yours.',
       created_by: 'created', updated_by: 'changed', deleted_by: 'deleted', undo_by: 'undid', more: 'more', page: 'Page' },
     zh: { you: '当前用户', change: '更改', search: '搜索', add: '新增', save: '保存', cancel: '取消', del: '删除', undo: '撤销',
-      saved: '已保存', created: '已新增', deleted: '已删除', undone: '已撤销', export: '导出 CSV', all: '全部', close: '关闭',
+      saved: '已保存', created: '已新增', deleted: '已删除', undone: '已撤销', export: '导出 CSV', exportx: '导出 Excel', all: '全部', close: '关闭',
       history: '修改记录', related: '相关记录', none: '暂无内容。', loading: '加载中', required: '必填', rows: '行',
       confirmDel: '删除这条记录？删除后可立即撤销。', yourName: '你的名字（用于负责人和修改记录）', setName: '设置你的名字', pickName: '选择数据中你的名字', assumption: '建应用时设定的假设，不来自你的文件：请核对并修改。',
       knew: '记住了', notyet: '还没记住', flip: '看答案', next: '下一张', shuffle: '打乱', score: '得分',
@@ -401,12 +401,13 @@
       draw();
       var tm = null;
       window.addEventListener('resize', function () { clearTimeout(tm); tm = setTimeout(function () { if (host.isConnected) draw(); }, 150); });
-      if (w.export !== false) add(bodyEl, exportLink('q/' + w.query, params(w.query)));
+      if (w.export !== false) { add(bodyEl, exportLink('q/' + w.query, params(w.query))); add(bodyEl, exportLink('q/' + w.query, params(w.query), 'xlsx')); }
     });
   };
 
-  function exportLink(path, p) {
-    return h('a', { class: 'export', href: 'api/export/' + path + '.csv' + qs(p || {}), download: '' }, T('export'));
+  function exportLink(path, p, kind) {
+    const x = kind === 'xlsx';
+    return h('a', { class: 'export', href: 'api/export/' + path + (x ? '.xlsx' : '.csv') + qs(p || {}), download: '' }, T(x ? 'exportx' : 'export'));
   }
 
   /* identifiers print as they are: order 10512, not 10,512 */

@@ -187,6 +187,9 @@ screens. Front end, back end and database are wired by the studio; you decide wh
 - Never type a figure from the data into a title, note or text: write {{query.column}} (optionally {{query.column|money}},
   |int, |percent for 0 to 1, |pct100 for 0 to 100, |number, |month) and the studio fills it from the first row. A typed
   figure that is not in the data fails. Titles, notes, intros and KPI labels all take placeholders: "Revenue, {{period.label}}".
+- That includes thresholds and constants (100%, 80, 1.0): the check cannot tell them from data. Say them in words
+  ("above quota", "a full match") or return them from the query as a column and use the placeholder. (Opus, Sonnet and
+  Haiku all failed this in their first answer on the same brief, Dec 2026.)
 - A text widget says what the KPI row does not: the reason, the exception, what to do next. Never repeat the KPIs in words.
 - Give every chart "labels" {column: words} for its series and every table "labels" {column: header}: people read
   "Pick accuracy", never pick_accuracy_pct. A rate chart may set "decimals". A label that names its unit (元/人, hours,

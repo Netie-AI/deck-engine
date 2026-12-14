@@ -231,7 +231,14 @@ def facts_text(meta: dict) -> str:
         if f.get("groups"):
             bits.append(f"groups {f['groups']}")
         rows.append(f"  {f['n']}. {f.get('title', '')[:100]!r}: " + "; ".join(bits))
-    return f"Reference `{meta['name']}` ({meta['kind']}, {len(meta.get('facts') or [])} slides):\n" + "\n".join(rows[:40])
+    head = f"Reference `{meta['name']}` ({meta['kind']}, {len(meta.get('facts') or [])} slides):\n"
+    if meta.get("kind") == "kb":   # from the team Huawei-KB: masked facts, no pictures
+        head = (f"Reference `{meta['name']}` from Huawei-KB (team library, masked text, no slide pictures; "
+                f"{len(meta.get('facts') or [])} slides; work type {meta.get('work_type') or '?'}; score {meta.get('score') or '?'}):\n"
+                f"  palette {', '.join(meta.get('palette') or []) or 'unknown'}; fonts {', '.join(meta.get('fonts') or []) or 'unknown'}; "
+                f"aspect {meta.get('aspect') or '?'}; tone {meta.get('tone') or '?'}\n")
+        rows = [r + (f"; says: {f['meaning']!r}" if f.get("meaning") else "") for r, f in zip(rows, meta.get("facts") or [])]
+    return head + "\n".join(rows[:40])
 
 
 def model_blocks(root: Path, metas: list[dict], budget: int = MODEL_PAGES) -> list[dict]:

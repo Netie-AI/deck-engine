@@ -31,7 +31,15 @@ def rich(s) -> str:
     """Escape text but keep two inline marks: **strong** and ==highlight== (accent colour)."""
     t = NUM_UNIT.sub(r'<span class="nw">\1</span>', esc(s))
     t = re.sub(r"\*\*(.+?)\*\*", r'<b>\1</b>', t)
-    t = re.sub(r"==(.+?)==", r'<em class="hl">\1</em>', t)
+
+    def _hl(m):
+        inner = m.group(1)
+        if not inner.strip():
+            return inner
+        return f'<em class="hl">{inner}</em>'
+
+    t = re.sub(r"==(.+?)==", _hl, t)
+    t = re.sub(r"\{hl\}(.*?)\{/hl\}", _hl, t)
     t = t.replace("\n", "<br>")
     return t
 

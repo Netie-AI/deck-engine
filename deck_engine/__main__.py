@@ -12,6 +12,12 @@
     python -m deck_engine rebuild deck.pptx -o out/learn/x [--pack P] [--limit 40] [--skill skills/name]
                                   rebuild an original deck with the engine, compare slide by slide
                                   (report.html), optionally export the structure as a shareable skill
+    python -m deck_engine contribute deck.pptx [--upload --hub URL --token-file F] [--no-pictures]
+                                  label every slide and export the structure (no words, numbers or pictures)
+                                  to STORE/contrib/<id>/, optionally upload it to the template hub
+    python -m deck_engine hub serve --root DIR [--port 8797] [--public-read]   the template hub (studio/hub_server.py)
+    python -m deck_engine hub pull [--url URL] [--token-file F]                 install the hub's packs as house style
+    python -m deck_engine hub token add|revoke --root DIR --alias NAME          add prints the token once
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -26,12 +32,17 @@ from pathlib import Path
 from . import engine, sources
 
 
-def _load(path, pack=None, seed=None):
+def _load(path, pack=None, seed=None, preset=None, story=None):
     p = Path(path)
     spec = json.loads(p.read_text(encoding="utf-8"))
     st = spec.setdefault("style", {})
     if pack:
         st["pack"] = pack
+    if preset:
+        st["preset"] = preset
+        st.pop("pack", None)
+    if story:
+        spec["story"] = story
     if seed is not None:
         st["seed"] = seed
     return spec, str(p.parent)
@@ -63,17 +74,24 @@ def main(argv=None):
     r.add_argument("-o", "--out")
     r.add_argument("-f", "--formats")
     r.add_argument("--pack")
+    r.add_argument("--preset")
+    r.add_argument("--story")
     r.add_argument("--seed")
     r.add_argument("--best-of", type=int, default=0)
     r.add_argument("--strict", action="store_true")
+    r.add_argument("--review", action="store_true",
+                   help="vision-model pass (REVIEW_API_KEY); skip if unset; write report.md")
     c = sub.add_parser("check")
     c.add_argument("spec")
     c.add_argument("--pack")
+    c.add_argument("--preset")
+    c.add_argument("--story")
     c.add_argument("--seed")
     v = sub.add_parser("variants")
     v.add_argument("spec")
     v.add_argument("-n", type=int, default=3)
     v.add_argument("-o", "--out")
+    v.add_argument("--presets", action="store_true", help="render one contact sheet per primary style preset")
     sub.add_parser("catalog")
     d = sub.add_parser("dms")
     d.add_argument("--space", help="DMS Space id; tables outside its grant are not listed")
@@ -100,6 +118,26 @@ def main(argv=None):
     rb.add_argument("--pack", default=None)
     rb.add_argument("--limit", type=int, default=40)
     rb.add_argument("--skill", default=None, help="export the structure (no words, no numbers) as a skill folder")
+    co = sub.add_parser("contribute", help="label a deck's slides and export its structure for the template hub")
+    co.add_argument("deck")
+    co.add_argument("--upload", action="store_true", help="upload to the hub after the local check")
+    co.add_argument("--hub", default=None, help="hub URL (default DECK_STUDIO_HUB_URL)")
+    co.add_argument("--token-file", default=None)
+    co.add_argument("--no-pictures", action="store_true", help="skip pictures of the slides (geometry only)")
+    hb = sub.add_parser("hub", help="the template hub: serve, pull, tokens")
+    hs = hb.add_subparsers(dest="hub_cmd", required=True)
+    hv = hs.add_parser("serve")
+    hv.add_argument("--root", required=True)
+    hv.add_argument("--host", default="127.0.0.1")
+    hv.add_argument("--port", type=int, default=8797)
+    hv.add_argument("--public-read", action="store_true", help="manifest and packs without a token")
+    hp = hs.add_parser("pull")
+    hp.add_argument("--url", default=None)
+    hp.add_argument("--token-file", default=None)
+    ht = hs.add_parser("token")
+    ht.add_argument("action", choices=("add", "revoke"))
+    ht.add_argument("--root", required=True)
+    ht.add_argument("--alias", required=True)
     for x in (r, c, v, d, s):
         x.add_argument("--dms", help="DMS base URL, e.g. http://127.0.0.1:8091 (default DECK_ENGINE_DMS_URL)")
     a = ap.parse_args(argv)
@@ -130,9 +168,11 @@ def main(argv=None):
         return 0
 
     if a.cmd == "catalog":
-        from . import art, blocks, charts, diagrams, layouts, schema
+        from . import art, blocks, charts, diagrams, icons, layouts, presets, schema, story
         from .style import list_packs
-        print(json.dumps({"packs": list_packs(), "layouts": {"content": layouts.CONTENT, "full": layouts.FULL},
+        print(json.dumps({"packs": list_packs(), "presets": presets.list_presets(),
+                          "layouts": {"content": layouts.CONTENT, "full": layouts.FULL, "presets": layouts.LAYOUT_PRESETS},
+                          "story_structures": story.list_stories(), "icon_sets": icons.ICON_SETS,
                           "blocks": blocks.TYPES, "doc_blocks": schema.DOC_BLOCKS, "charts": charts.KINDS,
                           "diagrams": diagrams.KINDS, "art": art.KINDS}, ensure_ascii=False, indent=2))
         return 0
@@ -176,6 +216,69 @@ def main(argv=None):
             print(f"skill {sk}" + ("" if not problems else "  NOT SAFE TO SHARE: " + "; ".join(problems)))
             return 3 if problems else 0
         return 0
+    if a.cmd in ("contribute", "hub"):
+        import os
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+        from .studio import hub
+        if a.cmd == "contribute":
+            try:
+                rep = hub.contribute(Path(a.deck), pictures=not a.no_pictures)
+            except hub.HubError as e:
+                print(e, file=sys.stderr)
+                return 2
+            print(f"{rep['source']}: {len(rep['slides'])} slides, contribution {rep['id']}"
+                  + (f"  ({rep['note']})" if rep["note"] else ""))
+            for row in rep["slides"]:
+                lb = row["labels"]
+                print(f"  {row['n']:>3} {row['archetype']:<8} quality {lb['quality']:<4} ({lb['score']:>3})  style {lb['style']:<6}  density {lb['density']}")
+            if rep["problems"]:
+                print("NOT SAFE TO SHARE: " + "; ".join(rep["problems"]), file=sys.stderr)
+                return 3
+            print(f"skill {hub.store() / 'contrib' / rep['id'] / 'skill'}  (structure and labels only)")
+            if a.upload:
+                url = a.hub or os.environ.get("DECK_STUDIO_HUB_URL")
+                if not url:
+                    print("no hub: pass --hub URL or set DECK_STUDIO_HUB_URL", file=sys.stderr)
+                    return 2
+                try:
+                    res = hub.upload(rep["id"], url, hub.token(a.token_file))
+                except hub.HubError as e:
+                    print(f"upload failed: {e}", file=sys.stderr)
+                    return 2
+                print(f"uploaded as hub pack {res.get('id')} (manifest version {res.get('version')})")
+            return 0
+        if a.hub_cmd == "serve":
+            from .studio import hub_server
+            hub_server.serve(Path(a.root), host=a.host, port=a.port, public_read=a.public_read)
+            return 0
+        if a.hub_cmd == "token":
+            from .studio import hub_server
+            if a.action == "add":
+                try:
+                    tok = hub_server.token_add(Path(a.root), a.alias)
+                except ValueError as e:
+                    print(e, file=sys.stderr)
+                    return 2
+                print(f"token for {a.alias} (shown once; give it to them privately, it is not stored):\n{tok}")
+            else:
+                print(f"revoked {hub_server.token_revoke(Path(a.root), a.alias)} token(s) of {a.alias}")
+            return 0
+        url = a.url or os.environ.get("DECK_STUDIO_HUB_URL")
+        if not url:
+            print("no hub: pass --url or set DECK_STUDIO_HUB_URL", file=sys.stderr)
+            return 2
+        try:
+            state = hub.pull(url, tok=hub.token(a.token_file))
+        except Exception as e:  # noqa: BLE001  (shown, with the reason)
+            print(f"pull failed: {e}", file=sys.stderr)
+            return 2
+        print(hub.describe_state(state) + f"; {state['added']} added, {state['removed']} removed")
+        for n in state["notes"]:
+            print(f"  {n}")
+        return 0
     if a.cmd == "serve":
         import os
         if getattr(a, "dms", None):
@@ -184,7 +287,8 @@ def main(argv=None):
         uvicorn.run("deck_engine.api:create_app", factory=True, host=a.host, port=a.port)
         return 0
 
-    spec, base = _load(a.spec, getattr(a, "pack", None), getattr(a, "seed", None))
+    spec, base = _load(a.spec, getattr(a, "pack", None), getattr(a, "seed", None),
+                       getattr(a, "preset", None), getattr(a, "story", None))
     name = Path(a.spec).stem
     try:
         if a.cmd == "check":
@@ -205,6 +309,14 @@ def main(argv=None):
             return 0 if rep["ok"] else 1
         if a.cmd == "variants":
             out = Path(a.out or f"out/{name}-variants")
+            if getattr(a, "presets", False):
+                from . import presets as PR
+                for pname in PR.PRIMARY_NAMES:
+                    sp = json.loads(json.dumps(spec))
+                    sp.setdefault("style", {})["preset"] = pname
+                    res = engine.render(sp, formats=("png",), out_dir=out / pname, base_dir=base)
+                    print(f"{pname}: score {res['report'].get('score')} fails={res['report'].get('fails')} -> {out / pname / 'contact.png'}")
+                return 0
             base_seed = spec.get("style", {}).get("seed", 1)
             for n in range(a.n):
                 sp = json.loads(json.dumps(spec))
@@ -219,9 +331,21 @@ def main(argv=None):
                 print(f"slide {i + 1}: seed {p['seed']} score {p['score']} (tried {p['tried']})")
         default = engine.FORMATS_DOC if spec.get("kind") == "doc" else engine.FORMATS_DECK
         fm = tuple(a.formats.split(",")) if a.formats else default
-        res = engine.render(spec, formats=fm, out_dir=a.out or f"out/{name}", base_dir=base, strict=a.strict)
+        out_dir = a.out or f"out/{name}"
+        if getattr(a, "review", False) and spec.get("kind", "deck") == "deck":
+            from .review import loop as RV
+            if "png" not in fm:
+                fm = fm + ("png",)
+            def _go(sp):
+                return engine.render(sp, formats=fm, out_dir=out_dir, base_dir=base, strict=a.strict)
+            res, md = RV.run(spec, _go)
+            Path(out_dir).mkdir(parents=True, exist_ok=True)
+            (Path(out_dir) / "report.md").write_text(md, encoding="utf-8")
+            res["files"]["report.md"] = md.encode("utf-8")
+        else:
+            res = engine.render(spec, formats=fm, out_dir=out_dir, base_dir=base, strict=a.strict)
         print(_summary(res["report"]))
-        print("wrote", ", ".join(sorted(k for k in res["files"] if "/" not in k)), "to", a.out or f"out/{name}")
+        print("wrote", ", ".join(sorted(k for k in res["files"] if "/" not in k)), "to", out_dir)
         return 0 if res["report"]["ok"] else 1
     except engine.SpecError as e:
         print("spec errors:\n  " + "\n  ".join(e.errors), file=sys.stderr)

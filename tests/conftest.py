@@ -103,3 +103,12 @@ def make_pdf(pages) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _no_lessons_in_home(monkeypatch):
+    """Tests never read or write the real ~/.deck-studio lessons; test_lessons.py turns them on itself."""
+    monkeypatch.setenv("DECK_STUDIO_LESSONS", "0")

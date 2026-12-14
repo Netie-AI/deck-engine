@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
 
 VERSION = "0.7.0"
@@ -58,6 +58,8 @@ STAGES = {
     "design": [("data", "Read the data"), ("write", "Write the slides"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "render": [("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
+    "alts": [("render", "Lay this slide out on every layout"), ("files", "Score each one")],
+    "restyle": [("check", "Keep the words and figures, change the arrangement"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "edit": [("check", "Bind data, check figures and layout"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "revise": [("write", "Make the change"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
@@ -187,7 +189,7 @@ def _opts(p: dict) -> dict:
         except Exception:
             traceback.print_exc()
     if _settings().get("learn", True):
-        o["learned"] = library.text(STORE)
+        o["learned"] = library.text(STORE, o.get("pack"))
     return o
 
 
@@ -390,6 +392,97 @@ def _do_edit(stage, pid: str, did: str, slide: int, edits: list[dict]):
     return _render_version(stage, pid, new, bound, {**build._pick(res), "kind": "edit", "parent": did,
                                                      "label": f"Edited slide {slide + 1}", "notes": meta.get("notes"),
                                                      "usage": [], "rounds": 0})
+
+
+def _tpl_files(ref: str) -> tuple[Path, dict]:
+    """A template ref -> (blank picture on disk, slot spec). hub/<id>/<n> is fetched once into the store."""
+    if ref.startswith("local/"):
+        return kb.local_files(STORE, ref)
+    parts = ref.split("/")
+    if len(parts) != 3 or parts[0] != "hub" or not re.fullmatch(r"[a-f0-9]{6,40}", parts[1]) or not parts[2].isdigit():
+        raise build.BuildError("bad template ref")
+    cache = STORE / "kb-cache" / parts[1]
+    pic = cache / f"p{int(parts[2]):03d}.blank.jpg"
+    spec_f = pic.with_name(f"p{int(parts[2]):03d}.json")
+    if not (pic.is_file() and spec_f.is_file()):
+        got, spec = kb.template(parts[1], int(parts[2]), cache)
+        got.replace(pic)
+        _write(spec_f, spec)
+    return pic, _read(spec_f)
+
+
+def _do_alts(stage, pid: str, did: str, n: int):
+    """The slide on every content layout in one render; each one scored by the same governance."""
+    d = _ddir(pid, did)
+    bound = _read(d / "bound.json")
+    slide = (bound.get("slides") or [])[n]
+    alts = restyle.alternatives(slide)
+    if not alts:
+        raise build.BuildError("this slide has no blocks: try a KB template instead")
+    stage("render", "running", f"{len(alts)} layouts")
+    tmp = {k: v for k, v in bound.items() if k != "slides"}
+    tmp["slides"] = [{k: v for k, v in a.items() if k != "_alt"} for a in alts]
+    out = d / "alts" / str(n)
+    with RENDER:
+        res = engine.render(tmp, formats=("png",), out_dir=out, base_dir=ASSETS)
+    stage("render", "done")
+    stage("files", "running")
+    rows = []
+    for i, a in enumerate(alts):
+        sr = next((x for x in res["report"].get("slides") or [] if x.get("i") == i), {})
+        iss = sr.get("issues") or []
+        rows.append({"layout": a["_alt"], "png": f"{i + 1:02d}.png", "score": sr.get("score"),
+                     "fails": sum(1 for x in iss if x.get("severity") == "fail"),
+                     "warns": sum(1 for x in iss if x.get("severity") == "warn"),
+                     "current": a["_alt"] == (slide.get("layout") or "auto")})
+    rows.sort(key=lambda r: (r["fails"], -(r["score"] or 0)))
+    _write(out / "alts.json", rows)
+    stage("files", "done", f"best: {rows[0]['layout']} ({rows[0]['score']})")
+    return {"alts": rows}
+
+
+def _do_restyle(stage, pid: str, did: str, n: int, change: dict):
+    """One slide re-arranged: another layout, a KB template, or boxes the user dragged. Words and figures stay."""
+    d = _ddir(pid, did)
+    spec, bound, meta = _read(d / "spec.json"), _read(d / "bound.json"), _read(d / "meta.json", {})
+    stage("check", "running")
+    old = bound["slides"][n]
+    note = ""
+    try:
+        if change.get("layout"):
+            new, label = restyle.layout(old, change["layout"]), f"Slide {n + 1} on layout {change['layout']}"
+        elif change.get("template"):
+            pic, tpl = _tpl_files(change["template"])
+            new = restyle.to_canvas(old, tpl, pic, keep_chart=change.get("keep_chart", True))
+            left = new.pop("_unplaced", {})
+            if left:
+                note = "not placed (template has fewer slots): " + "; ".join(f"{k} {len(v)}" for k, v in left.items())
+            label = f"Slide {n + 1} on template {tpl.get('archetype') or change['template'].split('/')[-2]}"
+        elif change.get("boxes") is not None:
+            new, label = restyle.move(old, change["boxes"]), f"Slide {n + 1} arranged by hand"
+        else:
+            raise build.BuildError("say layout, template or boxes")
+    except ValueError as e:
+        raise build.BuildError(str(e))
+    bound["slides"][n] = new
+    raw = dict(spec["slides"][n])   # same key order, so the edit fields stay where they were
+    for k in ("layout", "boxes", "image", "template"):
+        if k in new:
+            raw[k] = new[k]
+        else:
+            raw.pop(k, None)
+    if new.get("layout") == "canvas":
+        raw.pop("blocks", None)   # the canvas holds the words and charts itself
+    spec["slides"][n] = raw
+    errs = schema.validate(bound)
+    if errs:
+        raise engine.SpecError(errs)
+    stage("check", "done", note)
+    notes = list(meta.get("notes") or []) + ([note] if note else [])
+    return _render_version(stage, pid, spec, bound, {"kind": "restyle", "label": label, "parent": did,
+                                                     "untraced": meta.get("untraced"), "prov": meta.get("prov"),
+                                                     "leaks": meta.get("leaks"), "content": meta.get("content"),
+                                                     "evidence": meta.get("evidence"), "notes": notes})
 
 
 def _rroot(pid: str) -> Path:
@@ -628,7 +721,7 @@ def _repair_only(o, sets, spec, stage):
         stage("check", "done", "nothing to repair")
         return {"spec": spec, **build._pick(res), "usage": [], "rounds": 0, "notes": []}
     if not model.available():
-        raise build.BuildError("repairing needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
+        raise build.BuildError("repairing needs a provider (OPENVAULT_KEY, DEEPSEEK_API_KEY or DASHSCOPE_API_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     lines = build.repair_lines(res)
     return build.revise(o, sets, spec, "Fix these problems the checker found:\n" + "\n".join(f"- {x}" for x in lines[:60]),
                         None, stage=lambda *a, **k: stage(*a, **k) if a[0] != "write" else None)
@@ -728,6 +821,14 @@ class Paste(BaseModel):
     name: str = Field("", max_length=80)
 
 
+class ClawAsk(BaseModel):
+    text: str = Field("", max_length=2000)
+
+
+class ClawNote(BaseModel):
+    note: str = Field("", max_length=2000)
+
+
 class Outline(BaseModel):
     title: str = ""
     answer: str = ""
@@ -781,6 +882,46 @@ class Settings(BaseModel):
     learn: bool | None = None
 
 
+class ProviderModel(BaseModel):
+    id: str = Field(..., max_length=120)
+    max_tokens: int = Field(32768, ge=256, le=1_000_000)
+    type: str = Field("chat", max_length=20)
+
+
+class KBLink(BaseModel):
+    url: str | None = Field(None, max_length=300)
+    token: str | None = Field(None, max_length=400)
+
+
+class CurlIn(BaseModel):
+    text: str = Field(..., max_length=60_000)
+    save_key: bool = True
+
+
+class ProviderIn(BaseModel):
+    kind: str = Field(..., max_length=20)
+    base: str = Field("", max_length=300)
+    proxy: bool = False
+    models: list[ProviderModel] = Field(default_factory=list, max_length=40)
+    model: str = Field("", max_length=120)
+    vision: str = Field("", max_length=120)
+    fallback: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ProvidersIn(BaseModel):
+    active: str | None = Field(None, max_length=20)
+    providers: list[ProviderIn] = Field(default_factory=list, max_length=8)
+
+
+class KeyIn(BaseModel):
+    key: str = Field("", max_length=4000)
+
+
+class TestIn(BaseModel):
+    provider: ProviderIn
+    model: str | None = Field(None, max_length=120)
+
+
 class PhotoChoice(BaseModel):
     mode: str = Field(..., pattern=r"^(pack|none|chosen)$")
     id: str | None = Field(None, max_length=40)
@@ -789,6 +930,14 @@ class PhotoChoice(BaseModel):
 class PanelFix(BaseModel):
     picks: list[int] | None = None
     best_of: int = Field(0, ge=0, le=6)
+
+
+class Restyle(BaseModel):
+    slide: int = Field(..., ge=0, le=80)
+    layout: str | None = Field(None, max_length=30)
+    template: str | None = Field(None, max_length=200)
+    boxes: list[dict] | None = Field(None, max_length=120)
+    keep_chart: bool = True
 
 
 class Rerender(BaseModel):
@@ -809,6 +958,24 @@ def create_app() -> FastAPI:
     sources.POLICY["server"] = True
     (STORE / "projects").mkdir(parents=True, exist_ok=True)
     app = FastAPI(title="Deck Studio", version=VERSION, docs_url=None, redoc_url=None)
+
+    # Binding 127.0.0.1 keeps the LAN out, not a web page in the user's own browser: refuse a Host that is not
+    # this computer (DNS rebinding) and a write whose Origin is another site (a cross-site form POST).
+    # "testserver" is the test client's host; a single-label name cannot be registered on the internet.
+    local = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+
+    def _host(v: str) -> str:
+        v = v.split("://", 1)[-1].split("/", 1)[0].lower()
+        return v if v.startswith("[") and v.endswith("]") else v.rsplit(":", 1)[0] if v.count(":") == 1 or "]:" in v else v
+
+    @app.middleware("http")
+    async def same_computer(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if _host(request.headers.get("host") or "") not in local or (
+                request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None and _host(origin) not in local):
+            return JSONResponse(status_code=403, content={"error": "the studio answers its own page on this computer only"})
+        return await call_next(request)
+
     packs = {p["name"]: {**p, "colors": {k: v for k, v in load_pack(p["name"])["colors"].items()
                                         if k in ("paper", "ink", "accent", "accent2")}} for p in list_packs("deck")}
 
@@ -823,6 +990,42 @@ def create_app() -> FastAPI:
     from doc_studio.router import router as doc_router
     app.include_router(doc_router)
     app.include_router(app_router)
+    # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
+    from intake.router import router as intake_router
+    app.include_router(intake_router)
+
+    from . import claw
+
+    @app.get("/claw")
+    @app.get("/claw/")
+    def claw_page():
+        html = (STATIC / "claw.html").read_text(encoding="utf-8")
+        return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/claw")
+    def claw_status():
+        return claw.snapshot()
+
+    @app.post("/api/claw/ask")
+    def claw_ask(ask: ClawAsk):
+        try:
+            return claw.ask(ask.text)
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    @app.post("/api/claw/start")
+    def claw_start():
+        try:
+            return claw.start()
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    @app.put("/api/claw/keep")
+    def claw_keep(note: ClawNote):
+        try:
+            return claw.save_note(note.note)
+        except claw.ClawError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
 
     @app.get("/api/info")
     def info():
@@ -847,6 +1050,43 @@ def create_app() -> FastAPI:
             cur["learn"] = bool(x.learn)
         _write(STORE / "settings.json", cur)
         return _settings_out(cur)
+
+    # Providers and models from the Settings page (connections.py): no env file to edit by hand.
+    connections.apply(connections.load(STORE))
+
+    def _conn(fn):
+        try:
+            return fn()
+        except connections.ConfigError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/providers")
+    def get_providers():
+        return connections.public(STORE)
+
+    @app.put("/api/providers")
+    def put_providers(x: ProvidersIn):
+        _conn(lambda: connections.save(STORE, x.active, [p.model_dump() for p in x.providers]))
+        return connections.public(STORE)
+
+    @app.put("/api/providers/{kind}/key")
+    def put_provider_key(kind: str, x: KeyIn):
+        _conn(lambda: connections.set_key(model.ENV_FILE, kind, x.key))
+        connections.apply(connections.load(STORE))
+        return connections.public(STORE)
+
+    @app.post("/api/providers/test")
+    def test_provider(x: TestIn):
+        return _conn(lambda: connections.test(x.provider.model_dump(), x.model))
+
+    @app.post("/api/providers/curl")
+    def provider_curl(x: CurlIn):
+        res = _conn(lambda: connections.add_from_curls(STORE, model.ENV_FILE, x.text, x.save_key))
+        return {**res, "state": connections.public(STORE)}
+
+    @app.post("/api/providers/models")
+    def provider_models(x: ProviderIn):
+        return {"models": _conn(lambda: connections.list_models(x.model_dump()))}
 
     @app.delete("/api/library")
     def forget_library():
@@ -1199,6 +1439,35 @@ def create_app() -> FastAPI:
         _save_project(pid, p)
         return meta
 
+    # Huawei-KB (team hub on the NAS): read-only search, and a KB deck as a look to copy.
+    @app.get("/api/kb/status")
+    def kb_status():
+        return kb.status()
+
+    @app.put("/api/kb/link")
+    def kb_link(x: KBLink):   # from Settings: no env file to edit; the token is never returned
+        _conn(lambda: connections.set_kb(model.ENV_FILE, x.url, x.token))
+        return {**kb.status(), "url": (os.environ.get("DECK_STUDIO_KB_URL") or "")}
+
+    @app.get("/api/kb/search")
+    def kb_search(q: str = "", type: str = ""):
+        try:
+            return {"items": kb.search_decks(q, type)}
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
+
+    @app.post("/api/projects/{pid}/refs/kb")
+    def add_kb_ref(pid: str, item: str):
+        _project(pid)
+        try:
+            meta = kb.to_ref(_rroot(pid), item)
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
+        p = _project(pid)
+        p.setdefault("refs", []).append(meta["id"])
+        _save_project(pid, p)
+        return meta
+
     @app.delete("/api/projects/{pid}/refs/{rid}")
     def drop_ref(pid: str, rid: str):
         import shutil
@@ -1346,6 +1615,71 @@ def create_app() -> FastAPI:
         library.add_skill(STORE, learn.house_style(dest), name, "shared")
         return {"name": name}
 
+    # ------------------------------------------------ the template hub (studio/hub.py, docs/HUB.md)
+
+    from . import hub
+
+    def _hub_status() -> dict:
+        s = hub.status(STORE)
+        return {**s, "line": hub.describe_state(s) if s.get("last_pull") or s.get("error") else
+                ("hub: never pulled" if s.get("url") else "hub: not set (DECK_STUDIO_HUB_URL)"),
+                "token": bool(hub.token(st=STORE)), "contrib": hub.contrib_list(STORE)}
+
+    if os.environ.get("DECK_STUDIO_HUB_URL"):   # at most one pull a day; a failure lands in the status, never stops the studio
+        threading.Thread(target=hub.pull_if_due, kwargs={"st": STORE}, daemon=True).start()
+
+    @app.get("/api/hub/status")
+    def hub_status():
+        return _hub_status()
+
+    @app.post("/api/hub/pull")
+    def hub_pull():
+        url = os.environ.get("DECK_STUDIO_HUB_URL")
+        if not url:
+            raise HTTPException(422, {"error": "no hub: set DECK_STUDIO_HUB_URL and restart the studio"})
+        hub.pull_if_due(url, STORE, every=0)
+        return _hub_status()
+
+    @app.post("/api/hub/contribute")
+    async def hub_contribute(request: Request, filename: str):
+        """A deck from this computer: every slide labelled, the structure exported and checked. Nothing leaves yet."""
+        from starlette.concurrency import run_in_threadpool
+        if Path(filename).suffix.lower() != ".pptx":
+            raise HTTPException(422, {"error": f"{filename}: a template is a .pptx"})
+        if int(request.headers.get("content-length") or 0) > refs.MAX_BYTES:
+            raise HTTPException(422, {"error": f"{filename}: over {refs.MAX_BYTES // 1_000_000} MB"})
+        blob = await request.body()
+        tmp = STORE / "contrib" / f".in-{secrets.token_hex(4)}"
+        tmp.mkdir(parents=True, exist_ok=True)
+        src = tmp / "deck.pptx"
+        src.write_bytes(blob)
+        try:
+            def work():
+                with RENDER:
+                    return hub.contribute(src, STORE)
+            rep = await run_in_threadpool(work)
+        except Exception as e:  # noqa: BLE001  (a broken file is the user's to fix; the reason is shown)
+            raise HTTPException(422, {"error": f"{filename}: {str(e)[:200]}"})
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+        rep["source"] = Path(filename).name[:120]
+        hub._write(STORE / "contrib" / rep["id"] / "report.json", rep)
+        return {k: rep[k] for k in ("id", "ok", "problems", "note", "pictures", "source")} | {
+            "slides": [{"n": r["n"], "archetype": r["archetype"], **r["labels"]} for r in rep["slides"]]}
+
+    @app.post("/api/hub/contrib/{cid}/upload")
+    def hub_upload(cid: str):
+        url = os.environ.get("DECK_STUDIO_HUB_URL")
+        if not re.fullmatch(r"[0-9a-f]{16}", cid):
+            raise HTTPException(404, {"error": "no such contribution"})
+        if not url:
+            raise HTTPException(422, {"error": "no hub: set DECK_STUDIO_HUB_URL and restart the studio"})
+        try:
+            return hub.upload(cid, url, hub.token(st=STORE), STORE)
+        except Exception as e:  # noqa: BLE001  (hub down, token refused, check failed: the reason is shown)
+            raise HTTPException(422, {"error": str(e)[:300]})
+
     @app.get("/api/jobs/{jid}")
     def job(jid: str):
         j = JOBS.get(jid)
@@ -1367,6 +1701,107 @@ def create_app() -> FastAPI:
         if x.density and x.density not in formats.DENSITIES:
             raise HTTPException(422, {"error": "density is airy, standard, dense or packed"})
         return _launch(_job("render", pid, "Re-render"), _do_rerender, pid, did, x.model_dump())
+
+    @app.post("/api/decks/{did}/alts/{n}")
+    def alts_start(did: str, n: int):
+        pid, d = _find_deck(did)
+        if not 0 <= n < len(_read(d / "bound.json", {}).get("slides") or []):
+            raise HTTPException(404, {"error": "no such slide"})
+        return _launch(_job("alts", pid, f"Layouts for slide {n + 1}"), _do_alts, pid, did, n)
+
+    @app.get("/api/decks/{did}/alts/{n}")
+    def alts_list(did: str, n: int):
+        _, d = _find_deck(did)
+        return _read(d / "alts" / str(n) / "alts.json", [])
+
+    @app.get("/api/decks/{did}/alts/{n}/{name}")
+    def alts_png(did: str, n: int, name: str):
+        _, d = _find_deck(did)
+        f = d / "alts" / str(n) / "slides" / name
+        if not re.fullmatch(r"\d{2}\.png", name) or not f.is_file():
+            raise HTTPException(404, {"error": "no such preview"})
+        return FileResponse(f, media_type="image/png")
+
+    @app.post("/api/decks/{did}/restyle")
+    def restyle_slide(did: str, x: Restyle):
+        pid, d = _find_deck(did)
+        if not 0 <= x.slide < len(_read(d / "bound.json", {}).get("slides") or []):
+            raise HTTPException(404, {"error": "no such slide"})
+        if x.layout and x.layout not in restyle.CONTENT_LAYOUTS:
+            raise HTTPException(422, {"error": f"layout is one of {list(restyle.CONTENT_LAYOUTS)}"})
+        return _launch(_job("restyle", pid, f"Re-arrange slide {x.slide + 1}"), _do_restyle, pid, did, x.slide, x.model_dump())
+
+    @app.get("/api/decks/{did}/boxes/{n}")
+    def slide_boxes(did: str, n: int):
+        """A canvas slide's boxes as the editor drags them (text, role, place, size, colour)."""
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        if not 0 <= n < len(sl):
+            raise HTTPException(404, {"error": "no such slide"})
+        s = sl[n]
+        return {"layout": s.get("layout"), "template": s.get("template"),
+                "boxes": [{"i": i, **{k: v for k, v in b.items() if k in ("x", "y", "w", "h", "text", "role", "size", "color", "bold", "align", "wrap")},
+                           "kind": "chart" if (b.get("chart") or b.get("block")) else "image" if b.get("image") else "text"}
+                          for i, b in enumerate(s.get("boxes") or [])]}
+
+    @app.get("/api/decks/{did}/canvas-bg/{n}")
+    def canvas_bg(did: str, n: int):
+        """The template art under a canvas slide, so the editor shows live boxes over the empty page."""
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        src = ((sl[n].get("image") or {}).get("src") or "") if 0 <= n < len(sl) else ""
+        m = re.match(r"data:(image/(?:jpeg|png|webp));base64,(.+)$", src, re.S)
+        if not m:
+            raise HTTPException(404, {"error": "no template picture"})
+        return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/api/kb/templates")
+    def kb_templates(did: str, n: int, style: str | None = None):
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        if not 0 <= n < len(sl):
+            raise HTTPException(404, {"error": "no such slide"})
+        c = restyle.content(sl[n])
+        intent = " ".join([c["title"]] + [b.get("type", "") + " " + str(b.get("kind", "")) for b in c["charts"]])
+        pack = ((_read(d / "bound.json", {}).get("style") or {}).get("pack")) or _read(d / "meta.json", {}).get("pack")
+        items = kb.candidates(STORE, c, intent, style=style, prefer=kb.prefer_style(pack))
+        return {"items": items, "need": kb.need_of(c), "charts": len(c["charts"]), "hub": bool(os.environ.get("DECK_STUDIO_KB_URL")),
+                "local": str(kb.local_root(STORE)), "local_count": len(kb.local_catalog(STORE))}
+
+    @app.get("/api/kb/search")
+    def kb_search(q: str = "", kind: str | None = None, style: str | None = None, limit: int = 30):
+        return {"items": kb.search(STORE, q, kind, style, min(max(1, limit), 200)),
+                "hub": bool(os.environ.get("DECK_STUDIO_KB_URL"))}
+
+    @app.post("/api/kb/sync")
+    def kb_sync():
+        if not os.environ.get("DECK_STUDIO_KB_URL"):
+            raise HTTPException(400, {"error": "Set DECK_STUDIO_KB_URL (and DECK_STUDIO_KB_TOKEN) first."})
+        try:
+            return kb.sync(STORE, log=lambda *_: None)
+        except Exception as e:
+            raise HTTPException(502, {"error": f"KB sync failed: {type(e).__name__}: {str(e)[:200]}"})
+
+    @app.get("/api/kb/pic")
+    def kb_pic(ref: str, k: str = "blank"):
+        if k not in ("blank", "slots", "guide"):
+            raise HTTPException(404, {"error": "no such picture"})
+        try:
+            pic, _ = _tpl_files(ref)
+        except Exception as e:
+            raise HTTPException(404, {"error": str(e)[:200]})
+        f = pic.with_name(pic.name.replace(".blank.", f".{k}.")) if k != "blank" else pic
+        if not f.is_file():
+            f = pic
+        return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/kb/spec")
+    def kb_spec(ref: str):
+        try:
+            _, spec = _tpl_files(ref)
+        except Exception as e:
+            raise HTTPException(404, {"error": str(e)[:200]})
+        return spec
 
     @app.post("/api/decks/{did}/revise")
     def revise(did: str, x: Revise):
@@ -1416,7 +1851,7 @@ def create_app() -> FastAPI:
     def index():
         # the static links carry the files' modification time, so an update is never served stale
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for f in ("studio.css", "studio.js"):
+        for f in ("studio.css", "studio.js", "workbench.js"):
             page = page.replace(f"/static/{f}", f"/static/{f}?v={int((STATIC / f).stat().st_mtime)}")
         return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 

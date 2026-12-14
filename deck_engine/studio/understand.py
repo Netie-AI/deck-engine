@@ -15,7 +15,7 @@ import json
 import re
 
 from . import data as D
-from . import extract, formats, model, notes, privacy, refs
+from . import extract, formats, jsonfix, model, notes, privacy, refs
 
 SYSTEM = """You are the analyst inside a deck studio. Before any slide is written you read the user's request, their data
 and any reference slides, and you decide what deck to make and what to ask. You never write slides here.
@@ -159,7 +159,7 @@ def run(req: dict, sets: list[dict], ref_root, ref_metas: list[dict], role: dict
         blocks += refs.model_blocks(ref_root, ref_metas)
     text, usage = model.ask(system(), blocks, model=role["model"], effort=role["effort"], max_tokens=16000,
                             progress=progress, schema=SCHEMA)
-    return normalise(model.json_from(text), req, sets, note_metas), usage
+    return normalise(jsonfix.json_from(text), req, sets, note_metas), usage
 
 
 def normalise(out: dict, req: dict, sets: list[dict], note_metas: list[dict] | None = None) -> dict:

@@ -1,0 +1,261 @@
+{
+  "kind": "deck",
+  "story": "classic-pitch",
+  "meta": {
+    "title": "Make your company run on AI agents you can trust",
+    "brand": "NETIE.AI",
+    "org": "NETIE ENTERPRISE, Malaysia",
+    "date": "December 2026",
+    "label": "PITCH DECK - DECEMBER 2026",
+    "lang": "en",
+    "source": "Figures and product details as published at https://netie.ai and https://netie.ai/work."
+  },
+  "style": {
+    "preset": "dark-tech-neon",
+    "pack": "netie-dark",
+    "seed": 2
+  },
+  "slides": [
+    {
+      "layout": "hero_image",
+      "kicker": "A MALAYSIAN COMPANY",
+      "title": "Make your company run on ==AI agents== you can trust",
+      "subtitle": "AI agents that run operations, and forward-deployed engineers who work beside your teams until the agents run.",
+      "image": {"art": "topology", "hero": true},
+      "facts": [
+        {"icon": "map", "label": "Malaysian company", "text": "On site in Malaysia, Singapore and Indonesia"},
+        {"icon": "agent", "label": "Trusted AI agents", "text": "Every run checked before approval"},
+        {"icon": "user-check", "label": "Forward-deployed", "text": "Engineers beside teams until agents run"}
+      ],
+      "meta": [
+        {"value": "Jian Hong (Gerald) Oo", "label": "Founder"},
+        {"value": "jianhong@netie.ai", "label": "Email"},
+        {"value": "https://netie.ai", "label": "Website"}
+      ]
+    },
+    {
+      "layout": "icon_grid",
+      "kicker": "01 THE PROBLEM",
+      "title": "Operations stall on ==repeat manual work==, scattered files and AI that guesses",
+      "blocks": [
+        {
+          "type": "cards",
+          "items": [
+            {
+              "icon": "clock",
+              "title": "Repeat manual work",
+              "text": "Skilled teams rebuild the same reports, meeting minutes, purchase orders and follow-ups every week.",
+              "points": ["Same monthly pack built across teams", "Routine admin keeps staff working late"],
+              "tags": ["Operations"]
+            },
+            {
+              "icon": "database",
+              "title": "Scattered company files",
+              "text": "ERP tables, spreadsheets, shared drives, tickets and chat sit apart with no shared company map.",
+              "points": ["Idle capacity and overspend stay hidden", "Numbers lack one source of truth"],
+              "tags": ["Data silos"]
+            },
+            {
+              "icon": "shield-check",
+              "title": "Untrusted AI guesses",
+              "text": "Generic chat tools invent figures and act without an audit log, so operations cannot rely on them.",
+              "points": ["Answers do not link to source rows", "No human sign-off before actions leave"],
+              "tags": ["Governance"],
+              "highlight": true
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "label": "Why it matters",
+          "tone": "soft",
+          "text": "Enterprise operations need row-traced answers and human-approved runs, never unverified chat."
+        }
+      ]
+    },
+    {
+      "layout": "process_icons",
+      "kicker": "02 WHAT NETIE DOES",
+      "title": "Forward-deployed engineers turn repeat work into ==checked agents==",
+      "source": "Service model as published at https://netie.ai.",
+      "blocks": [
+        {
+          "type": "cards",
+          "connect": "arrow",
+          "numbered": true,
+          "items": [
+            {
+              "icon": "users",
+              "title": "Map roles & work",
+              "text": "Sit beside your teams to map every role, rank repeat tasks to automate, and set starting baselines.",
+              "points": ["Role-by-role workflow map", "Ranked automation savings"],
+              "tags": ["Readiness"]
+            },
+            {
+              "icon": "network",
+              "title": "Build company map",
+              "text": "Connect ERP, spreadsheets, shared drives and tickets into governed ontology objects.",
+              "points": ["Read-only SQL verification", "Scoped access you control"],
+              "tags": ["Ontology"]
+            },
+            {
+              "icon": "database-search",
+              "title": "Show traced insights",
+              "text": "Expose idle capacity, double work and overspend with every figure linked to its source rows.",
+              "points": ["Refuses when data is missing", "Alerts routed to each owner"],
+              "tags": ["Zero guessing"]
+            },
+            {
+              "icon": "robot",
+              "title": "Run checked agents",
+              "text": "Deploy agents inside the tools your team already uses, with human approval and an action log.",
+              "points": ["Person approves outbound actions", "Full audit trail per run"],
+              "tags": ["Production"],
+              "highlight": true
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "label": "Deployment",
+          "tone": "soft",
+          "text": "Fixed-fee purchase orders by milestone; runs on cloud models or private AI servers in your building."
+        }
+      ]
+    },
+    {
+      "layout": "stack",
+      "kicker": "03 PRODUCTS",
+      "title": "Live products behind every deployment: ==DMS==, ==Cortex== and ==Deck Studio==",
+      "source": "Product recordings on sample data at https://netie.ai/work.",
+      "blocks": [
+        {
+          "type": "image_cards",
+          "frame": "browser",
+          "image_ratio": 0.60,
+          "items": [
+            {
+              "icon": "database-search",
+              "kicker": "DATA INSIGHTS",
+              "title": "Netie DMS",
+              "badge": "Live",
+              "text": "Ask spreadsheets and databases in plain words; checks read-only SQL and shows the exact rows used.",
+              "image": {"art": "ui-dms", "kind": "screenshot", "frame": "browser", "window_title": "studio.netie.ai - DMS"}
+            },
+            {
+              "icon": "layers",
+              "kicker": "AGENTIC RUNTIME",
+              "title": "Netie Cortex",
+              "badge": "Preview",
+              "text": "Open-source governed engine: maps data to ontology objects, masks sensitive fields and logs every call.",
+              "image": {"art": "topology", "kind": "screenshot", "frame": "browser", "window_title": "cortex - ontology run"}
+            },
+            {
+              "icon": "presentation",
+              "kicker": "GOVERNED OUTPUT",
+              "title": "Deck Studio",
+              "badge": "Preview",
+              "text": "Builds native PowerPoint, Word and PDF packs from governed tables with every figure traced to cells.",
+              "image": {"art": "ui-agents", "kind": "screenshot", "frame": "browser", "window_title": "deck-studio - governed slides"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "layout": "kpi_icons",
+      "kicker": "04 REAL RESULTS",
+      "title": "What agents have done in ==one programme==: ==85%== lower cost on moved work",
+      "source": "Figures as published at https://netie.ai (Real results).",
+      "blocks": [
+        {
+          "type": "kpis",
+          "items": [
+            {"icon": "users", "label": "Roles handed to agents", "value": "75", "foot": "roles mapped and handed to agents"},
+            {"icon": "checklist", "label": "Repeat tasks automated", "value": "410", "foot": "repeat tasks turned into agents"},
+            {"icon": "coin", "label": "Cost on moved work", "value": "85", "unit": "%", "foot": "lower cost on work moved to agents"},
+            {"icon": "robot", "label": "Workforce equivalent", "value": "200", "foot": "people's work now done fully by AI"}
+          ]
+        },
+        {
+          "type": "quote",
+          "text": "The biggest saving was not speed. It was stable, trusted runs by AI agents.",
+          "by": "Early validation work with a Fortune 500 company"
+        }
+      ]
+    },
+    {
+      "layout": "split",
+      "kicker": "05 TEAM AND TRACTION",
+      "title": "Engineer-led delivery in ==Malaysia==, backed by live product demos and films",
+      "source": "Published portfolio at https://netie.ai/work. Concept films by Netie.ai, not affiliated.",
+      "blocks": [
+        {
+          "type": "cards",
+          "cols": 1,
+          "items": [
+            {
+              "icon": "user-check",
+              "title": "Founder & forward-deployed team",
+              "text": "Founded by Jian Hong (Gerald) Oo in Malaysia. Buyers speak directly with engineers who embed on site.",
+              "points": ["On site in Malaysia, Singapore and Indonesia", "Written assessment proposal after engineer briefing"],
+              "tags": ["Malaysia HQ", "ASEAN on-site"]
+            },
+            {
+              "icon": "key",
+              "title": "Client owns every deliverable",
+              "text": "Code, steps, SQL checks and runbooks hand over to your team; open-source tools stay open-source.",
+              "points": ["Read access via accounts you control", "Fixed fee per phase, optional outcome share"],
+              "tags": ["Zero lock-in", "Milestone POs"]
+            }
+          ]
+        },
+        {
+          "type": "image_cards",
+          "frame": "rounded",
+          "image_ratio": 0.56,
+          "items": [
+            {
+              "icon": "trophy",
+              "kicker": "PRODUCTION PROOF",
+              "title": "Enterprise agent platform",
+              "badge": "Validated",
+              "text": "75 roles and 410 repeat tasks moved to AI agents at 85% lower cost on that work.",
+              "image": {"art": "skyline", "kind": "art"}
+            },
+            {
+              "icon": "video",
+              "kicker": "PUBLIC PORTFOLIO",
+              "title": "Live demos & concept films",
+              "badge": "netie.ai/work",
+              "text": "Recorded runs of DMS, Cortex, DropConvert and Deck Studio plus workflow films (Concept by Netie.ai, not affiliated).",
+              "image": {"art": "rays", "kind": "art"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "layout": "closing",
+      "kicker": "06 THE ASK",
+      "title": "Speak with an engineer to scope a ==pilot==, or partner to scale across ==ASEAN==",
+      "subtitle": "Jian Hong (Gerald) Oo, Founder - jianhong@netie.ai - https://netie.ai",
+      "items": [
+        {
+          "icon": "rocket",
+          "title": "Enterprise pilot partners",
+          "text": "Name the repeat work eating your team's week; scope an AI Readiness Assessment and first live agent.",
+          "owner": "Operations & IT leads",
+          "date": "contact@netie.ai"
+        },
+        {
+          "icon": "wallet",
+          "title": "Strategic & capital partners",
+          "text": "Back forward-deployed AI engineering and private infrastructure across Malaysia, Singapore and Indonesia.",
+          "owner": "jianhong@netie.ai",
+          "date": "netie.ai"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "note": "A case ships only when every hard gate passes. Soft gates are reported, never hidden.",
+  "hard": {
+    "fails": 0,
+    "untraced": 0,
+    "leaks": 0,
+    "min_score": 80,
+    "placeholders_left": 0,
+    "max_minutes": 10
+  },
+  "soft": {
+    "warns_max": 8,
+    "company_provider": "ascend",
+    "lang_matches": true
+  }
+}

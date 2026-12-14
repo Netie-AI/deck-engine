@@ -173,13 +173,17 @@ def _do_understand(stage, pid: str):
     if not (req.get("prompt") or "").strip() and not sets and not metas:
         raise build.BuildError("say what the app is for, or add files")
     stage("data", "done", f"{len(metas)} file(s), {len(sets)} table(s)")
-    stage("understand", "running", "a Cursor agent is reading (a few minutes)" if cursor.available() else "no Cursor key: reading by rules")
+    w = fullstack.writer()
+    stage("understand", "running", {"cursor": "a Cursor agent is reading (a few minutes)",
+                                    "model": f"the {w['label']} is reading"}.get(w["by"], "no model key: reading by rules"))
     res, agent = work.understand(req, sets, _nroot(pid), metas, progress=_progress(stage, "understand"))
     p = _project(pid)
     p["understanding"], p["answers"], p["agent"] = res, {}, agent
     p["title"] = p.get("title") or res["app"].get("title") or ""
     _save(pid, p)
-    stage("understand", "done", f"{len(res['questions'])} question(s)" + (" (Cursor did not answer: rules)" if res.get("cursor_error") else ""))
+    stage("understand", "done", f"{len(res['questions'])} question(s)" + (f" from the {res['writer']}" if res.get("writer") else "")
+          + (" (Cursor did not answer: rules)" if res.get("cursor_error") else "")
+          + (f" ({w['label']} did not answer: rules)" if res.get("model_error") else ""))
     return {"understanding": res}
 
 
@@ -242,7 +246,7 @@ def _save_stack(stage, pid: str, vid: str, out: Path, res: dict, o: dict, extra:
             "parent": extra.get("parent"), "by": res.get("by"), "app_kind": res["spec"]["app"].get("kind") or o["kind"],
             "lang": res["spec"]["app"].get("lang") or o["lang"], "title": res["spec"]["app"].get("title") or o.get("title") or "",
             "gaps": res.get("gaps") or [], "notes": res.get("notes") or "", "rounds": res.get("rounds", 0),
-            "usage": res.get("usage") or [], "rev": len(p.get("versions") or []) + 1}
+            "usage": res.get("usage") or [], "writer": res.get("writer"), "rev": len(p.get("versions") or []) + 1}
     deck._write(out / "meta.json", meta)
     p.setdefault("versions", []).append(vid)
     p["current"] = vid
@@ -271,7 +275,8 @@ def _do_build(stage, pid: str, kind: str | None = None, parent: str | None = Non
     vid = deck._new_id()
     out = store() / pid / "versions" / vid
     res = fullstack.write(o, p.get("agent"), out, stage=stage, progress=_progress(stage, "write"))
-    label = f"Kind: {F.label(o['kind'], 'en')}" if kind else ("Built by Cursor" if res["by"] == "cursor" else "Built by rules from your files")
+    label = f"Kind: {F.label(o['kind'], 'en')}" if kind else {"cursor": "Built by Cursor", "model": f"Built by the {res.get('writer')}"}.get(
+        res["by"], "Built by rules from your files")
     return _save_stack(stage, pid, vid, out, res, o, {"kind": "kind" if kind else "build", "label": label, "parent": parent})
 
 
@@ -328,7 +333,9 @@ def _do_panel(stage, pid: str, vid: str):
     p = _project(pid)
     stage("read", "running")
     stage("read", "done", f"{len(files)} file(s)")
-    stage("panel", "running", "a fresh Cursor agent as the panel (a few minutes)" if cursor.available() else "no Cursor key: reviewing by rules")
+    w = fullstack.writer()
+    stage("panel", "running", {"cursor": "a fresh Cursor agent as the panel (a few minutes)",
+                               "model": f"the {w['label']} as the panel"}.get(w["by"], "no model key: reviewing by rules"))
     res, usage = panel.review(files, data, rep, meta.get("app_kind") or "dashboard", brief=(p.get("request") or {}).get("prompt") or "",
                               progress=_progress(stage, "panel"))
     res["model"], res["created"] = usage.get("model"), deck._now()
@@ -372,7 +379,7 @@ def _summary_stack(pid: str, vid: str, d: Path) -> dict:
             "screens": [{"id": s.get("id"), "title": s.get("title")} for s in spec.get("screens") or []],
             "shots": sorted(f.name for f in (d / "_check").glob("*.png")) if (d / "_check").is_dir() else [],
             "shot": (d / "shot.png").is_file(), "panel": deck._read(d / "panel.json"),
-            "panel_files": ["app.json"], "engine": "stack", "preview": f"/api/app/versions/{vid}/run/"}
+            "panel_files": ["app.json"], "engine": "stack", "preview": f"/api/app/versions/{vid}/run/", "writer": meta.get("writer")}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -434,7 +441,10 @@ def static(name: str):
 
 @router.get("/api/app/info")
 def info():
+    w = fullstack.writer()
     return {"version": VERSION, "kinds": F.public(), "cursor": {**cursor.credential(), "base": cursor.BASE, "model": cursor.model_id()},
+            "writer": {"by": w["by"], "label": w["label"]},
+            "model": {k: v for k, v in model.info().items() if k in ("available", "provider", "provider_label", "llm_model", "credential")},
             "langs": [{"key": "zh", "label": "中文"}, {"key": "en", "label": "English"}]}
 
 
@@ -681,8 +691,8 @@ async def run_app(vid: str, path: str, request: Request):
 @router.post("/api/app/versions/{vid}/revise")
 def revise(vid: str, x: Revise):
     pid, _ = _find(vid)
-    if not cursor.available():
-        raise HTTPException(422, {"error": "changes in words need a Cursor key (CURSOR_API_KEY)"})
+    if fullstack.writer()["by"] == "rules":
+        raise HTTPException(422, {"error": fullstack.NEEDS_A_MODEL})
     return _launch(_job("revise", pid, "Revise"), _do_revise, pid, vid, x.instruction)
 
 
@@ -698,8 +708,8 @@ def panel_fix(vid: str, x: PanelFix):
     res = deck._read(d / "panel.json")
     if not res:
         raise HTTPException(404, {"error": "run the panel first"})
-    if not cursor.available():
-        raise HTTPException(422, {"error": "applying fixes needs a Cursor key (CURSOR_API_KEY)"})
+    if fullstack.writer()["by"] == "rules":
+        raise HTTPException(422, {"error": fullstack.NEEDS_A_MODEL.replace("changes in words", "applying fixes")})
     text = panel.fix_instruction(res, _site(d), x.picks)
     if text and _stack(d):
         text = text.replace("Keep the data.js contract and every rule", "Keep every rule of the pack")

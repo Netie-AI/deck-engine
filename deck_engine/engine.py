@@ -74,30 +74,61 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         return docs.render(spec, formats=formats, out_dir=out_dir, base_dir=base_dir, strict=strict)
     doc, info = H.build(spec, base_dir=base_dir)
     st = info.pop("_style")
+    eff_spec = info.pop("_adapted_spec", spec)
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
+    need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
     with BR.session(scale=2 if need_hi else 1) as page:
         BR.load(page, doc)
+        from . import fonts as FONTS
+        info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         fits = BR.fit(page)
         measured = BR.measure(page)
-        report = critic.review(info, measured, fits, spec)
+        pngs: list[bytes] = []
+        if need_empty_png:
+            from . import aesthetic as AE
+            for i in range(len(eff_spec["slides"])):
+                p = _png_1x(BR.slide_png(page, i))
+                pngs.append(p)
+                er = AE.empty_report(p)
+                measured[i]["metrics"]["empty_report"] = er
+                measured[i]["metrics"]["ink_free_share"] = er["ink_free_share"]
+                measured[i]["metrics"]["largest_empty_rect"] = er["largest_empty_rect"]
+        craft_doms = None
+        if info.get("craft"):
+            from . import craft_critic as CC
+            craft_doms = CC.measure_page(page, len(eff_spec["slides"]), declared_faces=info.get("declared_faces") or ())
+        report = critic.review(info, measured, fits, eff_spec, craft_doms=craft_doms, pngs=pngs)
         report["style"] = info["style"]
+        if info.get("auto_icons_enabled") or info.get("auto_icons"):
+            report["auto_icons"] = info.get("auto_icons", [])
+        if info.get("images"):
+            report["images"] = info["images"]
+        if info.get("private_assets"):
+            report["private_assets"] = info["private_assets"]
+            if any(x.get("do_not_publish") for x in info["private_assets"]):
+                report["do_not_publish"] = True
+        if info.get("live_talk"):
+            report["live_talk"] = True
         if strict and not report["ok"]:
             raise QualityError(report)
         if "html" in formats:
             files["deck.html"] = doc.encode("utf-8")
         if "png" in formats:
-            pngs = []
-            for i in range(len(spec["slides"])):
-                p = _png_1x(BR.slide_png(page, i))
-                pngs.append(p)
+            for i, p in enumerate(pngs):
                 files[f"slides/{i + 1:02d}.png"] = p
             files["contact.png"] = contact_sheet(pngs)
         if "pptx" in formats:
             from . import pptx_out
-            data, fallbacks = pptx_out.export(page, spec, info, st)
+            data, fallbacks = pptx_out.export(page, eff_spec, info, st)
             files["deck.pptx"] = data
             report["pptx_fallbacks"] = fallbacks
+            if craft_doms is not None:
+                from . import craft_critic as CC
+                c25 = CC.check_pptx_parity(data, craft_doms, fallbacks)
+                if c25:
+                    report["deck_issues"].extend(c25)
+                    report["warns"] += len(c25)
         if "pdf" in formats:
             files["deck.pdf"] = BR.pdf(page)
     files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
@@ -126,13 +157,22 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
     width = max(240, min(int(width), 1920))
     doc, info = H.build(spec, base_dir=base_dir)
     info.pop("_style")
+    eff_spec = info.pop("_adapted_spec", spec)
     images = {}
     boxes = {r["i"]: [{"j": b.get("j"), "type": b["type"], "box": b["box"]} for b in r["blocks"]] for r in info["slides"]}
     with BR.session(scale=width / 1920) as page:
         BR.load(page, doc)
+        from . import fonts as FONTS
+        info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         fits = BR.fit(page)
-        report = critic.review(info, BR.measure(page), fits, spec)
+        report = critic.review(info, BR.measure(page), fits, eff_spec)
         report["style"] = info["style"]
+        if info.get("auto_icons_enabled") or info.get("auto_icons"):
+            report["auto_icons"] = info.get("auto_icons", [])
+        if info.get("images"):
+            report["images"] = info["images"]
+        if info.get("live_talk"):
+            report["live_talk"] = True
         report["boxes"] = boxes
         for i in want:
             images[i] = BR.slide_jpeg(page, i)

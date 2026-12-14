@@ -1,7 +1,8 @@
 """Understand, build, check and revise an app. The Cursor Cloud Agents API (cursor.py) with CURSOR_API_KEY;
-the template app without one.
+the template app without one. Full-stack builds (fullstack.py) also take the studio model (any key).
 
-understand: one agent run reads the request, the tables (profile and rows, masked) and the files (masked)
+understand: the writer fullstack.writer() names reads: a Cursor agent, else the studio model (model.ask, same
+            prompt, stateless), else rules. One agent run reads the request, the tables (profile and rows, masked) and the files (masked)
             and replies with what app it will build and two to four questions. The agent is kept: the build
             and later changes are follow-up runs on it, so it does not read everything again.
 build:      a follow-up run writes the app as {"files": [{path, content}]}; the studio writes data.js itself
@@ -14,12 +15,12 @@ from __future__ import annotations
 import json
 import re
 
-from deck_engine.studio import build, model, notes
+from deck_engine.studio import build, jsonfix, model, notes
 
 from doc_studio import work as doc_work
 from doc_studio.compose import TITLE_RX, lines_of, title_line
 
-from . import check, cursor, formats as F, template
+from . import check, cursor, formats as F, fullstack, template
 
 private_all = doc_work.private_all
 files_raw = doc_work.files_raw
@@ -168,13 +169,20 @@ def fallback(req: dict, sets: list[dict], metas: list[dict], files: list[tuple[s
     found = [x for x in ((f"{n_files} 份文件" if zh else f"{n_files} file(s)") if n_files else "",
                          (f"{n_tabs} 张表" if zh else f"{n_tabs} table(s)") if n_tabs else "") if x]
     what = ("、".join(found) if zh else " and ".join(found)) or ("你的请求" if zh else "your request")
-    if zh:
-        summary = (f"将根据{what}做一个{F.label(kind, 'zh')}。未设置 Cursor 密钥：按规则生成，每张表一个页面，带合计、趋势和分组，"
-                   "全部数字来自你的数据并经过核对；设置 CURSOR_API_KEY 后由 Cursor 设计专属应用。")
+    w = fullstack.writer()
+    if w["by"] != "rules":
+        summary = (f"将根据{what}做一个{F.label(kind, 'zh')}。问题按规则给出；应用由 {w['label']} 编写，全部数字来自你的数据并经过核对。" if zh
+                   else f"I will make a {F.label(kind, 'en').lower()} from {what}. The questions come from rules; the app is "
+                        f"written by the {w['label']}, every figure from your rows and checked.")
+    elif zh:
+        summary = (f"将根据{what}做一个{F.label(kind, 'zh')}。未设置模型密钥：按规则生成，每张表一个页面，带合计、趋势和分组，"
+                   "全部数字来自你的数据并经过核对；设置任一模型密钥后由模型设计专属应用（同事用 ASCEND_API_KEY，"
+                   "即 Ascend Model Plaza models.ascend.huawei.com；也可用 CURSOR_API_KEY）。")
     else:
-        summary = (f"I will make a {F.label(kind, 'en').lower()} from {what}. No Cursor key is set, so the app is built by "
+        summary = (f"I will make a {F.label(kind, 'en').lower()} from {what}. No model key is set, so the app is built by "
                    "rules: a screen per table with totals, a trend and a breakdown, every figure from your rows and checked. "
-                   "Set CURSOR_API_KEY for an app designed by Cursor.")
+                   "Any model key gives an app designed by a model: colleagues use ASCEND_API_KEY (the Ascend Model Plaza, "
+                   "models.ascend.huawei.com); CURSOR_API_KEY works too.")
     if note:
         summary = note + " " + summary
     return {"summary": summary, "app": {"title": "", "kind": kind, "lang": lang, "purpose": ""},
@@ -211,17 +219,35 @@ def normalise(out: dict, req: dict, sets: list[dict], metas: list[dict], files) 
             "questions": qs[:4], "suggest": [str(s)[:300] for s in out.get("suggest") or []][:4]}
 
 
+UNDERSTAND_SCHEMA = {"type": "object", "required": ["summary", "app", "questions"],
+                     "properties": {"summary": {"type": "string"}, "app": {"type": "object"}, "files": {"type": "array"},
+                                    "data": {"type": "array"}, "questions": {"type": "array"}, "suggest": {"type": "array"}}}
+
+
 def understand(req: dict, sets: list[dict], root, metas: list[dict], progress=None) -> tuple[dict, str | None]:
-    """(understanding, agent id). Without a key, or when Cursor cannot answer, the rules decide; the reason
-    is said at the top of the summary and the build uses the template."""
+    """(understanding, agent id). The writer reads: a Cursor agent (kept for the build), else the studio model,
+    else rules. When the writer cannot answer, the rules decide and the reason is said at the top of the summary."""
     files = files_raw(root, metas)
-    if not cursor.available():
+    w = fullstack.writer()
+    if w["by"] == "rules":
         return fallback(req, sets, metas, files), None
-    text = UNDERSTAND.replace("KINDS", ", ".join(f"{k} ({F.label(k, 'en')})" for k in F.ORDER)) + "\n\n" + context(req, sets, root, metas)
+    sysu = UNDERSTAND.replace("KINDS", ", ".join(f"{k} ({F.label(k, 'en')})" for k in F.ORDER))
+    ctx = context(req, sets, root, metas)
+    text = sysu + "\n\n" + ctx
+    if w["by"] == "model":
+        try:
+            reply, _u = model.ask(sysu, ctx, max_tokens=16000, schema=UNDERSTAND_SCHEMA)
+            und = normalise(jsonfix.json_from(reply), req, sets, metas, files)
+        except model.ModelError as e:
+            und = fallback(req, sets, metas, files, note=f"The {w['label']} did not answer ({e}).")
+            und["model_error"] = str(e)
+            return und, None
+        und["by"], und["writer"] = "model", w["label"]
+        return und, None
     try:
         agent, reply = cursor.ask(text, progress=progress)
-        und = normalise(model.json_from(reply), req, sets, metas, files)
-        und["by"] = "cursor"
+        und = normalise(jsonfix.json_from(reply), req, sets, metas, files)
+        und["by"], und["writer"] = "cursor", w["label"]
         return und, agent
     except (cursor.CursorError, model.ModelError) as e:
         und = fallback(req, sets, metas, files, note=f"Cursor did not answer ({e}).")
@@ -287,7 +313,7 @@ def data_of(o: dict, pid: str) -> dict:
 def parse_files(reply: str) -> tuple[dict[str, bytes], str, list[str]]:
     """{path: bytes}, notes, gaps from the agent's reply. Unsafe paths and file types are dropped."""
     try:
-        j = model.json_from(reply)
+        j = jsonfix.json_from(reply)
     except model.ModelError:
         return {}, "", []
     files: dict[str, bytes] = {}

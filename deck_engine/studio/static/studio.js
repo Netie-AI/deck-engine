@@ -1,11 +1,11 @@
 /* Deck Studio front end. No framework: a small element helper, one state object, hash routes.
-   Flow: home composer (words, data, reference slides, format) -> Claude reads it once and asks a few
+   Flow: home composer (words, data, reference slides, format) -> AI reads it once and asks a few
    questions -> the user answers them all at once -> the deck is built. Changes are asked for in words. */
 "use strict";
 
 const S = { info: null, pid: null, p: null, tab: "chat", deck: null, slide: 0, job: null, jobFor: null, poll: null,
             recent: [], scope: "slide", answers: null, editing: false, photos: null,
-            draft: { prompt: "", files: [], refs: [], format: null, pack: null } };
+            draft: { prompt: "", files: [], refs: [], kb: [], format: null, pack: null } };
 const $ = (sel, el = document) => el.querySelector(sel);
 const TABS = ["chat", "data", "deck"];
 const DATA_EXT = /\.(csv|tsv|json|xlsx|xlsm)$/i;
@@ -28,6 +28,7 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const ICON = {
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
   x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
   left: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4L6 8l4 4"/></svg>',
@@ -115,7 +116,7 @@ function paintModel() {
   const m = S.info.model;
   const r = m.roles || {};
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (m.available ? "ok" : "off") }),
-    h("span", { class: "lbl" }, m.available ? `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes` : "No model key · rules only"),
+    h("span", { class: "lbl" }, !m.available ? "Set up a model (rules only now)" : m.llm_model ? `${m.provider_label} · ${m.llm_model}` : `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes`),
     ic("right"));
 }
 
@@ -208,6 +209,8 @@ function home() {
     ...d.refs.map((f, i) => h("span", { class: "chip ref", title: "Reference slides: the deck mirrors their structure and colours" }, ic("slides"), h("span", {}, f.name),
       h("button", { class: "swap", title: "Read it for content instead", onclick: () => swap(d.refs, d.files, i) }, "copy look"),
       h("button", { title: "Remove", html: ICON.x, onclick: () => { d.refs.splice(i, 1); paintAtt(); } }))),
+    ...(d.kb || []).map((k, i) => h("span", { class: "chip ref kbchip", title: "From the team Huawei-KB: the deck copies its structure, palette and fonts (masked text, no pictures)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, k.title),
+      h("button", { title: "Remove", html: ICON.x, onclick: () => { d.kb.splice(i, 1); paintAtt(); } }))),
     ...(d.files.length + d.refs.length > 1 ? [h("span", { class: "small muted", style: "align-self:center" }, `${d.files.length + d.refs.length} files`)] : []));
   paintAtt();
   const addFiles = (list, asRef) => {
@@ -230,8 +233,9 @@ function home() {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) start(go); });
   const comp = h("div", { class: "composer" }, ta, att,
     h("div", { class: "bar" },
-      h("button", { class: "btn ghost sm", onclick: () => $("#fileData").click(), title: "Select everything at once: tables (CSV, Excel, JSON), Word, PDF, PowerPoint, notes and pictures (photos of whiteboards, screenshots, scans are read by Claude)." }, ic("plus"), "Add files"),
+      h("button", { class: "btn ghost sm", onclick: () => $("#fileData").click(), title: "Select everything at once: tables (CSV, Excel, JSON), Word, PDF, PowerPoint, notes and pictures (photos of whiteboards, screenshots, scans are read by AI)." }, ic("plus"), "Add files"),
       h("button", { class: "btn ghost sm", onclick: () => $("#fileRef").click(), title: "PPTX, PDF or slide pictures. The deck copies their slide types, density and colours, never logos." }, ic("slides"), "Copy a deck's look"),
+      h("button", { class: "btn ghost sm", onclick: () => kbPicker(d, paintAtt, comp), title: "Pick a team deck from Huawei-KB on the NAS to copy its look. Your own files stay separate." }, ic("search"), "From Huawei-KB"),
       h("span", { class: "sp" }),
       langSeg,
       h("span", { class: "small muted" }, "Ctrl+Enter"), go));
@@ -259,13 +263,13 @@ function home() {
   const m = S.info.model;
   v.replaceChildren(h("div", { class: "hero" },
     h("h1", {}, "What should the deck ", h("em", {}, "say"), "?"),
-    h("p", { class: "lead" }, "Say it in your own words and drop in every file you have: tables, reports, notes, screenshots. ", m.available ? "Claude reads them all once, asks a few questions, then builds the deck. " : "",
+    h("p", { class: "lead" }, "Say it in your own words and drop in every file you have: tables, reports, notes, screenshots. ", m.available ? "AI reads them all once, asks a few questions, then builds the deck. " : "",
       "Every number on a slide is checked against your files."),
     comp,
-    !m.available ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so the studio reads your data with rules and lays it out without a storyline. To let Claude understand and write, put ",
-      h("code", {}, "OPENVAULT_KEY=..."), " in ", h("code", {}, (m.credential || {}).file || "~/.deck-studio/.env"), " (or set DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY) and restart the studio.",
+    !m.available ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so the studio reads your data with rules and lays it out without a storyline. To let AI understand and write, put ",
+      h("code", {}, "ASCEND_API_KEY=..."), " (the intranet Ascend Model Plaza; or ", h("code", {}, "OPENVAULT_KEY=..."), ") in ", h("code", {}, (m.credential || {}).file || "~/.deck-studio/.env"), " and restart the studio.",
       h("button", { class: "btn ghost sm", style: "margin-left:8px", onclick: openSettings }, "How")) : null,
-    h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "How the deck reads: words per slide, structure, length. Optional; Claude picks one if you don't.")),
+    h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "How the deck reads: words per slide, structure, length. Optional; AI picks one if you don't.")),
     grid,
     h("div", { class: "sect" }, h("h2", {}, "Look"), h("span", { class: "muted" }, "Colours and type. Change it any time after the deck is made.")),
     looks,
@@ -295,9 +299,14 @@ async function start(btn) {
       try { await api(`/api/projects/${id}/refs?filename=${encodeURIComponent(f.name)}`, { raw: f }); }
       catch (e) { toast(`${f.name}: ${e.message}`, true); }
     }
+    for (const k of d.kb || []) {
+      label(`Fetching ${k.title} from Huawei-KB`);
+      try { await api(`/api/projects/${id}/refs/kb?item=${encodeURIComponent(k.id)}`, { method: "POST" }); }
+      catch (e) { toast(`Huawei-KB: ${e.message}`, true); }
+    }
     label("Handing over");
     const r = await api(`/api/projects/${id}/start`, { body: { prompt: d.prompt, format: d.format, pack: d.pack, lang: d.lang || null } });
-    S.draft = { prompt: "", files: [], refs: [], format: null, pack: null, lang: d.lang || null };
+    S.draft = { prompt: "", files: [], refs: [], kb: [], format: null, pack: null, lang: d.lang || null };
     S.pid = id; S.p = await api(`/api/projects/${id}`); S.tab = "chat"; S.deck = null; S.answers = null; S.editing = false;
     location.hash = `#/p/${id}/chat`;
     watch(r.job, "understand");
@@ -305,6 +314,37 @@ async function start(btn) {
     toast(e.message, true);
     btn.disabled = false; btn.replaceChildren("Start", ic("right"));
   }
+}
+
+/* Huawei-KB picker: search the team library on the NAS, add decks as looks to copy */
+async function kbPicker(d, paintAtt, anchor) {
+  const old = $("#kbPick"); if (old) { old.remove(); return; }
+  const list = h("div", { class: "kblist" }, h("div", { class: "small muted" }, "Checking Huawei-KB…"));
+  const q = h("input", { type: "search", placeholder: "Search team decks: title, e.g. 交付, 汇报, DTRb", class: "kbq" });
+  const box = h("div", { id: "kbPick", class: "kbpick" }, h("div", { class: "kbhead" }, h("b", {}, "Huawei-KB"), h("span", { class: "small muted", id: "kbHost" }, ""),
+    h("button", { class: "btn ghost sm", onclick: () => box.remove() }, "Close")), q, list);
+  anchor.after(box);
+  const st = await api("/api/kb/status").catch((e) => ({ ok: false, error: e.message }));
+  $("#kbHost").textContent = st.host ? `${st.host}${st.ok ? ` · ${st.decks} decks` : ""}` : "";
+  if (!st.configured) { list.replaceChildren(h("div", { class: "small" }, "Not set up. Add DECK_STUDIO_KB_URL and DECK_STUDIO_KB_TOKEN to ~/.deck-studio/.env, then restart the studio.")); return; }
+  if (!st.ok) { list.replaceChildren(h("div", { class: "small" }, st.error || "Huawei-KB is not reachable. Turn Tailscale on.")); return; }
+  let t;
+  const load = async () => {
+    try {
+      const { items } = await api(`/api/kb/search?q=${encodeURIComponent(q.value)}`);
+      list.replaceChildren(...(items.length ? items.map((it) => {
+        const on = (d.kb || []).some((k) => k.id === it.id);
+        return h("button", { class: "kbitem" + (on ? " on" : ""), onclick: () => {
+          d.kb = d.kb || []; const i = d.kb.findIndex((k) => k.id === it.id);
+          if (i >= 0) d.kb.splice(i, 1); else d.kb.push({ id: it.id, title: it.title }); paintAtt(); load(); } },
+          h("span", { class: "sw" }, ...(it.palette || []).slice(0, 4).map((c) => h("i", { style: `background:${c}` }))),
+          h("span", { class: "kbt" }, h("b", {}, it.title), h("span", { class: "small muted" }, [it.work_type, it.slides ? `${it.slides} slides` : "", (it.fonts || [])[0], it.day].filter(Boolean).join(" · "))),
+          it.score != null ? h("span", { class: "badge" }, String(it.score)) : null, on ? h("span", { class: "badge acc" }, "Added") : null);
+      }) : [h("div", { class: "small muted" }, "No decks match.")]));
+    } catch (e) { list.replaceChildren(h("div", { class: "small" }, e.message)); }
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+  load(); q.focus();
 }
 
 /* ---------------------------------------------------------------- the conversation */
@@ -330,14 +370,15 @@ function vChat() {
       loose.map((d) => h("span", { class: "chip" }, ic("table"), h("span", {}, d.label))),
       (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      (p.refs || []).map((r) => h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
+      (p.refs || []).map((r) => r.kind === "kb" ? h("span", { class: "chip ref kbchip", title: "From Huawei-KB (team library on the NAS)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, r.name), h("i", {}, `${(r.facts || []).length} slides`)) :
+        h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
         /\.pptx$/i.test(r.name) ? h("button", { class: "swap", title: "Rebuild this deck with deck-engine and compare it slide by slide (no model)", onclick: () => learnRef(r) },
           "compare") : null)),
       req.format ? h("span", { class: "chip" }, h("span", {}, fmtOf(req.format) ? fmtOf(req.format).label : req.format)) : null,
       req.pack ? h("span", { class: "chip" }, swatch(packOf(req.pack)), h("span", {}, req.pack)) : null)));
   const j = S.job && S.job.project === S.pid ? S.job : null;
   if (j && j.kind === "understand" && (j.status === "running" || j.status === "error")) {
-    c.append(h("div", { class: "msg" }, who(S.info.model.available ? "Claude" : "Deck Studio"), progress()));
+    c.append(h("div", { class: "msg" }, who(S.info.model.available ? "AI" : "Deck Studio"), progress()));
   }
   const u = p.understanding;
   if (u) c.append(understanding(u));
@@ -365,7 +406,7 @@ function startBox(text) {
 
 function understanding(u) {
   const p = S.p;
-  const m = h("div", { class: "msg" }, who(u.by ? "Claude" : "Deck Studio"));
+  const m = h("div", { class: "msg" }, who(u.by ? "AI" : "Deck Studio"));
   m.append(h("div", { class: "say" }, u.summary.split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const made = p.datasets.filter((d) => d.extracted);
@@ -383,12 +424,12 @@ function understanding(u) {
     const n = byId[f.file];
     if (!n) continue;
     facts.append(h("div", { class: "fact" + (f.use ? " data" : "") }, h("span", { class: "k", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by Claude") : null,
+      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
         !f.use ? h("span", { class: "muted" }, " Not used on the slides.") : null)));
   }
   const priv = [...new Set([...p.datasets.flatMap((d) => (d.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
   if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept off the slides: "), priv.join(", "),
-    S.info.model.available ? ". Claude only sees it masked." : ". It is masked wherever the studio shows it.")));
+    S.info.model.available ? ". AI only sees it masked." : ". It is masked wherever the studio shows it.")));
   if (u.reference && u.reference.summary) facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.slides }), h("div", {}, h("b", {}, "Copying the reference: "), u.reference.summary,
     u.reference.palette && u.reference.palette.length ? h("span", { style: "display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle" }, u.reference.palette.map((x) => h("i", { style: `width:12px;height:12px;border-radius:3px;background:${x};display:inline-block` }))) : null)));
   for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
@@ -553,7 +594,7 @@ function changeBox() {
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; });
   const m = S.info.model.available;
   return h("div", { class: "composer" }, ta, h("div", { class: "bar" },
-    h("span", { class: "small muted" }, m ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a provider (OPENVAULT_KEY)."),
+    h("span", { class: "small muted" }, m ? "Enter to send. The model rewrites, the studio checks every figure again." : "Changes in words need a model key (ASCEND_API_KEY or OPENVAULT_KEY)."),
     h("span", { class: "sp" }), h("button", { class: "btn accent sm icon", title: "Send", disabled: !m, onclick: send, html: ICON.send })));
 }
 
@@ -566,10 +607,10 @@ function vData() {
       h("p", {}, "What the deck may use. Charts, tables and figures bind to table rows; form-like sheets are read cell by cell and every value keeps its address. Documents and pictures are read for facts, dates and results.")),
     h("div", { class: "actions" },
       h("button", { class: "btn", onclick: () => $("#fileData").click() }, ic("plus"), "Add files"),
-      p.request ? h("button", { class: "btn primary", onclick: reread, title: "Claude reads the request and the data again and asks again" }, ic("spark"), "Read again") : null)));
+      p.request ? h("button", { class: "btn primary", onclick: reread, title: "AI reads the request and the data again and asks again" }, ic("spark"), "Read again") : null)));
   $("#fileData").onchange = async (e) => { await upload([...e.target.files]); e.target.value = ""; };
   const u = p.understanding;
-  if (u && (u.suggest || []).length) page.append(h("div", { class: "note acc", style: "margin-bottom:16px;display:block" }, h("b", {}, "Claude suggests adding: "),
+  if (u && (u.suggest || []).length) page.append(h("div", { class: "note acc", style: "margin-bottom:16px;display:block" }, h("b", {}, "AI suggests adding: "),
     h("ul", { style: "margin:6px 0 0;padding-left:18px" }, u.suggest.map((s) => h("li", {}, s)))));
   const priv = [...new Set(p.datasets.flatMap((d) => (d.private || []).map((x) => x.kind)))];
   if (priv.length) page.append(h("div", { class: "note warn", style: "margin-bottom:16px" }, `Personal data found: ${priv.join(", ")}. It is masked for the model, and a slide that prints it fails the check.`));
@@ -609,7 +650,7 @@ function dsCard(ds) {
   const x = ds.extracted;
   return h("div", { class: "card" },
     h("div", { class: "card-h" }, h("h3", {}, ds.label), h("span", { class: "badge" }, `${fmtN(ds.rows)} rows · ${ds.columns.length} columns`),
-      x ? h("span", { class: "badge acc" }, x.method === "model" ? "mapped by Claude" : "read by rules") : null,
+      x ? h("span", { class: "badge acc" }, x.method === "model" ? "mapped by AI" : "read by rules") : null,
       h("span", { style: "flex:1" }),
       x ? h("button", { class: "btn ghost sm", onclick: (e) => { showCells = !showCells; e.target.textContent = showCells ? "Show values" : "Show cell addresses"; paint(); } }, "Show cell addresses") : null,
       h("button", { class: "btn ghost sm icon", title: "Remove", html: ICON.x, onclick: async () => {
@@ -633,7 +674,7 @@ function filesCard(files) {
       h("div", { class: "fm" }, h("b", {}, n.name),
         h("span", { class: "small muted" }, [n.kind, n.pages ? `${n.pages} page(s)` : "", n.chars ? `${fmtN(n.chars)} characters` : "", n.images ? `${n.images} picture(s)` : ""].filter(Boolean).join(" · "),
           (about[n.id] || {}).about ? ` · ${about[n.id].about}` : "", n.note ? ` · ${n.note}` : "")),
-      n.read ? h("span", { class: "badge acc" }, "read by Claude") : n.images && !n.chars ? h("span", { class: "badge" }, "read when Claude reads") : null,
+      n.read ? h("span", { class: "badge acc" }, "read by AI") : n.images && !n.chars ? h("span", { class: "badge" }, "read when AI reads") : null,
       (n.private || []).length ? h("span", { class: "badge warn", title: "Masked for the model; a slide that prints it fails the check" }, `${n.private.join(", ")} masked`) : null,
       h("button", { class: "btn ghost sm icon", title: "Remove", html: ICON.x, onclick: async () => {
         try { await api(`/api/projects/${S.pid}/files/${n.id}`, { method: "DELETE" }); await refresh(); } catch (e) { toast(e.message, true); }
@@ -667,7 +708,7 @@ async function upload(files) {
       toast(`${f.name}: ${rows || doc || "read"}`);
     } catch (e) { toast(`${f.name}: ${e.message}`, true); }
   }
-  if (S.p.understanding && files.length) toast("Added. Use Read again so Claude reads the new files too.");
+  if (S.p.understanding && files.length) toast("Added. Use Read again so AI reads the new files too.");
   await refresh();
 }
 
@@ -702,6 +743,11 @@ function watch(jid, kind) {
       if (j.result && j.result.ref) openCompare(j.result.ref);
       return;
     }
+    if (kind === "alts") {
+      if (j.result && j.result.alts) { WB.alts = j.result.alts; WB.altsFor = `${S.deck && S.deck.id}:${S.slide}`; }
+      render();
+      return;
+    }
     if (kind === "panel") {
       if (S.deck && j.result && j.result.panel) S.deck.panel = j.result.panel;
       render();
@@ -720,19 +766,20 @@ function watch(jid, kind) {
   setTimeout(() => { const v = $("#view"); if (S.tab === "chat") v.scrollTop = v.scrollHeight; }, 60);
 }
 
-const ETA = { outline: [8, 90], design: [15, 180], render: [10, 40], revise: [20, 150], edit: [8, 30] };
+const ETA = { outline: [8, 90], design: [15, 180], render: [10, 40], revise: [20, 150], edit: [8, 30], alts: [10, 40], restyle: [8, 30] };
 
 function progress() {
   const j = S.job || { stages: [] };
   const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const m = S.info.model.available;
   const titles = { understand: "Reading your request and files", build: "Building your deck", render: "Re-rendering", revise: "Making the change", panel: "The panel is reviewing",
-                   learn: "Rebuilding the reference deck" };
+                   learn: "Rebuilding the reference deck", alts: "Laying this slide out on every layout", restyle: "Rebuilding this slide" };
   const subs = { understand: m ? "One look at everything, then only the questions that change the deck." : "Reading the data with rules.",
-                 build: m ? "Claude writes, the studio binds every figure to your data, lays out, measures and repairs." : "Laying out the data, measuring and rendering.",
-                 render: "Same slides, new composition or look.", revise: "Claude rewrites; every figure is checked again.",
-                 panel: m ? "Claude sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules.",
-                 learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original." };
+                 build: m ? "AI writes, the studio binds every figure to your data, lays out, measures and repairs." : "Laying out the data, measuring and rendering.",
+                 render: "Same slides, new composition or look.", revise: "AI rewrites; every figure is checked again.",
+                 panel: m ? "AI sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules.",
+                 learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original.",
+                 alts: "Same words and figures on each layout, each one checked and scored.", restyle: "Words and figures stay; only the arrangement changes. Checks run again." };
   return h("div", { class: "prog", id: "prog" },
     h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
       j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
@@ -784,12 +831,14 @@ function paintDeck(host) {
       h("span", { class: "num small" }, `${S.slide + 1} / ${n}`),
       h("button", { class: "btn sm icon", title: "Next (Right arrow)", disabled: S.slide >= n - 1, onclick: () => { S.slide++; paintDeck(host); }, html: ICON.right }),
       h("span", { class: "sp" }), vers),
-    h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "" }),
+    WB.arrange && WB.arrange.did === d.id && WB.arrange.slide === S.slide ? arrangeStage(d)
+      : h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "",
+          title: cur && cur.layout === "canvas" ? "Template slide: Layout > Arrange to move boxes" : "", ondblclick: () => { if (cur && cur.layout === "canvas") arrangeToggle(); } }),
     cur && cur.notes ? h("div", {}, h("div", { class: "small muted", style: "margin:2px 0 4px" }, "Speaker notes"), h("div", { class: "notes" }, cur.notes)) : null,
     h("div", {}, h("div", { class: "small muted", style: "margin:6px 0 2px" }, "The titles alone should tell the story"),
       h("div", { class: "ghostdeck" }, d.slides.map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); } },
         h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit" }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
-  host.replaceChildren(film, center, inspector(d, cur));
+  host.replaceChildren(ribbon(d), film, center, dock(d, cur));
   const on = film.querySelector("button.on");
   if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (S.edit && S.edit.slide === S.slide && S.edit.focus) {
@@ -858,7 +907,7 @@ function evidenceSec(d, cur) {
     mine.cites.length ? h("ul", { class: "evi" }, mine.cites.map(passage))
       : h("div", { class: "small muted" }, (ev.passages_total ? "This slide cites no passage of your files." : "No documents uploaded: figures come from your tables.")),
     h("div", { class: "small muted", style: "margin-top:8px" }, `Deck: grounded ${pct(ev.grounded)} · ${Object.keys(ev.passages || {}).length} of ${fmtN(ev.passages_total || 0)} passages cited`),
-    steps.length ? h("details", { class: "evi-trace" }, h("summary", {}, `How Claude got this (${steps.length} step${steps.length > 1 ? "s" : ""})`), h("ol", {}, steps)) : null);
+    steps.length ? h("details", { class: "evi-trace" }, h("summary", {}, `How AI got this (${steps.length} step${steps.length > 1 ? "s" : ""})`), h("ol", {}, steps)) : null);
 }
 const TEXTFIX = new Set(["untraced", "unit", "overflow", "title", "action_title", "evidence", "min_font", "shrunk", "placeholder", "banned_word", "source", "repeat_claim"]);
 const SHUFFLE = new Set(["rhythm", "empty_area", "contrast", "coverage", "offslide", "out_of_bounds", "sparse"]);
@@ -870,7 +919,7 @@ function issueItem(x, slideIdx) {
   const fixes = [];
   if (TEXTFIX.has(x.rule)) fixes.push(h("button", { class: "btn xs", onclick: () => openEditor(path || (/title/.test(x.rule) || x.rule === "evidence" ? "title" : x.rule === "source" ? "source" : null)) }, ic("pen"), "Edit text"));
   if (SHUFFLE.has(x.rule)) fixes.push(h("button", { class: "btn xs", onclick: () => rerender({ seed: Math.floor(Math.random() * 9000) + 100, best_of: 2 }) }, ic("shuffle"), "Shuffle"));
-  if (m && x.severity === "fail") fixes.push(h("button", { class: "btn xs", onclick: () => revise(`Fix this problem the checker found on this slide (${x.rule}): ${x.msg}. Change nothing else.`, slideIdx) }, ic("wand"), "Ask Claude"));
+  if (m && x.severity === "fail") fixes.push(h("button", { class: "btn xs", onclick: () => revise(`Fix this problem the checker found on this slide (${x.rule}): ${x.msg}. Change nothing else.`, slideIdx) }, ic("wand"), "Ask AI"));
   return h("li", { class: x.severity },
     h("div", { class: "iss-h" }, h("b", {}, head), h("span", { class: "sev" }, x.severity)),
     h("div", { class: "iss-m" }, x.msg),
@@ -910,7 +959,7 @@ function inspector(d, cur) {
     h("div", { class: "sec" }, h("h3", {}, "Ask for a change"),
       h("div", { class: "change" }, ta, h("div", { style: "display:flex;gap:8px;align-items:center" }, scope, h("span", { style: "flex:1" }),
         h("button", { class: "btn accent sm", disabled: !m, title: m ? "" : "Needs a model key", onclick: () => { if (ta.value.trim()) revise(ta.value, S.scope === "slide" ? S.slide : null); } }, "Apply"))),
-      !m ? h("div", { class: "hint" }, "Changes in words need a provider: set OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY.") : null),
+      !m ? h("div", { class: "hint" }, "Changes in words need a model key: ASCEND_API_KEY or OPENVAULT_KEY.") : null),
     h("div", { class: "sec" }, h("h3", {}, `Slide ${S.slide + 1}`, cur ? h("span", { class: "badge" }, cur.layout || "") : null, cur && cur.score !== undefined ? h("span", { class: "badge", style: "margin-left:auto" }, `score ${cur.score}`) : null),
       issues.length ? h("ul", { class: "issues" }, issues.slice().sort((a, b) => (a.severity === "fail" ? -1 : 0) - (b.severity === "fail" ? -1 : 0)).map((x) => issueItem(x, S.slide)))
         : h("div", { class: "small muted" }, "No issues on this slide.")),
@@ -998,7 +1047,7 @@ function panelSec(d, fmt) {
     h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why },
       h("span", {}, c.name), h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
-    h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "Claude"}.` : "By rules (no model key): a rough read."));
+    h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "AI"}.` : "By rules (no model key): a rough read."));
 }
 
 function openReview() {
@@ -1034,7 +1083,7 @@ function openReview() {
           const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !m || !picks.size; } });
           return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Slide ${f.slide}` : "Whole deck"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
         })),
-        h("div", { class: "dr-f" }, h("span", { class: "small muted" }, m ? "Claude rewrites the deck with these fixes; every figure is checked again." : "Applying fixes needs a model key."), apply)] : null));
+        h("div", { class: "dr-f" }, h("span", { class: "small muted" }, m ? "AI rewrites the deck with these fixes; every figure is checked again." : "Applying fixes needs a model key."), apply)] : null));
   document.body.append(scrim, dr);
 }
 
@@ -1125,7 +1174,7 @@ function openSettings() {
       h("div", { style: "display:flex;gap:10px;align-items:center" }, h("div", { style: "width:150px;flex:none" }, sel), h("span", { class: "small muted" }, note)),
       h("div", { class: "seg" }, m.efforts.map((e) => h("button", { class: r.effort === e.id ? "on" : "", onclick: () => save(role, { effort: e.id }) }, e.label))));
   };
-  const pop = h("div", { class: "pop", role: "dialog" });
+  const pop = h("div", { class: "pop wide", role: "dialog", "aria-label": "Models and providers" });
   let lib = null;
   const putSettings = async (body) => {
     try { const r = await api("/api/settings", { method: "PUT", body }); lib = r; paint(); } catch (e) { toast(e.message, true); }
@@ -1136,13 +1185,127 @@ function openSettings() {
   };
   const keyBox = () => {
     const c = S.info.model.credential || {};
-    if (S.info.model.available) return h("div", { class: "note", style: "display:block" }, h("b", {}, "Key found "),
+    if (S.info.model.available) return h("div", { class: "note", style: "display:block" }, h("b", {}, `${S.info.model.provider_label} key found `),
       c.from === "file" ? ["in ", h("code", {}, c.file)] : c.from === "windows" ? "in your saved Windows environment variables" : "in the environment",
       ". It is never stored, shown or sent anywhere but the provider.");
     return h("div", { class: "note warn", style: "display:block" }, h("b", {}, "No provider. "), "Without it the studio reads with rules and lays out with no storyline. ",
-      "Make a text file ", h("code", {}, c.file || "~/.deck-studio/.env"), " with one line ", h("code", {}, "OPENVAULT_KEY=your-key"),
+      "Make a text file ", h("code", {}, c.file || "~/.deck-studio/.env"), " with one line ", h("code", {}, "ASCEND_API_KEY=your-key"), " (key from models.ascend.huawei.com; OpenVault: ", h("code", {}, "OPENVAULT_KEY"), ")",
       " (or save it as a Windows user environment variable), then restart the studio. Never paste the key into a chat.");
   };
+  // providers and models (connections.py): like GDE Claw's provider screen, no env file to edit
+  let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false, curlTxt = "", curlRes = null;
+  const TYPES = { chat: "Chat", image: "Image", speech: "TTS", asr: "ASR", embedding: "Embed" };
+  const addCurl = async () => {
+    try {
+      const r = await api("/api/providers/curl", { body: { text: curlTxt, save_key: true } });
+      prov = r.state; curlTxt = ""; curlRes = r;
+      const hit = prov.providers.find((p) => p.label === r.providers[0]);
+      if (hit) pk = hit.kind;
+      draft = structuredClone(prov.providers.find((p) => p.kind === pk)); testRes = null;
+      toast(r.added.length ? `Added ${r.added.length} model(s) to ${r.providers.join(", ")}.` : "Those models were already in the list.");
+      await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    paint();
+  };
+  const loadProv = () => api("/api/providers").then((r) => { prov = r; pk = pk || r.active || r.using in Object.fromEntries(r.providers.map((p) => [p.kind, 1])) && r.using || "ascend"; draft = structuredClone(r.providers.find((p) => p.kind === pk)); paint(); }).catch((e) => toast(e.message, true));
+  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; paint(); };
+  const refreshInfo = async () => { try { S.info = await api("/api/info"); paintModel(); } catch (e) {} };
+  const body = () => ({ kind: draft.kind, base: draft.base, proxy: draft.proxy, models: draft.models.filter((m) => m.id.trim()),
+                        model: draft.model, vision: draft.vision || "", fallback: draft.fallback || [] });
+  const saveProv = async (makeActive) => {
+    busy = true; paint();
+    try {
+      prov = await api("/api/providers", { method: "PUT", body: { active: makeActive ? draft.kind : prov.active, providers: [body()] } });
+      draft = structuredClone(prov.providers.find((p) => p.kind === pk));
+      toast(makeActive ? `Deck Studio now uses ${draft.label} · ${draft.model}.` : "Saved.");
+      await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    busy = false; paint();
+  };
+  const saveKey = async (remove) => {
+    try {
+      prov = await api(`/api/providers/${pk}/key`, { method: "PUT", body: { key: remove ? "" : keyIn } });
+      keyIn = ""; toast(remove ? "Key removed from this computer." : "Key saved on this computer."); await refreshInfo();
+    } catch (e) { toast(e.message, true); }
+    paint();
+  };
+  const testIt = async () => {
+    testRes = { wait: true }; paint();
+    try { testRes = await api("/api/providers/test", { body: { provider: body(), model: draft.model } }); }
+    catch (e) { testRes = { ok: false, error: e.message }; }
+    paint();
+  };
+  const fetchList = async () => {
+    found = { wait: true }; paint();
+    try { found = (await api("/api/providers/models", { body: body() })).models; } catch (e) { found = []; toast(e.message, true); }
+    paint();
+  };
+  const inp = (v, on, attrs = {}) => h("input", { class: "field", value: v ?? "", oninput: (e) => on(e.target.value), ...attrs });
+  const provBox = () => {
+    if (!prov || !draft) return h("div", { class: "small muted" }, "Loading providers");
+    const cur = prov.providers.find((p) => p.kind === pk);
+    const ids = draft.models.filter((m) => (m.type || "chat") === "chat").map((m) => m.id).filter(Boolean);
+    const sel = (v, on, opts, blank) => { const x = h("select", { class: "field", onchange: (e) => on(e.target.value) }, blank ? h("option", { value: "" }, blank) : null, opts.map((o) => h("option", { value: o }, o))); x.value = v || ""; return x; };
+    return h("div", { class: "role llmp" },
+      h("label", { class: "lab" }, "Model provider", h("span", {}, prov.available ? `in use: ${S.info.model.provider_label}${S.info.model.llm_model ? " · " + S.info.model.llm_model : ""}` : "none in use yet: the studio lays out with rules only")),
+      h("div", { class: "seg wrap" }, prov.providers.map((p) => h("button", { class: p.kind === pk ? "on" : "", onclick: () => pick(p.kind) },
+        h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
+      h("div", { class: "small muted" }, cur.note),
+      h("div", { class: "pgrid" },
+        h("label", {}, "Paste a curl"), h("div", {},
+          h("textarea", { class: "field", rows: 4, spellcheck: false, placeholder: "Paste one or more curl examples from the model plaza (curl http://.../v1/chat/completions ... \"model\": \"glm-5.3-flash\" ...). Each model is added to the right provider with its type. A real key in the curl is saved too; $NEW_API_KEY is ignored.", value: curlTxt, oninput: (e) => { curlTxt = e.target.value; }, style: "font-family:var(--mono);font-size:12px;min-height:84px" }),
+          h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", onclick: addCurl }, "Add the models in it"),
+            curlRes ? h("span", { class: "small muted" }, [curlRes.added.map((a) => `${a.model} (${TYPES[a.type]})`).join(", ") || "nothing new",
+              curlRes.already.length ? ` · already had ${curlRes.already.join(", ")}` : "", curlRes.key_saved ? " · key saved" : ""].join("")) : null)),
+        h("label", {}, "Base URL"), h("div", { class: "row" }, inp(draft.base, (v) => { draft.base = v.trim(); }, { placeholder: "https://host/v1", spellcheck: false }),
+          draft.base !== cur.default_base && cur.default_base ? h("button", { class: "btn ghost sm", onclick: () => { draft.base = cur.default_base; paint(); } }, "Default") : null),
+        h("label", {}, "Protocol"), h("div", { class: "small" }, "OpenAI-compatible (Chat Completions)"),
+        h("label", {}, "API key"), h("div", { class: "row" },
+          h("input", { class: "field", type: "password", autocomplete: "off", placeholder: cur.key_set ? "saved on this computer (type to replace)" : "paste the key", value: keyIn, oninput: (e) => { keyIn = e.target.value; } }),
+          h("button", { class: "btn sm", onclick: () => saveKey(false), disabled: false }, "Save key"),
+          cur.key_set ? h("button", { class: "btn ghost sm", onclick: () => saveKey(true) }, "Remove") : null),
+        h("label", {}, ""), h("div", { class: "small muted" }, cur.key_set ? ["Key saved in ", h("code", {}, prov.env_file), ". Never shown again or sent anywhere but this provider."] : "Kept only on this computer, in your own settings file."),
+        h("label", {}, "Network"), h("div", { class: "seg" }, [[false, "Direct"], [true, "System proxy"]].map(([v, t]) => h("button", { class: !!draft.proxy === v ? "on" : "", onclick: () => { draft.proxy = v; paint(); } }, t))),
+        h("label", {}, "Models"), h("div", {},
+          h("table", { class: "grid models" }, h("tr", {}, h("th", {}, "Model ID (exactly as the provider lists it)"), h("th", {}, "Type"), h("th", {}, "Max output"), h("th", {}, "")),
+            draft.models.map((m, i) => h("tr", {},
+              h("td", {}, inp(m.id, (v) => { m.id = v.trim(); }, { spellcheck: false, onchange: paint })),
+              h("td", { style: "width:130px" }, (() => { const x = h("select", { class: "field", onchange: (e) => { m.type = e.target.value; paint(); } }, Object.entries(TYPES).map(([k, t]) => h("option", { value: k }, t))); x.value = m.type || "chat"; return x; })()),
+              h("td", { style: "width:110px" }, inp(m.max_tokens, (v) => { m.max_tokens = parseInt(v, 10) || 0; }, { type: "number", min: 256, step: 1024 })),
+              h("td", { style: "width:34px" }, h("button", { class: "btn ghost sm icon", html: ICON.x, title: "Remove", onclick: () => { draft.models.splice(i, 1); if (draft.model === m.id) draft.model = ""; paint(); } }))))),
+          h("div", { class: "row", style: "margin-top:6px" },
+            h("button", { class: "btn ghost sm", onclick: () => { draft.models.push({ id: "", max_tokens: 32768, type: "chat" }); paint(); } }, "+ Add model"),
+            h("button", { class: "btn ghost sm", onclick: fetchList }, found && found.wait ? "Asking the provider..." : "Get the list from the provider")),
+          Array.isArray(found) ? (found.length ? h("div", { class: "chips" }, found.filter((x) => !ids.includes(x)).slice(0, 60).map((x) => h("button", { class: "chip", onclick: () => { draft.models.push({ id: x, max_tokens: 32768, type: "chat" }); paint(); } }, "+ " + x)))
+            : h("div", { class: "small muted" }, "The provider gave no list. Type the model IDs it shows on its own site.")) : null),
+        h("label", {}, "Default model"), sel(draft.model, (v) => { draft.model = v; paint(); }, ids, "choose"),
+        h("label", {}, "Picture model"), sel(draft.vision, (v) => { draft.vision = v; }, ids, "none (OCR only)"),
+        h("label", {}, "If it fails, try"), h("div", { class: "chips" }, ids.filter((x) => x !== draft.model).map((x) => h("button", { class: "chip" + ((draft.fallback || []).includes(x) ? " on" : ""),
+          onclick: () => { const f = new Set(draft.fallback || []); f.has(x) ? f.delete(x) : f.add(x); draft.fallback = [...f]; paint(); } }, x)),
+          ids.length < 2 ? h("span", { class: "small muted" }, "add a second model to have a fallback") : null)),
+      testRes ? h("div", { class: "note " + (testRes.wait ? "" : testRes.ok ? "good" : "bad"), style: "display:block" },
+        testRes.wait ? "Testing..." : testRes.ok ? `Connected: ${testRes.model} answered "${testRes.reply}" in ${testRes.ms} ms.` : `Not connected: ${testRes.error}`) : null,
+      h("div", { class: "row" },
+        h("button", { class: "btn ghost sm", onclick: testIt, disabled: !draft.model }, "Test connection"),
+        h("button", { class: "btn ghost sm", onclick: () => saveProv(false), disabled: busy }, "Save"),
+        h("button", { class: "btn accent sm", onclick: () => saveProv(true), disabled: busy || !draft.model }, prov.active === pk ? "Save and keep using" : "Use this provider")));
+  };
+  // Huawei-KB link (team library on the NAS, tailnet): address and token, saved like a provider key
+  let kbS = null, kbUrl = "", kbTok = "";
+  const loadKB = () => api("/api/kb/status").then((r) => { kbS = r; paint(); }).catch(() => {});
+  const saveKB = async () => {
+    try { kbS = await api("/api/kb/link", { method: "PUT", body: { url: kbUrl || null, token: kbTok || null } }); kbTok = ""; toast(kbS.ok ? `Linked: ${kbS.decks} decks in Huawei-KB.` : `Saved, but not reachable: ${kbS.error || "check the address and token"}`, !kbS.ok); }
+    catch (e) { toast(e.message, true); }
+    paint();
+  };
+  const kbBox = () => h("div", { class: "role llmp" },
+    h("label", { class: "lab" }, "Huawei-KB", h("span", {}, kbS ? (kbS.ok ? `linked to ${kbS.host}: ${kbS.decks} decks, ${kbS.files} files to copy looks from` : kbS.configured ? `${kbS.host}: ${kbS.error || "not reachable"}` : "not linked: decks from the team library stay hidden") : "checking")),
+    h("div", { class: "pgrid" },
+      h("label", {}, "Address"), inp(kbUrl, (v) => { kbUrl = v.trim(); }, { placeholder: kbS && kbS.host ? `now ${kbS.host} (type to change)` : "https://netie.tailc6ff2e.ts.net:8766", spellcheck: false }),
+      h("label", {}, "Library token"), h("div", { class: "row" },
+        h("input", { class: "field", type: "password", autocomplete: "off", placeholder: kbS && kbS.configured ? "saved (type to replace)" : "the KB token Jian Hong gives you", value: kbTok, oninput: (e) => { kbTok = e.target.value; } }),
+        h("button", { class: "btn sm", onclick: saveKB }, "Save and test")),
+      h("label", {}, ""), h("div", { class: "small muted" }, "Works on the Tailscale network. Your own uploads stay apart from KB decks in every picker.")));
   const libBox = () => {
     if (!lib) return h("div", { class: "small muted" }, "Loading what the studio has learned");
     const s = lib.library || {};
@@ -1168,16 +1331,70 @@ function openSettings() {
       h("a", { class: "btn ghost sm", href: `/api/skills/${k.name}.zip`, download: "" }, "Download")))) :
       h("div", { class: "small muted" }, "None yet. Rebuild a reference deck and save it as a skill, or add one someone shared."),
     h("button", { class: "btn ghost sm", style: "justify-self:start", onclick: () => upSkill.click() }, "Add a shared skill (.zip)"), upSkill);
+  // the template hub: contribute a deck's page structures (labelled here, nothing leaves until Upload), pull status
+  let hubS = null, contrib = null, reading = false;
+  const loadHub = () => api("/api/hub/status").then((r) => { hubS = r; paint(); }).catch(() => {});
+  const upDeck = h("input", { type: "file", accept: ".pptx", class: "hide", onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    reading = true; contrib = null; paint();
+    try { contrib = await api(`/api/hub/contribute?filename=${encodeURIComponent(f.name)}`, { raw: f }); }
+    catch (err) { toast(err.message, true); }
+    reading = false; paint(); loadHub();
+  } });
+  const pullNow = async () => {
+    try { hubS = await api("/api/hub/pull", { method: "POST" }); paint(); toast(hubS.error ? `Pull failed: ${hubS.error}` : "Pulled.", !!hubS.error); }
+    catch (err) { toast(err.message, true); }
+  };
+  const sendContrib = async () => {
+    try {
+      const x = await api(`/api/hub/contrib/${contrib.id}/upload`, { method: "POST" });
+      toast(x.duplicate ? "The hub already has this structure; nothing added." : `Uploaded as hub pack ${x.id}.`);
+      contrib = null; loadHub();
+    } catch (err) { toast(err.message, true); }
+  };
+  const sigBadge = (s) => !s.last_pull ? null : s.signed ? h("span", { class: "badge " + (s.verified ? "good" : "warn") }, s.verified ? "signed" : "signed, not verified")
+    : h("span", { class: "badge warn" }, "UNSIGNED");
+  const contribView = () => {
+    const canSend = contrib.ok && hubS && hubS.url && hubS.token;
+    return h("div", { class: "role" },
+      contrib.ok ? null : h("div", { class: "note bad", style: "display:block" }, "Not safe to share: ", contrib.problems.join("; ")),
+      contrib.note ? h("div", { class: "small muted" }, contrib.note) : null,
+      h("table", { class: "grid" }, h("tr", {}, ["#", "Page type", "Quality", "Style", "Density", "Score"].map((t) => h("th", {}, t))),
+        contrib.slides.map((r) => h("tr", {}, h("td", {}, r.n), h("td", {}, r.archetype),
+          h("td", {}, h("span", { class: "badge " + (r.quality === "high" ? "good" : r.quality === "low" ? "bad" : "") }, r.quality)),
+          h("td", {}, r.style), h("td", {}, r.density), h("td", {}, r.score)))),
+      h("div", { class: "small muted" }, `Kept on this computer as contribution ${contrib.id}. Only these labels and the page geometry, colours and fonts would leave it.`),
+      h("div", { style: "display:flex;gap:8px;align-items:center" },
+        h("button", { class: "btn accent sm", disabled: !canSend, onclick: sendContrib }, "Upload to hub"),
+        h("button", { class: "btn ghost sm", onclick: () => { contrib = null; paint(); } }, "Close"),
+        canSend || !contrib.ok ? null : h("span", { class: "small muted" }, !(hubS && hubS.url) ? "No hub set (DECK_STUDIO_HUB_URL)." : "No hub token (STORE/hub/token).")));
+  };
+  const hubBox = () => h("div", { class: "role" }, h("label", { class: "lab" }, "Template hub", h("span", {}, "share page structures with colleagues: no words, numbers or pictures")),
+    hubS ? h("div", { class: "small" + (hubS.error ? "" : " muted"), style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" },
+      sigBadge(hubS), hubS.line, hubS.installed ? ` (${hubS.installed} installed)` : "") : h("div", { class: "small muted" }, "Loading hub status"),
+    h("div", { style: "display:flex;gap:8px" },
+      hubS && hubS.url ? h("button", { class: "btn ghost sm", onclick: pullNow }, "Pull now") : null,
+      h("button", { class: "btn ghost sm", disabled: reading, onclick: () => upDeck.click() }, reading ? "Reading every slide on this computer..." : "Contribute a template (.pptx)")),
+    contrib ? contribView() : null, upDeck);
   const paint = () => fill(pop,
-    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Models"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
-    keyBox(),
-    roleBox("understand", "Understand", "reads your files once and asks the questions"),
-    roleBox("write", "Write", "writes and repairs the slides"),
-    S.info.model.roles.review ? roleBox("review", "Review", "the panel that grills the finished deck") : null,
-    h("div", { class: "hint", style: "margin:0" }, "Light is fastest and cheapest; Max thinks longest. A good default: Opus at Light to understand, Sonnet at Deep to write, Opus at Deep to review."),
-    libBox(), skillBox());
+    h("div", { style: "display:flex;align-items:center" }, h("h3", {}, "Settings · models and providers"), h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
+    provBox(),
+    // the old key note only when OpenVault or Cursor is really what runs; the page above covers everything else
+    (S.info.model.provider === "openvault" && S.info.model.available) || S.info.model.provider === "cursor" ? keyBox() : null,
+    kbBox(),
+    // OpenVault roles only mean something with OpenVault or Cursor; a direct provider uses its one model for every job
+    ...(S.info.model.provider === "openvault" || S.info.model.provider === "cursor" ? [
+      roleBox("understand", "Understand", "reads your files once and asks the questions"),
+      roleBox("write", "Write", "writes and repairs the slides"),
+      S.info.model.roles.review ? roleBox("review", "Review", "the panel that grills the finished deck") : null,
+      h("div", { class: "hint", style: "margin:0" }, "Light is fastest and cheapest; Max thinks longest. A good default: Opus at Light to understand, Sonnet at Deep to write, Opus at Deep to review.")] : []),
+    libBox(), skillBox(), hubBox());
   paint();
+  loadProv();
+  loadKB();
   loadSkills();
+  loadHub();
   document.body.append(scrim, pop);
   api("/api/settings").then((r) => { lib = r; paint(); }).catch(() => {});
 }

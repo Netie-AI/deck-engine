@@ -6,9 +6,13 @@ same layout three times in a row)."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
+from . import aesthetic as AE
+from . import archetypes as ARCH
+from . import craft_critic as CC
 from . import story
-from .studio.trace import missing_result_ids
+from .grounding import missing_result_ids
 from .util import plain
 
 BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "打造", "助力", "抓手", "全方位", "world-class", "best-in-class", "cutting-edge", "synergy",
@@ -35,6 +39,90 @@ DATA_BLOCKS = {"chart", "kpis", "table"}
 # decks' smallest is a 115px column chart in a dense panel
 SQUEEZED_WARN, SQUEEZED_FAIL = 110, 90
 CONTENT_FAMILIES = {"dashboard", "evidence", "table", "image", "diagram", "grid", "split", "panels"}
+VISUAL_FULL_LAYOUTS = {"cover", "hero_image", "section", "quote", "statement"}
+
+
+def _spec_visuals(slide: dict) -> dict:
+    """Fallback visual count from the spec when critic.review is called without a browser measurement."""
+    icons = images = charts = diagrams = tables = kpis = image_cards = steps = 0
+    if isinstance(slide.get("image"), dict) and (slide["image"].get("src") or slide["image"].get("art")):
+        images += 1
+    if slide.get("layout") in ("cover", "hero_image") and not images:
+        images += 1  # cover always renders pack hero art when no image is given
+    if slide.get("big"):
+        kpis += 1
+    for f in slide.get("facts") or []:
+        kpis += 1
+        if isinstance(f, dict) and f.get("icon"):
+            icons += 1
+    for k in slide.get("kpis") or []:
+        kpis += 1
+        if isinstance(k, dict) and k.get("icon"):
+            icons += 1
+    for it in slide.get("items") or []:
+        if isinstance(it, dict) and it.get("icon"):
+            icons += 1
+    for b in slide.get("blocks") or []:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "chart":
+            charts += 1
+        elif t == "diagram":
+            diagrams += 1
+            for stp in (b.get("steps") or b.get("layers") or []):
+                if isinstance(stp, dict) and stp.get("icon"):
+                    icons += 1
+        elif t == "table":
+            tables += 1
+        elif t == "kpis":
+            its = b.get("items") or []
+            kpis += max(len(its), 1)
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+        elif t == "big_number":
+            kpis += 1
+        elif t == "image":
+            images += 1
+        elif t == "image_cards":
+            its = b.get("items") or []
+            image_cards += len(its)
+            images += len(its)
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+        elif t == "timeline":
+            steps += len(b.get("items") or [])
+        elif t in ("cards", "bullets", "events"):
+            rows = b.get("rows") or []
+            its = [x for r in rows if isinstance(r, dict) for x in (r.get("items") or [])] if rows else (b.get("items") or [])
+            icons += sum(1 for x in its if isinstance(x, dict) and x.get("icon"))
+            if t == "cards":
+                charts += sum(1 for x in its if isinstance(x, dict) and isinstance(x.get("chart"), dict))
+    tot = icons + images + charts + diagrams + tables + kpis + image_cards + steps
+    return {"icons": icons, "images": images, "charts": charts, "diagrams": diagrams, "tables": tables,
+            "kpis": kpis, "image_cards": image_cards, "steps": steps, "total": tot,
+            "rich": icons + images + image_cards}
+
+
+def _visual_exempt(slide: dict) -> bool:
+    ex = slide.get("visual_exempt")
+    if isinstance(ex, str) and ex.strip():
+        return True
+    if ex is True and isinstance(slide.get("visual_exempt_reason"), str) and slide["visual_exempt_reason"].strip():
+        return True
+    return False
+
+
+def _visual_hint(slide: dict, content: bool) -> str:
+    btypes = {b.get("type") for b in (slide.get("blocks") or []) if isinstance(b, dict)}
+    if btypes & {"cards", "bullets", "events"}:
+        return "slide has 0 visuals; add an icon to each card or item (or set auto_icons: true), or add a chart or image"
+    if not content:
+        return "slide has 0 visuals; add an image or generated art, a big number, or set visual_exempt with visual_exempt_reason"
+    return "slide has 0 visuals; add an icon, image, chart, diagram or KPI tile"
+
+
+def png_empty_report(png_bytes: bytes) -> dict:
+    """Measure ink-free 20px cells (luminance range < 30 at 640x360) and largest empty rectangle (check C16)."""
+    return AE.empty_report(png_bytes)
 
 
 def _is_claim(title: str) -> bool:
@@ -49,12 +137,29 @@ def _is_claim(title: str) -> bool:
     return len(t.split()) >= 6
 
 
-def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> dict:
+def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
+    spec = info.get("_adapted_spec") or spec
     slides = spec.get("slides", [])
     target = info["coverage_target"]
     out = []
     fams = [s["family"] for s in info["slides"]]
     plot = story.check(spec)
+    live_talk = bool(info.get("live_talk") or spec.get("live_talk") or (spec.get("style") or {}).get("live_talk"))
+    vqc = spec.get("visual_qc") or (spec.get("style") or {}).get("visual_qc") or info.get("visual_qc", "warn")
+    if live_talk:
+        vqc = "off"
+    craft_kind = None if vqc == "off" else info.get("craft")
+    vmin = 0 if vqc == "off" else int(info.get("visual_min", 1))
+    vtarget = None if vqc == "off" else info.get("visual_target")
+    vfail = None if vqc == "off" else info.get("visual_fail")
+    ifmax = None if vqc == "off" else info.get("ink_free_max")
+    lermax = None if vqc == "off" else info.get("ler_max")
+    vshare_target = 0.0 if vqc == "off" else float(
+        spec.get("visual_share") if spec.get("visual_share") is not None
+        else (spec.get("style") or {}).get("visual_share", info.get("visual_share", 0.80))
+    )
+    word_limit = info.get("word_limit")
+    slide_visuals: list[dict] = []
     ungrounded: dict[int, list[dict]] = {}
     if (spec.get("meta") or {}).get("require_result_id"):
         for miss in missing_result_ids(spec):
@@ -63,8 +168,51 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         i = rec["i"]
         s = slides[i]
         issues = list(m["issues"]) + plot["slides"].get(i, [])
+        if rec.get("invented"):   # never invent words: a layout shows only what the spec gave it
+            ex = "; ".join(f'"{t[:40]}"' for t in rec["invented"][:3])
+            zh = str((spec.get("meta") or {}).get("lang", "")).startswith("zh")
+            issues.append({"rule": "invented_text", "severity": "fail" if zh else "warn",   # English sample copy on a Chinese deck always fails
+                           "msg": f"layout '{rec['layout']}' shows {len(rec['invented'])} text(s) the spec never gave it ({ex}); "
+                                  f"give it enough items of your own, or pick another layout"})
         met = m["metrics"]
+        vis = met.get("visuals") or _spec_visuals(s)
+        met["visuals"] = vis
+        slide_visuals.append(vis)
         content = rec["family"] in CONTENT_FAMILIES
+        is_arch = rec["layout"] in ARCH.ALL_ARCHETYPES
+        # visual_min: block dull text-only content slides (and bare full-bleed slides unless exempted with a reason)
+        needs_visual = content or rec["layout"] in VISUAL_FULL_LAYOUTS or is_arch
+        if vmin > 0 and needs_visual and vis["total"] < vmin and not _visual_exempt(s):
+            sev = "fail" if vqc == "strict" else "warn"
+            issues.append({"rule": "visual_min", "severity": sev, "msg": _visual_hint(s, content)})
+        # visual_target: preset-level visual density floor (e.g. >= 12 on huawei-dense, >= 6 on pitch-light)
+        check_target = (content or rec["layout"] in ARCH.SET_A) and rec["layout"] not in ("cover", "hero_image", "sky-banner-cover", "section")
+        if vtarget and check_target and vis["total"] < vtarget and not _visual_exempt(s):
+            sev = "fail" if (vqc == "strict" and vfail and vis["total"] < vfail) else "warn"
+            issues.append({"rule": "visual_target", "severity": sev,
+                           "msg": f"slide carries {vis['total']} visual elements; preset '{info['style'].get('preset')}' targets >= {vtarget} (icons, badges, chips, rings, charts or images)"})
+        # empty_area (C16): ink-free 20px cells (luminance range < 30 at 640x360) and largest empty rectangle
+        er = met.get("empty_report")
+        if not craft_kind and er is not None and (ifmax is not None or lermax is not None) and check_target and rec["layout"] not in ("closing", "glass-card-agenda") and not _visual_exempt(s):
+            ifs, ler = er["ink_free_share"], er["largest_empty_rect"]
+            over_ifs = ifmax is not None and ifs > ifmax
+            over_ler = lermax is not None and ler > lermax
+            if over_ifs or over_ler:
+                sev = "fail" if (vqc == "strict" and ((ifmax is not None and ifs > ifmax + 0.10) or (lermax is not None and ler > lermax + 0.05))) else "warn"
+                issues.append({"check": "C16", "rule": "empty_area", "severity": sev,
+                               "msg": f"ink-free share {ifs:.2f} (max {ifmax}) / largest empty rect {ler:.3f} (max {lermax}); add structured rows, viz bands, charts or imagery"})
+        if craft_kind and craft_doms and i < len(craft_doms) and not _visual_exempt(s):
+            png_i = pngs[i] if (pngs and i < len(pngs)) else None
+            issues.extend(CC.evaluate_slide(
+                craft_kind, s, rec, craft_doms[i], vis["total"], er, png_i,
+                palette_hexes=info.get("palette_hexes") or (),
+            ))
+        if word_limit and content and not live_talk:
+            wc = story.word_count(s)
+            met["words"] = wc
+            if wc > round(word_limit * 1.45):
+                issues.append({"rule": "word_density", "severity": "warn",
+                               "msg": f"slide carries about {wc} words (preset target <= {word_limit}); cut prose or move detail into structured tiles"})
         # fonts
         if met["min_font"] is not None and met["min_font"] < 13.5:
             issues.append({"rule": "min_font", "severity": "fail", "msg": f"text at {met['min_font']}px; floor is 14px on a 1920 canvas"})
@@ -81,27 +229,27 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
             # data must cite
             if any(b["type"] in DATA_BLOCKS for b in rec["blocks"]) and not s.get("source"):
                 issues.append({"rule": "source", "severity": "warn", "msg": "numbers on this slide have no source line"})
-            # emptiness
-            if met["coverage"] is not None and met["coverage"] < target:
-                issues.append({"rule": "coverage", "severity": "warn", "msg": f"content covers {met['coverage']:.0%} of the body; target for this density is {target:.0%}"})
-            hole = met.get("empty_rect")
-            if hole and hole["share"] >= 0.10 and hole["w"] >= 240 and hole["h"] >= 160:
-                where = _where(hole)
-                issues.append({"rule": "empty_area", "severity": "fail" if hole["share"] >= 0.30 and info["style"]["density"] == "packed" else "warn",
-                               "msg": f"a blank {hole['w']}x{hole['h']}px area ({hole['share']:.0%} of the body) at the {where}; "
-                                      f"put evidence there (a chart, a table column, numbers with one-line reasons) or give the space to a neighbour"})
-            elif met["empty_square_px"] >= 400:
-                issues.append({"rule": "empty_area", "severity": "warn", "msg": f"an empty square of {met['empty_square_px']}px; fill it or tighten the layout"})
-            # a dense deck is packed with evidence, not only covered with ink
-            floor = story.PACKED.get(info["style"]["density"])
-            if floor:
-                d = story.density(s)
-                met["density"] = d
-                if d["zones"] < floor["zones"] or d["units"] < floor["units"]:
-                    issues.append({"rule": "thin", "severity": "warn",
-                                   "msg": f"{d['zones']} zones, {d['numbers']} numbers, {d['chars']} characters of text "
-                                          f"({d['units']} units); a {info['style']['density']} page carries {floor['zones']}+ zones and "
-                                          f"{floor['units']}+ units"})
+            # emptiness (standard block layouts; Set A/B archetypes use PNG flat_area + visual_target directly)
+            if not is_arch:
+                if met["coverage"] is not None and met["coverage"] < target:
+                    issues.append({"rule": "coverage", "severity": "warn", "msg": f"content covers {met['coverage']:.0%} of the body; target for this density is {target:.0%}"})
+                hole = met.get("empty_rect")
+                if hole and hole["share"] >= 0.10 and hole["w"] >= 240 and hole["h"] >= 160:
+                    where = _where(hole)
+                    issues.append({"rule": "empty_area", "severity": "fail" if hole["share"] >= 0.30 and info["style"]["density"] == "packed" else "warn",
+                                   "msg": f"a blank {hole['w']}x{hole['h']}px area ({hole['share']:.0%} of the body) at the {where}; "
+                                          f"put evidence there (a chart, a table column, numbers with one-line reasons) or give the space to a neighbour"})
+                elif met["empty_square_px"] >= 400:
+                    issues.append({"rule": "empty_area", "severity": "warn", "msg": f"an empty square of {met['empty_square_px']}px; fill it or tighten the layout"})
+                floor = story.PACKED.get(info["style"]["density"])
+                if floor:
+                    d = story.density(s)
+                    met["density"] = d
+                    if d["zones"] < floor["zones"] or d["units"] < floor["units"]:
+                        issues.append({"rule": "thin", "severity": "warn",
+                                       "msg": f"{d['zones']} zones, {d['numbers']} numbers, {d['chars']} characters of text "
+                                              f"({d['units']} units); a {info['style']['density']} page carries {floor['zones']}+ zones and "
+                                              f"{floor['units']}+ units"})
         # a chart squeezed into a strip (under a table, beside a tall list): its steps are too small to read
         for p in met.get("chart_plots") or []:
             if p["h"] < SQUEEZED_WARN:
@@ -146,11 +294,33 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict) -> di
         warns = sum(1 for x in issues if x["severity"] == "warn")
         out.append({"i": i, "layout": rec["layout"], "family": rec["family"], "title": plain(rec.get("title", ""))[:90],
                     "score": max(0, 100 - 25 * fails - 6 * warns), "issues": issues, "metrics": met})
-    total_fail = sum(1 for s in out for x in s["issues"] if x["severity"] == "fail")
-    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * len(plot["deck"])), 1)
+    deck_issues = list(plot["deck"])
+    unloaded = [str(x) for x in (info.get("unloaded_faces") or [])]
+    if unloaded:
+        deck_issues.append({"check": "C1", "rule": "font_fallback", "severity": "fail",
+                            "msg": f"requested font family not loaded: {', '.join(unloaded)}"})
+    if craft_kind and craft_doms:
+        repo_root = Path(__file__).resolve().parent.parent
+        deck_issues.extend(CC.evaluate_deck(craft_kind, [r["layout"] for r in info["slides"]], craft_doms, repo_root=repo_root))
+    n_slides = len(slides)
+    rich_slides = sum(1 for v in slide_visuals if v.get("rich", 0) > 0)
+    visual_share = round(rich_slides / max(n_slides, 1), 3)
+    is_exemplar_lib = any(isinstance(s, dict) and s.get("exemplar") for s in slides)
+    if (vshare_target > 0 and n_slides >= 2 and not live_talk and not spec.get("visual_exempt")
+            and not is_exemplar_lib and visual_share + 1e-6 < vshare_target):
+        deck_issues.append({
+            "rule": "visual_share",
+            "severity": "warn",
+            "msg": (f"only {rich_slides} of {n_slides} slides ({visual_share:.0%}) carry an icon or image "
+                    f"(target {vshare_target:.0%}); add icons to cards/KPIs (or set auto_icons: true) or add an image"),
+        })
+    total_fail = sum(1 for s in out for x in s["issues"] if x["severity"] == "fail") + sum(1 for x in deck_issues if x["severity"] == "fail")
+    deck_warns = sum(1 for x in deck_issues if x["severity"] == "warn")
+    score = round(max(0, sum(s["score"] for s in out) / max(len(out), 1) - 3 * deck_warns - 25 * sum(1 for x in deck_issues if x["severity"] == "fail")), 1)
     return {"ok": total_fail == 0, "score": score, "fails": total_fail,
-            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + len(plot["deck"]),
-            "deck_issues": plot["deck"], "ghost_deck": plot["ghost"], "slides": out}
+            "warns": sum(1 for s in out for x in s["issues"] if x["severity"] == "warn") + deck_warns,
+            "deck_issues": deck_issues, "ghost_deck": plot["ghost"], "story_structure": plot.get("structure"),
+            "visual_share": visual_share, "slides": out}
 
 
 def _repeats(slide, count=False):
