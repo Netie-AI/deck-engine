@@ -73,9 +73,9 @@ def paint_netie_screen(kind: str = "ledger", w: int = 840, h: int = 540, t: floa
     dr.rounded_rectangle(pill, radius=14, fill=(16, 185, 129, 52), outline=(*NETIE_OK, 190), width=2)
     dr.text((pill[0] + 14, pill[1] + 6), status, fill=NETIE_OK, font=f_tag)
 
-    if kind == "report":
+    if kind in ("report", "kpi"):
         _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t)
-    elif kind == "extract":
+    elif kind in ("extract", "inbox"):
         _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t)
     elif kind == "review":
         _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t)
@@ -83,7 +83,7 @@ def paint_netie_screen(kind: str = "ledger", w: int = 840, h: int = 540, t: floa
         rows = WORKERS if kind == "workers" else DEFAULT_ROWS
         _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t)
 
-    return im.filter(ImageFilter.GaussianBlur(radius=0.35))
+    return im
 
 
 def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
@@ -107,7 +107,12 @@ def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
                              radius=6, fill=(*col, int(0.22 * a_i)))
         dr.text((int(w * 0.056), y0 + int(rh * 0.15)), tag_s, fill=(*col, a_i), font=f_tag)
         dr.text((int(w * 0.046), y0 + int(rh * 0.40)), str(r_obj.get("title") or ""), fill=(*NETIE_INK, a_i), font=f_ttl)
-        dr.text((int(w * 0.046), y0 + int(rh * 0.68)), str(r_obj.get("detail") or ""), fill=(*NETIE_INK, a_i), font=f_dtl)
+        y1 = y0 + max(6, rh)
+        chip_y = min(y0 + max(2, int(rh * 0.64)), y1 - 4)
+        if y1 > chip_y + 2:
+            dr.rounded_rectangle([(int(w * 0.046), chip_y), (w - int(w * 0.046), y1)],
+                                 radius=4, fill=(255, 246, 232, a_i))
+            dr.text((int(w * 0.056), chip_y), str(r_obj.get("detail") or ""), fill=(17, 24, 39, a_i), font=f_dtl)
         cx0 = w - int(w * 0.086)
         cy0 = y0 + int(rh * 0.36)
         dr.ellipse([(cx0, cy0), (cx0 + int(h * 0.058), cy0 + int(h * 0.058))],
@@ -131,8 +136,14 @@ def _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         dr.rounded_rectangle([(x, base_y - bh), (x + bw, base_y)], radius=6, fill=(*NETIE_ORANGE, 230))
         dr.text((x, base_y + 8), lab, fill=NETIE_INK, font=f_tag)
     n = int(round(18 * reveal))
-    dr.text((int(w * 0.62), int(h * 0.40)), f"{n} files", fill=NETIE_INK, font=f_ttl)
-    dr.text((int(w * 0.62), int(h * 0.52)), "cleared this week", fill=NETIE_INK, font=f_dtl)
+    cx0, cy0 = int(w * 0.58), int(h * 0.36)
+    cx1, cy1 = w - int(w * 0.046), int(h * 0.64)
+    if cy1 > cy0 + 4 and cx1 > cx0 + 4:
+        dr.rounded_rectangle([(cx0, cy0), (cx1, cy1)], radius=8, fill=(255, 246, 232, 255))
+        dr.text((int(w * 0.62), int(h * 0.40)), f"{n} files", fill=(17, 24, 39), font=f_ttl)
+        dr.text((int(w * 0.62), int(h * 0.52)), "cleared this week", fill=(17, 24, 39), font=f_dtl)
+    else:
+        dr.text((int(w * 0.62), int(h * 0.40)), f"{n} files", fill=NETIE_INK, font=f_ttl)
 
 
 def _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
@@ -148,10 +159,17 @@ def _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         if t < appear:
             continue
         y = int(h * 0.30) + i * int(h * 0.15)
-        dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + int(h * 0.12))],
+        rh = int(h * 0.12)
+        dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + rh)],
                              radius=10, fill=(*NETIE_CARD, 255), outline=(*NETIE_LINE, 255), width=1)
-        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=NETIE_INK, font=f_tag)
-        dr.text((int(w * 0.42), y + int(h * 0.03)), v, fill=NETIE_INK, font=f_dtl)
+        ky0, ky1 = y + int(rh * 0.18), y + int(rh * 0.82)
+        if ky1 > ky0 + 2:
+            dr.rounded_rectangle([(int(w * 0.06), ky0), (int(w * 0.28), ky1)],
+                                 radius=5, fill=(255, 246, 232, 255))
+            dr.rounded_rectangle([(int(w * 0.32), ky0), (w - int(w * 0.06), ky1)],
+                                 radius=5, fill=(255, 246, 232, 255))
+        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=(17, 24, 39), font=f_tag)
+        dr.text((int(w * 0.34), y + int(h * 0.03)), v, fill=(17, 24, 39), font=f_dtl)
 
 
 def _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
@@ -165,10 +183,17 @@ def _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         y = int(h * 0.32) + i * int(h * 0.18)
         alpha = min(1.0, max(0.0, (t - 0.08 * i) / 0.2))
         a = int(alpha * 255)
-        dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + int(h * 0.15))],
+        rh = int(h * 0.15)
+        dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + rh)],
                              radius=12, fill=(*NETIE_CARD, a), outline=(*NETIE_LINE, a), width=1)
-        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(*NETIE_INK, a), font=f_tag)
-        dr.text((int(w * 0.32), y + int(h * 0.04)), v, fill=(*NETIE_INK, a), font=f_dtl)
+        ky0, ky1 = y + int(rh * 0.18), y + int(rh * 0.82)
+        if ky1 > ky0 + 2:
+            dr.rounded_rectangle([(int(w * 0.06), ky0), (int(w * 0.26), ky1)],
+                                 radius=5, fill=(255, 246, 232, a))
+            dr.rounded_rectangle([(int(w * 0.30), ky0), (w - int(w * 0.06), ky1)],
+                                 radius=5, fill=(255, 246, 232, a))
+        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(17, 24, 39, a), font=f_tag)
+        dr.text((int(w * 0.32), y + int(h * 0.04)), v, fill=(17, 24, 39, a), font=f_dtl)
 
 
 def paint_prompt_bar(w: int = 720, h: int = 88, t: float = 1.0, text: str = "Run this ledger from my files") -> Image.Image:
@@ -206,6 +231,13 @@ def paint_device_bezel(screen: Image.Image, kind: str = "laptop") -> Image.Image
     return im
 
 
-@lru_cache(maxsize=32)
-def cached_screen(kind: str, w: int, h: int, seed: int = 7) -> Image.Image:
-    return paint_netie_screen(kind, w, h, t=1.0, workspace="Back office", status="Desk clear")
+@lru_cache(maxsize=96)
+def cached_screen(kind: str, w: int, h: int, seed: int = 7, t_key: int = 12) -> Image.Image:
+    t = max(0.08, min(1.0, t_key / 12.0))
+    spaces = ("Back office", "Inbox", "Ledger desk", "Weekly pack", "Extract", "Review")
+    statuses = ("Desk clear", "Reading", "Filing", "Queued", "In review", "Done")
+    return paint_netie_screen(
+        kind, w, h, t=t,
+        workspace=spaces[seed % len(spaces)],
+        status=statuses[(seed // 3) % len(statuses)],
+    )

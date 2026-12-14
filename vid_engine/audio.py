@@ -719,12 +719,15 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
 
         min_visual_end = utt_end + post_gap * 0.78
         desired_end = round(max(cur_visual_t + float(sc.get("dur", 2.8)), min_visual_end), 2)
-        if beats:
+        if beats and not sc.get("pin_dur"):
             near = [b for b in beats if max(utt_end + 0.30, desired_end - 0.20) <= b <= desired_end + 0.25]
             if near:
                 desired_end = round(min(near, key=lambda b: abs(b - desired_end)), 2)
 
-        sc["dur"] = round(max(2.0, desired_end - cur_visual_t), 3)
+        if sc.get("pin_dur"):
+            sc["dur"] = round(max(0.40, float(sc.get("dur", 2.8))), 3)
+        else:
+            sc["dur"] = round(max(2.0, desired_end - cur_visual_t), 3)
         sc["_active_speech_local"] = [[round(max(0.0, utt_start - cur_visual_t), 3), round(min(sc["dur"], utt_end - cur_visual_t), 3)]]
 
         utterance_placements.append({

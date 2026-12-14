@@ -30,14 +30,14 @@
       "text": "Hi, I am Netie",
       "vo_line": "Hi, I am Netie, your AI workers.",
       "vo_pause_after": 0.55, "sfx": "stinger",
-      "params": {"stage": "dark", "orb_scale": 0.20, "bubbles": 0, "text": "Hi, I am Netie"}
+      "params": {"stage": "dark", "orb_scale": 0.20, "bubbles": 8, "text": "Hi, I am Netie"}
     },
     {
       "id": "s03", "role": "intro", "primitive": "kinetic_type", "dur": 2.2, "transition": "cut",
       "text": "Let me show you how this runs",
       "vo_line": "Let me show you how this runs.",
       "vo_pause_after": 0.50, "sfx": "whoosh",
-      "params": {"stage": "dark", "color": "gradient", "size": 0.09}
+      "params": {"stage": "light", "color": "ink", "size": 0.09}
     },
     {
       "id": "s04", "role": "body", "primitive": "panel_3d", "dur": 2.6, "transition": "cut",
@@ -66,7 +66,7 @@
       "id": "s07", "role": "body", "primitive": "photo_collage", "dur": 2.0, "transition": "cut",
       "text": "Every desk, every file",
       "sfx": "whoosh",
-      "params": {"footage_ids": ["mk-308", "mk-50113", "mk-50112", "mk-50110"]}
+      "params": {"footage_ids": ["mk-308", "mk-50112", "mk-50110", "mk-1974"]}
     },
     {
       "id": "s08", "role": "body", "primitive": "carousel_3d", "dur": 3.4, "transition": "cut",
@@ -84,6 +84,7 @@
     },
     {
       "id": "s10", "role": "payoff", "primitive": "hold_ui", "dur": 5.4, "transition": "cut",
+      "pin_dur": true,
       "text": "Then you get everything scored",
       "vo_line": "Then you get everything scored for the desk you run.",
       "vo_pause_after": 0.60, "sfx": "room_tone",
@@ -91,6 +92,7 @@
     },
     {
       "id": "s11", "role": "payoff", "primitive": "hold_ui", "dur": 5.0, "transition": "cut",
+      "pin_dur": true,
       "text": "Review every job",
       "vo_line": "Review every job with notes and a skill split.",
       "vo_pause_after": 0.55, "sfx": "ui_tap",
@@ -107,13 +109,13 @@
       "text": "Hours back on the same desk",
       "vo_line": "Hours back on the same desk.",
       "vo_pause_after": 0.70, "sfx": "stinger",
-      "params": {"stage": "dark", "orb_scale": 0.22, "bubbles": 6, "text": "Hours back on the same desk"}
+      "params": {"stage": "dark", "orb_scale": 0.22, "bubbles": 8, "text": "Hours back on the same desk"}
     },
     {
       "id": "s14", "role": "end", "primitive": "kinetic_type", "dur": 2.6, "transition": "arc_wipe",
       "text": "Do more. Hire less.",
       "ending_role": "clean_slogan", "sfx": "stinger",
-      "params": {"stage": "dark", "color": "gradient", "size": 0.10}
+      "params": {"stage": "light", "color": "ink", "size": 0.10}
     },
     {
       "id": "s15", "role": "end", "primitive": "live_plate", "dur": 2.4, "transition": "cut",

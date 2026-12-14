@@ -145,7 +145,13 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
             sc["vo_breath"] = True
         if sh.get("vo_group"):
             sc["vo_group"] = str(sh["vo_group"])
-        if sh.get("pin_dur") or prim in ("screen_explode", "implode"):
+        if sh.get("pin_dur") or prim in (
+            "screen_explode", "implode", "camera_pullback", "stagger_list",
+            "button_spark", "hold_ui", "kinetic_type", "orb_morph",
+            "photo_collage", "wordmark_slam", "text_shatter", "live_plate",
+            "panel_3d", "carousel_3d", "kinetic_list", "waveform_ring",
+            "circle_reveal", "card_pill_morph",
+        ):
             sc["pin_dur"] = True
         if ending:
             sc["ending_role"] = ending

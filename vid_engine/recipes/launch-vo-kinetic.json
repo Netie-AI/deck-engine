@@ -24,7 +24,7 @@
       "text": "You built a back office",
       "vo_line": "You built a back office that still runs on people and paper.",
       "vo_pause_after": 0.55, "sfx": "whoosh",
-      "params": {"footage_id": "mk-50113", "size": 0.10, "stage": "light"}
+      "params": {"footage_id": "mk-308", "size": 0.10, "stage": "light"}
     },
     {
       "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 1.8, "transition": "cut",
@@ -34,21 +34,21 @@
     {
       "id": "s03", "role": "hook", "primitive": "kinetic_type", "dur": 0.9, "transition": "cut",
       "text": "and paper",
-      "params": {"stage": "dark", "color": "gradient", "size": 0.14}
+      "params": {"stage": "light", "color": "ink", "size": 0.14}
     },
     {
       "id": "s04", "role": "hook", "primitive": "orb_morph", "dur": 2.0, "transition": "dip_white",
       "text": "Now",
       "vo_line": "Now you need it to run while you sleep.",
       "vo_pause_after": 0.60, "sfx": "whoosh",
-      "params": {"stage": "light", "orb_scale": 0.18, "bubbles": 0}
+      "params": {"stage": "light", "orb_scale": 0.18, "bubbles": 8}
     },
     {
       "id": "s05", "role": "reveal", "primitive": "kinetic_type", "dur": 2.4, "transition": "dip_white",
       "text": "Meet Netie",
       "vo_line": "Meet Netie.",
       "vo_pause_after": 0.70, "sfx": "stinger",
-      "params": {"stage": "dark", "color": "gradient", "size": 0.14}
+      "params": {"stage": "light", "color": "ink", "size": 0.14}
     },
     {
       "id": "s06", "role": "demo", "primitive": "hold_ui", "dur": 3.2, "transition": "cut",
@@ -88,7 +88,7 @@
       "id": "s10", "role": "demo", "primitive": "photo_collage", "dur": 2.4, "transition": "cut",
       "text": "The same desk",
       "sfx": "whoosh",
-      "params": {"footage_ids": ["mk-308", "mk-50113", "mk-50112", "mk-50110"]}
+      "params": {"footage_ids": ["mk-308", "mk-50112", "mk-50110", "mk-1974"]}
     },
     {
       "id": "s11", "role": "payoff", "primitive": "live_plate", "dur": 3.6, "transition": "cut",
@@ -106,7 +106,7 @@
       "id": "s13", "role": "payoff", "primitive": "kinetic_type", "dur": 2.6, "transition": "cut",
       "text": "Do more. Hire less.",
       "ending_role": "clean_slogan", "sfx": "stinger",
-      "params": {"stage": "dark", "color": "gradient", "size": 0.11}
+      "params": {"stage": "light", "color": "ink", "size": 0.11}
     },
     {
       "id": "s14", "role": "end", "primitive": "live_plate", "dur": 2.8, "transition": "cut",

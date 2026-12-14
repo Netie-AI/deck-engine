@@ -40,12 +40,22 @@ def _three_js() -> Path:
 
 
 def _tex_files(n: int, seed: int, dest: Path) -> list[str]:
-    kinds = ("ledger", "extract", "workers", "report", "review", "extract", "ledger", "report")
+    kinds = ("ledger", "workers", "report", "kpi", "review", "extract", "inbox", "workers", "report", "ledger")
+    sizes = ((720, 450), (520, 720), (880, 500), (640, 400), (480, 640), (800, 520), (560, 420), (900, 540))
+    spaces = ("Back office", "Inbox", "Ledger desk", "Weekly pack", "Extract", "Review", "Filing")
+    statuses = ("Desk clear", "Reading", "Filing", "Queued", "In review", "Done", "Matched")
     dest.mkdir(parents=True, exist_ok=True)
     out = []
-    n_tex = max(12, min(16, n))
+    n_tex = max(16, min(24, n))
     for i in range(n_tex):
-        im = ui_mod.cached_screen(kinds[i % len(kinds)], 720, 450, seed + i * 17)
+        kind = kinds[i % len(kinds)]
+        sw, sh = sizes[i % len(sizes)]
+        im = ui_mod.paint_netie_screen(
+            kind, sw, sh,
+            t=0.22 + (i % 6) * 0.14,
+            workspace=spaces[i % len(spaces)],
+            status=statuses[(i + seed) % len(statuses)],
+        )
         p = dest / f"t{i:02d}.jpg"
         im.convert("RGB").save(p, format="JPEG", quality=88)
         out.append(p.as_uri())
@@ -136,7 +146,7 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
                 "width": int(width), "height": int(height),
                 "dur": float(dur), "fps": int(fps),
                 "textures": tex,
-                "burst_s": float(params.get("burst_s") or 0.26),
+                "burst_s": float(params.get("burst_s") or 1.10),
                 "rush_s": float(params.get("rush_s") or 0.28),
                 "implode_at": float(implode_at),
                 "mb_samples": mb,

@@ -217,6 +217,43 @@ def test_dead_and_frozen_qc(tmp_path):
     render_primitive_clip("hold_ui", 1.6, 320, 180, 12, clip, seed=3, params={"ui_kind": "ledger"})
     issues = qc.check_dead_and_frozen(clip, spec={"scenes": [{"dur": 1.6, "primitive": "hold_ui"}]}, fps=8)
     assert not any(i["rule"] == "dead_frame" and i["severity"] == "fail" for i in issues)
+    assert not any(i["rule"] == "frozen_hold" and i["severity"] == "fail" for i in issues)
+
+
+def test_hold_ui_rows_tick_over_time():
+    a = primitives.render_frame("hold_ui", 0.20, 2.4, 480, 270, seed=3, ui_kind="extract")
+    b = primitives.render_frame("hold_ui", 1.40, 2.4, 480, 270, seed=3, ui_kind="extract")
+    mae = float(np.mean(np.abs(
+        np.asarray(a.convert("L"), dtype=np.float32) - np.asarray(b.convert("L"), dtype=np.float32)
+    )))
+    assert mae > 4.0, mae
+
+
+def test_extract_chips_beat_wcag(tmp_path):
+    im = primitives.render_frame("hold_ui", 1.0, 1.2, 640, 360, seed=3, ui_kind="extract")
+    fp = tmp_path / "ex.jpg"
+    im.convert("RGB").save(fp, quality=92)
+    issues = qc.check_frame_text_contrast([fp], sample_fps=1.0)
+    assert not any(i["severity"] == "fail" for i in issues), issues
+
+
+def test_live_plate_has_no_smear_filter():
+    src = (ROOT / "vid_engine" / "motion" / "primitives.py").read_text(encoding="utf-8")
+    assert "_scrub_urls" not in src
+    assert "No smear" in src
+
+
+def test_photo_collage_is_3d_not_rotate_fan():
+    src = (ROOT / "vid_engine" / "motion" / "primitives.py").read_text(encoding="utf-8")
+    fn = src.split("def photo_collage", 1)[1].split("def payoff_counter", 1)[0]
+    assert "paste_card" in fn
+    assert ".rotate(" not in fn
+    a = primitives.render_frame("photo_collage", 0.20, 1.8, 480, 270, seed=5)
+    b = primitives.render_frame("photo_collage", 1.20, 1.8, 480, 270, seed=5)
+    mae = float(np.mean(np.abs(
+        np.asarray(a.convert("L"), dtype=np.float32) - np.asarray(b.convert("L"), dtype=np.float32)
+    )))
+    assert mae > 8.0, mae
 
 
 def test_catalog_lists_recipes_and_primitives():

@@ -50,13 +50,39 @@ def _draw_subline(im: Image.Image, pal: dict, params: dict) -> Image.Image:
     return im
 
 
-def _screen(params: dict, w: int, h: int) -> Image.Image:
+def _screen(params: dict, w: int, h: int, t: float = 1.0) -> Image.Image:
     kind = str(params.get("ui_kind") or "ledger")
     fill = max(0.60, min(0.85, float(params.get("fill") or 0.78)))
     sw = int(params.get("screen_w") or int(w * fill))
     sh = int(params.get("screen_h") or int(sw * 0.64))
     sh = min(sh, int(h * 0.82))
-    return ui_mod.cached_screen(kind, max(160, sw), max(100, sh), int(params.get("seed") or 7))
+    cycle = 2.4
+    t_loop = 0.12 + ((max(0.0, t) % cycle) / cycle) * 0.88
+    t_key = max(1, min(12, int(round(t_loop * 12))))
+    return ui_mod.cached_screen(kind, max(160, sw), max(100, sh), int(params.get("seed") or 7), t_key)
+
+
+def _pointer(im: Image.Image, x: float, y: float) -> None:
+    dr = ImageDraw.Draw(im)
+    s = max(9, int(im.size[1] * 0.032))
+    col = (244, 162, 97, 255)
+    dr.polygon(
+        [(x, y), (x, y + s), (x + s * 0.38, y + s * 0.68),
+         (x + s * 0.78, y + s * 1.12), (x + s * 0.52, y + s * 0.62), (x + s * 0.88, y + s * 0.62)],
+        fill=col,
+    )
+
+
+def _edge_bars(im: Image.Image, t: float, pal: dict) -> None:
+    """Moving colour blocks so type/orb slates keep edge detail without OCR bait."""
+    w, h = im.size
+    dr = ImageDraw.Draw(im)
+    cols = (pal["accent"], pal["accent2"], pal.get("paper") or (244, 239, 230), (52, 211, 153))
+    for i in range(4):
+        x = int(w * (0.07 + i * 0.23) + math.sin(t * 2.1 + i) * w * 0.012)
+        y = int(h * 0.86 + math.cos(t * 1.6 + i) * h * 0.012)
+        bw, bh = int(w * 0.18), int(h * 0.07)
+        dr.rounded_rectangle([x, y, x + bw, y + bh], radius=8, fill=(*cols[i % 4], 210))
 
 
 def _cap_px(h: int, frac: float = 0.09) -> int:
@@ -90,7 +116,7 @@ def _clone_layout(n: int, rng: np.random.Generator) -> list[dict]:
 
 
 def _kinds() -> tuple[str, ...]:
-    return ("ledger", "extract", "workers", "report", "review", "extract")
+    return ("ledger", "extract", "workers", "report", "review", "inbox", "kpi")
 
 
 def screen_explode(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
@@ -105,12 +131,27 @@ def screen_explode(t: float, dur: float, w: int, h: int, seed: int = 7, **params
     n = int(params.get("n") or 36)
     kinds = _kinds()
     screens = [ui_mod.cached_screen(kinds[i % len(kinds)], max(280, int(w * 0.50)),
-                                    max(170, int(h * 0.32)), int(seed) + i) for i in range(min(12, n))]
+                                    max(170, int(h * 0.32)), int(seed) + i, 4 + (i % 8))
+               for i in range(min(16, n))]
     clones = _clone_layout(n, rng)
-    burst_s = max(0.16, min(0.40, float(params.get("burst_s") or 0.26)))
-    u = geom.ease("power4.out", min(1.0, t / max(0.12, burst_s)))
-    drift = max(0.0, t - burst_s)
+    hold = 0.08
+    burst_s = max(0.20, min(1.40, float(params.get("burst_s") or 1.10)))
+    lt = max(0.0, t - hold)
+    xnorm = lt / max(0.12, burst_s)
+    if xnorm <= 0:
+        u = 0.0
+    elif xnorm < 0.28:
+        u = 0.58 * geom.ease("expo.out", xnorm / 0.28)
+    else:
+        u = 0.58 + 0.42 * geom.ease("power2.out", min(1.0, (xnorm - 0.28) / 0.72)) + max(0.0, xnorm - 1.0) * 0.32
+    drift = max(0.0, lt - burst_s)
     cx, cy = w * 0.5, h * 0.46
+    if t < hold + 0.02:
+        hero = screens[0]
+        hw = int(w * 0.78)
+        hh = int(hw * hero.height / max(hero.width, 1))
+        geom.paste_card(im, hero.resize((hw, hh), Image.LANCZOS), cx, cy, scale=1.0, yaw=0.0, pitch=-0.04, z=0.92)
+        return im
     order = sorted(range(n), key=lambda i: clones[i]["z"], reverse=True)
     reach = min(w, h) * 0.92
     for i in order:
@@ -251,6 +292,7 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     """Wordmark scales past the frame edges (camera push / scale slam)."""
     pal = _palette(params)
     im = geom.solid(w, h, pal["dark"])
+    _edge_bars(im, t, pal)
     text = str(params.get("text") or "Netie")
     u = geom.ease("power4.in", min(1.0, t / max(0.12, min(dur, 0.85))))
     scale = lerp(0.22, float(params.get("end_scale") or 6.4), u)
@@ -271,13 +313,16 @@ def camera_pullback(t: float, dur: float, w: int, h: int, seed: int = 7, **param
     font = geom.load_font(_cap_px(h, lerp(0.16, 0.08, u)), bold=True)
     word = _gloss_text(text, font, pal, blur_px=1.6 * (1.0 - u))
     im.alpha_composite(word, (int(w / 2 - word.width / 2), int(h * lerp(0.16, 0.09, u) - word.height / 2)))
-    screen = _screen(params, w, h)
+    screen = _screen(params, w, h, t=t)
     device = ui_mod.paint_device_bezel(screen, kind=str(params.get("device") or "laptop"))
-    target_w = lerp(0.62, 0.82, u) * w
-    dw = max(80, int(target_w))
+    target_w = lerp(0.62, 0.84, u) * w
+    dw = max(80, int(target_w + math.sin(t * 1.3) * w * 0.02))
     dh = max(48, int(device.height * (dw / max(device.width, 1))))
     tiny = device.resize((dw, dh), Image.LANCZOS)
-    im.alpha_composite(tiny, ((w - dw) // 2, int(h * lerp(0.52, 0.38, u))))
+    ox = (w - dw) // 2 + int(math.sin(t * 1.5) * w * 0.022)
+    oy = int(h * lerp(0.52, 0.36, u) + math.cos(t * 1.2) * h * 0.016)
+    im.alpha_composite(tiny, (ox, oy))
+    _pointer(im, ox + dw * (0.58 + 0.16 * math.sin(t * 2.2)), oy + dh * (0.40 + 0.20 * math.cos(t * 1.8)))
     geom.overlay_color(im, pal["dark"], 0.22 * (1.0 - u))
     return im
 
@@ -285,7 +330,7 @@ def camera_pullback(t: float, dur: float, w: int, h: int, seed: int = 7, **param
 def circle_reveal(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
     """Iris wipe: a small accent dot grows into a circle that fills the frame with a UI plate."""
     pal = _palette(params)
-    inner = _screen({**params, "ui_kind": params.get("ui_kind") or "report"}, w, h)
+    inner = _screen({**params, "ui_kind": params.get("ui_kind") or "report"}, w, h, t=t)
     plate = inner.resize((w, h), Image.BILINEAR)
     u = geom.ease("power3.out", min(1.0, t / max(0.12, min(dur, 0.55))))
     radius = lerp(8, math.hypot(w, h) * 0.72, u)
@@ -303,7 +348,7 @@ def card_pill_morph(t: float, dur: float, w: int, h: int, seed: int = 7, **param
     """Rounded card shrinks and morphs into a glass pill (optionally with an orb inside)."""
     pal = _palette(params)
     im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
-    bg_ui = _screen(params, w, h).resize((int(w * 0.72), int(h * 0.52)), Image.BILINEAR)
+    bg_ui = _screen(params, w, h, t=t).resize((int(w * 0.72), int(h * 0.52)), Image.BILINEAR)
     geom.paste_card(im, bg_ui, w * 0.50 + math.sin(t * 0.7) * w * 0.03,
                     h * 0.46, scale=1.0, yaw=0.08 * math.sin(t), pitch=-0.04, z=1.05, opacity=0.35)
     u = geom.ease("expo.inout", min(1.0, t / max(0.2, dur * 0.7)))
@@ -312,7 +357,7 @@ def card_pill_morph(t: float, dur: float, w: int, h: int, seed: int = 7, **param
     rad = int(lerp(22, ch / 2, u))
     card = geom.rounded_rect(cw, ch, rad, fill=(18, 24, 38, 235), outline=(*pal["accent"], 140), width=2)
     if u < 0.55:
-        screen = _screen(params, w, h).resize((cw - 24, ch - 24), Image.BILINEAR)
+        screen = _screen(params, w, h, t=t).resize((cw - 24, ch - 24), Image.BILINEAR)
         card.alpha_composite(screen, (12, 12))
     else:
         orb_r = int(ch * 0.36)
@@ -345,8 +390,9 @@ def orb_morph(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> 
     dr.ellipse([int(r * 0.3), int(r * 0.2), int(r * 1.2), int(r * 1.1)], fill=(*pal["accent2"], 90))
     orb = orb.filter(ImageFilter.GaussianBlur(radius=1.2))
     im.alpha_composite(orb, (w // 2 - orb.width // 2, h // 2 - orb.height // 2))
-    n_bub = int(params.get("bubbles") or 6)
-    if n_bub and t > 0.25:
+    _edge_bars(im, t, pal)
+    n_bub = max(6, int(params.get("bubbles") or 6))
+    if n_bub and t > 0.08:
         bu = geom.ease("power3.out", min(1.0, (t - 0.25) / 0.5))
         for i in range(n_bub):
             ang = (i / n_bub) * math.tau + t * 0.35
@@ -378,7 +424,7 @@ def panel_3d(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> I
     im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     u = geom.ease("power3.out", min(1.0, t / max(0.25, dur * 0.45)))
     yaw = lerp(0.22, 0.04, u)
-    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.80}, w, h)
+    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.80}, w, h, t=t)
     breath = math.sin(t * 0.7) * 0.012
     geom.paste_card(im, screen, w * (0.50 + breath), h * 0.50, scale=1.0, yaw=yaw, pitch=-0.05,
                     z=1.0, opacity=0.45 + 0.55 * u)
@@ -406,8 +452,8 @@ def carousel_3d(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -
     cards.sort(key=lambda c: -c[0])
     card_w = int(w * 0.62)
     card_h = int(h * 0.44)
-    for z, x, y, ang, kind in cards:
-        scr = ui_mod.cached_screen(kind, card_w, card_h, int(seed))
+    for idx, (z, x, y, ang, kind) in enumerate(cards):
+        scr = ui_mod.cached_screen(kind, card_w, card_h, int(seed) + idx, max(1, int((t % 2.4) / 2.4 * 12)))
         facing = 0.78 + 0.22 * (1.0 - abs(math.sin(ang)))
         cw = max(80, int(card_w * facing))
         ch = max(52, int(card_h * facing))
@@ -433,18 +479,28 @@ def stagger_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     ]
     font = geom.load_font(_cap_px(h, 0.048), bold=True)
     stagger = float(params.get("stagger") or 0.14)
+    active = int((t * 1.35) % max(1, len(items)))
     for i, line in enumerate(items):
         appear = 0.08 + i * stagger
         u = geom.ease("back.out", min(1.0, max(0.0, (t - appear) / 0.28)))
         if u <= 0.01:
             continue
-        y = int(h * 0.22) + i * int(h * 0.16) + int(math.sin(t * 0.8 + i) * h * 0.006)
-        x = int(w * 0.12 + (1.0 - u) * w * 0.10)
+        y = int(h * 0.22) + i * int(h * 0.16) + int(math.sin(t * 2.2 + i) * h * 0.018)
+        x = int(w * 0.12 + (1.0 - u) * w * 0.10 + math.cos(t * 1.4 + i) * w * 0.008)
+        accent_a = 220 if i == active else int(120 * u)
         row = geom.rounded_rect(int(w * 0.76), int(h * 0.12), 18,
-                                fill=fill, outline=(*pal["accent"], int(160 * u)), width=2)
+                                fill=fill, outline=(*pal["accent"], accent_a), width=3 if i == active else 2)
         label = geom.tint_mask(geom.text_mask(str(line), font), ink, alpha=int(255 * min(1.0, 0.55 + 0.45 * u)))
         row.alpha_composite(label, (22, max(4, (row.height - label.height) // 2)))
+        if t > appear + 0.35:
+            dr = ImageDraw.Draw(row)
+            r = max(8, int(row.height * 0.22))
+            cx0, cy0 = row.width - r * 3, row.height // 2
+            dr.ellipse([cx0 - r, cy0 - r, cx0 + r, cy0 + r], outline=(*pal["accent"], 220), width=2)
+            if i <= active:
+                dr.ellipse([cx0 - r + 4, cy0 - r + 4, cx0 + r - 4, cy0 + r - 4], fill=(*pal["accent"], 220))
         im.alpha_composite(row, (x, y))
+    _pointer(im, w * (0.78 + 0.04 * math.sin(t * 2.4)), h * (0.28 + 0.16 * active + 0.03 * math.cos(t * 1.9)))
     return im
 
 
@@ -514,15 +570,16 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     font_px = _cap_px(h, float(params.get("size") or 0.11))
     font = geom.load_font(font_px, bold=True)
     c0, c1 = pal["accent"], pal["accent2"]
-    ink = (12, 14, 18) if light else pal["ink"]
+    ink = (8, 8, 10) if light else pal["ink"]
     mode = str(params.get("color") or "gradient")
     if light:
         mode = "ink"
+    _edge_bars(im, t, pal)
     # Layout as a centred wrapped line
     rendered: list[Image.Image] = []
     for i, wd in enumerate(words[:active]):
         local = min(1.0, max(0.0, (t - i * per) / 0.22))
-        blur = (1.0 - geom.ease("power3.out", local)) * 7.0
+        blur = (1.0 - geom.ease("power3.out", local)) * 2.2
         if mode == "ink":
             img = geom.tint_mask(geom.text_mask(wd, font), ink)
             if blur > 0.4:
@@ -548,7 +605,7 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     pad_x, pad_y = int(font_px * 0.42), int(font_px * 0.32)
     plate = geom.rounded_rect(
         total_w + pad_x * 2, total_h + pad_y * 2, int(font_px * 0.22),
-        fill=(255, 246, 232, 240) if light else (8, 10, 16, 230),
+        fill=(255, 252, 245, 250) if light else (8, 10, 16, 240),
     )
     y = pad_y
     for ln in lines:
@@ -559,7 +616,9 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
             plate.alpha_composite(r, (x, y + (lh - r.height) // 2))
             x += r.width + gap
         y += lh + int(font_px * 0.12)
-    im.alpha_composite(plate, ((w - plate.width) // 2, (h - plate.height) // 2))
+    ox = (w - plate.width) // 2 + int(math.sin(t * 1.5) * w * 0.012)
+    oy = (h - plate.height) // 2 + int(math.cos(t * 1.2) * h * 0.010)
+    im.alpha_composite(plate, (ox, oy))
     return im
 
 
@@ -567,11 +626,13 @@ def button_spark(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     """A pill button shrinks into a glowing spark / triangle, then optional end line fades in."""
     pal = _palette(params)
     im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
-    ghost = _screen({**params, "ui_kind": params.get("ui_kind") or "review"}, w, h)
-    gw, gh = int(w * 0.62), int(h * 0.44)
+    ghost = _screen({**params, "ui_kind": params.get("ui_kind") or "review"}, w, h, t=t)
+    gw, gh = int(w * 0.68), int(h * 0.48)
     geom.paste_card(im, ghost.resize((gw, gh), Image.BILINEAR),
-                    w * 0.50 + math.sin(t * 0.7) * w * 0.02, h * 0.42,
-                    scale=1.0, yaw=0.06, pitch=-0.04, z=1.08, opacity=0.28)
+                    w * 0.50 + math.sin(t * 1.1) * w * 0.03, h * 0.40 + math.cos(t * 0.9) * h * 0.02,
+                    scale=1.0, yaw=0.08 * math.sin(t), pitch=-0.05, z=1.08,
+                    opacity=0.50 + 0.10 * math.sin(t * 1.4))
+    _edge_bars(im, t, pal)
     collapse_s = float(params.get("collapse_s") or 0.35)
     label = str(params.get("button") or "Send")
     end = str(params.get("text") or "")
@@ -587,20 +648,23 @@ def button_spark(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
         im.alpha_composite(btn, ((w - bw) // 2, (h - bh) // 2))
         if end:
             ef = geom.load_font(_cap_px(h, 0.06), bold=True)
-            word = geom.tint_mask(geom.text_mask(end, ef), pal["ink"], alpha=int(80 + 80 * u))
-            im.alpha_composite(word, ((w - word.width) // 2, int(h * 0.62)))
+            word = geom.tint_mask(geom.text_mask(end, ef), (8, 8, 10))
+            pw, ph = word.width + 40, word.height + 18
+            plate = geom.rounded_rect(pw, ph, 12, fill=(255, 252, 245, 250))
+            plate.alpha_composite(word, ((pw - word.width) // 2, (ph - word.height) // 2))
+            im.alpha_composite(plate, ((w - pw) // 2, int(h * 0.62)))
     else:
         u = geom.ease("power2.out", min(1.0, (t - collapse_s) / max(0.08, dur - collapse_s)))
         dr = ImageDraw.Draw(im)
         s = max(8, int(28 * (1.0 - u * 0.45)))
         cx, cy = w / 2, h / 2
         dr.polygon([(cx, cy - s), (cx + s * 0.9, cy + s * 0.7), (cx - s * 0.9, cy + s * 0.7)],
-                   fill=(*pal["accent"], int(220 * (1.0 - u * 0.35))))
+                   fill=(*pal["accent"], int(220 * (1.0 - u * 0.22))))
         if end:
             font = geom.load_font(_cap_px(h, 0.07), bold=True)
-            word = geom.tint_mask(geom.text_mask(end, font), pal["ink"], alpha=int(255 * min(1.0, 0.4 + 0.6 * u)))
-            pw, ph = word.width + 36, word.height + 16
-            plate = geom.rounded_rect(pw, ph, 12, fill=(8, 10, 16, 230))
+            word = geom.tint_mask(geom.text_mask(end, font), (8, 8, 10))
+            pw, ph = word.width + 40, word.height + 18
+            plate = geom.rounded_rect(pw, ph, 12, fill=(255, 252, 245, 250))
             plate.alpha_composite(word, ((pw - word.width) // 2, (ph - word.height) // 2))
             im.alpha_composite(plate, ((w - pw) // 2, int(h * 0.62)))
     return im
@@ -627,19 +691,21 @@ def hold_ui(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Im
     pal = _palette(params)
     light = str(params.get("stage") or "dark") == "light"
     im = geom.lit_stage(w, h, "light" if light else "dark", t=t, seed=seed)
-    screen = _screen({**params, "fill": float(params.get("fill") or 0.80)}, w, h)
+    screen = _screen({**params, "fill": float(params.get("fill") or 0.80)}, w, h, t=t)
     device = ui_mod.paint_device_bezel(screen, kind=str(params.get("device") or "laptop"))
     u = t / max(0.2, dur)
-    fill = lerp(0.70, 0.84, geom.ease("back.out", u))
-    dw = max(80, int(w * fill))
+    fill = lerp(0.70, 0.84, geom.ease("back.out", min(1.0, u))) + 0.02 * math.sin(t * 1.4)
+    dw = max(80, int(w * min(0.90, fill)))
     dh = max(48, int(device.height * (dw / max(device.width, 1))))
     tiny = device.resize((dw, dh), Image.LANCZOS)
-    ox = int((w - dw) / 2 + math.sin(t * 0.55) * w * 0.012)
-    oy = int((h - dh) / 2 + (1.0 - u) * h * 0.03)
+    ox = int((w - dw) / 2 + math.sin(t * 1.65) * w * 0.030)
+    oy = int((h - dh) / 2 + math.cos(t * 1.25) * h * 0.024)
     im.alpha_composite(tiny, (ox, oy))
     glass = geom.rounded_rect(int(w * 0.18), int(h * 0.08), 16, fill=(255, 255, 255, 22),
                               outline=(255, 255, 255, 40), width=1)
     im.alpha_composite(glass, (int(w * 0.06), int(h * 0.06)))
+    _pointer(im, ox + dw * (0.62 + 0.16 * math.sin(t * 2.05)),
+             oy + dh * (0.36 + 0.22 * math.cos(t * 1.72)))
     return _draw_subline(im, pal, params)
 
 
@@ -658,7 +724,7 @@ def kinetic_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
         y = int(h * 0.22) + i * int(h * 0.14)
         im.alpha_composite(img, (int(w * 0.10), y))
     # Side UI fills the right half
-    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.70}, w, h)
+    screen = _screen({**params, "ui_kind": params.get("ui_kind") or "extract", "fill": 0.70}, w, h, t=t)
     side = screen.resize((int(w * 0.48), int(h * 0.70)), Image.LANCZOS)
     im.alpha_composite(side, (int(w * 0.50), int(h * 0.16)))
     return im
@@ -713,26 +779,25 @@ def _footage_frame(cid: str, t: float) -> Image.Image | None:
     return _footage_still(cid)
 
 
-def _scrub_urls(im: Image.Image) -> Image.Image:
-    """Blur address-bar bands so stock laptop screens cannot leak a readable URL."""
-    w, h = im.size
-    out = im.convert("RGBA")
-    for y0, y1 in ((0.00, 0.14), (0.16, 0.28), (0.30, 0.38)):
-        box = (0, int(h * y0), w, max(int(h * y0) + 2, int(h * y1)))
-        strip = out.crop(box).filter(ImageFilter.GaussianBlur(radius=max(8, int(h * 0.018))))
-        out.paste(strip, box[:2])
-    return out
+def _crop_chrome(still: Image.Image) -> Image.Image:
+    """Drop the top of stock laptop plates so the address bar is out of frame. No smear."""
+    sw, sh = still.size
+    top = int(sh * 0.24)
+    if sh - top < 8:
+        return still
+    return still.crop((0, top, sw, sh))
 
 
 def _ken_burns(still: Image.Image, w: int, h: int, u: float) -> Image.Image:
+    still = _crop_chrome(still)
     sw, sh = still.size
-    zoom = 1.08 + 0.10 * u
+    zoom = 1.12 + 0.12 * u
     cw, ch = int(w * zoom), int(h * zoom)
     ratio = max(cw / max(sw, 1), ch / max(sh, 1))
     nw, nh = max(cw, int(sw * ratio)), max(ch, int(sh * ratio))
     big = still.resize((nw, nh), Image.LANCZOS)
-    ox = int((nw - w) * (0.28 + 0.40 * u))
-    oy = int((nh - h) * (0.42 + 0.35 * u))
+    ox = int((nw - w) * (0.32 + 0.28 * u))
+    oy = int((nh - h) * (0.38 + 0.28 * u))
     return big.crop((ox, oy, ox + w, oy + h)).convert("RGBA")
 
 
@@ -747,7 +812,7 @@ def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
         desk = geom.rounded_rect(int(w * 0.82), int(h * 0.18), 8, fill=(92, 64, 40, 220))
         im.alpha_composite(desk, (int(w * 0.09), int(h * 0.72)))
     else:
-        im = _scrub_urls(_ken_burns(still, w, h, u))
+        im = _ken_burns(still, w, h, u)
     text = str(params.get("text") or "")
     if text:
         font = geom.load_font(_cap_px(h, float(params.get("size") or 0.09)), bold=True)
@@ -763,38 +828,38 @@ def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
 
 
 def photo_collage(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Reel-3 style photo collage: desk stills + Netie UI polaroids tumbling in."""
+    """Desk stills + Netie UI cards in 3D (yaw/pitch/z), not a flat 2D fan."""
     pal = _palette(params)
     im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
-    ids = list(params.get("footage_ids") or ("mk-308", "mk-50113", "mk-50112", "mk-50110", "mk-1974"))
+    ids = list(params.get("footage_ids") or ("mk-308", "mk-50112", "mk-50110", "mk-1974"))
     kinds = _kinds()
-    rng = np.random.default_rng(int(seed) + 77)
     n = 8
-    u = geom.ease("power3.out", min(1.0, t / max(0.35, dur * 0.45)))
-    spin = t * 0.35
+    u = geom.ease("power3.out", min(1.0, t / max(0.28, dur * 0.40)))
+    spin = t * 0.55
     for i in range(n):
-        appear = i * 0.06
-        local = geom.ease("back.out", min(1.0, max(0.0, (t - appear) / 0.28)))
+        appear = i * 0.05
+        local = geom.ease("back.out", min(1.0, max(0.0, (t - appear) / 0.24)))
         if local <= 0.02:
             continue
-        ang = (i / n) * math.tau + 0.4 + spin
-        cx = w * 0.50 + math.cos(ang) * w * 0.24 * (0.45 + 0.55 * u)
-        cy = h * 0.50 + math.sin(ang) * h * 0.22 * (0.45 + 0.55 * u) + math.sin(t * 0.9 + i) * h * 0.012
-        rot = int(rng.uniform(-16, 16) + math.sin(t * 1.1 + i) * 8)
-        cw, ch = int(w * 0.36), int(h * 0.30)
+        ang = (i / n) * math.tau + 0.35 + spin
+        cx = w * 0.50 + math.cos(ang) * w * 0.26 * (0.40 + 0.60 * u)
+        cy = h * 0.52 + math.sin(ang) * h * 0.18 * (0.40 + 0.60 * u)
+        cw = int(w * (0.22 + 0.14 * ((i % 3) / 2)))
+        ch = int(h * (0.20 + 0.12 * ((i + 1) % 3) / 2))
         if i % 2 == 0:
             still = _footage_frame(ids[i % len(ids)], t + i * 0.2)
             if still is None:
-                still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i)
+                still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i, 6 + (i % 6))
             else:
-                still = _scrub_urls(still).resize((cw, ch), Image.LANCZOS)
+                still = _crop_chrome(still).resize((cw, ch), Image.LANCZOS)
         else:
-            still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i)
-        frame = geom.rounded_rect(cw + 16, ch + 16, 10, fill=(250, 248, 242, int(240 * local)))
+            still = ui_mod.cached_screen(kinds[i % len(kinds)], cw, ch, seed + i, 4 + (i % 8))
         inner = still.convert("RGBA").resize((cw, ch), Image.LANCZOS)
-        frame.alpha_composite(inner, (8, 8))
-        frame = frame.rotate(rot, resample=Image.BILINEAR, expand=True)
-        im.alpha_composite(frame, (int(cx - frame.width / 2), int(cy - frame.height / 2)))
+        yaw = 0.55 * math.sin(ang + t * 0.4)
+        pitch = -0.22 + 0.14 * math.cos(ang)
+        z = 0.78 + 0.30 * (0.5 + 0.5 * math.cos(ang))
+        geom.paste_card(im, inner, cx, cy, scale=local * (0.72 + 0.28 * ((i % 4) / 3)),
+                        yaw=yaw, pitch=pitch, z=z, opacity=0.45 + 0.55 * local)
     label = str(params.get("text") or "")
     if label:
         font = geom.load_font(_cap_px(h, 0.07), bold=True)
