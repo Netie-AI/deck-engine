@@ -516,6 +516,33 @@ One HTTP request per step (the Anthropic SDK was removed):
    the PDF. App tab: build each kind, click through the preview at laptop and phone width, unzip
    the download and open index.html from disk.
 
+## Editor parity with PowerPoint (audit, Dec 2026)
+
+What the deck view had when this audit was written, against PowerPoint. "KB slide" means a slide on
+a KB template (layout `canvas`, free boxes); every other slide is laid out by the engine.
+
+| Area | Had | Lacked |
+|------|-----|--------|
+| Selection | one box at a time, KB slides only, in Arrange mode | multi-select, box (marquee) select, select on laid-out slides |
+| Align, distribute | none | align left, centre, right, top, middle, bottom; distribute |
+| Z-order, group | none | bring forward or back, to front or back; group and ungroup |
+| Copy, paste, duplicate | Duplicate in the Arrange panel | clipboard, paste on another slide, Ctrl+D |
+| Undo, redo | Arrange-only undo, no redo; whole versions as a coarse undo | one deep undo and redo for every edit, AI edits included |
+| Shortcuts | Left and Right change slide | Ctrl+C, V, D, Z, Y, G, S, A; arrows nudge, Shift+arrows; Delete; Esc |
+| Snapping, guides | none | snap to slide edges, centre and other boxes, with guide lines |
+| Text format | size, colour, bold, align (KB slides); words of laid-out slides in a form | font, italic, underline, bullets, line spacing, vertical align |
+| Insert | text box, picture (KB slides) | shapes (rectangle, rounded, ellipse), table, chart |
+| Chart data | none in the UI (spec JSON download only) | edit categories and values in place |
+| Slide sorter | film strip, select only | reorder by drag, duplicate, delete, new slide |
+| Slide show | none | full screen with transitions and click-by-click animation, presenter view |
+| Zoom, rulers | fit to width | zoom in and out, rulers |
+| Theme, pack | Look grid, density, shuffle, best of 4 | (had it) |
+| Animations | none | entrance, emphasis, exit per element; order, delay, duration, trigger; native PPTX |
+| Transitions | `style.transition` morph or fade in the spec and PPTX, no UI, no preview | per slide fade, push, wipe, morph with live preview |
+| Export | PPTX, PDF, contact sheet, spec JSON | (had it) |
+| Code | spec.json download | edit a slide's JSON in the app, checked before it applies |
+| Chat | "Ask for a change": the model rewrites the deck as a new version | AI edits as the same patch as hand edits, with undo |
+
 ## HTTP additions (0.5.0)
 
 | Call | What it does |
