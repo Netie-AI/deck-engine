@@ -82,13 +82,16 @@ class Session:
 
     def __init__(self, w: dict, agent: str | None, progress=None):
         self.w, self.agent, self.progress, self.usage = w, agent, progress, []
+        self.route = "fast"
 
     def ask(self, text: str, fresh: str | None = None) -> str:
         if self.w["by"] == "cursor":
             self.agent, reply = cursor.ask(text, self.agent, progress=self.progress, fresh=fresh)
             self.usage = [{"model": "cursor", "agent": self.agent}]
             return reply
-        reply, u = model.ask(SYSTEM, fresh or text, max_tokens=MAX_TOKENS, schema=SCHEMA)
+        from deck_engine.studio import harness
+        with harness.route(self.route):     # first answer and round 1 on the fast model, later rounds strong
+            reply, u = model.ask(SYSTEM, fresh or text, max_tokens=MAX_TOKENS, schema=SCHEMA)
         self.usage.append(u)
         return reply
 
@@ -172,6 +175,7 @@ def _repair(best: dict, o: dict, out: Path, docs, qa, ses: Session, stage, fresh
     while _fails(best) and rounds < build.REPAIRS:
         rounds += 1
         lines = stack.repair_lines(best["issues"], 40)
+        ses.route = "strong" if rounds >= 2 else "fast"   # escalate when the fast model's own repair did not do it
         stage("check", "running", f"repair round {rounds}: {_fails(best)} problem(s) sent back to the {ses.w['label']}")
         text = REPAIR.replace("LINES", "\n".join(f"- {x}" for x in lines))
         fresh = fresh_base + "\n\n## Your last app.json\n" + json.dumps(best["spec"], ensure_ascii=False) + "\n\n" + text
@@ -228,6 +232,10 @@ def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> d
     stage("check", "running", "loading every row, running every query and screen")
     best = make(spec, o, out / "try-0", docs, qa)
     lessons.record("app", best["issues"])   # what the first answer got wrong, for the next run's prompt
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "first.json").write_text(json.dumps({**best["report"], "fails_first": [
+        f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in best["issues"] if i.get("severity") == "fail"][:12]},
+        ensure_ascii=False, indent=1, default=str), "utf-8")
     best, rounds = _repair(best, o, out, docs, qa, ses, stage, text)
     _keep(best, out)
     stage("check", "done", _line(best["report"]))

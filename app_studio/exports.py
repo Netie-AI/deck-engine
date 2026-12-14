@@ -32,28 +32,64 @@ def _rows(sets: list[dict], name: str) -> list[dict]:
 
 
 def _sum(rows, col, **flt) -> float:
-    return round(sum(float(r.get(col) or 0) for r in rows if all(str(r.get(k)) == str(v) for k, v in flt.items())), 4)
+    def ok(r, k, v):
+        x = str(r.get(k))
+        if isinstance(v, str) and v.endswith("*"):
+            return x.startswith(v[:-1])
+        if isinstance(v, (int, float)) or str(v).replace(".", "").isdigit():
+            try:
+                return float(x) == float(v)
+            except ValueError:
+                return False
+        return x == str(v)
+    return round(sum(float(r.get(col) or 0) for r in rows if all(ok(r, k, v) for k, v in flt.items())), 4)
+
+
+def _filtered(rows: list[dict], filters: list[dict], table: str) -> list[dict]:
+    for f in filters or []:
+        if f.get("table") != table:
+            continue
+        vals = set(f["values"])
+        rows = [r for r in rows if (str(r.get(f["key"])) in vals) == (f["op"] == "in")]
+    return rows
+
+
+def tkey(plan: dict, key: str) -> str:
+    """The target table's name for a column of the main table (需求系统部 -> 系统部), from the join pairs."""
+    j = plan.get("join") or {}
+    for a, b in j.get("pairs") or []:
+        if key in (a, b):
+            return b if a == key else a
+    return key
 
 
 def compute(plan: dict, sets: list[dict]) -> dict:
     pr, tg, fc, by, tm = (plan.get(k) for k in ("primary", "target", "forecast", "by", "time"))
     if not pr:
         raise ValueError("the plan has no measure to add up")
-    A = _rows(sets, pr["table"])
+    A = _filtered(_rows(sets, pr["table"]), plan.get("filters"), pr["table"])
     T = _rows(sets, tg["table"]) if tg else []
     F = _rows(sets, fc["table"]) if fc else []
     periods = sorted({str(r[tm["key"]]) for r in A}) if tm else []
     last = periods[-1] if periods else None
-    cats = sorted({str(r[by["key"]]) for r in A}) if by else []
-    tflt = {tm["key"]: last} if tm else {}
+    cats = sorted({str(r[by["key"]]) for r in A if r.get(by["key"]) not in (None, "")}) if by else []
+    grain = plan.get("target_grain")
+    tb = tkey(plan, by["key"]) if by else None
+    if grain and last:                 # target given per year: the whole year (settled + forecast) against it
+        year = str(last)[:4]
+        aflt, tflt_t = {tm["key"]: year + "*"}, {grain: int(year)}
+        last = f"{year}年"
+    else:
+        aflt = {tm["key"]: last} if tm else {}
+        tflt_t = {tkey(plan, tm["key"]): last} if tm else {}
+    tflt = aflt
     out = {"unit": pr.get("unit") or (tg or {}).get("unit") or "", "period": last, "periods": periods, "by": by and by["label"],
            "measure": pr["label"], "target": tg and tg["label"], "forecast": fc and fc["label"], "prov": []}
     # by category, latest period
     rows = []
     for c in cats:
-        f = {by["key"]: c, **tflt}
-        a = _sum(A, pr["key"], **f)
-        t = _sum(T, tg["key"], **f) if tg and by["key"] in (T[0] if T else {}) else None
+        a = _sum(A, pr["key"], **{by["key"]: c, **aflt})
+        t = _sum(T, tg["key"], **{tb: c, **tflt_t}) if tg and tb in (T[0] if T else {}) else None
         r = {"cat": c, "actual": a}
         if t is not None:
             r.update(target=t, gap=round(a - t, 4), rate=round(a / t, 4) if t else None)
@@ -62,7 +98,7 @@ def compute(plan: dict, sets: list[dict]) -> dict:
     out["by_cat"] = rows
     tot = {"actual": round(sum(r["actual"] for r in rows), 4)}
     if tg:
-        tot["target"] = _sum(T, tg["key"], **tflt)
+        tot["target"] = round(sum(r.get("target") or 0 for r in rows), 4) if by else _sum(T, tg["key"], **tflt_t)
         tot["gap"] = round(tot["actual"] - tot["target"], 4)
         tot["rate"] = round(tot["actual"] / tot["target"], 4) if tot["target"] else None
     if fc:
@@ -72,8 +108,8 @@ def compute(plan: dict, sets: list[dict]) -> dict:
     trend = []
     for p in periods:
         r = {"period": p, "actual": _sum(A, pr["key"], **{tm["key"]: p})}
-        if tg:
-            r["target"] = _sum(T, tg["key"], **{tm["key"]: p})
+        if tg and not grain:
+            r["target"] = _sum(T, tg["key"], **{tkey(plan, tm["key"]): p})
         if fc:
             r["forecast"] = _sum(F, fc["key"], **{tm["key"]: p})
         trend.append(r)
@@ -139,11 +175,28 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
         ws.freeze_panes = "A2"
         ref_of[ds["name"]] = {k: f"'{ws.title}'!${L(i)}$2:${L(i)}${n}" for i, k in enumerate(cols, 1)}
 
+    grain = plan.get("target_grain")
+    flt = [f for f in plan.get("filters") or [] if f.get("table") == pr["table"]]
+
     def sumifs(table, col, conds):
-        """conds: [(column, cell or literal)]"""
+        """conds: [(column, cell or literal)]. The plan's filters on the main table ride along: one value is a
+        plain criterion, several an array constant summed (SUM(SUMIFS(..., {"a","b"}))), an exclusion "<>v"."""
         r = ref_of[table]
+        conds = list(conds)
+        arr = None
+        if table == pr["table"]:
+            for f in flt:
+                if f["op"] == "in" and len(f["values"]) == 1:
+                    conds.append((f["key"], '"' + f["values"][0] + '"'))
+                elif f["op"] == "in":
+                    arr = (f["key"], "{" + ",".join('"' + v + '"' for v in f["values"]) + "}")
+                else:
+                    conds += [(f["key"], '"<>' + v + '"') for v in f["values"]]
+        if arr:
+            conds.append(arr)
         parts = [r[col]] + [x for k, v in conds for x in (r[k], v)]
-        return f"SUMIFS({','.join(parts)})" if conds else f"SUM({r[col]})"
+        body = f"SUMIFS({','.join(parts)})" if conds else f"SUM({r[col]})"
+        return f"SUM({body})" if arr else body
 
     sm = wb.create_sheet("汇总")
     unit = c["unit"]
@@ -154,7 +207,7 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     row = 3
     if tm:
         sm.cell(2, 1, "期间")
-        sm.cell(2, 2, c["period"])
+        sm.cell(2, 2, int(str(c["period"])[:4]) if grain else c["period"])
     for j, h in enumerate(hdr, 1):
         x = sm.cell(row, j, h)
         x.font, x.fill, x.alignment, x.border = head, hfill, Alignment(horizontal="center"), box
@@ -162,10 +215,10 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     for r in c["by_cat"]:
         row += 1
         sm.cell(row, 1, r["cat"]).border = box
-        conds = [(by["key"], f"$A{row}")] + ([(tm["key"], "$B$2")] if tm else [])
+        conds = [(by["key"], f"$A{row}")] + ([(tm["key"], '$B$2&"*"' if grain else "$B$2")] if tm else [])
         sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], conds))
         if tg:
-            tconds = [(by["key"], f"$A{row}")] + ([(tm["key"], "$B$2")] if tm else [])
+            tconds = [(tkey(plan, by["key"]), f"$A{row}")] + ([(grain, "$B$2")] if grain else [(tkey(plan, tm["key"]), "$B$2")] if tm else [])
             sm.cell(row, 3, "=" + sumifs(tg["table"], tg["key"], tconds))
             sm.cell(row, 4, f"=B{row}-C{row}")
             sm.cell(row, 5, f"=IF(C{row}=0,\"\",B{row}/C{row})")
@@ -191,7 +244,7 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     row = total_row + 3
     sm.cell(row, 1, f"按{tm['label'] if tm else '期间'}的趋势").font = Font(bold=True, size=12)
     row += 1
-    th = [tm["label"] if tm else "期间", "实际"] + (["额度" if tg else ""] if tg else []) + (["预测"] if fc else [])
+    th = [tm["label"] if tm else "期间", "实际"] + (["额度"] if tg and not grain else []) + (["预测"] if fc else [])
     th = [h for h in th if h]
     for j, h in enumerate(th, 1):
         x = sm.cell(row, j, h)
@@ -202,8 +255,8 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
         sm.cell(row, 1, p)
         sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], [(tm["key"], f"$A{row}")]))
         j = 3
-        if tg:
-            sm.cell(row, j, "=" + sumifs(tg["table"], tg["key"], [(tm["key"], f"$A{row}")]))
+        if tg and not grain:
+            sm.cell(row, j, "=" + sumifs(tg["table"], tg["key"], [(tkey(plan, tm["key"]), f"$A{row}")]))
             j += 1
         if fc:
             sm.cell(row, j, "=" + sumifs(fc["table"], fc["key"], [(tm["key"], f"$A{row}")]))
