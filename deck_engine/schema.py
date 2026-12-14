@@ -40,6 +40,8 @@ def validate(spec: dict) -> list[str]:
                     errs += _block(b, f"{p}.blocks[{j}]")
             if s.get("image"):
                 errs += _image(s["image"], f"{p}.image")
+            if lay == "canvas":
+                errs += _canvas(s, p)
     else:
         for j, b in enumerate(spec.get("body", [])):
             t = b.get("type")
@@ -94,6 +96,37 @@ def _image(img, p):
     if img.get("src") and not img.get("licence"):
         return [f"{p}.licence: photos need a licence (CC0, Pexels, own, client) so LICENCES can be audited"]
     return []
+
+
+def _canvas(s, p):
+    errs = []
+    boxes = s.get("boxes")
+    if not isinstance(boxes, list) or not boxes:
+        return [f"{p}.boxes: a canvas slide needs boxes [{{x, y, w, h, text | image | chart | block}}]"]
+    if len(boxes) > 120:
+        errs.append(f"{p}.boxes: {len(boxes)} boxes, the limit is 120")
+    for k, bx in enumerate(boxes):
+        q = f"{p}.boxes[{k}]"
+        if not isinstance(bx, dict):
+            errs.append(f"{q}: must be an object")
+            continue
+        for key in ("x", "y", "w", "h"):
+            v = bx.get(key)
+            if not _num(v) or not -0.05 <= float(v) <= 1.05:
+                errs.append(f"{q}.{key}: a fraction of the slide, 0 to 1")
+        if bx.get("image"):
+            errs += _image(bx["image"], f"{q}.image")
+        elif bx.get("chart"):
+            errs += _chart({"type": "chart", **bx["chart"]}, f"{q}.chart")
+        elif bx.get("block"):
+            errs += _block(bx["block"], f"{q}.block")
+        elif "text" not in bx:
+            errs.append(f"{q}: needs text, image, chart or block")
+        if bx.get("size") is not None and (not _num(bx["size"]) or not 8 <= float(bx["size"]) <= 400):
+            errs.append(f"{q}.size: px on the 1920 wide slide, 8 to 400")
+        if bx.get("backing") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["backing"])):
+            errs.append(f"{q}.backing: a colour #RRGGBB")
+    return errs
 
 
 def _chart(b, p):

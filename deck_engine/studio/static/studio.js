@@ -743,6 +743,11 @@ function watch(jid, kind) {
       if (j.result && j.result.ref) openCompare(j.result.ref);
       return;
     }
+    if (kind === "alts") {
+      if (j.result && j.result.alts) { WB.alts = j.result.alts; WB.altsFor = `${S.deck && S.deck.id}:${S.slide}`; }
+      render();
+      return;
+    }
     if (kind === "panel") {
       if (S.deck && j.result && j.result.panel) S.deck.panel = j.result.panel;
       render();
@@ -761,19 +766,20 @@ function watch(jid, kind) {
   setTimeout(() => { const v = $("#view"); if (S.tab === "chat") v.scrollTop = v.scrollHeight; }, 60);
 }
 
-const ETA = { outline: [8, 90], design: [15, 180], render: [10, 40], revise: [20, 150], edit: [8, 30] };
+const ETA = { outline: [8, 90], design: [15, 180], render: [10, 40], revise: [20, 150], edit: [8, 30], alts: [10, 40], restyle: [8, 30] };
 
 function progress() {
   const j = S.job || { stages: [] };
   const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const m = S.info.model.available;
   const titles = { understand: "Reading your request and files", build: "Building your deck", render: "Re-rendering", revise: "Making the change", panel: "The panel is reviewing",
-                   learn: "Rebuilding the reference deck" };
+                   learn: "Rebuilding the reference deck", alts: "Laying this slide out on every layout", restyle: "Rebuilding this slide" };
   const subs = { understand: m ? "One look at everything, then only the questions that change the deck." : "Reading the data with rules.",
                  build: m ? "AI writes, the studio binds every figure to your data, lays out, measures and repairs." : "Laying out the data, measuring and rendering.",
                  render: "Same slides, new composition or look.", revise: "AI rewrites; every figure is checked again.",
                  panel: m ? "AI sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules.",
-                 learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original." };
+                 learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original.",
+                 alts: "Same words and figures on each layout, each one checked and scored.", restyle: "Words and figures stay; only the arrangement changes. Checks run again." };
   return h("div", { class: "prog", id: "prog" },
     h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
       j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
@@ -825,12 +831,14 @@ function paintDeck(host) {
       h("span", { class: "num small" }, `${S.slide + 1} / ${n}`),
       h("button", { class: "btn sm icon", title: "Next (Right arrow)", disabled: S.slide >= n - 1, onclick: () => { S.slide++; paintDeck(host); }, html: ICON.right }),
       h("span", { class: "sp" }), vers),
-    h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "" }),
+    WB.arrange && WB.arrange.did === d.id && WB.arrange.slide === S.slide ? arrangeStage(d)
+      : h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "",
+          title: cur && cur.layout === "canvas" ? "Template slide: Layout > Arrange to move boxes" : "", ondblclick: () => { if (cur && cur.layout === "canvas") arrangeToggle(); } }),
     cur && cur.notes ? h("div", {}, h("div", { class: "small muted", style: "margin:2px 0 4px" }, "Speaker notes"), h("div", { class: "notes" }, cur.notes)) : null,
     h("div", {}, h("div", { class: "small muted", style: "margin:6px 0 2px" }, "The titles alone should tell the story"),
       h("div", { class: "ghostdeck" }, d.slides.map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); } },
         h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit" }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
-  host.replaceChildren(film, center, inspector(d, cur));
+  host.replaceChildren(ribbon(d), film, center, dock(d, cur));
   const on = film.querySelector("button.on");
   if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (S.edit && S.edit.slide === S.slide && S.edit.focus) {
