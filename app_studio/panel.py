@@ -1,7 +1,7 @@
 """The review panel for a finished app: the people who will use it, strict, with a score out of 100.
 
 Same shape as the deck panel (deck_engine/studio/panel.py: SCHEMA, the verdicts, the normalising). With a
-Cursor key a fresh agent (not the one that built the app) reads the files and the governance report; fixes
+Cursor key a fresh agent (not the one that built the app), else the studio model (any key), reads the files and the governance report; fixes
 are tied to a file (1-based, in the order listed; 0 for the whole app). Without a key the score comes from
 rules on the app's data, files and report.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from deck_engine.studio import model
+from deck_engine.studio import jsonfix, model
 from deck_engine.studio import panel as deck_panel
 
 from . import check, cursor, formats as F
@@ -58,7 +58,7 @@ def file_list(files: dict) -> list[str]:
 
 
 def review(files: dict[str, bytes], data: dict, report: dict, kind: str, brief: str = "", progress=None) -> tuple[dict, dict]:
-    if not cursor.available():
+    if not cursor.available() and not model.available():
         return rules(files, data, report, kind), {"model": None}
     order = file_list(files)
     shape = {"tables": [{"label": t["label"], "rows": len(t["rows"]), "columns": [c["label"] for c in t["columns"]]} for t in data.get("tables") or []],
@@ -69,9 +69,21 @@ def review(files: dict[str, bytes], data: dict, report: dict, kind: str, brief: 
            "## The data the app gets (data.js, written by the studio)\n" + json.dumps(shape, ensure_ascii=False),
            "## The files, numbered\n" + "\n".join(f"{i}. {p}" for i, p in enumerate(order, 1)),
            "## The files' content\n" + check.as_json(files, cap=80_000)]
+    if not cursor.available():
+        # the studio model (any key): the same panel text, the system part as the system prompt
+        from . import fullstack
+        try:
+            reply, usage = model.ask(ctx[0], "\n\n".join(ctx[1:]), max_tokens=16000, schema=deck_panel.SCHEMA)
+            res = deck_panel.normalise(jsonfix.json_from(reply), CRITERIA, len(order))
+        except model.ModelError as e:
+            res = rules(files, data, report, kind)
+            res["summary"] = f"The {fullstack.model_label()} did not answer ({e}); a rules review instead. " + res["summary"]
+            return res, {"model": None}
+        res["by"] = "model"
+        return res, {"model": fullstack.model_label()}
     try:
         _agent, reply = cursor.ask("\n\n".join(ctx), progress=progress)
-        res = deck_panel.normalise(model.json_from(reply), CRITERIA, len(order))
+        res = deck_panel.normalise(jsonfix.json_from(reply), CRITERIA, len(order))
     except (cursor.CursorError, model.ModelError) as e:
         res = rules(files, data, report, kind)
         res["summary"] = f"Cursor did not answer ({e}); a rules review instead. " + res["summary"]
@@ -136,8 +148,8 @@ def rules(files: dict[str, bytes], data: dict, report: dict, kind: str) -> dict:
     qs = [{"who": w, "question": q, "why": y, "answer": ""} for w, q, y in QUESTIONS.get(kind, QUESTIONS["dashboard"])]
     n = (f"{len(tabs)} 张表、{sum(len(d['sections']) for d in docs)} 个章节、{len(qa)} 张卡片" if zh
          else f"{len(tabs)} table(s), {sum(len(d['sections']) for d in docs)} section(s), {len(qa)} card(s)")
-    summary = (f"规则审阅（无 Cursor 密钥）：{n}；检查 {check.summary_line(report)}。" if zh
-               else f"A rules review (no Cursor key): {n}; checks {check.summary_line(report)}.")
+    summary = (f"规则审阅（无模型密钥）：{n}；检查 {check.summary_line(report)}。" if zh
+               else f"A rules review (no model key): {n}; checks {check.summary_line(report)}.")
     return {"score": score, "verdict": verdict, "summary": summary, "criteria": crit, "questions": qs, "fixes": fixes[:10], "by": "rules"}
 
 

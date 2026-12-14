@@ -614,7 +614,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             inner = head_html(s, st, fr, meta) + msg_html(s, st, fr, meta) + "".join(body) + foot_html(s, st, fr, i, len(slides), meta)
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
-        parts.append(f'<section class="slide pk-{st.pack["name"]}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}">{inner}</section>')
+        look = st.pack.get("look")  # a pack built on another pack's look also gets that pack's CSS (hw-vivid on hw-report)
+        parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}">{inner}</section>')
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
            f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{BASE_CSS}</style></head>'

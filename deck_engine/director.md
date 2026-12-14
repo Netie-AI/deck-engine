@@ -38,13 +38,18 @@ fails, then the warns that matter, before you render.
 | ranking / comparing items     | `hbar`, sorted                          | highlight the item in the title         |
 | from A to B, what moved it    | `waterfall` with `totals: [0, last]`   | the classic margin or revenue bridge    |
 | before and after, per item    | `dumbbell` (2 series: before, after)   | each item's change; highlight the one you name |
+| before vs after, two sides    | `tornado` (2 series: left, right)      | the butterfly; categories in the middle |
+| strengths over 3-10 axes      | `radar` (1-3 series: now, target)      | capability or maturity profile |
+| a plan with dates             | `gantt` (start, end; end == start is a milestone) | weeks or months on one scale |
+| the few causes that matter    | `pareto` (1 series)                    | sorted bars + cumulative % line |
+| mix that differs by size      | `stacked100` (2+ series)               | compares shares when totals differ |
 | parts of a whole              | `stacked` (over time), `donut` (<= 5)  | never a donut with 6+ slices            |
 | plan vs actual, two scales    | `combo` (bars + line on y2), `target`  |                                         |
 | two measures per item, where each sits | `scatter`; `bubble` when a third measure is size | `quadrants` to name the four zones (portfolio, priority) |
 | a few headline numbers        | `kpis` block (2 to 5 items)            | each with label, value, unit, delta     |
 | detail people will look up    | `table` with formats num/pct/delta/bar/spark/status |                            |
 | a grid where the pattern matters | `table` with `heat` columns (larger value darker) | regions x months, products x metrics |
-| a model, a process, a system  | `"diagram"`: cycle, pyramid, funnel, process, matrix, house, layers | labels stay editable text |
+| a model, a process, a system  | `"diagram"`: cycle, pyramid, funnel, process, matrix, house, layers, treemap (items [{label, value}]) | labels stay editable text |
 
 Every slide with numbers needs `source` (rule `source`). Use real sources or say "Example data".
 

@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "status": "draft",
+  "note": "DRAFT. Gate names, order, required artifacts and every check are a first guess from generic delivery practice. None is confirmed by Jian Hong; each stays confirmed=false until he confirms it. No company template text is kept here.",
+  "order_confirmed": false,
+  "artifacts": {
+    "boq": {"zh": "BOQ / 配置清单", "template": "BOQ sheet from the product line configurator (org template, not in the repo; ask the PM)"},
+    "site_survey": {"zh": "工勘报告", "template": "site survey checklist: power, rack, cooling, ports, access (org template, not in the repo)"},
+    "delivery_plan": {"zh": "交付计划 / 里程碑", "template": "delivery plan with milestones and a RACI that has a subcontractor column (org template, not in the repo)"},
+    "risk_register": {"zh": "风险清单", "template": "risk register: risk, owner, close date, mitigation (org template, not in the repo)"},
+    "sow": {"zh": "客户需求 / SOW", "template": "SOW with in scope and out of scope lists (org template, not in the repo)"},
+    "design": {"zh": "方案设计 (HLD / LLD)", "template": "HLD / LLD (org template, not in the repo)"},
+    "meeting_minutes": {"zh": "会议纪要", "template": "Doc Studio format 'minutes' (doc_studio/formats.py)"},
+    "weekly_report": {"zh": "周报 / 日报", "template": "Doc Studio format 'weekly' (doc_studio/formats.py)"},
+    "po_pack": {"zh": "PO 材料", "template": "PO pack (org template, not in the repo)"},
+    "dtrb_pack": {"zh": "DTRB 材料", "template": "delivery technical review deck: overview, solution, service delivery, service business (org template, not in the repo)"},
+    "acceptance": {"zh": "验收 (PAC / FAC)", "template": "acceptance test cases and certificate (org template, not in the repo)"},
+    "work_log": {"zh": "作业记录", "template": "work activity log (AI work replication kit)"},
+    "other": {"zh": "其他", "template": "none"}
+  },
+  "gates": [
+    {
+      "id": "ATI", "name_zh": "ATI (含义待确认)", "stage": "presales", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["sow"],
+      "checks": [
+        {"id": "ati.sow.present", "kind": "artifact_present", "params": {"artifact": "sow"},
+         "label": "SOW / customer requirement received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "ati.sow.scope", "kind": "field_present",
+         "params": {"artifact": "sow", "pattern": "范围|scope", "label": "scope statement"},
+         "label": "SOW states the scope", "source": "draft: generic delivery practice", "confirmed": false}
+      ]
+    },
+    {
+      "id": "ATB", "name_zh": "ATB (含义待确认)", "stage": "presales", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["sow", "boq", "risk_register"],
+      "checks": [
+        {"id": "atb.sow.present", "kind": "artifact_present", "params": {"artifact": "sow"},
+         "label": "SOW received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "atb.boq.present", "kind": "artifact_present", "params": {"artifact": "boq"},
+         "label": "BOQ received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "atb.risk.present", "kind": "artifact_present", "params": {"artifact": "risk_register"},
+         "label": "risk register received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "atb.boq.fresh", "kind": "artifact_fresh", "params": {"artifact": "boq", "days": 30},
+         "label": "BOQ updated in the last 30 days", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "atb.risk.owner", "kind": "field_present",
+         "params": {"artifact": "risk_register", "pattern": "责任人|负责人|owner", "label": "risk owner column"},
+         "label": "every risk has an owner", "source": "draft: DTRB pre-check idea, item 25 (generic)", "confirmed": false}
+      ]
+    },
+    {
+      "id": "DTRB", "name_zh": "DTRB 交付技术评审", "stage": "pre-contract delivery review", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["dtrb_pack", "boq", "sow", "site_survey", "delivery_plan", "risk_register", "design"],
+      "checks": [
+        {"id": "dtrb.pack.present", "kind": "artifact_present", "params": {"artifact": "dtrb_pack"},
+         "label": "review deck received", "source": "draft: DTRB pre-check idea, input 1 (generic)", "confirmed": false},
+        {"id": "dtrb.boq.present", "kind": "artifact_present", "params": {"artifact": "boq"},
+         "label": "product and service BOQ received", "source": "draft: DTRB pre-check idea, input 3 (generic)", "confirmed": false},
+        {"id": "dtrb.sow.present", "kind": "artifact_present", "params": {"artifact": "sow"},
+         "label": "SOW received", "source": "draft: DTRB pre-check idea, input 4 (generic)", "confirmed": false},
+        {"id": "dtrb.survey.present", "kind": "artifact_present", "params": {"artifact": "site_survey"},
+         "label": "site survey received", "source": "draft: DTRB pre-check idea, input 9 (generic)", "confirmed": false},
+        {"id": "dtrb.plan.present", "kind": "artifact_present", "params": {"artifact": "delivery_plan"},
+         "label": "delivery plan received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dtrb.risk.present", "kind": "artifact_present", "params": {"artifact": "risk_register"},
+         "label": "risk register received", "source": "draft: DTRB pre-check idea, input 7 (generic)", "confirmed": false},
+        {"id": "dtrb.design.present", "kind": "artifact_present", "params": {"artifact": "design"},
+         "label": "solution design received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dtrb.pack.fresh", "kind": "artifact_fresh", "params": {"artifact": "dtrb_pack", "days": 14},
+         "label": "review deck updated in the last 14 days", "source": "draft: DTRB pre-check idea, item 19 (generic)", "confirmed": false},
+        {"id": "dtrb.scope.out", "kind": "field_present",
+         "params": {"artifact": ["dtrb_pack", "sow"], "pattern": "不在范围|不包含|范围外|不负责|out of scope|exclud", "label": "out of scope line"},
+         "label": "says what is NOT delivered", "source": "draft: DTRB pre-check idea, item 1 (generic)", "confirmed": false},
+        {"id": "dtrb.acceptance.cases", "kind": "field_present",
+         "params": {"artifact": "dtrb_pack", "pattern": "验收用例|验收标准|acceptance (test|criteria|case)", "label": "acceptance cases"},
+         "label": "acceptance cases named", "source": "draft: DTRB pre-check idea, item 4 (generic)", "confirmed": false},
+        {"id": "dtrb.third_party", "kind": "field_present",
+         "params": {"artifact": ["dtrb_pack", "boq"], "pattern": "第三方|外采|客供|third[- ]party", "label": "third-party parts"},
+         "label": "third-party parts listed with who buys and installs", "source": "draft: DTRB pre-check idea, item 8 (generic)", "confirmed": false},
+        {"id": "dtrb.raci.sub", "kind": "field_present",
+         "params": {"artifact": "delivery_plan", "pattern": "分包|subcontract", "label": "subcontractor in RACI"},
+         "label": "RACI has a subcontractor column", "source": "draft: DTRB pre-check idea, item 13 (generic)", "confirmed": false},
+        {"id": "dtrb.spares", "kind": "field_present",
+         "params": {"artifact": "dtrb_pack", "pattern": "备件|备品|spare", "label": "spare parts plan"},
+         "label": "spare parts plan vs delivery window", "source": "draft: DTRB pre-check idea, item 15 (generic)", "confirmed": false},
+        {"id": "dtrb.alarm", "kind": "field_present",
+         "params": {"artifact": ["dtrb_pack", "design"], "pattern": "告警|网管|alarm|monitoring", "label": "alarm monitoring owner"},
+         "label": "who watches alarms, which interface", "source": "draft: DTRB pre-check idea, item 17 (generic)", "confirmed": false},
+        {"id": "dtrb.power", "kind": "field_present",
+         "params": {"artifact": "site_survey", "pattern": "(功耗|供电|电源|power)[^\\n]{0,30}\\d", "label": "power figure"},
+         "label": "power budget against the site limit", "source": "draft: DTRB pre-check idea, item 24 (generic)", "confirmed": false},
+        {"id": "dtrb.risk.owner_date", "kind": "field_present",
+         "params": {"artifact": "risk_register", "pattern": "(责任人|负责人|owner)[^\\n]*(日期|date|due)", "label": "risk owner and close date"},
+         "label": "every risk has an owner and a close date", "source": "draft: DTRB pre-check idea, item 25 (generic)", "confirmed": false},
+        {"id": "dtrb.qty.match", "kind": "numbers_match",
+         "params": {"a": {"artifact": "boq", "pattern": "(?:设备总数|总数量|total units)\\D{0,12}([\\d,]+(?:\\.\\d+)?)"},
+                    "b": {"artifact": "dtrb_pack", "pattern": "(?:设备总数|总数量|total units)\\D{0,12}([\\d,]+(?:\\.\\d+)?)"},
+                    "tolerance": 0, "label": "total units"},
+         "label": "deck and BOQ give the same total units", "source": "draft: DTRB pre-check idea, items 18 and 21 (generic)", "confirmed": false},
+        {"id": "dtrb.dates", "kind": "dates_ordered",
+         "params": {"steps": [{"artifact": "delivery_plan", "label": "arrival", "pattern": "到货|arrival"},
+                              {"artifact": "delivery_plan", "label": "installation", "pattern": "安装|install"},
+                              {"artifact": "delivery_plan", "label": "acceptance", "pattern": "验收|acceptance"}]},
+         "label": "arrival, installation and acceptance dates in order", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dtrb.customer.criteria", "kind": "human_confirmed",
+         "params": {"key": "customer agreed acceptance criteria"},
+         "label": "customer agreed the acceptance criteria (a person confirms)", "source": "draft: DTRB pre-check idea, item 6 (generic)", "confirmed": false}
+      ]
+    },
+    {
+      "id": "DR1", "name_zh": "DR1 (含义待确认)", "stage": "delivery start", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["delivery_plan", "site_survey", "boq", "risk_register"],
+      "checks": [
+        {"id": "dr1.plan.present", "kind": "artifact_present", "params": {"artifact": "delivery_plan"},
+         "label": "delivery plan received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr1.survey.present", "kind": "artifact_present", "params": {"artifact": "site_survey"},
+         "label": "site survey received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr1.boq.present", "kind": "artifact_present", "params": {"artifact": "boq"},
+         "label": "BOQ received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr1.risk.present", "kind": "artifact_present", "params": {"artifact": "risk_register"},
+         "label": "risk register received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr1.survey.fresh", "kind": "artifact_fresh", "params": {"artifact": "site_survey", "days": 60},
+         "label": "site survey done in the last 60 days", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr1.dates", "kind": "dates_ordered",
+         "params": {"steps": [{"artifact": "delivery_plan", "label": "arrival", "pattern": "到货|arrival"},
+                              {"artifact": "delivery_plan", "label": "installation", "pattern": "安装|install"},
+                              {"artifact": "delivery_plan", "label": "acceptance", "pattern": "验收|acceptance"}]},
+         "label": "milestone dates in order", "source": "draft: generic delivery practice", "confirmed": false}
+      ]
+    },
+    {
+      "id": "DR2", "name_zh": "DR2 (含义待确认)", "stage": "delivery close", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["acceptance", "delivery_plan", "meeting_minutes"],
+      "checks": [
+        {"id": "dr2.acceptance.present", "kind": "artifact_present", "params": {"artifact": "acceptance"},
+         "label": "acceptance report received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr2.plan.present", "kind": "artifact_present", "params": {"artifact": "delivery_plan"},
+         "label": "delivery plan received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr2.minutes.present", "kind": "artifact_present", "params": {"artifact": "meeting_minutes"},
+         "label": "review minutes received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr2.acceptance.signed", "kind": "field_present",
+         "params": {"artifact": "acceptance", "pattern": "签字|签署|signed", "label": "signature line"},
+         "label": "acceptance report is signed", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "dr2.customer.signed", "kind": "human_confirmed",
+         "params": {"key": "customer signed acceptance"},
+         "label": "customer signed acceptance (a person confirms)", "source": "draft: generic delivery practice", "confirmed": false}
+      ]
+    },
+    {
+      "id": "MAINT", "name_zh": "维保交接 (待确认)", "stage": "maintenance", "flow": "sequence", "confirmed": false,
+      "required_artifacts": ["acceptance", "design"],
+      "checks": [
+        {"id": "maint.acceptance.present", "kind": "artifact_present", "params": {"artifact": "acceptance"},
+         "label": "acceptance report received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "maint.design.present", "kind": "artifact_present", "params": {"artifact": "design"},
+         "label": "as-built design received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "maint.start", "kind": "field_present",
+         "params": {"artifact": ["acceptance", "dtrb_pack"], "pattern": "(维保|保修|maintenance|warranty)[^\\n]{0,40}(起|开始|start)", "label": "maintenance start rule"},
+         "label": "maintenance start date rule written", "source": "draft: DTRB pre-check idea, item 7 (generic)", "confirmed": false},
+        {"id": "maint.alarm", "kind": "field_present",
+         "params": {"artifact": "design", "pattern": "告警|网管|alarm|monitoring", "label": "alarm monitoring"},
+         "label": "alarm monitoring handed over", "source": "draft: DTRB pre-check idea, item 17 (generic)", "confirmed": false}
+      ]
+    },
+    {
+      "id": "PMO", "name_zh": "PMO 例行评审 (待确认)", "stage": "periodic", "flow": "periodic", "confirmed": false,
+      "required_artifacts": ["weekly_report", "risk_register", "delivery_plan"],
+      "checks": [
+        {"id": "pmo.weekly.present", "kind": "artifact_present", "params": {"artifact": "weekly_report"},
+         "label": "weekly report received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "pmo.weekly.fresh", "kind": "artifact_fresh", "params": {"artifact": "weekly_report", "days": 7},
+         "label": "weekly report from the last 7 days", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "pmo.risk.fresh", "kind": "artifact_fresh", "params": {"artifact": "risk_register", "days": 14},
+         "label": "risk register updated in the last 14 days", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "pmo.plan.present", "kind": "artifact_present", "params": {"artifact": "delivery_plan"},
+         "label": "delivery plan received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "pmo.weekly.next", "kind": "field_present",
+         "params": {"artifact": "weekly_report", "pattern": "下周计划|下周|next week", "label": "next week plan"},
+         "label": "weekly report has a next-week plan", "source": "draft: generic delivery practice", "confirmed": false}
+      ]
+    },
+    {
+      "id": "ISDP", "name_zh": "ISDP 阶段记录 (待确认)", "stage": "periodic", "flow": "periodic", "confirmed": false,
+      "required_artifacts": ["work_log", "delivery_plan", "site_survey"],
+      "checks": [
+        {"id": "isdp.log.present", "kind": "artifact_present", "params": {"artifact": "work_log"},
+         "label": "work log received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "isdp.log.fresh", "kind": "artifact_fresh", "params": {"artifact": "work_log", "days": 7},
+         "label": "work log from the last 7 days", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "isdp.plan.present", "kind": "artifact_present", "params": {"artifact": "delivery_plan"},
+         "label": "delivery plan received", "source": "draft: generic delivery practice", "confirmed": false},
+        {"id": "isdp.survey.present", "kind": "artifact_present", "params": {"artifact": "site_survey"},
+         "label": "site survey received", "source": "draft: generic delivery practice", "confirmed": false}
+      ]
+    }
+  ]
+}

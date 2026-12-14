@@ -7,7 +7,7 @@ import math
 
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -21,7 +21,7 @@ def render(spec: dict, w: float, h: float, st) -> str:
         from . import frames
         return frames.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
-           "matrix": _matrix, "house": _house, "layers": _layers}[kind](spec, w, h, st)
+           "matrix": _matrix, "house": _house, "layers": _layers, "treemap": _treemap}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
     return out.replace("<svg width=", '<svg data-x="pic" width=')
 
@@ -207,6 +207,68 @@ def _matrix(spec, w, h, st):
         cx, cy = pad / 2, ln / 2
         out.append(f'<div data-x="text" class="dg-axis" style="position:absolute;left:{cx - ln / 2:.0f}px;top:{cy - lh / 2:.0f}px;width:{ln:.0f}px;'
                    f'height:{lh}px;line-height:{lh}px;text-align:center;white-space:nowrap;transform:rotate(-90deg)">{esc(yl)} &#8594;</div>')
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- treemap (parts of a whole, by area)
+
+def _squarify(vals, x, y, w, h):
+    """Squarified treemap (Bruls et al.): rectangles for vals (sorted largest first) inside x,y,w,h."""
+    out = []
+    vals = list(vals)
+    tot = sum(vals) or 1
+    scale = w * h / tot
+    areas = [v * scale for v in vals]
+
+    def worst(row, side):
+        s_ = sum(row)
+        return max(max(side * side * r / (s_ * s_), (s_ * s_) / (side * side * r)) for r in row) if row and s_ else 1e9
+    while areas:
+        side = min(w, h)
+        row = [areas.pop(0)]
+        while areas and worst(row + [areas[0]], side) <= worst(row, side):
+            row.append(areas.pop(0))
+        s_ = sum(row)
+        if w >= h:                                   # a column on the left
+            cw = s_ / h if h else 0
+            yy = y
+            for r in row:
+                rh = r / cw if cw else 0
+                out.append((x, yy, cw, rh))
+                yy += rh
+            x, w = x + cw, w - cw
+        else:                                        # a row on top
+            rh = s_ / w if w else 0
+            xx = x
+            for r in row:
+                rw = r / rh if rh else 0
+                out.append((xx, y, rw, rh))
+                xx += rw
+            y, h = y + rh, h - rh
+    return out
+
+
+def _treemap(spec, w, h, st):
+    from .util import fmt_num
+    items = [it for it in spec.get("items", []) if (it.get("value") or 0) > 0][:12]
+    order = sorted(range(len(items)), key=lambda i: -items[i]["value"])
+    items = [items[i] for i in order]
+    tot = sum(it["value"] for it in items) or 1
+    unit, dec = spec.get("unit", ""), spec.get("decimals")
+    hl = spec.get("highlight", 0)
+    rects = _squarify([it["value"] for it in items], 0, 0, w, h)
+    out = []
+    for i, (it, (x, y, cw, ch)) in enumerate(zip(items, rects)):
+        hot = i == hl
+        bg = st.c["accent"] if hot else (st.c["card"] if i % 2 else st.c["line"])
+        small = cw < 150 or ch < 80
+        title = it.get("label", "")
+        body = f'{fmt_num(it["value"], dec, unit)} \u00b7 {it["value"] / tot * 100:.0f}%'
+        if it.get("note") and not small:
+            body += " \u00b7 " + it["note"]
+        out.append(_abs(x + 3, y + 3, cw - 6, ch - 6,
+                        f'<div class="dg-cell" data-fit>{_txt(title, body, st, inv=hot and not st.dark, size=st.t["body"] if small else None)}</div>',
+                        "", f"background:{bg};border-radius:var(--radius);padding:{8 if small else 14}px {10 if small else 16}px"))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 

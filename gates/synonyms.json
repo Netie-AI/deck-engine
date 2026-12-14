@@ -1,0 +1,29 @@
+{
+  "note": "Seed synonym groups for the overlap glossary. Generic delivery vocabulary only, no company template text. status stays unconfirmed until Jian Hong confirms a group.",
+  "groups": [
+    {"canonical": "工勘报告", "artifact": "site_survey", "status": "unconfirmed",
+     "aliases": ["工勘", "现场勘测", "现场勘察", "勘测报告", "站点勘测", "site survey", "site survey report", "site audit"]},
+    {"canonical": "BOQ", "artifact": "boq", "status": "unconfirmed",
+     "aliases": ["配置清单", "物料清单", "报价清单", "bill of quantities", "bill of materials", "BOM"]},
+    {"canonical": "交付计划", "artifact": "delivery_plan", "status": "unconfirmed",
+     "aliases": ["里程碑", "里程碑计划", "项目计划", "实施计划", "delivery plan", "milestone plan", "project plan", "gantt"]},
+    {"canonical": "风险清单", "artifact": "risk_register", "status": "unconfirmed",
+     "aliases": ["风险登记表", "风险与假设", "风险列表", "风险跟踪表", "risk register", "risk list", "risk log", "RAID log"]},
+    {"canonical": "SOW", "artifact": "sow", "status": "unconfirmed",
+     "aliases": ["工作说明书", "客户需求", "需求说明", "合同界面", "scope of work", "statement of work", "requirements"]},
+    {"canonical": "方案设计", "artifact": "design", "status": "unconfirmed",
+     "aliases": ["解决方案", "总体设计", "详细设计", "网络设计", "HLD", "LLD", "high level design", "low level design", "solution design"]},
+    {"canonical": "会议纪要", "artifact": "meeting_minutes", "status": "unconfirmed",
+     "aliases": ["纪要", "评审纪要", "会议记录", "meeting minutes", "minutes", "MOM"]},
+    {"canonical": "周报", "artifact": "weekly_report", "status": "unconfirmed",
+     "aliases": ["日报", "项目周报", "周进展", "weekly report", "status report", "daily report"]},
+    {"canonical": "PO 材料", "artifact": "po_pack", "status": "unconfirmed",
+     "aliases": ["PO", "采购订单", "订单材料", "purchase order"]},
+    {"canonical": "DTRB 材料", "artifact": "dtrb_pack", "status": "unconfirmed",
+     "aliases": ["DTRB", "DTRb", "交付技术评审", "评审材料", "delivery technical review"]},
+    {"canonical": "验收", "artifact": "acceptance", "status": "unconfirmed",
+     "aliases": ["验收报告", "验收用例", "验收证书", "PAC", "FAC", "acceptance", "acceptance test", "acceptance certificate"]},
+    {"canonical": "作业记录", "artifact": "work_log", "status": "unconfirmed",
+     "aliases": ["工作记录", "作业日志", "work log", "activity log"]}
+  ]
+}

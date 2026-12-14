@@ -78,13 +78,14 @@ def summary(store: Path) -> dict:
             "asks": [a for a, _ in asks.most_common(8)]}
 
 
-def text(store: Path) -> str:
-    """The house style section for the deck call, or "" when nothing has been learned yet."""
+def text(store: Path, pack: str | None = None) -> str:
+    """The house style section for the deck call, or "" when nothing has been learned yet. Labelled page
+    patterns from installed skills (the template hub's among them) follow, best first for the pack asked for."""
     s = summary(store)
-    if not (s["references"] or s["changes"]):
-        return ""
-    lines = [f"## House style learned on this computer ({s['references']} reference deck reading(s), "
-             f"{s['changes']} change request(s)). Follow it unless this request says otherwise."]
+    lines = []
+    if s["references"] or s["changes"]:
+        lines.append(f"## House style learned on this computer ({s['references']} reference deck reading(s), "
+                     f"{s['changes']} change request(s)). Follow it unless this request says otherwise.")
     if s["patterns"]:
         lines.append("Patterns that recur in the user's reference decks: " + "; ".join(s["patterns"]) + ".")
     if s["slide_types"]:
@@ -95,6 +96,12 @@ def text(store: Path) -> str:
         lines.append("Chart kinds they use: " + ", ".join(s["charts"]) + ".")
     if s["asks"]:
         lines.append("Changes the user has asked for before (do these from the start): " + "; ".join(s["asks"]) + ".")
+    from . import classify, hub
+    pats = hub.patterns(store, pack)
+    if pats:
+        lines.append("## Page patterns from shared templates (structure only, best first: high quality, matching style). "
+                     "When a slide has one of these page types, lay it out like this:")
+        lines += ["- " + classify.describe(x) for x in pats]
     return "\n".join(lines)
 
 

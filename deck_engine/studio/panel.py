@@ -19,7 +19,7 @@ import json
 import re
 from pathlib import Path
 
-from . import formats, model
+from . import formats, jsonfix, model
 
 CRITERIA = {
     "defense": [
@@ -148,7 +148,7 @@ def review(spec: dict, report: dict, fmt: str | None, files_text: str, slide_dir
         blocks += slide_images(slide_dir)
     text, usage = model.ask(system(fmt), blocks, model=role["model"], effort=role["effort"], max_tokens=16000,
                             progress=progress, schema=SCHEMA)
-    return normalise(model.json_from(text), crit, len(spec.get("slides") or [])), usage
+    return normalise(jsonfix.json_from(text), crit, len(spec.get("slides") or [])), usage
 
 
 def normalise(out: dict, crit: list[tuple[str, str]], n_slides: int) -> dict:

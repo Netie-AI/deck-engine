@@ -25,13 +25,45 @@ It opens http://127.0.0.1:8795/. First run of `studio.cmd` creates `.venv` and i
 ## The model key
 
 The studio understands the request, writes the slides and sits the review panel when a provider is set.
-The Anthropic SDK was removed: generation is OpenVault over HTTP (a role name, never a model name)
-or the Cursor API over HTTP when `DECK_STUDIO_CURSOR` is exactly `1`.
-The easiest way: make a text file `%USERPROFILE%\.deck-studio\.env` with one line
+The Anthropic SDK was removed: generation is OpenVault over HTTP (a role name, never a model name),
+the Cursor API over HTTP when `DECK_STUDIO_CURSOR` is exactly `1`, or a key of your own:
+DeepSeek, Qwen (Alibaba Model Studio) or any OpenAI-compatible endpoint (an internal gateway, a
+local vLLM). The easiest way: make a text file `%USERPROFILE%\.deck-studio\.env` with one line
 
 ```
 OPENVAULT_KEY=<your key>
 ```
+
+or, without OpenVault, one of
+
+```
+ASCEND_API_KEY=<your key>            (Huawei Ascend Model Plaza, intranet; use this for company content)
+DEEPSEEK_API_KEY=<your key>          (model deepseek-flash)
+DASHSCOPE_API_KEY=<your key>         (Qwen, model qwen3.5-35b-a3b, Singapore endpoint)
+```
+
+or, for an internal or local endpoint,
+
+```
+DECK_STUDIO_LLM_BASE_URL=http://127.0.0.1:8000/v1
+DECK_STUDIO_LLM_MODEL=Qwen/Qwen3.5-35B-A3B
+DECK_STUDIO_LLM_KEY=<key, only if the endpoint asks for one>
+```
+
+Which one answers: `DECK_STUDIO_CURSOR=1` first, then `DECK_STUDIO_PROVIDER` (openvault, ascend,
+deepseek, qwen, custom) when set, else the first configured of OpenVault, Ascend, DeepSeek, Qwen, custom.
+Ascend Model Plaza: base `http://models.ascend.huawei.com/v1` (plain HTTP on the intranet, the system
+proxy is skipped unless `DECK_STUDIO_LLM_PROXY=1`), key from the plaza (W3 login, group auto or
+default, not max), model `deepseek-v4.1-flash`; on a timeout, 429, 5xx or "no available channel" it
+retries once, then moves to `qwen-aw-35b` (`DECK_STUDIO_LLM_FALLBACK` changes the list) and the usage
+says which model failed and why. Pictures (OCR, screenshots) go to `qwen3.8-27b`
+(`DECK_STUDIO_LLM_VISION_MODEL`). Model ids must match the plaza exactly. An unknown
+`DECK_STUDIO_PROVIDER` is refused with a message, never swapped for another. These providers have
+no roles, so one model does all three jobs; the figure guard, governance and repair rounds are the
+same for every model, so a weaker model costs repair rounds, not wrong numbers. They take
+`json_object`, not `json_schema`: the schema goes into the system text and the studio validates
+the answer as before. `max_tokens` is capped (32768 for DeepSeek and Qwen, 16384 for custom;
+`DECK_STUDIO_LLM_MAX_TOKENS` changes it); a 400 names the setting to change.
 
 and restart the studio. A second line `PEXELS_API_KEY=<key>` adds Pexels to the photo search
 (optional). `DECK_STUDIO_ENV` names another file. The studio also reads the checkout's own `.env`
@@ -46,7 +78,10 @@ $env:OPENVAULT_KEY = "<your key>"
 ```
 
 Only these names are read from the file: OPENVAULT_KEY, OPENVAULT_URL, OPENVAULT_BASE_URL,
-PEXELS_API_KEY, CURSOR_API_KEY, CURSOR_API_BASE. The studio never stores, logs or shows a key,
+PEXELS_API_KEY, CURSOR_API_KEY, CURSOR_API_BASE, DECK_STUDIO_PROVIDER, DEEPSEEK_API_KEY,
+DASHSCOPE_API_KEY, QWEN_API_KEY, DECK_STUDIO_LLM_BASE_URL, DECK_STUDIO_LLM_KEY,
+DECK_STUDIO_LLM_MODEL, DECK_STUDIO_LLM_MAX_TOKENS, ASCEND_API_KEY, DECK_STUDIO_LLM_FALLBACK,
+DECK_STUDIO_LLM_VISION_MODEL, DECK_STUDIO_LLM_PROXY. The studio never stores, logs or shows a key,
 never writes one into a deck and never sends one to the browser; the model panel says only whether
 a key was found and where (a file, the saved Windows variables or the environment). Never paste a
 key into a chat. `DECK_STUDIO_ENV=off` reads none of these places (the tests set it).
@@ -288,6 +323,17 @@ The choice is stored in `settings.json` in the store (OpenVault role names and e
 | `OPENVAULT_KEY` | none | OpenVault key; without a provider the studio runs on rules |
 | `OPENVAULT_URL` | `http://127.0.0.1:5000` | OpenVault base; used when `OPENVAULT_KEY` is set |
 | `DECK_STUDIO_CURSOR` | off | exact digit `1` selects the Cursor API over HTTP |
+| `DECK_STUDIO_PROVIDER` | first configured | openvault, deepseek, qwen or custom |
+| `ASCEND_API_KEY` | none | Ascend Model Plaza key (intranet; the colleague default) |
+| `DECK_STUDIO_LLM_FALLBACK` | preset | comma list of models tried after the main one |
+| `DECK_STUDIO_LLM_VISION_MODEL` | preset | model that reads pictures |
+| `DECK_STUDIO_LLM_PROXY` | preset | `1` uses the system proxy, `0` skips it |
+| `DEEPSEEK_API_KEY` | none | DeepSeek key (`https://api.deepseek.com`, model `deepseek-flash`) |
+| `DASHSCOPE_API_KEY` | none | Qwen key (Model Studio Singapore, model `qwen3.5-35b-a3b`); `QWEN_API_KEY` also works |
+| `DECK_STUDIO_LLM_BASE_URL` | preset | base URL for custom, or to move DeepSeek/Qwen (e.g. the Beijing region) |
+| `DECK_STUDIO_LLM_MODEL` | preset | model id for DeepSeek, Qwen or custom |
+| `DECK_STUDIO_LLM_KEY` | none | key for a custom endpoint, if it asks for one |
+| `DECK_STUDIO_LLM_MAX_TOKENS` | 32768 / 16384 | output cap for DeepSeek, Qwen / custom |
 | `CURSOR_API_KEY` | none | Cursor key, used when `DECK_STUDIO_CURSOR` is `1` |
 | `DECK_STUDIO_ENV` | `%USERPROFILE%\.deck-studio\.env` | the private file the key is read from |
 | `PEXELS_API_KEY` | none | adds Pexels to the photo search |
