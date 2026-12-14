@@ -143,7 +143,11 @@ function templatesPanel(d, cur) {
     h("button", { style: "flex:1", class: WB.kbStyle === v ? "on" : "", onclick: () => { WB.kbStyle = v; loadKb(true); } }, t)));
   const keep = h("input", { type: "checkbox", checked: true, id: "wbKeep" });
   const kb = h("div", { class: "sec" },
-    h("h3", {}, "From your KB", kbx ? h("span", { class: "badge", style: "margin-left:auto" }, `${kbx.local_count ?? 0} local${kbx.hub ? " + NAS" : ""}`) : null),
+    h("h3", {}, "From your KB", kbx ? h("span", { class: "badge", style: "margin-left:auto" }, `${kbx.local_count ?? 0} local${kbx.hub ? " + NAS" : ""}`) : null,
+      kbx && kbx.hub ? h("button", { class: "btn sm", style: "margin-left:6px", title: "Pull every template you may read from the Netie KB to this laptop (only what changed)",
+        onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = "Syncing...";
+          try { const r = await api("/api/kb/sync", { method: "POST" }); toast(`KB sync: ${r.pages} new or changed page(s), ${r.total_local} on this laptop`); loadKb(true); }
+          catch (err) { toast(err.message || "KB sync failed", true); b.disabled = false; b.textContent = "Sync"; } } }, "Sync") : null),
     h("div", { class: "small muted", style: "margin-bottom:8px" }, "The template keeps its own art, places, sizes, colours and tone. Your words and figures go into its slots; a figure slot with no figure is dropped, never filled."),
     styleSeg,
     h("label", { class: "small", style: "display:flex;gap:6px;align-items:center;margin-bottom:8px" }, keep, "Keep this slide's chart or table (move it after)"),

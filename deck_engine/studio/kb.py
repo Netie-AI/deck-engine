@@ -7,6 +7,7 @@ client for it, over HTTP only (law 1 style): DECK_STUDIO_KB_URL (e.g. https://ne
 and DECK_STUDIO_KB_TOKEN (the hub token, sent as X-Hub-Token; never stored, logged or returned).
 
 Tools a model or the rules floor can call, in the order the studio tries them:
+  search(q, kind)          one search over hub templates and pictures, local templates and the built-in icons
   find_templates(intent)   rank KB templates by layout type, purpose and how many slots of each role
   template(id, n)          blank background JPEG + slot spec of one page
   find_assets(query)       pictures DropConvert pulled out of KB files: reuse before searching the web
@@ -17,6 +18,10 @@ nearly fits is adapted (slots moved, dropped or merged); only then does the engi
 A KB picture that matches is reused; only then photos.py searches CC0/Pexels. Nothing here invents a
 figure: kpi slots take bound cells or stay empty and are dropped.
 Purchased and colleague templates stay on the NAS and in the user's store, never in this repo (law 2).
+
+Sync (python -m deck_engine.studio.kb sync): pulls every template the token may read into <store>/kb/hub/,
+only what changed since the last run. A personal token from the hub's access.json only opens its own
+collections; on the tailnet the hub knows the person without a token.
 """
 from __future__ import annotations
 
@@ -289,3 +294,88 @@ def budget_report(spec: dict, texts: dict, slack: float = 0.2) -> list[dict]:
             out.append({"slot": s["id"], "role": s["role"], "chars": n, "budget": s["chars"],
                         "repair": f"{s['id']} ({s['role']}) has {n:g} chars, budget {s['chars']:g}: shorten it."})
     return out
+
+
+# ------------------------------------------------------------------ one search, and sync to this laptop
+def search(store: Path, q: str = "", kind: str | None = None, style: str | None = None, limit: int = 30) -> list[dict]:
+    """Templates and pictures from the hub (when reachable), local templates, and the built-in line icons,
+    in one ranked list. Each row says where it lives (src hub|local|icon) and how to fetch it."""
+    from .. import icons
+    words = [w for w in re.split(r"[\s,;/]+", (q or "").lower()) if w]
+    out: list[dict] = []
+    if os.environ.get("DECK_STUDIO_KB_URL") and kind != "icon":
+        try:
+            params = {k: v for k, v in {"q": q, "kind": kind, "style": style, "limit": limit}.items() if v}
+            for r in _json("/api/search", params):
+                ref = f"hub/{r['id']}/{r['n']}" if r["kind"] == "template" else f"hub-pic/{r['id']}/{r['f']}"
+                out.append(dict(r, ref=ref, src="hub"))
+        except Exception:
+            pass
+    if kind in (None, "", "template"):
+        for c in local_catalog(store):
+            if style and c.get("style") != style:
+                continue
+            text = " ".join(str(c.get(k, "")) for k in ("archetype", "purpose", "use_for", "name")).lower()
+            text += " " + " ".join(str(v) for v in (c.get("labels") or {}).values()).lower()
+            hit = sum(1 for w in words if w in text) / len(words) if words else 0.0
+            if words and not hit:
+                continue
+            out.append(dict(c, kind="template", match=round(hit, 3),
+                            rank=round(hit + (c.get("quality") or 60) / 400, 3)))
+    if kind in (None, "", "icon"):
+        for n in icons.NAMES:
+            hit = sum(1 for w in words if w in n.lower()) / len(words) if words else 0.0
+            if words and not hit:
+                continue
+            out.append({"kind": "icon", "ref": f"icon/{n}", "src": "icon", "name": n, "match": round(hit, 3),
+                        "rank": round(hit + 0.1, 3)})
+    seen, uniq = set(), []
+    for r in sorted(out, key=lambda r: -float(r.get("rank") or r.get("match") or 0)):
+        if r["ref"] not in seen:
+            seen.add(r["ref"])
+            uniq.append(r)
+    return uniq[:limit]
+
+
+def sync(store: Path, full: bool = False, log=print) -> dict:
+    """Pull the templates this token may read from the hub into <kb>/hub/<item>/pNNN.{json,blank.jpg,...}.
+    Only pages changed since the last sync (full=True: everything). Returns counts."""
+    root = local_root(store) / "hub"
+    root.mkdir(parents=True, exist_ok=True)
+    state_f = root / ".sync.json"
+    state = json.loads(state_f.read_text("utf-8")) if state_f.exists() and not full else {}
+    man = _json("/api/sync", {"since": state.get("since", 0)})
+    got = 0
+    for r in man.get("templates", []):
+        if not SAFE.match(str(r["id"])):
+            continue
+        d = root / str(r["id"])
+        d.mkdir(exist_ok=True)
+        stem = f"p{int(r['n']):03d}"
+        spec = _json("/api/tplspec", {"id": r["id"], "n": r["n"]})
+        spec["origin"] = r.get("origin") or spec.get("origin")
+        spec["synced_from"] = _base()
+        for k in ("blank", "slots", "guide"):
+            (d / f"{stem}.{k}.jpg").write_bytes(_get("/api/tpl", {"id": r["id"], "n": r["n"], "k": k}))
+        (d / f"{stem}.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), "utf-8")
+        got += 1
+        if got % 25 == 0:
+            log(f"  {got} pages")
+    state_f.write_text(json.dumps({"since": man.get("now", 0), "from": _base()}), "utf-8")
+    return {"pages": got, "total_local": len(local_catalog(store)), "folder": str(root)}
+
+
+if __name__ == "__main__":
+    import sys
+    store = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
+    cmd = sys.argv[1:2] or ["help"]
+    if cmd == ["sync"]:
+        print(json.dumps(sync(store, full="--full" in sys.argv), ensure_ascii=False))
+    elif cmd == ["search"]:
+        for r in search(store, " ".join(a for a in sys.argv[2:] if not a.startswith("--")))[:20]:
+            print(f"{r['src']:6} {r['kind']:9} {r.get('quality') or '':>4} {r['ref']}  {r.get('archetype') or r.get('name') or ''}")
+    elif cmd == ["whoami"]:
+        print(json.dumps(_json("/api/whoami"), ensure_ascii=False))
+    else:
+        print("python -m deck_engine.studio.kb sync [--full] | search WORDS | whoami\n"
+              "env: DECK_STUDIO_KB_URL (https://kb.netie.ai or the tailnet hub), DECK_STUDIO_KB_TOKEN (personal token)")

@@ -1535,6 +1535,20 @@ def create_app() -> FastAPI:
         return {"items": items, "need": kb.need_of(c), "charts": len(c["charts"]), "hub": bool(os.environ.get("DECK_STUDIO_KB_URL")),
                 "local": str(kb.local_root(STORE)), "local_count": len(kb.local_catalog(STORE))}
 
+    @app.get("/api/kb/search")
+    def kb_search(q: str = "", kind: str | None = None, style: str | None = None, limit: int = 30):
+        return {"items": kb.search(STORE, q, kind, style, min(max(1, limit), 200)),
+                "hub": bool(os.environ.get("DECK_STUDIO_KB_URL"))}
+
+    @app.post("/api/kb/sync")
+    def kb_sync():
+        if not os.environ.get("DECK_STUDIO_KB_URL"):
+            raise HTTPException(400, {"error": "Set DECK_STUDIO_KB_URL (and DECK_STUDIO_KB_TOKEN) first."})
+        try:
+            return kb.sync(STORE, log=lambda *_: None)
+        except Exception as e:
+            raise HTTPException(502, {"error": f"KB sync failed: {type(e).__name__}: {str(e)[:200]}"})
+
     @app.get("/api/kb/pic")
     def kb_pic(ref: str, k: str = "blank"):
         if k not in ("blank", "slots", "guide"):
