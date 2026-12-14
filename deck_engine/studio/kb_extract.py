@@ -647,17 +647,87 @@ def _score(counts: dict, pics: float) -> int:
 
 
 # ------------------------------------------------------------------ pdf, docx, xlsx
+def _pdf_lines(page, tp, Hp):
+    """Text of a pdfium page as lines: (x0, y0, x1, y1 top-down, text, size, colour). Size is the
+    font size times the character's own scale, the size PDF readers report."""
+    import math
+    import pypdfium2.raw as pr
+    out, cur = [], None
+
+    def flush():
+        if cur and cur["t"].strip():
+            sizes = sorted(cur["s"])
+            out.append((cur["x0"], Hp - cur["top"], cur["x1"], Hp - cur["bot"], cur["t"].strip(),
+                        sizes[len(sizes) // 2], cur["rgb"]))
+
+    m = pr.FS_MATRIX()
+    R, G, B, A = pr.c_uint(), pr.c_uint(), pr.c_uint(), pr.c_uint()
+    for c in range(tp.count_chars()):
+        ch = chr(pr.FPDFText_GetUnicode(tp.raw, c))
+        if ch in "\r\n\x02":
+            flush()
+            cur = None
+            continue
+        left, bottom, right, top = tp.get_charbox(c)
+        if not ch.strip():
+            if cur:
+                cur["t"] += " "
+            continue
+        pr.FPDFText_GetMatrix(tp.raw, c, m)
+        size = pr.FPDFText_GetFontSize(tp.raw, c) * math.sqrt(abs(m.a * m.d - m.b * m.c) or 1.0)
+        mid = (top + bottom) / 2
+        if cur and (abs(mid - cur["mid"]) > 0.5 * size or left - cur["x1"] > 1.5 * size or left < cur["x0"] - size):
+            flush()
+            cur = None
+        if cur is None:
+            rgb = (R.value, G.value, B.value) if pr.FPDFText_GetFillColor(tp.raw, c, R, G, B, A) else (51, 51, 51)
+            cur = {"x0": left, "x1": right, "top": top, "bot": bottom, "mid": mid, "t": "", "s": [], "rgb": rgb}
+        cur["t"] += ch
+        cur["s"].append(size)
+        cur["x0"], cur["x1"] = min(cur["x0"], left), max(cur["x1"], right)
+        cur["top"], cur["bot"] = max(cur["top"], top), min(cur["bot"], bottom)
+    flush()
+    return out
+
+
+def _pdf_blocks(lines):
+    """Merge lines that sit under each other, overlap sideways and share a size, into blocks."""
+    blocks = []
+    for ln in sorted(lines, key=lambda l: (round(l[1]), l[0])):
+        x0, y0, x1, y1, t, size, rgb = ln
+        for b in blocks:
+            bx0, by0, bx1, by1 = b["bbox"]
+            near = 0 <= y0 - by1 <= 0.8 * size and min(x1, bx1) - max(x0, bx0) > 0 and abs(b["size"] - size) <= 1.5
+            same = abs(y0 - by0) < 0.5 * size and 0 <= x0 - bx1 <= size and abs(b["size"] - size) <= 1.5
+            if near or same:
+                b["bbox"] = [min(bx0, x0), min(by0, y0), max(bx1, x1), max(by1, y1)]
+                b["text"] += ("\n" if near else " ") + t
+                break
+        else:
+            blocks.append({"bbox": [x0, y0, x1, y1], "text": t, "size": size, "rgb": rgb, "lines": [ln]})
+            continue
+        b["lines"].append(ln)
+    return blocks
+
+
 def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, seen_exact: dict) -> dict:
-    """Page pictures, blank pages (text redacted, art kept), text spans as slots, embedded pictures."""
-    import fitz
+    """Page pictures, blank pages (words painted over in the local background colour, art kept), text
+    blocks as slots, embedded pictures. pypdfium2 (Apache/BSD), not PyMuPDF (AGPL)."""
+    import io as _io
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pr
+    from PIL import ImageDraw
     item_dir = out / setname / item
     item_dir.mkdir(parents=True, exist_ok=True)
-    doc = fitz.open(str(src))
+    doc = pdfium.PdfDocument(str(src))
     stats = {"pages": len(doc), "new": 0, "dup": 0, "skipped_done": 0, "pictures_missing": 0}
-    for i, page in enumerate(doc, 1):
+    for i in range(1, len(doc) + 1):
+        page = doc[i - 1]
         stem = item_dir / f"p{i:03d}"
-        txt = page.get_text("text")
-        exact = sha((txt + str(len(page.get_images()))).encode())[:20]
+        tp = page.get_textpage()
+        txt = tp.get_text_range()
+        images = list(page.get_objects(filter=[pr.FPDF_PAGEOBJ_IMAGE], max_depth=2))
+        exact = sha((txt + str(len(images))).encode())[:20]
         if exact in seen_exact and seen_exact[exact] != f"{setname}/{item}/p{i:03d}":
             stats["dup"] += 1
             continue
@@ -665,51 +735,50 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
         if stem.with_suffix(".json").exists():
             stats["skipped_done"] += 1
             continue
-        Wp, Hp = page.rect.width, page.rect.height
+        Wp, Hp = page.get_size()
         zoom = 1280 / Wp
-        page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(str(item_dir / f"p{i:03d}.page.jpg"))
+        pic = page.render(scale=zoom).to_pil().convert("RGB")
+        pic.save(str(item_dir / f"p{i:03d}.page.jpg"))
+        for obj in images:
+            try:
+                left, bottom, right, top = obj.get_pos()
+                x0, y0, x1, y1 = left, Hp - top, right, Hp - bottom
+                bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
+                area = max(0.0, (x1 - x0) * (y1 - y0)) / (Wp * Hp)
+                buf = _io.BytesIO()
+                obj.get_bitmap(render=False).to_pil().save(buf, "PNG")
+                assets.add(buf.getvalue(), ".png", {"set": setname, "item": item, "page": i, "box": bn},
+                           bn, area, _is_logo(bn, area, 0, 1))
+            except Exception:
+                stats["pictures_missing"] += 1
+        lines = _pdf_lines(page, tp, Hp)
+        blocks = _pdf_blocks(lines)
         slots, texts = [], {}
-        blocks = page.get_text("dict")["blocks"]
         k = 0
-        sizes = [s["size"] for bl in blocks for ln in bl.get("lines", []) for s in ln["spans"] if s["text"].strip()]
-        title_size = max(sizes or [24])
+        title_size = max([b["size"] for b in blocks] or [24])
         for bl in blocks:
-            if bl.get("type") == 1:
-                try:
-                    img = bl.get("image")
-                    if img:
-                        x0, y0, x1, y1 = bl["bbox"]
-                        bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
-                        area = (x1 - x0) * (y1 - y0) / (Wp * Hp)
-                        aid = assets.add(img, "." + bl.get("ext", "png"), {"set": setname, "item": item, "page": i, "box": bn},
-                                         bn, area, _is_logo(bn, area, 0, 1))
-                except Exception:
-                    pass
-                continue
-            t = "\n".join("".join(s["text"] for s in ln["spans"]) for ln in bl.get("lines", [])).strip()
-            if not t:
-                continue
-            spans = [s for ln in bl["lines"] for s in ln["spans"] if s["text"].strip()]
-            size = max(s["size"] for s in spans)
-            col = "#%06X" % spans[0].get("color", 0x333333)
+            t = bl["text"].strip()
             x0, y0, x1, y1 = bl["bbox"]
             bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
             if BRAND.search(t) and (x1 - x0) * (y1 - y0) / (Wp * Hp) < 0.08:
                 continue
-            role = role_of(t, size, bn, "", title_size)
+            role = role_of(t, bl["size"], bn, "", title_size)
             k += 1
             sid = f"S{k}"
             slots.append({"id": sid, "role": role, "box": bn, "chars": round(cjk_len(t), 1), "lines": t.count("\n") + 1,
-                          "size_pt": round(size, 1), "color": col, "instruction": INSTR[role].format(n=max(1, round(cjk_len(t))))})
+                          "size_pt": round(bl["size"], 1), "color": "#%02X%02X%02X" % bl["rgb"],
+                          "instruction": INSTR[role].format(n=max(1, round(cjk_len(t))))})
             texts[sid] = _mask(t)
-        # blank: redact all words, keep pictures and vector art
-        for w in page.get_text("words"):
-            page.add_redact_annot(fitz.Rect(w[:4]), fill=False)
-        try:
-            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=0)
-        except TypeError:
-            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
-        page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(str(item_dir / f"p{i:03d}.blank.jpg"))
+        # blank: paint every word run over in the colour around it; pictures and vector art stay
+        blank = pic.copy()
+        draw = ImageDraw.Draw(blank)
+        for x0, y0, x1, y1, *_ in lines:
+            box = [int(x0 * zoom) - 1, int(y0 * zoom) - 1, int(x1 * zoom) + 2, int(y1 * zoom) + 2]
+            ring = [pic.getpixel((min(max(x, 0), pic.width - 1), min(max(y, 0), pic.height - 1)))
+                    for x in (box[0] - 2, box[2] + 2) for y in (box[1] - 2, (box[1] + box[3]) // 2, box[3] + 2)]
+            fill = tuple(sorted(c[j] for c in ring)[len(ring) // 2] for j in range(3))
+            draw.rectangle(box, fill=fill)
+        blank.save(str(item_dir / f"p{i:03d}.blank.jpg"))
         counts: dict[str, int] = {}
         for s in slots:
             counts[s["role"]] = counts.get(s["role"], 0) + 1
@@ -721,6 +790,7 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
         (item_dir / f"p{i:03d}.text.json").write_text(json.dumps(texts, ensure_ascii=False), "utf-8")
         stem.with_suffix(".json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), "utf-8")
         stats["new"] += 1
+    doc.close()
     return stats
 
 

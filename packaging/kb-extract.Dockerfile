@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libreoffice-impress libreoffice-writer libreoffice-calc poppler-utils \
       fonts-noto-cjk fonts-wqy-microhei fonts-liberation fontconfig \
     && rm -rf /var/lib/apt/lists/* && fc-cache -f
-RUN pip install --no-cache-dir python-pptx lxml pypdfium2 pymupdf pillow numpy openpyxl python-docx
+RUN pip install --no-cache-dir python-pptx lxml pypdfium2 pillow numpy openpyxl python-docx
 WORKDIR /app
 COPY deck_engine /app/deck_engine
 COPY intake /app/intake
