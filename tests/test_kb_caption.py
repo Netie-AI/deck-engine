@@ -52,6 +52,24 @@ class CaptionTests(unittest.TestCase):
             r2 = kc.run(b, "http://127.0.0.1:11434/v1", "m", ask_fn=fake)   # a1 not sent again, a2 retried
             self.assertEqual((r2["labelled_now"], r2["errors_now"]), (0, 1))
 
+    def test_labels_survive_kb_sqlite_rebuild(self):
+        """kb_extract swaps in a new kb.sqlite; labels live in labels.sqlite and must survive it."""
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            b = bundle(Path(d))
+            kc.run(b, "http://127.0.0.1:11434/v1", "m", ask_fn=fake)
+            rows = sqlite3.connect(b / "kb.sqlite").execute("select * from assets").fetchall()
+            new = sqlite3.connect(b / "kb.new")      # a fresh index, as kb_extract writes it
+            new.execute("create table assets(id text primary key, file text, kind text, w int, h int, bytes int,"
+                        " palette text, reusable int)")
+            new.executemany("insert into assets values(?,?,?,?,?,?,?,?)", rows)
+            new.commit()
+            new.close()
+            os.replace(b / "kb.new", b / "kb.sqlite")
+            self.assertEqual([h["id"] for h in kc.find(b, "rack")], ["a1"])
+            r = kc.run(b, "http://127.0.0.1:11434/v1", "m", ask_fn=fake)
+            self.assertEqual(r["labelled_now"], 0)
+
     def test_parse_label_cleans_fields(self):
         lab = kc.parse_label('{"what": "x", "kind": "Spaceship", "subjects": [1,2,3,4,5,6,7]}')
         self.assertEqual(lab["kind"], "other")

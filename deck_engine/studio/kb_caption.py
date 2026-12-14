@@ -3,8 +3,9 @@
     python -m deck_engine.studio.kb_caption run --bundle /out [--url URL] [--model M] [--budget 900]
     python -m deck_engine.studio.kb_caption find --bundle /out "server rack data centre"
 
-Reads <bundle>/kb.sqlite (assets) and <bundle>/_assets/<file>, asks a vision model on an
-OpenAI-style endpoint for one JSON label per picture, and stores it in the table asset_labels:
+Reads <bundle>/kb.sqlite (assets, read-only) and <bundle>/_assets/<file>, asks a vision model on an
+OpenAI-style endpoint for one JSON label per picture, and stores it in <bundle>/labels.sqlite, table
+asset_labels (its own file: kb_extract rebuilds kb.sqlite by swapping the file, which would wipe it):
 what (zh), what_en, kind, subjects, has_text, good_for, model, at. Resumable: a labelled picture
 is never sent again. Logos and small icons are skipped (icons are kept by palette and shape).
 
@@ -41,7 +42,7 @@ PROMPT = (
     "Never name or guess who a person is. Do not copy text that appears in the picture."
 )
 MIN_SIDE = 128          # smaller pictures are icons; the palette already describes them
-MAX_SIDE = 768          # downscale before sending: CPU vision models slow down with pixels
+MAX_SIDE = int(os.environ.get("KB_VISION_SIDE", "448"))   # CPU vision cost grows with pixels
 
 
 def endpoint_allowed(url: str) -> bool:
@@ -92,7 +93,7 @@ def parse_label(text: str) -> dict:
     }
 
 
-def ask(url: str, model: str, image: Path, timeout: float = 300) -> dict:
+def ask(url: str, model: str, image: Path, timeout: float = float(os.environ.get("KB_VISION_TIMEOUT", "600"))) -> dict:
     body = {"model": model, "temperature": 0.1, "max_tokens": 300,
             "messages": [{"role": "user", "content": [
                 {"type": "text", "text": PROMPT},
@@ -105,15 +106,17 @@ def ask(url: str, model: str, image: Path, timeout: float = 300) -> dict:
 
 
 def _db(bundle: Path) -> sqlite3.Connection:
-    db = sqlite3.connect(bundle / "kb.sqlite")
+    """labels.sqlite, with the current kb.sqlite attached read-only as kb."""
+    db = sqlite3.connect(f"file:{bundle / 'labels.sqlite'}", timeout=30, uri=True)
     db.execute("create table if not exists asset_labels(id text primary key, what text, what_en text, kind text,"
                " subjects text, has_text int, good_for text, model text, at text, error text)")
+    db.execute("attach database ? as kb", (f"file:{bundle / 'kb.sqlite'}?mode=ro",))
     return db
 
 
 def todo(db: sqlite3.Connection) -> list[tuple]:
     return db.execute(
-        "select a.id, a.file from assets a left join asset_labels l on l.id = a.id"
+        "select a.id, a.file from kb.assets a left join asset_labels l on l.id = a.id"
         " where a.reusable = 1 and a.kind != 'icon' and min(a.w, a.h) >= ? and (l.id is null or l.error is not null)"
         " order by a.w * a.h desc", (MIN_SIDE,)).fetchall()
 
@@ -152,7 +155,7 @@ def find(bundle: Path, query: str, limit: int = 12) -> list[dict]:
     out = []
     for aid, file, what, en, kind, subj, uses in db.execute(
             "select l.id, a.file, l.what, l.what_en, l.kind, l.subjects, l.good_for from asset_labels l"
-            " join assets a on a.id = l.id where l.error is null"):
+            " join kb.assets a on a.id = l.id where l.error is null"):
         hay = " ".join([what or "", en or "", kind or "", subj or "", uses or ""]).lower()
         score = sum(1 for w in words if w in hay)
         if score:
