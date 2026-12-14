@@ -246,7 +246,10 @@ def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
         if holes:
             s = holes.pop(0)
             a, b, cc, d = s["box"]
-            boxes.append({"x": a, "y": b, "w": cc - a, "h": d - b, "block": blk, "role": blk.get("type", "chart")})
+            g = restyle._grounds(bg, [[a, b, cc, d]])[0]
+            back = "#%02X%02X%02X" % tuple(g) if g else "#FFFFFF"
+            boxes.append({"x": a + 0.006, "y": b + 0.01, "w": cc - a - 0.012, "h": d - b - 0.02, "block": blk,
+                          "role": blk.get("type", "chart"), "backing": back})
         else:
             boxes.append({**restyle.chart_area([], boxes, tpl), "block": blk, "role": blk.get("type", "chart")})
     cv["boxes"] = boxes
@@ -277,29 +280,65 @@ def kind_of(slide: dict) -> str:
 WANT = {"cover": "cover 封面", "agenda": "agenda 目录", "closing": "closing 结束 ask", "section": "divider 过渡"}
 
 
+TEXT_ROLES = ("title", "header", "kpi", "label", "body")
+KIND_WORDS = {"cover": ("cover", "封面"), "agenda": ("agenda", "contents", "目录"), "closing": ("closing", "ending", "thank", "结束"),
+              "section": ("divider", "section", "过渡")}
+
+
+def usable(x: dict) -> bool:
+    """Templates worth filling: a blank picture exists, words are not baked into pictures, not a photo page."""
+    if (x.get("labels") or {}).get("origin") == "engine" or "engine" == x.get("collection"):
+        return False
+    a = (x.get("archetype") or "").lower()
+    return "picture" not in a and "screen" not in a and (x.get("quality") or 70) >= 55
+
+
+def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
+    """Slot fit counts most and spare slots cost more than in kb.rank: a page with 90 slots for 12 items
+    would be filled thin. Pages for a cover, agenda or closing must say so; chart and table pages need a
+    chart or table slot to take the native block."""
+    counts = x.get("counts") or {}
+    text_need = sum(need.get(r, 0) for r in TEXT_ROLES)
+    text_have = sum(counts.get(r, 0) for r in TEXT_ROLES)
+    if kind == "content" and text_have < 3:
+        return -1
+    miss = sum(max(0, need.get(r, 0) - counts.get(r, 0)) for r in TEXT_ROLES)
+    spare = max(0, text_have - text_need)
+    fit = 1 - miss / max(1, text_need) - 0.6 * spare / max(1, text_have)
+    words = " ".join(str(x.get(k2, "")) for k2 in ("archetype", "purpose", "use_for", "name")).lower()
+    words += " " + " ".join(str(v) for v in (x.get("labels") or {}).values()).lower()
+    if kind != "content":
+        hit = any(w in words for w in KIND_WORDS[kind])
+        return (1.0 if hit else -0.5) + 0.3 * fit + (x.get("quality") or 70) / 500
+    if any(w in words for ws in KIND_WORDS.values() for w in ws):
+        return -1
+    blocks = need.get("chart", 0)
+    holes = counts.get("chart", 0) + counts.get("table", 0)
+    hole = 0.0 if not blocks else (0.35 * min(1, holes / blocks) - (0.25 if holes == 0 else 0))
+    origin = 0.08 if (x.get("labels") or {}).get("origin") == "uploaded" else 0
+    style = 0.05 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0
+    return fit + hole + origin + style + (x.get("quality") or 70) / 400
+
+
 def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log=print) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     used, slides, picks = set(), [], []
     pack = (spec.get("style") or {}).get("pack")
+    catalog = [x for x in kb.local_catalog(store) if usable(x)]
     for i, sl in enumerate(spec["slides"]):
         c = rich(sl)
         k = kind_of(sl)
-        intent = WANT.get(k, "") + " " + c["title"] + " " + " ".join(b.get("chart", "") for b in c["chart_blocks"])
         need = need_of(c)
-        cands = kb.rank([x for x in kb.local_catalog(store) if x["ref"] not in used], intent, need)
-        if k != "content":
-            cands = sorted(cands, key=lambda x: -(x["score"] + (0.3 if any(w in (x["archetype"] + x["purpose"]).lower()
-                                                                           for w in WANT[k].split()) else 0)))
-        if need["chart"]:
-            cands = sorted(cands, key=lambda x: -(x["score"] + 0.15 * min(need["chart"], (x["counts"].get("chart", 0) + x["counts"].get("table", 0)))
-                                                  + 0.05 * bool(x.get("free"))))
-        cands = sorted(cands, key=lambda x: -(x["score"] + (0.06 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0)))
+        cands = [x for x in catalog if x["ref"] not in used and x.get("layout_fp", x["ref"]) not in used]
+        cands = sorted(cands, key=lambda x: -pick_score(x, k, need, pack))
         if not cands:
             slides.append(sl)
             picks.append({"slide": i + 1, "template": None, "why": "no template left"})
             continue
-        best = cands[0]
+        best = dict(cands[0], score=round(pick_score(cands[0], k, need, pack), 3), fit=kb.fit_score(cands[0]["counts"], need))
         used.add(best["ref"])
+        if best.get("layout_fp"):
+            used.add(best["layout_fp"])
         bg, tpl = kb.local_files(store, best["ref"])
         tpl = dict(tpl, _ref=best["ref"])
         texts, issues = (write_model(tpl, c, ask) if ask else (write_rules(tpl, c), []))

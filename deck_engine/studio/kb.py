@@ -255,6 +255,8 @@ def local_catalog(store: Path) -> list[dict]:
     if not root.is_dir():
         return out
     for f in sorted(root.glob("*/*/p*.json")):
+        if f.name.endswith(".text.json"):
+            continue
         try:
             s = json.loads(f.read_text("utf-8"))
         except Exception:
@@ -268,7 +270,8 @@ def local_catalog(store: Path) -> list[dict]:
                     "style": s.get("style") or s.get("set"), "counts": s.get("counts", {}), "slots": len(s.get("slots") or []),
                     "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
                     "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
-                    "origin": s.get("origin") or {}})
+                    "origin": s.get("origin") or {}, "layout_fp": s.get("layout_fp"), "kind": s.get("kind"),
+                    "editable": bool((s.get("editable") or {}).get("deck"))})
     return out
 
 
