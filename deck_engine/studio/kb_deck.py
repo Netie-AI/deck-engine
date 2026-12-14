@@ -152,6 +152,17 @@ def fit_text(t: str, chars: float, slack: float = 1.25) -> str:
     return out.rstrip(PUNCT) or t[: max(1, int(cap))]
 
 
+def title_slot(tpl: dict) -> str | None:
+    """The one slot that carries the page title: the largest type in the top quarter (a template can mark
+    several big words as title; only one gets the slide's claim, the others are headers)."""
+    top = [s for s in tpl["slots"] if s["role"] in TEXT_ROLES and s["box"][1] < 0.25 and (s["box"][2] - s["box"][0]) > 0.2]
+    if not top:
+        top = [s for s in tpl["slots"] if s["role"] == "title"]
+    if not top:
+        return None
+    return max(top, key=lambda s: (float(s.get("size_pt") or 0) + (6 if s["role"] == "title" else 0), -s["box"][1]))["id"]
+
+
 def write_rules(tpl: dict, c: dict) -> dict:
     """Slot id -> text with no model. Groups go card by card; every slot that can take words gets some."""
     g = c.get("groups") or []
@@ -164,8 +175,12 @@ def write_rules(tpl: dict, c: dict) -> dict:
     }
     spill = {"header": ["label", "body"], "label": ["header", "body"], "kpi": [], "body": ["label", "header"], "title": []}
     out = {}
+    tid = title_slot(tpl)
     for s in reading_order([s for s in tpl["slots"] if s["role"] in pools]):
-        role = s["role"]
+        role = "title" if s["id"] == tid else ("header" if s["role"] == "title" else s["role"])
+        if role == "title":
+            out[s["id"]] = pools["title"].pop(0) if pools["title"] else ""
+            continue
         t = ""
         for r in [role] + spill.get(role, []):
             if pools.get(r):
@@ -250,7 +265,9 @@ def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
     cv = restyle.to_canvas(dict(slide, blocks=[]), dict(tpl, slots=[s for s in tpl["slots"] if s["role"] not in ("chart", "table")]),
                            bg, keep_chart=False)
     boxes = []
+    tid = title_slot(tpl)
     for s in reading_order([s for s in tpl["slots"] if s["role"] in TEXT_ROLES]):
+        s = dict(s, role="title" if s["id"] == tid else ("header" if s["role"] == "title" else s["role"]))
         t = texts.get(s["id"], "")
         a, b, cc, d = s["box"]
         w_px, h_px = (cc - a) * 1920, (d - b) * 1080
