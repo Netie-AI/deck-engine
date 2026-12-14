@@ -20,69 +20,68 @@
   },
   "shots": [
     {
-      "id": "s01", "role": "hook", "primitive": "live_plate", "dur": 1.20, "transition": "light_flash",
+      "id": "s01", "role": "hook", "primitive": "live_plate", "dur": 1.40, "transition": "light_flash",
       "sfx": "impact", "sfx_at": 0.02,
       "params": {"footage_id": "mk-50110", "mode": "leak"}
     },
     {
-      "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 3.00, "transition": "dip_white",
+      "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 3.20, "transition": "dip_white",
       "text": "Getting the work in is easy",
       "vo_line": "Getting the work in is easy. Keeping up?",
       "vo_pause_after": 0.55, "sfx": "whoosh",
       "params": {"stage": "light", "color": "ink", "size": 0.10}
     },
     {
-      "id": "s03", "role": "hook", "primitive": "text_shatter", "dur": 2.20, "transition": "particle_burst",
+      "id": "s03", "role": "hook", "primitive": "text_shatter", "dur": 2.40, "transition": "particle_burst",
       "text": "Keeping up?",
       "vo_line": "That is where every desk fills up.",
       "vo_pause_after": 0.50, "sfx": "impact",
       "params": {"stage": "paper", "collapse_s": 0.38, "burst_s": 0.58}
     },
     {
-      "id": "s04", "role": "reveal", "primitive": "wordmark_slam", "dur": 2.00, "transition": "dip_dark",
+      "id": "s04", "role": "reveal", "primitive": "wordmark_slam", "dur": 2.20, "transition": "dip_dark",
       "text": "Netie",
       "vo_line": "Netie.",
       "vo_pause_after": 0.65, "sfx": "impact",
       "params": {"end_scale": 5.8}
     },
     {
-      "id": "s05", "role": "body", "primitive": "camera_pullback", "dur": 3.20, "transition": "cut",
+      "id": "s05", "role": "body", "primitive": "camera_pullback", "dur": 4.10, "transition": "cut",
       "text": "Netie",
       "vo_line": "Run this ledger from my files.",
       "vo_pause_after": 0.50, "sfx": "whoosh",
-      "params": {"ui_kind": "ledger", "device": "laptop", "fill": 0.80}
+      "params": {"ui_kind": "ledger", "device": "laptop", "fill": 0.82}
     },
     {
-      "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 1.60, "transition": "explode",
+      "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 3.10, "transition": "explode",
+      "pin_dur": true,
       "text": "You get every field",
-      "sfx": "whoosh", "sfx_at": 0.04, "brand_tag": "Netie",
-      "params": {"ui_kind": "extract", "n": 28, "burst_s": 0.22, "fill": 0.78}
-    },
-    {
-      "id": "s08", "role": "body", "primitive": "implode", "dur": 1.50, "transition": "implode",
-      "text": "No extra software",
-      "sfx": "whoosh",
+      "sfx": "riser", "sfx_at": 0.04, "brand_tag": "Netie",
       "prompt": "Run this ledger from my files",
-      "params": {"ui_kind": "ledger", "n": 22, "rush_s": 0.20, "prompt": "Run this ledger from my files"}
+      "params": {
+        "ui_kind": "extract", "n": 52, "burst_s": 0.22, "fill": 0.80,
+        "implode_at": 1.55, "mb_samples": 10, "rush_s": 0.42,
+        "prompt": "Run this ledger from my files", "gl_mode": "explode_implode"
+      }
     },
     {
-      "id": "s09", "role": "body", "primitive": "photo_collage", "dur": 2.80, "transition": "cut",
+      "id": "s09", "role": "body", "primitive": "photo_collage", "dur": 1.80, "transition": "cut",
+      "pin_dur": true,
       "text": "The desk, the files",
-      "vo_line": "You get every field, in your own words. No extra software and no extra headcount.",
-      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "sfx": "whoosh",
       "params": {"footage_ids": ["mk-308", "mk-50113", "mk-50112", "mk-50110"]}
     },
     {
-      "id": "s10", "role": "body", "primitive": "stagger_list", "dur": 3.20, "transition": "cut",
+      "id": "s10", "role": "body", "primitive": "stagger_list", "dur": 3.40, "transition": "cut",
       "text": "You name the destination",
-      "vo_line": "You name the destination, not the roadmap.",
+      "vo_line": "You get every field, in your own words. No extra software and no extra headcount. You name the destination, not the roadmap.",
       "vo_pause_after": 0.50, "sfx": "ui_tap",
       "items": [
         "Field names from the desk",
         "Amounts from the page",
         "A pack the owner can send"
       ],
-      "params": {"stage": "light"}
+      "params": {"stage": "dark"}
     },
     {
       "id": "s11", "role": "payoff", "primitive": "circle_reveal", "dur": 3.40, "transition": "iris",
@@ -92,7 +91,7 @@
       "params": {"ui_kind": "report", "fill": 0.82}
     },
     {
-      "id": "s12", "role": "payoff", "primitive": "live_plate", "dur": 3.80, "transition": "dip_dark",
+      "id": "s12", "role": "payoff", "primitive": "live_plate", "dur": 3.20, "transition": "dip_dark",
       "sfx": "room_tone",
       "params": {"footage_id": "mk-308"}
     },
@@ -111,9 +110,9 @@
       "params": {"button": "Send", "text": "Do more. Hire less.", "collapse_s": 0.40}
     },
     {
-      "id": "s15", "role": "end", "primitive": "light_flash", "dur": 2.20, "transition": "cut",
+      "id": "s15", "role": "end", "primitive": "live_plate", "dur": 2.40, "transition": "cut",
       "ending_role": "label_frame", "sfx": "room_tone",
-      "params": {"mode": "dark"}
+      "params": {"footage_id": "mk-50113"}
     }
   ]
 }

@@ -34,7 +34,7 @@
     {
       "id": "s03", "role": "hook", "primitive": "kinetic_type", "dur": 0.9, "transition": "cut",
       "text": "and paper",
-      "params": {"stage": "light", "color": "gradient", "size": 0.14}
+      "params": {"stage": "dark", "color": "gradient", "size": 0.14}
     },
     {
       "id": "s04", "role": "hook", "primitive": "orb_morph", "dur": 2.0, "transition": "dip_white",
@@ -48,7 +48,7 @@
       "text": "Meet Netie",
       "vo_line": "Meet Netie.",
       "vo_pause_after": 0.70, "sfx": "stinger",
-      "params": {"stage": "light", "color": "gradient", "size": 0.14}
+      "params": {"stage": "dark", "color": "gradient", "size": 0.14}
     },
     {
       "id": "s06", "role": "demo", "primitive": "hold_ui", "dur": 3.2, "transition": "cut",
@@ -106,7 +106,7 @@
       "id": "s13", "role": "payoff", "primitive": "kinetic_type", "dur": 2.6, "transition": "cut",
       "text": "Do more. Hire less.",
       "ending_role": "clean_slogan", "sfx": "stinger",
-      "params": {"stage": "light", "color": "gradient", "size": 0.11}
+      "params": {"stage": "dark", "color": "gradient", "size": 0.11}
     },
     {
       "id": "s14", "role": "end", "primitive": "live_plate", "dur": 2.8, "transition": "cut",

@@ -145,6 +145,8 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
             sc["vo_breath"] = True
         if sh.get("vo_group"):
             sc["vo_group"] = str(sh["vo_group"])
+        if sh.get("pin_dur") or prim in ("screen_explode", "implode"):
+            sc["pin_dur"] = True
         if ending:
             sc["ending_role"] = ending
         if ending == "label_frame":
@@ -209,6 +211,38 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
                     "volume": 0.16,
                     "licence": "mixkit",
                 })
+            if prim in ("screen_explode", "implode") and cue != "riser":
+                sfx_events.append({
+                    "id": f"sfx_{sid}_riser",
+                    "shot": sid,
+                    "scene_id": sid,
+                    "cue": "riser",
+                    "at": round(t_acc + 0.06, 3),
+                    "dur": 0.70,
+                    "volume": 0.18,
+                    "licence": "mixkit",
+                })
+            if prim == "screen_explode" and params.get("implode_at") not in (None, "", 0, 0.0):
+                sfx_events.append({
+                    "id": f"sfx_{sid}_implode",
+                    "shot": sid,
+                    "scene_id": sid,
+                    "cue": "impact",
+                    "at": round(t_acc + float(params["implode_at"]), 3),
+                    "dur": 0.45,
+                    "volume": 0.22,
+                    "licence": "mixkit",
+                })
+                sfx_events.append({
+                    "id": f"sfx_{sid}_implode_whoosh",
+                    "shot": sid,
+                    "scene_id": sid,
+                    "cue": "whoosh",
+                    "at": round(t_acc + float(params["implode_at"]) + 0.04, 3),
+                    "dur": 0.40,
+                    "volume": 0.18,
+                    "licence": "mixkit",
+                })
         scenes.append(sc)
         t_acc = round(t_acc + dur, 3)
 
@@ -236,7 +270,7 @@ def recipe_to_spec(recipe: dict, aspect: str = "16:9") -> dict:
             "social_cut": aspect in ("9:16", "4:5"),
             "slogan": slogan,
             "source": "Dramatised story with sample data, not real",
-            "motion_backend": "numpy",
+            "motion_backend": "webgl",
             "recipe": str(recipe.get("id") or ""),
         },
         "style": {

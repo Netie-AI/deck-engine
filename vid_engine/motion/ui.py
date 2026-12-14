@@ -107,7 +107,7 @@ def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
                              radius=6, fill=(*col, int(0.22 * a_i)))
         dr.text((int(w * 0.056), y0 + int(rh * 0.15)), tag_s, fill=(*col, a_i), font=f_tag)
         dr.text((int(w * 0.046), y0 + int(rh * 0.40)), str(r_obj.get("title") or ""), fill=(*NETIE_INK, a_i), font=f_ttl)
-        dr.text((int(w * 0.046), y0 + int(rh * 0.68)), str(r_obj.get("detail") or ""), fill=(*NETIE_MUTED, a_i), font=f_dtl)
+        dr.text((int(w * 0.046), y0 + int(rh * 0.68)), str(r_obj.get("detail") or ""), fill=(*NETIE_INK, a_i), font=f_dtl)
         cx0 = w - int(w * 0.086)
         cy0 = y0 + int(rh * 0.36)
         dr.ellipse([(cx0, cy0), (cx0 + int(h * 0.058), cy0 + int(h * 0.058))],
@@ -116,7 +116,7 @@ def _paint_rows(dr, w, h, rows, f_ttl, f_dtl, f_tag, t: float) -> None:
 
 def _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
     dr.text((int(w * 0.046), int(h * 0.18)), "Weekly desk pack", fill=NETIE_INK, font=f_ttl)
-    dr.text((int(w * 0.046), int(h * 0.28)), "Hours returned to the same desk", fill=NETIE_MUTED, font=f_dtl)
+    dr.text((int(w * 0.046), int(h * 0.28)), "Hours returned to the same desk", fill=NETIE_INK, font=f_dtl)
     bars = (0.42, 0.61, 0.78, 0.93, 1.0)
     labels = ("Mon", "Tue", "Wed", "Thu", "Fri")
     base_y = int(h * 0.86)
@@ -129,10 +129,10 @@ def _paint_report(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         bh = int(max_h * b * reveal)
         x = x0 + i * (bw + gap)
         dr.rounded_rectangle([(x, base_y - bh), (x + bw, base_y)], radius=6, fill=(*NETIE_ORANGE, 230))
-        dr.text((x, base_y + 8), lab, fill=NETIE_MUTED, font=f_tag)
+        dr.text((x, base_y + 8), lab, fill=NETIE_INK, font=f_tag)
     n = int(round(18 * reveal))
     dr.text((int(w * 0.62), int(h * 0.40)), f"{n} files", fill=NETIE_INK, font=f_ttl)
-    dr.text((int(w * 0.62), int(h * 0.52)), "cleared this week", fill=NETIE_MUTED, font=f_dtl)
+    dr.text((int(w * 0.62), int(h * 0.52)), "cleared this week", fill=NETIE_INK, font=f_dtl)
 
 
 def _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
@@ -150,7 +150,7 @@ def _paint_extract(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         y = int(h * 0.30) + i * int(h * 0.15)
         dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + int(h * 0.12))],
                              radius=10, fill=(*NETIE_CARD, 255), outline=(*NETIE_LINE, 255), width=1)
-        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=NETIE_MUTED, font=f_tag)
+        dr.text((int(w * 0.07), y + int(h * 0.03)), k, fill=NETIE_INK, font=f_tag)
         dr.text((int(w * 0.42), y + int(h * 0.03)), v, fill=NETIE_INK, font=f_dtl)
 
 
@@ -167,7 +167,7 @@ def _paint_review(dr, w, h, f_ttl, f_dtl, f_tag, t: float) -> None:
         a = int(alpha * 255)
         dr.rounded_rectangle([(int(w * 0.046), y), (w - int(w * 0.046), y + int(h * 0.15))],
                              radius=12, fill=(*NETIE_CARD, a), outline=(*NETIE_LINE, a), width=1)
-        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(*NETIE_MUTED, a), font=f_tag)
+        dr.text((int(w * 0.07), y + int(h * 0.04)), k, fill=(*NETIE_INK, a), font=f_tag)
         dr.text((int(w * 0.32), y + int(h * 0.04)), v, fill=(*NETIE_INK, a), font=f_dtl)
 
 

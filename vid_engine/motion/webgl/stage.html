@@ -13,45 +13,80 @@ canvas{display:block}
 <script>
 (function () {
   const canvas = document.getElementById("c");
-  let renderer, scene, camera, meshes = [], rt, quad, quadMat, cfg;
-  const clock = { t: 0, dur: 2 };
+  let renderer, scene, camera, meshes = [], laptop, pill;
+  let sceneRT, accumA, accumB, depthRT, postScene, postCam, postMat, mixMat, mixScene;
+  let cfg, depthMat;
 
-  function easeOut4(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 4); }
-  function easeIn4(x) { x = Math.max(0, Math.min(1, x)); return Math.pow(x, 4); }
+  function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+  function easeOut4(x) { x = clamp01(x); return 1 - Math.pow(1 - x, 4); }
+  function easeIn4(x) { x = clamp01(x); return Math.pow(x, 4); }
+  function easeOutExpo(x) { x = clamp01(x); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); }
+  function easeInExpo(x) { x = clamp01(x); return x <= 0 ? 0 : Math.pow(2, 10 * x - 10); }
+  function easeBackOut(x) {
+    x = clamp01(x);
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
 
   const POST = `
     uniform sampler2D tColor;
+    uniform sampler2D tDepth;
     uniform vec2 res;
     uniform float burst;
     uniform float implode;
     uniform float grain;
     uniform float time;
+    uniform float focus;
     varying vec2 vUv;
     float rand(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec2 uv = vUv;
       vec2 c = uv - 0.5;
       float r = length(c);
-      // radial zoom for implode
-      uv = 0.5 + c * (1.0 - implode * 0.55 * (1.0 - r));
-      float ca = (burst * 0.008 + implode * 0.005);
+      // radial zoom-blur for implode + slight explode punch
+      float zoom = implode * 0.62 * (1.0 - r) + burst * 0.08 * r;
+      uv = 0.5 + c * (1.0 - zoom);
+      float ca = burst * 0.010 + implode * 0.012;
       vec3 col;
       col.r = texture2D(tColor, uv + c * ca).r;
       col.g = texture2D(tColor, uv).g;
       col.b = texture2D(tColor, uv - c * ca).b;
-      // cheap bloom
+      float z = texture2D(tDepth, uv).r;
+      float coc = clamp(abs(z - focus) * 3.4, 0.0, 1.0);
+      coc = max(coc, implode * 0.45 * r);
+      vec3 fuzzy = vec3(0.0);
+      float wsum = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 0.5236;
+        float rad = (2.2 + 9.0 * coc) / res.x;
+        vec2 o = vec2(cos(a), sin(a)) * rad;
+        fuzzy += texture2D(tColor, uv + o).rgb;
+        wsum += 1.0;
+      }
+      fuzzy /= wsum;
+      col = mix(col, fuzzy, coc * 0.42);
       vec3 b = vec3(0.0);
       for (int i = 0; i < 8; i++) {
         float a = float(i) * 0.785;
-        vec2 o = vec2(cos(a), sin(a)) * (2.8 / res.x);
+        vec2 o = vec2(cos(a), sin(a)) * (3.2 / res.x);
         b += texture2D(tColor, uv + o).rgb;
       }
       b /= 8.0;
-      col += max(b - 0.42, 0.0) * 0.85;
-      // vignette + grain
-      col *= 1.0 - 0.42 * r * r;
+      col += max(b - 0.40, 0.0) * 0.95;
+      col *= 1.0 - 0.38 * r * r;
       col += (rand(uv * res + time) - 0.5) * grain;
       gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const MIX = `
+    uniform sampler2D tPrev;
+    uniform sampler2D tCurr;
+    uniform float w;
+    varying vec2 vUv;
+    void main(){
+      vec3 a = texture2D(tPrev, vUv).rgb;
+      vec3 b = texture2D(tCurr, vUv).rgb;
+      gl_FragColor = vec4(mix(a, b, w), 1.0);
     }
   `;
 
@@ -63,10 +98,17 @@ canvas{display:block}
         tex.needsUpdate = true;
         tex.minFilter = THREE.LinearFilter;
         tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
         resolve(tex);
       };
       img.onerror = function () { resolve(null); };
       img.src = src;
+    });
+  }
+
+  function makeRT(w, h) {
+    return new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true
     });
   }
 
@@ -78,87 +120,137 @@ canvas{display:block}
     renderer.setSize(w, h, false);
     renderer.setClearColor(0x07090f, 1);
     renderer.setPixelRatio(1);
-    scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(36, w / h, 0.08, 40);
-    camera.position.set(0, 0.12, 4.35);
-    scene.add(new THREE.AmbientLight(0x9aa8b8, 0.7));
-    const key = new THREE.PointLight(0xffb070, 1.35, 28); key.position.set(2.2, 2.6, 4.2); scene.add(key);
-    const fill = new THREE.PointLight(0x38bdf8, 0.7, 28); fill.position.set(-2.8, -0.6, 3.4); scene.add(fill);
-    const rim = new THREE.PointLight(0xf4a261, 0.45, 18); rim.position.set(0, -2.2, -1); scene.add(rim);
+    const gl = renderer.getContext();
+    if (!gl) throw new Error("no webgl context");
 
-    const n = cfg.n || 28;
+    scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x07090f, 12.0, 30.0);
+    camera = new THREE.PerspectiveCamera(40, w / h, 0.22, 48);
+
+    scene.add(new THREE.AmbientLight(0xc8d4e4, 0.95));
+    const key = new THREE.PointLight(0xffd0a0, 1.15, 40); key.position.set(2.6, 3.1, 6.2); scene.add(key);
+    const fill = new THREE.PointLight(0x7dd3fc, 0.55, 36); fill.position.set(-3.2, -0.4, 5.0); scene.add(fill);
+
+    const n = Math.max(30, Math.min(60, cfg.n || 48));
     const texList = cfg.textures || [];
     const loaded = [];
     for (let i = 0; i < texList.length; i++) loaded.push(await loadTex(texList[i]));
-    meshes = [];
+    if (!loaded.length || !loaded[0]) throw new Error("no textures");
+
     const rng = (function (s) {
       return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
     })((cfg.seed || 7) * 9973 + 13);
 
+    const baseMat = new THREE.MeshBasicMaterial({ color: 0x121826 });
+    laptop = new THREE.Group();
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.78, 0.07), baseMat);
+    lid.position.set(0, 0.12, 0);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.62, 1.58),
+      new THREE.MeshBasicMaterial({ map: loaded[0] })
+    );
+    screen.position.set(0, 0.12, 0.045);
+    const kbd = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.08, 1.7), baseMat);
+    kbd.position.set(0, -0.82, 0.55);
+    laptop.add(lid); laptop.add(screen); laptop.add(kbd);
+    scene.add(laptop);
+
+    meshes = [];
     for (let i = 0; i < n; i++) {
-      const tex = loaded[i % Math.max(1, loaded.length)];
-      const mat = new THREE.MeshStandardMaterial({
-        map: tex || null, color: 0xf8fafc, roughness: 0.28, metalness: 0.12, transparent: true
-      });
-      const geo = new THREE.PlaneGeometry(2.35, 1.48);
+      const tex = loaded[i % loaded.length];
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, side: THREE.DoubleSide });
+      const aspect = 1.56 + rng() * 0.12;
+      const bw = 0.88 + rng() * 0.50 + ((i % 8 === 0) ? 0.38 : 0);
+      const geo = new THREE.PlaneGeometry(bw, bw / aspect);
       const mesh = new THREE.Mesh(geo, mat);
-      const ang = (i / n) * Math.PI * 2 + rng() * 0.22;
-      const elev = (rng() - 0.5) * 1.15;
+      const ring = (i / n) * Math.PI * 2 + rng() * 0.20;
+      const spread = 1.15 + rng() * 2.05;
+      const passer = (i % 4 === 0);
       mesh.userData = {
-        ang: ang,
-        elev: elev,
-        speed: 0.55 + rng() * 0.85,
-        yaw0: (rng() - 0.5) * 0.18,
-        pitch0: (rng() - 0.5) * 0.08,
-        spin: (rng() - 0.5) * 0.12,
-        delay: rng() * 0.12,
-        z0: 0.4 + rng() * 1.6
+        ox: 0, oy: 0.10, oz: 0.06,
+        tx: Math.cos(ring) * spread * (passer ? 1.35 : 1.0),
+        ty: Math.sin(ring * 1.2) * spread * 0.48,
+        tz: passer ? (6.4 + rng() * 3.2) : (1.35 + rng() * 2.15),
+        passer: passer,
+        yaw0: (rng() - 0.5) * 0.42,
+        pitch0: (rng() - 0.5) * 0.22,
+        roll0: (rng() - 0.5) * 0.16,
+        spinY: (rng() - 0.5) * 0.55,
+        spinX: (rng() - 0.5) * 0.22,
+        spinZ: (rng() - 0.5) * 0.12,
+        delay: rng() * 0.14,
+        scale0: 0.88 + rng() * 0.32
       };
       scene.add(mesh);
       meshes.push(mesh);
     }
 
-    rt = new THREE.WebGLRenderTarget(w, h);
-    const qScene = new THREE.Scene();
-    const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    quadMat = new THREE.ShaderMaterial({
+    pill = null;
+    if (cfg.prompt_tex) {
+      const ptex = await loadTex(cfg.prompt_tex);
+      if (ptex) {
+        const pmat = new THREE.MeshBasicMaterial({ map: ptex, transparent: true, opacity: 0, side: THREE.DoubleSide });
+        pill = new THREE.Mesh(new THREE.PlaneGeometry(3.55, 0.52), pmat);
+        pill.visible = false;
+        scene.add(pill);
+      }
+    }
+
+    sceneRT = makeRT(w, h);
+    accumA = makeRT(w, h);
+    accumB = makeRT(w, h);
+    depthRT = makeRT(w, h);
+    postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    postMat = new THREE.ShaderMaterial({
       uniforms: {
-        tColor: { value: rt.texture },
+        tColor: { value: accumA.texture },
+        tDepth: { value: depthRT.texture },
         res: { value: new THREE.Vector2(w, h) },
         burst: { value: 0 },
         implode: { value: 0 },
-        grain: { value: 0.045 },
-        time: { value: 0 }
+        grain: { value: 0.04 },
+        time: { value: 0 },
+        focus: { value: 0.28 }
       },
       vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }",
       fragmentShader: POST
     });
-    const qMesh = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), quadMat);
-    qScene.add(qMesh);
-    window.__q = { scene: qScene, cam: qCam };
-    window.__pill = null;
-    if (cfg.prompt_tex) {
-      const ptex = await loadTex(cfg.prompt_tex);
-      if (ptex) {
-        const pmat = new THREE.MeshBasicMaterial({ map: ptex, transparent: true });
-        window.__pill = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.62), pmat);
-        scene.add(window.__pill);
-      }
-    }
+    postScene = new THREE.Scene();
+    postScene.add(new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), postMat));
+    mixMat = new THREE.ShaderMaterial({
+      uniforms: { tPrev: { value: accumA.texture }, tCurr: { value: sceneRT.texture }, w: { value: 1 } },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }",
+      fragmentShader: MIX
+    });
+    mixScene = new THREE.Scene();
+    mixScene.add(new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), mixMat));
+    depthMat = new THREE.MeshDepthMaterial();
     window.__seek(0, cfg.dur || 2);
   };
 
-  window.__seek = function (t, dur) {
-    if (!cfg) return;
-    clock.t = t; clock.dur = dur || cfg.dur || 2;
+  function pose(t, dur) {
     const mode = cfg.mode || "explode";
-    const burstS = cfg.burst_s || 0.22;
-    const rushS = cfg.rush_s || 0.20;
-    let burst = 0, impl = 0, fly = 0;
+    const burstS = cfg.burst_s || 0.26;
+    const rushS = cfg.rush_s || 0.28;
+    const split = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
+    let burst = 0, impl = 0, fly = 0, phase = mode;
 
-    if (mode === "explode") {
+    if (mode === "explode_implode") {
+      if (t < split) {
+        phase = "explode";
+        const lt = t;
+        burst = easeOut4(Math.min(1, lt / burstS));
+        fly = 0.10 + burst * 0.58 + Math.max(0, lt - burstS) * 0.42;
+      } else {
+        phase = "implode";
+        const lt = t - split;
+        impl = easeInExpo(Math.min(1, lt / Math.max(0.12, dur - split)));
+        fly = 1.0 - impl;
+        burst = Math.max(0, 1.0 - impl * 1.4);
+      }
+    } else if (mode === "explode") {
       burst = easeOut4(Math.min(1, t / burstS));
-      fly = burst + Math.max(0, t - burstS) * 0.055;
+      fly = 0.10 + burst * 0.58 + Math.max(0, t - burstS) * 0.48;
     } else if (mode === "implode") {
       impl = easeIn4(Math.min(1, t / rushS));
       fly = 1.0 - impl;
@@ -166,73 +258,160 @@ canvas{display:block}
     } else if (mode === "carousel") {
       fly = 1;
     } else {
-      fly = easeOut4(Math.min(1, t / Math.max(0.28, clock.dur * 0.4)));
+      fly = easeBackOut(Math.min(1, t / Math.max(0.22, dur * 0.4)));
     }
 
-    const camBreath = Math.sin(t * 0.7) * 0.08;
-    camera.position.x = camBreath * 0.4;
-    camera.position.y = 0.12 + Math.sin(t * 0.45) * 0.06;
-    camera.lookAt(0, 0, 0);
+    const camZ = (phase === "explode")
+      ? 5.85 - easeOutExpo(Math.min(1, t / Math.max(0.75, split || dur * 0.5))) * 1.35
+      : (4.55 + impl * 0.55);
+    camera.position.set(
+      Math.sin(t * 0.58) * 0.12,
+      0.16 + Math.sin(t * 0.42) * 0.07,
+      camZ
+    );
+    camera.lookAt(0, 0.06, 0.15);
+
+    if (laptop) {
+      const hide = (phase === "implode") ? 1 : Math.min(1, fly * 1.35);
+      laptop.visible = hide < 0.72;
+      laptop.rotation.x = -0.18 + Math.sin(t * 0.4) * 0.03;
+      laptop.position.z = -0.4 * Math.min(1, fly);
+      laptop.scale.setScalar(1.05 * (1.0 - 0.35 * Math.min(1, fly)));
+    }
 
     const n = meshes.length;
     for (let i = 0; i < n; i++) {
       const m = meshes[i];
       const d = m.userData;
       if (mode === "carousel") {
-        const ang = t * 0.55 + (i / Math.max(1, n)) * Math.PI * 2;
-        m.position.set(Math.sin(ang) * 1.55, Math.cos(ang) * 0.16, Math.cos(ang) * 0.42);
-        m.rotation.set(-0.06, Math.sin(ang) * 0.14, 0);
-        m.scale.setScalar(1.65);
-        m.material.opacity = 0.55 + 0.45 * (1.0 - Math.abs(Math.sin(ang)) * 0.35);
+        const ang = t * 0.62 + (i / Math.max(1, n)) * Math.PI * 2;
+        m.position.set(Math.sin(ang) * 1.85, Math.cos(ang) * 0.18, Math.cos(ang) * 0.55);
+        m.rotation.set(-0.08, Math.sin(ang) * 0.16, 0);
+        m.scale.setScalar(1.85);
         continue;
       }
       if (mode === "panel") {
-        const u = easeOut4(Math.min(1, t / Math.max(0.28, clock.dur * 0.45)));
         m.visible = i === 0;
-        m.position.set(0, 0, 0);
-        m.rotation.set(-0.04, 0.18 * (1 - u), 0);
-        m.scale.setScalar(2.05);
+        const u = easeBackOut(Math.min(1, t / Math.max(0.22, dur * 0.4)));
+        m.position.set(Math.sin(t * 0.4) * 0.08, Math.sin(t * 0.3) * 0.05, 0);
+        m.rotation.set(-0.05, 0.22 * (1 - u), 0);
+        m.scale.setScalar(2.35);
         continue;
       }
       const local = Math.max(0, fly - d.delay);
-      const reach = 3.35 * d.speed;
-      m.position.set(
-        Math.cos(d.ang) * reach * local,
-        d.elev * reach * local * 0.62,
-        -d.z0 + Math.sin(d.ang * 0.7) * reach * local * 0.45
-      );
-      m.rotation.set(d.pitch0, d.yaw0 + d.spin * local, d.pitch0 * 0.4);
-      const sc = (mode === "implode")
-        ? Math.max(0.08, 1.05 * fly + 0.12)
-        : 1.05 + 0.45 * Math.min(1, local * 1.4);
-      m.scale.setScalar(sc);
-      m.material.opacity = 0.35 + 0.65 * Math.min(1, local * 2.0);
-      if (mode === "implode" && impl > 0.82) {
-        m.scale.set(Math.max(0.04, 1.4 * (1 - impl)), Math.max(0.04, 0.18 * (1 - impl)), 1);
-      }
-    }
-
-    if (window.__pill) {
-      if (mode === "implode" && impl > 0.42) {
-        window.__pill.visible = true;
-        const pu = (impl - 0.42) / 0.58;
-        window.__pill.scale.set(0.35 + pu * 1.15, 0.35 + pu * 0.9, 1);
-        window.__pill.material.opacity = Math.min(1, pu * 1.4);
+      let u;
+      if (phase === "implode") {
+        u = Math.max(0, 1.0 - impl);
       } else {
-        window.__pill.visible = false;
+        const burstU = easeOut4(Math.min(1, local));
+        u = burstU + Math.max(0, local - 1.0) * 0.55;
       }
-    }
-    if (mode === "implode" && impl > 0.72) {
-      camera.position.z = 5.4 - (impl - 0.72) * 3.2;
+      let px = d.ox + (d.tx - d.ox) * u;
+      let py = d.oy + (d.ty - d.oy) * u;
+      let pz = d.oz + (d.tz - d.oz) * u;
+      if (!d.passer) {
+        pz = Math.min(pz, camZ - (1.55 + (i % 5) * 0.18));
+      }
+      if (phase === "implode") {
+        px = px * (1.0 - impl);
+        py = py * (1.0 - impl);
+        pz = pz * (1.0 - impl) + 0.12 * impl;
+      }
+      m.position.set(px, py, pz);
+      if (d.passer) {
+        m.rotation.set(
+          d.pitch0 + d.spinX * local * 1.4,
+          d.yaw0 + d.spinY * local * 1.6,
+          d.roll0 + d.spinZ * local
+        );
+      } else {
+        m.lookAt(camera.position);
+        m.rotateY(d.yaw0 + d.spinY * local * 0.35);
+        m.rotateX(d.pitch0 + d.spinX * local * 0.18);
+      }
+      let sc = d.scale0 * (0.78 + 0.32 * Math.min(1, u));
+      if (phase === "implode") sc *= Math.max(0.08, 1.0 - impl * 0.88);
+      m.scale.setScalar(sc);
+      const passed = d.passer && pz > camZ + 0.45;
+      m.visible = (phase === "implode" ? impl < 0.90 : local > 0.003) && !passed;
     }
 
-    quadMat.uniforms.burst.value = (mode === "explode") ? Math.max(0, 1.0 - (t / burstS)) * (t < burstS + 0.25 ? 1 : 0.15) : 0.0;
-    quadMat.uniforms.implode.value = (mode === "implode") ? impl : 0.0;
-    quadMat.uniforms.time.value = t;
-    renderer.setRenderTarget(rt);
+    if (pill) {
+      if (phase === "implode" && impl > 0.28) {
+        pill.visible = true;
+        const pu = easeBackOut(Math.min(1, (impl - 0.28) / 0.72));
+        pill.position.set(0, -0.04, camZ - 3.05);
+        pill.lookAt(camera.position);
+        pill.scale.set(0.92 + pu * 0.22, 0.92 + pu * 0.16, 1);
+        pill.material.opacity = Math.min(1, 0.25 + pu * 1.2);
+        pill.material.transparent = true;
+      } else {
+        pill.visible = false;
+      }
+    }
+    return { burst: burst, impl: impl, phase: phase };
+  }
+
+  function renderScene() {
+    scene.overrideMaterial = null;
+    renderer.setClearColor(0x07090f, 1);
+    renderer.setRenderTarget(sceneRT);
+    renderer.clear();
     renderer.render(scene, camera);
+  }
+
+  function renderDepth() {
+    scene.overrideMaterial = depthMat;
+    renderer.setRenderTarget(depthRT);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    renderer.setClearColor(0x07090f, 1);
+  }
+
+  window.__seek = function (t, dur) {
+    if (!cfg) return;
+    dur = dur || cfg.dur || 2;
+    const samples = Math.max(1, cfg.mb_samples || 6);
+    const fps = cfg.fps || 30;
+    const shutter = (1.0 / fps) * 0.42;
+    let last = pose(t, dur);
+
+    renderScene();
+    let src = sceneRT;
+    let dst = accumA;
+    // copy first sample into accumA via mix w=1
+    mixMat.uniforms.tPrev.value = sceneRT.texture;
+    mixMat.uniforms.tCurr.value = sceneRT.texture;
+    mixMat.uniforms.w.value = 1.0;
+    renderer.setRenderTarget(accumA);
+    renderer.render(mixScene, postCam);
+
+    for (let s = 1; s < samples; s++) {
+      const u = s / samples;
+      last = pose(t - shutter * u, dur);
+      renderScene();
+      const prev = (s % 2 === 1) ? accumA : accumB;
+      const next = (s % 2 === 1) ? accumB : accumA;
+      mixMat.uniforms.tPrev.value = prev.texture;
+      mixMat.uniforms.tCurr.value = sceneRT.texture;
+      mixMat.uniforms.w.value = 1.0 / (s + 1);
+      renderer.setRenderTarget(next);
+      renderer.render(mixScene, postCam);
+      dst = next;
+    }
+    pose(t, dur);
+    renderDepth();
+    postMat.uniforms.tColor.value = dst.texture;
+    postMat.uniforms.burst.value = (last.phase === "explode") ? Math.min(1, last.burst) : Math.max(0, 1.0 - last.impl);
+    postMat.uniforms.implode.value = last.impl;
+    postMat.uniforms.time.value = t;
+    postMat.uniforms.focus.value = 0.22 + last.impl * 0.2;
+    renderer.setClearColor(0x07090f, 1);
     renderer.setRenderTarget(null);
-    renderer.render(window.__q.scene, window.__q.cam);
+    renderer.clear();
+    renderer.render(postScene, postCam);
   };
 })();
 </script>

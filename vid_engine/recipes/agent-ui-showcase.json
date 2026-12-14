@@ -30,7 +30,7 @@
       "text": "Hi, I am Netie",
       "vo_line": "Hi, I am Netie, your AI workers.",
       "vo_pause_after": 0.55, "sfx": "stinger",
-      "params": {"stage": "light", "orb_scale": 0.20, "bubbles": 0, "text": "Hi, I am Netie"}
+      "params": {"stage": "dark", "orb_scale": 0.20, "bubbles": 0, "text": "Hi, I am Netie"}
     },
     {
       "id": "s03", "role": "intro", "primitive": "kinetic_type", "dur": 2.2, "transition": "cut",

@@ -52,7 +52,7 @@ FIELDS: dict[str, set[str]] = {
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
         "speech_mode", "vo_group", "j_cut_s", "l_cut_s", "pause_after_kind",
         "ending_role", "energy", "slow_motion", "lip_sync", "sync_mode", "use_clip_audio",
-        "story_state", "primitive",
+        "story_state", "primitive", "pin_dur",
         "_active_speech_local", "_pinned_in_video", "_demo_media_rel", "_ots_split_t",
     },
     "title": {"id", "scene_id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},

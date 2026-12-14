@@ -47,18 +47,19 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
     kw = {k: params[k] for k in pal_keys if k in params}
     kw.update({k: v for k, v in params.items() if k not in kw and k not in ("backend",)})
     use_gl = (
-        name in ("screen_explode", "implode", "carousel_3d", "panel_3d")
+        name in ("screen_explode", "implode")
         and max(width, height) > 640
         and str(params.get("force_numpy") or "") != "1"
     )
     if use_gl:
-        try:
-            from . import webgl_r
-            if webgl_r.webgl_available():
-                return webgl_r.render_webgl_clip(name, dur, width, height, fps, out_mp4,
-                                                 seed=seed, params=kw)
-        except Exception:
-            pass
+        from . import webgl_r
+        if not webgl_r.webgl_available():
+            raise RuntimeError(
+                "WebGL explode/implode is required (headless Chrome + Three.js SwiftShader). "
+                "Numpy fallback is tests-only (width <= 640)."
+            )
+        return webgl_r.render_webgl_clip(name, dur, width, height, fps, out_mp4,
+                                         seed=seed, params=kw)
     rw, rh = width, height
     if max(width, height) > 1600:
         rw = max(640, (int(width * 0.88) // 2) * 2)
@@ -247,7 +248,7 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
         base_dir=base_dir,
         vo_words=vo_words,
         extra={
-            "renderer": "motion-primitives",
+            "renderer": "motion-primitives-webgl",
             "voice_first": True,
             "vo_method": vo_res["method"],
             "median_vo_gap_s": gap_info.get("median_gap_s", 0.0),

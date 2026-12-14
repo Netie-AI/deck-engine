@@ -674,6 +674,11 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
         line = str(sc.get("vo_line") or "").strip()
         if sc.get("captions_only") or mode in ("ambient", "chat") or not line:
             req_dur = float(sc.get("dur", 2.6))
+            if sc.get("pin_dur"):
+                sc["dur"] = round(max(0.20, req_dur), 3)
+                cur_visual_t = round(cur_visual_t + sc["dur"], 3)
+                i += 1
+                continue
             if sc.get("template") == "chat_conversation":
                 msgs = ((sc.get("chat") or {}).get("messages")) or []
                 # Enforce exact reading-time formula (`words / 3.5 + 0.65s`), never dragging!

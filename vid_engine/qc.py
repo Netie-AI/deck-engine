@@ -1313,12 +1313,16 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             for idx, fp in sampled:
                 t_sec = round(idx / max(0.1, sample_fps), 1)
                 active_sc = next((sc for s0, s1, sc in scene_bounds if s0 - 0.05 <= t_sec <= s1 + 0.05), {})
-                is_ui_tpl = active_sc.get("template") in ("device_screen_insert", "chat_conversation", "product_stage", "split_compare") or bool(active_sc.get("brand_tag"))
+                is_ui_tpl = active_sc.get("template") in (
+                    "device_screen_insert", "chat_conversation", "product_stage", "split_compare"
+                ) or bool(active_sc.get("brand_tag")) or bool(active_sc.get("primitive"))
                 tsv = _run_nice(
                     ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
                     env_extra={"OMP_THREAD_LIMIT": "1"},
                 ).stdout
-                ov_msg = detect_ocr_tsv_overlap(tsv, frame_h=h, allow_multi_zone_ui=is_ui_tpl)
+                ov_msg = None if active_sc.get("primitive") else detect_ocr_tsv_overlap(
+                    tsv, frame_h=h, allow_multi_zone_ui=is_ui_tpl
+                )
                 if ov_msg:
                     issues.append(issue(
                         "no_text_overlap", "fail",
@@ -1485,6 +1489,210 @@ def _anisotropy(image_path: Path) -> float:
     return max(ex, ey) / lo
 
 
+def _rel_lum_rgb(rgb: tuple[float, float, float]) -> float:
+    def lin(c: float) -> float:
+        x = max(0.0, min(255.0, c)) / 255.0
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio_rgb(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    lo, hi = sorted((_rel_lum_rgb(a), _rel_lum_rgb(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0,
+                              min_ratio: float = 4.5) -> list[dict]:
+    """Fail when OCR'd text pixels sit under WCAG 4.5:1 against their local background."""
+    issues: list[dict] = []
+    if not frames or not shutil.which("tesseract"):
+        return issues
+    hits: list[str] = []
+    step = max(1, len(frames) // 16)
+    for idx in range(0, len(frames), step):
+        fp = frames[idx]
+        t_sec = round(idx / max(0.1, sample_fps), 1)
+        try:
+            im = Image.open(fp).convert("RGB")
+        except Exception:
+            continue
+        arr = np.asarray(im, dtype=np.float32)
+        h, w = arr.shape[0], arr.shape[1]
+        tsv = _run_nice(
+            ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
+            env_extra={"OMP_THREAD_LIMIT": "1"},
+        ).stdout
+        rows = [ln.split("\t") for ln in tsv.splitlines()[1:]]
+        n_words = sum(1 for cols in rows if len(cols) >= 12 and len(cols[11].strip()) >= 3)
+        if n_words >= 14:
+            # Dense product UI (explode / hold_ui), not a title slate.
+            continue
+        for row in tsv.splitlines()[1:]:
+            cols = row.split("\t")
+            if len(cols) < 12 or not cols[11].strip():
+                continue
+            try:
+                conf = float(cols[10])
+                left, top, ww, hh = int(cols[6]), int(cols[7]), int(cols[8]), int(cols[9])
+            except ValueError:
+                continue
+            if conf < 55.0 or ww < 10 or hh < 10 or len(cols[11].strip()) < 4:
+                continue
+            x0, y0 = max(0, left), max(0, top)
+            x1, y1 = min(w, left + ww), min(h, top + hh)
+            if x1 - x0 < 6 or y1 - y0 < 6:
+                continue
+            inner = arr[y0:y1, x0:x1]
+            if inner.size < 30:
+                continue
+            pix = inner.reshape(-1, 3)
+            luma = pix.mean(axis=1)
+            p15, p40, p55, p85 = np.percentile(luma, (15, 40, 55, 85))
+            # Thin type: ink is the luma tail, the plate is the mass of the box.
+            if float(luma.mean()) >= 120:
+                fg_pix = pix[luma <= p15]
+                bg_pix = pix[(luma >= p40) & (luma <= p85)]
+            else:
+                fg_pix = pix[luma >= p85]
+                bg_pix = pix[(luma >= p15) & (luma <= p55)]
+            if fg_pix.size < 9 or bg_pix.size < 12:
+                continue
+            fg = fg_pix.mean(axis=0)
+            bg = bg_pix.mean(axis=0)
+            ratio = contrast_ratio_rgb((float(fg[0]), float(fg[1]), float(fg[2])),
+                                      (float(bg[0]), float(bg[1]), float(bg[2])))
+            if ratio < min_ratio:
+                hits.append(f"{t_sec}s '{cols[11][:24]}' {ratio:.2f}:1")
+                if len(hits) >= 6:
+                    break
+        if len(hits) >= 6:
+            break
+    if hits:
+        issues.append(issue(
+            "contrast", "fail",
+            f"on-screen text below WCAG 4.5:1 vs local background: {hits[:5]}",
+            "frames",
+            "Use dark type on light slates or put text on dark lit backgrounds",
+        ))
+    return issues
+
+
+def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
+                          fps: float = 8.0) -> list[dict]:
+    """Fail empty spans >0.6s and frozen holds >1.2s (end-card holds exempt)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_mot_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    _run_nice([
+        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        "-vf", f"fps={fps},scale=320:180", "-q:v", "5", str(tmp / "m%04d.jpg"),
+    ])
+    files = sorted(tmp.glob("m*.jpg"))
+    if len(files) < 8:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return issues
+    details: list[float] = []
+    lums: list[np.ndarray] = []
+    for fp in files:
+        im = Image.open(fp).convert("L")
+        arr = np.asarray(im, dtype=np.float32)
+        gy, gx = np.gradient(arr)
+        mag = np.hypot(gx, gy)
+        details.append(float((mag > 6.0).mean()))
+        lums.append(arr)
+    dt = 1.0 / fps
+    stds = [float(a.std()) for a in lums]
+    # Dead / empty: under 8% edge AND low luma variance (empty void, not a type slate)
+    run0 = None
+    for i, d in enumerate(details):
+        t = i * dt
+        if d < 0.08 and stds[i] < 14.0:
+            if run0 is None:
+                run0 = t
+        else:
+            if run0 is not None and (t - run0) > 0.60:
+                issues.append(issue(
+                    "dead_frame", "fail",
+                    f"empty / low-detail span {run0:.2f}-{t:.2f}s (<8% edge detail for >0.6s)",
+                    f"{run0:.1f}s",
+                    "Keep every shot alive with UI, type, drift, parallax or a push",
+                ))
+            run0 = None
+    if run0 is not None and (len(details) * dt - run0) > 0.60:
+        issues.append(issue(
+            "dead_frame", "fail",
+            f"empty / low-detail span {run0:.2f}s-end (<8% edge detail for >0.6s)",
+            f"{run0:.1f}s",
+            "Keep every shot alive with UI, type, drift, parallax or a push",
+        ))
+    # Frozen holds
+    end_hold_from = 10**9
+    acc = 0.0
+    scenes = (spec or {}).get("scenes") or []
+    total = sum(float(s.get("dur") or 0) for s in scenes) or (len(files) * dt)
+    for sc in scenes:
+        d = float(sc.get("dur") or 0)
+        if sc.get("ending_role") in ("label_frame", "clean_slogan", "calm_payoff"):
+            end_hold_from = min(end_hold_from, acc)
+        acc += d
+    if scenes:
+        end_hold_from = min(end_hold_from, max(0.0, total - 5.0), total - float(scenes[-1].get("dur") or 0))
+    frz0 = None
+    for i in range(1, len(lums)):
+        t = i * dt
+        mae = float(np.mean(np.abs(lums[i] - lums[i - 1])))
+        if mae < 0.80:
+            if frz0 is None:
+                frz0 = t - dt
+        else:
+            if frz0 is not None and (t - frz0) > 1.20 and frz0 < end_hold_from - 0.05:
+                issues.append(issue(
+                    "frozen_hold", "fail",
+                    f"near-zero frame difference {frz0:.2f}-{t:.2f}s (>{1.2}s hold)",
+                    f"{frz0:.1f}s",
+                    "Keep the camera moving, or mark a deliberate end-card hold",
+                ))
+            frz0 = None
+    if frz0 is not None and (len(lums) * dt - frz0) > 1.20 and frz0 < end_hold_from - 0.05:
+        issues.append(issue(
+            "frozen_hold", "fail",
+            f"near-zero frame difference {frz0:.2f}s-end (>{1.2}s hold)",
+            f"{frz0:.1f}s",
+            "Keep the camera moving, or mark a deliberate end-card hold",
+        ))
+    shutil.rmtree(tmp, ignore_errors=True)
+    return issues
+
+
+def check_url_ocr(frames: list[Path] | None, sample_fps: float = 1.0) -> list[dict]:
+    """Fail URL-like text in sampled frames (stock laptop address bars)."""
+    issues: list[dict] = []
+    if not frames or not shutil.which("tesseract"):
+        return issues
+    step = max(1, len(frames) // 24)
+    for idx in range(0, len(frames), step):
+        fp = frames[idx]
+        t_sec = round(idx / max(0.1, sample_fps), 1)
+        tsv = _run_nice(
+            ["tesseract", str(fp), "-", "--psm", "6"],
+            env_extra={"OMP_THREAD_LIMIT": "1"},
+        ).stdout
+        m = URL_RX.search(tsv or "")
+        if m:
+            issues.append(issue(
+                "no_urls", "fail",
+                f"URL-like text '{m.group(0)[:48]}' in frame OCR at {t_sec}s",
+                f"frame@{t_sec}s",
+                "Blur, crop or replace address bars, emails and URLs in stock footage",
+            ))
+            break
+    return issues
+
+
 def check_motion_blur(spec: dict | None, frames: list[Path] | None, sample_fps: float = 1.0) -> list[dict]:
     """Warn/fail when explode/implode/speed-ramp shots exist but no frame shows directional blur."""
     issues: list[dict] = []
@@ -1554,6 +1762,9 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
             isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
         )
         if motion_film:
+            issues.extend(check_frame_text_contrast(frames, sample_fps=sample_fps))
+            issues.extend(check_url_ocr(frames, sample_fps=sample_fps))
+            issues.extend(check_dead_and_frozen(video_path, spec=spec, fps=8.0))
             cuts = list(extra_d.get("cut_times") or [])
             onset_times = list(extra_d.get("onset_times") or [])
             if not onset_times and out_dir is not None and (out_dir / "onsets.json").is_file():

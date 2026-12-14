@@ -70,9 +70,11 @@ flash on the cut.
 ### Three.js / WebGL
 
 MIT. Real 3D cameras, dozens of Netie UI planes, shader bloom / grain / radial
-zoom-blur. Round 2 drives headless Chrome (`--use-angle=swiftshader`) through
-Playwright and screenshots each frame (`vid_engine/motion/webgl_r.py`). Numpy
-stays the deterministic preview and the CI fallback when Chrome is missing.
+zoom-blur. Round 3 drives headless Chrome (`--use-angle=swiftshader --use-gl=swiftshader`)
+through Playwright and screenshots each frame (`vid_engine/motion/webgl_r.py`)
+with 30-60 textured UI planes, subframe motion blur and a depth-of-field pass.
+Numpy stays the deterministic preview and the CI fallback at <=640px. Production
+explode/implode clips refuse to ship without WebGL.
 
 ### gl-transitions
 
@@ -157,13 +159,13 @@ and checks that explode/implode frames have directional anisotropy.
 
 ## What still looks worse than AE
 
-- Glass refraction, chromatic aberration, and optical motion blur (we fake blur
-  with ghost copies and radial streaks).
-- True depth of field on the exploded field.
+- Glass refraction and photographic caustics (we grade bloom and chroma in a
+  post pass).
 - Character animation / mascots (we do not draw a robot).
-- Photoreal desk + phone (reel 1 payoff). We hold a Netie report UI instead.
-- Hand-authored easing on every card. Ours is one seeded layout plus
-  power4.out.
+- Photoreal desk + phone (reel 1 payoff). Mixkit desk plates plus a Netie UI
+  overlay stand in.
+- Hand-authored easing on every card. Ours is one seeded layout plus expo /
+  back-out.
 
 Those gaps are listed again in the PR body. A Windows AE backend, or a Blender
 subprocess for two hero shots, is the way to close them without abandoning

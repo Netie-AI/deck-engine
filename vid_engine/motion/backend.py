@@ -43,7 +43,7 @@ def available_backends() -> list[dict]:
             "licence": "MIT (three.js r128)",
             "headless": True,
             "ready": True,
-            "notes": "Explode, implode, carousel and panel clips. Numpy is the preview/test fallback.",
+            "notes": "Explode/implode: 30-60 UI planes, subframe motion blur, DoF. Numpy is the <=640px preview.",
         },
         {
             "id": "after-effects",

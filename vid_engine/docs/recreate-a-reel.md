@@ -110,9 +110,9 @@ python -m vid_engine recipe render my-recipe --aspect 4:5  -o out/my-4x5
 ```
 
 The assembler: VO first (Kokoro-82M via kokoro-onnx; guide-synth is refused),
-onset-snap, primitive frames (Three.js WebGL for explode/implode/carousel,
-numpy fallback), Mixkit desk footage + SFX + music bed with ducking, mix at
--16 LUFS, size <= 15 MB, QC.
+onset-snap, primitive frames (Three.js WebGL for explode/implode with 48 UI
+planes, subframe motion blur and DoF; numpy fallback at <=640px), Mixkit desk
+footage + SFX + music bed with ducking, mix at -16 LUFS, size <= 15 MB, QC.
 
 ## 5. Render and QC
 
@@ -122,6 +122,11 @@ QC extras for motion films (`vid_engine/qc.py`):
 - `onset_sync` -- fail if fewer than 65% of cuts sit within 80 ms of an onset
 - `motion_blur` -- explode / implode / speed_ramp / text_shatter must show
   directional anisotropy >= 1.25
+- `contrast` -- OCR'd type vs local background must beat WCAG 4.5:1
+- `dead_frame` -- fail a span over 0.6 s with under 8% edge detail
+- `frozen_hold` -- fail a span over 1.2 s of near-zero frame difference
+  (end-card holds exempt)
+- `no_urls` -- fail URL-like OCR in sampled frames (stock address bars)
 - existing: no black freeze, no text overlap, no keys / emails / tunnel URLs /
   QR / editor UI / vendor names, file size, slogan, disclaimers, no "up to"
 

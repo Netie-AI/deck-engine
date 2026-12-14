@@ -76,6 +76,12 @@ def ease(name: str, t: float) -> float:
         if p >= 1.0:
             return 1.0
         return (2.0 ** (20.0 * p - 10.0)) / 2.0 if p < 0.5 else (2.0 - 2.0 ** (-20.0 * p + 10.0)) / 2.0
+    if n == "back.out":
+        c1 = 1.70158
+        return 1.0 + (c1 + 1.0) * (p - 1.0) ** 3 + c1 * (p - 1.0) ** 2
+    if n == "back.in":
+        c1 = 1.70158
+        return (c1 + 1.0) * p * p * p - c1 * p * p
     return 1.0 - (1.0 - p) ** 3
 
 
@@ -182,9 +188,9 @@ def lit_stage(w: int, h: int, mode: str = "dark", t: float = 0.0,
     """Rich key-lit background (warm paper or cyan-amber night) instead of flat grey."""
     breath = 0.5 + 0.5 * math.sin(float(t) * 0.55)
     if mode == "light":
-        inner = (255, 232, 206)
-        outer = (168, 118, 78)
-        leak = (255, 176, 110)
+        inner = (236, 214, 184)
+        outer = (132, 92, 62)
+        leak = (232, 168, 104)
         cx, cy = 0.38 + 0.04 * breath, 0.28
     else:
         inner = (36, 58, 92)
@@ -203,7 +209,7 @@ def lit_stage(w: int, h: int, mode: str = "dark", t: float = 0.0,
 
 
 def grade(im: Image.Image, t: float = 0.0, seed: int = 7, chroma: float = 0.0,
-          bloom: float = 0.38) -> Image.Image:
+          bloom: float = 0.16) -> Image.Image:
     """Soft bloom, film grain, vignette, optional chromatic aberration."""
     rgb = im.convert("RGB")
     w, h = rgb.size
@@ -211,8 +217,8 @@ def grade(im: Image.Image, t: float = 0.0, seed: int = 7, chroma: float = 0.0,
     if bloom > 0.02:
         hi = rgb.filter(ImageFilter.GaussianBlur(radius=max(2.0, min(w, h) * 0.018)))
         ha = np.asarray(hi, dtype=np.float32)
-        lum = ha[..., 0] * 0.3 + ha[..., 1] * 0.59 + ha[..., 2] * 0.11
-        lift = np.clip((lum - 140.0) / 80.0, 0.0, 1.0)[..., None]
+        src_lum = arr[..., 0] * 0.3 + arr[..., 1] * 0.59 + arr[..., 2] * 0.11
+        lift = np.clip((src_lum - 175.0) / 55.0, 0.0, 1.0)[..., None]
         arr = np.clip(arr + ha * lift * bloom, 0, 255)
     if chroma > 0.004:
         shift = max(1, int(round(chroma * w)))
