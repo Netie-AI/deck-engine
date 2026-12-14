@@ -218,7 +218,7 @@ def fit_size(text: str, w_px: float, h_px: float, size: float, wrap: bool, floor
     """The largest size (<= the template's) at which the text fits its box; cut the text when even the floor
     size does not fit. Chinese glyphs are 1 em wide, Latin and digits about 0.55 em."""
     def need(sz):
-        width = kb.cjk_len(text) * 2 * 0.55 * sz if False else sum((1.0 if ord(ch) > 0x2E80 else 0.56) for ch in text) * sz
+        width = sum((1.0 if ord(ch) > 0x2E80 else 0.56) for ch in text) * sz
         if not wrap:
             return width <= w_px * 0.98 and sz * 1.2 <= h_px * 1.05
         lines = max(1, -(-int(width) // max(1, int(w_px * 0.98))))
@@ -227,10 +227,11 @@ def fit_size(text: str, w_px: float, h_px: float, size: float, wrap: bool, floor
     while sz > floor and not need(sz):
         sz = round(sz * 0.92, 1)
     sz = max(floor, sz)
-    while text and not need(sz):
-        text = fit_text(text, max(1.0, kb.cjk_len(text) - 1), slack=1.0)
-        if kb.cjk_len(text) <= 1:
+    for _ in range(60):
+        if not text or need(sz):
             break
+        shorter = fit_text(text, max(1.0, kb.cjk_len(text) * 0.85), slack=1.0)
+        text = shorter if len(shorter) < len(text) else text[: max(0, len(text) - 2)]
     return sz, text
 
 
