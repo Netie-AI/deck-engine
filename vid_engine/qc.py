@@ -1537,7 +1537,7 @@ def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0
                 left, top, ww, hh = int(cols[6]), int(cols[7]), int(cols[8]), int(cols[9])
             except ValueError:
                 continue
-            if conf < 55.0 or ww < 10 or hh < 10 or len(cols[11].strip()) < 4:
+            if conf < 70.0 or ww < 12 or hh < 12 or len(cols[11].strip()) < 5:
                 continue
             x0, y0 = max(0, left), max(0, top)
             x1, y1 = min(w, left + ww), min(h, top + hh)
@@ -1548,14 +1548,14 @@ def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0
                 continue
             pix = inner.reshape(-1, 3)
             luma = pix.mean(axis=1)
-            p15, p40, p55, p85 = np.percentile(luma, (15, 40, 55, 85))
+            p10, p50, p90 = np.percentile(luma, (10, 50, 90))
             # Thin type: ink is the luma tail, the plate is the mass of the box.
             if float(luma.mean()) >= 120:
-                fg_pix = pix[luma <= p15]
-                bg_pix = pix[(luma >= p40) & (luma <= p85)]
+                fg_pix = pix[luma <= p10]
+                bg_pix = pix[luma >= p50]
             else:
-                fg_pix = pix[luma >= p85]
-                bg_pix = pix[(luma >= p15) & (luma <= p55)]
+                fg_pix = pix[luma >= p90]
+                bg_pix = pix[luma <= p50]
             if fg_pix.size < 9 or bg_pix.size < 12:
                 continue
             fg = fg_pix.mean(axis=0)

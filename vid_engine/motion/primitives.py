@@ -78,11 +78,16 @@ def _edge_bars(im: Image.Image, t: float, pal: dict) -> None:
     w, h = im.size
     dr = ImageDraw.Draw(im)
     cols = (pal["accent"], pal["accent2"], pal.get("paper") or (244, 239, 230), (52, 211, 153))
-    for i in range(8):
-        x = int(w * (0.04 + (i % 4) * 0.24) + math.sin(t * 2.4 + i) * w * 0.018)
-        y = int(h * (0.08 if i < 4 else 0.86) + math.cos(t * 1.8 + i) * h * 0.016)
-        bw, bh = int(w * 0.18), int(h * 0.07)
-        dr.rounded_rectangle([x, y, x + bw, y + bh], radius=8, fill=(*cols[i % 4], 220))
+    for i in range(12):
+        col = i % 4
+        if i < 8:
+            x = int(w * (0.04 + (i % 4) * 0.24) + math.sin(t * 2.4 + i) * w * 0.018)
+            y = int(h * (0.08 if i < 4 else 0.86) + math.cos(t * 1.8 + i) * h * 0.016)
+        else:
+            x = int(w * (0.12 + (i - 8) * 0.22) + math.sin(t * 1.9 + i) * w * 0.02)
+            y = int(h * 0.46 + math.cos(t * 1.5 + i) * h * 0.04)
+        bw, bh = int(w * 0.20), int(h * 0.09)
+        dr.rounded_rectangle([x, y, x + bw, y + bh], radius=8, fill=(*cols[col], 235))
 
 
 def _cap_px(h: int, frac: float = 0.09) -> int:
@@ -367,7 +372,10 @@ def card_pill_morph(t: float, dur: float, w: int, h: int, seed: int = 7, **param
         dr.ellipse([ox, oy - orb_r, ox + orb_r * 2, oy + orb_r], fill=(*pal["accent2"], 200))
         font = geom.load_font(int(ch * 0.32), bold=False)
         label = str(params.get("pill_text") or "Extract and file")
-        dr.text((ox + orb_r * 2 + 16, oy - int(ch * 0.18)), label, fill=pal["ink"], font=font)
+        lab = geom.tint_mask(geom.text_mask(label, font), (8, 8, 10))
+        chip = geom.rounded_rect(lab.width + 16, lab.height + 8, 6, fill=(255, 255, 255, 255))
+        chip.alpha_composite(lab, (8, 4))
+        card.alpha_composite(chip, (ox + orb_r * 2 + 12, oy - chip.height // 2))
     ox = (w - cw) // 2 + int(math.sin(t * 1.6) * w * 0.03)
     oy = (h - ch) // 2 + int(math.cos(t * 1.3) * h * 0.024)
     im.alpha_composite(card, (ox, oy))
@@ -608,7 +616,7 @@ def kinetic_type(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     pad_x, pad_y = int(font_px * 0.42), int(font_px * 0.32)
     plate = geom.rounded_rect(
         total_w + pad_x * 2, total_h + pad_y * 2, int(font_px * 0.22),
-        fill=(255, 252, 245, 250),
+        fill=(255, 255, 255, 255),
     )
     y = pad_y
     for ln in lines:
@@ -825,7 +833,7 @@ def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
         word = geom.tint_mask(geom.text_mask(text, font), ink)
         pw, ph = word.width + 36, word.height + 18
         plate = geom.rounded_rect(pw, ph, 14,
-                                  fill=(255, 246, 232, 235) if light else (10, 12, 18, 220))
+                                  fill=(255, 255, 255, 255) if light else (8, 10, 16, 255))
         plate.alpha_composite(word, ((pw - word.width) // 2, (ph - word.height) // 2))
         im.alpha_composite(plate, ((w - pw) // 2, int(h * 0.10)))
     return _draw_subline(im, pal, params)

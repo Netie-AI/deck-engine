@@ -229,7 +229,7 @@ def grade(im: Image.Image, t: float = 0.0, seed: int = 7, chroma: float = 0.0,
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     dx = (xx / max(1, w) - 0.5) * 1.05
     dy = (yy / max(1, h) - 0.5)
-    vig = 1.0 - 0.38 * np.clip(dx * dx + dy * dy, 0, 1) ** 1.1
+    vig = 1.0 - 0.16 * np.clip(dx * dx + dy * dy, 0, 1) ** 1.1
     arr *= vig[..., None]
     rng = np.random.default_rng(int(seed) * 1009 + int(t * 30))
     grain = rng.normal(0.0, 4.6, size=arr.shape[:2]).astype(np.float32)
