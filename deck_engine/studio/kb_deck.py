@@ -257,7 +257,9 @@ def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
         if not t or h_px < 15 or w_px < 20:
             continue
         size = float(s.get("size_pt") or 0) * 2 or restyle._px(s)
-        wrap = s["role"] == "body" or (s.get("lines") or 1) > 1 or h_px > size * 2.2
+        wrap = s["role"] in ("body", "title") or (s.get("lines") or 1) > 1 or h_px > size * 2.2
+        if s["role"] == "title":
+            h_px = max(h_px, min(size * 2.6, 140))   # a title may take a second line, never lose words
         size, t = fit_size(t, w_px, h_px, min(size, 96.0), wrap)
         if not t:
             continue
@@ -361,12 +363,15 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws):
         return -1
     busy = 0.4 if any(w in words for w in BUSY) else 0
+    if counts.get("label", 0) > 0.5 * max(1, text_have) and text_have > 12:
+        busy += 0.3          # mostly short labels: a diagram, not a page that reads
+    curated = 0.3 if func.startswith(("table page", "chart page", "cards", "text page")) else (-0.15 if not func else 0)
     blocks = need.get("chart", 0)
     holes = counts.get("chart", 0) + counts.get("table", 0)
     hole = 0.0 if not blocks else (0.35 * min(1, holes / blocks) - (0.25 if holes == 0 else 0))
     origin = 0.08 if (x.get("labels") or {}).get("origin") == "uploaded" else 0
     style = 0.05 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0
-    return fit + hole + origin + style - busy - pics + (x.get("quality") or 70) / 400
+    return fit + hole + origin + style + curated - busy - pics + (x.get("quality") or 70) / 400
 
 
 def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log=print) -> dict:
