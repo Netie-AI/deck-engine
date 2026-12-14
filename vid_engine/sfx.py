@@ -147,6 +147,28 @@ SFX_LIBRARY: dict[str, dict] = {
         "default_dur": 1.10,
         "default_vol": 0.20,
     },
+    "riser": {
+        "id": "riser",
+        "label": "Whoosh Riser",
+        "mixkit_id": 1491,
+        "title": "Cinematic riser sweep",
+        "url": "https://assets.mixkit.co/active_storage/sfx/1491/1491-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 0.90,
+        "default_vol": 0.22,
+    },
+    "spark": {
+        "id": "spark",
+        "label": "Spark Burst",
+        "mixkit_id": 2571,
+        "title": "Short spark click",
+        "url": "https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3",
+        "licence": "mixkit",
+        "licence_url": "https://mixkit.co/license/#sfxFree",
+        "default_dur": 0.35,
+        "default_vol": 0.24,
+    },
 }
 
 
@@ -217,6 +239,13 @@ def _synth_foley_samples(cue: str, dur_s: float, sr: int = 48000) -> np.ndarray:
     elif cue == "stinger":
         env = np.exp(-3.2 * t)
         sig = (np.sin(2.0 * math.pi * 523.25 * t) + 0.6 * np.sin(2.0 * math.pi * 783.99 * t)) * env * 0.38
+    elif cue == "riser":
+        env = np.clip(t / max(0.12, dur_s * 0.85), 0.0, 1.0) ** 1.6
+        sweep = np.sin(2.0 * math.pi * (90.0 + 920.0 * (t / max(0.1, dur_s))) * t)
+        sig = (0.55 * sweep + 0.45 * smooth) * env * 0.48
+    elif cue == "spark":
+        env = np.exp(-28.0 * t)
+        sig = (np.sin(2.0 * math.pi * 1840.0 * t) + 0.4 * np.diff(noise, prepend=noise[0])) * env * 0.55
     else:  # room_tone / crowd
         fade = np.minimum(1.0, np.minimum(t / 0.15, np.maximum(0.0, (dur_s - t) / 0.15)))
         hum = 0.10 * np.sin(2.0 * math.pi * 110.0 * t)

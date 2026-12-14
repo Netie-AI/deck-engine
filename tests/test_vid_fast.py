@@ -376,6 +376,9 @@ def test_examples_and_estate_docs_are_clean_and_laptop_ascii():
         EXAMPLE_R2 / "film-16x9.json",
         EXAMPLE_VF / "film-4x5.json",
         EXAMPLE_VF / "film-16x9.json",
+        ROOT / "vid_engine" / "examples" / "netie-workers" / "launch-vo-kinetic-16x9.json",
+        ROOT / "vid_engine" / "examples" / "netie-workers" / "explode-demo-16x9.json",
+        ROOT / "vid_engine" / "examples" / "netie-workers" / "agent-ui-showcase-16x9.json",
     ):
         if ex_file.is_file():
             sp = json.loads(ex_file.read_text(encoding="utf-8"))
@@ -385,6 +388,8 @@ def test_examples_and_estate_docs_are_clean_and_laptop_ascii():
     doc_paths = [
         ROOT / "vid_engine" / "director.md",
         ROOT / "vid_engine" / "docs" / "pacing-research.md",
+        ROOT / "vid_engine" / "docs" / "motion-tools.md",
+        ROOT / "vid_engine" / "docs" / "recreate-a-reel.md",
         ROOT / "docs" / "VID-ENGINE.md",
         ROOT / "docs" / "VIDEO-LEARNING-LOG.md",
         ROOT / "CLAUDE.md",

@@ -1,0 +1,122 @@
+{
+  "id": "explode-demo",
+  "title": "Netie explode demo",
+  "pack": "apple-reveal",
+  "tone": "apple-drop",
+  "structure": "S6",
+  "music": "beat-drive",
+  "music_vol": 0.22,
+  "voice": "am_adam",
+  "vo_speed": 0.96,
+  "caption_style": "none",
+  "bpm": 129,
+  "bg": "#07090F",
+  "ink": "#F8FAFC",
+  "ref": {
+    "url": "https://www.instagram.com/reel/Dg4K6SFJI2c/",
+    "duration_s": 34.88,
+    "pacing": [0.43, 0.67, 4.43, 1.77, 3.40, 2.60, 3.05, 3.42, 2.86, 2.30, 6.15, 1.57, 1.98, 0.25],
+    "explode_window_s": [13.3, 16.4]
+  },
+  "shots": [
+    {
+      "id": "s01", "role": "hook", "primitive": "live_plate", "dur": 1.60, "transition": "light_flash",
+      "sfx": "impact", "sfx_at": 0.02,
+      "params": {"footage_id": "mk-50110", "mode": "leak"}
+    },
+    {
+      "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 3.20, "transition": "dip_white",
+      "text": "Getting the work in is easy",
+      "vo_line": "Getting the work in is easy. Keeping up?",
+      "vo_pause_after": 0.55, "sfx": "whoosh",
+      "params": {"stage": "light", "color": "ink", "size": 0.10}
+    },
+    {
+      "id": "s03", "role": "hook", "primitive": "text_shatter", "dur": 2.40, "transition": "particle_burst",
+      "text": "Keeping up?",
+      "vo_line": "That is where every desk fills up.",
+      "vo_pause_after": 0.50, "sfx": "impact",
+      "params": {"stage": "paper", "collapse_s": 0.38, "burst_s": 0.58}
+    },
+    {
+      "id": "s04", "role": "reveal", "primitive": "wordmark_slam", "dur": 2.20, "transition": "dip_dark",
+      "text": "Netie",
+      "vo_line": "Netie.",
+      "vo_pause_after": 0.65, "sfx": "impact",
+      "params": {"end_scale": 5.8}
+    },
+    {
+      "id": "s05", "role": "body", "primitive": "camera_pullback", "dur": 2.60, "transition": "cut",
+      "pin_dur": true,
+      "text": "Netie",
+      "vo_line": "Run this ledger from my files.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "params": {"ui_kind": "ledger", "device": "laptop", "fill": 0.82}
+    },
+    {
+      "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 3.60, "transition": "cut",
+      "pin_dur": true,
+      "text": "You get every field",
+      "sfx": "riser", "sfx_at": 0.04, "brand_tag": "Netie",
+      "prompt": "Run this ledger from my files",
+      "params": {
+        "ui_kind": "extract", "n": 52, "burst_s": 0.38, "fill": 0.80,
+        "implode_at": 2.05, "mb_samples": 12, "rush_s": 0.42,
+        "prompt": "Run this ledger from my files", "gl_mode": "explode_implode"
+      }
+    },
+    {
+      "id": "s09", "role": "body", "primitive": "photo_collage", "dur": 2.20, "transition": "cut",
+      "pin_dur": true,
+      "text": "The desk, the files",
+      "sfx": "whoosh",
+      "params": {"footage_ids": ["mk-308", "mk-50112", "mk-50110", "mk-1974"]}
+    },
+    {
+      "id": "s10", "role": "body", "primitive": "stagger_list", "dur": 2.80, "transition": "cut",
+      "pin_dur": true,
+      "text": "You name the destination",
+      "vo_line": "You get every field, in your own words.",
+      "vo_pause_after": 0.40, "sfx": "ui_tap",
+      "items": [
+        "Field names from the desk",
+        "Amounts from the page",
+        "A pack the owner can send"
+      ],
+      "params": {"stage": "dark"}
+    },
+    {
+      "id": "s11", "role": "payoff", "primitive": "circle_reveal", "dur": 3.80, "transition": "iris",
+      "text": "It learns your desk",
+      "vo_line": "No extra software and no extra headcount. It learns your desk and automates the grind.",
+      "vo_pause_after": 0.55, "sfx": "whoosh",
+      "params": {"ui_kind": "report", "fill": 0.82}
+    },
+    {
+      "id": "s12", "role": "payoff", "primitive": "live_plate", "dur": 2.40, "transition": "dip_dark",
+      "pin_dur": true,
+      "sfx": "room_tone",
+      "params": {"footage_id": "mk-308"}
+    },
+    {
+      "id": "s13", "role": "payoff", "primitive": "hold_ui", "dur": 3.00, "transition": "cut",
+      "text": "Your job is to check and send",
+      "vo_line": "Your job is to check and send.",
+      "vo_pause_after": 0.80, "sfx": "ui_tap",
+      "params": {"ui_kind": "review", "device": "laptop", "fill": 0.82}
+    },
+    {
+      "id": "s14", "role": "cta", "primitive": "button_spark", "dur": 2.40, "transition": "cut",
+      "pin_dur": true,
+      "text": "Do more. Hire less.",
+      "button": "Send",
+      "ending_role": "clean_slogan", "sfx": "spark",
+      "params": {"button": "Send", "text": "Do more. Hire less.", "collapse_s": 0.40}
+    },
+    {
+      "id": "s15", "role": "end", "primitive": "live_plate", "dur": 2.80, "transition": "cut",
+      "ending_role": "label_frame", "sfx": "room_tone",
+      "params": {"footage_id": "mk-308"}
+    }
+  ]
+}

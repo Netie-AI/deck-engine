@@ -143,6 +143,32 @@ def kokoro_ready() -> bool:
     return next((p["ready"] for p in available_tts_providers() if p["id"] == "kokoro"), False)
 
 
+def ensure_kokoro_weights() -> Path:
+    """Download Apache-2.0 Kokoro-82M ONNX + voices into the cache if missing (PR #105 path)."""
+    d = kokoro_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    files = {
+        "kokoro-v1.0.int8.onnx": (
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+            "kokoro-v1.0.int8.onnx"
+        ),
+        "voices-v1.0.bin": (
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+            "voices-v1.0.bin"
+        ),
+    }
+    for name, url in files.items():
+        dest = d / name
+        if dest.is_file() and dest.stat().st_size > 1_000_000:
+            continue
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        req = urllib.request.Request(url, headers={"User-Agent": "vid-engine/kokoro"})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            tmp.write_bytes(resp.read())
+        tmp.replace(dest)
+    return d
+
+
 def _get_kokoro():
     global _KOKORO_CACHE
     if _KOKORO_CACHE is None and kokoro_ready():
@@ -648,6 +674,11 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
         line = str(sc.get("vo_line") or "").strip()
         if sc.get("captions_only") or mode in ("ambient", "chat") or not line:
             req_dur = float(sc.get("dur", 2.6))
+            if sc.get("pin_dur"):
+                sc["dur"] = round(max(0.20, req_dur), 3)
+                cur_visual_t = round(cur_visual_t + sc["dur"], 3)
+                i += 1
+                continue
             if sc.get("template") == "chat_conversation":
                 msgs = ((sc.get("chat") or {}).get("messages")) or []
                 # Enforce exact reading-time formula (`words / 3.5 + 0.65s`), never dragging!
@@ -688,12 +719,15 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
 
         min_visual_end = utt_end + post_gap * 0.78
         desired_end = round(max(cur_visual_t + float(sc.get("dur", 2.8)), min_visual_end), 2)
-        if beats:
+        if beats and not sc.get("pin_dur"):
             near = [b for b in beats if max(utt_end + 0.30, desired_end - 0.20) <= b <= desired_end + 0.25]
             if near:
                 desired_end = round(min(near, key=lambda b: abs(b - desired_end)), 2)
 
-        sc["dur"] = round(max(2.0, desired_end - cur_visual_t), 3)
+        if sc.get("pin_dur"):
+            sc["dur"] = round(max(0.40, float(sc.get("dur", 2.8))), 3)
+        else:
+            sc["dur"] = round(max(2.0, desired_end - cur_visual_t), 3)
         sc["_active_speech_local"] = [[round(max(0.0, utt_start - cur_visual_t), 3), round(min(sc["dur"], utt_end - cur_visual_t), 3)]]
 
         utterance_placements.append({
@@ -1069,9 +1103,13 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
     nice_prefix = ["nice", "-n", "15"] if shutil.which("nice") else []
 
     def _ff(args: list[str]) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        ld = env.get("LD_LIBRARY_PATH") or ""
+        if "tmux-root" in ld or "exec-daemon" in ld:
+            env.pop("LD_LIBRARY_PATH", None)
         return subprocess.run(
             [*nice_prefix, "ffmpeg", "-hide_banner", "-nostats", "-threads", "2", *args],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, check=False, env=env,
         )
 
     has_vo = vo_wav is not None and vo_wav.is_file()
