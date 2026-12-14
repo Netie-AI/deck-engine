@@ -526,7 +526,7 @@ def _data_uri(blob: bytes, max_w: int = 1600) -> str | None:
 
 def picture_block(src: str, alt: str) -> dict:
     """The person's own picture, shown whole; licence "own": it came from their deck and stays on their computer."""
-    return {"type": "image", "src": src, "licence": "own", "fit": "contain", "alt": alt}
+    return {"type": "image", "src": src, "licence": "own", "alt": alt}
 
 
 def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:

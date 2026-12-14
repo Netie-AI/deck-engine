@@ -408,7 +408,7 @@ EXTRACT_JS = r"""
       }
       if (x === 'image') {
         items.push({kind: 'image', ...rel(r), src_kind: el.dataset.kind, path: el.dataset.path, gray: el.dataset.gray === '1',
-          nw: el.naturalWidth, nh: el.naturalHeight, pos: getComputedStyle(el).objectPosition, opacity: +getComputedStyle(el).opacity});
+          nw: el.naturalWidth, nh: el.naturalHeight, pos: getComputedStyle(el).objectPosition, fit: getComputedStyle(el).objectFit, opacity: +getComputedStyle(el).opacity});
         el.setAttribute('data-pic-id', items.length - 1);
         continue;
       }

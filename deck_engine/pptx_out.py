@@ -350,15 +350,20 @@ def add_image(slide, it, page, si, pid, fallbacks, allowed=None):
         return
     if (it["src_kind"] == "file" and it.get("path") and not it["path"].startswith(("http", "data:"))
             and (allowed is None or str(Path(it["path"]).resolve()) in allowed)):
-        pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
         nw, nh = it.get("nw") or 1, it.get("nh") or 1
         W, H = it["w"], it["h"]
-        sc = max(W / nw, H / nh)
-        dw, dh = nw * sc, nh * sc
         pos = [float(v.strip("%")) / 100 if v.endswith("%") else 0.5 for v in (it.get("pos") or "50% 50%").split()[:2]]
-        ox, oy = (dw - W) * pos[0], (dh - H) * pos[1]
-        pic.crop_left, pic.crop_right = ox / dw, (dw - W - ox) / dw
-        pic.crop_top, pic.crop_bottom = oy / dh, (dh - H - oy) / dh
+        if it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
+            sc = min(W / nw, H / nh)
+            dw, dh = nw * sc, nh * sc
+            pic = slide.shapes.add_picture(it["path"], E(it["x"] + (W - dw) * pos[0]), E(it["y"] + (H - dh) * pos[1]), E(dw), E(dh))
+        else:
+            pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(W), E(H))
+            sc = max(W / nw, H / nh)
+            dw, dh = nw * sc, nh * sc
+            ox, oy = (dw - W) * pos[0], (dh - H) * pos[1]
+            pic.crop_left, pic.crop_right = ox / dw, (dw - W - ox) / dw
+            pic.crop_top, pic.crop_bottom = oy / dh, (dh - H - oy) / dh
         if it.get("gray"):
             blip = pic._element.find(".//" + qn("a:blip"))
             etree.SubElement(blip, qn("a:grayscl"))

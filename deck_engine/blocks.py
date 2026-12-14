@@ -211,17 +211,76 @@ def auto_scrim(img: dict, text_hex: str, st, ctx: dict, min_ratio: float = 4.8) 
     return html, eff
 
 
+SMART_CROP = 0.30   # smart fit crops at most this share of a picture's long side
+
+
+def natural_size(src: str) -> tuple[int, int] | None:
+    """Pixel size of a raster data: URI, or None (art, SVG, remote, unreadable)."""
+    if not src.startswith("data:image/") or src.startswith("data:image/svg"):
+        return None
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+def natural_of(img: dict, ctx: dict) -> tuple[int, int] | None:
+    """Pixel size of a spec picture (file or data: URI) without building its data URI."""
+    if not isinstance(img, dict) or img.get("art") or not img.get("src"):
+        return None
+    try:
+        p = image_ref(img.get("src", ""), ctx.get("base_dir"))
+    except Exception:
+        return None
+    if isinstance(p, str):
+        return natural_size(p)
+    try:
+        with Image.open(p) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+def fit_plan(img: dict, w: float, h: float, natural) -> tuple[str, float, float, str | None]:
+    """How a picture fills its slot: (object-fit, box w, box h, focus or None).
+
+    fit "cover" and "contain" are kept as asked. The default, "smart", fills the slot (no bars) when that
+    crops at most SMART_CROP of the picture; past that it crops SMART_CROP of the long side and shrinks
+    the box on the other side to the picture's shape, centred in the slot, so nothing important is cut
+    off and no white bars show. Tall pictures keep their top (headers, titles), wide ones their centre."""
+    fit = img.get("fit") or "smart"
+    if fit != "smart":
+        return fit, w, h, None
+    if not natural or w <= 0 or h <= 0 or natural[0] <= 0 or natural[1] <= 0:
+        return "cover", w, h, None
+    r_img, r_box = natural[0] / natural[1], w / h
+    tall = r_img < r_box
+    top = "50% 0%" if img.get("kind") == "screenshot" else "50% 30%"
+    cut = 1 - min(r_img, r_box) / max(r_img, r_box)
+    if cut <= SMART_CROP:
+        return "cover", w, h, (top if tall else None)
+    if tall:
+        return "cover", h * r_img / (1 - SMART_CROP), h, top
+    return "cover", w, w / (r_img * (1 - SMART_CROP)), None
+
+
 def img_tag(img: dict, w, h, st, ctx, cls="img") -> str:
     record_image(img, ctx)
     src, kind = image_src(img, w, h, st, ctx)
     gray = img.get("filter", st.photo_filter) == "grayscale" and kind == "file"
-    focus = img.get("focus", "50% 50%")
+    fit, bw, bh, auto_focus = fit_plan(img, w, h, natural_of(img, ctx) if kind == "file" else None)
+    focus = img.get("focus") or auto_focus or "50% 50%"
     path = img.get("src", "") if kind == "file" else ""
     if path and not path.startswith(("http", "data:")) and ctx.get("base_dir") and not Path(path).is_absolute():
         path = str(Path(ctx["base_dir"]) / path)
-    return (f'<img class="{cls}" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="{1 if gray else 0}" '
-            f'src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:{"contain" if img.get("fit") == "contain" else "cover"};object-position:{focus};'
-            f'{"filter:grayscale(1);" if gray else ""}" alt="{esc(img.get("alt", ""))}">')
+    tag = (f'<img class="{cls}" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="{1 if gray else 0}" '
+           f'src="{src}" style="width:{bw:.0f}px;height:{bh:.0f}px;object-fit:{fit};object-position:{focus};'
+           f'{"filter:grayscale(1);" if gray else ""}" alt="{esc(img.get("alt", ""))}">')
+    if round(bw) < round(w) or round(bh) < round(h):   # smart fit shrank the box: centre it in the slot
+        return (f'<div style="width:{w:.0f}px;height:{h:.0f}px;display:flex;align-items:center;'
+                f'justify-content:center">{tag}</div>')
+    return tag
 
 
 def framed_img(img: dict, w, h, st, ctx, cls="img", default_frame=None) -> str:
@@ -251,6 +310,15 @@ def framed_img(img: dict, w, h, st, ctx, cls="img", default_frame=None) -> str:
     pad = 4 if fr in ("rounded", True) else 2
     iw, ih = max(20, w - 2 * pad - 2), max(20, h - 2 * pad - 2)
     rad = max(st.radius, 12) if fr in ("rounded", True) else max(st.radius, 4)
+    fit, bw, bh, focus = fit_plan(img, iw, ih, natural_of(img, ctx))
+    if fit == "cover" and (round(bw) < round(iw) or round(bh) < round(ih)):   # the frame hugs the picture, no empty frame
+        inner = dict(img, fit="cover", focus=img.get("focus") or focus or "50% 50%")
+        fw, fh = bw + 2 * pad + 2, bh + 2 * pad + 2
+        return (
+            f'<div style="width:{w:.0f}px;height:{h:.0f}px;display:flex;align-items:center;justify-content:center">'
+            f'<div data-x="box" class="img-frame img-bordered" style="width:{fw:.0f}px;height:{fh:.0f}px;padding:{pad}px;border-radius:{rad}px">'
+            f'{img_tag(inner, bw, bh, st, ctx, cls=cls)}</div></div>'
+        )
     return (
         f'<div data-x="box" class="img-frame img-bordered" style="width:{w:.0f}px;height:{h:.0f}px;padding:{pad}px;border-radius:{rad}px">'
         f'{img_tag(img, iw, ih, st, ctx, cls=cls)}</div>'

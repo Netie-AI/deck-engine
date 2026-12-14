@@ -225,6 +225,8 @@ def _icon_plate(name: str, plate: float, st, glyph: str = "#FFFFFF", overhang: b
 
 def _embed(name: str, x: float, y: float, box_w: float, box_h: float, layer: str = "L1",
            bleed: bool = False, **params) -> str:
+    params.pop("w", None)   # the box is the size; a w/h in params would clash with it
+    params.pop("h", None)
     return SH.embed(name, x=x, y=y, w=box_w, h=box_h, layer=layer, bleed=bleed, **params)
 
 
