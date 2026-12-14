@@ -269,9 +269,7 @@ canvas{display:block}
     }
 
     const camZ = (phase === "explode")
-      ? (t < hold + burstS * 0.65
-          ? 4.18
-          : (4.18 + easeOutExpo(Math.min(1, (t - hold - burstS * 0.65) / 0.85)) * 1.48))
+      ? (t < hold ? 4.18 : (4.18 + easeOutExpo(Math.min(1, (t - hold) / Math.max(0.40, burstS))) * 1.55))
       : (5.55 + impl * 0.45);
     camera.position.set(
       Math.sin(Math.max(0, t - hold) * 1.15) * (0.10 + 0.38 * Math.min(1, flyT)),
@@ -331,11 +329,10 @@ canvas{display:block}
       const dist = Math.max(0.55, Math.abs(pz - camZ));
       let sc = d.scale0 * (0.22 + 1.05 * Math.min(1.35, u)) * (0.75 + 0.40 / dist);
       if (phase === "implode") sc *= Math.max(0.08, 1.0 - impl * 0.88);
-      m.scale.setScalar(Math.min(2.15, sc));
-      const passed = pz > camZ + 0.35;
-      const tooClose = dist < 1.20 && d.passer;
+      m.scale.setScalar(Math.min(1.85, sc));
+      const passed = pz > camZ + 0.22;
       const born = (phase === "implode") || (t > hold && local > 0.002);
-      m.visible = born && !passed && !tooClose && !(phase === "implode" && impl > 0.90);
+      m.visible = born && !passed && !(phase === "implode" && impl > 0.90);
     }
 
     if (pill) {
