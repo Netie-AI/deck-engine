@@ -235,7 +235,7 @@ canvas{display:block}
     const split = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
     let burst = 0, impl = 0, flyT = 0, phase = mode;
 
-    const hold = 0.10;
+    const hold = 0.04;
     function burstU(x) {
       if (x <= 0) return 0;
       const pop = 0.28;
@@ -376,7 +376,7 @@ canvas{display:block}
     const fps = cfg.fps || 30;
     const burstS = cfg.burst_s || 1.10;
     const split0 = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
-    const hold0 = 0.10;
+    const hold0 = 0.04;
     if (t < hold0) {
       pose(t, dur);
       scene.overrideMaterial = null;

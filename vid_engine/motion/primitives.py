@@ -529,7 +529,7 @@ def waveform_ring(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     dr = ImageDraw.Draw(overlay)
     n_lines = int(params.get("n_lines") or 7)
     for i in range(n_lines):
-        amp = (18 + i * 10) * (1.0 - collapse_u)
+        amp = (18 + i * 10) * max(0.40, 1.0 - collapse_u * 0.55)
         phase = i * 0.7 + t * 3.2
         pts_l, pts_r = [], []
         steps = 28
@@ -554,13 +554,13 @@ def waveform_ring(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     pill_u = geom.ease("power3.out", min(1.0, t / 0.25))
     label = str(params.get("text") or "Job submitted")
     pw, ph = int(w * 0.38), int(h * 0.10)
-    pill = geom.rounded_rect(pw, ph, ph // 2, fill=(12, 16, 28, int(230 * pill_u)),
+    pill = geom.rounded_rect(pw, ph, ph // 2, fill=(255, 255, 255, 255),
                              outline=(*pal["accent2"], 180), width=2)
     font = geom.load_font(int(ph * 0.38), bold=True)
-    lab = geom.tint_mask(geom.text_mask(label, font), pal["ink"])
+    lab = geom.tint_mask(geom.text_mask(label, font), (8, 8, 10))
     pill.alpha_composite(lab, ((pw - lab.width) // 2, (ph - lab.height) // 2))
-    if collapse_u < 0.85:
-        im.alpha_composite(pill, ((w - pw) // 2, (h - ph) // 2))
+    im.alpha_composite(pill, ((w - pw) // 2, int(h * 0.78)))
+    _edge_bars(im, t, pal)
     if collapse_u > 0.2:
         r = int(lerp(8, min(w, h) * 0.12, collapse_u))
         glow = Image.new("RGBA", (r * 2 + 20, r * 2 + 20), (0, 0, 0, 0))
