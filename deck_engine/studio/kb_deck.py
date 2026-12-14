@@ -317,9 +317,10 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     func = str((x.get("labels") or {}).get("function", "")).lower()
     pics = max(0, (x.get("pics") or 0) - 2) * 0.08
     if kind != "content":
-        hit = any(func.startswith(w) for w in FUNCTION[kind]) or (not func and any(w in words for w in KIND_WORDS[kind]))
-        slots_ok = 0.3 if kind != "agenda" or text_have >= 2 * max(1, need.get("body", 0) + need.get("header", 0)) // 2 else -0.3
-        return (1.0 if hit else -0.5) + 0.2 * fit + slots_ok - pics + (x.get("quality") or 70) / 500
+        hit = 1.2 if any(func.startswith(w) for w in FUNCTION[kind]) else (0.4 if not func and any(w in words for w in KIND_WORDS[kind]) else -0.5)
+        items = need.get("body", 0) + need.get("header", 0)
+        slots_ok = 0.0 if kind != "agenda" else (0.3 if text_have >= items + 1 else -0.6)
+        return hit + 0.2 * fit + slots_ok - pics - 2 * (x.get("pic_area") or 0) + (x.get("quality") or 70) / 500
     if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws):
         return -1
     busy = 0.4 if any(w in words for w in BUSY) else 0
