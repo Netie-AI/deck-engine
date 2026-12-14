@@ -134,7 +134,7 @@ class Run:
              retries: int = 3, backoff: float = 1.0, route_name: str = "fast", escalate: bool = True,
              fresh: bool = False, lessons_kind: str | None = None) -> Any:
         s = self.steps.get(name)
-        if s and s.status in ("done", "below_target") and not fresh:
+        if s and s.status == "done" and not fresh:      # below_target and failed steps run again
             self.log(f"[{name}] resumed from the saved run ({s.status})")
             return s.output
         s = Step(name)

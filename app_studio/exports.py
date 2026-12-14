@@ -519,7 +519,7 @@ def deck_spec(plan: dict, sets: list[dict], title: str = "") -> dict:
         rows = [dict(r, rate_pct=round(r["rate"] * 100, 1) if r.get("rate") else None) for r in c["by_cat"]]
         top = c["by_cat"][0]
         slides.append({"layout": "auto", "title": f"{top['cat']}" + (f"超额{_n(top.get('gap'))}{u}最多" if top.get("gap") is not None else f"{_n(top['actual'])}{u}最多"),
-                       "blocks": [{"type": "chart", "chart": "bar", "categories": [r["cat"] for r in c["by_cat"]],
+                       "blocks": [{"type": "chart", "chart": "column", "categories": [r["cat"] for r in c["by_cat"]],
                                    "values": [r.get("gap", r["actual"]) for r in c["by_cat"]], "decimals": 1, "unit": u, "highlight": 0},
                                   {"type": "table", "style": "lines", "columns": cols, "rows": rows}]})
     if c.get("mix"):
