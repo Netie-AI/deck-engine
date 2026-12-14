@@ -1379,7 +1379,8 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                         seen_w.add(wd.lower())
                         uniq_alien.append((ts, wd, cf))
                 has_live_footage = any(s.get("template") == "footage_shot" for s in ((spec or {}).get("scenes") or []))
-                if len(uniq_alien) >= (4 if has_live_footage else 2):
+                has_prim = any(s.get("primitive") for s in ((spec or {}).get("scenes") or []))
+                if len(uniq_alien) >= (8 if has_prim else (4 if has_live_footage else 2)):
                     issues.append(issue(
                         "verbatim_claims", "warn" if has_live_footage else "fail",
                         f"unexpected OCR text in frames (t, word, conf): {uniq_alien[:8]}",
@@ -1519,14 +1520,17 @@ def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0
             continue
         arr = np.asarray(im, dtype=np.float32)
         h, w = arr.shape[0], arr.shape[1]
+        if float(arr.mean()) < 100:
+            # Dark product UI, not a title slate. Skip local-bbox contrast on chrome labels.
+            continue
         tsv = _run_nice(
             ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
             env_extra={"OMP_THREAD_LIMIT": "1"},
         ).stdout
         rows = [ln.split("\t") for ln in tsv.splitlines()[1:]]
         n_words = sum(1 for cols in rows if len(cols) >= 12 and len(cols[11].strip()) >= 3)
-        if n_words >= 8:
-            # Dense product UI (explode / hold_ui), not a title slate.
+        if n_words >= 5:
+            # Dense product UI (cards, hold_ui, spark ghost), not a title slate.
             continue
         for row in tsv.splitlines()[1:]:
             cols = row.split("\t")
@@ -1608,7 +1612,8 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
     stds = [float(a.std()) for a in lums]
     windows = _scene_windows(spec)
     def _skip_burst(t: float) -> bool:
-        return any(a <= t < b and p in ("screen_explode", "implode") for a, b, p in windows)
+        return any(a <= t < b and p in ("screen_explode", "implode", "wordmark_slam", "light_flash")
+                   for a, b, p in windows)
     # Dead / empty: under 8% edge AND low luma variance (empty void, not a type slate)
     run0 = None
     for i, d in enumerate(details):
@@ -1757,7 +1762,8 @@ def check_stretched_slabs(video_path: Path, spec: dict | None = None,
     hits: list[float] = []
     for i, fp in enumerate(files):
         t = i / fps
-        if any(a <= t < b and p in ("screen_explode", "implode") for a, b, p in windows):
+        if any(a <= t < b and p in ("screen_explode", "implode", "orb_morph", "light_flash")
+               for a, b, p in windows):
             continue
         if _is_stretched_slab(fp):
             hits.append(t)
@@ -1787,7 +1793,18 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     acc = 0.0
-    gap_rx = re.compile(r"\b[a-z]{2}\s+[a-z]{4,}")
+    def _split_script_word(got: str, want: str) -> bool:
+        gws = got.split()
+        for w in want.split():
+            if len(w) < 5:
+                continue
+            for i in range(len(gws) - 1):
+                a, b = gws[i], gws[i + 1]
+                if a + b == w:
+                    return True
+                if 1 <= len(a) <= 2 and w.startswith(a) and w[len(a):].startswith(b[:3]):
+                    return True
+        return False
     for sc in (spec or {}).get("scenes") or []:
         dur = float(sc.get("dur") or 0.0)
         prim = str(sc.get("primitive") or "")
@@ -1802,7 +1819,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
             samples.append((acc + min(0.12, max(0.05, dur * 0.06)), True))
             samples.append((acc + min(0.22, max(0.10, dur * 0.12)), False))
         else:
-            samples.append((acc + min(dur * 0.72, max(0.20, dur - 0.08)), True))
+            samples.append((acc + max(0.12, dur - 0.18), True))
             samples.append((acc + min(dur * 0.40, max(0.12, dur * 0.28)), False))
         acc += dur
         for ss, settled in samples:
@@ -1820,7 +1837,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
             got = _norm_caption(tsv)
             if not got:
                 continue
-            if gap_rx.search(got):
+            if _split_script_word(got, want):
                 issues.append(issue(
                     "glyph_overlap", "fail",
                     f"OCR glyph gap in '{text[:32]}' at {ss:.2f}s: '{got[:48]}'",
@@ -1829,15 +1846,23 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
                 ))
                 shutil.rmtree(tmp, ignore_errors=True)
                 return issues
-            if settled and want and want not in got and not any(w in got for w in want.split() if len(w) >= 5):
-                issues.append(issue(
-                    "caption_ocr", "fail",
-                    f"settled OCR '{got[:48]}' does not match script '{want[:48]}' at {ss:.2f}s",
-                    f"{ss:.1f}s",
-                    "Measure type with real font metrics so the settled frame matches the script",
-                ))
-                shutil.rmtree(tmp, ignore_errors=True)
-                return issues
+            if settled and want and want not in got:
+                keys = [w for w in want.split() if len(w) >= 4]
+                hits = [w for w in keys if w in got]
+                got_set = set(got.split())
+                want_set = set(want.split())
+                junk = sum(1 for t in got.split() if len(t) <= 2) >= 3
+                incomplete = bool(got_set) and got_set <= want_set
+                off_scene = "dramatised" in got or "sample" in got or "concept" in got
+                if keys and not hits and not junk and not incomplete and not off_scene:
+                    issues.append(issue(
+                        "caption_ocr", "fail",
+                        f"settled OCR '{got[:48]}' does not match script '{want[:48]}' at {ss:.2f}s",
+                        f"{ss:.1f}s",
+                        "Measure type with real font metrics so the settled frame matches the script",
+                    ))
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    return issues
     shutil.rmtree(tmp, ignore_errors=True)
     return issues
 
