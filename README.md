@@ -11,10 +11,13 @@ All data in the examples below is fictional and says so on every slide.
 
 | | |
 |---|---|
-| ![Margin bridge: waterfall with four labelled moves](docs/readme/deck-margin-bridge.png) | ![Regional growth: heat table with trend lines and a bar ranking](docs/readme/deck-region-heat.png) |
+| ![Margin bridge: waterfall with four labelled moves](assets/screenshots/decks/retail-board-02-margin-bridge.png) | ![Regional growth: heat table with trend lines and a bar ranking](assets/screenshots/decks/portfolio-matrix-04-region-heat.png) |
 | `examples/retail-board.json`, slide 2 | `examples/portfolio-matrix.json`, slide 4 |
-| ![Before and after: handling time per site as a dumbbell chart](docs/readme/deck-before-after.png) | ![App Studio: a sales insights app built from the insights template](docs/readme/app-insights.png) |
+| ![Before and after: handling time per site as a dumbbell chart](assets/screenshots/decks/before-after-01-handling-time.png) | ![App Studio: a sales insights app built from the insights template](assets/screenshots/apps/insights-overview.png) |
 | `examples/before-after.json`, slide 1 | App Studio, `--kind insights` |
+
+The four pictures are one size (1280x720) and live in [assets/screenshots](assets/screenshots/README.md),
+grouped as `decks/` and `apps/`; the index there says how each was made.
 
 The same repository holds App Studio, which builds a small full-stack app (a Python server, a
 SQLite database with an undo history, and a browser front end) from a template and your tables.
