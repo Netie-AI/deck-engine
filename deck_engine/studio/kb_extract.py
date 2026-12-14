@@ -403,13 +403,40 @@ def _strip_masters(prs):
     return removed
 
 
+class OutOfTime(Exception):
+    pass
+
+
+DEADLINE: list[float] = [0.0]      # time.time() after which no new chunk starts (0: no limit)
+
+
+def _check_time():
+    if DEADLINE[0] and time.time() > DEADLINE[0]:
+        raise OutOfTime()
+
+
 def explode_pptx(src: Path, out: Path, setname: str, item: str, assets: Assets, seen_exact: dict,
-                 meta_rows: dict, chunk: int = 30, render: bool = True) -> dict:
+                 meta_rows: dict, chunk: int = 30, render: bool = True, work: Path | None = None) -> dict:
+    """Two phases, both resumable: analyse every slide once (specs, masked text, assets, shapes named by
+    slot, saved as <work>/<item>.named.pptx), then render and blank chunk by chunk."""
     from pptx import Presentation
     item_dir = out / setname / item
     item_dir.mkdir(parents=True, exist_ok=True)
     decks = out / "_decks"
     decks.mkdir(exist_ok=True)
+    work = work or Path(tempfile.mkdtemp(prefix="kbx-"))
+    work.mkdir(parents=True, exist_ok=True)
+    named = work / f"{item}.named.pptx"
+    cache = work / f"{item}.analysis.json"
+    if cache.exists() and named.exists():
+        c = json.loads(cache.read_text("utf-8"))
+        specs = {int(k): v for k, v in c["specs"].items()}
+        stats = dict(c["stats"], new=0, skipped_done=0, pictures_missing=0)
+        W, H = c["W"], c["H"]
+        todo = [j for j in sorted(specs) if not (item_dir / f"p{j:03d}.json").exists()]
+        stats["skipped_done"] = len(specs) - len(todo)
+        return _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, chunk, render, work, stats)
+    _check_time()
     prs = Presentation(str(src))
     W, H = prs.slide_width or 12192000, prs.slide_height or 6858000
     slides = list(prs.slides)
@@ -530,46 +557,51 @@ def explode_pptx(src: Path, out: Path, setname: str, item: str, assets: Assets, 
             "tone": "", "free": [],
         }
         (item_dir / f"p{i:03d}.text.json").write_text(json.dumps(texts, ensure_ascii=False), "utf-8")
-    # editable blank decks, rendered chunk by chunk
-    if not todo:
-        return stats
-    work = Path(tempfile.mkdtemp(prefix="kbx-"))
-    try:
-        named = work / "named.pptx"      # slot names set above travel with the shapes into every chunk
-        prs.save(str(named))
-        del prs
-        for c0 in range(0, len(todo), chunk):
-            part = todo[c0:c0 + chunk]
-            cname = f"{item}-c{c0 // chunk + 1:02d}"
-            for kind in ("page", "blank"):
-                d = Presentation(str(named))
-                keep = set(part)
-                sld = d.slides._sldIdLst
-                for idx, sid_el in reversed(list(enumerate(list(sld), 1))):
-                    if idx not in keep:
-                        d.part.drop_rel(sid_el.get(f"{{{R}}}id"))
-                        sld.remove(sid_el)
-                if kind == "blank":
-                    _strip_masters(d)
-                    for j, s2 in zip(part, d.slides):
-                        _blank_slide(s2, W, H, specs[j])
-                f = work / f"{cname}.{kind}.pptx"
-                d.save(str(f))
-                if kind == "blank":
-                    shutil.copy2(f, decks / f.name)
-                if render:
-                    pdf = to_pdf(f, work)
-                    dest = [item_dir / f"p{j:03d}.{kind}.jpg" for j in part]
-                    got = pdf_pages(pdf, dest) if pdf else 0
-                    if got < len(part):
-                        stats["pictures_missing"] += len(part) - got
-            for pos, j in enumerate(part, 1):
-                specs[j]["editable"] = {"deck": f"_decks/{cname}.blank.pptx", "slide": pos}
-                (item_dir / f"p{j:03d}.json").write_text(json.dumps(specs[j], ensure_ascii=False, indent=1), "utf-8")
-                stats["new"] += 1
-            log(f"  {item}: {min(c0 + chunk, len(todo))}/{len(todo)} pages")
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    prs.save(str(named))       # slot names set above travel with the shapes into every chunk
+    del prs
+    cache.write_text(json.dumps({"specs": specs, "stats": stats, "W": W, "H": H}, ensure_ascii=False), "utf-8")
+    return _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, chunk, render, work, stats)
+
+
+def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, chunk, render, work, stats):
+    from pptx import Presentation
+    order = sorted(specs)
+    for c0 in range(0, len(order), chunk):
+        part = order[c0:c0 + chunk]
+        if not set(part) & set(todo):
+            continue
+        _check_time()
+        cname = f"{item}-c{c0 // chunk + 1:02d}"
+        d = Presentation(str(named))
+        keep = set(part)
+        sld = d.slides._sldIdLst
+        for idx, sid_el in reversed(list(enumerate(list(sld), 1))):
+            if idx not in keep:
+                d.part.drop_rel(sid_el.get(f"{{{R}}}id"))
+                sld.remove(sid_el)
+        for kind in ("page", "blank"):
+            if kind == "blank":
+                _strip_masters(d)
+                for j, s2 in zip(part, d.slides):
+                    _blank_slide(s2, W, H, specs[j])
+            f = work / f"{cname}.{kind}.pptx"
+            d.save(str(f))
+            if kind == "blank":
+                shutil.copy2(f, decks / f.name)
+            if render:
+                pdf = to_pdf(f, work)
+                dest = [item_dir / f"p{j:03d}.{kind}.jpg" for j in part]
+                got = pdf_pages(pdf, dest) if pdf else 0
+                if got < len(part):
+                    stats["pictures_missing"] += len(part) - got
+                if pdf:
+                    pdf.unlink(missing_ok=True)
+            f.unlink(missing_ok=True)
+        for pos, j in enumerate(part, 1):
+            specs[j]["editable"] = {"deck": f"_decks/{cname}.blank.pptx", "slide": pos}
+            (item_dir / f"p{j:03d}.json").write_text(json.dumps(specs[j], ensure_ascii=False, indent=1), "utf-8")
+            stats["new"] += 1
+        log(f"  {item}: chunk {c0 // chunk + 1}/{(len(order) + chunk - 1) // chunk}")
     return stats
 
 
@@ -781,7 +813,9 @@ def _index_meta(src: Path) -> dict[int, dict]:
 
 
 def run(srcs: list[Path], out: Path, setname: str = "", chunk: int = 30, render: bool = True,
-        work: Path | None = None) -> dict:
+        work: Path | None = None, budget: float = 0) -> dict:
+    """budget: seconds; no new chunk starts after it, state is saved and the next run carries on."""
+    DEADLINE[0] = time.time() + budget if budget else 0.0
     out.mkdir(parents=True, exist_ok=True)
     work = work or out.parent / (out.name + "-work")
     work.mkdir(parents=True, exist_ok=True)
@@ -797,10 +831,15 @@ def run(srcs: list[Path], out: Path, setname: str = "", chunk: int = 30, render:
     files = _files(srcs, work)
     log(f"{len(files)} office files under {len(srcs)} sources")
     totals = {"files": len(files), "unique_files": 0, "dup_files": 0, "pages": 0, "new_pages": 0, "dup_pages": 0,
-              "done_before": 0, "pictures_missing": 0, "errors": 0}
+              "done_before": 0, "pictures_missing": 0, "errors": 0, "finished": True}
     seen_files: dict[str, str] = {}
+    hcache_f = work / "sha-cache.json"
+    hcache = json.loads(hcache_f.read_text("utf-8")) if hcache_f.exists() else {}
     for p, where in files:
-        h = file_sha(p)
+        st0 = p.stat()
+        key = f"{where}|{st0.st_size}|{int(st0.st_mtime)}"
+        h = hcache.get(key) or file_sha(p)
+        hcache[key] = h
         row = {"sha256": h, "path": where, "type": OFFICE[p.suffix.lower()], "bytes": p.stat().st_size,
                "pages": "", "status": "", "item": "", "set": ""}
         if h in seen_files:
@@ -816,7 +855,8 @@ def run(srcs: list[Path], out: Path, setname: str = "", chunk: int = 30, render:
         try:
             kind = OFFICE[p.suffix.lower()]
             if kind == "pptx":
-                st = explode_pptx(p, out, setname_f, item, assets, seen_exact, _index_meta(p), chunk=chunk, render=render)
+                st = explode_pptx(p, out, setname_f, item, assets, seen_exact, _index_meta(p), chunk=chunk, render=render,
+                                  work=work / "pptx")
             elif kind == "pdf":
                 st = explode_pdf(p, out, setname_f, item, assets, seen_exact)
             else:
@@ -830,6 +870,12 @@ def run(srcs: list[Path], out: Path, setname: str = "", chunk: int = 30, render:
             meta = out / setname_f / item / "item.json"
             meta.write_text(json.dumps({"item": item, "set": setname_f, "sha256": h, "type": kind, "pages": st["pages"],
                                         "source": _mask(where)}, ensure_ascii=False), "utf-8")
+        except OutOfTime:
+            totals["finished"] = False
+            row.update(status="in progress")
+            inv[h] = row
+            log("time budget used: stopping, run again to carry on")
+            break
         except Exception as e:
             totals["errors"] += 1
             row.update(status=f"error {type(e).__name__}: {str(e)[:120]}")
@@ -839,9 +885,12 @@ def run(srcs: list[Path], out: Path, setname: str = "", chunk: int = 30, render:
         state_f.write_text(json.dumps(seen_exact), "utf-8")
         assets.save()
         _write_inv(inv_f, inv)
+    hcache_f.write_text(json.dumps(hcache), "utf-8")
+    state_f.write_text(json.dumps(seen_exact), "utf-8")
     assets.save()
     _write_inv(inv_f, inv)
-    index(out)
+    if totals["finished"]:
+        index(out)
     (out / "run-report.json").write_text(json.dumps(totals, indent=1), "utf-8")
     return totals
 
@@ -1058,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--chunk", type=int, default=30)
     r.add_argument("--no-render", action="store_true")
     r.add_argument("--work")
+    r.add_argument("--budget", type=float, default=0, help="seconds, then stop cleanly (run again to carry on)")
     i = sub.add_parser("index")
     i.add_argument("--out", required=True)
     rp = sub.add_parser("report")
@@ -1065,7 +1115,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     out = Path(a.out)
     if a.cmd == "run":
-        t = run([Path(s) for s in a.src], out, a.set, a.chunk, not a.no_render, Path(a.work) if a.work else None)
+        t = run([Path(s) for s in a.src], out, a.set, a.chunk, not a.no_render, Path(a.work) if a.work else None, a.budget)
         print(json.dumps(t, indent=1))
     elif a.cmd == "index":
         print(json.dumps(index(out)))
