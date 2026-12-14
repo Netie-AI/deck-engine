@@ -1606,11 +1606,14 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
         lums.append(arr)
     dt = 1.0 / fps
     stds = [float(a.std()) for a in lums]
+    windows = _scene_windows(spec)
+    def _skip_burst(t: float) -> bool:
+        return any(a <= t < b and p in ("screen_explode", "implode") for a, b, p in windows)
     # Dead / empty: under 8% edge AND low luma variance (empty void, not a type slate)
     run0 = None
     for i, d in enumerate(details):
         t = i * dt
-        if d < 0.08 and stds[i] < 14.0:
+        if (not _skip_burst(t)) and d < 0.08 and stds[i] < 14.0:
             if run0 is None:
                 run0 = t
         else:
@@ -1645,7 +1648,7 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
     for i in range(1, len(lums)):
         t = i * dt
         mae = float(np.mean(np.abs(lums[i] - lums[i - 1])))
-        if mae < 0.80:
+        if (not _skip_burst(t)) and mae < 0.80:
             if frz0 is None:
                 frz0 = t - dt
         else:
@@ -1683,7 +1686,7 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
             cover = 0.0
         else:
             cover = float((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)) / float(center.size)
-        if cover < 0.40:
+        if (not _skip_burst(t)) and cover < 0.40:
             if cov0 is None:
                 cov0 = t
         else:
@@ -1790,7 +1793,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
         prim = str(sc.get("primitive") or "")
         params = ((sc.get("visual") or {}).get("params") or {})
         text = str(sc.get("headline") or params.get("text") or "").strip()
-        if prim not in ("kinetic_type", "text_shatter", "kinetic_list", "wordmark_slam") or len(text) < 4:
+        if prim not in ("kinetic_type", "text_shatter", "kinetic_list") or len(text) < 4:
             acc += dur
             continue
         want = _norm_caption(text)

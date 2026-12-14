@@ -113,7 +113,6 @@ canvas{display:block;background:#07090f}
   }
 
   window.__init = async function (opts) {
-    if (document.fonts && document.fonts.ready) await document.fonts.ready;
     cfg = opts || {};
     const w = cfg.width || 1280, h = cfg.height || 720;
     canvas.width = w; canvas.height = h;

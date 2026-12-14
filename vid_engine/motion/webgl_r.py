@@ -140,9 +140,9 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
         )
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.goto(html.as_uri(), wait_until="load")
-        page.evaluate("() => document.fonts.ready")
+        page.evaluate("() => document.fonts && document.fonts.ready")
         page.evaluate(
-            """async ([opts]) => { await document.fonts.ready; await window.__init(opts); }""",
+            """async ([opts]) => { await window.__init(opts); }""",
             [{
                 "mode": gl_mode, "n": n, "seed": int(seed),
                 "width": int(width), "height": int(height),
@@ -165,12 +165,17 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
             dest.write_bytes(base64.b64decode(data.split(",", 1)[1]))
             im = Image.open(dest)
             mean = float(sum(im.convert("L").resize((32, 18)).getdata()) / 576.0)
-            if mean > 242:
+            if mean > 242 or mean < 10:
                 data = page.evaluate(grab, [t, float(dur)])
                 dest.write_bytes(base64.b64decode(data.split(",", 1)[1]))
+                im = Image.open(dest)
+                mean = float(sum(im.convert("L").resize((32, 18)).getdata()) / 576.0)
+            if mean < 10:
+                data = page.evaluate(grab, [max(0.05, t), float(dur)])
+                dest.write_bytes(base64.b64decode(data.split(",", 1)[1]))
 
-        for _ in range(4):
-            page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
+        for wt in (0.0, 0.45, 1.10, 0.0, 0.0):
+            page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [wt, float(dur)])
         for i in range(n_frames):
             _write_frame(i / float(fps), tmp / f"f{i:05d}.jpg")
         browser.close()
