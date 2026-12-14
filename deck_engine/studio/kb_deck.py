@@ -285,12 +285,19 @@ KIND_WORDS = {"cover": ("cover", "封面"), "agenda": ("agenda", "contents", "�
               "section": ("divider", "section", "过渡")}
 
 
+FUNCTION = {"cover": ("cover",), "agenda": ("agenda", "contents"), "closing": ("closing",), "section": ("section divider", "divider")}
+BUSY = ("architecture", "topology", "flow", "org", "infographic", "diagram", "timeline", "funnel", "matrix")
+
+
 def usable(x: dict) -> bool:
-    """Templates worth filling: a blank picture exists, words are not baked into pictures, not a photo page."""
-    if (x.get("labels") or {}).get("origin") == "engine" or "engine" == x.get("collection"):
+    """Templates worth filling: words not baked into pictures, not a photo or screen page, not the engine's own."""
+    lab = x.get("labels") or {}
+    if str(lab.get("origin", "")).startswith("made by") or x.get("collection") == "engine":
         return False
-    a = (x.get("archetype") or "").lower()
-    return "picture" not in a and "screen" not in a and (x.get("quality") or 70) >= 55
+    a = ((x.get("archetype") or "") + " " + str(lab.get("function", ""))).lower()
+    if any(w in a for w in ("picture", "screen", "contact sheet", "board of", "document page")):
+        return False
+    return (x.get("pic_area") or 0) <= 0.25 and (x.get("quality") or 70) >= 55
 
 
 def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
@@ -307,17 +314,21 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     fit = 1 - miss / max(1, text_need) - 0.6 * spare / max(1, text_have)
     words = " ".join(str(x.get(k2, "")) for k2 in ("archetype", "purpose", "use_for", "name")).lower()
     words += " " + " ".join(str(v) for v in (x.get("labels") or {}).values()).lower()
+    func = str((x.get("labels") or {}).get("function", "")).lower()
+    pics = max(0, (x.get("pics") or 0) - 2) * 0.08
     if kind != "content":
-        hit = any(w in words for w in KIND_WORDS[kind])
-        return (1.0 if hit else -0.5) + 0.3 * fit + (x.get("quality") or 70) / 500
-    if any(w in words for ws in KIND_WORDS.values() for w in ws):
+        hit = any(func.startswith(w) for w in FUNCTION[kind]) or (not func and any(w in words for w in KIND_WORDS[kind]))
+        slots_ok = 0.3 if kind != "agenda" or text_have >= 2 * max(1, need.get("body", 0) + need.get("header", 0)) // 2 else -0.3
+        return (1.0 if hit else -0.5) + 0.2 * fit + slots_ok - pics + (x.get("quality") or 70) / 500
+    if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws):
         return -1
+    busy = 0.4 if any(w in words for w in BUSY) else 0
     blocks = need.get("chart", 0)
     holes = counts.get("chart", 0) + counts.get("table", 0)
     hole = 0.0 if not blocks else (0.35 * min(1, holes / blocks) - (0.25 if holes == 0 else 0))
     origin = 0.08 if (x.get("labels") or {}).get("origin") == "uploaded" else 0
     style = 0.05 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0
-    return fit + hole + origin + style + (x.get("quality") or 70) / 400
+    return fit + hole + origin + style - busy - pics + (x.get("quality") or 70) / 400
 
 
 def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log=print) -> dict:

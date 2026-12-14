@@ -271,6 +271,8 @@ def local_catalog(store: Path) -> list[dict]:
                     "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
                     "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
                     "origin": s.get("origin") or {}, "layout_fp": s.get("layout_fp"), "kind": s.get("kind"),
+                    "pics": sum(1 for a in s.get("assets") or [] if not a.get("logo")),
+                    "pic_area": (s.get("residue") or {}).get("picture_area", 0),
                     "editable": bool((s.get("editable") or {}).get("deck"))})
     return out
 
