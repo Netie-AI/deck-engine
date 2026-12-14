@@ -139,16 +139,16 @@ def screen_explode(t: float, dur: float, w: int, h: int, seed: int = 7, **params
                                     max(170, int(h * 0.32)), int(seed) + i, 4 + (i % 8))
                for i in range(min(16, n))]
     clones = _clone_layout(n, rng)
-    hold = 0.08
-    burst_s = max(0.20, min(1.40, float(params.get("burst_s") or 1.10)))
+    hold = 0.04
+    burst_s = max(0.20, min(1.40, float(params.get("burst_s") or 0.38)))
     lt = max(0.0, t - hold)
     xnorm = lt / max(0.12, burst_s)
     if xnorm <= 0:
         u = 0.0
-    elif xnorm < 0.28:
-        u = 0.58 * geom.ease("expo.out", xnorm / 0.28)
+    elif xnorm < 0.22:
+        u = 0.72 * geom.ease("expo.out", xnorm / 0.22)
     else:
-        u = 0.58 + 0.42 * geom.ease("power2.out", min(1.0, (xnorm - 0.28) / 0.72)) + max(0.0, xnorm - 1.0) * 0.32
+        u = 0.72 + 0.28 * geom.ease("power2.out", min(1.0, (xnorm - 0.22) / 0.78))
     drift = max(0.0, lt - burst_s)
     cx, cy = w * 0.5, h * 0.46
     if t < hold + 0.02:

@@ -1,6 +1,7 @@
 """Headless Chromium + Three.js (SwiftShader WebGL) clip renderer for explode/implode/carousel/panel."""
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import subprocess
@@ -146,19 +147,31 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
                 "width": int(width), "height": int(height),
                 "dur": float(dur), "fps": int(fps),
                 "textures": tex,
-                "burst_s": float(params.get("burst_s") or 1.10),
+                "burst_s": float(params.get("burst_s") or 0.38),
                 "rush_s": float(params.get("rush_s") or 0.28),
                 "implode_at": float(implode_at),
                 "mb_samples": mb,
                 "prompt_tex": p_bar.as_uri(),
             }],
         )
-        page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
-        page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
+        grab = """([t, dur]) => {
+          window.__seek(t, dur);
+          const c = document.getElementById('c');
+          return c.toDataURL('image/jpeg', 0.90);
+        }"""
+        def _write_frame(t: float, dest: Path) -> None:
+            data = page.evaluate(grab, [t, float(dur)])
+            dest.write_bytes(base64.b64decode(data.split(",", 1)[1]))
+            im = Image.open(dest)
+            mean = float(sum(im.convert("L").resize((32, 18)).getdata()) / 576.0)
+            if mean > 242:
+                data = page.evaluate(grab, [t, float(dur)])
+                dest.write_bytes(base64.b64decode(data.split(",", 1)[1]))
+
+        for _ in range(4):
+            page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
         for i in range(n_frames):
-            t = i / float(fps)
-            page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [t, float(dur)])
-            page.locator("canvas").screenshot(path=str(tmp / f"f{i:05d}.jpg"), type="jpeg", quality=90)
+            _write_frame(i / float(fps), tmp / f"f{i:05d}.jpg")
         browser.close()
 
     nice = ["nice", "-n", "15"] if shutil.which("nice") else []

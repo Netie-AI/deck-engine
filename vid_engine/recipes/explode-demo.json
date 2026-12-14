@@ -54,13 +54,13 @@
       "params": {"ui_kind": "ledger", "device": "laptop", "fill": 0.82}
     },
     {
-      "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 3.60, "transition": "explode",
+      "id": "s07", "role": "body", "primitive": "screen_explode", "dur": 3.60, "transition": "cut",
       "pin_dur": true,
       "text": "You get every field",
       "sfx": "riser", "sfx_at": 0.04, "brand_tag": "Netie",
       "prompt": "Run this ledger from my files",
       "params": {
-        "ui_kind": "extract", "n": 52, "burst_s": 1.10, "fill": 0.80,
+        "ui_kind": "extract", "n": 52, "burst_s": 0.38, "fill": 0.80,
         "implode_at": 2.05, "mb_samples": 12, "rush_s": 0.42,
         "prompt": "Run this ledger from my files", "gl_mode": "explode_implode"
       }
