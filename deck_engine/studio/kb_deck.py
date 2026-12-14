@@ -214,44 +214,71 @@ def write_model(tpl: dict, c: dict, ask) -> tuple[dict, list[str]]:
     return draft, issues
 
 
+def fit_size(text: str, w_px: float, h_px: float, size: float, wrap: bool, floor: float = 14.0) -> tuple[float, str]:
+    """The largest size (<= the template's) at which the text fits its box; cut the text when even the floor
+    size does not fit. Chinese glyphs are 1 em wide, Latin and digits about 0.55 em."""
+    def need(sz):
+        width = kb.cjk_len(text) * 2 * 0.55 * sz if False else sum((1.0 if ord(ch) > 0x2E80 else 0.56) for ch in text) * sz
+        if not wrap:
+            return width <= w_px * 0.98 and sz * 1.2 <= h_px * 1.05
+        lines = max(1, -(-int(width) // max(1, int(w_px * 0.98))))
+        return lines * sz * 1.25 <= h_px * 1.05
+    sz = size
+    while sz > floor and not need(sz):
+        sz = round(sz * 0.92, 1)
+    sz = max(floor, sz)
+    while text and not need(sz):
+        text = fit_text(text, max(1.0, kb.cjk_len(text) - 1), slack=1.0)
+        if kb.cjk_len(text) <= 1:
+            break
+    return sz, text
+
+
 def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
-    """Canvas slide: blank art + every filled slot as a native text box + native chart/table blocks in the
-    template's own chart and table slots (else free ground)."""
+    """Canvas slide: blank art + every filled slot as a native text box sized to fit + native chart/table
+    blocks in the template's own chart and table slots (else free ground). Chart and table slots the
+    content does not use are covered with their own ground colour, so no empty placeholder chart shows."""
     cv = restyle.to_canvas(dict(slide, blocks=[]), dict(tpl, slots=[s for s in tpl["slots"] if s["role"] not in ("chart", "table")]),
                            bg, keep_chart=False)
-    by_id = {s["id"]: s for s in tpl["slots"]}
     boxes = []
-    for s in reading_order([s for s in tpl["slots"] if s["role"] in ("title", "header", "kpi", "label", "body")]):
+    for s in reading_order([s for s in tpl["slots"] if s["role"] in TEXT_ROLES]):
         t = texts.get(s["id"], "")
+        a, b, cc, d = s["box"]
+        w_px, h_px = (cc - a) * 1920, (d - b) * 1080
+        if not t or h_px < 15 or w_px < 20:
+            continue
+        size = float(s.get("size_pt") or 0) * 2 or restyle._px(s)
+        wrap = s["role"] == "body" or (s.get("lines") or 1) > 1 or h_px > size * 2.2
+        size, t = fit_size(t, w_px, h_px, min(size, 96.0), wrap)
         if not t:
             continue
-        a, b, cc, d = s["box"]
-        size = restyle._px(s)
-        if s.get("size_pt"):
-            size = round(float(s["size_pt"]) * 1080 / 540 * 0.75 * 1.333, 1)   # pt on a 7.5in high page -> px at 1080
-        over = kb.cjk_len(t) / max(1.0, float(s.get("chars") or 1))
-        if over > 1.1:
-            size = round(size * max(0.7, 1 / over ** 0.5), 1)
         boxes.append({"x": round(a, 4), "y": round(b, 4), "w": round(cc - a, 4), "h": round(d - b, 4), "text": t,
-                      "role": s["role"], "size": max(14.0, size), "color": s.get("color", "#333333").upper(),
-                      "bold": s["role"] in ("title", "header", "kpi") or bool(s.get("bold")),
-                      "wrap": s["role"] == "body" or (s.get("lines") or 1) > 1, "slot": s["id"]})
+                      "role": s["role"], "size": size, "color": s.get("color", "#333333").upper(),
+                      "bold": s["role"] in ("title", "header", "kpi") or bool(s.get("bold")), "wrap": wrap, "slot": s["id"]})
     grounds = restyle._grounds(bg, [[x["x"], x["y"], x["x"] + x["w"], x["y"] + x["h"]] for x in boxes])
     for bx, g in zip(boxes, grounds):
         bx["color"] = restyle.readable(bx["color"], g)
     blocks = list(c.get("chart_blocks") or []) + list(c.get("tables") or [])
     holes = [s for s in tpl["slots"] if s["role"] in ("chart", "table")]
-    holes.sort(key=lambda s: -(s["box"][2] - s["box"][0]) * (s["box"][3] - s["box"][1]))
-    for blk in blocks[: max(1, len(holes))]:
-        if holes:
-            s = holes.pop(0)
-            a, b, cc, d = s["box"]
-            g = restyle._grounds(bg, [[a, b, cc, d]])[0]
-            back = "#%02X%02X%02X" % tuple(g) if g else "#FFFFFF"
+    area = lambda s: (s["box"][2] - s["box"][0]) * (s["box"][3] - s["box"][1])  # noqa: E731
+    holes.sort(key=lambda s: -area(s))
+
+    def ground(box):
+        g = restyle._grounds(bg, [box])[0]
+        return "#%02X%02X%02X" % tuple(g) if g else "#FFFFFF"
+    for blk in blocks:
+        same = [h for h in holes if h["role"] == blk.get("type") and area(h) >= 0.05] or [h for h in holes if area(h) >= 0.05]
+        if same:
+            h = same[0]
+            holes.remove(h)
+            a, b, cc, d = h["box"]
             boxes.append({"x": a + 0.006, "y": b + 0.01, "w": cc - a - 0.012, "h": d - b - 0.02, "block": blk,
-                          "role": blk.get("type", "chart"), "backing": back})
+                          "role": blk.get("type", "chart"), "backing": ground(h["box"])})
         else:
             boxes.append({**restyle.chart_area([], boxes, tpl), "block": blk, "role": blk.get("type", "chart")})
+    for h in holes:      # unused chart and table slots: covered, not left as empty placeholders
+        a, b, cc, d = h["box"]
+        boxes.insert(0, {"x": a, "y": b, "w": cc - a, "h": d - b, "text": "", "role": "cover", "backing": ground(h["box"])})
     cv["boxes"] = boxes
     cv["template"] = {"id": tpl.get("id"), "archetype": tpl.get("archetype"), "ref": tpl.get("_ref")}
     return cv
@@ -315,12 +342,13 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     words = " ".join(str(x.get(k2, "")) for k2 in ("archetype", "purpose", "use_for", "name")).lower()
     words += " " + " ".join(str(v) for v in (x.get("labels") or {}).values()).lower()
     func = str((x.get("labels") or {}).get("function", "")).lower()
-    pics = max(0, (x.get("pics") or 0) - 2) * 0.08
+    pics = (x.get("pics") or 0) * 0.1
     if kind != "content":
         hit = 1.2 if any(func.startswith(w) for w in FUNCTION[kind]) else (0.4 if not func and any(w in words for w in KIND_WORDS[kind]) else -0.5)
         items = need.get("body", 0) + need.get("header", 0)
-        slots_ok = 0.0 if kind != "agenda" else (0.3 if text_have >= items + 1 else -0.6)
-        return hit + 0.2 * fit + slots_ok - pics - 2 * (x.get("pic_area") or 0) + (x.get("quality") or 70) / 500
+        if kind == "agenda" and text_have < items + 1:
+            return -1          # an agenda page with fewer slots than items: the engine's own agenda is better
+        return hit + 0.2 * fit - pics - 2 * (x.get("pic_area") or 0) + (x.get("quality") or 70) / 500
     if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws):
         return -1
     busy = 0.4 if any(w in words for w in BUSY) else 0
@@ -343,6 +371,8 @@ def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log
         need = need_of(c)
         cands = [x for x in catalog if x["ref"] not in used and x.get("layout_fp", x["ref"]) not in used]
         cands = sorted(cands, key=lambda x: -pick_score(x, k, need, pack))
+        if cands and pick_score(cands[0], k, need, pack) < 0.25:
+            cands = []          # generate > a template that does not fit (docs/KB-ORCHESTRATION.md)
         if not cands:
             slides.append(sl)
             picks.append({"slide": i + 1, "template": None, "why": "no template left"})
