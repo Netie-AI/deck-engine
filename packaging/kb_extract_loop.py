@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -63,6 +64,13 @@ def round_once(store: Path, out: Path, budget: float, batch: int, work: str = ""
     hs = subprocess.run([sys.executable, "-m", "deck_engine.studio.house_style", "--bundle", str(out),
                          "--out", str(out / "house-style")], capture_output=True, text=True)
     status["house_style"] = "ok" if hs.returncode == 0 else (hs.stderr or hs.stdout)[-300:]
+    if os.environ.get("KB_VISION_URL"):
+        cap = subprocess.run([sys.executable, "-m", "deck_engine.studio.kb_caption", "run", "--bundle", str(out),
+                              "--budget", str(int(min(900, budget)))], capture_output=True, text=True)
+        try:
+            status["captions"] = json.loads(cap.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            status["captions"] = {"error": (cap.stderr or cap.stdout)[-300:]}
     (out / "loop-status.json").write_text(json.dumps(status, ensure_ascii=False, indent=1), "utf-8")
     return status
 
