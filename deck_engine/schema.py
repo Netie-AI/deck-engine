@@ -124,6 +124,8 @@ def _canvas(s, p):
             errs.append(f"{q}: needs text, image, chart or block")
         if bx.get("size") is not None and (not _num(bx["size"]) or not 8 <= float(bx["size"]) <= 400):
             errs.append(f"{q}.size: px on the 1920 wide slide, 8 to 400")
+        if bx.get("backing") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["backing"])):
+            errs.append(f"{q}.backing: a colour #RRGGBB")
     return errs
 
 

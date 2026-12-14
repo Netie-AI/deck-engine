@@ -1530,7 +1530,8 @@ def create_app() -> FastAPI:
             raise HTTPException(404, {"error": "no such slide"})
         c = restyle.content(sl[n])
         intent = " ".join([c["title"]] + [b.get("type", "") + " " + str(b.get("kind", "")) for b in c["charts"]])
-        items = kb.candidates(STORE, c, intent, style=style)
+        pack = ((_read(d / "bound.json", {}).get("style") or {}).get("pack")) or _read(d / "meta.json", {}).get("pack")
+        items = kb.candidates(STORE, c, intent, style=style, prefer=kb.prefer_style(pack))
         return {"items": items, "need": kb.need_of(c), "charts": len(c["charts"]), "hub": bool(os.environ.get("DECK_STUDIO_KB_URL")),
                 "local": str(kb.local_root(STORE)), "local_count": len(kb.local_catalog(STORE))}
 

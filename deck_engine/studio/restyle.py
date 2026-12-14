@@ -120,17 +120,81 @@ def _px(slot: dict, H: int = 1080) -> float:
     return round((d - b) * H * 0.8, 1)
 
 
-def chart_area(empty: list, boxes: list) -> dict:
-    """Where the slide's chart goes: over the template slots left empty (they were the template's own content
-    area), else the right 40% below the title. The user moves it after."""
+def _overlap(a, b) -> float:
+    """Area shared by two [x0, y0, x1, y1] boxes, as a share of a."""
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return w * h / max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+def chart_area(empty: list, boxes: list, tpl: dict | None = None) -> dict:
+    """Where the slide's chart goes, best first:
+    1. the biggest free ground the template measured (no art, no card border across it), wide enough;
+    2. the area of the template slots left empty, when it crosses no artwork;
+    3. the right 40% below the title on a quiet panel, so it reads on busy art.
+    The user moves it after."""
+    tpl = tpl or {}
+    art = [a["box"] for a in tpl.get("art") or []]
+    used = [[b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]] for b in boxes]
+    for r in sorted(tpl.get("free") or [], key=lambda r: -r["area"]):
+        x0, y0, x1, y1 = r["box"]
+        w, h = x1 - x0, y1 - y0
+        if w < 0.22 or h < 0.2 or not 0.7 <= (w * 16) / (h * 9) <= 3.2:
+            continue
+        if any(_overlap(r["box"], u) > 0.15 for u in used):
+            continue
+        m = 0.01
+        return {"x": round(x0 + m, 4), "y": round(y0 + m, 4), "w": round(w - 2 * m, 4), "h": round(h - 2 * m, 4)}
     big = [e for e in empty if (e[2] - e[0]) * (e[3] - e[1]) > 0.0005]
     if len(big) >= 3:
         x0, y0 = min(e[0] for e in big), min(e[1] for e in big)
         x1, y1 = max(e[2] for e in big), max(e[3] for e in big)
-        if (x1 - x0) > 0.2 and (y1 - y0) > 0.18 and (x1 - x0) * (y1 - y0) < 0.5:
+        r = [x0, y0, x1, y1]
+        if (x1 - x0) > 0.2 and (y1 - y0) > 0.18 and (x1 - x0) * (y1 - y0) < 0.5 and \
+                not any(_overlap(a, r) > 0.2 for a in art):
             return {"x": round(x0, 4), "y": round(y0, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4)}
     top = max([b["y"] + b["h"] for b in boxes if b.get("role") == "title"] or [0.12])
-    return {"x": 0.56, "y": round(min(0.3, top + 0.04), 4), "w": 0.4, "h": 0.5}
+    return {"x": 0.56, "y": round(min(0.3, top + 0.04), 4), "w": 0.4, "h": 0.5, "backing": "#FFFFFF"}
+
+
+def _lum(rgb) -> float:
+    def c(v):
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * c(rgb[0]) + 0.7152 * c(rgb[1]) + 0.0722 * c(rgb[2])
+
+
+def _ratio(a, b) -> float:
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def readable(color: str, ground) -> str:
+    """The template's colour when it reads on its ground (3:1 or better), else dark ink or white, whichever
+    reads better. The template keeps its look wherever it can."""
+    rgb = tuple(int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    if ground is None or _ratio(rgb, ground) >= 3.0:
+        return color.upper()
+    return "#1F1F1F" if _ratio((31, 31, 31), ground) >= _ratio((255, 255, 255), ground) else "#FFFFFF"
+
+
+def _grounds(background, boxes: list) -> list:
+    """Median colour of the empty page under each box (None when the picture cannot be read)."""
+    try:
+        import io
+        from PIL import Image
+        raw = base64.b64decode(str(background).split(",", 1)[1]) if str(background).startswith("data:") \
+            else Path(background).read_bytes()
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        W, H = im.size
+        out = []
+        for a, b, c, d in boxes:
+            crop = im.crop((int(a * W), int(b * H), max(int(a * W) + 1, int(c * W)), max(int(b * H) + 1, int(d * H))))
+            px = sorted(crop.resize((8, 4)).getdata(), key=lambda p: sum(p))
+            out.append(px[len(px) // 2])
+        return out
+    except Exception:
+        return [None] * len(boxes)
 
 
 def to_canvas(slide: dict, tpl: dict, background: Path | str, keep_chart: bool = True) -> dict:
@@ -156,14 +220,16 @@ def to_canvas(slide: dict, tpl: dict, background: Path | str, keep_chart: bool =
                       "w": round(min(1, cc + pad) - max(0, a - pad), 4), "h": round(min(1, d + pad) - max(0, b - pad), 4),
                       "text": t, "role": s["role"], "size": size, "color": s["color"].upper(),
                       "bold": s["role"] in ("title", "header", "kpi"), "wrap": wrap, "slot": s["id"]})
+    for bx, g in zip(boxes, _grounds(background, [[b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]] for b in boxes])):
+        bx["color"] = readable(bx["color"], g)
     used = {"title": 1 if c["title"] else 0}
     for role, key in (("header", "headers"), ("kpi", "kpis"), ("label", "labels"), ("body", "bodies")):
         used[key] = sum(1 for bx in boxes if bx["role"] == role)
     if keep_chart and c["charts"]:
-        boxes.append({**chart_area(empty, boxes), "block": c["charts"][0], "role": "chart"})
+        boxes.append({**chart_area(empty, boxes, tpl), "block": c["charts"][0], "role": "chart"})
     src = background if str(background).startswith("data:") else data_uri(Path(background))
     out = {"layout": "canvas", "title": c["title"] or slide.get("title", ""), "image": {"src": src, "licence": "client", "fit": "cover"},
-           "boxes": boxes, "template": {k: tpl.get(k) for k in ("id", "archetype", "style", "kb") if tpl.get(k)},
+           "boxes": boxes, "template": {k: tpl.get(k) for k in ("id", "archetype", "style", "kb", "origin") if tpl.get(k)},
            "notes": slide.get("notes", "")}
     if slide.get("source"):
         out["source"] = slide["source"]

@@ -156,8 +156,12 @@ function templatesPanel(d, cur) {
           h("span", { class: "tmeta" }, h("b", {}, `${i + 1}. ${t.archetype || t.name}`),
             h("span", { class: "small muted" }, t.purpose || t.name || ""),
             h("span", { class: "chips" }, h("span", { class: "badge good", title: "How well its slots fit this slide's words and figures" }, `fit ${Math.round((t.fit || 0) * 100)}%`),
+              t.quality != null ? h("span", { class: `badge ${t.quality >= 80 ? "good" : t.quality >= 65 ? "" : "warn"}`, title: "Measured page quality: clean background, hierarchy, alignment, contrast, type scale, space, palette" }, `quality ${t.quality}`) : null,
+              t.room === 1 ? null : h("span", { class: "badge warn", title: "No free ground big enough for this slide's chart: it goes on a white backing" }, "tight for chart"),
+              t.labels && t.labels.kind ? h("span", { class: "badge" }, t.labels.kind) : null,
+              t.labels && t.labels.accent ? h("span", { class: "badge" }, t.labels.accent) : null,
               Object.entries(t.counts || {}).filter(([, n]) => n).map(([r, n]) => h("span", { class: "badge" }, `${r} ${n}`)),
-              h("span", { class: "badge" }, t.src)))))));
+              h("span", { class: "badge", title: t.origin && t.origin.original ? `Original: ${t.origin.original}` : "" }, t.origin && t.origin.owner ? `by ${t.origin.owner}` : t.src)))))));
   return h("div", {}, alts, kb);
 }
 

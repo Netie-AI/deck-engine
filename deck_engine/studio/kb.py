@@ -57,29 +57,43 @@ def need_of(content: dict) -> dict:
     """How many slots of each role the content needs. content = {title, headers[], kpis[], labels[], bodies[]}."""
     return {"title": 1 if content.get("title") else 0, "header": len(content.get("headers") or []),
             "kpi": len(content.get("kpis") or []), "label": len(content.get("labels") or []),
-            "body": len(content.get("bodies") or [])}
+            "body": len(content.get("bodies") or []), "chart": len(content.get("charts") or [])}
 
 
 def fit_score(counts: dict, need: dict) -> float:
     """1.0 when every needed slot exists and few are left empty; 0 when a needed role is missing entirely.
     Empty slots cost less than missing ones: an empty kpi slot is dropped, a missing one loses a figure."""
-    if not any(need.values()):
+    if not any(need.get(r, 0) for r in ROLES):
         return 0.0
-    miss = sum(max(0, need[r] - counts.get(r, 0)) for r in ROLES)
-    spare = sum(max(0, counts.get(r, 0) - need[r]) for r in ROLES)
-    total = sum(need.values())
+    miss = sum(max(0, need.get(r, 0) - counts.get(r, 0)) for r in ROLES)
+    spare = sum(max(0, counts.get(r, 0) - need.get(r, 0)) for r in ROLES)
+    total = sum(need.get(r, 0) for r in ROLES)
     return round(max(0.0, 1 - miss / total - 0.15 * spare / max(1, total + spare)), 3)
 
 
+def room_score(c: dict, need: dict) -> float:
+    """1.0 when the template has free ground for the chart the content brings (or no chart is needed)."""
+    if not need.get("chart"):
+        return 1.0
+    free = [r for r in c.get("free") or [] if (r["box"][2] - r["box"][0]) >= 0.22 and (r["box"][3] - r["box"][1]) >= 0.2]
+    return 1.0 if free else 0.35
+
+
 def rank(cands: list[dict], intent: str, need: dict) -> list[dict]:
-    """cands: [{id, n, archetype, purpose, use_for, style, counts}] -> sorted, each with score and why."""
+    """cands: [{id, n, archetype, purpose, use_for, labels, style, counts, quality, free}] -> sorted, each with
+    score and its parts. Slot fit 45%, words 25%, measured page quality 20%, room for the chart 10%."""
     words = {w for w in re.split(r"[\s,/;]+", intent.lower()) if len(w) > 1}
     out = []
     for c in cands:
-        text = " ".join(str(c.get(k, "")) for k in ("archetype", "purpose", "use_for")).lower()
+        lab = c.get("labels") or {}
+        text = " ".join(str(c.get(k, "")) for k in ("archetype", "purpose", "use_for", "name")).lower()
+        text += " " + " ".join(str(lab.get(k, "")) for k in ("kind", "accent", "mood")).lower()
         hit = sum(1 for w in words if w in text) / max(1, len(words))
         fit = fit_score(c.get("counts") or {}, need)
-        out.append(dict(c, score=round(0.6 * fit + 0.4 * hit, 3), fit=fit, match=round(hit, 3)))
+        q = float(c.get("quality") or 70) / 100
+        room = room_score(c, need)
+        sc = 0.45 * fit + 0.25 * hit + 0.2 * q + 0.1 * room
+        out.append(dict(c, score=round(sc, 3), fit=fit, match=round(hit, 3), quality=round(q * 100), room=room))
     return sorted(out, key=lambda c: -c["score"])
 
 
@@ -105,7 +119,10 @@ def local_catalog(store: Path) -> list[dict]:
         out.append({"ref": f"local/{f.parent.parent.name}/{item}/{f.stem}", "src": "local", "name": item,
                     "collection": f.parent.parent.name, "n": int(f.stem[1:] or 1),
                     "archetype": s.get("archetype", ""), "purpose": s.get("purpose", ""), "use_for": s.get("use_for", ""),
-                    "style": s.get("style") or s.get("set"), "counts": s.get("counts", {}), "slots": len(s.get("slots") or [])})
+                    "style": s.get("style") or s.get("set"), "counts": s.get("counts", {}), "slots": len(s.get("slots") or []),
+                    "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
+                    "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
+                    "origin": s.get("origin") or {}})
     return out
 
 
@@ -125,8 +142,18 @@ def local_files(store: Path, ref: str) -> tuple[Path, dict]:
     return base.with_name(base.name + ".blank.jpg"), spec
 
 
-def candidates(store: Path, content: dict, intent: str = "", limit: int = 24, style: str | None = None) -> list[dict]:
-    """Local templates plus the hub's (when DECK_STUDIO_KB_URL is set), ranked for this content."""
+DENSE_PACKS = ("hw-report", "huawei-red", "huawei-review", "huawei-dense", "consult", "cn-dashboard", "research")
+
+
+def prefer_style(pack: str | None) -> str:
+    """The template set that matches a deck's own look: packed work-report pages or photo-led pitch pages."""
+    return "dense" if (pack or "hw-report") in DENSE_PACKS else "light"
+
+
+def candidates(store: Path, content: dict, intent: str = "", limit: int = 24, style: str | None = None,
+               prefer: str | None = None) -> list[dict]:
+    """Local templates plus the hub's (when DECK_STUDIO_KB_URL is set), ranked for this content.
+    prefer: the deck's own set (dense|light) gets a 0.08 lift, so a pitch photo page does not top a work report."""
     cands = [c for c in local_catalog(store) if not style or c.get("style") == style]
     if os.environ.get("DECK_STUDIO_KB_URL"):
         try:
@@ -134,7 +161,11 @@ def candidates(store: Path, content: dict, intent: str = "", limit: int = 24, st
                 cands.append(dict(c, ref=f"hub/{c['id']}/{c['n']}", src="hub"))
         except Exception:
             pass   # the NAS is off or slow: local templates still rank
-    return rank(cands, intent, need_of(content))[:limit]
+    out = rank(cands, intent, need_of(content))
+    if prefer:
+        out = sorted((dict(c, score=round(c["score"] + (0.08 if c.get("style") == prefer else 0), 3)) for c in out),
+                     key=lambda c: -c["score"])
+    return out[:limit]
 
 
 # ------------------------------------------------------------------ hub calls
@@ -163,7 +194,10 @@ def find_templates(intent: str, content: dict, limit: int = 5, style: str | None
                 continue
             cands.append({"id": item["id"], "n": n, "name": item.get("name"), "collection": item.get("collection"),
                           "archetype": s.get("archetype", ""), "purpose": s.get("purpose", "") or item.get("name", ""),
-                          "use_for": s.get("use_for", ""), "style": s.get("style"), "counts": s.get("counts", {})})
+                          "use_for": s.get("use_for", ""), "style": s.get("style"), "counts": s.get("counts", {}),
+                          "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
+                          "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
+                          "origin": s.get("origin") or {"owner": item.get("owner"), "item": item["id"]}})
     return rank(cands, intent, need_of(content))[:limit]
 
 

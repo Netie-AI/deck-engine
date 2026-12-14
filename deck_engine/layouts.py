@@ -857,6 +857,10 @@ def F_canvas(s, st, ctx):
         w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * SLIDE_H)
         pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
         tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
+        if bx.get("backing"):  # a quiet card under a chart or text that sits on busy art (native shape in PPTX)
+            out.append(f'<div class="abs" data-x="box" style="left:{x - 14:.0f}px;top:{y - 12:.0f}px;width:{w + 28:.0f}px;'
+                       f'height:{h + 24:.0f}px;background:{bx["backing"]};border-radius:12px;'
+                       f'box-shadow:0 4px 18px rgba(0,0,0,.08)"></div>')
         if bx.get("image"):
             out.append(f'<div class="abs" {tag} style="{pos}">{B.img_tag(bx["image"], w, h, st, ctx)}</div>')
         elif bx.get("chart") or bx.get("block"):
