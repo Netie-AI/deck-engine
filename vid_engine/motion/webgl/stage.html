@@ -72,7 +72,7 @@ canvas{display:block}
         b += texture2D(tColor, uv + o).rgb;
       }
       b /= 8.0;
-      col += max(b - 0.40, 0.0) * 0.95;
+      col += max(b - 0.55, 0.0) * 0.40;
       col *= 1.0 - 0.38 * r * r;
       col += (rand(uv * res + time) - 0.5) * grain;
       gl_FragColor = vec4(col, 1.0);
@@ -283,7 +283,7 @@ canvas{display:block}
       laptop.visible = hide < 0.92;
       laptop.rotation.x = -0.12;
       laptop.position.set(0, 0.05, 0);
-      laptop.scale.setScalar((t < hold ? 1.55 : 1.55 * (1.0 - hide * 0.65)));
+      laptop.scale.setScalar((t < hold ? 1.22 : 1.22 * (1.0 - hide * 0.65)));
     }
 
     const n = meshes.length;
@@ -376,6 +376,16 @@ canvas{display:block}
     const fps = cfg.fps || 30;
     const burstS = cfg.burst_s || 1.10;
     const split0 = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
+    const hold0 = 0.10;
+    if (t < hold0) {
+      pose(t, dur);
+      scene.overrideMaterial = null;
+      renderer.setClearColor(0x07090f, 1);
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      renderer.render(scene, camera);
+      return;
+    }
     const fast = (t < burstS + 0.18) || (t >= split0 && t < split0 + 0.45);
     const shutter = (1.0 / fps) * (fast ? 1.15 : 0.28);
     let last = pose(t, dur);

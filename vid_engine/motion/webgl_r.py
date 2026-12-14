@@ -153,6 +153,8 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
                 "prompt_tex": p_bar.as_uri(),
             }],
         )
+        page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
+        page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [0.0, float(dur)])
         for i in range(n_frames):
             t = i / float(fps)
             page.evaluate("""([t, dur]) => window.__seek(t, dur)""", [t, float(dur)])
