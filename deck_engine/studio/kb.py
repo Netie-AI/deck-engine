@@ -83,20 +83,86 @@ def rank(cands: list[dict], intent: str, need: dict) -> list[dict]:
     return sorted(out, key=lambda c: -c["score"])
 
 
+# ------------------------------------------------------------------ local store (works with no NAS)
+def local_root(store: Path) -> Path:
+    return Path(os.environ.get("DECK_STUDIO_KB_DIR") or (Path(store) / "kb"))
+
+
+def local_catalog(store: Path) -> list[dict]:
+    """<kb>/<collection>/<item>/pNNN.json + pNNN.blank.jpg, as the hub's <stem>.tpl folders are laid out.
+    Copy a hub .tpl folder here (or let sync() do it) and it is a template on this laptop."""
+    root, out = local_root(store), []
+    if not root.is_dir():
+        return out
+    for f in sorted(root.glob("*/*/p*.json")):
+        try:
+            s = json.loads(f.read_text("utf-8"))
+        except Exception:
+            continue
+        if not (f.with_name(f.stem + ".blank.jpg")).is_file():
+            continue
+        item = f.parent.name
+        out.append({"ref": f"local/{f.parent.parent.name}/{item}/{f.stem}", "src": "local", "name": item,
+                    "collection": f.parent.parent.name, "n": int(f.stem[1:] or 1),
+                    "archetype": s.get("archetype", ""), "purpose": s.get("purpose", ""), "use_for": s.get("use_for", ""),
+                    "style": s.get("style") or s.get("set"), "counts": s.get("counts", {}), "slots": len(s.get("slots") or [])})
+    return out
+
+
+SAFE = re.compile(r"^[\w.\-\u4e00-\u9fff ()]+$")
+
+
+def local_files(store: Path, ref: str) -> tuple[Path, dict]:
+    """ref local/<collection>/<item>/pNNN -> (blank picture, spec). Refuses anything outside the KB folder."""
+    parts = ref.split("/")
+    if len(parts) != 4 or parts[0] != "local" or not all(SAFE.match(p) and p not in (".", "..") for p in parts[1:]):
+        raise ValueError("bad template ref")
+    root = local_root(store).resolve()
+    base = (root / parts[1] / parts[2] / parts[3]).resolve()
+    if root not in base.parents:
+        raise ValueError("bad template ref")
+    spec = json.loads(base.with_suffix(".json").read_text("utf-8"))
+    return base.with_name(base.name + ".blank.jpg"), spec
+
+
+def candidates(store: Path, content: dict, intent: str = "", limit: int = 24, style: str | None = None) -> list[dict]:
+    """Local templates plus the hub's (when DECK_STUDIO_KB_URL is set), ranked for this content."""
+    cands = [c for c in local_catalog(store) if not style or c.get("style") == style]
+    if os.environ.get("DECK_STUDIO_KB_URL"):
+        try:
+            for c in find_templates(intent, content, limit=limit, style=style):
+                cands.append(dict(c, ref=f"hub/{c['id']}/{c['n']}", src="hub"))
+        except Exception:
+            pass   # the NAS is off or slow: local templates still rank
+    return rank(cands, intent, need_of(content))[:limit]
+
+
 # ------------------------------------------------------------------ hub calls
-def find_templates(intent: str, content: dict, limit: int = 5, style: str | None = None) -> list[dict]:
-    """Rank every templated page in the KB for this content. Reads specs on demand (one call per page)."""
-    cands = []
-    for item in _json("/api/library", {"group": "slides"}) + _json("/api/library", {"group": "images"}):
-        for n in range(1, (item.get("tpl") or 0) + 1):
+_SPECS: dict = {}
+
+
+def find_templates(intent: str, content: dict, limit: int = 5, style: str | None = None, max_pages: int = 400) -> list[dict]:
+    """Rank templated pages on the hub for this content. Specs are read in parallel and kept in memory
+    (a page's template never changes), so the second call is instant."""
+    from concurrent.futures import ThreadPoolExecutor
+    items = [i for i in _json("/api/library") if i.get("tpl")]
+    pages = [(i, n) for i in items for n in range(1, int(i["tpl"]) + 1)][:max_pages]
+
+    def spec(p):
+        key = (p[0]["id"], p[1])
+        if key not in _SPECS:
             try:
-                s = _json("/api/tplspec", {"id": item["id"], "n": n})
+                _SPECS[key] = _json("/api/tplspec", {"id": key[0], "n": key[1]})
             except Exception:
-                continue
-            if style and s.get("style") != style:
+                _SPECS[key] = None
+        return p, _SPECS[key]
+    cands = []
+    with ThreadPoolExecutor(8) as ex:
+        for (item, n), s in ex.map(spec, pages):
+            if not s or (style and s.get("style") != style):
                 continue
             cands.append({"id": item["id"], "n": n, "name": item.get("name"), "collection": item.get("collection"),
-                          "archetype": s.get("archetype", ""), "purpose": s.get("purpose", ""),
+                          "archetype": s.get("archetype", ""), "purpose": s.get("purpose", "") or item.get("name", ""),
                           "use_for": s.get("use_for", ""), "style": s.get("style"), "counts": s.get("counts", {})})
     return rank(cands, intent, need_of(content))[:limit]
 

@@ -14,14 +14,14 @@ from .util import SLIDE_W, SLIDE_H, Rng, esc, rich, est_lines, hex_rgb
 
 CONTENT = ("auto", "dashboard", "exhibits", "chart_drivers", "table", "spotlight", "framework",
            "diagram_side", "columns", "grid", "split", "stack", "panels")
-FULL = ("cover", "section", "statement", "agenda", "closing", "quote")
+FULL = ("cover", "section", "statement", "agenda", "closing", "quote", "canvas")
 ARCHETYPES = CONTENT + FULL
 
 FAMILY = {  # visual family, used by the rhythm rule (no three in a row)
     "dashboard": "dashboard", "exhibits": "evidence", "chart_drivers": "evidence", "table": "table",
     "spotlight": "image", "framework": "diagram", "diagram_side": "diagram", "columns": "grid",
     "grid": "grid", "split": "split", "stack": "split", "panels": "panels", "cover": "cover", "section": "transition",
-    "statement": "statement", "agenda": "toc", "closing": "closing", "quote": "statement",
+    "statement": "statement", "agenda": "toc", "closing": "closing", "quote": "statement", "canvas": "canvas",
 }
 
 
@@ -840,5 +840,41 @@ def F_quote(s, st, ctx):
             + (f'<div data-x="text" class="qs-by">{esc(s.get("by", ""))}</div>' if s.get("by") else "") + '</div></div>')
 
 
+CANVAS_KEYS = ("text", "image", "chart", "block")
+
+
+def F_canvas(s, st, ctx):
+    """A free page: an optional full-bleed background picture (a KB template's art with its words lifted
+    off) and boxes placed by fractions of the slide. Each box holds text (native text box in PPTX), a
+    picture, or any block (charts and tables stay native). The template's own sizes and colours are kept;
+    the user drags and resizes boxes in Deck Studio."""
+    out = ['<div class="cvs">']
+    bg = s.get("image")
+    if bg:
+        out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, SLIDE_H, st, ctx)}</div>')
+    for k, bx in enumerate(s.get("boxes") or []):
+        x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * SLIDE_H
+        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * SLIDE_H)
+        pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
+        tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
+        if bx.get("image"):
+            out.append(f'<div class="abs" {tag} style="{pos}">{B.img_tag(bx["image"], w, h, st, ctx)}</div>')
+        elif bx.get("chart") or bx.get("block"):
+            b = bx.get("block") or {"type": "chart", **bx["chart"]}
+            out.append(f'<div class="abs blk" {tag} data-type="{esc(b.get("type", "chart"))}" style="{pos}">{B.render(b, w, h, st, ctx)}</div>')
+        else:
+            size = float(bx.get("size") or st.t.get("body", 24))
+            align = bx.get("align") if bx.get("align") in ("left", "center", "right") else "left"
+            color = bx.get("color") or st.c["ink"]
+            weight = 700 if bx.get("bold") else 400
+            wrap = "normal" if bx.get("wrap", bx.get("role") == "body") else "nowrap"
+            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:center;'
+                       f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
+                       f'<div data-x="text" style="font-size:{size:.0f}px;line-height:1.2;color:{color};font-weight:{weight};'
+                       f'text-align:{align};white-space:{wrap};width:100%">{rich(str(bx.get("text", "")))}</div></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
 FULL_FN = {"cover": F_cover, "section": F_section, "statement": F_statement, "agenda": F_agenda,
-           "closing": F_closing, "quote": F_quote}
+           "closing": F_closing, "quote": F_quote, "canvas": F_canvas}

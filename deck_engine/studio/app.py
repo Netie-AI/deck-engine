@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
 
 VERSION = "0.7.0"
@@ -58,6 +58,8 @@ STAGES = {
     "design": [("data", "Read the data"), ("write", "Write the slides"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "render": [("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
+    "alts": [("render", "Lay this slide out on every layout"), ("files", "Score each one")],
+    "restyle": [("check", "Keep the words and figures, change the arrangement"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "edit": [("check", "Bind data, check figures and layout"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "revise": [("write", "Make the change"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
@@ -390,6 +392,97 @@ def _do_edit(stage, pid: str, did: str, slide: int, edits: list[dict]):
     return _render_version(stage, pid, new, bound, {**build._pick(res), "kind": "edit", "parent": did,
                                                      "label": f"Edited slide {slide + 1}", "notes": meta.get("notes"),
                                                      "usage": [], "rounds": 0})
+
+
+def _tpl_files(ref: str) -> tuple[Path, dict]:
+    """A template ref -> (blank picture on disk, slot spec). hub/<id>/<n> is fetched once into the store."""
+    if ref.startswith("local/"):
+        return kb.local_files(STORE, ref)
+    parts = ref.split("/")
+    if len(parts) != 3 or parts[0] != "hub" or not re.fullmatch(r"[a-f0-9]{6,40}", parts[1]) or not parts[2].isdigit():
+        raise build.BuildError("bad template ref")
+    cache = STORE / "kb-cache" / parts[1]
+    pic = cache / f"p{int(parts[2]):03d}.blank.jpg"
+    spec_f = pic.with_name(f"p{int(parts[2]):03d}.json")
+    if not (pic.is_file() and spec_f.is_file()):
+        got, spec = kb.template(parts[1], int(parts[2]), cache)
+        got.replace(pic)
+        _write(spec_f, spec)
+    return pic, _read(spec_f)
+
+
+def _do_alts(stage, pid: str, did: str, n: int):
+    """The slide on every content layout in one render; each one scored by the same governance."""
+    d = _ddir(pid, did)
+    bound = _read(d / "bound.json")
+    slide = (bound.get("slides") or [])[n]
+    alts = restyle.alternatives(slide)
+    if not alts:
+        raise build.BuildError("this slide has no blocks: try a KB template instead")
+    stage("render", "running", f"{len(alts)} layouts")
+    tmp = {k: v for k, v in bound.items() if k != "slides"}
+    tmp["slides"] = [{k: v for k, v in a.items() if k != "_alt"} for a in alts]
+    out = d / "alts" / str(n)
+    with RENDER:
+        res = engine.render(tmp, formats=("png",), out_dir=out, base_dir=ASSETS)
+    stage("render", "done")
+    stage("files", "running")
+    rows = []
+    for i, a in enumerate(alts):
+        sr = next((x for x in res["report"].get("slides") or [] if x.get("i") == i), {})
+        iss = sr.get("issues") or []
+        rows.append({"layout": a["_alt"], "png": f"{i + 1:02d}.png", "score": sr.get("score"),
+                     "fails": sum(1 for x in iss if x.get("severity") == "fail"),
+                     "warns": sum(1 for x in iss if x.get("severity") == "warn"),
+                     "current": a["_alt"] == (slide.get("layout") or "auto")})
+    rows.sort(key=lambda r: (r["fails"], -(r["score"] or 0)))
+    _write(out / "alts.json", rows)
+    stage("files", "done", f"best: {rows[0]['layout']} ({rows[0]['score']})")
+    return {"alts": rows}
+
+
+def _do_restyle(stage, pid: str, did: str, n: int, change: dict):
+    """One slide re-arranged: another layout, a KB template, or boxes the user dragged. Words and figures stay."""
+    d = _ddir(pid, did)
+    spec, bound, meta = _read(d / "spec.json"), _read(d / "bound.json"), _read(d / "meta.json", {})
+    stage("check", "running")
+    old = bound["slides"][n]
+    note = ""
+    try:
+        if change.get("layout"):
+            new, label = restyle.layout(old, change["layout"]), f"Slide {n + 1} on layout {change['layout']}"
+        elif change.get("template"):
+            pic, tpl = _tpl_files(change["template"])
+            new = restyle.to_canvas(old, tpl, pic, keep_chart=change.get("keep_chart", True))
+            left = new.pop("_unplaced", {})
+            if left:
+                note = "not placed (template has fewer slots): " + "; ".join(f"{k} {len(v)}" for k, v in left.items())
+            label = f"Slide {n + 1} on template {tpl.get('archetype') or change['template'].split('/')[-2]}"
+        elif change.get("boxes") is not None:
+            new, label = restyle.move(old, change["boxes"]), f"Slide {n + 1} arranged by hand"
+        else:
+            raise build.BuildError("say layout, template or boxes")
+    except ValueError as e:
+        raise build.BuildError(str(e))
+    bound["slides"][n] = new
+    raw = dict(spec["slides"][n])   # same key order, so the edit fields stay where they were
+    for k in ("layout", "boxes", "image", "template"):
+        if k in new:
+            raw[k] = new[k]
+        else:
+            raw.pop(k, None)
+    if new.get("layout") == "canvas":
+        raw.pop("blocks", None)   # the canvas holds the words and charts itself
+    spec["slides"][n] = raw
+    errs = schema.validate(bound)
+    if errs:
+        raise engine.SpecError(errs)
+    stage("check", "done", note)
+    notes = list(meta.get("notes") or []) + ([note] if note else [])
+    return _render_version(stage, pid, spec, bound, {"kind": "restyle", "label": label, "parent": did,
+                                                     "untraced": meta.get("untraced"), "prov": meta.get("prov"),
+                                                     "leaks": meta.get("leaks"), "content": meta.get("content"),
+                                                     "evidence": meta.get("evidence"), "notes": notes})
 
 
 def _rroot(pid: str) -> Path:
@@ -789,6 +882,14 @@ class PhotoChoice(BaseModel):
 class PanelFix(BaseModel):
     picks: list[int] | None = None
     best_of: int = Field(0, ge=0, le=6)
+
+
+class Restyle(BaseModel):
+    slide: int = Field(..., ge=0, le=80)
+    layout: str | None = Field(None, max_length=30)
+    template: str | None = Field(None, max_length=200)
+    boxes: list[dict] | None = Field(None, max_length=120)
+    keep_chart: bool = True
 
 
 class Rerender(BaseModel):
@@ -1368,6 +1469,92 @@ def create_app() -> FastAPI:
             raise HTTPException(422, {"error": "density is airy, standard, dense or packed"})
         return _launch(_job("render", pid, "Re-render"), _do_rerender, pid, did, x.model_dump())
 
+    @app.post("/api/decks/{did}/alts/{n}")
+    def alts_start(did: str, n: int):
+        pid, d = _find_deck(did)
+        if not 0 <= n < len(_read(d / "bound.json", {}).get("slides") or []):
+            raise HTTPException(404, {"error": "no such slide"})
+        return _launch(_job("alts", pid, f"Layouts for slide {n + 1}"), _do_alts, pid, did, n)
+
+    @app.get("/api/decks/{did}/alts/{n}")
+    def alts_list(did: str, n: int):
+        _, d = _find_deck(did)
+        return _read(d / "alts" / str(n) / "alts.json", [])
+
+    @app.get("/api/decks/{did}/alts/{n}/{name}")
+    def alts_png(did: str, n: int, name: str):
+        _, d = _find_deck(did)
+        f = d / "alts" / str(n) / "slides" / name
+        if not re.fullmatch(r"\d{2}\.png", name) or not f.is_file():
+            raise HTTPException(404, {"error": "no such preview"})
+        return FileResponse(f, media_type="image/png")
+
+    @app.post("/api/decks/{did}/restyle")
+    def restyle_slide(did: str, x: Restyle):
+        pid, d = _find_deck(did)
+        if not 0 <= x.slide < len(_read(d / "bound.json", {}).get("slides") or []):
+            raise HTTPException(404, {"error": "no such slide"})
+        if x.layout and x.layout not in restyle.CONTENT_LAYOUTS:
+            raise HTTPException(422, {"error": f"layout is one of {list(restyle.CONTENT_LAYOUTS)}"})
+        return _launch(_job("restyle", pid, f"Re-arrange slide {x.slide + 1}"), _do_restyle, pid, did, x.slide, x.model_dump())
+
+    @app.get("/api/decks/{did}/boxes/{n}")
+    def slide_boxes(did: str, n: int):
+        """A canvas slide's boxes as the editor drags them (text, role, place, size, colour)."""
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        if not 0 <= n < len(sl):
+            raise HTTPException(404, {"error": "no such slide"})
+        s = sl[n]
+        return {"layout": s.get("layout"), "template": s.get("template"),
+                "boxes": [{"i": i, **{k: v for k, v in b.items() if k in ("x", "y", "w", "h", "text", "role", "size", "color", "bold", "align", "wrap")},
+                           "kind": "chart" if (b.get("chart") or b.get("block")) else "image" if b.get("image") else "text"}
+                          for i, b in enumerate(s.get("boxes") or [])]}
+
+    @app.get("/api/decks/{did}/canvas-bg/{n}")
+    def canvas_bg(did: str, n: int):
+        """The template art under a canvas slide, so the editor shows live boxes over the empty page."""
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        src = ((sl[n].get("image") or {}).get("src") or "") if 0 <= n < len(sl) else ""
+        m = re.match(r"data:(image/(?:jpeg|png|webp));base64,(.+)$", src, re.S)
+        if not m:
+            raise HTTPException(404, {"error": "no template picture"})
+        return Response(base64.b64decode(m.group(2)), media_type=m.group(1), headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/api/kb/templates")
+    def kb_templates(did: str, n: int, style: str | None = None):
+        _, d = _find_deck(did)
+        sl = (_read(d / "bound.json", {}).get("slides") or [])
+        if not 0 <= n < len(sl):
+            raise HTTPException(404, {"error": "no such slide"})
+        c = restyle.content(sl[n])
+        intent = " ".join([c["title"]] + [b.get("type", "") + " " + str(b.get("kind", "")) for b in c["charts"]])
+        items = kb.candidates(STORE, c, intent, style=style)
+        return {"items": items, "need": kb.need_of(c), "charts": len(c["charts"]), "hub": bool(os.environ.get("DECK_STUDIO_KB_URL")),
+                "local": str(kb.local_root(STORE)), "local_count": len(kb.local_catalog(STORE))}
+
+    @app.get("/api/kb/pic")
+    def kb_pic(ref: str, k: str = "blank"):
+        if k not in ("blank", "slots", "guide"):
+            raise HTTPException(404, {"error": "no such picture"})
+        try:
+            pic, _ = _tpl_files(ref)
+        except Exception as e:
+            raise HTTPException(404, {"error": str(e)[:200]})
+        f = pic.with_name(pic.name.replace(".blank.", f".{k}.")) if k != "blank" else pic
+        if not f.is_file():
+            f = pic
+        return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/kb/spec")
+    def kb_spec(ref: str):
+        try:
+            _, spec = _tpl_files(ref)
+        except Exception as e:
+            raise HTTPException(404, {"error": str(e)[:200]})
+        return spec
+
     @app.post("/api/decks/{did}/revise")
     def revise(did: str, x: Revise):
         pid, _ = _find_deck(did)
@@ -1416,7 +1603,7 @@ def create_app() -> FastAPI:
     def index():
         # the static links carry the files' modification time, so an update is never served stale
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for f in ("studio.css", "studio.js"):
+        for f in ("studio.css", "studio.js", "workbench.js"):
             page = page.replace(f"/static/{f}", f"/static/{f}?v={int((STATIC / f).stat().st_mtime)}")
         return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
