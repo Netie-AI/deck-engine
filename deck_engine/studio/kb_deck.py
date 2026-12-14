@@ -88,6 +88,14 @@ def groups_of(slide: dict) -> list[dict]:
 
 def rich(slide: dict) -> dict:
     c = restyle.content(slide)
+    for it in slide.get("items") or []:          # agenda and closing items live on the slide, not in blocks
+        if isinstance(it, dict):
+            if it.get("title"):
+                c["headers"].append(restyle._clean(it["title"]))
+            if it.get("text"):
+                c["bodies"].append(restyle._clean(it["text"]))
+        elif isinstance(it, str):
+            c["headers"].append(restyle._clean(it))
     g = groups_of(slide)
     c["groups"] = g
     extra_bodies = []
