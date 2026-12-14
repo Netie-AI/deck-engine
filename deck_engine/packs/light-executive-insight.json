@@ -1,0 +1,30 @@
+{
+  "name": "light-executive-insight",
+  "label": "Light executive insight, navy cover (#14284B), serif findings, teal data story",
+  "kind": "deck",
+  "colors": {
+    "paper": "#FFFFFF", "ink": "#1F2937", "muted": "#5B6B85", "line": "#C9D3E3",
+    "card": "#EEF2F7", "card_line": "#C9D3E3", "accent": "#13A389", "accent_ink": "#FFFFFF",
+    "accent_soft": "#E2F5F1", "accent2": "#14284B", "good": "#13A389", "bad": "#C53030",
+    "warn": "#B7791F", "neutral": "#8C96A8",
+    "series": ["#14284B", "#13A389", "#4A6FA5", "#8C96A8", "#B7791F"]
+  },
+  "fonts": {
+    "display": ["Liberation Serif", "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC"],
+    "body": ["Carlito", "Inter", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["Inter", "Liberation Sans"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC", "office_display_latin": "Liberation Serif"
+  },
+  "type": {"title": 46, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 70, "big": 240},
+  "margin": 80, "gap": 24, "radius": 8,
+  "title_styles": ["rule", "kicker"],
+  "cards": ["filled", "outline"],
+  "card_block": "outline",
+  "icon_set": "lucide",
+  "icon_style": "badge",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "linear-gradient(135deg,#0B1A33 0%,#14284B 68%,#13A389 150%)", "ink": "#FFFFFF", "accent": "#5EEAD4",
+           "covers": ["full-bleed", "split"], "art": ["skyline", "mesh"], "scrim": true},
+  "photo_filter": "none"
+}

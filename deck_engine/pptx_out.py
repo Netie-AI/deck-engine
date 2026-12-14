@@ -27,10 +27,16 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from .style import slide_style
 from .util import EMU_PER_PX, mix
 
-PORTABLE = {"Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Segoe UI", "Helvetica Neue": "Arial"}
-CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong", "Noto Sans CJK SC", "Source Han Sans SC")
+PORTABLE = {
+    "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
+    "DE Sans": "Inter", "DE Sans CJK": "Noto Sans SC", "DE Serif CJK": "Noto Serif SC",
+    "DE Num": "Barlow", "DE Num Cond": "Barlow Condensed",
+}
+CJK_FONTS = ("Microsoft YaHei", "SimSun", "SimHei", "STZhongsong", "FangSong", "KaiTi", "STSong",
+             "Noto Sans CJK SC", "Noto Sans SC", "Noto Serif SC", "Source Han Sans SC")
 
 
 def E(px) -> Emu:
@@ -468,7 +474,10 @@ def add_table(slide, it, st):
 # ---------------------------------------------------------------- charts
 
 def _rgb(h):
-    return RGBColor.from_string(h.lstrip("#"))
+    hx = (h or "000000").lstrip("#")[:6]
+    if len(hx) != 6:
+        hx = "000000"
+    return RGBColor.from_string(hx)
 
 
 def _font(tf_font, st, px, color=None, bold=False):
@@ -1346,6 +1355,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
         mcount = {}
@@ -1358,22 +1368,28 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                     slide.background.fill.solid()
                     slide.background.fill.fore_color.rgb = RGBColor.from_string(hexc)
             elif k == "box":
-                add_box(slide, it, st)
+                add_box(slide, it, st_s)
             elif k == "text":
-                add_text(slide, it, st)
+                add_text(slide, it, st_s)
             elif k == "chart":
-                add_chart(slide, it, st)
+                add_chart(slide, it, st_s)
             elif k == "table":
-                add_table(slide, it, st)
+                add_table(slide, it, st_s)
             elif k == "spark":
                 add_spark(slide, it)
+            elif k == "shape":
+                from .shapes import add_pptx_shape
+                add_pptx_shape(slide, it, st_s, page=page, si=si, fallbacks=fallbacks, allowed=allowed)
             elif k == "image":
                 add_image(slide, it, page, si, idx, fallbacks, allowed)
             elif k == "pic":
                 png = BR.element_png(page, si, idx)
                 add_picture_bytes(slide, png, it)
-                fallbacks.append({"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
-                                  "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]})
+                fb_entry = {"slide": si + 1, "kind": "picture", "why": it.get("why", "complex art"),
+                            "box": [round(it["x"]), round(it["y"]), round(it["w"]), round(it["h"])]}
+                if it.get("prim"):
+                    fb_entry["prim"] = it["prim"]
+                fallbacks.append(fb_entry)
             if it.get("morph"):
                 for shp in list(slide.shapes)[before:]:
                     n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1

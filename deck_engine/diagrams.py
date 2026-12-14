@@ -26,10 +26,11 @@ def render(spec: dict, w: float, h: float, st) -> str:
     return out.replace("<svg width=", '<svg data-x="pic" width=')
 
 
-def _ico(name, px, color):
+def _ico(name, px, color, st=None):
     """A line icon (icons.py) inline in a diagram label; a listed picture in PPTX."""
     from . import icons
-    return f'<span class="dg-ico">{icons.svg(name, px, color, 1.8)}</span>' if name else ""
+    iset = getattr(st, "icon_set", "house") if st is not None else "house"
+    return f'<span class="dg-ico">{icons.svg(name, px, color, 1.8, icon_set=iset)}</span>' if name else ""
 
 
 def _abs(x, y, w, h, inner, cls="", style="", bg=None):
@@ -174,7 +175,11 @@ def _process(spec, w, h, st):
         elif s.get("text"):
             body = f'<div data-x="text" class="dg-b">{rich(s["text"])}</div>'
         if s.get("icon"):
-            body = f'<div class="dg-step-ico">{_ico(s["icon"], 34, st.c["accent"])}</div>' + body
+            if getattr(st, "preset", None) and h >= 220:
+                from . import blocks as B
+                body = f'<div class="dg-step-ico">{B.icon_html(s["icon"], 72, st, "accent")}</div>' + body
+            else:
+                body = f'<div class="dg-step-ico">{_ico(s["icon"], 38, st.c["accent"], st)}</div>' + body
         if body:
             out.append(_abs(x0 + 4, head_h + 14, sw - 18, h - head_h - 14, f'<div class="dg-col" data-fit data-grow>{body}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
@@ -322,7 +327,7 @@ def _house(spec, w, h, st):
             x = label_w + 10 + j * (iw + gap)
             head = f'<div data-x="text" class="hs-head">{rich(it.get("title", ""))}</div>' if it.get("title") else ""
             if it.get("icon"):
-                head = f'<div class="hs-headrow">{_ico(it["icon"], 26, st.c["accent"])}{head}</div>'
+                head = f'<div class="hs-headrow">{_ico(it["icon"], 26, st.c["accent"], st)}{head}</div>'
             body = ""
             if it.get("rows"):
                 body = '<div class="hs-kv">' + "".join(
@@ -348,7 +353,8 @@ def _layers(spec, w, h, st):
     for i, ly in enumerate(layers):
         y = i * (lh + gap)
         chips = "".join(f'<span data-x="box" class="chip">{esc(c)}</span>' for c in ly.get("items", []))
+        ly_px = 48 if getattr(st, "preset", None) else 28
         out.append(_abs(0, y, w, lh,
-                        f'<div class="ly-row">{_ico(ly.get("icon"), 28, st.c["accent"])}<div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
+                        f'<div class="ly-row">{_ico(ly.get("icon"), ly_px, st.c["accent"], st)}<div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
                         "ly-box"))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

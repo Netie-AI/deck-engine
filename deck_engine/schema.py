@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import re
 
-from . import art, blocks, charts, diagrams, layouts
+from . import archetypes, art, blocks, charts, diagrams, icons, layouts, presets, story
 from .style import list_packs
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
+IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
+FRAME_KINDS = ("browser", "rounded", "border", "none")
 
 
 def validate(spec: dict) -> list[str]:
@@ -16,12 +18,41 @@ def validate(spec: dict) -> list[str]:
     kind = spec.get("kind", "deck")
     if kind not in ("deck", "doc"):
         errs.append(f"kind: '{kind}' must be 'deck' or 'doc'")
-    pack = (spec.get("style") or {}).get("pack")
+    st_spec = spec.get("style") or {}
+    if not isinstance(st_spec, dict):
+        return ["style: must be a JSON object"]
+    preset_name = st_spec.get("preset")
+    live_talk = bool(spec.get("live_talk") or st_spec.get("live_talk"))
+    if preset_name is not None:
+        pinfo = presets.get(preset_name) if isinstance(preset_name, str) else None
+        if not pinfo:
+            errs.append(f"style.preset: unknown '{preset_name}', known: {list(presets.PRIMARY_NAMES) + sorted(presets.VARIANTS)}")
+        elif pinfo.get("requires_live_talk") and not live_talk:
+            errs.append(f"style.preset: '{preset_name}' is text-only and requires live_talk: true")
+    pack = st_spec.get("pack")
     names = {p["name"]: p["kind"] for p in list_packs()}
-    if pack and pack not in names:
-        errs.append(f"style.pack: unknown '{pack}', known: {sorted(names)}")
-    elif pack and names[pack] not in (kind, "both"):
-        errs.append(f"style.pack: '{pack}' is a {names[pack]} pack, spec is a {kind}")
+    if pack:
+        p_as_preset = presets.get(pack) if isinstance(pack, str) and pack not in names else None
+        if p_as_preset:
+            if kind != "deck":
+                errs.append(f"style.pack: '{pack}' is a deck preset, spec is a {kind}")
+            elif p_as_preset.get("requires_live_talk") and not live_talk:
+                errs.append(f"style.pack: '{pack}' is text-only and requires live_talk: true")
+        elif pack not in names:
+            errs.append(f"style.pack: unknown '{pack}', known: {sorted(names)}")
+        elif names[pack] not in (kind, "both"):
+            errs.append(f"style.pack: '{pack}' is a {names[pack]} pack, spec is a {kind}")
+    if st_spec.get("icon_set") not in (None, *icons.ICON_SETS):
+        errs.append(f"style.icon_set: must be one of {icons.ICON_SETS}")
+    if st_spec.get("icon_style") not in (None, "soft", "badge", "bare"):
+        errs.append("style.icon_style: must be one of ('soft', 'badge', 'bare')")
+    if st_spec.get("visual_qc") not in (None, "warn", "strict", "off"):
+        errs.append("style.visual_qc: must be one of ('warn', 'strict', 'off')")
+    for sk_path, sk_val in (("story", spec.get("story")),
+                            ("meta.story", (spec.get("meta") or {}).get("story") if isinstance(spec.get("meta"), dict) else None),
+                            ("style.story", st_spec.get("story"))):
+        if sk_val is not None and (not isinstance(sk_val, str) or sk_val.strip().lower() not in story._STORY_ALIAS):
+            errs.append(f"{sk_path}: unknown '{sk_val}', known: {list(story.STORY_STRUCTURES)}")
     if kind == "deck":
         slides = spec.get("slides")
         if not isinstance(slides, list) or not slides:
@@ -34,9 +65,13 @@ def validate(spec: dict) -> list[str]:
                 errs.append(f"{p}.layout: '{lay}' not in {layouts.ARCHETYPES}")
             if lay in layouts.CONTENT:
                 bl = s.get("blocks")
-                if not bl:
+                has_arch_data = lay in archetypes.ALL_ARCHETYPES and (s.get("items") or s.get("facts") or s.get("kpis"))
+                if not bl and not (lay == "photo_kpi_overlay" and s.get("kpis")) and not has_arch_data:
                     errs.append(f"{p}.blocks: a content slide needs blocks")
                 for j, b in enumerate(bl or []):
+                    errs += _block(b, f"{p}.blocks[{j}]")
+            elif s.get("blocks"):
+                for j, b in enumerate(s.get("blocks") or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
             if s.get("image"):
                 errs += _image(s["image"], f"{p}.image")
@@ -62,7 +97,7 @@ def validate(spec: dict) -> list[str]:
     _tokens(spec.get("slides"), "slides", errs)
     _tokens(spec.get("body"), "body", errs)
     from . import brand as BRAND
-    errs += BRAND.validate((spec.get("style") or {}).get("brand"))
+    errs += BRAND.validate(st_spec.get("brand"))
     return errs
 
 
@@ -89,13 +124,28 @@ def _colors(obj, path, errs):
 def _image(img, p):
     if not isinstance(img, dict):
         return [f"{p}: must be an object"]
+    errs = []
     if not img.get("src") and not img.get("art"):
         return [f"{p}: needs 'src' (file/URL) or 'art' (one of {art.KINDS})"]
     if img.get("art") and img["art"] not in art.KINDS:
-        return [f"{p}.art: '{img['art']}' not in {art.KINDS}"]
-    if img.get("src") and not img.get("licence"):
-        return [f"{p}.licence: photos need a licence (CC0, Pexels, own, client) so LICENCES can be audited"]
-    return []
+        errs.append(f"{p}.art: '{img['art']}' not in {art.KINDS}")
+    ikind = img.get("kind")
+    if ikind is not None and ikind not in IMAGE_KINDS:
+        errs.append(f"{p}.kind: '{ikind}' not in {IMAGE_KINDS}")
+    fr = img.get("frame")
+    if fr is not None and not isinstance(fr, bool) and fr not in FRAME_KINDS:
+        errs.append(f"{p}.frame: '{fr}' must be bool or one of {FRAME_KINDS}")
+    lic = img.get("licence")
+    if img.get("src") and not (isinstance(lic, str) and lic.strip()):
+        errs.append(f"{p}.licence: images need a licence (CC0, Pexels, own, ai, client) so LICENCES can be audited")
+    is_ai = ikind == "ai" or (isinstance(lic, str) and lic.strip().lower() == "ai")
+    if is_ai:
+        if img.get("src") and (not isinstance(lic, str) or lic.strip().lower() != "ai"):
+            errs.append(f"{p}.licence: AI-generated images must set licence 'ai'")
+        gen = img.get("generator")
+        if not (isinstance(gen, str) and gen.strip()):
+            errs.append(f"{p}.generator: AI-generated images need 'generator' (for example 'Gemini Imagen 3')")
+    return errs
 
 
 def _canvas(s, p):
@@ -192,7 +242,12 @@ def _block(b, p):
     if t == "image":
         return _image(b, p)
     if t == "image_cards":
-        return [e for k, it in enumerate(b.get("items", [])) if it.get("image") for e in _image(it["image"], f"{p}.items[{k}].image")]
+        errs = []
+        if b.get("frame") is not None and not isinstance(b["frame"], bool) and b["frame"] not in FRAME_KINDS:
+            errs.append(f"{p}.frame: '{b['frame']}' must be bool or one of {FRAME_KINDS}")
+        errs += [e for k, it in enumerate(b.get("items", [])) if isinstance(it, dict) and it.get("image")
+                 for e in _image(it["image"], f"{p}.items[{k}].image")]
+        return errs
     if t == "table":
         keys = {c.get("key") for c in b.get("columns", [])}
         if not keys:
@@ -202,7 +257,7 @@ def _block(b, p):
 
 # Fields that name a style token (a card style, a tone, an alignment). They are written into HTML
 # class and style attributes, and the PPTX builder reads the HTML back, so they are plain words only.
-TOKEN_KEYS = ("style", "tone", "align", "panel")
+TOKEN_KEYS = ("style", "tone", "align", "panel", "frame", "icon_tone", "surface")
 TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 
 
@@ -223,4 +278,3 @@ def _tokens(o, p: str, errs: list) -> None:
                     errs.append(f"{q}.{name}: must be a tone name (a plain word), not {str(t)[:40]!r}")
         else:
             _tokens(v, q, errs)
-

@@ -57,21 +57,49 @@ Every slide with numbers needs `source` (rule `source`). Use real sources or say
 
 Use `"layout": "auto"` unless you need a specific archetype. Archetypes:
 
-- full-bleed: `cover`, `section`, `statement` (one big number), `agenda`, `closing`, `quote`
+- full-bleed: `cover`, `hero_image` (cover/section hero with large image or art + 2 to 4 icon fact chips), `section`, `statement` (one big number), `agenda`, `closing`, `quote`
 - content: `dashboard` (kpis + charts, dense), `chart_drivers` (chart + numbered drivers),
   `exhibits` (2 to 3 charts side by side), `table`, `spotlight` (image + text), `framework`
   (diagram + notes), `diagram_side`, `columns` (3 to 4 cards), `grid`, `split`, `stack`,
   `panels` (2 or 3 panels side by side, each an exhibit with its notes under it; blocks carry `col`)
+- visual layout presets (built for persuasive sales and pitch decks):
+  - `hero_image`: `{"layout": "hero_image", "title": "...", "subtitle": "...", "image": {"art": "topology", "hero": true}, "facts": [{"icon": "map", "label": "Malaysian company"}, {"icon": "agent", "label": "AI agents"}]}`
+  - `icon_grid`: `{"layout": "icon_grid", "title": "...", "blocks": [{"type": "cards", "items": [{"icon": "clock", "title": "Repeat work", "text": "..."}]}]}`
+  - `kpi_icons`: `{"layout": "kpi_icons", "title": "...", "source": "...", "blocks": [{"type": "kpis", "items": [{"icon": "users", "label": "Roles", "value": "75"}]}]}`
+  - `process_icons`: `{"layout": "process_icons", "title": "...", "blocks": [{"type": "cards", "items": [{"icon": "users", "title": "Map roles", "text": "..."}]}]}`
+  - `chart_callout`: `{"layout": "chart_callout", "title": "...", "source": "...", "blocks": [{"type": "chart", "chart": "column", "categories": ["Q1", "Q2"], "values": [12, 24]}, {"type": "cards", "items": [{"icon": "trend-up", "title": "Driver", "text": "..."}]}]}`
+  - `photo_kpi_overlay`: `{"layout": "photo_kpi_overlay", "title": "...", "source": "...", "image": {"art": "mountains", "hero": true}, "blocks": [{"type": "kpis", "items": [{"icon": "trophy", "label": "Win rate", "value": "47", "unit": "%"}]}]}`
+  - `bento`: `{"layout": "bento", "title": "...", "source": "...", "blocks": [...]}` (asymmetric Bento tile grid)
+
+Every content slide needs at least 1 visual (`visual_min`: icon, image, chart, diagram, table or KPI tile; text-only dark slides are blocked unless `live_talk: true`). Set `"auto_icons": true` on the deck to deterministically pick icons from English and Chinese item text without overwriting author-chosen icons.
 
 Rhythm: never three of the same family in a row (rule `rhythm`). Alternate evidence slides with
 framework, statement or image slides. Use `section` slides in decks over 10 slides.
 
-## 5. Style: packs, seeds, density
+## 5. Style presets, story structures, packs, seeds, density
 
-- Pack sets the visual language: `hw-report` (the work-report look: white page, red mono
+- `style.preset` selects a complete visual family (type scale, density, icon set `house` | `lucide`, icon treatment `soft` | `badge` | `bare`, alternating surfaces, and `visual_min` strictness):
+  1. `consulting-light`: client-tintable teal (`#14B8A6`), filled circle icon badges, dense structured tiles (default for enterprise buyers)
+  2. `dark-minimal-photo`: `#050505` near-black, warm amber `#E0A458`, hero visuals and large proof numerals
+  3. `mixed-slate`: alternating `#1E293B` dark slate and `#F1F2ED` warm cream slides, `#14B8A6` teal + `#4F46E5` indigo, framed product screenshots
+  4. `light-executive-insight`: `#14284B` navy cover, serif insight headlines, `#13A389` teal data story
+  5. `dark-tech-neon` (same as `netie-dark`): `#07090E` near-black, `#38BDF8` sky-cyan and `#6EFBCB` mint from `netie.ai` CSS
+  6. `consulting-red`: dense work-report look (`hw-report` / `huawei-red`)
+  7. `minimal-light`: `#F7F9FB` airy top-rule cards, calm blue `#2F6FA8`
+  8. `editorial-data`: `#F7F5F0` warm paper, serif display + IBM Plex Sans, `#C4512B` rust and `#184A90` blue
+  9. `bento-grid`: `#F5F5F7` rounded Bento tiles (`radius: 20`), icons, UI frames and proof figures
+  10. `zukai-diagram`: Japanese 図解 diagram-led (`#1D4ED8` blue + `#0EA5A4` teal + `#F59E0B` highlight), connected flow cards
+  11. `launch-event`: stage black (`#050505`), back-row display numerals, `#14B8A6` / `#FF6900` glow, `offer` strike-through reveal
+  12. `swiss-grid`: `#FFFFFF` / `#111111` sharp modular grid (`radius: 0`), `#E2231A` red accent
+  - Variants: `keynote-minimal`, `keynote-light`, `bento-dark`, `launch-orange`, `data-journalism`, `editorial-magazine`, `glassmorphism`, `zen-image`, and `takahashi` (requires `live_talk: true`).
+- `story` selects the narrative arc independently of visual preset:
+  - `pyramid` (default, alias `action-title`): Barbara Minto SCQA -- answer first, grouped evidence, decision close.
+  - `strategic-narrative`: Andy Raskin's 5 steps -- name a big change in the world, show winners and losers, tease the promised land, introduce capabilities as magic gifts, present real evidence + pilot ask.
+  - `classic-pitch`: Sequoia / YC arc -- purpose, problem, solution, product, results/traction, team, ask.
+- Pack sets the base palette when no preset is named: `hw-report` (the work-report look: white page, red mono
   kicker `1.2 · section`, claim title, white hairline cards, mono figures; the default for
   Chinese work reports, reviews and plans), `huawei-red` (dense, red single-hue highlight, strip cards,
-  tab chrome), `cinematic-blue` (dark blue hero covers, display serif), `cn-dashboard` (light
+  tab chrome), `netie-dark`, `consulting-light`, `cinematic-blue` (dark blue hero covers, display serif), `cn-dashboard` (light
   blue-grey, orange accent, 数据来源), `consult` (navy and red, clean), `research` (Georgia,
   bands), `editorial` (cream, Bodoni, airy, grayscale photos), `dark-ops` (dark glass cards).
 - `seed` changes the art direction (title treatment, card style, side swaps, cover composition)

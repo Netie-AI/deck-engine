@@ -1,0 +1,52 @@
+{
+  "name": "pitch-light",
+  "label": "Light visual pitch (sky #4986C8 + frosted glass + gold #D7B977, 12-col grid)",
+  "kind": "deck",
+  "craft": "pitch",
+  "colors": {
+    "paper": "#EEF4FB", "ink": "#1E3557", "muted": "#4A6282", "line": "#C7D7E9",
+    "card": "#FFFFFF", "card_line": "#C7D7E9", "accent": "#375787", "accent_ink": "#FFFFFF",
+    "accent_soft": "#DCE8F6", "accent2": "#4986C8", "good": "#2B6CB0", "bad": "#B83B3B",
+    "warn": "#9A7020", "neutral": "#7B93B2",
+    "series": ["#375787", "#4986C8", "#D7B977", "#6697C8", "#7B93B2"]
+  },
+  "fonts": {
+    "display": ["DE Serif CJK", "Noto Serif SC"],
+    "body": ["DE Sans", "DE Sans CJK"],
+    "num": ["DE Num", "DE Sans"],
+    "office_latin": "Arial", "office_ea": "Microsoft YaHei", "office_display_latin": "Noto Serif SC",
+    "office_display_ea": "Noto Serif SC"
+  },
+  "declared_faces": ["DE Sans", "DE Sans CJK", "DE Serif CJK", "DE Num", "DE Num Cond", "Inter", "Noto Sans SC", "Noto Serif SC", "Barlow", "Barlow Condensed"],
+  "type": {"title": 72, "subtitle": 34, "h3": 40, "body": 30, "small": 24, "foot": 18, "kpi": 64, "big": 160, "cover": 120, "caption": 24, "eyebrow": 22},
+  "margin": 108, "gap": 24, "radius": 24, "title_weight": 800,
+  "grid": {"mx": 108, "my": 72, "gutter": 24, "cols": 12, "col": 120, "title_h": 168, "body_y": 264, "row": 150, "footer_y": 984},
+  "tokens": {
+    "sky-50": "#EEF4FB", "sky-100": "#DCE8F6", "sky-300": "#A9C8E8", "sky-500": "#6FA2D8",
+    "sky-600": "#4986C8", "sky-800": "#375787", "sky-900": "#1E3557",
+    "gold": "#D7B977", "night-1": "#0B1424", "night-2": "#0E1C34", "night-3": "#13294A",
+    "a-wash": "0.04", "a-tint": "0.08", "a-track": "0.14", "a-soft": "0.22",
+    "a-ghost": "0.10", "a-deco": "0.50", "a-glass-hi": "0.42", "a-glass-lo": "0.16",
+    "a-glass-stroke": "0.55", "a-muted-text": "0.62",
+    "e1": "1px 2px 2px 0 rgba(15,39,71,.14), 2px 4px 8px -2px rgba(15,39,71,.10)",
+    "e2": "2px 4px 4px 0 rgba(15,39,71,.12), 4px 8px 18px -4px rgba(15,39,71,.14)",
+    "e3": "3px 6px 8px 0 rgba(15,39,71,.10), 8px 16px 32px -8px rgba(15,39,71,.18)",
+    "e4": "4px 8px 12px 0 rgba(15,39,71,.08), 14px 28px 56px -12px rgba(15,39,71,.22)",
+    "e5": "6px 12px 16px 0 rgba(15,39,71,.06), 24px 48px 96px -20px rgba(15,39,71,.26)",
+    "r-sm": "8px", "r-md": "14px", "r-lg": "24px", "r-xl": "40px", "r-pill": "999px",
+    "hero-sky": "linear-gradient(180deg,#3E78BA 0%,#6FA2D8 55%,#E6F0FA 100%)",
+    "gold-grad": "linear-gradient(180deg,#F8E8B8 0%,#D7B977 48%,#A98A45 100%)",
+    "plate": "linear-gradient(145deg,#6FA2D8,#375787)"
+  },
+  "title_styles": ["kicker", "plain"],
+  "cards": ["glass", "halo"],
+  "card_block": "float",
+  "icon_set": "lucide",
+  "icon_style": "badge",
+  "icon_scale": 1.25,
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "linear-gradient(180deg,#3E78BA 0%,#6FA2D8 55%,#E6F0FA 100%)", "ink": "#1E3557", "accent": "#D7B977",
+           "covers": ["full-bleed"], "art": ["sky-clouds", "horizon"], "scrim": false},
+  "photo_filter": "none"
+}

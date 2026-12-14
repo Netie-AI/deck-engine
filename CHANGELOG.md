@@ -12,6 +12,53 @@
 - Pack hw-vivid: hw-report made fuller and more colourful for leaders who want a dense, colourful page. A pack field `look`
   lets one pack reuse another's CSS and chart polish. examples/hw-vivid-showcase.json: 32 pages, every chart kind and diagram,
   fictional data (renders 0 fails, score 97.8).
+### Style presets (百花齐放), Set A/B archetypes, Lucide & auto-pick icons, private asset loader and visual QC
+
+- First-class style presets (`deck_engine/presets.py`, `style.preset`, `--preset` on CLI, `preset` on
+  `/render`, `/check` and `/preview`): 14 primary presets (`huawei-dense`, `pitch-light`,
+  `consulting-light`, `dark-minimal-photo`, `mixed-slate`, `light-executive-insight`,
+  `dark-tech-neon` reconciled with `netie-dark`, `consulting-red`, `minimal-light`,
+  `editorial-data`, `bento-grid`, `zukai-diagram`, `launch-event`, and `swiss-grid`) plus variants
+  (`huawei-dense-blue`, `pitch-cinematic-gold`, `pitch-nature`, `keynote-minimal`, `keynote-light`,
+  `bento-dark`, `launch-orange`, `data-journalism`, `editorial-magazine`, `glassmorphism`,
+  `zen-image`, and `takahashi` gated behind `live_talk: true`). Presets structurally adapt layouts,
+  word density, icon banners and imagery rather than only swapping colours.
+- Set A (`huawei-dense`) and Set B (`pitch-light`) archetypes (`deck_engine/archetypes.py`):
+  `strategy-house`, `3d-podium-platform-stack`, `four-column-pillars`, `central-hub-radial`,
+  `kpi-tile-band-rings`, `path-roadmap-numbered-stations`, `vs-comparison`, `twin-tower`,
+  `sky-banner-cover`, `sky-banner-content-panel`, `full-bleed-photo-gold-numbers`,
+  `photo-grid-numbered-tiles`, `circular-photo-crops`, `sliced-photo-strips` and `glass-card-agenda`.
+- Optional private asset loader (`deck_engine/private_assets.py`): reads confined local assets and
+  `refs/` from `DECK_ENGINE_PRIVATE_ASSETS/packs/<preset>/manifest.json` when set, marks the report
+  `do_not_publish: true`, falls back cleanly to public CC0 procedural art (`sky-clouds`,
+  `forest-canopy`, `horizon`, `stage-beam`, `topology`, `ui-dms`, `ui-agents`) when unset, and guards
+  with `.gitignore` and `check_repo_clean()` so no `do_not_publish` asset can enter the repo.
+- Story structures (`story.py`, orthogonal to visual preset): `pyramid` (`action-title`),
+  `strategic-narrative` (Raskin's 5 steps) and `classic-pitch` (Sequoia / YC arc), supported in
+  `story.check`, `/compose`, `/catalog` and `/skills`.
+- Icon system (`deck_engine/icons.py`, `deck_engine/assets_icons/lucide/`): optional `icon_set`
+  `"house"` (default, 115 own-drawn icons incl. `agent`, `database-search`, `map`, `video`) or
+  `"lucide"` (174 vendored Lucide 0.460.0 SVGs under ISC, mapped across every house name and alias),
+  plus `icon_style` `"soft"` | `"badge"` (filled accent circle) | `"bare"`.
+- Deterministic icon auto-picker (`deck_engine/iconpick.py`): English and Chinese keyword matching
+  from item titles, labels and text; deduplicates within a row, never overwrites author icons, falls
+  back to numbered markers (`01`, `02`), and logs picks in `report.json` (`auto_icons`). Enabled by
+  default on `/compose` output alongside automatic CC0 cover art.
+- Image kinds, framing and contrast (`schema.py`, `blocks.py`, `art.py`): `kind` `photo` |
+  `screenshot` (`licence: "own"`) | `art` (added CC0 `topology`, `ui-dms`, `ui-agents`) | `ai`
+  (requires `licence: "ai"` and `generator`, recorded in `report.json`), product screenshot framing
+  (`frame: "browser" | "rounded" | "border"` rebuilt as native shapes in PPTX), `photo_kpi_overlay`
+  layout with translucent glass KPI cards, and automatic contrast scrims over bright images.
+- Layout presets (`layouts.py`): `hero_image`, `icon_grid`, `kpi_icons`, `process_icons`,
+  `chart_callout`, `photo_kpi_overlay` and `bento`, exposed in `/catalog`, `director.md` and `/skills`.
+- Visual governance (`browser.py`, `critic.py`): `visual_min` counts DOM visuals per slide (warn by
+  default, fail when `visual_qc` is `"strict"`, relaxed only when `live_talk: true` or `visual_exempt`
+  carries a reason), `visual_target` enforces preset visual-element floors (`>= 12` on `huawei-dense`,
+  `>= 6` on `pitch-light`), `flat_area` measures the rendered PNG empty/flat-cell ratio on a 640x360
+  16px grid (`<= 0.25` target on `huawei-dense`, `<= 0.45` on `pitch-light`), and `visual_share` warns
+  when too few slides carry an icon or image.
+- Fixed Linux slide-6 overflow and shrink on `examples/hw-iron-triangle.json` when short icon bullet
+  lists sit in compact panels; added icons to plain examples and added `examples/netie-pitch-visual.json`.
 
 ### Studio scale rounds 1 and 2 (claude/hw-dense-r3)
 

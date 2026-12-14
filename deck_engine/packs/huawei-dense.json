@@ -1,0 +1,33 @@
+{
+  "name": "huawei-dense",
+  "label": "Dense enterprise strategy & review (36px margins, 12-20 visuals/slide, #A83B33 red + 3D podium/house/pillars)",
+  "kind": "deck",
+  "craft": "dense",
+  "declared_faces": ["DE Sans", "DE Sans CJK", "DE Num", "Inter", "Noto Sans SC", "Barlow"],
+  "colors": {
+    "paper": "#FBF7F6", "ink": "#221E1F", "muted": "#595556", "line": "#E7B9B7",
+    "card": "#FFFFFF", "card_line": "#E4BFBD", "accent": "#A83B33", "accent_ink": "#FFFFFF",
+    "accent_soft": "#F9EEED", "accent2": "#86241C", "good": "#A83B33", "bad": "#C7000B",
+    "warn": "#9C6B19", "neutral": "#8C8889",
+    "series": ["#A83B33", "#86241C", "#C7000B", "#D8A44A", "#595556", "#E7B9B7"]
+  },
+  "fonts": {
+    "display": ["Noto Sans SC", "Inter", "Liberation Sans", "Noto Sans CJK SC"],
+    "body": ["Noto Sans SC", "Inter", "Liberation Sans", "Noto Sans CJK SC"],
+    "num": ["Barlow", "Inter", "Liberation Sans"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 56, "subtitle": 26, "h3": 32, "body": 26, "small": 24, "foot": 18, "kpi": 64, "big": 96},
+  "margin": 44, "margin_y": 40, "gap": 16, "radius": 14,
+  "title_styles": ["kicker"],
+  "cards": ["outline", "halo"],
+  "card_block": "band",
+  "icon_set": "lucide",
+  "icon_style": "badge",
+  "icon_scale": 1.15,
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "Source: "},
+  "density": "packed",
+  "hero": {"bg": "linear-gradient(135deg,#6E1913 0%,#A83B33 56%,#D46A60 100%)", "ink": "#FFFFFF", "accent": "#F8D77B",
+           "covers": ["split", "full-bleed"], "art": ["skyline-line", "topology"], "scrim": true},
+  "photo_filter": "none"
+}

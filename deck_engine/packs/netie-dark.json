@@ -1,0 +1,31 @@
+{
+  "name": "netie-dark",
+  "label": "Netie dark-tech neon (#07090E), sky-cyan (#38BDF8) and mint (#6EFBCB) from netie.ai CSS",
+  "kind": "deck",
+  "colors": {
+    "paper": "#07090E", "ink": "#F5F6F8", "muted": "#A9B0BD", "line": "#1E293B",
+    "card": "#101624", "card_line": "#23304A", "accent": "#38BDF8", "accent_ink": "#04101C",
+    "accent_soft": "#10263F", "accent2": "#6EFBCB", "good": "#6EFBCB", "bad": "#F87171",
+    "warn": "#FBBF24", "neutral": "#64748B",
+    "series": ["#38BDF8", "#6EFBCB", "#5B7BFF", "#A78BFA", "#FBBF24"],
+    "dark": true
+  },
+  "fonts": {
+    "display": ["Host Grotesk", "Inter", "Plus Jakarta Sans", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "body": ["Inter", "Plus Jakarta Sans", "Liberation Sans", "Noto Sans SC", "Noto Sans CJK SC"],
+    "num": ["IBM Plex Mono", "JetBrains Mono", "Liberation Mono"],
+    "office_latin": "Liberation Sans", "office_ea": "Noto Sans CJK SC"
+  },
+  "type": {"title": 46, "subtitle": 22, "h3": 21, "body": 19, "small": 16, "foot": 14, "kpi": 66, "big": 230},
+  "margin": 72, "gap": 22, "radius": 14,
+  "title_styles": ["kicker", "plain"],
+  "cards": ["glass", "outline"],
+  "card_block": "soft",
+  "icon_set": "lucide",
+  "icon_style": "soft",
+  "chrome": {"tabs": false, "page_number": "br", "footer_rule": true, "brand_text": "", "source_label": "Source: "},
+  "density": "standard",
+  "hero": {"bg": "radial-gradient(120% 90% at 75% 22%,#132B4C 0%,#0B1324 48%,#05070B 100%)", "ink": "#F5F6F8",
+           "accent": "#6EFBCB", "covers": ["full-bleed", "type"], "art": ["topology", "mesh"], "scrim": true},
+  "photo_filter": "none"
+}

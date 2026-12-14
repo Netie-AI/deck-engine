@@ -38,9 +38,9 @@
                    {"label": "Electronics", "x": 14.9, "y": 4.1, "size": 301},
                    {"label": "Toys", "x": 26.3, "y": -6.8, "size": 89}]},
        {"type": "bullets", "style": "numbered", "items": [
-         {"title": "Beauty", "text": "Highest margin and fastest growth on $145m of revenue"},
-         {"title": "Electronics", "text": "$301m of revenue at a 14.9% margin"},
-         {"title": "Toys", "text": "Shrinking 6.8% on the smallest base, $89m"}]}
+         {"icon": "star", "title": "Beauty", "text": "Highest margin and fastest growth on $145m of revenue"},
+         {"icon": "chip", "title": "Electronics", "text": "$301m of revenue at a 14.9% margin"},
+         {"icon": "trend-down", "title": "Toys", "text": "Shrinking 6.8% on the smallest base, $89m"}]}
      ]},
 
     {"layout": "auto", "kicker": "03 Regions",
@@ -66,8 +66,8 @@
 
     {"layout": "closing", "title": "Decide: fund Home and Beauty, fix or exit Toys and Apparel",
      "subtitle": "For the December portfolio committee",
-     "items": ["Category team - Home and Beauty space plan - 15 January",
-               "Finance - Toys and Apparel fix-or-exit case - 31 January",
-               "Regional leads - South playbook for other regions - Q1 review"]}
+     "items": [{"icon": "rocket", "title": "Category team - Home and Beauty space plan - 15 January"},
+               {"icon": "scale", "title": "Finance - Toys and Apparel fix-or-exit case - 31 January"},
+               {"icon": "map", "title": "Regional leads - South playbook for other regions - Q1 review"}]}
   ]
 }

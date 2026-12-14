@@ -11,6 +11,11 @@ was drawn for this file from circles, lines, arcs and curves; none is traced fro
 from __future__ import annotations
 
 import re
+from pathlib import Path
+
+ICON_SETS = ("house", "lucide")
+LUCIDE_VERSION = "0.460.0"
+LUCIDE_DIR = Path(__file__).parent / "assets_icons" / "lucide"
 
 
 def _dot(x: float, y: float, r: float = .5) -> str:
@@ -31,6 +36,9 @@ PATHS: dict[str, str] = {
                   '<path d="M6.5 14v-2.5M9.5 14V8M12.5 14v-4"/><circle cx="17" cy="10.5" r="2.5"/>'),
     "database": ('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6"/>'
                  '<path d="M4 12a8 3 0 0 0 16 0"/>'),
+    "database-search": ('<ellipse cx="10.5" cy="5.5" rx="6.5" ry="2.5"/><path d="M4 5.5v11a6.5 2.5 0 0 0 8.5 2.38"/>'
+                        '<path d="M4 11a6.5 2.5 0 0 0 7.5 2.47"/><path d="M17 5.5v4.5"/>'
+                        '<circle cx="16.5" cy="16.5" r="3"/><path d="M18.7 18.7 21 21"/>'),
     "funnel": '<path d="M3 3.5h18l-6.5 8V19l-5 2v-9.5z"/><path d="M5.44 6.5h13.12"/>',
     "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3 20.5 20.5"/>',
     "target": ('<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="4.5"/>' + _dot(11, 13, 1)
@@ -121,6 +129,10 @@ PATHS: dict[str, str] = {
     "robot": ('<rect x="4.5" y="9" width="15" height="11" rx="2.5"/><path d="M12 9V6.5"/><circle cx="12" cy="5" r="1.5"/>'
               '<circle cx="9" cy="13.5" r="1.25"/><circle cx="15" cy="13.5" r="1.25"/><path d="M10 16.75h4"/>'
               '<path d="M4.5 12.5H3v4h1.5M19.5 12.5H21v4h-1.5"/>'),
+    "agent": ('<circle cx="12" cy="12" r="4"/><circle cx="12" cy="4" r="1.5"/><circle cx="19.5" cy="16.5" r="1.5"/>'
+              '<circle cx="4.5" cy="16.5" r="1.5"/><path d="M12 5.5V8M18.2 15.7 15.5 14M5.8 15.7 8.5 14"/>'
+              + _dot(12, 12, .7)),
+    "video": ('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>'),
     "sparkle": '<path d="M11 5.5Q11.8 12.2 18.5 13 11.8 13.8 11 20.5 10.2 13.8 3.5 13 10.2 12.2 11 5.5z"/><path d="M18 3v5M15.5 5.5h5"/>',
     "cube": '<rect x="3.5" y="8.5" width="12" height="12" rx=".5"/><path d="M3.5 8.5 8 4h12v12l-4.5 4.5M15.5 8.5 20 4"/>',
     "plug": '<path d="M7 8.5h10v4a5 5 0 0 1-10 0z"/><path d="M9.5 8.5v-5M14.5 8.5v-5M12 17.5v4"/>',
@@ -195,6 +207,7 @@ PATHS: dict[str, str] = {
     "route": ('<circle cx="5" cy="18.5" r="2"/><path d="M17.5 13.5l-2.98-3.33A4 4 0 1 1 20.48 10.17z"/>'
               '<circle cx="17.5" cy="7.5" r="1.2"/><path stroke-dasharray=".01 3" d="M8.5 18.5H15a2.5 2.5 0 0 0 2.5-2.5"/>'),
     "map-pin": '<path d="M12 21 6.64 13.17A6.5 6.5 0 1 1 17.36 13.17z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    "map": '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/>',
     "globe": ('<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/>'
               '<path d="M3 12h18M4.2 7.5h15.6M4.2 16.5h15.6"/>'),
     # ---------------------------------------------------------------- comms
@@ -248,9 +261,11 @@ ALIASES: dict[str, str] = {
     "goal": "target", "objective": "target", "aim": "target", "focus": "target",
     # people
     "person": "user", "customer": "user", "employee": "user", "profile": "user", "client": "user",
-    "people": "users", "staff": "users", "employees": "users", "customers": "users",
+    "people": "users", "staff": "users", "employees": "users", "customers": "users", "users-round": "users",
+    "roles": "users",
     "group": "team", "crew": "team", "community": "team",
     "person-check": "user-check", "verified-user": "user-check", "approved": "user-check",
+    "fde": "user-check", "engineer": "user-check", "engineers": "user-check", "founder": "user-check",
     "org-chart": "org", "hierarchy": "org", "structure": "org", "sitemap": "org", "organisation": "org",
     "organization": "org",
     "support": "headset", "customer-service": "headset", "helpdesk": "headset", "call-center": "headset",
@@ -271,7 +286,7 @@ ALIASES: dict[str, str] = {
     "ribbon": "medal", "badge": "medal", "prize": "medal",
     "finish": "flag", "goal-flag": "flag", "country": "flag",
     "timeline": "milestone", "phase": "milestone", "stage": "milestone",
-    "launch": "rocket", "startup": "rocket", "go-live": "rocket", "boost": "rocket",
+    "launch": "rocket", "startup": "rocket", "go-live": "rocket", "boost": "rocket", "pilot": "rocket",
     "idea": "lightbulb", "insight": "lightbulb", "innovation": "lightbulb", "bulb": "lightbulb",
     "solution": "puzzle", "fit": "puzzle", "piece": "puzzle",
     "direction": "compass", "strategy": "compass", "navigation": "compass", "north-star": "compass",
@@ -283,7 +298,7 @@ ALIASES: dict[str, str] = {
     "cash": "money", "banknote": "money", "finance": "money", "revenue": "money", "salary": "money",
     "dollar": "money", "ringgit": "money", "rmb": "money", "yuan": "money", "budget": "money",
     "coins": "coin", "token": "coin", "savings": "coin", "cost": "coin",
-    "payment": "wallet", "purse": "wallet", "spend": "wallet",
+    "payment": "wallet", "purse": "wallet", "spend": "wallet", "funding": "wallet", "investment": "wallet",
     "institution": "bank", "treasury": "bank",
     "invoice": "receipt", "bill": "receipt", "billing": "receipt", "expense": "receipt",
     "discount": "percent", "rate": "percent", "ratio": "percent", "margin": "percent",
@@ -299,7 +314,9 @@ ALIASES: dict[str, str] = {
     "interface": "api", "endpoint": "api", "json": "api",
     "ai": "brain", "intelligence": "brain", "ml": "brain", "machine-learning": "brain", "mind": "brain",
     "thinking": "brain",
-    "automation": "robot", "bot": "robot", "rpa": "robot",
+    "automation": "robot", "bot": "robot", "rpa": "robot", "agents": "agent",
+    "film": "video", "demo": "video", "movie": "video", "reel": "video", "recording": "video",
+    "ontology": "network", "query": "database-search", "sql": "database-search",
     "new": "sparkle", "magic": "sparkle", "genai": "sparkle", "highlight": "sparkle", "sparkles": "sparkle",
     "3d": "cube", "module": "cube", "product": "cube", "model": "cube",
     "integration": "plug", "connector": "plug", "plugin": "plug", "power-plug": "plug",
@@ -345,8 +362,10 @@ ALIASES: dict[str, str] = {
     "depot": "warehouse", "distribution": "warehouse", "stock": "warehouse",
     "package": "box", "parcel": "box", "inventory": "box", "shipment": "box",
     "journey": "route", "roadmap": "route", "path": "route", "itinerary": "route",
-    "location": "map-pin", "pin": "map-pin", "place": "map-pin", "site": "map-pin", "map": "map-pin",
+    "location": "map-pin", "pin": "map-pin", "place": "map-pin", "site": "map-pin",
+    "region": "map", "malaysia": "map", "territory": "map",
     "world": "globe", "earth": "globe", "global": "globe", "globe-grid": "globe", "international": "globe",
+    "asean": "globe",
     # comms
     "call": "phone", "telephone": "phone", "hotline": "phone",
     "email": "mail", "envelope": "mail", "inbox": "mail", "letter": "mail",
@@ -379,38 +398,95 @@ ALIASES: dict[str, str] = {
 # icon families, so a model can pick by topic (a name may sit in more than one)
 CATEGORIES: dict[str, list[str]] = {
     "data": ["chart-bar", "chart-line", "chart-area", "chart-pie", "trend-up", "trend-down", "gauge", "dashboard",
-             "database", "funnel", "search", "target"],
+             "database", "database-search", "funnel", "search", "target"],
     "business": ["briefcase", "presentation", "handshake", "contract", "scale", "building", "trophy", "medal", "flag",
                  "milestone", "rocket", "lightbulb", "puzzle", "compass", "megaphone", "star", "target", "layers"],
     "people": ["user", "users", "team", "user-check", "org", "headset", "handshake", "graduation", "heart", "chat"],
     "finance": ["money", "coin", "wallet", "bank", "receipt", "percent", "cart", "chart-pie", "trend-up"],
-    "tech": ["cloud", "server", "database", "chip", "network", "wifi", "code", "api", "brain", "robot", "sparkle",
-             "cube", "plug", "antenna", "signal", "laptop", "link", "layers"],
+    "tech": ["cloud", "server", "database", "database-search", "chip", "network", "wifi", "code", "api", "brain",
+             "robot", "agent", "video", "sparkle", "cube", "plug", "antenna", "signal", "laptop", "link", "layers"],
     "security": ["shield", "shield-check", "lock", "key", "eye"],
     "operations": ["gear", "wrench", "process", "flow", "branch", "sync", "cycle", "upload", "download", "sliders",
                    "checklist", "kanban", "clipboard", "document", "book", "hourglass", "clock", "calendar", "factory"],
-    "logistics": ["truck", "ship", "plane", "warehouse", "box", "route", "map-pin", "globe", "cart", "compass"],
-    "comms": ["phone", "mail", "chat", "bell", "megaphone", "wifi", "signal", "antenna"],
+    "logistics": ["truck", "ship", "plane", "warehouse", "box", "route", "map-pin", "map", "globe", "cart", "compass"],
+    "comms": ["phone", "mail", "chat", "bell", "megaphone", "wifi", "signal", "antenna", "video"],
     "nature": ["leaf", "bolt", "solar", "battery", "drop", "recycle", "globe", "heart"],
-    "places": ["home", "building", "factory", "warehouse", "bank"],
+    "places": ["home", "building", "factory", "warehouse", "bank", "map"],
     "status": ["check", "check-circle", "x-circle", "alert", "info", "question", "plus", "arrow-right", "flag", "star"],
+}
+
+# Every house icon mapped to a vendored Lucide 0.460.0 SVG name so specs stay 100% portable across icon_set.
+HOUSE_TO_LUCIDE: dict[str, str] = {
+    "chart-bar": "chart-column", "chart-line": "chart-line", "chart-area": "chart-area", "chart-pie": "chart-pie",
+    "trend-up": "trending-up", "trend-down": "trending-down", "gauge": "gauge", "dashboard": "layout-dashboard",
+    "database": "database", "database-search": "database-zap", "funnel": "filter", "search": "search",
+    "target": "target", "user": "user", "users": "users", "team": "users-round", "user-check": "user-check",
+    "org": "network", "headset": "headset", "handshake": "handshake", "graduation": "graduation-cap",
+    "briefcase": "briefcase", "presentation": "presentation", "contract": "file-pen-line", "scale": "scale",
+    "building": "building-2", "trophy": "trophy", "medal": "medal", "flag": "flag", "milestone": "milestone",
+    "rocket": "rocket", "lightbulb": "lightbulb", "puzzle": "puzzle", "compass": "compass", "megaphone": "megaphone",
+    "star": "star", "layers": "layers", "money": "banknote", "coin": "coins", "wallet": "wallet", "bank": "landmark",
+    "receipt": "receipt", "percent": "percent", "cart": "shopping-cart", "cloud": "cloud", "server": "server",
+    "chip": "cpu", "network": "share-2", "wifi": "wifi", "code": "code", "api": "braces", "brain": "brain",
+    "robot": "bot", "agent": "bot-message-square", "sparkle": "sparkles", "cube": "box", "plug": "plug",
+    "antenna": "radio-tower", "signal": "signal", "laptop": "laptop", "link": "link", "video": "clapperboard",
+    "shield": "shield", "shield-check": "shield-check", "lock": "lock", "key": "key-round", "eye": "eye",
+    "gear": "settings", "wrench": "wrench", "process": "workflow", "flow": "git-fork", "branch": "git-branch",
+    "sync": "refresh-cw", "cycle": "repeat", "upload": "upload", "download": "download",
+    "sliders": "sliders-horizontal", "checklist": "list-checks", "kanban": "square-kanban",
+    "clipboard": "clipboard-list", "document": "file-text", "book": "book-open", "hourglass": "hourglass",
+    "clock": "clock", "calendar": "calendar", "factory": "factory", "truck": "truck", "ship": "ship",
+    "plane": "plane", "warehouse": "warehouse", "box": "package", "route": "route", "map-pin": "map-pin",
+    "map": "map", "globe": "globe", "phone": "phone", "mail": "mail", "chat": "message-square", "bell": "bell",
+    "leaf": "leaf", "bolt": "zap", "solar": "sun", "battery": "battery-charging", "drop": "droplet",
+    "recycle": "recycle", "home": "house", "heart": "heart", "check": "check", "check-circle": "circle-check",
+    "x-circle": "circle-x", "alert": "triangle-alert", "info": "info", "question": "circle-help", "plus": "plus",
+    "arrow-right": "arrow-right",
 }
 
 RING = '<circle cx="12" cy="12" r="8"/>'
 
 # #RRGGBB (or #RGB), currentColor, or a CSS variable with an optional hex fallback; anything else is dropped
 _COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}){1,2}|currentColor|var\(--[A-Za-z0-9_-]+(?:\s*,\s*#(?:[0-9A-Fa-f]{3}){1,2})?\)")
+_LUCIDE_BODIES: dict[str, str] | None = None
+_SVG_INNER = re.compile(r"<svg\b[^>]*>(.*)</svg>", re.S)
 
 
-def resolve(name: str) -> str | None:
-    """The drawn name for `name` (itself or through an alias), or None."""
+def _lucide_bodies() -> dict[str, str]:
+    global _LUCIDE_BODIES
+    if _LUCIDE_BODIES is None:
+        out: dict[str, str] = {}
+        if LUCIDE_DIR.is_dir():
+            for p in sorted(LUCIDE_DIR.glob("*.svg")):
+                m = _SVG_INNER.search(p.read_text(encoding="utf-8"))
+                if m:
+                    out[p.stem] = re.sub(r"\s+", " ", m.group(1)).strip()
+        _LUCIDE_BODIES = out
+    return _LUCIDE_BODIES
+
+
+def lucide_names() -> list[str]:
+    return list(_lucide_bodies())
+
+
+def resolve(name: str, icon_set: str = "house") -> str | None:
+    """The drawn name for `name` in `icon_set` (itself or through an alias), or None."""
     key = str(name or "").strip().lower()
+    if not key:
+        return None
+    if icon_set == "lucide":
+        bodies = _lucide_bodies()
+        if key in bodies:
+            return key
+        h = ALIASES.get(key, key)
+        luc = HOUSE_TO_LUCIDE.get(h, h)
+        return luc if luc in bodies else None
     key = ALIASES.get(key, key)
     return key if key in PATHS else None
 
 
-def has(name: str) -> bool:
-    return resolve(name) is not None
+def has(name: str, icon_set: str = "house") -> bool:
+    return resolve(name, icon_set=icon_set) is not None
 
 
 def _num(v, default: float) -> float:
@@ -421,9 +497,13 @@ def _num(v, default: float) -> float:
     return x if x == x and 0 < x < 10000 else default
 
 
-def svg(name: str, size: float = 32, color: str = "currentColor", stroke: float = 1.75) -> str:
-    key = resolve(name)
-    body = PATHS[key] if key else RING
+def svg(name: str, size: float = 32, color: str = "currentColor", stroke: float = 1.75, icon_set: str = "house") -> str:
+    iset = "lucide" if icon_set == "lucide" else "house"
+    key = resolve(name, icon_set=iset)
+    if iset == "lucide":
+        body = _lucide_bodies()[key] if key else RING
+    else:
+        body = PATHS[key] if key else RING
     color = color if isinstance(color, str) and _COLOR.fullmatch(color.strip()) else "currentColor"
     size, stroke = _num(size, 32), _num(stroke, 1.75)
     return (f'<svg data-x="pic" class="ico" width="{size:.0f}" height="{size:.0f}" viewBox="0 0 24 24" fill="none" '
