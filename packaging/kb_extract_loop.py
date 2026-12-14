@@ -60,6 +60,9 @@ def round_once(store: Path, out: Path, budget: float, batch: int) -> dict:
         status["report"] = json.loads(rep.stdout)
     except ValueError:
         status["report_error"] = (rep.stderr or rep.stdout)[-300:]
+    hs = subprocess.run([sys.executable, "-m", "deck_engine.studio.house_style", "--bundle", str(out),
+                         "--out", str(out / "house-style")], capture_output=True, text=True)
+    status["house_style"] = "ok" if hs.returncode == 0 else (hs.stderr or hs.stdout)[-300:]
     (out / "loop-status.json").write_text(json.dumps(status, ensure_ascii=False, indent=1), "utf-8")
     return status
 
