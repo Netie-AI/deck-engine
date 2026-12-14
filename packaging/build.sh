@@ -1,0 +1,11 @@
+#!/bin/sh
+# Build NetieDeck (one file). Windows CI runs the same arguments (packaging/netiedeck.yml step); ';' vs ':' is the data separator.
+set -e
+SEP=${SEP:-:}
+python -m PyInstaller --noconfirm --clean --onefile --console --name NetieDeck \
+  --collect-submodules deck_engine --collect-submodules app_studio --collect-submodules doc_studio \
+  --collect-submodules intake --collect-submodules gates --collect-submodules uvicorn \
+  --collect-data deck_engine --collect-data app_studio --collect-data doc_studio --collect-data intake --collect-data gates \
+  --add-data "assets${SEP}assets" --add-data "examples${SEP}examples" \
+  --exclude-module pytest --exclude-module tkinter --exclude-module pkg_resources --exclude-module setuptools \
+  packaging/netiedeck.py

@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, content, evidence, extract, formats, insight, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
+from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, templates, understand
 from . import data as D
 
 VERSION = "0.7.0"
@@ -789,6 +789,46 @@ class Settings(BaseModel):
     learn: bool | None = None
 
 
+class ProviderModel(BaseModel):
+    id: str = Field(..., max_length=120)
+    max_tokens: int = Field(32768, ge=256, le=1_000_000)
+    type: str = Field("chat", max_length=20)
+
+
+class KBLink(BaseModel):
+    url: str | None = Field(None, max_length=300)
+    token: str | None = Field(None, max_length=400)
+
+
+class CurlIn(BaseModel):
+    text: str = Field(..., max_length=60_000)
+    save_key: bool = True
+
+
+class ProviderIn(BaseModel):
+    kind: str = Field(..., max_length=20)
+    base: str = Field("", max_length=300)
+    proxy: bool = False
+    models: list[ProviderModel] = Field(default_factory=list, max_length=40)
+    model: str = Field("", max_length=120)
+    vision: str = Field("", max_length=120)
+    fallback: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ProvidersIn(BaseModel):
+    active: str | None = Field(None, max_length=20)
+    providers: list[ProviderIn] = Field(default_factory=list, max_length=8)
+
+
+class KeyIn(BaseModel):
+    key: str = Field("", max_length=4000)
+
+
+class TestIn(BaseModel):
+    provider: ProviderIn
+    model: str | None = Field(None, max_length=120)
+
+
 class PhotoChoice(BaseModel):
     mode: str = Field(..., pattern=r"^(pack|none|chosen)$")
     id: str | None = Field(None, max_length=40)
@@ -909,6 +949,43 @@ def create_app() -> FastAPI:
             cur["learn"] = bool(x.learn)
         _write(STORE / "settings.json", cur)
         return _settings_out(cur)
+
+    # Providers and models from the Settings page (connections.py): no env file to edit by hand.
+    connections.apply(connections.load(STORE))
+
+    def _conn(fn):
+        try:
+            return fn()
+        except connections.ConfigError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/providers")
+    def get_providers():
+        return connections.public(STORE)
+
+    @app.put("/api/providers")
+    def put_providers(x: ProvidersIn):
+        _conn(lambda: connections.save(STORE, x.active, [p.model_dump() for p in x.providers]))
+        return connections.public(STORE)
+
+    @app.put("/api/providers/{kind}/key")
+    def put_provider_key(kind: str, x: KeyIn):
+        _conn(lambda: connections.set_key(model.ENV_FILE, kind, x.key))
+        connections.apply(connections.load(STORE))
+        return connections.public(STORE)
+
+    @app.post("/api/providers/test")
+    def test_provider(x: TestIn):
+        return _conn(lambda: connections.test(x.provider.model_dump(), x.model))
+
+    @app.post("/api/providers/curl")
+    def provider_curl(x: CurlIn):
+        res = _conn(lambda: connections.add_from_curls(STORE, model.ENV_FILE, x.text, x.save_key))
+        return {**res, "state": connections.public(STORE)}
+
+    @app.post("/api/providers/models")
+    def provider_models(x: ProviderIn):
+        return {"models": _conn(lambda: connections.list_models(x.model_dump()))}
 
     @app.delete("/api/library")
     def forget_library():
@@ -1256,6 +1333,35 @@ def create_app() -> FastAPI:
             meta = await run_in_threadpool(refs.add, _rroot(pid), filename[:200], blob)
         except refs.RefError as e:
             raise HTTPException(422, {"error": str(e)})
+        p = _project(pid)
+        p.setdefault("refs", []).append(meta["id"])
+        _save_project(pid, p)
+        return meta
+
+    # Huawei-KB (team hub on the NAS): read-only search, and a KB deck as a look to copy.
+    @app.get("/api/kb/status")
+    def kb_status():
+        return kb.status()
+
+    @app.put("/api/kb/link")
+    def kb_link(x: KBLink):   # from Settings: no env file to edit; the token is never returned
+        _conn(lambda: connections.set_kb(model.ENV_FILE, x.url, x.token))
+        return {**kb.status(), "url": (os.environ.get("DECK_STUDIO_KB_URL") or "")}
+
+    @app.get("/api/kb/search")
+    def kb_search(q: str = "", type: str = ""):
+        try:
+            return {"items": kb.search(q, type)}
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
+
+    @app.post("/api/projects/{pid}/refs/kb")
+    def add_kb_ref(pid: str, item: str):
+        _project(pid)
+        try:
+            meta = kb.to_ref(_rroot(pid), item)
+        except kb.KBError as e:
+            raise HTTPException(502, {"error": str(e)})
         p = _project(pid)
         p.setdefault("refs", []).append(meta["id"])
         _save_project(pid, p)

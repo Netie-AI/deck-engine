@@ -56,3 +56,18 @@ Intake maps a document to one artifact key; gates name the artifacts each review
 
 `confidence` is 0 to 1. Below `INTAKE_ASK_BELOW` (default 0.6) the status is `ask`. A later record with
 the same `id` replaces the earlier one (a confirmation is a new line).
+
+## Huawei-KB connector (team library on the NAS)
+
+`studio/kb.py`, read only. The KB is the DropConvert hub on the NAS (founder decision 8 Dec 2026:
+full files stored there, library reachable on Tailscale only, upload page public behind Cloudflare
+Access). The hub never serves an original: only masked text, profiles and scores.
+
+- Settings: DECK_STUDIO_KB_URL and DECK_STUDIO_KB_TOKEN (environment or ~/.deck-studio/.env).
+- Routes: GET /api/kb/status, GET /api/kb/search?q=, POST /api/projects/{pid}/refs/kb?item=ID.
+- A KB deck becomes a reference with kind "kb" and source "Huawei-KB": per-slide title, kind and
+  meaning, palette, fonts, aspect, tone, work type and score. No slide pictures. The understanding
+  step reads it through refs.facts_text, so copy mode works unchanged.
+- Local files and local reference decks are untouched. The studio shows KB decks with a red
+  "Huawei-KB" tag so the two are never mixed up.
+- Tests: tests/test_kb.py (stand-in hub with fictional data).

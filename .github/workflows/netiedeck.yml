@@ -1,0 +1,47 @@
+# NetieDeck.exe: Deck Studio as one Windows program (packaging/netiedeck.py).
+# Built on windows-latest, then the built exe runs --selftest (studio pages, providers page,
+# a real 2-slide render through the runner's Chrome) before it is uploaded as the artifact
+# NetieDeck. The NAS (tracker/deploy-kb.sh) fetches the newest artifact for kb.netie.ai's download tab.
+# No keys and no private files: the checkout holds only the public repo (law 2, law 3).
+
+name: netiedeck
+
+on:
+  push:
+    paths: ["deck_engine/**", "app_studio/**", "doc_studio/**", "intake/**", "gates/**", "packaging/**", "requirements.txt", ".github/workflows/netiedeck.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netiedeck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: install
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt pyinstaller==6.11.1
+      - name: providers and studio tests
+        run: python -m pytest tests/test_connections.py tests/test_kb.py tests/test_studio_files.py -q
+      - name: build
+        shell: bash
+        run: SEP=';' sh packaging/build.sh
+      - name: selftest the built exe
+        shell: bash
+        run: |
+          ./dist/NetieDeck.exe --selftest | tee selftest.txt
+          grep -q "^OK NetieDeck" selftest.txt
+          ls -la dist/NetieDeck.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetieDeck
+          path: dist/NetieDeck.exe
+          retention-days: 30
