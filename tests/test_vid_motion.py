@@ -256,6 +256,112 @@ def test_photo_collage_is_3d_not_rotate_fan():
     assert mae > 8.0, mae
 
 
+def test_text_shatter_keeps_word_readable():
+    im = primitives.render_frame("text_shatter", 0.10, 2.4, 640, 360, seed=3,
+                                 text="Keeping up?", stage="paper")
+    arr = np.asarray(im.convert("L"), dtype=np.float32)
+    assert arr.std() > 12.0
+    # Must not be a tunnel of edge-on slabs this early.
+    fp = Path("/tmp") / "shatter_keep.jpg"
+    im.convert("RGB").save(fp, quality=90)
+    assert not qc._is_stretched_slab(fp)
+
+
+def test_photo_collage_stays_under_sixty_deg():
+    src = (ROOT / "vid_engine" / "motion" / "geom.py").read_text(encoding="utf-8")
+    assert "60.0" in src.split("def card_quad", 1)[1].split("def paste_card", 1)[0]
+    im = primitives.render_frame("photo_collage", 0.80, 1.8, 640, 360, seed=5,
+                                 text="The desk, the files")
+    fp = Path("/tmp") / "collage_r5.jpg"
+    im.convert("RGB").save(fp, quality=90)
+    assert not qc._is_stretched_slab(fp)
+
+
+def test_panel_3d_fills_the_frame():
+    im = primitives.render_frame("panel_3d", 0.40, 2.0, 640, 360, seed=3, ui_kind="extract")
+    arr = np.asarray(im.convert("L"), dtype=np.float32)
+    hh, ww = arr.shape
+    center = arr[int(hh * 0.15):int(hh * 0.85), int(ww * 0.12):int(ww * 0.88)]
+    bg = float(np.median(np.concatenate([arr[:6, :].ravel(), arr[-6:, :].ravel()])))
+    gy, gx = np.gradient(center)
+    mag = np.hypot(gx, gy)
+    hit = (np.abs(center - bg) > 12.0) | (mag > 5.0)
+    ys, xs = np.where(hit)
+    cover = float((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)) / float(center.size)
+    assert cover >= 0.40, cover
+
+
+def test_live_plate_subline_is_not_a_black_bar():
+    im = primitives.render_frame(
+        "live_plate", 0.6, 1.2, 640, 360, seed=3,
+        footage_id="mk-308",
+        subline="Dramatised story with sample data\nConcept film, not affiliated",
+    )
+    arr = np.asarray(im.convert("RGB"), dtype=np.float32)
+    band = arr[int(arr.shape[0] * 0.82):, int(arr.shape[1] * 0.35):int(arr.shape[1] * 0.65)]
+    assert float(band.mean()) > 40.0
+    # Disclaimer chip is cream, not a solid near-black redaction.
+    chip = arr[int(arr.shape[0] * 0.88):, :int(arr.shape[1] * 0.28)]
+    assert float(chip.mean()) > 80.0
+
+
+def test_live_plate_hides_laptop_address_bar():
+    im = primitives.render_frame("live_plate", 0.4, 1.4, 640, 360, seed=3,
+                                 footage_id="mk-308")
+    fp = Path("/tmp") / "mk308_crop.jpg"
+    im.convert("RGB").save(fp, quality=90)
+    assert not qc._is_stretched_slab(fp)
+    from vid_engine.qc import _run_nice
+    if __import__("shutil").which("tesseract"):
+        tsv = (_run_nice(["tesseract", str(fp), "-", "--psm", "6"],
+                         env_extra={"OMP_THREAD_LIMIT": "1"}).stdout or "").lower()
+        assert "http" not in tsv and "www." not in tsv
+        assert "docs.google" not in tsv and "tryholo" not in tsv
+
+
+def test_card_quad_caps_at_sixty_deg():
+    q = primitives.geom.card_quad(400, 220, 240, 140, yaw=2.4, pitch=1.8, z=0.2, focal=0.3)
+    xs = [p[0] for p in q]
+    ys = [p[1] for p in q]
+    ww = max(xs) - min(xs)
+    hh = max(ys) - min(ys)
+    assert ww >= 240 * 0.40
+    assert hh >= 140 * 0.40
+    # Aspect change vs the source card stays under ~2x.
+    src_ar = 240 / 140
+    dst_ar = ww / max(1.0, hh)
+    assert max(src_ar / dst_ar, dst_ar / src_ar) <= 2.15
+
+
+def test_glyph_line_uses_font_advances():
+    font = primitives.geom.load_font(48, bold=True)
+    word = primitives._glyph_line("Keeping up?", font, (8, 8, 10))
+    expect = int(round(font.getlength("Keeping up?"))) + 6
+    assert abs(word.width - expect) <= 16
+    assert word.width > font.size * 4
+
+
+def test_qc_stretched_slab_and_caption_ocr(tmp_path):
+    good = primitives.render_frame("photo_collage", 0.9, 1.8, 640, 360, seed=5,
+                                   text="The desk, the files")
+    fp = tmp_path / "good.jpg"
+    good.convert("RGB").save(fp, quality=90)
+    assert not qc._is_stretched_slab(fp)
+    clip = tmp_path / "keep.mp4"
+    from vid_engine.motion.assemble import render_primitive_clip
+    render_primitive_clip(
+        "kinetic_type", 0.9, 640, 360, 12, clip, seed=3,
+        params={"text": "Keeping up?", "stage": "light"},
+    )
+    spec = {"scenes": [{"primitive": "kinetic_type", "dur": 0.9,
+                        "headline": "Keeping up?",
+                        "visual": {"params": {"text": "Keeping up?"}}}]}
+    issues = qc.check_caption_ocr(clip, spec=spec)
+    assert not any(i["severity"] == "fail" for i in issues), issues
+    issues2 = qc.check_stretched_slabs(clip, spec=spec, fps=4.0)
+    assert not any(i["severity"] == "fail" for i in issues2), issues2
+
+
 def test_catalog_lists_recipes_and_primitives():
     from vid_engine.api import catalog_payload
     cat = catalog_payload()

@@ -1664,6 +1664,177 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
             f"{frz0:.1f}s",
             "Keep the camera moving, or mark a deliberate end-card hold",
         ))
+    # Subject coverage: central 70% must hold a subject, not just corner ticks
+    cov0 = None
+    for i, arr in enumerate(lums):
+        t = i * dt
+        hh, ww = arr.shape
+        y0, y1 = int(hh * 0.15), int(hh * 0.85)
+        x0, x1 = int(ww * 0.12), int(ww * 0.88)
+        center = arr[y0:y1, x0:x1]
+        border = np.concatenate([arr[:8, :].ravel(), arr[-8:, :].ravel(),
+                                 arr[:, :8].ravel(), arr[:, -8:].ravel()])
+        bg = float(np.median(border))
+        gy, gx = np.gradient(center)
+        mag = np.hypot(gx, gy)
+        hit = (np.abs(center - bg) > 12.0) | (mag > 5.0)
+        ys, xs = np.where(hit)
+        if xs.size < 12:
+            cover = 0.0
+        else:
+            cover = float((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)) / float(center.size)
+        if cover < 0.40:
+            if cov0 is None:
+                cov0 = t
+        else:
+            if cov0 is not None and (t - cov0) > 0.60:
+                issues.append(issue(
+                    "dead_frame", "fail",
+                    f"subject covers <40% of frame {cov0:.2f}-{t:.2f}s",
+                    f"{cov0:.1f}s",
+                    "Keep a readable subject filling at least 40% of the frame",
+                ))
+            cov0 = None
+    if cov0 is not None and (len(lums) * dt - cov0) > 0.60:
+        issues.append(issue(
+            "dead_frame", "fail",
+            f"subject covers <40% of frame {cov0:.2f}s-end",
+            f"{cov0:.1f}s",
+            "Keep a readable subject filling at least 40% of the frame",
+        ))
+    shutil.rmtree(tmp, ignore_errors=True)
+    return issues
+
+
+def _scene_windows(spec: dict | None) -> list[tuple[float, float, str]]:
+    out: list[tuple[float, float, str]] = []
+    acc = 0.0
+    for sc in (spec or {}).get("scenes") or []:
+        d = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or sc.get("motion") or "")
+        out.append((acc, acc + d, prim))
+        acc += d
+    return out
+
+
+def _is_stretched_slab(fp: Path) -> bool:
+    """True when a large near-flat wedge with sharp diagonals eats the frame."""
+    im = Image.open(fp).convert("RGB").resize((240, 135), Image.BILINEAR)
+    arr = np.asarray(im, dtype=np.float32)
+    luma = arr.mean(axis=2)
+    gy, gx = np.gradient(luma)
+    mag = np.hypot(gx, gy)
+    edges = mag > 10.0
+    if float(edges.mean()) < 0.015:
+        return False
+    ang = np.abs(np.arctan2(gy, gx))
+    diag = edges & (((ang > 0.40) & (ang < 1.20)) | ((ang > 1.94) & (ang < 2.74)))
+    if float(diag.sum()) / max(1.0, float(edges.sum())) < 0.42:
+        return False
+    bins = np.clip((luma / 16.0).astype(np.int32), 0, 15)
+    frac = float(np.bincount(bins.ravel(), minlength=16).max()) / float(bins.size)
+    return frac > 0.25
+
+
+def check_stretched_slabs(video_path: Path, spec: dict | None = None,
+                          fps: float = 4.0) -> list[dict]:
+    """Fail frames that read as edge-on cards / tunnel wedges (explode exempt)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_slab_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    _run_nice([
+        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        "-vf", f"fps={fps},scale=480:270", "-q:v", "5", str(tmp / "s%04d.jpg"),
+    ])
+    files = sorted(tmp.glob("s*.jpg"))
+    windows = _scene_windows(spec)
+    hits: list[float] = []
+    for i, fp in enumerate(files):
+        t = i / fps
+        if any(a <= t < b and p in ("screen_explode", "implode") for a, b, p in windows):
+            continue
+        if _is_stretched_slab(fp):
+            hits.append(t)
+            if len(hits) >= 4:
+                break
+    shutil.rmtree(tmp, ignore_errors=True)
+    if len(hits) >= 3:
+        issues.append(issue(
+            "stretched_slab", "fail",
+            f"edge-on card / tunnel wedge at {hits[:4]}s (>25% flat diagonal polygon)",
+            f"{hits[0]:.1f}s",
+            "Keep card yaw/pitch under 60 deg so UI panels stay readable",
+        ))
+    return issues
+
+
+def _norm_caption(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
+    """OCR of settled kinetic/shatter type must match the script; no mid-word glyph gaps."""
+    issues: list[dict] = []
+    if not video_path.is_file() or not shutil.which("tesseract"):
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_cap_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    acc = 0.0
+    gap_rx = re.compile(r"\b[a-z]{2}\s+[a-z]{4,}")
+    for sc in (spec or {}).get("scenes") or []:
+        dur = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or "")
+        params = ((sc.get("visual") or {}).get("params") or {})
+        text = str(sc.get("headline") or params.get("text") or "").strip()
+        if prim not in ("kinetic_type", "text_shatter", "kinetic_list", "wordmark_slam") or len(text) < 4:
+            acc += dur
+            continue
+        want = _norm_caption(text)
+        samples: list[tuple[float, bool]] = []
+        if prim == "text_shatter":
+            samples.append((acc + min(0.12, max(0.05, dur * 0.06)), True))
+            samples.append((acc + min(0.22, max(0.10, dur * 0.12)), False))
+        else:
+            samples.append((acc + min(dur * 0.72, max(0.20, dur - 0.08)), True))
+            samples.append((acc + min(dur * 0.40, max(0.12, dur * 0.28)), False))
+        acc += dur
+        for ss, settled in samples:
+            fp = tmp / f"c{int(ss * 100):05d}.jpg"
+            _run_nice([
+                "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+                "-frames:v", "1", "-q:v", "3", str(fp),
+            ])
+            if not fp.is_file():
+                continue
+            tsv = _run_nice(
+                ["tesseract", str(fp), "-", "--psm", "6"],
+                env_extra={"OMP_THREAD_LIMIT": "1"},
+            ).stdout or ""
+            got = _norm_caption(tsv)
+            if not got:
+                continue
+            if gap_rx.search(got):
+                issues.append(issue(
+                    "glyph_overlap", "fail",
+                    f"OCR glyph gap in '{text[:32]}' at {ss:.2f}s: '{got[:48]}'",
+                    f"{ss:.1f}s",
+                    "Layout glyphs with font advances after the face is loaded",
+                ))
+                shutil.rmtree(tmp, ignore_errors=True)
+                return issues
+            if settled and want and want not in got and not any(w in got for w in want.split() if len(w) >= 5):
+                issues.append(issue(
+                    "caption_ocr", "fail",
+                    f"settled OCR '{got[:48]}' does not match script '{want[:48]}' at {ss:.2f}s",
+                    f"{ss:.1f}s",
+                    "Measure type with real font metrics so the settled frame matches the script",
+                ))
+                shutil.rmtree(tmp, ignore_errors=True)
+                return issues
     shutil.rmtree(tmp, ignore_errors=True)
     return issues
 
@@ -1765,6 +1936,8 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
             issues.extend(check_frame_text_contrast(frames, sample_fps=sample_fps))
             issues.extend(check_url_ocr(frames, sample_fps=sample_fps))
             issues.extend(check_dead_and_frozen(video_path, spec=spec, fps=8.0))
+            issues.extend(check_stretched_slabs(video_path, spec=spec, fps=4.0))
+            issues.extend(check_caption_ocr(video_path, spec=spec))
             cuts = list(extra_d.get("cut_times") or [])
             onset_times = list(extra_d.get("onset_times") or [])
             if not onset_times and out_dir is not None and (out_dir / "onsets.json").is_file():

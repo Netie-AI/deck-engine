@@ -140,8 +140,9 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
         )
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.goto(html.as_uri(), wait_until="load")
+        page.evaluate("() => document.fonts.ready")
         page.evaluate(
-            """async ([opts]) => { await window.__init(opts); }""",
+            """async ([opts]) => { await document.fonts.ready; await window.__init(opts); }""",
             [{
                 "mode": gl_mode, "n": n, "seed": int(seed),
                 "width": int(width), "height": int(height),

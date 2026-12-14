@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 _FONT_CACHE = Path.home() / ".cache" / "vid-engine" / "fonts"
 FONT_CANDIDATES = (
@@ -90,7 +90,11 @@ def load_font(size: int, bold: bool = True) -> ImageFont.ImageFont:
     for p in paths:
         if Path(p).is_file():
             try:
-                return ImageFont.truetype(p, max(8, int(size)))
+                font = ImageFont.truetype(p, max(8, int(size)))
+                # Force FreeType to load metrics before any layout.
+                if hasattr(font, "getlength"):
+                    font.getlength("Ag")
+                return font
             except Exception:
                 continue
     return ImageFont.load_default()
@@ -277,28 +281,38 @@ def paste_quad(dst: Image.Image, src: Image.Image, quad: list[tuple[float, float
     except np.linalg.LinAlgError:
         return
     warped = src.transform((bw, bh), Image.Transform.PERSPECTIVE, coeffs, Image.BILINEAR)
+    poly = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(poly).polygon([(float(x), float(y)) for x, y in local], fill=255)
+    wa = warped.split()[-1]
     if opacity < 0.999:
-        a = warped.split()[-1].point(lambda v: int(v * opacity))
-        warped.putalpha(a)
+        wa = wa.point(lambda v, o=opacity: int(v * o))
+    warped.putalpha(ImageChops.multiply(wa, poly))
     dst.alpha_composite(warped, (minx, miny))
 
 
 def card_quad(cx: float, cy: float, w: float, h: float, yaw: float = 0.0, pitch: float = 0.0,
               z: float = 1.0, focal: float = 1.35) -> list[tuple[float, float]]:
-    """Project a rectangle in camera space (yaw/pitch in radians, z depth) to screen corners."""
-    hw, hh = w * 0.5, h * 0.5
-    corners = [(-hw, -hh, 0.0), (hw, -hh, 0.0), (hw, hh, 0.0), (-hw, hh, 0.0)]
-    cy_c, sy = math.cos(yaw), math.sin(yaw)
-    cp, sp = math.cos(pitch), math.sin(pitch)
-    out: list[tuple[float, float]] = []
-    for x, y, zz in corners:
-        x1 = x * cy_c + zz * sy
-        z1 = -x * sy + zz * cy_c
-        y2 = y * cp - z1 * sp
-        z2 = y * sp + z1 * cp + z
-        scale = focal / max(0.18, z2)
-        out.append((cx + x1 * scale, cy + y2 * scale))
-    return out
+    """Project a rectangle to screen corners.
+
+    Yaw/pitch are capped at 60 deg. Width scales with cos(yaw) so a card never
+    becomes an edge-on slab. A small trapezoid hints at depth; z only scales size.
+    """
+    max_ang = math.radians(60.0)
+    yaw = max(-max_ang, min(max_ang, float(yaw)))
+    pitch = max(-max_ang, min(max_ang, float(pitch)))
+    z = max(0.85, min(1.45, float(z)))
+    focal = max(1.07, min(1.60, float(focal)))
+    size = focal / z
+    hw = w * 0.5 * math.cos(yaw) * size
+    hh = h * 0.5 * math.cos(pitch) * size
+    trap = math.sin(yaw) * 0.16
+    lift = math.sin(pitch) * h * 0.06 * size
+    return [
+        (cx - hw * (1.0 + trap), cy - hh + lift),
+        (cx + hw * (1.0 - trap), cy - hh - lift),
+        (cx + hw * (1.0 - trap), cy + hh - lift),
+        (cx - hw * (1.0 + trap), cy + hh + lift),
+    ]
 
 
 def paste_card(dst: Image.Image, src: Image.Image, cx: float, cy: float, scale: float = 1.0,
