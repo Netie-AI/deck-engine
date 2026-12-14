@@ -294,7 +294,7 @@ def soffice() -> str | None:
     return None
 
 
-def to_pdf(src: Path, work: Path, timeout: int = 900) -> Path | None:
+def to_pdf(src: Path, work: Path, timeout: int = 100) -> Path | None:
     exe = soffice()
     if not exe:
         return None
@@ -566,12 +566,14 @@ def explode_pptx(src: Path, out: Path, setname: str, item: str, assets: Assets, 
 def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, chunk, render, work, stats):
     from pptx import Presentation
     order = sorted(specs)
+    if named.stat().st_size > 80e6:      # heavy decks: small chunks so one chunk fits a time box
+        chunk = min(chunk, 8)
     for c0 in range(0, len(order), chunk):
         part = order[c0:c0 + chunk]
         if not set(part) & set(todo):
             continue
         _check_time()
-        cname = f"{item}-c{c0 // chunk + 1:02d}"
+        cname = f"{item}-p{part[0]:03d}"      # named by first page: stable whatever the chunk size
         d = Presentation(str(named))
         keep = set(part)
         sld = d.slides._sldIdLst
