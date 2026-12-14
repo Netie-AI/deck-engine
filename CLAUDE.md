@@ -192,6 +192,16 @@ code and rules leave; company content goes only to the intranet provider (`ascen
   draft checks, boss summary as WeLink Markdown, deck spec and doc spec (numbers only from results).
   `python -m gates check|validate|confirm|overlap|shadow|human|agreement|proposals|boss`.
 
+## KB toolbox and the App Engine run
+
+- `studio/kb_extract.py` explodes a knowledge base into page pictures, blank pictures, editable blank
+  slides (slots named `S3 header`), masked text, deduped pictures, `manifest.jsonl` and `kb.sqlite`
+  (docs/KB-BUNDLE.md). Runs where the files are, in time-boxed resumable runs (`--budget`).
+- `studio/kb_deck.py` rebuilds a bound deck on KB templates (pick by slot fit, fill every slot, native
+  blocks in the template's chart and table slots, `fill_native` for the editable slide).
+- `app_studio/pipeline.py`: guess (`intent.py`) -> confirm -> rules-built app (`plan_app.py`) -> Excel,
+  PPT, Word from the same figures (`exports.py`) -> verify, all on `studio/harness.py` (docs/HARNESS.md).
+
 ## App Studio (full-stack apps)
 
 The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env, or without it the studio

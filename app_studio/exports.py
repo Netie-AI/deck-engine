@@ -388,14 +388,14 @@ def fill_template(template: Path, plan: dict, sets: list[dict], dest: Path, edit
     from openpyxl import load_workbook
     c = compute(plan, sets)
     wb = load_workbook(template)
-    names = {
+    names = {     # specific words first: 额度(人月) is a target even though it says 人月
         "cat": {_norm(c["by"] or ""), "类别", "部门", "系统部", "名称", "category"},
-        "actual": {"实际", _norm(c["measure"]), "结算", "actual", "实际人月"},
+        "period": {"月份", "期间", "月", "month", "period"},
         "target": {"额度", "目标", "预算", _norm(c["target"] or "额度"), "target", "quota"},
+        "forecast": {"预测", "forecast"},
         "gap": {"超额", "差额", "差异", "gap", "variance"},
         "rate": {"执行率", "完成率", "达成率", "rate"},
-        "period": {"月份", "期间", "月", "month", "period"},
-        "forecast": {"预测", "forecast"},
+        "actual": {"实际", _norm(c["measure"]), "结算", "actual", "实际人月"},
     }
     def field(v):
         n = _norm(v)

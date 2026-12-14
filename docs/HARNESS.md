@@ -1,0 +1,32 @@
+# The run harness (deck_engine/studio/harness.py)
+
+How a studio job is carried out, taken from how coding agents (Cursor, Claude Code) drive a model:
+small steps, state on disk, checks after every step, repair until the check passes, the right model
+for each job, and a last step that verifies the whole result.
+
+| Need | How |
+|---|---|
+| Step by step | `Run.step(name, fn)`; each output saved to `<store>/runs/<run>/state.json` as it finishes |
+| Resume after a stop | a run is keyed by its request; a `done` step is read back, a `below_target` or `failed` step runs again |
+| API drops | transient errors (timeout, connection, 429, 5xx, reply not JSON) retried with backoff 1, 2, 4 s; others stop with the reason |
+| Score until good | `check(output) -> (score, issues)`, `repair(output, issues)`; rounds until `target`, best kept; below target is marked, never shipped as passed |
+| Persistent memory | first-answer fails go to `lessons.py` and lead the next prompt; `journal.jsonl` keeps every attempt, score and route |
+| Route by job | routes `fast` (picks, slot filling), `strong` (second repair round), `vision`; env `DECK_STUDIO_ROUTE_FAST/_STRONG/_VISION`, Ascend defaults deepseek-v4.1-flash, qwen-aw-35b, qwen3.8-27b |
+| Verify last | the last step re-reads the outputs (Excel recalculated against python's sums, files exist, governance scores) |
+
+## Weak model rule
+
+A weak model never decides structure. Rules decide it from the data (`app_studio/intent.py`,
+`plan_app.py`, `kb_deck.write_rules`); the model only picks among listed options or rewrites words
+into slots, and every pick or number is checked against what the rules listed or the rows hold. A bad
+reply leaves the rules' answer in place, with a note.
+
+## App Engine run (app_studio/pipeline.py)
+
+`guess` (columns typed, plan, 2-4 questions from the data's own columns, confirm text) -> user answers
+-> `plan` -> `dashboard` (rules-built app.json, governance 100 required) -> `excel` (SUMIFS formulas,
+native charts, recalculated in LibreOffice and compared) or `fill_template` (the user's workbook) ->
+`ppt` and `word` (same figures; `--kb` puts the PPT on KB templates) -> `verify`.
+
+Measured on examples/inputs/hc-demo-zh with no model: dashboard 100, Excel totals 159.2 / 139.7 / 19.5
+equal after recalculation, PPT and Word 0 fails, verdict ok, about 10 s.
