@@ -249,7 +249,11 @@ def _block(b, p):
                  for e in _image(it["image"], f"{p}.items[{k}].image")]
         return errs
     if t == "table":
-        keys = {c.get("key") for c in b.get("columns", [])}
+        cols = b.get("columns", [])
+        bad = [k for k, c in enumerate(cols) if not isinstance(c, dict)]
+        if bad:   # a model-written spec often sends plain header strings: say so, never crash
+            return [f"{p}.columns[{bad[0]}]: each column is an object {{\"key\", \"label\"}}, not a plain string"]
+        keys = {c.get("key") for c in cols}
         if not keys:
             return [f"{p}.columns: table needs columns"]
     return []
