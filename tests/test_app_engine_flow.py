@@ -147,3 +147,18 @@ def test_slot_text_fits():
     order = kb_deck.reading_order([{"id": "b", "box": [0.5, 0.1, 0.9, 0.2]}, {"id": "a", "box": [0.1, 0.11, 0.4, 0.2]},
                                    {"id": "c", "box": [0.1, 0.5, 0.4, 0.6]}])
     assert [s["id"] for s in order] == ["a", "b", "c"]
+
+
+def test_hard_pack_is_made_tidy_by_rules():
+    from app_studio.__main__ import load_dir
+    sets, _ = load_dir([str(ROOT / "examples" / "inputs" / "hc-hard-zh")])
+    by = {ds["label"]: ds for ds in sets}
+    latest = by["tracker.各BU汇总最新"]
+    assert latest["shaped"]["header_row"] == 16 and {"月份", "人月", "状态", "快照"} <= {c["key"] for c in latest["columns"]}
+    assert {r["快照"] for r in latest["rows"]} == {"2026-11"}
+    assert {"系统部/NA", "项目名称", "投入比例", "申报比例"} <= {c["key"] for c in by["worklog.2611"]["columns"]}
+    assert "支持人工号" in {c["key"] for c in by["visa.Sheet2"]["columns"]}     # no header: named by its values
+    p = intent.apply(intent.guess("做一个资源管控看板，按系统部看呼唤人月有没有超额度", sets), {})
+    assert p["target_grain"] == "年度" and p["by"]["key"] == "需求系统部"
+    c = exports.compute(p, sets)
+    assert c["alab"] == "全年需求" and c["split"] and c["total"]["actual"] == 1108.17

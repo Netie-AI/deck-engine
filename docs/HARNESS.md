@@ -30,3 +30,13 @@ native charts, recalculated in LibreOffice and compared) or `fill_template` (the
 
 Measured on examples/inputs/hc-demo-zh with no model: dashboard 100, Excel totals 159.2 / 139.7 / 19.5
 equal after recalculation, PPT and Word 0 fails, verdict ok, about 10 s.
+
+## Shim and battle
+
+`DECK_STUDIO_PROVIDER=shim` with DECK_STUDIO_SHIM_KEY (or ANTHROPIC_API_KEY) sends studio calls to Claude
+through Anthropic's OpenAI-compatible endpoint; routes fast=claude-haiku-5-5, strong=claude-sonnet-5-5. It
+stands in for the Ascend plaza in battle tests on fictional data only (company content stays on ascend).
+`python -m app_studio.battle --data examples/inputs/hc-hard-zh -o out/battle` writes battle.json and battle.md:
+first answer, final answer, rounds, seconds, tokens per case. Results: docs/APP-LEARNING-LOG.md.
+
+Repair target: DECK_STUDIO_APP_TARGET (default 90): warnings are repaired too until the score reaches it.

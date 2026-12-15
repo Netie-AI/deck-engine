@@ -170,9 +170,18 @@ def _line(rep: dict) -> str:
     return f"{base}; {rep['warns']} warning(s)" + (f"; rows {rows}" if rows else "")
 
 
+TARGET = int(__import__("os").environ.get("DECK_STUDIO_APP_TARGET", "90"))
+
+
+def _below(c: dict) -> bool:
+    """Repair until no fail AND the score reaches the target: warnings are problems too (a partition that does
+    not add up, a grain left blank). The harness rule: score until good, not until it merely passes."""
+    return _fails(c) > 0 or c["report"]["score"] < TARGET
+
+
 def _repair(best: dict, o: dict, out: Path, docs, qa, ses: Session, stage, fresh_base: str) -> tuple[dict, int]:
     rounds = 0
-    while _fails(best) and rounds < build.REPAIRS:
+    while _below(best) and rounds < build.REPAIRS:
         rounds += 1
         lines = stack.repair_lines(best["issues"], 40)
         ses.route = "strong" if rounds >= 2 else "fast"   # escalate when the fast model's own repair did not do it
@@ -188,7 +197,7 @@ def _repair(best: dict, o: dict, out: Path, docs, qa, ses: Session, stage, fresh
         if not spec:
             continue
         cand = make(spec, o, out / f"try-{rounds}", docs, qa)
-        if _fails(cand) <= _fails(best):
+        if (_fails(cand), -cand["report"]["score"]) <= (_fails(best), -best["report"]["score"]):
             best = cand
     return best, rounds
 

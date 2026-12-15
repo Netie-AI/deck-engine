@@ -513,6 +513,14 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
     page.set_viewport_size({"width": 1366, "height": 900})
     page.goto(base, wait_until="load", timeout=timeout_ms)
     page.wait_for_selector(".tabs [role=tab]", timeout=timeout_ms)
+    # a user who opens an app that asks for a name sets it first (top right), as the app tells them to
+    who = page.locator("button.who")
+    if who.count():
+        who.first.click()
+        page.wait_for_selector("#drawer.open form input", timeout=timeout_ms)
+        page.locator("#drawer.open form input").first.fill("UI check")
+        page.locator("#drawer.open form button[type=submit]").first.click()
+        page.wait_for_timeout(400)
     # add a record through the UI
     for si, s in enumerate(spec.get("screens") or []):
         w = next((w for w in s.get("widgets") or [] if w.get("type") == "records" and (spec["tables"].get(w.get("table")) or {}).get("edit")), None)
