@@ -141,6 +141,40 @@ class Pictures:
             out["size"] = round((bands[0][1] - bands[0][0]) * scale / 0.8, 1)
         return out
 
+    def cell_fill(self, f) -> str | None:
+        """The fill of a table cell as the page shows it: the blank (no words) at the cell's middle."""
+        src = self.blank if self.blank is not None else self.page
+        if src is None:
+            return None
+        x0, y0, x1, y1 = self.px(f, src)
+        mx, my = max(1, (x1 - x0) // 6), max(1, (y1 - y0) // 6)
+        part = src[y0 + my:y1 - my, x0 + mx:x1 - mx]
+        if part.size == 0:
+            return None
+        return _hex(np.median(part.reshape(-1, 3), 0))
+
+    def cell_text(self, f, fill: str | None) -> str | None:
+        """The colour of a cell's words: the page where it differs from the blank, else from the cell's fill."""
+        if self.page is None:
+            return None
+        x0, y0, x1, y1 = self.px(f, self.page)
+        part = self.page[y0:y1, x0:x1]
+        if part.size == 0:
+            return None
+        m = self.words[y0:y1, x0:x1] if self.words is not None else None
+        if m is None or m.sum() < 5:
+            ref = np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)]) if fill else np.median(part.reshape(-1, 3), 0)
+            m = np.abs(part - ref).sum(-1) > INK
+        if m.sum() < 5:
+            return None
+        px = part[m]
+        far = np.abs(px - px.mean(0)).sum(-1)       # the solid core of the strokes, not their soft edges
+        ref = np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)]) if fill else None
+        if ref is not None:
+            d = np.abs(px - ref).sum(-1)
+            px = px[d >= np.percentile(d, 60)]
+        return _hex(np.median(px, 0)) if len(px) else _hex(np.median(part[m], 0)) if far.size else None
+
     def clean(self, areas: list[list[float]], dest: Path) -> Path | None:
         """The blank with every area painted in the colour around it (charts, tables, pictures put back as boxes)."""
         if self.blank is None:
@@ -172,12 +206,17 @@ def _union(boxes):
     return [x0, y0, max(b[0] + b[2] for b in boxes) - x0, max(b[1] + b[3] for b in boxes) - y0]
 
 
+SHAPES = {"rect": "rect", "roundRect": "round", "ellipse": "ellipse"}
+FIT_MIN = 0.9          # a box from an original may shrink 10% before it counts as overflowing
+
+
 def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path, picture=None,
-          theme: dict | None = None) -> tuple[dict, list[str]]:
+          theme: dict | None = None, fonts: dict | None = None) -> tuple[dict, list[str]]:
     """One canvas slide from one slide of learn.read_pptx. out: folder for the background and crops (inside base);
     picture(element) gives a picture's src (relative to base) or None; theme: the deck's theme colours (chart
-    series keep their colours). Returns (slide, notes)."""
+    series keep their colours); fonts: its theme fonts. Returns (slide, notes)."""
     pics = Pictures(page, blank)
+    body_font = (fonts or {}).get("minor_latin")
     art = pics.blank is not None
     notes = ["background: the page's text-free art" if art else "background: the slide colour (no text-free art)"]
     els = sl["elements"]
@@ -216,7 +255,17 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
                     boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(), "licence": "own", "fit": "cover"},
                                              "role": "line"})
             continue
-        if kind == "shape":
+        if kind in ("shape", "text") and e.get("fill") and e.get("geom") in SHAPES and g not in cut_groups:
+            sp = {"kind": SHAPES[e["geom"]], "fill": e["fill"]}       # a filled box: a native shape, not art
+            if e.get("line"):
+                sp.update(line=e["line"], line_w=e.get("line_px", 1))
+            if sp["kind"] == "round":
+                sp["radius"] = round(min(0.5, max(0.0, e.get("radius", 0.16667))), 4)
+            boxes.append(_xywh(f) | {"shape": sp, "role": "shape"})
+            paint.append(f)
+            if kind == "shape":
+                continue
+        elif kind == "shape":
             continue          # in the art, or (no art) not kept
         if kind == "chart":
             b = learn.exact_chart_block(e["chart"], theme) or learn.chart_block(e["chart"])
@@ -225,10 +274,20 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
                 continue
             b = {key: v for key, v in b.items() if key != "type"}
             b["panel"] = "none" if b.get("title") else False
+            look = dict(e["chart"].get("look") or {})
+            if look:
+                if body_font and not look.get("font"):
+                    look["font"] = body_font
+                b["look"] = look
+                b["panel"] = False
             boxes.append(_xywh(f) | {"chart": b})
             paint.append(f)
             continue
         if kind == "table":
+            if e.get("grid"):
+                boxes.append(_xywh(f) | {"table": _table(e["grid"], f, pics, body_font)})
+                paint.append(f)
+                continue
             b = learn.table_block(e["rows"], learn.EXACT)
             if not b:
                 continue
@@ -251,7 +310,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "text":
-            boxes.append(_xywh(f) | _text(e, f, pics, title))
+            boxes.append(_xywh(f) | _text(e, f, pics, title, body_font))
             if art and not pics.lifted(f):
                 paint.append(f)
     bgf = None
@@ -264,7 +323,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     spec = {"layout": "canvas", "title": title or "(untitled)", "boxes": boxes}
     if bgf:
         spec["image"] = {"src": bgf.relative_to(base).as_posix(), "licence": "own"}
-    lost = sum(1 for e in els if e["kind"] == "shape")
+    lost = sum(1 for e in els if e["kind"] == "shape" and e.get("geom") not in SHAPES)
     if lost and not art:
         notes.append(f"{lost} filled shape(s) not kept (no text-free art to carry them)")
     return spec, notes
@@ -274,7 +333,7 @@ def _xywh(f) -> dict:
     return {"x": f[0], "y": f[1], "w": f[2], "h": f[3]}
 
 
-def _text(e: dict, f, pics: Pictures, title: str) -> dict:
+def _text(e: dict, f, pics: Pictures, title: str, body_font: str | None = None) -> dict:
     paras = e["paras"]
     seen = pics.text_style(f, len(paras))
     pxs = [p["px"] for p in paras if p.get("px")]
@@ -287,10 +346,50 @@ def _text(e: dict, f, pics: Pictures, title: str) -> dict:
     colour = next((p["color"] for p in paras if p.get("color")), None) or seen.get("color")
     if colour:
         box["color"] = colour
-    if e.get("fill"):
+    if e.get("fill") and e.get("geom") not in SHAPES:
         box["backing"] = e["fill"]
+    font = next((p["font"] for p in paras if p.get("font")), None) or body_font
+    if font:
+        box["font"] = font
+    box["fit_min"] = FIT_MIN
     box["role"] = "title" if title and learn._plain(e["text"]) == learn._plain(title) else "text"
     return box
+
+
+def _table(grid: dict, f, pics: Pictures, body_font: str | None) -> dict:
+    """A styled table box: each cell's own fill, text colour, size, weight, font and borders. What the table
+    style gives (not written in the cell) is read off the page: the fill from the blank, the text colour from
+    the words; the header row is bold when the style has one."""
+    cols, heights = grid["cols"], grid["heights"]
+    cw, ch = sum(cols) or 1.0, sum(heights) or 1.0
+    rows, y = [], 0.0
+    for i, (cells, rh) in enumerate(zip(grid["cells"], heights)):
+        x = 0.0
+        out = []
+        for j, c in enumerate(cells):
+            w = cols[j] if j < len(cols) else 0
+            sp = c.get("span") or [1, 1]
+            cf = [f[0] + f[2] * x / cw, f[1] + f[3] * y / ch,
+                  f[2] * sum(cols[j:j + sp[1]]) / cw, f[3] * sum(heights[i:i + sp[0]]) / ch]
+            d = {k: v for k, v in c.items() if k in ("t", "fill", "color", "size", "bold", "font", "align", "span", "borders", "spanned")}
+            if "fill" not in d:
+                seen = pics.cell_fill(cf)
+                if seen:
+                    d["fill"] = seen
+            if "color" not in d and d.get("t"):
+                seen = pics.cell_text(cf, d.get("fill"))
+                if seen:
+                    d["color"] = seen
+            if "bold" not in d and i == 0 and grid.get("first_row") and grid.get("style_id"):
+                d["bold"] = True
+            d.setdefault("size", 36.0)                      # PowerPoint's table text: 18 pt
+            if body_font:
+                d.setdefault("font", body_font)
+            out.append(d)
+            x += w
+        rows.append({"h": round(rh / ch, 4), "cells": out})
+        y += rh
+    return {"cols": [round(c / cw, 4) for c in cols], "rows": rows}
 
 
 # ------------------------------------------------------------------ positions: picture against render

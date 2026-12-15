@@ -60,11 +60,17 @@ def read_pptx(src: Path) -> dict:
     prs = Presentation(str(src))
     sw, sh = int(prs.slide_width or 12192000), int(prs.slide_height or 6858000)
     px_per_pt = (W / (sw / EMU_PER_IN)) / 72
+    try:
+        from .. import learn as L
+        th = L._theme(prs)
+    except Exception:  # noqa: BLE001
+        th = {"colors": {}, "fonts": {}}
+    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": W / sw, "sy": HGT / sh}
     slides = []
     for i, slide in enumerate(prs.slides):
         els = []
         tf = (W / sw, 0.0, HGT / sh, 0.0)
-        _walk(slide.shapes, tf, els, px_per_pt)
+        _walk(slide.shapes, tf, els, px_per_pt, ctx=ctx)
         title = _title(slide, els) or _layout_title(slide, sh)
         words = sum(len(WORD.findall(e.get("text", ""))) for e in els)
         backdrop = 0.0   # a picture in the slide's layout or master (a photo cover, a banded background)
@@ -76,12 +82,8 @@ def read_pptx(src: Path) -> dict:
                        "layout_name": slide.slide_layout.name[:60] if slide.slide_layout is not None else ""})
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
-    try:
-        from .. import learn as L
-        theme = L._theme(prs)["colors"]
-    except Exception:  # noqa: BLE001
-        theme = {}
-    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": theme}
+    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": ctx["theme"],
+            "theme_fonts": ctx["fonts"]}
 
 
 def _box(shape, tf) -> list[float] | None:
@@ -111,15 +113,17 @@ def _group_tf(shape, tf):
     return (ax * sx, ax * (ox - cx * sx) + bx, ay * sy, ay * (oy - cy * sy) + by)
 
 
-def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None) -> None:
-    """gid: the shape id of the top-level group an element sits in (None outside groups)."""
+def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx=None) -> None:
+    """gid: the shape id of the top-level group an element sits in (None outside groups). ctx (theme colours and
+    fonts, scale) adds the styles a canvas rebuild keeps: fonts, fills, borders, table cells, chart look."""
+    ctx = ctx or {}
     for sh in shapes:
         st = sh.shape_type
         if st == 9 or str(getattr(sh._element, "tag", "")).endswith("}cxnSp"):   # a line or a connector
             out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0, "gid": gid})
             continue
         if st == 6 and hasattr(sh, "shapes"):  # group
-            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1, gid if gid is not None else sh.shape_id)
+            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1, gid if gid is not None else sh.shape_id, ctx)
             continue
         box = _box(sh, tf)
         if not box or box[2] <= 1 or box[3] <= 1:
@@ -130,8 +134,12 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None) -> 
             for r in sh.table.rows:
                 rows.append([("" if c.is_spanned else (c.text or "").strip()) for c in r.cells])
             el.update(kind="table", rows=rows, text=" ".join(x for r in rows for x in r))
+            if ctx:
+                el["grid"] = _table_style(sh, ctx, tf)
         elif getattr(sh, "has_chart", False) and sh.has_chart:
             el.update(kind="chart", chart=_chart(sh.chart), text="")
+            if ctx:
+                el["chart"]["look"] = _chart_look(sh.chart, ctx)
         elif st == 13 or (getattr(sh, "is_placeholder", False) and hasattr(sh, "image")):
             el.update(kind="picture", text="")
             try:
@@ -144,20 +152,25 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None) -> 
                 size = next((r.font.size for r in p.runs if r.font.size), None) or p.font.size
                 bold = any(r.font.bold for r in p.runs) or bool(p.font.bold)
                 color = next((c for c in (_rgb(r) for r in p.runs) if c), None)
+                if color is None and ctx:
+                    color = next((c for c in (_cf_hex(r.font.color, ctx) for r in p.runs) if c), None)
+                font = _font_name(p, sh, ctx) if ctx else None
                 for t in re.split(r"[\v\n]+", p.text or ""):   # a soft line break starts a line of its own
                     t = t.strip()
                     if t:
                         paras.append({"text": t, "level": p.level, "px": round(size.pt * px_per_pt, 1) if size else None, "bold": bold,
-                                      "color": color, "align": _align(p)})
+                                      "color": color, "align": _align(p), "font": font})
             if not paras:
                 continue
             el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
                       placeholder=_ph(sh), fill=_fill(sh), anchor=_anchor(sh))
+            if ctx:
+                el.update(fill=_fill(sh, ctx), **_outline(sh, ctx))
         else:
-            fill = _fill(sh)
+            fill = _fill(sh, ctx) if ctx else _fill(sh)
             if not fill:
                 continue
-            el.update(kind="shape", fill=fill, text="")
+            el.update(kind="shape", fill=fill, text="", **(_outline(sh, ctx) if ctx else {}))
         out.append(el)
 
 
@@ -219,13 +232,178 @@ def _ph(sh) -> str | None:
     return None
 
 
-def _fill(sh) -> str | None:
+def _fill(sh, ctx=None) -> str | None:
     try:
         if sh.fill.type == 1:  # solid
+            if ctx:
+                return _cf_hex(sh.fill.fore_color, ctx)
             return "#" + str(sh.fill.fore_color.rgb)
     except Exception:  # noqa: BLE001  (theme colours have no rgb here)
         return None
     return None
+
+
+# ---------------------------------------------------------------- styles a canvas rebuild keeps
+
+def _cf_hex(cf, ctx) -> str | None:
+    """A colour format as #RRGGBB: its own RGB, or the theme slot with its brightness."""
+    from pptx.enum.dml import MSO_COLOR_TYPE
+    try:
+        if cf.type == MSO_COLOR_TYPE.RGB:
+            h = "#" + str(cf.rgb).upper()
+        elif cf.type == MSO_COLOR_TYPE.SCHEME:
+            from .. import learn as L
+            h = (ctx.get("theme") or {}).get(L.THEME_SLOT.get(str(cf.theme_color).split(" ")[0]) or "")
+            if not h:
+                return None
+        else:
+            return None
+        b = cf.brightness or 0
+    except Exception:  # noqa: BLE001  (an unset colour)
+        return None
+    if not b:
+        return h
+    rgb = [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    rgb = [c + (255 - c) * b if b > 0 else c * (1 + b) for c in rgb]
+    return "#{:02X}{:02X}{:02X}".format(*(int(round(min(255, max(0, c)))) for c in rgb))
+
+
+def _font_name(p, sh, ctx) -> str | None:
+    """The Office font of a paragraph: its runs', else the theme's (major for titles, minor for the rest)."""
+    name = next((r.font.name for r in p.runs if r.font.name), None) or p.font.name
+    fonts = ctx.get("fonts") or {}
+    if name and name.startswith("+"):
+        name = fonts.get("major_latin" if name.startswith("+mj") else "minor_latin")
+    if not name:
+        ph = _ph(sh) or ""
+        name = fonts.get("major_latin" if ph in ("title", "center_title") else "minor_latin")
+    return name
+
+
+def _outline(sh, ctx) -> dict:
+    """geom (rect, roundRect ...), radius share, and the line colour and width (px) of an autoshape."""
+    out = {}
+    try:
+        geo = sh._element.spPr.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}prstGeom")
+        if geo is not None:
+            out["geom"] = geo.get("prst")
+            if out["geom"] == "roundRect":
+                try:
+                    out["radius"] = float(sh.adjustments[0])
+                except Exception:  # noqa: BLE001
+                    out["radius"] = 0.16667
+        ln = sh.line
+        if ln.fill.type == 1:
+            c = _cf_hex(ln.color, ctx)
+            if c:
+                out["line"] = c
+                out["line_px"] = round((ln.width.pt if ln.width else 0.75) * ctx["px_per_pt"], 2)
+    except Exception:  # noqa: BLE001  (pictures, graphic frames and odd shapes have no outline here)
+        pass
+    return out
+
+
+def _table_style(sh, ctx, tf) -> dict:
+    """Every cell's own look: fill, text colour, size, bold, font, alignment, borders, spans; column widths and row
+    heights in px on the 1920 slide. Values the table style gives (not written in the cell) are left out."""
+    from pptx.oxml.ns import qn
+    tbl = sh.table
+    sx, sy = tf[0], tf[2]
+    cols = [round(c.width * sx, 1) for c in tbl.columns]
+    heights = [round(r.height * sy, 1) for r in tbl.rows]
+    rows = []
+    for r in tbl.rows:
+        cells = []
+        for c in r.cells:
+            d = {"t": "" if c.is_spanned else (c.text or "").strip()}
+            if c.is_merge_origin:
+                d["span"] = [c.span_height, c.span_width]
+            if c.is_spanned:
+                d["spanned"] = True
+            tcPr = c._tc.tcPr
+            if tcPr is not None:
+                sf = tcPr.find(qn("a:solidFill"))
+                if sf is not None:
+                    d["fill"] = _cf_hex(c.fill.fore_color, ctx)
+                for side, tag in (("l", "a:lnL"), ("r", "a:lnR"), ("t", "a:lnT"), ("b", "a:lnB")):
+                    ln = tcPr.find(qn(tag))
+                    if ln is None:
+                        continue
+                    if ln.find(qn("a:noFill")) is not None:
+                        d.setdefault("borders", {})[side] = [0, None]
+                        continue
+                    clr = ln.find(f"{qn('a:solidFill')}/{qn('a:srgbClr')}")
+                    w = int(ln.get("w") or 12700) / 12700 * ctx["px_per_pt"]
+                    d.setdefault("borders", {})[side] = [round(w, 2), "#" + clr.get("val").upper() if clr is not None else None]
+            runs = [run for p in c.text_frame.paragraphs for run in p.runs]
+            if runs:
+                f = runs[0].font
+                if f.size:
+                    d["size"] = round(f.size.pt * ctx["px_per_pt"], 1)
+                if f.bold is not None:
+                    d["bold"] = bool(f.bold)
+                col = _cf_hex(f.color, ctx)
+                if col:
+                    d["color"] = col
+                if f.name:
+                    d["font"] = f.name
+                a = _align(c.text_frame.paragraphs[0])
+                if a:
+                    d["align"] = a
+            cells.append(d)
+        rows.append(cells)
+    return {"cols": cols, "heights": heights, "cells": rows,
+            "style_id": (tbl._tbl.tblPr.find(qn("a:tableStyleId")).text if tbl._tbl.tblPr is not None
+                         and tbl._tbl.tblPr.find(qn("a:tableStyleId")) is not None else None),
+            "first_row": bool(tbl.first_row), "banded": bool(tbl.horz_banding)}
+
+
+def _chart_look(ch, ctx) -> dict:
+    """What the chart looks like in the original: gridlines, axis range and number format, markers, data labels,
+    legend place, bar gap, text size and colour."""
+    from pptx.enum.chart import XL_LEGEND_POSITION
+    look: dict = {"font_size": round((ch.font.size.pt if ch.font.size else 10) * ctx["px_per_pt"], 1)}
+    try:
+        va = ch.value_axis
+        look["gridlines"] = bool(va.has_major_gridlines)
+        if va.has_major_gridlines:
+            c = _cf_hex(va.major_gridlines.format.line.color, ctx)
+            if c:
+                look["grid_color"] = c
+        if va.minimum_scale is not None:
+            look["y_min"] = va.minimum_scale
+        if va.maximum_scale is not None:
+            look["y_max"] = va.maximum_scale
+        nf = va.tick_labels.number_format
+        if nf and nf != "General" and not va.tick_labels.number_format_is_linked:
+            look["number_format"] = nf
+        look["axis_labels"] = bool(va.visible)
+    except Exception:  # noqa: BLE001  (a pie has no value axis)
+        pass
+    try:
+        plot = ch.plots[0]
+        look["labels"] = bool(plot.has_data_labels)
+        if hasattr(plot, "gap_width"):
+            look["gap"] = int(plot.gap_width)
+        tag = plot._element.tag.split("}")[-1]
+        if tag == "lineChart":
+            mk = plot._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}marker")
+            styles = [s.marker.style for s in plot.series]
+            off = bool(styles) and all(x is not None and str(x).startswith("NONE") for x in styles)
+            look["markers"] = (mk is not None and mk.get("val") == "1" and not off) or \
+                any(x is not None and not str(x).startswith("NONE") for x in styles)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if ch.has_legend:
+            pos = ch.legend.position
+            look["legend"] = {XL_LEGEND_POSITION.TOP: "top", XL_LEGEND_POSITION.BOTTOM: "bottom", XL_LEGEND_POSITION.LEFT: "left",
+                              XL_LEGEND_POSITION.CORNER: "right"}.get(pos, "right")
+        else:
+            look["legend"] = "none"
+    except Exception:  # noqa: BLE001
+        pass
+    return look
 
 
 def _chart(ch) -> dict:

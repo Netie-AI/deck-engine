@@ -34,7 +34,8 @@ FIT_JS = r"""
   for (const el of targets) {
     let k = 1.0;
     if (!over(el)) continue;
-    while (over(el) && k > 0.76) { k = +(k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
+    const lo = +(el.dataset.fitMin || 0.76);   // data-fit-min: a canvas box from an original may shrink 10% at most
+    while (over(el) && k > lo + 1e-9) { k = +Math.max(lo, k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
     const slide = el.closest('.slide');
     out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40), where: where(el)});
   }
@@ -427,14 +428,15 @@ EXTRACT_JS = r"""
               align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
               bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],
               bl: [parseFloat(cs.borderLeftWidth) || 0, cs.borderLeftColor], br: [parseFloat(cs.borderRightWidth) || 0, cs.borderRightColor],
-              font: first.fontFamily, padr: parseFloat(cs.paddingRight),
+              font: first.fontFamily, padr: parseFloat(cs.paddingRight), rs: td.rowSpan || 1, cs: td.colSpan || 1,
               tw: td.tagName !== 'TH' && parts.length ? Math.max(...parts.map(q => q.getBoundingClientRect().right)) - Math.min(...parts.map(q => q.getBoundingClientRect().left)) : 0,
               // a bar drawn before the number: the native cell text starts where Chrome put it, after the bar
               padl: (td.tagName !== 'TH' && parts[0] && td.querySelector('[data-x]')) ? Math.max(parseFloat(cs.paddingLeft), parts[0].getBoundingClientRect().left - td.getBoundingClientRect().left) : parseFloat(cs.paddingLeft)});
           }
           rows.push({h: tr.getBoundingClientRect().height, cells});
         }
-        items.push({kind: 'table', ...rel(r), rows});
+        const cols = Array.from(el.querySelectorAll(':scope > colgroup > col')).map(c => c.getBoundingClientRect().width);
+        items.push({kind: 'table', ...rel(r), rows, cols: cols.length ? cols : null});
         walker(el);   // bars, pills and sparklines inside cells go on top
         continue;
       }

@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 import pytest
 
 from deck_engine.studio import kb_editable, kb_extract, learn
-from deck_engine.studio.from_image import charts_of, tables_of
+from deck_engine.studio.from_image import charts_of, table_cells, tables_of
 
 POINTS = [12.5, 14.25, 13.0, 17.75, 21.5, 19.0, 24.125, 26.0, 25.5, 28.75, 31.0, 30.25, 33.5, 35.0, 34.25, 38.5, 41.0]
 CATS = [f"W{i + 1}" for i in range(len(POINTS))]          # 17 points: more than the compare run's 15
@@ -89,9 +89,7 @@ def test_pptx_page_keeps_points_cells_and_title(tmp_path, layout):
     assert [s["values"] for s in chart["series"]] == [POINTS, SECOND]     # every point, both series, exact
     assert points == 2 * len(POINTS)
     table, = tables_of(sl)
-    keys = [col["key"] for col in table["columns"]]
-    assert [col["label"] for col in table["columns"]] == CELLS[0]
-    assert [[r[k] for k in keys] for r in table["rows"]] == CELLS[1:]  # cells as written: "1,204", "12.5%"
+    assert table_cells(table) == CELLS                                # cells as written: "1,204", "12.5%"
     assert fid is not None and 0 < fid <= 100 and words == 100.0
     # the rendered PPTX has a native chart with the same points and a native table
     from pptx import Presentation
@@ -119,7 +117,7 @@ def test_canvas_keeps_places_and_a_clean_background(tmp_path):
     sl = json.loads(spec)["slides"][0]
     assert sl["layout"] == "canvas" and pos is not None
     chart_box = next(b for b in sl["boxes"] if b.get("chart"))
-    table_box = next(b for b in sl["boxes"] if b.get("block"))
+    table_box = next(b for b in sl["boxes"] if b.get("table"))
     title_box = next(b for b in sl["boxes"] if b.get("role") == "title")
     for got, want in ((chart_box, CHART_BOX), (table_box, TABLE_BOX)):
         assert all(abs(got[k] - v) <= 0.01 for k, v in zip("xywh", want)), (got, want)
@@ -186,6 +184,162 @@ def test_compare_mode_still_cuts_and_exact_mode_does_not(tmp_path):
     assert len(ch_cut["categories"]) == 15 and len(ch_exact["categories"]) == 17
     t_cut = next(b for b in cut["blocks"] if b["type"] == "table")
     assert t_cut["rows"][0]["c1"] == 1204                                 # the compare run reads numbers
+
+
+STYLED_POINTS = [12.0, 18.5, 27.25, 33.0]
+
+
+def make_styled_pptx(path: Path) -> Path:
+    """A fictional slide with the styles a canvas page keeps: a rounded box, a chart with its own axis and no
+    gridlines, a table with fills, borders, a merged header and its own widths, a text box in Georgia."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches, Pt
+    from lxml import etree
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    s = prs.slides.add_slide(prs.slide_layouts[6])            # blank
+    tb = s.shapes.add_textbox(Inches(0.5), Inches(0.3), Inches(8), Inches(0.9))
+    r = tb.text_frame.paragraphs[0].add_run()
+    r.text = "Fictional depot volumes by quarter"
+    r.font.name, r.font.size, r.font.bold = "Georgia", Pt(28), True
+    r.font.color.rgb = RGBColor(0x1F, 0x3A, 0x5F)
+    box = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(9.0), Inches(0.3), Inches(3.8), Inches(1.2))
+    box.fill.solid()
+    box.fill.fore_color.rgb = RGBColor(0xFD, 0xE9, 0xD9)
+    box.line.color.rgb = RGBColor(0xC0, 0x50, 0x4D)
+    box.line.width = Pt(2)
+    box.text_frame.text = "Fictional note in a box"
+    cd = CategoryChartData()
+    cd.categories = ["Q1", "Q2", "Q3", "Q4"]
+    cd.add_series("Volume", STYLED_POINTS)
+    ch = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.5), Inches(1.8), Inches(6.5), Inches(5.0), cd).chart
+    ch.value_axis.has_major_gridlines = False
+    ch.value_axis.minimum_scale, ch.value_axis.maximum_scale = 0, 50
+    ch.value_axis.tick_labels.number_format = "0.0"
+    ch.value_axis.tick_labels.number_format_is_linked = False
+    ch.plots[0].has_data_labels = True
+    ch.plots[0].gap_width = 80
+    ch.has_legend = True
+    ch.legend.position = XL_LEGEND_POSITION.BOTTOM
+    ser = ch.plots[0].series[0]
+    ser.format.fill.solid()
+    ser.format.fill.fore_color.rgb = RGBColor(0x2E, 0x8B, 0x57)
+    t = s.shapes.add_table(4, 3, Inches(7.5), Inches(1.8), Inches(5.3), Inches(2.8)).table
+    t.columns[0].width, t.columns[1].width, t.columns[2].width = Inches(2.5), Inches(1.4), Inches(1.4)
+    t.cell(0, 0).merge(t.cell(0, 1))
+    vals = [["Depot (fictional)", "", "Note"], ["North", "120", "ok"], ["South", "95", "late"], ["East", "143", "ok"]]
+    for i, row in enumerate(vals):
+        for j, v in enumerate(row):
+            c = t.cell(i, j)
+            if c.is_spanned:
+                continue
+            c.text = v
+            run = c.text_frame.paragraphs[0].runs[0]
+            run.font.size = Pt(14)
+            run.font.bold = i == 0
+            run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF) if i == 0 else RGBColor(0x22, 0x22, 0x22)
+            c.fill.solid()
+            c.fill.fore_color.rgb = RGBColor(0x1F, 0x3A, 0x5F) if i == 0 else RGBColor(0xF2, 0xF2, 0xF2)
+            tcPr = c._tc.get_or_add_tcPr()
+            ln = etree.SubElement(tcPr, qn("a:lnB"))
+            ln.set("w", "25400")
+            etree.SubElement(etree.SubElement(ln, qn("a:solidFill")), qn("a:srgbClr")).set("val", "C0504D")
+            tcPr.insert(0, ln)                     # borders come before the fill
+    prs.save(str(path))
+    return path
+
+
+def styled_bundle(tmp: Path) -> Path:
+    (tmp / "src").mkdir()
+    src = make_styled_pptx(tmp / "src" / "fictional-depots.pptx")
+    out = tmp / "kb"
+    kb_extract.run([src], out, "demo", render=False, work=tmp / "kb-work")
+    return out
+
+
+def _near(a, b, tol=0.01):
+    return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def test_canvas_keeps_the_originals_styles_natively(tmp_path):
+    from pptx import Presentation
+    from pptx.enum.chart import XL_LEGEND_POSITION
+    from pptx.enum.shapes import MSO_SHAPE
+    kb = styled_bundle(tmp_path)
+    assert kb_editable.run(kb, images="off").get("done") == 1
+    spec, pptx = kb_editable.db(kb).execute("select spec, pptx from editable").fetchone()
+    sl = json.loads(spec)["slides"][0]
+    assert not __import__("deck_engine").schema.validate(json.loads(spec))
+    prs = Presentation(str(kb / pptx))
+    W, H = prs.slide_width, prs.slide_height
+    shapes = list(prs.slides[0].shapes)
+    # the rounded box: a native rounded rectangle with its fill and border, at its place
+    rr = [s for s in shapes if s.shape_type == 1 and s.auto_shape_type == MSO_SHAPE.ROUNDED_RECTANGLE]
+    rr = [s for s in rr if str(s.fill.fore_color.rgb) == "FDE9D9"]
+    assert len(rr) == 1 and str(rr[0].line.color.rgb) == "C0504D"
+    assert _near((rr[0].left / W, rr[0].top / H, rr[0].width / W, rr[0].height / H), (9 / 13.333, 0.3 / 7.5, 3.8 / 13.333, 1.2 / 7.5))
+    # the chart: native, exact points, its own colour, no gridlines, its axis, labels, legend and gap
+    ch = next(s for s in shapes if getattr(s, "has_chart", False) and s.has_chart).chart
+    va = ch.value_axis
+    assert list(ch.plots[0].series[0].values) == STYLED_POINTS
+    assert str(ch.plots[0].series[0].format.fill.fore_color.rgb) == "2E8B57"
+    assert va.has_major_gridlines is False and (va.minimum_scale, va.maximum_scale) == (0, 50)
+    assert va.tick_labels.number_format == "0.0" and ch.plots[0].has_data_labels and ch.plots[0].gap_width == 80
+    assert ch.has_legend and ch.legend.position == XL_LEGEND_POSITION.BOTTOM
+    # the table: merged header, its fills, border, bold, size, colours and column widths
+    tf = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table)
+    t = tf.table
+    assert t.cell(0, 0).is_merge_origin and t.cell(0, 0).span_width == 2 and t.cell(0, 0).text == "Depot (fictional)"
+    assert str(t.cell(0, 0).fill.fore_color.rgb) == "1F3A5F" and str(t.cell(2, 1).fill.fore_color.rgb) == "F2F2F2"
+    head = t.cell(0, 0).text_frame.paragraphs[0].runs[0].font
+    body = t.cell(2, 1).text_frame.paragraphs[0].runs[0].font
+    assert head.bold and str(head.color.rgb) == "FFFFFF" and not body.bold and str(body.color.rgb) == "222222"
+    assert abs(body.size.pt - 14) <= 1.5 and t.cell(2, 1).text == "95"
+    lnB = t.cell(2, 1)._tc.tcPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}lnB")
+    assert lnB is not None and lnB.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}srgbClr").get("val") == "C0504D"
+    widths = [c.width / W for c in t.columns]
+    assert _near(widths, (2.5 / 13.333, 1.4 / 13.333, 1.4 / 13.333))
+    # the text box keeps its font, size, weight and colour, and may shrink 10% at most
+    tx = next(s for s in shapes if s.has_text_frame and s.text_frame.text.startswith("Fictional depot"))
+    f = tx.text_frame.paragraphs[0].runs[0].font
+    assert f.name == "Georgia" and f.bold and str(f.color.rgb) == "1F3A5F" and 28 * 0.9 - 0.5 <= f.size.pt <= 28.5
+    tbox = next(b for b in sl["boxes"] if str(b.get("text", "")).startswith("Fictional depot"))
+    assert tbox["fit_min"] == 0.9 and tbox["font"] == "Georgia"
+
+
+def test_canvas_text_shrinks_ten_percent_at_most_then_overflows():
+    from deck_engine import engine
+
+    def overflows(w, fit_min):
+        bx = {"x": 0.1, "y": 0.1, "w": w, "h": 0.1, "text": "fictional words here", "size": 40, "wrap": False}
+        if fit_min:
+            bx["fit_min"] = fit_min
+        spec = {"kind": "deck", "meta": {"title": "t", "lang": "en"}, "style": {"pack": "consult"},
+                "slides": [{"layout": "canvas", "title": "t", "boxes": [bx]}]}
+        rep = engine.render(spec, formats=("html",))["report"]
+        return any(i["rule"] == "overflow" for s in rep["slides"] for i in s["issues"])
+    assert not overflows(0.18, 0.9)        # needs about 7% less: shrinks and fits
+    assert overflows(0.16, 0.9)            # needs about 18% less: flagged
+    assert not overflows(0.16, None)       # other canvas boxes still shrink to 76%
+
+
+def test_canvas_style_fields_are_validated():
+    from deck_engine import schema
+    base = {"kind": "deck", "slides": [{"layout": "canvas", "title": "t", "boxes": []}]}
+    bad = [{"x": 0, "y": 0, "w": 0.2, "h": 0.2, "shape": {"kind": "star", "fill": "red"}},
+           {"x": 0, "y": 0, "w": 0.2, "h": 0.2, "table": {"rows": [{"cells": [{"t": "a", "fill": "blue", "span": [0, 1]}]}]}},
+           {"x": 0, "y": 0, "w": 0.2, "h": 0.2, "chart": {"chart": "column", "categories": ["a", "b"], "values": [1, 2],
+                                                         "look": {"grid_color": "grey", "legend": "middle", "y_min": 5, "y_max": 1}}},
+           {"x": 0, "y": 0, "w": 0.2, "h": 0.2, "text": "a", "color": "black", "fit_min": 0.2}]
+    errs = schema.validate({**base, "slides": [{**base["slides"][0], "boxes": bad}]})
+    for want in ("shape.kind", "shape.fill", "cells[0].fill", "cells[0].span", "look.grid_color", "look.legend",
+                 "y_min must be below", "boxes[3].color", "fit_min"):
+        assert any(want in e for e in errs), (want, errs)
 
 
 FAKE = r'''#!/usr/bin/env python3

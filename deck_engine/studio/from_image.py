@@ -43,7 +43,12 @@ CANVAS_HELP = (
     '1920x1080 slide, 8 to 400), "bold", "color" "#RRGGBB", "align" left|center|right, "role" title|header|body|label|kpi; '
     '"chart" {chart, categories, values | series, unit, title} (a native chart); "block" {any block: a table, bullets, '
     'kpis}; "image" {"src": "crop:x0,y0,x1,y1", "licence": "own"} (a photo, logo or icon cut from the picture: '
-    'fractions of the picture). Optional "backing" "#RRGGBB" puts a plain card under a box.')
+    'fractions of the picture); "shape" {kind rect|round|ellipse, fill, line, line_w, radius} for a filled box behind '
+    'text; "table" {cols [relative widths], rows [{h, cells [{t, fill, color, size, bold, align, span [rows, cols], '
+    'borders {t|r|b|l: [px, #RRGGBB]}}]}]} for a table in its own colours. A text box also takes "font" (the Office '
+    'font it looks like). A chart takes "look" {gridlines, grid_color, y_min, y_max, number_format, markers, labels, '
+    'legend top|bottom|left|right|none, gap, font_size} to look like the picture. '
+    'Optional "backing" "#RRGGBB" puts a plain card under a box.')
 
 RULES = (
     "Rules:\n"
@@ -175,7 +180,16 @@ def tables_of(slide: dict) -> list[dict]:
     out = [b for b in slide.get("blocks") or [] if isinstance(b, dict) and b.get("type") == "table"]
     out += [bx["block"] for bx in slide.get("boxes") or [] if isinstance(bx, dict) and isinstance(bx.get("block"), dict)
             and bx["block"].get("type") == "table"]
+    out += [bx["table"] for bx in slide.get("boxes") or [] if isinstance(bx, dict) and isinstance(bx.get("table"), dict)]
     return out
+
+
+def table_cells(t: dict) -> list[list[str]]:
+    """The text of a table, row by row, from a table block or a styled canvas table (merged cells left out)."""
+    if "columns" in t:
+        keys = [c["key"] for c in t["columns"]]
+        return [[c.get("label", "") for c in t["columns"]]] + [[str(r.get(k, "")) for k in keys] for r in t.get("rows") or []]
+    return [[str(c.get("t", "")) for c in r.get("cells") or [] if not c.get("spanned")] for r in t.get("rows") or []]
 
 
 def _image_slots(slide: dict) -> list[tuple[dict, str | None]]:

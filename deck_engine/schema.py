@@ -170,8 +170,18 @@ def _canvas(s, p):
             errs += _chart({"type": "chart", **bx["chart"]}, f"{q}.chart")
         elif bx.get("block"):
             errs += _block(bx["block"], f"{q}.block")
+        elif bx.get("shape"):
+            errs += _canvas_shape(bx["shape"], f"{q}.shape")
+        elif bx.get("table"):
+            errs += _canvas_table(bx["table"], f"{q}.table")
         elif "text" not in bx:
-            errs.append(f"{q}: needs text, image, chart or block")
+            errs.append(f"{q}: needs text, image, chart, block, shape or table")
+        if bx.get("font") is not None and not (isinstance(bx["font"], str) and 0 < len(bx["font"]) <= 60):
+            errs.append(f"{q}.font: an Office font name")
+        if bx.get("fit_min") is not None and (not _num(bx["fit_min"]) or not 0.5 <= float(bx["fit_min"]) <= 1):
+            errs.append(f"{q}.fit_min: 0.5 to 1 (how far the text may shrink)")
+        if bx.get("color") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["color"])):
+            errs.append(f"{q}.color: a colour #RRGGBB")
         if bx.get("size") is not None and (not _num(bx["size"]) or not 8 <= float(bx["size"]) <= 400):
             errs.append(f"{q}.size: px on the 1920 wide slide, 8 to 400")
         if bx.get("backing") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["backing"])):
@@ -179,8 +189,70 @@ def _canvas(s, p):
     return errs
 
 
+HEXC = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _hexc(v) -> bool:
+    return isinstance(v, str) and bool(HEXC.match(v))
+
+
+def _canvas_shape(sp, p):
+    if not isinstance(sp, dict):
+        return [f"{p}: an object {{kind, fill, line, line_w, radius}}"]
+    errs = []
+    if sp.get("kind", "rect") not in ("rect", "round", "ellipse"):
+        errs.append(f"{p}.kind: rect, round or ellipse")
+    for k in ("fill", "line"):
+        if sp.get(k) is not None and not _hexc(sp[k]):
+            errs.append(f"{p}.{k}: a colour #RRGGBB")
+    if sp.get("line_w") is not None and (not _num(sp["line_w"]) or not 0 <= float(sp["line_w"]) <= 40):
+        errs.append(f"{p}.line_w: px, 0 to 40")
+    if sp.get("radius") is not None and (not _num(sp["radius"]) or not 0 <= float(sp["radius"]) <= 0.5):
+        errs.append(f"{p}.radius: 0 to 0.5 of the shorter side")
+    return errs
+
+
+def _canvas_table(t, p):
+    if not isinstance(t, dict) or not isinstance(t.get("rows"), list) or not t["rows"]:
+        return [f"{p}: needs rows [{{h, cells: [{{t, fill, color, size, bold, font, align, span, borders}}]}}]"]
+    errs = []
+    cols = t.get("cols")
+    if cols is not None and (not isinstance(cols, list) or not all(_num(c) and c > 0 for c in cols)):
+        errs.append(f"{p}.cols: positive widths")
+    if len(t["rows"]) > 60:
+        errs.append(f"{p}.rows: at most 60")
+    for i, r in enumerate(t["rows"]):
+        cells = r.get("cells") if isinstance(r, dict) else None
+        if not isinstance(cells, list):
+            errs.append(f"{p}.rows[{i}].cells: a list")
+            continue
+        for j, c in enumerate(cells):
+            q = f"{p}.rows[{i}].cells[{j}]"
+            if not isinstance(c, dict):
+                errs.append(f"{q}: an object")
+                continue
+            for k in ("fill", "color"):
+                if c.get(k) is not None and not _hexc(c[k]):
+                    errs.append(f"{q}.{k}: a colour #RRGGBB")
+            if c.get("size") is not None and (not _num(c["size"]) or not 6 <= float(c["size"]) <= 200):
+                errs.append(f"{q}.size: px, 6 to 200")
+            if c.get("align") not in (None, "left", "center", "right"):
+                errs.append(f"{q}.align: left, center or right")
+            sp = c.get("span")
+            if sp is not None and not (isinstance(sp, list) and len(sp) == 2 and all(isinstance(v, int) and v >= 1 for v in sp)):
+                errs.append(f"{q}.span: [rows, columns], each 1 or more")
+            for side, bd in (c.get("borders") or {}).items():
+                if side not in ("t", "r", "b", "l") or not isinstance(bd, list) or len(bd) != 2 or not _num(bd[0]) \
+                        or (bd[1] is not None and not _hexc(bd[1])):
+                    errs.append(f"{q}.borders.{side}: [width px, #RRGGBB]")
+    return errs
+
+
 def _chart(b, p):
     errs = []
+    if b.get("look") is not None:
+        from . import office
+        errs += office.check(b["look"], f"{p}.look")
     k = b.get("chart")
     if k not in charts.KINDS:
         return [f"{p}.chart: '{k}' not in {charts.KINDS}"]

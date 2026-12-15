@@ -178,8 +178,8 @@ def count(spec_slide: dict) -> dict:
     kinds = {b.get("type") for b in blocks}
     for bx in spec_slide.get("boxes") or []:
         if isinstance(bx, dict):
-            kinds.add("chart" if bx.get("chart") else "image" if bx.get("image") else
-                      (bx["block"].get("type") if isinstance(bx.get("block"), dict) else "text"))
+            kinds.add("chart" if bx.get("chart") else "image" if bx.get("image") else "table" if bx.get("table") else
+                      "shape" if bx.get("shape") else (bx["block"].get("type") if isinstance(bx.get("block"), dict) else "text"))
     kinds = sorted(k for k in kinds if k)
     return {"kinds": kinds or [spec_slide.get("layout", "")], "charts": len(charts), "tables": len(tables_of(spec_slide)),
             "pictures": len(images_of(spec_slide)), "points": points}
@@ -223,7 +223,7 @@ class Deck:
         if layout == "canvas":
             from . import kb_canvas
             sl, notes = kb_canvas.slide(slide, page_jpg, self.blank(n, blank), crops / f"p{n:03d}", self.bundle,
-                                        self.picture, self.deck.get("theme"))
+                                        self.picture, self.deck.get("theme"), self.deck.get("theme_fonts"))
             spec = {"kind": "deck", "meta": {"title": (slide["title"] or "")[:120], "lang": self.deck["lang"]},
                     "style": dict(self.style), "slides": [sl]}
             return spec, slide, notes

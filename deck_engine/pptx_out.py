@@ -418,11 +418,33 @@ def _cell_pad(c) -> tuple[float, float, float]:
     return pl, pr, scale
 
 
+def _grid(rows, ncol):
+    """(row, col) of every measured cell when cells span rows or columns (rowspan, colspan)."""
+    taken, out = set(), []
+    for i, r in enumerate(rows):
+        j, cells = 0, []
+        for c in r["cells"]:
+            while (i, j) in taken:
+                j += 1
+            rs, cs = int(c.get("rs") or 1), int(c.get("cs") or 1)
+            for a in range(rs):
+                for b in range(cs):
+                    taken.add((i + a, j + b))
+            cells.append((i, j, rs, cs, c))
+            j += cs
+        out.append(cells)
+    return out
+
+
 def add_table(slide, it, st):
     rows = it["rows"]
     if not rows:
         return
-    ncol = max(len(r["cells"]) for r in rows)
+    spans = any((c.get("rs") or 1) > 1 or (c.get("cs") or 1) > 1 for r in rows for c in r["cells"])
+    ncol = len(it["cols"]) if it.get("cols") else max(len(r["cells"]) for r in rows)
+    if spans:
+        _add_spanned_table(slide, it, st, rows, ncol)
+        return
     gf = slide.shapes.add_table(len(rows), ncol, E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
     tbl = gf.table
     tbl.first_row = False
@@ -431,49 +453,75 @@ def add_table(slide, it, st):
     sid = tblPr.find(qn("a:tableStyleId"))
     if sid is not None:
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"  # "No Style, Table Grid" -> then every border is overridden below
-    for j, c in enumerate(rows[0]["cells"]):
-        tbl.columns[j].width = E(c["w"])
+    for j, c in enumerate(it.get("cols") or [c["w"] for c in rows[0]["cells"]]):
+        tbl.columns[j].width = E(c)
     for i, r in enumerate(rows):
         tbl.rows[i].height = E(r["h"])
         for j, c in enumerate(r["cells"]):
+            _fill_cell(tbl.cell(i, j), c, st)
+
+
+def _add_spanned_table(slide, it, st, rows, ncol):
+    """A table with merged cells (from an original): cells are placed on the grid and merged natively."""
+    gf = slide.shapes.add_table(len(rows), ncol, E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
+    tbl = gf.table
+    tbl.first_row = False
+    tbl.horz_banding = False
+    sid = gf._element.graphic.graphicData.tbl.tblPr.find(qn("a:tableStyleId"))
+    if sid is not None:
+        sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"
+    for j, wpx in enumerate(it.get("cols") or [it["w"] / ncol] * ncol):
+        tbl.columns[j].width = E(wpx)
+    for i, r in enumerate(rows):
+        tbl.rows[i].height = E(r["h"])
+    for cells in _grid(rows, ncol):
+        for i, j, rs, cs, c in cells:
+            if i >= len(rows) or j >= ncol:
+                continue
             cell = tbl.cell(i, j)
-            pl, pr, fscale = _cell_pad(c)
-            cell.margin_left, cell.margin_right = E(pl), E(pr)
-            cell.margin_top = cell.margin_bottom = E(2)
-            cell.vertical_anchor = MSO_ANCHOR.MIDDLE if c.get("valign") != "bottom" else MSO_ANCHOR.BOTTOM
-            hexc, a = css_color(c["bg"])
-            if hexc and a > 0.05:
-                cell.fill.solid()
-                cell.fill.fore_color.rgb = RGBColor.from_string(hexc)
-                _alpha(cell._tc.get_or_add_tcPr().find(qn("a:solidFill")), a)   # glass tables stay see-through
-            else:
-                cell.fill.background()
-            tf = cell.text_frame
-            tf.word_wrap = True
-            p = tf.paragraphs[0]
-            p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(c["align"], PP_ALIGN.LEFT)
-            if c["t"]:
-                run = p.add_run()
-                run.text = c["t"]
-                run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
-                run.font.bold = c["bold"]
-                hx, _ = css_color(c["color"])
-                if hx:
-                    run.font.color.rgb = RGBColor.from_string(hx)
-                latin, ea = fonts_of(c["font"], st)
-                run.font.name = latin
-                rPr = run._r.get_or_add_rPr()
-                ea_el = etree.Element(qn("a:ea"))
-                ea_el.set("typeface", ea)
-                rPr.find(qn("a:latin")).addnext(ea_el)
-            tcPr = cell._tc.get_or_add_tcPr()
-            for side, key in (("l", "bl"), ("r", "br"), ("t", "bt"), ("b", "bb")):
-                _cell_border(tcPr, side, c[key][0], c[key][1])
-            # schema order: borders must precede fill
-            fills = [e for e in tcPr if e.tag in (qn("a:solidFill"), qn("a:noFill"))]
-            for f in fills:
-                tcPr.remove(f)
-                tcPr.append(f)
+            if rs > 1 or cs > 1:
+                cell.merge(tbl.cell(min(len(rows), i + rs) - 1, min(ncol, j + cs) - 1))
+            _fill_cell(cell, c, st)
+
+
+def _fill_cell(cell, c, st):
+    pl, pr, fscale = _cell_pad(c)
+    cell.margin_left, cell.margin_right = E(pl), E(pr)
+    cell.margin_top = cell.margin_bottom = E(2)
+    cell.vertical_anchor = MSO_ANCHOR.MIDDLE if c.get("valign") != "bottom" else MSO_ANCHOR.BOTTOM
+    hexc, a = css_color(c["bg"])
+    if hexc and a > 0.05:
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = RGBColor.from_string(hexc)
+        _alpha(cell._tc.get_or_add_tcPr().find(qn("a:solidFill")), a)   # glass tables stay see-through
+    else:
+        cell.fill.background()
+    tf = cell.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(c["align"], PP_ALIGN.LEFT)
+    if c["t"]:
+        run = p.add_run()
+        run.text = c["t"]
+        run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
+        run.font.bold = c["bold"]
+        hx, _ = css_color(c["color"])
+        if hx:
+            run.font.color.rgb = RGBColor.from_string(hx)
+        latin, ea = fonts_of(c["font"], st)
+        run.font.name = latin
+        rPr = run._r.get_or_add_rPr()
+        ea_el = etree.Element(qn("a:ea"))
+        ea_el.set("typeface", ea)
+        rPr.find(qn("a:latin")).addnext(ea_el)
+    tcPr = cell._tc.get_or_add_tcPr()
+    for side, key in (("l", "bl"), ("r", "br"), ("t", "bt"), ("b", "bb")):
+        _cell_border(tcPr, side, c[key][0], c[key][1])
+    # schema order: borders must precede fill
+    fills = [e for e in tcPr if e.tag in (qn("a:solidFill"), qn("a:noFill"))]
+    for f in fills:
+        tcPr.remove(f)
+        tcPr.append(f)
 
 
 # ---------------------------------------------------------------- charts
@@ -521,6 +569,9 @@ def _keep_negatives_filled(ch):
 def _chart(slide, it, st):
     spec = it["spec"]
     kind = spec["chart"]
+    if spec.get("look") and kind in ("column", "stacked", "hbar", "line", "area", "combo"):
+        from . import office    # an original's own look: gridlines, axis, markers, labels, legend, gap, font
+        return office.native(slide, it, st)
     cats = [str(c) for c in spec.get("categories", [])]
     series = spec.get("series", [])
     dec = _auto_dec(spec)
