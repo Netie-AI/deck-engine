@@ -288,9 +288,11 @@ def governance(report: dict) -> list[str]:
 
 
 def score(img: Path, png: bytes) -> dict:
+    """learn.compare of a page and a render; a page of another shape is letterboxed into 16:9 first, as the rebuild is."""
     from PIL import Image
     from .. import learn as L
-    return L.compare(L.measure(Image.open(img)), L.measure(Image.open(io.BytesIO(png))))
+    from .kb_canvas import pad169
+    return L.compare(L.measure(pad169(Image.open(img))), L.measure(Image.open(io.BytesIO(png))))
 
 
 # ------------------------------------------------------------------ the loop
@@ -308,6 +310,14 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
     parts = base / (out.name + ".parts")
     log = log or (lambda *a: None)
     ask = ask or runner(None)
+    from PIL import Image
+    from .kb_canvas import pad169
+    with Image.open(img) as im0:
+        if abs(im0.width / im0.height - 16 / 9) >= 0.01:      # a 4:3 or portrait picture: letterboxed, never stretched
+            parts.mkdir(parents=True, exist_ok=True)
+            boxed = parts / "picture-16x9.png"
+            pad169(im0).save(boxed)
+            img = boxed
     reads = getattr(ask, "reads_files", False)
     pack_file = prev_file = None
     if reads:

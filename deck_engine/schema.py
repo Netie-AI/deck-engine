@@ -182,6 +182,10 @@ def _canvas(s, p):
                 errs.append(f"{q}.paras: a list of {{t, bullet, num, level}}")
             elif any(not isinstance(x.get("level", 0), int) or not 0 <= x.get("level", 0) <= 8 for x in ps):
                 errs.append(f"{q}.paras: level 0 to 8")
+            elif any(x.get("bullet_color") is not None and not _hexc(x["bullet_color"]) for x in ps):
+                errs.append(f"{q}.paras: bullet_color is a colour #RRGGBB")
+            elif any(x.get("bullet_size") is not None and (not _num(x["bullet_size"]) or not 0.25 <= x["bullet_size"] <= 4) for x in ps):
+                errs.append(f"{q}.paras: bullet_size is a share of the text size, 0.25 to 4")
         if bx.get("font") is not None and not (isinstance(bx["font"], str) and 0 < len(bx["font"]) <= 60):
             errs.append(f"{q}.font: an Office font name")
         if bx.get("fit_min") is not None and (not _num(bx["fit_min"]) or not 0.5 <= float(bx["fit_min"]) <= 1):

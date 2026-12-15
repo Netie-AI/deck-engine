@@ -59,18 +59,22 @@ def read_pptx(src: Path) -> dict:
     from pptx import Presentation
     prs = Presentation(str(src))
     sw, sh = int(prs.slide_width or 12192000), int(prs.slide_height or 6858000)
-    px_per_pt = (W / (sw / EMU_PER_IN)) / 72
+    # One scale for both directions: a 4:3 or custom-size deck sits letterboxed in the 1920x1080 frame, never stretched,
+    # and a point is as many px as the deck's real width gives it.
+    k = min(W / sw, HGT / sh)
+    ox, oy = (W - sw * k) / 2, (HGT - sh * k) / 2
+    px_per_pt = k * EMU_PER_IN / 72
     try:
         from .. import learn as L
         th = L._theme(prs)
     except Exception:  # noqa: BLE001
         th = {"colors": {}, "fonts": {}}
-    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": W / sw, "sy": HGT / sh,
-           "themes": {}}
+    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": k, "sy": k,
+           "themes": {}, "table_styles": _table_styles(prs)}
     slides = []
     for i, slide in enumerate(prs.slides):
         els = []
-        tf = (W / sw, 0.0, HGT / sh, 0.0)
+        tf = (k, ox, k, oy)
         _slide_ctx(ctx, slide)
         _walk(slide.shapes, tf, els, px_per_pt, ctx=ctx)
         inherited = []      # what the layout and master put on the page: logos, pictures, footer lines (not placeholders)
@@ -92,7 +96,7 @@ def read_pptx(src: Path) -> dict:
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
     return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": ctx["theme"],
-            "theme_fonts": ctx["fonts"]}
+            "theme_fonts": ctx["fonts"], "frame": [round(ox, 2), round(oy, 2), round(sw * k, 2), round(sh * k, 2)]}
 
 
 def _box(shape, tf) -> list[float] | None:
@@ -155,8 +159,10 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                 el["blob"], el["ext"] = sh.image.blob, sh.image.ext
             except Exception:  # noqa: BLE001  (a linked or empty picture)
                 pass
+            if ctx:
+                el.update(_pic_rects(sh))
         elif ctx and _blip(sh) and not (getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip()):
-            el.update(kind="picture", text="", **_blip(sh))           # a shape filled with a picture
+            el.update(kind="picture", text="", **_blip(sh), **_pic_rects(sh))           # a shape filled with a picture
         elif getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip():
             paras = []
             scale_ = None      # PowerPoint's shrink-on-overflow (normAutofit fontScale) of inherited sizes
@@ -356,6 +362,15 @@ def _clr_of(parent):
     return None
 
 
+def _lin(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _srgb(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * 12.92 if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
+
+
 def _hsl(rgb):
     import colorsys
     h, l, s_ = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
@@ -403,10 +418,10 @@ def resolve(clr, ctx, bg=(255, 255, 255)) -> str | None:
             else:
                 ss *= val
             rgb = [c * 255 for c in colorsys.hls_to_rgb(hh, min(1, max(0, ll)), min(1, max(0, ss)))]
-        elif k == "tint":
-            rgb = [c * val + 255 * (1 - val) for c in rgb]
-        elif k == "shade":
-            rgb = [c * val for c in rgb]
+        elif k in ("tint", "shade"):          # in linear light, as Office and LibreOffice apply them
+            lin = [_lin(c / 255) for c in rgb]
+            lin = [x * val + (1 - val) for x in lin] if k == "tint" else [x * val for x in lin]
+            rgb = [_srgb(x) * 255 for x in lin]
         elif k == "alpha":
             alpha = val
     if alpha < 1:
@@ -423,6 +438,22 @@ def _style_ref(sh, ref: str):
     if r is None or (ref != "fontRef" and r.get("idx") == "0"):
         return None
     return _clr_of(r)
+
+
+def _pic_rects(sh) -> dict:
+    """srcRect (the part of the picture PowerPoint shows: l, t, r, b cut off, as shares) and fillRect (where it sits in
+    the frame: l, t, r, b insets, as shares) of a picture or a picture fill."""
+    out = {}
+    bf = sh._element.find(f".//{P_}blipFill")
+    if bf is None:
+        bf = sh._element.find(f".//{A_}blipFill")
+    if bf is None:
+        return out
+    for tag, key in ((f"{A_}srcRect", "crop"), (f"{A_}stretch/{A_}fillRect", "fill_rect")):
+        r = bf.find(tag)
+        if r is not None and any(r.get(x) for x in "ltrb"):
+            out[key] = [int(r.get(x) or 0) / 100000 for x in "ltrb"]
+    return out
 
 
 def _blip(sh) -> dict:
@@ -488,19 +519,64 @@ def _levels(p, sh, ctx) -> list:
     return out
 
 
+# Bullet characters of the symbol fonts and the Unicode glyph each one draws.
+SYMBOL_BULLETS = {
+    "wingdings": {"l": "\u25cf", "n": "\u25a0", "q": "\u2751", "u": "\u25c6", "v": "\u2756", "\u00d8": "\u27a2",
+                  "\u00fc": "\u2714", "\u00a7": "\u25aa", "\u00a8": "\u25fb", "o": "\u25a1", "p": "\u25a1", "w": "\u2b25",
+                  "\u00e0": "\u2192", "\u00e8": "\u27a1", "\u00f0": "\u21e8", "\u00fb": "\u2716", "\u00fe": "\u2611",
+                  "\u00a1": "\u25cb", "\u0077": "\u2b25", "\u009f": "\u2022", "\u00b2": "\u2727", "\u00ab": "\u2605"},
+    "wingdings 2": {"\u0097": "\u25cf", "\u0098": "\u25cf", "\u00a1": "\u25cf", "\u00a2": "\u25cf", "\u00a3": "\u25a0",
+                    "\u00ae": "\u25c6", "\u00b2": "\u25c6", "P": "\u2714", "O": "\u2718", "Q": "\u2714", "\u00f0": "\u25a0"},
+    "wingdings 3": {"}": "\u25b6", "u": "\u25b8", "\u00c6": "\u2192", "g": "\u25b2", "p": "\u25b2", "q": "\u25bc",
+                    "t": "\u25c0", "\u00e2": "\u25b2"},
+    "symbol": {"\u00b7": "\u2022", "\u00a8": "\u2666", "\u00a7": "\u2663", "\u00e0": "\u25ca", "\u00de": "\u21d2",
+               "\u00ae": "\u2192", "-": "\u2212", "o": "\u03bf"},
+}
+
+
+def bullet_glyph(char: str, font: str | None) -> str:
+    """The glyph a symbol-font bullet draws (Wingdings 'l' is a black circle); other characters stay."""
+    if not char:
+        return "\u2022"
+    table = SYMBOL_BULLETS.get((font or "").strip().lower())
+    if table is None:
+        return char
+    if len(char) == 1 and 0xF000 <= ord(char) <= 0xF0FF:     # symbol fonts are often written in the private area
+        char = chr(ord(char) - 0xF000)
+    return table.get(char, "\u2022")
+
+
 def _bullet(p, sh, ctx) -> dict | None:
-    """{char} or {num: autonumber type, start} of a paragraph's bullet, its own or inherited; None for none."""
+    """{char, colour, size} or {num: autonumber type, start} of a paragraph's bullet, its own or inherited (the
+    nearest level that says so); None for none."""
     pPr = p._p.find(f"{A_}pPr")
-    for src in ([pPr] if pPr is not None else []) + _levels(p, sh, ctx):
+    srcs = ([pPr] if pPr is not None else []) + _levels(p, sh, ctx)
+    out = None
+    for src in srcs:
         if src.find(f"{A_}buNone") is not None:
             return None
         c = src.find(f"{A_}buChar")
         if c is not None:
-            return {"char": c.get("char") or "•", "level": p.level or 0}
+            out = {"char": c.get("char") or "\u2022", "level": p.level or 0}
+            break
         a = src.find(f"{A_}buAutoNum")
         if a is not None:
-            return {"num": a.get("type") or "arabicPeriod", "start": int(a.get("startAt") or 1), "level": p.level or 0}
-    return None
+            out = {"num": a.get("type") or "arabicPeriod", "start": int(a.get("startAt") or 1), "level": p.level or 0}
+            break
+    if out is None:
+        return None
+    for src in srcs:                                     # font, colour and size: each from the nearest level with it
+        f = src.find(f"{A_}buFont")
+        if f is not None and "font" not in out and "char" in out:
+            out["font"] = f.get("typeface")
+            out["char"] = bullet_glyph(out["char"], out["font"])
+        c = src.find(f"{A_}buClr")
+        if c is not None and "color" not in out:
+            out["color"] = resolve(_clr_of(c), ctx)
+        z = src.find(f"{A_}buSzPct")
+        if z is not None and "size" not in out:
+            out["size"] = int(z.get("val")) / 100000
+    return out
 
 
 def _cf_hex(cf, ctx) -> str | None:
@@ -616,10 +692,141 @@ def _table_style(sh, ctx, tf) -> dict:
                     d["align"] = a
             cells.append(d)
         rows.append(cells)
-    return {"cols": cols, "heights": heights, "cells": rows,
-            "style_id": (tbl._tbl.tblPr.find(qn("a:tableStyleId")).text if tbl._tbl.tblPr is not None
-                         and tbl._tbl.tblPr.find(qn("a:tableStyleId")) is not None else None),
-            "first_row": bool(tbl.first_row), "banded": bool(tbl.horz_banding)}
+    sid = (tbl._tbl.tblPr.find(qn("a:tableStyleId")).text if tbl._tbl.tblPr is not None
+           and tbl._tbl.tblPr.find(qn("a:tableStyleId")) is not None else None)
+    flags = {k: tbl._tbl.tblPr is not None and tbl._tbl.tblPr.get(k) in ("1", "true")
+             for k in ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")}
+    style = (ctx.get("table_styles") or {}).get(sid) if sid else None
+    if style is None and sid in BUILTIN_TABLE_STYLES:
+        from lxml import etree
+        style = etree.fromstring(BUILTIN_TABLE_STYLES[sid])
+    if style is not None:
+        _apply_table_style(rows, style, flags, ctx)
+    return {"cols": cols, "heights": heights, "cells": rows, "style_id": sid, "style_known": style is not None,
+            "first_row": bool(tbl.first_row), "banded": bool(tbl.horz_banding), "pt_px": ctx["px_per_pt"]}
+
+
+def _table_styles(prs) -> dict:
+    """styleId -> a:tblStyle of the deck's own table style part (PowerPoint writes every style a deck uses there)."""
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    try:
+        root = etree.fromstring(prs.part.part_related_by(RT.TABLE_STYLES).blob)
+    except Exception:  # noqa: BLE001
+        return {}
+    return {t.get("styleId"): t for t in root.findall(f"{A_}tblStyle")}
+
+
+def _ts_border(ln, ctx):
+    if ln is None:
+        return None
+    if ln.find(f"{A_}noFill") is not None:
+        return [0, None]
+    sf = ln.find(f"{A_}solidFill")
+    c = resolve(_clr_of(sf), ctx) if sf is not None else None
+    return [round(int(ln.get("w") or 12700) / 12700 * ctx["px_per_pt"], 2), c] if c else None
+
+
+def _apply_table_style(rows: list, style, flags: dict, ctx: dict) -> None:
+    """What a table style gives each cell (fill, text colour, bold, borders), under what the cell says itself. Parts
+    apply in PowerPoint's order: whole table, banded rows and columns, first and last column, first and last row."""
+    n, m = len(rows), max((len(r) for r in rows), default=0)
+
+    def parts(i, j):
+        out = ["wholeTbl"]
+        di = i - (1 if flags["firstRow"] else 0)
+        if flags["bandRow"] and di >= 0 and not (flags["lastRow"] and i == n - 1):
+            out.append("band1H" if di % 2 == 0 else "band2H")
+        dj = j - (1 if flags["firstCol"] else 0)
+        if flags["bandCol"] and dj >= 0:
+            out.append("band1V" if dj % 2 == 0 else "band2V")
+        if flags["firstCol"] and j == 0:
+            out.append("firstCol")
+        if flags["lastCol"] and j == m - 1:
+            out.append("lastCol")
+        if flags["firstRow"] and i == 0:
+            out.append("firstRow")
+        if flags["lastRow"] and i == n - 1:
+            out.append("lastRow")
+        return out
+    for i, r in enumerate(rows):
+        for j, d in enumerate(r):
+            got: dict = {}
+            for name in parts(i, j):
+                part = style.find(f"{A_}{name}")
+                if part is None:
+                    continue
+                tx = part.find(f"{A_}tcTxStyle")
+                if tx is not None:
+                    if tx.get("b") in ("on", "off"):
+                        got["bold"] = tx.get("b") == "on"
+                    c = _clr_of(tx)
+                    if c is not None:
+                        got["color"] = resolve(c, ctx)
+                tc = part.find(f"{A_}tcStyle")
+                if tc is None:
+                    continue
+                sf = tc.find(f"{A_}fill/{A_}solidFill")
+                if sf is not None:
+                    got["fill"] = resolve(_clr_of(sf), ctx)
+                elif tc.find(f"{A_}fill/{A_}noFill") is not None:
+                    got.pop("fill", None)
+                bd = tc.find(f"{A_}tcBdr")
+                if bd is None:
+                    continue
+                sides = {"l": "left" if j == 0 else "insideV", "r": "right" if j == len(r) - 1 else "insideV",
+                         "t": "top" if i == 0 else "insideH", "b": "bottom" if i == n - 1 else "insideH"}
+                if name not in ("wholeTbl",):        # a part's own edges are its cells' edges
+                    sides = {"l": "left", "r": "right", "t": "top", "b": "bottom"} | \
+                        {k: v for k, v in sides.items() if bd.find(f"{A_}{v}") is not None and v.startswith("inside")}
+                for side, tag in sides.items():
+                    b = _ts_border(bd.find(f"{A_}{tag}/{A_}ln"), ctx)
+                    if b is not None:
+                        got.setdefault("borders", {})[side] = b
+            for key, v in got.items():
+                if key == "borders":
+                    d["borders"] = {**v, **(d.get("borders") or {})}
+                elif key not in d and v is not None:
+                    d[key] = v
+
+
+# The table styles python-pptx and older PowerPoint files name without writing them into ppt/tableStyles.xml.
+def _ln(w: int, c: str) -> str:
+    return f'<a:ln w="{w}"><a:solidFill><a:schemeClr val="{c}"/></a:solidFill></a:ln>'
+
+
+def _edges(w: int, c: str) -> str:
+    return "".join(f"<a:{e}>{_ln(w, c)}</a:{e}>" for e in ("left", "right", "top", "bottom", "insideH", "insideV"))
+
+
+def _ts_fill(c: str, tint: int | None = None) -> str:
+    t = f'<a:tint val="{tint}"/>' if tint else ""
+    return f'<a:fill><a:solidFill><a:schemeClr val="{c}">{t}</a:schemeClr></a:solidFill></a:fill>'
+
+
+NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+BUILTIN_TABLE_STYLES = {
+    # Medium Style 2 - Accent 1, python-pptx's default
+    "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="dk1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:tcBdr>{_edges(12700, "lt1")}</a:tcBdr>{_ts_fill("accent1", 20000)}</a:tcStyle></a:wholeTbl>'
+        f'<a:band1H><a:tcStyle>{_ts_fill("accent1", 40000)}</a:tcStyle></a:band1H>'
+        f'<a:band1V><a:tcStyle>{_ts_fill("accent1", 40000)}</a:tcStyle></a:band1V>'
+        f'<a:lastCol><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>{_ts_fill("accent1")}</a:tcStyle></a:lastCol>'
+        f'<a:firstCol><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>{_ts_fill("accent1")}</a:tcStyle></a:firstCol>'
+        f'<a:lastRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top>{_ln(38100, "lt1")}</a:top>'
+        f'</a:tcBdr>{_ts_fill("accent1")}</a:tcStyle></a:lastRow>'
+        f'<a:firstRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom>{_ln(38100, "lt1")}'
+        f'</a:bottom></a:tcBdr>{_ts_fill("accent1")}</a:tcStyle></a:firstRow></a:tblStyle>'),
+    # No Style, Table Grid: thin text-coloured lines everywhere, no fill
+    "{5940675A-B579-460E-94D1-54222C63F5DA}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:tcBdr>{_edges(12700, "tx1")}</a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>'),
+    # No Style, No Grid
+    "{2D5ABB26-0587-4C30-8999-92F81FD0307C}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>'),
+}
 
 
 def _chart_look(ch, ctx) -> dict:

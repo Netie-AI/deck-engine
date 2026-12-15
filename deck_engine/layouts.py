@@ -1196,8 +1196,8 @@ def F_canvas(s, st, ctx):
     table ("table": {cols, rows: [{h, cells: [{t, fill, color, size, bold, font, align, span, borders}]}]})."""
     out = ['<div class="cvs">']
     if any(isinstance(bx, dict) and bx.get("paras") for bx in s.get("boxes") or []):
-        out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:1.25em;'
-                   'margin-left:-1.25em}</style>')
+        out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:calc(1.25em/var(--bu-s,1));'
+                   'margin-left:calc(-1.25em/var(--bu-s,1));color:var(--bu-c,inherit);font-size:calc(var(--bu-s,1)*1em)}</style>')
     bg = s.get("image")
     if bg:
         out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, SLIDE_H, st, ctx)}</div>')
@@ -1247,7 +1247,14 @@ def _canvas_paras(paras: list) -> str:
         attrs = ' data-soft="1"' + (f' data-bu="{esc(bu)}"' if bu else "") + (f' data-num="{esc(p["num"])}"' if p.get("num") else "") + \
             f' data-lvl="{lvl}"'
         pad = (lvl + (1 if bu else 0)) * 1.25
-        out.append(f'<div class="cvs-p"{attrs} style="padding-left:{pad:.2f}em">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
+        css = f"padding-left:{pad:.2f}em"
+        if p.get("bullet_color"):
+            css += f";--bu-c:{p['bullet_color']}"
+            attrs += f' data-buc="{esc(p["bullet_color"])}"'
+        if p.get("bullet_size"):
+            css += f";--bu-s:{float(p['bullet_size']):.3f}"
+            attrs += f' data-bus="{float(p["bullet_size"]):.3f}"'
+        out.append(f'<div class="cvs-p"{attrs} style="{css}">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
     return "".join(out)
 
 

@@ -40,14 +40,30 @@ def _hex(c) -> str:
     return "#{:02X}{:02X}{:02X}".format(*(int(round(v)) for v in c[:3]))
 
 
+def pad169(im: Image.Image) -> Image.Image:
+    """A page of another shape (4:3, A4, a custom size) letterboxed into 16:9 with its own edge colour, the way
+    read_pptx places its boxes: one scale, centred, never stretched."""
+    im = im.convert("RGB")
+    w, h = im.size
+    if abs(w / h - 16 / 9) < 0.01:
+        return im
+    a = np.asarray(im)
+    edge = tuple(int(v) for v in np.median(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]), 0))
+    nw, nh = (round(h * 16 / 9), h) if w / h < 16 / 9 else (w, round(w * 9 / 16))
+    out = Image.new("RGB", (nw, nh), edge)
+    out.paste(im, ((nw - w) // 2, (nh - h) // 2))
+    return out
+
+
 class Pictures:
     """The page picture and its blank at the same size; boxes are fractions of the slide."""
 
     def __init__(self, page: Path | None, blank: Path | None):
-        self.page = np.asarray(Image.open(page).convert("RGB"), dtype=np.int16) if page and Path(page).is_file() else None
+        pg = pad169(Image.open(page)) if page and Path(page).is_file() else None
+        self.page = np.asarray(pg, dtype=np.int16) if pg is not None else None
         self.blank = None
         if blank and Path(blank).is_file():
-            im = Image.open(blank).convert("RGB")
+            im = pad169(Image.open(blank))
             if self.page is not None and im.size != (self.page.shape[1], self.page.shape[0]):
                 im = im.resize((self.page.shape[1], self.page.shape[0]), Image.LANCZOS)
             self.blank = np.asarray(im, dtype=np.int16)
@@ -297,7 +313,14 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "picture":      # every picture, small icons too, at its place
-            src = picture(e) if picture and e.get("blob") else None
+            if e.get("fill_rect"):    # the picture sits inset in its frame
+                l_, t_, r_, b_ = e["fill_rect"]
+                f = [f[0] + f[2] * l_, f[1] + f[3] * t_, f[2] * (1 - l_ - r_), f[3] * (1 - t_ - b_)]
+            src = None
+            if e.get("crop") and e.get("blob"):
+                src = _save_blob(e, out, base, crop=e["crop"])
+            elif picture and e.get("blob"):
+                src = picture(e)
             if src is None and e.get("blob"):
                 src = _save_blob(e, out, base)
             if src is None and not art:
@@ -306,7 +329,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
                 src = c.relative_to(base).as_posix() if c else None
             if src is None:
                 continue      # EMF or missing: stays in the art
-            boxes.append(_xywh(f) | {"image": {"src": src, "licence": "own", "fit": "cover"}, "role": "picture"})
+            boxes.append(_xywh(f) | {"image": {"src": src, "licence": "own", "fit": "fill"}, "role": "picture"})
             paint.append(f)
             continue
         if kind == "text":
@@ -342,9 +365,10 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     return spec, notes
 
 
-def _save_blob(e: dict, out: Path, base: Path) -> str | None:
-    """A picture that is not in the bundle's _assets (on the layout or master, or a picture fill) saved beside the
-    page; formats a browser cannot show (EMF, WMF) give None."""
+def _save_blob(e: dict, out: Path, base: Path, crop=None) -> str | None:
+    """A picture that is not in the bundle's _assets (on the layout or master, or a picture fill), or one PowerPoint
+    crops (srcRect l, t, r, b: shares cut off, negative ones pad), saved beside the page; formats a browser cannot
+    show (EMF, WMF) give None."""
     import hashlib
     import io
     try:
@@ -354,6 +378,17 @@ def _save_blob(e: dict, out: Path, base: Path) -> str | None:
         return None
     out.mkdir(parents=True, exist_ok=True)
     name = hashlib.sha256(e["blob"]).hexdigest()[:16]
+    if crop:
+        l_, t_, r_, b_ = crop
+        w, h = im.size
+        box = (round(l_ * w), round(t_ * h), round(w - r_ * w), round(h - b_ * h))
+        if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+            return None
+        im = im.convert("RGBA").crop(box)          # PIL pads outside the picture with transparent pixels
+        f = out / f"pic-{name}-{'-'.join(str(round(v * 1000)) for v in crop)}.png"
+        if not f.exists():
+            im.save(f)
+        return f.relative_to(base).as_posix()
     ext = str(e.get("ext") or "").lower().lstrip(".")
     if ext in ("png", "jpg", "jpeg", "gif", "webp"):
         f = out / f"pic-{name}.{ext}"
@@ -400,6 +435,10 @@ def _paras(paras: list[dict]) -> list[dict] | None:
             continue
         b = p.get("bullet") or {}
         d = {"t": p["text"], "level": int(b.get("level", p.get("level") or 0))}
+        if b.get("color"):
+            d["bullet_color"] = b["color"]
+        if b.get("size"):
+            d["bullet_size"] = round(float(b["size"]), 3)
         if b.get("char"):
             d["bullet"] = b["char"]
         elif b.get("num"):
@@ -411,6 +450,32 @@ def _paras(paras: list[dict]) -> list[dict] | None:
                                                                r=_roman(n), R=_roman(n).upper())
         out.append(d)
     return out
+
+
+def _dividers(rows: list, heights: list, f, pics: "Pictures") -> None:
+    """Row lines a table style draws when the style is not in the deck (an unknown built-in): read off the blank at
+    each row boundary, as a bottom border of the row above and a top border of the row below."""
+    src = pics.blank if pics.blank is not None else pics.page
+    if src is None:
+        return
+    hgt, wid = src.shape[:2]
+    tot = sum(heights) or 1.0
+    x0, x1 = int((f[0] + f[2] * 0.1) * wid), int((f[0] + f[2] * 0.9) * wid)
+    acc = 0.0
+    for i in range(len(rows) - 1):
+        acc += heights[i]
+        yb = int((f[1] + f[3] * acc / tot) * hgt)
+        strip = [np.median(src[y, x0:x1], 0) for y in range(max(0, yb - 4), min(hgt, yb + 5))]
+        above = np.median(src[max(0, yb - 9), x0:x1], 0)
+        below = np.median(src[min(hgt - 1, yb + 9), x0:x1], 0)
+        line = [c for c in strip if np.abs(c - above).sum() > 40 and np.abs(c - below).sum() > 40]
+        if not line:
+            continue
+        col, w = _hex(np.median(line, 0)), round(len(line) * H / hgt, 2)
+        for c in rows[i]["cells"]:
+            c.setdefault("borders", {})["b"] = [w, col]
+        for c in rows[i + 1]["cells"]:
+            c.setdefault("borders", {})["t"] = [w, col]
 
 
 def _xywh(f) -> dict:
@@ -467,15 +532,17 @@ def _table(grid: dict, f, pics: Pictures, body_font: str | None) -> dict:
                 seen = pics.cell_text(cf, d.get("fill"))
                 if seen:
                     d["color"] = seen
-            if "bold" not in d and i == 0 and grid.get("first_row") and grid.get("style_id"):
+            if "bold" not in d and i == 0 and grid.get("first_row") and grid.get("style_id") and not grid.get("style_known"):
                 d["bold"] = True
-            d.setdefault("size", 36.0)                      # PowerPoint's table text: 18 pt
+            d.setdefault("size", round(18 * grid.get("pt_px", 2.0), 1))   # PowerPoint's table text: 18 pt
             if body_font:
                 d.setdefault("font", body_font)
             out.append(d)
             x += w
         rows.append({"h": round(rh / ch, 4), "cells": out})
         y += rh
+    if not grid.get("style_known") and not any(c.get("borders") for r in rows for c in r["cells"]):
+        _dividers(rows, heights, f, pics)
     return {"cols": [round(c / cw, 4) for c in cols], "rows": rows}
 
 
@@ -487,7 +554,7 @@ def _ink(arr: np.ndarray) -> np.ndarray:
 
 def _norm(img) -> np.ndarray:
     im = img if isinstance(img, Image.Image) else Image.open(img)
-    return np.asarray(im.convert("RGB").resize((480, 270)), dtype=np.int16)
+    return np.asarray(pad169(im).resize((480, 270)), dtype=np.int16)
 
 
 def positions(img, render, boxes: list[dict], tol: float = 0.015) -> dict:

@@ -241,6 +241,11 @@ def _para_bullet(p, r, size_px):
         etree.SubElement(pPr, qn("a:buNone"))
         return
     pPr.set("indent", str(-int(E(hang))))
+    if r.get("buc"):                       # the bullet's own colour and size (schema order: buClr, buSzPct, buFont, bu*)
+        bc = etree.SubElement(pPr, qn("a:buClr"))
+        etree.SubElement(bc, qn("a:srgbClr")).set("val", r["buc"].lstrip("#").upper())
+    if r.get("bus"):
+        etree.SubElement(pPr, qn("a:buSzPct")).set("val", str(int(round(float(r["bus"]) * 100000))))
     if r.get("num"):
         etree.SubElement(pPr, qn("a:buAutoNum")).set("type", r["num"])
     else:
@@ -383,7 +388,9 @@ def add_image(slide, it, page, si, pid, fallbacks, allowed=None):
         nw, nh = it.get("nw") or 1, it.get("nh") or 1
         W, H = it["w"], it["h"]
         pos = [float(v.strip("%")) / 100 if v.endswith("%") else 0.5 for v in (it.get("pos") or "50% 50%").split()[:2]]
-        if it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
+        if it.get("fit") == "fill":      # stretched to its frame, as PowerPoint draws a picture (after its srcRect crop)
+            pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(W), E(H))
+        elif it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
             sc = min(W / nw, H / nh)
             dw, dh = nw * sc, nh * sc
             pic = slide.shapes.add_picture(it["path"], E(it["x"] + (W - dw) * pos[0]), E(it["y"] + (H - dh) * pos[1]), E(dw), E(dh))

@@ -515,8 +515,9 @@ def test_colour_transforms_and_colour_map():
     el = lambda x: etree.fromstring(f'<a:root xmlns:a="{A[1:-1]}">{x}</a:root>')[0]  # noqa: E731
     assert learn.resolve(el('<a:schemeClr val="bg2"><a:lumMod val="90000"/></a:schemeClr>'), ctx) == "#DDD9C3"
     assert learn.resolve(el('<a:schemeClr val="bg2"/>'), {**ctx, "clrmap": {"bg2": "dk2"}}) == "#1F497D"   # a dark theme's map
-    assert learn.resolve(el('<a:srgbClr val="000000"><a:tint val="25000"/></a:srgbClr>'), ctx) == "#BFBFBF"
-    assert learn.resolve(el('<a:srgbClr val="FFFFFF"><a:shade val="50000"/></a:srgbClr>'), ctx) == "#808080"
+    assert learn.resolve(el('<a:srgbClr val="000000"><a:tint val="25000"/></a:srgbClr>'), ctx) == "#E1E1E1"   # in linear light
+    assert learn.resolve(el('<a:srgbClr val="FFFFFF"><a:shade val="50000"/></a:srgbClr>'), ctx) == "#BCBCBC"
+    assert learn.resolve(el('<a:srgbClr val="4F81BD"><a:tint val="40000"/></a:srgbClr>'), ctx) == "#D0D8E8"   # as LibreOffice draws it
     assert learn.resolve(el('<a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr>'), ctx) == "#808080"
     assert learn.resolve(el('<a:schemeClr val="accent1"><a:lumMod val="20000"/><a:lumOff val="80000"/></a:schemeClr>'), ctx) == "#DCE6F2"
 
@@ -540,6 +541,105 @@ def test_low_contrast_text_falls_back_to_the_page_colours(tmp_path):
     assert any(n.startswith("low contrast") for n in notes)
     assert kb_canvas.contrast(text["color"], shape["shape"]["fill"]) >= 3
     assert shape["shape"]["fill"] in ("#DCDCDC", "#DDDDDD", "#DBDBDB")
+
+
+# ------------------------------------------------------------------ a 4:3 fictional deck: symbol bullets, a cropped picture,
+# a table style from the deck's own style part, sizes from the real slide width
+STYLE_ID = "{11111111-2222-3333-4444-555555555555}"
+
+
+def make_four_three(path: Path) -> Path:
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches, Pt
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(10), Inches(7.5)          # 4:3
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    tb = s.shapes.add_textbox(Inches(0.5), Inches(0.4), Inches(9), Inches(0.8))
+    r = tb.text_frame.paragraphs[0].add_run()
+    r.text, r.font.size = "Fictional four by three page", Pt(28)
+    bl = s.shapes.add_textbox(Inches(0.5), Inches(1.4), Inches(4.5), Inches(1.6))
+    for k, t in enumerate(("Symbol bullet one", "Symbol bullet two")):
+        q = bl.text_frame.paragraphs[0] if k == 0 else bl.text_frame.add_paragraph()
+        q.text = t
+        q.runs[0].font.size = Pt(18)
+        pPr = q._p.get_or_add_pPr()
+        c = etree.SubElement(pPr, qn("a:buClr"))
+        etree.SubElement(c, qn("a:srgbClr")).set("val", "C00000")
+        etree.SubElement(pPr, qn("a:buSzPct")).set("val", "120000")
+        etree.SubElement(pPr, qn("a:buFont")).set("typeface", "Wingdings")
+        etree.SubElement(pPr, qn("a:buChar")).set("char", "l")
+    stripes = _png(300, 100, lambda d, w, h: [d.rectangle([0, 0, 99, h], fill=(220, 0, 0)),
+                                             d.rectangle([100, 0, 199, h], fill=(0, 170, 0)),
+                                             d.rectangle([200, 0, w, h], fill=(0, 0, 220))])
+    pic = s.shapes.add_picture(stripes, Inches(5.5), Inches(1.4), Inches(2.0), Inches(2.0))
+    pic.crop_left, pic.crop_right = 1 / 3, 1 / 3                       # PowerPoint shows only the green middle
+    t = s.shapes.add_table(3, 2, Inches(0.5), Inches(3.6), Inches(5), Inches(1.5)).table
+    for i, row in enumerate((("Item", "Count"), ("Alpha", "3"), ("Beta", "5"))):
+        for j, v in enumerate(row):
+            t.cell(i, j).text = v
+    t._tbl.tblPr.find(qn("a:tableStyleId")).text = STYLE_ID
+    part = prs.part.part_related_by(RT.TABLE_STYLES)
+    part._blob = (
+        '<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="' + STYLE_ID + '">'
+        '<a:tblStyle styleId="' + STYLE_ID + '" styleName="Fictional light rows"><a:wholeTbl><a:tcTxStyle><a:schemeClr val="tx1"/>'
+        '</a:tcTxStyle><a:tcStyle><a:tcBdr><a:insideH><a:ln w="12700"><a:solidFill><a:srgbClr val="7F7F7F"/></a:solidFill>'
+        '</a:ln></a:insideH></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:fill>'
+        '<a:solidFill><a:srgbClr val="F2F2F2"/></a:solidFill></a:fill></a:tcStyle></a:band1H></a:tblStyle></a:tblStyleLst>').encode()
+    prs.save(str(path))
+    return path
+
+
+def test_four_by_three_deck_keeps_scale_symbol_bullets_crop_and_table_style(tmp_path):
+    from pptx import Presentation
+    (tmp_path / "src").mkdir()
+    src = make_four_three(tmp_path / "src" / "fictional-43.pptx")
+    kb = tmp_path / "kb"
+    kb_extract.run([src], kb, "demo", render=False, work=tmp_path / "kb-work")
+    assert kb_editable.run(kb, images="off").get("done") == 1
+    spec, pptx = kb_editable.db(kb).execute("select spec, pptx from editable").fetchone()
+    sl = json.loads(spec)["slides"][0]
+    title = next(b for b in sl["boxes"] if str(b.get("text", "")).startswith("Fictional four"))
+    assert abs(title["size"] - 56) < 0.5                   # 28 pt on a 10 in slide shown 1440 px wide: 2 px a point
+    assert _near((title["x"], title["y"], title["w"]), ((240 + 0.5 * 144) / 1920, 0.4 * 144 / 1080, 9 * 144 / 1920))  # letterboxed
+    prs = Presentation(str(kb / pptx))
+    W, H = prs.slide_width, prs.slide_height
+    shapes = list(prs.slides[0].shapes)
+    body = next(s for s in shapes if s.has_text_frame and s.text_frame.text.startswith("Symbol bullet one"))
+    pPr = body.text_frame.paragraphs[0]._p.find(f"{A}pPr")
+    assert pPr.find(f"{A}buChar").get("char") == "\u25cf"                 # Wingdings l is a black circle, not the letter l
+    assert pPr.find(f"{A}buClr/{A}srgbClr").get("val") == "C00000" and pPr.find(f"{A}buSzPct").get("val") == "120000"
+    pic = next(s for s in shapes if s.shape_type == 13)
+    assert _near((pic.left / W, pic.top / H, pic.width / W, pic.height / H),
+                 ((240 + 5.5 * 144) / 1920, 1.4 * 144 / 1080, 2 * 144 / 1920, 2 * 144 / 1080))
+    im = Image.open(io.BytesIO(pic.image.blob)).convert("RGB")
+    assert pic.crop_left == 0 and pic.crop_right == 0
+    r_, g_, b_ = im.getpixel((im.width // 2, im.height // 2))
+    assert g_ > 150 and r_ < 60 and b_ < 60 and im.getpixel((2, 2))[1] > 150   # only the green middle, edge to edge
+    t = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table).table
+    assert str(t.cell(1, 0).fill.fore_color.rgb) == "F2F2F2"             # banded row from the deck's own style part
+    assert not t.cell(0, 0).text_frame.paragraphs[0].runs[0].font.bold     # the style makes no header bold
+    lnB = t.cell(0, 0)._tc.tcPr.find(f"{A}lnB")
+    assert lnB.find(f".//{A}srgbClr").get("val") == "7F7F7F" and int(lnB.get("w")) > 0   # its row lines
+
+
+def test_unknown_table_style_row_lines_are_read_off_the_blank(tmp_path):
+    from deck_engine.studio import kb_canvas
+    blank = tmp_path / "b.png"
+    im = Image.new("RGB", (1280, 720), "white")
+    d = ImageDraw.Draw(im)
+    for y in (300, 360):                                            # a grey divider under rows 1 and 2
+        d.rectangle([100, y - 1, 600, y], fill=(150, 150, 150))
+    im.save(blank)
+    grid = {"cols": [250, 250], "heights": [60, 60, 60], "style_known": False, "pt_px": 2.0,
+            "cells": [[{"t": "a"}, {"t": "b"}], [{"t": "c"}, {"t": "d"}], [{"t": "e"}, {"t": "f"}]]}
+    pics = kb_canvas.Pictures(blank, blank)
+    f = [100 / 1280, 240 / 720, 500 / 1280, 180 / 720]
+    t = kb_canvas._table(grid, f, pics, None)
+    b = t["rows"][0]["cells"][0]["borders"]["b"]
+    assert b[1] in ("#969696", "#979797", "#959595") and b[0] > 0 and t["rows"][1]["cells"][0]["borders"]["t"] == b
 
 
 FAKE = r'''#!/usr/bin/env python3

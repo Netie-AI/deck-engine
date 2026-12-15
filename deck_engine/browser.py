@@ -280,7 +280,7 @@ EXTRACT_JS = r"""
           if (!vis(n)) continue;
           const isBlock = BLOCK.has(n.tagName) || getComputedStyle(n).display === 'block' || getComputedStyle(n).display === 'flex';
           if (isBlock && paras[paras.length - 1].length) paras.push([]);
-          if (n.dataset && n.dataset.soft) meta = {bu: n.dataset.bu || null, num: n.dataset.num || null, lvl: +(n.dataset.lvl || 0)};
+          if (n.dataset && n.dataset.soft) meta = {bu: n.dataset.bu || null, num: n.dataset.num || null, lvl: +(n.dataset.lvl || 0), buc: n.dataset.buc || null, bus: n.dataset.bus ? +n.dataset.bus : null};
           walk(n);
           if (isBlock) paras.push([]);
         }
