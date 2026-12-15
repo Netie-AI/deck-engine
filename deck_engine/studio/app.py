@@ -1628,6 +1628,24 @@ def create_app() -> FastAPI:
     if os.environ.get("DECK_STUDIO_HUB_URL"):   # at most one pull a day; a failure lands in the status, never stops the studio
         threading.Thread(target=hub.pull_if_due, kwargs={"st": STORE}, daemon=True).start()
 
+    from . import kb_pack
+    # shared KB: a pack zip on disk, then the server, then once a day (NetieDeck.exe turns it on; or set the URL)
+    if os.environ.get("DECK_STUDIO_KB_PACK") == "1" or os.environ.get("DECK_STUDIO_KB_PACK_URL"):
+        threading.Thread(target=kb_pack.loop, kwargs={"st": STORE, "log": lambda *_: None}, daemon=True).start()
+
+    @app.get("/api/kb/pack")
+    def kb_pack_status():
+        last = STORE / "kb-pack-state" / "last.json"
+        return {**kb_pack.status(STORE), "url": os.environ.get("DECK_STUDIO_KB_PACK_URL"),
+                "last_check": json.loads(last.read_text("utf-8")) if last.exists() else None}
+
+    @app.post("/api/kb/pack/update")
+    def kb_pack_update():
+        try:
+            return kb_pack.auto(STORE, log=lambda *_: None)
+        except Exception as e:         # noqa: BLE001
+            raise HTTPException(502, {"error": f"{type(e).__name__}: {e}"})
+
     @app.get("/api/hub/status")
     def hub_status():
         return _hub_status()

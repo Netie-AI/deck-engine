@@ -1,0 +1,4 @@
+{
+  "DECK_STUDIO_KB_PACK_URL": "http://192.168.1.20:8080",
+  "DECK_STUDIO_KB_PACK_PUBKEY": "<paste the pub value from any releases/<version>/manifest.sig>"
+}

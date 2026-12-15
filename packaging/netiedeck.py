@@ -63,12 +63,47 @@ def selftest() -> int:
     pptx = next(out.glob("*.pptx"), None)
     assert pptx and pptx.stat().st_size > 10_000, "no PPTX written"
     rep = res["report"]
+    from deck_engine.studio import hub, kb_pack
+    assert hub.SIGNER, "cryptography missing: shared KB packs could not be checked"
+    assert kb_pack.status(store)["version"] is None
     print(f"OK NetieDeck: {len(info['packs'])} packs, providers page ok, rendered {pptx.name} "
           f"({pptx.stat().st_size // 1024} KB, {len(rep.get('slides', []))} slides, fails {rep.get('fails', '?')})")
     return 0
 
 
+def _site_config():
+    """netiedeck.json next to the exe (put there by IT or the download page): the company's KB pack server and any
+    other DECK_STUDIO_* defaults, for example {"DECK_STUDIO_KB_PACK_URL": "http://10.1.2.3/kb"}. The user's own
+    environment wins. Keys are never read from this file."""
+    os.environ.setdefault("DECK_STUDIO_KB_PACK", "1")
+    here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+    for f in (here / "netiedeck.json", Path.home() / ".deck-studio" / "netiedeck.json"):
+        try:
+            cfg = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        for k, v in cfg.items():
+            if k.startswith("DECK_STUDIO_") and not k.endswith(("_KEY", "_TOKEN")) and isinstance(v, str):
+                os.environ.setdefault(k, v)
+        print(f"Settings from {f}")
+        break
+
+
+def _self_update():
+    """A newer signed NetieDeck.exe on the company server is swapped in for the next start (never blocks the start)."""
+    if not getattr(sys, "frozen", False) or not os.environ.get("DECK_STUDIO_KB_PACK_URL"):
+        return
+    try:
+        from deck_engine.studio import kb_pack
+        r = kb_pack.app_update(Path(sys.executable), kb_pack.build_version())
+        if r.get("changed"):
+            print(f"NetieDeck {r['version']} downloaded. It starts next time you open NetieDeck.")
+    except Exception as e:  # offline or a bad download: keep working on this version
+        print(f"App update skipped: {type(e).__name__}")
+
+
 def main() -> int:
+    _site_config()
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--port", type=int)
@@ -89,11 +124,16 @@ def main() -> int:
         print("No free port between 8795 and 8814. Close another program and try again.")
         input("Press Enter to close.")
         return 1
+    _self_update()
     if os.name == "nt":
         os.system("title NetieDeck - Deck Studio (close this window to stop)")
     print(f"NetieDeck: Deck Studio on http://127.0.0.1:{port}/")
     print("Keep this window open while you work. Close it to stop the studio.")
     print("First time: click the model button at the bottom left to add your model provider.")
+    if os.environ.get("DECK_STUDIO_KB_PACK_URL"):
+        print(f"Shared templates: kept up to date from {os.environ['DECK_STUDIO_KB_PACK_URL']}")
+    else:
+        print("Shared templates: put kb-pack-*.zip next to this exe or in Downloads; it is imported on start.")
     from deck_engine.studio import app as studio
     try:
         studio.serve(port=port, open_browser=not a.no_browser)

@@ -30,7 +30,7 @@ jobs:
       - name: install
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt pyinstaller==6.11.1
       - name: providers and studio tests
-        run: python -m pytest tests/test_connections.py tests/test_kb.py tests/test_studio_files.py -q
+        run: python -m pytest tests/test_connections.py tests/test_kb.py tests/test_kb_pack.py tests/test_studio_files.py -q
       - name: build
         shell: bash
         run: SEP=';' sh packaging/build.sh
