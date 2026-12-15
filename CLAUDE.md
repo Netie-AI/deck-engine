@@ -197,6 +197,10 @@ code and rules leave; company content goes only to the intranet provider (`ascen
 - `studio/kb_extract.py` explodes a knowledge base into page pictures, blank pictures, editable blank
   slides (slots named `S3 header`), masked text, deduped pictures, `manifest.jsonl` and `kb.sqlite`
   (docs/KB-BUNDLE.md). Runs where the files are, in time-boxed resumable runs (`--budget`).
+- `studio/kb_pack.py` shares the KB with every user (docs/KB-DISTRIBUTION.md): de-identified pages only (no text,
+  no file names, no photos), leak gate over every part, ed25519-signed versioned releases, delta by content hash,
+  served as static files from the company server (`deploy/kb-server/`). The studio and NetieDeck.exe update at start
+  and daily, import `kb-pack-*.zip` found on disk, and the exe swaps in a newer signed build.
 - `studio/kb_deck.py` rebuilds a bound deck on KB templates (pick by slot fit, fill every slot, native
   blocks in the template's chart and table slots, `fill_native` for the editable slide).
 - `app_studio/pipeline.py`: guess (`intent.py`) -> confirm -> rules-built app (`plan_app.py`) -> Excel,
