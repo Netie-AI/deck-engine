@@ -30,10 +30,11 @@ DIFF = 90                 # page minus blank above this (sum of RGB) is a word
 INK = 80                  # a pixel this far from the colour around it is ink
 
 
-def frac(box) -> list[float]:
+def frac(box, ph: float = H) -> list[float]:
+    """A box in px (1920 wide, ph tall) as fractions of the page."""
     x, y, w, h = box
     cl = lambda v: round(min(1.05, max(-0.05, v)), 4)  # noqa: E731
-    return [cl(x / W), cl(y / H), round(min(1.05, max(0.002, w / W)), 4), round(min(1.05, max(0.002, h / H)), 4)]
+    return [cl(x / W), cl(y / ph), round(min(1.05, max(0.002, w / W)), 4), round(min(1.05, max(0.002, h / ph)), 4)]
 
 
 def _hex(c) -> str:
@@ -43,13 +44,18 @@ def _hex(c) -> str:
 def pad169(im: Image.Image) -> Image.Image:
     """A page of another shape (4:3, A4, a custom size) letterboxed into 16:9 with its own edge colour, the way
     read_pptx places its boxes: one scale, centred, never stretched."""
+    return fit_aspect(im, 9 / 16)
+
+
+def fit_aspect(im: Image.Image, aspect: float) -> Image.Image:
+    """im padded (centred, its own edge colour) to height/width = aspect; unchanged when it already has it."""
     im = im.convert("RGB")
     w, h = im.size
-    if abs(w / h - 16 / 9) < 0.01:
+    if abs(h / w - aspect) < 0.006:
         return im
     a = np.asarray(im)
     edge = tuple(int(v) for v in np.median(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]), 0))
-    nw, nh = (round(h * 16 / 9), h) if w / h < 16 / 9 else (w, round(w * 9 / 16))
+    nw, nh = (round(h / aspect), h) if h / w > aspect else (w, round(w * aspect))
     out = Image.new("RGB", (nw, nh), edge)
     out.paste(im, ((nw - w) // 2, (nh - h) // 2))
     return out
@@ -58,12 +64,12 @@ def pad169(im: Image.Image) -> Image.Image:
 class Pictures:
     """The page picture and its blank at the same size; boxes are fractions of the slide."""
 
-    def __init__(self, page: Path | None, blank: Path | None):
-        pg = pad169(Image.open(page)) if page and Path(page).is_file() else None
+    def __init__(self, page: Path | None, blank: Path | None, aspect: float = 9 / 16):
+        pg = fit_aspect(Image.open(page), aspect) if page and Path(page).is_file() else None
         self.page = np.asarray(pg, dtype=np.int16) if pg is not None else None
         self.blank = None
         if blank and Path(blank).is_file():
-            im = pad169(Image.open(blank))
+            im = fit_aspect(Image.open(blank), aspect)
             if self.page is not None and im.size != (self.page.shape[1], self.page.shape[0]):
                 im = im.resize((self.page.shape[1], self.page.shape[0]), Image.LANCZOS)
             self.blank = np.asarray(im, dtype=np.int16)
@@ -227,12 +233,13 @@ FIT_MIN = 0.9          # a box from an original may shrink 10% before it counts 
 
 
 def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path, picture=None,
-          theme: dict | None = None, fonts: dict | None = None) -> tuple[dict, list[str]]:
+          theme: dict | None = None, fonts: dict | None = None, page_h: float = H) -> tuple[dict, list[str]]:
     """One canvas slide from one slide of learn.read_pptx. out: folder for the background and crops (inside base);
     picture(element) gives a picture's src (relative to base) or None; theme: the deck's theme colours (chart
     series keep their colours); fonts: its theme fonts. Returns (slide, notes)."""
-    pics = Pictures(page, blank)
+    pics = Pictures(page, blank, page_h / W)
     body_font = (fonts or {}).get("minor_latin")
+    fr = lambda b: frac(b, page_h)  # noqa: E731
     art = pics.blank is not None
     notes = ["background: the page's text-free art" if art else "background: the slide colour (no text-free art)"]
     els = list(sl.get("inherited") or []) + list(sl["elements"])    # the layout's and master's first: they sit below
@@ -247,15 +254,20 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     boxes, paint, k = [], [], 0
     title = sl.get("title") or ""
     done_groups = set()
+    outside = 0
     for e in els:
-        f = frac(e["box"])
+        bx = e["box"]
+        if bx[0] >= W or bx[1] >= page_h or bx[0] + bx[2] <= 0 or bx[1] + bx[3] <= 0:
+            outside += 1          # wholly off the page (frac would clamp it back onto the edge)
+            continue
+        f = fr(e["box"])
         kind = e["kind"]
         g = e.get("gid")
         if g in cut_groups:
             if g in done_groups:
                 continue
             done_groups.add(g)
-            gb = frac(_union([x["box"] for x in groups[g]]))
+            gb = fr(_union([x["box"] for x in groups[g]]))
             k += 1
             c = pics.crop(gb, out / f"group-{k}.png")
             if c:
@@ -356,6 +368,11 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
         out.mkdir(parents=True, exist_ok=True)
         bgf = out / "background.png"
         Image.new("RGB", (160, 90), pics.bg()).save(bgf)
+    inside = [b for b in boxes if b["x"] < 1 and b["y"] < 1 and b["x"] + b["w"] > 0 and b["y"] + b["h"] > 0]
+    outside += len(boxes) - len(inside)
+    if outside:
+        notes.append(f"{outside} box(es) wholly outside the page left out")
+    boxes = inside
     spec = {"layout": "canvas", "title": title or "(untitled)", "boxes": boxes}
     if bgf:
         spec["image"] = {"src": bgf.relative_to(base).as_posix(), "licence": "own"}
@@ -452,7 +469,7 @@ def _paras(paras: list[dict]) -> list[dict] | None:
     return out
 
 
-def _dividers(rows: list, heights: list, f, pics: "Pictures") -> None:
+def _dividers(rows: list, heights: list, f, pics: "Pictures", page_h: float = H) -> None:
     """Row lines a table style draws when the style is not in the deck (an unknown built-in): read off the blank at
     each row boundary, as a bottom border of the row above and a top border of the row below."""
     src = pics.blank if pics.blank is not None else pics.page
@@ -471,7 +488,7 @@ def _dividers(rows: list, heights: list, f, pics: "Pictures") -> None:
         line = [c for c in strip if np.abs(c - above).sum() > 40 and np.abs(c - below).sum() > 40]
         if not line:
             continue
-        col, w = _hex(np.median(line, 0)), round(len(line) * H / hgt, 2)
+        col, w = _hex(np.median(line, 0)), round(len(line) * page_h / hgt, 2)
         for c in rows[i]["cells"]:
             c.setdefault("borders", {})["b"] = [w, col]
         for c in rows[i + 1]["cells"]:
@@ -552,15 +569,17 @@ def _ink(arr: np.ndarray) -> np.ndarray:
     return np.abs(arr - np.median(edge, 0)).sum(-1) > INK
 
 
-def _norm(img) -> np.ndarray:
+def _norm(img, aspect: float = 9 / 16) -> np.ndarray:
     im = img if isinstance(img, Image.Image) else Image.open(img)
-    return np.asarray(pad169(im).resize((480, 270)), dtype=np.int16)
+    return np.asarray(fit_aspect(im, aspect).resize((480, round(480 * aspect))), dtype=np.int16)
 
 
 def positions(img, render, boxes: list[dict], tol: float = 0.015) -> dict:
-    """Where each box's content is in the picture and in the render: the ink inside a window round the box.
-    Returns {score (mean overlap, 0-100), moves: [sentences for the model], per_box: [...]}."""
-    a, b = _ink(_norm(img)), _ink(_norm(render))
+    """Where each box's content is in the picture and in the render: the ink inside a window round the box, both
+    at the render's shape (the page's own). Returns {score (mean overlap, 0-100), moves: [sentences for the model]}."""
+    rim = render if isinstance(render, Image.Image) else Image.open(render)
+    aspect = rim.size[1] / rim.size[0]
+    a, b = _ink(_norm(img, aspect)), _ink(_norm(rim, aspect))
     h, w = a.shape
     per, moves = [], []
     for i, bx in enumerate(boxes):

@@ -16,6 +16,13 @@ def validate(spec: dict) -> list[str]:
     if not isinstance(spec, dict):
         return ["spec: must be a JSON object"]
     kind = spec.get("kind", "deck")
+    ss = (spec.get("meta") or {}).get("slide_size") if isinstance(spec.get("meta"), dict) else None
+    if ss is not None:
+        if not (isinstance(ss, dict) and all(isinstance(ss.get(k), int) and 914400 <= ss[k] <= 51206400 for k in ("w", "h"))
+                and 0.25 <= ss["h"] / ss["w"] <= 4):
+            errs.append("meta.slide_size: {w, h} in EMU, each 1 to 56 in, height 0.25 to 4 times the width")
+        elif any(isinstance(s_, dict) and s_.get("layout") != "canvas" for s_ in spec.get("slides") or []):
+            errs.append("meta.slide_size: only for decks whose slides are all canvas slides")
     if kind not in ("deck", "doc"):
         errs.append(f"kind: '{kind}' must be 'deck' or 'doc'")
     st_spec = spec.get("style") or {}

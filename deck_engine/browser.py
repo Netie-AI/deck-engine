@@ -628,8 +628,8 @@ def element_png(page, i, pic_id) -> bytes:
     return png
 
 
-def pdf(page) -> bytes:
-    return page.pdf(width="1920px", height="1080px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
+def pdf(page, height: int = 1080) -> bytes:
+    return page.pdf(width="1920px", height=f"{height}px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
 
 
 def b64(png: bytes) -> str:

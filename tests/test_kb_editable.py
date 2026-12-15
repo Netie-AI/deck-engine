@@ -602,18 +602,21 @@ def test_four_by_three_deck_keeps_scale_symbol_bullets_crop_and_table_style(tmp_
     spec, pptx = kb_editable.db(kb).execute("select spec, pptx from editable").fetchone()
     sl = json.loads(spec)["slides"][0]
     title = next(b for b in sl["boxes"] if str(b.get("text", "")).startswith("Fictional four"))
-    assert abs(title["size"] - 56) < 0.5                   # 28 pt on a 10 in slide shown 1440 px wide: 2 px a point
-    assert _near((title["x"], title["y"], title["w"]), ((240 + 0.5 * 144) / 1920, 0.4 * 144 / 1080, 9 * 144 / 1920))  # letterboxed
+    assert abs(title["size"] - 28 * 1920 / 720) < 0.5      # 28 pt on a 10 in slide drawn 1920 px wide
+    assert _near((title["x"], title["y"], title["w"]), (0.5 / 10, 0.4 / 7.5, 9 / 10))   # fractions of the 4:3 page itself
+    assert json.loads(spec)["meta"]["slide_size"] == {"w": 9144000, "h": 6858000}
     prs = Presentation(str(kb / pptx))
     W, H = prs.slide_width, prs.slide_height
+    assert (W, H) == (9144000, 6858000)                        # the editable copy keeps the deck's own size
+    tx = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text.startswith("Fictional four"))
+    assert abs(tx.text_frame.paragraphs[0].runs[0].font.size.pt - 28) <= 1  # and its type sizes
     shapes = list(prs.slides[0].shapes)
     body = next(s for s in shapes if s.has_text_frame and s.text_frame.text.startswith("Symbol bullet one"))
     pPr = body.text_frame.paragraphs[0]._p.find(f"{A}pPr")
     assert pPr.find(f"{A}buChar").get("char") == "\u25cf"                 # Wingdings l is a black circle, not the letter l
     assert pPr.find(f"{A}buClr/{A}srgbClr").get("val") == "C00000" and pPr.find(f"{A}buSzPct").get("val") == "120000"
     pic = next(s for s in shapes if s.shape_type == 13)
-    assert _near((pic.left / W, pic.top / H, pic.width / W, pic.height / H),
-                 ((240 + 5.5 * 144) / 1920, 1.4 * 144 / 1080, 2 * 144 / 1920, 2 * 144 / 1080))
+    assert _near((pic.left / W, pic.top / H, pic.width / W, pic.height / H), (5.5 / 10, 1.4 / 7.5, 2 / 10, 2 / 7.5))
     im = Image.open(io.BytesIO(pic.image.blob)).convert("RGB")
     assert pic.crop_left == 0 and pic.crop_right == 0
     r_, g_, b_ = im.getpixel((im.width // 2, im.height // 2))
@@ -623,6 +626,41 @@ def test_four_by_three_deck_keeps_scale_symbol_bullets_crop_and_table_style(tmp_
     assert not t.cell(0, 0).text_frame.paragraphs[0].runs[0].font.bold     # the style makes no header bold
     lnB = t.cell(0, 0)._tc.tcPr.find(f"{A}lnB")
     assert lnB.find(f".//{A}srgbClr").get("val") == "7F7F7F" and int(lnB.get("w")) > 0   # its row lines
+
+
+def test_four_by_three_renders_four_by_three_without_bars(tmp_path):
+    from deck_engine import engine
+    (tmp_path / "src").mkdir()
+    src = make_four_three(tmp_path / "src" / "fictional-43.pptx")
+    kb = tmp_path / "kb"
+    kb_extract.run([src], kb, "demo", render=False, work=tmp_path / "kb-work")
+    kb_editable.run(kb, images="off")
+    spec = json.loads(kb_editable.db(kb).execute("select spec from editable").fetchone()[0])
+    png = engine.render(spec, formats=("png",), base_dir=kb)["files"]["slides/01.png"]
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    assert im.size == (1920, 1440)                             # 4:3, not a 16:9 page with bars
+    pic = next(b for b in spec["slides"][0]["boxes"] if b.get("image"))
+    x, y = int((pic["x"] + pic["w"] / 2) * 1920), int((pic["y"] + pic["h"] / 2) * 1440)
+    assert im.getpixel((x, y))[1] > 150                        # the green crop sits where the box says on the 4:3 page
+
+
+def test_boxes_wholly_outside_the_page_are_left_out(tmp_path):
+    from deck_engine.studio import kb_canvas
+    sl = {"title": "", "elements": [
+        {"kind": "text", "box": [100, 100, 400, 80], "paras": [{"text": "inside", "px": 30}], "text": "inside"},
+        {"kind": "shape", "box": [-300, 200, 120, 400], "fill": "#DDE7F5", "geom": "rect"},      # a pale piece left of the page
+        {"kind": "text", "box": [2000, 500, 200, 60], "paras": [{"text": "outside", "px": 30}], "text": "outside"}]}
+    spec, notes = kb_canvas.slide(sl, None, None, tmp_path / "o", tmp_path)
+    assert [b.get("text") for b in spec["boxes"]] == ["inside"] and any("outside the page" in n for n in notes)
+
+
+def test_slide_size_is_validated_and_only_for_canvas():
+    from deck_engine import schema
+    canvas = {"layout": "canvas", "title": "t", "boxes": [{"x": 0, "y": 0, "w": 0.5, "h": 0.2, "text": "a"}]}
+    ok = {"kind": "deck", "meta": {"slide_size": {"w": 9144000, "h": 6858000}}, "slides": [canvas]}
+    assert not schema.validate(ok)
+    assert any("slide_size" in e for e in schema.validate({**ok, "meta": {"slide_size": {"w": 10, "h": 6858000}}}))
+    assert any("only for decks" in e for e in schema.validate({**ok, "slides": [canvas, {"layout": "auto", "title": "x", "blocks": []}]}))
 
 
 def test_unknown_table_style_row_lines_are_read_off_the_blank(tmp_path):

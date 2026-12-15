@@ -55,14 +55,15 @@ class LearnError(ValueError):
 
 # ---------------------------------------------------------------- read the PPTX
 
-def read_pptx(src: Path) -> dict:
+def read_pptx(src: Path, page: bool = False) -> dict:
+    """page=False: boxes on the 1920x1080 frame, a 4:3 or custom-size deck letterboxed in it (never stretched).
+    page=True: boxes on the deck's own page, 1920 wide and as tall as its shape gives (deck["page"])."""
     from pptx import Presentation
     prs = Presentation(str(src))
     sw, sh = int(prs.slide_width or 12192000), int(prs.slide_height or 6858000)
-    # One scale for both directions: a 4:3 or custom-size deck sits letterboxed in the 1920x1080 frame, never stretched,
-    # and a point is as many px as the deck's real width gives it.
-    k = min(W / sw, HGT / sh)
-    ox, oy = (W - sw * k) / 2, (HGT - sh * k) / 2
+    # One scale for both directions, and a point is as many px as the deck's real width gives it.
+    k = W / sw if page else min(W / sw, HGT / sh)
+    ox, oy = (0.0, 0.0) if page else ((W - sw * k) / 2, (HGT - sh * k) / 2)
     px_per_pt = k * EMU_PER_IN / 72
     try:
         from .. import learn as L
@@ -96,7 +97,8 @@ def read_pptx(src: Path) -> dict:
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
     return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": ctx["theme"],
-            "theme_fonts": ctx["fonts"], "frame": [round(ox, 2), round(oy, 2), round(sw * k, 2), round(sh * k, 2)]}
+            "theme_fonts": ctx["fonts"], "frame": [round(ox, 2), round(oy, 2), round(sw * k, 2), round(sh * k, 2)],
+            "page": [W, round(sh * k) if page else HGT]}
 
 
 def _box(shape, tf) -> list[float] | None:

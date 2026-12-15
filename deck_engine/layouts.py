@@ -1194,16 +1194,17 @@ def F_canvas(s, st, ctx):
     font (an Office font name; a metric twin backs it up in the browser) and fit_min (how far it may shrink).
     A box may also be a native shape ("shape": {kind rect|round|ellipse, fill, line, line_w, radius}) or a styled
     table ("table": {cols, rows: [{h, cells: [{t, fill, color, size, bold, font, align, span, borders}]}]})."""
+    PH = ctx.get("page_h") or SLIDE_H      # the deck's own page height (meta.slide_size), else 1080
     out = ['<div class="cvs">']
     if any(isinstance(bx, dict) and bx.get("paras") for bx in s.get("boxes") or []):
         out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:calc(1.25em/var(--bu-s,1));'
                    'margin-left:calc(-1.25em/var(--bu-s,1));color:var(--bu-c,inherit);font-size:calc(var(--bu-s,1)*1em)}</style>')
     bg = s.get("image")
     if bg:
-        out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, SLIDE_H, st, ctx)}</div>')
+        out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, PH, st, ctx)}</div>')
     for k, bx in enumerate(s.get("boxes") or []):
-        x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * SLIDE_H
-        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * SLIDE_H)
+        x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * PH
+        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * PH)
         pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
         tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
         if bx.get("backing"):  # a quiet card under a chart or text that sits on busy art (native shape in PPTX)

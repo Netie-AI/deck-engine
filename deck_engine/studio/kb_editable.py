@@ -194,9 +194,9 @@ def words_kept(slide: dict, spec_slide: dict) -> float:
 class Deck:
     """One original PPTX read once, its pages rebuilt one by one."""
 
-    def __init__(self, path: Path, bundle: Path, assets: dict[str, str]):
+    def __init__(self, path: Path, bundle: Path, assets: dict[str, str], layout: str = "canvas"):
         self.path, self.bundle, self.assets = path, bundle, assets
-        self.deck = learn.read_pptx(path)
+        self.deck = learn.read_pptx(path, page=layout == "canvas")     # canvas: the deck's own page size
         accent = learn.title_colour(self.deck)
         self.style = {"pack": learn.pick_pack(self.deck["lang"], accent), "density": "dense"}
         if accent:
@@ -223,9 +223,13 @@ class Deck:
         if layout == "canvas":
             from . import kb_canvas
             sl, notes = kb_canvas.slide(slide, page_jpg, self.blank(n, blank), crops / f"p{n:03d}", self.bundle,
-                                        self.picture, self.deck.get("theme"), self.deck.get("theme_fonts"))
+                                        self.picture, self.deck.get("theme"), self.deck.get("theme_fonts"),
+                                        page_h=self.deck["page"][1])
             spec = {"kind": "deck", "meta": {"title": (slide["title"] or "")[:120], "lang": self.deck["lang"]},
                     "style": dict(self.style), "slides": [sl]}
+            sw, sh = self.deck["size"]
+            if (sw, sh) != (12192000, 6858000):          # the editable copy keeps the deck's own slide size
+                spec["meta"]["slide_size"] = {"w": int(sw), "h": int(sh)}
             return spec, slide, notes
         arche = learn.archetype(slide, n - 1, len(slides))
 
@@ -406,7 +410,7 @@ def run(bundle: Path, work: list[Path] | None = None, roots: list[Path] | None =
                     deck, deck_item = None, r["item"]
                     p, how = src.find(r["item"], r.get("sha256"))
                     if p:
-                        deck = Deck(p, bundle, assets)
+                        deck = Deck(p, bundle, assets, layout)
                         log(f"{r['item']}: original from {how}")
                 if deck is not None:
                     row = do_pptx(bundle, r, deck, render, layout)

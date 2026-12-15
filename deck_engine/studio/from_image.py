@@ -288,11 +288,13 @@ def governance(report: dict) -> list[str]:
 
 
 def score(img: Path, png: bytes) -> dict:
-    """learn.compare of a page and a render; a page of another shape is letterboxed into 16:9 first, as the rebuild is."""
+    """learn.compare of a page and a render at the same shape: the page is fitted (padded, never stretched) to the
+    render's aspect, which is the page's own when the rebuild keeps the deck's slide size."""
     from PIL import Image
     from .. import learn as L
-    from .kb_canvas import pad169
-    return L.compare(L.measure(pad169(Image.open(img))), L.measure(Image.open(io.BytesIO(png))))
+    from .kb_canvas import fit_aspect
+    r = Image.open(io.BytesIO(png))
+    return L.compare(L.measure(fit_aspect(Image.open(img), r.size[1] / r.size[0])), L.measure(r))
 
 
 # ------------------------------------------------------------------ the loop

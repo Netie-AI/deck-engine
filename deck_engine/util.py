@@ -27,6 +27,18 @@ NUM_UNIT = re.compile(r"((?<![A-Za-z0-9_#&.])[-+]?\d[\d,.]*\s?(?:个百分点|�
                       r"[%％万亿元天批条个项家件吨年月日倍点人次单台位箱]|pts?\b|kg\b|pp\b))")
 
 
+EMU_SLIDE_W = 12192000     # the engine's 13.333 in wide slide, 1920 px
+
+
+def page_size(spec: dict) -> tuple[int, int]:
+    """(width, height) in px of the deck's pages: 1920x1080, or 1920 wide at the deck's own shape when
+    meta.slide_size {w, h} (EMU) gives one (canvas decks rebuilt from a 4:3 or custom-size original)."""
+    sz = ((spec or {}).get("meta") or {}).get("slide_size") if isinstance(spec, dict) else None
+    if isinstance(sz, dict) and isinstance(sz.get("w"), int) and isinstance(sz.get("h"), int) and sz["w"] > 0:
+        return SLIDE_W, max(200, round(SLIDE_W * sz["h"] / sz["w"]))
+    return SLIDE_W, SLIDE_H
+
+
 def rich(s) -> str:
     """Escape text but keep two inline marks: **strong** and ==highlight== (accent colour)."""
     t = NUM_UNIT.sub(r'<span class="nw">\1</span>', esc(s))

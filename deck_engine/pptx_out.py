@@ -1446,7 +1446,8 @@ def set_transition(slide, kind, si):
 
 def export(page, spec, info, st) -> tuple[bytes, list]:
     prs = Presentation()
-    prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+    page_h = info.get("page_h") or 1080
+    prs.slide_width, prs.slide_height = Emu(12192000), Emu(int(round(EMU_PER_PX * page_h)))
     set_theme_fonts(prs, st)
     set_theme_colors(prs, st)
     blank = prs.slide_layouts[6]
@@ -1497,4 +1498,46 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
             slide.notes_slide.notes_text_frame.text = s["notes"]
     bio = io.BytesIO()
     prs.save(bio)
+    sz = (spec.get("meta") or {}).get("slide_size")
+    if isinstance(sz, dict) and isinstance(sz.get("w"), int) and sz["w"] != 12192000:
+        return scale_pptx(bio.getvalue(), sz["w"] / 12192000, sz["w"], int(sz["h"])), fallbacks
     return bio.getvalue(), fallbacks
+
+
+# Every length and type size in a deck's slides and charts, scaled as one: a page built 13.333 in wide becomes the
+# original's own slide size (a 10 in 4:3 deck, a custom size in cm) with nothing moving relative to anything else.
+_SCALE_ATTRS = {"off": ("x", "y"), "ext": ("cx", "cy"), "chOff": ("x", "y"), "chExt": ("cx", "cy"), "ln": ("w",),
+                "bodyPr": ("lIns", "tIns", "rIns", "bIns"), "pPr": ("marL", "indent"), "gridCol": ("w",), "tr": ("h",),
+                "tcPr": ("marL", "marR", "marT", "marB"), "rPr": ("sz", "spc"), "defRPr": ("sz", "spc"),
+                "endParaRPr": ("sz", "spc"), "spcPts": ("val",), "buSzPts": ("val",),
+                "outerShdw": ("dist", "blurRad"), "innerShdw": ("dist", "blurRad"), "lnL": ("w",), "lnR": ("w",),
+                "lnT": ("w",), "lnB": ("w",)}
+
+
+def scale_pptx(data: bytes, f: float, w: int, h: int) -> bytes:
+    import zipfile
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in src.infolist():
+            blob = src.read(item.filename)
+            name = item.filename
+            if name.endswith(".xml") and (name.startswith(("ppt/slides/slide", "ppt/charts/chart")) or name == "ppt/presentation.xml"):
+                root = etree.fromstring(blob)
+                if name == "ppt/presentation.xml":
+                    sz = root.find(qn("p:sldSz"))
+                    sz.set("cx", str(w))
+                    sz.set("cy", str(h))
+                else:
+                    for el in root.iter():
+                        tag = el.tag.split("}")[-1] if isinstance(el.tag, str) else ""
+                        for a in _SCALE_ATTRS.get(tag, ()):
+                            v = el.get(a)
+                            if v is not None and re.fullmatch(r"-?\d+", v):
+                                nv = int(round(int(v) * f))
+                                if a == "sz":
+                                    nv = max(100, nv)
+                                el.set(a, str(nv))
+                blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            z.writestr(item, blob)
+    return out.getvalue()
