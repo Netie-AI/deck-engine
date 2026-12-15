@@ -680,6 +680,68 @@ def test_unknown_table_style_row_lines_are_read_off_the_blank(tmp_path):
     assert b[1] in ("#969696", "#979797", "#959595") and b[0] > 0 and t["rows"][1]["cells"][0]["borders"]["t"] == b
 
 
+# ------------------------------------------------------------------ dense pages and paragraph spacing
+def make_dense_and_spaced(path: Path, n_boxes: int = 150) -> Path:
+    """Slide 1: a fictional dense sheet of n_boxes small text boxes. Slide 2: a list with spcBef 6 pt, spcAft 3 pt
+    and lnSpc 120%."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches, Pt
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    cols = 15
+    for k in range(n_boxes):
+        tb = s.shapes.add_textbox(Inches(0.2 + (k % cols) * 0.86), Inches(0.3 + (k // cols) * 0.7), Inches(0.8), Inches(0.3))
+        tb.text_frame.text = f"Part {k + 1}"
+        tb.text_frame.paragraphs[0].runs[0].font.size = Pt(9)
+    s2 = prs.slides.add_slide(prs.slide_layouts[6])
+    tb = s2.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(3))
+    for k, t in enumerate(("Fictional first point", "Fictional second point", "Fictional third point")):
+        q = tb.text_frame.paragraphs[0] if k == 0 else tb.text_frame.add_paragraph()
+        q.text = t
+        q.runs[0].font.size = Pt(20)
+        pPr = q._p.get_or_add_pPr()
+        for tag, kind, val in (("a:lnSpc", "a:spcPct", "120000"), ("a:spcBef", "a:spcPts", "600"), ("a:spcAft", "a:spcPts", "300")):
+            etree.SubElement(etree.SubElement(pPr, qn(tag)), qn(kind)).set("val", val)
+    prs.save(str(path))
+    return path
+
+
+def test_dense_page_and_paragraph_spacing_are_kept(tmp_path):
+    from pptx import Presentation
+    from deck_engine import engine, schema
+    (tmp_path / "src").mkdir()
+    src = make_dense_and_spaced(tmp_path / "src" / "fictional-dense.pptx")
+    kb = tmp_path / "kb"
+    kb_extract.run([src], kb, "demo", render=False, work=tmp_path / "kb-work")
+    res = kb_editable.run(kb, images="off")
+    assert res.get("done") == 2 and not res.get("error"), res
+    c = kb_editable.db(kb)
+    dense = json.loads(c.execute("select spec from editable where n=1").fetchone()[0])
+    assert len(dense["slides"][0]["boxes"]) == 150 and not schema.validate(dense)        # every box, none dropped
+    texts = {b["text"] for b in dense["slides"][0]["boxes"]}
+    assert {f"Part {k}" for k in (1, 75, 150)} <= texts
+    model = {"kind": "deck", "slides": [{**dense["slides"][0], "original": False}]}
+    assert any("the limit is 120" in e for e in schema.validate(model))                  # a model's page stays capped
+    spec, pptx = c.execute("select spec, pptx from editable where n=2").fetchone()
+    ps = json.loads(spec)["slides"][0]["boxes"][0]["paras"]
+    assert [(p["space_before"], p["space_after"], p["line"]) for p in ps] == [(12.0, 6.0, 1.2)] * 3   # 6 pt, 3 pt at 2 px a point
+    html = engine.render(json.loads(spec), formats=("html",), base_dir=kb)["files"]["deck.html"].decode()
+    assert "margin-top:calc(12.00px*var(--fit,1))" in html and "line-height:1.440" in html
+    prs = Presentation(str(kb / pptx))
+    body = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text.startswith("Fictional first"))
+    for p in body.text_frame.paragraphs:
+        assert abs(p.space_before.pt - 6) < 0.1 and abs(p.space_after.pt - 3) < 0.1 and p.line_spacing == 1.2
+
+
+def test_inherited_spacing_comes_from_the_master(tmp_path):
+    deck = learn.read_pptx(make_product_sheet(tmp_path / "s.pptx"), page=True)
+    body = next(e for e in deck["slides"][0]["elements"] if e.get("text", "").startswith("Light frame"))
+    assert body["paras"][0]["spacing"].get("before_pct") == 0.2                     # the master's body style: 20% before
+
+
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys
 p = sys.argv[sys.argv.index("-p") + 1]

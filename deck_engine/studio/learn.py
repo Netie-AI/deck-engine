@@ -176,6 +176,7 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                     color = _text_colour(p, sh, ctx)
                 font = _font_name(p, sh, ctx) if ctx else None
                 bullet = _bullet(p, sh, ctx) if ctx else None
+                spacing = _spacing(p, sh, ctx) if ctx else {}
                 align = _align(p)
                 if ctx and size is None and scale_ is None:
                     na = sh._element.find(f".//{A_}bodyPr/{A_}normAutofit")
@@ -196,6 +197,8 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                                       "px": round(size.pt * px_per_pt * (scale_ or 1.0), 1) if size else None})
                         if bullet and first:
                             paras[-1]["bullet"] = bullet
+                        if spacing and first:
+                            paras[-1]["spacing"] = spacing
                         if not first:
                             paras[-1]["cont"] = True       # a soft break: the same paragraph, a new line
                         first = False
@@ -546,6 +549,27 @@ def bullet_glyph(char: str, font: str | None) -> str:
     if len(char) == 1 and 0xF000 <= ord(char) <= 0xF0FF:     # symbol fonts are often written in the private area
         char = chr(ord(char) - 0xF000)
     return table.get(char, "\u2022")
+
+
+def _spacing(p, sh, ctx) -> dict:
+    """Space before and after a paragraph and its line spacing, its own or inherited (nearest level that says so):
+    {before_px | before_pct, after_px | after_pct, line (multiple of single) | line_px}."""
+    pPr = p._p.find(f"{A_}pPr")
+    srcs = ([pPr] if pPr is not None else []) + _levels(p, sh, ctx)
+    out: dict = {}
+    for tag, key in (("spcBef", "before"), ("spcAft", "after"), ("lnSpc", "line")):
+        for src in srcs:
+            el = src.find(f"{A_}{tag}")
+            if el is None:
+                continue
+            pts, pct = el.find(f"{A_}spcPts"), el.find(f"{A_}spcPct")
+            if pts is not None:
+                out[f"{key}_px"] = round(int(pts.get("val")) / 100 * ctx["px_per_pt"], 2)
+            elif pct is not None:
+                v = int(pct.get("val")) / 100000
+                out["line" if key == "line" else f"{key}_pct"] = round(v, 4)
+            break
+    return out
 
 
 def _bullet(p, sh, ctx) -> dict | None:

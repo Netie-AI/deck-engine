@@ -164,8 +164,11 @@ def _canvas(s, p):
     boxes = s.get("boxes")
     if not isinstance(boxes, list) or not boxes:
         return [f"{p}.boxes: a canvas slide needs boxes [{{x, y, w, h, text | image | chart | block}}]"]
-    if len(boxes) > 120:
-        errs.append(f"{p}.boxes: {len(boxes)} boxes, the limit is 120")
+    if s.get("original") is not None and not isinstance(s["original"], bool):
+        errs.append(f"{p}.original: true or false")
+    cap = 400 if s.get("original") is True else 120     # a page rebuilt from a real deck may be dense; a model's is not
+    if len(boxes) > cap:
+        errs.append(f"{p}.boxes: {len(boxes)} boxes, the limit is {cap}")
     for k, bx in enumerate(boxes):
         q = f"{p}.boxes[{k}]"
         if not isinstance(bx, dict):
@@ -203,6 +206,9 @@ def _canvas(s, p):
                 errs.append(f"{q}.paras: a list of {{t, bullet, num, level}}")
             elif any(not isinstance(x.get("level", 0), int) or not 0 <= x.get("level", 0) <= 8 for x in ps):
                 errs.append(f"{q}.paras: level 0 to 8")
+            elif any(x.get(k) is not None and (not _num(x[k]) or not lo <= x[k] <= hi) for x in ps
+                     for k, lo, hi in (("space_before", 0, 400), ("space_after", 0, 400), ("line", 0.5, 5), ("line_px", 4, 600))):
+                errs.append(f"{q}.paras: space_before and space_after px 0 to 400, line 0.5 to 5 (times single), line_px 4 to 600")
             elif any(x.get("bullet_color") is not None and not _hexc(x["bullet_color"]) for x in ps):
                 errs.append(f"{q}.paras: bullet_color is a colour #RRGGBB")
             elif any(x.get("bullet_size") is not None and (not _num(x["bullet_size"]) or not 0.25 <= x["bullet_size"] <= 4) for x in ps):
