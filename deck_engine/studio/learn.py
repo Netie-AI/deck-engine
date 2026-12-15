@@ -41,6 +41,12 @@ CHARTS = {"COLUMN_STACKED": "stacked", "BAR_STACKED": "stacked", "COLUMN": "colu
 MAX_ROWS, MAX_COLS, MAX_TEXT_BLOCKS = 12, 8, 6
 MAX_EXHIBITS, MAX_ITEMS, MAX_ITEM_CHARS, MAX_LAYERS, MAX_CHIPS, MAX_CHIP_CHARS = 3, 8, 160, 6, 5, 28
 EMU_PER_IN = 914400
+# What a rebuild may cut. The compare run keeps slides legible (LIMITS); the KB's editable pages keep every
+# word, cell, series and point (EXACT, studio/kb_editable.py), and table cells stay as written.
+LIMITS = {"rows": MAX_ROWS, "cols": MAX_COLS, "points": 15, "series": 4, "exhibits": MAX_EXHIBITS, "items": MAX_ITEMS,
+          "item_chars": MAX_ITEM_CHARS, "layers": MAX_LAYERS, "chips": MAX_CHIPS, "chip_chars": MAX_CHIP_CHARS,
+          "pictures": 2, "exact": False}
+EXACT = {**dict.fromkeys(LIMITS, 10 ** 6), "pictures": 6, "exact": True}
 
 
 class LearnError(ValueError):
@@ -49,16 +55,36 @@ class LearnError(ValueError):
 
 # ---------------------------------------------------------------- read the PPTX
 
-def read_pptx(src: Path) -> dict:
+def read_pptx(src: Path, page: bool = False) -> dict:
+    """page=False: boxes on the 1920x1080 frame, a 4:3 or custom-size deck letterboxed in it (never stretched).
+    page=True: boxes on the deck's own page, 1920 wide and as tall as its shape gives (deck["page"])."""
     from pptx import Presentation
     prs = Presentation(str(src))
     sw, sh = int(prs.slide_width or 12192000), int(prs.slide_height or 6858000)
-    px_per_pt = (W / (sw / EMU_PER_IN)) / 72
+    # One scale for both directions, and a point is as many px as the deck's real width gives it.
+    k = W / sw if page else min(W / sw, HGT / sh)
+    ox, oy = (0.0, 0.0) if page else ((W - sw * k) / 2, (HGT - sh * k) / 2)
+    px_per_pt = k * EMU_PER_IN / 72
+    try:
+        from .. import learn as L
+        th = L._theme(prs)
+    except Exception:  # noqa: BLE001
+        th = {"colors": {}, "fonts": {}}
+    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": k, "sy": k,
+           "themes": {}, "table_styles": _table_styles(prs)}
     slides = []
     for i, slide in enumerate(prs.slides):
         els = []
-        tf = (W / sw, 0.0, HGT / sh, 0.0)
-        _walk(slide.shapes, tf, els, px_per_pt)
+        tf = (k, ox, k, oy)
+        _slide_ctx(ctx, slide)
+        _walk(slide.shapes, tf, els, px_per_pt, ctx=ctx)
+        inherited = []      # what the layout and master put on the page: logos, pictures, footer lines (not placeholders)
+        for holder in _shown_holders(slide):
+            part = []
+            _walk([shp for shp in holder.shapes if not getattr(shp, "is_placeholder", False)], tf, part, px_per_pt, ctx=ctx)
+            for e in part:
+                e["from"] = "master" if holder is slide.slide_layout.slide_master else "layout"
+            inherited += part
         title = _title(slide, els) or _layout_title(slide, sh)
         words = sum(len(WORD.findall(e.get("text", ""))) for e in els)
         backdrop = 0.0   # a picture in the slide's layout or master (a photo cover, a banded background)
@@ -66,11 +92,13 @@ def read_pptx(src: Path) -> dict:
             for shp in src_shapes or []:
                 if shp.shape_type == 13 and None not in (shp.width, shp.height):
                     backdrop = max(backdrop, (shp.width * shp.height) / (sw * sh))
-        slides.append({"n": i + 1, "title": title, "elements": els, "words": words, "backdrop": round(backdrop, 3),
+        slides.append({"n": i + 1, "title": title, "elements": els, "inherited": inherited, "words": words, "backdrop": round(backdrop, 3),
                        "layout_name": slide.slide_layout.name[:60] if slide.slide_layout is not None else ""})
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
-    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh]}
+    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": ctx["theme"],
+            "theme_fonts": ctx["fonts"], "frame": [round(ox, 2), round(oy, 2), round(sw * k, 2), round(sh * k, 2)],
+            "page": [W, round(sh * k) if page else HGT]}
 
 
 def _box(shape, tf) -> list[float] | None:
@@ -100,53 +128,113 @@ def _group_tf(shape, tf):
     return (ax * sx, ax * (ox - cx * sx) + bx, ay * sy, ay * (oy - cy * sy) + by)
 
 
-def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0) -> None:
+def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx=None) -> None:
+    """gid: the shape id of the top-level group an element sits in (None outside groups). ctx (theme colours and
+    fonts, scale) adds the styles a canvas rebuild keeps: fonts, fills, borders, table cells, chart look."""
+    ctx = ctx or {}
     for sh in shapes:
         st = sh.shape_type
         if st == 9 or str(getattr(sh._element, "tag", "")).endswith("}cxnSp"):   # a line or a connector
-            out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0})
+            out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0, "gid": gid})
             continue
         if st == 6 and hasattr(sh, "shapes"):  # group
-            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1)
+            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1, gid if gid is not None else sh.shape_id, ctx)
             continue
         box = _box(sh, tf)
         if not box or box[2] <= 1 or box[3] <= 1:
             continue
-        el = {"box": box, "group": depth > 0}
+        el = {"box": box, "group": depth > 0, "gid": gid}
         if getattr(sh, "has_table", False) and sh.has_table:
             rows = []
             for r in sh.table.rows:
-                rows.append([("" if c.is_spanned else (c.text or "").strip()) for c in r.cells])
+                rows.append([("" if c.is_spanned else (c.text or "").replace("\x0b", "\n").strip()) for c in r.cells])
             el.update(kind="table", rows=rows, text=" ".join(x for r in rows for x in r))
+            if ctx:
+                el["grid"] = _table_style(sh, ctx, tf)
         elif getattr(sh, "has_chart", False) and sh.has_chart:
             el.update(kind="chart", chart=_chart(sh.chart), text="")
+            if ctx:
+                el["chart"]["look"] = _chart_look(sh.chart, ctx)
         elif st == 13 or (getattr(sh, "is_placeholder", False) and hasattr(sh, "image")):
             el.update(kind="picture", text="")
             try:
                 el["blob"], el["ext"] = sh.image.blob, sh.image.ext
             except Exception:  # noqa: BLE001  (a linked or empty picture)
                 pass
+            if ctx:
+                el.update(_pic_rects(sh))
+        elif ctx and _blip(sh) and not (getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip()):
+            el.update(kind="picture", text="", **_blip(sh), **_pic_rects(sh))           # a shape filled with a picture
         elif getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip():
             paras = []
+            scale_ = None      # PowerPoint's shrink-on-overflow (normAutofit fontScale) of inherited sizes
             for p in sh.text_frame.paragraphs:
                 size = next((r.font.size for r in p.runs if r.font.size), None) or p.font.size
                 bold = any(r.font.bold for r in p.runs) or bool(p.font.bold)
                 color = next((c for c in (_rgb(r) for r in p.runs) if c), None)
-                for t in re.split(r"[\v\n]+", p.text or ""):   # a soft line break starts a line of its own
+                if color is None and ctx:
+                    color = _text_colour(p, sh, ctx)
+                font = _font_name(p, sh, ctx) if ctx else None
+                bullet = _bullet(p, sh, ctx) if ctx else None
+                align = _align(p)
+                if ctx and size is None and scale_ is None:
+                    na = sh._element.find(f".//{A_}bodyPr/{A_}normAutofit")
+                    scale_ = int(na.get("fontScale")) / 100000 if na is not None and na.get("fontScale") else 1.0
+                if ctx and (size is None or align is None):     # what the layout and master give this level
+                    for lvl in _levels(p, sh, ctx):
+                        d = lvl.find(f"{A_}defRPr")
+                        if size is None and d is not None and d.get("sz"):
+                            from pptx.util import Pt
+                            size = Pt(int(d.get("sz")) / 100)
+                        if align is None and lvl.get("algn"):
+                            align = {"ctr": "center", "r": "right", "just": "left", "l": "left"}.get(lvl.get("algn"), "left")
+                first = True
+                for t in re.split(r"[\v\n\x0b]+", p.text or ""):   # a soft line break starts a line of its own
                     t = t.strip()
                     if t:
-                        paras.append({"text": t, "level": p.level, "px": round(size.pt * px_per_pt, 1) if size else None, "bold": bold,
-                                      "color": color})
+                        paras.append({"text": t, "level": p.level, "bold": bold, "color": color, "align": align, "font": font,
+                                      "px": round(size.pt * px_per_pt * (scale_ or 1.0), 1) if size else None})
+                        if bullet and first:
+                            paras[-1]["bullet"] = bullet
+                        if not first:
+                            paras[-1]["cont"] = True       # a soft break: the same paragraph, a new line
+                        first = False
             if not paras:
                 continue
             el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
-                      placeholder=_ph(sh), fill=_fill(sh))
+                      placeholder=_ph(sh), fill=_fill(sh), anchor=_anchor(sh))
+            if ctx:
+                el.update(fill=_fill(sh, ctx), **_outline(sh, ctx))
         else:
-            fill = _fill(sh)
+            fill = _fill(sh, ctx) if ctx else _fill(sh)
             if not fill:
                 continue
-            el.update(kind="shape", fill=fill, text="")
+            el.update(kind="shape", fill=fill, text="", **(_outline(sh, ctx) if ctx else {}))
         out.append(el)
+
+
+def _align(p) -> str | None:
+    """left | center | right when the paragraph says so (None: inherited from the layout)."""
+    try:
+        a = p.alignment
+    except Exception:  # noqa: BLE001
+        return None
+    if a is None:
+        return None
+    n = str(a).split(".")[-1].split(" ")[0].upper()
+    return "center" if n.startswith("CENTER") else "right" if n == "RIGHT" else "left"
+
+
+def _anchor(sh) -> str | None:
+    """top | middle | bottom when the text frame says so (None: inherited)."""
+    try:
+        a = sh.text_frame.vertical_anchor
+    except Exception:  # noqa: BLE001
+        return None
+    if a is None:
+        return None
+    n = str(a).split(".")[-1].split(" ")[0].upper()
+    return "middle" if n.startswith("MIDDLE") else "bottom" if n == "BOTTOM" else "top"
 
 
 def _rgb(run) -> str | None:
@@ -183,13 +271,612 @@ def _ph(sh) -> str | None:
     return None
 
 
-def _fill(sh) -> str | None:
+def _fill(sh, ctx=None) -> str | None:
+    if ctx and ctx.get("clrmap"):
+        spPr = sh._element.find(f"{P_}spPr")
+        if spPr is None:
+            return None
+        sf = spPr.find(f"{A_}solidFill")
+        if sf is not None:
+            return resolve(_clr_of(sf), ctx)
+        gs = spPr.findall(f"{A_}gradFill/{A_}gsLst/{A_}gs")
+        if gs:
+            return resolve(_clr_of(gs[len(gs) // 2]), ctx)
+        if any(spPr.find(f"{A_}{k}") is not None for k in ("noFill", "blipFill", "pattFill", "grpFill")):
+            return None
+        return resolve(_style_ref(sh, "fillRef"), ctx)     # no fill of its own: the shape style's
     try:
         if sh.fill.type == 1:  # solid
+            if ctx:
+                return _cf_hex(sh.fill.fore_color, ctx)
             return "#" + str(sh.fill.fore_color.rgb)
     except Exception:  # noqa: BLE001  (theme colours have no rgb here)
         return None
     return None
+
+
+# ---------------------------------------------------------------- styles a canvas rebuild keeps
+
+A_ = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+P_ = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+R_ = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+CLR_TAGS = ("srgbClr", "schemeClr", "sysClr", "prstClr", "scrgbClr", "hslClr")
+CLR_MAP = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
+PRESET = {"black": "000000", "white": "FFFFFF", "red": "FF0000", "green": "008000", "blue": "0000FF", "yellow": "FFFF00",
+          "gray": "808080", "grey": "808080", "darkGray": "A9A9A9", "lightGray": "D3D3D3", "navy": "000080", "orange": "FFA500"}
+
+
+def _slide_ctx(ctx: dict, slide) -> None:
+    """The colour map and theme the slide uses: its master's clrMap, overridden by the layout's and the slide's."""
+    master = slide.slide_layout.slide_master
+    key = id(master)
+    if key not in ctx["themes"]:
+        ctx["themes"][key] = _master_theme(master) or ctx.get("theme") or {}
+    ctx["slide_theme"] = ctx["themes"][key]
+    cmap = dict(CLR_MAP)
+    m = master._element.find(f"{P_}clrMap")
+    if m is not None:
+        cmap.update({k: v for k, v in m.attrib.items()})
+    for holder in (slide.slide_layout, slide):
+        ov = holder._element.find(f"{P_}clrMapOvr/{A_}overrideClrMapping")
+        if ov is not None:
+            cmap.update({k: v for k, v in ov.attrib.items()})
+    ctx["clrmap"] = cmap
+    ctx["slide"] = slide
+
+
+def _master_theme(master) -> dict:
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    try:
+        root = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    scheme = root.find(f".//{A_}clrScheme")
+    for slot in scheme if scheme is not None else []:
+        v, sysc = slot.find(f"{A_}srgbClr"), slot.find(f"{A_}sysClr")
+        if v is not None:
+            out[slot.tag.replace(A_, "")] = "#" + v.get("val").upper()
+        elif sysc is not None and sysc.get("lastClr"):
+            out[slot.tag.replace(A_, "")] = "#" + sysc.get("lastClr").upper()
+    return out
+
+
+def _shown_holders(slide) -> list:
+    """The master and the layout, when the slide (and the layout) show their shapes."""
+    out = []
+    if slide._element.get("showMasterSp", "1") in ("0", "false"):
+        return out
+    layout = slide.slide_layout
+    if layout._element.get("showMasterSp", "1") not in ("0", "false"):
+        out.append(layout.slide_master)
+    out.append(layout)
+    return out
+
+
+def _clr_of(parent):
+    if parent is None:
+        return None
+    for ch in parent:
+        if ch.tag.replace(A_, "") in CLR_TAGS:
+            return ch
+    return None
+
+
+def _lin(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _srgb(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * 12.92 if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
+
+
+def _hsl(rgb):
+    import colorsys
+    h, l, s_ = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    return h, l, s_
+
+
+def resolve(clr, ctx, bg=(255, 255, 255)) -> str | None:
+    """One DrawingML colour element as #RRGGBB: scheme colours through the slide's colour map and theme, then
+    lumMod, lumOff, tint, shade, satMod and alpha (blended over bg)."""
+    import colorsys
+    if clr is None:
+        return None
+    tag = clr.tag.replace(A_, "")
+    try:
+        if tag == "srgbClr":
+            h = clr.get("val")
+        elif tag == "sysClr":
+            h = clr.get("lastClr") or ("000000" if clr.get("val") == "windowText" else "FFFFFF")
+        elif tag == "prstClr":
+            h = PRESET.get(clr.get("val"), "000000")
+        elif tag == "scrgbClr":
+            h = "".join(f"{int(round(int(clr.get(k)) / 100000 * 255)):02X}" for k in ("r", "g", "b"))
+        elif tag == "schemeClr":
+            v = clr.get("val")
+            slot = (ctx.get("clrmap") or CLR_MAP).get(v, v)
+            th = ctx.get("slide_theme") or ctx.get("theme") or {}
+            h = (th.get(slot) or "").lstrip("#")
+            if not h:
+                return None
+        else:
+            return None
+        rgb = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    except Exception:  # noqa: BLE001
+        return None
+    alpha = 1.0
+    for m in clr:
+        k = m.tag.replace(A_, "")
+        val = int(m.get("val", "100000")) / 100000
+        if k in ("lumMod", "lumOff", "satMod"):
+            hh, ll, ss = _hsl(rgb)
+            if k == "lumMod":
+                ll *= val
+            elif k == "lumOff":
+                ll += val
+            else:
+                ss *= val
+            rgb = [c * 255 for c in colorsys.hls_to_rgb(hh, min(1, max(0, ll)), min(1, max(0, ss)))]
+        elif k in ("tint", "shade"):          # in linear light, as Office and LibreOffice apply them
+            lin = [_lin(c / 255) for c in rgb]
+            lin = [x * val + (1 - val) for x in lin] if k == "tint" else [x * val for x in lin]
+            rgb = [_srgb(x) * 255 for x in lin]
+        elif k == "alpha":
+            alpha = val
+    if alpha < 1:
+        rgb = [c * alpha + b * (1 - alpha) for c, b in zip(rgb, bg)]
+    return "#{:02X}{:02X}{:02X}".format(*(int(round(min(255, max(0, c)))) for c in rgb))
+
+
+def _style_ref(sh, ref: str):
+    """The colour a shape's style gives (p:style fillRef, lnRef, fontRef) when its own properties say nothing."""
+    st = sh._element.find(f"{P_}style")
+    if st is None:
+        return None
+    r = st.find(f"{A_}{ref}")
+    if r is None or (ref != "fontRef" and r.get("idx") == "0"):
+        return None
+    return _clr_of(r)
+
+
+def _pic_rects(sh) -> dict:
+    """srcRect (the part of the picture PowerPoint shows: l, t, r, b cut off, as shares) and fillRect (where it sits in
+    the frame: l, t, r, b insets, as shares) of a picture or a picture fill."""
+    out = {}
+    bf = sh._element.find(f".//{P_}blipFill")
+    if bf is None:
+        bf = sh._element.find(f".//{A_}blipFill")
+    if bf is None:
+        return out
+    for tag, key in ((f"{A_}srcRect", "crop"), (f"{A_}stretch/{A_}fillRect", "fill_rect")):
+        r = bf.find(tag)
+        if r is not None and any(r.get(x) for x in "ltrb"):
+            out[key] = [int(r.get(x) or 0) / 100000 for x in "ltrb"]
+    return out
+
+
+def _blip(sh) -> dict:
+    """{blob, ext} of a picture that fills a shape (blipFill), else {}."""
+    try:
+        spPr = sh._element.find(f"{P_}spPr")
+        b = spPr.find(f"{A_}blipFill/{A_}blip") if spPr is not None else None
+        if b is None:
+            return {}
+        part = sh.part.related_part(b.get(f"{R_}embed"))
+        return {"blob": part.blob, "ext": str(part.partname).rsplit(".", 1)[-1]}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _text_colour(p, sh, ctx) -> str | None:
+    """A paragraph's text colour: its runs', its own default, the shape style's, else the master text style's."""
+    for r in p.runs:
+        rPr = r._r.find(f"{A_}rPr")
+        c = resolve(_clr_of(rPr.find(f"{A_}solidFill")) if rPr is not None and rPr.find(f"{A_}solidFill") is not None else None, ctx)
+        if c:
+            return c
+    pPr = p._p.find(f"{A_}pPr")
+    d = pPr.find(f"{A_}defRPr/{A_}solidFill") if pPr is not None else None
+    if d is not None:
+        return resolve(_clr_of(d), ctx)
+    for lvl in _levels(p, sh, ctx):
+        d = lvl.find(f"{A_}defRPr/{A_}solidFill")
+        if d is not None:
+            return resolve(_clr_of(d), ctx)
+    fr = _style_ref(sh, "fontRef")
+    if fr is not None:
+        return resolve(fr, ctx)
+    return None
+
+
+def _levels(p, sh, ctx) -> list:
+    """The lvlNpPr a paragraph inherits, nearest first: the shape's list style, its layout and master placeholders',
+    the master's title, body or other text style."""
+    n = f"lvl{(p.level or 0) + 1}pPr"
+    out = []
+    chain = [sh]
+    try:
+        base = sh._base_placeholder if getattr(sh, "is_placeholder", False) else None
+        while base is not None:
+            chain.append(base)
+            base = getattr(base, "_base_placeholder", None)
+    except Exception:  # noqa: BLE001
+        pass
+    for s_ in chain:
+        lst = s_._element.find(f".//{A_}lstStyle")
+        x = lst.find(f"{A_}{n}") if lst is not None else None
+        if x is not None:
+            out.append(x)
+    slide = ctx.get("slide")
+    if slide is not None:
+        ph = _ph(sh) or ""
+        style = "titleStyle" if ph in ("title", "center_title") else "bodyStyle" if getattr(sh, "is_placeholder", False) else "otherStyle"
+        tx = slide.slide_layout.slide_master._element.find(f"{P_}txStyles/{P_}{style}")
+        x = tx.find(f"{A_}{n}") if tx is not None else None
+        if x is not None:
+            out.append(x)
+    return out
+
+
+# Bullet characters of the symbol fonts and the Unicode glyph each one draws.
+SYMBOL_BULLETS = {
+    "wingdings": {"l": "\u25cf", "n": "\u25a0", "q": "\u2751", "u": "\u25c6", "v": "\u2756", "\u00d8": "\u27a2",
+                  "\u00fc": "\u2714", "\u00a7": "\u25aa", "\u00a8": "\u25fb", "o": "\u25a1", "p": "\u25a1", "w": "\u2b25",
+                  "\u00e0": "\u2192", "\u00e8": "\u27a1", "\u00f0": "\u21e8", "\u00fb": "\u2716", "\u00fe": "\u2611",
+                  "\u00a1": "\u25cb", "\u0077": "\u2b25", "\u009f": "\u2022", "\u00b2": "\u2727", "\u00ab": "\u2605"},
+    "wingdings 2": {"\u0097": "\u25cf", "\u0098": "\u25cf", "\u00a1": "\u25cf", "\u00a2": "\u25cf", "\u00a3": "\u25a0",
+                    "\u00ae": "\u25c6", "\u00b2": "\u25c6", "P": "\u2714", "O": "\u2718", "Q": "\u2714", "\u00f0": "\u25a0"},
+    "wingdings 3": {"}": "\u25b6", "u": "\u25b8", "\u00c6": "\u2192", "g": "\u25b2", "p": "\u25b2", "q": "\u25bc",
+                    "t": "\u25c0", "\u00e2": "\u25b2"},
+    "symbol": {"\u00b7": "\u2022", "\u00a8": "\u2666", "\u00a7": "\u2663", "\u00e0": "\u25ca", "\u00de": "\u21d2",
+               "\u00ae": "\u2192", "-": "\u2212", "o": "\u03bf"},
+}
+
+
+def bullet_glyph(char: str, font: str | None) -> str:
+    """The glyph a symbol-font bullet draws (Wingdings 'l' is a black circle); other characters stay."""
+    if not char:
+        return "\u2022"
+    table = SYMBOL_BULLETS.get((font or "").strip().lower())
+    if table is None:
+        return char
+    if len(char) == 1 and 0xF000 <= ord(char) <= 0xF0FF:     # symbol fonts are often written in the private area
+        char = chr(ord(char) - 0xF000)
+    return table.get(char, "\u2022")
+
+
+def _bullet(p, sh, ctx) -> dict | None:
+    """{char, colour, size} or {num: autonumber type, start} of a paragraph's bullet, its own or inherited (the
+    nearest level that says so); None for none."""
+    pPr = p._p.find(f"{A_}pPr")
+    srcs = ([pPr] if pPr is not None else []) + _levels(p, sh, ctx)
+    out = None
+    for src in srcs:
+        if src.find(f"{A_}buNone") is not None:
+            return None
+        c = src.find(f"{A_}buChar")
+        if c is not None:
+            out = {"char": c.get("char") or "\u2022", "level": p.level or 0}
+            break
+        a = src.find(f"{A_}buAutoNum")
+        if a is not None:
+            out = {"num": a.get("type") or "arabicPeriod", "start": int(a.get("startAt") or 1), "level": p.level or 0}
+            break
+    if out is None:
+        return None
+    for src in srcs:                                     # font, colour and size: each from the nearest level with it
+        f = src.find(f"{A_}buFont")
+        if f is not None and "font" not in out and "char" in out:
+            out["font"] = f.get("typeface")
+            out["char"] = bullet_glyph(out["char"], out["font"])
+        c = src.find(f"{A_}buClr")
+        if c is not None and "color" not in out:
+            out["color"] = resolve(_clr_of(c), ctx)
+        z = src.find(f"{A_}buSzPct")
+        if z is not None and "size" not in out:
+            out["size"] = int(z.get("val")) / 100000
+    return out
+
+
+def _cf_hex(cf, ctx) -> str | None:
+    """A colour format as #RRGGBB: its own RGB, or the theme slot with its brightness."""
+    from pptx.enum.dml import MSO_COLOR_TYPE
+    xfill = getattr(cf, "_xFill", None)
+    if xfill is not None and _clr_of(xfill) is not None and ctx.get("clrmap"):
+        return resolve(_clr_of(xfill), ctx)
+    try:
+        if cf.type == MSO_COLOR_TYPE.RGB:
+            h = "#" + str(cf.rgb).upper()
+        elif cf.type == MSO_COLOR_TYPE.SCHEME:
+            from .. import learn as L
+            h = (ctx.get("theme") or {}).get(L.THEME_SLOT.get(str(cf.theme_color).split(" ")[0]) or "")
+            if not h:
+                return None
+        else:
+            return None
+        b = cf.brightness or 0
+    except Exception:  # noqa: BLE001  (an unset colour)
+        return None
+    if not b:
+        return h
+    rgb = [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    rgb = [c + (255 - c) * b if b > 0 else c * (1 + b) for c in rgb]
+    return "#{:02X}{:02X}{:02X}".format(*(int(round(min(255, max(0, c)))) for c in rgb))
+
+
+def _font_name(p, sh, ctx) -> str | None:
+    """The Office font of a paragraph: its runs', else the theme's (major for titles, minor for the rest)."""
+    name = next((r.font.name for r in p.runs if r.font.name), None) or p.font.name
+    fonts = ctx.get("fonts") or {}
+    if name and name.startswith("+"):
+        name = fonts.get("major_latin" if name.startswith("+mj") else "minor_latin")
+    if not name:
+        ph = _ph(sh) or ""
+        name = fonts.get("major_latin" if ph in ("title", "center_title") else "minor_latin")
+    return name
+
+
+def _outline(sh, ctx) -> dict:
+    """geom (rect, roundRect ...), radius share, and the line colour and width (px) of an autoshape."""
+    out = {}
+    try:
+        geo = sh._element.spPr.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}prstGeom")
+        if geo is not None:
+            out["geom"] = geo.get("prst")
+            if out["geom"] == "roundRect":
+                try:
+                    out["radius"] = float(sh.adjustments[0])
+                except Exception:  # noqa: BLE001
+                    out["radius"] = 0.16667
+        lnx = sh._element.find(f"{P_}spPr/{A_}ln")
+        if lnx is not None and lnx.find(f"{A_}noFill") is not None:
+            return out
+        sf = lnx.find(f"{A_}solidFill") if lnx is not None else None
+        c = resolve(_clr_of(sf), ctx) if sf is not None else resolve(_style_ref(sh, "lnRef"), ctx)
+        if c:
+            out["line"] = c
+            w = int(lnx.get("w")) / 12700 if lnx is not None and lnx.get("w") else 0.75
+            out["line_px"] = round(w * ctx["px_per_pt"], 2)
+    except Exception:  # noqa: BLE001  (pictures, graphic frames and odd shapes have no outline here)
+        pass
+    return out
+
+
+def _table_style(sh, ctx, tf) -> dict:
+    """Every cell's own look: fill, text colour, size, bold, font, alignment, borders, spans; column widths and row
+    heights in px on the 1920 slide. Values the table style gives (not written in the cell) are left out."""
+    from pptx.oxml.ns import qn
+    tbl = sh.table
+    sx, sy = tf[0], tf[2]
+    cols = [round(c.width * sx, 1) for c in tbl.columns]
+    heights = [round(r.height * sy, 1) for r in tbl.rows]
+    rows = []
+    for r in tbl.rows:
+        cells = []
+        for c in r.cells:
+            d = {"t": "" if c.is_spanned else (c.text or "").replace("\x0b", "\n").strip()}
+            if c.is_merge_origin:
+                d["span"] = [c.span_height, c.span_width]
+            if c.is_spanned:
+                d["spanned"] = True
+            tcPr = c._tc.tcPr
+            if tcPr is not None:
+                sf = tcPr.find(qn("a:solidFill"))
+                if sf is not None:
+                    d["fill"] = _cf_hex(c.fill.fore_color, ctx)
+                for side, tag in (("l", "a:lnL"), ("r", "a:lnR"), ("t", "a:lnT"), ("b", "a:lnB")):
+                    ln = tcPr.find(qn(tag))
+                    if ln is None:
+                        continue
+                    if ln.find(qn("a:noFill")) is not None:
+                        d.setdefault("borders", {})[side] = [0, None]
+                        continue
+                    clr = ln.find(f"{qn('a:solidFill')}/{qn('a:srgbClr')}")
+                    w = int(ln.get("w") or 12700) / 12700 * ctx["px_per_pt"]
+                    d.setdefault("borders", {})[side] = [round(w, 2), "#" + clr.get("val").upper() if clr is not None else None]
+            runs = [run for p in c.text_frame.paragraphs for run in p.runs]
+            if runs:
+                f = runs[0].font
+                if f.size:
+                    d["size"] = round(f.size.pt * ctx["px_per_pt"], 1)
+                if f.bold is not None:
+                    d["bold"] = bool(f.bold)
+                col = _cf_hex(f.color, ctx)
+                if col:
+                    d["color"] = col
+                if f.name:
+                    d["font"] = f.name
+                a = _align(c.text_frame.paragraphs[0])
+                if a:
+                    d["align"] = a
+            cells.append(d)
+        rows.append(cells)
+    sid = (tbl._tbl.tblPr.find(qn("a:tableStyleId")).text if tbl._tbl.tblPr is not None
+           and tbl._tbl.tblPr.find(qn("a:tableStyleId")) is not None else None)
+    flags = {k: tbl._tbl.tblPr is not None and tbl._tbl.tblPr.get(k) in ("1", "true")
+             for k in ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")}
+    style = (ctx.get("table_styles") or {}).get(sid) if sid else None
+    if style is None and sid in BUILTIN_TABLE_STYLES:
+        from lxml import etree
+        style = etree.fromstring(BUILTIN_TABLE_STYLES[sid])
+    if style is not None:
+        _apply_table_style(rows, style, flags, ctx)
+    return {"cols": cols, "heights": heights, "cells": rows, "style_id": sid, "style_known": style is not None,
+            "first_row": bool(tbl.first_row), "banded": bool(tbl.horz_banding), "pt_px": ctx["px_per_pt"]}
+
+
+def _table_styles(prs) -> dict:
+    """styleId -> a:tblStyle of the deck's own table style part (PowerPoint writes every style a deck uses there)."""
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    try:
+        root = etree.fromstring(prs.part.part_related_by(RT.TABLE_STYLES).blob)
+    except Exception:  # noqa: BLE001
+        return {}
+    return {t.get("styleId"): t for t in root.findall(f"{A_}tblStyle")}
+
+
+def _ts_border(ln, ctx):
+    if ln is None:
+        return None
+    if ln.find(f"{A_}noFill") is not None:
+        return [0, None]
+    sf = ln.find(f"{A_}solidFill")
+    c = resolve(_clr_of(sf), ctx) if sf is not None else None
+    return [round(int(ln.get("w") or 12700) / 12700 * ctx["px_per_pt"], 2), c] if c else None
+
+
+def _apply_table_style(rows: list, style, flags: dict, ctx: dict) -> None:
+    """What a table style gives each cell (fill, text colour, bold, borders), under what the cell says itself. Parts
+    apply in PowerPoint's order: whole table, banded rows and columns, first and last column, first and last row."""
+    n, m = len(rows), max((len(r) for r in rows), default=0)
+
+    def parts(i, j):
+        out = ["wholeTbl"]
+        di = i - (1 if flags["firstRow"] else 0)
+        if flags["bandRow"] and di >= 0 and not (flags["lastRow"] and i == n - 1):
+            out.append("band1H" if di % 2 == 0 else "band2H")
+        dj = j - (1 if flags["firstCol"] else 0)
+        if flags["bandCol"] and dj >= 0:
+            out.append("band1V" if dj % 2 == 0 else "band2V")
+        if flags["firstCol"] and j == 0:
+            out.append("firstCol")
+        if flags["lastCol"] and j == m - 1:
+            out.append("lastCol")
+        if flags["firstRow"] and i == 0:
+            out.append("firstRow")
+        if flags["lastRow"] and i == n - 1:
+            out.append("lastRow")
+        return out
+    for i, r in enumerate(rows):
+        for j, d in enumerate(r):
+            got: dict = {}
+            for name in parts(i, j):
+                part = style.find(f"{A_}{name}")
+                if part is None:
+                    continue
+                tx = part.find(f"{A_}tcTxStyle")
+                if tx is not None:
+                    if tx.get("b") in ("on", "off"):
+                        got["bold"] = tx.get("b") == "on"
+                    c = _clr_of(tx)
+                    if c is not None:
+                        got["color"] = resolve(c, ctx)
+                tc = part.find(f"{A_}tcStyle")
+                if tc is None:
+                    continue
+                sf = tc.find(f"{A_}fill/{A_}solidFill")
+                if sf is not None:
+                    got["fill"] = resolve(_clr_of(sf), ctx)
+                elif tc.find(f"{A_}fill/{A_}noFill") is not None:
+                    got.pop("fill", None)
+                bd = tc.find(f"{A_}tcBdr")
+                if bd is None:
+                    continue
+                sides = {"l": "left" if j == 0 else "insideV", "r": "right" if j == len(r) - 1 else "insideV",
+                         "t": "top" if i == 0 else "insideH", "b": "bottom" if i == n - 1 else "insideH"}
+                if name not in ("wholeTbl",):        # a part's own edges are its cells' edges
+                    sides = {"l": "left", "r": "right", "t": "top", "b": "bottom"} | \
+                        {k: v for k, v in sides.items() if bd.find(f"{A_}{v}") is not None and v.startswith("inside")}
+                for side, tag in sides.items():
+                    b = _ts_border(bd.find(f"{A_}{tag}/{A_}ln"), ctx)
+                    if b is not None:
+                        got.setdefault("borders", {})[side] = b
+            for key, v in got.items():
+                if key == "borders":
+                    d["borders"] = {**v, **(d.get("borders") or {})}
+                elif key not in d and v is not None:
+                    d[key] = v
+
+
+# The table styles python-pptx and older PowerPoint files name without writing them into ppt/tableStyles.xml.
+def _ln(w: int, c: str) -> str:
+    return f'<a:ln w="{w}"><a:solidFill><a:schemeClr val="{c}"/></a:solidFill></a:ln>'
+
+
+def _edges(w: int, c: str) -> str:
+    return "".join(f"<a:{e}>{_ln(w, c)}</a:{e}>" for e in ("left", "right", "top", "bottom", "insideH", "insideV"))
+
+
+def _ts_fill(c: str, tint: int | None = None) -> str:
+    t = f'<a:tint val="{tint}"/>' if tint else ""
+    return f'<a:fill><a:solidFill><a:schemeClr val="{c}">{t}</a:schemeClr></a:solidFill></a:fill>'
+
+
+NS_A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+BUILTIN_TABLE_STYLES = {
+    # Medium Style 2 - Accent 1, python-pptx's default
+    "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="dk1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:tcBdr>{_edges(12700, "lt1")}</a:tcBdr>{_ts_fill("accent1", 20000)}</a:tcStyle></a:wholeTbl>'
+        f'<a:band1H><a:tcStyle>{_ts_fill("accent1", 40000)}</a:tcStyle></a:band1H>'
+        f'<a:band1V><a:tcStyle>{_ts_fill("accent1", 40000)}</a:tcStyle></a:band1V>'
+        f'<a:lastCol><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>{_ts_fill("accent1")}</a:tcStyle></a:lastCol>'
+        f'<a:firstCol><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>{_ts_fill("accent1")}</a:tcStyle></a:firstCol>'
+        f'<a:lastRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top>{_ln(38100, "lt1")}</a:top>'
+        f'</a:tcBdr>{_ts_fill("accent1")}</a:tcStyle></a:lastRow>'
+        f'<a:firstRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom>{_ln(38100, "lt1")}'
+        f'</a:bottom></a:tcBdr>{_ts_fill("accent1")}</a:tcStyle></a:firstRow></a:tblStyle>'),
+    # No Style, Table Grid: thin text-coloured lines everywhere, no fill
+    "{5940675A-B579-460E-94D1-54222C63F5DA}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:tcBdr>{_edges(12700, "tx1")}</a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>'),
+    # No Style, No Grid
+    "{2D5ABB26-0587-4C30-8999-92F81FD0307C}": (
+        f'<a:tblStyle {NS_A}><a:wholeTbl><a:tcTxStyle><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle>'
+        f'<a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>'),
+}
+
+
+def _chart_look(ch, ctx) -> dict:
+    """What the chart looks like in the original: gridlines, axis range and number format, markers, data labels,
+    legend place, bar gap, text size and colour."""
+    from pptx.enum.chart import XL_LEGEND_POSITION
+    look: dict = {"font_size": round((ch.font.size.pt if ch.font.size else 10) * ctx["px_per_pt"], 1)}
+    try:
+        va = ch.value_axis
+        look["gridlines"] = bool(va.has_major_gridlines)
+        if va.has_major_gridlines:
+            c = _cf_hex(va.major_gridlines.format.line.color, ctx)
+            if c:
+                look["grid_color"] = c
+        if va.minimum_scale is not None:
+            look["y_min"] = va.minimum_scale
+        if va.maximum_scale is not None:
+            look["y_max"] = va.maximum_scale
+        nf = va.tick_labels.number_format
+        if nf and nf != "General" and not va.tick_labels.number_format_is_linked:
+            look["number_format"] = nf
+        look["axis_labels"] = bool(va.visible)
+    except Exception:  # noqa: BLE001  (a pie has no value axis)
+        pass
+    try:
+        plot = ch.plots[0]
+        look["labels"] = bool(plot.has_data_labels)
+        if hasattr(plot, "gap_width"):
+            look["gap"] = int(plot.gap_width)
+        tag = plot._element.tag.split("}")[-1]
+        if tag == "lineChart":
+            mk = plot._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}marker")
+            styles = [s.marker.style for s in plot.series]
+            off = bool(styles) and all(x is not None and str(x).startswith("NONE") for x in styles)
+            look["markers"] = (mk is not None and mk.get("val") == "1" and not off) or \
+                any(x is not None and not str(x).startswith("NONE") for x in styles)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if ch.has_legend:
+            pos = ch.legend.position
+            look["legend"] = {XL_LEGEND_POSITION.TOP: "top", XL_LEGEND_POSITION.BOTTOM: "bottom", XL_LEGEND_POSITION.LEFT: "left",
+                              XL_LEGEND_POSITION.CORNER: "right"}.get(pos, "right")
+        else:
+            look["legend"] = "none"
+    except Exception:  # noqa: BLE001
+        pass
+    return look
 
 
 def _chart(ch) -> dict:
@@ -202,7 +889,66 @@ def _chart(ch) -> dict:
                   for i, s in enumerate(plot.series)]
     except Exception:  # noqa: BLE001
         cats, series = [], []
-    return {"kind": k, "categories": cats, "series": series}
+    out = {"kind": k, "categories": cats, "series": series, "plots": _plots(ch, len(series))}
+    try:
+        if ch.has_title and ch.chart_title.has_text_frame:
+            out["title"] = re.sub(r"\s+", " ", ch.chart_title.text_frame.text).strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _series_colour(s) -> str | None:
+    """#RRGGBB, or theme:<slot> (accent1 ...), when the series sets its own colour."""
+    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+    try:
+        fill = s.format.fill
+        cf = fill.fore_color if fill.type == MSO_FILL.SOLID else s.format.line.color
+        if cf.type == MSO_COLOR_TYPE.RGB:
+            return "#" + str(cf.rgb).upper()
+        if cf.type == MSO_COLOR_TYPE.SCHEME:
+            from .. import learn as L
+            slot = L.THEME_SLOT.get(str(cf.theme_color).split(" ")[0])
+            return f"theme:{slot}" if slot else None
+    except Exception:  # noqa: BLE001  (no colour of its own: the chart style picks one)
+        return None
+    return None
+
+
+def _plots(ch, first: int) -> list[dict]:
+    """Every plot of the chart (a combo has a bar plot and a line plot), empty points kept as None, scatter x values
+    read from the XML. What chart_block reads in exact mode."""
+    from pptx.oxml.ns import qn
+    out = []
+    try:
+        for plot in ch.plots:
+            tag = plot._element.tag.split("}")[-1]           # barChart, lineChart, pieChart, scatterChart ...
+            kind = {"lineChart": "line", "line3DChart": "line", "areaChart": "area", "area3DChart": "area",
+                    "pieChart": "donut", "pie3DChart": "donut", "doughnutChart": "donut", "scatterChart": "scatter",
+                    "bubbleChart": "bubble", "radarChart": "radar"}.get(tag, "column")
+            if tag in ("barChart", "bar3DChart"):
+                d = plot._element.find(qn("c:barDir"))
+                g = plot._element.find(qn("c:grouping"))
+                horiz = d is not None and d.get("val") == "bar"
+                grouping = g.get("val") if g is not None else "clustered"
+                kind = "stacked100" if grouping == "percentStacked" else "stacked" if grouping == "stacked" else \
+                    "hbar" if horiz else "column"
+            series = []
+            for s in plot.series:
+                row = {"name": str(s.name or f"Series {first + len(series) + 1}"),
+                       "values": [None if v is None else float(v) for v in s.values]}
+                colour = _series_colour(s)
+                if colour:
+                    row["color"] = colour
+                if kind in ("scatter", "bubble"):
+                    xs = [float(v.text) for v in s._element.findall(f"{qn('c:xVal')}//{qn('c:v')}")]
+                    row["x"] = xs
+                series.append(row)
+            out.append({"kind": kind, "categories": [str(c) for c in plot.categories] if kind not in ("scatter", "bubble") else [],
+                        "series": series})
+    except Exception:  # noqa: BLE001  (an odd chart part: the first plot as read above still stands)
+        return out
+    return out
 
 
 def _title(slide, els: list[dict]) -> str:
@@ -431,7 +1177,10 @@ def _num(s: str):
         return None
 
 
-def table_block(rows: list[list[str]]) -> dict | None:
+def table_block(rows: list[list[str]], lim: dict | None = None) -> dict | None:
+    """A table block. With lim=EXACT every row and column is kept and each cell stays the text it was
+    (numeric columns are right aligned, never re-formatted)."""
+    lim = lim or LIMITS
     if not rows or not any(c.strip() for r in rows for c in r):
         return None
     title = ""
@@ -443,17 +1192,19 @@ def table_block(rows: list[list[str]]) -> dict | None:
     if len(rows) < 2:
         return None
     width = max(len(r) for r in rows)
-    keep = [j for j in range(width) if any(j < len(r) and r[j].strip() for r in rows)][:MAX_COLS]
-    head, body = rows[0], rows[1:MAX_ROWS + 1]
+    keep = [j for j in range(width) if any(j < len(r) and r[j].strip() for r in rows)][:lim["cols"]]
+    head, body = rows[0], rows[1:lim["rows"] + 1]
     form = sum(1 for c in head if ":" in c or "：" in c or len(c) > 40) >= max(1, len([c for c in head if c.strip()]) // 2)
     if form:                                                         # label: value cells, no header row
-        head, body = [""] * width, rows[:MAX_ROWS]
+        head, body = [""] * width, rows[:lim["rows"]]
     cols = []
     for k, j in enumerate(keep):
         vals = [r[j] for r in body if j < len(r) and r[j].strip()]
         numeric = bool(vals) and all(_num(v) is not None for v in vals)
-        col = {"key": f"c{k}", "label": (head[j] if j < len(head) else "").strip()[:60]}
-        if numeric:
+        col = {"key": f"c{k}", "label": (head[j] if j < len(head) else "").strip()[:60 if not lim["exact"] else None]}
+        if numeric and lim["exact"]:
+            col["align"] = "right"
+        elif numeric:
             col.update(format="num", decimals=max((len(str(v).split(".")[1]) if "." in str(v) else 0) for v in vals) if vals else 0)
         lens = [len(v) for v in vals] or [1]
         col["width"] = round(min(3.0, max(0.8, (sum(lens) / len(lens)) / 12)), 2)
@@ -463,15 +1214,21 @@ def table_block(rows: list[list[str]]) -> dict | None:
         row = {}
         for k, j in enumerate(keep):
             v = r[j].strip() if j < len(r) else ""
-            row[f"c{k}"] = _num(v) if cols[k].get("format") == "num" and v else re.sub(r"\s+", " ", v)[:160]
+            if lim["exact"]:
+                row[f"c{k}"] = v
+            else:
+                row[f"c{k}"] = _num(v) if cols[k].get("format") == "num" and v else re.sub(r"\s+", " ", v)[:160]
         out_rows.append(row)
     b = {"type": "table", "columns": cols, "rows": out_rows}
     if title:
-        b["title"] = title[:80]
+        b["title"] = title if lim["exact"] else title[:80]
     return b
 
 
-def chart_block(c: dict) -> dict | None:
+def chart_block(c: dict, lim: dict | None = None) -> dict | None:
+    lim = lim or LIMITS
+    if lim["exact"] and c.get("plots"):
+        return exact_chart_block(c)
     cats, series = c.get("categories") or [], c.get("series") or []
     if not cats or not series:
         return None
@@ -487,15 +1244,69 @@ def chart_block(c: dict) -> dict | None:
     return b
 
 
+ENGINE_CHART = {"column", "stacked", "stacked100", "hbar", "line", "area", "donut", "scatter", "bubble", "radar"}
+
+
+def exact_chart_block(c: dict, theme: dict | None = None) -> dict | None:
+    """Every plot, series and point of a PPTX chart as a native engine chart (no caps): a bar plot with a line
+    plot becomes a combo, empty points stay empty (None), scatter keeps its x values. Returns None when the chart
+    holds no data. With the deck's theme colours, each series keeps its colour (its own, else the theme accent
+    the chart style gives it)."""
+    plots = [p for p in c.get("plots") or [] if p.get("series")]
+    if not plots:
+        return None
+    first = plots[0]
+    if first["kind"] in ("scatter", "bubble"):
+        s = first["series"][0]
+        xs = s.get("x") or list(range(1, len(s["values"]) + 1))
+        pts = [{"label": "", "x": x, "y": y} for x, y in zip(xs, s["values"]) if y is not None]
+        if len(pts) < 2:
+            return None
+        b = {"type": "chart", "chart": "scatter", "points": pts}
+    else:
+        cats = first["categories"] or [str(i + 1) for i in range(len(first["series"][0]["values"]))]
+        series = []
+        for p in plots:
+            for s in p["series"]:
+                vals = (list(s["values"]) + [None] * len(cats))[:len(cats)]
+                row = {"name": s["name"], "values": vals, "color": s.get("color")}
+                if len(plots) > 1 and p is not first and p["kind"] in ("line", "area"):
+                    row["type"] = "line"
+                series.append(row)
+        for i, row in enumerate(series):
+            col = row.pop("color", None)
+            if theme:
+                col = theme.get(col[6:]) if col and col.startswith("theme:") else col
+                col = col or theme.get(f"accent{i % 6 + 1}")
+            if col and not col.startswith("theme:"):
+                row["color"] = col
+        kinds = {p["kind"] for p in plots}
+        kind = "combo" if len(plots) > 1 and kinds & {"line", "area"} and kinds - {"line", "area"} else first["kind"]
+        kind = kind if kind in ENGINE_CHART | {"combo"} else "column"
+        if kind == "donut" and len(series) > 1:
+            kind = "column"
+        b = {"type": "chart", "chart": kind, "categories": cats}
+        if len(series) == 1 and kind != "combo" and not series[0].get("color"):
+            b["values"] = series[0]["values"]
+            b["name"] = series[0]["name"]
+        else:
+            b["series"] = series
+            b["legend"] = len(series) > 1
+    if c.get("title"):
+        b["title"] = c["title"]
+    return b
+
+
 def _clip(t: str, n: int) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t if len(t) <= n else t[:n - 3].rstrip() + "..."
 
 
-def text_block(e: dict) -> dict:
+def text_block(e: dict, lim: dict | None = None) -> dict:
+    lim = lim or LIMITS
     paras = [p for p in e["paras"]]
     head = paras[0] if len(paras) >= 2 and paras[0]["bold"] and len(paras[0]["text"]) <= 40 else None
-    items = [_clip(p["text"], MAX_ITEM_CHARS) for p in paras if p is not head][:MAX_ITEMS]
+    items = [_clip(p["text"], lim["item_chars"]) for p in paras if p is not head][:lim["items"]]
     b = {"type": "bullets", "items": [{"text": t} for t in items]}
     if head:
         b["title"] = head["text"]
@@ -529,9 +1340,13 @@ def picture_block(src: str, alt: str) -> dict:
     return {"type": "image", "src": src, "licence": "own", "alt": alt}
 
 
-def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
+def rebuild_slide(slide: dict, arche: str, crop=None, lim: dict | None = None, picture=None) -> tuple[dict, list[str]]:
     """One spec slide from one original slide, and what was not carried over. `crop(box)` returns a data: URI of
-    that part of the original's picture (used for drawings the engine cannot rebuild)."""
+    that part of the original's picture (used for drawings the engine cannot rebuild). `lim` is LIMITS (default)
+    or EXACT (keep every word, cell, series and point). `picture(element)` returns the image src of a picture
+    element (default: a data: URI of its own bytes), or None to leave it out."""
+    lim = lim or LIMITS
+    cut = None if lim["exact"] else 1
     notes = []
     els = [e for e in slide["elements"] if not chrome(e)]
     title = slide["title"] or ""
@@ -539,16 +1354,16 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
     body.sort(key=lambda e: (round(e["box"][1] / 80), e["box"][0]))
     pics = [e for e in els if e["kind"] == "picture"]
     big = sorted((e for e in pics if e["box"][2] * e["box"][3] / (W * HGT) >= MIN_PICTURE and e.get("blob")),
-                 key=lambda e: -e["box"][2] * e["box"][3])[:2]
+                 key=lambda e: -e["box"][2] * e["box"][3])[:lim["pictures"]]
     if len(pics) > len(big):
         notes.append(f"{len(pics) - len(big)} small picture(s) not copied (logos and icons)")
     if arche == "cover":
-        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:200]
-        return {"layout": "cover", "title": title or sub[:80] or "Cover", "subtitle": sub if title else ""}, notes
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:200 * (cut or 10 ** 6)]
+        return {"layout": "cover", "title": title or sub[:80 * (cut or 10 ** 6)] or "Cover", "subtitle": sub if title else ""}, notes
     if arche == "closing":
         return {"layout": "closing", "title": title or "Thank you"}, notes
     if arche == "section":
-        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:160]
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:160 * (cut or 10 ** 6)]
         return {"layout": "section", "title": title or sub or "Section", "subtitle": sub if title else ""}, notes
     if arche == "drawing":
         parts = [e for e in els if e["kind"] in ("text", "shape", "line", "picture") and not (e["kind"] == "text" and _plain(e["text"]) == _plain(title))]
@@ -557,12 +1372,12 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
             notes.append("a drawing (lines and connectors): carried over as a picture of the original; its labels are not editable")
             return {"layout": "auto", "title": title or "(diagram)", "blocks": [picture_block(src, "drawing from the original")]}, notes
         legend = [e for e in body if len(e["text"]) > 30][:3]
-        blocks = [text_block(e) for e in legend] or [{"type": "text", "text": [title or "Diagram"]}]
+        blocks = [text_block(e, lim) for e in legend] or [{"type": "text", "text": [title or "Diagram"]}]
         notes.append("a drawing (lines and connectors) in the original: not rebuilt; its longer notes are kept")
         return {"layout": "auto", "title": title or "(diagram)", "blocks": blocks}, notes
     if arche == "agenda" and len(_numbered(body)) >= 3:
         rows = sorted(_numbered(body), key=lambda t: t[0]["box"][1])
-        items = [{"title": t["text"].replace("\n", " ")} for _, t in rows][:8]
+        items = [{"title": t["text"].replace("\n", " ")} for _, t in rows][:8 * (cut or 10 ** 6)]
         sl = {"layout": "agenda", "title": title or ("目录" if CJK.search(" ".join(i["title"] for i in items)) else "Contents"), "items": items}
         fills = [t.get("fill") for _, t in rows]
         odd = [i for i, f in enumerate(fills) if f and fills.count(f) == 1]
@@ -581,35 +1396,38 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
                 items[-1]["text"] = t        # the English line under its Chinese heading
             else:
                 items.append({"title": t})
-        sl = {"layout": "agenda", "title": title, "items": items[:8]}
+        sl = {"layout": "agenda", "title": title, "items": items[:8 * (cut or 10 ** 6)]}
         if low:
-            sl["subtitle"] = " ".join(p["text"] for e in low for p in e["paras"])[:160]
+            sl["subtitle"] = " ".join(p["text"] for e in low for p in e["paras"])[:160 * (cut or 10 ** 6)]
         return sl, notes
     units: list[tuple[list[float], dict]] = []
     exhibits = sorted((e for e in els if e["kind"] in ("table", "chart")),
                       key=lambda e: -(sum(len(r) for r in e["rows"]) if e["kind"] == "table" else len(e["chart"]["categories"]) + 1))
-    if len(exhibits) > MAX_EXHIBITS:
-        notes.append(f"{len(exhibits)} tables and charts on one slide: the {MAX_EXHIBITS} largest kept")
-        exhibits = exhibits[:MAX_EXHIBITS]
+    if len(exhibits) > lim["exhibits"]:
+        notes.append(f"{len(exhibits)} tables and charts on one slide: the {lim['exhibits']} largest kept")
+        exhibits = exhibits[:lim["exhibits"]]
     for e in exhibits:
-        b = table_block(e["rows"]) if e["kind"] == "table" else chart_block(e["chart"])
+        b = table_block(e["rows"], lim) if e["kind"] == "table" else chart_block(e["chart"], lim)
         if b:
             units.append((e["box"], b))
-            if e["kind"] == "table" and len(e["rows"]) - 1 > MAX_ROWS:
-                notes.append(f"table cut to {MAX_ROWS} of {len(e['rows']) - 1} rows")
-    diagram, used = layers(body)
+            if e["kind"] == "table" and len(e["rows"]) - 1 > lim["rows"]:
+                notes.append(f"table cut to {lim['rows']} of {len(e['rows']) - 1} rows")
+        else:
+            notes.append(f"an empty {e['kind']} (no cells or no data points): not carried over")
+    diagram, used = layers(body, lim)
     if diagram:
         units.append(diagram)
         body = [e for e in body if id(e) not in used]
     texts = body[:MAX_TEXT_BLOCKS]
     if len(body) > MAX_TEXT_BLOCKS:   # many small boxes: their words go into one list
         rest = body[MAX_TEXT_BLOCKS - 1:]
-        texts = body[:MAX_TEXT_BLOCKS - 1] + [{"kind": "text", "paras": [p for e in rest for p in e["paras"]][:10], "box": _union([e["box"] for e in rest])}]
+        texts = body[:MAX_TEXT_BLOCKS - 1] + [{"kind": "text", "paras": [p for e in rest for p in e["paras"]][:10 * (cut or 10 ** 6)],
+                                               "box": _union([e["box"] for e in rest])}]
         notes.append(f"{len(body)} text boxes merged into {MAX_TEXT_BLOCKS}")
     for e in texts:
-        units.append((e["box"], text_block(e)))
+        units.append((e["box"], text_block(e, lim)))
     for e in big:
-        src = _data_uri(e["blob"])
+        src = picture(e) if picture else _data_uri(e["blob"])
         if src:
             units.append((e["box"], picture_block(src, "picture from the original")))
             notes.append("a picture from the original is carried over (yours, kept on this computer)")
@@ -617,7 +1435,7 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
         return {"layout": "auto", "title": title or "(picture slide)", "blocks": [{"type": "text", "text": [title or "(picture slide)"]}]}, \
             notes + ["no text, table or chart on this slide: rebuilt as a title only"]
     units.sort(key=lambda u: (round(u[0][1] / 40), u[0][0]))
-    units = merge_texts(units)
+    units = merge_texts(units, lim)
     lay, blocks = arrange(units)
     if arche == "cards" and lay == "auto" and 3 <= len(blocks) <= 4 and all(b["type"] == "bullets" for b in blocks):
         lay = "columns"
@@ -627,7 +1445,7 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
 MAX_UNITS = 5
 
 
-def merge_texts(units: list[tuple[list[float], dict]]) -> list[tuple[list[float], dict]]:
+def merge_texts(units: list[tuple[list[float], dict]], lim: dict | None = None) -> list[tuple[list[float], dict]]:
     """Short text boxes one under another in the same column become one list; past MAX_UNITS blocks the
     smallest lists join their neighbour. Every block costs a frame and a gap, which a dense original never paid."""
     def items_of(b):
@@ -635,7 +1453,7 @@ def merge_texts(units: list[tuple[list[float], dict]]) -> list[tuple[list[float]
 
     def join(a, b):
         (ba, xa), (bb, xb) = a, b
-        out = {"type": "bullets", "items": (items_of(xa) + items_of(xb))[:MAX_ITEMS + 2]}
+        out = {"type": "bullets", "items": (items_of(xa) + items_of(xb))[:(lim or LIMITS)["items"] + 2]}
         return (_union([ba, bb]), out)
     merged: list[tuple[list[float], dict]] = []
     for u in units:
@@ -665,7 +1483,7 @@ def _union(boxes: list[list[float]]) -> list[float]:
     return [x0, y0, x1 - x0, y1 - y0]
 
 
-def layers(body: list[dict]) -> tuple[tuple[list[float], dict] | None, set]:
+def layers(body: list[dict], lim: dict | None = None) -> tuple[tuple[list[float], dict] | None, set]:
     """Rows of short labelled boxes (an architecture stack, a component map) become a layers diagram:
     each row's leftmost box is its label when it stands apart, the rest are its items."""
     short = [e for e in body if len(e["text"]) <= 40 and "\n" not in e["text"].strip()]
@@ -684,12 +1502,13 @@ def layers(body: list[dict]) -> tuple[tuple[list[float], dict] | None, set]:
         return None, set()
     lefts = [r[0]["box"][0] for r in multi]
     label_col = max(lefts) - min(lefts) < 80 and all(r[1]["box"][0] - (r[0]["box"][0] + r[0]["box"][2]) > 10 for r in multi)
+    lim = lim or LIMITS
     out = []
-    rows = rows[:MAX_LAYERS]
+    rows = rows[:lim["layers"]]
     for r in rows:
         chips = r[1:] if label_col and len(r) >= 2 else r
-        out.append({"label": _clip(r[0]["text"], MAX_CHIP_CHARS) if label_col and len(r) >= 2 else "",
-                    "items": [_clip(e["text"], MAX_CHIP_CHARS) for e in chips][:MAX_CHIPS]})
+        out.append({"label": _clip(r[0]["text"], lim["chip_chars"]) if label_col and len(r) >= 2 else "",
+                    "items": [_clip(e["text"], lim["chip_chars"]) for e in chips][:lim["chips"]]})
     used = {id(e) for r in rows for e in r}
     return (_union([e["box"] for r in rows for e in r]), {"type": "diagram", "diagram": "layers", "layers": out}), used
 

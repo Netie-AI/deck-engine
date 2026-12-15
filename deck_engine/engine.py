@@ -130,7 +130,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
                     report["deck_issues"].extend(c25)
                     report["warns"] += len(c25)
         if "pdf" in formats:
-            files["deck.pdf"] = BR.pdf(page)
+            files["deck.pdf"] = BR.pdf(page, info.get("page_h") or 1080)
     files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
     if out_dir:
         out = Path(out_dir)

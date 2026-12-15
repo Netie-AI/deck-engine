@@ -11,7 +11,7 @@ from . import iconpick
 from . import layouts as L
 from . import presets as PR
 from .style import resolve, css_vars, color_css_vars, slide_style
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
+from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -680,6 +680,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                               f'style="height:{lh}px;width:auto;object-fit:contain" alt="{esc(lg.get("alt", "logo"))}">')
     parts, info = [], []
     in_tab: dict[int, int] = {}
+    _pw, page_h = page_size(spec)
     for i, s in enumerate(slides):
         s = dict(s)
         s["_i"] = i
@@ -690,7 +691,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "sky-banner-cover", "closing", "glass-card-agenda", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
-        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used}
+        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used,
+               "page_h": page_h}
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
@@ -744,14 +746,16 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}</style></head>'
+           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}'
+           + (f".slide{{height:{page_h}px}}@page{{size:1920px {page_h}px;margin:0}}" if page_h != SLIDE_H else "")
+           + '</style></head>'
            f'<body>{"".join(parts)}</body></html>')
     style_out = {"pack": st.pack["name"], "seed": st.seed, "density": st.density,
                  "title_style": st.title_style, "card": st.card,
                  "icon_set": st.icon_set, "icon_style": st.icon_style}
     if st.preset:
         style_out["preset"] = st.preset
-    return doc, {"style": style_out,
+    return doc, {"style": style_out, "page_h": page_h,
                  "coverage_target": st.coverage_target, "slides": info, "_style": st, "_adapted_spec": spec,
                  "_image_files": set(accepted), "auto_icons": picked_icons, "auto_icons_enabled": want_auto_icons,
                  "images": images_used, "private_assets": private_used, "live_talk": st.live_talk,

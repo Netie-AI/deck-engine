@@ -112,6 +112,10 @@ def test_pptx_carries_transitions_and_animations_on_real_shapes(tmp_path):
     assert MSO_SHAPE.OVAL in names and MSO_SHAPE.ROUNDED_RECTANGLE in names
     runs = [r for sh in slides[1].shapes if sh.has_text_frame for p in sh.text_frame.paragraphs for r in p.runs]
     assert any(r.font.italic and r.font.underline for r in runs if "Line one" in r.text)
+    bul = next(sh for sh in slides[1].shapes if sh.has_text_frame and sh.text_frame.text.startswith("Line one"))
+    assert all(p._p.find("{http://schemas.openxmlformats.org/drawingml/2006/main}pPr/"
+                         "{http://schemas.openxmlformats.org/drawingml/2006/main}buChar") is not None
+               for p in bul.text_frame.paragraphs)   # bullets: true is a native bullet per line
     assert res["report"]["slides"]
 
 
@@ -121,4 +125,4 @@ def test_canvas_html_draws_the_new_box_fields():
     assert "border-radius:50%" in doc and 'data-oval="1"' in doc
     assert "rgba(36,83,201,0.50)" in doc   # opacity rides on the fill
     assert "font-style:italic" in doc and 'data-u="1"' in doc and "line-height:1.5" in doc
-    assert "&#8226; Line one" in doc and re.search(r"border:2px solid #333333", doc)
+    assert 'data-bu="\u2022"' in doc and "Line one" in doc and re.search(r"border:2px solid #333333", doc)  # bullets: native paragraphs

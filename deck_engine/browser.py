@@ -34,7 +34,8 @@ FIT_JS = r"""
   for (const el of targets) {
     let k = 1.0;
     if (!over(el)) continue;
-    while (over(el) && k > 0.76) { k = +(k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
+    const lo = +(el.dataset.fitMin || 0.76);   // data-fit-min: a canvas box from an original may shrink 10% at most
+    while (over(el) && k > lo + 1e-9) { k = +Math.max(lo, k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
     const slide = el.closest('.slide');
     out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40), where: where(el)});
   }
@@ -261,6 +262,7 @@ EXTRACT_JS = r"""
   const BLOCK = new Set(['DIV','P','LI','H1','H2','H3','FIGCAPTION','UL']);
   function runsOf(el) {
     const paras = [[]];
+    let meta = null;           // a canvas paragraph's bullet and level, given to its first run
     const walk = (node, inheritedUpper) => {
       for (const n of node.childNodes) {
         if (n.nodeType === 3) {
@@ -268,15 +270,18 @@ EXTRACT_JS = r"""
           if (!t.trim() && !paras[paras.length - 1].length) continue;
           const cs = getComputedStyle(n.parentElement);
           if (cs.textTransform === 'uppercase') t = t.toUpperCase();
-          paras[paras.length - 1].push({t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
+          const run = {t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
             italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0,
-            u: !!n.parentElement.closest('u, [data-u="1"]')});
+            u: !!n.parentElement.closest('u, [data-u="1"]')};
+          if (meta && !paras[paras.length - 1].length) { Object.assign(run, meta); meta = null; }
+          paras[paras.length - 1].push(run);
         } else if (n.nodeType === 1) {
           if (n.dataset && n.dataset.x && n !== el) continue;   // nested marked element exports itself
-          if (n.tagName === 'BR') { paras.push([]); continue; }
+          if (n.tagName === 'BR') { paras.push([]); if (n.closest('[data-soft]')) meta = {cont: true}; continue; }
           if (!vis(n)) continue;
           const isBlock = BLOCK.has(n.tagName) || getComputedStyle(n).display === 'block' || getComputedStyle(n).display === 'flex';
           if (isBlock && paras[paras.length - 1].length) paras.push([]);
+          if (n.dataset && n.dataset.soft) meta = {bu: n.dataset.bu || null, num: n.dataset.num || null, lvl: +(n.dataset.lvl || 0), buc: n.dataset.buc || null, bus: n.dataset.bus ? +n.dataset.bus : null};
           walk(n);
           if (isBlock) paras.push([]);
         }
@@ -429,19 +434,21 @@ EXTRACT_JS = r"""
             const parts = td.tagName === 'TH' ? [td] : Array.from(td.querySelectorAll('[data-ct]'));
             const first = parts[0] ? getComputedStyle(parts[0]) : cs;
             const tbg = getComputedStyle(tr).backgroundColor;
-            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? p.textContent.toUpperCase() : p.textContent)).join(' ').trim(),
+            const txt = p => (p.querySelector && p.querySelector('br') ? p.innerText : p.textContent);
+            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? txt(p).toUpperCase() : txt(p))).join(' ').trim(),
               w: td.getBoundingClientRect().width, color: first.color, size: parseFloat(first.fontSize), bold: +first.fontWeight >= 600,
               align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
               bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],
               bl: [parseFloat(cs.borderLeftWidth) || 0, cs.borderLeftColor], br: [parseFloat(cs.borderRightWidth) || 0, cs.borderRightColor],
-              font: first.fontFamily, padr: parseFloat(cs.paddingRight),
+              font: first.fontFamily, padr: parseFloat(cs.paddingRight), rs: td.rowSpan || 1, cs: td.colSpan || 1,
               tw: td.tagName !== 'TH' && parts.length ? Math.max(...parts.map(q => q.getBoundingClientRect().right)) - Math.min(...parts.map(q => q.getBoundingClientRect().left)) : 0,
               // a bar drawn before the number: the native cell text starts where Chrome put it, after the bar
               padl: (td.tagName !== 'TH' && parts[0] && td.querySelector('[data-x]')) ? Math.max(parseFloat(cs.paddingLeft), parts[0].getBoundingClientRect().left - td.getBoundingClientRect().left) : parseFloat(cs.paddingLeft)});
           }
           rows.push({h: tr.getBoundingClientRect().height, cells});
         }
-        items.push({kind: 'table', ...rel(r), rows});
+        const cols = Array.from(el.querySelectorAll(':scope > colgroup > col')).map(c => c.getBoundingClientRect().width);
+        items.push({kind: 'table', ...rel(r), rows, cols: cols.length ? cols : null});
         walker(el);   // bars, pills and sparklines inside cells go on top
         continue;
       }
@@ -628,8 +635,8 @@ def element_png(page, i, pic_id) -> bytes:
     return png
 
 
-def pdf(page) -> bytes:
-    return page.pdf(width="1920px", height="1080px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
+def pdf(page, height: int = 1080) -> bytes:
+    return page.pdf(width="1920px", height=f"{height}px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
 
 
 def b64(png: bytes) -> str:
