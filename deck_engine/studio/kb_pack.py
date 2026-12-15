@@ -52,10 +52,13 @@ SPEC_KEYS = ("size", "kind", "archetype", "style", "counts", "score", "layout_fp
 SLOT_KEYS = ("id", "role", "box", "chars", "lines", "size_pt", "color", "bold", "rows", "cols", "instruction")
 LABEL_KEYS = ("function", "chart_types", "diagram")
 SHAREABLE_PICS = {"icon", "art"}
-PII = [re.compile(p) for p in (r"[\w.+-]+@[\w-]+\.[\w.]+",            # emails
-                                r"(?<!\d)(?:\+?65|\+?60|\+?86)?[ -]?\d{3,4}[ -]?\d{4}(?!\d)",  # phone numbers
-                                r"(?<![\w])[a-zA-Z]{0,3}\d{8}(?!\d)",  # staff ids (00123456, w00123456)
-                                r"(?<![\w])wx\d{6,}")]                 # outsourced ids
+PII = [re.compile(p) for p in (r"[\w.+-]+@[\w-]+\.[\w.]+",                          # emails
+                                r"\+(?:65|60|86)[ -]?\d{3,4}[ -]?\d{4}(?!\d)",          # phones with a country code
+                                r"(?<![\w-])(?:1[3-9]\d[ -]\d{4}[ -]\d{4}|[689]\d{3}[ -]\d{4})(?![\w-])",  # CN mobile, SG
+                                r"(?<![A-Za-z0-9])[a-zA-Z]{1,2}\d{8}(?!\d)",             # staff ids: y00648172, w00123456
+                                r"(?<![\w])wx\d{6,}",                                   # outsourced ids
+                                r"[A-Za-z]:\\Users\\[^\\\s\"]+",                       # Windows user folders in paths
+                                r"工号\s*[:：]?\s*\d{6,}")]
 
 
 def _hub():
@@ -83,7 +86,9 @@ monthly more network networ neural new next note notes of on online open operati
 performance plan planning platform plus ppt presentation process product products project projects quarter quarterly quick
 reading reference report reports review roadmap sample security server service services session share skills slide slides
 software solution solutions start strategy study summary system systems team tech technical test the this to tool tools training
-trend update updated use user users using v1 v2 v3 version vs week weekly what with work workflow workshop year yearly your""".split())
+trend update updated use user users using v1 v2 v3 version vs week weekly what with work workflow workshop year yearly your
+level levels source sources blue red green white black grey gray dark light small medium big style styles theme color colour
+font layout title content section page cover agenda end thanks question questions""".split()) | {"浅色", "深色", "蓝色", "红色", "主题", "版式", "标题", "内容"}
 
 
 def deny_terms(kb: Path, extra: Path | None = None, allow: Path | None = None) -> set[str]:
@@ -110,8 +115,8 @@ def deny_terms(kb: Path, extra: Path | None = None, allow: Path | None = None) -
         forced = {t.strip() for t in extra.read_text("utf-8").splitlines() if t.strip() and not t.startswith("#")}
     def keep(t: str) -> bool:
         if not t.isascii():
-            return len(t) >= 2
-        return t.lower() not in COMMON_EN and (len(t) >= 4 or (t.isupper() and len(t) >= 3))
+            return len(t) >= 2 and t not in COMMON_EN
+        return t.lower() not in COMMON_EN and t not in COMMON_EN and (len(t) >= 4 or (t.isupper() and len(t) >= 3))
     out = {t for t in terms if keep(t)} | SENSITIVE | forced
     if allow and allow.exists():
         out -= {t.strip() for t in allow.read_text("utf-8").splitlines() if t.strip()}
@@ -280,6 +285,11 @@ def _strip_parts(path: Path):
                 # but slot names. Alt text carries file paths with user ids (C:\Users\<id>\...).
                 data = re.sub(rb'\s(?:descr|title)="[^"]*"', b"", data)
                 data = re.sub(rb'(<p:cNvPr\b[^>]*?\sname=")(?!S\d+ \w+")[^"]*"', rb'\1shape"', data)
+            if n.endswith(".xml") and n.startswith("ppt/"):
+                data = re.sub(rb'(<a:(?:theme|clrScheme|fontScheme|fmtScheme)\b[^>]*?\sname=")[^"]*"', rb'\1Theme"', data)
+                data = re.sub(rb'(<p:cSld\b[^>]*?\sname=")[^"]*"', rb'\1Layout"', data)
+            if n.startswith(("ppt/notesMasters/", "ppt/handoutMasters/")) and n.endswith(".xml"):
+                data = re.sub(rb"<a:t>[^<]*</a:t>", b"<a:t></a:t>", data)
             if n == "docProps/app.xml":
                 data = re.sub(rb"<(Company|Manager|HyperlinkBase)>[^<]*</\1>", rb"<\1></\1>", data)
                 data = re.sub(rb"<TitlesOfParts>.*?</TitlesOfParts>", b"", data, flags=re.S)
