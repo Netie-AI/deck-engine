@@ -172,3 +172,24 @@ def test_gate_reads_charts_and_masters(tmp_path):
     assert kept == [2] and rep["master_runs_cleared"] == 1
     blob = b"".join(zipfile.ZipFile(tmp_path / "o.pptx").read(n) for n in zipfile.ZipFile(tmp_path / "o.pptx").namelist())
     assert "王五".encode() not in blob
+
+
+def test_alt_text_paths_on_layouts_go(tmp_path):
+    from pptx import Presentation
+    prs = Presentation()
+    prs.slides.add_slide(prs.slide_layouts[6])
+    lay = prs.slide_layouts[6].shapes._spTree
+    import copy
+    box = prs.slides[0].shapes.add_textbox(0, 0, 100, 100)
+    el = copy.deepcopy(box._element)
+    el.nvSpPr.cNvPr.set("descr", r"C:\Users\y00648172\AppData\x.jpg")
+    el.nvSpPr.cNvPr.set("name", "Picture of 王五")
+    lay.append(el)
+    src = tmp_path / "s.pptx"
+    prs.save(src)
+    rep: dict = {}
+    assert kb_pack.scrub_deck(src, [1], tmp_path / "o.pptx", {}, kb_pack._deny_rx({"王五"}), rep) == [1]
+    z = zipfile.ZipFile(tmp_path / "o.pptx")
+    blob = b"".join(z.read(n) for n in z.namelist())
+    assert b"00648172" not in blob and "王五".encode() not in blob
+    assert kb_pack.audit_file(tmp_path / "o.pptx", kb_pack._deny_rx({"王五"})) == []

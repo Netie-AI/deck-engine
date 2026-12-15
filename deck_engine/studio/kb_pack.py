@@ -203,6 +203,12 @@ def scrub_deck(src: Path, keep_slides: list[int], dest: Path, assets: dict[str, 
     dest.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(dest))
     _strip_parts(dest)
+    left = audit_file(dest, deny_rx)
+    if left:
+        report["decks_held_by_final_audit"] = report.get("decks_held_by_final_audit", 0) + 1
+        report.setdefault("dropped_slides", []).append({"slide": 0, "hits": sorted({h.lower() for h in left})[:5]})
+        dest.unlink()
+        return []
     return kept
 
 
@@ -269,6 +275,11 @@ def _strip_parts(path: Path):
             if n in ("docProps/custom.xml", "docProps/thumbnail.jpeg", "ppt/commentAuthors.xml") or n.startswith(("customXml/", "ppt/comments/")):
                 continue
             data = zin.read(n)
+            if n.endswith(".xml") and n.startswith("ppt/"):
+                # every shape in every part (slides, layouts, masters, charts): no alt text, no titles, no names
+                # but slot names. Alt text carries file paths with user ids (C:\Users\<id>\...).
+                data = re.sub(rb'\s(?:descr|title)="[^"]*"', b"", data)
+                data = re.sub(rb'(<p:cNvPr\b[^>]*?\sname=")(?!S\d+ \w+")[^"]*"', rb'\1shape"', data)
             if n == "docProps/app.xml":
                 data = re.sub(rb"<(Company|Manager|HyperlinkBase)>[^<]*</\1>", rb"<\1></\1>", data)
                 data = re.sub(rb"<TitlesOfParts>.*?</TitlesOfParts>", b"", data, flags=re.S)
@@ -276,6 +287,29 @@ def _strip_parts(path: Path):
             zi.compress_type = zipfile.ZIP_DEFLATED
             zout.writestr(zi, data)
     tmp.replace(path)
+
+
+def audit_file(path: Path, deny_rx) -> list[str]:
+    """Last look at the finished file, every part: text runs, chart values and names, attributes, embedded
+    workbooks. Anything left is a reason to keep the whole deck back (fail closed)."""
+    hits = []
+    with zipfile.ZipFile(path) as z:
+        for n in z.namelist():
+            data = z.read(n)
+            if n.endswith((".xlsx", ".xlsm")):
+                try:
+                    with zipfile.ZipFile(io.BytesIO(data)) as e:
+                        data = b" ".join(e.read(k) for k in e.namelist() if k.endswith(".xml") and "styles" not in k)
+                except zipfile.BadZipFile:
+                    continue
+            elif not n.endswith((".xml", ".rels")):
+                continue
+            t = data.decode("utf-8", "ignore")
+            words = re.findall(r"<(?:a:t|t|c:v|vt:lpstr|dc:\w+|cp:\w+)(?:\s[^>]*)?>([^<]+)<", t)
+            words += re.findall(r'\s(?:descr|title|name|Target)="([^"]*)"', t)
+            words = [w for w in words if not re.fullmatch(r"[-\d.,%\s]+|S\d+ \w+|shape|[\w./-]+\.(?:xml|png|jpe?g|emf|wmf|xlsx|bin)", w)]
+            hits += leaks(" | ".join(words), set(), deny_rx)
+    return hits
 
 
 def _grey_png() -> dict:
