@@ -165,6 +165,7 @@ def run(n: int, seed: int, out: Path, packs: list[str] | None = None, density: s
             _save(out, results)
             continue
         rep = rend["report"]
+        gov = res.get("report") or {}       # the studio's own check, dense fails and dense score included
         (folder / "spec.json").write_text(json.dumps(res["spec"], ensure_ascii=False, indent=1), "utf-8")
         usage = [u0] + list(res.get("usage") or [])
         if res.get("web") and res["web"].get("usage"):
@@ -173,7 +174,9 @@ def run(n: int, seed: int, out: Path, packs: list[str] | None = None, density: s
         issues = [i for s in rep.get("slides") or [] for i in s.get("issues") or []]
         mins = [s.get("metrics", {}).get("min_font") for s in rep.get("slides") or [] if s.get("metrics", {}).get("min_font")]
         rec.update({
-            "first": res.get("first"), "final": {"score": rep.get("score"), "fails": rep.get("fails"), "warns": rep.get("warns")},
+            "first": res.get("first"),
+            "final": {"score": gov.get("score", rep.get("score")), "fails": gov.get("fails", rep.get("fails")),
+                      "warns": gov.get("warns", rep.get("warns")), "render_score": rep.get("score")},
             "rounds": res.get("rounds"), "slides": len(res["bound"].get("slides") or []),
             "thin": sum(1 for i in issues if i["rule"] in build.THIN),
             "empty_areas": sum(1 for i in issues if i["rule"] == "empty_area"),
@@ -187,7 +190,8 @@ def run(n: int, seed: int, out: Path, packs: list[str] | None = None, density: s
             "tokens_out": sum(u.get("output_tokens", 0) for u in usage if isinstance(u, dict)),
             "fails": [f"{i['rule']}: {str(i.get('msg'))[:140]}" for i in issues if i.get("severity") == "fail"][:8],
             "notes": (res.get("notes") or [])[:6],
-            "dense": slides, "dense_pass": sum(1 for s in slides if s["pass"]), "dense_checked": sum(1 for s in slides if s["content"])})
+            "dense": slides, "dense_pass": sum(1 for s in slides if s["pass"]), "dense_checked": sum(1 for s in slides if s["content"]),
+            "dense_score": dense.score(slides)})
         results.append(rec)
         log(f"[{cid}] {rec['final']['score']} ({rec['final']['fails']} fails) after {rec['rounds']} round(s), {rec['secs']}s, "
             f"dense {rec['dense_pass']}/{rec['dense_checked']}")
@@ -203,26 +207,37 @@ def _save(out: Path, results: list[dict]) -> None:
 
 def table(results: list[dict], info: dict) -> str:
     lines = [f"Writer: {info.get('provider_label')} ({info.get('llm_model') or info.get('model')})", "",
-             "| Case | Lang | Pack | Density | Data | First | Final | Rounds | Thin | Empty | Overflow | Min font | Untraced | Web facts | Dense pass | Seconds | Tokens in/out |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| Case | Lang | Pack | Density | Data | First | Final | Rounds | Thin | Empty | Overflow | Min font | Untraced | Web facts | Dense pass | Dense score | Seconds | Tokens in/out |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         if r.get("error"):
             lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | error | {r['error'][:70]} |"
-                         " | | | | | | | | | |")
+                         " | | | | | | | | | | |")
             continue
         f, z = r.get("first") or {}, r["final"]
         web = (r.get("web") or {}).get("facts") if r.get("web") else "-"
         lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | {f.get('score', '?')} "
                      f"({f.get('fails', '?')} fails) | {z['score']} ({z['fails']} fails, {z['warns']} warns) | {r['rounds']} | "
                      f"{r['thin']} | {r['empty_areas']} | {r['overflow']} | {r['min_font']} | {r['untraced']} | {web} | "
-                     f"{r['dense_pass']}/{r['dense_checked']} | {r['secs']} | {r['tokens_in']}/{r['tokens_out']} |")
+                     f"{r['dense_pass']}/{r['dense_checked']} | {_pct(r.get('dense_score'))} | {r['secs']} | {r['tokens_in']}/{r['tokens_out']} |")
     ok = [r for r in results if not r.get("error")]
     if ok:
         lines += ["", f"Cases {len(results)}, errors {len(results) - len(ok)}, mean final score "
                   f"{sum(r['final']['score'] or 0 for r in ok) / len(ok):.1f}, decks with no fails {sum(1 for r in ok if not r['final']['fails'])}, "
                   f"dense pages passing {sum(r['dense_pass'] for r in ok)}/{sum(r['dense_checked'] for r in ok)}."]
+        ds = [r["dense_score"] for r in ok if r.get("dense_score") is not None]
+        lines += ["", f"Dense score (share of content slides passing the checklist): mean {_pct(sum(ds) / len(ds)) if ds else 'n/a'} "
+                  f"over {len(ds)} deck(s); cover, section, statement, agenda, quote and closing slides are n/a."]
         lines += ["", "Dense-page checklist (per content slide): " + "; ".join(f"{k}: {v}" for k, v in dense.CHECKS.items())]
+        lines += ["", "| Case | Slide | Layout | Status | Failed |", "|---|---|---|---|---|"]
+        for r in ok:
+            for s in r.get("dense") or []:
+                lines.append(f"| {r['id']} | {s['i'] + 1} | {s['layout']} | {s['status']} | {', '.join(s['failed']) or '-'} |")
     return "\n".join(lines) + "\n"
+
+
+def _pct(v) -> str:
+    return "n/a" if v is None else f"{round(100 * v)}%"
 
 
 def main(argv=None) -> int:

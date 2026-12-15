@@ -158,3 +158,73 @@ def test_provider_passes_the_shims_search_count_on():
     plain = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     provider._add_usage(plain, {"usage": {"prompt_tokens": 3}})
     assert "web_searches" not in plain                    # other providers say nothing about searching
+
+
+# ------------------------------------------------------------------ dense decks: repairs, guide, n/a, CJK sans
+THIN_SPEC = {"kind": "deck", "meta": {"title": "Thin", "lang": "en"}, "style": {"pack": "consult"},
+             "slides": [{"layout": "cover", "title": "Thin deck (fictional)"},
+                        {"layout": "auto", "title": "East leads Q3 revenue at 15.1m",
+                         "blocks": [{"type": "chart", "chart": "column", "data": "regions", "x": "region", "y": ["revenue_m"]}]},
+                        {"layout": "closing", "title": "Decision: fund the pilot"}]}
+
+
+def regions():
+    from deck_engine.studio import data as D
+    t = next(t for t in battle_deck.TOPICS if t["id"] == "q3-review")["data"]
+    return D.finish(t["name"], json.loads(json.dumps(t["rows"])), set(), label=t["label"])
+
+
+def test_packed_checklist_fails_become_concrete_repair_lines_and_cut_the_score(fake):
+    loose = build.problems(THIN_SPEC, {"brief": "Q3 (fictional)"}, [regions()])
+    packed = build.problems(THIN_SPEC, {"brief": "Q3 (fictional)", "density": "packed", "_writer": "model"}, [regions()])
+    rules = build.problems(THIN_SPEC, {"brief": "Q3 (fictional)", "density": "packed", "_writer": "rules"}, [regions()])
+    assert rules["report"]["fails"] == 0 and rules["report"]["warns"] > loose["report"]["warns"]   # no model: reported, not failed
+    assert loose["report"]["fails"] == 0 and packed["report"]["fails"] > 0
+    assert packed["report"]["score"] < loose["report"]["score"]                 # failing pages cannot finish as good
+    assert packed["report"]["dense"]["score"] == 0.0 and build.needs_repair(packed)
+    lines = build.repair_lines(packed)
+    blocks = next(x for x in lines if "(dense_blocks)" in x)
+    assert "slide 2" in blocks and "packed page carries 6+: add" in blocks
+    assert any("(dense_source)" in x for x in lines)
+    st = packed["report"]["dense"]["slides"]
+    assert [s["status"] for s in st] == ["n/a", "fail", "n/a"]                  # cover and closing are not checked
+
+
+def test_packed_decks_get_the_dense_patterns_and_later_repairs_go_strong(fake, monkeypatch):
+    prompts, routes = [], []
+
+    def ask(system, prompt, **kw):
+        import os
+        prompts.append(prompt)
+        routes.append(os.environ.get("DECK_STUDIO_LLM_MODEL"))
+        return json.dumps(THIN_SPEC), {"model": "fake"}
+    monkeypatch.setattr(model, "ask", ask)
+    monkeypatch.setenv("DECK_STUDIO_ROUTE_STRONG", "strong-fake")
+    monkeypatch.delenv("DECK_STUDIO_LLM_MODEL", raising=False)
+    monkeypatch.setattr(build, "REPAIRS", 2)
+    res = build.design({"brief": "Q3 (fictional)", "density": "packed", "pack": "consult"}, [regions()], OUTLINE)
+    assert "## Dense pages (packed)" in prompts[0] and "kpi" in prompts[0].lower() and "tldr-banner-kpis-pillars" in prompts[0]
+    assert res["rounds"] == 2 and "(dense_blocks)" in prompts[1]
+    assert routes == [None, None, "strong-fake"]                                # round 2 escalates, as the App lane does
+    assert res["report"]["fails"] > 0 and res["first"]["fails"] > 0
+
+
+def test_chinese_decks_set_chinese_in_a_sans_face():
+    from deck_engine import html
+    zh = {"kind": "deck", "meta": {"title": "t", "lang": "zh"}, "style": {"pack": "research"},
+          "slides": [{"layout": "auto", "title": "收入增长", "blocks": [{"type": "text", "text": "正文"}]}]}
+    doc, info = html.build(zh)
+    disp = doc.split("--f-display:")[1].split(";")[0]
+    assert "Noto Sans SC" in disp and "Georgia" not in disp and "SimSun" not in disp and disp.endswith("sans-serif")
+    assert info["_style"].office_font("display")[1] == "Microsoft YaHei"
+    en, _ = html.build({**zh, "meta": {"title": "t", "lang": "en"}})
+    assert "Georgia" in en.split("--f-display:")[1].split(";")[0]               # English research keeps its serif titles
+    ed, _ = html.build({**zh, "style": {"pack": "editorial"}})
+    assert "Georgia" in ed.split("--f-body:")[1].split(";")[0]                  # a serif look on purpose stays serif
+
+
+def test_battle_md_has_a_dense_score(fake, tmp_path):
+    res = battle_deck.run(1, 7, tmp_path, packs=["consult"], density="dense", only=["q3-review"], log=lambda *a: None)
+    assert res[0]["dense_score"] is not None
+    md = (tmp_path / "battle.md").read_text()
+    assert "Dense score (share of content slides passing the checklist): mean" in md and "| n/a |" in md

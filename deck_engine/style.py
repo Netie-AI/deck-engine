@@ -147,6 +147,38 @@ def _apply_accent(c: dict, acc: str) -> None:
     c["series"] = [acc] + [x for x in c["series"] if x.lower() != acc.lower()]
 
 
+SERIF_FACES = ("Georgia", "Bodoni FLF", "Didot", "STZhongsong", "SimSun", "Times New Roman", "Liberation Serif",
+               "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC", "DE Serif CJK", "Instrument Serif", "IBM Plex Serif",
+               "Source Serif 4", "Newsreader", "Fraunces", "Playfair Display", "Songti SC", "STSong", "FangSong", "KaiTi")
+CJK_SANS = ["Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC"]
+
+
+def sans_cjk(st: "Style") -> None:
+    """A Chinese deck sets its Chinese in a sans face in titles and body, in every pack whose body is sans (a pack
+    whose body text is serif is a serif look on purpose and keeps it). Serif display faces give way to the body
+    stack, and the CJK sans faces come before any fallback, so Chrome never picks a serif CJK face."""
+    body = list(st.fonts.get("body") or [])
+    if body and body[0] in SERIF_FACES:
+        return
+    def fix(stack):
+        latin = [f for f in stack if f not in SERIF_FACES and f not in CJK_SANS]
+        return latin[:2] + CJK_SANS + latin[2:]
+    fonts = dict(st.fonts)
+    for role in ("body", "num"):
+        if fonts.get(role):
+            fonts[role] = fix(fonts[role])
+    disp = fonts.get("display")
+    if not disp or disp[0] in SERIF_FACES or any(f in SERIF_FACES for f in disp):
+        fonts["display"] = list(fonts["body"])
+        fonts.pop("office_display_latin", None)
+        fonts.pop("office_display_ea", None)
+    else:
+        fonts["display"] = fix(disp)
+    if fonts.get("office_ea") in SERIF_FACES or not fonts.get("office_ea"):
+        fonts["office_ea"] = "Microsoft YaHei"
+    st.fonts = fonts
+
+
 def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     s = dict(style_spec or {})
     preset_raw = s.get("preset")

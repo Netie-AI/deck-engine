@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, insight, jsonfix, lessons, model, ontology, privacy, trace
+from . import content, defence, dense, evidence, formats, insight, jsonfix, lessons, model, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -73,7 +73,8 @@ Rules: answer first (slide 2 is the summary), one claim per slide, every figure 
 def _opts_text(o: dict, sets: list[dict]) -> str:
     lang = o.get("lang") or lang_of(o.get("brief", ""))
     n = o.get("slides") or ""
-    guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "",
+    dense_guide = dense.guide(o["density"]) if o.get("density") in ("dense", "packed") else ""
+    guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "", dense_guide,
                                     _reference_text(o.get("reference")), o.get("learned") or "",
                                     _privacy_text(sets, o.get("files_private"))) if x)
     return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
@@ -328,6 +329,10 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     content.apply(rep, found)
     ev = evidence_of(bound, led, pool, given + "\n" + _cells_text(sets), opts.get("research"))
     add_evidence(rep, ev)
+    if opts.get("density") in ("dense", "packed"):
+        # dense checklist: with a model writing, fails with fixes for the repair loop and the score scaled by the pages
+        # passing; laid out with no model (templates, compose) nobody can repair, so they are warns
+        dense.apply(rep, bound, opts["density"], "fail" if opts.get("_writer") == "model" else "warn")
     evidence.speaker_notes(bound, led)
     return {"stage": "checked", "report": rep, "bound": bound, "untraced": untraced, "prov": prov, "leaks": leaks,
             "content": found, "evidence": ev}
@@ -470,6 +475,14 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
                 last[0] = time.time()
                 stage("check", "running", f"repair {repair}: writing {chars:,} characters")
     tools = research.tools() if research else []
+    if repair >= 2:        # the fast model's own repair did not do it: later rounds on the strong route (as the App lane)
+        from . import harness
+        with harness.route("strong"):
+            return _ask_on(opts, prompt, research, stage, progress, repair, key, tools)
+    return _ask_on(opts, prompt, research, stage, progress, repair, key, tools)
+
+
+def _ask_on(opts, prompt, research, stage, progress, repair, key, tools):
     if not tools:
         return _said_fallback(model.ask(system_prompt(), prompt, progress=progress, **role(opts)), stage, key)
 
@@ -532,6 +545,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     usage: list[dict] = []
     found = web(opts, sets, stage)
     web_notes = [f"web research: {found['note']}"] if found and found.get("note") else []
+    opts["_writer"] = "model" if model.available() and use_model else "rules"
     if not model.available() or not use_model:
         why = "no model key" if not model.available() else "quick layout"
         res, spec, notes = None, None, []
@@ -631,6 +645,7 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
     stage = stage or (lambda *a, **k: None)
     if not model.available():
         raise BuildError("revising needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
+    opts["_writer"] = "model"
     base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
     where = f" on slide {slide + 1}" if slide is not None else ""
     stage("write", "running", "the model is making the change")

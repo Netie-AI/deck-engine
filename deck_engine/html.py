@@ -10,7 +10,7 @@ from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
 from . import presets as PR
-from .style import resolve, css_vars, color_css_vars, slide_style
+from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
 from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
@@ -655,6 +655,8 @@ def invented_text(inner: str, slide: dict, meta: dict) -> list[str]:
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
+    if str((spec.get("meta") or {}).get("lang") or "").lower().startswith("zh"):
+        sans_cjk(st)        # Chinese titles and body in a sans face, unless the pack is a serif look
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
     picked_icons: list[dict] = []
     if want_auto_icons:
