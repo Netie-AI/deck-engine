@@ -259,3 +259,42 @@ after, key numbering, link message, busy port).
 
 Round 3: add the tracker template first, then the six datasets plus one new kind of data, fresh agents (or the
 Cursor API once a key is in `~/.deck-studio/.env`), and compare first tries and probes with rounds 1 and 2.
+
+## Battle on the hard pack with the Claude shim, 15 Dec 2026
+
+Data: examples/inputs/hc-hard-zh (fictional, the shapes of the real monthly 资源管控 files: snapshot sheets
+with a summary block above the header, months as columns, a two-row header, a headerless sheet, text
+numbers). Writer: `DECK_STUDIO_PROVIDER=shim` (Claude through Anthropic's OpenAI-compatible endpoint):
+Haiku writes and makes the first repair, Sonnet the later repairs. `python -m app_studio.battle`.
+
+| Case (kind) | Round 1: first -> final | Round 2: first -> final |
+|---|---|---|
+| insights 资源管控看板 | 76 -> 76 (warnings never sent back) | 8 (3 fails) -> 100 after 2 rounds (Haiku, Sonnet) |
+| release 释放计划 (tracker) | 40 (3 fails) -> 100 after 1 | 100 first answer |
+| supplier 分包供应商 (crm) | studio crashed (spec.validate bug) | 100 first answer |
+| visa 工签到期 (tracker) | 60 (1 fail) -> 80 after 1 | 100 first answer |
+| settle 结算分析 (insights) | 56 (2 fails) -> 100 after 1 | 100 first answer |
+
+What changed between the rounds (Opus reading round 1):
+- Hard sheets are made tidy by rules before the model sees them (`studio/shape.py`): the round 1 model
+  got tables that were already tidy, so this is in both rounds; without it the snapshot sheets read as
+  "untidy" and the worklog header was a data row.
+- Repairs now run until the score reaches DECK_STUDIO_APP_TARGET (90), not only until no fail: round 1
+  insights stopped at 76 with six warnings (partitions that did not add up).
+- The repair keeps the better of (fails, score), and escalates to the strong route from round 2.
+- `spec.validate` crashed on a text column typed as number (map object sliced): fixed.
+- The UI walk sets the user's name first (the app asks for it in the top right), as a person would: the
+  visa form was failing on "请先设置你的名字", which no spec change could fix.
+- lessons.py carried round 1's first-answer fails (grain of list queries) into round 2's prompt: the three
+  trackers and the CRM were right the first time.
+
+Cross-check: the Haiku-written dashboard shows 1,108.2 人月 for 2026 (932.2 settled + 176.0 forecast) and
+773.2 额度, 143.3%; the rules path (exports.compute) and the Excel SUMIFS recalculated in LibreOffice and in
+Excel give the same numbers.
+
+Checked in the real apps on the MSI laptop: Excel opens the workbook, formulas compute the same totals,
+charts needed three fixes found only there (axes hidden by openpyxl's delete flag, text categories written as
+numbers, a single-series line listing every month in the legend; charts side by side overlapped; legend over
+the title). PowerPoint opens the deck; it labels empty stacked segments 0.0 where Chrome did not (now left
+empty). Word: not checked, a Microsoft account sign-in window opened over Word and computer use may not
+close it.

@@ -505,7 +505,8 @@ async def add_file(pid: str, request: Request, filename: str):
     ext = Path(name).suffix.lower()
     if ext in deck.DATA_EXT or (ext == ".txt" and deck._looks_tabular(blob)):
         try:
-            made = D.parse(name, blob, set(p.get("datasets") or []))
+            from deck_engine.studio import shape as _shape    # hard Excel made tidy by rules first
+            made = _shape.read(name, blob, set(p.get("datasets") or []))
         except D.DataInputError as e:
             if ext != ".txt":
                 raise HTTPException(422, {"error": str(e)})

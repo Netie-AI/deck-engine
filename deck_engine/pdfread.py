@@ -107,6 +107,99 @@ def text_runs(page) -> list[dict]:
     return out
 
 
+def _top_box(obj, h: float) -> tuple[float, float, float, float]:
+    """An object's bounds as (x0, y0, x1, y1) in points, y measured down from the top."""
+    l, b, r, t = obj.get_bounds()
+    return l, h - t, r, h - b
+
+
+def text_blocks(page) -> list[dict]:
+    """Text grouped into blocks: runs side by side make a line, lines stacked close with a similar
+    size make a block. Each: text (lines split by newline), size (points), color, box (x0, y0, x1, y1
+    in points from the top left)."""
+    h = page_size(page)[1]
+    tp = page.get_textpage()
+    runs = []
+    try:
+        for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT]):
+            t = _obj_text(o, tp)
+            if not t.strip():
+                continue
+            sz = ctypes.c_float()
+            raw.FPDFTextObj_GetFontSize(o.raw, sz)
+            m = o.get_matrix()
+            size = sz.value * (math.sqrt(abs(m.a * m.d - m.b * m.c)) or 1.0)
+            runs.append({"text": t, "size": size, "color": _fill(o), "box": list(_top_box(o, h))})
+    finally:
+        tp.close()
+    lines: list[dict] = []
+    for r in sorted(runs, key=lambda r: (round(r["box"][1]), r["box"][0])):
+        x0, y0, x1, y1 = r["box"]
+        for ln in lines:
+            lx0, ly0, lx1, ly1 = ln["box"]
+            overlap = min(y1, ly1) - max(y0, ly0)
+            gap = x0 - lx1
+            if overlap >= 0.5 * min(y1 - y0, ly1 - ly0) and -1 <= gap < max(r["size"], ln["size"]):
+                ln["text"] += ("" if gap < 0.15 * r["size"] else " ") + r["text"]
+                ln["box"] = [min(lx0, x0), min(ly0, y0), max(lx1, x1), max(ly1, y1)]
+                ln["size"] = max(ln["size"], r["size"])
+                break
+        else:
+            lines.append(dict(r))
+    blocks: list[dict] = []
+    for ln in sorted(lines, key=lambda ln: (ln["box"][1], ln["box"][0])):
+        x0, y0, x1, y1 = ln["box"]
+        for bl in blocks:
+            bx0, by0, bx1, by1 = bl["box"]
+            ratio = ln["size"] / (bl["size"] or 1)
+            if 0 <= y0 - by1 < 0.8 * ln["size"] and x0 < bx1 and x1 > bx0 and 0.7 <= ratio <= 1.43:
+                bl["text"] += "\n" + ln["text"]
+                bl["box"] = [min(bx0, x0), by0, max(bx1, x1), max(by1, y1)]
+                bl["size"] = max(bl["size"], ln["size"])
+                break
+        else:
+            blocks.append(dict(ln))
+    return blocks
+
+
+def images(page) -> list[dict]:
+    """Pictures drawn on the page: png (bytes) and box (x0, y0, x1, y1 in points from the top left).
+    A picture PDFium cannot decode is skipped."""
+    h = page_size(page)[1]
+    out = []
+    for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]):
+        try:
+            b = io.BytesIO()
+            o.get_bitmap().to_pil().convert("RGB").save(b, "PNG")
+            out.append({"png": b.getvalue(), "box": _top_box(o, h)})
+        except Exception:
+            continue
+    return out
+
+
+def remove_text(page) -> int:
+    """Take the text objects off the page (pictures and vector art stay), so a render shows the
+    blank layout. Changes the open document in memory only; returns how many were removed. Close
+    any text page of this page first. Text PDFium refuses to remove stays (counted out)."""
+    n = 0
+    for o in list(page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT])):
+        try:
+            page.remove_obj(o)
+            n += 1
+        except pdfium.PdfiumError:
+            continue
+    if n:
+        page.gen_content()
+    return n
+
+
+def save_jpg(page, path, *, width: int, quality: int = 85) -> Path:
+    """The page as a JPEG `width` pixels wide."""
+    p = Path(path)
+    page.render(scale=width / (page_size(page)[0] or 1), may_draw_forms=True).to_pil().convert("RGB").save(p, quality=quality)
+    return p
+
+
 def fonts(doc) -> list[str]:
     """Names of the fonts text is drawn with, subset tags dropped, sorted."""
     seen = set()

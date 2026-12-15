@@ -246,3 +246,24 @@ Demos kept: examples/hc-review-zh.json and examples/apps/hc-insights-zh.json (Op
 
 Not solved: decks still use the engine's own layouts, not the owner's reference templates. That needs the
 Huawei-KB extraction (docs/KB-MSI-RUN.md) so `kb.find_templates` has real templates to fill.
+
+## KB exploded and used, 15 Dec 2026
+
+What was built: `kb_extract.py` (every page: page picture, blank picture, editable blank slide with named
+slots, masked text, deduped pictures; manifest.jsonl and kb.sqlite), `kb_deck.py` (a bound deck rebuilt on
+KB templates), App Engine `intent.py` + `plan_app.py` + `exports.py` + `pipeline.py`, and `harness.py`.
+Numbers in docs/KB-BUNDLE.md and docs/HARNESS.md.
+
+What the first deck on real templates taught (hc-review-zh, rules writer, no model):
+- The 49 hand-cut infographic templates (podiums, VS, hubs) are art, not data pages: filled with review
+  content they read as noise. The library's work-report pages (function labels Table, Chart, Cards) fit.
+- Picking by slot fit alone chose pages with 90 slots for 12 items; spare slots now cost, and pages that
+  are mostly short labels (diagrams) cost more.
+- Chart and table slots the content does not use showed the neutral placeholder chart: now covered with
+  the slot's own ground colour.
+- Text sized to fit its box instead of the template's size: governance fails fell from 162 to 17-24.
+- Cover, agenda and closing come from the library's function labels; an agenda page with fewer slots
+  than items is refused (the engine's agenda is used).
+- Still weak: the rules writer repeats short fragments in spare slots; a model pass (one JSON call per
+  slide, numbers checked) is the next step on the Ascend plaza. The editable native slides keep the
+  template's neutral chart data until chart rows are passed in.

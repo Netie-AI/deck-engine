@@ -32,7 +32,10 @@ def load_dir(paths: list[str]) -> tuple[list[dict], list[tuple[str, str]]]:
         items += sorted(x for x in pp.rglob("*") if x.is_file()) if pp.is_dir() else [pp]
     for f in items:
         ext = f.suffix.lower()
-        if ext in (".csv", ".tsv", ".xlsx", ".xlsm"):
+        if ext in (".xlsx", ".xlsm"):     # hard sheets made tidy by rules first (studio/shape.py)
+            from deck_engine.studio import shape
+            sets += shape.read(f.name, f.read_bytes(), taken, sets)
+        elif ext in (".csv", ".tsv"):
             sets += D.parse(f.name, f.read_bytes(), taken)
         elif ext == ".json":
             try:    # a folder may hold a spec or a config next to the data: only rows are data

@@ -647,87 +647,18 @@ def _score(counts: dict, pics: float) -> int:
 
 
 # ------------------------------------------------------------------ pdf, docx, xlsx
-def _pdf_lines(page, tp, Hp):
-    """Text of a pdfium page as lines: (x0, y0, x1, y1 top-down, text, size, colour). Size is the
-    font size times the character's own scale, the size PDF readers report."""
-    import math
-    import pypdfium2.raw as pr
-    out, cur = [], None
-
-    def flush():
-        if cur and cur["t"].strip():
-            sizes = sorted(cur["s"])
-            out.append((cur["x0"], Hp - cur["top"], cur["x1"], Hp - cur["bot"], cur["t"].strip(),
-                        sizes[len(sizes) // 2], cur["rgb"]))
-
-    m = pr.FS_MATRIX()
-    R, G, B, A = pr.c_uint(), pr.c_uint(), pr.c_uint(), pr.c_uint()
-    for c in range(tp.count_chars()):
-        ch = chr(pr.FPDFText_GetUnicode(tp.raw, c))
-        if ch in "\r\n\x02":
-            flush()
-            cur = None
-            continue
-        left, bottom, right, top = tp.get_charbox(c)
-        if not ch.strip():
-            if cur:
-                cur["t"] += " "
-            continue
-        pr.FPDFText_GetMatrix(tp.raw, c, m)
-        size = pr.FPDFText_GetFontSize(tp.raw, c) * math.sqrt(abs(m.a * m.d - m.b * m.c) or 1.0)
-        mid = (top + bottom) / 2
-        if cur and (abs(mid - cur["mid"]) > 0.5 * size or left - cur["x1"] > 1.5 * size or left < cur["x0"] - size):
-            flush()
-            cur = None
-        if cur is None:
-            rgb = (R.value, G.value, B.value) if pr.FPDFText_GetFillColor(tp.raw, c, R, G, B, A) else (51, 51, 51)
-            cur = {"x0": left, "x1": right, "top": top, "bot": bottom, "mid": mid, "t": "", "s": [], "rgb": rgb}
-        cur["t"] += ch
-        cur["s"].append(size)
-        cur["x0"], cur["x1"] = min(cur["x0"], left), max(cur["x1"], right)
-        cur["top"], cur["bot"] = max(cur["top"], top), min(cur["bot"], bottom)
-    flush()
-    return out
-
-
-def _pdf_blocks(lines):
-    """Merge lines that sit under each other, overlap sideways and share a size, into blocks."""
-    blocks = []
-    for ln in sorted(lines, key=lambda l: (round(l[1]), l[0])):
-        x0, y0, x1, y1, t, size, rgb = ln
-        for b in blocks:
-            bx0, by0, bx1, by1 = b["bbox"]
-            near = 0 <= y0 - by1 <= 0.8 * size and min(x1, bx1) - max(x0, bx0) > 0 and abs(b["size"] - size) <= 1.5
-            same = abs(y0 - by0) < 0.5 * size and 0 <= x0 - bx1 <= size and abs(b["size"] - size) <= 1.5
-            if near or same:
-                b["bbox"] = [min(bx0, x0), min(by0, y0), max(bx1, x1), max(by1, y1)]
-                b["text"] += ("\n" if near else " ") + t
-                break
-        else:
-            blocks.append({"bbox": [x0, y0, x1, y1], "text": t, "size": size, "rgb": rgb, "lines": [ln]})
-            continue
-        b["lines"].append(ln)
-    return blocks
-
-
 def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, seen_exact: dict) -> dict:
-    """Page pictures, blank pages (words painted over in the local background colour, art kept), text
-    blocks as slots, embedded pictures. pypdfium2 (Apache/BSD), not PyMuPDF (AGPL)."""
-    import io as _io
-    import pypdfium2 as pdfium
-    import pypdfium2.raw as pr
-    from PIL import ImageDraw
+    """Page pictures, blank pages (text removed, art kept), text blocks as slots, embedded pictures."""
+    from deck_engine import pdfread
     item_dir = out / setname / item
     item_dir.mkdir(parents=True, exist_ok=True)
-    doc = pdfium.PdfDocument(str(src))
+    doc = pdfread.open_pdf(src)
     stats = {"pages": len(doc), "new": 0, "dup": 0, "skipped_done": 0, "pictures_missing": 0}
     for i in range(1, len(doc) + 1):
         page = doc[i - 1]
         stem = item_dir / f"p{i:03d}"
-        tp = page.get_textpage()
-        txt = tp.get_text_range()
-        images = list(page.get_objects(filter=[pr.FPDF_PAGEOBJ_IMAGE], max_depth=2))
-        exact = sha((txt + str(len(images))).encode())[:20]
+        txt = pdfread.page_text(page)
+        exact = sha((txt + str(pdfread.count_objects(page, "image"))).encode())[:20]
         if exact in seen_exact and seen_exact[exact] != f"{setname}/{item}/p{i:03d}":
             stats["dup"] += 1
             continue
@@ -735,50 +666,40 @@ def explode_pdf(src: Path, out: Path, setname: str, item: str, assets: Assets, s
         if stem.with_suffix(".json").exists():
             stats["skipped_done"] += 1
             continue
-        Wp, Hp = page.get_size()
-        zoom = 1280 / Wp
-        pic = page.render(scale=zoom).to_pil().convert("RGB")
-        pic.save(str(item_dir / f"p{i:03d}.page.jpg"))
-        for obj in images:
+        Wp, Hp = pdfread.page_size(page)
+        pdfread.save_jpg(page, item_dir / f"p{i:03d}.page.jpg", width=1280)
+        slots, texts = [], {}
+        for im in pdfread.images(page):
             try:
-                left, bottom, right, top = obj.get_pos()
-                x0, y0, x1, y1 = left, Hp - top, right, Hp - bottom
+                x0, y0, x1, y1 = im["box"]
                 bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
-                area = max(0.0, (x1 - x0) * (y1 - y0)) / (Wp * Hp)
-                buf = _io.BytesIO()
-                obj.get_bitmap(render=False).to_pil().save(buf, "PNG")
-                assets.add(buf.getvalue(), ".png", {"set": setname, "item": item, "page": i, "box": bn},
+                area = (x1 - x0) * (y1 - y0) / (Wp * Hp)
+                assets.add(im["png"], ".png", {"set": setname, "item": item, "page": i, "box": bn},
                            bn, area, _is_logo(bn, area, 0, 1))
             except Exception:
                 stats["pictures_missing"] += 1
-        lines = _pdf_lines(page, tp, Hp)
-        blocks = _pdf_blocks(lines)
-        slots, texts = [], {}
-        k = 0
+        blocks = pdfread.text_blocks(page)
         title_size = max([b["size"] for b in blocks] or [24])
+        k = 0
         for bl in blocks:
             t = bl["text"].strip()
-            x0, y0, x1, y1 = bl["bbox"]
+            if not t:
+                continue
+            size = bl["size"]
+            col = bl["color"]
+            x0, y0, x1, y1 = bl["box"]
             bn = [round(x0 / Wp, 4), round(y0 / Hp, 4), round(x1 / Wp, 4), round(y1 / Hp, 4)]
             if BRAND.search(t) and (x1 - x0) * (y1 - y0) / (Wp * Hp) < 0.08:
                 continue
-            role = role_of(t, bl["size"], bn, "", title_size)
+            role = role_of(t, size, bn, "", title_size)
             k += 1
             sid = f"S{k}"
             slots.append({"id": sid, "role": role, "box": bn, "chars": round(cjk_len(t), 1), "lines": t.count("\n") + 1,
-                          "size_pt": round(bl["size"], 1), "color": "#%02X%02X%02X" % bl["rgb"],
-                          "instruction": INSTR[role].format(n=max(1, round(cjk_len(t))))})
+                          "size_pt": round(size, 1), "color": col, "instruction": INSTR[role].format(n=max(1, round(cjk_len(t))))})
             texts[sid] = _mask(t)
-        # blank: paint every word run over in the colour around it; pictures and vector art stay
-        blank = pic.copy()
-        draw = ImageDraw.Draw(blank)
-        for x0, y0, x1, y1, *_ in lines:
-            box = [int(x0 * zoom) - 1, int(y0 * zoom) - 1, int(x1 * zoom) + 2, int(y1 * zoom) + 2]
-            ring = [pic.getpixel((min(max(x, 0), pic.width - 1), min(max(y, 0), pic.height - 1)))
-                    for x in (box[0] - 2, box[2] + 2) for y in (box[1] - 2, (box[1] + box[3]) // 2, box[3] + 2)]
-            fill = tuple(sorted(c[j] for c in ring)[len(ring) // 2] for j in range(3))
-            draw.rectangle(box, fill=fill)
-        blank.save(str(item_dir / f"p{i:03d}.blank.jpg"))
+        # blank: take the words off, keep pictures and vector art
+        pdfread.remove_text(page)
+        pdfread.save_jpg(page, item_dir / f"p{i:03d}.blank.jpg", width=1280)
         counts: dict[str, int] = {}
         for s in slots:
             counts[s["role"]] = counts.get(s["role"], 0) + 1
