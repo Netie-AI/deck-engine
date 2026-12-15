@@ -65,12 +65,21 @@ def read_pptx(src: Path) -> dict:
         th = L._theme(prs)
     except Exception:  # noqa: BLE001
         th = {"colors": {}, "fonts": {}}
-    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": W / sw, "sy": HGT / sh}
+    ctx = {"theme": th.get("colors") or {}, "fonts": th.get("fonts") or {}, "px_per_pt": px_per_pt, "sx": W / sw, "sy": HGT / sh,
+           "themes": {}}
     slides = []
     for i, slide in enumerate(prs.slides):
         els = []
         tf = (W / sw, 0.0, HGT / sh, 0.0)
+        _slide_ctx(ctx, slide)
         _walk(slide.shapes, tf, els, px_per_pt, ctx=ctx)
+        inherited = []      # what the layout and master put on the page: logos, pictures, footer lines (not placeholders)
+        for holder in _shown_holders(slide):
+            part = []
+            _walk([shp for shp in holder.shapes if not getattr(shp, "is_placeholder", False)], tf, part, px_per_pt, ctx=ctx)
+            for e in part:
+                e["from"] = "master" if holder is slide.slide_layout.slide_master else "layout"
+            inherited += part
         title = _title(slide, els) or _layout_title(slide, sh)
         words = sum(len(WORD.findall(e.get("text", ""))) for e in els)
         backdrop = 0.0   # a picture in the slide's layout or master (a photo cover, a banded background)
@@ -78,7 +87,7 @@ def read_pptx(src: Path) -> dict:
             for shp in src_shapes or []:
                 if shp.shape_type == 13 and None not in (shp.width, shp.height):
                     backdrop = max(backdrop, (shp.width * shp.height) / (sw * sh))
-        slides.append({"n": i + 1, "title": title, "elements": els, "words": words, "backdrop": round(backdrop, 3),
+        slides.append({"n": i + 1, "title": title, "elements": els, "inherited": inherited, "words": words, "backdrop": round(backdrop, 3),
                        "layout_name": slide.slide_layout.name[:60] if slide.slide_layout is not None else ""})
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
@@ -132,7 +141,7 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
         if getattr(sh, "has_table", False) and sh.has_table:
             rows = []
             for r in sh.table.rows:
-                rows.append([("" if c.is_spanned else (c.text or "").strip()) for c in r.cells])
+                rows.append([("" if c.is_spanned else (c.text or "").replace("\x0b", "\n").strip()) for c in r.cells])
             el.update(kind="table", rows=rows, text=" ".join(x for r in rows for x in r))
             if ctx:
                 el["grid"] = _table_style(sh, ctx, tf)
@@ -146,20 +155,42 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                 el["blob"], el["ext"] = sh.image.blob, sh.image.ext
             except Exception:  # noqa: BLE001  (a linked or empty picture)
                 pass
+        elif ctx and _blip(sh) and not (getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip()):
+            el.update(kind="picture", text="", **_blip(sh))           # a shape filled with a picture
         elif getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip():
             paras = []
+            scale_ = None      # PowerPoint's shrink-on-overflow (normAutofit fontScale) of inherited sizes
             for p in sh.text_frame.paragraphs:
                 size = next((r.font.size for r in p.runs if r.font.size), None) or p.font.size
                 bold = any(r.font.bold for r in p.runs) or bool(p.font.bold)
                 color = next((c for c in (_rgb(r) for r in p.runs) if c), None)
                 if color is None and ctx:
-                    color = next((c for c in (_cf_hex(r.font.color, ctx) for r in p.runs) if c), None)
+                    color = _text_colour(p, sh, ctx)
                 font = _font_name(p, sh, ctx) if ctx else None
-                for t in re.split(r"[\v\n]+", p.text or ""):   # a soft line break starts a line of its own
+                bullet = _bullet(p, sh, ctx) if ctx else None
+                align = _align(p)
+                if ctx and size is None and scale_ is None:
+                    na = sh._element.find(f".//{A_}bodyPr/{A_}normAutofit")
+                    scale_ = int(na.get("fontScale")) / 100000 if na is not None and na.get("fontScale") else 1.0
+                if ctx and (size is None or align is None):     # what the layout and master give this level
+                    for lvl in _levels(p, sh, ctx):
+                        d = lvl.find(f"{A_}defRPr")
+                        if size is None and d is not None and d.get("sz"):
+                            from pptx.util import Pt
+                            size = Pt(int(d.get("sz")) / 100)
+                        if align is None and lvl.get("algn"):
+                            align = {"ctr": "center", "r": "right", "just": "left", "l": "left"}.get(lvl.get("algn"), "left")
+                first = True
+                for t in re.split(r"[\v\n\x0b]+", p.text or ""):   # a soft line break starts a line of its own
                     t = t.strip()
                     if t:
-                        paras.append({"text": t, "level": p.level, "px": round(size.pt * px_per_pt, 1) if size else None, "bold": bold,
-                                      "color": color, "align": _align(p), "font": font})
+                        paras.append({"text": t, "level": p.level, "bold": bold, "color": color, "align": align, "font": font,
+                                      "px": round(size.pt * px_per_pt * (scale_ or 1.0), 1) if size else None})
+                        if bullet and first:
+                            paras[-1]["bullet"] = bullet
+                        if not first:
+                            paras[-1]["cont"] = True       # a soft break: the same paragraph, a new line
+                        first = False
             if not paras:
                 continue
             el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
@@ -233,6 +264,19 @@ def _ph(sh) -> str | None:
 
 
 def _fill(sh, ctx=None) -> str | None:
+    if ctx and ctx.get("clrmap"):
+        spPr = sh._element.find(f"{P_}spPr")
+        if spPr is None:
+            return None
+        sf = spPr.find(f"{A_}solidFill")
+        if sf is not None:
+            return resolve(_clr_of(sf), ctx)
+        gs = spPr.findall(f"{A_}gradFill/{A_}gsLst/{A_}gs")
+        if gs:
+            return resolve(_clr_of(gs[len(gs) // 2]), ctx)
+        if any(spPr.find(f"{A_}{k}") is not None for k in ("noFill", "blipFill", "pattFill", "grpFill")):
+            return None
+        return resolve(_style_ref(sh, "fillRef"), ctx)     # no fill of its own: the shape style's
     try:
         if sh.fill.type == 1:  # solid
             if ctx:
@@ -245,9 +289,226 @@ def _fill(sh, ctx=None) -> str | None:
 
 # ---------------------------------------------------------------- styles a canvas rebuild keeps
 
+A_ = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+P_ = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+R_ = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+CLR_TAGS = ("srgbClr", "schemeClr", "sysClr", "prstClr", "scrgbClr", "hslClr")
+CLR_MAP = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
+PRESET = {"black": "000000", "white": "FFFFFF", "red": "FF0000", "green": "008000", "blue": "0000FF", "yellow": "FFFF00",
+          "gray": "808080", "grey": "808080", "darkGray": "A9A9A9", "lightGray": "D3D3D3", "navy": "000080", "orange": "FFA500"}
+
+
+def _slide_ctx(ctx: dict, slide) -> None:
+    """The colour map and theme the slide uses: its master's clrMap, overridden by the layout's and the slide's."""
+    master = slide.slide_layout.slide_master
+    key = id(master)
+    if key not in ctx["themes"]:
+        ctx["themes"][key] = _master_theme(master) or ctx.get("theme") or {}
+    ctx["slide_theme"] = ctx["themes"][key]
+    cmap = dict(CLR_MAP)
+    m = master._element.find(f"{P_}clrMap")
+    if m is not None:
+        cmap.update({k: v for k, v in m.attrib.items()})
+    for holder in (slide.slide_layout, slide):
+        ov = holder._element.find(f"{P_}clrMapOvr/{A_}overrideClrMapping")
+        if ov is not None:
+            cmap.update({k: v for k, v in ov.attrib.items()})
+    ctx["clrmap"] = cmap
+    ctx["slide"] = slide
+
+
+def _master_theme(master) -> dict:
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    try:
+        root = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    scheme = root.find(f".//{A_}clrScheme")
+    for slot in scheme if scheme is not None else []:
+        v, sysc = slot.find(f"{A_}srgbClr"), slot.find(f"{A_}sysClr")
+        if v is not None:
+            out[slot.tag.replace(A_, "")] = "#" + v.get("val").upper()
+        elif sysc is not None and sysc.get("lastClr"):
+            out[slot.tag.replace(A_, "")] = "#" + sysc.get("lastClr").upper()
+    return out
+
+
+def _shown_holders(slide) -> list:
+    """The master and the layout, when the slide (and the layout) show their shapes."""
+    out = []
+    if slide._element.get("showMasterSp", "1") in ("0", "false"):
+        return out
+    layout = slide.slide_layout
+    if layout._element.get("showMasterSp", "1") not in ("0", "false"):
+        out.append(layout.slide_master)
+    out.append(layout)
+    return out
+
+
+def _clr_of(parent):
+    if parent is None:
+        return None
+    for ch in parent:
+        if ch.tag.replace(A_, "") in CLR_TAGS:
+            return ch
+    return None
+
+
+def _hsl(rgb):
+    import colorsys
+    h, l, s_ = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    return h, l, s_
+
+
+def resolve(clr, ctx, bg=(255, 255, 255)) -> str | None:
+    """One DrawingML colour element as #RRGGBB: scheme colours through the slide's colour map and theme, then
+    lumMod, lumOff, tint, shade, satMod and alpha (blended over bg)."""
+    import colorsys
+    if clr is None:
+        return None
+    tag = clr.tag.replace(A_, "")
+    try:
+        if tag == "srgbClr":
+            h = clr.get("val")
+        elif tag == "sysClr":
+            h = clr.get("lastClr") or ("000000" if clr.get("val") == "windowText" else "FFFFFF")
+        elif tag == "prstClr":
+            h = PRESET.get(clr.get("val"), "000000")
+        elif tag == "scrgbClr":
+            h = "".join(f"{int(round(int(clr.get(k)) / 100000 * 255)):02X}" for k in ("r", "g", "b"))
+        elif tag == "schemeClr":
+            v = clr.get("val")
+            slot = (ctx.get("clrmap") or CLR_MAP).get(v, v)
+            th = ctx.get("slide_theme") or ctx.get("theme") or {}
+            h = (th.get(slot) or "").lstrip("#")
+            if not h:
+                return None
+        else:
+            return None
+        rgb = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    except Exception:  # noqa: BLE001
+        return None
+    alpha = 1.0
+    for m in clr:
+        k = m.tag.replace(A_, "")
+        val = int(m.get("val", "100000")) / 100000
+        if k in ("lumMod", "lumOff", "satMod"):
+            hh, ll, ss = _hsl(rgb)
+            if k == "lumMod":
+                ll *= val
+            elif k == "lumOff":
+                ll += val
+            else:
+                ss *= val
+            rgb = [c * 255 for c in colorsys.hls_to_rgb(hh, min(1, max(0, ll)), min(1, max(0, ss)))]
+        elif k == "tint":
+            rgb = [c * val + 255 * (1 - val) for c in rgb]
+        elif k == "shade":
+            rgb = [c * val for c in rgb]
+        elif k == "alpha":
+            alpha = val
+    if alpha < 1:
+        rgb = [c * alpha + b * (1 - alpha) for c, b in zip(rgb, bg)]
+    return "#{:02X}{:02X}{:02X}".format(*(int(round(min(255, max(0, c)))) for c in rgb))
+
+
+def _style_ref(sh, ref: str):
+    """The colour a shape's style gives (p:style fillRef, lnRef, fontRef) when its own properties say nothing."""
+    st = sh._element.find(f"{P_}style")
+    if st is None:
+        return None
+    r = st.find(f"{A_}{ref}")
+    if r is None or (ref != "fontRef" and r.get("idx") == "0"):
+        return None
+    return _clr_of(r)
+
+
+def _blip(sh) -> dict:
+    """{blob, ext} of a picture that fills a shape (blipFill), else {}."""
+    try:
+        spPr = sh._element.find(f"{P_}spPr")
+        b = spPr.find(f"{A_}blipFill/{A_}blip") if spPr is not None else None
+        if b is None:
+            return {}
+        part = sh.part.related_part(b.get(f"{R_}embed"))
+        return {"blob": part.blob, "ext": str(part.partname).rsplit(".", 1)[-1]}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _text_colour(p, sh, ctx) -> str | None:
+    """A paragraph's text colour: its runs', its own default, the shape style's, else the master text style's."""
+    for r in p.runs:
+        rPr = r._r.find(f"{A_}rPr")
+        c = resolve(_clr_of(rPr.find(f"{A_}solidFill")) if rPr is not None and rPr.find(f"{A_}solidFill") is not None else None, ctx)
+        if c:
+            return c
+    pPr = p._p.find(f"{A_}pPr")
+    d = pPr.find(f"{A_}defRPr/{A_}solidFill") if pPr is not None else None
+    if d is not None:
+        return resolve(_clr_of(d), ctx)
+    for lvl in _levels(p, sh, ctx):
+        d = lvl.find(f"{A_}defRPr/{A_}solidFill")
+        if d is not None:
+            return resolve(_clr_of(d), ctx)
+    fr = _style_ref(sh, "fontRef")
+    if fr is not None:
+        return resolve(fr, ctx)
+    return None
+
+
+def _levels(p, sh, ctx) -> list:
+    """The lvlNpPr a paragraph inherits, nearest first: the shape's list style, its layout and master placeholders',
+    the master's title, body or other text style."""
+    n = f"lvl{(p.level or 0) + 1}pPr"
+    out = []
+    chain = [sh]
+    try:
+        base = sh._base_placeholder if getattr(sh, "is_placeholder", False) else None
+        while base is not None:
+            chain.append(base)
+            base = getattr(base, "_base_placeholder", None)
+    except Exception:  # noqa: BLE001
+        pass
+    for s_ in chain:
+        lst = s_._element.find(f".//{A_}lstStyle")
+        x = lst.find(f"{A_}{n}") if lst is not None else None
+        if x is not None:
+            out.append(x)
+    slide = ctx.get("slide")
+    if slide is not None:
+        ph = _ph(sh) or ""
+        style = "titleStyle" if ph in ("title", "center_title") else "bodyStyle" if getattr(sh, "is_placeholder", False) else "otherStyle"
+        tx = slide.slide_layout.slide_master._element.find(f"{P_}txStyles/{P_}{style}")
+        x = tx.find(f"{A_}{n}") if tx is not None else None
+        if x is not None:
+            out.append(x)
+    return out
+
+
+def _bullet(p, sh, ctx) -> dict | None:
+    """{char} or {num: autonumber type, start} of a paragraph's bullet, its own or inherited; None for none."""
+    pPr = p._p.find(f"{A_}pPr")
+    for src in ([pPr] if pPr is not None else []) + _levels(p, sh, ctx):
+        if src.find(f"{A_}buNone") is not None:
+            return None
+        c = src.find(f"{A_}buChar")
+        if c is not None:
+            return {"char": c.get("char") or "•", "level": p.level or 0}
+        a = src.find(f"{A_}buAutoNum")
+        if a is not None:
+            return {"num": a.get("type") or "arabicPeriod", "start": int(a.get("startAt") or 1), "level": p.level or 0}
+    return None
+
+
 def _cf_hex(cf, ctx) -> str | None:
     """A colour format as #RRGGBB: its own RGB, or the theme slot with its brightness."""
     from pptx.enum.dml import MSO_COLOR_TYPE
+    xfill = getattr(cf, "_xFill", None)
+    if xfill is not None and _clr_of(xfill) is not None and ctx.get("clrmap"):
+        return resolve(_clr_of(xfill), ctx)
     try:
         if cf.type == MSO_COLOR_TYPE.RGB:
             h = "#" + str(cf.rgb).upper()
@@ -292,12 +553,15 @@ def _outline(sh, ctx) -> dict:
                     out["radius"] = float(sh.adjustments[0])
                 except Exception:  # noqa: BLE001
                     out["radius"] = 0.16667
-        ln = sh.line
-        if ln.fill.type == 1:
-            c = _cf_hex(ln.color, ctx)
-            if c:
-                out["line"] = c
-                out["line_px"] = round((ln.width.pt if ln.width else 0.75) * ctx["px_per_pt"], 2)
+        lnx = sh._element.find(f"{P_}spPr/{A_}ln")
+        if lnx is not None and lnx.find(f"{A_}noFill") is not None:
+            return out
+        sf = lnx.find(f"{A_}solidFill") if lnx is not None else None
+        c = resolve(_clr_of(sf), ctx) if sf is not None else resolve(_style_ref(sh, "lnRef"), ctx)
+        if c:
+            out["line"] = c
+            w = int(lnx.get("w")) / 12700 if lnx is not None and lnx.get("w") else 0.75
+            out["line_px"] = round(w * ctx["px_per_pt"], 2)
     except Exception:  # noqa: BLE001  (pictures, graphic frames and odd shapes have no outline here)
         pass
     return out
@@ -315,7 +579,7 @@ def _table_style(sh, ctx, tf) -> dict:
     for r in tbl.rows:
         cells = []
         for c in r.cells:
-            d = {"t": "" if c.is_spanned else (c.text or "").strip()}
+            d = {"t": "" if c.is_spanned else (c.text or "").replace("\x0b", "\n").strip()}
             if c.is_merge_origin:
                 d["span"] = [c.span_height, c.span_width]
             if c.is_spanned:

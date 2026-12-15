@@ -187,7 +187,14 @@ def write_text(tf, it, st, shrink_guard=True):
     tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom = E(pl), E(pt), E(pr), E(pb)
     tf.vertical_anchor = {"t": MSO_ANCHOR.TOP, "m": MSO_ANCHOR.MIDDLE, "b": MSO_ANCHOR.BOTTOM}[it.get("anchor", "t")]
     first = True
+    p = None
     for para in it["paras"]:
+        if para and para[0].get("cont") and p is not None:     # a soft line break: same paragraph, new line
+            p.add_line_break()
+            for r in para:
+                if r["t"]:
+                    _run(p, r["t"], r, st)
+            continue
         p = tf.paragraphs[0] if first else tf.add_paragraph()
         first = False
         p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT, "end": PP_ALIGN.RIGHT, "justify": PP_ALIGN.JUSTIFY}.get(it.get("align"), PP_ALIGN.LEFT)
@@ -196,7 +203,9 @@ def write_text(tf, it, st, shrink_guard=True):
         if line_px < size0 * 1.02:
             line_px = size0 * 1.1
         p.line_spacing = Pt(line_px * 0.5)
-        if it.get("bullet"):
+        if para and (para[0].get("bu") or "lvl" in para[0]) and "cont" not in para[0]:
+            _para_bullet(p, para[0], size0)
+        elif it.get("bullet"):
             pPr = p._p.get_or_add_pPr()
             pPr.set("marL", str(int(E(16))))
             pPr.set("indent", str(-int(E(16))))
@@ -215,6 +224,27 @@ def write_text(tf, it, st, shrink_guard=True):
         if cuts:   # a break at a paragraph's start is the paragraph itself
             while cuts and cuts[0] <= seen:
                 cuts.pop(0)
+
+
+def _para_bullet(p, r, size_px):
+    """A canvas paragraph's own bullet (a character or PowerPoint's autonumber) and level, written natively."""
+    pPr = p._p.get_or_add_pPr()
+    lvl = int(r.get("lvl") or 0)
+    if lvl:
+        pPr.set("lvl", str(min(8, lvl)))
+    bu = r.get("bu")
+    hang = size_px * 1.25
+    pPr.set("marL", str(int(E(hang * (lvl + (1 if bu else 0))))))
+    for old in pPr.findall(qn("a:buNone")) + pPr.findall(qn("a:buChar")) + pPr.findall(qn("a:buAutoNum")):
+        pPr.remove(old)
+    if not bu:
+        etree.SubElement(pPr, qn("a:buNone"))
+        return
+    pPr.set("indent", str(-int(E(hang))))
+    if r.get("num"):
+        etree.SubElement(pPr, qn("a:buAutoNum")).set("type", r["num"])
+    else:
+        etree.SubElement(pPr, qn("a:buChar")).set("char", bu)
 
 
 def _run(p, text, r, st):
@@ -501,19 +531,24 @@ def _fill_cell(cell, c, st):
     p = tf.paragraphs[0]
     p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(c["align"], PP_ALIGN.LEFT)
     if c["t"]:
-        run = p.add_run()
-        run.text = c["t"]
-        run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
-        run.font.bold = c["bold"]
-        hx, _ = css_color(c["color"])
-        if hx:
-            run.font.color.rgb = RGBColor.from_string(hx)
-        latin, ea = fonts_of(c["font"], st)
-        run.font.name = latin
-        rPr = run._r.get_or_add_rPr()
-        ea_el = etree.Element(qn("a:ea"))
-        ea_el.set("typeface", ea)
-        rPr.find(qn("a:latin")).addnext(ea_el)
+        for k, line in enumerate(c["t"].replace("\x0b", "\n").split("\n")):   # a cell's line breaks stay line breaks
+            if k:
+                p.add_line_break()
+            if not line:
+                continue
+            run = p.add_run()
+            run.text = line
+            run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
+            run.font.bold = c["bold"]
+            hx, _ = css_color(c["color"])
+            if hx:
+                run.font.color.rgb = RGBColor.from_string(hx)
+            latin, ea = fonts_of(c["font"], st)
+            run.font.name = latin
+            rPr = run._r.get_or_add_rPr()
+            ea_el = etree.Element(qn("a:ea"))
+            ea_el.set("typeface", ea)
+            rPr.find(qn("a:latin")).addnext(ea_el)
     tcPr = cell._tc.get_or_add_tcPr()
     for side, key in (("l", "bl"), ("r", "br"), ("t", "bt"), ("b", "bb")):
         _cell_border(tcPr, side, c[key][0], c[key][1])

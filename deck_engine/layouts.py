@@ -1195,6 +1195,9 @@ def F_canvas(s, st, ctx):
     A box may also be a native shape ("shape": {kind rect|round|ellipse, fill, line, line_w, radius}) or a styled
     table ("table": {cols, rows: [{h, cells: [{t, fill, color, size, bold, font, align, span, borders}]}]})."""
     out = ['<div class="cvs">']
+    if any(isinstance(bx, dict) and bx.get("paras") for bx in s.get("boxes") or []):
+        out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:1.25em;'
+                   'margin-left:-1.25em}</style>')
     bg = s.get("image")
     if bg:
         out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, SLIDE_H, st, ctx)}</div>')
@@ -1225,11 +1228,26 @@ def F_canvas(s, st, ctx):
             valign = {"top": "flex-start", "bottom": "flex-end"}.get(bx.get("valign"), "center")
             fam = f"font-family:{font_stack(bx['font'])};" if bx.get("font") else ""
             fmin = f' data-fit-min="{float(bx["fit_min"]):.2f}"' if bx.get("fit_min") else ""
+            body = _canvas_paras(bx["paras"]) if bx.get("paras") else rich(str(bx.get("text", "")).replace("\x0b", "\n"))
             out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};display:flex;align-items:{valign};'
                        f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
                        f'<div data-x="text" style="{fam}font-size:calc({size:.1f}px*var(--fit,1));line-height:1.2;color:{color};font-weight:{weight};'
-                       f'text-align:{align};white-space:{wrap};width:100%">{rich(str(bx.get("text", "")))}</div></div>')
+                       f'text-align:{align};white-space:{wrap};width:100%">{body}</div></div>')
     out.append("</div>")
+    return "".join(out)
+
+
+def _canvas_paras(paras: list) -> str:
+    """Paragraphs of a canvas text box with their bullets (drawn by CSS, written natively in the PPTX) and levels; a
+    soft line break (\\n) stays inside its paragraph."""
+    out = []
+    for p in paras:
+        lvl = max(0, min(8, int(p.get("level") or 0)))
+        bu = p.get("bullet")
+        attrs = ' data-soft="1"' + (f' data-bu="{esc(bu)}"' if bu else "") + (f' data-num="{esc(p["num"])}"' if p.get("num") else "") + \
+            f' data-lvl="{lvl}"'
+        pad = (lvl + (1 if bu else 0)) * 1.25
+        out.append(f'<div class="cvs-p"{attrs} style="padding-left:{pad:.2f}em">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
     return "".join(out)
 
 
@@ -1289,7 +1307,8 @@ def _canvas_table(t: dict, w: float, h: float, st) -> str:
                 css.append(f"border-{name}:{float(bw):.2f}px solid {bc}" if bw and bc else f"border-{name}:0")
             span = c.get("span") or [1, 1]
             attrs = (f' rowspan="{int(span[0])}"' if int(span[0]) > 1 else "") + (f' colspan="{int(span[1])}"' if int(span[1]) > 1 else "")
-            tds.append(f'<td{attrs} style="{";".join(css)}"><span data-ct>{esc(str(c.get("t", "")))}</span></td>')
+            text = esc(str(c.get("t", ""))).replace("\x0b", "\n").replace("\n", "<br>")
+            tds.append(f'<td{attrs} style="{";".join(css)}"><span data-ct>{text}</span></td>')
         body.append(f'<tr style="height:{rh:.1f}px">{"".join(tds)}</tr>')
     return (f'<table class="cvs-tbl" data-x="table" data-fit style="width:{w:.0f}px;height:{h:.0f}px;table-layout:fixed;'
             f'border-collapse:collapse;border-spacing:0">{colgroup}{"".join(body)}</table>')

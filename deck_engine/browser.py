@@ -262,6 +262,7 @@ EXTRACT_JS = r"""
   const BLOCK = new Set(['DIV','P','LI','H1','H2','H3','FIGCAPTION','UL']);
   function runsOf(el) {
     const paras = [[]];
+    let meta = null;           // a canvas paragraph's bullet and level, given to its first run
     const walk = (node, inheritedUpper) => {
       for (const n of node.childNodes) {
         if (n.nodeType === 3) {
@@ -269,14 +270,17 @@ EXTRACT_JS = r"""
           if (!t.trim() && !paras[paras.length - 1].length) continue;
           const cs = getComputedStyle(n.parentElement);
           if (cs.textTransform === 'uppercase') t = t.toUpperCase();
-          paras[paras.length - 1].push({t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
-            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0});
+          const run = {t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
+            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0};
+          if (meta && !paras[paras.length - 1].length) { Object.assign(run, meta); meta = null; }
+          paras[paras.length - 1].push(run);
         } else if (n.nodeType === 1) {
           if (n.dataset && n.dataset.x && n !== el) continue;   // nested marked element exports itself
-          if (n.tagName === 'BR') { paras.push([]); continue; }
+          if (n.tagName === 'BR') { paras.push([]); if (n.closest('[data-soft]')) meta = {cont: true}; continue; }
           if (!vis(n)) continue;
           const isBlock = BLOCK.has(n.tagName) || getComputedStyle(n).display === 'block' || getComputedStyle(n).display === 'flex';
           if (isBlock && paras[paras.length - 1].length) paras.push([]);
+          if (n.dataset && n.dataset.soft) meta = {bu: n.dataset.bu || null, num: n.dataset.num || null, lvl: +(n.dataset.lvl || 0)};
           walk(n);
           if (isBlock) paras.push([]);
         }
@@ -423,7 +427,8 @@ EXTRACT_JS = r"""
             const parts = td.tagName === 'TH' ? [td] : Array.from(td.querySelectorAll('[data-ct]'));
             const first = parts[0] ? getComputedStyle(parts[0]) : cs;
             const tbg = getComputedStyle(tr).backgroundColor;
-            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? p.textContent.toUpperCase() : p.textContent)).join(' ').trim(),
+            const txt = p => (p.querySelector && p.querySelector('br') ? p.innerText : p.textContent);
+            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? txt(p).toUpperCase() : txt(p))).join(' ').trim(),
               w: td.getBoundingClientRect().width, color: first.color, size: parseFloat(first.fontSize), bold: +first.fontWeight >= 600,
               align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
               bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],

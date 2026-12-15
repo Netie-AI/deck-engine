@@ -176,6 +176,12 @@ def _canvas(s, p):
             errs += _canvas_table(bx["table"], f"{q}.table")
         elif "text" not in bx:
             errs.append(f"{q}: needs text, image, chart, block, shape or table")
+        if bx.get("paras") is not None:
+            ps = bx["paras"]
+            if not isinstance(ps, list) or not all(isinstance(x, dict) and isinstance(x.get("t", ""), str) for x in ps):
+                errs.append(f"{q}.paras: a list of {{t, bullet, num, level}}")
+            elif any(not isinstance(x.get("level", 0), int) or not 0 <= x.get("level", 0) <= 8 for x in ps):
+                errs.append(f"{q}.paras: level 0 to 8")
         if bx.get("font") is not None and not (isinstance(bx["font"], str) and 0 < len(bx["font"]) <= 60):
             errs.append(f"{q}.font: an Office font name")
         if bx.get("fit_min") is not None and (not _num(bx["fit_min"]) or not 0.5 <= float(bx["fit_min"]) <= 1):

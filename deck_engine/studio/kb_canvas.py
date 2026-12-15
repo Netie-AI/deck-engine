@@ -219,10 +219,11 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     body_font = (fonts or {}).get("minor_latin")
     art = pics.blank is not None
     notes = ["background: the page's text-free art" if art else "background: the slide colour (no text-free art)"]
-    els = sl["elements"]
+    els = list(sl.get("inherited") or []) + list(sl["elements"])    # the layout's and master's first: they sit below
     groups: dict = {}
     for e in els:
         if e.get("gid") is not None:
+            e["gid"] = (e.get("from") or "slide", e["gid"])
             groups.setdefault(e["gid"], []).append(e)
     cut_groups = set()
     if not art:      # no art behind the words: a group or a connector comes from the page picture as one piece
@@ -295,11 +296,10 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             boxes.append(_xywh(f) | {"block": b})
             paint.append(f)
             continue
-        if kind == "picture":
-            big = e["box"][2] * e["box"][3] / (W * H) >= learn.MIN_PICTURE
-            if art and not big:
-                continue      # small pictures stay in the art
+        if kind == "picture":      # every picture, small icons too, at its place
             src = picture(e) if picture and e.get("blob") else None
+            if src is None and e.get("blob"):
+                src = _save_blob(e, out, base)
             if src is None and not art:
                 k += 1
                 c = pics.crop(f, out / f"picture-{k}.png")
@@ -310,7 +310,20 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "text":
-            boxes.append(_xywh(f) | _text(e, f, pics, title, body_font))
+            tb = _xywh(f) | _text(e, f, pics, title, body_font)
+            under = e.get("fill") if e.get("geom") in SHAPES else None
+            if tb.get("color") and under and contrast(tb["color"], under) < 3:
+                seen_fill = pics.cell_fill(f)
+                seen_col = pics.cell_text(f, seen_fill) if seen_fill else None
+                notes.append(f"low contrast: text {tb['color']} on {under} ({contrast(tb['color'], under):.1f}:1)"
+                             + (f"; page colours used ({seen_col} on {seen_fill})" if seen_col else ""))
+                if seen_col and seen_fill:
+                    tb["color"] = seen_col
+                    for bx in reversed(boxes):
+                        if bx.get("shape") and _xywh(f) == {k: bx[k] for k in "xywh"}:
+                            bx["shape"]["fill"] = seen_fill
+                            break
+            boxes.append(tb)
             if art and not pics.lifted(f):
                 paint.append(f)
     bgf = None
@@ -327,6 +340,77 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     if lost and not art:
         notes.append(f"{lost} filled shape(s) not kept (no text-free art to carry them)")
     return spec, notes
+
+
+def _save_blob(e: dict, out: Path, base: Path) -> str | None:
+    """A picture that is not in the bundle's _assets (on the layout or master, or a picture fill) saved beside the
+    page; formats a browser cannot show (EMF, WMF) give None."""
+    import hashlib
+    import io
+    try:
+        im = Image.open(io.BytesIO(e["blob"]))
+        im.load()
+    except Exception:  # noqa: BLE001
+        return None
+    out.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha256(e["blob"]).hexdigest()[:16]
+    ext = str(e.get("ext") or "").lower().lstrip(".")
+    if ext in ("png", "jpg", "jpeg", "gif", "webp"):
+        f = out / f"pic-{name}.{ext}"
+        if not f.exists():
+            f.write_bytes(e["blob"])
+    else:
+        f = out / f"pic-{name}.png"
+        if not f.exists():
+            im.convert("RGBA").save(f)
+    return f.relative_to(base).as_posix()
+
+
+def contrast(a: str, b: str) -> float:
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+AUTONUM = {"arabicPeriod": "{n}.", "arabicParenR": "{n})", "arabicParenBoth": "({n})", "arabicPlain": "{n}",
+           "alphaLcPeriod": "{a}.", "alphaUcPeriod": "{A}.", "alphaLcParenR": "{a})", "alphaUcParenR": "{A})",
+           "romanLcPeriod": "{r}.", "romanUcPeriod": "{R}."}
+
+
+def _roman(n: int) -> str:
+    out = ""
+    for v, s in ((10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+        while n >= v:
+            out, n = out + s, n - v
+    return out
+
+
+def _paras(paras: list[dict]) -> list[dict] | None:
+    """Paragraphs with their bullets and levels (a soft line break stays inside its paragraph); None when no
+    paragraph has a bullet."""
+    if not any(p.get("bullet") for p in paras):
+        return None
+    out, count = [], {}
+    for p in paras:
+        if p.get("cont") and out:
+            out[-1]["t"] += "\n" + p["text"]
+            continue
+        b = p.get("bullet") or {}
+        d = {"t": p["text"], "level": int(b.get("level", p.get("level") or 0))}
+        if b.get("char"):
+            d["bullet"] = b["char"]
+        elif b.get("num"):
+            lv = d["level"]
+            count = {k: v for k, v in count.items() if k <= lv}
+            n = count[lv] = count.get(lv, b.get("start", 1) - 1) + 1
+            d["num"] = b["num"]
+            d["bullet"] = AUTONUM.get(b["num"], "{n}.").format(n=n, a=chr(96 + min(n, 26)), A=chr(64 + min(n, 26)),
+                                                               r=_roman(n), R=_roman(n).upper())
+        out.append(d)
+    return out
 
 
 def _xywh(f) -> dict:
@@ -346,6 +430,9 @@ def _text(e: dict, f, pics: Pictures, title: str, body_font: str | None = None) 
     colour = next((p["color"] for p in paras if p.get("color")), None) or seen.get("color")
     if colour:
         box["color"] = colour
+    bp = _paras(paras)
+    if bp:
+        box["paras"] = bp
     if e.get("fill") and e.get("geom") not in SHAPES:
         box["backing"] = e["fill"]
     font = next((p["font"] for p in paras if p.get("font")), None) or body_font

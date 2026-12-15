@@ -133,7 +133,8 @@ def test_canvas_keeps_places_and_a_clean_background(tmp_path):
     tb = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table)
     assert all(abs(a - b) <= 0.01 for a, b in zip((tb.left / W, tb.top / H, tb.width / W), TABLE_BOX[:3]))
     tx = next(s for s in shapes if s.has_text_frame and s.text_frame.text.replace("\n", " ").startswith("Weekly"))
-    assert abs(tx.left / W - title_box["x"]) <= 0.01 and abs(tx.top / H - title_box["y"]) <= 0.01
+    assert abs((tx.left + tx.width / 2) / W - (title_box["x"] + title_box["w"] / 2)) <= 0.01   # centred title: same centre
+    assert abs(tx.top / H - title_box["y"]) <= 0.01
     bg = Image.open(kb / sl["image"]["src"]).convert("RGB")                  # the background has no doubled content
     w, h = bg.size
     px = lambda fx, fy: bg.getpixel((int(fx * w), int(fy * h)))  # noqa: E731
@@ -340,6 +341,205 @@ def test_canvas_style_fields_are_validated():
     for want in ("shape.kind", "shape.fill", "cells[0].fill", "cells[0].span", "look.grid_color", "look.legend",
                  "y_min must be below", "boxes[3].color", "fit_min"):
         assert any(want in e for e in errs), (want, errs)
+
+
+# ------------------------------------------------------------------ a fictional product sheet: the misses found on real pages
+
+
+def _png(w, h, draw):
+    im = Image.new("RGB", (w, h), "white")
+    draw(ImageDraw.Draw(im), w, h)
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    b.seek(0)
+    return b
+
+
+def photo(d, w, h):
+    for y in range(h):
+        d.line([(0, y), (w, y)], fill=(40 + y * 100 // h, 90, 160))
+    d.ellipse([w * 0.25, h * 0.2, w * 0.75, h * 0.85], fill=(230, 180, 60))
+
+
+def icon(colour):
+    return lambda d, w, h: d.ellipse([4, 4, w - 4, h - 4], fill=colour)
+
+
+def logo(d, w, h):
+    d.rounded_rectangle([0, 0, h, h - 1], 12, fill=(0, 120, 90))
+    d.rectangle([h + 10, h * 0.35, w - 4, h * 0.65], fill=(0, 120, 90))
+
+
+def make_product_sheet(path: Path) -> Path:
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches, Pt
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    layout = prs.slide_layouts[1]                          # title and content
+    s = prs.slides.add_slide(layout)
+    # the layout's own logo and footer tagline (not placeholders)
+    lg = s.shapes.add_picture(_png(360, 100, logo), Inches(11.2), Inches(6.85), Inches(1.8), Inches(0.5))
+    rid = lg._element.blipFill.find(qn("a:blip")).get(qn("r:embed"))
+    new = layout.part.relate_to(s.part.related_part(rid), RT.IMAGE)
+    lg._element.blipFill.find(qn("a:blip")).set(qn("r:embed"), new)
+    ft = s.shapes.add_textbox(Inches(0.4), Inches(6.95), Inches(6), Inches(0.4))
+    ft.text_frame.text = "Fictional Gadgets: made for testing only"
+    for el in (lg._element, ft._element):
+        layout.shapes._spTree.append(el)                   # moved from the slide onto the layout
+    # the product photo, top left, under the start of the title
+    s.shapes.add_picture(_png(600, 450, photo), Inches(0.3), Inches(0.3), Inches(4.4), Inches(3.3))
+    s.shapes.title.text = "Fictional gadget X1 sheet"
+    s.shapes.title.left, s.shapes.title.top = Inches(4.0), Inches(0.4)
+    s.shapes.title.width, s.shapes.title.height = Inches(8.8), Inches(1.0)
+    body = s.placeholders[1]                               # bullets inherited from the master's body style
+    body.left, body.top, body.width, body.height = Inches(5.0), Inches(1.6), Inches(7.8), Inches(2.4)
+    tf = body.text_frame
+    tf.text = "Light frame"
+    p = tf.add_paragraph()
+    p.text = "Second level detail"
+    p.level = 1
+    p = tf.add_paragraph()
+    p.text = "Long battery\vruns all day"                  # a soft line break (vertical tab)
+    nb = s.shapes.add_textbox(Inches(5.0), Inches(4.1), Inches(4.0), Inches(1.0))
+    for k, t in enumerate(("Unpack", "Charge")):
+        q = nb.text_frame.paragraphs[0] if k == 0 else nb.text_frame.add_paragraph()
+        q.text = t
+        pPr = q._p.get_or_add_pPr()
+        pPr.set("marL", "342900")
+        pPr.set("indent", "-342900")
+        etree.SubElement(pPr, qn("a:buAutoNum")).set("type", "arabicPeriod")
+    # pills: rounded boxes filled with a scheme colour (bg2, darker by lumMod), each with a small icon
+    for k, (label, col) in enumerate((("Waterproof", (200, 60, 60)), ("Wireless", (60, 120, 200)), ("Recycled", (60, 160, 90)))):
+        x = Inches(0.4 + k * 1.55)
+        pill = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, x, Inches(4.0), Inches(1.45), Inches(0.75))
+        spPr = pill._element.spPr
+        sf = etree.SubElement(spPr, qn("a:solidFill"))
+        sc = etree.SubElement(sf, qn("a:schemeClr"))
+        sc.set("val", "bg2")
+        etree.SubElement(sc, qn("a:lumMod")).set("val", "90000")
+        pill.text_frame.text = label
+        pill.text_frame.paragraphs[0].alignment = 2         # centred, as PowerPoint writes it
+        r = pill.text_frame.paragraphs[0].runs[0]
+        r.font.size = Pt(11)
+        rPr = r._r.get_or_add_rPr()
+        f2 = etree.SubElement(rPr, qn("a:solidFill"))
+        etree.SubElement(f2, qn("a:schemeClr")).set("val", "tx1")
+        s.shapes.add_picture(_png(64, 64, icon(col)), x + Inches(0.08), Inches(4.17), Inches(0.42), Inches(0.42))
+    t = s.shapes.add_table(3, 2, Inches(0.4), Inches(5.0), Inches(4.2), Inches(1.6)).table
+    for i, row in enumerate((("Spec", "Value"), ("Weight", "120 g"), ("Ports", "USB-C\vaudio"))):
+        for j, v in enumerate(row):
+            t.cell(i, j).text = v
+    prs.save(str(path))
+    return path
+
+
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def sheet_bundle(tmp: Path, art: bool = False) -> Path:
+    (tmp / "src").mkdir()
+    src = make_product_sheet(tmp / "src" / "fictional-sheet.pptx")
+    out = tmp / "kb"
+    kb_extract.run([src], out, "demo", render=False, work=tmp / "kb-work")
+    if art:                                   # a plain page picture and blank, so the background path runs
+        page = next(out.glob("demo/*/p001.json"))
+        Image.new("RGB", (1280, 720), "white").save(page.with_name("p001.page.jpg"))
+        Image.new("RGB", (1280, 720), "white").save(page.with_name("p001.blank.jpg"))
+        kb_extract.index(out)
+    return out
+
+
+def _pics(shapes, W, H):
+    return [(round(s.left / W, 3), round(s.top / H, 3), round(s.width / W, 3), round(s.height / H, 3)) for s in shapes if s.shape_type == 13]
+
+
+def test_product_sheet_keeps_every_picture_colour_bullet_and_break(tmp_path):
+    from pptx import Presentation
+    kb = sheet_bundle(tmp_path)
+    assert kb_editable.run(kb, images="off").get("done") == 1
+    pptx = kb_editable.db(kb).execute("select pptx from editable").fetchone()[0]
+    prs = Presentation(str(kb / pptx))
+    W, H = prs.slide_width, prs.slide_height
+    shapes = list(prs.slides[0].shapes)
+    pics = _pics(shapes, W, H)
+    want = [(0.3 / 13.333, 0.3 / 7.5, 4.4 / 13.333, 3.3 / 7.5), (11.2 / 13.333, 6.85 / 7.5, 1.8 / 13.333, 0.5 / 7.5)] + \
+        [((0.4 + k * 1.55 + 0.08) / 13.333, 4.17 / 7.5, 0.42 / 13.333, 0.42 / 7.5) for k in range(3)]
+    for w in want:                                          # the photo, the layout's logo and three 1% icons, in place
+        assert any(_near(p, w) for p in pics), (w, pics)
+    texts = [s.text_frame.text for s in shapes if s.has_text_frame]
+    assert any("made for testing only" in t for t in texts)   # the layout's footer line
+    pills = [s for s in shapes if s.shape_type == 1 and str(s.fill.fore_color.rgb) == "DDD9C3"]
+    assert len(pills) == 3                                     # bg2 (EEECE1) with lumMod 90%: light grey, not navy
+    label = next(s for s in shapes if s.has_text_frame and s.text_frame.text == "Waterproof")
+    assert str(label.text_frame.paragraphs[0].runs[0].font.color.rgb) == "000000"
+    body = next(s for s in shapes if s.has_text_frame and s.text_frame.text.startswith("Light frame"))
+    ps = body.text_frame.paragraphs
+    bu = [p._p.find(f"{A}pPr/{A}buChar") for p in ps]
+    assert bu[0].get("char") == "\u2022" and bu[1].get("char") == "\u2013" and ps[1]._p.find(f"{A}pPr").get("lvl") == "1"
+    assert len(ps) == 3 and ps[2]._p.find(f"{A}br") is not None   # "Long battery" + soft break + "runs all day"
+    num = next(s for s in shapes if s.has_text_frame and s.text_frame.text.startswith("Unpack"))
+    assert all(p._p.find(f"{A}pPr/{A}buAutoNum").get("type") == "arabicPeriod" for p in num.text_frame.paragraphs)
+    tbl = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table).table
+    assert tbl.cell(2, 1)._tc.find(f".//{A}br") is not None
+    from lxml import etree
+    assert "\x0b" not in etree.tostring(prs.slides[0]._element, encoding="unicode")
+
+
+def test_product_sheet_with_art_keeps_small_pictures_as_boxes(tmp_path):
+    kb = sheet_bundle(tmp_path, art=True)
+    kb_editable.run(kb, images="off")
+    sl = json.loads(kb_editable.db(kb).execute("select spec from editable").fetchone()[0])["slides"][0]
+    imgs = [b for b in sl["boxes"] if b.get("image")]
+    assert len(imgs) == 5 and sl.get("image")                # photo, logo, 3 icons on top of the clean art
+    small = [b for b in imgs if b["w"] * b["h"] < 0.005]     # the icons: under 1% of the page each
+    assert len(small) == 3
+
+
+def test_hidden_master_shapes_stay_hidden(tmp_path):
+    from pptx import Presentation
+    src = make_product_sheet(tmp_path / "s.pptx")
+    prs = Presentation(str(src))
+    prs.slides[0]._element.set("showMasterSp", "0")
+    prs.save(str(src))
+    assert learn.read_pptx(src)["slides"][0]["inherited"] == []
+
+
+def test_colour_transforms_and_colour_map():
+    from lxml import etree
+    ctx = {"slide_theme": {"lt2": "#EEECE1", "dk2": "#1F497D", "accent1": "#4F81BD"}, "clrmap": {"bg2": "lt2", "tx2": "dk2"}}
+    el = lambda x: etree.fromstring(f'<a:root xmlns:a="{A[1:-1]}">{x}</a:root>')[0]  # noqa: E731
+    assert learn.resolve(el('<a:schemeClr val="bg2"><a:lumMod val="90000"/></a:schemeClr>'), ctx) == "#DDD9C3"
+    assert learn.resolve(el('<a:schemeClr val="bg2"/>'), {**ctx, "clrmap": {"bg2": "dk2"}}) == "#1F497D"   # a dark theme's map
+    assert learn.resolve(el('<a:srgbClr val="000000"><a:tint val="25000"/></a:srgbClr>'), ctx) == "#BFBFBF"
+    assert learn.resolve(el('<a:srgbClr val="FFFFFF"><a:shade val="50000"/></a:srgbClr>'), ctx) == "#808080"
+    assert learn.resolve(el('<a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr>'), ctx) == "#808080"
+    assert learn.resolve(el('<a:schemeClr val="accent1"><a:lumMod val="20000"/><a:lumOff val="80000"/></a:schemeClr>'), ctx) == "#DCE6F2"
+
+
+def test_low_contrast_text_falls_back_to_the_page_colours(tmp_path):
+    from deck_engine.studio import kb_canvas
+    page, blank = tmp_path / "p.jpg", tmp_path / "b.jpg"
+    for f, words in ((page, True), (blank, False)):
+        im = Image.new("RGB", (1280, 720), "white")
+        d = ImageDraw.Draw(im)
+        d.rectangle([100, 100, 500, 200], fill=(220, 220, 220))          # the pill as the page shows it: light grey
+        if words:
+            d.rectangle([180, 135, 420, 165], fill=(20, 20, 20))         # its words: near black
+        im.save(f, quality=95)
+    sl = {"title": "", "elements": [{"kind": "text", "box": [150, 150, 600, 150], "geom": "roundRect", "fill": "#1F2A44",
+                                     "paras": [{"text": "Fictional pill", "color": "#000000", "px": 30, "bold": False}],
+                                     "text": "Fictional pill"}]}
+    spec, notes = kb_canvas.slide(sl, page, blank, tmp_path / "out", tmp_path)
+    shape = next(b for b in spec["boxes"] if b.get("shape"))
+    text = next(b for b in spec["boxes"] if b.get("text"))
+    assert any(n.startswith("low contrast") for n in notes)
+    assert kb_canvas.contrast(text["color"], shape["shape"]["fill"]) >= 3
+    assert shape["shape"]["fill"] in ("#DCDCDC", "#DDDDDD", "#DBDBDB")
 
 
 FAKE = r'''#!/usr/bin/env python3
