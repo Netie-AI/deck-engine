@@ -76,11 +76,34 @@ def _data_uri(path: Path) -> str:
     return f"data:{mime};base64," + base64.b64encode(raw).decode()
 
 
+KIND_WORDS = (("chart", ("chart", "graph", "plot", "bar ", "pie ")), ("screenshot", ("screenshot", "screen", "interface", "website")),
+              ("diagram", ("diagram", "flowchart", "architecture", "schematic")), ("map", ("map ",)),
+              ("people", ("people", "person", "man ", "woman", "group of", "team")),
+              ("building", ("building", "office", "skyline", "tower", "room")),
+              ("device", ("server", "rack", "computer", "device", "machine", "cable", "chip", "equipment", "cabinet")),
+              ("illustration", ("illustration", "cartoon", "drawing", "icon", "vector")))
+STOP = set("the a an of in on with and is are this that to at by for from its it image picture shows photo there".split())
+
+
+def _from_sentence(text: str) -> dict:
+    """A plain caption (e.g. Florence-2) as a label: kind and subjects guessed from its words."""
+    t = " ".join((text or "").split())
+    if len(t) < 8:
+        raise ValueError("caption too short")
+    low = " " + t.lower() + " "
+    kind = next((k for k, words in KIND_WORDS if any(w in low for w in words)), "photo")
+    words = [w for w in re.findall(r"[a-z][a-z-]{3,}", low) if w not in STOP]
+    subjects = list(dict.fromkeys(words))[:5]
+    return {"what": "", "what_en": t[:120], "kind": kind, "subjects": subjects,
+            "has_text": bool(re.search(r"\b(text|words|written|reads|title|label)\b", low)), "good_for": []}
+
+
 def parse_label(text: str) -> dict:
-    """First JSON object in the reply, cleaned to the known fields. Raises ValueError if none."""
+    """First JSON object in the reply, cleaned to the known fields; a reply with no JSON is read as a
+    plain caption. Raises ValueError when there is neither."""
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
-        raise ValueError("no JSON in reply")
+        return _from_sentence(text)
     d = json.loads(m.group(0))
     kind = str(d.get("kind", "other")).lower().strip()
     return {

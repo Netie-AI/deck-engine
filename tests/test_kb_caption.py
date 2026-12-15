@@ -75,7 +75,13 @@ class CaptionTests(unittest.TestCase):
         self.assertEqual(lab["kind"], "other")
         self.assertEqual(len(lab["subjects"]), 5)
         with self.assertRaises(ValueError):
-            kc.parse_label("sorry, I cannot")
+            kc.parse_label("no")
+
+    def test_plain_caption_becomes_label(self):
+        lab = kc.parse_label("The image shows a row of server racks in a data center with blue cables.")
+        self.assertEqual(lab["kind"], "device")
+        self.assertIn("server", lab["subjects"])
+        self.assertTrue(lab["what_en"].startswith("The image shows"))
 
 
 if __name__ == "__main__":
