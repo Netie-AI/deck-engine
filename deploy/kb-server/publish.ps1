@@ -8,15 +8,17 @@ param(
   [string]$Releases = "$env:USERPROFILE\.deck-studio\kb-releases",
   [string]$Key = "$env:USERPROFILE\.deck-studio\kb-pack.key",
   [string]$Deny = "$env:USERPROFILE\.deck-studio\kb-deny.txt",
+  [string]$Allow = "$env:USERPROFILE\.deck-studio\kb-allow.txt",
   [string]$Py = ".venv\Scripts\python.exe"
 )
 $ErrorActionPreference = "Stop"
-$denyArg = @(); if (Test-Path $Deny) { $denyArg = @("--deny", $Deny) }
+$denyArg = @(); if (Test-Path $Deny) { $denyArg += @("--deny", $Deny) }
+if (Test-Path $Allow) { $denyArg += @("--allow", $Allow) }
 & $Py -m deck_engine.studio.kb_pack build --kb $Kb --out $Releases --key $Key @denyArg
 if ($LASTEXITCODE) { throw "build failed" }
 $rel = Get-ChildItem $Releases -Directory | Where-Object Name -Match '^\d{4}\.\d{2}\.\d{2}-\d+$' |
        Sort-Object { $_.Name.Split('-')[0] }, { [int]$_.Name.Split('-')[1] } | Select-Object -Last 1
-Write-Host "Release $($rel.Name): read $($rel.FullName)\build-report.json before going on (pages shared, dropped, why)."
+Write-Host "Release $($rel.Name): read $Releases\reports\$($rel.Name).json (pages shared, dropped, which terms cost pages)."
 $site = Join-Path $Releases "_site"
 & $Py -m deck_engine.studio.kb_pack publish --release $rel.FullName --site $site
 & $Py -m deck_engine.studio.kb_pack verify-site --site $site

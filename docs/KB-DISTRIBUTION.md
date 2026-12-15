@@ -42,7 +42,8 @@ SmartArt data. Terms checked:
 - `--deny terms.txt`: one term per line, for names that are not in any file name (colleagues, customers, sites);
 - emails, phone numbers, staff ids (`w00123456`, 8-digit numbers).
 
-A hit drops the page and is counted in `build-report.json`. Hits on masters and layouts (footers such as 汇报人)
+A hit drops the page and is counted in `reports/<version>.json` (kept on the owner laptop, never published: it
+names the terms that cost pages). Hits on masters and layouts (footers such as 汇报人)
 are emptied in place. The gate fails closed: nothing ships on a warning. Photos stay out unless `--allow-photos`
 (only after looking at every page, since the blank picture shows the photo).
 
@@ -78,8 +79,9 @@ powershell -ExecutionPolicy Bypass -File deploy\kb-server\publish.ps1 -Server \\
 
 It runs, in order: `kb_pack build` (scrub, gate, sign; the key is made on first use at
 `%USERPROFILE%\.deck-studio\kb-pack.key`), `publish` into a local `_site`, `verify-site`, then copies objects and
-releases to the server and moves `latest.json` last. Read `build-report.json` each time: pages seen, shared,
-dropped and why.
+releases to the server and moves `latest.json` last. Read `reports/<version>.json` each time: pages seen, shared,
+dropped and why, and `gate_hits` (terms that cost pages). A generic word wrongly caught goes in
+`%USERPROFILE%\.deck-studio\kb-allow.txt` (`--allow`); a name the gate missed goes in `kb-deny.txt` (`--deny`).
 
 By hand:
 ```

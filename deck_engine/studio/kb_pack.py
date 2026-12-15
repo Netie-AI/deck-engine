@@ -71,7 +71,22 @@ SENSITIVE = {"转正", "答辩", "试用期", "绩效", "考核", "考评", "薪
              "bonus", "appraisal", "performance review", "confidential", "internal use only", "do not distribute"}
 
 
-def deny_terms(kb: Path, extra: Path | None = None) -> set[str]:
+# words that name nothing: file names are full of them ("Annual Planning Guide"), and as deny terms they would drop
+# every page that says "network". A term the owner still wants out goes in --deny; one wrongly caught, in --allow.
+COMMON_EN = set("""a about above after all also an and any api app apps architecture architechture are as at automate automation
+backup basic basics be best board book by can capabilities case chapter chart charts city class cloud cluster code codes cold
+compendium content course daily data day deep demand demo deployment design details development device digital docker document
+down draft edition emails example examples exam exams final for forecasting form from full future general getting good growing
+guide hardware how improved in implementation inference info infrastructure instruction introduction is it its kit knowledge lab
+large latest learning lesson library list main management manual material materials meeting method methods migration model models
+monthly more network networ neural new next note notes of on online open operations operator or our out overview part people per
+performance plan planning platform plus ppt presentation process product products project projects quarter quarterly quick
+reading reference report reports review roadmap sample security server service services session share skills slide slides
+software solution solutions start strategy study summary system systems team tech technical test the this to tool tools training
+trend update updated use user users using v1 v2 v3 version vs week weekly what with work workflow workshop year yearly your""".split())
+
+
+def deny_terms(kb: Path, extra: Path | None = None, allow: Path | None = None) -> set[str]:
     """Words that must never appear in a pack: every name the owner's files and folders carry (people, customers,
     projects: 转正答辩 余建宏, DBS, 鲲鹏950 ...), plus the masking terms file. Generic words are kept out of the list
     so the gate does not drop everything."""
@@ -90,10 +105,17 @@ def deny_terms(kb: Path, extra: Path | None = None) -> set[str]:
                     for w in re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z][A-Za-z0-9&]{2,}", stem):
                         if w.lower() not in common and not re.fullmatch(r"[A-Za-z]:?", w):
                             terms.add(w)
-    for f in [extra] if extra else []:
-        if f and f.exists():
-            terms |= {t.strip() for t in f.read_text("utf-8").splitlines() if t.strip() and not t.startswith("#")}
-    return {t for t in terms if len(t) >= 2} | SENSITIVE
+    forced = set()
+    if extra and extra.exists():          # the owner's own list is taken as it is
+        forced = {t.strip() for t in extra.read_text("utf-8").splitlines() if t.strip() and not t.startswith("#")}
+    def keep(t: str) -> bool:
+        if not t.isascii():
+            return len(t) >= 2
+        return t.lower() not in COMMON_EN and (len(t) >= 4 or (t.isupper() and len(t) >= 3))
+    out = {t for t in terms if keep(t)} | SENSITIVE | forced
+    if allow and allow.exists():
+        out -= {t.strip() for t in allow.read_text("utf-8").splitlines() if t.strip()}
+    return out
 
 
 def leaks(text: str, deny: set[str], deny_rx: re.Pattern | None) -> list[str]:
@@ -108,7 +130,10 @@ def leaks(text: str, deny: set[str], deny_rx: re.Pattern | None) -> list[str]:
 def _deny_rx(deny: set[str]) -> re.Pattern | None:
     if not deny:
         return None
-    return re.compile("|".join(re.escape(t) for t in sorted(deny, key=len, reverse=True)), re.I)
+    # Latin terms match whole words only ("DBS" not inside "DBSCAN"); Chinese has no spaces, so substrings
+    parts = [rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])" if t.isascii() else re.escape(t)
+             for t in sorted(deny, key=len, reverse=True)]
+    return re.compile("|".join(parts), re.I)
 
 
 # ---------------------------------------------------------------- deck scrub
@@ -164,7 +189,7 @@ def scrub_deck(src: Path, keep_slides: list[int], dest: Path, assets: dict[str, 
                 report["pictures_replaced"] = report.get("pictures_replaced", 0) + 1
         hits = leaks(" | ".join(_readable(slide.part)), set(), deny_rx)
         if hits:
-            report.setdefault("dropped_slides", []).append({"slide": pos, "hits": len(hits)})
+            report.setdefault("dropped_slides", []).append({"slide": pos, "hits": sorted({h.lower() for h in hits})[:5]})
             gone.append(slide)
             continue
         kept.append(pos)
@@ -284,6 +309,7 @@ def _version(out: Path) -> str:
 
 
 def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | None = None, allow_photos: bool = False,
+          allow_file: Path | None = None,
           sets: tuple[str, ...] = ("library", "uploads", "reference-dense", "reference-light"), log=print,
           budget: float = 0) -> dict:
     import time
@@ -294,7 +320,7 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
     version = _version(out)
     rel = out / version
     rel.mkdir()
-    deny = deny_terms(kb, deny_file)
+    deny = deny_terms(kb, deny_file, allow_file)
     drx = _deny_rx(deny)
     if drx is None and not deny_file:
         log("deny list is empty: no inventory.csv and no --deny file; the gate still checks emails, phones and ids")
@@ -318,7 +344,7 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
 
     def drop(why):
         report["dropped"][why] = report["dropped"].get(why, 0) + 1
-    pages, by_deck = [], {}
+    pages, by_deck, term_hits = [], {}, {}
     for f in sorted(kb.glob("*/*/p*.json")):
         if f.name.endswith(".text.json") or f.parent.parent.name not in sets:
             continue
@@ -351,6 +377,8 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
         scan = " | ".join([str(clean.get("archetype", ""))] + [str(v) for v in clean["labels"].values()])
         hits = leaks(scan, deny, drx)
         if hits:
+            for h in hits:
+                term_hits[h.lower()] = term_hits.get(h.lower(), 0) + 1
             drop("denied term in the spec")
             continue
         ed = s.get("editable") or {}
@@ -416,8 +444,13 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
         spec_obj = _put(objects, json.dumps(spec, ensure_ascii=False, sort_keys=True).encode("utf-8"), ".json")
         entries.append({"id": p["pid"], "set": "shared", "spec": spec_obj, "blank": blank_obj, "deck": p.get("deck_obj")})
     report["pages_shared"] = len(entries)
+    for d in deck_report.get("dropped_slides", []):
+        for h in d["hits"] if isinstance(d["hits"], list) else []:
+            term_hits[h] = term_hits.get(h, 0) + 1
     report.update({k: v for k, v in deck_report.items() if k != "dropped_slides"},
-                  slides_dropped_by_gate=len(deck_report.get("dropped_slides", [])))
+                  slides_dropped_by_gate=len(deck_report.get("dropped_slides", [])),
+                  # stays on the owner's machine: which terms cost pages, to tune kb-deny.txt / kb-allow.txt
+                  gate_hits=dict(sorted(term_hits.items(), key=lambda kv: -kv[1])[:30]))
     objs = sorted({o for e in entries for o in (e["spec"], e["blank"], e["deck"]) if o})
     size = {o: (objects / o[:2] / o).stat().st_size for o in objs}
     manifest = {"format": FORMAT, "version": version, "created": dt.datetime.now().isoformat(timespec="seconds"),
@@ -437,7 +470,10 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
         _zip(delta, rel, objects, new, base=prev)
     report.update(objects=len(objs), bytes=manifest["bytes"], full_zip=full.name, delta_zip=delta.name if delta else None,
                   previous=prev, signed=bool(sig.get("sig")))
-    (rel / "build-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
+    # the report names the terms that cost pages, so it never sits in the release folder that goes to the server
+    rd = out / "reports"
+    rd.mkdir(exist_ok=True)
+    (rd / f"{version}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
     log(json.dumps(report, ensure_ascii=False))
     return report
 
@@ -483,13 +519,14 @@ def publish(release: Path, site: Path, log=print) -> dict:
             n += 1
     dest = site / "releases" / man["version"]
     dest.mkdir(parents=True, exist_ok=True)
-    for f in release.iterdir():
-        if f.is_file():
+    for f in release.iterdir():        # only what a client reads: manifest, signature, zips
+        if f.is_file() and (f.name in ("manifest.json", "manifest.sig") or re.fullmatch(r"kb-pack-[\w.-]+\.zip", f.name)):
             shutil.copy2(f, dest / f.name)
-    rep = json.loads((release / "build-report.json").read_text("utf-8")) if (release / "build-report.json").exists() else {}
-    latest = {"version": man["version"], "manifest": f"releases/{man['version']}/manifest.json",
-              "sig": f"releases/{man['version']}/manifest.sig", "full": f"releases/{man['version']}/{rep.get('full_zip', '')}",
-              "delta": ({"from": rep["previous"], "zip": f"releases/{man['version']}/{rep['delta_zip']}"} if rep.get("delta_zip") else None),
+    v = man["version"]
+    delta = next(iter(release.glob(f"kb-pack-*-to-{v}.zip")), None)
+    latest = {"version": v, "manifest": f"releases/{v}/manifest.json",
+              "sig": f"releases/{v}/manifest.sig", "full": f"releases/{v}/kb-pack-{v}-full.zip",
+              "delta": ({"from": delta.name[len("kb-pack-"):-len(f"-to-{v}.zip")], "zip": f"releases/{v}/{delta.name}"} if delta else None),
               "pages": len(man["pages"]), "bytes": man["bytes"], "published": dt.datetime.now().isoformat(timespec="seconds")}
     tmp = site / "latest.json.tmp"
     tmp.write_text(json.dumps(latest, ensure_ascii=False, indent=1), "utf-8")
@@ -828,6 +865,7 @@ def main(argv=None) -> int:
     b.add_argument("--out", required=True)
     b.add_argument("--deny")
     b.add_argument("--key")
+    b.add_argument("--allow", help="terms the gate should not treat as names, one per line")
     b.add_argument("--allow-photos", action="store_true")
     b.add_argument("--budget", type=float, default=0, help="seconds; stop cleanly and resume on the next run")
     p = sub.add_parser("publish")
@@ -853,7 +891,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "build":
         r = build(Path(a.kb), Path(a.out), Path(a.deny) if a.deny else None, Path(a.key) if a.key else None, a.allow_photos,
-                  budget=a.budget)
+                  Path(a.allow) if a.allow else None, budget=a.budget)
     elif a.cmd == "publish":
         r = publish(Path(a.release), Path(a.site))
     elif a.cmd == "update":
