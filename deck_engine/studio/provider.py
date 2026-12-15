@@ -48,6 +48,12 @@ DIRECT = {
     "qwen": {"label": "Qwen", "base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
              "keys": ("DASHSCOPE_API_KEY", "QWEN_API_KEY"), "model": "qwen3.5-35b-a3b", "cap": 32768,
              "fallback": (), "vision": "qwen3.5-35b-a3b", "proxy": True},
+    # Claude through Anthropic's OpenAI-compatible endpoint: the test shim that stands in for the plaza
+    # (Haiku as the weak model, Sonnet as the strong one) in battle tests on fictional data. Company
+    # content still goes to ascend only (law 3).
+    "shim": {"label": "Claude shim", "base": "https://api.anthropic.com/v1",
+             "keys": ("DECK_STUDIO_SHIM_KEY", "ANTHROPIC_API_KEY"), "model": "claude-haiku-5-5", "cap": 32000,
+             "fallback": ("claude-sonnet-5-5",), "vision": "claude-haiku-5-5", "proxy": True},
     "custom": {"label": "OpenAI-compatible", "base": "",
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
@@ -291,7 +297,7 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
         body = {"role": role, "messages": messages, "max_tokens": int(max_tokens),
                 "service_id": SERVICE_ID}
         trust_env = True
-    if schema:
+    if schema and not (direct and which() == "shim"):     # the shim reads JSON from the reply (jsonfix), like a weak model
         body["response_format"] = ({"type": "json_object"} if direct else
                                    {"type": "json_schema", "json_schema": {"name": "studio", "schema": schema}})
     if tools and run_tool:

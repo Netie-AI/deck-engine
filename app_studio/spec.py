@@ -291,7 +291,7 @@ def validate(spec: dict, datasets: dict[str, dict]) -> tuple[list[str], list[str
                 dt = dcols[src].get("type")
                 if c.get("type") in NUMERIC and dt != "number":
                     E.append(f"{cw}: typed {c.get('type')} but the data column '{src}' holds text "
-                             f"(e.g. {', '.join(map(str, dcols[src].get('examples') or [])[:3])}); type it text or clean the data")
+                             f"(e.g. {', '.join(list(map(str, dcols[src].get('examples') or []))[:3])}); type it text or clean the data")
         for cn, c in cols.items():
             if not isinstance(c, dict):
                 continue
