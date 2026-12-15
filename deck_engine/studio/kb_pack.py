@@ -284,8 +284,10 @@ def _version(out: Path) -> str:
 
 
 def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | None = None, allow_photos: bool = False,
-          sets: tuple[str, ...] = ("library", "uploads", "reference-dense", "reference-light"), log=print) -> dict:
-    from .kb_extract import sha
+          sets: tuple[str, ...] = ("library", "uploads", "reference-dense", "reference-light"), log=print,
+          budget: float = 0) -> dict:
+    import time
+    t0 = time.time()
     out.mkdir(parents=True, exist_ok=True)
     objects = out / "objects"                     # shared by every release: a delta is the objects a release adds
     objects.mkdir(exist_ok=True)
@@ -360,20 +362,41 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
     # editable decks: one scrubbed copy per source chunk, only the shared slides
     tmp = Path(tempfile.mkdtemp(prefix="kbpack-"))
     deck_report: dict = {}
+    cache = out / ".scrub-cache"            # per deck, keyed by deck, slides, gate and file stamp: runs resume
+    cache.mkdir(exist_ok=True)
+    gate_id = hashlib.sha256("\n".join(sorted(deny)).encode() + salt).hexdigest()[:16]
     for i, (deck, ps) in enumerate(sorted(by_deck.items()), 1):
         src = kb / deck
         if not src.exists():
             for p in ps:
                 p["deck"] = None
             continue
-        dest = tmp / f"d{i}.pptx"
-        try:
-            kept = scrub_deck(src, sorted(p["slide"] for p in ps), dest, assets, drx, deck_report)
-        except Exception as e:     # noqa: BLE001  (a deck that cannot be scrubbed is not shared)
-            log(f"  deck {i} not shareable: {type(e).__name__}")
-            kept = []
+        want = sorted(p["slide"] for p in ps)
+        ck = cache / (hashlib.sha256(f"{deck}|{want}|{gate_id}|{src.stat().st_size}|{src.stat().st_mtime_ns}".encode()).hexdigest()[:24] + ".json")
+        if ck.exists():                # done in an earlier (time-boxed) run
+            c = json.loads(ck.read_text("utf-8"))
+            kept, oid = c["kept"], c["oid"]
+            for k, v in c.get("report", {}).items():
+                deck_report[k] = deck_report.get(k, 0) + v if isinstance(v, int) else deck_report.get(k, []) + v
+        else:
+            if budget and time.time() - t0 > budget:
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.rmtree(rel, ignore_errors=True)
+                done = sum(1 for _ in cache.glob("*.json"))
+                log(f"time budget reached: {done} decks scrubbed so far; run build again to go on")
+                return {"incomplete": True, "decks_done": i - 1, "decks": len(by_deck)}
+            dest = tmp / f"d{i}.pptx"
+            one: dict = {}
+            try:
+                kept = scrub_deck(src, want, dest, assets, drx, one)
+            except Exception as e:     # noqa: BLE001  (a deck that cannot be scrubbed is not shared)
+                log(f"  deck {i} not shareable: {type(e).__name__}")
+                kept = []
+            oid = _put(objects, dest.read_bytes(), ".pptx") if kept else None
+            ck.write_text(json.dumps({"kept": kept, "oid": oid, "report": one}), "utf-8")
+            for k, v in one.items():
+                deck_report[k] = deck_report.get(k, 0) + v if isinstance(v, int) else deck_report.get(k, []) + v
         order = {s: n for n, s in enumerate(kept, 1)}
-        oid = _put(objects, dest.read_bytes(), ".pptx") if kept else None
         for p in ps:
             if p["slide"] in order:
                 p["deck_obj"], p["deck_slide"] = oid, order[p["slide"]]
@@ -806,6 +829,7 @@ def main(argv=None) -> int:
     b.add_argument("--deny")
     b.add_argument("--key")
     b.add_argument("--allow-photos", action="store_true")
+    b.add_argument("--budget", type=float, default=0, help="seconds; stop cleanly and resume on the next run")
     p = sub.add_parser("publish")
     p.add_argument("--release", required=True)
     p.add_argument("--site", required=True)
@@ -828,7 +852,8 @@ def main(argv=None) -> int:
     pa.add_argument("--version", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "build":
-        r = build(Path(a.kb), Path(a.out), Path(a.deny) if a.deny else None, Path(a.key) if a.key else None, a.allow_photos)
+        r = build(Path(a.kb), Path(a.out), Path(a.deny) if a.deny else None, Path(a.key) if a.key else None, a.allow_photos,
+                  budget=a.budget)
     elif a.cmd == "publish":
         r = publish(Path(a.release), Path(a.site))
     elif a.cmd == "update":
