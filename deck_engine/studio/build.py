@@ -138,8 +138,18 @@ def _outline_text(outline: dict | None) -> str:
 
 # ---------------------------------------------------------------- outline
 
+def web(opts: dict, sets: list[dict], stage=None) -> dict | None:
+    """opts["web"] and a topic without data: research the web first (web_research.py). `sets` gains the researched
+    tables in place and the cited pages join the files; a provider that cannot search says so in the notes."""
+    if not opts.get("web"):
+        return None
+    from . import web_research
+    return web_research.apply(opts, sets, stage)
+
+
 def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
     """(outline, usage). Without a model key the outline is one slide per dataset."""
+    web(opts, sets)
     if not model.available():
         return _compose_outline(opts, sets), {"model": None}
     text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
@@ -520,6 +530,8 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     has one, else each table read by insight.py and laid out by compose.py."""
     stage = stage or (lambda *a, **k: None)
     usage: list[dict] = []
+    found = web(opts, sets, stage)
+    web_notes = [f"web research: {found['note']}"] if found and found.get("note") else []
     if not model.available() or not use_model:
         why = "no model key" if not model.available() else "quick layout"
         res, spec, notes = None, None, []
@@ -551,7 +563,8 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
             raise BuildError("; ".join(res["errors"][:5]))
         spec, res = linked(spec, res, opts, sets)
         stage("check", "done", _summ(res))
-        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": notes}
+        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": web_notes + notes, "first": _first(res),
+                "web": found}
     ref = ""
     draft = defence_draft(opts, sets)
     if draft:
@@ -570,6 +583,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
+    first = _first(res)
     lessons.record("deck", first_fails(res))   # what the first answer got wrong, for the next run's prompt
     rounds, clean = 0, None
     while needs_repair(res, thin=True) and rounds < REPAIRS:
@@ -598,7 +612,18 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
     spec, res = linked(spec, res, opts, sets)
     stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
-    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": fallback_notes(usage)}
+    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": web_notes + fallback_notes(usage),
+            "first": first, "web": found}
+
+
+def _first(res: dict) -> dict:
+    """The first answer as the checker saw it (score, fails, warns, untraced, thin pages), for battle records."""
+    if res.get("stage") != "checked":
+        return {"stage": res.get("stage"), "score": 0, "fails": len(res.get("errors") or []), "warns": 0,
+                "errors": (res.get("errors") or [])[:5]}
+    rep = res.get("report") or {}
+    return {"stage": "checked", "score": rep.get("score"), "fails": rep.get("fails", 0), "warns": rep.get("warns", 0),
+            "untraced": len(res.get("untraced") or []), "thin": thin_pages(res)}
 
 
 def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: int | None, stage=None, progress=None) -> dict:
