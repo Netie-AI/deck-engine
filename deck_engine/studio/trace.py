@@ -264,10 +264,18 @@ def ordered(pool: set[float]) -> list[float]:
     return sorted({abs(p) for p in pool})
 
 
+# A free-layout (canvas) box's place, size and face are layout, not figures; so is motion timing.
+BOX_KEYS = {"x", "y", "w", "h", "size", "line_w", "radius", "opacity", "line", "id", "group", "slot", "role", "wrap", "bold",
+            "italic", "underline", "bullets", "shadow", "dash", "valign", "font", "fill", "line_color", "color", "backing", "shape"}
+MOTION_KEYS = {"animations", "transition", "template", "morph"}
+CANVAS_BOX = re.compile(r"(^|\.)boxes\[\d+\]$")
+
+
 def _strings(obj, path=""):
     if isinstance(obj, dict):
+        box = bool(CANVAS_BOX.search(path))
         for k, v in obj.items():
-            if k in SKIP:
+            if k in SKIP or k in MOTION_KEYS or (box and k in BOX_KEYS):
                 continue
             yield from _strings(v, f"{path}.{k}" if path else str(k))
     elif isinstance(obj, list):

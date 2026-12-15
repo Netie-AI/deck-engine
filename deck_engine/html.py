@@ -719,6 +719,10 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st_s)
             record["layout"] = layout
+            # where the title and key message sit, for the studio editor's selection boxes
+            record["head"] = [round(v) for v in fr["head"]]
+            record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
+            record["title_px"] = st_s.t.get("title")
             body = []
             for (x, y, w, h, b) in placed:
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it

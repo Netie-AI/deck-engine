@@ -45,7 +45,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "presets": "style.preset picks the full visual family (consulting-light, dark-minimal-photo, mixed-slate, light-executive-insight, dark-tech-neon, consulting-red, minimal-light, editorial-data, bento-grid, zukai-diagram, launch-event, swiss-grid; plus variants keynote-minimal, keynote-light, bento-dark, launch-orange, data-journalism, editorial-magazine, glassmorphism, zen-image, takahashi)",
     "layout_presets": "hero_image (cover/section hero with image/art + 2-4 icon facts), icon_grid (3-6 large-icon cards), kpi_icons (icon KPI strip or 2x2/2x3 grid + quote/exhibit), process_icons (3-6 connected icon steps), chart_callout (highlighted message bar chart + 2-3 icon insight cards), photo_kpi_overlay (full-bleed image + auto contrast scrim + translucent glass KPI cards), bento (asymmetric Bento tile grid)",
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
@@ -127,7 +127,10 @@ DECK_FIELDS = {
                "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]",
     "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
                   "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
-                  "move the highlight, count a number up); slide titles morph by themselves",
+                  "move the highlight, count a number up); slide titles morph by themselves. push|wipe take {kind, dir left|right|up|down, ms}. "
+                  "slide animations [{target title|blocks[n]|boxes[n], type entrance|emphasis|exit, effect appear|fade|fly|wipe|zoom "
+                  "(emphasis pulse|grow|spin), trigger click|with|after, delay ms, duration ms, dir left|right|top|bottom}] play in order; "
+                  "native PowerPoint animations",
     "flow": "bullets flow true|false: a numbered list of 2-6 items in a wide, low box runs across as a timeline (number on a rail, "
             "label, one line) automatically; flow false keeps it a column",
     "panel": "any panelled block (chart, table, text, bullets, diagram, events, timeline) takes panel filled|outline|glass|strip|none, or the layered looks measured on real decks: fade (thin frame, heading on a grey strip fading to clear behind a red bar: the section heading of dense text pages), halo (white on a soft all-round shadow, no border), lift (white on a drop shadow down-right). Use one panel look per slide, fade for text-heavy pages, halo or lift to separate panels without lines",
