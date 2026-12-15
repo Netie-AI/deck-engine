@@ -205,6 +205,15 @@ def write_text(tf, it, st, shrink_guard=True):
         p.line_spacing = Pt(line_px * 0.5)
         if para and (para[0].get("bu") or "lvl" in para[0]) and "cont" not in para[0]:
             _para_bullet(p, para[0], size0)
+            r0 = para[0]                    # a canvas paragraph's own spacing (an original's spcBef, spcAft, lnSpc)
+            if r0.get("sb"):
+                p.space_before = Pt(round(r0["sb"] * 0.5, 2))
+            if r0.get("sa"):
+                p.space_after = Pt(round(r0["sa"] * 0.5, 2))
+            if r0.get("lh"):
+                p.line_spacing = float(r0["lh"])
+            elif r0.get("lhpx"):
+                p.line_spacing = Pt(round(r0["lhpx"] * 0.5, 2))
         elif it.get("bullet"):
             pPr = p._p.get_or_add_pPr()
             pPr.set("marL", str(int(E(16))))

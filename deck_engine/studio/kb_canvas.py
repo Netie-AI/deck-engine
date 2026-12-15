@@ -373,7 +373,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     if outside:
         notes.append(f"{outside} box(es) wholly outside the page left out")
     boxes = inside
-    spec = {"layout": "canvas", "title": title or "(untitled)", "boxes": boxes}
+    spec = {"layout": "canvas", "title": title or "(untitled)", "boxes": boxes, "original": True}
     if bgf:
         spec["image"] = {"src": bgf.relative_to(base).as_posix(), "licence": "own"}
     lost = sum(1 for e in els if e["kind"] == "shape" and e.get("geom") not in SHAPES)
@@ -440,10 +440,10 @@ def _roman(n: int) -> str:
     return out
 
 
-def _paras(paras: list[dict]) -> list[dict] | None:
-    """Paragraphs with their bullets and levels (a soft line break stays inside its paragraph); None when no
-    paragraph has a bullet."""
-    if not any(p.get("bullet") for p in paras):
+def _paras(paras: list[dict], size_px: float = 24.0) -> list[dict] | None:
+    """Paragraphs with their bullets, levels and spacing (space before and after in px, line spacing as a multiple of
+    single or in px); a soft line break stays inside its paragraph. None when no paragraph has a bullet or spacing."""
+    if not any(p.get("bullet") or p.get("spacing") for p in paras):
         return None
     out, count = [], {}
     for p in paras:
@@ -452,6 +452,16 @@ def _paras(paras: list[dict]) -> list[dict] | None:
             continue
         b = p.get("bullet") or {}
         d = {"t": p["text"], "level": int(b.get("level", p.get("level") or 0))}
+        sp = p.get("spacing") or {}
+        px = p.get("px") or size_px
+        for key in ("before", "after"):
+            v = sp.get(f"{key}_px", (sp[f"{key}_pct"] * px) if f"{key}_pct" in sp else None)
+            if v:
+                d[f"space_{key}"] = round(min(400.0, float(v)), 2)
+        if sp.get("line"):
+            d["line"] = round(min(5.0, max(0.5, float(sp["line"]))), 3)
+        elif sp.get("line_px"):
+            d["line_px"] = round(min(600.0, max(4.0, float(sp["line_px"]))), 2)
         if b.get("color"):
             d["bullet_color"] = b["color"]
         if b.get("size"):
@@ -512,7 +522,7 @@ def _text(e: dict, f, pics: Pictures, title: str, body_font: str | None = None) 
     colour = next((p["color"] for p in paras if p.get("color")), None) or seen.get("color")
     if colour:
         box["color"] = colour
-    bp = _paras(paras)
+    bp = _paras(paras, box["size"])
     if bp:
         box["paras"] = bp
     if e.get("fill") and e.get("geom") not in SHAPES:

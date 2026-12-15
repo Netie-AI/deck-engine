@@ -1197,6 +1197,7 @@ def F_canvas(s, st, ctx):
     PH = ctx.get("page_h") or SLIDE_H      # the deck's own page height (meta.slide_size), else 1080
     out = ['<div class="cvs">']
     if any(isinstance(bx, dict) and bx.get("paras") for bx in s.get("boxes") or []):
+        out.append('<style>.cvs-p:first-child{margin-top:0!important}</style>')
         out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:calc(1.25em/var(--bu-s,1));'
                    'margin-left:calc(-1.25em/var(--bu-s,1));color:var(--bu-c,inherit);font-size:calc(var(--bu-s,1)*1em)}</style>')
     bg = s.get("image")
@@ -1249,6 +1250,18 @@ def _canvas_paras(paras: list) -> str:
             f' data-lvl="{lvl}"'
         pad = (lvl + (1 if bu else 0)) * 1.25
         css = f"padding-left:{pad:.2f}em"
+        if p.get("space_before"):
+            css += f";margin-top:calc({float(p['space_before']):.2f}px*var(--fit,1))"
+            attrs += f' data-sb="{float(p["space_before"]):.2f}"'
+        if p.get("space_after"):
+            css += f";margin-bottom:calc({float(p['space_after']):.2f}px*var(--fit,1))"
+            attrs += f' data-sa="{float(p["space_after"]):.2f}"'
+        if p.get("line"):
+            css += f";line-height:{1.2 * float(p['line']):.3f}"
+            attrs += f' data-lh="{float(p["line"]):.3f}"'
+        elif p.get("line_px"):
+            css += f";line-height:calc({float(p['line_px']):.2f}px*var(--fit,1))"
+            attrs += f' data-lhpx="{float(p["line_px"]):.2f}"'
         if p.get("bullet_color"):
             css += f";--bu-c:{p['bullet_color']}"
             attrs += f' data-buc="{esc(p["bullet_color"])}"'
