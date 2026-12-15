@@ -11,7 +11,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+import pytest
+
 from deck_engine.studio import kb_editable, kb_extract, learn
+from deck_engine.studio.from_image import charts_of, tables_of
 
 POINTS = [12.5, 14.25, 13.0, 17.75, 21.5, 19.0, 24.125, 26.0, 25.5, 28.75, 31.0, 30.25, 33.5, 35.0, 34.25, 38.5, 41.0]
 CATS = [f"W{i + 1}" for i in range(len(POINTS))]          # 17 points: more than the compare run's 15
@@ -53,15 +56,26 @@ def bundle(tmp: Path) -> tuple[Path, Path, Path]:
     d = ImageDraw.Draw(im)
     d.rectangle([40, 30, 900, 70], fill=(30, 30, 30))
     d.line([(60, 600), (300, 450), (600, 300), (760, 160)], fill=(40, 90, 200), width=6)
-    d.rectangle([820, 130, 1240, 400], outline=(120, 120, 120), width=2)
+    d.rectangle([930, 160, 1240, 400], outline=(120, 120, 120), width=2)
     im.save(page.with_name("p001.page.jpg"))
+    bl = Image.new("RGB", (1280, 720), "white")              # its blank: the title was not lifted (a placeholder whose
+    d = ImageDraw.Draw(bl)                                   # place the layout gives), the chart has fake bars
+    d.rectangle([40, 30, 900, 70], fill=(30, 30, 30))
+    d.rectangle([150, 300, 600, 600], fill=(40, 90, 200))
+    d.rectangle([1200, 660, 1260, 710], fill=(220, 30, 30))  # art outside every box: stays
+    bl.save(page.with_name("p001.blank.jpg"))
     kb_extract.index(out)
     return out, work, src
 
 
-def test_pptx_page_keeps_points_cells_and_title(tmp_path):
+CHART_BOX = [0.5 / 13.333, 1.6 / 7.5, 7.5 / 13.333, 5.2 / 7.5]
+TABLE_BOX = [8.3 / 13.333, 1.6 / 7.5, 4.6 / 13.333, 3 / 7.5]
+
+
+@pytest.mark.parametrize("layout", ["canvas", "engine"])
+def test_pptx_page_keeps_points_cells_and_title(tmp_path, layout):
     kb, work, _src = bundle(tmp_path)
-    res = kb_editable.run(kb, images="off")
+    res = kb_editable.run(kb, images="off", layout=layout)
     assert res.get("done") == 1, res
     c = kb_editable.db(kb)
     row = c.execute("select source, status, spec, charts, tables, points, fidelity, words, pptx from editable").fetchone()
@@ -70,11 +84,11 @@ def test_pptx_page_keeps_points_cells_and_title(tmp_path):
     spec = json.loads(spec)
     sl = spec["slides"][0]
     assert sl["title"] == TITLE
-    chart = next(b for b in sl["blocks"] if b["type"] == "chart")
+    chart, = charts_of(sl)
     assert chart["chart"] == "line" and chart["categories"] == CATS
     assert [s["values"] for s in chart["series"]] == [POINTS, SECOND]     # every point, both series, exact
     assert points == 2 * len(POINTS)
-    table = next(b for b in sl["blocks"] if b["type"] == "table")
+    table, = tables_of(sl)
     keys = [col["key"] for col in table["columns"]]
     assert [col["label"] for col in table["columns"]] == CELLS[0]
     assert [[r[k] for k in keys] for r in table["rows"]] == CELLS[1:]  # cells as written: "1,204", "12.5%"
@@ -89,11 +103,59 @@ def test_pptx_page_keeps_points_cells_and_title(tmp_path):
     tb = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table).table
     assert tb.cell(1, 1).text == "1,204" and tb.cell(3, 2).text == "23.0%"
     # resumable: a second run has nothing to do; get re-renders the stored spec
-    assert kb_editable.run(kb, images="off")["todo"] == 0
+    assert kb_editable.run(kb, images="off", layout=layout)["todo"] == 0
+    other = "engine" if layout == "canvas" else "canvas"
+    assert kb_editable.run(kb, images="off", layout=other)["todo"] == 1   # the other layout redoes the page
     ref = c.execute("select ref from editable").fetchone()[0]
     assert kb_editable.get(kb, ref, tmp_path / "again.pptx").stat().st_size > 10000
     s = kb_editable.status_of(c)
     assert s["by_status"] == {"done": 1} and s["charts"] == 1 and s["points"] == 2 * len(POINTS)
+
+
+def test_canvas_keeps_places_and_a_clean_background(tmp_path):
+    kb, _work, _src = bundle(tmp_path)
+    kb_editable.run(kb, images="off")
+    spec, pptx, pos = kb_editable.db(kb).execute("select spec, pptx, positions from editable").fetchone()
+    sl = json.loads(spec)["slides"][0]
+    assert sl["layout"] == "canvas" and pos is not None
+    chart_box = next(b for b in sl["boxes"] if b.get("chart"))
+    table_box = next(b for b in sl["boxes"] if b.get("block"))
+    title_box = next(b for b in sl["boxes"] if b.get("role") == "title")
+    for got, want in ((chart_box, CHART_BOX), (table_box, TABLE_BOX)):
+        assert all(abs(got[k] - v) <= 0.01 for k, v in zip("xywh", want)), (got, want)
+    assert title_box["text"] == TITLE and title_box["size"] > 30
+    assert chart_box["chart"]["series"][0]["values"] == POINTS and chart_box["chart"]["series"][0]["color"] == "#4F81BD"
+    from pptx import Presentation
+    prs = Presentation(str(kb / pptx))
+    W, H = prs.slide_width, prs.slide_height
+    shapes = list(prs.slides[0].shapes)
+    ch = next(s for s in shapes if getattr(s, "has_chart", False) and s.has_chart)
+    assert all(abs(a - b) <= 0.01 for a, b in zip((ch.left / W, ch.top / H, ch.width / W, ch.height / H), CHART_BOX))
+    assert [list(s.values) for s in ch.chart.plots[0].series] == [POINTS, SECOND]        # native, exact points
+    tb = next(s for s in shapes if getattr(s, "has_table", False) and s.has_table)
+    assert all(abs(a - b) <= 0.01 for a, b in zip((tb.left / W, tb.top / H, tb.width / W), TABLE_BOX[:3]))
+    tx = next(s for s in shapes if s.has_text_frame and s.text_frame.text.replace("\n", " ").startswith("Weekly"))
+    assert abs(tx.left / W - title_box["x"]) <= 0.01 and abs(tx.top / H - title_box["y"]) <= 0.01
+    bg = Image.open(kb / sl["image"]["src"]).convert("RGB")                  # the background has no doubled content
+    w, h = bg.size
+    px = lambda fx, fy: bg.getpixel((int(fx * w), int(fy * h)))  # noqa: E731
+    assert min(px(0.29, 0.62)) > 230                       # the blank's fake chart bars are painted out
+    assert min(px(0.30, 0.07)) > 230                       # so are words the blank still held (the title)
+    assert px(0.965, 0.95)[0] > 180 and px(0.965, 0.95)[1] < 90   # art outside the boxes stays
+    notes = json.loads(kb_editable.db(kb).execute("select notes from editable").fetchone()[0])
+    assert "background: the page's text-free art" in notes
+
+
+def test_canvas_without_art_uses_the_slide_colour(tmp_path):
+    kb, _work, _src = bundle(tmp_path)
+    for f in kb.glob("demo/*/p001.blank.jpg"):
+        f.unlink()
+    kb_extract.index(kb)
+    kb_editable.run(kb, images="off")
+    spec, notes = kb_editable.db(kb).execute("select spec, notes from editable").fetchone()
+    sl = json.loads(spec)["slides"][0]
+    assert "image" not in sl and "background: the slide colour (no text-free art)" in json.loads(notes)
+    assert len(charts_of(sl)) == 1 and len(tables_of(sl)) == 1
 
 
 def test_original_found_by_inventory_map_or_sha_when_work_folder_is_gone(tmp_path):
@@ -141,6 +203,8 @@ spec = {"kind": "deck", "meta": {"title": "Fictional", "lang": "en"}, "style": {
        "columns": [{"key": "a", "label": "Item"}, {"key": "b", "label": "Value"}],
        "rows": [{"a": "Alpha", "b": "12"}, {"a": "Beta", "b": "7"}]}},
     {"x": 0.62, "y": 0.62, "w": 0.2, "h": 0.25, "image": {"src": "crop:0.6,0.6,0.85,0.9", "licence": "own"}}]}]}
+if os.environ.get("FAKE_MOVE") == "1" and n == 1:
+    spec["slides"][0]["boxes"][1].update(x=0.45, w=0.5)
 if os.environ.get("FAKE_BAD_FIRST") == "1" and n == 1:
     spec["slides"][0]["boxes"][1]["chart"]["chart"] = "pie3d"
 print(json.dumps({"is_error": False, "result": json.dumps(spec)}))
@@ -199,6 +263,19 @@ def test_from_image_validates_repairs_renders_and_marks_estimates(tmp_path, monk
     assert "estimated" in prs.slides[0].notes_slide.notes_text_frame.text
 
 
+def test_from_image_sends_box_positions_back(tmp_path, monkeypatch):
+    from deck_engine.studio import from_image
+    log = fake_cli(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_MOVE", "1")
+    img = slide_picture(tmp_path / "slide.png")
+    rep = from_image.convert(img, tmp_path / "o" / "s", rounds=2, ask=from_image.runner("claude"))
+    r1, r2 = rep["rounds"]
+    assert any(m.startswith("boxes[1] chart") for m in r1["moves"])     # the chart box sits right of the bars
+    assert r2["positions"] > r1["positions"] and rep["best_round"] == 2
+    prompts = log.read_text().split("\n=====\n")
+    assert "position: boxes[1] chart" in prompts[1] and "canvas" in prompts[0]
+
+
 def test_from_image_fails_cleanly_when_no_round_validates(tmp_path):
     from deck_engine.studio import from_image
     img = slide_picture(tmp_path / "s.png")
@@ -219,9 +296,9 @@ def test_picture_page_goes_through_from_image(tmp_path, monkeypatch):
     slide_picture(kb / "demo" / "fpdf" / "p001.page.jpg")
     k = sqlite3.connect(kb / "kb.sqlite")
     k.execute("create table items(item text primary key, kb_set text, sha256 text, type text, pages int, source text)")
-    k.execute("create table pages(ref text primary key, kb_set text, item text, n int, kind text, page_jpg text)")
+    k.execute("create table pages(ref text primary key, kb_set text, item text, n int, kind text, page_jpg text, blank_jpg text)")
     k.execute("insert into items values('fpdf','demo','abc','pdf',1,'x.pdf')")
-    k.execute("insert into pages values('local/demo/fpdf/p001','demo','fpdf',1,'pdf','demo/fpdf/p001.page.jpg')")
+    k.execute("insert into pages values('local/demo/fpdf/p001','demo','fpdf',1,'pdf','demo/fpdf/p001.page.jpg',null)")
     k.commit()
     assert kb_editable.run(kb, images="off")["no_model"] == 1            # no model: recorded, not failed
     res = kb_editable.run(kb, images="claude", rounds=1)

@@ -6,13 +6,18 @@
     python -m deck_engine.studio.kb_editable loop   --bundle /kb ... [--sleep 3600]
     python -m deck_engine.studio.kb_editable get    --bundle /kb REF -o page.pptx
 
-For a page whose original is a PPTX the slide is read again from the original (learn.read_pptx) and rebuilt
-with learn.rebuild_slide in EXACT mode: every word, every table cell as written, every chart series and point
-(combo plots and empty points kept). Pictures point at the bundle's own _assets files. The spec is checked
+For a page whose original is a PPTX the slide is read again from the original (learn.read_pptx). With
+--layout canvas (the default) every element stays where it was (kb_canvas): text boxes with their size, colour
+and alignment, native charts and tables at their place, large pictures as picture boxes, the page's text-free
+art behind them. With --layout engine the slide is rebuilt with learn.rebuild_slide in EXACT mode and the
+engine lays it out. Both keep every word, every table cell as written, every chart series and point (combo
+plots and empty points kept). Pictures point at the bundle's own _assets files. Pages done on the other
+layout are done again. The spec is checked
 (schema.validate), rendered once to PPTX and PNG (the PPTX is opened again to count its native charts and
 tables), and scored against the page JPG (learn.compare). `fidelity` is the look (layout, palette, density,
 bands; the engine restyles the page, so a page can score low with every word and point kept); `words` is the
-share of the original's words kept; points and cells are kept exactly. PDF pages go through from_image (source image):
+share of the original's words kept; `positions` (canvas) is how well each box's content sits where the page
+has it; points and cells are kept exactly. PDF pages go through from_image (source image):
 the model reads the picture and its chart values are marked as estimated.
 
 The original is found, in this order: <work>/pptx/<item>.named.pptx that kb_extract keeps (its slides are the
@@ -58,6 +63,10 @@ def db(bundle: Path) -> sqlite3.Connection:
               " status text, spec text, kinds text, charts int, tables int, pictures int, points int, fidelity real,"
               " words real, fails int, estimated int, notes text, pptx text, tries int default 0, error text, at text)")
     c.execute("create table if not exists src_sha(path text primary key, size int, mtime int, sha text)")
+    have = {r[1] for r in c.execute("pragma table_info(editable)")}
+    for col, typ in (("layout", "text"), ("positions", "real")):    # bundles made before the canvas layout
+        if col not in have:
+            c.execute(f"alter table editable add column {col} {typ}")
     return c
 
 
@@ -65,21 +74,24 @@ def pages(bundle: Path) -> list[dict]:
     k = sqlite3.connect(f"file:{bundle / 'kb.sqlite'}?mode=ro", uri=True)
     k.row_factory = sqlite3.Row
     rows = [dict(r) for r in k.execute(
-        "select p.ref, p.item, p.kb_set, p.n, p.kind, p.page_jpg, i.sha256, i.type from pages p"
+        "select p.ref, p.item, p.kb_set, p.n, p.kind, p.page_jpg, p.blank_jpg, i.sha256, i.type from pages p"
         " left join items i on i.item = p.item order by p.item, p.n")]
     k.close()
     return rows
 
 
-def todo(c: sqlite3.Connection, rows: list[dict], only: str = "") -> list[dict]:
-    have = {r[0]: (r[1], r[2] or 0) for r in c.execute("select ref, status, tries from editable")}
+def todo(c: sqlite3.Connection, rows: list[dict], only: str = "", layout: str = "canvas") -> list[dict]:
+    """Pages not done yet, failed fewer than TRIES times, or done on another layout (they are done again)."""
+    have = {r[0]: (r[1], r[2] or 0) for r in c.execute(
+        "select ref, case when status = 'done' and coalesce(layout, 'engine') != ? then 'relayout' else status end, tries"
+        " from editable", (layout,))}
     out = []
     for r in rows:
         kind = "pptx" if r["kind"] == "pptx" else "image"
         if only and only != kind:
             continue
         st, tries = have.get(r["ref"], (None, 0))
-        if st in (None, "spec", "no_source", "no_model") or (st == "error" and tries < TRIES):
+        if st in (None, "spec", "no_source", "no_model", "relayout") or (st == "error" and tries < TRIES):
             out.append(r)
     return out
 
@@ -195,11 +207,26 @@ class Deck:
         rel = self.assets.get(sha(e["blob"])[:16])
         return rel if rel and Path(rel).suffix.lower() in PICTURE_EXT else None
 
-    def spec(self, n: int, page_jpg: Path | None, crops: Path) -> tuple[dict, dict, list[str]]:
+    def blank(self, n: int, bundle_blank: Path | None) -> Path | None:
+        """The page's text-free art: kb_extract's blank, else the hub's <stem>.tpl/pNNN.blank.jpg beside the original."""
+        for p in (bundle_blank, self.path.parent / f"{self.path.stem}.tpl" / f"p{n:03d}.blank.jpg"):
+            if p and p.is_file():
+                return p
+        return None
+
+    def spec(self, n: int, page_jpg: Path | None, crops: Path, layout: str = "canvas",
+             blank: Path | None = None) -> tuple[dict, dict, list[str]]:
         slides = self.deck["slides"]
         if not 1 <= n <= len(slides):
             raise IndexError(f"slide {n} not in the original ({len(slides)} slides)")
         slide = slides[n - 1]
+        if layout == "canvas":
+            from . import kb_canvas
+            sl, notes = kb_canvas.slide(slide, page_jpg, self.blank(n, blank), crops / f"p{n:03d}", self.bundle,
+                                        self.picture, self.deck.get("theme"))
+            spec = {"kind": "deck", "meta": {"title": (slide["title"] or "")[:120], "lang": self.deck["lang"]},
+                    "style": dict(self.style), "slides": [sl]}
+            return spec, slide, notes
         arche = learn.archetype(slide, n - 1, len(slides))
 
         def crop(box):
@@ -285,10 +312,11 @@ def out_path(bundle: Path, r: dict) -> Path:
     return bundle / "_editable" / (r["kb_set"] or "set") / r["item"] / f"p{int(r['n']):03d}.pptx"
 
 
-def do_pptx(bundle: Path, r: dict, deck: Deck, render: bool) -> dict:
+def do_pptx(bundle: Path, r: dict, deck: Deck, render: bool, layout: str = "canvas") -> dict:
     jpg = bundle / r["page_jpg"] if r.get("page_jpg") else None
+    blank = bundle / r["blank_jpg"] if r.get("blank_jpg") else None
     dest = out_path(bundle, r)
-    spec, slide, notes = deck.spec(int(r["n"]), jpg, dest.parent / "crops")
+    spec, slide, notes = deck.spec(int(r["n"]), jpg, dest.parent / "crops", layout, blank)
     from .. import schema
     errs = schema.validate(spec)
     if errs:
@@ -297,7 +325,7 @@ def do_pptx(bundle: Path, r: dict, deck: Deck, render: bool) -> dict:
         if errs:
             raise ValueError("schema: " + "; ".join(errs[:4]))
     c = count(spec["slides"][0])
-    row = {"source": "pptx", "spec": spec, **c, "words": words_kept(slide, spec["slides"][0]), "estimated": 0,
+    row = {"source": "pptx", "layout": layout, "spec": spec, **c, "words": words_kept(slide, spec["slides"][0]), "estimated": 0,
            "notes": notes, "status": "spec", "error": None}
     if render:
         chk = render_check(spec, bundle)
@@ -307,22 +335,27 @@ def do_pptx(bundle: Path, r: dict, deck: Deck, render: bool) -> dict:
         dest.write_bytes(chk["pptx"])
         row.update(status="done", fails=chk["fails"], fidelity=fidelity(jpg, chk["png"]),
                    pptx=dest.relative_to(bundle).as_posix())
+        if layout == "canvas" and jpg and jpg.is_file():
+            from PIL import Image
+            from . import kb_canvas
+            row["positions"] = kb_canvas.positions(jpg, Image.open(io.BytesIO(chk["png"])),
+                                                   spec["slides"][0].get("boxes") or [])["score"]
     return row
 
 
-def do_image(bundle: Path, r: dict, ask, rounds: int) -> dict:
+def do_image(bundle: Path, r: dict, ask, rounds: int, layout: str = "canvas") -> dict:
     from . import from_image
     jpg = bundle / r["page_jpg"] if r.get("page_jpg") else None
     if not jpg or not jpg.is_file():
         raise FileNotFoundError("no page picture for this page")
     dest = out_path(bundle, r)
-    rep = from_image.convert(jpg, dest.with_suffix(""), rounds, ask)
+    rep = from_image.convert(jpg, dest.with_suffix(""), rounds, ask, layout=layout)
     spec = rep["spec"]
     c = count(spec["slides"][0])
     notes = [n for x in rep["rounds"] for n in x.get("notes") or []] + [f"best of {len(rep['rounds'])} round(s): {rep['best_round']}"]
     return {"source": "image", "spec": spec, **c, "words": None, "estimated": 1 if c["charts"] or c["tables"] else 0,
             "notes": notes, "status": "done", "error": None, "fails": rep["fails"], "fidelity": rep["score"],
-            "pptx": dest.relative_to(bundle).as_posix()}
+            "pptx": dest.relative_to(bundle).as_posix(), "layout": layout, "positions": rep.get("positions")}
 
 
 def image_runner(images: str, model: str):
@@ -350,10 +383,10 @@ def assets_index(bundle: Path) -> dict[str, str]:
 
 def run(bundle: Path, work: list[Path] | None = None, roots: list[Path] | None = None, maps=None, images: str = "auto",
         model: str = "sonnet", rounds: int = 3, limit: int = 0, budget: float = 0, render: bool = True,
-        only: str = "", image_fallback: bool = False) -> dict:
+        only: str = "", image_fallback: bool = False, layout: str = "canvas") -> dict:
     t0 = time.time()
     c = db(bundle)
-    rows = todo(c, pages(bundle), only)[:limit or None]
+    rows = todo(c, pages(bundle), only, layout)[:limit or None]
     src = Sources(bundle, c, work or [], roots or [], maps or [])
     ask = image_runner(images, model)
     assets = assets_index(bundle)
@@ -376,7 +409,7 @@ def run(bundle: Path, work: list[Path] | None = None, roots: list[Path] | None =
                         deck = Deck(p, bundle, assets)
                         log(f"{r['item']}: original from {how}")
                 if deck is not None:
-                    row = do_pptx(bundle, r, deck, render)
+                    row = do_pptx(bundle, r, deck, render, layout)
                 elif not (image_fallback and ask):
                     save(c, ref, **base, source="pptx", status="no_source",
                          error="original PPTX not found: pass --work (kb_extract work folder), --src-root or --map")
@@ -390,7 +423,7 @@ def run(bundle: Path, work: list[Path] | None = None, roots: list[Path] | None =
                     continue
                 if not render:
                     continue
-                row = do_image(bundle, r, ask, rounds)
+                row = do_image(bundle, r, ask, rounds, layout)
             save(c, ref, **base, **row)
             done[row["status"]] += 1
             log(f"{ref}: {row['source']} {row['status']} charts {row['charts']} tables {row['tables']} fidelity {row.get('fidelity')}")
@@ -414,6 +447,8 @@ def status_of(c: sqlite3.Connection) -> dict:
             "tables": q("select coalesce(sum(tables),0) from editable where status='done'")[0][0],
             "estimated_pages": q("select count(*) from editable where estimated=1")[0][0],
             "fidelity_avg": q("select round(avg(fidelity),1) from editable where fidelity is not null")[0][0],
+            "positions_avg": q("select round(avg(positions),1) from editable where positions is not null")[0][0],
+            "by_layout": dict(q("select coalesce(layout, 'engine'), count(*) from editable where status='done' group by 1")),
             "words_kept_avg": q("select round(avg(words),1) from editable where words is not null")[0][0],
             "errors": [e for e, in q("select distinct substr(error,1,120) from editable where status='error' limit 5")]}
 
@@ -447,13 +482,16 @@ def main(argv=None) -> int:
     ap.add_argument("--only", choices=["", "pptx", "image"], default="")
     ap.add_argument("--image-fallback", action="store_true", help="a PPTX page whose original is missing goes through from_image")
     ap.add_argument("--no-render", action="store_true", help="specs only (no Chrome here); a later run renders them")
+    ap.add_argument("--layout", choices=["canvas", "engine"], default="canvas",
+                    help="canvas: every element at its original place (default); engine: the engine's own layout")
     ap.add_argument("--sleep", type=float, default=3600)
     ap.add_argument("-o", "--out")
     a = ap.parse_args(argv)
     b = Path(a.bundle)
     kw = dict(work=[Path(w) for w in a.work], roots=[Path(s) for s in a.src_root],
               maps=[tuple(m.split("=", 1)) for m in a.map if "=" in m], images=a.images, model=a.model, rounds=a.rounds,
-              limit=a.limit, budget=a.budget, render=not a.no_render, only=a.only, image_fallback=a.image_fallback)
+              limit=a.limit, budget=a.budget, render=not a.no_render, only=a.only, image_fallback=a.image_fallback,
+              layout=a.layout)
     if a.cmd == "run":
         print(json.dumps(run(b, **kw)))
     elif a.cmd == "status":

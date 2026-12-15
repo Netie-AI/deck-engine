@@ -1190,7 +1190,7 @@ def F_canvas(s, st, ctx):
     """A free page: an optional full-bleed background picture (a KB template's art with its words lifted
     off) and boxes placed by fractions of the slide. Each box holds text (native text box in PPTX), a
     picture, or any block (charts and tables stay native). The template's own sizes and colours are kept;
-    the user drags and resizes boxes in Deck Studio."""
+    the user drags and resizes boxes in Deck Studio. A text box takes valign top|middle|bottom (default middle)."""
     out = ['<div class="cvs">']
     bg = s.get("image")
     if bg:
@@ -1215,7 +1215,8 @@ def F_canvas(s, st, ctx):
             color = bx.get("color") or st.c["ink"]
             weight = 700 if bx.get("bold") else 400
             wrap = "normal" if bx.get("wrap", bx.get("role") == "body") else "nowrap"
-            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:center;'
+            valign = {"top": "flex-start", "bottom": "flex-end"}.get(bx.get("valign"), "center")
+            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:{valign};'
                        f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
                        f'<div data-x="text" style="font-size:{size:.0f}px;line-height:1.2;color:{color};font-weight:{weight};'
                        f'text-align:{align};white-space:{wrap};width:100%">{rich(str(bx.get("text", "")))}</div></div>')

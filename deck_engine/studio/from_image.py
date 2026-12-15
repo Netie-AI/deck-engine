@@ -7,9 +7,11 @@ chart with its points, what is estimated). Pictures inside the slide (photos, lo
 into OUT.parts/ and placed as pictures.
 
 The loop: the model looks at the picture and writes a deck-engine spec from the /skills pack (director.md,
-field names, catalog); schema.validate checks it; the engine renders it; learn.compare scores the render
-against the picture; schema errors, governance fails and the measured differences go back to the model for
-up to `rounds` rounds; the best round is kept.
+field names, catalog), by default on the canvas layout with each box where the element is (--layout engine
+lets the engine lay it out); schema.validate checks it; the engine renders it; learn.compare scores the look
+and kb_canvas.positions checks every box against where its content is in the picture; schema errors,
+governance fails, boxes to move and the measured differences go back to the model for up to `rounds`
+rounds; the best round is kept.
 
 Law 8: values read off a picture are estimates, not rows. Every chart is marked (a note on the chart, the
 slide's speaker notes, the report), and table cells are listed as transcribed.
@@ -76,14 +78,20 @@ def skill_text(full: bool = True) -> str:
     return "\n\n".join(x for x in parts if x)
 
 
-def prompt(img: Path, pack_file: Path | None, prev_file: Path | None, feedback: list[str], inline_pack: str = "") -> str:
+ENGINE_HELP = ("Use the engine's own layouts (auto, split, columns, panels, table, cover, section ...), not canvas: "
+               "the engine places the blocks; keep every word, cell and point.")
+
+
+def prompt(img: Path, pack_file: Path | None, prev_file: Path | None, feedback: list[str], inline_pack: str = "",
+           layout: str = "canvas") -> str:
     lines = ["You rebuild ONE slide from a picture as an editable deck-engine slide: real text, native tables, native "
              "charts with their data points. The result becomes a PPTX someone will edit."]
     if pack_file:
         lines += [f"1. Read the picture: {img}", f"2. Read the deck-engine skill pack (field names, layouts, chart kinds): {pack_file}"]
     else:
         lines += ["The picture is attached.", inline_pack]
-    lines += [CANVAS_HELP, RULES,
+    lines += [CANVAS_HELP + " Use the canvas layout: read each box's x, y, w, h off the picture (where the element's "
+              "edges are), and its text size from the height of its letters." if layout == "canvas" else ENGINE_HELP, RULES,
               'Reply with one JSON object only, no fence: {"kind": "deck", "meta": {"title", "lang" zh|en}, '
               '"style": {"pack"}, "slides": [exactly one slide]}.']
     if feedback:
@@ -272,7 +280,7 @@ def score(img: Path, png: bytes) -> dict:
 
 
 # ------------------------------------------------------------------ the loop
-def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=None) -> dict:
+def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=None, layout: str = "canvas") -> dict:
     """Picture -> spec -> validate -> render -> compare, repaired for up to `rounds` rounds; the best round is
     written as OUT.pptx, OUT.json, OUT.png and OUT.report.json. Returns the report. Raises FromImageError when no
     round produced a slide that validates and renders (the report is still written)."""
@@ -298,7 +306,7 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
         row = {"round": r}
         t0 = time.time()
         try:
-            text = ask(prompt(img, pack_file, prev_file if feedback else None, feedback, inline), img)
+            text = ask(prompt(img, pack_file, prev_file if feedback else None, feedback, inline, layout), img)
             spec, notes = normalise(parse(text), img, parts, base, lang)
         except Exception as e:  # noqa: BLE001  (a failed call or a broken reply is one round; the next one tries again)
             row["error"] = f"{type(e).__name__}: {str(e)[:200]}"
@@ -328,18 +336,26 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
         png = res["files"]["slides/01.png"]
         cmp = score(img, png)
         fails = governance(rep)
-        row.update(score=cmp["score"], parts=cmp["parts"], differences=cmp["differences"], fails=len(fails),
-                   governance=fails[:8], seconds=round(time.time() - t0, 1))
+        from PIL import Image
+        from . import kb_canvas
+        sl = spec["slides"][0]
+        pos = kb_canvas.positions(img, Image.open(io.BytesIO(png)), sl.get("boxes") or []) \
+            if sl.get("layout") == "canvas" else {"score": None, "moves": []}
+        row.update(score=cmp["score"], positions=pos["score"], parts=cmp["parts"], differences=cmp["differences"],
+                   moves=pos["moves"], fails=len(fails), governance=fails[:8], seconds=round(time.time() - t0, 1))
         history.append(row)
-        log(f"round {r}: score {cmp['score']}, {len(fails)} governance fail(s)")
-        rank = cmp["score"] - FAIL_COST * len(fails)
+        log(f"round {r}: score {cmp['score']}, positions {pos['score']}, {len(fails)} governance fail(s)")
+        rank = (cmp["score"] if pos["score"] is None else 0.6 * cmp["score"] + 0.4 * pos["score"]) - FAIL_COST * len(fails)
         if best is None or rank > best["rank"]:
             best = {"rank": rank, "round": r, "spec": spec, "files": res["files"], "report": rep, "score": cmp["score"],
-                    "fails": len(fails)}
-        if cmp["score"] >= TARGET and not fails:
+                    "positions": pos["score"], "fails": len(fails)}
+        if cmp["score"] >= TARGET and not fails and not pos["moves"]:
             break
-        feedback = fails + [f"layout against the picture: {d}" for d in cmp["differences"]] + \
-            [f"similarity to the picture is {cmp['score']} of 100: move boxes to where the elements are in the picture"]
+        feedback = fails + [f"position: {m}" for m in pos["moves"]] + \
+            [f"look against the picture: {d}" for d in cmp["differences"]] + \
+            [f"similarity to the picture is {cmp['score']} of 100" + (f", box positions {pos['score']} of 100" if pos["score"] is not None else "")]
+        if layout == "canvas" and sl.get("layout") != "canvas":
+            feedback.insert(0, 'use layout "canvas" with boxes at the places read off the picture')
     report = {"image": img.name, "rounds": history, "via": getattr(ask, "label", "model"),
               "estimated": {"charts": ESTIMATED, "tables": "cells transcribed from the picture: check them",
                             "text": "words read from the picture: check names and numbers"}}
@@ -352,7 +368,7 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
     Path(str(out) + ".pptx").write_bytes(best["files"]["deck.pptx"])
     Path(str(out) + ".png").write_bytes(best["files"]["slides/01.png"])
     Path(str(out) + ".json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
-    report.update(status="ok", best_round=best["round"], score=best["score"], fails=best["fails"],
+    report.update(status="ok", best_round=best["round"], score=best["score"], positions=best["positions"], fails=best["fails"],
                   charts=chart_report(spec), tables=len(tables_of(slide)), pictures=len(images_of(slide)),
                   pptx_fallbacks=best["report"].get("pptx_fallbacks") or [],
                   files={k: Path(str(out) + k).name for k in (".pptx", ".json", ".png", ".report.json")})
@@ -369,15 +385,17 @@ def main(argv=None) -> int:
     ap.add_argument("--via", choices=["claude", "see"], default=None, help="default: claude when the CLI is on PATH")
     ap.add_argument("--model", default="sonnet", help="claude model (claude path)")
     ap.add_argument("--lang", choices=["zh", "en"], default=None)
+    ap.add_argument("--layout", choices=["canvas", "engine"], default="canvas",
+                    help="canvas: boxes at the places read off the picture (default); engine: the engine lays it out")
     a = ap.parse_args(argv)
     try:
         rep = convert(a.image, a.out, a.rounds, runner(a.via, a.model), a.lang,
-                      log=lambda *x: print(time.strftime("%H:%M:%S"), *x, file=sys.stderr, flush=True))
+                      log=lambda *x: print(time.strftime("%H:%M:%S"), *x, file=sys.stderr, flush=True), layout=a.layout)
     except FromImageError as e:
         print(json.dumps({"status": "failed", "error": str(e)}))
         return 1
     rep.pop("spec", None)
-    print(json.dumps({k: rep[k] for k in ("status", "score", "best_round", "fails", "tables", "pictures", "files")}
+    print(json.dumps({k: rep[k] for k in ("status", "score", "positions", "best_round", "fails", "tables", "pictures", "files")}
                      | {"charts": [{"kind": c["kind"], "estimated": True} for c in rep["charts"]]}, ensure_ascii=False))
     return 0
 

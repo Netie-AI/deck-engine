@@ -76,7 +76,12 @@ def read_pptx(src: Path) -> dict:
                        "layout_name": slide.slide_layout.name[:60] if slide.slide_layout is not None else ""})
     text = " ".join(e.get("text", "") for s in slides for e in s["elements"])
     lang = "zh" if len(CJK.findall(text)) > len(text) * 0.08 else "en"
-    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh]}
+    try:
+        from .. import learn as L
+        theme = L._theme(prs)["colors"]
+    except Exception:  # noqa: BLE001
+        theme = {}
+    return {"slides": slides, "lang": lang, "fonts": _fonts(prs), "size": [sw, sh], "theme": theme}
 
 
 def _box(shape, tf) -> list[float] | None:
@@ -106,19 +111,20 @@ def _group_tf(shape, tf):
     return (ax * sx, ax * (ox - cx * sx) + bx, ay * sy, ay * (oy - cy * sy) + by)
 
 
-def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0) -> None:
+def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None) -> None:
+    """gid: the shape id of the top-level group an element sits in (None outside groups)."""
     for sh in shapes:
         st = sh.shape_type
         if st == 9 or str(getattr(sh._element, "tag", "")).endswith("}cxnSp"):   # a line or a connector
-            out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0})
+            out.append({"kind": "line", "box": _box(sh, tf) or [0, 0, 0, 0], "text": "", "group": depth > 0, "gid": gid})
             continue
         if st == 6 and hasattr(sh, "shapes"):  # group
-            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1)
+            _walk(sh.shapes, _group_tf(sh, tf), out, px_per_pt, depth + 1, gid if gid is not None else sh.shape_id)
             continue
         box = _box(sh, tf)
         if not box or box[2] <= 1 or box[3] <= 1:
             continue
-        el = {"box": box, "group": depth > 0}
+        el = {"box": box, "group": depth > 0, "gid": gid}
         if getattr(sh, "has_table", False) and sh.has_table:
             rows = []
             for r in sh.table.rows:
@@ -142,17 +148,41 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0) -> None:
                     t = t.strip()
                     if t:
                         paras.append({"text": t, "level": p.level, "px": round(size.pt * px_per_pt, 1) if size else None, "bold": bold,
-                                      "color": color})
+                                      "color": color, "align": _align(p)})
             if not paras:
                 continue
             el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
-                      placeholder=_ph(sh), fill=_fill(sh))
+                      placeholder=_ph(sh), fill=_fill(sh), anchor=_anchor(sh))
         else:
             fill = _fill(sh)
             if not fill:
                 continue
             el.update(kind="shape", fill=fill, text="")
         out.append(el)
+
+
+def _align(p) -> str | None:
+    """left | center | right when the paragraph says so (None: inherited from the layout)."""
+    try:
+        a = p.alignment
+    except Exception:  # noqa: BLE001
+        return None
+    if a is None:
+        return None
+    n = str(a).split(".")[-1].split(" ")[0].upper()
+    return "center" if n.startswith("CENTER") else "right" if n == "RIGHT" else "left"
+
+
+def _anchor(sh) -> str | None:
+    """top | middle | bottom when the text frame says so (None: inherited)."""
+    try:
+        a = sh.text_frame.vertical_anchor
+    except Exception:  # noqa: BLE001
+        return None
+    if a is None:
+        return None
+    n = str(a).split(".")[-1].split(" ")[0].upper()
+    return "middle" if n.startswith("MIDDLE") else "bottom" if n == "BOTTOM" else "top"
 
 
 def _rgb(run) -> str | None:
@@ -217,6 +247,23 @@ def _chart(ch) -> dict:
     return out
 
 
+def _series_colour(s) -> str | None:
+    """#RRGGBB, or theme:<slot> (accent1 ...), when the series sets its own colour."""
+    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+    try:
+        fill = s.format.fill
+        cf = fill.fore_color if fill.type == MSO_FILL.SOLID else s.format.line.color
+        if cf.type == MSO_COLOR_TYPE.RGB:
+            return "#" + str(cf.rgb).upper()
+        if cf.type == MSO_COLOR_TYPE.SCHEME:
+            from .. import learn as L
+            slot = L.THEME_SLOT.get(str(cf.theme_color).split(" ")[0])
+            return f"theme:{slot}" if slot else None
+    except Exception:  # noqa: BLE001  (no colour of its own: the chart style picks one)
+        return None
+    return None
+
+
 def _plots(ch, first: int) -> list[dict]:
     """Every plot of the chart (a combo has a bar plot and a line plot), empty points kept as None, scatter x values
     read from the XML. What chart_block reads in exact mode."""
@@ -239,6 +286,9 @@ def _plots(ch, first: int) -> list[dict]:
             for s in plot.series:
                 row = {"name": str(s.name or f"Series {first + len(series) + 1}"),
                        "values": [None if v is None else float(v) for v in s.values]}
+                colour = _series_colour(s)
+                if colour:
+                    row["color"] = colour
                 if kind in ("scatter", "bubble"):
                     xs = [float(v.text) for v in s._element.findall(f"{qn('c:xVal')}//{qn('c:v')}")]
                     row["x"] = xs
@@ -546,10 +596,11 @@ def chart_block(c: dict, lim: dict | None = None) -> dict | None:
 ENGINE_CHART = {"column", "stacked", "stacked100", "hbar", "line", "area", "donut", "scatter", "bubble", "radar"}
 
 
-def exact_chart_block(c: dict) -> dict | None:
+def exact_chart_block(c: dict, theme: dict | None = None) -> dict | None:
     """Every plot, series and point of a PPTX chart as a native engine chart (no caps): a bar plot with a line
     plot becomes a combo, empty points stay empty (None), scatter keeps its x values. Returns None when the chart
-    holds no data."""
+    holds no data. With the deck's theme colours, each series keeps its colour (its own, else the theme accent
+    the chart style gives it)."""
     plots = [p for p in c.get("plots") or [] if p.get("series")]
     if not plots:
         return None
@@ -567,22 +618,29 @@ def exact_chart_block(c: dict) -> dict | None:
         for p in plots:
             for s in p["series"]:
                 vals = (list(s["values"]) + [None] * len(cats))[:len(cats)]
-                row = {"name": s["name"], "values": vals}
+                row = {"name": s["name"], "values": vals, "color": s.get("color")}
                 if len(plots) > 1 and p is not first and p["kind"] in ("line", "area"):
                     row["type"] = "line"
                 series.append(row)
+        for i, row in enumerate(series):
+            col = row.pop("color", None)
+            if theme:
+                col = theme.get(col[6:]) if col and col.startswith("theme:") else col
+                col = col or theme.get(f"accent{i % 6 + 1}")
+            if col and not col.startswith("theme:"):
+                row["color"] = col
         kinds = {p["kind"] for p in plots}
         kind = "combo" if len(plots) > 1 and kinds & {"line", "area"} and kinds - {"line", "area"} else first["kind"]
         kind = kind if kind in ENGINE_CHART | {"combo"} else "column"
         if kind == "donut" and len(series) > 1:
             kind = "column"
         b = {"type": "chart", "chart": kind, "categories": cats}
-        if len(series) == 1 and kind != "combo":
+        if len(series) == 1 and kind != "combo" and not series[0].get("color"):
             b["values"] = series[0]["values"]
             b["name"] = series[0]["name"]
         else:
             b["series"] = series
-            b["legend"] = True
+            b["legend"] = len(series) > 1
     if c.get("title"):
         b["title"] = c["title"]
     return b

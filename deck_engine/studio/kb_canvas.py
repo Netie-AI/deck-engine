@@ -1,0 +1,365 @@
+"""A slide rebuilt where it stood: every element of the original as a canvas box at its own place.
+
+kb_editable (layout canvas, the default) and from_image use it. A PPTX slide read by learn.read_pptx becomes
+one canvas slide (layouts.F_canvas): text boxes keep their box, size (px on the 1920 slide), colour, weight
+and alignment; charts stay native with every series and point (learn.exact_chart_block); tables stay native
+with every cell as written; large pictures come back as picture boxes at their place.
+
+Background, best first:
+1. the page's text-free art (kb_extract's pNNN.blank.jpg, or the hub's <stem>.tpl/pNNN.blank.jpg), with the
+   areas of charts, tables and the pictures put back as boxes painted over in the colour around them, so
+   nothing is doubled. Grouped shapes and connectors stay in this art; their words are text boxes.
+2. no art: the slide's own background colour as a plain picture, every picture as a box, and grouped shapes
+   and connectors as one picture each, cut from the page picture (their words are in that picture, so they
+   are not repeated as text boxes).
+
+Where a size, colour or alignment is not written in the slide (inherited from its layout), it is read from
+the page picture: the page minus its blank is exactly the words.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from . import learn
+
+W, H = learn.W, learn.HGT
+DIFF = 90                 # page minus blank above this (sum of RGB) is a word
+INK = 80                  # a pixel this far from the colour around it is ink
+
+
+def frac(box) -> list[float]:
+    x, y, w, h = box
+    cl = lambda v: round(min(1.05, max(-0.05, v)), 4)  # noqa: E731
+    return [cl(x / W), cl(y / H), round(min(1.05, max(0.002, w / W)), 4), round(min(1.05, max(0.002, h / H)), 4)]
+
+
+def _hex(c) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*(int(round(v)) for v in c[:3]))
+
+
+class Pictures:
+    """The page picture and its blank at the same size; boxes are fractions of the slide."""
+
+    def __init__(self, page: Path | None, blank: Path | None):
+        self.page = np.asarray(Image.open(page).convert("RGB"), dtype=np.int16) if page and Path(page).is_file() else None
+        self.blank = None
+        if blank and Path(blank).is_file():
+            im = Image.open(blank).convert("RGB")
+            if self.page is not None and im.size != (self.page.shape[1], self.page.shape[0]):
+                im = im.resize((self.page.shape[1], self.page.shape[0]), Image.LANCZOS)
+            self.blank = np.asarray(im, dtype=np.int16)
+        self.words = (np.abs(self.page - self.blank).sum(-1) > DIFF) if self.page is not None and self.blank is not None else None
+
+    def px(self, f, arr):
+        h, w = arr.shape[:2]
+        x0, y0 = max(0, int(f[0] * w)), max(0, int(f[1] * h))
+        x1, y1 = min(w, int(round((f[0] + f[2]) * w))), min(h, int(round((f[1] + f[3]) * h)))
+        return x0, y0, x1, y1
+
+    def ring(self, f, arr, pad: int = 5) -> np.ndarray:
+        """The colour just around a box (median of a ring pad px wide)."""
+        h, w = arr.shape[:2]
+        x0, y0, x1, y1 = self.px(f, arr)
+        a0, b0, a1, b1 = max(0, x0 - pad), max(0, y0 - pad), min(w, x1 + pad), min(h, y1 + pad)
+        m = np.zeros((h, w), bool)
+        m[b0:b1, a0:a1] = True
+        m[y0:y1, x0:x1] = False
+        px = arr[m]
+        return np.median(px, 0) if len(px) else np.array([255, 255, 255])
+
+    def bg(self) -> str:
+        if self.page is None:
+            return "#FFFFFF"
+        p = self.page
+        edge = np.concatenate([p[0], p[-1], p[:, 0], p[:, -1]])
+        return _hex(np.median(edge, 0))
+
+    def text_mask(self, f) -> np.ndarray | None:
+        if self.page is None:
+            return None
+        x0, y0, x1, y1 = self.px(f, self.page)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        if self.words is not None and self.lifted(f):
+            return self.words[y0:y1, x0:x1]
+        ring = self.ring(f, self.page)
+        return np.abs(self.page[y0:y1, x0:x1] - ring).sum(-1) > INK
+
+    def lifted(self, f) -> bool:
+        """True when the blank has this box's words lifted off. A placeholder whose place the layout gives
+        keeps its words in kb_extract's blank: those words must be painted out of the background."""
+        if self.words is None:
+            return False
+        x0, y0, x1, y1 = self.px(f, self.page)
+        if x1 <= x0 or y1 <= y0:
+            return True
+        ink = (np.abs(self.page[y0:y1, x0:x1] - self.ring(f, self.page)).sum(-1) > INK).sum()
+        return ink < 12 or self.words[y0:y1, x0:x1].sum() >= 0.3 * ink
+
+    def text_style(self, f, lines: int) -> dict:
+        """Alignment, colour and size of the words in a box, read off the page, line by line."""
+        m = self.text_mask(f)
+        if m is None or m.sum() < 12:
+            return {}
+        bh, bw = m.shape
+        rows = m.any(1)
+        bands, start = [], None
+        for y, v in enumerate(list(rows) + [False]):
+            if v and start is None:
+                start = y
+            elif not v and start is not None:
+                if y - start >= 2:
+                    bands.append((start, y))
+                start = None
+        if not bands:
+            return {}
+        gaps = []
+        for y0, y1 in bands:
+            xs = np.nonzero(m[y0:y1].any(0))[0]
+            gaps.append((xs.min(), bw - 1 - xs.max()))
+        out = {}
+        centred = all(abs(lg - rg) <= 0.06 * bw for lg, rg in gaps)
+        ragged = max(lg for lg, _ in gaps) - min(lg for lg, _ in gaps) > 0.04 * bw
+        if centred and (ragged or min(min(g) for g in gaps) > 0.04 * bw):
+            out["align"] = "center"
+        elif all(rg < 0.04 * bw for _, rg in gaps) and min(lg for lg, _ in gaps) > 0.06 * bw:
+            out["align"] = "right"
+        else:
+            out["align"] = "left"
+        tg, btm = bands[0][0], bh - bands[-1][1]
+        out["valign"] = "middle" if abs(tg - btm) <= 0.15 * bh else ("top" if tg < btm else "bottom")
+        x0, y0, x1, y1 = self.px(f, self.page)
+        out["color"] = _hex(np.median(self.page[y0:y1, x0:x1][m], 0))
+        scale = W / self.page.shape[1]
+        if len(bands) >= 2:          # line pitch: about 1.2 times the type size
+            pitch = (bands[-1][0] - bands[0][0]) / (len(bands) - 1)
+            out["size"] = round(pitch * scale / 1.2, 1)
+        else:                         # one line: ascender to descender is about 0.8 of the type size
+            out["size"] = round((bands[0][1] - bands[0][0]) * scale / 0.8, 1)
+        return out
+
+    def clean(self, areas: list[list[float]], dest: Path) -> Path | None:
+        """The blank with every area painted in the colour around it (charts, tables, pictures put back as boxes)."""
+        if self.blank is None:
+            return None
+        a = self.blank.copy()
+        for f in areas:
+            x0, y0, x1, y1 = self.px(f, a)
+            pad = 6
+            a[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad] = self.ring(f, self.blank, pad + 4)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(dest, quality=90)
+        return dest
+
+    def crop(self, f, dest: Path, pad: int = 3) -> Path | None:
+        if self.page is None:
+            return None
+        x0, y0, x1, y1 = self.px(f, self.page)
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        h, w = self.page.shape[:2]
+        Image.fromarray(self.page[max(0, y0 - pad):min(h, y1 + pad), max(0, x0 - pad):min(w, x1 + pad)].astype(np.uint8)).save(dest)
+        return dest
+
+
+def _union(boxes):
+    x0 = min(b[0] for b in boxes)
+    y0 = min(b[1] for b in boxes)
+    return [x0, y0, max(b[0] + b[2] for b in boxes) - x0, max(b[1] + b[3] for b in boxes) - y0]
+
+
+def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path, picture=None,
+          theme: dict | None = None) -> tuple[dict, list[str]]:
+    """One canvas slide from one slide of learn.read_pptx. out: folder for the background and crops (inside base);
+    picture(element) gives a picture's src (relative to base) or None; theme: the deck's theme colours (chart
+    series keep their colours). Returns (slide, notes)."""
+    pics = Pictures(page, blank)
+    art = pics.blank is not None
+    notes = ["background: the page's text-free art" if art else "background: the slide colour (no text-free art)"]
+    els = sl["elements"]
+    groups: dict = {}
+    for e in els:
+        if e.get("gid") is not None:
+            groups.setdefault(e["gid"], []).append(e)
+    cut_groups = set()
+    if not art:      # no art behind the words: a group or a connector comes from the page picture as one piece
+        cut_groups = {g for g, es in groups.items() if not any(e["kind"] in ("chart", "table") for e in es)}
+    boxes, paint, k = [], [], 0
+    title = sl.get("title") or ""
+    done_groups = set()
+    for e in els:
+        f = frac(e["box"])
+        kind = e["kind"]
+        g = e.get("gid")
+        if g in cut_groups:
+            if g in done_groups:
+                continue
+            done_groups.add(g)
+            gb = frac(_union([x["box"] for x in groups[g]]))
+            k += 1
+            c = pics.crop(gb, out / f"group-{k}.png")
+            if c:
+                boxes.append(_xywh(gb) | {"image": {"src": c.relative_to(base).as_posix(), "licence": "own", "fit": "cover"},
+                                          "role": "group"})
+            else:
+                notes.append("a group of shapes is not kept (no page picture)")
+            continue
+        if kind == "line":
+            if not art:
+                k += 1
+                c = pics.crop(f, out / f"line-{k}.png")
+                if c:
+                    boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(), "licence": "own", "fit": "cover"},
+                                             "role": "line"})
+            continue
+        if kind == "shape":
+            continue          # in the art, or (no art) not kept
+        if kind == "chart":
+            b = learn.exact_chart_block(e["chart"], theme) or learn.chart_block(e["chart"])
+            if not b:
+                notes.append("an empty chart: not carried over")
+                continue
+            b = {key: v for key, v in b.items() if key != "type"}
+            b["panel"] = "none" if b.get("title") else False
+            boxes.append(_xywh(f) | {"chart": b})
+            paint.append(f)
+            continue
+        if kind == "table":
+            b = learn.table_block(e["rows"], learn.EXACT)
+            if not b:
+                continue
+            b["panel"] = False
+            boxes.append(_xywh(f) | {"block": b})
+            paint.append(f)
+            continue
+        if kind == "picture":
+            big = e["box"][2] * e["box"][3] / (W * H) >= learn.MIN_PICTURE
+            if art and not big:
+                continue      # small pictures stay in the art
+            src = picture(e) if picture and e.get("blob") else None
+            if src is None and not art:
+                k += 1
+                c = pics.crop(f, out / f"picture-{k}.png")
+                src = c.relative_to(base).as_posix() if c else None
+            if src is None:
+                continue      # EMF or missing: stays in the art
+            boxes.append(_xywh(f) | {"image": {"src": src, "licence": "own", "fit": "cover"}, "role": "picture"})
+            paint.append(f)
+            continue
+        if kind == "text":
+            boxes.append(_xywh(f) | _text(e, f, pics, title))
+            if art and not pics.lifted(f):
+                paint.append(f)
+    bgf = None
+    if art:
+        bgf = pics.clean(paint, out / "background.jpg")
+    elif pics.bg().upper() not in ("#FFFFFF", "#FEFEFE", "#FDFDFD"):
+        out.mkdir(parents=True, exist_ok=True)
+        bgf = out / "background.png"
+        Image.new("RGB", (160, 90), pics.bg()).save(bgf)
+    spec = {"layout": "canvas", "title": title or "(untitled)", "boxes": boxes}
+    if bgf:
+        spec["image"] = {"src": bgf.relative_to(base).as_posix(), "licence": "own"}
+    lost = sum(1 for e in els if e["kind"] == "shape")
+    if lost and not art:
+        notes.append(f"{lost} filled shape(s) not kept (no text-free art to carry them)")
+    return spec, notes
+
+
+def _xywh(f) -> dict:
+    return {"x": f[0], "y": f[1], "w": f[2], "h": f[3]}
+
+
+def _text(e: dict, f, pics: Pictures, title: str) -> dict:
+    paras = e["paras"]
+    seen = pics.text_style(f, len(paras))
+    pxs = [p["px"] for p in paras if p.get("px")]
+    size = max(pxs) if pxs else seen.get("size") or max(12.0, min(96.0, e["box"][3] / max(1, len(paras)) * 0.6))
+    box = {"text": "\n".join(p["text"] for p in paras), "size": round(min(400.0, max(8.0, size)), 1), "wrap": True,
+           "align": paras[0].get("align") or seen.get("align") or "left",
+           "valign": e.get("anchor") or seen.get("valign") or "top"}
+    if all(p.get("bold") for p in paras):
+        box["bold"] = True
+    colour = next((p["color"] for p in paras if p.get("color")), None) or seen.get("color")
+    if colour:
+        box["color"] = colour
+    if e.get("fill"):
+        box["backing"] = e["fill"]
+    box["role"] = "title" if title and learn._plain(e["text"]) == learn._plain(title) else "text"
+    return box
+
+
+# ------------------------------------------------------------------ positions: picture against render
+def _ink(arr: np.ndarray) -> np.ndarray:
+    edge = np.concatenate([arr[0], arr[-1], arr[:, 0], arr[:, -1]])
+    return np.abs(arr - np.median(edge, 0)).sum(-1) > INK
+
+
+def _norm(img) -> np.ndarray:
+    im = img if isinstance(img, Image.Image) else Image.open(img)
+    return np.asarray(im.convert("RGB").resize((480, 270)), dtype=np.int16)
+
+
+def positions(img, render, boxes: list[dict], tol: float = 0.015) -> dict:
+    """Where each box's content is in the picture and in the render: the ink inside a window round the box.
+    Returns {score (mean overlap, 0-100), moves: [sentences for the model], per_box: [...]}."""
+    a, b = _ink(_norm(img)), _ink(_norm(render))
+    h, w = a.shape
+    per, moves = [], []
+    for i, bx in enumerate(boxes):
+        if not isinstance(bx, dict) or not all(isinstance(bx.get(k), (int, float)) for k in ("x", "y", "w", "h")):
+            continue
+        mx, my = min(0.3 * bx["w"], 0.05), min(0.3 * bx["h"], 0.05)
+        x0, y0 = max(0, int((bx["x"] - mx) * w)), max(0, int((bx["y"] - my) * h))
+        x1, y1 = min(w, int((bx["x"] + bx["w"] + mx) * w) + 1), min(h, int((bx["y"] + bx["h"] + my) * h) + 1)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        ra, rb = _bbox(a[y0:y1, x0:x1], x0, y0, w, h), _bbox(b[y0:y1, x0:x1], x0, y0, w, h)
+        what = _label(bx)
+        if ra is None and rb is None:
+            continue
+        if rb is None:
+            per.append(0.0)
+            moves.append(f"boxes[{i}] {what}: draws nothing where the picture has content at {_fmt(ra)}")
+            continue
+        if ra is None:
+            per.append(0.0)
+            moves.append(f"boxes[{i}] {what}: the picture is empty there; it belongs elsewhere")
+            continue
+        per.append(_iou(ra, rb))
+        if max(abs(p - q) for p, q in zip(ra, rb)) > tol:
+            moves.append(f"boxes[{i}] {what}: content in the picture spans {_fmt(ra)}, yours spans {_fmt(rb)}: move or resize the box")
+    return {"score": round(float(100 * sum(per) / len(per)), 1) if per else None, "moves": moves[:12]}
+
+
+def _bbox(m, x0, y0, w, h):
+    ys, xs = np.nonzero(m)
+    if len(xs) < 3:
+        return None
+    return [(x0 + xs.min()) / w, (y0 + ys.min()) / h, (x0 + xs.max() + 1) / w, (y0 + ys.max() + 1) / h]
+
+
+def _iou(p, q) -> float:
+    iw = max(0.0, min(p[2], q[2]) - max(p[0], q[0]))
+    ih = max(0.0, min(p[3], q[3]) - max(p[1], q[1]))
+    u = (p[2] - p[0]) * (p[3] - p[1]) + (q[2] - q[0]) * (q[3] - q[1]) - iw * ih
+    return float(iw * ih / u) if u > 0 else 0.0
+
+
+def _fmt(r) -> str:
+    return f"x {r[0]:.3f} to {r[2]:.3f}, y {r[1]:.3f} to {r[3]:.3f}"
+
+
+def _label(bx: dict) -> str:
+    if bx.get("chart"):
+        return "chart"
+    if bx.get("block"):
+        return str(bx["block"].get("type", "block"))
+    if bx.get("image"):
+        return "picture"
+    t = str(bx.get("text", "")).replace("\n", " ")
+    return f'text "{t[:24]}"'
