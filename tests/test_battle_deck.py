@@ -149,3 +149,12 @@ def test_dense_checklist_flags_a_thin_page():
     row, = dense.check(spec, rep, "dense")
     assert row["content"] and not row["pass"]
     assert "blocks" in row["failed"] and "source" in row["failed"]
+
+
+def test_provider_passes_the_shims_search_count_on():
+    total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    provider._add_usage(total, {"usage": {"prompt_tokens": 3, "completion_tokens": 4, "web_searches": 2}})
+    assert total["web_searches"] == 2
+    plain = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    provider._add_usage(plain, {"usage": {"prompt_tokens": 3}})
+    assert "web_searches" not in plain                    # other providers say nothing about searching
