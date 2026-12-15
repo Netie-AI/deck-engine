@@ -91,17 +91,32 @@ def build_prompt(messages: list, folder: Path, json_mode: bool) -> tuple[str, st
     return "\n\n".join(system), prompt
 
 
+WEB_TOOLS = ("WebSearch", "WebFetch")
+
+
 def run_cli(system: str, prompt: str, model: str, tools: str, timeout: int, cwd: Path) -> dict:
-    cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--allowedTools", tools]
+    """Run the CLI with a JSON event stream. The final `result` event holds the answer and usage; web searches are
+    counted from the WebSearch/WebFetch tool calls in the stream, because the CLI runs them as its own tools and
+    its usage counter (server_tool_use.web_search_requests) stays 0."""
+    cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose", "--allowedTools", tools]
     if system:
         cmd += ["--system-prompt", system]
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=str(cwd))
-    try:
-        out = json.loads(r.stdout or "{}")
-    except json.JSONDecodeError:
-        out = {}
+    out, web = {}, {"searches": 0, "fetches": 0}
+    for line in (r.stdout or "").splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if ev.get("type") == "assistant":
+            for c in (ev.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") in WEB_TOOLS:
+                    web["searches" if c["name"] == "WebSearch" else "fetches"] += 1
+        elif ev.get("type") == "result":
+            out = ev
     if out.get("is_error") or "result" not in out:
         raise RuntimeError((out.get("result") or r.stderr or "no result")[:300])
+    out["web"] = web
     return out
 
 
@@ -124,7 +139,7 @@ class Shim:
         u = out.get("usage") or {}
         tin = int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0)
         tout = int(u.get("output_tokens") or 0)
-        web = int(((u.get("server_tool_use") or {}).get("web_search_requests")) or 0)
+        web = int(out["web"]["searches"]) + int(out["web"]["fetches"])
         log.info("model=%s seconds=%.1f in=%d out=%d web=%d", model_id, time.time() - t0, tin, tout, web)
         return {"id": f"chatcmpl-{uuid.uuid4().hex[:24]}", "object": "chat.completion", "created": int(time.time()),
                 "model": model_id,

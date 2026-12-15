@@ -22,8 +22,12 @@ system = args[args.index("--system-prompt") + 1] if "--system-prompt" in args el
 pics = [p for p in os.listdir(".") if p.startswith("picture-")]
 open(os.environ["FAKE_LOG"], "a").write(json.dumps({"model": model, "tools": tools, "system": system,
                                                    "prompt": prompt, "pics": pics}) + "\n")
-print(json.dumps({"result": '{"ok": 1}', "is_error": False,
-                  "usage": {"input_tokens": 5, "output_tokens": 3, "server_tool_use": {"web_search_requests": 2}}}))
+assert "--output-format" in args and args[args.index("--output-format") + 1] == "stream-json" and "--verbose" in args
+tool = lambda n: {"type": "tool_use", "name": n, "input": {}}
+print(json.dumps({"type": "assistant", "message": {"content": [tool("ToolSearch"), tool("WebSearch")]}}))
+print(json.dumps({"type": "assistant", "message": {"content": [tool("WebSearch"), {"type": "text", "text": "x"}]}}))
+print(json.dumps({"type": "result", "result": '{"ok": 1}', "is_error": False,
+                  "usage": {"input_tokens": 5, "output_tokens": 3, "server_tool_use": {"web_search_requests": 0}}}))
 '''
 
 
