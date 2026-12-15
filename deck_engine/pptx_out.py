@@ -27,6 +27,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from . import motion
 from .style import slide_style
 from .util import EMU_PER_PX, mix
 
@@ -224,6 +225,8 @@ def _run(p, text, r, st):
     f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
     f.bold = r["bold"]
     f.italic = r["italic"]
+    if r.get("u"):
+        f.underline = True
     hexc, a = css_color(r["color"])
     if hexc:
         f.color.rgb = RGBColor.from_string(hexc)
@@ -277,7 +280,7 @@ def add_box(slide, it, st):
     if has_bg or grad or (uniform and bs[0]["w"] > 0) or text:
         r = s.get("radius", 0)
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if r > 0.5 else MSO_SHAPE.RECTANGLE
-        if r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1:
+        if (r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1) or s.get("oval"):
             kind = MSO_SHAPE.OVAL
         sh = slide.shapes.add_shape(kind, E(x), E(y), E(w), E(h))
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
@@ -1321,32 +1324,36 @@ def set_theme_colors(prs, st):
 
 # ---------------------------------------------------------------- transitions
 
-MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
-P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
-
-
 def set_transition(slide, kind, si):
-    """morph: PowerPoint's morph with a fade fallback, the exact form PowerPoint itself writes (read from
-    a saved deck); shapes named "!!<id>-<n>" pair up across slides, so a block that keeps its morph id
-    moves, grows or changes text smoothly. fade: a plain fade. The first slide gets none."""
-    if kind not in ("morph", "fade") or si == 0:
+    """fade, push, wipe or morph (motion.transition_xml). Morph is PowerPoint's own form with a fade
+    fallback; shapes named "!!<id>-<n>" pair up across slides, so a block that keeps its morph id
+    moves, grows or changes text smoothly. The first slide gets none."""
+    xml = motion.transition_xml(kind) if si else None
+    if not xml:
         return
     sld = slide._element
-    if kind == "morph":
-        xml = (f'<mc:AlternateContent xmlns:mc="{MC}" xmlns:p159="{P159}"><mc:Choice Requires="p159">'
-               f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" xmlns:p14="{P14}" spd="slow" p14:dur="1600">'
-               f'<p159:morph option="byObject"/></p:transition></mc:Choice>'
-               f'<mc:Fallback><p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="slow"><p:fade/></p:transition>'
-               f'</mc:Fallback></mc:AlternateContent>')
-    else:
-        xml = f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="med"><p:fade/></p:transition>'
     el = etree.fromstring(xml)
     # schema order: cSld, clrMapOvr, transition, timing, extLst
     anchor = sld.find(qn("p:clrMapOvr"))
     if anchor is None:
         anchor = sld.find(qn("p:cSld"))
     anchor.addnext(el)
+
+
+def set_timing(slide, anims, shapes: dict) -> list[str]:
+    """p:timing for the slide's animations, after the transition (schema order). Returns notes."""
+    xml, notes = motion.timing_xml(anims, shapes)
+    if not xml:
+        return notes
+    sld = slide._element
+    el = etree.fromstring(xml)
+    anchor = None
+    for tag in (qn("p:transition"), "{%s}AlternateContent" % motion.MC, qn("p:clrMapOvr"), qn("p:cSld")):
+        anchor = sld.find(tag)
+        if anchor is not None:
+            break
+    anchor.addnext(el)
+    return notes
 
 
 # ---------------------------------------------------------------- main
@@ -1363,7 +1370,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
-        mcount = {}
+        mcount, tshapes = {}, {}
         for idx, it in enumerate(items):
             k = it["kind"]
             before = len(slide.shapes)
@@ -1395,11 +1402,14 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                 if it.get("prim"):
                     fb_entry["prim"] = it["prim"]
                 fallbacks.append(fb_entry)
+            if it.get("tgt"):
+                tshapes.setdefault(it["tgt"], []).extend(shp.shape_id for shp in list(slide.shapes)[before:])
             if it.get("morph"):
                 for shp in list(slide.shapes)[before:]:
                     n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1
                     shp.name = f"!!{it['morph']}-{n}"
         set_transition(slide, s.get("transition", (spec.get("style") or {}).get("transition")), si)
+        set_timing(slide, s.get("animations"), tshapes)   # a target with no shape is skipped
         if s.get("notes"):
             slide.notes_slide.notes_text_frame.text = s["notes"]
     bio = io.BytesIO()

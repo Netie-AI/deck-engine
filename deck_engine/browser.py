@@ -269,7 +269,8 @@ EXTRACT_JS = r"""
           const cs = getComputedStyle(n.parentElement);
           if (cs.textTransform === 'uppercase') t = t.toUpperCase();
           paras[paras.length - 1].push({t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
-            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0});
+            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0,
+            u: !!n.parentElement.closest('u, [data-u="1"]')});
         } else if (n.nodeType === 1) {
           if (n.dataset && n.dataset.x && n !== el) continue;   // nested marked element exports itself
           if (n.tagName === 'BR') { paras.push([]); continue; }
@@ -378,6 +379,7 @@ EXTRACT_JS = r"""
     const sides = ['Top','Right','Bottom','Left'].map(s => ({w: parseFloat(cs['border' + s + 'Width']) || 0, c: cs['border' + s + 'Color'], s: cs['border' + s + 'Style']}));
     const grad = cs.backgroundImage !== 'none' ? parseGrad(cs.backgroundImage) : null;
     return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none' && !grad, grad, radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity,
+            oval: !!(el.dataset && el.dataset.oval === '1'),
             shadow: parseShadow(cs.boxShadow)};
   }
   // morph names: a block marked data-morph, or the slide title, gives its shapes a stable name so
@@ -385,7 +387,12 @@ EXTRACT_JS = r"""
   let cur = null;
   const morphOf = (el) => { if (!el || !el.closest) return null; const m = el.closest('[data-morph]');
     return m ? m.dataset.morph : (el.closest('.hd-title') ? 'title' : null); };
-  items.push = function (o) { const m = morphOf(cur); if (m && o && o.kind !== 'bg') o.morph = m; return Array.prototype.push.call(this, o); };
+  // animation targets: the spec path of the block or canvas box an item comes from (blocks[2], boxes[0]),
+  // or 'title' for the slide title, so pptx_out can point p:timing at the shapes it made
+  const tgtOf = (el) => { if (!el || !el.closest) return null; if (el.closest('.hd-title')) return 'title';
+    const b = el.closest('[data-bk]'); return b ? b.dataset.bk.split(' ')[0] : null; };
+  items.push = function (o) { const m = morphOf(cur); if (m && o && o.kind !== 'bg') o.morph = m;
+    const t = tgtOf(cur); if (t && o && o.kind !== 'bg') o.tgt = t; return Array.prototype.push.call(this, o); };
   const walker = (root) => {
     for (const el of root.children) {
       if (!vis(el)) continue;

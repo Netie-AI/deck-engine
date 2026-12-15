@@ -34,6 +34,7 @@ from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
 from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
+from . import editor
 
 VERSION = "0.7.0"
 PROJECT_SETS = 96    # tables per project, raw sheets and tidy copies included ("select all my files")
@@ -64,6 +65,7 @@ STAGES = {
     "revise": [("write", "Make the change"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "panel": [("read", "Read the deck and your files"), ("panel", "The panel reviews it")],
+    "patch": [("check", "Bind data, check figures and layout"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
 }
 DATA_EXT = {".csv", ".tsv", ".xlsx", ".xlsm", ".json"}
 
@@ -483,6 +485,54 @@ def _do_restyle(stage, pid: str, did: str, n: int, change: dict):
                                                      "untraced": meta.get("untraced"), "prov": meta.get("prov"),
                                                      "leaks": meta.get("leaks"), "content": meta.get("content"),
                                                      "evidence": meta.get("evidence"), "notes": notes})
+
+
+def _bind_for(pid: str):
+    """spec -> the spec as the renderer sees it (data bound), for the editor's quick check."""
+    sets = _sets(pid)
+
+    def bind(spec):
+        return build.bind(spec, sets)[0]
+    return bind
+
+
+def _patched(pid: str, did: str, ops: list[dict]) -> dict:
+    """The version's spec with the ops applied, checked as the renderer will see it. Raises PatchError."""
+    spec = _read(_ddir(pid, did) / "spec.json")
+    new = editor.apply(spec, ops)
+    errs = editor.check(new, _bind_for(pid))
+    if errs:
+        raise editor.PatchError(errs)
+    return new
+
+
+def _do_patch(stage, pid: str, did: str, ops: list[dict], label: str):
+    """One editor change (hand or AI): the patch on spec.json, the same binding, figure guard and
+    governance as every build, then a new version. Seeds follow slides that moved."""
+    d = _ddir(pid, did)
+    spec, old, meta = _read(d / "spec.json"), _read(d / "bound.json", {}), _read(d / "meta.json", {})
+    stage("check", "running")
+    try:
+        new = editor.apply(editor.tag_slides(spec), ops)
+    except editor.PatchError as e:
+        raise build.BuildError("; ".join(e.errors[:5]))
+    origin = editor.untag(new)
+    p = _project(pid)
+    o = _opts(p)
+    o.update({k: v for k, v in (old.get("style") or {}).items() if k in ("pack", "density", "seed")})
+    o.update({k: v for k, v in (new.get("style") or {}).items() if k in ("pack", "density")})
+    res = build.problems(new, o, _sets(pid))
+    if res["stage"] != "checked":
+        raise build.BuildError("; ".join(res["errors"][:5]))
+    bound = res["bound"]
+    prev = old.get("slides") or []
+    for s, k in zip(bound.get("slides") or [], origin):   # keep the composition each slide had
+        if k is not None and k < len(prev) and prev[k].get("seed") is not None and s.get("seed") is None:
+            s["seed"] = prev[k]["seed"]
+    stage("check", "done", build._summ(res))
+    return _render_version(stage, pid, new, bound, {**build._pick(res), "kind": "patch", "parent": did,
+                                                     "label": label or "Edited", "notes": meta.get("notes"),
+                                                     "usage": [], "rounds": 0})
 
 
 def _rroot(pid: str) -> Path:
@@ -938,6 +988,16 @@ class Restyle(BaseModel):
     template: str | None = Field(None, max_length=200)
     boxes: list[dict] | None = Field(None, max_length=120)
     keep_chart: bool = True
+
+
+class Patch(BaseModel):
+    ops: list[dict] = Field(..., min_length=1, max_length=editor.MAX_OPS)
+    label: str = Field("", max_length=120)
+
+
+class Chat(BaseModel):
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    slide: int | None = Field(None, ge=0, le=80)
 
 
 class Rerender(BaseModel):
@@ -1731,6 +1791,74 @@ def create_app() -> FastAPI:
             raise HTTPException(422, {"error": f"layout is one of {list(restyle.CONTENT_LAYOUTS)}"})
         return _launch(_job("restyle", pid, f"Re-arrange slide {x.slide + 1}"), _do_restyle, pid, did, x.slide, x.model_dump())
 
+    @app.get("/api/decks/{did}/spec")
+    def deck_spec(did: str):
+        """The editor's working copy: the version's spec (what patches change) and where every title,
+        key message and block sits on each slide (1920x1080 px)."""
+        _, d = _find_deck(did)
+        spec, bound = _read(d / "spec.json", {}), _read(d / "bound.json", {})
+        try:
+            geo = editor.geometry(bound, base_dir=ASSETS)
+        except Exception:   # geometry is a help for selection; the spec still edits without it
+            traceback.print_exc()
+            geo = []
+        bound_text = [{"title": s.get("title"), "message": s.get("message"),
+                       "boxes": [b.get("text") if isinstance(b, dict) else None for b in s.get("boxes") or []]}
+                      for s in bound.get("slides") or []]   # what {{name.field}} reads as, for the live slide
+        return {"id": did, "spec": spec, "geometry": geo, "bound": bound_text}
+
+    @app.post("/api/decks/{did}/check")
+    def deck_check(did: str, x: Patch):
+        """Would these ops make a valid deck? No render, no new version (the Code panel checks as you type)."""
+        pid, _ = _find_deck(did)
+        try:
+            _patched(pid, did, x.ops)
+        except editor.PatchError as e:
+            return {"ok": False, "errors": e.errors[:20]}
+        return {"ok": True, "errors": []}
+
+    @app.post("/api/decks/{did}/patch")
+    def deck_patch(did: str, x: Patch):
+        """Every editor change, by hand or by AI: a JSON patch on the spec -> a checked, rendered new version."""
+        pid, _ = _find_deck(did)
+        try:
+            _patched(pid, did, x.ops)
+        except editor.PatchError as e:
+            raise HTTPException(422, {"error": "spec", "errors": e.errors[:20]})
+        return {**_launch(_job("patch", pid, x.label or "Save edits"), _do_patch, pid, did, x.ops, x.label), "slides": editor.touched_slides(x.ops)}
+
+    @app.post("/api/decks/{did}/chat")
+    def deck_chat(did: str, x: Chat):
+        """Words in, a JSON patch out. Nothing is applied here: the editor applies the ops like a hand edit
+        (so undo takes them back) and saves them through /patch. One repair round when they do not check."""
+        pid, d = _find_deck(did)
+        if not model.available():
+            raise HTTPException(409, {"error": "Changes in words need a model key (ASCEND_API_KEY or OPENVAULT_KEY)."})
+        spec = _read(d / "spec.json", {})
+        role = model.info(_settings())["roles"]["write"]
+        prompt = editor.user_prompt(spec, x.instruction, x.slide)
+        usage, errs, ops, say = [], [], [], ""
+        for _ in range(2):
+            try:
+                text, u = model.ask(editor.system_prompt(), prompt + (f"\n\nYour last ops failed the check: {'; '.join(errs[:8])}. Return corrected ops." if errs else ""),
+                                    model=role["model"], effort=role["effort"], max_tokens=8000)
+            except model.ModelError as e:
+                raise HTTPException(502, {"error": str(e)})
+            usage.append(u)
+            try:
+                ops, say = editor.parse_reply(text)
+                ops = editor.restore_pictures(ops, spec)
+                if ops:
+                    _patched(pid, did, ops)
+                errs = []
+                break
+            except editor.PatchError as e:
+                errs = e.errors
+        if errs:
+            return {"ops": [], "say": "", "errors": errs[:10], "usage": usage}
+        library.add_change(STORE, x.instruction, _opts(_project(pid)).get("format"), (_read(d / "bound.json", {}).get("style") or {}).get("pack"))
+        return {"ops": ops, "say": say, "errors": [], "usage": usage}
+
     @app.get("/api/decks/{did}/boxes/{n}")
     def slide_boxes(did: str, n: int):
         """A canvas slide's boxes as the editor drags them (text, role, place, size, colour)."""
@@ -1851,7 +1979,7 @@ def create_app() -> FastAPI:
     def index():
         # the static links carry the files' modification time, so an update is never served stale
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for f in ("studio.css", "studio.js", "workbench.js"):
+        for f in ("studio.css", "studio.js", "workbench.js", "editor.js", "editor.css"):
             page = page.replace(f"/static/{f}", f"/static/{f}?v={int((STATIC / f).stat().st_mtime)}")
         return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 

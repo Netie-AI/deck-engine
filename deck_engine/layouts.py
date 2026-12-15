@@ -1204,6 +1204,12 @@ def F_canvas(s, st, ctx):
             out.append(f'<div class="abs" data-x="box" style="left:{x - 14:.0f}px;top:{y - 12:.0f}px;width:{w + 28:.0f}px;'
                        f'height:{h + 24:.0f}px;background:{bx["backing"]};border-radius:12px;'
                        f'box-shadow:0 4px 18px rgba(0,0,0,.08)"></div>')
+        face = _box_face(bx, w, h)
+        if face:  # the editor's fill, line, corner, shadow and shape: a native shape in PPTX
+            oval = ' data-oval="1"' if bx.get("shape") == "ellipse" else ""
+            out.append(f'<div class="abs" {tag} data-x="box"{oval} style="{pos};{face}"></div>')
+        if bx.get("shape") and "text" not in bx:
+            continue
         if bx.get("image"):
             out.append(f'<div class="abs" {tag} style="{pos}">{B.img_tag(bx["image"], w, h, st, ctx)}</div>')
         elif bx.get("chart") or bx.get("block"):
@@ -1215,12 +1221,59 @@ def F_canvas(s, st, ctx):
             color = bx.get("color") or st.c["ink"]
             weight = 700 if bx.get("bold") else 400
             wrap = "normal" if bx.get("wrap", bx.get("role") == "body") else "nowrap"
-            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:center;'
+            line = float(bx["line"]) if _isnum(bx.get("line")) and 0.8 <= float(bx["line"]) <= 3 else 1.2
+            extra = ("font-style:italic;" if bx.get("italic") else "") + ("text-decoration:underline;" if bx.get("underline") else "")
+            if bx.get("font") in BOX_FONTS:
+                extra += f"font-family:{BOX_FONTS[bx['font']]};"
+            under = ' data-u="1"' if bx.get("underline") else ""
+            valign = {"top": "flex-start", "bottom": "flex-end"}.get(bx.get("valign"), "center")
+            body = str(bx.get("text", ""))
+            if bx.get("bullets"):   # one bullet per line; the bullet is a character so PPTX keeps it as text
+                body = "<br>".join("&#8226; " + rich(ln) for ln in body.split("\n") if ln.strip())
+            else:
+                body = rich(body)
+            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:{valign};'
                        f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
-                       f'<div data-x="text" style="font-size:{size:.0f}px;line-height:1.2;color:{color};font-weight:{weight};'
-                       f'text-align:{align};white-space:{wrap};width:100%">{rich(str(bx.get("text", "")))}</div></div>')
+                       f'<div data-x="text"{under} style="font-size:{size:.0f}px;line-height:{line:g};color:{color};font-weight:{weight};'
+                       f'text-align:{align};white-space:{wrap};width:100%;{extra}">{body}</div></div>')
     out.append("</div>")
     return "".join(out)
+
+
+# Fonts a box may name (studio Format panel): a name, the CSS stack it renders with. PPTX takes the first face.
+BOX_FONTS = {"sans": "Inter, 'Segoe UI', Arial, 'Microsoft YaHei', sans-serif",
+             "serif": "Georgia, 'Times New Roman', 'Songti SC', serif",
+             "mono": "Consolas, 'Courier New', monospace",
+             "arial": "Arial, 'Microsoft YaHei', sans-serif",
+             "yahei": "'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif",
+             "georgia": "Georgia, serif"}
+BOX_SHAPES = ("rect", "round", "ellipse")
+
+
+def _isnum(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _box_face(bx: dict, w: float, h: float) -> str:
+    """CSS for a box's own face: fill, line, corner radius, shadow, opacity. Empty when it has none."""
+    css = []
+    op = float(bx["opacity"]) if _isnum(bx.get("opacity")) and 0 <= float(bx["opacity"]) < 1 else 1.0
+    if bx.get("fill"):   # see-through is the fill's alpha, so PPTX keeps it on the native shape
+        r, g, b = hex_rgb(bx["fill"])
+        css.append(f"background:rgba({r},{g},{b},{op:.2f})" if op < 1 else f"background:{bx['fill']}")
+    if bx.get("line_color") and _isnum(bx.get("line_w", 2)) and float(bx.get("line_w", 2)) > 0:
+        dash = "dashed" if bx.get("dash") else "solid"
+        css.append(f"border:{float(bx.get('line_w', 2)):g}px {dash} {bx['line_color']};box-sizing:border-box")
+    shape = bx.get("shape")
+    if shape == "ellipse":
+        css.append("border-radius:50%")
+    elif _isnum(bx.get("radius")) or shape == "round":
+        css.append(f"border-radius:{min(float(bx.get('radius', 24)), min(w, h) / 2):.0f}px")
+    if bx.get("shadow"):
+        css.append("box-shadow:0 8px 24px rgba(0,0,0,.18)")
+    if not css and not shape:
+        return ""
+    return ";".join(css)
 
 
 FULL_FN = {"cover": F_cover, "hero_image": F_hero_image, "section": F_section, "statement": F_statement,

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import archetypes, art, blocks, charts, diagrams, icons, layouts, presets, story
+from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
 from .style import list_packs
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
@@ -77,6 +77,10 @@ def validate(spec: dict) -> list[str]:
                 errs += _image(s["image"], f"{p}.image")
             if lay == "canvas":
                 errs += _canvas(s, p)
+            errs += motion.check_transition(s.get("transition"), f"{p}.transition")
+            errs += motion.check_animations(s.get("animations"), f"{p}.animations",
+                                            len(s.get("blocks") or []), len(s.get("boxes") or []))
+        errs += motion.check_transition(st_spec.get("transition"), "style.transition")
     else:
         for j, b in enumerate(spec.get("body", [])):
             t = b.get("type")
@@ -170,8 +174,18 @@ def _canvas(s, p):
             errs += _chart({"type": "chart", **bx["chart"]}, f"{q}.chart")
         elif bx.get("block"):
             errs += _block(bx["block"], f"{q}.block")
-        elif "text" not in bx:
-            errs.append(f"{q}: needs text, image, chart or block")
+        elif "text" not in bx and not bx.get("shape"):
+            errs.append(f"{q}: needs text, image, chart, block or shape")
+        if bx.get("shape") is not None and bx["shape"] not in layouts.BOX_SHAPES:
+            errs.append(f"{q}.shape: one of {layouts.BOX_SHAPES}")
+        if bx.get("font") is not None and bx["font"] not in layouts.BOX_FONTS:
+            errs.append(f"{q}.font: one of {tuple(layouts.BOX_FONTS)}")
+        for key in ("fill", "line_color"):
+            if bx.get(key) is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx[key])):
+                errs.append(f"{q}.{key}: a colour #RRGGBB")
+        for key, lo, hi in (("line_w", 0, 40), ("radius", 0, 540), ("opacity", 0, 1), ("line", 0.8, 3)):
+            if bx.get(key) is not None and (not _num(bx[key]) or not lo <= float(bx[key]) <= hi):
+                errs.append(f"{q}.{key}: {lo} to {hi}")
         if bx.get("size") is not None and (not _num(bx["size"]) or not 8 <= float(bx["size"]) <= 400):
             errs.append(f"{q}.size: px on the 1920 wide slide, 8 to 400")
         if bx.get("backing") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["backing"])):
