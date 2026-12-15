@@ -87,7 +87,7 @@ performance plan planning platform plus ppt presentation process product product
 reading reference report reports review roadmap sample security server service services session share skills slide slides
 software solution solutions start strategy study summary system systems team tech technical test the this to tool tools training
 trend update updated use user users using v1 v2 v3 version vs week weekly what with work workflow workshop year yearly your
-level levels source sources blue red green white black grey gray dark light small medium big style styles theme color colour
+dense sparse level levels source sources blue red green white black grey gray dark light small medium big style styles theme color colour
 font layout title content section page cover agenda end thanks question questions""".split()) | {"浅色", "深色", "蓝色", "红色", "主题", "版式", "标题", "内容"}
 
 

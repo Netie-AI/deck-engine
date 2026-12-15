@@ -267,3 +267,24 @@ What the first deck on real templates taught (hc-review-zh, rules writer, no mod
 - Still weak: the rules writer repeats short fragments in spare slots; a model pass (one JSON call per
   slide, numbers checked) is the next step on the Ascend plaza. The editable native slides keep the
   template's neutral chart data until chart rows are passed in.
+
+## 2026-12-15: shared KB pack (kb_pack), first real build on the MSI KB
+
+Built from the MSI KB (library + uploads sets), one time-boxed run under 140 s, signed:
+- 2,788 pages seen, 1,531 shared (1,025 with an editable blank slide), 102 scrubbed decks, 2,693 objects,
+  281 MB full zip. Client update from a local server: 3.7 s; second check: no change; fill_native on a
+  shared page works.
+- Dropped: 1,076 pages with photos or screenshots, 49 with no blank picture, 2 with words inside pictures,
+  130 by the leak gate (staff ids such as `h0061xxxx`, customer and project names from file names, 机密, 报价).
+- Independent audit of the shipped zip (every deck part, embedded workbooks, every spec string): 0 hits.
+
+What the first builds taught:
+- Alt text on layout pictures carried WeLink paths with a staff id (`C:\Users\<id>\AppData\...`): alt
+  text, titles and shape names are now stripped in every part, not only slides.
+- File-name words as deny terms were mostly generic ("the", "board", "level", "blue"): substring matching
+  dropped 1,151 pages in one round. Latin terms now match whole words, generic words are skipped, and
+  `--allow` / `--deny` lists tune it; `gate_hits` in the owner-only report shows what cost pages.
+- Theme and layout names ("Huawei ...") and notes-master prompts held back whole decks: now made generic.
+- Bare 8-digit numbers are dates and chart values far more often than phones: PII patterns need a letter
+  prefix (staff id), separators or a country code (phones).
+- Scrubbed decks are byte-stable (fixed dates and zip times), so an unchanged KB gives an empty delta.
