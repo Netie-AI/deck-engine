@@ -41,6 +41,12 @@ CHARTS = {"COLUMN_STACKED": "stacked", "BAR_STACKED": "stacked", "COLUMN": "colu
 MAX_ROWS, MAX_COLS, MAX_TEXT_BLOCKS = 12, 8, 6
 MAX_EXHIBITS, MAX_ITEMS, MAX_ITEM_CHARS, MAX_LAYERS, MAX_CHIPS, MAX_CHIP_CHARS = 3, 8, 160, 6, 5, 28
 EMU_PER_IN = 914400
+# What a rebuild may cut. The compare run keeps slides legible (LIMITS); the KB's editable pages keep every
+# word, cell, series and point (EXACT, studio/kb_editable.py), and table cells stay as written.
+LIMITS = {"rows": MAX_ROWS, "cols": MAX_COLS, "points": 15, "series": 4, "exhibits": MAX_EXHIBITS, "items": MAX_ITEMS,
+          "item_chars": MAX_ITEM_CHARS, "layers": MAX_LAYERS, "chips": MAX_CHIPS, "chip_chars": MAX_CHIP_CHARS,
+          "pictures": 2, "exact": False}
+EXACT = {**dict.fromkeys(LIMITS, 10 ** 6), "pictures": 6, "exact": True}
 
 
 class LearnError(ValueError):
@@ -202,7 +208,46 @@ def _chart(ch) -> dict:
                   for i, s in enumerate(plot.series)]
     except Exception:  # noqa: BLE001
         cats, series = [], []
-    return {"kind": k, "categories": cats, "series": series}
+    out = {"kind": k, "categories": cats, "series": series, "plots": _plots(ch, len(series))}
+    try:
+        if ch.has_title and ch.chart_title.has_text_frame:
+            out["title"] = re.sub(r"\s+", " ", ch.chart_title.text_frame.text).strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _plots(ch, first: int) -> list[dict]:
+    """Every plot of the chart (a combo has a bar plot and a line plot), empty points kept as None, scatter x values
+    read from the XML. What chart_block reads in exact mode."""
+    from pptx.oxml.ns import qn
+    out = []
+    try:
+        for plot in ch.plots:
+            tag = plot._element.tag.split("}")[-1]           # barChart, lineChart, pieChart, scatterChart ...
+            kind = {"lineChart": "line", "line3DChart": "line", "areaChart": "area", "area3DChart": "area",
+                    "pieChart": "donut", "pie3DChart": "donut", "doughnutChart": "donut", "scatterChart": "scatter",
+                    "bubbleChart": "bubble", "radarChart": "radar"}.get(tag, "column")
+            if tag in ("barChart", "bar3DChart"):
+                d = plot._element.find(qn("c:barDir"))
+                g = plot._element.find(qn("c:grouping"))
+                horiz = d is not None and d.get("val") == "bar"
+                grouping = g.get("val") if g is not None else "clustered"
+                kind = "stacked100" if grouping == "percentStacked" else "stacked" if grouping == "stacked" else \
+                    "hbar" if horiz else "column"
+            series = []
+            for s in plot.series:
+                row = {"name": str(s.name or f"Series {first + len(series) + 1}"),
+                       "values": [None if v is None else float(v) for v in s.values]}
+                if kind in ("scatter", "bubble"):
+                    xs = [float(v.text) for v in s._element.findall(f"{qn('c:xVal')}//{qn('c:v')}")]
+                    row["x"] = xs
+                series.append(row)
+            out.append({"kind": kind, "categories": [str(c) for c in plot.categories] if kind not in ("scatter", "bubble") else [],
+                        "series": series})
+    except Exception:  # noqa: BLE001  (an odd chart part: the first plot as read above still stands)
+        return out
+    return out
 
 
 def _title(slide, els: list[dict]) -> str:
@@ -431,7 +476,10 @@ def _num(s: str):
         return None
 
 
-def table_block(rows: list[list[str]]) -> dict | None:
+def table_block(rows: list[list[str]], lim: dict | None = None) -> dict | None:
+    """A table block. With lim=EXACT every row and column is kept and each cell stays the text it was
+    (numeric columns are right aligned, never re-formatted)."""
+    lim = lim or LIMITS
     if not rows or not any(c.strip() for r in rows for c in r):
         return None
     title = ""
@@ -443,17 +491,19 @@ def table_block(rows: list[list[str]]) -> dict | None:
     if len(rows) < 2:
         return None
     width = max(len(r) for r in rows)
-    keep = [j for j in range(width) if any(j < len(r) and r[j].strip() for r in rows)][:MAX_COLS]
-    head, body = rows[0], rows[1:MAX_ROWS + 1]
+    keep = [j for j in range(width) if any(j < len(r) and r[j].strip() for r in rows)][:lim["cols"]]
+    head, body = rows[0], rows[1:lim["rows"] + 1]
     form = sum(1 for c in head if ":" in c or "：" in c or len(c) > 40) >= max(1, len([c for c in head if c.strip()]) // 2)
     if form:                                                         # label: value cells, no header row
-        head, body = [""] * width, rows[:MAX_ROWS]
+        head, body = [""] * width, rows[:lim["rows"]]
     cols = []
     for k, j in enumerate(keep):
         vals = [r[j] for r in body if j < len(r) and r[j].strip()]
         numeric = bool(vals) and all(_num(v) is not None for v in vals)
-        col = {"key": f"c{k}", "label": (head[j] if j < len(head) else "").strip()[:60]}
-        if numeric:
+        col = {"key": f"c{k}", "label": (head[j] if j < len(head) else "").strip()[:60 if not lim["exact"] else None]}
+        if numeric and lim["exact"]:
+            col["align"] = "right"
+        elif numeric:
             col.update(format="num", decimals=max((len(str(v).split(".")[1]) if "." in str(v) else 0) for v in vals) if vals else 0)
         lens = [len(v) for v in vals] or [1]
         col["width"] = round(min(3.0, max(0.8, (sum(lens) / len(lens)) / 12)), 2)
@@ -463,15 +513,21 @@ def table_block(rows: list[list[str]]) -> dict | None:
         row = {}
         for k, j in enumerate(keep):
             v = r[j].strip() if j < len(r) else ""
-            row[f"c{k}"] = _num(v) if cols[k].get("format") == "num" and v else re.sub(r"\s+", " ", v)[:160]
+            if lim["exact"]:
+                row[f"c{k}"] = v
+            else:
+                row[f"c{k}"] = _num(v) if cols[k].get("format") == "num" and v else re.sub(r"\s+", " ", v)[:160]
         out_rows.append(row)
     b = {"type": "table", "columns": cols, "rows": out_rows}
     if title:
-        b["title"] = title[:80]
+        b["title"] = title if lim["exact"] else title[:80]
     return b
 
 
-def chart_block(c: dict) -> dict | None:
+def chart_block(c: dict, lim: dict | None = None) -> dict | None:
+    lim = lim or LIMITS
+    if lim["exact"] and c.get("plots"):
+        return exact_chart_block(c)
     cats, series = c.get("categories") or [], c.get("series") or []
     if not cats or not series:
         return None
@@ -487,15 +543,61 @@ def chart_block(c: dict) -> dict | None:
     return b
 
 
+ENGINE_CHART = {"column", "stacked", "stacked100", "hbar", "line", "area", "donut", "scatter", "bubble", "radar"}
+
+
+def exact_chart_block(c: dict) -> dict | None:
+    """Every plot, series and point of a PPTX chart as a native engine chart (no caps): a bar plot with a line
+    plot becomes a combo, empty points stay empty (None), scatter keeps its x values. Returns None when the chart
+    holds no data."""
+    plots = [p for p in c.get("plots") or [] if p.get("series")]
+    if not plots:
+        return None
+    first = plots[0]
+    if first["kind"] in ("scatter", "bubble"):
+        s = first["series"][0]
+        xs = s.get("x") or list(range(1, len(s["values"]) + 1))
+        pts = [{"label": "", "x": x, "y": y} for x, y in zip(xs, s["values"]) if y is not None]
+        if len(pts) < 2:
+            return None
+        b = {"type": "chart", "chart": "scatter", "points": pts}
+    else:
+        cats = first["categories"] or [str(i + 1) for i in range(len(first["series"][0]["values"]))]
+        series = []
+        for p in plots:
+            for s in p["series"]:
+                vals = (list(s["values"]) + [None] * len(cats))[:len(cats)]
+                row = {"name": s["name"], "values": vals}
+                if len(plots) > 1 and p is not first and p["kind"] in ("line", "area"):
+                    row["type"] = "line"
+                series.append(row)
+        kinds = {p["kind"] for p in plots}
+        kind = "combo" if len(plots) > 1 and kinds & {"line", "area"} and kinds - {"line", "area"} else first["kind"]
+        kind = kind if kind in ENGINE_CHART | {"combo"} else "column"
+        if kind == "donut" and len(series) > 1:
+            kind = "column"
+        b = {"type": "chart", "chart": kind, "categories": cats}
+        if len(series) == 1 and kind != "combo":
+            b["values"] = series[0]["values"]
+            b["name"] = series[0]["name"]
+        else:
+            b["series"] = series
+            b["legend"] = True
+    if c.get("title"):
+        b["title"] = c["title"]
+    return b
+
+
 def _clip(t: str, n: int) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t if len(t) <= n else t[:n - 3].rstrip() + "..."
 
 
-def text_block(e: dict) -> dict:
+def text_block(e: dict, lim: dict | None = None) -> dict:
+    lim = lim or LIMITS
     paras = [p for p in e["paras"]]
     head = paras[0] if len(paras) >= 2 and paras[0]["bold"] and len(paras[0]["text"]) <= 40 else None
-    items = [_clip(p["text"], MAX_ITEM_CHARS) for p in paras if p is not head][:MAX_ITEMS]
+    items = [_clip(p["text"], lim["item_chars"]) for p in paras if p is not head][:lim["items"]]
     b = {"type": "bullets", "items": [{"text": t} for t in items]}
     if head:
         b["title"] = head["text"]
@@ -529,9 +631,13 @@ def picture_block(src: str, alt: str) -> dict:
     return {"type": "image", "src": src, "licence": "own", "alt": alt}
 
 
-def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
+def rebuild_slide(slide: dict, arche: str, crop=None, lim: dict | None = None, picture=None) -> tuple[dict, list[str]]:
     """One spec slide from one original slide, and what was not carried over. `crop(box)` returns a data: URI of
-    that part of the original's picture (used for drawings the engine cannot rebuild)."""
+    that part of the original's picture (used for drawings the engine cannot rebuild). `lim` is LIMITS (default)
+    or EXACT (keep every word, cell, series and point). `picture(element)` returns the image src of a picture
+    element (default: a data: URI of its own bytes), or None to leave it out."""
+    lim = lim or LIMITS
+    cut = None if lim["exact"] else 1
     notes = []
     els = [e for e in slide["elements"] if not chrome(e)]
     title = slide["title"] or ""
@@ -539,16 +645,16 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
     body.sort(key=lambda e: (round(e["box"][1] / 80), e["box"][0]))
     pics = [e for e in els if e["kind"] == "picture"]
     big = sorted((e for e in pics if e["box"][2] * e["box"][3] / (W * HGT) >= MIN_PICTURE and e.get("blob")),
-                 key=lambda e: -e["box"][2] * e["box"][3])[:2]
+                 key=lambda e: -e["box"][2] * e["box"][3])[:lim["pictures"]]
     if len(pics) > len(big):
         notes.append(f"{len(pics) - len(big)} small picture(s) not copied (logos and icons)")
     if arche == "cover":
-        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:200]
-        return {"layout": "cover", "title": title or sub[:80] or "Cover", "subtitle": sub if title else ""}, notes
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:200 * (cut or 10 ** 6)]
+        return {"layout": "cover", "title": title or sub[:80 * (cut or 10 ** 6)] or "Cover", "subtitle": sub if title else ""}, notes
     if arche == "closing":
         return {"layout": "closing", "title": title or "Thank you"}, notes
     if arche == "section":
-        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:160]
+        sub = " ".join(e["text"].replace("\n", " ") for e in body)[:160 * (cut or 10 ** 6)]
         return {"layout": "section", "title": title or sub or "Section", "subtitle": sub if title else ""}, notes
     if arche == "drawing":
         parts = [e for e in els if e["kind"] in ("text", "shape", "line", "picture") and not (e["kind"] == "text" and _plain(e["text"]) == _plain(title))]
@@ -557,12 +663,12 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
             notes.append("a drawing (lines and connectors): carried over as a picture of the original; its labels are not editable")
             return {"layout": "auto", "title": title or "(diagram)", "blocks": [picture_block(src, "drawing from the original")]}, notes
         legend = [e for e in body if len(e["text"]) > 30][:3]
-        blocks = [text_block(e) for e in legend] or [{"type": "text", "text": [title or "Diagram"]}]
+        blocks = [text_block(e, lim) for e in legend] or [{"type": "text", "text": [title or "Diagram"]}]
         notes.append("a drawing (lines and connectors) in the original: not rebuilt; its longer notes are kept")
         return {"layout": "auto", "title": title or "(diagram)", "blocks": blocks}, notes
     if arche == "agenda" and len(_numbered(body)) >= 3:
         rows = sorted(_numbered(body), key=lambda t: t[0]["box"][1])
-        items = [{"title": t["text"].replace("\n", " ")} for _, t in rows][:8]
+        items = [{"title": t["text"].replace("\n", " ")} for _, t in rows][:8 * (cut or 10 ** 6)]
         sl = {"layout": "agenda", "title": title or ("目录" if CJK.search(" ".join(i["title"] for i in items)) else "Contents"), "items": items}
         fills = [t.get("fill") for _, t in rows]
         odd = [i for i, f in enumerate(fills) if f and fills.count(f) == 1]
@@ -581,35 +687,38 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
                 items[-1]["text"] = t        # the English line under its Chinese heading
             else:
                 items.append({"title": t})
-        sl = {"layout": "agenda", "title": title, "items": items[:8]}
+        sl = {"layout": "agenda", "title": title, "items": items[:8 * (cut or 10 ** 6)]}
         if low:
-            sl["subtitle"] = " ".join(p["text"] for e in low for p in e["paras"])[:160]
+            sl["subtitle"] = " ".join(p["text"] for e in low for p in e["paras"])[:160 * (cut or 10 ** 6)]
         return sl, notes
     units: list[tuple[list[float], dict]] = []
     exhibits = sorted((e for e in els if e["kind"] in ("table", "chart")),
                       key=lambda e: -(sum(len(r) for r in e["rows"]) if e["kind"] == "table" else len(e["chart"]["categories"]) + 1))
-    if len(exhibits) > MAX_EXHIBITS:
-        notes.append(f"{len(exhibits)} tables and charts on one slide: the {MAX_EXHIBITS} largest kept")
-        exhibits = exhibits[:MAX_EXHIBITS]
+    if len(exhibits) > lim["exhibits"]:
+        notes.append(f"{len(exhibits)} tables and charts on one slide: the {lim['exhibits']} largest kept")
+        exhibits = exhibits[:lim["exhibits"]]
     for e in exhibits:
-        b = table_block(e["rows"]) if e["kind"] == "table" else chart_block(e["chart"])
+        b = table_block(e["rows"], lim) if e["kind"] == "table" else chart_block(e["chart"], lim)
         if b:
             units.append((e["box"], b))
-            if e["kind"] == "table" and len(e["rows"]) - 1 > MAX_ROWS:
-                notes.append(f"table cut to {MAX_ROWS} of {len(e['rows']) - 1} rows")
-    diagram, used = layers(body)
+            if e["kind"] == "table" and len(e["rows"]) - 1 > lim["rows"]:
+                notes.append(f"table cut to {lim['rows']} of {len(e['rows']) - 1} rows")
+        else:
+            notes.append(f"an empty {e['kind']} (no cells or no data points): not carried over")
+    diagram, used = layers(body, lim)
     if diagram:
         units.append(diagram)
         body = [e for e in body if id(e) not in used]
     texts = body[:MAX_TEXT_BLOCKS]
     if len(body) > MAX_TEXT_BLOCKS:   # many small boxes: their words go into one list
         rest = body[MAX_TEXT_BLOCKS - 1:]
-        texts = body[:MAX_TEXT_BLOCKS - 1] + [{"kind": "text", "paras": [p for e in rest for p in e["paras"]][:10], "box": _union([e["box"] for e in rest])}]
+        texts = body[:MAX_TEXT_BLOCKS - 1] + [{"kind": "text", "paras": [p for e in rest for p in e["paras"]][:10 * (cut or 10 ** 6)],
+                                               "box": _union([e["box"] for e in rest])}]
         notes.append(f"{len(body)} text boxes merged into {MAX_TEXT_BLOCKS}")
     for e in texts:
-        units.append((e["box"], text_block(e)))
+        units.append((e["box"], text_block(e, lim)))
     for e in big:
-        src = _data_uri(e["blob"])
+        src = picture(e) if picture else _data_uri(e["blob"])
         if src:
             units.append((e["box"], picture_block(src, "picture from the original")))
             notes.append("a picture from the original is carried over (yours, kept on this computer)")
@@ -617,7 +726,7 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
         return {"layout": "auto", "title": title or "(picture slide)", "blocks": [{"type": "text", "text": [title or "(picture slide)"]}]}, \
             notes + ["no text, table or chart on this slide: rebuilt as a title only"]
     units.sort(key=lambda u: (round(u[0][1] / 40), u[0][0]))
-    units = merge_texts(units)
+    units = merge_texts(units, lim)
     lay, blocks = arrange(units)
     if arche == "cards" and lay == "auto" and 3 <= len(blocks) <= 4 and all(b["type"] == "bullets" for b in blocks):
         lay = "columns"
@@ -627,7 +736,7 @@ def rebuild_slide(slide: dict, arche: str, crop=None) -> tuple[dict, list[str]]:
 MAX_UNITS = 5
 
 
-def merge_texts(units: list[tuple[list[float], dict]]) -> list[tuple[list[float], dict]]:
+def merge_texts(units: list[tuple[list[float], dict]], lim: dict | None = None) -> list[tuple[list[float], dict]]:
     """Short text boxes one under another in the same column become one list; past MAX_UNITS blocks the
     smallest lists join their neighbour. Every block costs a frame and a gap, which a dense original never paid."""
     def items_of(b):
@@ -635,7 +744,7 @@ def merge_texts(units: list[tuple[list[float], dict]]) -> list[tuple[list[float]
 
     def join(a, b):
         (ba, xa), (bb, xb) = a, b
-        out = {"type": "bullets", "items": (items_of(xa) + items_of(xb))[:MAX_ITEMS + 2]}
+        out = {"type": "bullets", "items": (items_of(xa) + items_of(xb))[:(lim or LIMITS)["items"] + 2]}
         return (_union([ba, bb]), out)
     merged: list[tuple[list[float], dict]] = []
     for u in units:
@@ -665,7 +774,7 @@ def _union(boxes: list[list[float]]) -> list[float]:
     return [x0, y0, x1 - x0, y1 - y0]
 
 
-def layers(body: list[dict]) -> tuple[tuple[list[float], dict] | None, set]:
+def layers(body: list[dict], lim: dict | None = None) -> tuple[tuple[list[float], dict] | None, set]:
     """Rows of short labelled boxes (an architecture stack, a component map) become a layers diagram:
     each row's leftmost box is its label when it stands apart, the rest are its items."""
     short = [e for e in body if len(e["text"]) <= 40 and "\n" not in e["text"].strip()]
@@ -684,12 +793,13 @@ def layers(body: list[dict]) -> tuple[tuple[list[float], dict] | None, set]:
         return None, set()
     lefts = [r[0]["box"][0] for r in multi]
     label_col = max(lefts) - min(lefts) < 80 and all(r[1]["box"][0] - (r[0]["box"][0] + r[0]["box"][2]) > 10 for r in multi)
+    lim = lim or LIMITS
     out = []
-    rows = rows[:MAX_LAYERS]
+    rows = rows[:lim["layers"]]
     for r in rows:
         chips = r[1:] if label_col and len(r) >= 2 else r
-        out.append({"label": _clip(r[0]["text"], MAX_CHIP_CHARS) if label_col and len(r) >= 2 else "",
-                    "items": [_clip(e["text"], MAX_CHIP_CHARS) for e in chips][:MAX_CHIPS]})
+        out.append({"label": _clip(r[0]["text"], lim["chip_chars"]) if label_col and len(r) >= 2 else "",
+                    "items": [_clip(e["text"], lim["chip_chars"]) for e in chips][:lim["chips"]]})
     used = {id(e) for r in rows for e in r}
     return (_union([e["box"] for r in rows for e in r]), {"type": "diagram", "diagram": "layers", "layers": out}), used
 
