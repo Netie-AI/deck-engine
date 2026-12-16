@@ -214,6 +214,12 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
   `after` (date order), text keys that number themselves.
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
+- Logbook (`app_studio/logbook.py`, docs/LOGBOOK.md): record workbooks in the user's own look (日报, 周报 tabs,
+  trackers). Learns header, allowed values, value and band colours, section rows, month tabs and the table of
+  contents from the file; adds records (new month tab copied from a sibling, rows in the template's look, day
+  links, TOC rows, idempotent; strays to 待整理 with `tidy`, never deleted); gates every record, allowed values,
+  month, label, links, glyphs, banned words, clipped rows, formulas. Notes to records: model with repair rounds,
+  or the floor (dated lines, 待确认). `python -m app_studio.logbook learn|notes|fill|check`.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
   (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
 

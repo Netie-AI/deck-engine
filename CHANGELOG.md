@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Logbook (`app_studio/logbook.py`, docs/LOGBOOK.md): fill the user's own record workbook (daily log, weekly
+  report tabs, trackers) in its own look and prove it with gates; notes to records with model repair rounds or
+  a rules floor. tests/test_logbook.py (11).
+
 - Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
 
 
