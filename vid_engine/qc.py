@@ -1523,6 +1523,11 @@ def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0
         if float(arr.mean()) < 100:
             # Dark product UI, not a title slate. Skip local-bbox contrast on chrome labels.
             continue
+        luma = arr.mean(axis=2)
+        hist, _ = np.histogram(luma, bins=16, range=(0.0, 255.0))
+        if int((hist > luma.size * 0.01).sum()) >= 15:
+            # Live-action plate (window + desk). Local bbox on warped UI is not a slate.
+            continue
         tsv = _run_nice(
             ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
             env_extra={"OMP_THREAD_LIMIT": "1"},
@@ -1810,7 +1815,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
         prim = str(sc.get("primitive") or "")
         params = ((sc.get("visual") or {}).get("params") or {})
         text = str(sc.get("headline") or params.get("text") or "").strip()
-        if prim not in ("kinetic_type", "text_shatter", "kinetic_list") or len(text) < 4:
+        if prim not in ("kinetic_type", "text_shatter", "kinetic_list", "wordmark_slam") or len(text) < 4:
             acc += dur
             continue
         want = _norm_caption(text)
@@ -1818,6 +1823,9 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
         if prim == "text_shatter":
             samples.append((acc + min(0.12, max(0.05, dur * 0.06)), True))
             samples.append((acc + min(0.22, max(0.10, dur * 0.12)), False))
+        elif prim == "wordmark_slam":
+            samples.append((acc + max(0.12, dur * 0.40), True))
+            samples.append((acc + max(0.18, dur * 0.72), True))
         else:
             samples.append((acc + max(0.12, dur - 0.18), True))
             samples.append((acc + min(dur * 0.40, max(0.12, dur * 0.28)), False))
@@ -1830,10 +1838,14 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
             ])
             if not fp.is_file():
                 continue
-            tsv = _run_nice(
-                ["tesseract", str(fp), "-", "--psm", "6"],
-                env_extra={"OMP_THREAD_LIMIT": "1"},
-            ).stdout or ""
+            psms = ("7", "6") if prim == "wordmark_slam" else ("6",)
+            tsv = " ".join(
+                _run_nice(
+                    ["tesseract", str(fp), "-", "--psm", psm],
+                    env_extra={"OMP_THREAD_LIMIT": "1"},
+                ).stdout or ""
+                for psm in psms
+            )
             got = _norm_caption(tsv)
             if not got:
                 continue

@@ -43,7 +43,7 @@
       "text": "Netie",
       "vo_line": "Netie.",
       "vo_pause_after": 0.65, "sfx": "impact",
-      "params": {"end_scale": 5.8}
+      "params": {"end_scale": 2.1}
     },
     {
       "id": "s05", "role": "body", "primitive": "camera_pullback", "dur": 2.60, "transition": "cut",

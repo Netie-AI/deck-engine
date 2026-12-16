@@ -299,33 +299,70 @@ def text_shatter(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
         im.alpha_composite(small, (int(cx - nw / 2), int(cy - nh / 2)))
     else:
         u = geom.ease("power3.out", min(1.0, (t - collapse_s) / max(0.12, dur - collapse_s)))
-        n = 6
+        n = 3
+        push = lerp(0.58, 0.70, u)
         for i in range(n):
-            ang = (i / n) * math.tau + t * 0.35
-            dist = min(w, h) * (0.10 + 0.16 * u)
-            src = ui_mod.cached_screen(kinds[i % len(kinds)], max(280, int(w * 0.42)),
-                                       max(170, int(h * 0.28)), seed + i, 6)
-            cw = max(120, int(w * 0.34 * (0.70 + 0.30 * u)))
-            ch = max(80, int(src.height * (cw / max(src.width, 1))))
+            appear = geom.ease("power3.out", min(1.0, max(0.0, (t - collapse_s - i * 0.09) / 0.32)))
+            src = ui_mod.cached_screen(kinds[i % len(kinds)], max(320, int(w * 0.62)),
+                                       max(200, int(h * 0.42)), seed + i, 6)
+            cw = max(180, int(w * push))
+            ch = max(110, int(src.height * (cw / max(src.width, 1))))
             card = src.resize((cw, ch), Image.LANCZOS)
-            x = cx + math.cos(ang) * dist
-            y = cy + math.sin(ang) * dist * 0.42
+            if i < n - 1:
+                hdr = max(8, int(ch * 0.122))
+                card = card.crop((0, hdr, card.width, card.height))
+                card = card.filter(ImageFilter.GaussianBlur(radius=2.2 + 1.4 * (n - 2 - i)))
+            side = -1.0 if i == 0 else (1.0 if i == 1 else 0.0)
+            x = cx + (1.0 - appear) * w * 0.18 * side + (i - 1) * w * 0.016
+            y = cy + (i - 1) * h * 0.028 + math.sin(t * 1.55 + i) * h * 0.012
             geom.paste_card(im, card, x, y, scale=1.0,
-                            yaw=0.28 * math.sin(ang), pitch=-0.06, z=1.08,
-                            opacity=min(1.0, 0.55 + 0.45 * u))
+                            yaw=0.10 * (i - 1), pitch=-0.04, z=1.02 + 0.04 * (n - 1 - i),
+                            opacity=min(1.0, 0.50 + 0.50 * appear))
     return im
 
 
 def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Wordmark scales past the frame edges (camera push / scale slam)."""
+    """Wordmark push-in that keeps the full word inside a 15% margin."""
     pal = _palette(params)
     im = geom.solid(w, h, pal["dark"])
     text = str(params.get("text") or "Netie")
-    u = geom.ease("power4.in", min(1.0, t / max(0.12, min(dur, 0.85))))
-    scale = lerp(1.15, float(params.get("end_scale") or 6.4), u)
-    font = geom.load_font(int(min(w, h) * 0.22 * scale), bold=True)
-    word = geom.tint_mask(geom.text_mask(text, font), pal["ink"])
-    im.alpha_composite(word, (int(w / 2 - word.width / 2), int(h / 2 - word.height / 2)))
+    u = geom.ease("power4.in", min(1.0, t / max(0.12, min(dur * 0.82, 0.90))))
+    margin = 0.15
+    max_w = int(w * (1.0 - 2.0 * margin))
+    max_h = int(h * (1.0 - 2.0 * margin))
+    font0 = geom.load_font(int(min(w, h) * 0.22), bold=True)
+    sample = _glyph_line(text, font0, pal["ink"])
+    fit = min(max_w / max(1, sample.width), max_h / max(1, sample.height))
+    start_sc = min(1.08, fit * 0.72)
+    end_sc = min(float(params.get("end_scale") or 2.4), fit)
+    end_sc = max(start_sc + 0.08, end_sc)
+    scale = lerp(start_sc, end_sc, u)
+    font = geom.load_font(max(12, int(min(w, h) * 0.22 * scale)), bold=True)
+    word = _glyph_line(text, font, pal["ink"])
+    if word.width > max_w or word.height > max_h:
+        sc = min(max_w / max(1, word.width), max_h / max(1, word.height))
+        word = word.resize((max(2, int(word.width * sc)), max(2, int(word.height * sc))), Image.LANCZOS)
+    # 1px dilate so thin geometric counters stay closed for OCR ("Netie" not "Neti").
+    a = word.split()[-1].filter(ImageFilter.MaxFilter(3))
+    word = geom.tint_mask(a, pal["ink"])
+    ox = int(w / 2 - word.width / 2)
+    oy = int(h / 2 - word.height / 2)
+    # Subtle CA: RGB channel offset, at most 3 px at 1080p, gone before the cut.
+    # Full orange/cyan copies read as extra letters (OCR "nietie"); fringe only.
+    mid = 0.32
+    if t < mid * dur:
+        ca_u = t / max(0.04, mid * dur)
+    else:
+        ca_u = max(0.0, 1.0 - (t - mid * dur) / max(0.04, dur * 0.42))
+    shift = int(round(ca_u * min(3.0, 3.0 * (h / 1080.0))))
+    if shift >= 1:
+        r, g, b, a = word.split()
+        z = Image.new("L", word.size, 0)
+        red = Image.merge("RGBA", (r, z, z, a.point(lambda v: int(v * 0.45))))
+        blu = Image.merge("RGBA", (z, z, b, a.point(lambda v: int(v * 0.45))))
+        im.alpha_composite(red, (ox - shift, oy))
+        im.alpha_composite(blu, (ox + shift, oy))
+    im.alpha_composite(word, (ox, oy))
     if t < 0.18:
         geom.overlay_color(im, pal["ink"], 0.18 * (1.0 - t / 0.18))
     return im
@@ -805,16 +842,78 @@ def _crop_chrome(still: Image.Image, cid: str = "") -> Image.Image:
     return im.crop((0, top, sw, sh))
 
 
-def _ken_burns(still: Image.Image, w: int, h: int, u: float, cid: str = "") -> Image.Image:
+# LCD glass on Mixkit 308 (tl, tr, br, bl), 1280x720 locked-off head. Inside the black bezel.
+_MK308_LCD = ((0.175, 0.065), (0.582, 0.118), (0.575, 0.658), (0.176, 0.642))
+
+
+def _laptop_screen_quad(im: Image.Image) -> list[tuple[float, float]] | None:
+    """Map the mk-308 LCD. Footage is held on the locked-off head so this quad stays on glass."""
+    sw, sh = im.size
+    out = []
+    for px, py in _MK308_LCD:
+        out.append((float(min(sw - 2, max(2, px * sw))), float(min(sh - 2, max(2, py * sh)))))
+    return out
+
+
+def _glass_glare(w: int, h: int) -> Image.Image:
+    g = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(g)
+    dr.polygon(
+        [(int(w * 0.06), int(h * 0.04)), (int(w * 0.58), int(h * 0.02)),
+         (int(w * 0.40), int(h * 0.22)), (int(w * 0.04), int(h * 0.30))],
+        fill=(255, 255, 255, 36),
+    )
+    dr.polygon(
+        [(int(w * 0.62), int(h * 0.55)), (int(w * 0.96), int(h * 0.48)),
+         (int(w * 0.94), int(h * 0.92)), (int(w * 0.58), int(h * 0.90))],
+        fill=(255, 255, 255, 18),
+    )
+    return g.filter(ImageFilter.GaussianBlur(radius=max(6, int(min(w, h) * 0.04))))
+
+
+def _pin_netie_on_laptop(still: Image.Image, params: dict, t: float) -> tuple[Image.Image, bool]:
+    """Warp Netie UI onto the mk-308 LCD. Matched perspective, glare, slight blur."""
+    im = still.convert("RGBA")
+    quad = _laptop_screen_quad(im)
+    if quad is None:
+        return im, False
+    kind = str(params.get("ui_kind") or "ledger")
+    # Navy underlay so a 1px miss never flashes the stock spreadsheet.
+    under = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(under).polygon(quad, fill=(*ui_mod.NETIE_BG, 255))
+    im.alpha_composite(under)
+    ui = ui_mod.cached_screen(kind, 960, 600, int(params.get("seed") or 7), 12)
+    rgb = ui.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.9))
+    arr = np.asarray(rgb, dtype=np.float32)
+    arr[..., 0] *= 1.03
+    arr[..., 2] *= 0.94
+    ui = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    geom.paste_quad(im, ui, quad, opacity=1.0)
+    gw = max(8, int(max(p[0] for p in quad) - min(p[0] for p in quad)))
+    gh = max(8, int(max(p[1] for p in quad) - min(p[1] for p in quad)))
+    glare = _glass_glare(gw, gh)
+    geom.paste_quad(im, glare, quad, opacity=0.38)
+    return im, True
+
+
+def _ken_burns(still: Image.Image, w: int, h: int, u: float, cid: str = "",
+               focus: tuple[float, float] | None = None) -> Image.Image:
     src = _crop_chrome(still, cid=cid)
     sw, sh = src.size
-    zoom = 1.08 + 0.10 * u
+    zoom = 1.06 + 0.08 * u
     cw, ch = int(w * zoom), int(h * zoom)
     ratio = max(cw / max(sw, 1), ch / max(sh, 1))
     nw, nh = max(cw, int(sw * ratio)), max(ch, int(sh * ratio))
     big = src.resize((nw, nh), Image.LANCZOS)
-    ox = int((nw - w) * (0.20 + 0.18 * u))
-    oy = int((nh - h) * (0.16 + 0.14 * u))
+    if focus is not None:
+        fx, fy = focus
+        cx = fx * (nw / max(sw, 1))
+        cy = fy * (nh / max(sh, 1))
+        ox = int(max(0, min(nw - w, cx - w * 0.50 - w * 0.02 * u)))
+        oy = int(max(0, min(nh - h, cy - h * 0.46 - h * 0.02 * u)))
+    else:
+        ox = int((nw - w) * (0.20 + 0.18 * u))
+        oy = int((nh - h) * (0.16 + 0.14 * u))
     return big.crop((ox, oy, ox + w, oy + h)).convert("RGBA")
 
 
@@ -822,18 +921,34 @@ def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
     """Licence-clean Mixkit desk/hands footage with a slow push-in and optional type overlay."""
     pal = _palette(params)
     cid = str(params.get("footage_id") or "mk-308")
-    still = _footage_frame(cid, t)
+    # mk-308 framing drifts within 1s; freeze the locked-off head so the LCD pin holds.
+    # Ken Burns supplies the push-in.
+    ft = 0.45 if cid == "mk-308" else t
+    still = _footage_frame(cid, ft)
     u = min(1.0, t / max(0.2, dur))
+    pinned = False
+    focus = None
+    if still is not None and cid == "mk-308":
+        still, pinned = _pin_netie_on_laptop(still, params, t)
+        if pinned:
+            q = _laptop_screen_quad(still)
+            if q:
+                focus = (
+                    sum(p[0] for p in q) / 4.0,
+                    sum(p[1] for p in q) / 4.0,
+                )
     if still is None:
         im = geom.lit_stage(w, h, "light", t=t, seed=seed)
         desk = geom.rounded_rect(int(w * 0.82), int(h * 0.18), 8, fill=(92, 64, 40, 220))
         im.alpha_composite(desk, (int(w * 0.09), int(h * 0.72)))
     else:
-        im = _ken_burns(still, w, h, u, cid=cid)
+        # When the LCD is our UI, skip the address-bar crop (chrome is covered).
+        im = _ken_burns(still, w, h, u, cid="" if pinned else cid, focus=focus)
     text = str(params.get("text") or "")
-    if text:
+    light = str(params.get("stage") or "dark") == "light"
+    # Never float a chip on a pinned laptop; people-footage hooks may still carry type.
+    if text and not pinned:
         font = geom.load_font(_cap_px(h, float(params.get("size") or 0.09)), bold=True)
-        light = str(params.get("stage") or "dark") == "light"
         ink = (12, 14, 18) if light else pal["ink"]
         word = _glyph_line(text, font, ink)
         pw, ph = word.width + 36, word.height + 18
@@ -845,31 +960,33 @@ def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) ->
 
 
 def photo_collage(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Orbiting stack of readable UI panels (yaw under 50 deg). Not a tunnel of wedges."""
+    """At most 3 stacked UI panels. Back cards are blurred; headers do not double up."""
     pal = _palette(params)
     im = geom.lit_stage(w, h, "dark", t=t, seed=seed)
     kinds = _kinds()
-    n = 5
-    u = geom.ease("power3.out", min(1.0, t / max(0.22, dur * 0.35)))
-    spin = t * 0.42
-    cards = []
+    n = 3
+    u = geom.ease("power3.out", min(1.0, t / max(0.18, dur * 0.32)))
+    card_w = int(w * 0.64)
+    card_h = int(h * 0.48)
+    # Back header sits a header-tall step above the front; the mid card is hidden behind it.
+    ox = (-w * 0.05, w * 0.03, 0.0)
+    oy = (-h * 0.12, h * 0.05, 0.0)
+    drift = math.sin(t * 1.15) * w * 0.012
     for i in range(n):
-        ang = spin + (i / n) * math.tau
-        depth = 0.55 + 0.45 * (0.5 + 0.5 * math.cos(ang))
-        x = w * 0.50 + math.sin(ang) * w * 0.16 * u
-        y = h * 0.52 + math.cos(ang) * h * 0.05
-        cards.append((depth, x, y, ang, kinds[i % len(kinds)], i))
-    cards.sort(key=lambda c: c[0])
-    card_w = int(w * 0.56)
-    card_h = int(h * 0.42)
-    for depth, x, y, ang, kind, i in cards:
+        kind = kinds[i % len(kinds)]
         src = ui_mod.cached_screen(kind, card_w, card_h, seed + i, 5 + (i % 7))
-        facing = 0.88 + 0.12 * (1.0 - abs(math.sin(ang)))
-        plate = src.resize((max(80, int(card_w * facing)), max(56, int(card_h * facing))), Image.LANCZOS)
+        slide = geom.ease("power3.out", min(1.0, max(0.0, (t - i * 0.08) / 0.28)))
+        plate = src.resize((card_w, card_h), Image.LANCZOS)
+        if i < n - 1:
+            hdr = max(8, int(card_h * 0.122))
+            plate = plate.crop((0, hdr, plate.width, plate.height))
+            plate = plate.filter(ImageFilter.GaussianBlur(radius=2.8 + 1.6 * (n - 2 - i)))
+        x = w * 0.50 + ox[i] * u + drift * (0.4 + 0.3 * i) + (1.0 - slide) * w * 0.10 * (1 if i else -1)
+        y = h * 0.54 + oy[i] * u + math.cos(t * 1.05 + i) * h * 0.010
         geom.paste_card(
             im, plate, x, y, scale=1.0,
-            yaw=0.32 * math.sin(ang), pitch=-0.05, z=1.02 + 0.08 * (1.0 - depth),
-            opacity=0.55 + 0.45 * u,
+            yaw=0.08 * (i - 1), pitch=-0.03, z=1.00 + 0.04 * (n - 1 - i),
+            opacity=0.55 + 0.45 * slide,
         )
     label = str(params.get("text") or "")
     if label:
@@ -918,7 +1035,7 @@ PRIMITIVES: dict[str, dict] = {
     },
     "wordmark_slam": {
         "id": "wordmark_slam", "fn": wordmark_slam, "sfx": "impact",
-        "about": "Wordmark scale-slams past the frame edges",
+        "about": "Wordmark push-in that keeps the full word on screen",
     },
     "camera_pullback": {
         "id": "camera_pullback", "fn": camera_pullback, "sfx": "whoosh",
@@ -1000,9 +1117,13 @@ def render_frame(name: str, t: float, dur: float, width: int, height: int,
         img = img.convert("RGBA")
     if img.size != (width, height):
         img = img.resize((width, height), Image.BILINEAR)
-    chroma = 0.006 if name in ("screen_explode", "implode", "speed_ramp", "wordmark_slam") else 0.0
+    chroma = 0.006 if name in ("screen_explode", "implode", "speed_ramp") else 0.0
     img = geom.grade(img, t=float(t), seed=int(seed), chroma=chroma)
     # Scale slam in / whip out so no shot starts or ends on a linear slide.
+    # Wordmark keeps its own 15% margin; extra crop would clip the letters.
+    # live_plate pin is measured on the footage; extra crop un-registers the LCD.
+    if name in ("wordmark_slam", "live_plate"):
+        return img
     tin = geom.ease("back.out", min(1.0, float(t) / 0.16))
     tout = geom.ease("power3.in", min(1.0, max(0.0, (float(dur) - float(t)) / 0.10)))
     breath = 1.0 + 0.055 * math.sin(float(t) * 1.15)

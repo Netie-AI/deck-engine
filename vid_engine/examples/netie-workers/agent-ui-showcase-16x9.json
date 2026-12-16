@@ -7,7 +7,7 @@
     "lang": "en",
     "aspect": "16:9",
     "fps": 30,
-    "target_s": 42.3,
+    "target_s": 42.2,
     "voice_first": true,
     "spec_work": true,
     "concept_film": true,
@@ -17,7 +17,7 @@
     "social_cut": false,
     "slogan": "Do more. Hire less.",
     "source": "Dramatised story with sample data, not real",
-    "motion_backend": "numpy",
+    "motion_backend": "webgl",
     "recipe": "agent-ui-showcase"
   },
   "style": {
@@ -31,7 +31,7 @@
       "accent2": "#38BDF8"
     },
     "theme": {
-      "bg": "#0B0F17",
+      "bg": "#07090F",
       "surface": "#151D2C",
       "ink": "#F8FAFC",
       "muted": "#CBD5E1",
@@ -54,26 +54,22 @@
       "beat": "hook",
       "pace": "medium",
       "template": "stage_plate",
-      "dur": 1.7,
+      "dur": 2.2,
       "ss": 0.0,
-      "motion": "stagger_list",
+      "motion": "blur_reveal",
       "transition": "cut",
-      "primitive": "stagger_list",
+      "primitive": "live_plate",
       "visual": {
         "beats": [
           "Back-office work is slow"
         ],
         "params": {
+          "footage_id": "mk-50112",
+          "size": 0.09,
           "stage": "dark",
-          "stagger": 0.12,
-          "items": [
-            "Inbox full",
-            "Ledger open",
-            "Report still waiting"
-          ],
           "text": "Back-office work is slow"
         },
-        "primitive": "stagger_list"
+        "primitive": "live_plate"
       },
       "speech_mode": "vo",
       "headline": "",
@@ -90,22 +86,22 @@
       "beat": "intro",
       "pace": "medium",
       "template": "stage_plate",
-      "dur": 2.6,
+      "dur": 2.4,
       "ss": 0.0,
-      "motion": "orb_morph",
+      "motion": "blur_reveal",
       "transition": "dip_white",
-      "primitive": "orb_morph",
+      "primitive": "live_plate",
       "visual": {
         "beats": [
           "Hi, I am Netie"
         ],
         "params": {
+          "footage_id": "mk-50110",
           "stage": "light",
-          "orb_scale": 0.2,
-          "bubbles": 0,
+          "size": 0.09,
           "text": "Hi, I am Netie"
         },
-        "primitive": "orb_morph"
+        "primitive": "live_plate"
       },
       "speech_mode": "vo",
       "headline": "",
@@ -132,9 +128,9 @@
           "Let me show you how this runs"
         ],
         "params": {
-          "stage": "dark",
+          "stage": "light",
           "color": "ink",
-          "size": 0.055,
+          "size": 0.09,
           "text": "Let me show you how this runs"
         },
         "primitive": "kinetic_type"
@@ -165,6 +161,7 @@
         ],
         "params": {
           "ui_kind": "extract",
+          "fill": 0.8,
           "text": "Create a worker"
         },
         "primitive": "panel_3d"
@@ -274,6 +271,35 @@
       "id": "s07",
       "beat": "body",
       "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.0,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "cut",
+      "primitive": "photo_collage",
+      "visual": {
+        "beats": [
+          "Every desk, every file"
+        ],
+        "params": {
+          "footage_ids": [
+            "mk-308",
+            "mk-50112",
+            "mk-50110",
+            "mk-1974"
+          ],
+          "text": "Every desk, every file"
+        },
+        "primitive": "photo_collage"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5
+    },
+    {
+      "id": "s08",
+      "beat": "body",
+      "pace": "medium",
       "template": "product_stage",
       "dur": 3.4,
       "ss": 0.0,
@@ -286,6 +312,7 @@
         ],
         "params": {
           "n": 4,
+          "fill": 0.72,
           "text": "Every document gets a real pass"
         },
         "primitive": "carousel_3d"
@@ -325,7 +352,7 @@
       }
     },
     {
-      "id": "s08",
+      "id": "s09",
       "beat": "body",
       "pace": "medium",
       "template": "product_stage",
@@ -341,6 +368,7 @@
         "params": {
           "ui_kind": "extract",
           "device": "laptop",
+          "fill": 0.82,
           "text": "It reads, checks, and follows the row"
         },
         "primitive": "hold_ui"
@@ -380,11 +408,11 @@
       }
     },
     {
-      "id": "s09",
+      "id": "s10",
       "beat": "payoff",
       "pace": "held",
       "template": "product_stage",
-      "dur": 6.6,
+      "dur": 5.4,
       "ss": 0.0,
       "motion": "hold_ui",
       "transition": "cut",
@@ -396,6 +424,7 @@
         "params": {
           "ui_kind": "report",
           "device": "laptop",
+          "fill": 0.84,
           "text": "Then you get everything scored"
         },
         "primitive": "hold_ui"
@@ -435,11 +464,11 @@
       }
     },
     {
-      "id": "s10",
+      "id": "s11",
       "beat": "payoff",
       "pace": "held",
       "template": "product_stage",
-      "dur": 5.8,
+      "dur": 5.0,
       "ss": 0.0,
       "motion": "hold_ui",
       "transition": "cut",
@@ -451,6 +480,7 @@
         "params": {
           "ui_kind": "review",
           "device": "laptop",
+          "fill": 0.82,
           "text": "Review every job"
         },
         "primitive": "hold_ui"
@@ -490,50 +520,76 @@
       }
     },
     {
-      "id": "s11",
+      "id": "s12",
       "beat": "payoff",
       "pace": "held",
-      "template": "stage_plate",
-      "dur": 2.4,
+      "template": "product_stage",
+      "dur": 2.2,
       "ss": 0.0,
-      "motion": "waveform_ring",
+      "motion": "hold_ui",
       "transition": "cut",
-      "primitive": "waveform_ring",
+      "primitive": "hold_ui",
       "visual": {
         "beats": [
           "Job submitted"
         ],
         "params": {
-          "text": "Job submitted",
-          "n_lines": 7
+          "ui_kind": "review",
+          "device": "laptop",
+          "fill": 0.84,
+          "text": "Job submitted"
         },
-        "primitive": "waveform_ring"
+        "primitive": "hold_ui"
       },
       "speech_mode": "ambient",
       "headline": "",
-      "energy": 5
+      "energy": 5,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
     },
     {
-      "id": "s12",
+      "id": "s13",
       "beat": "payoff",
       "pace": "held",
       "template": "stage_plate",
-      "dur": 3.2,
+      "dur": 3.0,
       "ss": 0.0,
-      "motion": "orb_morph",
+      "motion": "blur_reveal",
       "transition": "cut",
-      "primitive": "orb_morph",
+      "primitive": "live_plate",
       "visual": {
         "beats": [
           "Hours back on the same desk"
         ],
         "params": {
-          "stage": "dark",
-          "orb_scale": 0.22,
-          "bubbles": 6,
+          "footage_id": "mk-50112",
+          "stage": "light",
+          "size": 0.08,
           "text": "Hours back on the same desk"
         },
-        "primitive": "orb_morph"
+        "primitive": "live_plate"
       },
       "speech_mode": "vo",
       "headline": "",
@@ -546,7 +602,7 @@
       "vo_breath": true
     },
     {
-      "id": "s13",
+      "id": "s14",
       "beat": "end",
       "pace": "held",
       "template": "kinetic_card",
@@ -560,9 +616,9 @@
           "Do more. Hire less."
         ],
         "params": {
-          "stage": "dark",
+          "stage": "light",
           "color": "ink",
-          "size": 0.07,
+          "size": 0.1,
           "text": "Do more. Hire less."
         },
         "primitive": "kinetic_type"
@@ -573,24 +629,23 @@
       "ending_role": "clean_slogan"
     },
     {
-      "id": "s14",
+      "id": "s15",
       "beat": "end",
       "pace": "held",
       "template": "stage_plate",
       "dur": 2.4,
       "ss": 0.0,
-      "motion": "orb_morph",
+      "motion": "blur_reveal",
       "transition": "cut",
-      "primitive": "orb_morph",
+      "primitive": "live_plate",
       "visual": {
         "beats": [],
         "params": {
+          "footage_id": "mk-308",
           "stage": "dark",
-          "orb_scale": 0.12,
-          "bubbles": 0,
           "subline": "Dramatised story with sample data\nConcept film, not affiliated"
         },
-        "primitive": "orb_morph"
+        "primitive": "live_plate"
       },
       "speech_mode": "ambient",
       "headline": "",
@@ -601,10 +656,10 @@
   ],
   "titles": [
     {
-      "id": "title_s13",
-      "scene_id": "s13",
+      "id": "title_s14",
+      "scene_id": "s14",
       "text": "Do more. Hire less.",
-      "at": 37.5,
+      "at": 37.4,
       "dur": 2.2,
       "place": "center",
       "motion": "blur_reveal",
@@ -620,7 +675,7 @@
       "cue": "whoosh",
       "at": 0.04,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
@@ -628,9 +683,19 @@
       "shot": "s02",
       "scene_id": "s02",
       "cue": "stinger",
-      "at": 1.74,
+      "at": 2.24,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s02_cut",
+      "shot": "s02",
+      "scene_id": "s02",
+      "cue": "whoosh",
+      "at": 2.22,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
@@ -638,9 +703,9 @@
       "shot": "s03",
       "scene_id": "s03",
       "cue": "whoosh",
-      "at": 4.34,
+      "at": 4.64,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
@@ -648,9 +713,9 @@
       "shot": "s04",
       "scene_id": "s04",
       "cue": "whoosh",
-      "at": 6.54,
+      "at": 6.84,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
@@ -658,9 +723,19 @@
       "shot": "s05",
       "scene_id": "s05",
       "cue": "ui_tap",
-      "at": 9.14,
+      "at": 9.44,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s05_cut",
+      "shot": "s05",
+      "scene_id": "s05",
+      "cue": "whoosh",
+      "at": 9.42,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
@@ -668,9 +743,19 @@
       "shot": "s06",
       "scene_id": "s06",
       "cue": "ui_tap",
-      "at": 11.34,
+      "at": 11.64,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s06_cut",
+      "shot": "s06",
+      "scene_id": "s06",
+      "cue": "whoosh",
+      "at": 11.62,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
@@ -678,59 +763,89 @@
       "shot": "s07",
       "scene_id": "s07",
       "cue": "whoosh",
-      "at": 13.14,
+      "at": 13.44,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s08",
       "shot": "s08",
       "scene_id": "s08",
-      "cue": "ui_tap",
-      "at": 16.54,
+      "cue": "whoosh",
+      "at": 15.44,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s09",
       "shot": "s09",
       "scene_id": "s09",
-      "cue": "room_tone",
-      "at": 19.34,
+      "cue": "ui_tap",
+      "at": 18.84,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s09_cut",
+      "shot": "s09",
+      "scene_id": "s09",
+      "cue": "whoosh",
+      "at": 18.82,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s10",
       "shot": "s10",
       "scene_id": "s10",
-      "cue": "ui_tap",
-      "at": 25.94,
+      "cue": "room_tone",
+      "at": 21.64,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s10_cut",
+      "shot": "s10",
+      "scene_id": "s10",
+      "cue": "whoosh",
+      "at": 21.62,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s11",
       "shot": "s11",
       "scene_id": "s11",
-      "cue": "riser",
-      "at": 31.74,
+      "cue": "ui_tap",
+      "at": 27.04,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s11_cut",
+      "shot": "s11",
+      "scene_id": "s11",
+      "cue": "whoosh",
+      "at": 27.02,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s12",
       "shot": "s12",
       "scene_id": "s12",
-      "cue": "stinger",
-      "at": 34.14,
+      "cue": "riser",
+      "at": 32.04,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
       "licence": "mixkit"
     },
     {
@@ -738,19 +853,59 @@
       "shot": "s13",
       "scene_id": "s13",
       "cue": "stinger",
-      "at": 37.34,
+      "at": 34.24,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s13_cut",
+      "shot": "s13",
+      "scene_id": "s13",
+      "cue": "whoosh",
+      "at": 34.22,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     },
     {
       "id": "sfx_s14",
       "shot": "s14",
       "scene_id": "s14",
-      "cue": "room_tone",
-      "at": 39.94,
+      "cue": "stinger",
+      "at": 37.24,
       "dur": 0.55,
-      "volume": 0.22,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s14_cut",
+      "shot": "s14",
+      "scene_id": "s14",
+      "cue": "whoosh",
+      "at": 37.22,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s15",
+      "shot": "s15",
+      "scene_id": "s15",
+      "cue": "room_tone",
+      "at": 39.84,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s15_cut",
+      "shot": "s15",
+      "scene_id": "s15",
+      "cue": "whoosh",
+      "at": 39.82,
+      "dur": 0.42,
+      "volume": 0.16,
       "licence": "mixkit"
     }
   ],
@@ -770,7 +925,7 @@
   "music": {
     "track": "clean-pulse",
     "licence": "mixkit",
-    "volume": 0.18,
+    "volume": 0.2,
     "duck": true,
     "duck_db": -9.0
   },
@@ -816,8 +971,25 @@
     "18 files",
     "State",
     "Ready to send",
+    "Weekly pack",
     "Run this ledger from my files",
     "Extract and file",
+    "The same desk",
+    "The desk, the files",
+    "Every desk, every file",
+    "Field names from the desk",
+    "Amounts from the page",
+    "A pack the owner can send",
+    "Inbox full",
+    "Ledger open",
+    "Report still waiting",
+    "You built a back office",
+    "that still runs on people",
+    "and paper",
+    "Meet Netie",
+    "Hi, I am Netie",
+    "Job submitted",
+    "Hours back on the same desk",
     "Mon",
     "Tue",
     "Wed",
@@ -825,11 +997,7 @@
     "Fri",
     "Back-office work is slow. We just made it quiet.",
     "Back-office work is slow",
-    "Inbox full",
-    "Ledger open",
-    "Report still waiting",
     "Hi, I am Netie, your AI workers.",
-    "Hi, I am Netie",
     "Let me show you how this runs.",
     "Let me show you how this runs",
     "Create a worker, pick the fields, drop the files.",
@@ -847,9 +1015,7 @@
     "Then you get everything scored",
     "Review every job with notes and a skill split.",
     "Review every job",
-    "Job submitted",
     "Hours back on the same desk.",
-    "Hours back on the same desk",
     "Back-office work is slow. We just made it quiet. Hi, I am Netie, your AI workers. Let me show you how this runs. Create a worker, pick the fields, drop the files. I handle the extract and the filing. Automatic reports. Every document gets a real pass, not a screenshot. It reads, checks, and follows the row. Then you get everything scored for the desk you run. Review every job with notes and a skill split. Hours back on the same desk."
   ]
 }

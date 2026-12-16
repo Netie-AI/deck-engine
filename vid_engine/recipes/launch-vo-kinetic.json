@@ -37,11 +37,11 @@
       "params": {"stage": "light", "color": "ink", "size": 0.14}
     },
     {
-      "id": "s04", "role": "hook", "primitive": "orb_morph", "dur": 2.0, "transition": "dip_white",
+      "id": "s04", "role": "hook", "primitive": "live_plate", "dur": 2.0, "transition": "dip_white",
       "text": "Now",
       "vo_line": "Now you need it to run while you sleep.",
       "vo_pause_after": 0.60, "sfx": "whoosh",
-      "params": {"stage": "light", "orb_scale": 0.18, "bubbles": 8}
+      "params": {"footage_id": "mk-50110", "stage": "light", "size": 0.14}
     },
     {
       "id": "s05", "role": "reveal", "primitive": "kinetic_type", "dur": 2.4, "transition": "dip_white",

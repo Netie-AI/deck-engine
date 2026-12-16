@@ -26,11 +26,11 @@
       "params": {"footage_id": "mk-50112", "size": 0.09, "stage": "dark"}
     },
     {
-      "id": "s02", "role": "intro", "primitive": "orb_morph", "dur": 2.4, "transition": "dip_white",
+      "id": "s02", "role": "intro", "primitive": "live_plate", "dur": 2.4, "transition": "dip_white",
       "text": "Hi, I am Netie",
       "vo_line": "Hi, I am Netie, your AI workers.",
       "vo_pause_after": 0.55, "sfx": "stinger",
-      "params": {"stage": "dark", "orb_scale": 0.20, "bubbles": 8, "text": "Hi, I am Netie"}
+      "params": {"footage_id": "mk-50110", "stage": "light", "size": 0.09, "text": "Hi, I am Netie"}
     },
     {
       "id": "s03", "role": "intro", "primitive": "kinetic_type", "dur": 2.2, "transition": "cut",
@@ -99,17 +99,17 @@
       "params": {"ui_kind": "review", "device": "laptop", "fill": 0.82}
     },
     {
-      "id": "s12", "role": "payoff", "primitive": "waveform_ring", "dur": 2.2, "transition": "cut",
+      "id": "s12", "role": "payoff", "primitive": "hold_ui", "dur": 2.2, "transition": "cut",
       "text": "Job submitted",
       "sfx": "riser",
-      "params": {"text": "Job submitted", "n_lines": 7}
+      "params": {"ui_kind": "review", "device": "laptop", "fill": 0.84, "text": "Job submitted"}
     },
     {
-      "id": "s13", "role": "payoff", "primitive": "orb_morph", "dur": 3.0, "transition": "cut",
+      "id": "s13", "role": "payoff", "primitive": "live_plate", "dur": 3.0, "transition": "cut",
       "text": "Hours back on the same desk",
       "vo_line": "Hours back on the same desk.",
       "vo_pause_after": 0.70, "sfx": "stinger",
-      "params": {"stage": "dark", "orb_scale": 0.22, "bubbles": 8, "text": "Hours back on the same desk"}
+      "params": {"footage_id": "mk-50112", "stage": "light", "size": 0.08, "text": "Hours back on the same desk"}
     },
     {
       "id": "s14", "role": "end", "primitive": "kinetic_type", "dur": 2.6, "transition": "arc_wipe",

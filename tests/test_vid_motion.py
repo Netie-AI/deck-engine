@@ -362,6 +362,67 @@ def test_qc_stretched_slab_and_caption_ocr(tmp_path):
     assert not any(i["severity"] == "fail" for i in issues2), issues2
 
 
+def test_wordmark_keeps_full_word_and_subtle_ca():
+    from vid_engine.qc import _run_nice
+    for t in (0.20, 0.90, 1.70):
+        im = primitives.render_frame("wordmark_slam", t, 2.2, 640, 360, seed=3, text="Netie")
+        arr = np.asarray(im.convert("L"), dtype=np.float32)
+        ink = arr > 140
+        ys, xs = np.where(ink)
+        assert xs.size > 80, t
+        left = float(xs.min()) / 640.0
+        right = float(xs.max()) / 640.0
+        assert left >= 0.12, (t, left)
+        assert right <= 0.88, (t, right)
+        fp = Path("/tmp") / f"wm_{int(t * 100)}.jpg"
+        im.convert("RGB").save(fp, quality=92)
+        if __import__("shutil").which("tesseract"):
+            tsv = (_run_nice(["tesseract", str(fp), "-", "--psm", "7"],
+                             env_extra={"OMP_THREAD_LIMIT": "1"}).stdout or "").lower()
+            assert "netie" in tsv.replace(" ", ""), (t, tsv)
+
+
+def test_text_shatter_stack_fills_width():
+    im = primitives.render_frame("text_shatter", 1.20, 2.4, 640, 360, seed=3,
+                                 text="Keeping up?", stage="paper")
+    arr = np.asarray(im.convert("L"), dtype=np.float32)
+    hh, ww = arr.shape
+    bg = float(np.median(np.concatenate([arr[:6, :].ravel(), arr[-6:, :].ravel()])))
+    gy, gx = np.gradient(arr)
+    mag = np.hypot(gx, gy)
+    hit = (np.abs(arr - bg) > 14.0) | (mag > 6.0)
+    ys, xs = np.where(hit)
+    assert xs.size > 40
+    cover_w = float(xs.max() - xs.min() + 1) / float(ww)
+    assert cover_w >= 0.55, cover_w
+
+
+def test_photo_collage_uses_three_panels():
+    src = (ROOT / "vid_engine" / "motion" / "primitives.py").read_text(encoding="utf-8")
+    fn = src.split("def photo_collage", 1)[1].split("def payoff_counter", 1)[0]
+    assert "n = 3" in fn
+    assert "GaussianBlur" in fn
+
+
+def test_live_plate_pins_netie_and_drops_dark_chip():
+    im = primitives.render_frame(
+        "live_plate", 0.50, 1.4, 960, 540, seed=3,
+        footage_id="mk-308", ui_kind="ledger",
+        text="So while you focus",
+    )
+    fp = Path("/tmp") / "mk308_pin.jpg"
+    im.convert("RGB").save(fp, quality=92)
+    from vid_engine.qc import _run_nice
+    if __import__("shutil").which("tesseract"):
+        tsv = (_run_nice(["tesseract", str(fp), "-", "--psm", "6"],
+                         env_extra={"OMP_THREAD_LIMIT": "1"}).stdout or "").lower()
+        assert "http" not in tsv and "www." not in tsv
+        assert "docs.google" not in tsv
+        joined = " ".join(tsv.split())
+        assert "so while you focus" not in joined
+        assert "send me a link" not in joined
+
+
 def test_catalog_lists_recipes_and_primitives():
     from vid_engine.api import catalog_payload
     cat = catalog_payload()
