@@ -423,6 +423,40 @@ def test_live_plate_pins_netie_and_drops_dark_chip():
         assert "send me a link" not in joined
 
 
+def test_live_plate_ui_stays_inside_lcd():
+    primitives._LCD_TRACK.clear()
+    im = primitives.render_frame(
+        "live_plate", 0.55, 1.6, 960, 540, seed=3,
+        footage_id="mk-308", ui_kind="ledger",
+    )
+    fp = Path("/tmp") / "mk308_inside.jpg"
+    im.convert("RGB").save(fp, quality=92)
+    assert not qc._ui_spills_onto_chassis(fp)
+    arr = np.asarray(im.convert("RGB"), dtype=np.float32)
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    orange = (r > 180) & (g > 85) & (g < 200) & (b < 130) & (r > g + 25)
+    ys, xs = np.where(orange)
+    assert xs.size > 40
+    # Orange bars must sit on the glass, not the palm rest / right-side air.
+    assert float(ys.max()) / 540.0 < 0.70, ys.max()
+    assert float(xs.max()) / 960.0 < 0.68, xs.max()
+    still = primitives._footage_frame("mk-308", 0.55)
+    assert still is not None
+    quad = primitives.detect_lcd_quad(still)
+    assert quad is not None and primitives._quad_ok(quad, still.size[0], still.size[1])
+    ww = max(p[0] for p in quad) - min(p[0] for p in quad)
+    assert ww / still.size[0] < 0.55
+
+
+def test_wordmark_keeps_moving_after_slam():
+    a = primitives.render_frame("wordmark_slam", 1.55, 2.2, 640, 360, seed=3, text="Netie")
+    b = primitives.render_frame("wordmark_slam", 2.05, 2.2, 640, 360, seed=3, text="Netie")
+    mae = float(np.mean(np.abs(
+        np.asarray(a.convert("L"), dtype=np.float32) - np.asarray(b.convert("L"), dtype=np.float32)
+    )))
+    assert mae > 0.90, mae
+
+
 def test_catalog_lists_recipes_and_primitives():
     from vid_engine.api import catalog_payload
     cat = catalog_payload()

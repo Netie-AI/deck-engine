@@ -6,6 +6,7 @@ Each primitive is a function `fn(t, dur, w, h, *, seed, **params) -> RGBA Image`
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Callable
 
 import numpy as np
@@ -322,11 +323,16 @@ def text_shatter(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
 
 
 def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
-    """Wordmark push-in that keeps the full word inside a 15% margin."""
+    """Wordmark push-in that keeps the full word inside a 15% margin.
+
+    Slam in the first half, then a slow push plus a light shimmer so the
+    shot never freezes on the 15% wall.
+    """
     pal = _palette(params)
     im = geom.solid(w, h, pal["dark"])
     text = str(params.get("text") or "Netie")
-    u = geom.ease("power4.in", min(1.0, t / max(0.12, min(dur * 0.82, 0.90))))
+    slam_t = max(0.12, min(dur * 0.52, 0.75))
+    u = geom.ease("power4.in", min(1.0, t / slam_t))
     margin = 0.15
     max_w = int(w * (1.0 - 2.0 * margin))
     max_h = int(h * (1.0 - 2.0 * margin))
@@ -334,9 +340,14 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     sample = _glyph_line(text, font0, pal["ink"])
     fit = min(max_w / max(1, sample.width), max_h / max(1, sample.height))
     start_sc = min(1.08, fit * 0.72)
-    end_sc = min(float(params.get("end_scale") or 2.4), fit)
+    # Leave headroom so the post-slam push can still grow inside the margin.
+    end_sc = min(float(params.get("end_scale") or 2.4), fit * 0.90)
     end_sc = max(start_sc + 0.08, end_sc)
     scale = lerp(start_sc, end_sc, u)
+    if t > slam_t:
+        rest = min(1.0, (t - slam_t) / max(0.08, dur - slam_t))
+        scale = lerp(end_sc, min(fit * 0.98, end_sc * 1.07), geom.ease("power2.out", rest))
+    scale *= 1.0 + 0.016 * math.sin(t * 5.4)
     font = geom.load_font(max(12, int(min(w, h) * 0.22 * scale)), bold=True)
     word = _glyph_line(text, font, pal["ink"])
     if word.width > max_w or word.height > max_h:
@@ -345,8 +356,8 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
     # 1px dilate so thin geometric counters stay closed for OCR ("Netie" not "Neti").
     a = word.split()[-1].filter(ImageFilter.MaxFilter(3))
     word = geom.tint_mask(a, pal["ink"])
-    ox = int(w / 2 - word.width / 2)
-    oy = int(h / 2 - word.height / 2)
+    ox = int(w / 2 - word.width / 2 + math.sin(t * 2.7) * w * 0.004)
+    oy = int(h / 2 - word.height / 2 + math.cos(t * 3.1) * h * 0.005)
     # Subtle CA: RGB channel offset, at most 3 px at 1080p, gone before the cut.
     # Full orange/cyan copies read as extra letters (OCR "nietie"); fringe only.
     mid = 0.32
@@ -362,6 +373,12 @@ def wordmark_slam(t: float, dur: float, w: int, h: int, seed: int = 7, **params)
         blu = Image.merge("RGBA", (z, z, b, a.point(lambda v: int(v * 0.45))))
         im.alpha_composite(red, (ox - shift, oy))
         im.alpha_composite(blu, (ox + shift, oy))
+    # Light shimmer so a clamped scale still reads as live.
+    glow = word.filter(ImageFilter.GaussianBlur(radius=max(2.0, min(w, h) * 0.012)))
+    glow_a = int(28 + 22 * abs(math.sin(t * 4.6)))
+    ga = glow.split()[-1].point(lambda v, a=glow_a: int(v * a / 255))
+    glow.putalpha(ga)
+    im.alpha_composite(glow, (ox, oy))
     im.alpha_composite(word, (ox, oy))
     if t < 0.18:
         geom.overlay_color(im, pal["ink"], 0.18 * (1.0 - t / 0.18))
@@ -842,17 +859,128 @@ def _crop_chrome(still: Image.Image, cid: str = "") -> Image.Image:
     return im.crop((0, top, sw, sh))
 
 
-# LCD glass on Mixkit 308 (tl, tr, br, bl), 1280x720 locked-off head. Inside the black bezel.
-_MK308_LCD = ((0.175, 0.065), (0.582, 0.118), (0.575, 0.658), (0.176, 0.642))
+# Fallback LCD (tl, tr, br, bl) on Mixkit 308 at ~1.1s, inside the black bezel.
+# Used only when per-frame detection fails. Never the old oversized lid quad.
+_MK308_LCD_SAFE = ((0.197, 0.094), (0.574, 0.111), (0.588, 0.566), (0.224, 0.656))
+_LCD_TRACK: dict[str, list[tuple[float, float]]] = {}
 
 
-def _laptop_screen_quad(im: Image.Image) -> list[tuple[float, float]] | None:
-    """Map the mk-308 LCD. Footage is held on the locked-off head so this quad stays on glass."""
-    sw, sh = im.size
+def _flood_mask(mask: np.ndarray, seed: tuple[int, int]) -> np.ndarray | None:
+    h, w = mask.shape
+    sy, sx = seed
+    if not (0 <= sy < h and 0 <= sx < w and mask[sy, sx]):
+        return None
+    seen = np.zeros((h, w), dtype=bool)
+    q: deque[tuple[int, int]] = deque([(sy, sx)])
+    seen[sy, sx] = True
+    while q:
+        y, x = q.popleft()
+        if x + 1 < w and mask[y, x + 1] and not seen[y, x + 1]:
+            seen[y, x + 1] = True
+            q.append((y, x + 1))
+        if x - 1 >= 0 and mask[y, x - 1] and not seen[y, x - 1]:
+            seen[y, x - 1] = True
+            q.append((y, x - 1))
+        if y + 1 < h and mask[y + 1, x] and not seen[y + 1, x]:
+            seen[y + 1, x] = True
+            q.append((y + 1, x))
+        if y - 1 >= 0 and mask[y - 1, x] and not seen[y - 1, x]:
+            seen[y - 1, x] = True
+            q.append((y - 1, x))
+    return seen
+
+
+def _quad_ok(quad: list[tuple[float, float]], w: int, h: int) -> bool:
+    if len(quad) != 4:
+        return False
+    xs = [p[0] for p in quad]
+    ys = [p[1] for p in quad]
+    ww = max(xs) - min(xs)
+    hh = max(ys) - min(ys)
+    if ww < w * 0.16 or hh < h * 0.16:
+        return False
+    if quad[0][0] >= quad[1][0] or quad[3][0] >= quad[2][0]:
+        return False
+    if min(ys) >= max(ys) - 4:
+        return False
+    return True
+
+
+def detect_lcd_quad(im: Image.Image) -> list[tuple[float, float]] | None:
+    """Four inner corners of a laptop LCD (inside the black bezel), source pixels."""
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    scale = 400.0 / max(2, w)
+    sw, sh = 400, max(2, int(round(h * scale)))
+    small = rgb.resize((sw, sh), Image.BILINEAR)
+    arr = np.asarray(small, dtype=np.float32)
+    luma = arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114
+    gy, gx = np.gradient(luma)
+    mag = np.hypot(gx, gy)
+    # Glass is bright; the black bezel stops the flood so we never leak onto the lid.
+    walk = luma > 88
+    cy0, cx0 = int(sh * 0.34), int(sw * 0.36)
+    best: tuple[int, int] | None = None
+    best_s = -1.0
+    for rad in range(6, 52, 2):
+        y0, y1 = max(0, cy0 - rad), min(sh, cy0 + rad)
+        x0, x1 = max(0, cx0 - rad), min(sw, cx0 + rad)
+        score = np.where(walk[y0:y1, x0:x1], luma[y0:y1, x0:x1] + mag[y0:y1, x0:x1], -1.0)
+        yi, xi = np.unravel_index(int(np.argmax(score)), score.shape)
+        s = float(score[yi, xi])
+        if s > best_s:
+            best_s = s
+            best = (y0 + int(yi), x0 + int(xi))
+        if best_s > 150:
+            break
+    if best is None:
+        return None
+    blob = _flood_mask(walk, best)
+    if blob is None or float(blob.mean()) < 0.04 or float(blob.mean()) > 0.78:
+        return None
+    bimg = Image.fromarray((blob.astype(np.uint8) * 255), "L")
+    bimg = bimg.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(3))
+    blob = np.asarray(bimg) > 80
+    ys, xs = np.where(blob)
+    if xs.size < 80:
+        return None
+    s1 = xs + ys
+    s2 = xs - ys
+    tl = (float(xs[int(np.argmin(s1))]), float(ys[int(np.argmin(s1))]))
+    br = (float(xs[int(np.argmax(s1))]), float(ys[int(np.argmax(s1))]))
+    bl = (float(xs[int(np.argmin(s2))]), float(ys[int(np.argmin(s2))]))
+    tr = (float(xs[int(np.argmax(s2))]), float(ys[int(np.argmax(s2))]))
+    inv = 1.0 / scale
+    quad = [(p[0] * inv, p[1] * inv) for p in (tl, tr, br, bl)]
+    return quad if _quad_ok(quad, w, h) else None
+
+
+def _inset_quad(quad: list[tuple[float, float]], frac: float = 0.045,
+                px: float = 6.0) -> list[tuple[float, float]]:
+    cx = sum(p[0] for p in quad) / 4.0
+    cy = sum(p[1] for p in quad) / 4.0
     out = []
-    for px, py in _MK308_LCD:
-        out.append((float(min(sw - 2, max(2, px * sw))), float(min(sh - 2, max(2, py * sh)))))
+    for x, y in quad:
+        dx, dy = cx - x, cy - y
+        n = math.hypot(dx, dy) or 1.0
+        out.append((x + dx * frac + dx / n * px, y + dy * frac + dy / n * px))
     return out
+
+
+def _smooth_quad(key: str, quad: list[tuple[float, float]], alpha: float = 0.40) -> list[tuple[float, float]]:
+    prev = _LCD_TRACK.get(key)
+    if prev is None or len(prev) != 4:
+        _LCD_TRACK[key] = quad
+        return quad
+    sm = [(q[0] * alpha + p[0] * (1.0 - alpha), q[1] * alpha + p[1] * (1.0 - alpha))
+          for q, p in zip(quad, prev)]
+    _LCD_TRACK[key] = sm
+    return sm
+
+
+def _fallback_lcd_quad(im: Image.Image) -> list[tuple[float, float]]:
+    sw, sh = im.size
+    return [(float(px * sw), float(py * sh)) for px, py in _MK308_LCD_SAFE]
 
 
 def _glass_glare(w: int, h: int) -> Image.Image:
@@ -861,43 +989,49 @@ def _glass_glare(w: int, h: int) -> Image.Image:
     dr.polygon(
         [(int(w * 0.06), int(h * 0.04)), (int(w * 0.58), int(h * 0.02)),
          (int(w * 0.40), int(h * 0.22)), (int(w * 0.04), int(h * 0.30))],
-        fill=(255, 255, 255, 36),
+        fill=(255, 255, 255, 40),
     )
     dr.polygon(
         [(int(w * 0.62), int(h * 0.55)), (int(w * 0.96), int(h * 0.48)),
          (int(w * 0.94), int(h * 0.92)), (int(w * 0.58), int(h * 0.90))],
-        fill=(255, 255, 255, 18),
+        fill=(255, 255, 255, 16),
     )
     return g.filter(ImageFilter.GaussianBlur(radius=max(6, int(min(w, h) * 0.04))))
 
 
-def _pin_netie_on_laptop(still: Image.Image, params: dict, t: float) -> tuple[Image.Image, bool]:
-    """Warp Netie UI onto the mk-308 LCD. Matched perspective, glare, slight blur."""
-    im = still.convert("RGBA")
-    quad = _laptop_screen_quad(im)
-    if quad is None:
-        return im, False
+def _prepare_screen_ui(kind: str, seed: int, t: float) -> Image.Image:
+    ui = ui_mod.cached_screen(kind, 960, 600, seed, 12)
+    rgb = ui.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.7))
+    arr = np.asarray(rgb, dtype=np.float32)
+    uh, uw = arr.shape[:2]
+    yy, xx = np.mgrid[0:uh, 0:uw].astype(np.float32)
+    dx = xx / max(1, uw) - 0.50
+    dy = yy / max(1, uh) - 0.46
+    vig = 1.0 - 0.20 * np.clip((dx * dx + dy * dy) * 2.4, 0.0, 1.0)
+    arr *= vig[..., None]
+    arr[..., 0] *= 1.04
+    arr[..., 2] *= 0.96
+    arr = np.clip(arr * 1.05 + 7.0, 0, 255)
+    return Image.fromarray(arr.astype(np.uint8), "RGB").convert("RGBA")
+
+
+def _composite_ui_in_quad(im: Image.Image, quad: list[tuple[float, float]],
+                          params: dict) -> Image.Image:
+    """Perspective-warp Netie UI into `quad`, clipped to the glass, with glare."""
     kind = str(params.get("ui_kind") or "ledger")
-    # Navy underlay so a 1px miss never flashes the stock spreadsheet.
     under = Image.new("RGBA", im.size, (0, 0, 0, 0))
     ImageDraw.Draw(under).polygon(quad, fill=(*ui_mod.NETIE_BG, 255))
     im.alpha_composite(under)
-    ui = ui_mod.cached_screen(kind, 960, 600, int(params.get("seed") or 7), 12)
-    rgb = ui.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.9))
-    arr = np.asarray(rgb, dtype=np.float32)
-    arr[..., 0] *= 1.03
-    arr[..., 2] *= 0.94
-    ui = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    ui = _prepare_screen_ui(kind, int(params.get("seed") or 7), 0.0)
     geom.paste_quad(im, ui, quad, opacity=1.0)
     gw = max(8, int(max(p[0] for p in quad) - min(p[0] for p in quad)))
     gh = max(8, int(max(p[1] for p in quad) - min(p[1] for p in quad)))
-    glare = _glass_glare(gw, gh)
-    geom.paste_quad(im, glare, quad, opacity=0.38)
-    return im, True
+    geom.paste_quad(im, _glass_glare(gw, gh), quad, opacity=0.34)
+    return im
 
 
 def _ken_burns(still: Image.Image, w: int, h: int, u: float, cid: str = "",
-               focus: tuple[float, float] | None = None) -> Image.Image:
+               focus: tuple[float, float] | None = None) -> tuple[Image.Image, dict]:
     src = _crop_chrome(still, cid=cid)
     sw, sh = src.size
     zoom = 1.06 + 0.08 * u
@@ -914,36 +1048,44 @@ def _ken_burns(still: Image.Image, w: int, h: int, u: float, cid: str = "",
     else:
         ox = int((nw - w) * (0.20 + 0.18 * u))
         oy = int((nh - h) * (0.16 + 0.14 * u))
-    return big.crop((ox, oy, ox + w, oy + h)).convert("RGBA")
+    crop = big.crop((ox, oy, ox + w, oy + h)).convert("RGBA")
+    return crop, {"sw": sw, "sh": sh, "nw": nw, "nh": nh, "ox": ox, "oy": oy}
+
+
+def _map_quad_through_kb(quad: list[tuple[float, float]], meta: dict) -> list[tuple[float, float]]:
+    sx = meta["nw"] / max(1.0, float(meta["sw"]))
+    sy = meta["nh"] / max(1.0, float(meta["sh"]))
+    ox, oy = float(meta["ox"]), float(meta["oy"])
+    return [(x * sx - ox, y * sy - oy) for x, y in quad]
 
 
 def live_plate(t: float, dur: float, w: int, h: int, seed: int = 7, **params) -> Image.Image:
     """Licence-clean Mixkit desk/hands footage with a slow push-in and optional type overlay."""
     pal = _palette(params)
     cid = str(params.get("footage_id") or "mk-308")
-    # mk-308 framing drifts within 1s; freeze the locked-off head so the LCD pin holds.
-    # Ken Burns supplies the push-in.
-    ft = 0.45 if cid == "mk-308" else t
-    still = _footage_frame(cid, ft)
+    still = _footage_frame(cid, t)
     u = min(1.0, t / max(0.2, dur))
     pinned = False
-    focus = None
-    if still is not None and cid == "mk-308":
-        still, pinned = _pin_netie_on_laptop(still, params, t)
-        if pinned:
-            q = _laptop_screen_quad(still)
-            if q:
-                focus = (
-                    sum(p[0] for p in q) / 4.0,
-                    sum(p[1] for p in q) / 4.0,
-                )
     if still is None:
         im = geom.lit_stage(w, h, "light", t=t, seed=seed)
         desk = geom.rounded_rect(int(w * 0.82), int(h * 0.18), 8, fill=(92, 64, 40, 220))
         im.alpha_composite(desk, (int(w * 0.09), int(h * 0.72)))
+    elif cid == "mk-308":
+        src_quad = detect_lcd_quad(still) or _fallback_lcd_quad(still)
+        src_quad = _smooth_quad(f"{cid}:src", src_quad, alpha=0.55)
+        focus = (
+            sum(p[0] for p in src_quad) / 4.0,
+            sum(p[1] for p in src_quad) / 4.0,
+        )
+        im, meta = _ken_burns(still, w, h, u, cid="", focus=focus)
+        out_quad = _map_quad_through_kb(src_quad, meta)
+        px = max(2.0, min(w, h) * 0.0025)
+        out_quad = _inset_quad(out_quad, frac=0.0, px=px)
+        if _quad_ok(out_quad, w, h):
+            im = _composite_ui_in_quad(im, out_quad, params)
+            pinned = True
     else:
-        # When the LCD is our UI, skip the address-bar crop (chrome is covered).
-        im = _ken_burns(still, w, h, u, cid="" if pinned else cid, focus=focus)
+        im, _meta = _ken_burns(still, w, h, u, cid=cid)
     text = str(params.get("text") or "")
     light = str(params.get("stage") or "dark") == "light"
     # Never float a chip on a pinned laptop; people-footage hooks may still carry type.
@@ -1095,7 +1237,7 @@ PRIMITIVES: dict[str, dict] = {
     },
     "live_plate": {
         "id": "live_plate", "fn": live_plate, "sfx": "room_tone",
-        "about": "Mixkit desk/hands footage with Ken Burns push-in",
+        "about": "Mixkit desk/hands footage; laptop LCD is tracked and filled with Netie UI",
     },
     "photo_collage": {
         "id": "photo_collage", "fn": photo_collage, "sfx": "whoosh",

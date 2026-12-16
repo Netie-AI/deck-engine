@@ -30,7 +30,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
 
@@ -1617,13 +1617,15 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
     stds = [float(a.std()) for a in lums]
     windows = _scene_windows(spec)
     def _skip_burst(t: float) -> bool:
-        return any(a <= t < b and p in ("screen_explode", "implode", "wordmark_slam", "light_flash")
+        return any(a <= t < b and p in ("screen_explode", "implode", "light_flash")
                    for a, b, p in windows)
+    def _skip_cover(t: float) -> bool:
+        return _skip_burst(t) or any(a <= t < b and p == "wordmark_slam" for a, b, p in windows)
     # Dead / empty: under 8% edge AND low luma variance (empty void, not a type slate)
     run0 = None
     for i, d in enumerate(details):
         t = i * dt
-        if (not _skip_burst(t)) and d < 0.08 and stds[i] < 14.0:
+        if (not _skip_cover(t)) and d < 0.08 and stds[i] < 14.0:
             if run0 is None:
                 run0 = t
         else:
@@ -1696,7 +1698,7 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
             cover = 0.0
         else:
             cover = float((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)) / float(center.size)
-        if (not _skip_burst(t)) and cover < 0.40:
+        if (not _skip_cover(t)) and cover < 0.40:
             if cov0 is None:
                 cov0 = t
         else:
@@ -1781,6 +1783,92 @@ def check_stretched_slabs(video_path: Path, spec: dict | None = None,
             f"edge-on card / tunnel wedge at {hits[:4]}s (>25% flat diagonal polygon)",
             f"{hits[0]:.1f}s",
             "Keep card yaw/pitch under 60 deg so UI panels stay readable",
+        ))
+    return issues
+
+
+def _ui_color_mask(arr: np.ndarray) -> np.ndarray:
+    r = arr[..., 0]
+    g = arr[..., 1]
+    b = arr[..., 2]
+    orange = (r > 180) & (g > 85) & (g < 200) & (b < 130) & (r > g + 25)
+    cream = (r > 235) & (g > 235) & (b > 220) & (np.abs(r.astype(np.int16) - g) < 18)
+    green = (g > 170) & (g > r + 25) & (g > b + 10)
+    # Cream cards count only next to Netie orange, so window bokeh and the
+    # disclaimer chip are not treated as the laptop UI.
+    orange_near = np.asarray(
+        Image.fromarray((orange.astype(np.uint8) * 255), "L").filter(ImageFilter.MaxFilter(21))
+    ) > 80
+    return orange | green | (cream & orange_near)
+
+
+def _ui_spills_onto_chassis(fp: Path) -> bool:
+    """True when Netie UI pixels sit on laptop metal or window, not inside the bezel."""
+    im = Image.open(fp).convert("RGB")
+    w, h = im.size
+    small_w = min(w, 480)
+    small_h = max(2, int(round(h * small_w / max(1, w))))
+    rgb = im.resize((small_w, small_h), Image.BILINEAR)
+    arr = np.asarray(rgb, dtype=np.float32)
+    luma = arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114
+    mx = np.maximum(arr[..., 0], np.maximum(arr[..., 1], arr[..., 2]))
+    mn = np.minimum(arr[..., 0], np.minimum(arr[..., 1], arr[..., 2]))
+    sat = np.where(mx > 1.0, (mx - mn) / np.maximum(mx, 1.0) * 255.0, 0.0)
+    ui = _ui_color_mask(arr)
+    if int(ui.sum()) < 80:
+        return False
+    hh, ww = luma.shape
+    yy = np.arange(hh)[:, None]
+    ui_im = Image.fromarray((ui.astype(np.uint8) * 255), "L")
+    dil = np.asarray(ui_im.filter(ImageFilter.MaxFilter(7))) > 80
+    dil2 = np.asarray(ui_im.filter(ImageFilter.MaxFilter(13))) > 80
+    ring = dil2 & ~dil
+    # Palm rest / keys sit under the hinge. Window bokeh next to the lid is not a miss.
+    chassis = (sat < 32) & (luma > 50) & (luma < 160) & (yy > hh * 0.58)
+    spill = ring & chassis
+    return int(spill.sum()) > 160
+
+
+def check_laptop_screen_clip(video_path: Path, spec: dict | None = None) -> list[dict]:
+    """Fail when Netie UI pixels sit outside the laptop LCD (3 samples per mk-308 shot)."""
+    issues: list[dict] = []
+    if not video_path.is_file() or not spec:
+        return issues
+    samples: list[tuple[float, str]] = []
+    acc = 0.0
+    for sc in spec.get("scenes") or []:
+        dur = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or sc.get("motion") or "")
+        params = ((sc.get("visual") or {}).get("params") or {})
+        fid = str(params.get("footage_id") or "")
+        if prim == "live_plate" and fid == "mk-308" and dur > 0.4:
+            sid = str(sc.get("id") or f"t{acc:.1f}")
+            for frac in (0.22, 0.50, 0.78):
+                samples.append((acc + dur * frac, sid))
+        acc += dur
+    if not samples:
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_lcd_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    hits: list[str] = []
+    for ss, sid in samples:
+        fp = tmp / f"l{int(ss * 100):05d}.jpg"
+        _run_nice([
+            "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+            "-frames:v", "1", "-q:v", "3", str(fp),
+        ])
+        if fp.is_file() and _ui_spills_onto_chassis(fp):
+            hits.append(f"{sid}@{ss:.2f}s")
+            if len(hits) >= 3:
+                break
+    shutil.rmtree(tmp, ignore_errors=True)
+    if hits:
+        issues.append(issue(
+            "laptop_screen_clip", "fail",
+            f"Netie UI pixels sit outside the laptop LCD at {hits[:4]}",
+            hits[0],
+            "Detect the four LCD corners inside the bezel and warp the UI into that quad",
         ))
     return issues
 
@@ -1977,6 +2065,7 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
             issues.extend(check_url_ocr(frames, sample_fps=sample_fps))
             issues.extend(check_dead_and_frozen(video_path, spec=spec, fps=8.0))
             issues.extend(check_stretched_slabs(video_path, spec=spec, fps=4.0))
+            issues.extend(check_laptop_screen_clip(video_path, spec=spec))
             issues.extend(check_caption_ocr(video_path, spec=spec))
             cuts = list(extra_d.get("cut_times") or [])
             onset_times = list(extra_d.get("onset_times") or [])
