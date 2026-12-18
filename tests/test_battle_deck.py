@@ -113,6 +113,8 @@ def test_battle_runs_the_studio_and_reports_every_case(fake, tmp_path):
         assert "error" not in r, r.get("error")
         assert r["final"]["score"] is not None and r["first"]["stage"] == "checked" and r["untraced"] == 0
         assert (tmp_path / r["id"] / "deck.pptx").is_file() and (tmp_path / r["id"] / "contact.png").is_file()
+        bound = json.loads((tmp_path / r["id"] / "bound.json").read_text("utf-8"))   # kb_deck rebuilds from this
+        assert bound["slides"] and "data" not in bound
         assert r["dense"] and all(set(dense.CHECKS) <= set(s) for s in r["dense"])
         assert r["tokens_in"] > 0 and "fake" in r["models"]
     web = next(r for r in res if r["id"] == "ai-infra-market")

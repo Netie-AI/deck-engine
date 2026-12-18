@@ -214,6 +214,7 @@ def _one(case: dict, folder: Path, sets: list[dict], plan, u0, web: bool, log) -
     rep = rend["report"]
     gov = res.get("report") or {}       # the studio's own check, dense fails and dense score included
     (folder / "spec.json").write_text(json.dumps(res["spec"], ensure_ascii=False, indent=1), "utf-8")
+    (folder / "bound.json").write_text(json.dumps(res["bound"], ensure_ascii=False, indent=1), "utf-8")   # what was rendered: kb_deck and rank read it
     usage = [u0] + list(res.get("usage") or [])
     if res.get("web") and res["web"].get("usage"):
         usage.append(res["web"]["usage"])
