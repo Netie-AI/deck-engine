@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Use-case needs (`studio/needs.py`, `studio/usecases.json`): before a deck is written the studio works out what kind of document it is
+  (DTRB, weekly or monthly report, probation or performance review, solution proposal, site survey, training summary, minutes,
+  delivery acceptance), compares what the user gave with what that document needs, and asks one question per gap. A gap
+  only the user can fill (site photos, a risk list with owners, a signed form) is never invented; "generate anyway" writes
+  a marked placeholder ("待补充: ..." or "TBD: ...") that governance fails until a person fills it. `POST /api/needs`,
+  `python -m deck_engine.studio.needs check`, and the battle records the questions per case. tests/test_needs.py.
+
 - Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
 
 
