@@ -32,6 +32,7 @@ BODY = (60, 140, 1800, 880)        # the content area of a 1920x1080 slide, for 
 NOT_CONTENT = ("cover", "section", "agenda", "statement", "quote", "closing", "hero_image")
 DATA_BLOCKS = ("chart", "table", "kpis", "big_number", "cards")
 NEED = {"dense": 6, "packed": 6, "standard": 3, "airy": 2}
+FULL_COVER, FULL_EMPTY = 0.85, 0.10     # a covered page: 85% of the body inked, no blank rect over 10%
 
 
 def _overlap(a, b) -> float:
@@ -109,7 +110,10 @@ def check(bound: dict, report: dict, density: str = "dense") -> list[dict]:
                "min_font": (m.get("min_font") or 99) >= 14 and "min_font" not in rules,
                "overlap": not any(_overlap(a, b) > 0.02 for k, a in enumerate(boxes) for b in boxes[k + 1:]),
                "aligned": _aligned(boxes),
-               "blocks": zones >= need,
+               # a page already covered to the footer passes with 2 fewer zones: asking it for more blocks only made
+               # the writer overflow it, and the next repair cut them again (round 4: 18, 40, 18 problems)
+               "blocks": zones >= need or (zones >= need - 2 and empty < FULL_EMPTY and (m.get("coverage") or 0) >= FULL_COVER
+                                           and not ({"coverage", "thin"} & rules)),
                "source": (not has_data) or bool(str(spec.get("source") or "").strip()),
                "chart_height": not short,
                "zones": zones, "empty_share": round(empty, 3), "min_font_px": m.get("min_font"),

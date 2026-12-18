@@ -229,3 +229,18 @@ def test_battle_md_has_a_dense_score(fake, tmp_path):
     assert res[0]["dense_score"] is not None
     md = (tmp_path / "battle.md").read_text()
     assert "Dense score (share of content slides passing the checklist): mean" in md and "| n/a |" in md
+
+
+def test_a_full_page_is_not_asked_for_more_blocks(monkeypatch):
+    """Round 4: pages 95% covered with 4 blocks failed `blocks`, the repair added blocks, the page overflowed."""
+    spec = {"kind": "deck", "meta": {"title": "t", "lang": "en"}, "style": {"pack": "consult", "density": "dense"},
+            "slides": [{"layout": "auto", "title": "x", "source": "s", "blocks": []}]}
+
+    def report(cover, empty, zones):
+        return {"slides": [{"i": 0, "layout": "chart_drivers", "issues": [],
+                            "metrics": {"coverage": cover, "min_font": 16, "density": {"zones": zones},
+                                        "empty_rect": {"share": empty, "x": 100, "y": 900, "w": 300, "h": 60}}}]}
+    full, = dense.check(spec, report(0.95, 0.03, 4), "dense")
+    thin, = dense.check(spec, report(0.60, 0.03, 4), "dense")
+    few, = dense.check(spec, report(0.95, 0.03, 3), "dense")
+    assert full["blocks"] and not thin["blocks"] and not few["blocks"]
