@@ -106,7 +106,7 @@ TOPICS = [
     {"id": "energy-transition", "lang": "en", "kind": "research brief", "web": True,
      "brief": "Global electricity mix: renewables' share of generation over the last decade and the outlook to 2030."},
     # use-case briefs with little behind them: the studio should ask for what is missing (needs.py), and with "generate
-    # anyway" write marked placeholders, never invented content. All fictional.
+    # anyway" put the gaps on one checklist slide, never invented content. All fictional.
     {"id": "dtrb-thin", "lang": "en", "kind": "DTRB (thin brief)",
      "brief": "Prepare the DTRB review deck for the Fabrikam (fictional) 256-accelerator training cluster delivery."},
     {"id": "cn-site-survey", "lang": "zh", "kind": "工勘报告（无照片）",
@@ -237,6 +237,7 @@ def _one(case: dict, folder: Path, sets: list[dict], plan, u0, web: bool, log) -
         "tokens_out": sum(u.get("output_tokens", 0) for u in usage if isinstance(u, dict)),
         "fails": [f"{i['rule']}: {str(i.get('msg'))[:140]}" for i in issues if i.get("severity") == "fail"][:8],
         "notes": (res.get("notes") or [])[:6],
+        "needs_missing": [m["item"] for m in gov.get("needs_missing") or []],   # what the checklist slide lists
         "dense": slides, "dense_pass": sum(1 for s in slides if s["pass"]), "dense_checked": sum(1 for s in slides if s["content"]),
         "dense_score": dense.score(slides)})
     (folder / "battle-record.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), "utf-8")
@@ -365,7 +366,10 @@ def _pct(v) -> str:
 
 def _needs(r: dict) -> str:
     n = r.get("needs")
-    return "-" if not n else f"{n['usecase']}: {n['blocking']} blocking of {n['missing']}"
+    if not n:
+        return "-"
+    listed = len(r.get("needs_missing") or [])
+    return f"{n['usecase']}: {n['blocking']} blocking of {n['missing']}" + (f", {listed} on checklist" if listed else "")
 
 
 def main(argv=None) -> int:

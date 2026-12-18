@@ -206,15 +206,28 @@ def needs_gate(opts: dict, sets: list[dict], use_model: bool = True) -> dict | N
 
 
 def with_placeholders(spec: dict, res: dict | None, opts: dict, sets: list[dict], notes: list[str]) -> tuple[dict, dict | None]:
-    """A gap only the user can fill becomes a marked placeholder slide, never made-up content. The deck then fails
-    governance (placeholder rule) until a person fills it in. Returns (spec, a fresh check when slides were added)."""
+    """The gaps only the user can fill become ONE checklist slide, never made-up content and never a page per gap. The
+    report says the deck is incomplete (needs_missing, one warn). Returns (spec, a fresh check when the slide was added)."""
     if not res:
         return spec, None
-    spec, added = needs.ensure_placeholders(spec, res)
+    spec, added = needs.ensure_checklist(spec, res)
     if not added:
         return spec, None
-    notes.append(f"marked placeholders added for: {', '.join(added)}; the deck is not shippable until they are filled")
-    return spec, problems(spec, opts, sets)
+    notes.append(f"checklist slide added for: {', '.join(added)}; the deck is incomplete until they are supplied")
+    again = problems(spec, opts, sets)
+    if again["stage"] == "checked":
+        mark_needs_missing(again["report"], needs.needs_missing(res))
+    return spec, again
+
+
+def mark_needs_missing(rep: dict, items: list[dict]) -> None:
+    """The report keeps the list and carries one warn, so an incomplete deck is never shipped silently."""
+    rep["needs_missing"] = items
+    rep.setdefault("deck_issues", []).append({"rule": "needs_missing", "severity": "warn",
+                                              "msg": f"{len(items)} item(s) still needed from the user; see the checklist slide"})
+    rep["warns"] = rep.get("warns", 0) + 1
+    if rep.get("score") is not None:
+        rep["score"] = round(max(0, rep["score"] - 3), 1)   # the critic's price of a deck warn
 
 
 # ---------------------------------------------------------------- outline

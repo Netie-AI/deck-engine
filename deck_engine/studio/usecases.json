@@ -31,6 +31,48 @@
    "en": "draw a chart from the data"
   }
  },
+ "roles": {
+  "customer": {
+   "zh": "客户",
+   "en": "Customer"
+  },
+  "pm": {
+   "zh": "项目经理",
+   "en": "Project manager"
+  },
+  "survey": {
+   "zh": "工勘工程师",
+   "en": "Site survey engineer"
+  },
+  "architect": {
+   "zh": "方案架构师",
+   "en": "Solution architect"
+  },
+  "presales": {
+   "zh": "售前或商务",
+   "en": "Pre-sales or contracts"
+  },
+  "tester": {
+   "zh": "交付或测试工程师",
+   "en": "Delivery or test engineer"
+  },
+  "facility": {
+   "zh": "机房设施负责人",
+   "en": "Facility owner"
+  },
+  "peers": {
+   "zh": "同事或客户",
+   "en": "Colleagues or customers"
+  },
+  "chair": {
+   "zh": "会议主持或记录人",
+   "en": "Meeting chair or note taker"
+  },
+  "author": {
+   "zh": "你本人",
+   "en": "You, the author"
+  }
+ },
  "usecases": [
   {
    "id": "dtrb",
@@ -103,7 +145,8 @@
      "why": {
       "zh": "评审人最先看范围边界，没写清会被直接打回",
       "en": "reviewers check the scope boundary first; an unclear one is sent back"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "solution",
@@ -128,7 +171,8 @@
       "zh": "评审要判断方案是否可交付",
       "en": "reviewers judge whether the design can be delivered"
      },
-     "gen": "diagram"
+     "gen": "diagram",
+     "who": "architect"
     },
     {
      "id": "boq",
@@ -155,7 +199,8 @@
      "cols": [
       "boq|型号|part|sku|物料|model|配置|item|设备",
       "数量|qty|quantity|count|台|个"
-     ]
+     ],
+     "who": "presales"
     },
     {
      "id": "site",
@@ -179,7 +224,8 @@
      "why": {
       "zh": "评审要核对功耗是否在现场上限内",
       "en": "reviewers check the power budget against the site limit"
-     }
+     },
+     "who": "survey"
     },
     {
      "id": "power",
@@ -206,7 +252,8 @@
      },
      "cols": [
       "kw|功耗|功率|power|watt|kva"
-     ]
+     ],
+     "who": "survey"
     },
     {
      "id": "schedule",
@@ -234,7 +281,8 @@
      "cols": [
       "milestone|里程碑|阶段|phase|task|任务|活动|事项|step",
       "date|日期|时间|计划|plan|start|end|开始|结束|到货|due"
-     ]
+     ],
+     "who": "pm"
     },
     {
      "id": "raci",
@@ -261,7 +309,8 @@
      "cols": [
       "role|角色|职责|responsib|任务|task|活动",
       "owner|负责|责任人|分包|subcontract|party|方"
-     ]
+     ],
+     "who": "pm"
     },
     {
      "id": "risks",
@@ -290,7 +339,8 @@
       "risk|风险",
       "owner|责任|负责|owner",
       "close|关闭|date|日期|due|截止|完成"
-     ]
+     ],
+     "who": "pm"
     },
     {
      "id": "acceptance",
@@ -314,7 +364,8 @@
      "why": {
       "zh": "空的验收附件会被立刻指出",
       "en": "an empty acceptance attachment is flagged at once"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "ask",
@@ -339,7 +390,8 @@
       "zh": "最后一页要有明确的请求",
       "en": "the deck must end on an ask"
      },
-     "gen": "summary"
+     "gen": "summary",
+     "who": "author"
     }
    ],
    "optional": [
@@ -364,7 +416,8 @@
      "why": {
       "zh": "责任不清会拖延交付",
       "en": "unclear ownership delays delivery"
-     }
+     },
+     "who": "architect"
     },
     {
      "id": "spares",
@@ -387,7 +440,8 @@
      "why": {
       "zh": "备件窗口常被追问",
       "en": "the spares window is often questioned"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "monitoring",
@@ -410,7 +464,8 @@
      "why": {
       "zh": "维护交接要用",
       "en": "needed for the maintenance handover"
-     }
+     },
+     "who": "architect"
     }
    ],
    "pictures": [
@@ -427,7 +482,8 @@
      "ask": {
       "zh": "",
       "en": ""
-     }
+     },
+     "who": "architect"
     },
     {
      "id": "timeline",
@@ -442,7 +498,8 @@
      "ask": {
       "zh": "",
       "en": ""
-     }
+     },
+     "who": "pm"
     }
    ]
   },
@@ -519,7 +576,8 @@
       "zh": "周报的核心就是事实",
       "en": "the report is the facts of the period"
      },
-     "long": 300
+     "long": 300,
+     "who": "author"
     },
     {
      "id": "issues",
@@ -542,7 +600,8 @@
      "why": {
       "zh": "没有问题也要明说，读者才放心",
       "en": "say so when there are none, readers need to know"
-     }
+     },
+     "who": "author"
     },
     {
      "id": "next",
@@ -566,7 +625,8 @@
      "why": {
       "zh": "没有下一步计划的周报会被追问",
       "en": "a report with no next plan draws questions"
-     }
+     },
+     "who": "author"
     }
    ],
    "optional": [
@@ -595,7 +655,8 @@
      },
      "cols": [
       "."
-     ]
+     ],
+     "who": "author"
     },
     {
      "id": "help",
@@ -619,7 +680,8 @@
      "why": {
       "zh": "把请求写明",
       "en": "state the ask"
-     }
+     },
+     "who": "author"
     }
    ],
    "pictures": []
@@ -694,7 +756,8 @@
      "why": {
       "zh": "评委先要知道你负责什么",
       "en": "the panel first needs to know what you own"
-     }
+     },
+     "who": "author"
     },
     {
      "id": "results",
@@ -722,7 +785,8 @@
      "cols": [
       "goal|target|目标|指标|kpi|项目|item",
       "result|actual|实际|完成|达成|achiev"
-     ]
+     ],
+     "who": "author"
     },
     {
      "id": "cases",
@@ -747,7 +811,8 @@
       "zh": "案例是述职的证据",
       "en": "cases are the evidence of a review"
      },
-     "long": 400
+     "long": 400,
+     "who": "author"
     },
     {
      "id": "growth",
@@ -770,7 +835,8 @@
      "why": {
       "zh": "诚实的不足比空话可信",
       "en": "an honest gap is more credible than empty words"
-     }
+     },
+     "who": "author"
     },
     {
      "id": "plan",
@@ -794,7 +860,8 @@
      "why": {
       "zh": "结尾要有方向",
       "en": "end with a direction"
-     }
+     },
+     "who": "author"
     }
    ],
    "optional": [
@@ -819,7 +886,8 @@
      "why": {
       "zh": "第三方评价更可信",
       "en": "third-party words are more credible"
-     }
+     },
+     "who": "peers"
     },
     {
      "id": "ask",
@@ -842,7 +910,8 @@
      "why": {
       "zh": "明确诉求",
       "en": "state the ask"
-     }
+     },
+     "who": "author"
     }
    ],
    "pictures": []
@@ -921,7 +990,8 @@
       "zh": "方案要对着需求写",
       "en": "the solution must answer a need"
      },
-     "long": 200
+     "long": 200,
+     "who": "customer"
     },
     {
      "id": "solution",
@@ -946,7 +1016,8 @@
       "zh": "这是建议书的主体",
       "en": "the body of the proposal"
      },
-     "gen": "diagram"
+     "gen": "diagram",
+     "who": "architect"
     },
     {
      "id": "scope",
@@ -970,7 +1041,8 @@
      "why": {
       "zh": "避免后期范围争议",
       "en": "avoids later scope disputes"
-     }
+     },
+     "who": "presales"
     },
     {
      "id": "benefit",
@@ -998,7 +1070,8 @@
      "cols": [
       "."
      ],
-     "gen": "web"
+     "gen": "web",
+     "who": "presales"
     },
     {
      "id": "plan",
@@ -1022,7 +1095,8 @@
      "why": {
       "zh": "客户要看到落地路径",
       "en": "the customer needs the path to go-live"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "ask",
@@ -1046,7 +1120,8 @@
       "zh": "以明确请求收尾",
       "en": "end on a clear ask"
      },
-     "gen": "summary"
+     "gen": "summary",
+     "who": "author"
     }
    ],
    "optional": [
@@ -1074,7 +1149,8 @@
      },
      "cols": [
       "price|价格|金额|cost|amount|单价|配置|item|型号"
-     ]
+     ],
+     "who": "presales"
     },
     {
      "id": "risks",
@@ -1098,7 +1174,8 @@
      "why": {
       "zh": "坦率更可信",
       "en": "frankness builds trust"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "references",
@@ -1121,7 +1198,8 @@
      "why": {
       "zh": "增强可信度",
       "en": "builds credibility"
-     }
+     },
+     "who": "presales"
     }
    ],
    "pictures": []
@@ -1199,7 +1277,8 @@
      "why": {
       "zh": "报告要可追溯",
       "en": "the report must be traceable"
-     }
+     },
+     "who": "survey"
     },
     {
      "id": "layout",
@@ -1228,7 +1307,8 @@
      "cols": [
       "rack|机柜|位置|position|row|列|area|区域",
       "size|尺寸|长|宽|高|height|width|length|u\\b|数量|qty"
-     ]
+     ],
+     "who": "survey"
     },
     {
      "id": "power",
@@ -1254,7 +1334,8 @@
      },
      "cols": [
       "power|供电|电源|配电|breaker|断路器|feed|kw|kva|电流|current|voltage|电压"
-     ]
+     ],
+     "who": "survey"
     },
     {
      "id": "cooling",
@@ -1280,7 +1361,8 @@
      },
      "cols": [
       "cool|制冷|空调|冷却|液冷|cdu|chiller|kw|capacity|容量|temp|温度"
-     ]
+     ],
+     "who": "survey"
     },
     {
      "id": "floor",
@@ -1306,7 +1388,8 @@
      },
      "cols": [
       "load|承重|荷载|weight|重量|height|高度|kn|kg"
-     ]
+     ],
+     "who": "facility"
     },
     {
      "id": "cabling",
@@ -1335,7 +1418,8 @@
      "cols": [
       "route|路径|路由|from|起点|终点|to|length|长度|m\\b|type|类型"
      ],
-     "gen": "diagram"
+     "gen": "diagram",
+     "who": "survey"
     },
     {
      "id": "access",
@@ -1358,7 +1442,8 @@
      "why": {
       "zh": "超尺寸设备进不去",
       "en": "oversize equipment cannot get in"
-     }
+     },
+     "who": "facility"
     },
     {
      "id": "conclusion",
@@ -1383,7 +1468,8 @@
       "zh": "结论要落到行动",
       "en": "the findings must end in actions"
      },
-     "gen": "summary"
+     "gen": "summary",
+     "who": "survey"
     }
    ],
    "optional": [
@@ -1408,7 +1494,8 @@
      "why": {
       "zh": "现场安全要求",
       "en": "site safety rules"
-     }
+     },
+     "who": "facility"
     }
    ],
    "pictures": [
@@ -1425,6 +1512,11 @@
      "ask": {
       "zh": "请提供机房和计划机柜位的现场照片",
       "en": "Please send photos of the rack room and the planned rack positions"
+     },
+     "who": "survey",
+     "why": {
+      "zh": "评审人要看到机房现状和计划机柜位",
+      "en": "reviewers need to see the room and the planned rack positions"
      }
     },
     {
@@ -1440,6 +1532,11 @@
      "ask": {
       "zh": "请提供配电室或配电柜的现场照片",
       "en": "Please send photos of the power room or distribution board"
+     },
+     "who": "survey",
+     "why": {
+      "zh": "供电条件要有现场照片佐证",
+      "en": "the power claim needs a photo of the room as evidence"
      }
     },
     {
@@ -1455,6 +1552,11 @@
      "ask": {
       "zh": "请提供空调或液冷设备及接口的现场照片",
       "en": "Please send photos of the cooling units and liquid-loop interface"
+     },
+     "who": "survey",
+     "why": {
+      "zh": "制冷方式和接口要有现场照片佐证",
+      "en": "the cooling claim needs a photo of the plant and its connections as evidence"
      }
     },
     {
@@ -1470,6 +1572,11 @@
      "ask": {
       "zh": "请提供线缆桥架和走线路径的现场照片",
       "en": "Please send photos of the cable trays and the route"
+     },
+     "who": "survey",
+     "why": {
+      "zh": "线缆路由要有现场照片佐证",
+      "en": "the cable route needs a photo of the trays as evidence"
      }
     },
     {
@@ -1485,7 +1592,8 @@
      "ask": {
       "zh": "",
       "en": ""
-     }
+     },
+     "who": "survey"
     }
    ]
   },
@@ -1560,7 +1668,8 @@
      "why": {
       "zh": "先交代背景",
       "en": "set the context first"
-     }
+     },
+     "who": "author"
     },
     {
      "id": "content",
@@ -1585,7 +1694,8 @@
       "zh": "内容必须来自材料，不会凭空写",
       "en": "content must come from the material, never invented"
      },
-     "long": 400
+     "long": 400,
+     "who": "author"
     },
     {
      "id": "practice",
@@ -1608,7 +1718,8 @@
      "why": {
       "zh": "说明价值",
       "en": "shows the value"
-     }
+     },
+     "who": "author"
     },
     {
      "id": "next",
@@ -1632,7 +1743,8 @@
      "why": {
       "zh": "总结要落地",
       "en": "a summary must land in action"
-     }
+     },
+     "who": "author"
     }
    ],
    "optional": [
@@ -1661,7 +1773,8 @@
      "cols": [
       "exam|考|test|assessment|module|模块|科目",
       "score|成绩|分|result|结果|pass|通过"
-     ]
+     ],
+     "who": "author"
     },
     {
      "id": "reflection",
@@ -1684,7 +1797,8 @@
      "why": {
       "zh": "用自己的话",
       "en": "in your own words"
-     }
+     },
+     "who": "author"
     }
    ],
    "pictures": []
@@ -1753,7 +1867,8 @@
      "why": {
       "zh": "纪要要可追溯",
       "en": "minutes must be traceable"
-     }
+     },
+     "who": "chair"
     },
     {
      "id": "discussion",
@@ -1779,7 +1894,8 @@
       "en": "without a record we cannot write minutes, and we never invent them"
      },
      "long": 300,
-     "files": "\\.(txt|md|docx|vtt|srt|m4a|mp3|wav|mp4)$|录音|transcript|纪要|notes|记录"
+     "files": "\\.(txt|md|docx|vtt|srt|m4a|mp3|wav|mp4)$|录音|transcript|纪要|notes|记录",
+     "who": "chair"
     },
     {
      "id": "decisions",
@@ -1802,7 +1918,8 @@
      "why": {
       "zh": "决议是纪要的核心",
       "en": "decisions are the core"
-     }
+     },
+     "who": "chair"
     },
     {
      "id": "actions",
@@ -1831,7 +1948,8 @@
       "action|待办|事项|task|任务|item",
       "owner|负责|责任|assignee",
       "due|date|日期|截止|deadline|完成"
-     ]
+     ],
+     "who": "chair"
     }
    ],
    "optional": [
@@ -1856,7 +1974,8 @@
      "why": {
       "zh": "避免遗漏",
       "en": "avoid loose ends"
-     }
+     },
+     "who": "chair"
     },
     {
      "id": "nextmeeting",
@@ -1879,7 +1998,8 @@
      "why": {
       "zh": "便于跟进",
       "en": "helps follow-up"
-     }
+     },
+     "who": "chair"
     }
    ],
    "pictures": []
@@ -1959,7 +2079,8 @@
       "item|项|设备|名称|model|型号|description",
       "contract|合同|plan|计划|qty|数量|quantity",
       "deliver|交付|actual|实际|received|到货"
-     ]
+     ],
+     "who": "pm"
     },
     {
      "id": "tests",
@@ -1987,7 +2108,8 @@
      "cols": [
       "case|用例|test|测试|item",
       "result|结果|status|pass|通过|actual|实际"
-     ]
+     ],
+     "who": "tester"
     },
     {
      "id": "issues",
@@ -2016,7 +2138,8 @@
       "issue|问题|defect|item",
       "owner|责任|负责",
       "close|关闭|date|日期|due|截止"
-     ]
+     ],
+     "who": "pm"
     },
     {
      "id": "documents",
@@ -2039,7 +2162,8 @@
      "why": {
       "zh": "运维接手要用",
       "en": "operations needs them to take over"
-     }
+     },
+     "who": "pm"
     },
     {
      "id": "maintenance",
@@ -2063,7 +2187,8 @@
      "why": {
       "zh": "验收之后的责任要写清",
       "en": "post-acceptance responsibility must be clear"
-     }
+     },
+     "who": "pm"
     }
    ],
    "optional": [
@@ -2088,7 +2213,8 @@
      "why": {
       "zh": "供后续项目参考",
       "en": "for later projects"
-     }
+     },
+     "who": "pm"
     }
    ],
    "pictures": [
@@ -2105,6 +2231,11 @@
      "ask": {
       "zh": "请提供客户已签字的验收单扫描件，没有则标注「待签字」",
       "en": "Please send the signed acceptance form scan, or mark it 'pending signature'"
+     },
+     "who": "customer",
+     "why": {
+      "zh": "没有签字的验收单不算验收完成",
+      "en": "an acceptance without the signed form is not accepted"
      }
     },
     {
@@ -2120,6 +2251,11 @@
      "ask": {
       "zh": "请提供竣工后的现场照片",
       "en": "Please send as-built site photos"
+     },
+     "who": "tester",
+     "why": {
+      "zh": "竣工状态要有现场照片留档",
+      "en": "the as-built state needs photos for the record"
      }
     }
    ]

@@ -214,22 +214,44 @@ def test_a_signed_form_must_come_from_the_user():
 
 # ---------------------------------------------------------------- generate anyway
 
-def test_placeholders_say_what_is_missing_and_nothing_else():
+def test_the_gaps_become_one_checklist_slide_with_a_row_per_gap():
     r = needs.check("dtrb", LONG_DTRB)
+    gaps = [m for m in r["missing"] if not m["can_generate"]]
     spec = {"kind": "deck", "meta": {"title": "t"}, "slides": [{"layout": "cover", "title": "A"}, {"layout": "closing", "title": "Ask"}]}
-    out, added = needs.ensure_placeholders(spec, r)
-    assert "risks" in added and "schedule" in added
+    out, added = needs.ensure_checklist(spec, r)
+    assert len(gaps) >= 2 and added == [m["section"] for m in gaps]
     assert out["slides"][-1]["layout"] == "closing"               # the ask stays last
     new = out["slides"][1:-1]
-    assert len(new) == len(added) and all(s["kicker"] == "TBD" and "TBD: " in s["blocks"][0]["text"] for s in new)
-    assert not re.search(r"\d", json.dumps(new))                   # no figure appears from nowhere
-    again, more = needs.ensure_placeholders(out, r)                 # idempotent
+    assert len(new) == 1 and new[0]["title"] == "Information still needed"          # one slide, not one per gap
+    tbl = new[0]["blocks"][0]
+    assert tbl["type"] == "table" and [c["key"] for c in tbl["columns"]] == ["item", "why", "who", "status"]
+    assert len(tbl["rows"]) == len(gaps)
+    risks = next(x for x in tbl["rows"] if x["item"].startswith("Risk list"))
+    assert risks["who"] == "Project manager" and risks["why"] == sec(r, "risks")["why"] and risks["status"] == "Not provided"
+    assert not re.search(r"TBD|待补充|\d", json.dumps(new))        # no marker, no figure from nowhere
+    again, more = needs.ensure_checklist(out, r)                    # idempotent
     assert more == [] and again == out
-    zh, _ = needs.ensure_placeholders(spec, needs.check("dtrb", ZH["dtrb"]))
-    assert any("待补充: " in s["blocks"][0]["text"] for s in zh["slides"][1:-1])
+    zh, _ = needs.ensure_checklist(spec, needs.check("dtrb", ZH["dtrb"]))
+    z = zh["slides"][1]
+    assert z["title"] == "生成前还缺的信息" and any(x["who"] == "项目经理" for x in z["blocks"][0]["rows"])
 
 
-def test_the_deck_stops_with_questions_then_generate_anyway_writes_placeholders(fake):
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_every_gap_of_every_use_case_has_a_why_and_a_who(lang):
+    for u in needs.usecases():
+        r = needs.check(u["id"], "x", writer=False, lang=lang)
+        rows = needs.needs_missing(r)
+        assert rows and all(x["item"] and x["why"] and x["who"] for x in rows), (u["id"], rows)
+
+
+def test_a_partly_given_table_says_which_columns_are_lacking():
+    sets = [{"name": "risks", "label": "Risk register", "columns": [{"key": "risk", "label": "Risk"}], "rows": [{"risk": "x"}]}]
+    r = needs.check("dtrb", LONG_DTRB, sets=sets)
+    row = next(x for x in needs.needs_missing(r) if x["section"] == "risks")
+    assert row["status"] == "Partly provided" and "owner" in row["item"]
+
+
+def test_the_deck_stops_with_questions_then_generate_anyway_writes_one_checklist(fake):
     opts = {"brief": EN["dtrb"] + ". " + LONG_DTRB, "lang": "en", "pack": "consult", "density": "standard"}
     res = build.design(dict(opts), [], None)
     assert res["blocked"] and res["spec"] is None and res["needs"]["questions"]
@@ -237,14 +259,29 @@ def test_the_deck_stops_with_questions_then_generate_anyway_writes_placeholders(
     done = build.design({**opts, "generate_anyway": True}, [], None)
     assert not done.get("blocked")
     titles = [s.get("title", "") for s in done["spec"]["slides"]]
-    assert any(t.startswith("Risk list with owner and close date (TBD)") for t in titles)
-    assert any(t.startswith("Delivery schedule and milestones (TBD)") for t in titles)
-    rules = {i["rule"] for s in done["report"]["slides"] for i in s.get("issues") or []}
-    assert "placeholder" in rules and done["report"]["fails"] > 0   # governance: not shippable until a person fills them
+    assert titles.count("Information still needed") == 1 and not any("TBD" in t for t in titles)
+    rep = done["report"]
+    rules = [i["rule"] for s in rep["slides"] for i in s.get("issues") or []]
+    assert "placeholder" not in rules                                # no placeholder fail per page
+    assert rep["needs_missing"] and {m["section"] for m in rep["needs_missing"]} >= {"risks", "schedule"}
+    warn = [x for x in rep["deck_issues"] if x["rule"] == "needs_missing"]
+    assert len(warn) == 1 and warn[0]["severity"] == "warn" and str(len(rep["needs_missing"])) in warn[0]["msg"]
     text = json.dumps(done["spec"], ensure_ascii=False)
     for invented in ("R1", "Ana", "30 Jan"):
         assert invented not in text
-    assert any("placeholder" in n for n in done["notes"])
+    assert any("checklist" in n for n in done["notes"])
+
+
+def test_a_leftover_marker_on_a_normal_slide_still_fails_placeholder(fake, monkeypatch):
+    bad = {"kind": "deck", "meta": {"title": "Fictional", "lang": "en"}, "style": {"pack": "consult"},
+           "slides": [{"layout": "cover", "title": "Fictional deck"},
+                      {"layout": "auto", "title": "Summary of the fictional brief",
+                       "blocks": [{"type": "bullets", "items": ["TBD: write this", "待补充: 风险"]}]},
+                      {"layout": "closing", "title": "Decision: approve the fictional plan"}]}
+    res = build.problems(bad, {"brief": "x", "lang": "en", "pack": "consult"}, [])
+    assert res["stage"] == "checked"
+    marks = [i for s in res["report"]["slides"] for i in s.get("issues") or [] if i["rule"] == "placeholder"]
+    assert marks and all(i["severity"] == "fail" for i in marks)
 
 
 def test_the_prompt_tells_the_model_not_to_fill_gaps_and_lists_the_sections(fake, monkeypatch):
@@ -257,7 +294,7 @@ def test_the_prompt_tells_the_model_not_to_fill_gaps_and_lists_the_sections(fake
     monkeypatch.setattr(model, "ask", spy)
     build.design({"brief": EN["dtrb"] + ". " + LONG_DTRB, "lang": "en", "generate_anyway": True, "pack": "consult"}, [], None)
     p = next(x for x in seen if "## Use case" in x)
-    assert "do NOT write them and do not invent facts" in p and "Risk list with owner and close date" in p
+    assert "do NOT write them, do not invent facts" in p and "one checklist slide" in p and "Risk list with owner and close date" in p
     assert "Scope and what is NOT delivered" in p
 
 
@@ -266,7 +303,7 @@ def test_answers_unblock_and_reach_the_prompt(fake):
     res = build.design({**opts, "needs_answers": {k: "A fictional answer given by the user with enough words to count."
                                                  for k in ("boq", "site", "power", "schedule", "raci", "risks", "acceptance")}}, [], None)
     assert not res.get("blocked")
-    assert all("TBD" not in s.get("title", "") for s in res["spec"]["slides"])
+    assert all(s.get("title") != "Information still needed" for s in res["spec"]["slides"])
 
 
 def test_a_plain_deck_is_not_gated(fake):
@@ -340,6 +377,7 @@ def test_battle_records_the_needs_per_case(fake, tmp_path):
     n = res[0]["needs"]
     assert n["usecase"] == "dtrb" and n["blocking"] > 0 and n["ready"] is False
     assert any("risk list" in q.lower() for q in n["asked"])
+    assert res[0]["needs_missing"] and any(x.startswith("Risk list") for x in res[0]["needs_missing"])
     md = (tmp_path / "battle.md").read_text()
     assert "| Needs |" in md and "dtrb: " in md and "Use-case check" in md
     plain = battle_deck.run(1, 3, tmp_path / "b", only=["q3-review"], log=lambda *a: None)

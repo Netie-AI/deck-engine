@@ -10,8 +10,9 @@ what the use case needs and returns what it has and what is missing, each missin
 language and whether the engine can write it (a diagram from the text, a summary from the other sections, cited web
 research) or only the user can (site photos, a risk list with owners, a signed form).
 
-Never invent a fact to fill a gap. A gap the engine cannot fill stays a clearly marked placeholder ("待补充: ..." or
-"TBD: ...") that governance fails until a person fills it. Studio family: this module may call the studio model.
+Never invent a fact to fill a gap. A gap the engine cannot fill is listed on ONE checklist slide (item, why it matters,
+who usually supplies it, status); the deck keeps its other pages full, and the report says the deck is incomplete
+(`needs_missing`, one warn). Studio family: this module may call the studio model.
 """
 from __future__ import annotations
 
@@ -208,6 +209,11 @@ PART_NAMES = {   # what a missing column group means to the user, by the words t
 }
 
 
+def _who(sec: dict, lang: str) -> str:
+    r = library()["roles"].get(sec.get("who") or "")
+    return (r.get(lang) or r["en"]) if r else ""
+
+
 def _part_label(pattern: str, lang: str) -> str:
     low = pattern.lower()
     for key, (zh, en) in PART_NAMES.items():
@@ -283,6 +289,8 @@ def _check_section(sec: dict, uc: dict, brief: str, files: list[dict], sets: lis
             "how": _how(uc, gen if can else None, lang, kb) if can else _how(uc, "user", lang, kb)}
     if parts:
         item["partial"] = True
+        item["parts"] = parts
+    item["who"] = _who(sec, lang)
     return "missing", item
 
 
@@ -307,7 +315,8 @@ def _check_pictures(uc: dict, files: list[dict], lang: str) -> tuple[list[dict],
             left.pop(0)
         else:
             missing.append({"kind": "picture", "section": p["id"], "title": p["title"][lang],
-                            "what": p["title"][lang], "why": "", "ask": p["ask"][lang], "can_generate": False,
+                            "what": p["title"][lang], "why": (p.get("why") or {}).get(lang, ""), "ask": p["ask"][lang], "can_generate": False,
+                            "who": _who(p, lang),
                             "evidence": ["photos"], "how": library()["hows"][p["how"]][lang]})
     return drawn, missing
 
@@ -369,29 +378,53 @@ def placeholders(result: dict) -> list[dict]:
             for m in result.get("missing") or [] if not m["can_generate"]]
 
 
-def ensure_placeholders(spec: dict, result: dict) -> tuple[dict, list[str]]:
-    """Add a marked placeholder slide for each gap that no slide covers. Returns (spec, section ids added).
-    The slide says what is needed and nothing else: governance fails it (placeholder rule) until a person fills it."""
-    todo = placeholders(result)
-    if not todo:
+CHECKLIST = {"zh": {"title": "生成前还缺的信息", "kicker": "待提供",
+                    "message": "以下信息补齐后，相关页面才能据实写出",
+                    "cols": ("缺少的信息", "为什么重要", "通常由谁提供", "状态"), "none": "未提供", "part": "部分提供"},
+             "en": {"title": "Information still needed", "kicker": "Open items",
+                    "message": "The related pages can be written from facts once these are supplied",
+                    "cols": ("What is missing", "Why it matters", "Who usually provides it", "Status"), "none": "Not provided",
+                    "part": "Partly provided"}}
+
+
+def needs_missing(result: dict) -> list[dict]:
+    """The gaps only the user can fill, as report rows: {section, item, why, who, status}. Facts come from the use case."""
+    lang = result.get("lang") or "en"
+    c = CHECKLIST[lang]
+    out = []
+    for m in result.get("missing") or []:
+        if m["can_generate"]:
+            continue
+        item = m["title"] + (f" ({'、'.join(m['parts'])})" if m.get("parts") else "")
+        out.append({"section": m["section"], "item": item, "why": m.get("why") or "",
+                    "who": m.get("who") or "", "status": c["part"] if m.get("partial") else c["none"]})
+    return out
+
+
+def checklist_slide(rows: list[dict], lang: str) -> dict:
+    """One dense native table. It carries no placeholder marker: it is the page that says what is missing."""
+    c = CHECKLIST[lang]
+    keys = ("item", "why", "who", "status")
+    return {"layout": "auto", "kicker": c["kicker"], "title": c["title"], "message": c["message"],
+            "blocks": [{"type": "table", "style": "lines",
+                        "columns": [{"key": k, "label": lb} for k, lb in zip(keys, c["cols"])],
+                        "rows": [{k: r[k] for k in keys} for r in rows]}]}
+
+
+def ensure_checklist(spec: dict, result: dict) -> tuple[dict, list[str]]:
+    """Add ONE checklist slide for the gaps only the user can fill (before the closing slide). Returns (spec, section ids
+    listed). Idempotent. Never a page per gap: the other slides keep the evidence that exists."""
+    rows = needs_missing(result)
+    if not rows:
         return spec, []
     lang = result.get("lang") or "en"
-    mark = MARK[lang]
     slides = list(spec.get("slides") or [])
-    blob = [json.dumps(s, ensure_ascii=False) for s in slides]
-    added, new = [], []
-    for ph in todo:
-        if any(mark in b and ph["title"] in b for b in blob):
-            continue
-        new.append({"layout": "auto", "kicker": mark, "title": f"{ph['title']} ({mark})", "message": ph["text"],
-                    "blocks": [{"type": "callout", "label": mark, "text": ph["text"]}]})
-        added.append(ph["section"])
-    if not new:
+    if any(s.get("title") == CHECKLIST[lang]["title"] for s in slides):
         return spec, []
     at = len(slides) - 1 if slides and slides[-1].get("layout") == "closing" else len(slides)
     out = dict(spec)
-    out["slides"] = slides[:at] + new + slides[at:]
-    return out, added
+    out["slides"] = slides[:at] + [checklist_slide(rows, lang)] + slides[at:]
+    return out, [r["section"] for r in rows]
 
 
 def prompt_text(result: dict | None, answers: dict | None = None) -> str:
@@ -405,8 +438,8 @@ def prompt_text(result: dict | None, answers: dict | None = None) -> str:
            f"Audience: {uc['audience']}. A reader of this kind of document expects these sections, in this order:", *secs]
     gaps = [m for m in result.get("missing") or [] if not m["can_generate"]]
     if gaps:
-        out.append("The user has not given these, so do NOT write them and do not invent facts for them; the studio adds a marked "
-                   "placeholder for each: " + "; ".join(m["title"] for m in gaps) + ".")
+        out.append("The user has not given these, so do NOT write them, do not invent facts for them and do not write 待补充 or TBD "
+                   "pages; the studio adds one checklist slide listing them: " + "; ".join(m["title"] for m in gaps) + ".")
     write = [m for m in result.get("missing") or [] if m["can_generate"]]
     if write:
         out.append("You may write these from the brief and files alone (no new facts): "
