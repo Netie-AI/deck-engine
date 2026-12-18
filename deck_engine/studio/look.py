@@ -4,13 +4,16 @@
     d = look.distance(sig_a, sig_b)                      # 0 identical .. about 1 nothing in common
     look.matrix({"a": sig_a, "b": sig_b})                # pairwise
 
-A slide signature has three parts, all read from pixels:
+A slide signature has four parts, all read from pixels:
+- struct: the page skeleton, colour blind. A 16x9 grid where each cell is used or empty, plus the background class (light, dark, image). Two decks with the same
+  skeleton in other colours give the same struct, so this is what says "one template" when a person would;
 - layout: an ink map of 16x9 cells (how much of each cell differs from the slide's background), so a
   moved column, a swapped side or a different cover composition shows;
 - colour: the background and the mean colour of a 4x3 grid, so a different pack or accent shows;
 - hash: a 128 bit difference hash of the grey picture (edges and big shapes), so a different type
   treatment or card style shows.
-Slide distance = 0.45 layout + 0.30 colour + 0.25 hash. Deck distance is the mean over slides, matched by
+Slide distance = 0.86 struct + 0.08 background class + 0.03 layout + 0.03 colour (the grey hash is kept in the
+signature but no longer counts: it moved with colour and made recoloured copies look varied). Deck distance is the mean over slides, matched by
 position (the cover to the cover, the last page to the last page), so decks of different length compare.
 Two renders of one deck give 0.0; two packs on one story give clearly more than two seeds of one pack.
 Numbers only: nothing here keeps a word or a picture.
@@ -25,7 +28,7 @@ import numpy as np
 from PIL import Image
 
 GX, GY = 16, 9
-W_LAYOUT, W_COLOUR, W_HASH = 0.45, 0.30, 0.25
+W_STRUCT, W_BG, W_LAYOUT, W_COLOUR, W_HASH = 0.86, 0.08, 0.03, 0.03, 0.0
 # Distances below this say "the same look" (seeds of one deck that differ only in a swapped side land under it).
 SAME = 0.08
 # Distances above this say "clearly different looks" (a different pack and composition family).
@@ -50,7 +53,35 @@ def slide_signature(png) -> dict:
     grey = np.asarray(im.convert("L").resize((17, 9), Image.BOX), dtype=np.float64)
     bits = (grey[:, 1:] > grey[:, :-1]).ravel()                                           # 128 bits
     return {"layout": np.round(layout, 3).tolist(), "bg": np.round(bg, 3).tolist(),
-            "tiles": np.round(tiles, 3).tolist(), "hash": "".join("1" if b else "0" for b in bits)}
+            "tiles": np.round(tiles, 3).tolist(), "hash": "".join("1" if b else "0" for b in bits),
+            **_structure(im)}
+
+
+def _structure(im: Image.Image) -> dict:
+    """Colour blind skeleton: per 16x9 cell used or empty (a tint, a fill, text and a chart mark all count; how strong the colour is does not), and the background class."""
+    a = np.asarray(im.resize((GX * 8, GY * 8), Image.BOX), dtype=np.float64) / 255                # 128 x 72
+    edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    bg = np.median(edge, axis=0)
+    lum = float(bg @ np.array([0.299, 0.587, 0.114]))
+    busy = float(np.median(np.abs(np.diff(edge, axis=0))))      # a photo or gradient edge changes pixel to pixel; a flat band does not
+    kind = "image" if busy > 0.006 else "dark" if lum < 0.35 else "light"
+    dev = np.sqrt(((a - bg) ** 2).sum(axis=2)) / np.sqrt(3)
+    dev = dev / max(float(np.percentile(dev, 99)), 0.05)          # contrast free: a pale tint and a strong fill are both "a fill"
+    cells = dev.reshape(GY, 8, GX, 8).transpose(0, 2, 1, 3).reshape(GY, GX, 64)
+    mean, std = cells.mean(axis=2), cells.std(axis=2)
+    grid = np.zeros((GY, GX), dtype=int)
+    grid[(mean > 0.04) | (std > 0.03)] = 1
+    return {"struct": grid.ravel().tolist(), "bgkind": kind}
+
+
+def structure_distance(a: dict, b: dict) -> float:
+    """0 same skeleton .. 1 nothing shared, over the cells either page uses (an empty cell on both counts for nothing)."""
+    ga, gb = np.asarray(a["struct"]), np.asarray(b["struct"])
+    used = (ga > 0) | (gb > 0)
+    if not used.any():
+        return 0.0
+    diff = np.where(ga == gb, 0.0, np.where((ga == 0) | (gb == 0), 1.0, 0.5))
+    return min(1.0, 1.4 * float(diff[used].sum() / used.sum()))        # dense pages share many cells, so spread the scale
 
 
 def slide_distance(a: dict, b: dict) -> float:
@@ -63,7 +94,9 @@ def slide_distance(a: dict, b: dict) -> float:
     ha, hb = a["hash"], b["hash"]
     hsh = sum(x != y for x, y in zip(ha, hb)) / max(1, len(ha))
     hsh = min(1.0, hsh * 2)                                 # two unrelated pictures sit near 0.5, so scale to 0..1
-    return round(W_LAYOUT * layout + W_COLOUR * colour + W_HASH * hsh, 4)
+    st = structure_distance(a, b) if "struct" in a and "struct" in b else layout
+    bgk = 0.0 if a.get("bgkind", "light") == b.get("bgkind", "light") else 1.0
+    return round(W_STRUCT * st + W_BG * bgk + W_LAYOUT * layout + W_COLOUR * colour + W_HASH * hsh, 4)
 
 
 def deck_signature(src) -> list[dict]:

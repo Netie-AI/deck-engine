@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import archetypes as ARCH
 from . import blocks as B
-from .util import SLIDE_W, SLIDE_H, Rng, esc, rich, est_lines, hex_rgb
+from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, rich, est_lines, hex_rgb
 
 ARCH_CONTENT = tuple(x for x in ARCH.ALL_ARCHETYPES if x not in ("sky-banner-cover", "glass-card-agenda"))
 ARCH_FULL = ("sky-banner-cover", "glass-card-agenda")
@@ -48,7 +48,9 @@ FAMILY = {  # visual family, used by the rhythm rule (no three in a row)
 def head_height(slide, st, width) -> float:
     t = st.t
     h = 0.0
-    if slide.get("kicker") and st.title_style in ("kicker", "band"):
+    if slide.get("kicker") and st.title_style in ("kicker", "band", "number"):
+        h += t["small"] * 1.5 + 8
+    if st.title_style == "number" and not slide.get("kicker"):
         h += t["small"] * 1.5 + 8
     if st.title_style == "band":
         h += 34
@@ -56,7 +58,7 @@ def head_height(slide, st, width) -> float:
     h += lines * t["title"] * 1.18
     if slide.get("subtitle"):
         h += 8 + est_lines(slide["subtitle"], t["subtitle"], width) * t["subtitle"] * 1.4
-    h += {"rule": 22, "bar": 14, "plain": 10, "kicker": 12, "band": 18}.get(st.title_style, 12)
+    h += {"rule": 22, "bar": 14, "plain": 10, "kicker": 12, "band": 18, "rail": 14, "number": 12}.get(st.title_style, 12)
     return h
 
 
@@ -93,10 +95,10 @@ def frame(slide, st):
         pass   # the tabs sit in a slim bar above the head, the title keeps the full width
     elif st.chrome.get("tabs") and slide.get("_tabs"):
         right_reserved = 120 * len(slide["_tabs"]) + 20
-    elif slide.get("kicker") and st.title_style in ("plain", "rule", "bar"):
+    elif slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail"):
         right_reserved = 280
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
-        right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar") else 0))
+        right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") else 0))
     title_w = SLIDE_W - 2 * m - right_reserved
     hh = head_height(slide, st, title_w)
     foot_h = 34
@@ -1071,7 +1073,14 @@ def F_statement(s, st, ctx):
     if facts:
         fx = SLIDE_W * 0.56
         out.append(_facts(facts, fx, m, SLIDE_W - m - fx, SLIDE_H - 2 * m - 40, st))
-    return f'<div class="stmt">{"".join(out)}</div>'
+    dark = ""
+    hbg, hink = st.hero.get("bg", ""), st.hero.get("ink", "#FFFFFF")
+    if (st.interlude and not st.dark and all(isinstance(v, str) and len(v) == 7 and v[0] == "#" for v in (hbg, hink))
+            and contrast(hbg, "#FFFFFF") >= 4.5):
+        r, g, b_ = hex_rgb(hink)      # the hero ink at 74, 10 and 20 percent, as plain rgba (PPTX reads rgb)
+        dark = (f' stmt-dark" data-bg="{hbg}" style="--muted:rgba({r},{g},{b_},.74);'
+                f'--card-bg:rgba({r},{g},{b_},.1);--line:rgba({r},{g},{b_},.2)')
+    return f'<div class="stmt{dark}">{"".join(out)}</div>'
 
 
 def F_agenda(s, st, ctx):

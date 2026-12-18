@@ -107,6 +107,11 @@ class Style:
     word_limit: int | None = None
     live_talk: bool = False
     alternate: dict | None = None                # alternating slide palette (mixed-slate)
+    msg_style: str = "bar"                       # key message: bar | rail | line | plain
+    callout_style: str = ""                      # callouts without a tone of their own: "" | note | soft | outline
+    bg_tone: str = "white"                       # paper: white | warm | cool
+    interlude: bool = False                      # statement pages on the pack's dark hero ground
+    chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
 
     @property
     def dark(self) -> bool:
@@ -179,6 +184,12 @@ def sans_cjk(st: "Style") -> None:
     st.fonts = fonts
 
 
+# Seeded page-shape choices: key -> (the pack field that lists what the pack allows, the value when it lists nothing).
+VARIETY = {"msg_style": ("msg_styles", "bar"), "callout_style": ("callout_styles", ""), "bg_tone": ("bg_tones", "white"),
+           "interlude": ("interludes", False), "chart_style": ("chart_styles", ""), "margin_scale": ("margin_scales", 1.0)}
+TONES = {"warm": "#FAF5EA", "cool": "#F0F4FA"}
+
+
 def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     s = dict(style_spec or {})
     preset_raw = s.get("preset")
@@ -210,6 +221,25 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     c = dict(pack["colors"])
     if active_p and active_p.get("colors"):
         c.update(active_p["colors"])
+    # Page shape choices (see VARIETY): a pack lists what it allows, the seed picks, the spec's style wins.
+    # A pack that lists nothing keeps the old page, so only the packs that opted in change.
+    def choose(key: str, allowed: list | None = None):
+        if s.get(key) not in (None, ""):
+            return s[key]
+        opts = allowed if allowed is not None else pack.get(VARIETY[key][0])
+        return rng.pick(key, opts) if opts else VARIETY[key][1]
+    msg_style = choose("msg_style")
+    callout_style = choose("callout_style")
+    bg_tone = choose("bg_tone")
+    interlude = choose("interlude")
+    chart_style = choose("chart_style")
+    margin_scale = float(choose("margin_scale"))
+    if bg_tone in TONES and not c.get("dark") and contrast(c["paper"], "#FFFFFF") < 1.15:
+        old = c["paper"]
+        c["paper"] = TONES[bg_tone]
+        for k in ("muted", "neutral", "accent", "accent2", "good", "bad", "warn"):      # text colours keep 4.5:1 on the tinted paper
+            if c.get(k) and contrast(c[k], old) >= 4.0:                                  # (a pale neutral is a bar colour, not text)
+                c[k] = _readable(c[k], c["paper"], c["ink"], need=4.9)
     alternate = copy.deepcopy(pack.get("alternate")) if isinstance(pack.get("alternate"), dict) else None
     if s.get("accent"):
         _apply_accent(c, s["accent"])
@@ -237,7 +267,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     t["foot"] = max(t["foot"], 14)
     title_style = s.get("title_style") or (active_p.get("title_style") if active_p and active_p.get("title_style") else None) or rng.pick("title_style", pack.get("title_styles", ["plain"]))
     card = s.get("card") or (active_p.get("card") if active_p and active_p.get("card") else None) or rng.pick("card", pack.get("cards", ["filled"]))
-    margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or pack.get("margin", 72))
+    margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or round(pack.get("margin", 72) * margin_scale))
     icon_set = s.get("icon_set") or (active_p.get("icon_set") if active_p else None) or pack.get("icon_set", "house")
     if icon_set not in ("house", "lucide"):
         icon_set = "house"
@@ -283,6 +313,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         craft=craft,
         visual_share=visual_share,
         word_limit=word_limit, live_talk=is_live, alternate=alternate,
+        msg_style=msg_style, callout_style=callout_style, bg_tone=bg_tone, interlude=bool(interlude), chart_style=chart_style,
     )
 
 

@@ -22,5 +22,8 @@
   "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": ""},
   "density": "airy",
   "hero": {"bg": "#F1EEE8", "ink": "#1C1C1C", "accent": "#B54C20", "art": ["facade", "gradient"], "scrim": false},
-  "photo_filter": "grayscale"
+  "photo_filter": "grayscale",
+  "msg_styles": ["bar", "line"],
+  "interludes": [false, true],
+  "margin_scales": [1.0, 1.15]
 }

@@ -318,7 +318,7 @@ def prepare(spec: dict, opts: dict, sets: list[dict]) -> dict:
         if opts.get(k) not in (None, ""):
             st[k] = opts[k]
     look = opts.get("look") if isinstance(opts.get("look"), dict) else {}
-    for k in ("title_style", "card", "margin", "palette", "icon_style"):      # an art direction (the battle's variety)
+    for k in ("title_style", "card", "margin", "palette", "icon_style", "msg_style", "callout_style", "bg_tone", "chart_style", "interlude"):      # an art direction (the battle's variety)
         if look.get(k) not in (None, ""):
             st[k] = look[k]
     if look.get("cover"):

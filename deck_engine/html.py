@@ -56,6 +56,8 @@ b{font-weight:700}
 .hd-band{display:flex;justify-content:space-between;font-size:var(--t-foot);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--ink);
   padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:14px}
 .hd-band span:last-child{color:var(--muted)}
+.hd-num b{font-size:1.5em;font-weight:800;margin-right:.35em;letter-spacing:0}
+.hd-rail{position:absolute;background:var(--accent)}
 .tabs{position:absolute;right:0;top:0;display:flex;gap:4px}
 .tab{width:112px;height:30px;display:flex;align-items:center;justify-content:center;font-size:var(--t-foot);color:var(--muted);background:var(--card)}
 .tab.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
@@ -383,6 +385,18 @@ td{font-variant-numeric:tabular-nums}
 .sc-wm .sc-sub{color:var(--hero-ink)}
 .sc-num{font-family:var(--f-num);font-weight:700;font-size:150px;line-height:1;color:var(--accent);margin-bottom:18px}
 /* statement */
+/* page shape choices (style.msg_style, callout_style, card top, interlude) */
+.slide .msg.msg-rail{background:none;border-left:8px solid var(--accent);border-radius:0}
+.slide .msg.msg-line{background:none;border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
+.slide .msg.msg-plain{background:none;border-left:0;border-radius:0;padding-left:0}
+.slide .msg.msg-plain .msg-label,.slide .msg.msg-line .msg-label{width:auto;flex:none;letter-spacing:.14em}
+.slide .co-note{background:none;color:var(--ink);border-left:6px solid var(--accent);border-radius:0;padding-left:22px}
+.slide .co-note .co-label{background:none;color:var(--accent-text,var(--accent));padding:0}
+.slide .co-outline{background:none;color:var(--ink);border:2px solid var(--accent);padding:12px 22px}
+.slide .co-outline .co-label{background:var(--accent);color:var(--accent-ink)}
+.panel-top{background:var(--paper);border:1px solid var(--card-line);border-top:5px solid var(--accent);border-radius:0 0 var(--radius) var(--radius)}
+.panel-top .bl-card{background:var(--card)}
+.stmt-dark{position:absolute;inset:0;color:var(--hero-ink);background:var(--hero-bg);--ink:var(--hero-ink);--accent:var(--hero-accent);--accent-text:var(--hero-accent);}
 .st-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:12px}
 .st-kicker:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
 .st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin-top:28px;max-height:300px;overflow:hidden}
@@ -559,12 +573,16 @@ def head_html(s, st, fr, deck_meta) -> str:
         inner.append(f'<div class="hd-band"><span data-x="text">{esc(kick or deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
     if ts == "kicker" and kick:
         inner.append(f'<div data-x="text" class="hd-kick">{esc(kick)}</div>')
+    if ts == "number":     # a numbered kicker: the page's number in the accent, then the kicker
+        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + esc(kick) if kick else ""}</div>')
     pad = 30 if ts == "bar" else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
         inner.append(f'<div data-x="text" class="hd-sub" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s["subtitle"])}</div>')
     if ts == "bar":
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
+    if ts == "rail":       # a heavy accent rail from the page edge, as tall as the title block
+        out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{y + h:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
     logo_right = 0
@@ -574,7 +592,7 @@ def head_html(s, st, fr, deck_meta) -> str:
     if tabs and st.chrome.get("tabs"):
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
-    elif kick and ts in ("plain", "rule", "bar"):
+    elif kick and ts in ("plain", "rule", "bar", "rail"):
         out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
     return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
@@ -587,7 +605,7 @@ def msg_html(s, st, fr, deck_meta) -> str:
     if label is None:
         label = "核心观点" if deck_meta.get("lang") == "zh" else "Key message"
     lab = f'<span data-x="text" class="msg-label">{esc(label)}</span>' if label else ""
-    return (f'<div data-x="box" class="msg" data-fit style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
+    return (f'<div data-x="box" class="msg msg-{st.msg_style}" data-fit style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
             f'{lab}<div data-x="text" class="msg-text">{rich(s["message"])}</div></div>')
 
 

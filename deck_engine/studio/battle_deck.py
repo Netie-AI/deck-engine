@@ -139,6 +139,10 @@ def look_for(pack: str, k: int) -> dict:
     out = {"title_style": titles[k % len(titles)], "card": cards[k % len(cards)], "cover": covers[k % len(covers)]}
     if k % 2:
         out["palette"] = "vivid"
+    for key, field in (("msg_style", "msg_styles"), ("bg_tone", "bg_tones"), ("chart_style", "chart_styles")):   # page shape, where the pack allows it
+        opts = p.get(field) or []
+        if len(opts) > 1:
+            out[key] = opts[k % len(opts)]
     return out
 
 
