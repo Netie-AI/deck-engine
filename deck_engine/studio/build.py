@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import budget, content, prompts, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
+from . import budget, content, pages, prompts, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -330,7 +330,7 @@ def prepare(spec: dict, opts: dict, sets: list[dict]) -> dict:
     meta.setdefault("lang", opts.get("lang") or lang_of(opts.get("brief", "")))
     if opts.get("source"):
         meta.setdefault("source", opts["source"])
-    return spec
+    return pages.apply_chrome(spec, opts.get("_pages"))     # the dealt page plan decides which page keeps its bar and band
 
 
 def data_defs(spec: dict, sets: list[dict]) -> dict:
@@ -436,6 +436,7 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     add_leaks(rep, leaks)
     found = content.check(bound, opts, sets)
     content.apply(rep, found)
+    pages.check(rep, bound)
     ev = evidence_of(bound, led, pool, given + "\n" + _cells_text(sets), opts.get("research"))
     add_evidence(rep, ev)
     if opts.get("density") in ("dense", "packed"):
@@ -559,7 +560,7 @@ def first_fails(res: dict) -> list[dict]:
     return out
 
 
-THIN = ("coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
+THIN = ("page_repeat", "coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
 CITES = ("cite_missing", "cite")   # file evidence used but not cited: sent back in the first round with the thin pages
 
 
@@ -766,6 +767,11 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
     per_slide = budget.slide_context(plan, opts) if opts.get("density") in ("dense", "packed") else ""
+    if plan and plan.get("slides"):      # a page type per slide, seeded, before the writer starts
+        look = pages.look_of(opts.get("pack"))
+        opts["_art"] = look["art"]
+        opts["_pages"] = pages.deal(plan, opts.get("seed"), look["art"], look["covers"], pages.deck_kind(plan, opts.get("brief", "")))
+        stage("write", "running", f"page plan: {pages.distinct(opts['_pages'])} page shapes dealt")
     U = prompts.Part
     parts = (prompts.writer_system(opts, plan)
              + [U("lessons", lessons.preamble("deck"), 6)] + _opts_parts(opts, sets, plan, trim=True)

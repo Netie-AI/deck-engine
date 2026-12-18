@@ -534,3 +534,26 @@ def test_a_text_register_stays_a_table_and_a_form_does_not():
     assert not ds.get("grid") and [c["key"] for c in ds["columns"]][4:6] == ["owner", "due"]
     form = ",,,,,,\nName:,A. Example,,,,,\n,,,Date:,2026-12-01,,\nItem,,,,,,Note\n"
     assert D.paste(form, "form", set())[0].get("grid")
+
+
+def test_design_deals_a_page_plan_into_the_writer_prompt_and_applies_its_chrome(monkeypatch):
+    from deck_engine.studio import pages
+    seen = []
+
+    def ask(system, user, **kw):
+        seen.append(system)
+        return json.dumps(_deck("WH-E runs at {{top.load_pct}}%", "WH-D has 89,000 kg free")), {"model": "stand-in", "input_tokens": 1, "output_tokens": 1}
+
+    monkeypatch.setattr(model, "available", lambda: True)
+    monkeypatch.setattr(model, "ask", ask)
+    plan = {"title": "Warehouses", "slides": [
+        {"layout": "cover", "title": "Two warehouses are nearly full", "message": "", "evidence": ""},
+        {"layout": "auto", "kicker": "01", "title": "WH-E runs at {{top.load_pct}}%", "message": "", "evidence": "warehouses_nov"},
+        {"layout": "closing", "title": "Approve moving stock", "message": "", "evidence": ""}]}
+    opts = {"brief": "Which warehouses are full? (example data)", "pack": "consult", "seed": 3}
+    res = build.design(opts, [wh()], plan)
+    assert "## Page plan" in seen[0] and opts["_pages"][1]["archetype"] in seen[0]
+    row = opts["_pages"][1]
+    slide = res["spec"]["slides"][1]
+    assert row["message"] or "message" not in slide
+    assert row["band"] or not any(b["type"] == "callout" for b in slide["blocks"])
