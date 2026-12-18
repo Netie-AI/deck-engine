@@ -1340,7 +1340,7 @@ def create_app() -> FastAPI:
     @app.put("/api/projects/{pid}/outline")
     def put_outline(pid: str, o: Outline):
         p = _project(pid)
-        keep = ("kicker", "layout", "title", "message", "evidence")
+        keep = ("kicker", "layout", "title", "message", "evidence", "model_layout")   # model_layout: what pages.deal may re-deal
         rows = []
         for s in o.slides[:40]:
             if not str(s.get("title") or "").strip():

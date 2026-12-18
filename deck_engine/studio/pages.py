@@ -318,7 +318,9 @@ def deal(plan: dict | None, seed=None, art: str | None = None, covers=None, kind
             used["statement"] += 1
             prev_shape, prev_band, first, run = "statement", False, False, 0
             continue
-        if lay != "auto" and lay != "":
+        # a layout the outline model named (model_layout, unchanged since) is a hint, not a choice: real runs kept
+        # "dashboard" on every page and dealt 1 or 2 shapes. A layout the user set or pinned, or a fixed slot, stays
+        if lay in FIXED or row.get("pinned") or (lay not in ("auto", "") and lay != row.get("model_layout")):
             out.append(base)
             if lay not in FIXED:
                 prev_shape = None

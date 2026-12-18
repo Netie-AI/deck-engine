@@ -262,7 +262,8 @@ def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
         raise model.ModelError("the model returned an outline with no slides")
     keep = ("kicker", "layout", "title", "message", "evidence")
     return {"title": str(out.get("title") or ""), "answer": str(out.get("answer") or ""),
-            "slides": [{k: str(s.get(k) or "") for k in keep} for s in slides[:40]]}, usage
+            "slides": [dict({k: str(s.get(k) or "") for k in keep}, model_layout=str(s.get("layout") or ""))   # pages.deal re-deals these
+                       for s in slides[:40]]}, usage
 
 
 def _compose_outline(opts: dict, sets: list[dict]) -> dict:

@@ -227,3 +227,17 @@ def test_writer_prompt_carries_the_page_plan_inside_the_guard():
     kept, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)
     text = "\n".join(x.text for x in kept)
     assert "Page plan" in text and opts["_pages"][2]["archetype"] in text
+
+
+def test_layouts_the_outline_model_picked_are_dealt_too():
+    """Real runs (18 Dec): the outline model names a layout for every slide (dashboard, chart_drivers), the dealer kept
+    them all, and the page plan had 1 or 2 shapes. Only a pinned layout or a fixed slot (agenda, quote) is kept."""
+    lays = ["cover", "dashboard", "dashboard", "chart_drivers", "dashboard", "table", "dashboard", "chart_drivers",
+            "dashboard", "agenda", "closing"]
+    plan = {"title": "t", "slides": [{"layout": l, "model_layout": l, "title": f"Volume rose {k}% in Q{k}", "evidence": "table"}
+                                     for k, l in enumerate(lays)]}
+    plan["slides"][5]["pinned"] = True
+    rows = pages.deal(plan, 3)
+    assert pages.distinct(rows) >= 5
+    assert rows[5]["layout"] == "table" and rows[5]["archetype"] is None       # pinned by the user
+    assert rows[9]["layout"] == "agenda" and rows[9]["archetype"] is None      # a fixed slot
