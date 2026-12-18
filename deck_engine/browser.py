@@ -226,6 +226,24 @@ MEASURE_JS = r"""
       if (!f) continue;
       plots.push({chart: sp.chart, h: Math.round(el.getBoundingClientRect().height * f[3])});
     }
+    // the lines of every leaf text element (one box per line, not the union of a wrapped paragraph), for the
+    // text_overlap gate: [x, y, w, h] on the slide frame
+    const textRects = [];
+    for (const el of slide.querySelectorAll('[data-x="text"]')) {
+      if (el.querySelector('[data-x="text"]') || !el.textContent.trim()) continue;
+      range.selectNodeContents(el);
+      const lines = [];
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        const l = lines.find(q => Math.abs(q[1] - (r.top - sr.top)) < 3 && Math.abs(q[3] - r.height) < 6 && r.left - sr.left <= q[0] + q[2] + 4);
+        if (l) { const x1 = Math.max(l[0] + l[2], r.right - sr.left); l[0] = Math.min(l[0], r.left - sr.left); l[2] = x1 - l[0]; }
+        else lines.push([r.left - sr.left, r.top - sr.top, r.width, r.height]);
+      }
+      if (!lines.length) continue;
+      const hold = el.closest('[data-bk]');
+      textRects.push({r: lines.slice(0, 12).map(l => l.map(Math.round)), t: el.textContent.trim().slice(0, 24), bk: hold ? hold.dataset.bk : ''});
+      if (textRects.length >= 300) break;
+    }
     const vIcons = slide.querySelectorAll('svg.ico:not(.cd-arrow)').length;
     const vImages = slide.querySelectorAll('img[data-x="image"]:not(.brand-logo):not(.ft-logo)').length;
     const vCharts = slide.querySelectorAll('.chart[data-chart]').length;
@@ -246,7 +264,7 @@ MEASURE_JS = r"""
     };
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
       title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
-      chart_plots: plots, visuals}});
+      chart_plots: plots, text_rects: textRects, visuals}});
   }
   return res;
 }
