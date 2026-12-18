@@ -204,8 +204,11 @@ def _libreoffice_pdf(src: Path, tmp: Path) -> Path | None:
     exe = _soffice()
     if not exe:
         return None
-    r = subprocess.run([exe, "--headless", "--convert-to", "pdf", "--outdir", str(tmp), str(src)],
-                       capture_output=True, text=True, timeout=1800)
+    # its own profile folder: without one a non-root user in a container exits 77 ("User installation could not
+    # be completed") and two runs at once lock each other out
+    profile = (tmp / "lo-profile").resolve().as_uri()
+    r = subprocess.run([exe, f"-env:UserInstallation={profile}", "--headless", "--convert-to", "pdf",
+                        "--outdir", str(tmp), str(src)], capture_output=True, text=True, timeout=1800)
     pdf = tmp / (src.stem + ".pdf")
     return pdf if r.returncode == 0 and pdf.exists() else None
 
