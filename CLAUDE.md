@@ -166,6 +166,10 @@ the web and returns cited facts and tables; they become datasets (`web_facts`, o
 and evidence passages, facts without a source URL are dropped, and ascend (no web) says so and builds without.
 Deck battle (`studio/battle_deck.py`): 24 topics x packs x densities x seeds through outline, design, repairs
 and render; `studio/dense.py` reports the dense-page checklist per slide.
+`battle_deck` deals every case its own pack and look (title treatment, card, cover, palette) and `--variants K` renders one
+brief K ways with the pairwise look distance (`studio/look.py`: layout, colour and hash from slide PNGs, 0 same, 0.20+ clearly
+different); `studio/battle_rank.py` ranks any decks (battle folders or bare .pptx) by governance, dense score, fails, warns,
+look distance and pages.
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.

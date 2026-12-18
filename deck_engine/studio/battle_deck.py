@@ -2,6 +2,7 @@
 
     python -m deck_engine.studio.battle_deck --topics 24 --seed 7 -o out/battle-deck [--packs hw-report,consult]
                                              [--density dense|normal|mixed] [--web] [--only ID,ID]
+    python -m deck_engine.studio.battle_deck --variants 4 --only q3-review -o out/variants   (one brief, 4 looks)
 
 Each case is a brief (half Chinese, half English; public or fictional subjects only). From the seed every case gets
 a pack, a density and a style seed. The studio then runs as a user would: web research when --web and the topic has
@@ -111,8 +112,33 @@ TOPICS = [
 ]
 
 
+SAFE_TITLES = ("kicker", "plain", "rule", "bar")
+SAFE_CARDS = ("filled", "outline")
+COVERS = ("split", "band", "type", "full-bleed")
+
+
+def look_for(pack: str, k: int) -> dict:
+    """The art direction of the k-th look on a pack: title treatment, card style, cover composition and palette, each
+    taken from what the pack allows (plus a few safe extras) and each moving with k, so looks k and k+1 differ in
+    every part the pack lets them. This is what makes seeds look clearly different, not only another colour."""
+    from .. import style
+    p = style.load_pack(pack)
+    own_t, own_c = p.get("title_styles") or [], p.get("cards") or []
+    # a pack with one title treatment or card style has a deliberate look (editorial, research): keep it
+    titles = own_t if len(own_t) == 1 else list(dict.fromkeys(own_t + list(SAFE_TITLES)))
+    cards = own_c if len(own_c) == 1 else list(dict.fromkeys(own_c + list(SAFE_CARDS)))
+    covers = list((p.get("hero") or {}).get("covers") or []) or list(COVERS)
+    covers = list(dict.fromkeys(covers + list(COVERS)))
+    out = {"title_style": titles[k % len(titles)], "card": cards[k % len(cards)], "cover": covers[k % len(covers)]}
+    if k % 2:
+        out["palette"] = "vivid"
+    return out
+
+
 def cases(n: int, seed: int, packs: list[str] | None = None, density: str = "mixed", only: list[str] | None = None) -> list[dict]:
-    """The first n topics (in a seed-shuffled order that keeps the zh/en balance), each with a pack, density and seed."""
+    """The first n topics (in a seed-shuffled order that keeps the zh/en balance), each with a pack, density, style seed
+    and a look. Packs are dealt round the shuffled pack list, so neighbouring cases never share a pack (8 cases, 8 packs)
+    and the look (title, card, cover, palette) turns with the case index, one step further on a second lap."""
     rng = random.Random(seed)
     zh = [t for t in TOPICS if t["lang"] == "zh"]
     en = [t for t in TOPICS if t["lang"] == "en"]
@@ -121,84 +147,164 @@ def cases(n: int, seed: int, packs: list[str] | None = None, density: str = "mix
     order = [t for pair in zip(en, zh) for t in pair] + en[len(zh):] + zh[len(en):]
     if only:
         order = [t for t in TOPICS if t["id"] in only]
+    deal = list(packs or PACKS)
+    rng.shuffle(deal)
     out = []
-    for t in order[:n]:
-        out.append({**t, "pack": rng.choice(packs or list(PACKS)), "density": rng.choice(DENSITIES[density]),
-                    "seed": rng.randint(1, 9999)})
+    for i, t in enumerate(order[:n]):
+        pack, lap = deal[i % len(deal)], i // len(deal)
+        out.append({**t, "pack": pack, "density": rng.choice(DENSITIES[density]), "seed": rng.randint(1, 9999),
+                    "look": look_for(pack, i + lap)})
     return out
+
+
+def variant_cases(case: dict, k: int, seed: int, packs: list[str] | None = None) -> list[dict]:
+    """The same brief k times, each with its own pack (all different while the list lasts), look and seed."""
+    rng = random.Random(seed)
+    deal = list(packs or PACKS)
+    start = deal.index(case["pack"]) if case["pack"] in deal else 0
+    out = []
+    for n in range(k):
+        pack = deal[(start + n) % len(deal)]
+        out.append({**case, "pack": pack, "seed": rng.randint(1, 9999), "look": look_for(pack, n + (n // len(deal))),
+                    "variant": n + 1})
+    return out
+
+
+def _one(case: dict, folder: Path, sets: list[dict], plan, u0, web: bool, log) -> dict:
+    """One case through design and render: the record (what the table reports)."""
+    from .. import engine
+    from . import build, model
+    cid = case["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    opts = {"brief": case["brief"], "lang": case["lang"], "pack": case["pack"], "density": case["density"],
+            "seed": case["seed"], "look": case.get("look") or {}, "audience": "management",
+            "web": bool(web and case.get("web") and not sets)}
+    if sets:
+        opts["source"] = FICTIONAL if case["lang"] == "en" else "虚构示例数据"
+    rec = {"id": cid, "lang": case["lang"], "kind": case["kind"], "pack": case["pack"], "density": case["density"],
+           "seed": case["seed"], "look": case.get("look") or {},
+           "data": "fictional table" if sets else ("web" if opts["web"] else "brief only")}
+
+    def stage(step, status, line="", **_k):
+        log(f"  [{cid}] {step} {status} {str(line)[:160]}")
+    t0 = time.time()
+    try:
+        if plan is None:
+            plan, u0 = build.outline(opts, sets)
+        res = build.design(opts, sets, plan, stage=stage)
+        rend = engine.render(res["bound"], formats=("png", "pptx"), out_dir=folder)
+    except Exception as e:     # noqa: BLE001  (a battle records every failure)
+        rec.update(error=f"{type(e).__name__}: {e}"[:400], secs=round(time.time() - t0))
+        if opts.get("web_result"):
+            rec["web"] = {k: opts["web_result"].get(k) for k in ("used", "facts", "tables", "rejected", "note")}
+        log(f"[{cid}] error {rec['error'][:160]}")
+        return rec
+    rep = rend["report"]
+    gov = res.get("report") or {}       # the studio's own check, dense fails and dense score included
+    (folder / "spec.json").write_text(json.dumps(res["spec"], ensure_ascii=False, indent=1), "utf-8")
+    usage = [u0] + list(res.get("usage") or [])
+    if res.get("web") and res["web"].get("usage"):
+        usage.append(res["web"]["usage"])
+    slides = dense.check(res["bound"], rep, case["density"])
+    issues = [i for s in rep.get("slides") or [] for i in s.get("issues") or []]
+    mins = [s.get("metrics", {}).get("min_font") for s in rep.get("slides") or [] if s.get("metrics", {}).get("min_font")]
+    rec.update({
+        "first": res.get("first"),
+        "final": {"score": gov.get("score", rep.get("score")), "fails": gov.get("fails", rep.get("fails")),
+                  "warns": gov.get("warns", rep.get("warns")), "render_score": rep.get("score")},
+        "rounds": res.get("rounds"), "slides": len(res["bound"].get("slides") or []),
+        "thin": sum(1 for i in issues if i["rule"] in build.THIN),
+        "empty_areas": sum(1 for i in issues if i["rule"] == "empty_area"),
+        "overflow": sum(1 for i in issues if i["rule"] in ("overflow", "offslide", "out_of_bounds")),
+        "min_font": min(mins) if mins else None,
+        "untraced": len(res.get("untraced") or []),
+        "web": {k: (res.get("web") or {}).get(k) for k in ("used", "facts", "tables", "rejected", "note")} if res.get("web") else None,
+        "secs": round(time.time() - t0),
+        "models": [u.get("model") for u in usage if isinstance(u, dict)],
+        "tokens_in": sum(u.get("input_tokens", 0) for u in usage if isinstance(u, dict)),
+        "tokens_out": sum(u.get("output_tokens", 0) for u in usage if isinstance(u, dict)),
+        "fails": [f"{i['rule']}: {str(i.get('msg'))[:140]}" for i in issues if i.get("severity") == "fail"][:8],
+        "notes": (res.get("notes") or [])[:6],
+        "dense": slides, "dense_pass": sum(1 for s in slides if s["pass"]), "dense_checked": sum(1 for s in slides if s["content"]),
+        "dense_score": dense.score(slides)})
+    (folder / "battle-record.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), "utf-8")
+    log(f"[{cid}] {rec['final']['score']} ({rec['final']['fails']} fails) after {rec['rounds']} round(s), {rec['secs']}s, "
+        f"dense {rec['dense_pass']}/{rec['dense_checked']}")
+    return rec
+
+
+def _sets_of(case: dict) -> list[dict]:
+    from . import data as D
+    if not case.get("data"):
+        return []
+    d = case["data"]
+    return [D.finish(d["name"], json.loads(json.dumps(d["rows"])), set(), label=d["label"])]
 
 
 def run(n: int, seed: int, out: Path, packs: list[str] | None = None, density: str = "mixed", web: bool = False,
         only: list[str] | None = None, log=print) -> list[dict]:
-    from .. import engine
-    from . import build, data as D, model
+    from . import model
     out.mkdir(parents=True, exist_ok=True)
     results = []
     for case in cases(n, seed, packs, density, only):
-        cid = case["id"]
-        folder = out / cid
-        folder.mkdir(parents=True, exist_ok=True)
-        sets = []
-        if case.get("data"):
-            d = case["data"]
-            sets = [D.finish(d["name"], json.loads(json.dumps(d["rows"])), set(), label=d["label"])]
-        opts = {"brief": case["brief"], "lang": case["lang"], "pack": case["pack"], "density": case["density"],
-                "seed": case["seed"], "audience": "management", "web": bool(web and case.get("web") and not sets)}
-        if sets:
-            opts["source"] = FICTIONAL if case["lang"] == "en" else "虚构示例数据"
-        rec = {"id": cid, "lang": case["lang"], "kind": case["kind"], "pack": case["pack"], "density": case["density"],
-               "seed": case["seed"], "data": "fictional table" if sets else ("web" if opts["web"] else "brief only")}
-
-        def stage(step, status, line="", **_k):
-            log(f"  [{cid}] {step} {status} {str(line)[:160]}")
-        t0 = time.time()
-        try:
-            plan, u0 = build.outline(opts, sets)
-            res = build.design(opts, sets, plan, stage=stage)
-            rend = engine.render(res["bound"], formats=("png", "pptx"), out_dir=folder)
-        except Exception as e:     # noqa: BLE001  (a battle records every failure)
-            rec.update(error=f"{type(e).__name__}: {e}"[:400], secs=round(time.time() - t0))
-            if opts.get("web_result"):
-                rec["web"] = {k: opts["web_result"].get(k) for k in ("used", "facts", "tables", "rejected", "note")}
-            results.append(rec)
-            log(f"[{cid}] error {rec['error'][:160]}")
-            _save(out, results)
-            continue
-        rep = rend["report"]
-        gov = res.get("report") or {}       # the studio's own check, dense fails and dense score included
-        (folder / "spec.json").write_text(json.dumps(res["spec"], ensure_ascii=False, indent=1), "utf-8")
-        usage = [u0] + list(res.get("usage") or [])
-        if res.get("web") and res["web"].get("usage"):
-            usage.append(res["web"]["usage"])
-        slides = dense.check(res["bound"], rep, case["density"])
-        issues = [i for s in rep.get("slides") or [] for i in s.get("issues") or []]
-        mins = [s.get("metrics", {}).get("min_font") for s in rep.get("slides") or [] if s.get("metrics", {}).get("min_font")]
-        rec.update({
-            "first": res.get("first"),
-            "final": {"score": gov.get("score", rep.get("score")), "fails": gov.get("fails", rep.get("fails")),
-                      "warns": gov.get("warns", rep.get("warns")), "render_score": rep.get("score")},
-            "rounds": res.get("rounds"), "slides": len(res["bound"].get("slides") or []),
-            "thin": sum(1 for i in issues if i["rule"] in build.THIN),
-            "empty_areas": sum(1 for i in issues if i["rule"] == "empty_area"),
-            "overflow": sum(1 for i in issues if i["rule"] in ("overflow", "offslide", "out_of_bounds")),
-            "min_font": min(mins) if mins else None,
-            "untraced": len(res.get("untraced") or []),
-            "web": {k: (res.get("web") or {}).get(k) for k in ("used", "facts", "tables", "rejected", "note")} if res.get("web") else None,
-            "secs": round(time.time() - t0),
-            "models": [u.get("model") for u in usage if isinstance(u, dict)],
-            "tokens_in": sum(u.get("input_tokens", 0) for u in usage if isinstance(u, dict)),
-            "tokens_out": sum(u.get("output_tokens", 0) for u in usage if isinstance(u, dict)),
-            "fails": [f"{i['rule']}: {str(i.get('msg'))[:140]}" for i in issues if i.get("severity") == "fail"][:8],
-            "notes": (res.get("notes") or [])[:6],
-            "dense": slides, "dense_pass": sum(1 for s in slides if s["pass"]), "dense_checked": sum(1 for s in slides if s["content"]),
-            "dense_score": dense.score(slides)})
-        results.append(rec)
-        log(f"[{cid}] {rec['final']['score']} ({rec['final']['fails']} fails) after {rec['rounds']} round(s), {rec['secs']}s, "
-            f"dense {rec['dense_pass']}/{rec['dense_checked']}")
+        results.append(_one(case, out / case["id"], _sets_of(case), None, {}, web, log))
         _save(out, results)
     _save(out, results)
     (out / "battle.md").write_text(table(results, model.info()), "utf-8")
+    _looks(out, results)
     return results
+
+
+def _looks(out: Path, results: list[dict]) -> dict | None:
+    """Look distance between the decks of one battle (mean distance of each deck to the others)."""
+    from . import look
+    sigs = {r["id"]: look.deck_signature(out / r["id"]) for r in results if not r.get("error")}
+    sigs = {k: v for k, v in sigs.items() if v}
+    if len(sigs) < 2:
+        return None
+    m = look.matrix(sigs)
+    look.save(out / "looks.json", m)
+    return m
+
+
+def variants(case_id: str, k: int, seed: int, out: Path, packs: list[str] | None = None, density: str = "dense",
+             web: bool = False, log=print) -> dict:
+    """The same brief and the same outline rendered k times with different packs, looks and seeds, then the pairwise
+    look distance: the proof that seeds look different. Writes variants.json and variants.md."""
+    from . import build, look, model
+    base = cases(1, seed, packs, density, [case_id])[0]
+    out.mkdir(parents=True, exist_ok=True)
+    sets = _sets_of(base)
+    opts0 = {"brief": base["brief"], "lang": base["lang"], "pack": base["pack"], "density": base["density"],
+             "seed": base["seed"], "audience": "management", "web": bool(web and base.get("web") and not sets)}
+    plan, u0 = build.outline(opts0, sets)          # one storyline: only the look changes
+    recs, sigs = [], {}
+    for c in variant_cases(base, k, seed, packs):
+        name = f"v{c['variant']}-{c['pack']}"
+        rec = _one(c, out / name, sets, plan, u0, web, log)
+        rec["variant"] = name
+        recs.append(rec)
+        if not rec.get("error"):
+            sigs[name] = look.deck_signature(out / name)
+    m = look.matrix({n: s for n, s in sigs.items() if s}) if len(sigs) > 1 else {"names": list(sigs), "d": {}, "mean": {}, "closest": None}
+    res = {"case": case_id, "k": k, "seed": seed, "variants": recs, "look": m,
+           "same_look_below": look.SAME, "clearly_different_from": look.CLEAR}
+    look.save(out / "variants.json", res)
+    lines = [f"Writer: {model.info().get('provider_label')}", "", f"Case {case_id}, {k} variants, one storyline.", "",
+             "| Variant | Pack | Title | Card | Cover | Seed | Final | Dense | Mean look distance |", "|---|---|---|---|---|---|---|---|---|"]
+    for r in recs:
+        lk = r.get("look") or {}
+        if r.get("error"):
+            lines.append(f"| {r['variant']} | {r['pack']} | error: {r['error'][:60]} | | | | | | |")
+            continue
+        lines.append(f"| {r['variant']} | {r['pack']} | {lk.get('title_style')} | {lk.get('card')} | {lk.get('cover')} | {r['seed']} | "
+                     f"{r['final']['score']} ({r['final']['fails']} fails) | {_pct(r.get('dense_score'))} | {m['mean'].get(r['variant'], 'n/a')} |")
+    if m["d"]:
+        lines += ["", "Pairwise look distance (0 same, " + f"under {look.SAME} reads as the same look, {look.CLEAR}+ clearly different):", "", look.table(m), ""]
+        same = [p for p, v in m["d"].items() if v < look.SAME]
+        lines.append(f"Pairs that look the same: {', '.join(same) if same else 'none'}. Closest pair: {m['closest']['pair']} at {m['closest']['d']}.")
+    (out / "variants.md").write_text("\n".join(lines) + "\n", "utf-8")
+    return res
 
 
 def _save(out: Path, results: list[dict]) -> None:
@@ -249,7 +355,16 @@ def main(argv=None) -> int:
     ap.add_argument("--density", choices=list(DENSITIES), default="mixed")
     ap.add_argument("--web", action="store_true", help="research topics without data on the web (the provider must search)")
     ap.add_argument("--only", default="", help="comma list of case ids")
+    ap.add_argument("--variants", type=int, default=0, help="K: render one brief (--only ID, default the first case) with K "
+                    "packs, looks and seeds and report the pairwise look distance")
     a = ap.parse_args(argv)
+    if a.variants:
+        only = [c for c in a.only.split(",") if c]
+        cid = only[0] if only else cases(1, a.seed, None, a.density)[0]["id"]
+        res = variants(cid, a.variants, a.seed, Path(a.out), [p for p in a.packs.split(",") if p] or None,
+                       "dense" if a.density == "mixed" else DENSITIES[a.density][0], a.web)
+        print((Path(a.out) / "variants.md").read_text("utf-8"))
+        return 0
     res = run(a.topics, a.seed, Path(a.out), [p for p in a.packs.split(",") if p] or None, a.density, a.web,
               [c for c in a.only.split(",") if c] or None)
     from . import model
