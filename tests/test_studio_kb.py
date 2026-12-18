@@ -106,3 +106,16 @@ def test_sync_pulls_only_what_changed_and_sends_the_token(tmp_path, monkeypatch)
         assert cat and cat[0]["ref"] == "local/hub/j1/p001" and cat[0]["quality"] == 88
     finally:
         srv.shutdown()
+
+
+def test_local_catalog_reads_hub_tpl_pages_with_a_float_residue(tmp_path, monkeypatch):
+    """Hub .tpl pages write residue as a share (float); the catalog crashed on them (18 Dec, 1390 pages)."""
+    import json as _j
+    d = tmp_path / "kb" / "all" / "t0001"
+    d.mkdir(parents=True)
+    (d / "p001.json").write_text(_j.dumps({"id": "x", "style": "dense", "residue": 0.12, "counts": {}, "slots": [],
+                                           "labels": {}, "score": {"total": 70}, "origin": {}}), "utf-8")
+    (d / "p001.blank.jpg").write_bytes(b"jpg")
+    monkeypatch.delenv("DECK_STUDIO_KB_DIR", raising=False)
+    cat = kb.local_catalog(tmp_path)
+    assert len(cat) == 1 and cat[0]["pic_area"] == 0 and cat[0]["quality"] == 70
