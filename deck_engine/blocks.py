@@ -37,12 +37,12 @@ def panel_style(b: dict, st) -> str:
 def panel_inner(b, w, h, st):
     """Inner box size after panel padding and header."""
     ps = panel_style(b, st)
-    pad = {"bare": 0, "none": 0, "strip": 14, "filled": 20, "outline": 20, "glass": 22, "fade": 18, "halo": 20, "lift": 20}.get(ps, 18)
+    pad = {"bare": 0, "none": 0, "strip": 14, "filled": 20, "outline": 20, "glass": 22, "fade": 18, "halo": 20, "lift": 20, "top": 20}.get(ps, 18)
     head = (PANEL_HEAD if ps != "strip" else 42) if (b.get("title") or b.get("note")) and ps != "bare" else 0
     if ps == "bare" and b.get("title") and b["type"] not in ("callout", "quote"):
         head = PANEL_HEAD
-    border = 2 if ps in ("strip", "outline", "glass", "fade") else 0      # 1px border top and bottom
-    lift = 8 if head and ps in ("filled", "outline", "glass", "halo", "lift") else 0  # .p-head margin-top
+    border = 2 if ps in ("strip", "outline", "glass", "fade") else 6 if ps == "top" else 0      # 1px border top and bottom (top: 5px + 1px)
+    lift = 8 if head and ps in ("filled", "outline", "glass", "halo", "lift", "top") else 0  # .p-head margin-top
     rule = 6 if head and ps in ("none", "bare") else 0               # .p-head margin-bottom
     take = take_height(b, w - 2 * max(pad, 14), st)
     return w - 2 * pad - border, h - head - 2 * pad - border - lift - rule - take, ps, pad, head
@@ -446,8 +446,26 @@ def _kpi_rings(b, w, h, st, ctx):
     return f'<div class="kpis" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 
+def _chart_look(b, st):
+    """The seeded chart style, for a bar chart that does not say how it looks: gridlines, one accent bar, or every value labelled."""
+    cs = st.chart_style
+    if not cs or b.get("chart", "column") not in ("column", "hbar") or b.get("look"):
+        return b
+    b = dict(b)
+    if cs == "grid":
+        b.setdefault("axis", True)
+    elif cs == "labels":
+        b.setdefault("value_labels", "all")
+    elif cs == "focus" and len(b.get("series") or []) == 1 and not b.get("highlight"):
+        vals = [v for v in b["series"][0].get("values", []) if isinstance(v, (int, float))]
+        if len(vals) > 1:
+            b["highlight"] = b["series"][0]["values"].index(max(vals))
+    return b
+
+
 def _chart(b, w, h, st, ctx):
     ctx["chart_n"] = ctx.get("chart_n", 0) + 1
+    b = _chart_look(b, st)
     lang = (ctx.get("meta") or {}).get("lang")
     return charts.render(dict(b, _lang=lang) if lang else b, w, h, st, chart_id=f'{ctx.get("slide")}-{ctx["chart_n"]}')
 
@@ -645,7 +663,7 @@ def _text(b, w, h, st, ctx):
 
 
 def _callout(b, w, h, st, ctx):
-    tone = b.get("tone", "accent")
+    tone = b.get("tone") or st.callout_style or "accent"
     label = f'<span data-x="box" class="co-label">{esc(b["label"])}</span>' if b.get("label") else ""
     return (f'<div class="callout co-{tone}" data-x="box" data-fit style="width:{w:.0f}px;height:{h:.0f}px">'
             f'{label}<div data-x="text" class="co-text">{rich(b.get("text", ""))}</div></div>')

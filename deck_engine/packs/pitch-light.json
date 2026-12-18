@@ -38,8 +38,8 @@
     "gold-grad": "linear-gradient(180deg,#F8E8B8 0%,#D7B977 48%,#A98A45 100%)",
     "plate": "linear-gradient(145deg,#6FA2D8,#375787)"
   },
-  "title_styles": ["kicker", "plain"],
-  "cards": ["glass", "halo"],
+  "title_styles": ["kicker", "plain", "rail", "number"],
+  "cards": ["glass", "halo", "top"],
   "card_block": "float",
   "icon_set": "lucide",
   "icon_style": "badge",
@@ -48,5 +48,11 @@
   "density": "standard",
   "hero": {"bg": "linear-gradient(180deg,#3E78BA 0%,#6FA2D8 55%,#E6F0FA 100%)", "ink": "#1E3557", "accent": "#D7B977",
            "covers": ["full-bleed"], "art": ["sky-clouds", "horizon"], "scrim": false},
-  "photo_filter": "none"
+  "photo_filter": "none",
+  "msg_styles": ["bar", "rail", "line", "plain"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "warm", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [0.9, 1.0, 1.2]
 }

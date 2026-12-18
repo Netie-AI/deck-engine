@@ -66,6 +66,11 @@ colourful: red and blue leads, six series colours, red title bar; `look: hw-repo
 huawei-review (probation, DRB and monthly reviews), consult, research,
 cn-dashboard, editorial, dark-ops, cinematic-blue.
 Docs: gov-official (GB/T 9704-2012), report-blue (annual report), memo.
+Page shape choices (`style.VARIETY`): a pack lists what it allows (`msg_styles` bar|rail|line|plain, `callout_styles`
+note|soft|outline, `bg_tones` white|warm|cool, `interludes` dark statement pages, `chart_styles` grid|focus|labels,
+`margin_scales`, plus `title_styles` rail|number and card `top`), the seed picks, `style.<key>` wins. A pack that lists
+nothing keeps the old page. `studio/look.py` judges looks by page skeleton (a colour blind grid of used cells and the
+background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
 

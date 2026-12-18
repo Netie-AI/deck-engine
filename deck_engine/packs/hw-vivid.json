@@ -103,5 +103,11 @@
       "credit": "Photo: Michel Paz (Unsplash), CC0"
     }
   },
-  "photo_filter": "none"
+  "photo_filter": "none",
+  "msg_styles": ["bar", "rail", "line"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [1.0, 1.15]
 }

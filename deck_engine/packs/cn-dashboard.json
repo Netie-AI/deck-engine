@@ -17,10 +17,16 @@
   },
   "type": {"title": 38, "subtitle": 20, "h3": 20, "body": 18, "small": 16, "foot": 14, "kpi": 56, "big": 200},
   "margin": 48, "gap": 20, "radius": 8,
-  "title_styles": ["plain", "bar"],
-  "cards": ["filled"],
+  "title_styles": ["plain", "bar", "rail", "number"],
+  "cards": ["filled", "top"],
   "chrome": {"tabs": false, "page_number": "br", "footer_rule": false, "brand_text": "", "source_label": "数据来源："},
   "density": "dense",
   "hero": {"bg": "linear-gradient(135deg,#0F3A7D,#1D4E9E 60%,#2F6BD0)", "ink": "#FFFFFF", "accent": "#FFB27A", "art": ["mesh", "skyline"], "scrim": true},
-  "photo_filter": "none"
+  "photo_filter": "none",
+  "msg_styles": ["bar", "rail", "line"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [1.0, 1.15]
 }

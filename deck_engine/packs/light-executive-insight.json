@@ -17,8 +17,8 @@
   },
   "type": {"title": 46, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 70, "big": 240},
   "margin": 80, "gap": 24, "radius": 8,
-  "title_styles": ["rule", "kicker"],
-  "cards": ["filled", "outline"],
+  "title_styles": ["rule", "kicker", "rail", "number"],
+  "cards": ["filled", "outline", "top"],
   "card_block": "outline",
   "icon_set": "lucide",
   "icon_style": "badge",
@@ -26,5 +26,11 @@
   "density": "standard",
   "hero": {"bg": "linear-gradient(135deg,#0B1A33 0%,#14284B 68%,#13A389 150%)", "ink": "#FFFFFF", "accent": "#5EEAD4",
            "covers": ["full-bleed", "split"], "art": ["skyline", "mesh"], "scrim": true},
-  "photo_filter": "none"
+  "photo_filter": "none",
+  "msg_styles": ["bar", "rail", "line", "plain"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "warm", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [0.9, 1.0, 1.2]
 }

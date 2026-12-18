@@ -56,6 +56,8 @@ def test_distance_matches_decks_of_different_length(renders):
 def test_look_distance_can_fail(renders, monkeypatch):
     """Break the signature so every slide reads alike: the pack difference must disappear (the test goes red)."""
     sig = {k: look.deck_signature(v) for k, v in renders.items()}
+    monkeypatch.setattr(look, "W_STRUCT", 0.0)
+    monkeypatch.setattr(look, "W_BG", 0.0)
     monkeypatch.setattr(look, "W_LAYOUT", 0.0)
     monkeypatch.setattr(look, "W_COLOUR", 0.0)
     monkeypatch.setattr(look, "W_HASH", 0.0)

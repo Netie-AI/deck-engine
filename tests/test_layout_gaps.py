@@ -41,7 +41,7 @@ CARDS = {"type": "cards", "cols": 3, "items": [
     {"icon": "target", "title": f"示例动作{i + 1}", "text": "示例正文一句。", "points": ["示例要点一", "示例要点二"]} for i in range(3)]}
 
 SPEC = {"kind": "deck", "meta": {"title": "布局缺口（示例数据，非真实）", "lang": "zh"},
-        "style": {"pack": "hw-report", "seed": 3, "density": "dense"},
+        "style": {"pack": "hw-report", "seed": 3, "density": "dense", "card": "outline", "margin_scale": 1.0},   # pinned: the floor is tested, not the seeded look
         "slides": [
             {"layout": "section", "number": "02", "kicker": "SECTION 02 · 示例", "variant": {"section": "watermark"},
              "title": "第二部分：示例章节", "subtitle": "示例副标题，数据均为虚构"},
