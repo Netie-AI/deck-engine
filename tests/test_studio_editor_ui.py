@@ -86,6 +86,8 @@ def test_editor_in_the_browser(tmp_path, monkeypatch, policy):
             assert pg.evaluate("edSlide().boxes[1].y") == y0
             pg.keyboard.press("Control+y")
             assert pg.evaluate("edSlide().boxes[1].y") != y0
+            pg.keyboard.press("Control+z")   # leave it where it was: the moved message box sits on the KPI row (text_overlap)
+            assert pg.evaluate("edSlide().boxes[1].y") == y0
             # select the title box, animate it, add a transition; both are in the spec
             pg.click(".ed-stage .eb[data-t='boxes[0]']")
             pg.click(".rtabs button:has-text('Animations')")

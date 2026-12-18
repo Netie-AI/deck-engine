@@ -26,7 +26,8 @@ import re
 import sys
 from pathlib import Path
 
-from . import kb, restyle
+from .. import textgate as TG
+from . import kb, kb_label, restyle
 
 NUM = re.compile(r"-?\d+(?:[.,]\d+)*%?")
 PUNCT = "，。；;,、：:）) "
@@ -258,6 +259,10 @@ def fit_size(text: str, w_px: float, h_px: float, size: float, wrap: bool, floor
     return sz, text
 
 
+class CannotHold(Exception):
+    """The page cannot carry this slide's content: build tries the next page, then the engine's own layout."""
+
+
 def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
     """Canvas slide: blank art + every filled slot as a native text box sized to fit + native chart/table
     blocks in the template's own chart and table slots (else free ground). Chart and table slots the
@@ -307,7 +312,17 @@ def compose(slide: dict, tpl: dict, bg: Path, texts: dict, c: dict) -> dict:
     for h in holes:      # unused chart and table slots: covered, not left as empty placeholders
         a, b, cc, d = h["box"]
         boxes.insert(0, {"x": a, "y": b, "w": cc - a, "h": d - b, "text": "", "role": "cover", "backing": ground(h["box"])})
+    # a native chart or table that landed on words (a fallback place, not the template's own hole): the words go
+    blocks_at = [[b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]] for b in boxes if b.get("block")]
+    gone = []
+    for bx in [b for b in boxes if b.get("slot")]:
+        if any(_share([bx["x"], bx["y"], bx["x"] + bx["w"], bx["y"] + bx["h"]], k) > TG.OVERLAP_SHARE for k in blocks_at):
+            boxes.remove(bx)
+            gone.append(bx["slot"])
+    if gone and texts.get(title_slot(tpl)) and title_slot(tpl) in gone:
+        raise CannotHold("the title slot sits where the chart or table must go")
     cv["boxes"] = boxes
+    cv["_dropped"] = gone
     cv["template"] = {"id": tpl.get("id"), "archetype": tpl.get("archetype"), "ref": tpl.get("_ref")}
     return cv
 
@@ -344,18 +359,157 @@ FUNCTION = {"cover": ("cover",), "agenda": ("agenda", "contents"), "closing": ("
 BUSY = ("architecture", "topology", "flow", "org", "infographic", "diagram", "timeline", "funnel", "matrix")
 
 
-def usable(x: dict) -> bool:
-    """Templates worth filling: words not baked into pictures, not a photo or screen page, not the engine's own."""
+# Pages with more residue than this are refused. The hub .tpl pages write residue as the share of the page that
+# is still picture after the words were lifted; kb_extract writes the same number as picture_area, and kb_pack
+# already refuses a share above 0.25 for sharing, so the picker uses the same line. A few leftover glyphs are a
+# small share and pass here: plan_slots and the text_on_art gate catch those where text would land on them.
+# Tune on the NAS: `python -m deck_engine.studio.kb stats --dir <kb>` shows how many pages each value drops.
+RESIDUE_MAX = float(os.environ.get("DECK_STUDIO_KB_RESIDUE", "0.25"))
+MIN_QUALITY = 55
+LOST_MAX = 0.35        # a page that loses more than this share of its text slots to art or overlap cannot hold the slide
+
+
+def why_not(x: dict) -> str | None:
+    """The name of the rule that refuses a page, or None. One name per page, in this order."""
     lab = x.get("labels") or {}
     if str(lab.get("origin", "")).startswith("made by") or x.get("collection") == "engine":
-        return False
+        return "engine_page"
     a = ((x.get("archetype") or "") + " " + str(lab.get("function", ""))).lower()
     if any(w in a for w in ("picture", "screen", "contact sheet", "board of", "document page")):
-        return False
-    return (x.get("pic_area") or 0) <= 0.25 and (x.get("quality") or 70) >= 55
+        return "picture_page"
+    if max(x.get("residue") or 0, x.get("pic_area") or 0) > RESIDUE_MAX:
+        return "residue"
+    if (x.get("quality") or 70) < MIN_QUALITY:
+        return "quality"
+    return None
 
 
-def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
+def usable(x: dict, stats: dict | None = None) -> bool:
+    """Templates worth filling: words not baked into pictures, little art left in the blank, not a photo or
+    screen page, not the engine's own. stats (a dict) counts the pages each rule drops."""
+    w = why_not(x)
+    if w and stats is not None:
+        stats[w] = stats.get(w, 0) + 1
+    return w is None
+
+
+def room_for(x: dict, need: dict) -> bool:
+    """A slide with a chart or table needs a chart or table slot, or a free area (no art, no card edge) the size
+    chart_area would take: 22% of the width and 20% of the height, in a plausible shape."""
+    if not need.get("chart"):
+        return True
+    counts = x.get("counts") or {}
+    if counts.get("chart", 0) + counts.get("table", 0):
+        return True
+    for r in x.get("free") or []:
+        a, b, c, d = r["box"]
+        w, h = c - a, d - b
+        if w >= 0.22 and h >= 0.2 and 0.7 <= (w * 16) / (h * 9) <= 3.2:
+            return True
+    return False
+
+
+PRIORITY = {"title": 0, "kpi": 1, "header": 2, "body": 3, "label": 4}
+
+
+def _share(a: list, b: list) -> float:
+    """Intersection of two [x0, y0, x1, y1] boxes over the smaller one."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    return w * h / max(1e-9, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])))
+
+
+def plan_slots(tpl: dict, bg) -> dict:
+    """Which text slots may take words on this blank: a slot over art is dropped, one on top of another is
+    dropped or merged (same role, union still flat and clear of the rest), and one on the template's own
+    chart or table area is dropped. -> {"slots": the slots left (all roles), "dropped": {id: reason}, "merged": {id: id}}.
+    Uses the same flatness as the text_on_art gate, so what is refused here is what the gate would fail."""
+    try:
+        from PIL import Image
+        im = Image.open(bg).convert("L")
+    except Exception:
+        im = None
+
+    def flat(box):
+        return True if im is None else TG.flatness(im, box)["flat"]
+
+    def why(box):
+        f = TG.flatness(im, box)
+        return f"on_art (spread {f['std']}, edges {f['edges']})"
+    dropped: dict[str, str] = {}
+    merged: dict[str, str] = {}
+    text = [s for s in tpl["slots"] if s["role"] in TEXT_ROLES]
+    holes = [s for s in tpl["slots"] if s["role"] in ("chart", "table") and
+             (s["box"][2] - s["box"][0]) * (s["box"][3] - s["box"][1]) >= 0.05]
+    for s in text:
+        if not flat(s["box"]):
+            dropped[s["id"]] = why(s["box"])
+        elif any(_share(s["box"], h["box"]) > TG.OVERLAP_SHARE for h in holes):
+            dropped[s["id"]] = "on_chart_area"
+    kept: list[dict] = []
+    order = sorted((s for s in text if s["id"] not in dropped),
+                   key=lambda s: (PRIORITY.get(s["role"], 5), -(s["box"][2] - s["box"][0]) * (s["box"][3] - s["box"][1])))
+    for s in order:
+        s = dict(s)
+        hit = next((k for k in kept if _share(s["box"], k["box"]) > TG.OVERLAP_SHARE), None)
+        if hit is None:
+            kept.append(s)
+            continue
+        u = [min(s["box"][0], hit["box"][0]), min(s["box"][1], hit["box"][1]), max(s["box"][2], hit["box"][2]), max(s["box"][3], hit["box"][3])]
+        clear = not any(_share(u, k["box"]) > TG.OVERLAP_SHARE for k in kept if k is not hit)
+        if s["role"] == hit["role"] and s["role"] in ("body", "label", "header") and clear and flat(u) \
+                and not any(_share(u, h["box"]) > TG.OVERLAP_SHARE for h in holes):
+            hit["box"] = u
+            hit["chars"] = float(hit.get("chars") or 6) + float(s.get("chars") or 6)
+            merged[s["id"]] = hit["id"]
+            dropped[s["id"]] = f"merged into {hit['id']}"
+        else:
+            dropped[s["id"]] = f"overlap:{hit['id']}"
+    keep_ids = {k["id"] for k in kept}
+    by_id = {k["id"]: k for k in kept}
+    slots = [by_id.get(s["id"], s) for s in tpl["slots"] if s["role"] not in TEXT_ROLES or s["id"] in keep_ids]
+    return {"slots": slots, "dropped": dropped, "merged": merged}
+
+
+def holds(tpl: dict, plan: dict, c: dict) -> str | None:
+    """None when the page can still carry this slide after plan_slots, else why not."""
+    text = [s for s in tpl["slots"] if s["role"] in TEXT_ROLES]
+    lost = [k for k, v in plan["dropped"].items() if k not in plan["merged"]]
+    tid = title_slot(tpl)
+    if c.get("title") and tid in lost:
+        return f"slots lost: the title slot is {plan['dropped'][tid]}"
+    if text and len(lost) / len(text) > LOST_MAX:
+        why = sorted({v.split(" ")[0].split(":")[0] for k, v in plan["dropped"].items() if k in lost})
+        return f"slots lost to art or overlap: {len(lost)} of {len(text)} ({', '.join(why)})"
+    return None
+
+
+BLOCK_ARCH = {"kpis": "kpi-dashboard", "kpi": "kpi-dashboard", "cards": "cards", "flow": "process", "process": "process",
+              "timeline": "timeline", "arch": "arch", "layers": "arch", "delta": "delta", "stairs": "stairs", "hub": "hub",
+              "matrix": "matrix", "chart": "chart", "table": "table", "statement": "statement", "big_number": "big-number"}
+
+
+def want_arch(slide: dict, c: dict) -> set:
+    """The archetypes that say what this slide says: its native blocks and layout, then its figures."""
+    want = set()
+    for b in slide.get("blocks") or []:
+        w = BLOCK_ARCH.get(str(b.get("type", "")).lower().replace("-", "_"))
+        if w:
+            want.add(w)
+    lay = kb_label.canon(str(slide.get("layout", "")))
+    if lay and lay not in ("text",):
+        want.add(lay)
+    g = c.get("groups") or []
+    if not want and len(c.get("kpis") or []) + len(g) >= 3:
+        want |= {"kpi-dashboard", "cards"}
+    if not want and len(c.get("kpis") or []) == 1 and len(c.get("bodies") or []) <= 2:
+        want.add("big-number")
+    return want
+
+
+def pick_score(x: dict, kind: str, need: dict, pack: str | None, want: set | None = None) -> float:
     """Slot fit counts most and spare slots cost more than in kb.rank: a page with 90 slots for 12 items
     would be filled thin. Pages for a cover, agenda or closing must say so; chart and table pages need a
     chart or table slot to take the native block."""
@@ -371,13 +525,15 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     words += " " + " ".join(str(v) for v in (x.get("labels") or {}).values()).lower()
     func = str((x.get("labels") or {}).get("function", "")).lower()
     pics = (x.get("pics") or 0) * 0.1
+    arch = x.get("arch") or ""
     if kind != "content":
-        hit = 1.2 if any(func.startswith(w) for w in FUNCTION[kind]) else (0.4 if not func and any(w in words for w in KIND_WORDS[kind]) else -0.5)
+        hit = 1.2 if any(func.startswith(w) for w in FUNCTION[kind]) else (0.9 if arch == kind else (0.4 if not func and any(w in words for w in KIND_WORDS[kind]) else -0.5))
         items = need.get("body", 0) + need.get("header", 0)
         if kind == "agenda" and text_have < items + 1:
             return -1          # an agenda page with fewer slots than items: the engine's own agenda is better
         return hit + 0.2 * fit - pics - 2 * (x.get("pic_area") or 0) + (x.get("quality") or 70) / 500
-    if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws):
+    if any(w in words for ws in KIND_WORDS.values() for w in ws) or any(func.startswith(w) for ws in FUNCTION.values() for w in ws) \
+            or arch in ("cover", "agenda", "closing", "section"):
         return -1
     busy = 0.4 if any(w in words for w in BUSY) else 0
     if counts.get("label", 0) > 0.5 * max(1, text_have) and text_have > 12:
@@ -388,42 +544,91 @@ def pick_score(x: dict, kind: str, need: dict, pack: str | None) -> float:
     hole = 0.0 if not blocks else (0.35 * min(1, holes / blocks) - (0.25 if holes == 0 else 0))
     origin = 0.08 if (x.get("labels") or {}).get("origin") == "uploaded" else 0
     style = 0.05 if x.get("style") in (kb.prefer_style(pack), "dense", "huawei-dense") else 0
-    return fit + hole + origin + style + curated - busy - pics + (x.get("quality") or 70) / 400
+    says = 0.0
+    if want and arch:
+        says = 0.3 if arch in want else (-0.1 if arch in ("chart", "table", "photo-split", "statement", "big-number") else 0)
+    return says + fit + hole + origin + style + curated - busy - pics + (x.get("quality") or 70) / 400
+
+
+TRIES = 8      # pages tried per slide before the engine's own layout is used
 
 
 def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log=print) -> dict:
+    """picks.json holds, per slide, the page used (with why) or the reason the engine's own layout was kept, and
+    every page tried and refused. The return has `filter`: how many pages each rule dropped, to tune on the NAS."""
     out.mkdir(parents=True, exist_ok=True)
     used, slides, picks = set(), [], []
     pack = (spec.get("style") or {}).get("pack")
-    catalog = [x for x in kb.local_catalog(store) if usable(x)]
+    everything = kb.local_catalog(store)
+    fstats: dict = {}
+    catalog = [x for x in everything if usable(x, fstats)]
+    log(f"kb: {len(everything)} pages, {len(catalog)} usable; dropped " + (", ".join(f"{k} {v}" for k, v in sorted(fstats.items())) or "none")
+        + f" (residue over {RESIDUE_MAX})")
     for i, sl in enumerate(spec["slides"]):
         c = rich(sl)
         k = kind_of(sl)
         need = need_of(c)
-        cands = [x for x in catalog if x["ref"] not in used and x.get("layout_fp", x["ref"]) not in used]
-        cands = sorted(cands, key=lambda x: -pick_score(x, k, need, pack))
-        if cands and pick_score(cands[0], k, need, pack) < 0.25:
-            cands = []          # generate > a template that does not fit (docs/KB-ORCHESTRATION.md)
-        if not cands:
+        want = want_arch(sl, c)
+        pool = [x for x in catalog if x["ref"] not in used and x.get("layout_fp", x["ref"]) not in used]
+        room = [x for x in pool if room_for(x, need)]
+        no_room = len(pool) - len(room)
+        cands = sorted(room, key=lambda x: -pick_score(x, k, need, pack, want))
+        rejected: list[dict] = []
+        chosen = None
+        for x in cands[:TRIES]:
+            sc = pick_score(x, k, need, pack, want)
+            if sc < 0.25:
+                break          # generate > a template that does not fit (docs/KB-ORCHESTRATION.md)
+            bg, tpl = kb.local_files(store, x["ref"])
+            tpl = dict(tpl, _ref=x["ref"])
+            plan = plan_slots(tpl, bg)
+            why = holds(tpl, plan, c)
+            if why is None and plan["dropped"]:
+                counts: dict = {}
+                for s_ in plan["slots"]:
+                    counts[s_["role"]] = counts.get(s_["role"], 0) + 1
+                sc2 = pick_score(dict(x, counts=counts), k, need, pack, want)
+                if sc2 < 0.25:
+                    why = f"after dropping {len(plan['dropped'])} slots the page fits too little (score {sc2:.2f})"
+            if why:
+                rejected.append({"ref": x["ref"], "reason": why})
+                continue
+            tpl2 = dict(tpl, slots=plan["slots"])
+            texts, issues = (write_model(tpl2, c, ask) if ask else (write_rules(tpl2, c), []))
+            try:
+                cv = compose(sl, tpl2, bg, texts, c)
+            except CannotHold as e:
+                rejected.append({"ref": x["ref"], "reason": f"slots lost: {e}"})
+                continue
+            chosen = (x, sc, tpl2, plan, texts, issues, cv)
+            break
+        if not chosen:
             slides.append(sl)
-            picks.append({"slide": i + 1, "template": None, "why": "no template left"})
+            why = ("no template left or none fits" if not rejected else
+                   f"this slide's content cannot be held by the {len(rejected)} best pages ({'; '.join(r_['reason'] for r_ in rejected[:2])}): the engine's own layout is kept")
+            picks.append({"slide": i + 1, "template": None, "why": why, "rejected": rejected[:TRIES], "no_room_for_block": no_room})
+            log(f"slide {i + 1}: engine layout ({why})" + (f"; {no_room} pages had no room for the chart or table" if no_room else ""))
             continue
-        best = dict(cands[0], score=round(pick_score(cands[0], k, need, pack), 3), fit=kb.fit_score(cands[0]["counts"], need))
+        best, sc, tpl, plan, texts, issues, cv = chosen
+        best = dict(best, score=round(sc, 3), fit=kb.fit_score(best["counts"], need))
         used.add(best["ref"])
         if best.get("layout_fp"):
             used.add(best["layout_fp"])
-        bg, tpl = kb.local_files(store, best["ref"])
-        tpl = dict(tpl, _ref=best["ref"])
-        texts, issues = (write_model(tpl, c, ask) if ask else (write_rules(tpl, c), []))
-        cv = compose(sl, tpl, bg, texts, c)
         if sl.get("source"):
             cv["source"] = sl["source"]
         slides.append(cv)
         filled = sum(1 for v in texts.values() if v)
-        textual = sum(1 for s in tpl["slots"] if s["role"] in ("title", "header", "kpi", "label", "body"))
-        picks.append({"slide": i + 1, "template": best["ref"], "archetype": best.get("archetype"), "score": best["score"],
-                      "fit": best["fit"], "slots_filled": filled, "slots_text": textual, "issues": issues[:5]})
-        log(f"slide {i + 1}: {best['ref']} ({best.get('archetype')}) filled {filled}/{textual}")
+        textual = sum(1 for s_ in tpl["slots"] if s_["role"] in ("title", "header", "kpi", "label", "body"))
+        reason = (f"score {best['score']}, fit {best['fit']}, archetype {best.get('arch') or '-'}"
+                  + (f" (wanted {'/'.join(sorted(want))})" if want else "") + f", residue {best.get('residue', 0):.2f}"
+                  + (f", {len(plan['dropped'])} slots dropped ({len(plan['merged'])} merged)" if plan["dropped"] else ""))
+        picks.append({"slide": i + 1, "template": best["ref"], "archetype": best.get("archetype"), "arch": best.get("arch"),
+                      "score": best["score"], "fit": best["fit"], "slots_filled": filled, "slots_text": textual,
+                      "why": reason, "dropped_slots": plan["dropped"], "rejected": rejected, "no_room_for_block": no_room,
+                      "issues": issues[:5]})
+        log(f"slide {i + 1}: {best['ref']} ({best.get('arch') or best.get('archetype')}) filled {filled}/{textual}; {reason}"
+            + (f"; refused {len(rejected)} before it" if rejected else "")
+            + (f"; {no_room} pages had no room for the chart or table" if no_room else ""))
         if native and (tpl.get("editable") or {}).get("deck"):
             try:
                 from .kb_extract import fill_native
@@ -435,8 +640,9 @@ def build(spec: dict, store: Path, out: Path, ask=None, native: bool = True, log
     new = copy.deepcopy(spec)
     new["slides"] = slides
     (out / "kb-spec.json").write_text(json.dumps(new, ensure_ascii=False, indent=1), "utf-8")
-    (out / "picks.json").write_text(json.dumps(picks, ensure_ascii=False, indent=1), "utf-8")
-    return {"spec": new, "picks": picks}
+    (out / "picks.json").write_text(json.dumps({"filter": fstats, "pages": len(everything), "usable": len(catalog), "picks": picks},
+                                               ensure_ascii=False, indent=1), "utf-8")
+    return {"spec": new, "picks": picks, "filter": fstats}
 
 
 def _table_rows(t: dict) -> list[list[str]]:
@@ -446,7 +652,16 @@ def _table_rows(t: dict) -> list[list[str]]:
     return [head] + [[_fmt(r.get(k, ""), "", None) for k in keys] for r in t.get("rows") or []]
 
 
+def _render(spec_path: Path, out: Path) -> tuple[int, str]:
+    """The engine's CLI render. 0 ok, 1 files written but governance has fails, 2 or more: nothing usable."""
+    import subprocess
+    r = subprocess.run([sys.executable, "-m", "deck_engine", "render", str(spec_path), "-o", str(out)], capture_output=True, text=True)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
 def main(argv=None) -> int:
+    """Exit 0 when a deck was rendered (governance fails are printed, not an error: the files are there to read),
+    3 when the render itself failed (no pptx), 2 when the build could not start."""
     import argparse
     ap = argparse.ArgumentParser(prog="kb_deck")
     ap.add_argument("spec")
@@ -454,16 +669,37 @@ def main(argv=None) -> int:
     ap.add_argument("--store", default=os.environ.get("DECK_STUDIO_STORE") or str(Path.home() / ".deck-studio"))
     ap.add_argument("--no-model", action="store_true")
     ap.add_argument("--no-render", action="store_true")
+    ap.add_argument("--no-native", action="store_true", help="skip the editable native slides (native/)")
+    ap.add_argument("--residue", type=float, default=None, help="refuse pages with more residue than this (default 0.25)")
     a = ap.parse_args(argv)
-    spec = json.loads(Path(a.spec).read_text("utf-8"))
-    out = Path(a.out)
-    ask = None if a.no_model else _ask_from_env()
-    r = build(spec, Path(a.store), out, ask=ask)
+    global RESIDUE_MAX
+    if a.residue is not None:
+        RESIDUE_MAX = a.residue
+    try:
+        spec = json.loads(Path(a.spec).read_text("utf-8"))
+        out = Path(a.out)
+        ask = None if a.no_model else _ask_from_env()
+        r = build(spec, Path(a.store), out, ask=ask, native=not a.no_native)
+    except Exception as e:
+        print(f"kb_deck: could not build ({type(e).__name__}: {e})", file=sys.stderr)
+        return 2
+    rc = 0
     if not a.no_render:
-        import subprocess
-        subprocess.run([sys.executable, "-m", "deck_engine", "render", str(out / "kb-spec.json"), "-o", str(out)], check=False)
-    print(json.dumps(r["picks"], ensure_ascii=False, indent=1))
-    return 0
+        code, text = _render(out / "kb-spec.json", out)
+        made = (out / "deck.pptx").is_file()
+        print(text.splitlines()[0] if text else "", flush=True)
+        if code >= 2 or not made:
+            print(f"render failed (exit {code}): {text[-800:]}", file=sys.stderr)
+            rc = 3
+        elif code == 1:
+            print("render done; governance has fails, read report.json (exit stays 0)", file=sys.stderr)
+    print("picks:")
+    for p in r["picks"]:
+        print(f"  slide {p['slide']}: {p['template'] or 'engine layout'}  {p.get('why', '')}")
+        for x in p.get("rejected") or []:
+            print(f"      refused {x['ref']}: {x['reason']}")
+    print(json.dumps({"filter": r["filter"]}, ensure_ascii=False))
+    return rc
 
 
 if __name__ == "__main__":
