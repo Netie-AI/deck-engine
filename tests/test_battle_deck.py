@@ -204,8 +204,9 @@ def test_packed_decks_get_the_dense_patterns_and_later_repairs_go_strong(fake, m
     monkeypatch.setattr(build, "REPAIRS", 2)
     res = build.design({"brief": "Q3 (fictional)", "density": "packed", "pack": "consult"}, [regions()], OUTLINE)
     assert "## Dense pages (packed)" in prompts[0] and "kpi" in prompts[0].lower() and "tldr-banner-kpis-pillars" in prompts[0]
-    assert res["rounds"] == 2 and "(dense_blocks)" in prompts[1]
-    assert routes == [None, None, "strong-fake"]                                # round 2 escalates, as the App lane does
+    assert res["rounds"] == 4 and "(dense_blocks)" in prompts[1]               # a dense deck gets 4 repair rounds
+    assert "## Text budgets" in prompts[0] and "## Capacity per slide" in prompts[0]
+    assert routes == [None, None, None, "strong-fake", "strong-fake"]          # rounds 3 and 4 escalate, as the App lane does
     assert res["report"]["fails"] > 0 and res["first"]["fails"] > 0
 
 

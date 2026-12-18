@@ -170,6 +170,12 @@ and render; `studio/dense.py` reports the dense-page checklist per slide.
 brief K ways with the pairwise look distance (`studio/look.py`: layout, colour and hash from slide PNGs, 0 same, 0.20+ clearly
 different); `studio/battle_rank.py` ranks any decks (battle folders or bare .pptx) by governance, dense score, fails, warns,
 look distance and pages.
+Dense decks fit before they fill: `studio/budget.py` gives the writer character budgets from the layout geometry (cards, bullets,
+tables, KPIs; Latin and Chinese; at fit 0.85, never under 14px) in the prompt and per slide, and in a repair sends the exact
+budget of each box ("card 4 body: 96 chars max, now 141"). A slide that overflows, shrinks or sets text under 14px is fixed
+first (cut words or split, no shrinking, no new blocks); only a slide that fits may get a block, into a measured blank area
+with its own budget. Dense decks get 4 repair rounds, the best round is kept (fails, then dense score, then score), rounds 3 and 4
+run on the strong route.
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.

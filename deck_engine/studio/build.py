@@ -17,10 +17,27 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
+from . import budget, content, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
+MAX_REPAIRS = 4          # the most repair rounds any deck gets
+STRONG_FROM = 3          # repair rounds from this one on go to the strong route
+
+
+def repair_cap(opts: dict) -> int:
+    """Repair rounds: DECK_STUDIO_REPAIRS, up to 4; a dense or packed deck gets at least 4 (it has fit and fill to close)."""
+    n = REPAIRS if REPAIRS > 2 or opts.get("density") not in ("dense", "packed") else MAX_REPAIRS
+    return max(0, min(MAX_REPAIRS, n))
+
+
+def quality(res: dict) -> tuple:
+    """Smaller is better: fails first, then the dense score (higher is better), then the score."""
+    if res.get("stage") != "checked":
+        return (10 ** 6, 0.0, 0.0)
+    rep = res.get("report") or {}
+    d = (rep.get("dense") or {}).get("score")
+    return (rep.get("fails", 0), -(d if d is not None else 0.0), -float(rep.get("score") or 0))
 CJK = re.compile(r"[㐀-鿿]")
 STUDIO_KEYS = sources.KEYS | {"upload"}
 
@@ -73,7 +90,7 @@ Rules: answer first (slide 2 is the summary), one claim per slide, every figure 
 def _opts_text(o: dict, sets: list[dict]) -> str:
     lang = o.get("lang") or lang_of(o.get("brief", ""))
     n = o.get("slides") or ""
-    dense_guide = dense.guide(o["density"]) if o.get("density") in ("dense", "packed") else ""
+    dense_guide = (dense.guide(o["density"]) + "\n\n" + budget.guide(o, lang)) if o.get("density") in ("dense", "packed") else ""
     guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "", dense_guide,
                                     _reference_text(o.get("reference")), o.get("learned") or "",
                                     needs.prompt_text(o.get("needs_result")),
@@ -470,7 +487,7 @@ def add_untraced(rep: dict, untraced: list[dict]) -> None:
     rep["untraced"] = untraced
 
 
-def repair_lines(res: dict) -> list[str]:
+def repair_lines(res: dict, opts: dict | None = None) -> list[str]:
     if res["stage"] in ("data", "spec"):
         return [f"{res['stage']} error: {e}" for e in res["errors"]]
     lines = []
@@ -486,6 +503,8 @@ def repair_lines(res: dict) -> list[str]:
         lines.append(f"{x['severity']} slide {x['slide'] + 1} (sensitive): it prints a {x['kind']} from the uploads. "
                      "Fix: remove it; refer to the person or account by role.")
     lines += [x for x in skills.repair_notes(res["report"], warns=True, spec=res.get("bound")) if "(untraced)" not in x and "(sensitive)" not in x and "(unit)" not in x]
+    if opts and opts.get("density") in ("dense", "packed"):
+        lines = budget.prioritise(lines, res, opts)       # fit before fill, with the exact budget of each box
     return lines
 
 
@@ -526,7 +545,7 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
                 last[0] = time.time()
                 stage("check", "running", f"repair {repair}: writing {chars:,} characters")
     tools = research.tools() if research else []
-    if repair >= 2:        # the fast model's own repair did not do it: later rounds on the strong route (as the App lane)
+    if repair >= STRONG_FROM:   # the fast model's own repairs did not do it: later rounds on the strong route (as the App lane)
         from . import harness
         with harness.route("strong"):
             return _ask_on(opts, prompt, research, stage, progress, repair, key, tools)
@@ -651,7 +670,9 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     elif recipe:
         ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
-    base = f"{lessons.preamble('deck')}{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
+    per_slide = budget.slide_context(plan, opts) if opts.get("density") in ("dense", "packed") else ""
+    base = (f"{lessons.preamble('deck')}{_opts_text(opts, sets)}\n\n{_outline_text(plan)}"
+            + (f"\n\n{per_slide}" if per_slide else "") + f"\n\n{BINDING}{ref}\n\nWrite the deck spec now.")
     stage("write", "running", "the model is writing the slides")
     research = research_for(opts, sets)
     text, u = _ask(opts, base, research, stage, progress)
@@ -663,27 +684,40 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     first = _first(res)
     lessons.record("deck", first_fails(res))   # what the first answer got wrong, for the next run's prompt
     rounds, clean = 0, None
-    while needs_repair(res, thin=True) and rounds < REPAIRS:
+    dense_deck = opts.get("density") in ("dense", "packed")
+    cap = repair_cap(opts)
+    best = (spec, res)                    # dense decks keep the best round: fails first, then dense score, then score
+    while needs_repair(res, thin=True) and rounds < cap:
         if not needs_repair(res):   # only thin or uncited pages: keep the best clean spec in case a fuller one is worse
             if clean and _score(res) <= _score(clean[1]):
                 break               # the last round made the pages no better: stop spending calls
             clean = (spec, res)
         rounds += 1
-        lines = repair_lines(res)
+        lines = repair_lines(res, opts)
         stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
         fetched = research.memory() if research else ""
+        tail = ("\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
+                + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
+                  " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
+                  " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
+        if dense_deck:
+            tail = ("\n\nReturn the whole corrected spec as one JSON object. Order of work: (1) a slide that overflows, shrinks or sets "
+                    "text under 14px is fixed first, by cutting words to the stated budgets or moving a block to a new slide after it "
+                    "(same kicker, its own claim as the title); never by shrinking type, never by adding blocks to it. (2) Only a slide "
+                    "that fits may get another block, and only into the blank area named for it, inside that area's budget. "
+                    "(3) Then the other fails and warns. Keep every figure bound to the data; never pad with filler.")
         prompt = (f"{base}\n\n## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Problems the checker found\n"
                   + "\n".join(f"- {x}" for x in lines[:60])
-                  + (f"\n\n{fetched}" if fetched else "")
-                  + "\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
-                  + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
-                    " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
-                    " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
+                  + (f"\n\n{fetched}" if fetched else "") + tail)
         text, u = _ask(opts, prompt, research, stage, progress, repair=rounds)
         usage.append(u)
         spec = prepare(jsonfix.json_from(text), opts, sets)
         res = problems(spec, opts, sets)
-    if clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
+        if quality(res) < quality(best[1]):
+            best = (spec, res)
+    if dense_deck:
+        spec, res = best
+    elif clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
         spec, res = clean
     if res["stage"] != "checked":
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
