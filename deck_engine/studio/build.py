@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, insight, jsonfix, lessons, model, ontology, privacy, trace
+from . import content, defence, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -75,6 +75,7 @@ def _opts_text(o: dict, sets: list[dict]) -> str:
     n = o.get("slides") or ""
     guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "",
                                     _reference_text(o.get("reference")), o.get("learned") or "",
+                                    needs.prompt_text(o.get("needs_result")),
                                     _privacy_text(sets, o.get("files_private"))) if x)
     return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
             f"Audience: {o.get('audience') or 'management'}. Language: {'Chinese (zh)' if lang == 'zh' else 'English (en)'}. "
@@ -136,10 +137,61 @@ def _outline_text(outline: dict | None) -> str:
             f"Deck title: {outline.get('title', '')}\nAnswer: {outline.get('answer', '')}\n" + "\n".join(rows))
 
 
+# ---------------------------------------------------------------- needs
+
+def needs_gate(opts: dict, sets: list[dict], use_model: bool = True) -> dict | None:
+    """Understand the use case before generating (needs.py). None when the brief is a plain deck (no use case is sure),
+    else what the document needs, what the user gave and what is missing; also stored in opts["needs_result"] for the
+    prompt. opts["usecase"] forces a use case, opts["needs"] == "off" skips the check, opts["needs_answers"] holds the
+    user's replies per section (they count as given, and as figures the user typed)."""
+    if opts.get("needs") == "off":
+        return None
+    files = [{"name": m.get("name", ""), "text": m.get("text", ""), "kind": m.get("kind")} for m in opts.get("notes_read") or []]
+    answers = {k: v for k, v in (opts.get("needs_answers") or {}).items() if str(v).strip()}
+    uid = opts.get("usecase")
+    if not uid:
+        cl = needs.classify(opts.get("brief", ""), files, use_model=use_model and model.available())
+        if not cl["sure"]:
+            return None
+        uid = cl["id"]
+    res = needs.check(uid, opts.get("brief", ""), files, sets, kb_matches=opts.get("kb_matches"), answers=answers,
+                      lang=opts.get("lang") or None, writer=use_model and model.available())
+    if not res.get("usecase"):
+        return None
+    if answers and not opts.get("_needs_answers_added"):
+        opts["answers"] = ((opts.get("answers") or "") + "\n" + "\n".join(str(v) for v in answers.values())).strip()
+        opts["_needs_answers_added"] = True
+    opts["needs_result"] = res
+    return res
+
+
+def with_placeholders(spec: dict, res: dict | None, opts: dict, sets: list[dict], notes: list[str]) -> tuple[dict, dict | None]:
+    """A gap only the user can fill becomes a marked placeholder slide, never made-up content. The deck then fails
+    governance (placeholder rule) until a person fills it in. Returns (spec, a fresh check when slides were added)."""
+    if not res:
+        return spec, None
+    spec, added = needs.ensure_placeholders(spec, res)
+    if not added:
+        return spec, None
+    notes.append(f"marked placeholders added for: {', '.join(added)}; the deck is not shippable until they are filled")
+    return spec, problems(spec, opts, sets)
+
+
 # ---------------------------------------------------------------- outline
+
+def web(opts: dict, sets: list[dict], stage=None) -> dict | None:
+    """opts["web"] and a topic without data: research the web first (web_research.py). `sets` gains the researched
+    tables in place and the cited pages join the files; a provider that cannot search says so in the notes."""
+    if not opts.get("web"):
+        return None
+    from . import web_research
+    return web_research.apply(opts, sets, stage)
+
 
 def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
     """(outline, usage). Without a model key the outline is one slide per dataset."""
+    web(opts, sets)
+    needs_gate(opts, sets, use_model=model.available())
     if not model.available():
         return _compose_outline(opts, sets), {"model": None}
     text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
@@ -520,6 +572,15 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     has one, else each table read by insight.py and laid out by compose.py."""
     stage = stage or (lambda *a, **k: None)
     usage: list[dict] = []
+    gate = needs_gate(opts, sets, use_model=use_model and model.available())
+    if gate and not gate["ready"] and not opts.get("generate_anyway"):
+        # the studio knows what this kind of document needs and the user has not given it: ask, do not write a thin deck
+        stage("data", "done", f"{gate['label']}: {gate['blocking']} thing(s) still needed")
+        return {"blocked": True, "needs": gate, "spec": None, "bound": None, "usage": [], "rounds": 0,
+                "notes": [f"needs input: {gate['blocking']} gap(s) only the user can fill; answer the questions or generate anyway"],
+                "first": None, "web": None}
+    found = web(opts, sets, stage)
+    web_notes = [f"web research: {found['note']}"] if found and found.get("note") else []
     if not model.available() or not use_model:
         why = "no model key" if not model.available() else "quick layout"
         res, spec, notes = None, None, []
@@ -550,8 +611,14 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         if res["stage"] != "checked":
             raise BuildError("; ".join(res["errors"][:5]))
         spec, res = linked(spec, res, opts, sets)
+        spec, again = with_placeholders(spec, gate, opts, sets, notes)
+        if again:
+            if again["stage"] != "checked":
+                raise BuildError("; ".join(again["errors"][:5]))
+            res = again
         stage("check", "done", _summ(res))
-        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": notes}
+        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": web_notes + notes, "first": _first(res),
+                "web": found, "needs": gate}
     ref = ""
     draft = defence_draft(opts, sets)
     if draft:
@@ -570,6 +637,7 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
+    first = _first(res)
     lessons.record("deck", first_fails(res))   # what the first answer got wrong, for the next run's prompt
     rounds, clean = 0, None
     while needs_repair(res, thin=True) and rounds < REPAIRS:
@@ -597,8 +665,25 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     if res["stage"] != "checked":
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
     spec, res = linked(spec, res, opts, sets)
+    held: list[str] = []   # placeholders go in after the repair rounds: a repair must never fill a gap with invention
+    spec, again = with_placeholders(spec, gate, opts, sets, held)
+    if again:
+        if again["stage"] != "checked":
+            raise BuildError("; ".join(again["errors"][:5]))
+        res = again
     stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
-    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": fallback_notes(usage)}
+    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": web_notes + fallback_notes(usage) + held,
+            "first": first, "web": found, "needs": gate}
+
+
+def _first(res: dict) -> dict:
+    """The first answer as the checker saw it (score, fails, warns, untraced, thin pages), for battle records."""
+    if res.get("stage") != "checked":
+        return {"stage": res.get("stage"), "score": 0, "fails": len(res.get("errors") or []), "warns": 0,
+                "errors": (res.get("errors") or [])[:5]}
+    rep = res.get("report") or {}
+    return {"stage": "checked", "score": rep.get("score"), "fails": rep.get("fails", 0), "warns": rep.get("warns", 0),
+            "untraced": len(res.get("untraced") or []), "thin": thin_pages(res)}
 
 
 def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: int | None, stage=None, progress=None) -> dict:

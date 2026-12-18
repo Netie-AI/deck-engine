@@ -40,3 +40,13 @@ stands in for the Ascend plaza in battle tests on fictional data only (company c
 first answer, final answer, rounds, seconds, tokens per case. Results: docs/APP-LEARNING-LOG.md.
 
 Repair target: DECK_STUDIO_APP_TARGET (default 90): warnings are repaired too until the score reaches it.
+
+## CLI shim (no API key)
+
+`python -m deck_engine.studio.cli_shim --port 4310` answers `POST /v1/chat/completions` like the Ascend plaza,
+by running `claude -p` with the owner's own Claude login (CLAUDE_CODE_OAUTH_TOKEN). Point the studio at it with
+`DECK_STUDIO_PROVIDER=shim DECK_STUDIO_LLM_BASE_URL=http://127.0.0.1:4310/v1 DECK_STUDIO_SHIM_KEY=<SHIM_KEY>`.
+Ids with haiku run Haiku, opus runs Opus, anything else Sonnet. WebSearch and WebFetch are allowed by default
+(`--tools Read` turns web off), pictures in image_url parts are read through the CLI's Read tool. Binds
+127.0.0.1, needs the bearer key when SHIM_KEY is set, logs only model, seconds and token counts. Fictional or
+owner-approved content only.

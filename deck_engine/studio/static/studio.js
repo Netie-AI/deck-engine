@@ -723,6 +723,20 @@ async function reread() {
 
 /* ---------------------------------------------------------------- jobs */
 
+/* The studio knows what this kind of document needs. It lists what is missing and one question each; the user adds
+   it (and builds again) or accepts marked placeholders. Nothing is invented to fill a gap. */
+async function needsAsk(pid, kind, n) {
+  const gaps = (n.missing || []).filter((m) => !m.can_generate);
+  const lines = gaps.slice(0, 8).map((m, i) => `${i + 1}. ${m.ask}`).join("\n");
+  const ok = window.confirm(`${n.label}: ${gaps.length} thing(s) still needed\n\n${lines}\n\nOK = generate anyway, with marked placeholders (TBD) for these.\nCancel = go back and add them first.`);
+  render();
+  if (!ok) return;
+  try {
+    const r = await api(`/api/projects/${pid}/${kind}`, { body: { generate_anyway: true, answers: S.answers || {}, best_of: 2 } });
+    watch(r.job, kind);
+  } catch (e) { toast(e.message, true); }
+}
+
 function watch(jid, kind) {
   S.job = { id: jid, kind, project: S.pid, status: "running", stages: [], created: Date.now() / 1000 };
   S.jobFor = kind;
@@ -738,6 +752,7 @@ function watch(jid, kind) {
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
     if (j.status === "error") { toast(j.error, true); render(); return; }
+    if ((kind === "build" || kind === "design") && j.result && j.result.needs && !j.result.deck) { needsAsk(pid, kind, j.result.needs); return; }
     if (kind === "learn") {
       render();
       if (j.result && j.result.ref) openCompare(j.result.ref);
@@ -815,28 +830,22 @@ function setSlide(i, host) {
 function paintDeck(host) {
   const d = S.deck;
   if (!host || !d) return;
-  const n = d.slides.length;
+  const n = ED.spec && ED.did === d.id ? ED.spec.slides.length : d.slides.length;   // the editor's copy may have slides not saved yet
   const cur = d.slides[S.slide] || d.slides[0];
-  const sev = (s) => (s.issues.some((x) => x.severity === "fail") ? "f" : s.issues.some((x) => x.severity === "warn") ? "w" : "");
-  const film = h("div", { class: "film" }, d.slides.map((s, i) => h("button", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); }, title: s.title },
-    h("span", { class: "fn" }, String(i + 1)), h("span", { class: "fi" }, h("img", { src: `/api/decks/${d.id}/slide/${i + 1}.png`, loading: "lazy", alt: "" }),
-      sev(s) ? h("span", { class: "flag" + (sev(s) === "w" ? " w" : "") }) : null))));
+  const film = edFilm(d, host);   // editor.js: thumbnails, drag to reorder, right-click for slide commands
   const vers = h("select", { title: "Version" }, [...S.p.decks].reverse().map((v) => h("option", { value: v.id },
     `v${v.rev || "?"} · ${v.label || ""}${v.fails ? ` · ${v.fails} fail` : ""}`)));
   vers.value = d.id;
   vers.onchange = () => { S.p.current = vers.value; S.deck = null; render(); };
   const center = h("div", { class: "stage-v" },
     h("div", { class: "stage-bar" },
-      h("button", { class: "btn sm icon", title: "Previous (Left arrow)", disabled: S.slide === 0, onclick: () => { S.slide--; paintDeck(host); }, html: ICON.left }),
+      h("button", { class: "btn sm icon", title: "Previous (Page Up)", disabled: S.slide === 0, onclick: () => goSlide(S.slide - 1), html: ICON.left }),
       h("span", { class: "num small" }, `${S.slide + 1} / ${n}`),
-      h("button", { class: "btn sm icon", title: "Next (Right arrow)", disabled: S.slide >= n - 1, onclick: () => { S.slide++; paintDeck(host); }, html: ICON.right }),
+      h("button", { class: "btn sm icon", title: "Next (Page Down)", disabled: S.slide >= n - 1, onclick: () => goSlide(S.slide + 1), html: ICON.right }),
       h("span", { class: "sp" }), vers),
-    WB.arrange && WB.arrange.did === d.id && WB.arrange.slide === S.slide ? arrangeStage(d)
-      : h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "",
-          title: cur && cur.layout === "canvas" ? "Template slide: Layout > Arrange to move boxes" : "", ondblclick: () => { if (cur && cur.layout === "canvas") arrangeToggle(); } }),
-    cur && cur.notes ? h("div", {}, h("div", { class: "small muted", style: "margin:2px 0 4px" }, "Speaker notes"), h("div", { class: "notes" }, cur.notes)) : null,
+    edStage(d),   // editor.js: the live slide (select, drag, resize, type, animate)
     h("div", {}, h("div", { class: "small muted", style: "margin:6px 0 2px" }, "The titles alone should tell the story"),
-      h("div", { class: "ghostdeck" }, d.slides.map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); } },
+      h("div", { class: "ghostdeck" }, (ED.spec && ED.did === d.id ? ED.spec.slides.map((s, i) => d.slides[baseIndex(i)] || s) : d.slides).map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => goSlide(i) },
         h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit" }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
   host.replaceChildren(ribbon(d), film, center, dock(d, cur));
   const on = film.querySelector("button.on");

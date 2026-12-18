@@ -32,8 +32,9 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
+from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
+from . import editor
 
 VERSION = "0.7.0"
 PROJECT_SETS = 96    # tables per project, raw sheets and tidy copies included ("select all my files")
@@ -64,6 +65,7 @@ STAGES = {
     "revise": [("write", "Make the change"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "panel": [("read", "Read the deck and your files"), ("panel", "The panel reviews it")],
+    "patch": [("check", "Bind data, check figures and layout"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
 }
 DATA_EXT = {".csv", ".tsv", ".xlsx", ".xlsm", ".json"}
 
@@ -358,13 +360,18 @@ def _do_outline(stage, pid: str):
     return {"outline": plan, "usage": usage}
 
 
-def _do_design(stage, pid: str, best_of: int, use_model: bool = True):
+def _do_design(stage, pid: str, best_of: int, use_model: bool = True, anyway: bool = False, answers: dict | None = None):
     stage("data", "running")
     p, sets = _project(pid), _sets(pid)
     o = _opts(p)
+    o.update(generate_anyway=anyway, needs_answers=_clean_needs(answers))
+    if p.get("template"):
+        o["needs"] = "off"   # a starter template brings its own data and storyline: nothing to ask
     stage("data", "done", f"{len(sets)} dataset(s)")
     res = build.design(o, sets, p.get("outline"), stage=stage, progress=_progress(stage, "write"),
                        recipe=p.get("recipe"), use_model=use_model)
+    if res.get("blocked"):   # the questions go back to the caller; no deck is made from a thin brief
+        return {"deck": None, "needs": res["needs"]}
     label = "Generated" if model.available() and use_model else ("From the template" if p.get("recipe") and build.has_refs(p.get("outline")) else "Laid out, no model")
     return _render_version(stage, pid, res["spec"], res["bound"], {**res, "kind": "design", "label": label}, best_of)
 
@@ -483,6 +490,54 @@ def _do_restyle(stage, pid: str, did: str, n: int, change: dict):
                                                      "untraced": meta.get("untraced"), "prov": meta.get("prov"),
                                                      "leaks": meta.get("leaks"), "content": meta.get("content"),
                                                      "evidence": meta.get("evidence"), "notes": notes})
+
+
+def _bind_for(pid: str):
+    """spec -> the spec as the renderer sees it (data bound), for the editor's quick check."""
+    sets = _sets(pid)
+
+    def bind(spec):
+        return build.bind(spec, sets)[0]
+    return bind
+
+
+def _patched(pid: str, did: str, ops: list[dict]) -> dict:
+    """The version's spec with the ops applied, checked as the renderer will see it. Raises PatchError."""
+    spec = _read(_ddir(pid, did) / "spec.json")
+    new = editor.apply(spec, ops)
+    errs = editor.check(new, _bind_for(pid))
+    if errs:
+        raise editor.PatchError(errs)
+    return new
+
+
+def _do_patch(stage, pid: str, did: str, ops: list[dict], label: str):
+    """One editor change (hand or AI): the patch on spec.json, the same binding, figure guard and
+    governance as every build, then a new version. Seeds follow slides that moved."""
+    d = _ddir(pid, did)
+    spec, old, meta = _read(d / "spec.json"), _read(d / "bound.json", {}), _read(d / "meta.json", {})
+    stage("check", "running")
+    try:
+        new = editor.apply(editor.tag_slides(spec), ops)
+    except editor.PatchError as e:
+        raise build.BuildError("; ".join(e.errors[:5]))
+    origin = editor.untag(new)
+    p = _project(pid)
+    o = _opts(p)
+    o.update({k: v for k, v in (old.get("style") or {}).items() if k in ("pack", "density", "seed")})
+    o.update({k: v for k, v in (new.get("style") or {}).items() if k in ("pack", "density")})
+    res = build.problems(new, o, _sets(pid))
+    if res["stage"] != "checked":
+        raise build.BuildError("; ".join(res["errors"][:5]))
+    bound = res["bound"]
+    prev = old.get("slides") or []
+    for s, k in zip(bound.get("slides") or [], origin):   # keep the composition each slide had
+        if k is not None and k < len(prev) and prev[k].get("seed") is not None and s.get("seed") is None:
+            s["seed"] = prev[k]["seed"]
+    stage("check", "done", build._summ(res))
+    return _render_version(stage, pid, new, bound, {**build._pick(res), "kind": "patch", "parent": did,
+                                                     "label": label or "Edited", "notes": meta.get("notes"),
+                                                     "usage": [], "rounds": 0})
 
 
 def _rroot(pid: str) -> Path:
@@ -634,12 +689,19 @@ def _do_understand(stage, pid: str):
     return {"understanding": result}
 
 
-def _do_build(stage, pid: str, best_of: int):
+def _clean_needs(answers: dict | None) -> dict:
+    return {str(k)[:40]: str(v)[:4000] for k, v in (answers or {}).items() if str(v).strip()}
+
+
+def _do_build(stage, pid: str, best_of: int, anyway: bool = False, answers: dict | None = None):
     stage("data", "running")
     p, sets = _project(pid), _sets(pid)
     o = _opts(p)
+    o.update(generate_anyway=anyway, needs_answers=_clean_needs(answers))
     stage("data", "done", f"{len([s for s in sets if s.get('role') != 'raw'])} table(s), format {o.get('format')}")
     res = build.design(o, sets, p.get("outline"), stage=stage, progress=_progress(stage, "write"))
+    if res.get("blocked"):
+        return {"deck": None, "needs": res["needs"]}
     p = _project(pid)
     p["style"] = {**(p.get("style") or {}), "pack": o.get("pack"), "density": o.get("density")}
     _save_project(pid, p)
@@ -838,6 +900,8 @@ class Outline(BaseModel):
 class Design(BaseModel):
     best_of: int = Field(3, ge=0, le=6)
     mode: str = Field("auto", pattern="^(auto|layout)$")   # layout: no model call even with a key
+    generate_anyway: bool = False                          # skip the needs questions: gaps become marked placeholders
+    needs_answers: dict = Field(default_factory=dict)      # {section id: the user's reply to a needs question}
 
 
 class FromTemplate(BaseModel):
@@ -868,6 +932,19 @@ class Build(BaseModel):
     format: str | None = None
     pack: str | None = None     # "" means the format's own look
     best_of: int = Field(2, ge=0, le=6)
+    generate_anyway: bool = False
+    needs_answers: dict = Field(default_factory=dict)
+
+
+class NeedsReq(BaseModel):
+    """Ask what a document needs before generating it. A project id reads its brief, files and tables."""
+    brief: str = Field("", max_length=20000)
+    files: list[dict] = Field(default_factory=list, max_length=60)    # {name, text?, kind?}
+    tables: list[dict] = Field(default_factory=list, max_length=40)   # {name, columns: [...], rows?: n}
+    project: str | None = None
+    usecase: str | None = Field(None, max_length=40)
+    answers: dict = Field(default_factory=dict)
+    lang: str | None = Field(None, pattern="^(zh|en)$")
 
 
 class Role(BaseModel):
@@ -938,6 +1015,16 @@ class Restyle(BaseModel):
     template: str | None = Field(None, max_length=200)
     boxes: list[dict] | None = Field(None, max_length=120)
     keep_chart: bool = True
+
+
+class Patch(BaseModel):
+    ops: list[dict] = Field(..., min_length=1, max_length=editor.MAX_OPS)
+    label: str = Field("", max_length=120)
+
+
+class Chat(BaseModel):
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    slide: int | None = Field(None, ge=0, le=80)
 
 
 class Rerender(BaseModel):
@@ -1093,6 +1180,30 @@ def create_app() -> FastAPI:
         library.forget(STORE)
         return _settings_out(_settings())
 
+    @app.post("/api/needs")
+    def needs_check(x: NeedsReq):
+        """What this kind of document needs, what the user has given, and one question per gap (no deck is made)."""
+        if x.usecase and not needs.get(x.usecase):
+            raise HTTPException(422, {"error": f"no use case '{x.usecase}'", "known": [u["id"] for u in needs.usecases()]})
+        if x.project:
+            p = _project(x.project)
+            sets, o = _sets(x.project), _opts(p)
+            files = [{"name": m["name"], "text": m["text"], "kind": m["kind"]} for m in o.get("notes_read") or []]
+            brief = x.brief or o.get("brief", "")
+        else:
+            sets = [{"name": t.get("name", ""), "columns": t.get("columns") or [], "n": int(t.get("rows") or 1)} for t in x.tables]
+            files, brief = x.files, x.brief
+        cl = needs.classify(brief, files, use_model=model.available())
+        uid = x.usecase or (cl["id"] if cl["sure"] else None)
+        res = needs.check(uid, brief, files, sets, answers=_clean_needs(x.answers), lang=x.lang,
+                          writer=model.available())
+        return {"classified": cl, "needs": res, "placeholders": needs.placeholders(res)}
+
+    @app.get("/api/needs/usecases")
+    def needs_usecases():
+        return [{"id": u["id"], "label": u["label"], "medium": u["medium"], "sections": [x["id"] for x in u["sections"]]}
+                for u in needs.usecases()]
+
     @app.get("/api/formats")
     def get_formats():
         return formats.public()
@@ -1246,7 +1357,8 @@ def create_app() -> FastAPI:
     @app.post("/api/projects/{pid}/design")
     def design(pid: str, x: Design):
         _project(pid)
-        return _launch(_job("design", pid, "Generate the deck"), _do_design, pid, x.best_of, x.mode != "layout")
+        return _launch(_job("design", pid, "Generate the deck"), _do_design, pid, x.best_of, x.mode != "layout",
+                       x.generate_anyway, x.needs_answers)
 
     @app.get("/api/templates")
     def template_list():
@@ -1319,7 +1431,7 @@ def create_app() -> FastAPI:
         if x.pack is not None:
             req["pack"] = x.pack or None
         _save_project(pid, p)
-        return _launch(_job("build", pid, "Build the deck"), _do_build, pid, x.best_of)
+        return _launch(_job("build", pid, "Build the deck"), _do_build, pid, x.best_of, x.generate_anyway, x.needs_answers)
 
     @app.post("/api/projects/{pid}/files")
     async def add_file(pid: str, request: Request, filename: str):
@@ -1749,6 +1861,74 @@ def create_app() -> FastAPI:
             raise HTTPException(422, {"error": f"layout is one of {list(restyle.CONTENT_LAYOUTS)}"})
         return _launch(_job("restyle", pid, f"Re-arrange slide {x.slide + 1}"), _do_restyle, pid, did, x.slide, x.model_dump())
 
+    @app.get("/api/decks/{did}/spec")
+    def deck_spec(did: str):
+        """The editor's working copy: the version's spec (what patches change) and where every title,
+        key message and block sits on each slide (1920x1080 px)."""
+        _, d = _find_deck(did)
+        spec, bound = _read(d / "spec.json", {}), _read(d / "bound.json", {})
+        try:
+            geo = editor.geometry(bound, base_dir=ASSETS)
+        except Exception:   # geometry is a help for selection; the spec still edits without it
+            traceback.print_exc()
+            geo = []
+        bound_text = [{"title": s.get("title"), "message": s.get("message"),
+                       "boxes": [b.get("text") if isinstance(b, dict) else None for b in s.get("boxes") or []]}
+                      for s in bound.get("slides") or []]   # what {{name.field}} reads as, for the live slide
+        return {"id": did, "spec": spec, "geometry": geo, "bound": bound_text}
+
+    @app.post("/api/decks/{did}/check")
+    def deck_check(did: str, x: Patch):
+        """Would these ops make a valid deck? No render, no new version (the Code panel checks as you type)."""
+        pid, _ = _find_deck(did)
+        try:
+            _patched(pid, did, x.ops)
+        except editor.PatchError as e:
+            return {"ok": False, "errors": e.errors[:20]}
+        return {"ok": True, "errors": []}
+
+    @app.post("/api/decks/{did}/patch")
+    def deck_patch(did: str, x: Patch):
+        """Every editor change, by hand or by AI: a JSON patch on the spec -> a checked, rendered new version."""
+        pid, _ = _find_deck(did)
+        try:
+            _patched(pid, did, x.ops)
+        except editor.PatchError as e:
+            raise HTTPException(422, {"error": "spec", "errors": e.errors[:20]})
+        return {**_launch(_job("patch", pid, x.label or "Save edits"), _do_patch, pid, did, x.ops, x.label), "slides": editor.touched_slides(x.ops)}
+
+    @app.post("/api/decks/{did}/chat")
+    def deck_chat(did: str, x: Chat):
+        """Words in, a JSON patch out. Nothing is applied here: the editor applies the ops like a hand edit
+        (so undo takes them back) and saves them through /patch. One repair round when they do not check."""
+        pid, d = _find_deck(did)
+        if not model.available():
+            raise HTTPException(409, {"error": "Changes in words need a model key (ASCEND_API_KEY or OPENVAULT_KEY)."})
+        spec = _read(d / "spec.json", {})
+        role = model.info(_settings())["roles"]["write"]
+        prompt = editor.user_prompt(spec, x.instruction, x.slide)
+        usage, errs, ops, say = [], [], [], ""
+        for _ in range(2):
+            try:
+                text, u = model.ask(editor.system_prompt(), prompt + (f"\n\nYour last ops failed the check: {'; '.join(errs[:8])}. Return corrected ops." if errs else ""),
+                                    model=role["model"], effort=role["effort"], max_tokens=8000)
+            except model.ModelError as e:
+                raise HTTPException(502, {"error": str(e)})
+            usage.append(u)
+            try:
+                ops, say = editor.parse_reply(text)
+                ops = editor.restore_pictures(ops, spec)
+                if ops:
+                    _patched(pid, did, ops)
+                errs = []
+                break
+            except editor.PatchError as e:
+                errs = e.errors
+        if errs:
+            return {"ops": [], "say": "", "errors": errs[:10], "usage": usage}
+        library.add_change(STORE, x.instruction, _opts(_project(pid)).get("format"), (_read(d / "bound.json", {}).get("style") or {}).get("pack"))
+        return {"ops": ops, "say": say, "errors": [], "usage": usage}
+
     @app.get("/api/decks/{did}/boxes/{n}")
     def slide_boxes(did: str, n: int):
         """A canvas slide's boxes as the editor drags them (text, role, place, size, colour)."""
@@ -1869,7 +2049,7 @@ def create_app() -> FastAPI:
     def index():
         # the static links carry the files' modification time, so an update is never served stale
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for f in ("studio.css", "studio.js", "workbench.js"):
+        for f in ("studio.css", "studio.js", "workbench.js", "editor.js", "editor.css"):
             page = page.replace(f"/static/{f}", f"/static/{f}?v={int((STATIC / f).stat().st_mtime)}")
         return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 

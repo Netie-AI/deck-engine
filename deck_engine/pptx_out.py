@@ -27,6 +27,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 from . import browser as BR
+from . import motion
 from .style import slide_style
 from .util import EMU_PER_PX, mix
 
@@ -187,7 +188,14 @@ def write_text(tf, it, st, shrink_guard=True):
     tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom = E(pl), E(pt), E(pr), E(pb)
     tf.vertical_anchor = {"t": MSO_ANCHOR.TOP, "m": MSO_ANCHOR.MIDDLE, "b": MSO_ANCHOR.BOTTOM}[it.get("anchor", "t")]
     first = True
+    p = None
     for para in it["paras"]:
+        if para and para[0].get("cont") and p is not None:     # a soft line break: same paragraph, new line
+            p.add_line_break()
+            for r in para:
+                if r["t"]:
+                    _run(p, r["t"], r, st)
+            continue
         p = tf.paragraphs[0] if first else tf.add_paragraph()
         first = False
         p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT, "end": PP_ALIGN.RIGHT, "justify": PP_ALIGN.JUSTIFY}.get(it.get("align"), PP_ALIGN.LEFT)
@@ -196,7 +204,18 @@ def write_text(tf, it, st, shrink_guard=True):
         if line_px < size0 * 1.02:
             line_px = size0 * 1.1
         p.line_spacing = Pt(line_px * 0.5)
-        if it.get("bullet"):
+        if para and (para[0].get("bu") or "lvl" in para[0]) and "cont" not in para[0]:
+            _para_bullet(p, para[0], size0)
+            r0 = para[0]                    # a canvas paragraph's own spacing (an original's spcBef, spcAft, lnSpc)
+            if r0.get("sb"):
+                p.space_before = Pt(round(r0["sb"] * 0.5, 2))
+            if r0.get("sa"):
+                p.space_after = Pt(round(r0["sa"] * 0.5, 2))
+            if r0.get("lh"):
+                p.line_spacing = float(r0["lh"])
+            elif r0.get("lhpx"):
+                p.line_spacing = Pt(round(r0["lhpx"] * 0.5, 2))
+        elif it.get("bullet"):
             pPr = p._p.get_or_add_pPr()
             pPr.set("marL", str(int(E(16))))
             pPr.set("indent", str(-int(E(16))))
@@ -217,6 +236,32 @@ def write_text(tf, it, st, shrink_guard=True):
                 cuts.pop(0)
 
 
+def _para_bullet(p, r, size_px):
+    """A canvas paragraph's own bullet (a character or PowerPoint's autonumber) and level, written natively."""
+    pPr = p._p.get_or_add_pPr()
+    lvl = int(r.get("lvl") or 0)
+    if lvl:
+        pPr.set("lvl", str(min(8, lvl)))
+    bu = r.get("bu")
+    hang = size_px * 1.25
+    pPr.set("marL", str(int(E(hang * (lvl + (1 if bu else 0))))))
+    for old in pPr.findall(qn("a:buNone")) + pPr.findall(qn("a:buChar")) + pPr.findall(qn("a:buAutoNum")):
+        pPr.remove(old)
+    if not bu:
+        etree.SubElement(pPr, qn("a:buNone"))
+        return
+    pPr.set("indent", str(-int(E(hang))))
+    if r.get("buc"):                       # the bullet's own colour and size (schema order: buClr, buSzPct, buFont, bu*)
+        bc = etree.SubElement(pPr, qn("a:buClr"))
+        etree.SubElement(bc, qn("a:srgbClr")).set("val", r["buc"].lstrip("#").upper())
+    if r.get("bus"):
+        etree.SubElement(pPr, qn("a:buSzPct")).set("val", str(int(round(float(r["bus"]) * 100000))))
+    if r.get("num"):
+        etree.SubElement(pPr, qn("a:buAutoNum")).set("type", r["num"])
+    else:
+        etree.SubElement(pPr, qn("a:buChar")).set("char", bu)
+
+
 def _run(p, text, r, st):
     run = p.add_run()
     run.text = text
@@ -224,6 +269,8 @@ def _run(p, text, r, st):
     f.size = Pt(round(r["size"] * 0.5, 1))   # the size Chrome used; rounding up to 0.5pt adds wraps
     f.bold = r["bold"]
     f.italic = r["italic"]
+    if r.get("u"):
+        f.underline = True
     hexc, a = css_color(r["color"])
     if hexc:
         f.color.rgb = RGBColor.from_string(hexc)
@@ -277,7 +324,7 @@ def add_box(slide, it, st):
     if has_bg or grad or (uniform and bs[0]["w"] > 0) or text:
         r = s.get("radius", 0)
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if r > 0.5 else MSO_SHAPE.RECTANGLE
-        if r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1:
+        if (r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1) or s.get("oval"):
             kind = MSO_SHAPE.OVAL
         sh = slide.shapes.add_shape(kind, E(x), E(y), E(w), E(h))
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
@@ -353,7 +400,9 @@ def add_image(slide, it, page, si, pid, fallbacks, allowed=None):
         nw, nh = it.get("nw") or 1, it.get("nh") or 1
         W, H = it["w"], it["h"]
         pos = [float(v.strip("%")) / 100 if v.endswith("%") else 0.5 for v in (it.get("pos") or "50% 50%").split()[:2]]
-        if it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
+        if it.get("fit") == "fill":      # stretched to its frame, as PowerPoint draws a picture (after its srcRect crop)
+            pic = slide.shapes.add_picture(it["path"], E(it["x"]), E(it["y"]), E(W), E(H))
+        elif it.get("fit") == "contain":   # the whole picture, no crop, placed where the page shows it
             sc = min(W / nw, H / nh)
             dw, dh = nw * sc, nh * sc
             pic = slide.shapes.add_picture(it["path"], E(it["x"] + (W - dw) * pos[0]), E(it["y"] + (H - dh) * pos[1]), E(dw), E(dh))
@@ -418,11 +467,33 @@ def _cell_pad(c) -> tuple[float, float, float]:
     return pl, pr, scale
 
 
+def _grid(rows, ncol):
+    """(row, col) of every measured cell when cells span rows or columns (rowspan, colspan)."""
+    taken, out = set(), []
+    for i, r in enumerate(rows):
+        j, cells = 0, []
+        for c in r["cells"]:
+            while (i, j) in taken:
+                j += 1
+            rs, cs = int(c.get("rs") or 1), int(c.get("cs") or 1)
+            for a in range(rs):
+                for b in range(cs):
+                    taken.add((i + a, j + b))
+            cells.append((i, j, rs, cs, c))
+            j += cs
+        out.append(cells)
+    return out
+
+
 def add_table(slide, it, st):
     rows = it["rows"]
     if not rows:
         return
-    ncol = max(len(r["cells"]) for r in rows)
+    spans = any((c.get("rs") or 1) > 1 or (c.get("cs") or 1) > 1 for r in rows for c in r["cells"])
+    ncol = len(it["cols"]) if it.get("cols") else max(len(r["cells"]) for r in rows)
+    if spans:
+        _add_spanned_table(slide, it, st, rows, ncol)
+        return
     gf = slide.shapes.add_table(len(rows), ncol, E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
     tbl = gf.table
     tbl.first_row = False
@@ -431,49 +502,80 @@ def add_table(slide, it, st):
     sid = tblPr.find(qn("a:tableStyleId"))
     if sid is not None:
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"  # "No Style, Table Grid" -> then every border is overridden below
-    for j, c in enumerate(rows[0]["cells"]):
-        tbl.columns[j].width = E(c["w"])
+    for j, c in enumerate(it.get("cols") or [c["w"] for c in rows[0]["cells"]]):
+        tbl.columns[j].width = E(c)
     for i, r in enumerate(rows):
         tbl.rows[i].height = E(r["h"])
         for j, c in enumerate(r["cells"]):
+            _fill_cell(tbl.cell(i, j), c, st)
+
+
+def _add_spanned_table(slide, it, st, rows, ncol):
+    """A table with merged cells (from an original): cells are placed on the grid and merged natively."""
+    gf = slide.shapes.add_table(len(rows), ncol, E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
+    tbl = gf.table
+    tbl.first_row = False
+    tbl.horz_banding = False
+    sid = gf._element.graphic.graphicData.tbl.tblPr.find(qn("a:tableStyleId"))
+    if sid is not None:
+        sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"
+    for j, wpx in enumerate(it.get("cols") or [it["w"] / ncol] * ncol):
+        tbl.columns[j].width = E(wpx)
+    for i, r in enumerate(rows):
+        tbl.rows[i].height = E(r["h"])
+    for cells in _grid(rows, ncol):
+        for i, j, rs, cs, c in cells:
+            if i >= len(rows) or j >= ncol:
+                continue
             cell = tbl.cell(i, j)
-            pl, pr, fscale = _cell_pad(c)
-            cell.margin_left, cell.margin_right = E(pl), E(pr)
-            cell.margin_top = cell.margin_bottom = E(2)
-            cell.vertical_anchor = MSO_ANCHOR.MIDDLE if c.get("valign") != "bottom" else MSO_ANCHOR.BOTTOM
-            hexc, a = css_color(c["bg"])
-            if hexc and a > 0.05:
-                cell.fill.solid()
-                cell.fill.fore_color.rgb = RGBColor.from_string(hexc)
-                _alpha(cell._tc.get_or_add_tcPr().find(qn("a:solidFill")), a)   # glass tables stay see-through
-            else:
-                cell.fill.background()
-            tf = cell.text_frame
-            tf.word_wrap = True
-            p = tf.paragraphs[0]
-            p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(c["align"], PP_ALIGN.LEFT)
-            if c["t"]:
-                run = p.add_run()
-                run.text = c["t"]
-                run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
-                run.font.bold = c["bold"]
-                hx, _ = css_color(c["color"])
-                if hx:
-                    run.font.color.rgb = RGBColor.from_string(hx)
-                latin, ea = fonts_of(c["font"], st)
-                run.font.name = latin
-                rPr = run._r.get_or_add_rPr()
-                ea_el = etree.Element(qn("a:ea"))
-                ea_el.set("typeface", ea)
-                rPr.find(qn("a:latin")).addnext(ea_el)
-            tcPr = cell._tc.get_or_add_tcPr()
-            for side, key in (("l", "bl"), ("r", "br"), ("t", "bt"), ("b", "bb")):
-                _cell_border(tcPr, side, c[key][0], c[key][1])
-            # schema order: borders must precede fill
-            fills = [e for e in tcPr if e.tag in (qn("a:solidFill"), qn("a:noFill"))]
-            for f in fills:
-                tcPr.remove(f)
-                tcPr.append(f)
+            if rs > 1 or cs > 1:
+                cell.merge(tbl.cell(min(len(rows), i + rs) - 1, min(ncol, j + cs) - 1))
+            _fill_cell(cell, c, st)
+
+
+def _fill_cell(cell, c, st):
+    pl, pr, fscale = _cell_pad(c)
+    cell.margin_left, cell.margin_right = E(pl), E(pr)
+    cell.margin_top = cell.margin_bottom = E(2)
+    cell.vertical_anchor = MSO_ANCHOR.MIDDLE if c.get("valign") != "bottom" else MSO_ANCHOR.BOTTOM
+    hexc, a = css_color(c["bg"])
+    if hexc and a > 0.05:
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = RGBColor.from_string(hexc)
+        _alpha(cell._tc.get_or_add_tcPr().find(qn("a:solidFill")), a)   # glass tables stay see-through
+    else:
+        cell.fill.background()
+    tf = cell.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.alignment = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(c["align"], PP_ALIGN.LEFT)
+    if c["t"]:
+        for k, line in enumerate(c["t"].replace("\x0b", "\n").split("\n")):   # a cell's line breaks stay line breaks
+            if k:
+                p.add_line_break()
+            if not line:
+                continue
+            run = p.add_run()
+            run.text = line
+            run.font.size = Pt(round(c["size"] * 0.5 * fscale * 2) / 2)
+            run.font.bold = c["bold"]
+            hx, _ = css_color(c["color"])
+            if hx:
+                run.font.color.rgb = RGBColor.from_string(hx)
+            latin, ea = fonts_of(c["font"], st)
+            run.font.name = latin
+            rPr = run._r.get_or_add_rPr()
+            ea_el = etree.Element(qn("a:ea"))
+            ea_el.set("typeface", ea)
+            rPr.find(qn("a:latin")).addnext(ea_el)
+    tcPr = cell._tc.get_or_add_tcPr()
+    for side, key in (("l", "bl"), ("r", "br"), ("t", "bt"), ("b", "bb")):
+        _cell_border(tcPr, side, c[key][0], c[key][1])
+    # schema order: borders must precede fill
+    fills = [e for e in tcPr if e.tag in (qn("a:solidFill"), qn("a:noFill"))]
+    for f in fills:
+        tcPr.remove(f)
+        tcPr.append(f)
 
 
 # ---------------------------------------------------------------- charts
@@ -521,6 +623,9 @@ def _keep_negatives_filled(ch):
 def _chart(slide, it, st):
     spec = it["spec"]
     kind = spec["chart"]
+    if spec.get("look") and kind in ("column", "stacked", "hbar", "line", "area", "combo"):
+        from . import office    # an original's own look: gridlines, axis, markers, labels, legend, gap, font
+        return office.native(slide, it, st)
     cats = [str(c) for c in spec.get("categories", [])]
     series = spec.get("series", [])
     dec = _auto_dec(spec)
@@ -1321,26 +1426,14 @@ def set_theme_colors(prs, st):
 
 # ---------------------------------------------------------------- transitions
 
-MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
-P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
-
-
 def set_transition(slide, kind, si):
-    """morph: PowerPoint's morph with a fade fallback, the exact form PowerPoint itself writes (read from
-    a saved deck); shapes named "!!<id>-<n>" pair up across slides, so a block that keeps its morph id
-    moves, grows or changes text smoothly. fade: a plain fade. The first slide gets none."""
-    if kind not in ("morph", "fade") or si == 0:
+    """fade, push, wipe or morph (motion.transition_xml). Morph is PowerPoint's own form with a fade
+    fallback; shapes named "!!<id>-<n>" pair up across slides, so a block that keeps its morph id
+    moves, grows or changes text smoothly. The first slide gets none."""
+    xml = motion.transition_xml(kind) if si else None
+    if not xml:
         return
     sld = slide._element
-    if kind == "morph":
-        xml = (f'<mc:AlternateContent xmlns:mc="{MC}" xmlns:p159="{P159}"><mc:Choice Requires="p159">'
-               f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" xmlns:p14="{P14}" spd="slow" p14:dur="1600">'
-               f'<p159:morph option="byObject"/></p:transition></mc:Choice>'
-               f'<mc:Fallback><p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="slow"><p:fade/></p:transition>'
-               f'</mc:Fallback></mc:AlternateContent>')
-    else:
-        xml = f'<p:transition xmlns:p="{qn("p:sld").split("}")[0][1:]}" spd="med"><p:fade/></p:transition>'
     el = etree.fromstring(xml)
     # schema order: cSld, clrMapOvr, transition, timing, extLst
     anchor = sld.find(qn("p:clrMapOvr"))
@@ -1349,11 +1442,28 @@ def set_transition(slide, kind, si):
     anchor.addnext(el)
 
 
+def set_timing(slide, anims, shapes: dict) -> list[str]:
+    """p:timing for the slide's animations, after the transition (schema order). Returns notes."""
+    xml, notes = motion.timing_xml(anims, shapes)
+    if not xml:
+        return notes
+    sld = slide._element
+    el = etree.fromstring(xml)
+    anchor = None
+    for tag in (qn("p:transition"), "{%s}AlternateContent" % motion.MC, qn("p:clrMapOvr"), qn("p:cSld")):
+        anchor = sld.find(tag)
+        if anchor is not None:
+            break
+    anchor.addnext(el)
+    return notes
+
+
 # ---------------------------------------------------------------- main
 
 def export(page, spec, info, st) -> tuple[bytes, list]:
     prs = Presentation()
-    prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+    page_h = info.get("page_h") or 1080
+    prs.slide_width, prs.slide_height = Emu(12192000), Emu(int(round(EMU_PER_PX * page_h)))
     set_theme_fonts(prs, st)
     set_theme_colors(prs, st)
     blank = prs.slide_layouts[6]
@@ -1363,7 +1473,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
-        mcount = {}
+        mcount, tshapes = {}, {}
         for idx, it in enumerate(items):
             k = it["kind"]
             before = len(slide.shapes)
@@ -1395,13 +1505,58 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                 if it.get("prim"):
                     fb_entry["prim"] = it["prim"]
                 fallbacks.append(fb_entry)
+            if it.get("tgt"):
+                tshapes.setdefault(it["tgt"], []).extend(shp.shape_id for shp in list(slide.shapes)[before:])
             if it.get("morph"):
                 for shp in list(slide.shapes)[before:]:
                     n = mcount[it["morph"]] = mcount.get(it["morph"], 0) + 1
                     shp.name = f"!!{it['morph']}-{n}"
         set_transition(slide, s.get("transition", (spec.get("style") or {}).get("transition")), si)
+        set_timing(slide, s.get("animations"), tshapes)   # a target with no shape is skipped
         if s.get("notes"):
             slide.notes_slide.notes_text_frame.text = s["notes"]
     bio = io.BytesIO()
     prs.save(bio)
+    sz = (spec.get("meta") or {}).get("slide_size")
+    if isinstance(sz, dict) and isinstance(sz.get("w"), int) and sz["w"] != 12192000:
+        return scale_pptx(bio.getvalue(), sz["w"] / 12192000, sz["w"], int(sz["h"])), fallbacks
     return bio.getvalue(), fallbacks
+
+
+# Every length and type size in a deck's slides and charts, scaled as one: a page built 13.333 in wide becomes the
+# original's own slide size (a 10 in 4:3 deck, a custom size in cm) with nothing moving relative to anything else.
+_SCALE_ATTRS = {"off": ("x", "y"), "ext": ("cx", "cy"), "chOff": ("x", "y"), "chExt": ("cx", "cy"), "ln": ("w",),
+                "bodyPr": ("lIns", "tIns", "rIns", "bIns"), "pPr": ("marL", "indent"), "gridCol": ("w",), "tr": ("h",),
+                "tcPr": ("marL", "marR", "marT", "marB"), "rPr": ("sz", "spc"), "defRPr": ("sz", "spc"),
+                "endParaRPr": ("sz", "spc"), "spcPts": ("val",), "buSzPts": ("val",),
+                "outerShdw": ("dist", "blurRad"), "innerShdw": ("dist", "blurRad"), "lnL": ("w",), "lnR": ("w",),
+                "lnT": ("w",), "lnB": ("w",)}
+
+
+def scale_pptx(data: bytes, f: float, w: int, h: int) -> bytes:
+    import zipfile
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in src.infolist():
+            blob = src.read(item.filename)
+            name = item.filename
+            if name.endswith(".xml") and (name.startswith(("ppt/slides/slide", "ppt/charts/chart")) or name == "ppt/presentation.xml"):
+                root = etree.fromstring(blob)
+                if name == "ppt/presentation.xml":
+                    sz = root.find(qn("p:sldSz"))
+                    sz.set("cx", str(w))
+                    sz.set("cy", str(h))
+                else:
+                    for el in root.iter():
+                        tag = el.tag.split("}")[-1] if isinstance(el.tag, str) else ""
+                        for a in _SCALE_ATTRS.get(tag, ()):
+                            v = el.get(a)
+                            if v is not None and re.fullmatch(r"-?\d+", v):
+                                nv = int(round(int(v) * f))
+                                if a == "sz":
+                                    nv = max(100, nv)
+                                el.set(a, str(nv))
+                blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            z.writestr(item, blob)
+    return out.getvalue()

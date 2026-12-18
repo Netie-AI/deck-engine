@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import archetypes, art, blocks, charts, diagrams, icons, layouts, presets, story
+from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
 from .style import list_packs
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
@@ -16,6 +16,13 @@ def validate(spec: dict) -> list[str]:
     if not isinstance(spec, dict):
         return ["spec: must be a JSON object"]
     kind = spec.get("kind", "deck")
+    ss = (spec.get("meta") or {}).get("slide_size") if isinstance(spec.get("meta"), dict) else None
+    if ss is not None:
+        if not (isinstance(ss, dict) and all(isinstance(ss.get(k), int) and 914400 <= ss[k] <= 51206400 for k in ("w", "h"))
+                and 0.25 <= ss["h"] / ss["w"] <= 4):
+            errs.append("meta.slide_size: {w, h} in EMU, each 1 to 56 in, height 0.25 to 4 times the width")
+        elif any(isinstance(s_, dict) and s_.get("layout") != "canvas" for s_ in spec.get("slides") or []):
+            errs.append("meta.slide_size: only for decks whose slides are all canvas slides")
     if kind not in ("deck", "doc"):
         errs.append(f"kind: '{kind}' must be 'deck' or 'doc'")
     st_spec = spec.get("style") or {}
@@ -77,6 +84,10 @@ def validate(spec: dict) -> list[str]:
                 errs += _image(s["image"], f"{p}.image")
             if lay == "canvas":
                 errs += _canvas(s, p)
+            errs += motion.check_transition(s.get("transition"), f"{p}.transition")
+            errs += motion.check_animations(s.get("animations"), f"{p}.animations",
+                                            len(s.get("blocks") or []), len(s.get("boxes") or []))
+        errs += motion.check_transition(st_spec.get("transition"), "style.transition")
     else:
         for j, b in enumerate(spec.get("body", [])):
             t = b.get("type")
@@ -153,8 +164,11 @@ def _canvas(s, p):
     boxes = s.get("boxes")
     if not isinstance(boxes, list) or not boxes:
         return [f"{p}.boxes: a canvas slide needs boxes [{{x, y, w, h, text | image | chart | block}}]"]
-    if len(boxes) > 120:
-        errs.append(f"{p}.boxes: {len(boxes)} boxes, the limit is 120")
+    if s.get("original") is not None and not isinstance(s["original"], bool):
+        errs.append(f"{p}.original: true or false")
+    cap = 400 if s.get("original") is True else 120     # a page rebuilt from a real deck may be dense; a model's is not
+    if len(boxes) > cap:
+        errs.append(f"{p}.boxes: {len(boxes)} boxes, the limit is {cap}")
     for k, bx in enumerate(boxes):
         q = f"{p}.boxes[{k}]"
         if not isinstance(bx, dict):
@@ -170,8 +184,41 @@ def _canvas(s, p):
             errs += _chart({"type": "chart", **bx["chart"]}, f"{q}.chart")
         elif bx.get("block"):
             errs += _block(bx["block"], f"{q}.block")
-        elif "text" not in bx:
-            errs.append(f"{q}: needs text, image, chart or block")
+        elif isinstance(bx.get("shape"), dict):
+            errs += _canvas_shape(bx["shape"], f"{q}.shape")
+        elif bx.get("table"):
+            errs += _canvas_table(bx["table"], f"{q}.table")
+        elif "text" not in bx and not bx.get("shape"):
+            errs.append(f"{q}: needs text, image, chart, block, shape or table")
+        if isinstance(bx.get("shape"), str) and bx["shape"] not in layouts.BOX_SHAPES:
+            errs.append(f"{q}.shape: one of {layouts.BOX_SHAPES}, or a shape object {{kind, fill, line, line_w, radius}}")
+        elif bx.get("shape") is not None and not isinstance(bx["shape"], (str, dict)):
+            errs.append(f"{q}.shape: one of {layouts.BOX_SHAPES}, or a shape object {{kind, fill, line, line_w, radius}}")
+        for key in ("fill", "line_color"):
+            if bx.get(key) is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx[key])):
+                errs.append(f"{q}.{key}: a colour #RRGGBB")
+        for key, lo, hi in (("line_w", 0, 40), ("radius", 0, 540), ("opacity", 0, 1), ("line", 0.8, 3)):
+            if bx.get(key) is not None and (not _num(bx[key]) or not lo <= float(bx[key]) <= hi):
+                errs.append(f"{q}.{key}: {lo} to {hi}")
+        if bx.get("paras") is not None:
+            ps = bx["paras"]
+            if not isinstance(ps, list) or not all(isinstance(x, dict) and isinstance(x.get("t", ""), str) for x in ps):
+                errs.append(f"{q}.paras: a list of {{t, bullet, num, level}}")
+            elif any(not isinstance(x.get("level", 0), int) or not 0 <= x.get("level", 0) <= 8 for x in ps):
+                errs.append(f"{q}.paras: level 0 to 8")
+            elif any(x.get(k) is not None and (not _num(x[k]) or not lo <= x[k] <= hi) for x in ps
+                     for k, lo, hi in (("space_before", 0, 400), ("space_after", 0, 400), ("line", 0.5, 5), ("line_px", 4, 600))):
+                errs.append(f"{q}.paras: space_before and space_after px 0 to 400, line 0.5 to 5 (times single), line_px 4 to 600")
+            elif any(x.get("bullet_color") is not None and not _hexc(x["bullet_color"]) for x in ps):
+                errs.append(f"{q}.paras: bullet_color is a colour #RRGGBB")
+            elif any(x.get("bullet_size") is not None and (not _num(x["bullet_size"]) or not 0.25 <= x["bullet_size"] <= 4) for x in ps):
+                errs.append(f"{q}.paras: bullet_size is a share of the text size, 0.25 to 4")
+        if bx.get("font") is not None and not (isinstance(bx["font"], str) and 0 < len(bx["font"]) <= 60):
+            errs.append(f"{q}.font: one of {tuple(layouts.BOX_FONTS)} or an Office font name")
+        if bx.get("fit_min") is not None and (not _num(bx["fit_min"]) or not 0.5 <= float(bx["fit_min"]) <= 1):
+            errs.append(f"{q}.fit_min: 0.5 to 1 (how far the text may shrink)")
+        if bx.get("color") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["color"])):
+            errs.append(f"{q}.color: a colour #RRGGBB")
         if bx.get("size") is not None and (not _num(bx["size"]) or not 8 <= float(bx["size"]) <= 400):
             errs.append(f"{q}.size: px on the 1920 wide slide, 8 to 400")
         if bx.get("backing") is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx["backing"])):
@@ -179,8 +226,70 @@ def _canvas(s, p):
     return errs
 
 
+HEXC = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _hexc(v) -> bool:
+    return isinstance(v, str) and bool(HEXC.match(v))
+
+
+def _canvas_shape(sp, p):
+    if not isinstance(sp, dict):
+        return [f"{p}: an object {{kind, fill, line, line_w, radius}}"]
+    errs = []
+    if sp.get("kind", "rect") not in ("rect", "round", "ellipse"):
+        errs.append(f"{p}.kind: rect, round or ellipse")
+    for k in ("fill", "line"):
+        if sp.get(k) is not None and not _hexc(sp[k]):
+            errs.append(f"{p}.{k}: a colour #RRGGBB")
+    if sp.get("line_w") is not None and (not _num(sp["line_w"]) or not 0 <= float(sp["line_w"]) <= 40):
+        errs.append(f"{p}.line_w: px, 0 to 40")
+    if sp.get("radius") is not None and (not _num(sp["radius"]) or not 0 <= float(sp["radius"]) <= 0.5):
+        errs.append(f"{p}.radius: 0 to 0.5 of the shorter side")
+    return errs
+
+
+def _canvas_table(t, p):
+    if not isinstance(t, dict) or not isinstance(t.get("rows"), list) or not t["rows"]:
+        return [f"{p}: needs rows [{{h, cells: [{{t, fill, color, size, bold, font, align, span, borders}}]}}]"]
+    errs = []
+    cols = t.get("cols")
+    if cols is not None and (not isinstance(cols, list) or not all(_num(c) and c > 0 for c in cols)):
+        errs.append(f"{p}.cols: positive widths")
+    if len(t["rows"]) > 60:
+        errs.append(f"{p}.rows: at most 60")
+    for i, r in enumerate(t["rows"]):
+        cells = r.get("cells") if isinstance(r, dict) else None
+        if not isinstance(cells, list):
+            errs.append(f"{p}.rows[{i}].cells: a list")
+            continue
+        for j, c in enumerate(cells):
+            q = f"{p}.rows[{i}].cells[{j}]"
+            if not isinstance(c, dict):
+                errs.append(f"{q}: an object")
+                continue
+            for k in ("fill", "color"):
+                if c.get(k) is not None and not _hexc(c[k]):
+                    errs.append(f"{q}.{k}: a colour #RRGGBB")
+            if c.get("size") is not None and (not _num(c["size"]) or not 6 <= float(c["size"]) <= 200):
+                errs.append(f"{q}.size: px, 6 to 200")
+            if c.get("align") not in (None, "left", "center", "right"):
+                errs.append(f"{q}.align: left, center or right")
+            sp = c.get("span")
+            if sp is not None and not (isinstance(sp, list) and len(sp) == 2 and all(isinstance(v, int) and v >= 1 for v in sp)):
+                errs.append(f"{q}.span: [rows, columns], each 1 or more")
+            for side, bd in (c.get("borders") or {}).items():
+                if side not in ("t", "r", "b", "l") or not isinstance(bd, list) or len(bd) != 2 or not _num(bd[0]) \
+                        or (bd[1] is not None and not _hexc(bd[1])):
+                    errs.append(f"{q}.borders.{side}: [width px, #RRGGBB]")
+    return errs
+
+
 def _chart(b, p):
     errs = []
+    if b.get("look") is not None:
+        from . import office
+        errs += office.check(b["look"], f"{p}.look")
     k = b.get("chart")
     if k not in charts.KINDS:
         return [f"{p}.chart: '{k}' not in {charts.KINDS}"]

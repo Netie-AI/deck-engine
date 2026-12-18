@@ -161,6 +161,11 @@ spec binds by name; derived sets use `{"from": "upload", "upload": name, ...tran
 guard (`studio/trace.py`) traces every number left on a slide to a cell or a plain derivation of
 cells; an untraced figure is a fail (rule `untraced`) and goes back to the model with the layout
 findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `compose.py`.
+Web research (`studio/web_research.py`, opts `web`): a topic with no data gets one model call that searches
+the web and returns cited facts and tables; they become datasets (`web_facts`, one row per fact with its URL)
+and evidence passages, facts without a source URL are dropped, and ascend (no web) says so and builds without.
+Deck battle (`studio/battle_deck.py`): 24 topics x packs x densities x seeds through outline, design, repairs
+and render; `studio/dense.py` reports the dense-page checklist per slide.
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.

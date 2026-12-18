@@ -1190,21 +1190,39 @@ def F_canvas(s, st, ctx):
     """A free page: an optional full-bleed background picture (a KB template's art with its words lifted
     off) and boxes placed by fractions of the slide. Each box holds text (native text box in PPTX), a
     picture, or any block (charts and tables stay native). The template's own sizes and colours are kept;
-    the user drags and resizes boxes in Deck Studio."""
+    the user drags and resizes boxes in Deck Studio. A text box takes valign top|middle|bottom (default middle),
+    font (an Office font name; a metric twin backs it up in the browser) and fit_min (how far it may shrink).
+    A box may also be a native shape ("shape": {kind rect|round|ellipse, fill, line, line_w, radius}) or a styled
+    table ("table": {cols, rows: [{h, cells: [{t, fill, color, size, bold, font, align, span, borders}]}]})."""
+    PH = ctx.get("page_h") or SLIDE_H      # the deck's own page height (meta.slide_size), else 1080
     out = ['<div class="cvs">']
+    if any(isinstance(bx, dict) and (bx.get("paras") or bx.get("bullets")) for bx in s.get("boxes") or []):
+        out.append('<style>.cvs-p:first-child{margin-top:0!important}</style>')
+        out.append('<style>.cvs-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:calc(1.25em/var(--bu-s,1));'
+                   'margin-left:calc(-1.25em/var(--bu-s,1));color:var(--bu-c,inherit);font-size:calc(var(--bu-s,1)*1em)}</style>')
     bg = s.get("image")
     if bg:
-        out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, SLIDE_H, st, ctx)}</div>')
+        out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, PH, st, ctx)}</div>')
     for k, bx in enumerate(s.get("boxes") or []):
-        x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * SLIDE_H
-        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * SLIDE_H)
+        x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * PH
+        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * PH)
         pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
         tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
         if bx.get("backing"):  # a quiet card under a chart or text that sits on busy art (native shape in PPTX)
             out.append(f'<div class="abs" data-x="box" style="left:{x - 14:.0f}px;top:{y - 12:.0f}px;width:{w + 28:.0f}px;'
                        f'height:{h + 24:.0f}px;background:{bx["backing"]};border-radius:12px;'
                        f'box-shadow:0 4px 18px rgba(0,0,0,.08)"></div>')
-        if bx.get("image"):
+        face = _box_face(bx, w, h)
+        if face:  # the editor's fill, line, corner, shadow and shape: a native shape in PPTX
+            oval = ' data-oval="1"' if bx.get("shape") == "ellipse" else ""
+            out.append(f'<div class="abs" {tag} data-x="box"{oval} style="{pos};{face}"></div>')
+        if isinstance(bx.get("shape"), dict):   # an original's filled rectangle, rounded rectangle or ellipse
+            out.append(_canvas_shape(bx["shape"], pos, tag, w, h))
+        if bx.get("shape") and "text" not in bx and not bx.get("paras"):
+            continue
+        if bx.get("table"):
+            out.append(f'<div class="abs" {tag} style="{pos}">{_canvas_table(bx["table"], w, h, st)}</div>')
+        elif bx.get("image"):
             out.append(f'<div class="abs" {tag} style="{pos}">{B.img_tag(bx["image"], w, h, st, ctx)}</div>')
         elif bx.get("chart") or bx.get("block"):
             b = bx.get("block") or {"type": "chart", **bx["chart"]}
@@ -1215,12 +1233,160 @@ def F_canvas(s, st, ctx):
             color = bx.get("color") or st.c["ink"]
             weight = 700 if bx.get("bold") else 400
             wrap = "normal" if bx.get("wrap", bx.get("role") == "body") else "nowrap"
-            out.append(f'<div class="abs cvs-t" {tag} data-fit style="{pos};display:flex;align-items:center;'
+            line = float(bx["line"]) if _isnum(bx.get("line")) and 0.8 <= float(bx["line"]) <= 3 else 1.2
+            extra = ("font-style:italic;" if bx.get("italic") else "") + ("text-decoration:underline;" if bx.get("underline") else "")
+            if bx.get("font") in BOX_FONTS:      # an editor name (sans, serif ...) or an original's Office font
+                extra += f"font-family:{BOX_FONTS[bx['font']]};"
+            elif bx.get("font"):
+                extra += f"font-family:{font_stack(bx['font'])};"
+            under = ' data-u="1"' if bx.get("underline") else ""
+            valign = {"top": "flex-start", "bottom": "flex-end"}.get(bx.get("valign"), "center")
+            fmin = f' data-fit-min="{float(bx["fit_min"]):.2f}"' if bx.get("fit_min") else ""
+            text = str(bx.get("text", "")).replace("\x0b", "\n")
+            if bx.get("paras"):
+                body = _canvas_paras(bx["paras"])
+            elif bx.get("bullets"):   # editor shorthand: one bullet per line, each its own native paragraph
+                body = _canvas_paras([{"t": ln, "bullet": "\u2022"} for ln in text.split("\n") if ln.strip()])
+            else:
+                body = rich(text)
+            out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};display:flex;align-items:{valign};'
                        f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
-                       f'<div data-x="text" style="font-size:{size:.0f}px;line-height:1.2;color:{color};font-weight:{weight};'
-                       f'text-align:{align};white-space:{wrap};width:100%">{rich(str(bx.get("text", "")))}</div></div>')
+                       f'<div data-x="text"{under} style="font-size:calc({size:.1f}px*var(--fit,1));line-height:{line:g};color:{color};font-weight:{weight};'
+                       f'text-align:{align};white-space:{wrap};width:100%;{extra}">{body}</div></div>')
     out.append("</div>")
     return "".join(out)
+
+
+# Fonts a box may name (studio Format panel): a name, the CSS stack it renders with. PPTX takes the first face.
+BOX_FONTS = {"sans": "Inter, 'Segoe UI', Arial, 'Microsoft YaHei', sans-serif",
+             "serif": "Georgia, 'Times New Roman', 'Songti SC', serif",
+             "mono": "Consolas, 'Courier New', monospace",
+             "arial": "Arial, 'Microsoft YaHei', sans-serif",
+             "yahei": "'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif",
+             "georgia": "Georgia, serif"}
+BOX_SHAPES = ("rect", "round", "ellipse")
+
+
+def _isnum(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _box_face(bx: dict, w: float, h: float) -> str:
+    """CSS for a box's own face: fill, line, corner radius, shadow, opacity. Empty when it has none."""
+    css = []
+    op = float(bx["opacity"]) if _isnum(bx.get("opacity")) and 0 <= float(bx["opacity"]) < 1 else 1.0
+    if bx.get("fill"):   # see-through is the fill's alpha, so PPTX keeps it on the native shape
+        r, g, b = hex_rgb(bx["fill"])
+        css.append(f"background:rgba({r},{g},{b},{op:.2f})" if op < 1 else f"background:{bx['fill']}")
+    if bx.get("line_color") and _isnum(bx.get("line_w", 2)) and float(bx.get("line_w", 2)) > 0:
+        dash = "dashed" if bx.get("dash") else "solid"
+        css.append(f"border:{float(bx.get('line_w', 2)):g}px {dash} {bx['line_color']};box-sizing:border-box")
+    shape = bx.get("shape") if isinstance(bx.get("shape"), str) else None   # a shape object draws itself
+    if shape == "ellipse":
+        css.append("border-radius:50%")
+    elif _isnum(bx.get("radius")) or shape == "round":
+        css.append(f"border-radius:{min(float(bx.get('radius', 24)), min(w, h) / 2):.0f}px")
+    if bx.get("shadow"):
+        css.append("box-shadow:0 8px 24px rgba(0,0,0,.18)")
+    if not css and not shape:
+        return ""
+    return ";".join(css)
+
+
+def _canvas_paras(paras: list) -> str:
+    """Paragraphs of a canvas text box with their bullets (drawn by CSS, written natively in the PPTX) and levels; a
+    soft line break (\\n) stays inside its paragraph."""
+    out = []
+    for p in paras:
+        lvl = max(0, min(8, int(p.get("level") or 0)))
+        bu = p.get("bullet")
+        attrs = ' data-soft="1"' + (f' data-bu="{esc(bu)}"' if bu else "") + (f' data-num="{esc(p["num"])}"' if p.get("num") else "") + \
+            f' data-lvl="{lvl}"'
+        pad = (lvl + (1 if bu else 0)) * 1.25
+        css = f"padding-left:{pad:.2f}em"
+        if p.get("space_before"):
+            css += f";margin-top:calc({float(p['space_before']):.2f}px*var(--fit,1))"
+            attrs += f' data-sb="{float(p["space_before"]):.2f}"'
+        if p.get("space_after"):
+            css += f";margin-bottom:calc({float(p['space_after']):.2f}px*var(--fit,1))"
+            attrs += f' data-sa="{float(p["space_after"]):.2f}"'
+        if p.get("line"):
+            css += f";line-height:{1.2 * float(p['line']):.3f}"
+            attrs += f' data-lh="{float(p["line"]):.3f}"'
+        elif p.get("line_px"):
+            css += f";line-height:calc({float(p['line_px']):.2f}px*var(--fit,1))"
+            attrs += f' data-lhpx="{float(p["line_px"]):.2f}"'
+        if p.get("bullet_color"):
+            css += f";--bu-c:{p['bullet_color']}"
+            attrs += f' data-buc="{esc(p["bullet_color"])}"'
+        if p.get("bullet_size"):
+            css += f";--bu-s:{float(p['bullet_size']):.3f}"
+            attrs += f' data-bus="{float(p["bullet_size"]):.3f}"'
+        out.append(f'<div class="cvs-p"{attrs} style="{css}">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
+    return "".join(out)
+
+
+# Office fonts and the metric twin a browser can use in their place (same widths, so lines wrap alike).
+FONT_TWINS = {"calibri": "Carlito", "cambria": "Caladea", "arial": "Liberation Sans", "helvetica": "Liberation Sans",
+              "times new roman": "Liberation Serif", "courier new": "Liberation Mono", "arial narrow": "Liberation Sans Narrow",
+              "microsoft yahei": "Noto Sans CJK SC", "simsun": "Noto Serif CJK SC", "simhei": "Noto Sans CJK SC",
+              "dengxian": "Noto Sans CJK SC", "等线": "Noto Sans CJK SC", "微软雅黑": "Noto Sans CJK SC", "宋体": "Noto Serif CJK SC"}
+
+
+def font_stack(name: str) -> str:
+    """CSS font-family for an Office font: the font itself first (the PPTX keeps its name), then its metric twin."""
+    name = str(name).replace("'", "").replace('"', "").strip()[:60]
+    twin = FONT_TWINS.get(name.lower())
+    serif = any(k in name.lower() for k in ("times", "cambria", "serif", "song", "宋"))
+    return ", ".join(x for x in (f"'{name}'", f"'{twin}'" if twin else "", "serif" if serif else "sans-serif") if x)
+
+
+def _canvas_shape(sp: dict, pos: str, tag: str, w: float, h: float) -> str:
+    """A filled rectangle, rounded rectangle or ellipse from the original, drawn as a box the PPTX writes natively."""
+    kind = sp.get("kind", "rect")
+    css = [pos]
+    if sp.get("fill"):
+        css.append(f"background:{sp['fill']}")
+    if sp.get("line"):
+        css.append(f"border:{max(0.5, float(sp.get('line_w') or 1)):.2f}px solid {sp['line']};box-sizing:border-box")
+    if kind == "round":
+        css.append(f"border-radius:{float(sp.get('radius', 0.16667)) * min(w, h):.1f}px")
+    elif kind == "ellipse":
+        css.append("border-radius:50%")
+    return f'<div class="abs" data-x="box" {tag} style="{";".join(css)}"></div>'
+
+
+def _canvas_table(t: dict, w: float, h: float, st) -> str:
+    """A table in the original's own look: every cell's fill, borders, font, size, weight, colour and alignment,
+    its column widths and row heights, merged cells. Measured from the DOM, it is a native table in the PPTX."""
+    cols = [float(c) for c in t.get("cols") or []]
+    tot = sum(cols) or 1.0
+    colgroup = "".join(f'<col style="width:{c / tot * w:.1f}px">' for c in cols)
+    rows = t.get("rows") or []
+    htot = sum(float(r.get("h") or 1) for r in rows) or 1.0
+    body = []
+    for r in rows:
+        rh = float(r.get("h") or 1) / htot * h
+        tds = []
+        for c in r.get("cells") or []:
+            if c.get("spanned"):
+                continue
+            css = [f"background:{c['fill']}" if c.get("fill") else "background:transparent",
+                   f"color:{c.get('color') or st.c['ink']}", f"font-size:calc({float(c.get('size') or 18):.1f}px*var(--fit,1))",
+                   f"font-weight:{700 if c.get('bold') else 400}", f"text-align:{c.get('align') or 'left'}",
+                   "vertical-align:middle", "padding:0 9px", "overflow:hidden", "line-height:1.15"]
+            if c.get("font"):
+                css.append(f"font-family:{font_stack(c['font'])}")
+            for side, name in (("t", "top"), ("r", "right"), ("b", "bottom"), ("l", "left")):
+                bw, bc = (c.get("borders") or {}).get(side) or [0, None]
+                css.append(f"border-{name}:{float(bw):.2f}px solid {bc}" if bw and bc else f"border-{name}:0")
+            span = c.get("span") or [1, 1]
+            attrs = (f' rowspan="{int(span[0])}"' if int(span[0]) > 1 else "") + (f' colspan="{int(span[1])}"' if int(span[1]) > 1 else "")
+            text = esc(str(c.get("t", ""))).replace("\x0b", "\n").replace("\n", "<br>")
+            tds.append(f'<td{attrs} style="{";".join(css)}"><span data-ct>{text}</span></td>')
+        body.append(f'<tr style="height:{rh:.1f}px">{"".join(tds)}</tr>')
+    return (f'<table class="cvs-tbl" data-x="table" data-fit style="width:{w:.0f}px;height:{h:.0f}px;table-layout:fixed;'
+            f'border-collapse:collapse;border-spacing:0">{colgroup}{"".join(body)}</table>')
 
 
 FULL_FN = {"cover": F_cover, "hero_image": F_hero_image, "section": F_section, "statement": F_statement,

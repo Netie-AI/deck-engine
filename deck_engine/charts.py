@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import re
 
+from . import office
 from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
 KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell",
@@ -128,6 +129,12 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
     if "values" in spec and not spec["series"]:
         spec["series"] = [{"name": spec.get("name", ""), "values": spec["values"]}]
     from . import charts_more
+    if spec.get("look") and kind in office.KINDS:   # an original's own look (canvas pages rebuilt from a PPTX)
+        svg, native = office.svg(spec, w, h, st)
+        native.update({"unit": spec.get("unit", ""), "decimals": spec.get("decimals"), "labels": bool(spec["look"].get("labels"))})
+        return (f'<div class="chart" data-x="chart" data-id="{esc(chart_id)}" data-chart="{attr_json(native)}" '
+                f'style="width:{w:.0f}px;height:{h:.0f}px">'
+                f'<svg width="{w:.0f}" height="{h:.0f}" viewBox="0 0 {w:.0f} {h:.0f}">{svg}</svg></div>')
     if kind == "stacked100":
         spec = charts_more.stacked100(spec)
         kind = "stacked"

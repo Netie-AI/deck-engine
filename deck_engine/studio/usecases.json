@@ -1,0 +1,2128 @@
+{
+ "version": 1,
+ "note": "Generic structure only: no customer, company, person or number. Sections are what a reader of each document expects; every one is a draft until the owner confirms it.",
+ "hows": {
+  "user": {
+   "zh": "请用户提供",
+   "en": "ask the user for it"
+  },
+  "photos": {
+   "zh": "请用户提供现场照片（引擎不画现场照片）",
+   "en": "ask the user for photos (the engine never draws a site photo)"
+  },
+  "signed": {
+   "zh": "请用户提供签字扫描件（引擎不生成签字）",
+   "en": "ask the user for the signed scan (the engine never makes a signature)"
+  },
+  "diagram": {
+   "zh": "根据文字描述画图",
+   "en": "draw a diagram from the text"
+  },
+  "web": {
+   "zh": "联网调研（带来源）",
+   "en": "web research (cited)"
+  },
+  "summary": {
+   "zh": "根据其他章节写出",
+   "en": "write it from the other sections"
+  },
+  "chart": {
+   "zh": "根据数据画图表",
+   "en": "draw a chart from the data"
+  }
+ },
+ "usecases": [
+  {
+   "id": "dtrb",
+   "label": {
+    "zh": "交付技术评审 (DTRB)",
+    "en": "Delivery technical review (DTRB)"
+   },
+   "names": {
+    "strong": [
+     "dtrb",
+     "dtr1",
+     "dtr2",
+     "交付技术评审",
+     "技术评审",
+     "delivery technical review",
+     "technical review board"
+    ],
+    "weak": [
+     "评审",
+     "review board",
+     "评审专家",
+     "reviewers",
+     "评审会"
+    ]
+   },
+   "medium": "deck",
+   "doc_format": null,
+   "audience": "review experts who check whether the project can be delivered, maintained and accepted",
+   "packs": [
+    "hw-report",
+    "consult"
+   ],
+   "density": "dense",
+   "kb_archetypes": [
+    "table",
+    "framework",
+    "diagram_side",
+    "process_icons",
+    "path-roadmap-numbered-stations",
+    "chart_drivers",
+    "strategy-house"
+   ],
+   "data_inputs": [
+    "BOQ sheet",
+    "delivery plan with dates",
+    "risk register (risk, owner, close date)",
+    "site survey result (power, rack, cooling)",
+    "SOW or scope text"
+   ],
+   "sections": [
+    {
+     "id": "scope",
+     "title": {
+      "zh": "交付范围与不交付范围",
+      "en": "Scope and what is NOT delivered"
+     },
+     "show": {
+      "zh": "一句话说清交付什么、不交付什么（如操作系统、网管、存储、交换机）",
+      "en": "one clear statement of what is delivered and what is not (OS, monitoring, storage, switches)"
+     },
+     "evidence": [
+      "text",
+      "list"
+     ],
+     "detect": "不交付|不在范围|范围外|边界|不含|out of scope|not delivered|not included|exclu|scope",
+     "ask": {
+      "zh": "这次交付包含什么、明确不包含什么？",
+      "en": "What is in this delivery, and what is explicitly NOT in it?"
+     },
+     "why": {
+      "zh": "评审人最先看范围边界，没写清会被直接打回",
+      "en": "reviewers check the scope boundary first; an unclear one is sent back"
+     }
+    },
+    {
+     "id": "solution",
+     "title": {
+      "zh": "方案概述与架构",
+      "en": "Solution overview and architecture"
+     },
+     "show": {
+      "zh": "方案一页讲清：组成、拓扑、关键设计选择",
+      "en": "the solution on one page: parts, topology, key design choices"
+     },
+     "evidence": [
+      "diagram",
+      "text"
+     ],
+     "detect": "方案|架构|拓扑|solution|architecture|topology|design",
+     "ask": {
+      "zh": "请用几句话描述方案的组成和拓扑（集群规模、网络、存储、机房）",
+      "en": "Describe the solution in a few lines: parts, topology, cluster size, network, storage, room"
+     },
+     "why": {
+      "zh": "评审要判断方案是否可交付",
+      "en": "reviewers judge whether the design can be delivered"
+     },
+     "gen": "diagram"
+    },
+    {
+     "id": "boq",
+     "title": {
+      "zh": "配置清单 (BOQ)",
+      "en": "Bill of quantities (BOQ)"
+     },
+     "show": {
+      "zh": "产品与服务配置清单，总数量与方案一致",
+      "en": "product and service BOQ whose unit totals match the deck"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "boq|配置清单|物料|型号|part list|bill of quantit",
+     "ask": {
+      "zh": "能提供配置清单（BOQ）表格吗？",
+      "en": "Can you share the BOQ sheet?"
+     },
+     "why": {
+      "zh": "数量和服务项要与方案对得上",
+      "en": "units and service items must match the solution"
+     },
+     "cols": [
+      "boq|型号|part|sku|物料|model|配置|item|设备",
+      "数量|qty|quantity|count|台|个"
+     ]
+    },
+    {
+     "id": "site",
+     "title": {
+      "zh": "工勘结果（供电、机柜、制冷）",
+      "en": "Site survey result (power, rack, cooling)"
+     },
+     "show": {
+      "zh": "机房供电、机柜位置、制冷、网口等勘察结论",
+      "en": "power, rack position, cooling and port findings of the site"
+     },
+     "evidence": [
+      "table",
+      "list"
+     ],
+     "detect": "工勘|勘察|site survey|机房条件|供电|配电|制冷",
+     "ask": {
+      "zh": "有工勘结果吗？（供电容量、机柜位、制冷、承重）",
+      "en": "Is there a site survey result? (power capacity, rack positions, cooling, floor load)"
+     },
+     "why": {
+      "zh": "评审要核对功耗是否在现场上限内",
+      "en": "reviewers check the power budget against the site limit"
+     }
+    },
+    {
+     "id": "power",
+     "title": {
+      "zh": "功耗与站点上限对比",
+      "en": "Power budget against the site limit"
+     },
+     "show": {
+      "zh": "总功耗与现场供电上限的对比，留有余量",
+      "en": "total power draw against the site limit, with margin"
+     },
+     "evidence": [
+      "chart_data",
+      "table"
+     ],
+     "detect": "功耗|功率|供电上限|power budget|kw\\b|kva|power limit",
+     "ask": {
+      "zh": "总功耗是多少 kW？现场供电上限是多少 kW？",
+      "en": "What is the total power draw in kW and what is the site limit in kW?"
+     },
+     "why": {
+      "zh": "功耗超限是常见的评审否决点",
+      "en": "an over-limit power budget is a common reason to fail the review"
+     },
+     "cols": [
+      "kw|功耗|功率|power|watt|kva"
+     ]
+    },
+    {
+     "id": "schedule",
+     "title": {
+      "zh": "交付计划与里程碑",
+      "en": "Delivery schedule and milestones"
+     },
+     "show": {
+      "zh": "到货、安装、验收等里程碑日期，顺序合理",
+      "en": "arrival, installation and acceptance dates, in a possible order"
+     },
+     "evidence": [
+      "table",
+      "owner_date"
+     ],
+     "detect": "里程碑|交付计划|工期|到货|milestone|delivery plan|schedule|timeline",
+     "ask": {
+      "zh": "有交付计划吗？请给出到货、安装、验收的日期",
+      "en": "Is there a delivery plan? Please give the arrival, installation and acceptance dates"
+     },
+     "why": {
+      "zh": "日期顺序和备件到货窗口会被逐项检查",
+      "en": "date order and the spares window are checked line by line"
+     },
+     "cols": [
+      "milestone|里程碑|阶段|phase|task|任务|活动|事项|step",
+      "date|日期|时间|计划|plan|start|end|开始|结束|到货|due"
+     ]
+    },
+    {
+     "id": "raci",
+     "title": {
+      "zh": "职责分工 (RACI)",
+      "en": "Roles and responsibilities (RACI)"
+     },
+     "show": {
+      "zh": "各方职责，含分包商一列：谁上架、布线、装系统、看告警",
+      "en": "who does what, with a subcontractor column: racking, cabling, OS install, alarms"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "raci|职责|分工|责任矩阵|分包|subcontract|施工方",
+     "ask": {
+      "zh": "谁负责上架、布线、装系统、监控告警？有分包商吗？",
+      "en": "Who racks, cables, installs the OS and watches alarms? Is there a subcontractor?"
+     },
+     "why": {
+      "zh": "分包商一列缺失会被追问",
+      "en": "a missing subcontractor column draws questions"
+     },
+     "cols": [
+      "role|角色|职责|responsib|任务|task|活动",
+      "owner|负责|责任人|分包|subcontract|party|方"
+     ]
+    },
+    {
+     "id": "risks",
+     "title": {
+      "zh": "风险清单（含责任人与关闭日期）",
+      "en": "Risk list with owner and close date"
+     },
+     "show": {
+      "zh": "每条风险有措施、责任人和关闭日期",
+      "en": "every risk has a mitigation, an owner and a close date"
+     },
+     "evidence": [
+      "table",
+      "owner_date"
+     ],
+     "detect": "风险清单|risk register|risk list|风险",
+     "ask": {
+      "zh": "有风险清单吗？每条风险需要责任人和关闭日期",
+      "en": "Is there a risk list? Each risk needs an owner and a close date"
+     },
+     "why": {
+      "zh": "评审会上专家会补充风险，没有清单就无从补充",
+      "en": "experts add to the risk list in the meeting; without one there is nothing to add to"
+     },
+     "cols": [
+      "risk|风险",
+      "owner|责任|负责|owner",
+      "close|关闭|date|日期|due|截止|完成"
+     ]
+    },
+    {
+     "id": "acceptance",
+     "title": {
+      "zh": "验收标准与用例",
+      "en": "Acceptance criteria and test cases"
+     },
+     "show": {
+      "zh": "验收怎么做、标准是什么；PoC 结果不作为验收用例",
+      "en": "how acceptance is done and the criteria; a PoC result is not an acceptance case"
+     },
+     "evidence": [
+      "list",
+      "table"
+     ],
+     "detect": "验收标准|验收用例|验收|acceptance|criteria|test case",
+     "ask": {
+      "zh": "客户确认的验收标准或用例是什么？",
+      "en": "What acceptance criteria or test cases has the customer agreed?"
+     },
+     "why": {
+      "zh": "空的验收附件会被立刻指出",
+      "en": "an empty acceptance attachment is flagged at once"
+     }
+    },
+    {
+     "id": "ask",
+     "title": {
+      "zh": "评审结论与请求",
+      "en": "Decision requested"
+     },
+     "show": {
+      "zh": "需要评审会给出的结论、条件和责任人",
+      "en": "the decision asked of the board, its conditions and owners"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "__never__",
+     "ask": {
+      "zh": "",
+      "en": ""
+     },
+     "why": {
+      "zh": "最后一页要有明确的请求",
+      "en": "the deck must end on an ask"
+     },
+     "gen": "summary"
+    }
+   ],
+   "optional": [
+    {
+     "id": "third_party",
+     "title": {
+      "zh": "第三方部件",
+      "en": "Third-party parts"
+     },
+     "show": {
+      "zh": "每个第三方部件：谁采购、谁安装、谁维护",
+      "en": "each third-party part: who buys, installs and maintains it"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "第三方|third[- ]party",
+     "ask": {
+      "zh": "有第三方部件吗？谁采购、安装、维护？",
+      "en": "Are there third-party parts? Who buys, installs and maintains them?"
+     },
+     "why": {
+      "zh": "责任不清会拖延交付",
+      "en": "unclear ownership delays delivery"
+     }
+    },
+    {
+     "id": "spares",
+     "title": {
+      "zh": "备件计划",
+      "en": "Spare parts plan"
+     },
+     "show": {
+      "zh": "备件方案与交付窗口是否匹配",
+      "en": "the spares plan against the delivery window"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "备件|spare",
+     "ask": {
+      "zh": "备件怎么安排？",
+      "en": "What is the spares plan?"
+     },
+     "why": {
+      "zh": "备件窗口常被追问",
+      "en": "the spares window is often questioned"
+     }
+    },
+    {
+     "id": "monitoring",
+     "title": {
+      "zh": "告警监控责任",
+      "en": "Alarm monitoring ownership"
+     },
+     "show": {
+      "zh": "谁看告警、通过什么接口",
+      "en": "who watches alarms and through which interface"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "告警|网管|监控|alarm|monitoring",
+     "ask": {
+      "zh": "谁负责告警监控？通过什么接口？",
+      "en": "Who watches alarms, through which interface?"
+     },
+     "why": {
+      "zh": "维护交接要用",
+      "en": "needed for the maintenance handover"
+     }
+    }
+   ],
+   "pictures": [
+    {
+     "id": "arch",
+     "title": {
+      "zh": "方案架构图",
+      "en": "Solution architecture diagram"
+     },
+     "source": "engine",
+     "name": "arch|架构|拓扑|topology",
+     "how": "diagram",
+     "min": 1,
+     "ask": {
+      "zh": "",
+      "en": ""
+     }
+    },
+    {
+     "id": "timeline",
+     "title": {
+      "zh": "里程碑时间线",
+      "en": "Milestone timeline"
+     },
+     "source": "engine",
+     "name": "timeline|里程碑",
+     "how": "diagram",
+     "min": 1,
+     "ask": {
+      "zh": "",
+      "en": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "report",
+   "label": {
+    "zh": "周报 / 月报",
+    "en": "Weekly or monthly report"
+   },
+   "names": {
+    "strong": [
+     "周报",
+     "月报",
+     "日报",
+     "weekly report",
+     "monthly report",
+     "daily report",
+     "status report",
+     "周总结",
+     "月总结"
+    ],
+    "weak": [
+     "汇报",
+     "本周",
+     "本月",
+     "this week",
+     "this month",
+     "next week",
+     "下周",
+     "下月",
+     "进展"
+    ]
+   },
+   "medium": "doc",
+   "doc_format": "weekly",
+   "audience": "the manager and the team who read it in two minutes",
+   "packs": [
+    "hw-report",
+    "report-blue",
+    "consult"
+   ],
+   "density": "standard",
+   "kb_archetypes": [
+    "table",
+    "dashboard",
+    "kpi-tile-band-rings",
+    "chart_drivers"
+   ],
+   "data_inputs": [
+    "task or ticket list with status and dates",
+    "KPI table by period"
+   ],
+   "sections": [
+    {
+     "id": "done",
+     "title": {
+      "zh": "本期完成",
+      "en": "Done this period"
+     },
+     "show": {
+      "zh": "本期完成的事项，每项带结果或数字",
+      "en": "what was done this period, each with its result or number"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "完成|已完成|本周|本月|done|completed|this week|this month|delivered",
+     "ask": {
+      "zh": "本期具体完成了哪些事？（每项一句，带结果）",
+      "en": "What did you complete this period? (one line each, with the result)"
+     },
+     "why": {
+      "zh": "周报的核心就是事实",
+      "en": "the report is the facts of the period"
+     },
+     "long": 300
+    },
+    {
+     "id": "issues",
+     "title": {
+      "zh": "问题与风险",
+      "en": "Issues and risks"
+     },
+     "show": {
+      "zh": "遇到的问题、风险，各有影响和处理办法",
+      "en": "problems and risks, each with impact and handling"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "问题|风险|阻塞|issue|risk|blocker|problem",
+     "ask": {
+      "zh": "有哪些问题或风险？没有的话请回复「无」",
+      "en": "Any issues or risks? Reply 'none' if there are none"
+     },
+     "why": {
+      "zh": "没有问题也要明说，读者才放心",
+      "en": "say so when there are none, readers need to know"
+     }
+    },
+    {
+     "id": "next",
+     "title": {
+      "zh": "下期计划",
+      "en": "Plan for next period"
+     },
+     "show": {
+      "zh": "下期要做的事，带日期和负责人",
+      "en": "what comes next, with dates and owners"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "下周|下月|下期|计划|next week|next month|next period|plan|to do",
+     "ask": {
+      "zh": "下周或下月计划做什么？",
+      "en": "What is planned for next week or next month?"
+     },
+     "why": {
+      "zh": "没有下一步计划的周报会被追问",
+      "en": "a report with no next plan draws questions"
+     }
+    }
+   ],
+   "optional": [
+    {
+     "id": "metrics",
+     "title": {
+      "zh": "关键数据",
+      "en": "Key figures"
+     },
+     "show": {
+      "zh": "本期关键指标与上期对比",
+      "en": "key figures against the last period"
+     },
+     "evidence": [
+      "table",
+      "chart_data"
+     ],
+     "detect": "指标|数据|kpi|metric|figure",
+     "ask": {
+      "zh": "有需要放进去的指标表吗？",
+      "en": "Is there a metrics table to include?"
+     },
+     "why": {
+      "zh": "数字放在一页更直观",
+      "en": "figures read faster on one page"
+     },
+     "cols": [
+      "."
+     ]
+    },
+    {
+     "id": "help",
+     "title": {
+      "zh": "需协调事项",
+      "en": "Support needed"
+     },
+     "show": {
+      "zh": "需要谁在什么时候之前做什么",
+      "en": "what you need from whom, by when"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "协调|支持|需要|support|need|help",
+     "ask": {
+      "zh": "需要别人协调或支持什么？",
+      "en": "What do you need from others?"
+     },
+     "why": {
+      "zh": "把请求写明",
+      "en": "state the ask"
+     }
+    }
+   ],
+   "pictures": []
+  },
+  {
+   "id": "performance_review",
+   "label": {
+    "zh": "述职 / 转正答辩",
+    "en": "Performance or probation review"
+   },
+   "names": {
+    "strong": [
+     "述职",
+     "转正答辩",
+     "转正",
+     "probation",
+     "performance review",
+     "年终总结",
+     "self-review",
+     "绩效回顾",
+     "晋升答辩"
+    ],
+    "weak": [
+     "答辩",
+     "个人总结",
+     "晋升",
+     "promotion",
+     "自评",
+     "评审团"
+    ]
+   },
+   "medium": "deck",
+   "doc_format": "probation",
+   "audience": "the panel or manager who decides on confirmation, rating or promotion",
+   "packs": [
+    "hw-report",
+    "consult"
+   ],
+   "density": "standard",
+   "kb_archetypes": [
+    "statement",
+    "kpi-tile-band-rings",
+    "path-roadmap-numbered-stations",
+    "chart_drivers",
+    "table",
+    "vs-comparison"
+   ],
+   "data_inputs": [
+    "goals and results table (goal, target, result)",
+    "list of key cases with evidence files"
+   ],
+   "sections": [
+    {
+     "id": "role",
+     "title": {
+      "zh": "岗位与职责",
+      "en": "Role and scope"
+     },
+     "show": {
+      "zh": "你的岗位、职责范围和考核期",
+      "en": "your role, scope and the review period"
+     },
+     "evidence": [
+      "text",
+      "list"
+     ],
+     "detect": "岗位|职责|角色|入职|role|scope|responsib|joined|position",
+     "ask": {
+      "zh": "你的岗位、职责和考核期是什么？",
+      "en": "What is your role, scope and review period?"
+     },
+     "why": {
+      "zh": "评委先要知道你负责什么",
+      "en": "the panel first needs to know what you own"
+     }
+    },
+    {
+     "id": "results",
+     "title": {
+      "zh": "业绩成果（带数字）",
+      "en": "Results with figures"
+     },
+     "show": {
+      "zh": "目标对结果，关键数字，趋势",
+      "en": "goals against results, the key figures, the trend"
+     },
+     "evidence": [
+      "table",
+      "chart_data"
+     ],
+     "detect": "业绩|成果|目标|结果|达成|result|achiev|target|kpi|goal",
+     "ask": {
+      "zh": "有目标与结果的数据吗？（目标、实际完成、完成率）",
+      "en": "Do you have goals and results as data? (target, actual, achievement)"
+     },
+     "why": {
+      "zh": "没有数字的成果说服力弱，且我们不会编造数字",
+      "en": "results without numbers persuade less, and we never invent numbers"
+     },
+     "cols": [
+      "goal|target|目标|指标|kpi|项目|item",
+      "result|actual|实际|完成|达成|achiev"
+     ]
+    },
+    {
+     "id": "cases",
+     "title": {
+      "zh": "典型案例",
+      "en": "Key cases"
+     },
+     "show": {
+      "zh": "2 到 3 个案例：问题、做法、结果、证据",
+      "en": "two or three cases: problem, action, outcome, evidence"
+     },
+     "evidence": [
+      "list",
+      "text"
+     ],
+     "detect": "案例|项目|case|project|story",
+     "ask": {
+      "zh": "请讲 2 到 3 个最能代表你的案例（问题、做法、结果）",
+      "en": "Give two or three cases that represent you best (problem, action, outcome)"
+     },
+     "why": {
+      "zh": "案例是述职的证据",
+      "en": "cases are the evidence of a review"
+     },
+     "long": 400
+    },
+    {
+     "id": "growth",
+     "title": {
+      "zh": "能力成长与不足",
+      "en": "Growth and gaps"
+     },
+     "show": {
+      "zh": "学到了什么，哪里还不足，怎么补",
+      "en": "what you learned, where you are short, how you close it"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "成长|不足|学习|改进|growth|gap|learn|improve|weakness",
+     "ask": {
+      "zh": "你的成长和不足分别是什么？",
+      "en": "What did you grow in and where are you short?"
+     },
+     "why": {
+      "zh": "诚实的不足比空话可信",
+      "en": "an honest gap is more credible than empty words"
+     }
+    },
+    {
+     "id": "plan",
+     "title": {
+      "zh": "后续计划",
+      "en": "Plan ahead"
+     },
+     "show": {
+      "zh": "下一阶段目标和具体动作，带日期",
+      "en": "next goals and concrete actions, with dates"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "后续|下一阶段|计划|目标|next|plan|goal|roadmap",
+     "ask": {
+      "zh": "下一阶段的目标和计划是什么？",
+      "en": "What are your goals and plan for the next stage?"
+     },
+     "why": {
+      "zh": "结尾要有方向",
+      "en": "end with a direction"
+     }
+    }
+   ],
+   "optional": [
+    {
+     "id": "feedback",
+     "title": {
+      "zh": "同事或客户反馈",
+      "en": "Feedback from others"
+     },
+     "show": {
+      "zh": "同事或客户的原话评价",
+      "en": "colleague or customer feedback in their own words"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "反馈|评价|feedback|testimonial",
+     "ask": {
+      "zh": "有同事或客户的评价吗？",
+      "en": "Is there feedback from colleagues or customers?"
+     },
+     "why": {
+      "zh": "第三方评价更可信",
+      "en": "third-party words are more credible"
+     }
+    },
+    {
+     "id": "ask",
+     "title": {
+      "zh": "诉求",
+      "en": "Your ask"
+     },
+     "show": {
+      "zh": "希望得到的支持或结论",
+      "en": "the support or outcome you ask for"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "诉求|希望|申请|ask|request",
+     "ask": {
+      "zh": "你希望评委给出什么结论或支持？",
+      "en": "What outcome or support do you ask the panel for?"
+     },
+     "why": {
+      "zh": "明确诉求",
+      "en": "state the ask"
+     }
+    }
+   ],
+   "pictures": []
+  },
+  {
+   "id": "solution_proposal",
+   "label": {
+    "zh": "方案 / 建议书",
+    "en": "Solution proposal"
+   },
+   "names": {
+    "strong": [
+     "建议书",
+     "解决方案",
+     "技术方案",
+     "方案建议",
+     "solution proposal",
+     "proposal",
+     "技术建议书"
+    ],
+    "weak": [
+     "方案",
+     "报价",
+     "投标",
+     "bid",
+     "rfp",
+     "客户需求",
+     "pitch",
+     "solution"
+    ]
+   },
+   "medium": "deck",
+   "doc_format": null,
+   "audience": "a customer decision maker and their technical lead",
+   "packs": [
+    "consult",
+    "hw-report",
+    "cinematic-blue"
+   ],
+   "density": "standard",
+   "kb_archetypes": [
+    "framework",
+    "diagram_side",
+    "strategy-house",
+    "central-hub-radial",
+    "vs-comparison",
+    "path-roadmap-numbered-stations",
+    "kpi-tile-band-rings"
+   ],
+   "data_inputs": [
+    "customer requirement text",
+    "BOQ or price table",
+    "schedule with dates"
+   ],
+   "sections": [
+    {
+     "id": "requirement",
+     "title": {
+      "zh": "客户需求与背景",
+      "en": "Customer need and background"
+     },
+     "show": {
+      "zh": "客户要解决什么问题、约束条件、成功标准",
+      "en": "what the customer must solve, constraints, success criteria"
+     },
+     "evidence": [
+      "text",
+      "list"
+     ],
+     "detect": "需求|背景|痛点|挑战|requirement|background|pain|challenge|need|objective",
+     "ask": {
+      "zh": "客户的需求、约束和成功标准是什么？",
+      "en": "What are the customer's need, constraints and success criteria?"
+     },
+     "why": {
+      "zh": "方案要对着需求写",
+      "en": "the solution must answer a need"
+     },
+     "long": 200
+    },
+    {
+     "id": "solution",
+     "title": {
+      "zh": "方案与架构",
+      "en": "Solution and architecture"
+     },
+     "show": {
+      "zh": "方案组成、架构图、关键选择的理由",
+      "en": "parts, an architecture diagram, why the key choices"
+     },
+     "evidence": [
+      "diagram",
+      "text"
+     ],
+     "detect": "方案|架构|solution|architecture|design",
+     "ask": {
+      "zh": "方案由哪些部分组成？（规模、关键产品、网络、存储）",
+      "en": "What does the solution consist of? (scale, key products, network, storage)"
+     },
+     "why": {
+      "zh": "这是建议书的主体",
+      "en": "the body of the proposal"
+     },
+     "gen": "diagram"
+    },
+    {
+     "id": "scope",
+     "title": {
+      "zh": "范围与交付物",
+      "en": "Scope and deliverables"
+     },
+     "show": {
+      "zh": "交付什么、不交付什么、客户需配合什么",
+      "en": "what is and is not delivered, what the customer provides"
+     },
+     "evidence": [
+      "list",
+      "table"
+     ],
+     "detect": "范围|交付物|交付|不含|scope|deliverable|exclu|customer provides",
+     "ask": {
+      "zh": "交付物是什么？哪些不在范围内？",
+      "en": "What are the deliverables, and what is out of scope?"
+     },
+     "why": {
+      "zh": "避免后期范围争议",
+      "en": "avoids later scope disputes"
+     }
+    },
+    {
+     "id": "benefit",
+     "title": {
+      "zh": "价值与效果",
+      "en": "Benefits and expected outcome"
+     },
+     "show": {
+      "zh": "能带来什么，量化到数字，数字有来源",
+      "en": "what it brings, in figures with a source"
+     },
+     "evidence": [
+      "chart_data",
+      "table"
+     ],
+     "detect": "价值|收益|效果|提升|benefit|value|saving|roi|improve",
+     "ask": {
+      "zh": "有可引用的效果数据吗？（性能、成本、节省，需有来源）",
+      "en": "Is there outcome data you can cite? (performance, cost, saving, with a source)"
+     },
+     "why": {
+      "zh": "收益必须有出处，我们不编造",
+      "en": "benefits need a source, we never invent them"
+     },
+     "cols": [
+      "."
+     ],
+     "gen": "web"
+    },
+    {
+     "id": "plan",
+     "title": {
+      "zh": "实施计划",
+      "en": "Implementation plan"
+     },
+     "show": {
+      "zh": "阶段、里程碑、客户与我方职责",
+      "en": "phases, milestones, who does what"
+     },
+     "evidence": [
+      "table",
+      "owner_date"
+     ],
+     "detect": "实施|计划|里程碑|周期|plan|milestone|phase|timeline|schedule",
+     "ask": {
+      "zh": "预计怎么分阶段实施？每阶段多久？",
+      "en": "How is it phased, and how long is each phase?"
+     },
+     "why": {
+      "zh": "客户要看到落地路径",
+      "en": "the customer needs the path to go-live"
+     }
+    },
+    {
+     "id": "ask",
+     "title": {
+      "zh": "下一步与请求",
+      "en": "Next step and ask"
+     },
+     "show": {
+      "zh": "需要客户做的决定和日期",
+      "en": "the decision asked of the customer and the date"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "__never__",
+     "ask": {
+      "zh": "",
+      "en": ""
+     },
+     "why": {
+      "zh": "以明确请求收尾",
+      "en": "end on a clear ask"
+     },
+     "gen": "summary"
+    }
+   ],
+   "optional": [
+    {
+     "id": "pricing",
+     "title": {
+      "zh": "报价与配置",
+      "en": "Pricing and configuration"
+     },
+     "show": {
+      "zh": "配置清单和价格",
+      "en": "configuration and price table"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "报价|价格|配置|price|pricing|boq|quote",
+     "ask": {
+      "zh": "要放报价或配置清单吗？",
+      "en": "Should pricing or a configuration table go in?"
+     },
+     "why": {
+      "zh": "客户常要看价格",
+      "en": "customers often want the price"
+     },
+     "cols": [
+      "price|价格|金额|cost|amount|单价|配置|item|型号"
+     ]
+    },
+    {
+     "id": "risks",
+     "title": {
+      "zh": "风险与假设",
+      "en": "Risks and assumptions"
+     },
+     "show": {
+      "zh": "风险、前提假设、对策",
+      "en": "risks, assumptions, mitigations"
+     },
+     "evidence": [
+      "table",
+      "list"
+     ],
+     "detect": "风险|假设|risk|assumption",
+     "ask": {
+      "zh": "有哪些风险和前提假设？",
+      "en": "What risks and assumptions apply?"
+     },
+     "why": {
+      "zh": "坦率更可信",
+      "en": "frankness builds trust"
+     }
+    },
+    {
+     "id": "references",
+     "title": {
+      "zh": "参考案例",
+      "en": "Reference cases"
+     },
+     "show": {
+      "zh": "类似项目的做法与结果",
+      "en": "similar projects and their results"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "案例|参考|reference|case study",
+     "ask": {
+      "zh": "有可公开引用的参考案例吗？",
+      "en": "Are there reference cases you may cite?"
+     },
+     "why": {
+      "zh": "增强可信度",
+      "en": "builds credibility"
+     }
+    }
+   ],
+   "pictures": []
+  },
+  {
+   "id": "site_survey",
+   "label": {
+    "zh": "工勘报告",
+    "en": "Site survey report"
+   },
+   "names": {
+    "strong": [
+     "工勘",
+     "勘察",
+     "现场勘查",
+     "机房勘测",
+     "site survey",
+     "survey report",
+     "site assessment"
+    ],
+    "weak": [
+     "机房",
+     "承重",
+     "走线",
+     "floor load",
+     "cooling",
+     "供电",
+     "配电",
+     "机柜位",
+     "rack room"
+    ]
+   },
+   "medium": "deck",
+   "doc_format": null,
+   "audience": "the delivery and design team who decide whether the room can host the equipment",
+   "packs": [
+    "hw-report",
+    "consult",
+    "research"
+   ],
+   "density": "dense",
+   "kb_archetypes": [
+    "photo-grid-numbered-tiles",
+    "table",
+    "kpi-tile-band-rings",
+    "diagram_side",
+    "grid",
+    "process_icons"
+   ],
+   "data_inputs": [
+    "power capacity and feeds table",
+    "cooling capacity table",
+    "floor load and dimensions table",
+    "cable route lengths"
+   ],
+   "sections": [
+    {
+     "id": "basic",
+     "title": {
+      "zh": "站点基本信息",
+      "en": "Site basics"
+     },
+     "show": {
+      "zh": "站点名称、地址、勘察日期、参与人、机房位置",
+      "en": "site name, address, survey date, who attended, room location"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "站点|地址|日期|参与|勘察人|site|address|date|attendee|surveyor",
+     "ask": {
+      "zh": "勘察的站点、日期和参与人是谁？",
+      "en": "Which site, which date, and who attended the survey?"
+     },
+     "why": {
+      "zh": "报告要可追溯",
+      "en": "the report must be traceable"
+     }
+    },
+    {
+     "id": "layout",
+     "title": {
+      "zh": "机房布局与机柜位",
+      "en": "Room layout and rack positions"
+     },
+     "show": {
+      "zh": "机房平面、机柜位置、预留位、净空",
+      "en": "room plan, rack positions, free positions, clearances"
+     },
+     "evidence": [
+      "table",
+      "list",
+      "diagram"
+     ],
+     "detect": "布局|平面|机柜位|机柜|净高|净空|layout|floor plan|rack position|clearance|ceiling",
+     "ask": {
+      "zh": "机房尺寸和计划放置的机柜位置是什么？",
+      "en": "What are the room dimensions and the planned rack positions?"
+     },
+     "why": {
+      "zh": "决定能否放下设备",
+      "en": "decides whether the equipment fits"
+     },
+     "cols": [
+      "rack|机柜|位置|position|row|列|area|区域",
+      "size|尺寸|长|宽|高|height|width|length|u\\b|数量|qty"
+     ]
+    },
+    {
+     "id": "power",
+     "title": {
+      "zh": "供电条件",
+      "en": "Power"
+     },
+     "show": {
+      "zh": "市电引入、配电容量、断路器、插座类型、冗余方式",
+      "en": "feeds, distribution capacity, breakers, socket types, redundancy"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "供电|配电|电源|断路器|插座|power|breaker|socket|feed|ups|redundan",
+     "ask": {
+      "zh": "供电容量是多少？几路电源、断路器和插座型号、是否冗余？",
+      "en": "What is the power capacity? How many feeds, which breakers and sockets, any redundancy?"
+     },
+     "why": {
+      "zh": "决定设备能否上电",
+      "en": "decides whether the equipment can be powered"
+     },
+     "cols": [
+      "power|供电|电源|配电|breaker|断路器|feed|kw|kva|电流|current|voltage|电压"
+     ]
+    },
+    {
+     "id": "cooling",
+     "title": {
+      "zh": "制冷条件",
+      "en": "Cooling"
+     },
+     "show": {
+      "zh": "制冷方式、制冷量、冷热通道、液冷接口与水温",
+      "en": "cooling type, capacity, aisle layout, liquid loop interface and temperature"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "制冷|空调|冷却|液冷|cooling|cdu|chiller|crac|liquid|airflow",
+     "ask": {
+      "zh": "制冷方式和制冷量是多少？如是液冷，接口和水温如何？",
+      "en": "What is the cooling type and capacity? For liquid cooling, which interface and water temperature?"
+     },
+     "why": {
+      "zh": "制冷不足会限制机柜功率",
+      "en": "weak cooling limits rack power"
+     },
+     "cols": [
+      "cool|制冷|空调|冷却|液冷|cdu|chiller|kw|capacity|容量|temp|温度"
+     ]
+    },
+    {
+     "id": "floor",
+     "title": {
+      "zh": "承重与地板",
+      "en": "Floor load and raised floor"
+     },
+     "show": {
+      "zh": "地板承重、架空高度、设备满载重量",
+      "en": "floor load rating, raised floor height, full equipment weight"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "承重|地板|架空|荷载|floor load|raised floor|kn|weight|kg/m",
+     "ask": {
+      "zh": "地板承重和架空高度是多少？设备满载多重？",
+      "en": "What is the floor load rating and raised floor height? How heavy is the loaded equipment?"
+     },
+     "why": {
+      "zh": "承重不够会被否决",
+      "en": "an insufficient floor load blocks the install"
+     },
+     "cols": [
+      "load|承重|荷载|weight|重量|height|高度|kn|kg"
+     ]
+    },
+    {
+     "id": "cabling",
+     "title": {
+      "zh": "线缆路由",
+      "en": "Cable routes"
+     },
+     "show": {
+      "zh": "电源、网络、液冷管路的路径、长度和桥架",
+      "en": "power, network and pipe routes, lengths, trays"
+     },
+     "evidence": [
+      "diagram",
+      "table",
+      "list"
+     ],
+     "detect": "线缆|走线|桥架|路由|管路|cable|route|tray|conduit|pipe",
+     "ask": {
+      "zh": "电源和网线的走线路径与长度是多少？",
+      "en": "What are the power and network cable routes and lengths?"
+     },
+     "why": {
+      "zh": "路径决定线缆备料",
+      "en": "routes decide cable ordering"
+     },
+     "cols": [
+      "route|路径|路由|from|起点|终点|to|length|长度|m\\b|type|类型"
+     ],
+     "gen": "diagram"
+    },
+    {
+     "id": "access",
+     "title": {
+      "zh": "运输与进场通道",
+      "en": "Transport and access"
+     },
+     "show": {
+      "zh": "门、电梯、通道尺寸，吊装条件，进场时间窗",
+      "en": "doors, lifts, corridor sizes, lifting, access time windows"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "通道|电梯|运输|门宽|吊装|进场|lift|elevator|door|corridor|access|crane|delivery path",
+     "ask": {
+      "zh": "设备从卸货到机房的路径、门和电梯尺寸如何？",
+      "en": "What is the path from unloading to the room, with door and lift sizes?"
+     },
+     "why": {
+      "zh": "超尺寸设备进不去",
+      "en": "oversize equipment cannot get in"
+     }
+    },
+    {
+     "id": "conclusion",
+     "title": {
+      "zh": "勘察结论与整改项",
+      "en": "Findings and actions"
+     },
+     "show": {
+      "zh": "是否具备条件，不满足项、整改措施、责任人、日期",
+      "en": "ready or not, gaps, remedial actions, owners, dates"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "结论|整改|不满足|conclusion|finding|action|gap|remedial",
+     "ask": {
+      "zh": "还有哪些不满足的项？需要谁在什么时候整改？",
+      "en": "Which items fall short, and who must fix them by when?"
+     },
+     "why": {
+      "zh": "结论要落到行动",
+      "en": "the findings must end in actions"
+     },
+     "gen": "summary"
+    }
+   ],
+   "optional": [
+    {
+     "id": "security",
+     "title": {
+      "zh": "安全与消防",
+      "en": "Safety and fire protection"
+     },
+     "show": {
+      "zh": "消防、门禁、接地、安全要求",
+      "en": "fire protection, access control, earthing, safety rules"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "消防|门禁|接地|安全|fire|earth|ground|access control|safety",
+     "ask": {
+      "zh": "消防、接地和门禁情况如何？",
+      "en": "What is the fire protection, earthing and access control?"
+     },
+     "why": {
+      "zh": "现场安全要求",
+      "en": "site safety rules"
+     }
+    }
+   ],
+   "pictures": [
+    {
+     "id": "photo_rack",
+     "title": {
+      "zh": "机房照片",
+      "en": "Rack room photos"
+     },
+     "source": "user",
+     "name": "rack|机房|机柜|room",
+     "how": "photos",
+     "min": 1,
+     "ask": {
+      "zh": "请提供机房和计划机柜位的现场照片",
+      "en": "Please send photos of the rack room and the planned rack positions"
+     }
+    },
+    {
+     "id": "photo_power",
+     "title": {
+      "zh": "配电室照片",
+      "en": "Power room photos"
+     },
+     "source": "user",
+     "name": "power|配电|供电|ups|变压|电源",
+     "how": "photos",
+     "min": 1,
+     "ask": {
+      "zh": "请提供配电室或配电柜的现场照片",
+      "en": "Please send photos of the power room or distribution board"
+     }
+    },
+    {
+     "id": "photo_cooling",
+     "title": {
+      "zh": "制冷设备照片",
+      "en": "Cooling plant photos"
+     },
+     "source": "user",
+     "name": "cool|空调|制冷|冷却|cdu|chiller|液冷",
+     "how": "photos",
+     "min": 1,
+     "ask": {
+      "zh": "请提供空调或液冷设备及接口的现场照片",
+      "en": "Please send photos of the cooling units and liquid-loop interface"
+     }
+    },
+    {
+     "id": "photo_cable",
+     "title": {
+      "zh": "线缆路由照片",
+      "en": "Cable route photos"
+     },
+     "source": "user",
+     "name": "cable|线缆|桥架|路由|走线|tray",
+     "how": "photos",
+     "min": 1,
+     "ask": {
+      "zh": "请提供线缆桥架和走线路径的现场照片",
+      "en": "Please send photos of the cable trays and the route"
+     }
+    },
+    {
+     "id": "route_schematic",
+     "title": {
+      "zh": "线缆路由示意图",
+      "en": "Cable route schematic"
+     },
+     "source": "engine",
+     "name": "schematic|示意",
+     "how": "diagram",
+     "min": 1,
+     "ask": {
+      "zh": "",
+      "en": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "training_summary",
+   "label": {
+    "zh": "培训 / 学习总结",
+    "en": "Training or learning summary"
+   },
+   "names": {
+    "strong": [
+     "学习总结",
+     "培训总结",
+     "培训心得",
+     "学习心得",
+     "training summary",
+     "learning summary",
+     "course summary",
+     "camp summary"
+    ],
+    "weak": [
+     "培训",
+     "训练营",
+     "课程",
+     "考核",
+     "course",
+     "training",
+     "camp",
+     "workshop",
+     "bootcamp"
+    ]
+   },
+   "medium": "doc",
+   "doc_format": "learning",
+   "audience": "the manager and team who want to know what was learned and how it will be used",
+   "packs": [
+    "report-blue",
+    "hw-report",
+    "editorial"
+   ],
+   "density": "standard",
+   "kb_archetypes": [
+    "table",
+    "kpi-tile-band-rings",
+    "path-roadmap-numbered-stations",
+    "columns"
+   ],
+   "data_inputs": [
+    "assessment results table",
+    "list of modules with dates"
+   ],
+   "sections": [
+    {
+     "id": "overview",
+     "title": {
+      "zh": "培训概况",
+      "en": "Overview"
+     },
+     "show": {
+      "zh": "什么培训、何时、多长、几个模块、总体结果",
+      "en": "what training, when, how long, how many modules, the overall result"
+     },
+     "evidence": [
+      "text",
+      "list"
+     ],
+     "detect": "培训|课程|训练营|时间|天|模块|training|course|camp|module|days",
+     "ask": {
+      "zh": "这是什么培训？时间、时长和模块数是多少？",
+      "en": "What was the training, when, how long, how many modules?"
+     },
+     "why": {
+      "zh": "先交代背景",
+      "en": "set the context first"
+     }
+    },
+    {
+     "id": "content",
+     "title": {
+      "zh": "学习内容",
+      "en": "What was learned"
+     },
+     "show": {
+      "zh": "按主题列出学到的要点，用通俗的话讲",
+      "en": "the key points per topic, in plain words"
+     },
+     "evidence": [
+      "list",
+      "text"
+     ],
+     "detect": "学习内容|学到|知识|专题|learned|topic|lecture|module|curriculum",
+     "ask": {
+      "zh": "请给出培训材料或笔记（课件、笔记、录音文字都可以）",
+      "en": "Please share the training material or your notes (slides, notes, transcript)"
+     },
+     "why": {
+      "zh": "内容必须来自材料，不会凭空写",
+      "en": "content must come from the material, never invented"
+     },
+     "long": 400
+    },
+    {
+     "id": "practice",
+     "title": {
+      "zh": "实操与应用",
+      "en": "Practice and use at work"
+     },
+     "show": {
+      "zh": "练习了什么，会用在哪些工作上",
+      "en": "what was practised and where it applies at work"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "实操|实训|上机|应用|落地|practice|hands[- ]on|lab|apply|at work",
+     "ask": {
+      "zh": "实操练了什么？准备用在哪些工作上？",
+      "en": "What did you practise, and where will you use it?"
+     },
+     "why": {
+      "zh": "说明价值",
+      "en": "shows the value"
+     }
+    },
+    {
+     "id": "next",
+     "title": {
+      "zh": "下一步计划",
+      "en": "Next steps"
+     },
+     "show": {
+      "zh": "后续行动，带时间",
+      "en": "follow-up actions with dates"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "下一步|后续|计划|next step|follow[- ]up|plan",
+     "ask": {
+      "zh": "培训之后你准备做什么？",
+      "en": "What will you do after the training?"
+     },
+     "why": {
+      "zh": "总结要落地",
+      "en": "a summary must land in action"
+     }
+    }
+   ],
+   "optional": [
+    {
+     "id": "assessment",
+     "title": {
+      "zh": "考核情况",
+      "en": "Assessments"
+     },
+     "show": {
+      "zh": "每次考核的形式与结果，重考如实写",
+      "en": "each assessment, its form and result, retakes stated honestly"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "考核|考试|成绩|通过|exam|test|score|passed|assessment",
+     "ask": {
+      "zh": "有考核成绩吗？",
+      "en": "Are there assessment results?"
+     },
+     "why": {
+      "zh": "结果要如实",
+      "en": "results must be true"
+     },
+     "cols": [
+      "exam|考|test|assessment|module|模块|科目",
+      "score|成绩|分|result|结果|pass|通过"
+     ]
+    },
+    {
+     "id": "reflection",
+     "title": {
+      "zh": "个人心得",
+      "en": "Reflections"
+     },
+     "show": {
+      "zh": "你自己的体会",
+      "en": "your own takeaways"
+     },
+     "evidence": [
+      "text"
+     ],
+     "detect": "心得|体会|收获|reflection|takeaway|insight",
+     "ask": {
+      "zh": "你最大的收获是什么？",
+      "en": "What is your biggest takeaway?"
+     },
+     "why": {
+      "zh": "用自己的话",
+      "en": "in your own words"
+     }
+    }
+   ],
+   "pictures": []
+  },
+  {
+   "id": "minutes",
+   "label": {
+    "zh": "会议纪要",
+    "en": "Meeting minutes"
+   },
+   "names": {
+    "strong": [
+     "会议纪要",
+     "纪要",
+     "会议记录",
+     "minutes",
+     "meeting notes",
+     "meeting minutes"
+    ],
+    "weak": [
+     "会议",
+     "meeting",
+     "录音",
+     "transcript",
+     "action items",
+     "议题",
+     "待办"
+    ]
+   },
+   "medium": "doc",
+   "doc_format": "minutes",
+   "audience": "attendees and absentees who need decisions and actions in two minutes",
+   "packs": [
+    "memo",
+    "hw-report"
+   ],
+   "density": "standard",
+   "kb_archetypes": [
+    "table",
+    "list",
+    "columns"
+   ],
+   "data_inputs": [
+    "recording transcript or notes",
+    "attendee list"
+   ],
+   "sections": [
+    {
+     "id": "info",
+     "title": {
+      "zh": "会议信息",
+      "en": "Meeting details"
+     },
+     "show": {
+      "zh": "时间、地点、主持、参会人、议题",
+      "en": "date, place, chair, attendees, topic"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "时间|地点|参会|主持|议题|attendee|date|chair|agenda|participants",
+     "ask": {
+      "zh": "会议时间、主持和参会人是谁？",
+      "en": "When was the meeting, who chaired, and who attended?"
+     },
+     "why": {
+      "zh": "纪要要可追溯",
+      "en": "minutes must be traceable"
+     }
+    },
+    {
+     "id": "discussion",
+     "title": {
+      "zh": "讨论要点",
+      "en": "Discussion points"
+     },
+     "show": {
+      "zh": "按议题归纳各方观点",
+      "en": "points by topic with who said what"
+     },
+     "evidence": [
+      "text",
+      "list"
+     ],
+     "detect": "讨论|观点|表示|认为|discuss|said|proposed|raised",
+     "ask": {
+      "zh": "请提供会议记录、录音文字或笔记",
+      "en": "Please share the meeting notes, transcript or recording text"
+     },
+     "why": {
+      "zh": "没有记录就无法写纪要，我们不会编造",
+      "en": "without a record we cannot write minutes, and we never invent them"
+     },
+     "long": 300,
+     "files": "\\.(txt|md|docx|vtt|srt|m4a|mp3|wav|mp4)$|录音|transcript|纪要|notes|记录"
+    },
+    {
+     "id": "decisions",
+     "title": {
+      "zh": "决议",
+      "en": "Decisions"
+     },
+     "show": {
+      "zh": "会上做出的决定，明确写出",
+      "en": "what was decided, stated plainly"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "决议|决定|通过|结论|decid|agreed|approved|conclusion|resolved",
+     "ask": {
+      "zh": "会上做了哪些决定？",
+      "en": "What was decided in the meeting?"
+     },
+     "why": {
+      "zh": "决议是纪要的核心",
+      "en": "decisions are the core"
+     }
+    },
+    {
+     "id": "actions",
+     "title": {
+      "zh": "待办事项",
+      "en": "Action items"
+     },
+     "show": {
+      "zh": "每项有负责人和完成日期",
+      "en": "each with an owner and a due date"
+     },
+     "evidence": [
+      "table",
+      "owner_date"
+     ],
+     "detect": "待办|行动|负责人|action item|owner|due|to do|todo|follow[- ]up",
+     "ask": {
+      "zh": "有哪些待办？每项的负责人和完成日期是什么？",
+      "en": "What are the actions, each with owner and due date?"
+     },
+     "why": {
+      "zh": "没有负责人的待办不会被执行",
+      "en": "an action with no owner does not happen"
+     },
+     "cols": [
+      "action|待办|事项|task|任务|item",
+      "owner|负责|责任|assignee",
+      "due|date|日期|截止|deadline|完成"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "id": "open",
+     "title": {
+      "zh": "遗留问题",
+      "en": "Open questions"
+     },
+     "show": {
+      "zh": "未决问题",
+      "en": "unresolved questions"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "遗留|未决|open issue|parking lot|unresolved",
+     "ask": {
+      "zh": "有遗留问题吗？",
+      "en": "Any open questions?"
+     },
+     "why": {
+      "zh": "避免遗漏",
+      "en": "avoid loose ends"
+     }
+    },
+    {
+     "id": "nextmeeting",
+     "title": {
+      "zh": "下次会议",
+      "en": "Next meeting"
+     },
+     "show": {
+      "zh": "下次会议时间与议题",
+      "en": "next date and topics"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "下次|next meeting",
+     "ask": {
+      "zh": "下次会议什么时候？",
+      "en": "When is the next meeting?"
+     },
+     "why": {
+      "zh": "便于跟进",
+      "en": "helps follow-up"
+     }
+    }
+   ],
+   "pictures": []
+  },
+  {
+   "id": "delivery_acceptance",
+   "label": {
+    "zh": "交付验收",
+    "en": "Delivery acceptance"
+   },
+   "names": {
+    "strong": [
+     "交付验收",
+     "验收报告",
+     "验收证书",
+     "acceptance report",
+     "acceptance certificate",
+     "pac",
+     "fac",
+     "验收测试"
+    ],
+    "weak": [
+     "验收",
+     "acceptance",
+     "签收",
+     "sign-off",
+     "交接",
+     "handover",
+     "验收用例",
+     "punch list"
+    ]
+   },
+   "medium": "deck",
+   "doc_format": null,
+   "audience": "the customer's acceptance team and the delivery manager who close the project",
+   "packs": [
+    "hw-report",
+    "consult"
+   ],
+   "density": "dense",
+   "kb_archetypes": [
+    "table",
+    "kpi-tile-band-rings",
+    "chart_drivers",
+    "framework",
+    "photo-grid-numbered-tiles"
+   ],
+   "data_inputs": [
+    "contract versus delivered quantities",
+    "test case results",
+    "open issue list with owners and dates"
+   ],
+   "sections": [
+    {
+     "id": "scope",
+     "title": {
+      "zh": "合同范围与实际交付",
+      "en": "Contract scope against what was delivered"
+     },
+     "show": {
+      "zh": "合同项对实际交付的数量与状态",
+      "en": "each contract item against what was delivered, with quantity and status"
+     },
+     "evidence": [
+      "table"
+     ],
+     "detect": "合同|清单|交付数量|contract|delivered|quantity|bom|boq",
+     "ask": {
+      "zh": "能提供合同范围与实际交付的对照表吗？",
+      "en": "Can you share the contract-versus-delivered table?"
+     },
+     "why": {
+      "zh": "验收就是逐项对照合同",
+      "en": "acceptance is a line-by-line check against the contract"
+     },
+     "cols": [
+      "item|项|设备|名称|model|型号|description",
+      "contract|合同|plan|计划|qty|数量|quantity",
+      "deliver|交付|actual|实际|received|到货"
+     ]
+    },
+    {
+     "id": "tests",
+     "title": {
+      "zh": "验收测试结果",
+      "en": "Acceptance test results"
+     },
+     "show": {
+      "zh": "每个用例的预期、结果、通过与否",
+      "en": "each test case with expected result, actual result, pass or fail"
+     },
+     "evidence": [
+      "table",
+      "chart_data"
+     ],
+     "detect": "测试|用例|通过率|test case|test result|pass|fail|benchmark",
+     "ask": {
+      "zh": "有验收测试结果吗？（用例、预期、实际、是否通过）",
+      "en": "Do you have the acceptance test results? (case, expected, actual, pass or fail)"
+     },
+     "why": {
+      "zh": "没有测试结果无法证明验收",
+      "en": "without results acceptance cannot be shown"
+     },
+     "cols": [
+      "case|用例|test|测试|item",
+      "result|结果|status|pass|通过|actual|实际"
+     ]
+    },
+    {
+     "id": "issues",
+     "title": {
+      "zh": "遗留问题清单",
+      "en": "Open issues"
+     },
+     "show": {
+      "zh": "未关闭问题，各有责任人和关闭日期",
+      "en": "open issues with owner and close date"
+     },
+     "evidence": [
+      "table",
+      "owner_date"
+     ],
+     "detect": "遗留|未关闭|问题清单|open issue|punch list|snag|defect",
+     "ask": {
+      "zh": "还有哪些遗留问题？每项的责任人和关闭日期是什么？请回复「无」表示没有",
+      "en": "Which issues are still open, each with an owner and close date? Reply 'none' if there are none"
+     },
+     "why": {
+      "zh": "没有问题也要明说",
+      "en": "say so when there are none"
+     },
+     "cols": [
+      "issue|问题|defect|item",
+      "owner|责任|负责",
+      "close|关闭|date|日期|due|截止"
+     ]
+    },
+    {
+     "id": "documents",
+     "title": {
+      "zh": "交接文档",
+      "en": "Handover documents"
+     },
+     "show": {
+      "zh": "已移交的文档：竣工图、配置、手册、账号",
+      "en": "documents handed over: as-built drawings, configs, manuals, accounts"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "交接|文档|竣工|手册|handover|as-built|manual|document|drawing",
+     "ask": {
+      "zh": "已移交哪些文档？",
+      "en": "Which documents were handed over?"
+     },
+     "why": {
+      "zh": "运维接手要用",
+      "en": "operations needs them to take over"
+     }
+    },
+    {
+     "id": "maintenance",
+     "title": {
+      "zh": "维保起始与责任",
+      "en": "Maintenance start and responsibility"
+     },
+     "show": {
+      "zh": "维保开始日期、范围、告警谁看",
+      "en": "maintenance start date, scope, who watches alarms"
+     },
+     "evidence": [
+      "list",
+      "owner_date"
+     ],
+     "detect": "维保|质保|保修|warranty|maintenance|support start|sla",
+     "ask": {
+      "zh": "维保从哪天开始？范围和联系人是谁？",
+      "en": "When does maintenance start, with what scope and contact?"
+     },
+     "why": {
+      "zh": "验收之后的责任要写清",
+      "en": "post-acceptance responsibility must be clear"
+     }
+    }
+   ],
+   "optional": [
+    {
+     "id": "lessons",
+     "title": {
+      "zh": "经验教训",
+      "en": "Lessons learned"
+     },
+     "show": {
+      "zh": "做得好与可改进之处",
+      "en": "what went well and what to improve"
+     },
+     "evidence": [
+      "list"
+     ],
+     "detect": "经验|教训|lesson",
+     "ask": {
+      "zh": "有经验教训要写吗？",
+      "en": "Any lessons to record?"
+     },
+     "why": {
+      "zh": "供后续项目参考",
+      "en": "for later projects"
+     }
+    }
+   ],
+   "pictures": [
+    {
+     "id": "signed",
+     "title": {
+      "zh": "已签字验收单",
+      "en": "Signed acceptance form"
+     },
+     "source": "user",
+     "name": "签字|签收|signed|sign|验收单|certificate|pac|fac",
+     "how": "signed",
+     "min": 1,
+     "ask": {
+      "zh": "请提供客户已签字的验收单扫描件，没有则标注「待签字」",
+      "en": "Please send the signed acceptance form scan, or mark it 'pending signature'"
+     }
+    },
+    {
+     "id": "photo_asbuilt",
+     "title": {
+      "zh": "竣工现场照片",
+      "en": "As-built site photos"
+     },
+     "source": "user",
+     "name": "asbuilt|as-built|竣工|现场|site|rack|机柜",
+     "how": "photos",
+     "min": 1,
+     "ask": {
+      "zh": "请提供竣工后的现场照片",
+      "en": "Please send as-built site photos"
+     }
+    }
+   ]
+  }
+ ]
+}

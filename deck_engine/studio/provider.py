@@ -432,6 +432,8 @@ def _add_usage(total: dict, data: dict) -> None:
     total["output_tokens"] += int(u.get("completion_tokens") or data.get("tokens_out") or 0)
     total["cache_read_tokens"] += int((u.get("prompt_tokens_details") or {}).get("cached_tokens")
                                       or u.get("cache_read_input_tokens") or 0)
+    if "web_searches" in u:          # the cli shim counts web searches: web research trusts only a searched answer
+        total["web_searches"] = total.get("web_searches", 0) + int(u.get("web_searches") or 0)
 
 
 def _message_of(data: dict) -> dict:
