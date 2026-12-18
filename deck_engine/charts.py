@@ -895,7 +895,7 @@ def _hbar_core(spec, w, h, st, extra):
     if tgt:
         hh = h - _pill_wh([_target_text(tgt, dec, unit)], _ann_px(st), False)[1] - 8
     rowh = hh / n
-    bh = min(rowh * 0.58, 30)
+    bh = min(rowh * 0.58, 44 if n <= 2 else 64)   # bars thicken with the plot height; two bars stay bars, not slabs
     out = []
     ob, txt = [], []      # txt: label boxes, a subset of ob
     pcols = []

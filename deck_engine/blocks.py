@@ -493,6 +493,9 @@ def _str_num(s: str):
     return int(x) if x.is_integer() and "." not in t else x
 
 
+ROW_MAX = 58 * 2.2    # a table fills its box: rows grow from 58px to at most 2.2x that
+
+
 def _table(b, w, h, st, ctx):
     cols = b.get("columns", [])
     rows = b.get("rows", [])
@@ -500,7 +503,7 @@ def _table(b, w, h, st, ctx):
     n = len(rows) + (1 if total else 0)
     head_h = 44
     # 1px cell borders add a pixel per row; rows are fixed heights, so text shrinking can not win it back
-    row_h = max(26, min(58, (h - head_h - 3 - n) / max(n, 1)))
+    row_h = max(26, min(ROW_MAX, (h - head_h - 3 - n) / max(n, 1)))   # spare height is shared out, to 2.2x a normal row
     fs = st.t["body"] if row_h >= 46 else (st.t["small"] if row_h >= 34 else max(14, st.t["foot"]))
     hl = set(b.get("highlight_rows", []))
     weights = [c.get("width", 1) for c in cols]

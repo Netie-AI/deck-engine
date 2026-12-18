@@ -73,7 +73,8 @@ BEFORE = {
     "column_axis_hl": "d83897c25315ced34312e3c705d5646e2dcdcfd3f3aa2ca2f4212df4ba654690",
     "stacked": "d9d6ea0bf1106eb564513b182e20ab7cb073e59a2ffab4039eccc515a4c39e35",
     "combo": "83c0a1c04ff0bbbde6923ae1aff26803cc929695f08eb17e2a3fc953f0407c95",
-    "hbar": "32b7fe7dc58af08ad65c613f85b696751c403c2af7fa4a3953241e5fdb2735d6",
+    # hbar bars thicken with the plot height (cap 64px, 44px for two bars); the old hash had a fixed 30px cap
+    "hbar": "8f914f4066dc61179b4cbc2740086b5d1f1ed57ad6012a444a3623fdd9d9e66c",
     # the legacy numeric target now also reaches the native JSON (frame and marks); its SVG is unchanged
     # (LEGACY_LINE_SVG below). Line and area native JSON now carry end_label in every pack (the PPTX writes the
     # end value Chrome draws); the SVG of both is byte for byte the same.
