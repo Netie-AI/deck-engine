@@ -281,14 +281,18 @@ def writer_system(opts: dict, plan: dict | None) -> list[Part]:
     h, e = p.get("house"), p.get("exemplars")
     if h:
         mt = [x for x in h["pages"]]
-        pick = match(plan, mt, 3)
+        dealt = opts.get("_pages")
+        pick = [] if dealt else match(plan, mt, 3)      # a dealt page plan carries its own examples (pages.plan_text)
         head = (f"## House library (pack {h['style'].get('pack', 'hw-report')}): the patterns that match this storyline\n{h['about']}\n\n"
                 "Principles:\n" + "\n".join(f"- {x}" for x in h["principles"][:8])
                 + ("\n\nEvery page passes:\n" + "\n".join(f"- {x}" for x in h["rules"][:8]) if h["rules"] else ""))
         pages = "\n".join(f"### {x['id']}\n{x['pattern']}\nUse when: {x['use_when']}\nMoves: {' '.join(x['moves'])}\n"
                           f"{json.dumps(x['slide'], ensure_ascii=False)}" for x in pick)
         short = head + "\n\n" + "\n".join(f"### {x['id']}\nUse when: {x['use_when']}\nBlocks: {skills._sketch(x['slide'])}" for x in pick)
-        parts.append(Part("house", head + "\n\n" + pages, 7, "system", short=short))
+        parts.append(Part("house", head + ("\n\n" + pages if pages else ""), 7, "system", short=short if pick else head))
+    if opts.get("_pages"):
+        from . import pages as page_plan
+        parts.append(Part("page plan", page_plan.plan_text(opts["_pages"], plan, opts.get("_art")), 2, "system"))
     if e and dense:
         pick = match(plan, e["pages"], 1)
         if pick:
