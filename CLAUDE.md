@@ -176,6 +176,13 @@ budget of each box ("card 4 body: 96 chars max, now 141"). A slide that overflow
 first (cut words or split, no shrinking, no new blocks); only a slide that fits may get a block, into a measured blank area
 with its own budget. Dense decks get 4 repair rounds, the best round is kept (fails, then dense score, then score), rounds 3 and 4
 run on the strong route.
+Prompt sizes (`studio/prompts.py`): every studio call is built from sized parts, measured (`prompts.LOG`, `prompts.table()`,
+DECK_STUDIO_PROMPT_LOG as JSON lines) and held to a target (writer 40k tokens in, repair 20k; DECK_STUDIO_WRITER_TOKENS and
+DECK_STUDIO_REPAIR_TOKENS): lowest priority parts are shortened or cut first and the cuts are logged. The writer gets the director
+sections it needs, the fields of the blocks in use, the 3 house patterns and 1 exemplar that match the storyline, budgets for the
+block kinds in use, and a long table as its columns and a sample (the binder fills the numbers). A repair sends only the failing
+slides (the worst first when they do not all fit) with their repair lines and the model answers with patches that are merged back
+(a list splits a slide); data or spec errors still send the whole deck. DECK_STUDIO_PATCH_REPAIRS=0 turns patches off.
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.

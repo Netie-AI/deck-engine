@@ -130,35 +130,62 @@ def style_for(opts: dict):
 
 # ---------------------------------------------------------------- up front (before the writer runs)
 
-def guide(opts: dict, lang: str | None = None) -> str:
-    """The text budgets the writer gets in the prompt, for the pack and density of the deck and the language of its words."""
+CARD_LAYOUTS = {"dashboard", "columns", "grid", "icon_grid", "kpi_icons", "process_icons", "bento", "framework", "spotlight", "panels",
+                "four-column-pillars", "vs-comparison"}
+
+
+def kinds_for(plan: dict | None) -> set[str]:
+    """The block kinds the storyline's layouts call for (auto and unknown layouts: all the plain ones)."""
+    lays = {str(s.get("layout") or "auto") for s in (plan or {}).get("slides") or []}
+    out = {"cards", "bullets", "table", "kpis", "text", "chart"}
+    if lays and not (lays & {"auto"}):
+        out = {"kpis", "text", "chart"}
+        if lays & CARD_LAYOUTS:
+            out.add("cards")
+        if lays & {"table", "exhibits", "dashboard"}:
+            out.add("table")
+        if lays & {"stack", "split", "columns"}:
+            out.add("bullets")
+    return out
+
+
+def guide(opts: dict, lang: str | None = None, kinds: set[str] | None = None) -> str:
+    """The text budgets the writer gets in the prompt, for the pack and density of the deck and the language of its words.
+    With `kinds` only the block kinds the storyline uses, and for cards the common counts (3 to 5) in two heights."""
     st = style_for(opts)
     cjk = (lang or opts.get("lang") or "en").lower().startswith("zh")
     w = 1920 - 2 * st.margin
+    kinds = kinds or {"cards", "bullets", "table", "kpis", "text", "chart"}
     unit = "Chinese characters" if cjk else "characters"
     lines = [f"## Text budgets ({unit}; the page fits only inside these)",
              f"Computed from the layout at the smallest size the page keeps ({FIT:.0%} fit, never under {MIN_PX}px). A text over its "
              "budget overflows or shrinks; cut words or split the slide, never write past a budget.",
              f"- body width {round(w)}px; type body {st.t['body']}px, card title {st.t['h3']}px, small {st.t['small']}px"]
-    for n in (2, 3, 4, 5, 6):
-        for label, h in (("a full-height row", 560), ("half the body", 330), ("a third of the body", 230)):
-            if n >= 5 and h > 330:
-                continue
-            cols, rows, cw, ch = grid(n, w, h, st)
-            c = card(cw, ch, st, cjk)
-            lines.append(f"- cards, {n} in {label} ({cols} across x {rows} row(s), each {round(cw)}x{round(ch)}px): title <= {c['title']}, "
-                         f"body <= {c['body']}" + (f", <= {c['points']} points of <= {c['point_chars']}" if c["points"] else ", no points fit"))
-    full, half = bullets(w, 560, st, cjk), bullets(w / 2, 330, st, cjk)
-    lines.append(f"- bullets, full width and height: <= {full['items']} items of <= {full['item_chars']} (two lines), or {full['max_items_one_line']} of <= {full['one_line_chars']} (one line)")
-    lines.append(f"- bullets, half width, half height: <= {half['items']} items of <= {half['item_chars']}")
-    for cols in (3, 5):
-        t = table(w, 330, st, cjk, cols)
-        lines.append(f"- table, {cols} columns, half the body: <= {t['rows']} rows, <= {t['cell_chars']} per cell (one line)")
-    k = kpis(w, st, cjk, 4)
-    lines.append(f"- KPI strip of 4: label <= {k['label_chars']}, value <= {k['value_chars']} characters")
-    tx = text_box(w, 100, st, cjk)
-    lines.append(f"- callout or text band 100px high, full width: <= {tx['chars']}")
-    lines.append(f"- chart: <= {max(3, int(w / 2 / 78))} categories across half the width, <= {max(4, int(330 / 36))} bars in a horizontal chart half the body high")
+    if "cards" in kinds:
+        for n in ((2, 3, 4, 5, 6) if len(kinds) <= 1 else (3, 4, 5)):
+            for label, h in (("a full-height row", 560), ("half the body", 330)):
+                if n >= 5 and h > 330:
+                    continue
+                cols, rows, cw, ch = grid(n, w, h, st)
+                c = card(cw, ch, st, cjk)
+                lines.append(f"- cards, {n} in {label} ({cols} across x {rows} row(s), each {round(cw)}x{round(ch)}px): title <= {c['title']}, "
+                             f"body <= {c['body']}" + (f", <= {c['points']} points of <= {c['point_chars']}" if c["points"] else ", no points fit"))
+    if "bullets" in kinds:
+        full, half = bullets(w, 560, st, cjk), bullets(w / 2, 330, st, cjk)
+        lines.append(f"- bullets, full width and height: <= {full['items']} items of <= {full['item_chars']} (two lines), or {full['max_items_one_line']} of <= {full['one_line_chars']} (one line)")
+        lines.append(f"- bullets, half width, half height: <= {half['items']} items of <= {half['item_chars']}")
+    if "table" in kinds:
+        for cols in (3, 5):
+            t = table(w, 330, st, cjk, cols)
+            lines.append(f"- table, {cols} columns, half the body: <= {t['rows']} rows, <= {t['cell_chars']} per cell (one line)")
+    if "kpis" in kinds:
+        k = kpis(w, st, cjk, 4)
+        lines.append(f"- KPI strip of 4: label <= {k['label_chars']}, value <= {k['value_chars']} characters")
+    if "text" in kinds:
+        tx = text_box(w, 100, st, cjk)
+        lines.append(f"- callout or text band 100px high, full width: <= {tx['chars']}")
+    if "chart" in kinds:
+        lines.append(f"- chart: <= {max(3, int(w / 2 / 78))} categories across half the width, <= {max(4, int(330 / 36))} bars in a horizontal chart half the body high")
     lines.append("- more than a slide holds: move the last block to a new slide after it (same kicker, its own claim as the title).")
     return "\n".join(lines)
 

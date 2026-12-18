@@ -335,7 +335,7 @@ def public(ds: dict, preview: int = 8) -> dict:
     return out
 
 
-def for_prompt(sets: list[dict], cap_rows: int = 300, cap_chars: int = 60_000) -> str:
+def for_prompt(sets: list[dict], cap_rows: int = 300, cap_chars: int = 60_000, full_rows: int | None = None, sample: int = 6) -> str:
     """Datasets as the model reads them: a profile, then the rows as CSV (all of them when they fit).
     Raw form-like sheets that a tidy table was extracted from are left out: the model binds the tidy one."""
     parts, used = [], 0
@@ -356,15 +356,16 @@ def for_prompt(sets: list[dict], cap_rows: int = 300, cap_chars: int = 60_000) -
         w = csv.writer(buf, lineterminator="\n")
         w.writerow(keys)
         n = 0
+        row_cap = sample if (full_rows is not None and len(ds["rows"]) > full_rows) else cap_rows   # a long table: its columns and a sample
         for r in ds["rows"]:
-            if n >= cap_rows or used + buf.tell() > cap_chars:
+            if n >= row_cap or used + buf.tell() > cap_chars:
                 break
             w.writerow(["" if r.get(k) is None else _hide(r.get(k), hide) for k in keys])
             n += 1
         body = buf.getvalue()
         used += len(body)
-        more = "" if n == len(ds["rows"]) else (f"\n(first {n} of {len(ds['rows'])} rows shown; the engine holds all of them: "
-                                                 "aggregate with a derived dataset rather than reading figures off the sample)")
+        more = "" if n == len(ds["rows"]) else (f"\n(first {n} of {len(ds['rows'])} rows shown; the engine holds all of them and binds the "
+                                                 "numbers: aggregate with a derived dataset rather than reading figures off the sample)")
         about = f"\nWhat it is: {ds['about']}" if ds.get("about") else ""
         made = (f"\nExtracted cell by cell from {', '.join(ds['extracted']['from'])}: every value is a cell of those sheets."
                 if ds.get("extracted") else "")

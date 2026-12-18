@@ -182,6 +182,8 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
     each call as it starts. The provider sends them as OpenAI-shaped functions."""
     if not available():
         raise ModelError(provider.missing_message())
+    from . import prompts
+    prompts.log_call(system, user)
     role = provider.clean_ov_role(model, MODEL)
     try:
         text, usage = provider.complete(role, _messages(system, user), max_tokens=max_tokens, schema=schema,

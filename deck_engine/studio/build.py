@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import budget, content, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
+from . import budget, content, prompts, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -87,23 +87,45 @@ Rules: answer first (slide 2 is the summary), one claim per slide, every figure 
 (closing with owner and date per action when the brief allows). Titles alone must tell the story."""
 
 
-def _opts_text(o: dict, sets: list[dict]) -> str:
+def _opts_parts(o: dict, sets: list[dict], plan: dict | None = None, trim: bool = False, skip: tuple = ()) -> list[prompts.Part]:
+    """What a call tells the model about the job, as sized parts (prompts.guard cuts the low priority ones when a call is
+    over its target). `trim` is the writer's form: a long table goes in as its columns and a sample, the budgets only for
+    the block kinds the storyline uses."""
+    P = prompts.Part
     lang = o.get("lang") or lang_of(o.get("brief", ""))
     n = o.get("slides") or ""
-    dense_guide = (dense.guide(o["density"]) + "\n\n" + budget.guide(o, lang)) if o.get("density") in ("dense", "packed") else ""
-    guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "", dense_guide,
-                                    _reference_text(o.get("reference")), o.get("learned") or "",
-                                    needs.prompt_text(o.get("needs_result")),
-                                    _privacy_text(sets, o.get("files_private"))) if x)
-    return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
+    dense_deck = o.get("density") in ("dense", "packed")
+    kinds = budget.kinds_for(plan) if (trim and plan) else None
+    head = (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
             f"Audience: {o.get('audience') or 'management'}. Language: {'Chinese (zh)' if lang == 'zh' else 'English (en)'}. "
             f"Pack: {o.get('pack') or 'huawei-red'}. Density: {o.get('density') or 'dense'}. "
             + (f"Slides: about {n}, cover and closing included. " if n else "")
             + (f"Deck title suggested: \"{o['title']}\". " if o.get("title") else "")
-            + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else "")
-            + (f"\n\n{guide}" if guide else "")
-            + f"\n\n## Data\n{D.for_prompt(sets) if sets else '(no tables uploaded: use only figures the brief and the files give)'}"
-            + (f"\n\n{FILES_RULE}\n\n{o['files_text']}" if o.get("files_text") else ""))
+            + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else ""))
+    parts = [P("brief", head, 1)]
+    for name, text, prio in (("format guide", formats.guide_text(o.get("format"), bool(o.get("notes"))), 3),
+                             ("answers", o.get("answers") or "", 2),
+                             ("dense guide", dense.guide(o["density"]) if dense_deck else "", 5),
+                             ("budgets", budget.guide(o, lang, kinds) if dense_deck else "", 4),
+                             ("reference", _reference_text(o.get("reference")), 3),
+                             ("learned", o.get("learned") or "", 6),
+                             ("needs", needs.prompt_text(o.get("needs_result")), 3),
+                             ("privacy", _privacy_text(sets, o.get("files_private")), 2)):
+        if text and name not in skip:
+            parts.append(P(name, text, prio))
+    if sets:
+        full = D.for_prompt(sets, full_rows=12) if trim else D.for_prompt(sets)
+        short = D.for_prompt(sets, full_rows=0, sample=3) if trim else None
+        parts.append(P("data", f"## Data\n{full}", 3, short=f"## Data\n{short}" if short else None))
+    else:
+        parts.append(P("data", "## Data\n(no tables uploaded: use only figures the brief and the files give)", 3))
+    if o.get("files_text"):
+        parts.append(P("files", f"{FILES_RULE}\n\n{o['files_text']}", 3))
+    return parts
+
+
+def _opts_text(o: dict, sets: list[dict]) -> str:
+    return "\n\n".join(p.text for p in _opts_parts(o, sets) if p.text)
 
 
 FILES_RULE = """## The user's files (documents, notes, pictures read by OCR)
@@ -212,9 +234,15 @@ def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
     needs_gate(opts, sets, use_model=model.available())
     if not model.available():
         return _compose_outline(opts, sets), {"model": None}
-    text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
+    parts = [prompts.Part(x.name, x.text, x.prio, x.group, x.short) for x in prompts.outline_system(opts)] + \
+        [prompts.Part("outline task", OUTLINE, 1)] + _opts_parts(opts, sets, trim=True, skip=("dense guide", "budgets", "learned"))
+    parts, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)
+    system, user = prompts.assemble(parts)
+    prompts.expect("outline", parts, cuts)
+    text, usage = model.ask(system, user, max_tokens=16000,
                             model=role(opts)["model"], effort=os.environ.get("DECK_STUDIO_OUTLINE_EFFORT", "medium"),
                             progress=progress)
+    prompts.flush_pending()
     out = jsonfix.json_from(text)
     slides = [s for s in out.get("slides") or [] if isinstance(s, dict) and s.get("title")]
     if not slides:
@@ -534,7 +562,8 @@ def research_for(opts: dict, sets: list[dict]) -> evidence.Research:
     return evidence.Research(led if led and not opts.get("files_complete", True) else None, sets)
 
 
-def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0):
+def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0, system: str | None = None,
+         parts: list | None = None, cuts: list | None = None):
     """One model call. A repair round reports on the check stage, so the write stage stays done."""
     key = "check" if repair else "write"
     if repair and progress:
@@ -548,18 +577,28 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
     if repair >= STRONG_FROM:   # the fast model's own repairs did not do it: later rounds on the strong route (as the App lane)
         from . import harness
         with harness.route("strong"):
-            return _ask_on(opts, prompt, research, stage, progress, repair, key, tools)
-    return _ask_on(opts, prompt, research, stage, progress, repair, key, tools)
+            return _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system, parts, cuts)
+    return _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system, parts, cuts)
 
 
-def _ask_on(opts, prompt, research, stage, progress, repair, key, tools):
+def _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system=None, parts=None, cuts=None):
+    system = system if system is not None else system_prompt()
+    if parts is not None:
+        prompts.expect("repair" if repair else "write", parts, cuts or [])
+    try:
+        return _ask_call(opts, prompt, research, stage, progress, repair, key, tools, system)
+    finally:
+        prompts.flush_pending()
+
+
+def _ask_call(opts, prompt, research, stage, progress, repair, key, tools, system):
     if not tools:
-        return _said_fallback(model.ask(system_prompt(), prompt, progress=progress, **role(opts)), stage, key)
+        return _said_fallback(model.ask(system, prompt, progress=progress, **role(opts)), stage, key)
 
     def on_tool(name, inp):
         stage(key, "running", (f"repair {repair}: " if repair else "") + _tool_line(name, inp))
 
-    text, u = model.ask(system_prompt(), prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
+    text, u = model.ask(system, prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
                         max_turns=evidence.MAX_TURNS, **role(opts))
     opts["research"] = research.trace
     return _said_fallback((text, u), stage, key)
@@ -605,6 +644,49 @@ def needs_repair(res: dict, thin: bool = False) -> bool:
 
 
 # ---------------------------------------------------------------- the spec
+
+PATCH_REPAIRS = os.environ.get("DECK_STUDIO_PATCH_REPAIRS", "1") != "0"
+
+
+def repair_parts(opts, sets, plan, spec, res, lines, idx, fetched, tail, base_parts, ref="") -> list:
+    """What a repair call sends. When the failing slides are known (idx): the output rule and the fields of their blocks, the
+    rules that fired, the deck as one line per slide, the failing slides as written, the repair lines with their budgets;
+    the model answers with patches for those slides. Otherwise (data or spec errors, most of the deck failing) the whole deck."""
+    U = prompts.Part
+    lang = opts.get("lang") or lang_of(opts.get("brief", ""))
+    if idx is None:
+        parts = [x for x in base_parts if x.group == "system" or x.name in ("brief", "storyline", "binding", "data", "files", "privacy", "needs")]
+        parts += [U("previous spec", f"## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}", 2),
+                  U("repair lines", "## Problems the checker found\n" + "\n".join(f"- {x}" for x in lines[:60]), 1)]
+        if fetched:
+            parts.append(U("fetched passages", fetched, 3))
+        parts.append(U("repair task", tail.strip(), 1))
+        return parts
+    hit = set(re.findall(r"\((\w+)\)", " ".join(lines)))
+    parts = prompts.repair_system(opts, spec, idx, hit)
+    head = _opts_parts(opts, sets, None, trim=True, skip=("dense guide", "budgets", "learned", "format guide", "reference", "answers"))
+    brief = next(x for x in head if x.name == "brief")
+    parts.append(U("brief", brief.text[:900], 1))
+    if sets:
+        cols = D.for_prompt(sets, full_rows=0, sample=0)
+        parts.append(U("data", f"## Data (columns only; the engine binds the numbers)\n{cols}", 4))
+    if spec.get("data"):
+        parts.append(U("derived data", "## Derived datasets already in the spec\n" + json.dumps(spec["data"], ensure_ascii=False), 3))
+    deck = "\n".join(f"{i + 1}. [{sl.get('layout', 'auto')}] {sl.get('title', '')}" + (" <- failing" if i in idx else "")
+                     for i, sl in enumerate(spec.get("slides") or []))
+    parts.append(U("deck outline", f"## The deck, one line per slide\n{deck}", 3))
+    parts.append(U("previous spec", "## The failing slides as written (slide number: spec)\n"
+                   + json.dumps({str(i + 1): spec["slides"][i] for i in idx}, ensure_ascii=False), 2))
+    kinds = {b.get("type") for i in idx for b in (spec["slides"][i].get("blocks") or []) if isinstance(b, dict)}
+    if opts.get("density") in ("dense", "packed"):
+        parts.append(U("budgets", budget.guide(opts, lang, {k for k in kinds if k in ("cards", "bullets", "table", "kpis")} | {"text"}), 4))
+    parts.append(U("binding", BINDING, 4, short=BINDING[:1800]))
+    parts.append(U("repair lines", "## Problems the checker found\n" + "\n".join(f"- {x}" for x in lines[:60]), 1))
+    if fetched:
+        parts.append(U("fetched passages", fetched, 3))
+    parts.append(U("repair task", tail.replace("Return the whole corrected spec as one JSON object. ", "").strip() + "\n\n" + prompts.PATCH_RULE, 1))
+    return parts
+
 
 def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress=None, recipe: dict | None = None,
            use_model: bool = True) -> dict:
@@ -671,11 +753,18 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
     per_slide = budget.slide_context(plan, opts) if opts.get("density") in ("dense", "packed") else ""
-    base = (f"{lessons.preamble('deck')}{_opts_text(opts, sets)}\n\n{_outline_text(plan)}"
-            + (f"\n\n{per_slide}" if per_slide else "") + f"\n\n{BINDING}{ref}\n\nWrite the deck spec now.")
+    U = prompts.Part
+    parts = (prompts.writer_system(opts, plan)
+             + [U("lessons", lessons.preamble("deck"), 6)] + _opts_parts(opts, sets, plan, trim=True)
+             + [U("storyline", _outline_text(plan), 1), U("budgets per slide", per_slide, 5), U("binding", BINDING, 3),
+                U("reference spec", ref.strip(), 3), U("ask", "Write the deck spec now.", 1)])
+    parts, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)
+    system, base = prompts.assemble(parts)
+    if cuts:
+        stage("write", "running", "prompt over the target, cut: " + "; ".join(f"{c['part']} {c.get('action', '')}" for c in cuts)[:200])
     stage("write", "running", "the model is writing the slides")
     research = research_for(opts, sets)
-    text, u = _ask(opts, base, research, stage, progress)
+    text, u = _ask(opts, base, research, stage, progress, system=system, parts=parts, cuts=cuts)
     usage.append(u)
     spec = prepare(jsonfix.json_from(text), opts, sets)
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
@@ -701,17 +790,22 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
                   " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
                   " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
         if dense_deck:
-            tail = ("\n\nReturn the whole corrected spec as one JSON object. Order of work: (1) a slide that overflows, shrinks or sets "
+            tail = ("\n\nOrder of work: (1) a slide that overflows, shrinks or sets "
                     "text under 14px is fixed first, by cutting words to the stated budgets or moving a block to a new slide after it "
                     "(same kicker, its own claim as the title); never by shrinking type, never by adding blocks to it. (2) Only a slide "
                     "that fits may get another block, and only into the blank area named for it, inside that area's budget. "
                     "(3) Then the other fails and warns. Keep every figure bound to the data; never pad with filler.")
-        prompt = (f"{base}\n\n## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Problems the checker found\n"
-                  + "\n".join(f"- {x}" for x in lines[:60])
-                  + (f"\n\n{fetched}" if fetched else "") + tail)
-        text, u = _ask(opts, prompt, research, stage, progress, repair=rounds)
+        idx, lines = prompts.patchable(res, spec, lines) if PATCH_REPAIRS else (None, lines)
+        rparts = repair_parts(opts, sets, plan, spec, res, lines, idx, fetched, tail, base_parts=parts, ref=ref)
+        rparts, rcuts = prompts.guard(rparts, prompts.REPAIR_TOKENS)
+        if rcuts:
+            stage("check", "running", "prompt over the target, cut: " + "; ".join(f"{c['part']} {c.get('action', '')}" for c in rcuts)[:200])
+        rsystem, prompt = prompts.assemble(rparts)
+        text, u = _ask(opts, prompt, research, stage, progress, repair=rounds, system=rsystem, parts=rparts, cuts=rcuts)
         usage.append(u)
-        spec = prepare(jsonfix.json_from(text), opts, sets)
+        reply = jsonfix.json_from(text)
+        merged = prompts.merge_patch(spec, reply) if idx is not None else None
+        spec = prepare(merged if merged is not None else reply, opts, sets)
         res = problems(spec, opts, sets)
         if quality(res) < quality(best[1]):
             best = (spec, res)
