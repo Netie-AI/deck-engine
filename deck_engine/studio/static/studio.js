@@ -723,6 +723,20 @@ async function reread() {
 
 /* ---------------------------------------------------------------- jobs */
 
+/* The studio knows what this kind of document needs. It lists what is missing and one question each; the user adds
+   it (and builds again) or accepts marked placeholders. Nothing is invented to fill a gap. */
+async function needsAsk(pid, kind, n) {
+  const gaps = (n.missing || []).filter((m) => !m.can_generate);
+  const lines = gaps.slice(0, 8).map((m, i) => `${i + 1}. ${m.ask}`).join("\n");
+  const ok = window.confirm(`${n.label}: ${gaps.length} thing(s) still needed\n\n${lines}\n\nOK = generate anyway, with marked placeholders (TBD) for these.\nCancel = go back and add them first.`);
+  render();
+  if (!ok) return;
+  try {
+    const r = await api(`/api/projects/${pid}/${kind}`, { body: { generate_anyway: true, answers: S.answers || {}, best_of: 2 } });
+    watch(r.job, kind);
+  } catch (e) { toast(e.message, true); }
+}
+
 function watch(jid, kind) {
   S.job = { id: jid, kind, project: S.pid, status: "running", stages: [], created: Date.now() / 1000 };
   S.jobFor = kind;
@@ -738,6 +752,7 @@ function watch(jid, kind) {
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
     if (j.status === "error") { toast(j.error, true); render(); return; }
+    if ((kind === "build" || kind === "design") && j.result && j.result.needs && !j.result.deck) { needsAsk(pid, kind, j.result.needs); return; }
     if (kind === "learn") {
       render();
       if (j.result && j.result.ref) openCompare(j.result.ref);

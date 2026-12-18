@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
+from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
 from . import editor
 
@@ -360,13 +360,18 @@ def _do_outline(stage, pid: str):
     return {"outline": plan, "usage": usage}
 
 
-def _do_design(stage, pid: str, best_of: int, use_model: bool = True):
+def _do_design(stage, pid: str, best_of: int, use_model: bool = True, anyway: bool = False, answers: dict | None = None):
     stage("data", "running")
     p, sets = _project(pid), _sets(pid)
     o = _opts(p)
+    o.update(generate_anyway=anyway, needs_answers=_clean_needs(answers))
+    if p.get("template"):
+        o["needs"] = "off"   # a starter template brings its own data and storyline: nothing to ask
     stage("data", "done", f"{len(sets)} dataset(s)")
     res = build.design(o, sets, p.get("outline"), stage=stage, progress=_progress(stage, "write"),
                        recipe=p.get("recipe"), use_model=use_model)
+    if res.get("blocked"):   # the questions go back to the caller; no deck is made from a thin brief
+        return {"deck": None, "needs": res["needs"]}
     label = "Generated" if model.available() and use_model else ("From the template" if p.get("recipe") and build.has_refs(p.get("outline")) else "Laid out, no model")
     return _render_version(stage, pid, res["spec"], res["bound"], {**res, "kind": "design", "label": label}, best_of)
 
@@ -684,12 +689,19 @@ def _do_understand(stage, pid: str):
     return {"understanding": result}
 
 
-def _do_build(stage, pid: str, best_of: int):
+def _clean_needs(answers: dict | None) -> dict:
+    return {str(k)[:40]: str(v)[:4000] for k, v in (answers or {}).items() if str(v).strip()}
+
+
+def _do_build(stage, pid: str, best_of: int, anyway: bool = False, answers: dict | None = None):
     stage("data", "running")
     p, sets = _project(pid), _sets(pid)
     o = _opts(p)
+    o.update(generate_anyway=anyway, needs_answers=_clean_needs(answers))
     stage("data", "done", f"{len([s for s in sets if s.get('role') != 'raw'])} table(s), format {o.get('format')}")
     res = build.design(o, sets, p.get("outline"), stage=stage, progress=_progress(stage, "write"))
+    if res.get("blocked"):
+        return {"deck": None, "needs": res["needs"]}
     p = _project(pid)
     p["style"] = {**(p.get("style") or {}), "pack": o.get("pack"), "density": o.get("density")}
     _save_project(pid, p)
@@ -888,6 +900,8 @@ class Outline(BaseModel):
 class Design(BaseModel):
     best_of: int = Field(3, ge=0, le=6)
     mode: str = Field("auto", pattern="^(auto|layout)$")   # layout: no model call even with a key
+    generate_anyway: bool = False                          # skip the needs questions: gaps become marked placeholders
+    needs_answers: dict = Field(default_factory=dict)      # {section id: the user's reply to a needs question}
 
 
 class FromTemplate(BaseModel):
@@ -918,6 +932,19 @@ class Build(BaseModel):
     format: str | None = None
     pack: str | None = None     # "" means the format's own look
     best_of: int = Field(2, ge=0, le=6)
+    generate_anyway: bool = False
+    needs_answers: dict = Field(default_factory=dict)
+
+
+class NeedsReq(BaseModel):
+    """Ask what a document needs before generating it. A project id reads its brief, files and tables."""
+    brief: str = Field("", max_length=20000)
+    files: list[dict] = Field(default_factory=list, max_length=60)    # {name, text?, kind?}
+    tables: list[dict] = Field(default_factory=list, max_length=40)   # {name, columns: [...], rows?: n}
+    project: str | None = None
+    usecase: str | None = Field(None, max_length=40)
+    answers: dict = Field(default_factory=dict)
+    lang: str | None = Field(None, pattern="^(zh|en)$")
 
 
 class Role(BaseModel):
@@ -1153,6 +1180,30 @@ def create_app() -> FastAPI:
         library.forget(STORE)
         return _settings_out(_settings())
 
+    @app.post("/api/needs")
+    def needs_check(x: NeedsReq):
+        """What this kind of document needs, what the user has given, and one question per gap (no deck is made)."""
+        if x.usecase and not needs.get(x.usecase):
+            raise HTTPException(422, {"error": f"no use case '{x.usecase}'", "known": [u["id"] for u in needs.usecases()]})
+        if x.project:
+            p = _project(x.project)
+            sets, o = _sets(x.project), _opts(p)
+            files = [{"name": m["name"], "text": m["text"], "kind": m["kind"]} for m in o.get("notes_read") or []]
+            brief = x.brief or o.get("brief", "")
+        else:
+            sets = [{"name": t.get("name", ""), "columns": t.get("columns") or [], "n": int(t.get("rows") or 1)} for t in x.tables]
+            files, brief = x.files, x.brief
+        cl = needs.classify(brief, files, use_model=model.available())
+        uid = x.usecase or (cl["id"] if cl["sure"] else None)
+        res = needs.check(uid, brief, files, sets, answers=_clean_needs(x.answers), lang=x.lang,
+                          writer=model.available())
+        return {"classified": cl, "needs": res, "placeholders": needs.placeholders(res)}
+
+    @app.get("/api/needs/usecases")
+    def needs_usecases():
+        return [{"id": u["id"], "label": u["label"], "medium": u["medium"], "sections": [x["id"] for x in u["sections"]]}
+                for u in needs.usecases()]
+
     @app.get("/api/formats")
     def get_formats():
         return formats.public()
@@ -1306,7 +1357,8 @@ def create_app() -> FastAPI:
     @app.post("/api/projects/{pid}/design")
     def design(pid: str, x: Design):
         _project(pid)
-        return _launch(_job("design", pid, "Generate the deck"), _do_design, pid, x.best_of, x.mode != "layout")
+        return _launch(_job("design", pid, "Generate the deck"), _do_design, pid, x.best_of, x.mode != "layout",
+                       x.generate_anyway, x.needs_answers)
 
     @app.get("/api/templates")
     def template_list():
@@ -1379,7 +1431,7 @@ def create_app() -> FastAPI:
         if x.pack is not None:
             req["pack"] = x.pack or None
         _save_project(pid, p)
-        return _launch(_job("build", pid, "Build the deck"), _do_build, pid, x.best_of)
+        return _launch(_job("build", pid, "Build the deck"), _do_build, pid, x.best_of, x.generate_anyway, x.needs_answers)
 
     @app.post("/api/projects/{pid}/files")
     async def add_file(pid: str, request: Request, filename: str):

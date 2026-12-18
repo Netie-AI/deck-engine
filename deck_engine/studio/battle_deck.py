@@ -104,6 +104,13 @@ TOPICS = [
          [["A线", 82, 98.1, 12], ["B线", 76, 96.4, 21], ["C线", 88, 99.0, 7], ["D线", 69, 95.2, 30]])}},
     {"id": "energy-transition", "lang": "en", "kind": "research brief", "web": True,
      "brief": "Global electricity mix: renewables' share of generation over the last decade and the outlook to 2030."},
+    # use-case briefs with little behind them: the studio should ask for what is missing (needs.py), and with "generate
+    # anyway" write marked placeholders, never invented content. All fictional.
+    {"id": "dtrb-thin", "lang": "en", "kind": "DTRB (thin brief)",
+     "brief": "Prepare the DTRB review deck for the Fabrikam (fictional) 256-accelerator training cluster delivery."},
+    {"id": "cn-site-survey", "lang": "zh", "kind": "工勘报告（无照片）",
+     "brief": "为星河数据中心（虚构）二号机房写一份工勘报告：供电、制冷、承重和线缆路由。"},
+    {"id": "cn-weekly-thin", "lang": "zh", "kind": "周报（信息少）", "brief": "写本周周报，我这周在做集群部署。"},
     {"id": "cn-pricing", "lang": "zh", "kind": "产品发布", "brief": "星辰耳机（虚构）新品定价方案：竞品价格带、目标毛利和三档价格建议。",
      "data": {"name": "tiers", "label": "星辰耳机价格档（虚构数据）", "rows": _rows(
          ["档位", "建议价_元", "成本_元", "预计销量_万"],
@@ -151,6 +158,11 @@ def run(n: int, seed: int, out: Path, packs: list[str] | None = None, density: s
 
         def stage(step, status, line="", **_k):
             log(f"  [{cid}] {step} {status} {str(line)[:160]}")
+        gate = build.needs_gate(opts, sets, use_model=model.available())
+        if gate:   # what the studio would have asked before writing; the battle then generates anyway, with placeholders
+            rec["needs"] = {"usecase": gate["usecase"], "missing": len(gate["missing"]), "blocking": gate["blocking"],
+                            "ready": gate["ready"], "asked": [m["ask"] for m in gate["missing"] if not m["can_generate"]]}
+            opts["generate_anyway"] = True
         t0 = time.time()
         try:
             plan, u0 = build.outline(opts, sets)
@@ -203,16 +215,16 @@ def _save(out: Path, results: list[dict]) -> None:
 
 def table(results: list[dict], info: dict) -> str:
     lines = [f"Writer: {info.get('provider_label')} ({info.get('llm_model') or info.get('model')})", "",
-             "| Case | Lang | Pack | Density | Data | First | Final | Rounds | Thin | Empty | Overflow | Min font | Untraced | Web facts | Dense pass | Seconds | Tokens in/out |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| Case | Lang | Pack | Density | Data | Needs | First | Final | Rounds | Thin | Empty | Overflow | Min font | Untraced | Web facts | Dense pass | Seconds | Tokens in/out |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         if r.get("error"):
-            lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | error | {r['error'][:70]} |"
-                         " | | | | | | | | | |")
+            lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | {_needs(r)} | error | "
+                         f"{r['error'][:70]} | | | | | | | | | | |")
             continue
         f, z = r.get("first") or {}, r["final"]
         web = (r.get("web") or {}).get("facts") if r.get("web") else "-"
-        lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | {f.get('score', '?')} "
+        lines.append(f"| {r['id']} | {r['lang']} | {r['pack']} | {r['density']} | {r['data']} | {_needs(r)} | {f.get('score', '?')} "
                      f"({f.get('fails', '?')} fails) | {z['score']} ({z['fails']} fails, {z['warns']} warns) | {r['rounds']} | "
                      f"{r['thin']} | {r['empty_areas']} | {r['overflow']} | {r['min_font']} | {r['untraced']} | {web} | "
                      f"{r['dense_pass']}/{r['dense_checked']} | {r['secs']} | {r['tokens_in']}/{r['tokens_out']} |")
@@ -221,8 +233,18 @@ def table(results: list[dict], info: dict) -> str:
         lines += ["", f"Cases {len(results)}, errors {len(results) - len(ok)}, mean final score "
                   f"{sum(r['final']['score'] or 0 for r in ok) / len(ok):.1f}, decks with no fails {sum(1 for r in ok if not r['final']['fails'])}, "
                   f"dense pages passing {sum(r['dense_pass'] for r in ok)}/{sum(r['dense_checked'] for r in ok)}."]
+        asked = [r for r in ok if r.get("needs")]
+        if asked:
+            lines += ["", f"Use-case check: {len(asked)} case(s) matched a use case; "
+                      f"{sum(r['needs']['blocking'] for r in asked)} gap(s) only the user can fill, "
+                      f"{sum(len(r['needs']['asked']) for r in asked)} question(s) asked."]
         lines += ["", "Dense-page checklist (per content slide): " + "; ".join(f"{k}: {v}" for k, v in dense.CHECKS.items())]
     return "\n".join(lines) + "\n"
+
+
+def _needs(r: dict) -> str:
+    n = r.get("needs")
+    return "-" if not n else f"{n['usecase']}: {n['blocking']} blocking of {n['missing']}"
 
 
 def main(argv=None) -> int:

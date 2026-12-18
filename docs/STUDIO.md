@@ -171,6 +171,21 @@ from the person's own files (weekly reports, minutes, learning summaries, awards
 courseware. Award pictures are found by name (Best Team, Daily Star). The summary of all this goes
 first in the model's prompt; with no key it drives the probation-defence writer below.
 
+## What the document needs (`studio/needs.py`)
+
+`usecases.json` lists, per kind of document, the sections a reader expects (what each must show, the evidence it takes:
+table, chart data, list, diagram, owner and date), the pictures it needs, the data inputs, the audience, recommended packs
+and the knowledge-base archetypes to pull layouts from. `needs.classify(brief, files)` picks the use case by rules (aliases in
+Chinese and English, file names count) and asks the studio model only when the rules are unsure and saw some signal.
+`needs.check(...)` returns `have`, `missing` (each with `ask`, one question in the user's language, `can_generate` and `how`)
+and `ready`. The engine can write a diagram from text, a summary from the other sections or cited web research; it never
+draws a site photo or a signature and never makes up a risk list, schedule or figure. `build.design` calls it first: when
+a gap only the user can fill is open it returns the questions (`/api/projects/{id}/design` and `/build` job result
+`{deck: null, needs}`) instead of a thin deck. The user answers (`needs_answers`, per section id) or says generate anyway
+(`generate_anyway`); then each open gap becomes a marked placeholder slide added after the repair rounds, so a repair can never fill
+it with invention, and the placeholder rule fails the deck until it is filled. `POST /api/needs`, `GET /api/needs/usecases`,
+`python -m deck_engine.studio.needs check --brief "..." --files a.xlsx b.pdf`. Starter templates skip the check.
+
 ## Probation defence (`studio/defence.py`)
 
 With the Probation defence format and files that hold at least two of a work log, plan stats, a
