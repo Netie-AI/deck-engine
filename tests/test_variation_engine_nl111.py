@@ -346,3 +346,59 @@ def test_provider_receipt_never_requires_openvault(flag_on, monkeypatch):
 def test_render_rejects_unknown_layout():
     with pytest.raises(ValueError):
         render_pptx({"slides": [{"layout": "not_a_layout", "title": "x"}]})
+
+
+def test_engine_compose_does_not_call_llm_or_read_keys(monkeypatch):
+    """Law 3: even with keys present and use_model=True, the engine stays offline."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-real-key")
+    monkeypatch.setenv("CURSOR_API_KEY", "cursor-test")
+    monkeypatch.setenv("CLAUDE_SHIM_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("DMS_LLM_DIRECT", "1")
+    import urllib.request
+
+    def boom(*_a, **_k):
+        raise AssertionError("variation engine must not open a network socket")
+
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(VAR.glob("*.py")))
+    assert "urllib.request" not in src
+    assert "subprocess" not in src
+    plan = compose(showcase_bundle(), use_model=True, seed=0)
+    assert plan["provider"]["name"] == "offline"
+    assert plan["provider"]["reason"] == "engine_no_llm"
+
+
+def test_empty_evidence_pool_fails_closed():
+    slide = {"layout": "hero_thesis", "title": "Growth hit 99.9 percent",
+             "kpis": [{"label": "n", "value": 1.0}]}
+    for evidence in ({"note": "x"}, {"values": []}, None):
+        plan = {"slides": [slide], "evidence": evidence} if evidence is not None else {"slides": [slide]}
+        rec = provenance_check(plan)
+        assert rec["ok"] is False, evidence
+        assert any(abs(f.get("value", 0) - 99.9) < 1e-9 for f in rec["fails"])
+
+
+def test_render_route_refuses_untraced_figures(client_on):
+    plan = {
+        "theme": "editorial_light",
+        "slides": [{"layout": "hero_thesis", "title": "Growth hit 99.9 percent",
+                    "thesis": "claim", "kpis": [{"label": "n", "value": 1.0}]}],
+        "evidence": {"values": [1.0]},
+    }
+    r = client_on.post("/variation/render", json={"plan": plan, "format": "html"})
+    assert r.status_code == 422, r.text[:400]
+    body = r.json()
+    assert body["error"] == "governance"
+    assert "data-layout" not in r.text
+
+
+def test_svg_color_rejects_script_injection():
+    from deck_engine.variation.charts_ext import svg_line
+    from deck_engine.variation.themes import get_theme
+    theme = get_theme("editorial_light")
+    bad = [{"name": "s", "values": [1.0, 2.0, 3.0],
+            "color": '#000"/><script>alert(1)</script>'}]
+    html = svg_line(200, 100, ["a", "b", "c"], bad, theme)
+    assert "<script" not in html.lower()
+    assert "alert(1)" not in html
+

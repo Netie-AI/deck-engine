@@ -75,14 +75,15 @@ Body text vs background and surface is WCAG AA (4.5:1). Accent fills carry an
 
 ## Director
 
-Primary: NAS Claude Code Sonnet shim (`DMS_LLM_DIRECT=1` and/or `CLAUDE_SHIM_URL`,
-CLI `claude` when direct mode is on).
+The engine holds no keys and calls no LLM (law 3). `POST /variation/compose` is
+the no-model floor: a deterministic diversity-aware planner.
 
-Fallback, always named on the receipt: Anthropic API (`ANTHROPIC_API_KEY`), then
-Cursor shim (`CURSOR_SHIM_URL` / `CURSOR_API_KEY`). `fallback_from` lists every
-attempt. `OPENVAULT_URL` is never required in direct/shim mode.
-
-No key: a deterministic diversity-aware offline planner. CI uses this path.
+A caller that wants a model turn reads `GET /variation/skill` and runs its own
+harness: NAS Claude Code Sonnet shim primary (`DMS_LLM_DIRECT=1` /
+`CLAUDE_SHIM_URL` / CLI), Anthropic API then Cursor shim as named fallbacks.
+`OPENVAULT_URL` is never required in direct/shim mode. The resulting plan goes
+to `/variation/check` then `/variation/render`. Render refuses untraced figures
+and diversity fails (`422 {"error": "governance"}`).
 
 ## Critic and provenance
 

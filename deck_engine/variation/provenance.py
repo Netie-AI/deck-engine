@@ -202,15 +202,9 @@ def extract_figures(obj, path="") -> list[dict]:
 
 
 def check(plan: dict, evidence=None) -> dict:
-    """Return a machine-readable provenance receipt."""
+    """Return a machine-readable provenance receipt. Fail closed: slides are never the pool."""
     ev = evidence if evidence is not None else (plan or {}).get("evidence")
     base = pool_from(ev)
-    if not base:
-        base = pool_from((plan or {}).get("slides"))
-        # A plan cannot be its own evidence: if the caller passed no pool, fail closed
-        # unless the plan itself carries evidence.values.
-        if not (plan or {}).get("evidence"):
-            base = set()
     derived = expand_derived(base)
     slides = (plan or {}).get("slides") or []
     figures = []

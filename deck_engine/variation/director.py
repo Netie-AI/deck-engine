@@ -1,23 +1,19 @@
-"""Pure-AI layout director plus a deterministic offline planner.
+"""Layout director: deterministic, dataset-agnostic, no LLM (law 3).
 
-Primary: NAS Claude Code Sonnet shim (DMS_LLM_DIRECT=1 / CLAUDE_SHIM_URL / CLI).
-Fallback: Anthropic API, then Cursor shim. Never silent: every response carries
-provider provenance. OPENVAULT_URL is never required when direct/shim mode is on.
+The engine holds no keys and calls no model. GET /variation/skill is the prompt
+pack a *caller* feeds to its own harness (NAS Claude Code Sonnet shim primary,
+Anthropic API then Cursor shim as named fallbacks; OPENVAULT_URL is never
+required when direct/shim mode is on). POST /variation/compose is the no-model
+floor, matching engine /compose.
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import shutil
-import subprocess
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 from .catalogue import LAYOUT_IDS, LAYOUTS, TEMPORAL_HINTS, PERCENTILE_MAP, showcase_plan
 from .diversity_critic import diversify, review as critic_review
-from .provenance import pool_from, to_float
+from .provenance import check as provenance_check, to_float
 from .themes import THEME_IDS, get_theme
 
 SYSTEM = """You are a layout director for governed executive decks.
@@ -35,168 +31,22 @@ Pick a theme and a sequence of layouts from the catalogue. Rules:
 """
 
 
-def _truthy(name: str) -> bool:
-    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+def director_prompt() -> str:
+    return SYSTEM.format(layouts=", ".join(LAYOUT_IDS), themes=", ".join(THEME_IDS))
 
 
-def _timeout() -> float:
-    try:
-        return float(os.environ.get("DECK_VARIATION_LLM_TIMEOUT") or "20")
-    except ValueError:
-        return 20.0
-
-
-def _direct_mode() -> bool:
-    return _truthy("DMS_LLM_DIRECT") or bool((os.environ.get("CLAUDE_SHIM_URL") or "").strip())
-
-
-def _shim_url() -> str:
-    return (os.environ.get("CLAUDE_SHIM_URL") or "").strip().rstrip("/")
-
-
-def _cursor_url() -> str:
-    return (os.environ.get("CURSOR_SHIM_URL") or os.environ.get("CURSOR_API_BASE") or "").strip().rstrip("/")
-
-
-def _post_json(url: str, body: dict, headers: dict, timeout: float) -> dict:
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers}, method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
-    return raw
-
-
-def _content_from_anthropic(raw: dict) -> str:
-    blocks = raw.get("content") or []
-    if isinstance(blocks, list):
-        return "".join(b.get("text") or "" for b in blocks if isinstance(b, dict))
-    return str(raw.get("content") or "")
-
-
-def _content_from_openai(raw: dict) -> str:
-    try:
-        return raw["choices"][0]["message"]["content"] or ""
-    except (KeyError, IndexError, TypeError):
-        return ""
-
-
-def _extract_json(text: str) -> dict:
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("empty model response")
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
-    if fence:
-        text = fence.group(1).strip()
-    try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            return obj
-    except json.JSONDecodeError:
-        pass
-    start, end = text.find("{"), text.rfind("}")
-    if start >= 0 and end > start:
-        obj = json.loads(text[start:end + 1])
-        if isinstance(obj, dict):
-            return obj
-    raise ValueError("model response was not JSON")
-
-
-def _claude_shim_ask(system: str, user: str) -> tuple[str, dict]:
-    url = _shim_url()
-    timeout = min(_timeout(), 8.0)
-    model = os.environ.get("CLAUDE_SHIM_MODEL") or "claude-sonnet-4-5"
-    attempts = []
-    if url:
-        endpoints = [url if url.endswith(("/v1/messages", "/messages", "/v1/chat/completions"))
-                     else url + "/v1/messages"]
-        for ep in endpoints:
-            body = {"model": model, "max_tokens": 4096,
-                    "system": system, "messages": [{"role": "user", "content": user}]}
-            try:
-                raw = _post_json(ep, body, {}, timeout)
-                return _content_from_anthropic(raw) or _content_from_openai(raw), {
-                    "name": "claude_shim", "model": model, "endpoint": ep,
-                }
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as e:
-                attempts.append(f"claude_shim:{type(e).__name__}")
-    if _truthy("DMS_LLM_DIRECT") and shutil.which("claude"):
-        try:
-            proc = subprocess.run(
-                ["claude", "-p", user, "--system-prompt", system],
-                capture_output=True, text=True, timeout=timeout,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout, {"name": "claude_shim_cli", "model": model, "endpoint": "claude-cli"}
-            attempts.append(f"claude_cli:{proc.returncode}")
-        except (OSError, subprocess.TimeoutExpired) as e:
-            attempts.append(f"claude_cli:{type(e).__name__}")
-    raise RuntimeError("claude_shim_unavailable:" + ",".join(attempts) if attempts else "claude_shim_unavailable")
-
-
-def _anthropic_ask(system: str, user: str) -> tuple[str, dict]:
-    key = os.environ.get("ANTHROPIC_API_KEY") or ""
-    if not key:
-        raise RuntimeError("anthropic_api_unavailable")
-    model = os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-4-5"
-    url = (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/") + "/v1/messages"
-    body = {"model": model, "max_tokens": 4096, "system": system,
-            "messages": [{"role": "user", "content": user}]}
-    headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-    raw = _post_json(url, body, headers, _timeout())
-    return _content_from_anthropic(raw), {"name": "anthropic_api", "model": model, "endpoint": url}
-
-
-def _cursor_ask(system: str, user: str) -> tuple[str, dict]:
-    key = os.environ.get("CURSOR_API_KEY") or ""
-    url = _cursor_url()
-    if not url and not key:
-        raise RuntimeError("cursor_shim_unavailable")
-    base = url or "https://api.cursor.com/v1"
-    if not base.endswith("/chat/completions"):
-        base = base.rstrip("/") + "/chat/completions"
-    model = os.environ.get("CURSOR_MODEL") or "composer-2"
-    body = {"model": model, "messages": [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]}
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    raw = _post_json(base, body, headers, _timeout())
-    return _content_from_openai(raw), {"name": "cursor_shim", "model": model, "endpoint": base}
-
-
-def ask_model(system: str, user: str) -> tuple[dict, dict]:
-    """Try primary then fallbacks. Receipt always names the provider and any fallback_from."""
-    fallback_from = []
-    chain = []
-    if _direct_mode() or _shim_url():
-        chain.append(("claude_shim", _claude_shim_ask))
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        chain.append(("anthropic_api", _anthropic_ask))
-    if os.environ.get("CURSOR_API_KEY") or _cursor_url():
-        chain.append(("cursor_shim", _cursor_ask))
-    last_err = None
-    for name, fn in chain:
-        try:
-            text, meta = fn(system, user)
-            plan = _extract_json(text)
-            meta = dict(meta)
-            meta["fallback_from"] = list(fallback_from)
-            meta["reason"] = "primary" if not fallback_from else f"fallback after {fallback_from[-1]}"
-            return plan, meta
-        except Exception as e:
-            last_err = e
-            fallback_from.append(f"{name}:{type(e).__name__}")
-            continue
-    receipt = {
-        "name": "offline",
-        "model": None,
-        "endpoint": None,
-        "fallback_from": fallback_from,
-        "reason": "no_key" if not chain else f"all_failed:{last_err}",
+def govern(plan: dict, evidence=None, repair: bool = False) -> dict:
+    """Diversity critic + provenance. Render and CLI refuse when ok is false."""
+    critic = critic_review(plan, repair=repair)
+    working = critic.get("plan") or plan
+    ev = evidence if evidence is not None else (working or {}).get("evidence")
+    prov = provenance_check(working, ev)
+    return {
+        "ok": bool(critic.get("ok") and prov.get("ok")),
+        "critic": critic,
+        "provenance": prov,
+        "plan": working,
     }
-    return {}, receipt
 
 
 # ---------------------------------------------------------------- inspect (generic)
@@ -480,7 +330,8 @@ def offline_plan(bundle: dict, seed: int = 0) -> dict:
 
 
 def compose(bundle, brief: str | None = None, audience: str | None = None,
-            theme: str | None = None, seed: int = 0, use_model: bool = True) -> dict:
+            theme: str | None = None, seed: int = 0, use_model: bool = False) -> dict:
+    """Always the offline planner. `use_model` is accepted and ignored (law 3)."""
     raw = dict(bundle or {})
     if brief:
         raw.setdefault("meta", {})
@@ -495,51 +346,16 @@ def compose(bundle, brief: str | None = None, audience: str | None = None,
         raw["theme_hint"] = theme
         raw["theme"] = theme
     bundle_n = normalize_bundle(raw)
-    provider = {"name": "offline", "fallback_from": [], "reason": "forced_offline", "model": None, "endpoint": None}
-    draft = None
-    if use_model:
-        sys = SYSTEM.format(layouts=", ".join(LAYOUT_IDS), themes=", ".join(THEME_IDS))
-        user = json.dumps({
-            "brief": brief or (bundle_n.get("meta") or {}).get("brief"),
-            "audience": audience or (bundle_n.get("meta") or {}).get("audience"),
-            "theme_hint": theme,
-            "bundle": bundle_n,
-        }, ensure_ascii=False, default=str)[:20000]
-        draft, provider = ask_model(sys, user)
-    if draft and draft.get("slides"):
-        plan = {
-            "kind": "variation_plan",
-            "theme": draft.get("theme") or bundle_n.get("theme_hint") or "editorial_light",
-            "meta": bundle_n.get("meta") or {},
-            "slides": draft["slides"],
-            "evidence": bundle_n.get("evidence") or {},
-        }
-        # copy missing payloads from insights by index
-        insights = bundle_n.get("insights") or []
-        for i, s in enumerate(plan["slides"]):
-            if not isinstance(s, dict):
-                continue
-            idx = s.get("insight_index", i)
-            if isinstance(idx, int) and 0 <= idx < len(insights):
-                merged = dict(insights[idx])
-                merged.update({k: v for k, v in s.items() if v not in (None, "", [], {})})
-                plan["slides"][i] = merged
-    else:
-        plan = offline_plan(bundle_n, seed=seed)
-        if provider.get("name") != "offline":
-            provider = {**provider, "reason": provider.get("reason") or "model_plan_empty_used_offline"}
-            provider.setdefault("fallback_from", []).append(provider.get("name"))
-            provider["name"] = "offline"
-
-    get_theme(plan.get("theme"))  # validate
+    plan = offline_plan(bundle_n, seed=seed)
+    get_theme(plan.get("theme"))
     checked = critic_review(plan, repair=True)
     plan = checked.get("plan") or plan
     plan["provider"] = {
-        "name": provider.get("name") or "offline",
-        "model": provider.get("model"),
-        "endpoint": provider.get("endpoint"),
-        "fallback_from": provider.get("fallback_from") or [],
-        "reason": provider.get("reason"),
+        "name": "offline",
+        "model": None,
+        "endpoint": None,
+        "fallback_from": [],
+        "reason": "engine_no_llm" if use_model else "offline",
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     plan["critic"] = {k: checked[k] for k in ("ok", "fails", "warns", "unique_ratio", "repaired") if k in checked}

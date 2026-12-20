@@ -13,12 +13,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .catalogue import skill_pack
-from .director import compose as compose_plan
-from .diversity_critic import review as critic_review
+from .director import compose as compose_plan, govern
 from .flag import FLAG, disabled_payload, enabled
 from .html_render import render_html
 from .pptx_render import render_pptx
-from .provenance import check as provenance_check
 from .themes import THEME_IDS, get_theme, verify_all
 
 router = APIRouter(prefix="/variation", tags=["variation"])
@@ -38,7 +36,7 @@ class ComposeReq(BaseModel):
     audience: str | None = None
     theme: str | None = None
     seed: int = 0
-    use_model: bool = True
+    use_model: bool = False
 
 
 class CheckReq(BaseModel):
@@ -56,7 +54,7 @@ class RenderReq(BaseModel):
     theme: str | None = None
     format: str = Field("pptx", description="pptx | html | zip")
     seed: int = 0
-    use_model: bool = True
+    use_model: bool = False
 
 
 def _guard():
@@ -78,7 +76,7 @@ def _plan_of(req: CheckReq | RenderReq) -> dict:
         if isinstance(val, dict) and val.get("slides"):
             return val
     if getattr(req, "bundle", None):
-        return compose_plan(req.bundle, use_model=getattr(req, "use_model", True),
+        return compose_plan(req.bundle, use_model=False,
                             seed=getattr(req, "seed", 0), theme=getattr(req, "theme", None))
     raise HTTPException(422, {"error": "spec", "errors": ["need a plan with slides, or a bundle"]})
 
@@ -107,15 +105,13 @@ def compose(req: ComposeReq):
 def check(req: CheckReq):
     _guard()
     plan = _plan_of(req)
-    critic = critic_review(plan, repair=req.repair)
     evidence = req.evidence if req.evidence is not None else (req.bundle or {}).get("evidence") if req.bundle else plan.get("evidence")
-    prov = provenance_check(critic.get("plan") or plan, evidence)
-    ok = critic["ok"] and prov["ok"]
+    g = govern(plan, evidence, repair=req.repair)
     return {
-        "ok": ok,
-        "critic": critic,
-        "provenance": prov,
-        "plan": critic.get("plan") if req.repair else plan,
+        "ok": g["ok"],
+        "critic": g["critic"],
+        "provenance": g["provenance"],
+        "plan": g["plan"] if req.repair else plan,
     }
 
 
@@ -131,6 +127,11 @@ def render(req: RenderReq):
             get_theme(req.theme)
             plan = dict(plan)
             plan["theme"] = req.theme
+        g = govern(plan, plan.get("evidence"), repair=False)
+        if not g["ok"]:
+            raise HTTPException(422, {"error": "governance", "critic": g["critic"],
+                                      "provenance": g["provenance"]})
+        plan = g["plan"]
         pptx = render_pptx(plan) if fmt in ("pptx", "zip") else None
         html = render_html(plan) if fmt in ("html", "zip") else None
     except ValueError as e:

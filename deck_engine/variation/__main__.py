@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .catalogue import showcase_plan, skill_pack
-from .director import compose
+from .director import compose, govern
 from .diversity_critic import review as critic_review
 from .flag import FLAG, disabled_payload, enabled
 from .html_render import render_html
@@ -76,7 +76,7 @@ def main(argv=None) -> int:
 
     if a.cmd == "compose":
         plan = compose(_load(a.bundle), brief=a.brief, audience=a.audience,
-                       theme=a.theme, seed=a.seed, use_model=not a.no_model)
+                       theme=a.theme, seed=a.seed, use_model=False)
         _dump({"plan": plan, "provider": plan.get("provider"), "critic": plan.get("critic")}, a.out)
         return 0 if (plan.get("critic") or {}).get("ok", True) else 1
 
@@ -106,6 +106,11 @@ def main(argv=None) -> int:
 
 
 def _write(plan, out, fmt) -> int:
+    g = govern(plan, plan.get("evidence"), repair=False)
+    if not g["ok"]:
+        _dump({"ok": False, "error": "governance", "critic": g["critic"], "provenance": g["provenance"]})
+        return 1
+    plan = g["plan"]
     stem = Path(out)
     stem.parent.mkdir(parents=True, exist_ok=True)
     if fmt in ("pptx", "zip"):

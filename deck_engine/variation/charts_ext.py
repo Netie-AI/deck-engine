@@ -17,7 +17,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
-from .themes import Theme, luminance
+from .themes import Theme, is_hex, luminance
 
 EMU_PER_PX = 6350
 
@@ -26,8 +26,16 @@ def px(n) -> Emu:
     return Emu(int(round(float(n) * EMU_PER_PX)))
 
 
+def safe_color(c, fallback="#111111") -> str:
+    """Only #RRGGBB may reach SVG or Office fills. Anything else is dropped."""
+    s = str(c or "").strip()
+    if is_hex(s):
+        return s.upper() if s.startswith("#") else s
+    return fallback
+
+
 def rgb(hex_color: str) -> RGBColor:
-    return RGBColor.from_string((hex_color or "000000").lstrip("#"))
+    return RGBColor.from_string(safe_color(hex_color).lstrip("#"))
 
 
 def finite_list(vals) -> list[float]:
@@ -510,9 +518,9 @@ def svg_line(w, h, categories, series, theme: Theme) -> str:
     parts = []
     for i, cat in enumerate(categories):
         x, _ = xy(i, lo)
-        parts.append(f'<text x="{x:.1f}" y="{h - 6}" font-size="11" fill="{theme.muted}" text-anchor="middle">{escape(str(cat))}</text>')
+        parts.append(f'<text x="{x:.1f}" y="{h - 6}" font-size="14" fill="{theme.muted}" text-anchor="middle">{escape(str(cat))}</text>')
     for si, row in enumerate(vals):
-        col = series[si].get("color") or theme.series_at(si)
+        col = safe_color(series[si].get("color") or theme.series_at(si), theme.series_at(si))
         pts = " ".join(f"{xy(i, v)[0]:.1f},{xy(i, v)[1]:.1f}" for i, v in enumerate(row))
         parts.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.5" points="{pts}"/>')
         for i, v in enumerate(row):
@@ -545,7 +553,7 @@ def svg_fan(w, h, categories, p10, p50, p90, theme: Theme) -> str:
     )
     for i, cat in enumerate(cats):
         x, _ = xy(i, lo)
-        inner += f'<text x="{x:.1f}" y="{h - 6}" font-size="11" fill="{theme.muted}" text-anchor="middle">{escape(str(cat))}</text>'
+        inner += f'<text x="{x:.1f}" y="{h - 6}" font-size="14" fill="{theme.muted}" text-anchor="middle">{escape(str(cat))}</text>'
     return _svg_wrap(w, h, inner, theme)
 
 
@@ -577,8 +585,8 @@ def svg_waterfall(w, h, drivers, theme: Theme) -> str:
         y2 = pad_t + (1 - (a - lo) / (hi - lo)) * ph
         col = theme.text if tot else (theme.positive if v >= 0 else theme.negative)
         parts.append(f'<rect x="{x:.1f}" y="{y1:.1f}" width="{bw:.1f}" height="{max(2, y2 - y1):.1f}" fill="{col}"/>')
-        parts.append(f'<text x="{x + bw/2:.1f}" y="{h - 8}" font-size="11" fill="{theme.muted}" text-anchor="middle">{escape(labels[i])}</text>')
-        parts.append(f'<text x="{x + bw/2:.1f}" y="{y1 - 4:.1f}" font-size="11" fill="{theme.text}" text-anchor="middle">{escape(fmt_num(v))}</text>')
+        parts.append(f'<text x="{x + bw/2:.1f}" y="{h - 8}" font-size="14" fill="{theme.muted}" text-anchor="middle">{escape(labels[i])}</text>')
+        parts.append(f'<text x="{x + bw/2:.1f}" y="{y1 - 4:.1f}" font-size="14" fill="{theme.text}" text-anchor="middle">{escape(fmt_num(v))}</text>')
     return _svg_wrap(w, h, "".join(parts), theme)
 
 
@@ -609,13 +617,13 @@ def svg_scatter(w, h, points, theme: Theme, x_label="X", y_label="Y") -> str:
     inner = (
         f'<line x1="{pad}" x2="{w-12}" y1="{yy(midy):.1f}" y2="{yy(midy):.1f}" stroke="{theme.border}" stroke-dasharray="4 4"/>'
         f'<line y1="{pad}" y2="{h-pad}" x1="{xx(midx):.1f}" x2="{xx(midx):.1f}" stroke="{theme.border}" stroke-dasharray="4 4"/>'
-        f'<text x="{w-8}" y="{yy(midy)-6:.1f}" font-size="11" fill="{theme.muted}" text-anchor="end">{escape(x_label)}</text>'
-        f'<text x="{pad+4}" y="{pad+12}" font-size="11" fill="{theme.muted}">{escape(y_label)}</text>'
+        f'<text x="{w-8}" y="{yy(midy)-6:.1f}" font-size="14" fill="{theme.muted}" text-anchor="end">{escape(x_label)}</text>'
+        f'<text x="{pad+4}" y="{pad+12}" font-size="14" fill="{theme.muted}">{escape(y_label)}</text>'
     )
     for p in points:
         inner += (
             f'<circle cx="{xx(float(p["x"])):.1f}" cy="{yy(float(p["y"])):.1f}" r="7" fill="{theme.accent}"/>'
-            f'<text x="{xx(float(p["x"]))+10:.1f}" y="{yy(float(p["y"]))+4:.1f}" font-size="11" fill="{theme.text}">{escape(str(p.get("label") or ""))}</text>'
+            f'<text x="{xx(float(p["x"]))+10:.1f}" y="{yy(float(p["y"]))+4:.1f}" font-size="14" fill="{theme.text}">{escape(str(p.get("label") or ""))}</text>'
         )
     return _svg_wrap(w, h, inner, theme)
 

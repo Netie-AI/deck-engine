@@ -424,9 +424,9 @@ def skill_pack() -> dict:
             ],
         },
         "director": {
-            "primary": "NAS Claude Code Sonnet shim (DMS_LLM_DIRECT=1 / CLAUDE_SHIM_URL / CLI)",
-            "fallback": ["Anthropic API (ANTHROPIC_API_KEY)", "Cursor shim (CURSOR_SHIM_URL / CURSOR_API_KEY)"],
-            "offline": "deterministic diversity-aware planner when no key is set",
+            "engine": "offline planner only. The engine holds no keys and calls no LLM (law 3).",
+            "caller": "GET /variation/skill is the prompt pack. Run the model in the caller: NAS Claude Code Sonnet shim primary (DMS_LLM_DIRECT=1 / CLAUDE_SHIM_URL / CLI), Anthropic API then Cursor shim as named fallbacks. POST the plan to /variation/check then /variation/render.",
+            "offline": "POST /variation/compose is the no-model floor",
             "openvault": "never required when direct/shim mode is on",
         },
     }
