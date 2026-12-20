@@ -97,7 +97,7 @@ def ink_on(fill: str, theme: Theme) -> str:
 
 def style_axis(chart, theme: Theme, hide_value=False):
     try:
-        chart.font.size = Pt(10)
+        chart.font.size = Pt(14)
         chart.font.name = "Calibri"
         chart.font.color.rgb = rgb(theme.muted)
     except Exception:
@@ -112,12 +112,12 @@ def style_axis(chart, theme: Theme, hide_value=False):
         try:
             chart.value_axis.has_major_gridlines = True
             chart.value_axis.major_gridlines.format.line.color.rgb = rgb(theme.border)
-            chart.value_axis.tick_labels.font.size = Pt(10)
+            chart.value_axis.tick_labels.font.size = Pt(14)
             chart.value_axis.tick_labels.font.color.rgb = rgb(theme.muted)
         except Exception:
             pass
     try:
-        chart.category_axis.tick_labels.font.size = Pt(10)
+        chart.category_axis.tick_labels.font.size = Pt(14)
         chart.category_axis.tick_labels.font.color.rgb = rgb(theme.muted)
         chart.category_axis.has_major_gridlines = False
     except Exception:
@@ -261,7 +261,7 @@ def add_waterfall(slide, x, y, w, h, drivers, theme: Theme):
             dl.position = XL_LABEL_POSITION.OUTSIDE_END
             dl.text_frame.text = ("+" if v >= 0 and kd != "total" else "") + fmt_num(v)
             for r in dl.text_frame.paragraphs[0].runs:
-                r.font.size = Pt(10)
+                r.font.size = Pt(14)
                 r.font.color.rgb = rgb(theme.text)
                 r.font.bold = True
     style_axis(ch, theme, hide_value=True)

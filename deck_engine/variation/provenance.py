@@ -19,9 +19,9 @@ SKIP_KEYS = frozenset({
     "provider", "fallback_from", "reason", "model",
 })
 EXTRACT_SKIP = frozenset({
-    "layout", "theme", "kind", "id", "result_id", "sql", "source", "fresh_at",
-    "when", "owner", "unit", "status", "font", "chrome", "provider",
-    "fallback_from", "reason", "model", "endpoint", "at",
+    "layout", "theme", "kind", "id", "result_id", "fresh_at", "status",
+    "font", "chrome", "provider", "fallback_from", "reason", "model",
+    "endpoint", "at",
 })
 SCALE = {"k": 1e3, "K": 1e3, "m": 1e6, "M": 1e6, "mn": 1e6, "bn": 1e9, "b": 1e9, "B": 1e9}
 
@@ -86,7 +86,7 @@ def pool_from(evidence) -> set[float]:
                     _add(pool, fig.get("value"))
                 else:
                     _add(pool, fig)
-        for key in ("rows", "insights", "datasets", "slides", "kpis", "series"):
+        for key in ("rows", "insights", "datasets", "kpis", "series"):
             if key in evidence:
                 _walk_add(evidence[key], pool)
         if "data" in evidence:
@@ -160,22 +160,29 @@ def in_pool(x: float, pool: set[float], tol: float = 1e-4) -> bool:
     return False
 
 
+def _figure(path, v) -> dict:
+    if isinstance(v, bool) or v is None:
+        return {}
+    if isinstance(v, (int, float)):
+        if math.isfinite(float(v)):
+            return {"path": path, "value": float(v), "text": str(v)}
+        return {"path": path, "value": v, "text": str(v), "nonfinite": True}
+    return {}
+
+
 def extract_figures(obj, path="") -> list[dict]:
-    """Walk a plan and pull numeric figures (JSON numbers and numbers written in text)."""
+    """Walk a plan and pull numeric figures (JSON numbers, list cells, and text)."""
     out = []
+    leaf = _figure(path or "$", obj)
+    if leaf:
+        return [leaf]
     if isinstance(obj, dict):
         for k, v in obj.items():
             lk = str(k).lower()
             if lk in EXTRACT_SKIP or lk in {"font_display", "font_body", "font_num", "css", "html"}:
                 continue
             p = f"{path}.{k}" if path else str(k)
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                if math.isfinite(float(v)):
-                    out.append({"path": p, "value": float(v), "text": str(v)})
-                else:
-                    out.append({"path": p, "value": v, "text": str(v), "nonfinite": True})
-            else:
-                out.extend(extract_figures(v, p))
+            out.extend(extract_figures(v, p))
     elif isinstance(obj, (list, tuple)):
         for i, v in enumerate(obj):
             out.extend(extract_figures(v, f"{path}[{i}]"))

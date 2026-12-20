@@ -38,7 +38,7 @@ Or run the package app:
 
 `POST /variation/compose` body:
 
-    {"bundle": {..}, "brief": "...", "audience": "...", "theme": "...", "seed": 0, "use_model": true}
+    {"bundle": {..}, "brief": "...", "audience": "...", "theme": "...", "seed": 0}
 
 `bundle` may be a `VerifiedInsightBundle`, `{rows: [...]}` / `{datasets: {name: {rows}}}`,
 or an already-built plan with `slides`. Numbers must already be in the evidence;

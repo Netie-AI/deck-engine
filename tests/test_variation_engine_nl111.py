@@ -402,3 +402,53 @@ def test_svg_color_rejects_script_injection():
     assert "<script" not in html.lower()
     assert "alert(1)" not in html
 
+
+@pytest.mark.parametrize("slide", [
+    {"layout": "split_chart_narrative", "title": "s",
+     "categories": ["a", "b", "c"],
+     "series": [{"name": "Observed", "values": [99.9, 1.0, 1.0]}],
+     "takeaways": ["plain"]},
+    {"layout": "forecast_fan", "title": "s",
+     "categories": ["a", "b"], "p10": [99.9, 1.0], "p50": [1.0, 1.0], "p90": [1.0, 1.0]},
+    {"layout": "heatmap_cohort", "title": "s",
+     "heatmap": {"row_labels": ["r"], "col_labels": ["c"], "values": [[99.9]]}},
+    {"layout": "sparkline_multiples", "title": "s",
+     "sparklines": [{"label": "S1", "values": [99.9, 1.0], "latest": 1.0}]},
+    {"layout": "scorecard_comparison", "title": "s",
+     "table": {"columns": ["Entity", "Score"], "rows": [["A", 99.9]]}},
+])
+def test_list_valued_invented_figures_fail_provenance_and_render(client_on, slide):
+    plan = {"theme": "editorial_light", "slides": [slide], "evidence": {"values": [1.0]}}
+    rec = provenance_check(plan)
+    assert rec["ok"] is False
+    assert any(abs(f.get("value", 0) - 99.9) < 1e-9 for f in rec["fails"]), rec["fails"]
+    r = client_on.post("/variation/render", json={"plan": plan, "format": "html"})
+    assert r.status_code == 422, r.text[:500]
+    assert r.json()["error"] == "governance"
+    assert "data-layout" not in r.text
+
+
+def test_evidence_slides_do_not_seed_the_pool():
+    plan = {
+        "slides": [{"layout": "hero_thesis", "title": "Growth hit 99.9 percent",
+                    "kpis": [{"label": "n", "value": 1.0}]}],
+        "evidence": {"values": [1.0], "slides": [{"kpis": [{"value": 99.9}]}]},
+    }
+    rec = provenance_check(plan)
+    assert rec["ok"] is False
+    assert any(abs(f.get("value", 0) - 99.9) < 1e-9 for f in rec["fails"])
+
+
+def test_rendered_sql_unit_owner_strings_are_traced():
+    plan = {
+        "slides": [{"layout": "evidence_appendix", "title": "t",
+                    "kpis": [{"label": "n", "value": 1.0, "unit": "99.9x"}],
+                    "lineage": [{"sql": "limit 99.9", "source": "src 99.9",
+                                 "owner": "own 99.9", "when": "99.9"}]}],
+        "evidence": {"values": [1.0]},
+    }
+    rec = provenance_check(plan)
+    assert rec["ok"] is False
+    assert any(abs(f.get("value", 0) - 99.9) < 1e-9 for f in rec["fails"])
+
+
