@@ -439,6 +439,34 @@ def test_evidence_slides_do_not_seed_the_pool():
     assert any(abs(f.get("value", 0) - 99.9) < 1e-9 for f in rec["fails"])
 
 
+@pytest.mark.parametrize("cell,pool", [
+    ("1e2", [1.0]),
+    ("99_9", [99.0, 9.0]),
+    ("9.99e1", [9.99]),
+])
+def test_numeric_string_cells_use_float_not_token(client_on, cell, pool):
+    """Render uses float(); provenance must use the same value, not TOKEN scraps."""
+    heatmap = {
+        "layout": "heatmap_cohort", "title": "s",
+        "heatmap": {"row_labels": ["r"], "col_labels": ["c"], "values": [[cell]]},
+    }
+    series = {
+        "layout": "split_chart_narrative", "title": "s",
+        "categories": ["a"], "series": [{"name": "Observed", "values": [cell]}],
+        "takeaways": ["plain"],
+    }
+    for slide in (heatmap, series):
+        plan = {"theme": "editorial_light", "slides": [slide], "evidence": {"values": pool}}
+        rec = provenance_check(plan)
+        assert rec["ok"] is False, (cell, rec["fails"][:6])
+        rendered = float(cell)
+        assert any(abs(f.get("value", 0) - rendered) < 1e-9 for f in rec["fails"]), rec["fails"][:6]
+        r = client_on.post("/variation/render", json={"plan": plan, "format": "html"})
+        assert r.status_code == 422, r.text[:400]
+        assert r.json()["error"] == "governance"
+        assert "data-layout" not in r.text
+
+
 def test_rendered_sql_unit_owner_strings_are_traced():
     plan = {
         "slides": [{"layout": "evidence_appendix", "title": "t",

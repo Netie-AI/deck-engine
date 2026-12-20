@@ -16,7 +16,7 @@ SKIP_KEYS = frozenset({
     "when", "owner", "name", "label", "note", "notes", "title", "subtitle",
     "thesis", "claim", "recommended", "unit", "status", "font", "chrome",
     "left_name", "right_name", "x_label", "y_label", "brief", "audience",
-    "provider", "fallback_from", "reason", "model",
+    "provider", "fallback_from", "reason", "model", "slides", "plan",
 })
 EXTRACT_SKIP = frozenset({
     "layout", "theme", "kind", "id", "result_id", "fresh_at", "status",
@@ -143,7 +143,7 @@ def expand_derived(pool: set[float]) -> set[float]:
             _add(out, b / a * 100)
             _add(out, (b - a) / a * 100)
     for v in capped:
-        if tot:
+        if tot and len(vals) > 1:
             _add(out, v / tot * 100)
         _add(out, abs(v))
     return out
@@ -187,6 +187,12 @@ def extract_figures(obj, path="") -> list[dict]:
         for i, v in enumerate(obj):
             out.extend(extract_figures(v, f"{path}[{i}]"))
     elif isinstance(obj, str):
+        # Whole-cell numeric strings must match render: float()/to_float of the
+        # entire cell (so 1e2, 99_9, 9.99e1 are 100, 999, 99.9), not TOKEN.
+        whole = to_float(obj)
+        if whole is not None and str(obj).strip():
+            out.append({"path": path, "value": whole, "text": obj})
+            return out
         s = re.sub(r"\d{4}-\d{2}-\d{2}", " ", obj)
         s = re.sub(r"\br_[A-Za-z0-9_]+\b", " ", s)
         for m in TOKEN.finditer(s):
