@@ -9,6 +9,7 @@ import datetime as dt
 import io
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -325,7 +326,7 @@ def typed(kind_: str, s: str):
 # ------------------------------------------------------------------ fields
 
 def norm(s: str) -> str:
-    return re.sub(r"[\s：:*＊（）()\[\]【】]+", " ", _clean(s)).strip().lower()
+    return re.sub(r"[\s：:*＊（）()\[\]【】]+", " ", unicodedata.normalize("NFKC", _clean(s))).strip().lower()
 
 
 @lru_cache(maxsize=4096)
@@ -340,7 +341,7 @@ def _say(rx: str) -> re.Pattern:
 
 @lru_cache(maxsize=4096)
 def _inline(alias: str, kind_: str) -> re.Pattern:
-    gap = r"(?:\s*(?:为|是|[:：]|约|不超过|at|is|of|on|:)\s*|\s{1,3}|[^\d\n。；;]{0,10}?)"
+    gap = r"(?:\s*(?:为|是|[:：]|约|不超过|at|is|of|on|:)\s*|\s{1,3}|[^\dA-Za-z\n。；;]{0,8}?)"
     val = {"date": rf"(?:{DATE.pattern})", "money": rf"(?:(?:{CUR})\s*(?:{NUM})(?:\s*(?:万|百万|亿|k|m|million))?|(?:{NUM})\s*(?:万|百万|亿)?\s*(?:{CUR}))",
            "number": rf"(?:{NUM})", "code": CODE.pattern}.get(kind_)
     if not val:
@@ -556,7 +557,7 @@ def lists_in(k: dict, paper: dict) -> dict[str, dict]:
         for l in k["lists"]:
             for a in l["head"]:
                 m = re.search(rf"(?:{a})", n, re.I)
-                if m and len(n) <= 28 and (best is None or len(m[0]) > best[0]):
+                if m and len(n) <= (70 if re.search(r"[:：]\s*$", cell) else 28) and (best is None or len(m[0]) > best[0]):
                     best = (len(m[0]), l["id"])
         return best[1] if best else None
     cur, start = None, -9
@@ -571,7 +572,7 @@ def lists_in(k: dict, paper: dict) -> dict[str, dict]:
                 got["items"] += [x for x in items if x not in got["items"]]
                 cur = None
                 continue
-            h = heads(c) if (r.get("head") or len(c) <= 28) and not re.search(r"[。.;；]$", c) else None
+            h = heads(c) if (r.get("head") or len(c) <= 28 or re.search(r"[:：]\s*$", c) and len(c) <= 80) and not re.search(r"[。.;；]$", c) else None
             if h:
                 cur, start = h, i
                 continue

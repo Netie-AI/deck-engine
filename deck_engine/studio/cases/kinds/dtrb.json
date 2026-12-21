@@ -486,7 +486,7 @@
    ],
    "ask": "服务级别是什么？（如 7x24，4 小时到场）",
    "say": [
-    "(?:服务|响应)(?:等级|级别|标准)(?:为|是|按|：|:)?\\s*(?P<v>[^。；;\\n]{4,40})",
+    "(?:服务|响应)(?:等级|级别|标准)[^\\d。；;\\n]{0,8}(?P<v>\\d ?[x×*] ?\\d[^。；;\\n]{0,36}|\\d+[^。；;\\n]{2,36})",
     "(?:service level|response|support)[^.;\\d]{0,40}(?P<v>(?:24 ?x ?7|7 ?x ?24|9 ?x ?5|5 ?x ?9|8 ?x ?5)[^.;\\n]{0,40})"
    ]
   },
@@ -1643,7 +1643,16 @@
     "what is not included",
     "what we (do not|will not|don.t) do",
     "not (in scope|covered)",
-    "excluded"
+    "excluded",
+    "outside (the |our |this )?(project )?scope",
+    "not part of",
+    "we (do not|don.t|will not)",
+    "不在(本项目|本次|此次)?.{0,4}范围",
+    "不属于",
+    "除外",
+    "范围外内容",
+    "not do(ing)?",
+    "不做"
    ],
    "wins": [
     "sow",
@@ -1690,7 +1699,11 @@
     "why",
     "what (the customer|you) needs?",
     "customer needs",
-    "needs"
+    "needs",
+    "为什么",
+    "reasons?",
+    "现状",
+    "痛点"
    ],
    "wins": [
     "sow",
