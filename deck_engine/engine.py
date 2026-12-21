@@ -18,11 +18,17 @@ class SpecError(ValueError):
         super().__init__("; ".join(errors))
         self.errors = errors
 
+    def __reduce__(self):       # it crosses a process border in kb_fill's render pool
+        return type(self), (self.errors,)
+
 
 class QualityError(RuntimeError):
     def __init__(self, report):
         super().__init__(f"{report['fails']} governance failure(s)")
         self.report = report
+
+    def __reduce__(self):
+        return type(self), (self.report,)
 
 
 FORMATS_DECK = ("html", "png", "pptx", "pdf")

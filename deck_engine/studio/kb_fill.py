@@ -1160,8 +1160,12 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
             try:
                 r = render_one(slide, kb, brief.get("lang", "en"), brief["style"])
             except Exception as e:
-                log(f"  slide {no}: {t['ref']} did not render: {str(e)[:160]}")
-                break
+                why = [str(x)[:200] for x in getattr(e, "errors", None) or []]
+                log(f"  slide {no}: {t['ref']} did not render: {'; '.join(why)[:200] or str(e)[:160]}")
+                if not why:
+                    break
+                notes = "The last version is not a valid slide, fix every one of these and keep the rest:\n- " + "\n- ".join(why[:10])      # a wrong field is repaired, not a reason to drop the page
+                continue
             eye = look_at(r["png"], str(plan.get("title"))) if see else {"score": None, "defects": []}
             hard = len(r["fails"]) + min(3, len(bad)) + sum(any(w in i for w in ("old words", "not given", "holes", "needs categories", "lost blocks", "too thin")) for i in issues)
             res = {"no": no, "ref": t["ref"], "moment": t["moment"], "wanted": plan.get("moment"), "slide": slide, "png": r["png"], "fails": r["fails"],

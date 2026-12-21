@@ -71,3 +71,9 @@ def test_a_short_name_is_a_word_of_its_own(tmp_path):
     m = k.Masker(str(tmp_path / "m.txt"))
     assert m("Delta electronics") == "Delta electronics"
     assert "LTA" not in m("新加坡LTA项目") and "LTA" not in m("LTA-2") and "Acme" not in m("Acme Banking")
+
+
+def test_a_schema_error_survives_the_render_pool():
+    import pickle
+    from deck_engine.engine import SpecError
+    assert pickle.loads(pickle.dumps(SpecError(["slides[0]: a", "slides[1]: b"]))).errors == ["slides[0]: a", "slides[1]: b"]
