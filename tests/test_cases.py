@@ -247,3 +247,24 @@ def test_foreign_paper_becomes_a_file():
 def test_no_company_or_customer_words_in_the_kind():
     text = json.dumps(K, ensure_ascii=False)
     assert not re.search(r"\bDBS\b|\bUOB\b|星展|大华", text)
+
+
+def test_the_kit_for_everyone(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    exe = tmp_path / "NetieDeck.exe"
+    exe.write_bytes(b"MZ" + bytes(1_100_000))
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, str(root / "packaging/make_kit.py"), "--exe", str(exe), "-o", str(tmp_path / "kit.zip")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    with zipfile.ZipFile(tmp_path / "kit.zip") as z:
+        names = z.namelist()
+        assert "NetieDeck/使用说明.txt" in names and sum("示例资料" in n for n in names) >= 10
+        pack = next(n for n in names if "cases-pack" in n)
+        (tmp_path / "next").mkdir()
+        (tmp_path / "next" / Path(pack).name).write_bytes(z.read(pack))
+    said = []
+    share.install_once(tmp_path / "st", tmp_path / "next", said.append)
+    share.install_once(tmp_path / "st", tmp_path / "next", said.append)
+    assert len(said) == 1           # taken once, not on every start

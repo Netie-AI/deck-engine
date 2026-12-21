@@ -5,6 +5,7 @@
 - Models are set in the studio's Settings page (providers and keys), no env file to edit.
 - Close this window to stop the studio. Decks and settings stay in %USERPROFILE%\\.deck-studio.
 
+NetieDeck.exe --merge D:\\back   owner: every give-back zip under that folder becomes one cases-pack for everyone
 NetieDeck.exe --selftest   start the app in memory, check its pages, render a 2-slide deck to PPTX, exit 0 when all good
 """
 from __future__ import annotations
@@ -116,11 +117,15 @@ def main() -> int:
     _site_config()
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")
     ap.add_argument("--port", type=int)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.merge:
+        from deck_engine.studio.cases import share
+        return share.main(["merge", a.merge])
     for port in ([a.port] if a.port else PORTS):
         if _studio_at(port):
             print(f"Deck Studio is already running: http://127.0.0.1:{port}/")
