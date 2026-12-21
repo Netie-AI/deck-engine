@@ -1243,6 +1243,9 @@ def main(argv=None) -> int:
     done = []
 
     def one(b):
+        rep = out / b["id"] / "report.json"
+        if rep.is_file():        # a finished deck is not made again (run again to carry on after a stop)
+            return json.loads(rep.read_text("utf-8"))
         try:
             return build(b, kb, state or out, out / b["id"], pages, ledger, pics, mask, not a.no_look, a.workers, log)
         except Exception as e:
