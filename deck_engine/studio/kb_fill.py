@@ -996,10 +996,21 @@ LOOKS = [{"pack": "hw-vivid", "density": "dense", "seed": 7, "palette": "vivid"}
          {"pack": "hw-vivid", "density": "dense", "seed": 23}, {"pack": "huawei-red", "density": "dense", "seed": 31}]
 
 
+RENDERS = threading.BoundedSemaphore(max(1, int(os.environ.get("KB_FILL_RENDERS") or max(2, (os.cpu_count() or 4) // 4))))      # one Chrome uses several cores
+
+
 def render_one(slide: dict, kb: Path, lang: str, style: dict | None = None) -> dict:
     from .. import engine
     spec = {"kind": "deck", "meta": {"title": slide.get("title") or "deck", "lang": lang}, "style": style or {"pack": "hw-report", "density": "dense"}, "slides": [slide]}
-    r = engine.render(spec, formats=("png",), base_dir=kb)
+    for again in (True, False):      # a busy machine is no reason to drop a good page: one more go after a timeout
+        try:
+            with RENDERS:
+                r = engine.render(spec, formats=("png",), base_dir=kb)
+            break
+        except Exception as e:
+            if not again or "timeout" not in str(e).lower():
+                raise
+            time.sleep(5)
     rep = r["report"]
     sl = (rep.get("slides") or [{}])[0]
     # a KB page keeps its own colours; the contrast rule reads the page colour, not the art behind the words, so the look step judges it
@@ -1137,7 +1148,8 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     (out / "materials.md").write_text(materials, "utf-8")
     n = int(brief.get("slides") or 10)
     fl = flow(state, brief.get("doc_type", ""))
-    story = ask("You plan business decks. JSON only.", STORY.format(brief=brief["prompt"], materials=materials, n=n, k=min(n - 1, 8),
+    kept = out / "story.json"       # a run that was stopped carries on: story, facts and finished slides are on disk
+    story = json.loads(kept.read_text("utf-8")) if kept.is_file() else ask("You plan business decks. JSON only.", STORY.format(brief=brief["prompt"], materials=materials, n=n, k=min(n - 1, 8),
                                                                     flow=("In real decks of this kind the pages run like this (follow it where it fits): " + fl) if fl else "",
                                                                     moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()), lang="Chinese" if brief.get("lang") == "zh" else "English"), 9000, "slides")
     plan = [s for s in story.get("slides") or [] if isinstance(s, dict)]
@@ -1178,7 +1190,8 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         order.append(first + sorted((t for t in c if t not in first), key=lambda t: bool(t.get("native")) != bool(first and first[0].get("native"))))
     ok = Figures(materials, brief["prompt"])
     try:
-        found = gather(plan, order, materials)
+        kept = out / "needs.json"
+        found = json.loads(kept.read_text("utf-8")) if kept.is_file() else gather(plan, order, materials)
     except Exception as e:
         say(f"the gather step failed, slides are written from the materials alone: {e}")
         found = {"facts": [], "missing": [], "conflicts": [], "refused": []}
@@ -1188,13 +1201,26 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         s["facts"] = [f"{f.get('field')}: {f.get('value')} [{f.get('doc')}]" for f in found["facts"] if f.get("slide") == i + 1]
         s["missing"] = [str(m.get("field")) for m in found["missing"] if m.get("slide") == i + 1]
     taken: set = set()
+
+    def one(i, s):
+        f = out / "_slides" / f"{i + 1:02d}.json"
+        if f.is_file():
+            return json.loads(f.read_text("utf-8"))
+        res = make_slide(i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say, out / "_tries")
+        if res.get("slide"):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({k: v for k, v in res.items() if k not in ("png", "t")}, ensure_ascii=False), "utf-8")
+        return res
+    for f in (out / "_slides").glob("*.json"):
+        taken.add(json.loads(f.read_text("utf-8")).get("ref"))
     with cf.ThreadPoolExecutor(workers) as ex:
-        futs = [ex.submit(make_slide, i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say, out / "_tries") for i, s in enumerate(plan)]
+        futs = [ex.submit(one, i, s) for i, s in enumerate(plan)]
         res = [f.result() for f in futs]
     good = [r for r in res if r.get("slide")]
     spec = {"kind": "deck", "meta": {"title": brief["title"], "lang": brief.get("lang", "en")}, "style": brief["style"], "slides": [r["slide"] for r in good]}
     (out / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), "utf-8")
-    r = engine.render(spec, formats=("png", "pptx", "pdf"), base_dir=kb, out_dir=out)
+    with RENDERS:
+        r = engine.render(spec, formats=("png", "pptx", "pdf"), base_dir=kb, out_dir=out)
     for k, v in (r.get("files") or {}).items():
         f = out / k
         f.parent.mkdir(parents=True, exist_ok=True)
