@@ -40,7 +40,11 @@ Read first: what are the parts, how many, how do they relate (sequence, layers, 
 Then draw exactly that relation with the engine's blocks:
 - layers or a system: the "arch" diagram with bands, groups and chips. Steps: a chain of cards with connect, or stairs. Comparison: a table with a verdict column, or two panels.
   Figures: kpis, charts with annotations. Cause: a table cause, evidence, action, or a tree. Rows of text: cards with icon, title, body and tags.
-- a page with little on it gets what such a page usually needs next to its main drawing: key figures, a short table, a takeaway line. No filler words.
+- the main drawing comes first and takes more than half of the page. Everything else serves it.
+- a slide is not a form. "message" under the title, a row of key figures and a closing callout are extras: use at most {extras} of the three here. A row of key figures only if the
+  picture itself is about figures.
+- the library already has many pages drawn as: {common}. Draw this one another way. Hardly used so far, use one if it shows the relation honestly: {rare}.
+- a page with little on it gets one thing such a page usually needs next to its main drawing (a short table, a chart, notes on the parts). No filler words.
 - dense: at least {least} characters of text in total, at least 2 different block types, nothing under 14 px, no empty third of the page.
 
 Content: neutral example content of the same field. Never copy a name of a customer, person, site, project or product code from the picture, and no figure from it:
@@ -109,7 +113,52 @@ def clean(o: dict) -> dict:
     return s
 
 
-def problems(slide: dict, mask: K.Masker, least: int) -> list[str]:
+def drawing(b: dict) -> str:
+    v = b.get("diagram") or b.get("chart") if b.get("type") in ("diagram", "chart") else b.get("style") if b.get("type") == "cards" and b.get("connect") is None else "chain" if b.get("connect") else ""
+    return f"{b.get('type')}{':' + str(v) if v else ''}"
+
+
+def frame(slide: dict) -> list[str]:
+    """The parts that made every page look the same: a message strip, a row of figures on top, a callout bar at the end."""
+    b = [x for x in slide.get("blocks") or [] if isinstance(x, dict)]
+    out = ["message"] if slide.get("message") else []
+    out += ["kpis row"] if b and any(x.get("type") == "kpis" for x in b[:2]) and len(b) > 1 else []
+    out += ["closing callout"] if b and b[-1].get("type") == "callout" else []
+    return out
+
+
+def signature(slide: dict) -> str:
+    """The drawing of a page without its extras: what must not repeat too often."""
+    b = [drawing(x) for x in slide.get("blocks") or [] if isinstance(x, dict) and x.get("type") not in ("callout", "spacer")]
+    return "|".join(b[1:] if len(b) > 1 and b[0].startswith("kpis") else b)
+
+
+class Drawn:
+    """What the library already holds, kept while a run goes on, so its pages do not converge on one composition."""
+    ALL = [f"diagram:{x}" for x in ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap")] + \
+          [f"chart:{x}" for x in ("waterfall", "radar", "bubble", "pareto", "tornado", "combo", "dumbbell", "gantt", "scatter", "donut", "hbar", "area", "stacked", "line", "column")] + \
+          ["timeline", "events", "big_number", "cards:chain", "cards:band", "cards:float", "table", "layout:exhibits", "layout:dashboard", "layout:framework", "layout:chart_drivers", "layout:diagram_side", "layout:columns"]
+
+    def __init__(self):
+        self.sig, self.kind, self.n = collections.Counter(), collections.Counter(), 0
+
+    def add(self, slide: dict):
+        with K.LOCK:
+            self.n += 1
+            self.sig[signature(slide)] += 1
+            self.kind.update({drawing(b) for b in K.walk_blocks(slide)} | {f"layout:{slide.get('layout')}"})
+
+    def common(self) -> str:
+        with K.LOCK:
+            return "; ".join(k.replace("|", " + ") for k, v in self.sig.most_common(8) if v > 1) or "a row of figures, a table and a callout"
+
+    def rare(self, seed: str) -> str:
+        with K.LOCK:
+            rest = sorted(self.ALL, key=lambda k: (self.kind[k], K.hashlib.sha1((seed + k).encode()).hexdigest()))
+        return ", ".join(rest[:14])
+
+
+def problems(slide: dict, mask: K.Masker, least: int, drawn: Drawn | None = None, extras: int = 2) -> list[str]:
     from .. import schema
     out = [f"schema: {e}" for e in schema.validate({"kind": "deck", "meta": {"title": "x"}, "style": {"pack": "hw-report"}, "slides": [slide]})[:8]]
     text = [x for x in K._strings(slide)]
@@ -121,22 +170,29 @@ def problems(slide: dict, mask: K.Masker, least: int) -> list[str]:
         out.append(f"too thin: {round(n)} characters, at least {least}")
     if len({b.get("type") for b in K.walk_blocks(slide)} - {"text", None}) < 2:
         out.append("only one kind of block: add a second that supports the first (key figures, a short table, a chart, cards)")
+    f = frame(slide)
+    if len(f) > extras:
+        out.append(f"the same frame as every other page ({', '.join(f)}): leave out {len(f) - extras} of them and give the space to the main drawing")
+    if drawn and drawn.sig[signature(slide)] >= 3:
+        out.append(f"the library has this composition {drawn.sig[signature(slide)]} times already ({signature(slide).replace('|', ' + ')}): lead with another drawing, for example {drawn.rare(str(slide.get('title')))[:120]}")
     if any(b.get("type") == "image" for b in K.walk_blocks(slide)):
         out.append("image blocks are not allowed")
     return out
 
 
-def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass_look: float = 4) -> dict:
+def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass_look: float = 4, drawn: Drawn | None = None) -> dict:
     """One page. Returns the row to keep: done when it rendered clean and the look step gave it `pass_look` or more."""
     from .. import icons
     img = kb / r["file"]
     pic = from_image.data_uri(img, 1600)
     zh = any("\u4e00" <= ch <= "\u9fff" for ch in f"{r.get('what') or ''}{r.get('use_for') or ''}") and int(K.hashlib.sha1(r["ref"].encode()).hexdigest(), 16) % 2 == 0
+    drawn = drawn or Drawn()
+    extras = (1, 1, 2, 0, 1)[int(K.hashlib.sha1(r["ref"].encode()).hexdigest(), 16) % 5] + (r["kind"] == "kpi")
     least = 520 if r["kind"] in ("diagram", "device", "illustration") else 420
     notes, best, last = "", None, ""
     for n in range(1, rounds + 1):
         try:
-            text, _ = provider.see(PROMPT.format(card="; ".join(str(r.get(k)) for k in ("what_en", "nature", "intent", "use_for", "improve") if r.get(k))[:900], least=least,
+            text, _ = provider.see(PROMPT.format(card="; ".join(str(r.get(k)) for k in ("what_en", "nature", "intent", "use_for", "improve") if r.get(k))[:900], least=least, extras=("none", "one", "two", "three")[min(3, extras)], common=drawn.common(), rare=drawn.rare(r["ref"]),
                                                  lang="Chinese (keep public technology words)" if zh else "English", illus="示例数据" if zh else "illustrative data",
                                                  icons=", ".join(sorted(icons.NAMES)[:140]), pack=from_image.skill_text(False), examples=examples(r["kind"]), notes=notes,
                                                  moments="; ".join(f"{k} = {v}" for k, v in K.MOMENTS.items()), types=", ".join(K.DOC_TYPES), sources=", ".join(K.SOURCES)), [pic], max_tokens=14000)
@@ -144,7 +200,7 @@ def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass
             if not isinstance(o, dict) or "slide" not in o:
                 raise ValueError("no 'slide' in the answer: one JSON object, quotes inside strings escaped")
             slide = clean(o)
-            bad = problems(slide, mask, least)
+            bad = problems(slide, mask, least, drawn, extras)
             if any(b.startswith("schema") for b in bad):
                 raise ValueError("; ".join(bad))
             shot = K.render_one(slide, kb, "zh" if zh else "en", K.LOOKS[int(K.hashlib.sha1(r["ref"].encode()).hexdigest(), 16) % len(K.LOOKS)])
@@ -166,6 +222,8 @@ def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass
         return {**base, "status": "error", "note": last}
     (hard, neg), slide, o, png, look, n, left = best
     ok = hard == 0 and look >= pass_look
+    if ok:
+        drawn.add(slide)
     from PIL import Image
     f = state / "polished" / (r["ref"].replace("/", "_") + ".jpg")
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -180,6 +238,14 @@ def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass
 def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0, min_quality: int = 4, rounds: int = 3, budget: float = 0, shard: str = "", log=print) -> dict:
     kb_editable.image_runner("see", "")      # refuses any destination that may not read company pages
     d = db(state)
+    drawn = Drawn()
+    for ref, sl in d.execute("SELECT ref, slide FROM polished WHERE status = 'done' ORDER BY at, ref").fetchall():
+        sl = json.loads(sl)
+        if len(frame(sl)) > 2 or drawn.sig[signature(sl)] >= 3:      # made before the rules on sameness: drawn again
+            d.execute("DELETE FROM polished WHERE ref = ?", (ref,))
+        else:
+            drawn.add(sl)
+    d.commit()
     have = {r[0] for r in d.execute("SELECT ref FROM polished WHERE status IN ('done', 'weak')")}
     rows = sources(kb, min_quality)
     if shard:      # two runs on two model lanes: 0/2 and 1/2
@@ -193,7 +259,7 @@ def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0,
         if budget and time.time() - t0 > budget:
             return None
         try:
-            return polish(r, kb, state, mask, rounds)
+            return polish(r, kb, state, mask, rounds, drawn=drawn)
         except Exception as e:      # noqa: BLE001  (one page never stops the run)
             return {"ref": r["ref"], "status": "error", "note": f"{type(e).__name__}: {str(e)[:300]}"}
     with cf.ThreadPoolExecutor(max(1, workers)) as ex:

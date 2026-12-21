@@ -65,3 +65,15 @@ def test_company_pages_do_not_go_to_an_unknown_address(kb, tmp_path, monkeypatch
     monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", "https://api.example.com/v1")
     with pytest.raises(SystemExit):
         P.run(kb, tmp_path / "state", K.Masker(None))
+
+
+def test_pages_may_not_converge_on_one_frame():
+    kp, tb, ca = {"type": "kpis", "items": []}, {"type": "table"}, {"type": "callout"}
+    same = {"title": "a", "message": "m", "blocks": [kp, tb, ca]}
+    assert len(P.frame(same)) == 3 and any("same frame" in x for x in P.problems(same, K.Masker(None), 0))
+    drawn = P.Drawn()
+    for _ in range(3):
+        drawn.add(same)
+    other = {"title": "b", "blocks": [tb, ca]}
+    assert P.signature(other) == P.signature(same) and any("3 times already" in x for x in P.problems(other, K.Masker(None), 0, drawn))
+    assert "table" not in drawn.rare("x").split(", ")
