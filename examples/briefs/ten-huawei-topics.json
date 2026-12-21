@@ -72,7 +72,8 @@
     }
    ],
    "cover": {
-    "ref": "p001"
+    "web": "bald eagle",
+    "veil": "left"
    },
    "illustrative": true
   },
@@ -135,9 +136,7 @@
      ]
     }
    ],
-   "cover": {
-    "ref": "p001"
-   },
+   "cover": {},
    "illustrative": true
   },
   {

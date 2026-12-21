@@ -1137,7 +1137,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     for s in plan:
         r = rank(s, pages, ledger, brief.get("doc_type", ""), prev)
         if s["moment"] == "cover" and cover_ref:
-            r = [t for t in pages if cover_ref in t["ref"]] + r
+            r = [t for t in pages if t["ref"].endswith(cover_ref) and t["moment"] == "cover"] + r
         cands.append([t for t in r if not t.get("native")][:14] + [t for t in r if t.get("native")][:14])
         prev = (prev + r[:1])[-3:]
     def both(c):        # the picker sees real KB pages and dense engine pages side by side
@@ -1154,7 +1154,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     say(f"candidates per slide: {[len(c) for c in cands]}")
     for i, c in enumerate(cands):
         first = [ids[i][x] for x in picks.get(str(i + 1)) or [] if x in ids[i]]
-        if i == 0 and cover_ref and c:
+        if i == 0 and cover_ref and c and c[0]["ref"].endswith(cover_ref) and c[0]["moment"] == "cover":
             first = [c[0]]
         if plan[i]["moment"] in KB_FIRST and first and first[0].get("native"):
             k = [t for t in c if not t.get("native")]
