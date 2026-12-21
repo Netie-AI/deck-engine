@@ -146,6 +146,42 @@ def context(req: dict, sets: list[dict], ref_metas: list[dict], note_root=None, 
     return "\n\n".join(parts)
 
 
+_PICTURE_ASK = (
+    "This is one slide or one photo. Read the words you can see. If it is a diagram, list the title, "
+    "the steps or phases, the time axis, each duration, and the footer notes. Say that it is one picture, "
+    "not separate icons. Do not invent a number. Do not tell anyone to remove the background."
+)
+
+
+def _picture_uris(blocks: list[dict]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    label = ""
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            label = str(block.get("text") or "")[:160]
+        elif block.get("type") == "image":
+            src = block.get("source") or {}
+            data = src.get("data") or ""
+            if data:
+                media = src.get("media_type") or "image/jpeg"
+                out.append((label, f"data:{media};base64,{data}"))
+    return out[:4]
+
+
+def read_pictures(blocks: list[dict]) -> str:
+    """Ask the vision model what each picture is. A failure stays on the page as text, not a crash."""
+    lines = []
+    for i, (label, uri) in enumerate(_picture_uris(blocks), 1):
+        try:
+            text, _usage = model.see(_PICTURE_ASK, [uri], max_tokens=1200)
+            lines.append(f"Picture {i} ({label}): {text.strip()[:2000]}")
+        except model.ModelError as e:
+            lines.append(f"Picture {i} ({label}): not read ({e}). Keep this picture on the slide.")
+    return "\n".join(lines)
+
+
 def run(req: dict, sets: list[dict], ref_root, ref_metas: list[dict], role: dict, progress=None,
         note_root=None, note_metas: list[dict] | None = None) -> tuple[dict, dict]:
     """(result, usage). Uses rules when there is no model key."""
@@ -157,6 +193,9 @@ def run(req: dict, sets: list[dict], ref_root, ref_metas: list[dict], role: dict
         blocks += notes.image_blocks(note_root, note_metas)
     if ref_metas:
         blocks += refs.model_blocks(ref_root, ref_metas)
+    reading = read_pictures(blocks)
+    if reading and isinstance(blocks[0], dict):
+        blocks[0]["text"] += "\n\n## Pictures, read by the vision model\n" + reading
     text, usage = model.ask(system(), blocks, model=role["model"], effort=role["effort"], max_tokens=16000,
                             progress=progress, schema=SCHEMA)
     return normalise(jsonfix.json_from(text), req, sets, note_metas), usage

@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, insight, jsonfix, lessons, model, ontology, privacy, trace
+from . import content, defence, evidence, formats, gather, insight, jsonfix, lessons, model, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -76,6 +76,7 @@ def _opts_text(o: dict, sets: list[dict]) -> str:
     guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "",
                                     _reference_text(o.get("reference")), o.get("learned") or "",
                                     _privacy_text(sets, o.get("files_private"))) if x)
+    resources = gather.note(o.get("brief", ""))
     return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
             f"Audience: {o.get('audience') or 'management'}. Language: {'Chinese (zh)' if lang == 'zh' else 'English (en)'}. "
             f"Pack: {o.get('pack') or 'huawei-red'}. Density: {o.get('density') or 'dense'}. "
@@ -84,6 +85,7 @@ def _opts_text(o: dict, sets: list[dict]) -> str:
             + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else "")
             + (f"\n\n{guide}" if guide else "")
             + f"\n\n## Data\n{D.for_prompt(sets) if sets else '(no tables uploaded: use only figures the brief and the files give)'}"
+            + (f"\n\n{resources}" if resources else "")
             + (f"\n\n{FILES_RULE}\n\n{o['files_text']}" if o.get("files_text") else ""))
 
 
@@ -607,6 +609,9 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
     if not model.available():
         raise BuildError("revising needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
+    extra = gather.note(instruction)
+    if extra:
+        base += "\n\n" + extra
     where = f" on slide {slide + 1}" if slide is not None else ""
     stage("write", "running", "the model is making the change")
     prompt = (f"{base}\n\n## Current spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Change requested{where}\n{instruction.strip()}\n\n"
