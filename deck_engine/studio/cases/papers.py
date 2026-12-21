@@ -244,7 +244,7 @@ def role_of(k: dict, name: str, rows: list) -> str:
     body = " \n".join(" ".join(r["cells"]) for r in rows[:400])
     best, score = "other", 0.0
     for rid, r in k["roles"].items():
-        s = 2.2 * bool(re.search(r["file"], Path(name).stem, re.I)) + 2.0 * bool(re.search(r["detect"], head, re.I)) + min(3, len(re.findall(r["detect"], body, re.I))) * .35
+        s = 3.2 * bool(re.search(r["file"], Path(name).stem, re.I)) + 2.0 * bool(re.search(r["detect"], head, re.I)) + min(3, len(re.findall(r["detect"], body, re.I))) * .35
         if s > score:
             best, score = rid, s
     if Path(name).suffix.lower() == ".pptx" and re.search(k.get("detect") or "$^", name + " " + head, re.I):

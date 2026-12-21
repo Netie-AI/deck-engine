@@ -40,7 +40,10 @@ def _amount(s) -> float | None:
     return v[0] if v else None
 
 
-def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list[dict] = ()) -> dict:
+CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list[dict] = (), lang: str = "zh") -> dict:
     """{"fields": {id: {...}}, "tables", "lists", "conflicts", "checks", "questions"} from the digests of all papers."""
     answers = answers or {}
     order = {r: i for i, r in enumerate(k["roles"])}
@@ -66,6 +69,8 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
                 per.append(_best(found))
         wins = f.get("wins") or []
         per.sort(key=lambda x: (wins.index(x["role"]) if x["role"] in wins else 5 + order.get(x["role"], 9) / 100, HOW.get(x["how"], 4)))
+        if f["type"] == "text" and len(per) > 1:       # the same name in two languages: the deck's own language goes on the slide
+            per.sort(key=lambda x: (x["role"] not in wins, bool(CJK.search(str(x["value"]))) != (lang == "zh")))
         got = None
         if per:
             got = dict(per[0], others=[x for x in per[1:]], state="ok")

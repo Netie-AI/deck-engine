@@ -17,7 +17,7 @@
    "zh": "工作说明书 (SOW)",
    "en": "Statement of work",
    "detect": "statement of work|工作说明书|服务范围|不在范围|out of scope|in scope|范围内",
-   "file": "(?<![a-z])sow(?![a-z])|工作说明|statement of work|服务说明"
+   "file": "(?<![a-z])sow(?![a-z])|工作说明|statement[ _-]of[ _-]work|服务说明"
   },
   "boq": {
    "zh": "配置清单 (BOQ)",
@@ -46,7 +46,7 @@
   "risk": {
    "zh": "风险清单",
    "en": "Risk register",
-   "detect": "风险清单|risk register|风险描述|缓解措施|mitigation",
+   "detect": "风险清单|risk register|风险描述|缓解措施|mitigation|风险登记",
    "file": "风险|risk"
   },
   "design": {
@@ -489,7 +489,8 @@
     "响应要求",
     "service levels?( agreement)?",
     "support level",
-    "response( level)?"
+    "response( level)?",
+    "服务水平"
    ],
    "wins": [
     "sow",
@@ -498,7 +499,7 @@
    ],
    "ask": "服务级别是什么？（如 7x24，4 小时到场）",
    "say": [
-    "(?:服务|响应)(?:等级|级别|标准)[^\\d。；;\\n]{0,8}(?P<v>\\d ?[x×*] ?\\d[^。；;\\n]{0,36}|\\d+[^。；;\\n]{2,36})",
+    "(?:服务|响应)(?:等级|级别|标准|水平)[^\\d。；;\\n]{0,8}(?P<v>\\d ?[x×*] ?\\d[^。；;\\n]{0,36}|\\d+[^。；;\\n]{2,36})",
     "(?:service level|response|support)[^.;\\d]{0,40}(?P<v>(?:24 ?x ?7|7 ?x ?24|9 ?x ?5|5 ?x ?9|8 ?x ?5)[^.;\\n]{0,40})"
    ]
   },
@@ -708,7 +709,9 @@
     "total (site|room) power",
     "power available( on site)?",
     "room power",
-    "site power"
+    "site power",
+    "机房总可用(电力|功率|供电)",
+    "总可用功率"
    ],
    "wins": [
     "survey"
@@ -764,7 +767,9 @@
     "地面承重",
     "floor load(ing)?( capacity| rating| per rack)?",
     "floor capacity",
-    "floor"
+    "floor",
+    "楼板承重上限",
+    "承重能力"
    ],
    "wins": [
     "survey"
@@ -1171,7 +1176,9 @@
      "we",
      "集成商",
      "huawei",
-     "华为"
+     "华为",
+     "卖方",
+     "seller"
     ],
     "customer": [
      "客户",
@@ -1241,7 +1248,8 @@
      "投入人天",
      "total 人天",
      "总人天",
-     "合计人天"
+     "合计人天",
+     "工日"
     ]
    },
    "wins": [
