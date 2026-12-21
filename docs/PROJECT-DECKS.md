@@ -79,7 +79,7 @@ answer it. Product requests are made once per product of the quotation.
 
 The project page lists the open requests with prompts to copy and a public search link, and offers them all as one Markdown
 help pack. What comes back is dropped in as a file or pasted as an answer (saved as a txt paper). It closes the request it is
-about (same product code and topic, or "问题：" naming it) and no other. Documents brought back are read by the writer and
+about (same product code and topic, or a first line naming the request) and no other. Documents brought back are read by the writer and
 proved like any paper, but never set the project's own facts (`ref` roles). Prompts carry product names, the scene and the
 place, never the customer or the figures. Nothing is sent from the tool: the person asks, in the tools their company allows.
 
