@@ -346,7 +346,8 @@ def _inline(alias: str, kind_: str) -> re.Pattern:
            "number": rf"(?:{NUM})", "code": CODE.pattern}.get(kind_)
     if not val:
         return re.compile(rf"^(?:{alias})\s*[:：]\s*(?P<v>.+)$", re.I)
-    return re.compile(rf"(?:{alias}){gap}(?P<v>{val})" if not alias.isascii() else rf"(?<![A-Za-z])(?:{alias}){gap}(?P<v>{val})", re.I)
+    # 空闲机柜 11 is not how many racks are needed: a word in front that turns the meaning is not this label
+    return re.compile(rf"(?<![闲用余空剩])(?:{alias}){gap}(?P<v>{val})" if not alias.isascii() else rf"(?<![A-Za-z])(?:{alias}){gap}(?P<v>{val})", re.I)
 
 
 def label_hit(label: str, aliases: list[str]) -> bool:

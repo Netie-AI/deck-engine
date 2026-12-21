@@ -394,6 +394,9 @@ def flow(state: Path | None, doc_type: str) -> str:
     if not state or not (state / "templates.sqlite").is_file():
         return ""
     d = sqlite3.connect(state / "templates.sqlite")
+    if not d.execute("SELECT 1 FROM sqlite_master WHERE name = 'templates'").fetchone():        # an exported pack holds the redrawn pages only
+        d.close()
+        return ""
     nxt = collections.defaultdict(collections.Counter)
     for m, a, types in d.execute("SELECT moment, after, doc_types FROM templates WHERE after IS NOT NULL"):
         if a != m and (not doc_type or doc_type in (types or "")):
