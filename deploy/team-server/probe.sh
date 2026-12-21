@@ -29,7 +29,7 @@ free_port() {   # the first port nothing listens on; /proc/net is on every Linux
 port=$(free_port 8080 8088 8090 8181 8443 9080 18080 28080)
 admin=$(free_port 8766 8767 18766 28766)
 ai_port=$(free_port 8001 8011 18001 28001)
-plaza=""; command -v curl >/dev/null 2>&1 && curl -s -m 4 -o /dev/null -w '%{http_code}' http://models.ascend.huawei.com/v1/models 2>/dev/null | grep -Eq '^(200|401|403)$' && plaza=yes
+plaza=""; command -v curl >/dev/null 2>&1 && curl -s -m 4 -o /dev/null -w '%{http_code}' http://models.ascend.huawei.com/v1/models 2>/dev/null | grep -Eq '^(200|401)$' && plaza=yes
 ips=$(hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\n' ' ')
 # The model the RAM allows, keeping room for everything else (docs: Qwen3.5 4B Q4 needs about 4 GB, 9B about 7.5 GB at 8K context)
 if [ "$avail_gb" -ge 48 ]; then size=9b; slots=6; elif [ "$avail_gb" -ge 20 ]; then size=9b; slots=3; elif [ "$avail_gb" -ge 8 ]; then size=4b; slots=2; else size=2b; slots=1; fi
