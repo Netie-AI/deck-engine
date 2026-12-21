@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
+- Laptop sync from this HP company laptop: icon and photo tools for the studio, a Claw grader and installer, a model probe that never prints the key, shared slide skills that keep common font names only, and a font switch that re-renders the same slides. Feature tests for that work passed here (102). The full suite on this laptop: 848 passed, 12 failed. The same failures also happen on clean `origin/main` on this laptop (history-hook `sh`, hub pack hash, one golden slide, one preset overflow, and studio model stubs after earlier tests). Live probe: company square `vpn_or_dns` (VPN or DNS), public DeepSeek `no_key`.
 
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)

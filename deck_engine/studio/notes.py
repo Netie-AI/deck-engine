@@ -1,7 +1,7 @@
 """Files that are not tables: documents, notes and pictures ("bring everything").
 
 Word, PDF, PowerPoint, HTML, text and Markdown files are read to plain text here. Pictures, and PDF
-pages without a text layer (scans), are kept as images; Claude reads them in the understanding call
+pages without a text layer (scans), are kept as images; AI reads them in the understanding call
 (the words on them, OCR, and what they show) and its transcript is stored next to the file, marked as
 read by the model. Everything stays with the project in the studio's store, never in the repo.
 Personal identifiers are masked before any of it goes to the model.
@@ -71,9 +71,9 @@ def add(root: Path, filename: str, blob: bytes) -> dict:
     meta = {"id": nid, "name": Path(filename).name[:120], "kind": kind, "chars": len(text), "pages": pages,
             "images": images, "private": private, "read": "", "note": ""}
     if images and not text.strip():
-        meta["note"] = "a picture: Claude reads the words on it when it reads your request"
+        meta["note"] = "a picture: AI reads the words on it when it reads your request"
     elif images:
-        meta["note"] = f"{images} page(s) without a text layer: Claude reads them as pictures"
+        meta["note"] = f"{images} page(s) without a text layer: AI reads them as pictures"
     _save(d, meta)
     return meta
 

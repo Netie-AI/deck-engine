@@ -1,7 +1,7 @@
 {
   "id": "deck-studio",
   "name": "deck-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "business_extension",
   "display_name": {
     "zh": "Deck Studio",

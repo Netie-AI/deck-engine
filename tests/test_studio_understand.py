@@ -148,6 +148,25 @@ def test_understanding_without_a_model_asks_and_settles(monkeypatch):
     assert understand.settle(res, {"q4": "No"}, {})["notes"] is False
 
 
+def test_a_diagram_is_read_before_the_text_model(monkeypatch):
+    blocks = [
+        {"type": "text", "text": "File guide, picture 1:"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "YQ=="}},
+    ]
+    seen = {}
+
+    def see(prompt, images, **_k):
+        seen["prompt"] = prompt
+        seen["images"] = images
+        return "Title: Five Steps. Axis: Month -3 to Month 21. One diagram.", {}
+
+    monkeypatch.setattr(understand.model, "see", see)
+    text = understand.read_pictures(blocks)
+    assert "Month -3" in text
+    assert seen["images"][0].startswith("data:image/jpeg;base64,YQ==")
+    assert "background" in seen["prompt"]
+
+
 def test_understanding_with_a_stand_in_model(monkeypatch):
     sets = sheets()
     seen = {}

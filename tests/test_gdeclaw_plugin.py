@@ -52,6 +52,7 @@ def test_install_copies_the_plugin_and_records_this_repo(monkeypatch, tmp_path):
     manifest = json.loads((dest / ".gdeclaw-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["id"] == "deck-studio" and manifest["type"] == "business_extension"
     assert (dest / "plugin.py").is_file() and (dest / "inject.js").is_file()
+    assert (dest / "harness.py").is_file()
     assert "press Deck" in (dest / "skills" / "deck-studio" / "SKILL.md").read_text(encoding="utf-8")
     recorded = json.loads((dest / "engine.json").read_text(encoding="utf-8"))["root"]
     assert (plugin.Path(recorded) / "studio.cmd").is_file()

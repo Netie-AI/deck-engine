@@ -1076,6 +1076,31 @@ LAYOUT_OF = {"drawing": "diagram (process, cycle or layers) or your own CC0 pict
              "picture": "spotlight (your own CC0 picture) or statement"}
 
 
+# Names safe to leave the machine. Anything else (a project name used as a font) becomes "custom".
+COMMON_FONTS = {n.lower() for n in (
+    "Arial", "Calibri", "Cambria", "Candara", "Consolas", "Constantia", "Corbel", "Courier New",
+    "DengXian", "FangSong", "FangSong_GB2312", "Georgia", "Inter", "KaiTi", "KaiTi_GB2312",
+    "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Noto Sans", "Noto Sans SC",
+    "Noto Serif", "Noto Serif SC", "PingFang SC", "Segoe UI", "SimHei", "SimSun", "Source Han Sans",
+    "Source Han Sans SC", "Source Han Serif", "STHeiti", "STSong", "Tahoma", "Times New Roman",
+    "Trebuchet MS", "Verdana", "Aptos", "Aptos Display",
+)}
+
+
+def share_font(name: str) -> str:
+    n = str(name or "").strip()
+    return n if n.lower() in COMMON_FONTS else "custom"
+
+
+def share_fonts(names) -> list[str]:
+    out = []
+    for n in names or []:
+        s = share_font(n)
+        if s not in out:
+            out.append(s)
+    return out or ["custom"]
+
+
 def skill_md(name: str, slides: list[dict], style: dict) -> str:
     """SKILL.md from the skill's own JSON: export writes it and the gate regenerates it, so a hand-edited one is refused."""
     ms = [s["measured"] for s in slides if s.get("measured")]
@@ -1100,8 +1125,9 @@ def export_skill(learn_dir: Path, out: Path, name: str) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     ms = [s["measured"] for s in deck["slides"] if s.get("measured")]
     pal = Counter(c for m in ms for c in m["palette"][:3])
+    fonts = share_fonts(deck["fonts"])
     style = {"pack": rep["style"]["pack"], "accent": rep["style"].get("accent"), "density": "dense", "lang": deck["lang"],
-             "fonts": deck["fonts"], "palette": [c for c, _ in pal.most_common(6)]}
+             "fonts": fonts, "palette": [c for c, _ in pal.most_common(6)]}
     (out / "patterns.json").write_text(json.dumps({"slides": deck["slides"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "style.json").write_text(json.dumps(style, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "SKILL.md").write_text(skill_md(name, deck["slides"], style), encoding="utf-8")
