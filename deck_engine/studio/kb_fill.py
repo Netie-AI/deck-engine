@@ -661,25 +661,46 @@ def words(s: str) -> set[str]:
 
 
 class Ledger:
-    """How often each page, background picture and skeleton was used, over all decks. Kept on disk."""
+    """How often each page, background picture and skeleton was used, over all decks. Kept on disk and shared: two runs at the
+    same time read each other's marks, and a page is marked when a slide starts on it, not when the slide is done."""
 
     def __init__(self, path: Path):
         self.path = path
-        self.d = json.loads(path.read_text("utf-8")) if path.is_file() else {"ref": {}, "bg": {}, "item": {}}
+        self.d = {"ref": {}, "bg": {}, "item": {}}
+        self._read()
 
-    def take(self, t: dict):
-        with LOCK:
+    def _read(self):
+        if self.path.is_file():
+            try:
+                self.d = json.loads(self.path.read_text("utf-8"))
+            except ValueError:      # another run is writing it: keep what we have
+                pass
+
+    def _add(self, t: dict, by: int):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with LOCK, open(self.path.with_suffix(".lock"), "w") as lk:
+            try:
+                import fcntl
+                fcntl.flock(lk, fcntl.LOCK_EX)
+            except ImportError:      # Windows: one run at a time
+                pass
+            self._read()
             for k, v in (("ref", t["ref"]), ("bg", t["bg"]), ("item", t["item"])):
                 if v:
-                    self.d[k][v] = self.d[k].get(v, 0) + 1
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.d, indent=0), "utf-8")
+                    self.d[k][v] = max(0, self.d[k].get(v, 0) + by)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.d, indent=0), "utf-8")
+            tmp.replace(self.path)
+
+    def take(self, t: dict):
+        self._add(t, 1)
 
     def give_back(self, t: dict):
-        with LOCK:
-            for k, v in (("ref", t["ref"]), ("bg", t["bg"]), ("item", t["item"])):
-                if v and self.d[k].get(v):
-                    self.d[k][v] -= 1
+        self._add(t, -1)
+
+    def full(self, t: dict) -> bool:
+        """A redrawn page serves one deck, an engine page two: then others have their turn."""
+        return bool(t.get("native")) and self.d["ref"].get(t["ref"], 0) >= (1 if t.get("polished") else 2)
 
     def cost(self, t: dict) -> float:
         return 0.9 * self.d["ref"].get(t["ref"], 0) + 0.35 * self.d["bg"].get(t["bg"], 0) + 0.03 * self.d["item"].get(t["item"], 0)
@@ -712,7 +733,7 @@ def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: lis
             s += 0.12 if 10 <= n <= 45 else 0
             s += 0.35 * min(1.0, sum(x["have"] for x in t["slots"]["text"]) / 320) if not t.get("native") else 0.3      # a page that carried little text cannot be dense
         s -= ledger.cost(t)
-        if t.get("native") and ledger.d["ref"].get(t["ref"], 0) >= (1 if t.get("polished") else 2):
+        if ledger.full(t):
             continue            # a dense engine page already in two decks: others first
         if m == "cover":
             big = max((float(t["slide"]["boxes"][x["i"]].get("size") or 0) for x in t["slots"]["text"]), default=0)
@@ -1101,16 +1122,18 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                ledger: Ledger, taken: set, see: bool, log, tries: Path | None = None) -> dict:
     """Up to 3 pages, up to 3 fills each; the best result is kept (fewest fails, then the look score)."""
     best = None
-    tried = []
+    tried, held = [], []
     for t in order:
         with LOCK:
-            if t["ref"] in taken:
+            if t["ref"] in taken or len(tried) < 3 and ledger.full(t):
                 continue
             taken.add(t["ref"])
         if len(tried) >= 3 + (no == 1):
             taken.discard(t["ref"])
             break
         tried.append(t["ref"])
+        held.append(t)
+        ledger.take(t)
         notes = ""
         for rnd in range(3):
             try:
@@ -1161,8 +1184,10 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
     for ref in tried:
         if not best or ref != best[1]["ref"]:
             taken.discard(ref)
+    for t in held:
+        if not best or t["ref"] != best[1]["ref"]:
+            ledger.give_back(t)
     if best:
-        ledger.take(best[1]["t"])
         b = best[1]
         log(f"  slide {no}: {b['moment']} {b['ref'][-19:]} round {b['round']}, fails {len(b['fails'])}, look {b['look']}, tried {len(tried)}")
         return b
