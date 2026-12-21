@@ -423,8 +423,9 @@ JSON only: {{"title": "deck title, short", "subtitle": "", "slides": [{{"moment"
 
 PICK = """Choose the template page for each slide of a deck. A good match can hold the slide's points in its own structure: a page with 4 columns for 4 parts,
 a table page for rows, a flow for steps. Prefer variety: neighbours must not look alike. Do not choose a page twice.
-K pages are real pages of the company library (best for architecture, topology, hardware, process, concept, case and site pages). E pages are dense pages with charts, tables,
-cards and figures (best for figures, comparisons, risks, plans, money). Over the deck use both kinds: at least a third of the content slides on K pages and at least a third on E pages.
+R pages are pages of the company library drawn again in good quality: first choice wherever one fits, at least half of the content slides.
+E pages are dense pages of the engine with charts, tables, cards and figures (figures, comparisons, risks, plans, money). K pages are old library pages as they
+stand: covers, dividers and agendas, else only when no R or E page has the structure.
 {slides}
 JSON only: {{"picks": {{"1": ["best id", "second", "third"]}}}} with ids exactly as listed for that slide."""
 
@@ -504,6 +505,37 @@ def patterns(root: Path | None = None) -> list[dict]:
                         "chart": [k for k in kinds if "chart" in k], "pic": []}, "titles": str(sl.get("title", ""))[:60], "doc_types": [], "when": "", "needs": [], "relation": "",
                         "moment": "closing" if sl.get("layout") == "closing" else "kpi_dashboard"})
     return out
+
+
+def polished(state: Path | None) -> list[dict]:
+    """KB pages and pictures drawn again as native slides (kb_polish): the first choice, they carry the company's own page ideas."""
+    f = state / "templates.sqlite" if state else None
+    if not f or not f.is_file():
+        return []
+    d = sqlite3.connect(f)
+    d.row_factory = sqlite3.Row
+    try:
+        rows = d.execute("SELECT * FROM polished WHERE status = 'done' ORDER BY ref").fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    d.close()
+    out = []
+    for r in rows:
+        sl = json.loads(r["slide"])
+        kinds = [b.get("type", "") + (":" + str(b.get("chart") or b.get("diagram") or b.get("style") or "") if b.get("type") in ("chart", "diagram", "cards", "kpis") else "") for b in walk_blocks(sl)]
+        out.append({"ref": "kb+/" + r["ref"], "item": r["ref"].rsplit("/", 1)[0], "path": "", "native": sl, "polished": True, "kinds": kinds, "bg": "", "slide": {"boxes": []}, "what": r["pattern"] or "",
+                    "nature": "redrawn KB page", "intent": r["when_to_use"] or "", "use_for": "", "keywords": f"{r['keywords'] or ''} {' '.join(kinds)}", "quality": 5, "fidelity": 100,
+                    "kind": "chart" if any("chart" in k for k in kinds) else "table" if "table" in kinds else "diagram",
+                    "skeleton": hashlib.sha1("|".join(kinds + [str(sl.get("layout"))]).encode()).hexdigest() + "0" * 44,
+                    "slots": {"text": [{}] * len([x for x in _strings(sl) if units(x) >= 4]), "table": [k for k in kinds if k == "table"], "chart": [k for k in kinds if "chart" in k], "pic": []},
+                    "titles": str(sl.get("title", ""))[:60], "doc_types": json.loads(r["doc_types"] or "[]"), "when": r["when_to_use"] or "", "needs": json.loads(r["needs"] or "[]"),
+                    "relation": r["relation"] or "", "moment": r["moment"]})
+    return out
+
+
+def lane(t: dict) -> int:
+    """0 a KB page drawn again, 1 a dense engine page, 2 an old KB page as it stands."""
+    return 0 if t.get("polished") else 1 if t.get("native") else 2
 
 
 def walk_blocks(sl: dict):
@@ -679,7 +711,7 @@ def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: lis
             s += 0.12 if 10 <= n <= 45 else 0
             s += 0.35 * min(1.0, sum(x["have"] for x in t["slots"]["text"]) / 320) if not t.get("native") else 0.3      # a page that carried little text cannot be dense
         s -= ledger.cost(t)
-        if t.get("native") and ledger.d["ref"].get(t["ref"], 0) >= 2:
+        if t.get("native") and ledger.d["ref"].get(t["ref"], 0) >= (1 if t.get("polished") else 2):
             continue            # a dense engine page already in two decks: others first
         if m == "cover":
             big = max((float(t["slide"]["boxes"][x["i"]].get("size") or 0) for x in t["slots"]["text"]), default=0)
@@ -1192,12 +1224,12 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         r = rank(s, pages, ledger, brief.get("doc_type", ""), prev)
         if s["moment"] == "cover" and cover_ref:
             r = [t for t in pages if t["ref"].endswith(cover_ref) and t["moment"] == "cover"] + r
-        cands.append([t for t in r if not t.get("native")][:14] + [t for t in r if t.get("native")][:14])
+        cands.append([t for k in (0, 2, 1) for t in [x for x in r if lane(x) == k][:12]])
         prev = (prev + r[:1])[-3:]
-    def both(c):        # the picker sees real KB pages and dense engine pages side by side
-        kbp, eng = [t for t in c if not t.get("native")][:5], [t for t in c if t.get("native")][:5]
-        return [t for x in zip(kbp + [None] * 5, eng + [None] * 5) for t in x if t]
-    ids = [{f"{'K' if not t.get('native') else 'E'}{i + 1}{chr(97 + k)}": t for k, t in enumerate(both(c))} for i, c in enumerate(cands)]
+    def both(c):        # the picker sees redrawn KB pages, engine pages and old KB pages side by side
+        by = [[t for t in c if lane(t) == k][:n] + [None] * 6 for k, n in ((0, 6), (1, 4), (2, 3))]
+        return [t for x in zip(*by) for t in x if t]
+    ids = [{f"{'REK'[lane(t)]}{i + 1}{chr(97 + k)}": t for k, t in enumerate(both(c))} for i, c in enumerate(cands)]
     listing = "\n".join(f"Slide {i + 1} ({s['moment']}): {s['title']} | wants: {s.get('shape', '')}\n" + "\n".join(f"   {k}: {describe(t)}" for k, t in ids[i].items()) for i, s in enumerate(plan))
     try:
         picks = ask("You match slides to template pages. JSON only.", PICK.format(slides=listing), 4000, "picks").get("picks") or {}
@@ -1210,10 +1242,10 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         first = [ids[i][x] for x in picks.get(str(i + 1)) or [] if x in ids[i]]
         if i == 0 and cover_ref and c and c[0]["ref"].endswith(cover_ref) and c[0]["moment"] == "cover":
             first = [c[0]]
-        if plan[i]["moment"] in KB_FIRST and first and first[0].get("native"):
-            k = [t for t in c if not t.get("native")]
-            first = k[:1] + first if k else first          # the company's own page for what it draws best
-        order.append(first + sorted((t for t in c if t not in first), key=lambda t: bool(t.get("native")) != bool(first and first[0].get("native"))))
+        if plan[i]["moment"] in KB_FIRST and first and lane(first[0]) == 1:
+            k = [t for t in c if lane(t) == 0] or [t for t in c if lane(t) == 2]
+            first = k[:1] + [t for t in first if t not in k[:1]]          # the company's own page for what it draws best
+        order.append(first + sorted((t for t in c if t not in first), key=lane))
     ok = Figures(materials, brief["prompt"])
     try:
         kept = out / "needs.json"
@@ -1297,6 +1329,9 @@ def main(argv=None) -> int:
     pages = index(kb, state, why=why)
     eng = label_patterns(patterns(), state)
     pages += eng
+    redrawn = polished(state)
+    pages += redrawn
+    log(f"{len(redrawn)} KB pages drawn again")
     log(f"{len(eng)} dense engine pages")
     by = collections.Counter(t["moment"] for t in pages)
     log(f"{len(pages)} pages can be filled; dropped {json.dumps(why)}")
