@@ -996,16 +996,42 @@ LOOKS = [{"pack": "hw-vivid", "density": "dense", "seed": 7, "palette": "vivid"}
          {"pack": "hw-vivid", "density": "dense", "seed": 23}, {"pack": "huawei-red", "density": "dense", "seed": 31}]
 
 
-RENDERS = threading.BoundedSemaphore(max(1, int(os.environ.get("KB_FILL_RENDERS") or max(2, (os.cpu_count() or 4) // 4))))      # one Chrome uses several cores
+N_RENDERS = max(1, int(os.environ.get("KB_FILL_RENDERS") or max(2, (os.cpu_count() or 4) // 3)))      # one Chrome uses several cores
+RENDERS = threading.BoundedSemaphore(N_RENDERS)
+POOL = None
+
+
+def _render(spec: dict, kb: str) -> dict:
+    from .. import engine
+    r = engine.render(spec, formats=("png",), base_dir=Path(kb))
+    return {"report": r["report"], "png": r["files"]["slides/01.png"]}
+
+
+def rendered(spec: dict, kb: Path) -> dict:
+    """Each render in a process of its own pool: building a page is Python work, and threads would share one core."""
+    global POOL
+    if N_RENDERS == 1:
+        return _render(spec, str(kb))
+    with LOCK:
+        if POOL is None:
+            import multiprocessing as mp
+            POOL = cf.ProcessPoolExecutor(N_RENDERS, mp_context=mp.get_context("spawn"))
+        pool = POOL
+    try:
+        return pool.submit(_render, spec, str(kb)).result()
+    except cf.process.BrokenProcessPool:      # one render took its process down: a new pool, and the page is tried again by the caller
+        with LOCK:
+            if POOL is pool:
+                POOL = None
+        raise TimeoutError("the render process stopped: timeout")
 
 
 def render_one(slide: dict, kb: Path, lang: str, style: dict | None = None) -> dict:
-    from .. import engine
     spec = {"kind": "deck", "meta": {"title": slide.get("title") or "deck", "lang": lang}, "style": style or {"pack": "hw-report", "density": "dense"}, "slides": [slide]}
     for again in (True, False):      # a busy machine is no reason to drop a good page: one more go after a timeout
         try:
             with RENDERS:
-                r = engine.render(spec, formats=("png",), base_dir=kb)
+                r = rendered(spec, kb)
             break
         except Exception as e:
             if not again or "timeout" not in str(e).lower():
@@ -1016,7 +1042,7 @@ def render_one(slide: dict, kb: Path, lang: str, style: dict | None = None) -> d
     # a KB page keeps its own colours; the contrast rule reads the page colour, not the art behind the words, so the look step judges it
     skip = ("contrast",) if slide.get("layout") == "canvas" else ()
     fails = [i for i in (sl.get("issues") or []) if i.get("severity") == "fail" and i.get("rule") not in skip]
-    return {"png": r["files"]["slides/01.png"], "fails": [f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in fails]}
+    return {"png": r["png"], "fails": [f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in fails]}
 
 
 def look_at(png: bytes, title: str) -> dict:
