@@ -72,7 +72,6 @@
     }
    ],
    "cover": {
-    "kb": "eagle",
     "web": "bald eagle"
    },
    "illustrative": true
@@ -96,7 +95,7 @@
    ],
    "web": "Huawei Ascend 950 chip roadmap (950PR, 950DT, 960, 970), Atlas 950 SuperPoD and SuperCluster specifications, UnifiedBus interconnect, HBM memory, release dates, compared with Ascend 910C and CloudMatrix 384",
    "cover": {
-    "web": "data center server racks"
+    "web": "rocket launch"
    }
   },
   {
@@ -365,7 +364,7 @@
     }
    ],
    "cover": {
-    "web": "mountain climbers snow summit"
+    "web": "hiker mountain summit sunrise"
    },
    "illustrative": true
   },

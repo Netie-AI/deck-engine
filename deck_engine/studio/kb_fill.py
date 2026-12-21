@@ -983,6 +983,9 @@ def untraced(slide: dict, ok: Figures) -> list[str]:
 
 # ------------------------------------------------------------------ pictures
 
+NOT_COVER = {"flag", "flags", "logo", "emblem", "coat", "icon", "badge", "clipart", "cartoon", "portrait"}      # "eagle" once found a country's flag
+
+
 class Pictures:
     """The KB's own photos and drawings first (by their labels), then free photos from the web (CC0, public domain, Pexels)."""
 
@@ -995,7 +998,8 @@ class Pictures:
 
     def find(self, query: str, ratio: float = 1.6, own: bool = False) -> dict | None:
         q = words(query)
-        best = sorted(((len(q & w) / max(1, len(q)) + 0.05 * ql - 0.4 * self.used[i], i, f) for i, f, w, ql, _ in self.rows if q & w), reverse=True)
+        best = sorted(((len(q & w) / max(1, len(q)) + 0.05 * ql - 0.4 * self.used[i], i, f) for i, f, w, ql, kind in self.rows
+                       if q & w and not (own and (kind not in ("photo", "cover", "building") or w & NOT_COVER))), reverse=True)
         if best and best[0][0] >= 0.62:
             with LOCK:
                 self.used[best[0][1]] += 1
