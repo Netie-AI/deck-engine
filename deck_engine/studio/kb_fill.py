@@ -1449,10 +1449,11 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         if isinstance(v, (bytes, bytearray)):
             f.write_bytes(v)
     contact(out)
-    rep = {"id": name, "title": brief["title"], "slides": len(good), "planned": len(plan), "fails": int(r["report"].get("fails") or 0), "score": r["report"].get("score"), "facts": len(found["facts"]), "questions": found["missing"], "conflicts": found["conflicts"],
+    rep = {"id": name, "title": brief["title"], "slides": len(good), "planned": len(plan), "fails": int(r["report"].get("fails") or 0), "score": r["report"].get("score"),
+           "issues": [f"slide {i + 1} {x.get('rule')}: {str(x.get('msg'))[:140]}" for i, sl in enumerate(r["report"].get("slides") or []) for x in sl.get("issues") or [] if x.get("severity") == "fail"], "facts": len(found["facts"]), "questions": found["missing"], "conflicts": found["conflicts"],
            "seconds": round(time.time() - t0), "picks": [{k: v for k, v in x.items() if k not in ("slide", "png", "t")} for x in res]}
     (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), "utf-8")
-    say(f"DONE {len(good)}/{len(plan)} slides, fails {rep['fails']}, {rep['seconds']}s")
+    say(f"DONE {len(good)}/{len(plan)} slides, fails {rep['fails']}, {rep['seconds']}s {'; '.join(rep['issues'][:4])}")
     return rep
 
 
