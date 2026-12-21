@@ -580,6 +580,9 @@ def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
         raise RuntimeError("no slide in the answer")
     old = t["native"]
     issues = []
+    for b in walk_blocks(new):
+        if b.get("type") == "chart" and b.get("chart") in ("bar", "horizontal_bar"):      # the usual name for the engine's hbar
+            b["chart"] = "hbar"
     new["layout"] = old.get("layout", new.get("layout"))
     for k in ("image", "notes", "exemplar", "tab"):
         new.pop(k, None)
