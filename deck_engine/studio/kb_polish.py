@@ -276,9 +276,38 @@ def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0,
     return {"todo": len(rows), **n, "seconds": round(time.time() - t0)}
 
 
+def export(state: Path, out: Path, mask: K.Masker) -> dict:
+    """The redrawn pages for another server: slides, labels and pictures, no table of old pages, no file names. A page that still
+    holds a term of the mask list stays behind."""
+    import shutil
+    (out / "polished").mkdir(parents=True, exist_ok=True)
+    (out / "templates.sqlite").unlink(missing_ok=True)
+    a, b = db(state), db(out)
+    n = collections.Counter()
+    for row in a.execute(f"SELECT {', '.join(COLS)} FROM polished WHERE status = 'done'").fetchall():
+        d = dict(zip(COLS, row))
+        if mask.rx and mask.rx.search(" ".join(str(d.get(k) or "") for k in ("slide", "when_to_use", "needs", "pattern", "keywords", "relation"))):
+            n["left out"] += 1
+            continue
+        old, ref = d["ref"], "seed/" + K.hashlib.sha1(d["ref"].encode()).hexdigest()[:14] + "/p001"
+        d.update(ref=ref, source="seed", note="")
+        b.execute(f"INSERT OR REPLACE INTO polished VALUES({','.join('?' * len(COLS))})", [d[c] for c in COLS])
+        pic = state / "polished" / (old.replace("/", "_") + ".jpg")
+        if pic.is_file():
+            shutil.copy(pic, out / "polished" / (ref.replace("/", "_") + ".jpg"))
+        n["pages"] += 1
+    b.execute("CREATE TABLE IF NOT EXISTS patterns(ref TEXT PRIMARY KEY, moment TEXT, doc_types TEXT, when_to_use TEXT, relation TEXT, needs TEXT)")
+    try:
+        b.executemany("INSERT OR REPLACE INTO patterns VALUES(?,?,?,?,?,?)", a.execute("SELECT * FROM patterns").fetchall())
+    except sqlite3.OperationalError:
+        pass
+    b.commit(), a.close(), b.close()
+    return dict(n)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="kb_polish", description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["run", "status"])
+    ap.add_argument("cmd", choices=["run", "status", "export"])
     ap.add_argument("--kb", default=os.environ.get("KB_BUNDLE", "/kb"))
     ap.add_argument("--state", required=True)
     ap.add_argument("--mask", default=os.environ.get("KB_MASK_TERMS"))
@@ -287,10 +316,14 @@ def main(argv=None) -> int:
     ap.add_argument("--min-quality", type=int, default=4)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--budget", type=float, default=0)
+    ap.add_argument("-o", "--out", default="seed")
     ap.add_argument("--shard", default="", help="i/n: this run takes every n-th page, starting at i")
     a = ap.parse_args(argv)
     if a.cmd == "status":
         print(json.dumps(dict(db(Path(a.state)).execute("SELECT status, count(*) FROM polished GROUP BY 1").fetchall())))
+        return 0
+    if a.cmd == "export":
+        print(json.dumps(export(Path(a.state), Path(a.out), K.Masker(a.mask))))
         return 0
     print(json.dumps(run(Path(a.kb), Path(a.state), K.Masker(a.mask), a.workers, a.limit, a.min_quality, a.rounds, a.budget, a.shard, lambda *x: print(time.strftime("%H:%M:%S"), *x, flush=True))))
     return 0

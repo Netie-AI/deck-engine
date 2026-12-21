@@ -380,8 +380,9 @@ def image_runner(images: str, model: str):
     if images == "see":
         from . import provider
         base = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip()
-        own_claude = provider.which() == "shim" and re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base)
-        # the cli shim on this machine is the same `claude` command the owner's decision names, only over HTTP
+        own_claude = (provider.which() == "shim" or os.environ.get("KB_LOCAL_MODEL") == "1") and re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base)
+        # the cli shim on this machine is the same `claude` command the owner's decision names, only over HTTP;
+        # KB_LOCAL_MODEL=1 is set by the company server's installer, whose model runs on that machine and sends nothing out
         if provider.destination() != "ascend" and not own_claude:
             raise SystemExit(f"--images see sends KB pages to {provider.destination()}: only ascend may read company content")
     return from_image.runner(images, model)

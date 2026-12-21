@@ -37,6 +37,9 @@ The AI lane is picked by what the check finds: the Ascend Model Plaza when `ASCE
 Model by free RAM: under 8 GB Qwen3.5 2B, 8 to 20 GB Qwen3.5 4B, above 20 GB Qwen3.5 9B. Parallel requests and threads
 follow the RAM and cores.
 
+The kit starts with the redrawn template pages in `seed/` (native slides with example content, no customer names). Every good page a
+colleague uploads is drawn again by the local model and joins them; the first page of the owner's 模板地图 shows them.
+
 ## 4. Day to day
 
 - Start, stop: `sh ~/team-deck/start.sh`, `sh ~/team-deck/stop.sh`. With root the installer adds a `team-deck` system service instead.

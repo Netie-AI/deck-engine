@@ -77,3 +77,14 @@ def test_pages_may_not_converge_on_one_frame():
     other = {"title": "b", "blocks": [tb, ca]}
     assert P.signature(other) == P.signature(same) and any("3 times already" in x for x in P.problems(other, K.Masker(None), 0, drawn))
     assert "table" not in drawn.rare("x").split(", ")
+
+
+def test_export_leaves_names_and_old_ids_behind(tmp_path):
+    d = P.db(tmp_path / "state")
+    for ref, word in (("huawei-kb/f1/p001", "Neutral"), ("huawei-kb/f2/p002", "Acme Bank")):
+        d.execute(f"INSERT INTO polished VALUES({','.join('?' * len(P.COLS))})", [{"ref": ref, "status": "done", "slide": json.dumps({"title": word}), "moment": "cover", "source": "huawei-kb"}.get(c) for c in P.COLS])
+    d.commit()
+    (tmp_path / "mask.txt").write_text("Acme Bank\n", "utf-8")
+    assert P.export(tmp_path / "state", tmp_path / "seed", K.Masker(str(tmp_path / "mask.txt"))) == {"pages": 1, "left out": 1}
+    raw = (tmp_path / "seed" / "templates.sqlite").read_bytes()
+    assert b"Acme" not in raw and b"huawei-kb" not in raw

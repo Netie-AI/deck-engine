@@ -9,7 +9,8 @@ sh "$KIT/probe.sh"
 [ "$1" = "--check" ] && exit 0
 . "$KIT/probe.env"
 HOME_DIR=${TEAM_DECK_HOME:-$HOME/team-deck}
-mkdir -p "$HOME_DIR/data" "$HOME_DIR/logs" "$HOME_DIR/app"
+mkdir -p "$HOME_DIR/data/state/polished" "$HOME_DIR/data/made" "$HOME_DIR/logs" "$HOME_DIR/app"
+[ -f "$HOME_DIR/data/state/templates.sqlite" ] || { [ -f "$KIT/seed/templates.sqlite" ] && cp "$KIT/seed/templates.sqlite" "$HOME_DIR/data/state/" && cp "$KIT"/seed/polished/*.jpg "$HOME_DIR/data/state/polished/" 2>/dev/null; } || true
 case "$ARCH" in x86_64|amd64) A=x86_64 ;; aarch64|arm64) A=aarch64 ;; *) echo "STOP: $ARCH is not supported (x86_64 or aarch64)"; exit 1 ;; esac
 
 # 1. Python: the system one when the kit has wheels for its version, else the kit's own Python 3.12
@@ -80,7 +81,7 @@ if [ -n "$MODEL" ] && [ -x "$LL/llama-server" ] && ! pgrep -f "llama-server.*--p
 fi
 if [ -n "\$ASCEND_API_KEY" ]; then export DECK_STUDIO_PROVIDER=ascend HUB_LLM=http://models.ascend.huawei.com/v1 HUB_LLM_KEY=\$ASCEND_API_KEY HUB_LLM_MODEL=deepseek-v4.1-flash
 else export DECK_STUDIO_PROVIDER=custom DECK_STUDIO_LLM_BASE_URL=http://127.0.0.1:\$AI_PORT/v1 DECK_STUDIO_LLM_MODEL=local DECK_STUDIO_LLM_VISION_MODEL=local DECK_STUDIO_LLM_KEY=none DECK_STUDIO_LLM_MAX_TOKENS=8192 HUB_LLM=http://127.0.0.1:\$AI_PORT/v1 HUB_LLM_MODEL=local; fi
-export HUB_KB_BUNDLE=$HOME_DIR/data/extract HUB_TEMPLATE_DB=$HOME_DIR/data/state/templates.sqlite PYTHONPATH=$HOME_DIR/app/deck-engine
+export HUB_KB_BUNDLE=$HOME_DIR/data/extract HUB_TEMPLATE_DB=$HOME_DIR/data/state/templates.sqlite HUB_MADE=$HOME_DIR/data/made KB_LOCAL_MODEL=1 PYTHONPATH=$HOME_DIR/app/deck-engine
 pgrep -f "dc_hub.py --root $HOME_DIR/data" >/dev/null || (cd app/dropconvert && HUB_TEAM_CODE=\$HUB_TEAM_CODE nohup "$P" dc_hub.py --root "$HOME_DIR/data" --host 127.0.0.1 --port \$ADMIN_PORT --team-port \$TEAM_PORT > ../../logs/hub.log 2>&1 &)
 pgrep -f "team-deck-kb-worker" >/dev/null || nohup sh "$KIT/kb-worker.sh" "$HOME_DIR" "$P" team-deck-kb-worker > logs/kb.log 2>&1 &
 EOT
