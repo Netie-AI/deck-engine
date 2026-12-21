@@ -29,6 +29,7 @@ import argparse
 import collections
 import concurrent.futures as cf
 import copy
+import hashlib
 import io
 import json
 import os
@@ -336,6 +337,41 @@ def dissect(kb: Path, state: Path, mask: Masker, log=print, workers: int = 3, si
     return {"new": n, "total": d.execute("SELECT COUNT(*) FROM templates").fetchone()[0]}
 
 
+def label_patterns(pats: list[dict], state: Path | None) -> list[dict]:
+    if state and (state / "templates.sqlite").is_file():
+        d = sqlite3.connect(state / "templates.sqlite")
+        d.execute("CREATE TABLE IF NOT EXISTS patterns(ref TEXT PRIMARY KEY, moment TEXT, doc_types TEXT, when_to_use TEXT, relation TEXT, needs TEXT)")
+        lab = {r[0]: r for r in d.execute("SELECT * FROM patterns")}
+        for t in pats:
+            r = lab.get(t["ref"])
+            if r:
+                t.update(moment=r[1], doc_types=json.loads(r[2] or "[]"), when=r[3], relation=r[4], needs=json.loads(r[5] or "[]"))
+        d.close()
+    return pats
+
+
+def dissect_patterns(state: Path, log=print, size: int = 22) -> int:
+    """The same record for the engine's own dense pages (table patterns)."""
+    pats = patterns()
+    label_patterns([], state)
+    d = sqlite3.connect(state / "templates.sqlite")
+    done = {r[0] for r in d.execute("SELECT ref FROM patterns")}
+    todo = [t for t in pats if t["ref"] not in done]
+    for i in range(0, len(todo), size):
+        part = todo[i:i + size]
+        pages = "\n".join(f"{k + 1}. [{', '.join(t['kinds'][:10])}] {t['what'][:200]} | example title: {t['titles']} | intent: {t['intent'][:120]}" for k, t in enumerate(part))
+        o = ask("You are a careful librarian of slide templates. JSON only.", DISSECT.format(moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()), types=", ".join(DOC_TYPES),
+                sources=", ".join(SOURCES), pages=pages), 12000, "pages")["pages"]
+        for k, t in enumerate(part):
+            r = o.get(str(k + 1)) or {}
+            if r.get("moment") in MOMENTS:
+                d.execute("INSERT OR REPLACE INTO patterns VALUES(?,?,?,?,?,?)", (t["ref"], r["moment"], json.dumps([x for x in r.get("doc_types") or [] if x in DOC_TYPES]),
+                          str(r.get("when") or "")[:200], str(r.get("relation") or "")[:40], json.dumps(r.get("needs") or [], ensure_ascii=False)))
+        d.commit()
+        log(f"dense engine pages dissected {min(i + size, len(todo))}/{len(todo)}")
+    return len(todo)
+
+
 def neighbours(kb: Path, d: sqlite3.Connection) -> None:
     """What really came before and after each page in its own deck: the moment of page n-1 and n+1 (a fact, no model)."""
     known = dict(d.execute("SELECT ref, moment FROM templates"))
@@ -386,6 +422,8 @@ JSON only: {{"title": "deck title, short", "subtitle": "", "slides": [{{"moment"
 
 PICK = """Choose the template page for each slide of a deck. A good match can hold the slide's points in its own structure: a page with 4 columns for 4 parts,
 a table page for rows, a flow for steps. Prefer variety: neighbours must not look alike. Do not choose a page twice.
+K pages are real pages of the company library (best for architecture, topology, hardware, process, concept, case and site pages). E pages are dense pages with charts, tables,
+cards and figures (best for figures, comparisons, risks, plans, money). Over the deck use both kinds: at least a third of the content slides on K pages and at least a third on E pages.
 {slides}
 JSON only: {{"picks": {{"1": ["best id", "second", "third"]}}}} with ids exactly as listed for that slide."""
 
@@ -395,7 +433,7 @@ Deck: {deck}
 This slide ({no} of {of}, moment {moment}): {title}
 Must show: {points}
 Facts found for it, with their document: {facts}
-Not known (never invent these; leave the slot out or write {tbc}): {missing}
+Not known (never invent these; use the slot for another fact of the materials): {missing}
 Materials (every figure and name must come from here; never invent one):
 {materials}
 
@@ -407,7 +445,8 @@ Rules
 - Give every text slot new words that fit its place and role (a header over a body, a label by its box, a number where the old text was a number).
   Slots in one row or column are parallel: same kind of thing, similar length. The old text (names hidden, digits as #) only shows the role; do not keep it.
 - Stay under max. Use most of a body slot's room: the page must be dense. Keep line breaks where the slot had several lines (one line per point).
-- A slot you truly cannot use: null (it is removed). Never write placeholders. Drop at most 15% of the slots.
+- A slot you truly cannot use: null (it is removed). Never write {tbc}, placeholders, or the words of the brief to the author. Drop at most 15% of the slots.
+- Every chart must be given with real figures of the materials: an empty chart area is a failed page.
 - The title slot holds the claim, shortened to fit.
 - tables: give every row and cell as text, same number of columns; you may use fewer rows. charts: same number of series, up to the same number of categories, plain numbers.
 - pictures: "keep" when the picture still fits this slide; {{"find": "3 to 5 English words"}} for another picture; "remove". A picture marked WORDS shows old text: never keep it.
@@ -419,6 +458,117 @@ LOOK = """This is one slide of a finished business deck, meant to say: {title}
 Look at it as a strict reviewer. List only real defects a reader would see: words on top of words or pictures, cut or overflowing text, text too faint to read,
 empty boxes or holes, leftover words of an older deck that do not belong, a picture that has nothing to do with the topic, a table with blank cells.
 JSON only: {{"score": 1 to 5 (5 = could be shown to a customer), "defects": ["what and where, short"]}}"""
+
+
+# ------------------------------------------------------------------ the engine's own dense pages, as templates
+
+PATTERN_FILES = ("deck_engine/house.json", "deck_engine/exemplars.json", "examples/hw-vivid-showcase.json", "examples/hw-digital-transformation.json",
+                 "examples/hw-five-level-review.json", "examples/hw-iron-triangle.json", "examples/hc-review-zh.json", "examples/hw-business-review.json",
+                 "examples/dms-warehouse-dense.json", "examples/portfolio-matrix.json")
+STRUCT = {"type", "layout", "icon", "chart", "tone", "style", "align", "format", "key", "id", "art", "src", "licence", "fit", "tint", "col", "ring", "pack",
+          "value_labels", "diagram", "variant", "lang", "kind", "color", "fill", "span", "focus", "place", "morph", "unit", "legend"}
+
+
+def patterns(root: Path | None = None) -> list[dict]:
+    """The finished dense slides of the house library and the examples. The old generator showed the writer 3 of them as advice;
+    here each one is a page to fill, the same as a KB page."""
+    from .. import sources
+    root = root or Path(__file__).resolve().parents[2]
+    out = []
+    for f in PATTERN_FILES:
+        p = root / f
+        if not p.is_file():
+            continue
+        spec = json.loads(p.read_text("utf-8"))
+        spec = {k: v for k, v in spec.items() if k in ("kind", "meta", "style", "slides", "data")}
+        if sources.wants(spec):
+            try:
+                spec, _ = sources.resolve(spec, base_dir=p.parent)
+            except Exception:
+                continue
+        for i, sl in enumerate(spec["slides"]):
+            sl = copy.deepcopy(sl)
+            ex = sl.pop("exemplar", {}) or {}
+            if sl.get("layout") in ("cover", "agenda", "section", "canvas") or not sl.get("blocks") and sl.get("layout") != "closing":
+                continue
+            for k in ("tab", "notes", "image", "kicker"):
+                sl.pop(k, None)
+            kinds = [b.get("type", "") + (":" + str(b.get("chart") or b.get("diagram") or b.get("style") or "") if b.get("type") in ("chart", "diagram", "cards", "kpis") else "")
+                     for b in walk_blocks(sl)]
+            words_ = [x for x in _strings(sl) if units(x) >= 4]
+            out.append({"ref": f"engine/{Path(f).stem}/{i + 1:02d}", "item": "engine", "path": Path(f).stem, "native": sl, "kinds": kinds, "bg": "", "slide": {"boxes": []},
+                        "what": (ex.get("pattern") or f"Dense page: {', '.join(kinds)}")[:220], "nature": "dense engine page", "intent": (ex.get("use_when") or "")[:200],
+                        "use_for": "", "keywords": " ".join(kinds), "quality": 5, "fidelity": 100, "kind": "chart" if any("chart" in k for k in kinds) else "table" if "table" in kinds else "diagram",
+                        "skeleton": hashlib.sha1("|".join(kinds + [str(sl.get("layout"))]).encode()).hexdigest() + "0" * 44, "slots": {"text": [{}] * len(words_), "table": [k for k in kinds if k == "table"],
+                        "chart": [k for k in kinds if "chart" in k], "pic": []}, "titles": str(sl.get("title", ""))[:60], "doc_types": [], "when": "", "needs": [], "relation": "",
+                        "moment": "closing" if sl.get("layout") == "closing" else "kpi_dashboard"})
+    return out
+
+
+def walk_blocks(sl: dict):
+    for b in sl.get("blocks") or []:
+        if isinstance(b, dict):
+            yield b
+            yield from walk_blocks(b)
+            for q in b.get("panels") or b.get("columns") or []:
+                if isinstance(q, dict) and q.get("blocks"):
+                    yield from walk_blocks(q)
+
+
+ADAPT = """Rewrite one finished, dense slide for a new topic. The page design is the value: keep it, change every word and figure.
+Deck: {deck}
+This slide ({no} of {of}, moment {moment}): {title}
+Must show: {points}
+Facts found for it, with their document: {facts}
+Not known (never invent these, leave them out): {missing}
+Materials (every figure and name must come from here, or be a plain difference, share or growth of figures in one line):
+{materials}
+
+The finished slide as JSON (its topic, words and figures are examples only):
+{page}
+
+Rules
+- language {lang}; concrete, like a senior delivery engineer. Title: the claim with its figure, at most 2 lines; mark the one key figure as ==figure==.
+- keep the same layout, the same block types in the same order and the same keys. Cards may go up or down by one, table rows between 4 and 9, chart categories as the data needs.
+- if a block cannot be filled honestly from the materials, turn it into another block type that is already on this page, never into filler. A chart needs at least 3 real values.
+- keep texts as long as the originals: the page must stay dense. Do not write longer than the original by more than 10%.
+- icons: keep them or use one of: {icons}
+- source: name the document(s) used. {label}
+{notes}
+JSON only: {{"slide": {{...the whole slide...}}}}"""
+
+
+def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
+    """The engine page with new content, and what is still wrong: old words left, blocks lost."""
+    new = got.get("slide")
+    if not isinstance(new, dict) or not new.get("title"):
+        raise RuntimeError("no slide in the answer")
+    old = t["native"]
+    issues = []
+    new["layout"] = old.get("layout", new.get("layout"))
+    for k in ("image", "notes", "exemplar", "tab"):
+        new.pop(k, None)
+
+    def texts(o, k=None):
+        if isinstance(o, dict):
+            for a, b in o.items():
+                if a not in STRUCT:
+                    yield from texts(b, a)
+        elif isinstance(o, list):
+            for b in o:
+                yield from texts(b, k)
+        elif isinstance(o, str) and units(o) >= 4:
+            yield re.sub(r"\W", "", o)
+    left = set(texts(old)) & set(texts(new))
+    if left:
+        issues.append(f"old words left: {'; '.join(sorted(left)[:5])}")
+    a, b = len(list(walk_blocks(old))), len(list(walk_blocks(new)))
+    if b < a:
+        issues.append(f"the page lost blocks ({b} of {a})")
+    ua, ub = sum(units(x) for x in _strings(old)), sum(units(x) for x in _strings(new))
+    if ub < 0.7 * ua:
+        issues.append(f"too thin: {round(ub)} characters, the finished page has {round(ua)}; add facts to cards, tables and points")
+    return new, issues
 
 
 # ------------------------------------------------------------------ 3. pick
@@ -506,7 +656,10 @@ def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: lis
         if m not in fixed:
             s -= 0.25 if n < max(5, n_points) else 0
             s += 0.12 if 10 <= n <= 45 else 0
+            s += 0.35 * min(1.0, sum(x["have"] for x in t["slots"]["text"]) / 320) if not t.get("native") else 0.3      # a page that carried little text cannot be dense
         s -= ledger.cost(t)
+        if t["path"] and re.search(r"ai-?luodi|deck-engine|每月|sample-review", t["path"], re.I):
+            s -= 0.5            # made by this engine before: feeding on our own pages is how decks grew alike
         s -= sum(0.35 for p in prev if alike(p["skeleton"], t["skeleton"]) > 0.7)
         out.append((s, t))
     out.sort(key=lambda x: -x[0])
@@ -515,6 +668,8 @@ def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: lis
 
 def describe(t: dict) -> str:
     s = t["slots"]
+    if t.get("native"):
+        return f"{t['moment']}, dense page [{', '.join(t['kinds'][:9])}]: {t['when'] or t['what'][:120]}"
     return (f"{t['moment']}, {t['kind']}: {t['what'][:130]}; {len(s['text'])} texts" + (f", {len(s['table'])} tables" if s["table"] else "")
             + (f", {len(s['chart'])} charts" if s["chart"] else "") + (f", {len([p for p in s['pic'] if p['area'] > .03])} pictures" if s["pic"] else ""))
 
@@ -587,6 +742,11 @@ def apply(t: dict, got: dict, find_pic, mask: Masker) -> tuple[dict, list[str]]:
         set_text(b, new)
     if len(kill) > max(2, 0.3 * len(t["slots"]["text"])):
         issues.append(f"{len(kill)} of {len(t['slots']['text'])} text slots are empty: the page has holes")
+    now_ = sum(units(str(boxes[s["i"]].get("text") or "")) for s in t["slots"]["text"] if s["i"] not in kill)
+    was = sum(s["have"] for s in t["slots"]["text"])
+    if was > 60 and now_ < 0.72 * was:
+        thin = [s["id"] for s in t["slots"]["text"] if s["i"] not in kill and units(str(boxes[s["i"]].get("text") or "")) < 0.6 * s["have"]]
+        issues.append(f"too thin: {round(now_)} characters where the page had {round(was)}; write more in {', '.join(thin[:12])}")
     for s in t["slots"]["table"]:
         g = boxes[s["i"]]["table"]
         rows = (got.get("tables") or {}).get(s["id"])
@@ -645,30 +805,95 @@ def apply(t: dict, got: dict, find_pic, mask: Masker) -> tuple[dict, list[str]]:
     return slide, issues
 
 
-def allowed_numbers(*texts) -> set[str]:
-    out = set()
-    for t in texts:
-        for n in NUMBER.findall(t):
-            v = n.replace(",", "").rstrip(".")
-            out.add(v)
-            out.add(v.rstrip("0").rstrip(".") if "." in v else v)
-    return out
+SCALE = {"万": 1e4, "亿": 1e8, "k": 1e3, "K": 1e3, "M": 1e6, "m": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
+FIG = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(万|亿|k|K|M|million|bn|billion)(?![A-Za-z]))?")
 
 
-def untraced(slide: dict, ok: set[str]) -> list[str]:
-    """Figures on the slide that are not in the materials. Small counts, years and list numbers are not claims."""
+class Figures:
+    """Which figures a slide may show: every number of the materials, and what a reader would work out from one line or one
+    table column of them (difference, growth, share, sum, mean). Anything else was made up."""
+
+    def __init__(self, *texts: str):
+        self.p: set[float] = set()
+        col: list[list[float]] = []
+        for t in texts:
+            for line in t.splitlines():
+                cells = [c for c in line.split("|")] if "|" in line else None
+                if cells:
+                    row = [self._nums(c) for c in cells]
+                    if len(col) != len(row):
+                        self._columns(col)
+                        col = [[] for _ in row]
+                    for k, r in enumerate(row):
+                        col[k] += r[:1]
+                else:
+                    self._columns(col)
+                    col = []
+                n = self._nums(line)
+                self.p.update(n)
+                if 2 <= len(n) <= 14:
+                    self._pairs(n)
+            self._columns(col)
+            col = []
+
+    @staticmethod
+    def _nums(t: str) -> list[float]:
+        out = []
+        for m in re.finditer(r"\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)*", t):
+            parts = m[0].split(",")
+            if len(parts) > 1 and all(len(x) == 3 and "." not in x for x in parts[1:-1]) and re.fullmatch(r"\d{3}(\.\d+)?", parts[-1]) and len(parts[0]) <= 3:
+                out.append(float("".join(parts)))
+            if len(parts) != 2 or not out or out[-1] != float("".join(parts)):      # 182,195,201 may be a list of values too
+                out += [float(x) for x in parts]
+        return out
+
+    def _pairs(self, n):
+        self.p.add(sum(n))
+        self.p.add(sum(n) / len(n))
+        for i, a in enumerate(n):
+            for b in n[i + 1:]:
+                self.p.update((abs(a - b), a + b))
+                for x, y in ((a, b), (b, a)):
+                    if y:
+                        self.p.update((abs(x / y - 1) * 100, x / y * 100, x / y))
+
+    def _columns(self, col):
+        for c in col:
+            if 2 <= len(c) <= 40:
+                self.p.update((sum(c), sum(c) / len(c), max(c) - min(c)))
+                if sum(c):
+                    self.p.update(x / sum(c) * 100 for x in c)
+
+    def ok(self, shown: str, scale: str = "") -> bool:
+        v = float(shown.replace(",", ""))
+        d = len(shown.split(".")[1]) if "." in shown else 0
+        if d == 0 and (v <= 12 or 2015 <= v <= 2035):
+            return True
+        tol = 0.5 * 10 ** -d + 1e-9
+        k = SCALE.get(scale, 1)
+        return any(abs(q - v) <= tol or (k != 1 and abs(q - v * k) <= tol * k) for q in self.p)
+
+
+def _strings(o):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes"):
+                yield from _strings(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _strings(v)
+    elif isinstance(o, (str, int, float)) and not isinstance(o, bool):
+        yield str(o)
+
+
+def untraced(slide: dict, ok: Figures) -> list[str]:
+    """Figures on the slide that neither stand in the materials nor follow from one line of them."""
     bad = []
-    for b in slide["boxes"]:
-        ts = [str(b.get("text") or "")] + [str(c.get("t", "")) for r in (b.get("table") or {}).get("rows", []) for c in r["cells"]]
-        ch = b.get("chart") or {}
-        ts += [str(v) for x in ch.get("series") or [] for v in x.get("values") or []] + [str(v) for v in ch.get("values") or []]
-        for t in ts:
-            for n in NUMBER.findall(t):
-                v = n.replace(",", "").rstrip(".")
-                w = v.rstrip("0").rstrip(".") if "." in v else v
-                if v in ok or w in ok or w.lstrip("0") in ok or (w.isdigit() and (int(w) <= 12 or 2015 <= int(w) <= 2035)):
-                    continue
-                bad.append(n)
+    for t in _strings(slide):
+        t = re.sub(r"\d{4}\s*[-/.年]\s*\d{1,2}(\s*[-/.月]\s*\d{1,2}日?)?|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}-\d{1,2}(?!\d)|\d{1,2}:\d{2}|\d+\s?[xX×]\s?\d+", " ", t)      # dates, times, 7x24
+        for m in FIG.finditer(t):
+            if not ok.ok(m[1], m[2] or ""):
+                bad.append(m[0].strip())
     return sorted(set(bad))
 
 
@@ -735,13 +960,21 @@ def veiled(f: Path, side: str) -> None:
 
 # ------------------------------------------------------------------ 5. render, look, build
 
-def render_one(slide: dict, kb: Path, lang: str) -> dict:
+# Red Huawei work-report looks. Each deck gets one, so ten decks do not share one page frame.
+LOOKS = [{"pack": "hw-vivid", "density": "dense", "seed": 7, "palette": "vivid"}, {"pack": "hw-report", "density": "dense", "seed": 3},
+         {"pack": "huawei-red", "density": "dense", "seed": 5}, {"pack": "hw-report", "density": "dense", "seed": 19, "card": "outline"},
+         {"pack": "hw-vivid", "density": "dense", "seed": 23}, {"pack": "huawei-red", "density": "dense", "seed": 31}]
+
+
+def render_one(slide: dict, kb: Path, lang: str, style: dict | None = None) -> dict:
     from .. import engine
-    spec = {"kind": "deck", "meta": {"title": slide.get("title") or "deck", "lang": lang}, "style": {"pack": "consult", "density": "dense"}, "slides": [slide]}
+    spec = {"kind": "deck", "meta": {"title": slide.get("title") or "deck", "lang": lang}, "style": style or {"pack": "hw-report", "density": "dense"}, "slides": [slide]}
     r = engine.render(spec, formats=("png",), base_dir=kb)
     rep = r["report"]
     sl = (rep.get("slides") or [{}])[0]
-    fails = [i for i in (sl.get("issues") or []) if i.get("severity") == "fail"]
+    # a KB page keeps its own colours; the contrast rule reads the page colour, not the art behind the words, so the look step judges it
+    skip = ("contrast",) if slide.get("layout") == "canvas" else ()
+    fails = [i for i in (sl.get("issues") or []) if i.get("severity") == "fail" and i.get("rule") not in skip]
     return {"png": r["files"]["slides/01.png"], "fails": [f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in fails]}
 
 
@@ -764,8 +997,8 @@ def look_at(png: bytes, title: str) -> dict:
         return {"score": None, "defects": [], "error": f"{type(e).__name__}: {str(e)[:120]}"}
 
 
-def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, materials: str, ok: set[str], pics: Pictures, mask: Masker, kb: Path,
-               ledger: Ledger, taken: set, see: bool, log) -> dict:
+def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, materials: str, ok: Figures, pics: Pictures, mask: Masker, kb: Path,
+               ledger: Ledger, taken: set, see: bool, log, tries: Path | None = None) -> dict:
     """Up to 3 pages, up to 3 fills each; the best result is kept (fewest fails, then the look score)."""
     best = None
     tried = []
@@ -774,18 +1007,25 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
             if t["ref"] in taken:
                 continue
             taken.add(t["ref"])
-        if len(tried) >= 3:
+        if len(tried) >= 2 + (no == 1):
             taken.discard(t["ref"])
             break
         tried.append(t["ref"])
         notes = ""
         for rnd in range(3):
             try:
-                got = ask("You fill slide templates exactly. JSON only.", FILL.format(
-                    deck=brief["title"], no=no, of=of, moment=plan.get("moment"), title=plan.get("title"), points="; ".join(map(str, plan.get("points") or [])),
-                    facts="; ".join(plan.get("facts") or []) or "see the materials", missing=", ".join(plan.get("missing") or []) or "nothing", tbc="待确认" if brief.get("lang") == "zh" else "TBC",
-                    materials=materials, what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), lang="Chinese (keep product names)" if brief.get("lang") == "zh" else "English", notes=notes), 9000, "text")
-                slide, issues = apply(t, got, pics.find, mask)
+                common = {"deck": brief["title"], "no": no, "of": of, "moment": plan.get("moment"), "title": plan.get("title"), "points": "; ".join(map(str, plan.get("points") or [])),
+                          "facts": "; ".join(plan.get("facts") or []) or "see the materials", "missing": ", ".join(plan.get("missing") or []) or "nothing", "materials": materials,
+                          "lang": "Chinese (keep product names)" if brief.get("lang") == "zh" else "English", "notes": notes}
+                if t.get("native"):
+                    from .. import icons
+                    got = ask("You adapt finished slides exactly. JSON only.", ADAPT.format(page=json.dumps(t["native"], ensure_ascii=False), icons=", ".join(sorted(icons.NAMES)[:140]),
+                              label=("End it with: 示例数据" if brief.get("lang") == "zh" else "End it with: illustrative data") if brief.get("illustrative") else "", **common), 12000, "slide")
+                    slide, issues = adapt(t, got)
+                else:
+                  got = ask("You fill slide templates exactly. JSON only.", FILL.format(tbc="待确认" if brief.get("lang") == "zh" else "TBC",
+                            what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), **common), 9000, "text")
+                  slide, issues = apply(t, got, pics.find, mask)
             except Exception as e:
                 log(f"  slide {no}: fill failed on {t['ref']}: {str(e)[:120]}")
                 break
@@ -795,22 +1035,28 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
             if bad:
                 issues.append(f"figures not in the materials: {', '.join(bad[:8])}")
             try:
-                r = render_one(slide, kb, brief.get("lang", "en"))
+                r = render_one(slide, kb, brief.get("lang", "en"), brief["style"])
             except Exception as e:
                 log(f"  slide {no}: {t['ref']} did not render: {str(e)[:160]}")
                 break
             eye = look_at(r["png"], str(plan.get("title"))) if see else {"score": None, "defects": []}
-            hard = len(r["fails"]) + len(bad) + sum("old words" in i or "not given" in i or "holes" in i for i in issues)
+            hard = len(r["fails"]) + min(3, len(bad)) + sum(any(w in i for w in ("old words", "not given", "holes", "needs categories", "lost blocks", "too thin")) for i in issues)
             res = {"no": no, "ref": t["ref"], "moment": t["moment"], "wanted": plan.get("moment"), "slide": slide, "png": r["png"], "fails": r["fails"],
                    "issues": issues, "look": eye["score"], "defects": eye["defects"], "round": rnd + 1, "hard": hard, "t": t}
+            if tries:       # every attempt stays on disk with its findings, so a bad deck can be read back
+                from PIL import Image
+                tries.mkdir(parents=True, exist_ok=True)
+                f = tries / f"s{no:02d}-page{len(tried)}-round{rnd + 1}"
+                Image.open(io.BytesIO(r["png"])).convert("RGB").resize((960, 540)).save(f.with_suffix(".jpg"), quality=80)
+                f.with_suffix(".json").write_text(json.dumps({"ref": t["ref"], "issues": issues, "fails": r["fails"], "look": eye}, ensure_ascii=False, indent=1), "utf-8")
             key = (hard + 0.6 * max(0, 4 - (eye["score"] if eye["score"] is not None else 4)))
             if best is None or key < best[0]:
                 best = (key, res)
-            if key <= 0:
+            if key <= (0 if rnd == 0 else 0.6):       # clean and good on the first go, or clean and fair after a repair
                 break
             todo = issues + r["fails"] + eye["defects"]
             notes = "The last version had these problems, fix every one:\n- " + "\n- ".join(todo[:14])
-        if best and best[0] <= 0.6:
+        if best and best[0] <= 0.7:
             break
     for ref in tried:
         if not best or ref != best[1]["ref"]:
@@ -869,7 +1115,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         if s.get("moment") not in MOMENTS:
             s["moment"] = "value_props"
     plan[0]["moment"] = "cover"
-    brief = dict(brief, title=story.get("title") or brief["id"])
+    brief = dict(brief, title=story.get("title") or brief["id"], style=brief.get("style") or LOOKS[int(hashlib.sha1(name.encode()).hexdigest(), 16) % len(LOOKS)])
     say(f"story: {len(plan)} slides, moments {[s['moment'] for s in plan]}")
     (out / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=1), "utf-8")
     cands, prev = [], []
@@ -878,9 +1124,12 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         r = rank(s, pages, ledger, brief.get("doc_type", ""), prev)
         if s["moment"] == "cover" and cover_ref:
             r = [t for t in pages if cover_ref in t["ref"]] + r
-        cands.append(r[:24])
+        cands.append([t for t in r if not t.get("native")][:14] + [t for t in r if t.get("native")][:14])
         prev = (prev + r[:1])[-3:]
-    ids = [{f"{chr(65 + k)}{i + 1}": t for k, t in enumerate(c[:8])} for i, c in enumerate(cands)]
+    def both(c):        # the picker sees real KB pages and dense engine pages side by side
+        kbp, eng = [t for t in c if not t.get("native")][:5], [t for t in c if t.get("native")][:5]
+        return [t for x in zip(kbp + [None] * 5, eng + [None] * 5) for t in x if t]
+    ids = [{f"{'K' if not t.get('native') else 'E'}{i + 1}{chr(97 + k)}": t for k, t in enumerate(both(c))} for i, c in enumerate(cands)]
     listing = "\n".join(f"Slide {i + 1} ({s['moment']}): {s['title']} | wants: {s.get('shape', '')}\n" + "\n".join(f"   {k}: {describe(t)}" for k, t in ids[i].items()) for i, s in enumerate(plan))
     try:
         picks = ask("You match slides to template pages. JSON only.", PICK.format(slides=listing), 4000, "picks").get("picks") or {}
@@ -888,12 +1137,13 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         say(f"pick call failed, ranking used: {e}")
         picks = {}
     order = []
+    say(f"candidates per slide: {[len(c) for c in cands]}")
     for i, c in enumerate(cands):
         first = [ids[i][x] for x in picks.get(str(i + 1)) or [] if x in ids[i]]
         if i == 0 and cover_ref and c:
             first = [c[0]]
-        order.append(first + [t for t in c if t not in first])
-    ok = allowed_numbers(materials, brief["prompt"])
+        order.append(first + sorted((t for t in c if t not in first), key=lambda t: bool(t.get("native")) != bool(first and first[0].get("native"))))
+    ok = Figures(materials, brief["prompt"])
     try:
         found = gather(plan, order, materials)
     except Exception as e:
@@ -906,10 +1156,10 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         s["missing"] = [str(m.get("field")) for m in found["missing"] if m.get("slide") == i + 1]
     taken: set = set()
     with cf.ThreadPoolExecutor(workers) as ex:
-        futs = [ex.submit(make_slide, i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say) for i, s in enumerate(plan)]
+        futs = [ex.submit(make_slide, i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say, out / "_tries") for i, s in enumerate(plan)]
         res = [f.result() for f in futs]
     good = [r for r in res if r.get("slide")]
-    spec = {"kind": "deck", "meta": {"title": brief["title"], "lang": brief.get("lang", "en")}, "style": {"pack": "consult", "density": "dense"}, "slides": [r["slide"] for r in good]}
+    spec = {"kind": "deck", "meta": {"title": brief["title"], "lang": brief.get("lang", "en")}, "style": brief["style"], "slides": [r["slide"] for r in good]}
     (out / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), "utf-8")
     r = engine.render(spec, formats=("png", "pptx", "pdf"), base_dir=kb, out_dir=out)
     for k, v in (r.get("files") or {}).items():
@@ -955,9 +1205,13 @@ def main(argv=None) -> int:
         print(time.strftime("%H:%M:%S"), *x, flush=True)
     if a.cmd == "dissect":
         print(json.dumps(dissect(kb, state or kb, Masker(a.mask), log, a.workers)))
+        dissect_patterns(state or kb, log)
         return 0
     why: dict = {}
     pages = index(kb, state, why=why)
+    eng = label_patterns(patterns(), state)
+    pages += eng
+    log(f"{len(eng)} dense engine pages")
     by = collections.Counter(t["moment"] for t in pages)
     log(f"{len(pages)} pages can be filled; dropped {json.dumps(why)}")
     log(json.dumps(dict(by.most_common())))

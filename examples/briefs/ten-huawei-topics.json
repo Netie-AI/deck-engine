@@ -73,7 +73,8 @@
    ],
    "cover": {
     "ref": "p001"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "02-ascend-950-intro",
@@ -136,7 +137,8 @@
    ],
    "cover": {
     "ref": "p001"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "04-monthly-ops-review",
@@ -185,7 +187,8 @@
    "cover": {
     "web": "lighthouse sea dawn",
     "veil": "left"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "05-sg-ai-market-insight",
@@ -261,7 +264,8 @@
    "cover": {
     "web": "modern bridge night",
     "veil": "left"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "07-incident-rca",
@@ -308,7 +312,8 @@
    "cover": {
     "web": "storm clouds mountain",
     "veil": "left"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "08-ai-tools-training",
@@ -365,7 +370,8 @@
    "cover": {
     "web": "mountain climbers snow summit",
     "veil": "left"
-   }
+   },
+   "illustrative": true
   },
   {
    "id": "09-green-data-center",
@@ -450,7 +456,8 @@
    "cover": {
     "web": "sailboat ocean sunrise",
     "veil": "left"
-   }
+   },
+   "illustrative": true
   }
  ]
 }
