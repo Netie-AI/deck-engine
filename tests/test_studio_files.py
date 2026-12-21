@@ -147,7 +147,7 @@ def test_photos_come_only_from_free_hosts(monkeypatch):
     monkeypatch.setattr(photos, "_get", lambda url, headers=None, limit=0: seen.append(url) or json.dumps(reply).encode())
     items = photos.search("parachute; in <clouds>", 4)
     assert [i["title"] for i in items] == ["Sky"] and items[0]["licence"] == "CC0" and items[0]["credit"] == "Photo: Example Person, CC0"
-    assert items[0]["full"] == "https://upload.wikimedia.org/2400px-s.jpg"
+    assert items[0]["full"] == "https://upload.wikimedia.org/1920px-s.jpg"      # 1920 px fills a 16:9 page, and Wikimedia throttles odd sizes
     assert "parachute" in seen[0] and "%3C" not in seen[0]
 
 
