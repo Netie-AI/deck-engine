@@ -45,6 +45,8 @@ Then draw exactly that relation with the engine's blocks:
   picture itself is about figures.
 - the library already has many pages drawn as: {common}. Draw this one another way. Hardly used so far, use one if it shows the relation honestly: {rare}.
 - a page with little on it gets one thing such a page usually needs next to its main drawing (a short table, a chart, notes on the parts). No filler words.
+- fill every column: a column whose one block is low (a process, a band of cards, a short table, 3 events) gets a second block under it, or the block goes across the page.
+  A chart legend must match the colours you see: with highlight set, do not name the highlighted colour as a series. Panel titles short, at most 5 words. As many bands or steps as the title says.
 - dense: at least {least} characters of text in total, at least 2 different block types, nothing under 14 px, no empty third of the page.
 
 Content: neutral example content of the same field. Never copy a name of a customer, person, site, project or product code from the picture, and no figure from it:
