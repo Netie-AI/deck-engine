@@ -1,0 +1,456 @@
+{
+ "note": "Ten test briefs for kb_fill: every customer, order, figure and person in the materials is fictional; web briefs add cited public facts at run time.",
+ "briefs": [
+  {
+   "id": "01-dtrb-bank-ai",
+   "lang": "zh",
+   "doc_type": "dtrb",
+   "slides": 11,
+   "prompt": "为示例银行(虚构客户)的昇腾AI算力集群项目做 DTRb 服务交付方案评审胶片, 听众是交付评审专家。要讲清: 项目概况与范围, 交付方案与组网, 里程碑, 责任分工, 风险与对策, 服务成本与验收, 需要评审决策的事项。全页高密度, 封面注明「示例数据」。",
+   "materials": [
+    {
+     "name": "PO-2611-示例银行.pdf",
+     "type": "purchase order",
+     "text": [
+      "采购订单号 PO-2611-0087, 日期 2026-11-18, 客户: 示例银行(虚构)",
+      "行1: Atlas 训练服务器 8 台, 单价 SGD 312,000, 小计 SGD 2,496,000",
+      "行2: 100GE 参数面交换机 4 台, 单价 SGD 46,000, 小计 SGD 184,000",
+      "行3: 全闪存储 1 套 500TB 可用, SGD 420,000",
+      "行4: 安装调测与集成服务 1 项, SGD 268,000",
+      "行5: 三年维保服务 1 项, SGD 396,000",
+      "合计 SGD 3,764,000。付款: 到货 60%, 初验 30%, 终验 10%",
+      "要求到货日: 2027-01-20"
+     ]
+    },
+    {
+     "name": "SOW-交付范围.docx",
+     "type": "contract or SOW",
+     "text": [
+      "范围内: 到货验收, 上架布线, 硬件加电, 固件与驱动升级, CANN 与 MindIE 部署, 集群性能测试, 2 个模型(Qwen 系列)推理迁移, 5 天现场培训",
+      "范围外: 机房供电与制冷改造, 客户业务应用开发, 第三方安全扫描工具",
+      "验收标准: 单机 HCCL 带宽达标, 8 机线性度不低于 90%, 推理服务 72 小时稳定运行无中断, 文档 6 份齐套",
+      "SLA: 7x24 受理, 严重故障 30 分钟响应, 4 小时到场",
+      "延期违约: 每周 0.5%, 上限 5%"
+     ]
+    },
+    {
+     "name": "BOQ-v2.xlsx",
+     "type": "BOQ or quotation",
+     "text": [
+      "Atlas 训练服务器 8 台; 单台满载功耗 5.6 kW, 重量 88 kg, 高度 8U",
+      "参数面交换机 6 台(2 台备用)",
+      "业务面 25GE 交换机 2 台, 管理交换机 1 台",
+      "光模块 200GE 72 个, AOC 线缆 40 根",
+      "机柜 4 个, 每柜 2 台服务器"
+     ]
+    },
+    {
+     "name": "评审前会议纪要-1203.md",
+     "type": "meeting minutes",
+     "text": [
+      "时间 2026-12-03, 参会: 交付经理, 智算 FAE, 客户机房负责人, 分包商",
+      "客户机房单柜供电上限 12 kW, 每柜 2 台服务器满载 11.2 kW, 余量 7%",
+      "机房承重 1,000 kg/m2, 已由客户书面确认",
+      "封网窗口: 2027-01-28 至 2027-02-10 春节封网, 期间不可割接",
+      "人力: 交付经理 1 人, 智算 FAE 2 人, 网络工程师 1 人, 分包布线 4 人; 合计 118 人天",
+      "风险: 光模块到货周期 6 周; 客户安全基线要求关闭 root 远程登录, 需要改部署脚本; 模型迁移中 1 个自定义算子未适配"
+     ]
+    },
+    {
+     "name": "项目计划.mpp",
+     "type": "project plan",
+     "text": [
+      "工勘完成 2026-12-15",
+      "到货 2027-01-20",
+      "上架与布线 2027-01-21 至 01-27",
+      "封网 2027-01-28 至 02-10",
+      "软件部署与调测 2027-02-11 至 02-24",
+      "性能测试与模型迁移 2027-02-25 至 03-12",
+      "72 小时稳定性测试 2027-03-15 至 03-18",
+      "初验 2027-03-22, 终验 2027-06-22"
+     ]
+    }
+   ],
+   "cover": {
+    "ref": "p001"
+   }
+  },
+  {
+   "id": "02-ascend-950-intro",
+   "lang": "en",
+   "doc_type": "product_intro",
+   "slides": 10,
+   "prompt": "Introduce Huawei's Ascend 950 generation and SuperPoD approach to delivery colleagues who are new to AI computing: why it matters, the roadmap, the chip variants, SuperPoD and cluster scale, interconnect, software stack, where it fits against the previous generation, and what a delivery team must prepare. Dense technical pages with tables, layers and comparisons.",
+   "materials": [
+    {
+     "name": "team-note.md",
+     "type": "meeting minutes",
+     "text": [
+      "Audience: 20 delivery engineers in Singapore, 45 minutes.",
+      "What delivery must prepare: site power and liquid cooling survey, optical link testing, firmware and CANN version matching, cluster acceptance by HCCL bandwidth and linearity, model migration checklist.",
+      "Decision wanted: pick 4 engineers for hands-on training in January 2027."
+     ]
+    }
+   ],
+   "web": "Huawei Ascend 950 chip roadmap (950PR, 950DT, 960, 970), Atlas 950 SuperPoD and SuperCluster specifications, UnifiedBus interconnect, HBM memory, release dates, compared with Ascend 910C and CloudMatrix 384",
+   "cover": {
+    "web": "bald eagle flying",
+    "veil": "left"
+   }
+  },
+  {
+   "id": "03-liquid-cooling-site-survey",
+   "lang": "zh",
+   "doc_type": "site_survey",
+   "slides": 10,
+   "prompt": "写一份液冷智算机房工勘报告胶片(虚构高校客户), 给客户和交付团队看: 结论, 机房现状, 供电, 制冷与液冷 CDU, 承重与搬运路线, 网络与布线, 问题清单与整改责任人, 整改计划。数据密集, 多用表格、分区布局与对比。封面注明「示例数据」。",
+   "materials": [
+    {
+     "name": "工勘记录表-1212.xlsx",
+     "type": "site survey sheet",
+     "text": [
+      "日期 2026-12-12, 地点: 示例大学(虚构)B1 层 3 号机房, 面积 186 m2, 层高 3.6 m, 架空地板 450 mm",
+      "楼板承重 800 kg/m2, 液冷整机柜满载 1,480 kg, 占地 0.72 m2, 需要承重散力架",
+      "可用市电 2 路 630 A, UPS 2 台 400 kVA, 当前负载 46%, 可用余量 432 kVA",
+      "单柜功耗需求 120 kW, 计划 2 柜, 合计 240 kW; 空调侧残余热 36 kW",
+      "冷冻水: 供水 14 C, 回水 20 C, 可用流量 38 m3/h, 需求 42 m3/h, 缺口 4 m3/h",
+      "CDU 安装位: 1 处可用, 需 2 处(1 用 1 备)",
+      "货梯: 载重 2,000 kg, 门宽 1.3 m, 门高 2.2 m; 整机柜高 2.25 m, 需要倾斜搬运或拆门楣",
+      "走廊最窄处 1.45 m, 转弯 3 处",
+      "光纤: 到核心交换机房 85 m, 现有 OM4 24 芯, 可用 8 芯, 需求 32 芯",
+      "漏液检测: 无; 消防: 七氟丙烷, 年检有效至 2027-05"
+     ]
+    },
+    {
+     "name": "现场会议纪要-1212.md",
+     "type": "meeting minutes",
+     "text": [
+      "客户同意新增 1 处 CDU 位置, 由客户基建科在 2027-01-15 前完成土建",
+      "冷冻水扩容由客户后勤处负责, 目标 2027-01-31, 预算待批",
+      "承重散力架由我方出图, 分包商施工, 2027-01-22 完成",
+      "光纤新增 24 芯由分包商施工, 2027-01-20 完成",
+      "门楣拆除需要校方书面批准",
+      "整机柜计划到货 2027-02-22"
+     ]
+    }
+   ],
+   "cover": {
+    "ref": "p001"
+   }
+  },
+  {
+   "id": "04-monthly-ops-review",
+   "lang": "zh",
+   "doc_type": "monthly_review",
+   "slides": 10,
+   "prompt": "11 月交付与服务经营月报(虚构数据), 汇报给代表处主管: 一页结论, KPI 达成, 收入与人力趋势, 各系统部对比, 问题根因, 风险项目, 12 月行动与需要的决策。要有趋势图、对比表、根因分析, 每页都要有数字。",
+   "materials": [
+    {
+     "name": "经营数据-2026.xlsx",
+     "type": "monitoring or KPI data",
+     "text": [
+      "月份: 6月,7月,8月,9月,10月,11月",
+      "服务收入(万SGD): 182,195,201,188,226,241; 目标 11月 230",
+      "投入人力(人月): 41,43,44,46,49,48",
+      "人均收入(万SGD): 4.4,4.5,4.6,4.1,4.6,5.0",
+      "项目准时交付率(%): 88,90,87,84,91,93; 目标 92",
+      "客户满意度: 4.3,4.3,4.2,4.1,4.4,4.5; 目标 4.4",
+      "一次验收通过率(%): 81,83,80,78,85,86; 目标 90"
+     ]
+    },
+    {
+     "name": "系统部明细-11月.xlsx",
+     "type": "monitoring or KPI data",
+     "text": [
+      "系统部 | 收入(万SGD) | 人力(人月) | 准时率% | 毛利率%",
+      "金融 | 78 | 14 | 96 | 31",
+      "运营商 | 64 | 15 | 91 | 24",
+      "政府与公共 | 47 | 9 | 89 | 27",
+      "教育医疗 | 29 | 6 | 95 | 29",
+      "互联网 | 23 | 4 | 92 | 22"
+     ]
+    },
+    {
+     "name": "复盘纪要-1202.md",
+     "type": "meeting minutes",
+     "text": [
+      "一次验收未过的 7 个项目: 4 个因文档不齐, 2 个因客户环境未就绪, 1 个因版本不匹配",
+      "文档不齐的根因: 模板不统一, 交付件清单在邮件里, 没有人负责核对",
+      "风险项目: 政府云扩容延期 2 周(客户供电), 运营商核心网升级缺 2 名专家",
+      "12月行动: 交付件清单系统化(交付质量组, 12-15), 专家借调(资源经理, 12-10), 供电整改跟踪(项目经理, 12-20)",
+      "需要决策: 是否批准 2 名专家借调 6 周"
+     ]
+    }
+   ],
+   "cover": {
+    "web": "lighthouse sea dawn",
+    "veil": "left"
+   }
+  },
+  {
+   "id": "05-sg-ai-market-insight",
+   "lang": "en",
+   "doc_type": "report",
+   "slides": 10,
+   "prompt": "Business insight on the Singapore AI and data centre market for the delivery and service leadership team: market size and direction, policy and power limits, customer segments, competitor moves, where service revenue is, and three moves for 2027. Every page must have a clear so-what. Use insight boards, trend charts, segment comparison, opportunity maps.",
+   "materials": [
+    {
+     "name": "team-question.md",
+     "type": "meeting minutes",
+     "text": [
+      "Leadership asked on 2026-12-08: which 3 segments should the service team focus on in 2027, and what must be true?",
+      "Known limit: the team can add at most 6 people in 2027.",
+      "Decision needed by 2027-01-16."
+     ]
+    }
+   ],
+   "web": "Singapore AI market and data centre capacity 2026: data centre MW, green data centre roadmap additional 300 MW, National AI Strategy spending, bank AI investment DBS OCBC UOB, AI adoption statistics IMDA, Johor data centre pipeline",
+   "cover": {
+    "web": "Singapore skyline Marina Bay",
+    "veil": "top"
+   }
+  },
+  {
+   "id": "06-bank-ai-proposal",
+   "lang": "en",
+   "doc_type": "proposal",
+   "slides": 11,
+   "prompt": "Customer proposal for a fictional regional bank: a private AI platform for document processing, credit memo drafting and call summaries on an on-premise Ascend cluster. Cover: the customer's pains, target architecture, security and data residency, use cases with value, sizing, deployment plan, service model, commercial options, next steps. State on the cover that data is illustrative.",
+   "materials": [
+    {
+     "name": "discovery-notes.md",
+     "type": "meeting minutes",
+     "text": [
+      "Fictional bank: Straits Example Bank, 3,200 staff, 64 branches.",
+      "Pains: 41,000 loan documents a month keyed by 58 staff; average credit memo takes 6.5 hours; 1.2 million customer calls a year, 2 percent reviewed.",
+      "Rules: customer data must stay in Singapore, on premises; model outputs need human approval; audit trail kept 7 years.",
+      "Existing: Kubernetes platform, Kafka, Oracle core, 2 data centres 18 km apart."
+     ]
+    },
+    {
+     "name": "sizing.xlsx",
+     "type": "BOQ or quotation",
+     "text": [
+      "Workload | concurrent users | tokens per second needed | servers",
+      "Document processing | 60 | 2,400 | 2",
+      "Credit memo drafting | 120 | 3,600 | 3",
+      "Call summary | batch | 1,800 | 1",
+      "Total 7,800 tokens per second, 6 servers plus 2 for failover",
+      "Storage 200 TB usable, network 200GE parameter plane"
+     ]
+    },
+    {
+     "name": "commercials.xlsx",
+     "type": "BOQ or quotation",
+     "text": [
+      "Option A Pilot: 2 servers, 1 use case, 12 weeks, SGD 0.9 million",
+      "Option B Core: 8 servers, 3 use cases, 28 weeks, SGD 3.4 million (recommended)",
+      "Option C Dual site: 16 servers, 3 use cases plus disaster recovery, 40 weeks, SGD 6.1 million",
+      "Value estimate for option B: 34 staff moved from keying, memo time 6.5 to 2.0 hours, all calls summarised, saving SGD 2.1 million a year"
+     ]
+    },
+    {
+     "name": "plan.md",
+     "type": "project plan",
+     "text": [
+      "Phase 1 foundation weeks 1 to 8, Phase 2 document processing weeks 9 to 16, Phase 3 memo and calls weeks 17 to 24, Phase 4 acceptance and handover weeks 25 to 28",
+      "Service: 7x24 support, 30 minute response for severity 1, quarterly model review"
+     ]
+    }
+   ],
+   "cover": {
+    "web": "modern bridge night",
+    "veil": "left"
+   }
+  },
+  {
+   "id": "07-incident-rca",
+   "lang": "zh",
+   "doc_type": "incident",
+   "slides": 10,
+   "prompt": "存储网络重大故障复盘胶片(虚构), 给质量与交付主管: 事件概要与影响, 时间线, 技术根因, 管理根因(五问), 处理过程, 整改措施与责任人, 横向排查, 经验教训。要有时间线、因果链、对比表。封面注明「示例数据」。",
+   "materials": [
+    {
+     "name": "故障单-INC-1127.pdf",
+     "type": "incident ticket",
+     "text": [
+      "INC-1127, 级别 S1, 2026-11-27 发生, 示例客户(虚构)交易系统",
+      "影响: 中断 74 分钟, 影响 3 个业务系统, 约 12,600 笔交易失败",
+      "14:02 主控制器日志告警, 未触发短信",
+      "14:09 业务侧上报交易超时",
+      "14:21 工程师远程接入",
+      "14:38 判断为光链路误码导致多路径反复切换",
+      "14:55 隔离故障端口, 业务部分恢复",
+      "15:16 更换光模块, 全部恢复",
+      "15:40 客户确认业务正常"
+     ]
+    },
+    {
+     "name": "技术分析报告.docx",
+     "type": "test report",
+     "text": [
+      "直接原因: 光模块接收光功率 -14.2 dBm, 低于门限 -11.1 dBm, 误码率上升",
+      "多路径软件版本 21.6 存在链路抖动场景下反复切换的已知问题, 修复版本 21.6.3",
+      "告警短信网关账号 2026-11-20 过期, 7 天未被发现",
+      "同批次光模块 48 个, 已抽检 12 个, 其中 2 个接收光功率偏低"
+     ]
+    },
+    {
+     "name": "复盘会纪要-1129.md",
+     "type": "meeting minutes",
+     "text": [
+      "管理根因: 版本基线没有定期核对; 告警链路没有月度演练; 备件库无同型号光模块, 从中心仓调拨用时 22 分钟",
+      "整改: 剩余 36 个光模块全检(维护组, 12-05); 多路径升级到 21.6.3(产品组, 12-12); 告警网关账号改为双账号并加到期提醒(运维组, 12-03, 已完成); 备件库增加 4 个光模块(供应链, 12-08); 每月第一个周三告警演练(质量组, 从 2027-01 开始)",
+      "横向排查 9 个同类项目, 已完成 5 个, 发现 1 个项目版本偏低"
+     ]
+    }
+   ],
+   "cover": {
+    "web": "storm clouds mountain",
+    "veil": "left"
+   }
+  },
+  {
+   "id": "08-ai-tools-training",
+   "lang": "zh",
+   "doc_type": "training",
+   "slides": 10,
+   "prompt": "给新加坡交付团队的 AI 工具实战课胶片: 为什么学, 什么能用什么不能用, 数据安全红线, 提示词怎么写, 让 AI 查证来源, 三个岗位案例, 从重复工作到技能的流程, 练习与下一步。要像好的培训教材: 概念图, 对比, 步骤, 案例。",
+   "materials": [
+    {
+     "name": "课程大纲.md",
+     "type": "project plan",
+     "text": [
+      "时长 60 分钟, 学员 25 人, 先讲 25 分钟, 练习 30 分钟, 总结 5 分钟",
+      "学习目标: 会选工具, 会写带来源要求的提示词, 会把一项重复工作写成技能"
+     ]
+    },
+    {
+     "name": "安全红线.md",
+     "type": "contract or SOW",
+     "text": [
+      "客户名称, IP 地址, 合同与报价, 人员信息: 不得放入外部 AI",
+      "内部平台可以处理内部资料, 输出必须人工复核后才能外发",
+      "AI 给出的数字必须能指到原文页码, 指不到就当作没有"
+     ]
+    },
+    {
+     "name": "提示词方法.md",
+     "type": "meeting minutes",
+     "text": [
+      "五要素: 角色, 背景, 任务, 输出格式, 来源要求",
+      "坏例子: 帮我写周报。好例子: 你是交付项目经理, 根据附件 3 份日报, 写一页周报, 分进展、风险、下周计划, 每条注明来自哪份日报",
+      "先让 AI 提问, 再让它动手"
+     ]
+    },
+    {
+     "name": "岗位案例数据.xlsx",
+     "type": "monitoring or KPI data",
+     "text": [
+      "案例 | 原来用时 | 现在用时 | 做法",
+      "交付经理写周报 | 90 分钟 | 20 分钟 | 日报汇总技能加人工复核",
+      "FAE 查版本配套 | 45 分钟 | 10 分钟 | 知识库检索并给出出处",
+      "工勘工程师整理报告 | 4 小时 | 1 小时 | 现场表格转成报告初稿"
+     ]
+    },
+    {
+     "name": "技能沉淀流程.md",
+     "type": "project plan",
+     "text": [
+      "步骤: 记录重复工作, 拆成输入处理输出, 写成技能, 用 5 份旧资料测试, 同事试用, 上架共享",
+      "每周收集 1 次, 每月评选 3 个最有用的技能"
+     ]
+    }
+   ],
+   "cover": {
+    "web": "mountain climbers snow summit",
+    "veil": "left"
+   }
+  },
+  {
+   "id": "09-green-data-center",
+   "lang": "en",
+   "doc_type": "report",
+   "slides": 10,
+   "prompt": "Green and power-dense data centres in the tropics, for a facility and delivery audience: why heat and power decide AI projects, cooling options compared (air, rear door, cold plate, immersion), PUE and water, power chain from grid to chip, a reference design for a 1 MW AI room, cost and carbon, a checklist for site survey. Dense engineering pages: comparison tables, layers, flows, device details.",
+   "materials": [
+    {
+     "name": "reference-room.xlsx",
+     "type": "site survey sheet",
+     "text": [
+      "Illustrative 1 MW AI room: 8 liquid cooled racks at 100 kW, 10 network and storage racks at 12 kW, 80 kW facility load",
+      "Heat split: 82 percent to liquid, 18 percent to air",
+      "Power chain: 22 kV intake, 2 x 1,600 kVA transformers, 2N UPS 1,200 kVA, busbar 800 A per row, 48 V rack power",
+      "Cooling chain: chip cold plate, manifold, CDU 2 x 600 kW, warm water loop 32 C supply 42 C return, dry cooler with adiabatic assist",
+      "Floor area 240 m2, floor load 1,500 kg/m2 needed",
+      "Estimated PUE 1.18 against 1.55 for an air cooled room of the same IT load; saving about 3,240 MWh a year"
+     ]
+    }
+   ],
+   "web": "Singapore tropical data centre standard PUE 2026, liquid cooling cold plate vs immersion vs rear door heat exchanger rack density kW, IMDA green data centre roadmap PUE 1.3, data centre electricity share Singapore 7 percent",
+   "cover": {
+    "web": "wind turbines green hills",
+    "veil": "top"
+   }
+  },
+  {
+   "id": "10-annual-plan-2027",
+   "lang": "zh",
+   "doc_type": "report",
+   "slides": 11,
+   "prompt": "2027 年智算交付团队年度规划胶片(虚构数据): 2026 回顾, 形势判断, 目标与战略屋, 能力地图, 重点项目群, 组织与人才, 路标, 资源与预算, 风险, 需要领导支持的事项。像高层汇报, 有战略屋、路标、能力矩阵、组织图。封面注明「示例数据」。",
+   "materials": [
+    {
+     "name": "2026年总结.docx",
+     "type": "monitoring or KPI data",
+     "text": [
+      "2026 完成 14 个智算项目, 合同额 SGD 1,860 万, 准时率 90%, 认证工程师 11 人",
+      "短板: 液冷交付经验只有 2 个项目; 模型迁移依赖总部专家, 平均等待 9 天; 交付件返工率 17%"
+     ]
+    },
+    {
+     "name": "2027目标.xlsx",
+     "type": "project plan",
+     "text": [
+      "目标 | 2026 | 2027",
+      "智算项目数 | 14 | 24",
+      "合同额(万SGD) | 1,860 | 3,200",
+      "准时率 | 90% | 95%",
+      "认证工程师 | 11 | 20",
+      "交付件返工率 | 17% | 8%",
+      "模型迁移等待(天) | 9 | 3"
+     ]
+    },
+    {
+     "name": "重点工作.md",
+     "type": "project plan",
+     "text": [
+      "三大战役: 液冷交付能力, 本地模型迁移, 交付作业 AI 化",
+      "液冷: Q1 完成 6 人培训, Q2 建成 1 个样板机房, Q3 复制到 3 个项目",
+      "模型迁移: Q1 建 5 人小组, Q2 沉淀 10 个算子案例, Q4 本地解决率 80%",
+      "AI 化: Q1 上线交付件预审, Q2 上线胶片与报告生成, Q3 覆盖 80% 项目",
+      "人才: 新增 6 人, 其中液冷 2 人, 迁移 3 人, 工具 1 人; 导师制 1 带 2"
+     ]
+    },
+    {
+     "name": "预算.xlsx",
+     "type": "BOQ or quotation",
+     "text": [
+      "培训认证 SGD 18 万, 样板机房 SGD 65 万, 工具与平台 SGD 32 万, 人员 SGD 96 万, 合计 SGD 211 万"
+     ]
+    },
+    {
+     "name": "风险.md",
+     "type": "meeting minutes",
+     "text": [
+      "供货周期超过 12 周; 液冷专家招聘难; 客户供电改造延期; 工具推广使用率低"
+     ]
+    }
+   ],
+   "cover": {
+    "web": "sailboat ocean sunrise",
+    "veil": "left"
+   }
+  }
+ ]
+}
