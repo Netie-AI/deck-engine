@@ -374,6 +374,17 @@ TOOLS = [
                                      "agg": {"type": "object"}, "derive_after": {"type": "object"},
                                      "select": {"type": "array", "items": {"type": "string"}}, "sort": {"type": "string"},
                                      "top": {"type": "integer", "minimum": 1}}}},
+    {"name": "list_icons",
+     "description": ("Drawn line-icon names that match the subject words (Chinese or English). "
+                     "Use a returned name on a card, kpi, bullet or event. Do not invent a name."),
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["query"],
+                      "properties": {"query": {"type": "string"}, "n": {"type": "integer", "minimum": 1, "maximum": 12}}}},
+    {"name": "search_photos",
+     "description": ("Free landscape photos for a cover: Wikimedia Commons (CC0 or public domain) and Pexels when a key is set. "
+                     "Returns id, title, licence and credit. Do not put the image URL in the spec. "
+                     "Call this only when the request asks for a picture."),
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["query"],
+                      "properties": {"query": {"type": "string"}, "n": {"type": "integer", "minimum": 1, "maximum": 6}}}},
 ]
 STEPS = ("filter", "derive", "group_by", "agg", "derive_after", "select", "sort", "top")
 
@@ -417,7 +428,8 @@ class Research:
 
     def tools(self) -> list[dict]:
         names = ((["search_files", "read_passages"] + (["list_quotes"] if self.ledger.quotes() else [])) if len(self.ledger) else []) \
-            + (["query_table"] if self.sets else [])
+            + (["query_table"] if self.sets else []) \
+            + ["list_icons", "search_photos"]
         return [t for t in TOOLS if t["name"] in names]
 
     def run(self, name: str, inp) -> tuple[str, bool]:
@@ -433,9 +445,43 @@ class Research:
                 return self._quotes(inp), False
             if name == "query_table":
                 return self._query(inp), False
+            if name == "list_icons":
+                return self._icons(inp), False
+            if name == "search_photos":
+                return self._photos(inp), False
         except _Bad as e:
             return str(e), True
         return f"unknown tool '{name}'", True
+
+    def _icons(self, inp: dict) -> str:
+        from . import gather
+        q = inp.get("query")
+        if not isinstance(q, str) or not q.strip():
+            raise _Bad("query: subject words, Chinese or English")
+        n = inp.get("n", 8)
+        n = n if isinstance(n, int) and 1 <= n <= 12 else 8
+        names = gather.icon_names(q, n)
+        self.trace.append({"tool": "list_icons", "query": q[:80], "found": names})
+        if not names:
+            return "(no drawn icon matches; call list_icons with a shorter subject)"
+        return "icons: " + ", ".join(names)
+
+    def _photos(self, inp: dict) -> str:
+        from . import photos
+        q = inp.get("query")
+        if not isinstance(q, str) or not q.strip():
+            raise _Bad("query: a short English search phrase")
+        n = inp.get("n", 4)
+        n = n if isinstance(n, int) and 1 <= n <= 6 else 4
+        try:
+            hits = photos.search(q.strip()[:80], n)
+        except photos.PhotoError as e:
+            raise _Bad(str(e)) from None
+        self.trace.append({"tool": "search_photos", "query": q[:80], "found": [h["id"] for h in hits]})
+        if not hits:
+            return "(no free landscape photo for that query)"
+        lines = [f"{h['id']} | {h['title']} | {h['licence']} | {h['credit']}" for h in hits]
+        return "\n".join(lines) + "\nDo not put a URL in the spec. The studio places the photo."
 
     def _search(self, inp: dict) -> str:
         qs = inp.get("queries")

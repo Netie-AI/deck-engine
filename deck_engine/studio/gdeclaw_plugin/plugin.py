@@ -18,8 +18,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = 8795
+VERSION = "0.2.0"
+DECK_STYLES = (
+    "hw-report", "huawei-review", "huawei-red", "consult", "research",
+    "cn-dashboard", "editorial", "dark-ops", "cinematic-blue",
+)
 MARKER = "data-deck-studio-pane"
 SNIPPET = '<script src="/api/deck-studio/inject.js" data-deck-studio-pane></script>\n'
+_last_sync: dict = {}
 
 
 def studio_url() -> str:
@@ -138,6 +144,85 @@ def hook_console() -> list[str]:
     return done
 
 
+def load_harness():
+    """Load harness.py beside this file. Claw does not have deck_engine on its path."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("deck_studio_harness", HERE / "harness.py")
+    if spec is None or spec.loader is None or not (HERE / "harness.py").is_file():
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _plugin_version(folder: Path) -> str:
+    try:
+        data = json.loads((folder / ".gdeclaw-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "0"
+    return str(data.get("version") or "0")
+
+
+def _version_parts(value: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for piece in str(value).strip().split("."):
+        digits = ""
+        for ch in piece.strip():
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts) or (0,)
+
+
+def _version_newer(left: str, right: str) -> bool:
+    return _version_parts(left) > _version_parts(right)
+
+
+def sync_installed(home: Path | None = None) -> dict:
+    """Copy a newer repo plugin over the installed one, then re-hook the console. No secrets."""
+    dest = (home or Path.home() / ".gdeclaw") / "plugins" / "deck-studio"
+    source = HERE
+    try:
+        root = repo_root_from(HERE / "plugin.py")
+        repo_plugin = root / "deck_engine" / "studio" / "gdeclaw_plugin"
+        if (repo_plugin / "plugin.py").is_file():
+            source = repo_plugin
+    except (IndexError, OSError):
+        pass
+    if source == HERE:
+        try:
+            cfg = json.loads((HERE / "engine.json").read_text(encoding="utf-8"))
+            root = Path(str(cfg.get("root") or ""))
+            repo_plugin = root / "deck_engine" / "studio" / "gdeclaw_plugin"
+            if (repo_plugin / "plugin.py").is_file():
+                source = repo_plugin
+        except (OSError, ValueError):
+            pass
+    copied = False
+    error = ""
+    if dest.is_dir() and source.resolve() != dest.resolve() and _version_newer(_plugin_version(source), _plugin_version(dest)):
+        try:
+            for rel in ("plugin.py", "inject.js", "harness.py", ".gdeclaw-plugin/plugin.json",
+                        "skills/deck-studio/SKILL.md"):
+                src = source / rel
+                if src.is_file():
+                    target = dest / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, target)
+            copied = True
+        except OSError:
+            copied = False
+            error = "restart Claw to finish the update"
+    hooked = list(hook_console())
+    result = {"copied": copied, "version": _plugin_version(dest) if dest.is_dir() else VERSION,
+              "hooked": hooked, "blocked": [], "error": error}
+    _last_sync.clear()
+    _last_sync.update(result)
+    return result
+
+
 class DeckStudioPlugin:
     def register(self, api) -> None:
         from fastapi import APIRouter
@@ -161,8 +246,31 @@ class DeckStudioPlugin:
         def ensure():
             return ensure_studio()
 
+        harness = load_harness()
+
+        @router.get("/harness")
+        def harness_view():
+            if harness is None:
+                return {"pass": False, "reasons": ["harness missing"]}
+            req = harness.skills_only_request()
+            return {"mode": req["mode"], "brief": req["brief"], "gates": req["gates"]}
+
+        @router.post("/grade")
+        def grade_route(body: dict):
+            if harness is None:
+                return {"pass": False, "reasons": ["harness missing"]}
+            if not isinstance(body, dict):
+                body = {}
+            raw = body.get("minutes")
+            minutes = raw if isinstance(raw, (int, float)) and not isinstance(raw, bool) else None
+            text = body.get("text") if isinstance(body.get("text"), str) else ""
+            report = body.get("report")
+            if report is not None and not isinstance(report, dict):
+                report = None
+            return harness.grade(report, minutes=minutes, text=text)
+
         api.register_http_router(router, prefix="/deck-studio")
-        hook_console()
+        sync_installed()
         threading.Thread(target=ensure_studio, daemon=True).start()
 
 
@@ -201,6 +309,8 @@ def install(home: Path | None = None, pack: Path | None = None, exe: Path | None
     (dest / ".gdeclaw-plugin").mkdir(exist_ok=True)
     shutil.copy2(HERE / "plugin.py", dest / "plugin.py")
     shutil.copy2(HERE / "inject.js", dest / "inject.js")
+    if (HERE / "harness.py").is_file():
+        shutil.copy2(HERE / "harness.py", dest / "harness.py")
     skill = dest / "skills" / "deck-studio"
     skill.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "skills" / "deck-studio" / "SKILL.md", skill / "SKILL.md")

@@ -77,7 +77,7 @@ def test_research_tools_search_read_and_query_exactly():
     rows = [{"month": "Jun", "site": "North", "claims": 100}, {"month": "Jun", "site": "South", "claims": 50},
             {"month": "Jul", "site": "North", "claims": 120}]
     r = ev.Research(ledger(), [{"name": "claims", "label": "claims.csv", "rows": rows}])
-    assert [t["name"] for t in r.tools()] == ["search_files", "read_passages", "list_quotes", "query_table"]
+    assert [t["name"] for t in r.tools()] == ["search_files", "read_passages", "list_quotes", "query_table", "list_icons", "search_photos"]
     out, err = r.run("list_quotes", {})
     pilot2 = next(p["id"] for p in r.ledger.passages if p["page"] == 2)
     assert not err and f'[{pilot2} | pilot.pdf, p.2' in out and '"the queue finally moves"' in out
@@ -93,7 +93,7 @@ def test_research_tools_search_read_and_query_exactly():
     assert r.run("search_files", {"queries": []})[1] is True
     assert r.run("search_files", "not an object")[1] is True
     assert [t["tool"] for t in r.trace] == ["search_files", "read_passages", "query_table"]
-    assert ev.Research(None, []).tools() == []
+    assert [t["name"] for t in ev.Research(None, []).tools()] == ["list_icons", "search_photos"]
     # a repair round gets what was fetched, so it does not fetch it again
     mem = r.memory()
     assert mem.startswith("## Evidence you already fetched") and "North,220" in mem and "[E1 |" in mem
@@ -218,7 +218,7 @@ def test_model_fetches_evidence_in_batches_then_answers(monkeypatch):
     assert started == ["search_files", "read_passages"] and usage["tool_turns"] == 1
     assert usage["input_tokens"] == 20 and usage["cache_read_tokens"] == 8
     first, second = seen
-    assert [t["function"]["name"] for t in first["tools"]] == ["search_files", "read_passages", "list_quotes"]
+    assert [t["function"]["name"] for t in first["tools"]] == ["search_files", "read_passages", "list_quotes", "list_icons", "search_photos"]
     assert first["role"] == "reason" and "model" not in first   # a role name, never a model name
     assert second["messages"][2]["role"] == "assistant" and second["messages"][2]["tool_calls"][0]["id"] == "call_1"
     results = [m for m in second["messages"] if m["role"] == "tool"]

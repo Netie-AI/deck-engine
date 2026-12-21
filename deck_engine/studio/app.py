@@ -725,6 +725,13 @@ def _do_rerender(stage, pid: str, did: str, change: dict):
     if change.get("density"):
         st["density"] = spec["style"]["density"] = change["density"]
         label.append(f"Density {change['density']}")
+    font = change.get("font_ea")
+    if font in ("Microsoft YaHei", "Noto Sans SC", "SimSun", "Arial", "Calibri"):
+        for target in (st, spec["style"]):
+            brand = target.get("brand") if isinstance(target.get("brand"), dict) else {}
+            brand = {**brand, "font_ea": font, "font": brand.get("font") or "Arial"}
+            target["brand"] = brand
+        label.append(f"Font {font}")
     errs = schema.validate(bound)
     if errs:
         raise engine.SpecError(errs)
@@ -1031,6 +1038,7 @@ class Rerender(BaseModel):
     seed: int | str | None = None
     pack: str | None = None
     density: str | None = None
+    font_ea: str | None = Field(None, max_length=40)
     best_of: int = Field(0, ge=0, le=6)
 
 

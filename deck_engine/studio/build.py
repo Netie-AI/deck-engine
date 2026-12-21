@@ -17,7 +17,7 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import budget, content, pages, prompts, defence, dense, evidence, formats, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
+from . import budget, content, pages, prompts, defence, dense, evidence, formats, gather, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
@@ -119,6 +119,9 @@ def _opts_parts(o: dict, sets: list[dict], plan: dict | None = None, trim: bool 
         parts.append(P("data", f"## Data\n{full}", 3, short=f"## Data\n{short}" if short else None))
     else:
         parts.append(P("data", "## Data\n(no tables uploaded: use only figures the brief and the files give)", 3))
+    resources = gather.note(o.get("brief", ""))
+    if resources:
+        parts.append(P("resources", resources, 4))
     if o.get("files_text"):
         parts.append(P("files", f"{FILES_RULE}\n\n{o['files_text']}", 3))
     return parts
@@ -865,6 +868,9 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
         raise BuildError("revising needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
     opts["_writer"] = "model"
     base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
+    extra = gather.note(instruction)
+    if extra:
+        base += "\n\n" + extra
     where = f" on slide {slide + 1}" if slide is not None else ""
     stage("write", "running", "the model is making the change")
     prompt = (f"{base}\n\n## Current spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Change requested{where}\n{instruction.strip()}\n\n"
