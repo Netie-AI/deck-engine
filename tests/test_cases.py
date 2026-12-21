@@ -443,7 +443,7 @@ def test_old_chart_figures_never_travel():
 def test_a_scan_is_read_and_marked():
     pytest.importorskip("rapidocr")
     from PIL import Image, ImageDraw, ImageFont
-    f = next((x for x in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "C:/Windows/Fonts/msyh.ttc") if Path(x).is_file()), None)
+    f = next((x for x in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "C:/Windows/Fonts/msyh.ttc", *map(str, Path("/usr/share/fonts").rglob("*CJK*.[ot]t[cf]"))) if Path(x).is_file()), None)
     if not f:
         pytest.skip("no Chinese font to draw the page with")
     im = Image.new("RGB", (1500, 1300), "white")

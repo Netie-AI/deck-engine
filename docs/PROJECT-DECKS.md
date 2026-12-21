@@ -75,6 +75,10 @@ filled by a model (only with an allowed model and a pack that holds the pages).
 
 Not measured: real papers of real projects.
 
+Second reader version (any file, scans, pictures), same day: the second set reads 351 of 360 right, 2 wrong, 7 not found. The
+first set can no longer be scored against its answers: the simulator that makes the answer key changed after those papers were
+written (wrong answers stand in none of the papers). Old and new reader give the same result on it, line by line.
+
 Graphs and pictures, same day, invented data: 120 random charts in PowerPoint, Excel and old xls: 1118 of 1118 numbers
 right, 119 taken (the last holds one number and is listed as such). 12 stress decks of random graphs, long names
 and photos: 297 slides, all 915 chart numbers found again in the PPTX, 1 layout failure (a very long title), fixed. Not measured: real papers,
