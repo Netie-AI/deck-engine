@@ -36,6 +36,12 @@ class Label(BaseModel):
     field: str = Field(max_length=40)
 
 
+class Answer(BaseModel):
+    need: str = Field(max_length=200)
+    text: str = Field(min_length=10, max_length=200000)
+    tool: str = Field("weknow", pattern="^(weknow|gts|support|customer|site|hr|person)$")
+
+
 class Make(BaseModel):
     style: str = Field("new", pattern="^(own|new|kb)$")
     ai: bool = False
@@ -163,6 +169,15 @@ def build(store, pool, render, static: Path) -> APIRouter:
     @r.post("/api/cases/projects/{pid}/ask-model")
     def ask_model(pid: str):
         return job(lambda st, p, log: desk.ask_model(st, p), pid)
+
+    @r.get("/api/cases/projects/{pid}/help.md")
+    def help_md(pid: str):
+        return Response(run(desk.help_pack, pid).encode("utf-8"), media_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": "attachment; filename*=UTF-8''help.md"})
+
+    @r.post("/api/cases/projects/{pid}/answers")
+    def answer(pid: str, x: Answer):
+        return run(desk.answer, pid, x.need, x.text, x.tool)
 
     @r.post("/api/cases/projects/{pid}/make")
     def make(pid: str, x: Make):

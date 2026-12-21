@@ -60,6 +60,20 @@
    "en": "Awards",
    "detect": "最佳学员|最佳团队|学习之星|获评|best trainee|award",
    "file": "neo|荣誉|获奖|award|best"
+  },
+  "rules": {
+   "zh": "标准和评分要求",
+   "en": "Standards",
+   "detect": "任职资格|评分表|评审要点",
+   "file": "任职资格|评分|要点|标准|standard",
+   "ref": true
+  },
+  "kb": {
+   "zh": "知识库和同事的回答",
+   "en": "Answers",
+   "detect": "回答来源|知识库回答",
+   "file": "weknow|gts|知识库|回答|answer",
+   "ref": true
   }
  },
  "fields": [
@@ -407,5 +421,130 @@
    "tell": "what I apply for, what support I need from whom, and the questions the board will ask with a short answer each"
   }
  ],
- "room": 90000
+ "room": 90000,
+ "sources": [
+  {
+   "id": "standard",
+   "zh": "岗位的任职资格标准",
+   "pages": [
+    "profile",
+    "year"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "一年计划要对准任职资格标准，评委会拿它来比",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {position} 岗位的任职资格标准（各级别的能力要求和举证要求），附最新版本。"
+    },
+    {
+     "tool": "hr",
+     "ask": "请 HRBP 提供本岗位的任职资格标准和转正评审要点。"
+    }
+   ],
+   "match": "任职资格|standard"
+  },
+  {
+   "id": "form",
+   "zh": "转正答辩评审要点和评分表",
+   "pages": [
+    "summary"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "知道评委看什么、怎么打分，才知道哪页要讲透",
+   "where": [
+    {
+     "tool": "hr",
+     "ask": "请 HRBP 提供转正答辩的评分表、时间安排和评委名单。"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找新员工转正答辩的评审要点和常见问题。"
+    }
+   ],
+   "match": "评分|评审要点|评委"
+  },
+  {
+   "id": "example",
+   "zh": "优秀转正答辩范例",
+   "pages": [
+    "summary"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "deck"
+   ],
+   "why": "有一份高分范例，工具会学它的页面顺序（不会抄内容）",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找近一年评为优秀的转正答辩胶片范例（{position} 或相近岗位），优先交付和技术类。"
+    },
+    {
+     "tool": "person",
+     "ask": "请导师推荐一份他看过的好的转正答辩胶片。"
+    }
+   ],
+   "match": "答辩|probation"
+  },
+  {
+   "id": "scores",
+   "zh": "考试成绩截图",
+   "pages": [
+    "exams"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "score"
+   ],
+   "why": "分数要有截图，评委会问是不是一次通过",
+   "where": [
+    {
+     "tool": "person",
+     "ask": "在学习平台的个人记录里截取每门考试的成绩和次数，存成图片拖进来。"
+    }
+   ],
+   "match": "成绩|分|score"
+  },
+  {
+   "id": "comments",
+   "zh": "导师和主管的评议",
+   "pages": [
+    "feedback"
+   ],
+   "when": {
+    "miss_roles": [
+     "comment"
+    ]
+   },
+   "back": [
+    "comment"
+   ],
+   "why": "评审表每个月都有教练评议一栏，空着会被问",
+   "where": [
+    {
+     "tool": "person",
+     "ask": "请导师按月写一两句评议：做得好的一件事、要改的一件事。"
+    }
+   ],
+   "match": "评议|评语|comment"
+  }
+ ],
+ "scene": "新员工转正"
 }

@@ -17,7 +17,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import agree, ai, assets, compose, deck, exhibits, formats, share, teach
+from . import agree, ai, assets, compose, deck, exhibits, formats, needs, share, teach
 from . import papers as P
 
 LOCK = threading.RLock()
@@ -241,6 +241,25 @@ def add_file(store: Path, pid: str, name: str, blob: bytes) -> dict:
     return {"name": dig["name"], "role": dig["role"], "fields": len(dig["fields"]), "tables": len(dig["tables"]), "note": dig["note"], "files": [x["name"] for x in digs], "skipped": dig["skipped"], "pictures": sum(len(x["assets"]) for x in digs)}
 
 
+def answer(store: Path, pid: str, need: str, text: str, tool: str = "weknow") -> dict:
+    """An answer pasted from the knowledge base or a colleague becomes a paper of its own, named after what it answers."""
+    text = str(text).strip()
+    if len(text) < 10:
+        raise DeskError("回答太短")
+    _, k, digs, s = facts(store, pid)
+    zh = next((r["zh"] for r in needs.build(k, s, digs) if r["id"] == need), need)
+    name = safe(f"{needs.TOOLS.get(tool, tool)} 回答 {zh}")[:90] + ".txt"
+    got = add_file(store, pid, name, (f"回答来源：{needs.TOOLS.get(tool, tool)}\n问题：{zh}\n\n{text[:200000]}").encode())
+    role = "kb" if "kb" in k["roles"] else "other"
+    change(store, pid, roles={got["name"]: role})
+    return dict(got, role=role)
+
+
+def help_pack(store: Path, pid: str) -> str:
+    v = view(store, pid)
+    return needs.pack(v["project"]["name"], v["help"])
+
+
 def drop_file(store: Path, pid: str, name: str) -> None:
     d = _pdir(store, pid)
     old = [d / "assets" / a["file"] for a in (_read(d / "digests" / (safe(name) + ".json")) or {}).get("assets") or [] if a.get("file")]
@@ -314,6 +333,7 @@ def view(store: Path, pid: str) -> dict:
     return {"pictures": pics, "pages": [{"id": x["id"], "zh": x["zh"]} for x in pk["pages"] if x["id"] != "cover"], "project": p, "kind": {"id": k["id"], "zh": k["zh"], "written": bool(k.get("written")), "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
             "files": [{"name": x["name"], "role": x["role"], "role_zh": k["roles"].get(x["role"], {}).get("zh", x["role"]), "fields": len(x["fields"]), "tables": len(x["tables"]), "note": x.get("note") or "", "from": x.get("from") or "", "pictures": len([a for a in x.get("assets") or [] if a["kind"] != "lost"]), "empty": not x["rows"] and x["role"] != "photo" and not x.get("assets")} for x in digs],
             "roles": {i: r["zh"] for i, r in k["roles"].items()}, "need": [k["roles"][r]["zh"] for r in papers_of(k) if r not in {x["role"] for x in digs}], "fields": fl, "tables": tl, "lists": ll, "checks": s["checks"], "questions": s["questions"], "unknown": unknown_lines(k, digs),
+            "help": needs.build(k, s, digs, next((x["report"].get("asks") or [] for x in reversed(p.get("decks") or []) if (x.get("report") or {}).get("asks")), [])),
             "names": olds, "photos": s["photos"], "ai": {"ready": ok, "why": why}, "templates": templates(store), "decks": [x for x in reversed(p.get("decks") or []) if (d / "out" / x["id"]).is_dir()]}
 
 

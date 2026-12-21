@@ -101,7 +101,8 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
     """{"fields": {id: {...}}, "tables", "lists", "conflicts", "checks", "questions"} from the digests of all papers."""
     answers = answers or {}
     order = {r: i for i, r in enumerate(k["roles"])}
-    use, changed = versions([p for p in papers if p["role"] not in ("deck", "photo")])
+    # documents brought back for a gap (a datasheet, a rule, an answer) are read by the writer, never taken as facts of the project
+    use, changed = versions([p for p in papers if p["role"] not in ("deck", "photo") and not (k["roles"].get(p["role"]) or {}).get("ref")])
     # tables: the paper named first in `wins` that has one, else any
     tables: dict[str, dict] = {}
     for spec in k["tables"]:

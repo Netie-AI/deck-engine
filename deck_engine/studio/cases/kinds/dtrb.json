@@ -91,6 +91,27 @@
    "en": "Other",
    "detect": "$^",
    "file": "$^"
+  },
+  "spec": {
+   "zh": "产品资料（规格书、安装指南、白皮书）",
+   "en": "Product documents",
+   "detect": "规格|技术参数|典型功耗|最大功耗|产品描述|安装指南|datasheet|specifications|power consumption",
+   "file": "datasheet|spec|规格|产品描述|安装指南|白皮书|user ?guide|installation",
+   "ref": true
+  },
+  "kb": {
+   "zh": "知识库和同事的回答",
+   "en": "Answers from the knowledge base",
+   "detect": "回答来源|知识库回答",
+   "file": "weknow|gts|知识库|回答|answer",
+   "ref": true
+  },
+  "rules": {
+   "zh": "规范和要求（准入、资质、合规）",
+   "en": "Rules and requirements",
+   "detect": "准入|进场|资质|安全规范|合规意见|作业许可",
+   "file": "准入|进场|资质|规范|合规|permit|qualification|compliance",
+   "ref": true
   }
  },
  "fields": [
@@ -2979,5 +3000,255 @@
    "weight",
    "floor"
   ]
- ]
+ ],
+ "sources": [
+  {
+   "id": "spec",
+   "zh": "设备规格",
+   "pages": [
+    "power",
+    "site",
+    "boq"
+   ],
+   "per": "model",
+   "when": {
+    "miss_fields": [
+     "rack_kw",
+     "total_kw"
+    ],
+    "miss_roles": [
+     "spec"
+    ]
+   },
+   "back": [
+    "spec",
+    "kb"
+   ],
+   "why": "功耗、重量、尺寸决定每柜放几台、机房够不够电和承重，评审一定会问",
+   "where": [
+    {
+     "tool": "support",
+     "search": "{item} datasheet 典型功耗 最大功耗 重量 尺寸"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找 {item} 的产品规格书或技术白皮书，给出：典型功耗和最大功耗（W）、满配重量（kg）、高度（U）和深度（mm）、散热量（BTU/h）、工作温度范围、电源规格（输入电压、电源数量和冗余）。每个数字写明出自哪份文档、哪个版本、哪一页，并附文档下载链接。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{item} 用在 {scene} 时，上架、供电和散热要注意什么？请只回答有文档依据的内容，并列出文档名称和版本。"
+    }
+   ],
+   "match": "功耗|power|重量|weight|规格|spec|datasheet"
+  },
+  {
+   "id": "site_entry",
+   "zh": "机房准入和进场要求",
+   "pages": [
+    "site",
+    "plan"
+   ],
+   "when": {
+    "miss_roles": [
+     "survey",
+     "rules"
+    ]
+   },
+   "back": [
+    "rules",
+    "survey",
+    "kb"
+   ],
+   "why": "没有进场条件，计划里的上架日期只是猜测；客户机房常有安全培训、作业许可和搬运时间限制",
+   "where": [
+    {
+     "tool": "customer",
+     "ask": "进场前请确认：1. 人员进场要什么手续（安全培训、证件、提前几天申请）；2. 作业时间和禁止作业的时段；3. 搬运路线、货梯承重和尺寸、卸货平台；4. 动火、登高、带电作业是否要许可；5. 机房的供电、制冷和承重条件，请给最新的机房资料。"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找 {place} 数据中心项目的进场申请模板、现场安全作业规范和工勘检查表（{kind}），附最新版本的下载链接。"
+    },
+    {
+     "tool": "site",
+     "ask": "按工勘检查表拍照并记录：机柜位置和编号、每柜可用功率、PDU 型号和插座、承重、走线方式、搬运路线。"
+    }
+   ],
+   "match": "准入|进场|工勘|机房|site"
+  },
+  {
+   "id": "qualify",
+   "zh": "分包商和人员资质",
+   "pages": [
+    "team",
+    "raci"
+   ],
+   "when": {
+    "text": "分包|subcontract|合作方|安装.{0,6}(由|找)"
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "谁能上架、接线、装系统，要有资质和基线；评审会问分包商在不在基线里",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找本代表处服务分包商基线清单，以及 {scene} 项目对分包商和现场人员的资质要求（安全证书、电工证、登高证、厂商认证），附清单和规范的最新版本。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{place} 交付 {scene} 项目，现场人员需要哪些资质和当地许可？分包商进场前要准备什么？请列出依据的规范名称。"
+    },
+    {
+     "tool": "person",
+     "ask": "请服务交付主管确认：这个项目由哪家分包商做哪几项工作（上架、布线、系统安装），他们是否在基线内。"
+    }
+   ],
+   "match": "资质|分包|基线|证书|qualif"
+  },
+  {
+   "id": "compliance",
+   "zh": "非华为部件的合规答复",
+   "pages": [
+    "parts",
+    "scope"
+   ],
+   "when": {
+    "text": "NVIDIA|SuperMicro|Mellanox|Dell|HPE|Lenovo|Inspur|浪潮|Intel|AMD|第三方|外采|客供"
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "非华为部件能不能碰、谁来维保，要书面合规答复，口头不算",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找交付项目中涉及第三方设备（{items} 中的非华为设备）时的合规要求和书面答复模板：华为人员能否上架、接线、安装系统、做故障定界。"
+    },
+    {
+     "tool": "person",
+     "ask": "请合规接口人书面答复：本项目的非华为设备，华为人员可以做哪些操作，哪些不能做。"
+    }
+   ],
+   "match": "合规|第三方|非华为|complian"
+  },
+  {
+   "id": "acceptance",
+   "zh": "标准验收用例",
+   "pages": [
+    "acceptance"
+   ],
+   "when": {
+    "miss_lists": [
+     "acceptance"
+    ]
+   },
+   "back": [
+    "spec",
+    "rules",
+    "kb"
+   ],
+   "why": "验收用例附件是空的会被当场指出；标准用例裁剪成基本项即可",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {items} 的标准验收用例（硬件安装验收、上电、告警、BMC、系统启动），附最新版本，我会裁剪成基本项。"
+    },
+    {
+     "tool": "support",
+     "search": "{items} 验收 测试用例 acceptance test"
+    }
+   ],
+   "match": "验收|acceptance"
+  },
+  {
+   "id": "service",
+   "zh": "服务 BOQ 和维保级别",
+   "pages": [
+    "care",
+    "business"
+   ],
+   "when": {
+    "miss_fields": [
+     "service_amount",
+     "sla"
+    ]
+   },
+   "back": [
+    "kb",
+    "rules"
+   ],
+   "why": "评审一定问服务怎么报价：安装服务（Day 1）和维保（Day 2）各是什么编码、什么级别",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {items} 对应的安装实施服务和维保服务（Hi-Care）的服务编码、服务级别说明和报价指导，附最新版本。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{scene} 项目的服务 BOQ 一般包含哪些服务项？安装、调测、维保分别怎么报？请列出依据。"
+    }
+   ],
+   "match": "hi-?care|维保|服务编码|服务级别|service"
+  },
+  {
+   "id": "eox",
+   "zh": "产品生命周期（停售、停服日期）",
+   "pages": [
+    "eox"
+   ],
+   "per": "model",
+   "when": {
+    "miss_roles": [
+     "assess"
+    ]
+   },
+   "back": [
+    "assess",
+    "spec",
+    "kb"
+   ],
+   "why": "维保年限超过停服日期，后几年就保不了",
+   "where": [
+    {
+     "tool": "support",
+     "search": "{item} EOM EOS 停止销售 生命周期"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请查 {item} 的停止销售（EOM）和停止服务（EOS）日期，附生命周期公告。"
+    }
+   ],
+   "match": "EOM|EOS|生命周期|停止(销售|服务)|end of"
+  },
+  {
+   "id": "risks",
+   "zh": "同类项目的风险和经验教训",
+   "pages": [
+    "risks",
+    "assumptions"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "kb"
+   ],
+   "why": "别人踩过的坑最可能再出现；评审专家也会按这些来问",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {scene} 类交付项目的经验教训和典型问题案例（交付技术评审意见、现场问题、验收争议），按风险、原因、怎么避免整理，附案例来源。"
+    },
+    {
+     "tool": "gts",
+     "ask": "交付 {scene}（设备：{items}）最常见的 10 个风险是什么？每个写原因、征兆和预防办法，并注明依据的案例或规范。"
+    }
+   ],
+   "match": "风险|经验|教训|案例|risk|lesson"
+  }
+ ],
+ "scene": "数据中心交付项目"
 }
