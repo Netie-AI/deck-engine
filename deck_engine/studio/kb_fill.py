@@ -1,0 +1,988 @@
+"""Template first: pick a real KB page for what the slide has to say, then fill its own shapes.
+
+The older path (kb_deck.py) wrote the slide first and then pasted it over a blanked JPG of whatever page came
+closest, and the normal generator never opened the KB at all: every deck came out in one house style. Here:
+
+    1. index    every editable KB page (kb_editable: native boxes, tables, charts) with its card (what, intent, use),
+                its business moment and document types (dissect), and how often it was used before (the ledger)
+                dissect also records how the page's parts relate, which fields it needs and from which document, and
+                what really came before and after it in its own deck
+    2. story    brief + materials -> one claim per slide, each with a moment, in the order real decks of that kind run;
+                gather: the facts each slide needs with the document they are in, the gaps as questions, conflicts
+    3. pick     per slide the best pages for that moment; one model call chooses for the whole deck, never the same page
+                or the same background picture twice, and pages used by earlier decks go to the back of the queue
+    4. fill     one model call per slide: every text slot, table cell, chart point and picture of that page, with its
+                position, size and character budget. The old words are shown masked with digits as #, as a hint of the
+                role only; a slot left with its old words is refused
+    5. check    engine governance + figures traced to the materials + (when set) a look at the picture; the slide is
+                filled again with the findings, or moves to its next page
+
+    python -m deck_engine.studio.kb_fill index    --kb /kb                       (counts per moment, no model)
+    python -m deck_engine.studio.kb_fill dissect  --kb /kb --state /state         (one model call per 20 pages, resumable)
+    python -m deck_engine.studio.kb_fill build brief.json [...] --kb /kb --state /state -o out [--jobs 3]
+
+Templates, their words and pictures stay in the KB folder; output is the user's (law 2). Studio family (law 3).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import concurrent.futures as cf
+import copy
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import jsonfix, photos, provider
+
+MOMENTS = {
+    "cover": "first page of a deck",
+    "agenda": "contents page",
+    "section": "chapter divider",
+    "exec_summary": "the answer on one page: conclusion, key figures, asks",
+    "business_insight": "what the market or the customer is telling us, so what",
+    "market_trend": "trend or forecast with drivers",
+    "kpi_dashboard": "several KPIs with status against target",
+    "status_progress": "progress of work packages, traffic lights",
+    "comparison": "options or products side by side",
+    "spec_table": "specifications, bill of materials, parameters in a table",
+    "architecture": "layered solution or software architecture",
+    "topology_network": "network, cabling or cluster topology",
+    "hardware_detail": "a device or cabinet with callouts",
+    "process_flow": "steps of a process or a workflow",
+    "roadmap_timeline": "phases, milestones, dates",
+    "org_raci": "team, interfaces, responsibilities",
+    "risk_issue": "risks or issues with owner and action",
+    "root_cause": "cause chain, fishbone, five whys",
+    "cost_commercial": "price, budget, margin, scope and revenue lines",
+    "case_study": "customer case or scene photos with results",
+    "capability_map": "matrix or map of capabilities, scenarios, services",
+    "value_props": "three to six selling points or principles",
+    "training_concept": "explains one concept to learners",
+    "site_survey": "room, floor plan, power, cooling, weight, access",
+    "action_plan": "who does what by when, decisions needed",
+    "closing": "last page",
+}
+DOC_TYPES = ("dtrb", "proposal", "monthly_review", "training", "report", "incident", "site_survey", "product_intro", "probation", "other")
+# When the exact moment has too few pages left, these say nearly the same thing.
+NEAR = {
+    "exec_summary": ("kpi_dashboard", "value_props", "business_insight"), "business_insight": ("market_trend", "value_props", "capability_map"),
+    "market_trend": ("business_insight", "kpi_dashboard", "roadmap_timeline"), "kpi_dashboard": ("exec_summary", "status_progress", "comparison"),
+    "status_progress": ("kpi_dashboard", "roadmap_timeline", "risk_issue"), "comparison": ("spec_table", "capability_map", "value_props"),
+    "spec_table": ("comparison", "hardware_detail", "cost_commercial"), "architecture": ("capability_map", "topology_network", "process_flow"),
+    "topology_network": ("architecture", "hardware_detail"), "hardware_detail": ("spec_table", "topology_network", "case_study"),
+    "process_flow": ("roadmap_timeline", "architecture", "training_concept"), "roadmap_timeline": ("process_flow", "status_progress"),
+    "org_raci": ("capability_map", "process_flow", "action_plan"), "risk_issue": ("comparison", "status_progress", "action_plan"),
+    "root_cause": ("process_flow", "training_concept", "comparison"), "cost_commercial": ("spec_table", "comparison", "kpi_dashboard"),
+    "case_study": ("hardware_detail", "value_props"), "capability_map": ("architecture", "value_props", "comparison"),
+    "value_props": ("capability_map", "business_insight", "comparison"), "training_concept": ("process_flow", "architecture", "comparison"),
+    "site_survey": ("topology_network", "hardware_detail", "spec_table"), "action_plan": ("roadmap_timeline", "status_progress", "process_flow"),
+    "section": ("cover",), "closing": ("cover", "section"), "agenda": ("section",), "cover": (),
+}
+GENERIC = re.compile(r"^\W*(contents?|agenda|目\s*录|thank\s*you\.?|谢谢[!！]?|q\s*&\s*a|step|phase|no\.?|vs\.?|and|or|#+|[a-z])\W*$", re.I)
+CJK = re.compile(r"[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]")
+NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def units(s: str) -> float:
+    """Text width in character cells: a Chinese character is 1, a Latin one 0.55."""
+    return sum(1.0 if CJK.match(c) else 0.55 for c in s if c != "\n")
+
+
+class Masker:
+    """What may be shown to a model of a template's old words: names on the mask list gone, digits as #."""
+
+    def __init__(self, path: str | None):
+        terms = []
+        if path and Path(path).is_file():
+            for ln in Path(path).read_text("utf-8", "replace").splitlines():
+                t = re.split(r"[=\t|]", ln.strip())[0].strip()
+                if len(t) >= 2 and not t.startswith("#"):
+                    terms.append(re.escape(t))
+        self.rx = re.compile("|".join(sorted(terms, key=len, reverse=True)), re.I) if terms else None
+
+    def __call__(self, s: str) -> str:
+        s = self.rx.sub("NAME", s) if self.rx else s
+        s = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "MAIL", s)
+        return re.sub(r"\d", "#", s)
+
+
+# ------------------------------------------------------------------ 1. index
+
+def slots_of(slide: dict) -> dict:
+    """Text, table, chart and picture slots of a canvas page, each with an id that names its box."""
+    out = {"text": [], "table": [], "chart": [], "pic": []}
+    for i, b in enumerate(slide.get("boxes") or []):
+        area = float(b.get("w", 0)) * float(b.get("h", 0))
+        if b.get("image"):
+            out["pic"].append({"id": f"p{i}", "i": i, "area": round(area, 3), "src": b["image"].get("src", "")})
+        elif b.get("chart"):
+            out["chart"].append({"id": f"c{i}", "i": i, "area": round(area, 3)})
+        elif b.get("table"):
+            out["table"].append({"id": f"g{i}", "i": i, "area": round(area, 3)})
+        elif str(b.get("text") or "").strip() and units(str(b["text"]).strip()) >= 0.5:
+            t = str(b["text"])
+            size = float(b.get("size") or 24)
+            w, h = float(b.get("w", 0.1)) * 1920, float(b.get("h", 0.05)) * 1080
+            lines = max(1, int(h / (size * 1.2) + 0.25))
+            room = lines * max(1.0, w / size) * 0.92
+            have = units(t)
+            vertical = w < size * 1.9 and h > size * 2.5      # one character per line, top to bottom
+            top = h / (size * 1.2) if vertical else max(have, min(room, have * 1.6 + 4))
+            out["text"].append({"id": f"t{i}", "i": i, "role": b.get("role") or "text", "max": max(1, round(top)),
+                                "have": round(have, 1), "vertical": vertical, "lines": len([x for x in t.split("\n") if x.strip()])})
+    return out
+
+
+LOG_PAGE = re.compile(r"\blogs?\b|terminal|console|code (block|screenshot)|document page|word document|pasted", re.I)
+
+
+def index(kb: Path, state: Path | None = None, min_quality: int = 3, min_fidelity: float = 70.0, why: dict | None = None) -> list[dict]:
+    """Every page that can be filled. `why` counts the pages each rule drops, so nothing is lost in silence."""
+    why = why if why is not None else {}
+
+    def drop(name):
+        why[name] = why.get(name, 0) + 1
+    cards = sqlite3.connect(f"file:{kb/'cards.sqlite'}?mode=ro&immutable=1", uri=True)
+    edit = sqlite3.connect(f"file:{kb/'editable.sqlite'}?mode=ro&immutable=1", uri=True)
+    cards.row_factory = sqlite3.Row
+    page_cards = {r["id"].replace("local/", "", 1): r for r in cards.execute("SELECT * FROM cards WHERE level='page'")}
+    assets = {r["id"]: r for r in cards.execute("SELECT * FROM cards WHERE level='asset'")}
+    src = {}
+    inv = kb / "inventory.csv"
+    if inv.is_file():
+        import csv
+        for r in csv.DictReader(inv.open(encoding="utf-8")):
+            src[r["item"]] = r["path"]
+    labels = {}
+    if state and (state / "templates.sqlite").is_file():
+        d = sqlite3.connect(state / "templates.sqlite")
+        try:
+            labels = {r[0]: (r[1], json.loads(r[2] or "[]"), r[3], json.loads(r[4] or "[]"), r[5] or "") for r in d.execute("SELECT ref, moment, doc_types, when_to_use, needs, relation FROM templates")}
+        except sqlite3.Error:
+            labels = {}
+        d.close()
+    out = []
+    for ref, fid, sp, item in edit.execute("SELECT ref, fidelity, spec, item FROM editable WHERE status='done'"):
+        key = ref.replace("local/", "", 1)
+        c = page_cards.get(key)
+        if c is None:
+            drop("no card (not labelled)"); continue
+        spec = json.loads(sp)
+        sz = spec["meta"].get("slide_size")
+        if sz and not 1.7 < sz["w"] / sz["h"] < 1.86:
+            drop("not 16:9"); continue
+        if (c["quality"] or 0) < min_quality:
+            drop(f"quality under {min_quality}"); continue
+        if (fid or 0) < min_fidelity:
+            drop(f"fidelity under {min_fidelity:g}"); continue
+        if c["kind"] in ("screenshot",) or LOG_PAGE.search(f"{c['nature']} {c['what_en']}"):
+            drop("screenshot or log page"); continue
+        slide = spec["slides"][0]
+        sl = slots_of(slide)
+        big_words = 0
+        for p in sl["pic"]:
+            a = assets.get(Path(p["src"]).stem)
+            p["what"] = (a["what_en"] if a else "") or ""
+            p["kind"] = a["kind"] if a else ""
+            p["words"] = bool(a and a["has_text"] and a["kind"] in ("screenshot", "table", "text", "chart", "diagram"))
+            if p["words"] and p["area"] > 0.06:
+                big_words += 1
+        if big_words > 1:
+            drop("words baked into pictures"); continue
+        n = len(sl["text"])
+        if n > 64 or len(slide["boxes"]) > 330:
+            drop("over 64 text slots"); continue
+        if n < 1 or (n < 3 and c["kind"] != "cover" and not sl["table"]):
+            drop("under 3 text slots"); continue
+        if any(len(slide["boxes"][t["i"]]["table"]["rows"]) > 16 or max(len(r["cells"]) for r in slide["boxes"][t["i"]]["table"]["rows"]) > 10 for t in sl["table"]):
+            drop("table over 16 rows or 10 columns"); continue
+        moment, types, when, needs, relation = labels.get(key, (guess_moment(c), [], "", [], ""))
+        big = max((p for p in sl["pic"] if p["area"] > 0.25), key=lambda p: p["area"], default=None)
+        out.append({"ref": key, "item": item, "path": src.get(item, ""), "moment": moment, "doc_types": types, "when": when, "needs": needs, "relation": relation, "kind": c["kind"],
+                    "what": c["what_en"] or "", "nature": c["nature"] or "", "intent": c["intent"] or "", "use_for": c["use_for"] or "",
+                    "keywords": c["keywords"] or "", "quality": c["quality"], "fidelity": fid, "slide": slide, "slots": sl,
+                    "bg": big["src"] if big else "", "skeleton": skeleton(slide)})
+    return out
+
+
+def skeleton(slide: dict) -> str:
+    """A coarse grid of where the page's boxes stand: pages that share it look like one template."""
+    g = [["0"] * 12 for _ in range(7)]
+    for b in slide.get("boxes") or []:
+        if b.get("image") and float(b.get("w", 0)) * float(b.get("h", 0)) > 0.6:
+            continue
+        k = "T" if b.get("table") else "C" if b.get("chart") else "I" if b.get("image") else "x"
+        cx, cy = float(b.get("x", 0)) + float(b.get("w", 0)) / 2, float(b.get("y", 0)) + float(b.get("h", 0)) / 2
+        g[min(6, max(0, int(cy * 7)))][min(11, max(0, int(cx * 12)))] = k
+    return "".join("".join(r) for r in g)
+
+
+def alike(a: str, b: str) -> float:
+    used = [(x, y) for x, y in zip(a, b) if x != "0" or y != "0"]
+    return sum(x == y for x, y in used) / len(used) if used else 1.0
+
+
+RULES = [("cover", r"\bcover\b|title slide"), ("agenda", r"agenda|contents|table of contents"), ("section", r"section divider|chapter"),
+         ("closing", r"closing|thank"), ("root_cause", r"root cause|fishbone|five whys"), ("risk_issue", r"\brisk|issue list"),
+         ("org_raci", r"\braci|organi[sz]ation chart|org chart|responsibilit"), ("roadmap_timeline", r"timeline|roadmap|milestone|gantt|schedule"),
+         ("site_survey", r"site survey|floor plan|equipment room|layout plan"), ("topology_network", r"topolog|network(ing)? (diagram|plan|architecture)|cabling"),
+         ("architecture", r"architect|layered|stack"), ("process_flow", r"process|flow|workflow|procedure|steps"),
+         ("cost_commercial", r"\bcost|price|budget|quotation|revenue"), ("comparison", r"compar|versus|before.?after"),
+         ("spec_table", r"spec|parameter|configuration|bill of material|\btable\b"), ("hardware_detail", r"product|device|server|hardware|cabinet|switch"),
+         ("kpi_dashboard", r"kpi|dashboard|scorecard|metric"), ("market_trend", r"trend|forecast|growth"), ("case_study", r"\bcase\b|customer story"),
+         ("training_concept", r"concept|explain|lesson|principle|tutorial|theory"), ("value_props", r"benefit|value|highlight|advantage|feature"),
+         ("capability_map", r"map|matrix|landscape|portfolio|scenario")]
+
+
+def guess_moment(c) -> str:
+    """Rules on the card's own words, for a KB that was not classified by a model yet."""
+    t = f"{c['nature']} {c['intent']} {c['what_en']}".lower()
+    if c["kind"] == "cover":
+        return next((m for m, rx in RULES[1:4] if re.search(rx, t)), "cover")
+    return next((m for m, rx in RULES[1:] if re.search(rx, t)), "value_props")
+
+
+# ------------------------------------------------------------------ model calls
+
+LOCK = threading.Lock()
+USE = collections.Counter()
+
+
+def ask(system: str, prompt: str, max_tokens: int = 8000) -> dict:
+    last = None
+    for _ in range(3):
+        try:
+            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens=max_tokens)
+            with LOCK:
+                USE["calls"] += 1
+                USE["in"] += int(u.get("input_tokens") or 0)
+                USE["out"] += int(u.get("output_tokens") or 0)
+            o = jsonfix.json_from(text)
+            if isinstance(o, dict):
+                return o
+            last = ValueError("not a JSON object")
+        except Exception as e:      # a cut answer or a busy provider: ask again, then say so
+            last = e
+            time.sleep(2)
+    raise RuntimeError(f"the model gave no usable JSON: {last}")
+
+
+DISSECT = """You dissect slide templates so an assistant knows when to use each page, how it connects to the rest of a deck and what information it needs.
+Moments: {moments}
+Document types: {types}
+Where a field can come from: {sources}
+For each page give:
+ moment (one of the list), also (0 to 2 other moments it could serve), doc_types (1 to 3),
+ when (one short sentence: use this page when ...), relation (how its parts relate: sequence, hierarchy, comparison, cause, whole and parts, trend, position, list),
+ needs (3 to 7 fields a person must supply to fill it: name in a few words, type number|date|name|list|text|picture|table|series, from = one source of the list).
+Judge by what the page is built to say, not by its product. Old words are masked (names hidden, digits #). Pages:
+{pages}
+JSON only: {{"pages": {{"1": {{"moment": "", "also": [], "doc_types": [], "when": "", "relation": "", "needs": [{{"name": "", "type": "", "from": ""}}]}}}}}}"""
+
+SOURCES = ("purchase order", "contract or SOW", "BOQ or quotation", "meeting minutes", "site survey sheet", "network plan", "test report", "monitoring or KPI data",
+           "project plan", "org or contact list", "incident ticket", "product datasheet", "public web", "ask the person")
+COLS = ("ref", "moment", "doc_types", "when_to_use", "also", "relation", "needs", "before", "after", "quality", "fidelity", "text_slots", "tables", "charts",
+        "pictures", "source", "by", "at")
+
+
+def dissect(kb: Path, state: Path, mask: Masker, log=print, workers: int = 3, size: int = 20) -> dict:
+    """One record per page: moment, relation, fields with their source document, and the real neighbours in its own deck. Resumable."""
+    state.mkdir(parents=True, exist_ok=True)
+    d = sqlite3.connect(state / "templates.sqlite")
+    d.execute(f"CREATE TABLE IF NOT EXISTS templates({', '.join(c + (' PRIMARY KEY' if c == 'ref' else '') for c in COLS)})")
+    done = {r[0] for r in d.execute("SELECT ref FROM templates")}
+    rows = [t for t in index(kb) if t["ref"] not in done]
+    parts = [rows[i:i + size] for i in range(0, len(rows), size)]
+
+    def one(part):
+        pages = "\n".join(
+            f"{k + 1}. [{t['kind']}] {t['what'][:150]} | nature: {t['nature'][:70]} | intent: {t['intent'][:120]} | deck: {mask(folder(t['path']))} | "
+            f"{len(t['slots']['text'])} texts, {len(t['slots']['table'])} tables, {len(t['slots']['chart'])} charts | words: "
+            + " / ".join(mask(str(t["slide"]["boxes"][x["i"]]["text"])).replace("\n", " ")[:18] for x in t["slots"]["text"][:10]) for k, t in enumerate(part))
+        try:
+            o = ask("You are a careful librarian of slide templates. JSON only.", DISSECT.format(moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()),
+                    types=", ".join(DOC_TYPES), sources=", ".join(SOURCES), pages=pages), 12000).get("pages") or {}
+        except RuntimeError as e:
+            log(f"a batch failed and stays to do: {e}")
+            return []
+        return [(t, o.get(str(k + 1)) or {}) for k, t in enumerate(part)]
+    n = 0
+    with cf.ThreadPoolExecutor(workers) as ex:
+        for got in ex.map(one, parts):
+            for t, r in got:
+                if not r:
+                    continue
+                s = t["slots"]
+                needs = [{"name": str(x.get("name", ""))[:60], "type": str(x.get("type", ""))[:12], "from": x.get("from") if x.get("from") in SOURCES else "ask the person"}
+                         for x in r.get("needs") or [] if isinstance(x, dict)][:8]
+                d.execute(f"INSERT OR REPLACE INTO templates VALUES({','.join('?' * len(COLS))})",
+                          (t["ref"], r.get("moment") if r.get("moment") in MOMENTS else t["moment"], json.dumps([x for x in r.get("doc_types") or [] if x in DOC_TYPES]),
+                           str(r.get("when") or "")[:200], json.dumps([x for x in r.get("also") or [] if x in MOMENTS]), str(r.get("relation") or "")[:40],
+                           json.dumps(needs, ensure_ascii=False), None, None, t["quality"], t["fidelity"], len(s["text"]), len(s["table"]), len(s["chart"]),
+                           len(s["pic"]), mask(folder(t["path"])), "model", time.strftime("%Y-%m-%dT%H:%M:%S")))
+                n += 1
+            d.commit()
+            log(f"dissected {n}/{len(rows)}")
+    neighbours(kb, d)
+    return {"new": n, "total": d.execute("SELECT COUNT(*) FROM templates").fetchone()[0]}
+
+
+def neighbours(kb: Path, d: sqlite3.Connection) -> None:
+    """What really came before and after each page in its own deck: the moment of page n-1 and n+1 (a fact, no model)."""
+    known = dict(d.execute("SELECT ref, moment FROM templates"))
+    c = sqlite3.connect(f"file:{kb/'cards.sqlite'}?mode=ro&immutable=1", uri=True)
+    c.row_factory = sqlite3.Row
+    for r in c.execute("SELECT * FROM cards WHERE level='page'"):
+        known.setdefault(r["id"].replace("local/", "", 1), guess_moment(r))
+    for (ref,) in d.execute("SELECT ref FROM templates").fetchall():
+        head, n = ref.rsplit("/p", 1)
+        d.execute("UPDATE templates SET before=?, after=? WHERE ref=?",
+                  (known.get(f"{head}/p{int(n) - 1:03d}"), known.get(f"{head}/p{int(n) + 1:03d}"), ref))
+    d.commit()
+
+
+def flow(state: Path | None, doc_type: str) -> str:
+    """The order pages really run in for this kind of document: the most common next moment after each moment."""
+    if not state or not (state / "templates.sqlite").is_file():
+        return ""
+    d = sqlite3.connect(state / "templates.sqlite")
+    nxt = collections.defaultdict(collections.Counter)
+    for m, a, types in d.execute("SELECT moment, after, doc_types FROM templates WHERE after IS NOT NULL"):
+        if a != m and (not doc_type or doc_type in (types or "")):
+            nxt[m][a] += 1
+    return "; ".join(f"{m} then {' or '.join(x for x, _ in c.most_common(2))}" for m, c in sorted(nxt.items(), key=lambda x: -sum(x[1].values()))[:12])
+
+
+def folder(path: str) -> str:
+    """The upload's own name, without staff number and date: a hint for the document type only."""
+    p = path.strip("/").split("/")
+    s = p[-1] if p else ""
+    return re.sub(r"\.\w+$", "", s)[:50]
+
+
+STORY = """Plan a dense internal business deck. Brief:
+{brief}
+
+Materials (the only source of figures and facts):
+{materials}
+
+{flow}
+Plan {n} slides. Slide 1 is the cover, the last one closes with decisions or next steps (moment action_plan or closing).
+Give every slide the one claim it proves, written as a full sentence title with the figure that matters, and the moment it serves.
+Use at least {k} different moments; do not use one moment more than twice. Moments: {moments}
+language: {lang}.
+JSON only: {{"title": "deck title, short", "subtitle": "", "slides": [{{"moment": "", "title": "the claim", "points": ["3 to 6 facts from the materials this slide must show, with figures"],
+"shape": "what the page should look like: table, layers, flow, 4 cards, chart ...", "keywords": "6 to 10 English words to search a template library"}}]}}"""
+
+
+PICK = """Choose the template page for each slide of a deck. A good match can hold the slide's points in its own structure: a page with 4 columns for 4 parts,
+a table page for rows, a flow for steps. Prefer variety: neighbours must not look alike. Do not choose a page twice.
+{slides}
+JSON only: {{"picks": {{"1": ["best id", "second", "third"]}}}} with ids exactly as listed for that slide."""
+
+
+FILL = """Fill one real slide template with new content. The layout, colours and shapes stay; only words, cells, chart figures and pictures change.
+Deck: {deck}
+This slide ({no} of {of}, moment {moment}): {title}
+Must show: {points}
+Facts found for it, with their document: {facts}
+Not known (never invent these; leave the slot out or write {tbc}): {missing}
+Materials (every figure and name must come from here; never invent one):
+{materials}
+
+The page: {what}. Slots (position in % of the page: x y w h; max = most characters, a Latin letter counts as half):
+{slots}
+
+Rules
+- language {lang}; write like a senior delivery engineer, concrete, no filler, no slogans.
+- Give every text slot new words that fit its place and role (a header over a body, a label by its box, a number where the old text was a number).
+  Slots in one row or column are parallel: same kind of thing, similar length. The old text (names hidden, digits as #) only shows the role; do not keep it.
+- Stay under max. Use most of a body slot's room: the page must be dense. Keep line breaks where the slot had several lines (one line per point).
+- A slot you truly cannot use: null (it is removed). Never write placeholders. Drop at most 15% of the slots.
+- The title slot holds the claim, shortened to fit.
+- tables: give every row and cell as text, same number of columns; you may use fewer rows. charts: same number of series, up to the same number of categories, plain numbers.
+- pictures: "keep" when the picture still fits this slide; {{"find": "3 to 5 English words"}} for another picture; "remove". A picture marked WORDS shows old text: never keep it.
+{notes}
+JSON only: {{"text": {{"t3": "..."}}, "tables": {{"g5": [["cell", "cell"]]}}, "charts": {{"c7": {{"categories": [], "series": [{{"name": "", "values": []}}], "unit": ""}}}}, "pics": {{"p2": "keep"}}}}"""
+
+
+LOOK = """This is one slide of a finished business deck, meant to say: {title}
+Look at it as a strict reviewer. List only real defects a reader would see: words on top of words or pictures, cut or overflowing text, text too faint to read,
+empty boxes or holes, leftover words of an older deck that do not belong, a picture that has nothing to do with the topic, a table with blank cells.
+JSON only: {{"score": 1 to 5 (5 = could be shown to a customer), "defects": ["what and where, short"]}}"""
+
+
+# ------------------------------------------------------------------ 3. pick
+
+GATHER = """Before a deck is written, collect what each slide needs. Deck plan with the fields its best template pages ask for:
+{plan}
+
+Documents given (each has a name and a type):
+{materials}
+
+For every slide list the facts it needs that ARE in the documents (exact value, the document it is in), and the fields that are NOT there.
+Never guess. A missing field becomes a question a busy colleague can answer in one line, with the document that normally holds it.
+Two documents that disagree on one fact are a conflict: list both values.
+JSON only: {{"facts": [{{"slide": 1, "field": "", "value": "", "doc": ""}}], "missing": [{{"slide": 1, "field": "", "ask": "", "usually_in": ""}}], "conflicts": [{{"field": "", "a": "value (doc)", "b": "value (doc)"}}]}}"""
+
+
+def gather(plan: list[dict], cands: list[list[dict]], materials: str) -> dict:
+    """The ask-back step: facts with their source per slide, what is missing (as questions), and conflicts between documents."""
+    lines = []
+    for i, s in enumerate(plan):
+        need = collections.OrderedDict()
+        for t in cands[i][:3]:
+            for f in t.get("needs") or []:
+                need.setdefault(f["name"].lower(), f)
+        lines.append(f"Slide {i + 1} ({s['moment']}): {s['title']}. Shows: {'; '.join(map(str, s.get('points') or []))}. Fields: "
+                     + ", ".join(f"{f['name']} ({f['type']}, from {f['from']})" for f in list(need.values())[:9]))
+    o = ask("You check documents for facts and name the gaps. JSON only.", GATHER.format(plan="\n".join(lines), materials=materials), 9000)
+    flat = re.sub(r"[\s,]", "", materials).lower()
+    facts, unproven = [], []
+    for f in o.get("facts") or []:
+        if not isinstance(f, dict) or not str(f.get("value") or "").strip():
+            continue
+        nums = NUMBER.findall(str(f["value"]))
+        (facts if all(n.replace(",", "") in flat for n in nums) else unproven).append(f)      # a figure that is not in the documents is no fact
+    return {"facts": facts, "missing": [m for m in o.get("missing") or [] if isinstance(m, dict)], "conflicts": o.get("conflicts") or [], "refused": unproven}
+
+
+def words(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", s.lower())} - {"the", "and", "for", "with", "page", "slide", "huawei", "use", "this", "that", "deck"}
+
+
+class Ledger:
+    """How often each page, background picture and skeleton was used, over all decks. Kept on disk."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.d = json.loads(path.read_text("utf-8")) if path.is_file() else {"ref": {}, "bg": {}, "item": {}}
+
+    def take(self, t: dict):
+        with LOCK:
+            for k, v in (("ref", t["ref"]), ("bg", t["bg"]), ("item", t["item"])):
+                if v:
+                    self.d[k][v] = self.d[k].get(v, 0) + 1
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self.d, indent=0), "utf-8")
+
+    def give_back(self, t: dict):
+        with LOCK:
+            for k, v in (("ref", t["ref"]), ("bg", t["bg"]), ("item", t["item"])):
+                if v and self.d[k].get(v):
+                    self.d[k][v] -= 1
+
+    def cost(self, t: dict) -> float:
+        return 0.9 * self.d["ref"].get(t["ref"], 0) + 0.35 * self.d["bg"].get(t["bg"], 0) + 0.03 * self.d["item"].get(t["item"], 0)
+
+
+def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: list[dict]) -> list[dict]:
+    m = slide.get("moment")
+    want = words(f"{slide.get('keywords', '')} {slide.get('shape', '')} {slide.get('title', '')}")
+    near = NEAR.get(m, ())
+    out = []
+    n_points = len(slide.get("points") or [])
+    for t in pool:
+        fixed = ("cover", "agenda", "section", "closing")
+        if m in fixed or t["moment"] in fixed:
+            if t["moment"] != m and not (m != "cover" and m in fixed and t["moment"] in near):
+                continue
+        s = 1.0 if t["moment"] == m else 0.55 - 0.08 * near.index(t["moment"]) if t["moment"] in near else 0.0
+        have = words(f"{t['what']} {t['nature']} {t['intent']} {t['use_for']} {t['keywords']} {t['when']}")
+        s += 0.9 * len(want & have) / max(4, len(want))
+        s += 0.12 * (t["quality"] - 3) + (t["fidelity"] - 80) / 100
+        if doc_type and doc_type in t["doc_types"]:
+            s += 0.35           # a DTRb deck reaches for DTRb pages first
+        n = len(t["slots"]["text"])
+        if m not in fixed:
+            s -= 0.25 if n < max(5, n_points) else 0
+            s += 0.12 if 10 <= n <= 45 else 0
+        s -= ledger.cost(t)
+        s -= sum(0.35 for p in prev if alike(p["skeleton"], t["skeleton"]) > 0.7)
+        out.append((s, t))
+    out.sort(key=lambda x: -x[0])
+    return [t for _, t in out]
+
+
+def describe(t: dict) -> str:
+    s = t["slots"]
+    return (f"{t['moment']}, {t['kind']}: {t['what'][:130]}; {len(s['text'])} texts" + (f", {len(s['table'])} tables" if s["table"] else "")
+            + (f", {len(s['chart'])} charts" if s["chart"] else "") + (f", {len([p for p in s['pic'] if p['area'] > .03])} pictures" if s["pic"] else ""))
+
+
+# ------------------------------------------------------------------ 4. fill
+
+def slot_lines(t: dict, mask: Masker) -> str:
+    out = []
+    boxes = t["slide"]["boxes"]
+
+    def pos(b):
+        return " ".join(str(round(100 * float(b.get(k, 0)))) for k in "xywh")
+    for s in t["slots"]["text"]:
+        b = boxes[s["i"]]
+        old = mask(str(b["text"])).replace("\n", " / ")[:60]
+        out.append(f"{s['id']} {'TITLE' if s['role'] == 'title' else 'text'} [{pos(b)}] max {s['max']}" + (" vertical" if s["vertical"] else "")
+                   + (f" {s['lines']} lines" if s["lines"] > 1 else "") + f" {round(float(b.get('size') or 24))}px" + (" bold" if b.get("bold") else "") + f' was "{old}"')
+    for s in t["slots"]["table"]:
+        g = boxes[s["i"]]["table"]
+        rows = [[mask(str(c.get("t", "")))[:16] for c in r["cells"]] for r in g["rows"]]
+        out.append(f"{s['id']} TABLE [{pos(boxes[s['i']])}] {len(rows)} rows, was {json.dumps(rows, ensure_ascii=False)[:900]}")
+    for s in t["slots"]["chart"]:
+        c = boxes[s["i"]]["chart"]
+        ser = c.get("series") or [{"name": c.get("title", ""), "values": c.get("values") or []}]
+        out.append(f"{s['id']} CHART {c.get('chart')} [{pos(boxes[s['i']])}] {len(c.get('categories') or [])} categories, series {[mask(str(x.get('name', ''))) for x in ser]}")
+    for s in t["slots"]["pic"]:
+        if 0.02 < s["area"] < 0.62:
+            out.append(f"{s['id']} PICTURE [{pos(boxes[s['i']])}] {'WORDS ' if s['words'] else ''}{s['what'][:80]}")
+    return "\n".join(out)
+
+
+def set_text(b: dict, new: str) -> None:
+    lines = [x for x in str(new).replace("\r", "").split("\n")]
+    if b.get("paras"):
+        old = b["paras"]
+        keep = [p for p in old if str(p.get("t", "")).strip()] or old
+        b["paras"] = [dict(keep[min(k, len(keep) - 1)], t=ln.lstrip("•-· ").strip()) for k, ln in enumerate(lines) if ln.strip()]
+    b["text"] = "\n".join(lines)
+    b["fit_min"] = 0.72
+
+
+def apply(t: dict, got: dict, find_pic, mask: Masker) -> tuple[dict, list[str]]:
+    """The template with the new content, and what is still wrong with it (old words left, too long, wrong table shape)."""
+    slide = copy.deepcopy(t["slide"])
+    boxes = slide["boxes"]
+    issues, kill = [], set()
+    text = got.get("text") or {}
+    missing = 0
+    for s in t["slots"]["text"]:
+        b = boxes[s["i"]]
+        old = str(b["text"]).strip()
+        if s["id"] in text and text[s["id"]] is None:
+            kill.add(s["i"])
+            continue
+        new = text.get(s["id"])
+        if not isinstance(new, (str, int, float)) or not str(new).strip():
+            if GENERIC.match(mask(old)):
+                continue
+            missing += 1
+            issues.append(f"{s['id']} was not given: write it or set it to null")
+            kill.add(s["i"])
+            continue
+        new = str(new).strip()
+        if new == old and units(old) >= 3 and not GENERIC.match(mask(old)):
+            issues.append(f"{s['id']} still holds the old words")
+        if units(new) > s["max"] * 1.12 + 1:
+            issues.append(f"{s['id']} is {round(units(new))} wide, max {s['max']}")
+        if s["role"] == "title":
+            slide["title"] = new.replace("\n", " ")
+        set_text(b, new)
+    if len(kill) > max(2, 0.3 * len(t["slots"]["text"])):
+        issues.append(f"{len(kill)} of {len(t['slots']['text'])} text slots are empty: the page has holes")
+    for s in t["slots"]["table"]:
+        g = boxes[s["i"]]["table"]
+        rows = (got.get("tables") or {}).get(s["id"])
+        if not isinstance(rows, list) or not rows:
+            issues.append(f"table {s['id']} was not given")
+            continue
+        spans = any(c.get("span") for r in g["rows"] for c in r["cells"])
+        out = []
+        for k, r in enumerate(rows):
+            base = copy.deepcopy(g["rows"][k] if k < len(g["rows"]) else g["rows"][-1])
+            r = r if isinstance(r, list) else [r]
+            if len(r) != len(base["cells"]):
+                issues.append(f"table {s['id']} row {k + 1} has {len(r)} cells, the template has {len(base['cells'])}")
+            for j, c in enumerate(base["cells"]):
+                c["t"] = str(r[j]) if j < len(r) and r[j] is not None else ""
+            out.append(base)
+        if spans and len(out) != len(g["rows"]):
+            issues.append(f"table {s['id']} has merged cells: give exactly {len(g['rows'])} rows")
+            out = (out + [dict(x, cells=[dict(c, t="") for c in x["cells"]]) for x in copy.deepcopy(g["rows"][len(out):])])[:len(g["rows"])]
+        g["rows"] = out[:18]
+    for s in t["slots"]["chart"]:
+        c = boxes[s["i"]]["chart"]
+        n = (got.get("charts") or {}).get(s["id"]) or {}
+        cats, ser = n.get("categories"), n.get("series")
+        if not cats or not ser or any(len(x.get("values") or []) != len(cats) for x in ser if isinstance(x, dict)):
+            issues.append(f"chart {s['id']} needs categories and series with one number per category")
+            kill.add(s["i"]) if not cats else None
+            continue
+        c["categories"] = [str(x) for x in cats]
+        if c.get("series"):
+            tmpl = c["series"]
+            c["series"] = [dict({k: v for k, v in tmpl[min(k2, len(tmpl) - 1)].items() if k not in ("points", "labels")}, name=str(x.get("name", "")), values=x["values"]) for k2, x in enumerate(ser)]
+        else:
+            c["values"] = ser[0]["values"]
+        if n.get("unit"):
+            c["unit"] = str(n["unit"])[:12]
+        for k in ("title", "notes", "annotations", "highlight", "totals", "cagr"):
+            c.pop(k, None)
+    for s in t["slots"]["pic"]:
+        if not 0.02 < s["area"] < 0.62:
+            continue
+        v = (got.get("pics") or {}).get(s["id"], "remove" if s["words"] else "keep")
+        if v == "keep" and s["words"]:
+            v = {"find": s["what"]}
+        if v == "remove":
+            kill.add(s["i"])
+        elif isinstance(v, dict) and v.get("find"):
+            b = boxes[s["i"]]
+            p = find_pic(str(v["find"]), float(b["w"]) * 16 / max(0.01, float(b["h"]) * 9))
+            if p:
+                b["image"] = {"src": p["src"], "licence": p.get("licence", "own"), "fit": "cover", **({"credit": p["credit"]} if p.get("credit") else {})}
+            elif s["words"]:
+                kill.add(s["i"])
+    slide["boxes"] = [b for i, b in enumerate(boxes) if i not in kill]
+    slide["original"] = True
+    return slide, issues
+
+
+def allowed_numbers(*texts) -> set[str]:
+    out = set()
+    for t in texts:
+        for n in NUMBER.findall(t):
+            v = n.replace(",", "").rstrip(".")
+            out.add(v)
+            out.add(v.rstrip("0").rstrip(".") if "." in v else v)
+    return out
+
+
+def untraced(slide: dict, ok: set[str]) -> list[str]:
+    """Figures on the slide that are not in the materials. Small counts, years and list numbers are not claims."""
+    bad = []
+    for b in slide["boxes"]:
+        ts = [str(b.get("text") or "")] + [str(c.get("t", "")) for r in (b.get("table") or {}).get("rows", []) for c in r["cells"]]
+        ch = b.get("chart") or {}
+        ts += [str(v) for x in ch.get("series") or [] for v in x.get("values") or []] + [str(v) for v in ch.get("values") or []]
+        for t in ts:
+            for n in NUMBER.findall(t):
+                v = n.replace(",", "").rstrip(".")
+                w = v.rstrip("0").rstrip(".") if "." in v else v
+                if v in ok or w in ok or w.lstrip("0") in ok or (w.isdigit() and (int(w) <= 12 or 2015 <= int(w) <= 2035)):
+                    continue
+                bad.append(n)
+    return sorted(set(bad))
+
+
+# ------------------------------------------------------------------ pictures
+
+class Pictures:
+    """The KB's own photos and drawings first (by their labels), then free photos from the web (CC0, public domain, Pexels)."""
+
+    def __init__(self, kb: Path, out: Path):
+        c = sqlite3.connect(f"file:{kb/'cards.sqlite'}?mode=ro&immutable=1", uri=True)
+        self.kb, self.out, self.used = kb, out, collections.Counter()
+        self.rows = [(r[0], r[1], words(f"{r[2]} {r[3]}"), r[4], r[5]) for r in c.execute(
+            "SELECT id, file, what_en, keywords, quality, kind FROM cards WHERE level='asset' AND quality>=3 AND COALESCE(has_text,0)=0 "
+            "AND kind IN ('photo','illustration','device','building','people','map','cover')")]
+
+    def find(self, query: str, ratio: float = 1.6) -> dict | None:
+        q = words(query)
+        best = sorted(((len(q & w) / max(1, len(q)) + 0.05 * ql - 0.4 * self.used[i], i, f) for i, f, w, ql, _ in self.rows if q & w), reverse=True)
+        if best and best[0][0] >= 0.62:
+            with LOCK:
+                self.used[best[0][1]] += 1
+            return {"src": best[0][2], "licence": "own", "from": "kb"}
+        return self.web(query)
+
+    def web(self, query: str, veil: str | None = None) -> dict | None:
+        try:
+            hits = photos.search(query, 6) or photos.search(" ".join(query.split()[:2]), 6)
+        except Exception:
+            return None
+        for h in sorted(hits, key=lambda h: self.used[h["id"]]):
+            f = self.out / "_web" / f"{h['id']}{'-' + veil if veil else ''}.jpg"
+            try:
+                if not f.is_file():
+                    photos.save(h["full"], f, 1920)
+                    if veil:
+                        veiled(f, veil)
+                with LOCK:
+                    self.used[h["id"]] += 1
+                return {"src": photos.data_uri(f), "licence": h.get("licence") or "CC0", "credit": h.get("credit", "")[:80], "from": "web", "page": h.get("page"), "title": h.get("title")}
+            except Exception:
+                continue
+        return None
+
+
+def veiled(f: Path, side: str) -> None:
+    """Bake a white fade into a photo so a cover's dark words stay readable: strong on the text side, none on the other."""
+    from PIL import Image
+    im = Image.open(f).convert("RGB")
+    w, h = im.size
+    if w / h > 16 / 9:
+        nw = int(h * 16 / 9)
+        im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+    else:
+        nh = int(w * 9 / 16)
+        im = im.crop((0, (h - nh) // 3, w, (h - nh) // 3 + nh))
+    w, h = im.size
+    ramp = Image.new("L", (256, 1))
+    ramp.putdata([int(235 * max(0.0, min(1.0, (0.72 - x / 255) / 0.42))) for x in range(256)])
+    if side == "top":
+        ramp = Image.new("L", (1, 256))
+        ramp.putdata([int(225 * max(0.0, min(1.0, (0.62 - y / 255) / 0.4))) for y in range(256)])
+    Image.composite(Image.new("RGB", im.size, "white"), im, ramp.resize(im.size, Image.BILINEAR)).save(f, "JPEG", quality=88)
+
+
+# ------------------------------------------------------------------ 5. render, look, build
+
+def render_one(slide: dict, kb: Path, lang: str) -> dict:
+    from .. import engine
+    spec = {"kind": "deck", "meta": {"title": slide.get("title") or "deck", "lang": lang}, "style": {"pack": "consult", "density": "dense"}, "slides": [slide]}
+    r = engine.render(spec, formats=("png",), base_dir=kb)
+    rep = r["report"]
+    sl = (rep.get("slides") or [{}])[0]
+    fails = [i for i in (sl.get("issues") or []) if i.get("severity") == "fail"]
+    return {"png": r["files"]["slides/01.png"], "fails": [f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in fails]}
+
+
+def look_at(png: bytes, title: str) -> dict:
+    import base64
+    from PIL import Image
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    im.thumbnail((1400, 800))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=82)
+    try:
+        text, u = provider.see(LOOK.format(title=title), ["data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()], max_tokens=1200)
+        with LOCK:
+            USE["looks"] += 1
+            USE["in"] += int(u.get("input_tokens") or 0)
+            USE["out"] += int(u.get("output_tokens") or 0)
+        o = jsonfix.json_from(text)
+        return {"score": float(o.get("score") or 0), "defects": [str(x)[:160] for x in o.get("defects") or []]}
+    except Exception as e:
+        return {"score": None, "defects": [], "error": f"{type(e).__name__}: {str(e)[:120]}"}
+
+
+def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, materials: str, ok: set[str], pics: Pictures, mask: Masker, kb: Path,
+               ledger: Ledger, taken: set, see: bool, log) -> dict:
+    """Up to 3 pages, up to 3 fills each; the best result is kept (fewest fails, then the look score)."""
+    best = None
+    tried = []
+    for t in order:
+        with LOCK:
+            if t["ref"] in taken:
+                continue
+            taken.add(t["ref"])
+        if len(tried) >= 3:
+            taken.discard(t["ref"])
+            break
+        tried.append(t["ref"])
+        notes = ""
+        for rnd in range(3):
+            try:
+                got = ask("You fill slide templates exactly. JSON only.", FILL.format(
+                    deck=brief["title"], no=no, of=of, moment=plan.get("moment"), title=plan.get("title"), points="; ".join(map(str, plan.get("points") or [])),
+                    facts="; ".join(plan.get("facts") or []) or "see the materials", missing=", ".join(plan.get("missing") or []) or "nothing", tbc="待确认" if brief.get("lang") == "zh" else "TBC",
+                    materials=materials, what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), lang="Chinese (keep product names)" if brief.get("lang") == "zh" else "English", notes=notes), 9000)
+                slide, issues = apply(t, got, pics.find, mask)
+            except Exception as e:
+                log(f"  slide {no}: fill failed on {t['ref']}: {str(e)[:120]}")
+                break
+            if plan.get("moment") == "cover" and brief.get("cover"):
+                cover_picture(slide, brief["cover"], pics)
+            bad = untraced(slide, ok)
+            if bad:
+                issues.append(f"figures not in the materials: {', '.join(bad[:8])}")
+            try:
+                r = render_one(slide, kb, brief.get("lang", "en"))
+            except Exception as e:
+                log(f"  slide {no}: {t['ref']} did not render: {str(e)[:160]}")
+                break
+            eye = look_at(r["png"], str(plan.get("title"))) if see else {"score": None, "defects": []}
+            hard = len(r["fails"]) + len(bad) + sum("old words" in i or "not given" in i or "holes" in i for i in issues)
+            res = {"no": no, "ref": t["ref"], "moment": t["moment"], "wanted": plan.get("moment"), "slide": slide, "png": r["png"], "fails": r["fails"],
+                   "issues": issues, "look": eye["score"], "defects": eye["defects"], "round": rnd + 1, "hard": hard, "t": t}
+            key = (hard + 0.6 * max(0, 4 - (eye["score"] if eye["score"] is not None else 4)))
+            if best is None or key < best[0]:
+                best = (key, res)
+            if key <= 0:
+                break
+            todo = issues + r["fails"] + eye["defects"]
+            notes = "The last version had these problems, fix every one:\n- " + "\n- ".join(todo[:14])
+        if best and best[0] <= 0.6:
+            break
+    for ref in tried:
+        if not best or ref != best[1]["ref"]:
+            taken.discard(ref)
+    if best:
+        ledger.take(best[1]["t"])
+        b = best[1]
+        log(f"  slide {no}: {b['moment']} {b['ref'][-19:]} round {b['round']}, fails {len(b['fails'])}, look {b['look']}, tried {len(tried)}")
+        return b
+    log(f"  slide {no}: no page worked")
+    return {"no": no, "ref": None, "slide": None, "hard": 99}
+
+
+def cover_picture(slide: dict, cover: dict, pics: Pictures) -> None:
+    """The big picture of the cover: the brief can ask for one from the KB or the web."""
+    big = max((b for b in slide["boxes"] if b.get("image")), key=lambda b: float(b["w"]) * float(b["h"]), default=None)
+    if cover.get("web"):
+        p = pics.web(cover["web"], cover.get("veil", "left"))
+        if not p:
+            return
+        img = {"src": p["src"], "licence": p["licence"], "credit": p["credit"], "fit": "cover"}
+        if big is not None and float(big["w"]) * float(big["h"]) > 0.3:
+            big["image"] = img
+        else:
+            slide["image"] = img
+
+
+def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledger: Ledger, pics: Pictures, mask: Masker, see: bool = True, workers: int = 4, log=print) -> dict:
+    from .. import engine
+    t0 = time.time()
+    out.mkdir(parents=True, exist_ok=True)
+    name = brief["id"]
+
+    def say(*a):
+        log(f"[{name}]", *a)
+    docs = brief["materials"]
+    materials = docs if isinstance(docs, str) else "\n\n".join(f"### {x['name']} (type: {x.get('type', 'document')})\n" + (x["text"] if isinstance(x["text"], str) else "\n".join(x["text"])) for x in docs)
+    if brief.get("web"):
+        from . import web_research as W
+        try:
+            f = W.research(brief["web"], brief.get("lang", "en"), 14)
+            lines = [f"- {x['claim']}" + (f" [{x['value']} {x['unit']}]" if x["value"] is not None else "") + f" (as of {x['as_of']}; {x['source_title']}, {x['source_url']})" for x in f["facts"]]
+            lines += [f"Table {t['name']} ({t['source_url']}): {json.dumps([t['columns']] + t['rows'], ensure_ascii=False)}" for t in f["tables"]]
+            materials += "\n\nWeb facts, each with its page:\n" + "\n".join(lines)
+            say(f"web: {len(f['facts'])} facts, {len(f['tables'])} tables")
+        except Exception as e:
+            say(f"web research failed, built on the given materials only: {str(e)[:140]}")
+    (out / "materials.md").write_text(materials, "utf-8")
+    n = int(brief.get("slides") or 10)
+    fl = flow(state, brief.get("doc_type", ""))
+    story = ask("You plan business decks. JSON only.", STORY.format(brief=brief["prompt"], materials=materials, n=n, k=min(n - 1, 8),
+                                                                    flow=("In real decks of this kind the pages run like this (follow it where it fits): " + fl) if fl else "",
+                                                                    moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()), lang="Chinese" if brief.get("lang") == "zh" else "English"))
+    plan = [s for s in story.get("slides") or [] if isinstance(s, dict)]
+    for s in plan:
+        if s.get("moment") not in MOMENTS:
+            s["moment"] = "value_props"
+    plan[0]["moment"] = "cover"
+    brief = dict(brief, title=story.get("title") or brief["id"])
+    say(f"story: {len(plan)} slides, moments {[s['moment'] for s in plan]}")
+    (out / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=1), "utf-8")
+    cands, prev = [], []
+    cover_ref = (brief.get("cover") or {}).get("ref")
+    for s in plan:
+        r = rank(s, pages, ledger, brief.get("doc_type", ""), prev)
+        if s["moment"] == "cover" and cover_ref:
+            r = [t for t in pages if cover_ref in t["ref"]] + r
+        cands.append(r[:24])
+        prev = (prev + r[:1])[-3:]
+    ids = [{f"{chr(65 + k)}{i + 1}": t for k, t in enumerate(c[:8])} for i, c in enumerate(cands)]
+    listing = "\n".join(f"Slide {i + 1} ({s['moment']}): {s['title']} | wants: {s.get('shape', '')}\n" + "\n".join(f"   {k}: {describe(t)}" for k, t in ids[i].items()) for i, s in enumerate(plan))
+    try:
+        picks = ask("You match slides to template pages. JSON only.", PICK.format(slides=listing)).get("picks") or {}
+    except Exception as e:
+        say(f"pick call failed, ranking used: {e}")
+        picks = {}
+    order = []
+    for i, c in enumerate(cands):
+        first = [ids[i][x] for x in picks.get(str(i + 1)) or [] if x in ids[i]]
+        if i == 0 and cover_ref and c:
+            first = [c[0]]
+        order.append(first + [t for t in c if t not in first])
+    ok = allowed_numbers(materials, brief["prompt"])
+    try:
+        found = gather(plan, order, materials)
+    except Exception as e:
+        say(f"the gather step failed, slides are written from the materials alone: {e}")
+        found = {"facts": [], "missing": [], "conflicts": [], "refused": []}
+    (out / "needs.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), "utf-8")
+    say(f"gather: {len(found['facts'])} facts with a source, {len(found['missing'])} questions, {len(found['conflicts'])} conflicts, {len(found['refused'])} refused")
+    for i, s in enumerate(plan):
+        s["facts"] = [f"{f.get('field')}: {f.get('value')} [{f.get('doc')}]" for f in found["facts"] if f.get("slide") == i + 1]
+        s["missing"] = [str(m.get("field")) for m in found["missing"] if m.get("slide") == i + 1]
+    taken: set = set()
+    with cf.ThreadPoolExecutor(workers) as ex:
+        futs = [ex.submit(make_slide, i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say) for i, s in enumerate(plan)]
+        res = [f.result() for f in futs]
+    good = [r for r in res if r.get("slide")]
+    spec = {"kind": "deck", "meta": {"title": brief["title"], "lang": brief.get("lang", "en")}, "style": {"pack": "consult", "density": "dense"}, "slides": [r["slide"] for r in good]}
+    (out / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), "utf-8")
+    r = engine.render(spec, formats=("png", "pptx", "pdf"), base_dir=kb, out_dir=out)
+    for k, v in (r.get("files") or {}).items():
+        f = out / k
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(v, (bytes, bytearray)):
+            f.write_bytes(v)
+    contact(out)
+    rep = {"id": name, "title": brief["title"], "slides": len(good), "planned": len(plan), "fails": int(r["report"].get("fails") or 0), "score": r["report"].get("score"), "facts": len(found["facts"]), "questions": found["missing"], "conflicts": found["conflicts"],
+           "seconds": round(time.time() - t0), "picks": [{k: v for k, v in x.items() if k not in ("slide", "png", "t")} for x in res]}
+    (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), "utf-8")
+    say(f"DONE {len(good)}/{len(plan)} slides, fails {rep['fails']}, {rep['seconds']}s")
+    return rep
+
+
+def contact(out: Path, cols: int = 4, w: int = 640) -> None:
+    from PIL import Image
+    fs = sorted((out / "slides").glob("*.png"))
+    if not fs:
+        return
+    h = w * 9 // 16
+    im = Image.new("RGB", (cols * (w + 8) + 8, ((len(fs) + cols - 1) // cols) * (h + 8) + 8), "#3A3D46")
+    for i, f in enumerate(fs):
+        im.paste(Image.open(f).convert("RGB").resize((w, h)), (8 + (i % cols) * (w + 8), 8 + (i // cols) * (h + 8)))
+    im.save(out / "contact.jpg", quality=86)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="kb_fill")
+    ap.add_argument("cmd", choices=("index", "dissect", "build"))
+    ap.add_argument("briefs", nargs="*")
+    ap.add_argument("--kb", required=True)
+    ap.add_argument("--state", default=None)
+    ap.add_argument("--mask", default=os.environ.get("KB_MASK_TERMS"))
+    ap.add_argument("-o", "--out", default="out/kb-fill")
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--no-look", action="store_true")
+    a = ap.parse_args(argv)
+    kb, state = Path(a.kb), Path(a.state) if a.state else None
+
+    def log(*x):
+        print(time.strftime("%H:%M:%S"), *x, flush=True)
+    if a.cmd == "dissect":
+        print(json.dumps(dissect(kb, state or kb, Masker(a.mask), log, a.workers)))
+        return 0
+    why: dict = {}
+    pages = index(kb, state, why=why)
+    by = collections.Counter(t["moment"] for t in pages)
+    log(f"{len(pages)} pages can be filled; dropped {json.dumps(why)}")
+    log(json.dumps(dict(by.most_common())))
+    if a.cmd == "index":
+        return 0
+    out = Path(a.out)
+    ledger, pics, mask = Ledger((state or out) / "usage.json"), Pictures(kb, out), Masker(a.mask)
+    briefs = []
+    for f in a.briefs:
+        o = json.loads(Path(f).read_text("utf-8"))
+        briefs += o["briefs"] if isinstance(o, dict) and "briefs" in o else [o]
+    done = []
+
+    def one(b):
+        try:
+            return build(b, kb, state or out, out / b["id"], pages, ledger, pics, mask, not a.no_look, a.workers, log)
+        except Exception as e:
+            log(f"[{b['id']}] FAILED {type(e).__name__}: {str(e)[:300]}")
+            return {"id": b["id"], "error": f"{type(e).__name__}: {e}"}
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        done = list(ex.map(one, briefs))
+    refs = [p["ref"] for d in done for p in d.get("picks") or [] if p.get("ref")]
+    summary = {"decks": done, "slides": len(refs), "different_pages": len(set(refs)), "model": dict(USE)}
+    (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), "utf-8")
+    log(f"ALL DONE {len(done)} decks, {len(refs)} slides on {len(set(refs))} different template pages; {dict(USE)}")
+    return 1 if any(d.get("error") for d in done) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
