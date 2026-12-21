@@ -7,7 +7,8 @@ filed by business moment, and keeps learning. AI runs on this server: nothing le
 ## 1. Before you go (on the MSI, once)
 
 1. In this folder, right-click `get-models.ps1`, Run with PowerShell. It downloads the local models (about 9 GB) into `models\`.
-2. Check `app\VERSION.txt` says which code versions are inside.
+2. Put `TeamDeck-seed.zip` in this folder (owner page of the hub, 模板地图, button 下载模板包). It holds the redrawn templates, so the server starts with a full library.
+3. Check `app\VERSION.txt` says which code versions are inside.
 
 ## 2. On the company server (about 15 minutes)
 

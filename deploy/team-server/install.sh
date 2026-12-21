@@ -10,6 +10,7 @@ sh "$KIT/probe.sh"
 . "$KIT/probe.env"
 HOME_DIR=${TEAM_DECK_HOME:-$HOME/team-deck}
 mkdir -p "$HOME_DIR/data/state/polished" "$HOME_DIR/data/made" "$HOME_DIR/logs" "$HOME_DIR/app"
+[ ! -d "$KIT/seed" ] && ls "$KIT"/TeamDeck-seed*.zip >/dev/null 2>&1 && (command -v python3 >/dev/null && python3 -m zipfile -e "$(ls "$KIT"/TeamDeck-seed*.zip | head -1)" "$KIT" || unzip -q "$(ls "$KIT"/TeamDeck-seed*.zip | head -1)" -d "$KIT") || true
 [ -f "$HOME_DIR/data/state/templates.sqlite" ] || { [ -f "$KIT/seed/templates.sqlite" ] && cp "$KIT/seed/templates.sqlite" "$HOME_DIR/data/state/" && cp "$KIT"/seed/polished/*.jpg "$HOME_DIR/data/state/polished/" 2>/dev/null; } || true
 case "$ARCH" in x86_64|amd64) A=x86_64 ;; aarch64|arm64) A=aarch64 ;; *) echo "STOP: $ARCH is not supported (x86_64 or aarch64)"; exit 1 ;; esac
 
