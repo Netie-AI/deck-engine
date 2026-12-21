@@ -352,7 +352,18 @@ def _with_templates(store: Path, p: dict, k: dict, s: dict, out: Path, log) -> d
             return None
     K.N_RENDERS = 1                     # in this process: a packed exe cannot start copies of itself
     pages = K.label_patterns(K.patterns(), state) + K.polished(state)
-    return K.build(brief, state, state, out, pages, K.Ledger(state / "usage.json"), NoWeb(state, out), K.Masker(None), see=False, workers=3, log=lambda *a: log(" ".join(map(str, a))[-120:]))
+    r = K.build(brief, state, state, out, pages, K.Ledger(state / "usage.json"), NoWeb(state, out), K.Masker(None), see=False, workers=3, log=lambda *a: log(" ".join(map(str, a))[-120:]))
+    spec = _read(out / "spec.json", {})
+    if spec.get("slides") and spec["slides"][0].get("layout") != "cover" and not (r.get("picks") or [{}])[0].get("ref"):
+        # the pack has no cover pages and a project's words are not searched on the web for a photo: the plain cover, never none
+        from ... import engine
+        log("封面")
+        spec["slides"].insert(0, deck.Deck(k, s).p_cover({}, 0))
+        _write(out / "spec.json", spec)
+        x = engine.render(spec, formats=("png", "pptx"), base_dir=state, out_dir=str(out))
+        K.contact(out)
+        r.update(slides=len(spec["slides"]), issues=[f"slide {i + 1} {y.get('rule')}: {str(y.get('msg'))[:140]}" for i, sl in enumerate(x["report"].get("slides") or []) for y in sl.get("issues") or [] if y.get("severity") == "fail"])
+    return r
 
 
 def _preview(pptx: Path, out: Path) -> int:
