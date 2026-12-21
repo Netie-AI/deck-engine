@@ -177,11 +177,15 @@ def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass
             "needs": json.dumps([x for x in o.get("needs") or [] if isinstance(x, dict) and x.get("name") and x.get("from")], ensure_ascii=False), "note": "; ".join(left)[:400]}
 
 
-def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0, min_quality: int = 4, rounds: int = 3, budget: float = 0, log=print) -> dict:
+def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0, min_quality: int = 4, rounds: int = 3, budget: float = 0, shard: str = "", log=print) -> dict:
     kb_editable.image_runner("see", "")      # refuses any destination that may not read company pages
     d = db(state)
     have = {r[0] for r in d.execute("SELECT ref FROM polished WHERE status IN ('done', 'weak')")}
-    rows = [r for r in sources(kb, min_quality) if r["ref"] not in have and (kb / r["file"]).is_file()][:limit or None]
+    rows = sources(kb, min_quality)
+    if shard:      # two runs on two model lanes: 0/2 and 1/2
+        i, m = map(int, shard.split("/"))
+        rows = [r for k, r in enumerate(rows) if k % m == i]
+    rows = [r for r in rows if r["ref"] not in have and (kb / r["file"]).is_file()][:limit or None]
     log(f"{len(rows)} pages and pictures to draw again, {len(have)} already looked at")
     t0, n = time.time(), collections.Counter()
 
@@ -217,11 +221,12 @@ def main(argv=None) -> int:
     ap.add_argument("--min-quality", type=int, default=4)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--budget", type=float, default=0)
+    ap.add_argument("--shard", default="", help="i/n: this run takes every n-th page, starting at i")
     a = ap.parse_args(argv)
     if a.cmd == "status":
         print(json.dumps(dict(db(Path(a.state)).execute("SELECT status, count(*) FROM polished GROUP BY 1").fetchall())))
         return 0
-    print(json.dumps(run(Path(a.kb), Path(a.state), K.Masker(a.mask), a.workers, a.limit, a.min_quality, a.rounds, a.budget, lambda *x: print(time.strftime("%H:%M:%S"), *x, flush=True))))
+    print(json.dumps(run(Path(a.kb), Path(a.state), K.Masker(a.mask), a.workers, a.limit, a.min_quality, a.rounds, a.budget, a.shard, lambda *x: print(time.strftime("%H:%M:%S"), *x, flush=True))))
     return 0
 
 
