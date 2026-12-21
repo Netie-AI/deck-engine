@@ -20,11 +20,84 @@ COLOURS = {"accent1": "C7000B", "accent2": "595757", "accent3": "8C9BAE", "accen
            "lt1": "FFFFFF", "bg1": "FFFFFF", "dk1": "1F1F1F", "tx1": "1F1F1F", "lt2": "F2F2F2", "bg2": "F2F2F2", "dk2": "404040", "tx2": "404040", "hlink": "C7000B", "folHlink": "595757", "phClr": "C7000B"}
 
 
+OFFICE = {"4472C4", "4F81BD", "5B9BD5", "156082", "0F6FC6"}
+
+
+def theme_of(slide) -> dict | None:
+    """The slide's own theme colours, by the names shapes use. None for the plain Office theme: nobody chose that blue, the new deck's
+    colours are better."""
+    m = slide.slide_layout.slide_master
+    t = next((r.target_part.blob for r in m.part.rels.values() if r.reltype.endswith("/theme")), None)
+    if t is None:
+        return None
+    sch = next(etree.fromstring(t).iter(a("clrScheme")), None)
+    got = {etree.QName(c).localname: (c[0].get("lastClr") or c[0].get("val") or "").upper() for c in sch} if sch is not None else {}
+    if not re.fullmatch(r"[0-9A-F]{6}", got.get("accent1", "")) or got["accent1"] in OFFICE:
+        return None
+    mp = m._element.find(p("clrMap"))
+    for k in ("bg1", "tx1", "bg2", "tx2"):
+        got[k] = got.get(mp.get(k) if mp is not None else "", COLOURS[k])
+    return {k: v for k, v in got.items() if re.fullmatch(r"[0-9A-F]{6}", v)}
+
+
+def _lum(c: str) -> float:
+    v = [int(c.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+    return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+
+
+def apart(x: str, y: str) -> float:
+    p_, q = sorted((_lum(x), _lum(y)), reverse=True)
+    return (p_ + .05) / (q + .05)
+
+
+def _fill(el) -> str | None:
+    pr, st = el.find(p("spPr")), el.find(p("style"))
+    if pr is None:
+        return None
+    if pr.find(a("solidFill")) is not None:
+        return _rgb(pr.find(a("solidFill")))
+    if pr.find(a("gradFill")) is not None:
+        return next((_rgb(g) for g in pr.iter(a("gs"))), None)
+    if pr.find(a("noFill")) is None and st is not None and st.find(a("fillRef")) is not None and st.find(a("fillRef")).get("idx") != "0":
+        return _rgb(st.find(a("fillRef")))
+    return None
+
+
+def readable(el) -> None:
+    """Letters that would vanish on their own box in the new colours get dark or white instead."""
+    for sp in el.iter(p("sp")):
+        tb = sp.find(p("txBody"))
+        if tb is None:
+            continue
+        back = _fill(sp) or "#ffffff"
+        ref = sp.find(f"{p('style')}/{a('fontRef')}")
+        base = (_rgb(ref) if ref is not None else None) or "#1f1f1f"
+        for r in tb.iter(a("r")):
+            rp = r.find(a("rPr"))
+            own = _rgb(rp.find(a("solidFill"))) if rp is not None and rp.find(a("solidFill")) is not None else None
+            if apart(own or base, back) >= 3:
+                continue
+            if rp is None:
+                rp = etree.Element(a("rPr"))
+                r.insert(0, rp)
+            for old in rp.findall(a("solidFill")):
+                rp.remove(old)
+            f = etree.Element(a("solidFill"))
+            etree.SubElement(f, a("srgbClr"), val="1F1F1F" if apart("#1f1f1f", back) >= apart("#ffffff", back) else "FFFFFF")
+            rp.insert(1 if rp.find(a("ln")) is not None else 0, f)
+
+
 def shapes_of(slide) -> tuple[list, tuple[float, float, float, float]]:
     """(elements ready to move, box around them in EMU). Title, footer and page number stay behind."""
     out = []
     title = slide.shapes.title
+    H = slide.part.package.presentation_part.presentation.slide_height
+    top = [x for x in slide.shapes if x.has_text_frame and x.text_frame.text.strip() and (x.top or 0) < H * .13 and "\n" not in x.text_frame.text.strip() and (x.width or 0) > (x.height or 1) * 4]
+    big = max(top, key=lambda x: max([r.font.size.pt for q in x.text_frame.paragraphs for r in q.runs if r.font.size] or [30 if re.search(r"标题|title", x.name, re.I) else 18]), default=None) if title is None or not title.text_frame.text.strip() else None
     for x in slide.shapes:
+        if big is not None and x.shape_id == big.shape_id and _fill_none(x):
+            continue                    # the heading of the page, written in a plain text box
         if title is not None and x.shape_id == title.shape_id:
             continue
         if x.is_placeholder and str(x.placeholder_format.type).split(" ")[0] in ("TITLE", "CENTER_TITLE", "FOOTER", "SLIDE_NUMBER", "DATE", "SUBTITLE"):
@@ -50,6 +123,10 @@ def shapes_of(slide) -> tuple[list, tuple[float, float, float, float]]:
     b = [_box(e) for e in out]
     x0, y0 = min(q[0] for q in b), min(q[1] for q in b)
     return out, (x0, y0, max(q[0] + q[2] for q in b) - x0, max(q[1] + q[3] for q in b) - y0)
+
+
+def _fill_none(x) -> bool:
+    return x.shape_type == 17 or x._element.spPr.find(a("solidFill")) is None and x._element.find(p("style")) is None
 
 
 def _smartart(slide, frame) -> list:
@@ -95,6 +172,10 @@ def recolour(el, colours: dict | None = None) -> None:
     c = {**COLOURS, **(colours or {})}
     for s in list(el.iter(a("schemeClr"))):
         n = etree.Element(a("srgbClr"), val=c.get(s.get("val"), "404040"))
+        n.extend(list(s))
+        s.getparent().replace(s, n)
+    for s in list(el.iter(a("sysClr"))):        # "the colour of a window": black or white, as the file last saw it
+        n = etree.Element(a("srgbClr"), val=s.get("lastClr") or ("FFFFFF" if s.get("val") == "window" else "000000"))
         n.extend(list(s))
         s.getparent().replace(s, n)
     for r in el.iter(a("fillRef")):         # flat, like the rest of the page: no theme gradient, no theme shadow
@@ -240,6 +321,11 @@ def _words(el, x, y, w, h, st, escape) -> str:
     tb = el.find(p("txBody"))
     if tb is None:
         return ""
+    turn = (tb.find(a("bodyPr")).get("vert") if tb.find(a("bodyPr")) is not None else None) or "horz"
+    around = ""
+    if turn in ("vert", "eaVert", "vert270") and re.search(r"[A-Za-z]{3}", "".join(t.text or "" for t in tb.iter(a("t")))):       # sideways words
+        around = f' transform="rotate({-90 if turn == "vert270" else 90} {x + w / 2:.1f} {y + h / 2:.1f})"'
+        x, y, w, h = x + w / 2 - h / 2, y + h / 2 - w / 2, h, w
     base = _rgb(st.find(a("fontRef"))) if st is not None and st.find(a("fontRef")) is not None else None
     bp = tb.find(a("bodyPr"))
     na = bp.find(a("normAutofit")) if bp is not None else None
@@ -247,7 +333,8 @@ def _words(el, x, y, w, h, st, escape) -> str:
     lines = []
     for par in tb.findall(a("p")):
         r = [q for q in par if q.tag in (a("r"), a("br"), a("fld"))]
-        rp = next((q.find(a("rPr")) for q in r if q.find(a("rPr")) is not None), None)
+        said = [q for q in r if q.find(a("rPr")) is not None and (q.findtext(a("t")) or "").strip()]
+        rp = max(said, key=lambda q: len(q.findtext(a("t")))).find(a("rPr")) if said else None         # the run that holds most of the words
         size = (int(rp.get("sz")) / 100 if rp is not None and rp.get("sz") else 18) * fs
         col = (_rgb(rp.find(a("solidFill"))) if rp is not None and rp.find(a("solidFill")) is not None else None) or base or "#1f1f1f"
         pp = par.find(a("pPr"))
@@ -276,7 +363,7 @@ def _words(el, x, y, w, h, st, escape) -> str:
         tx, an = (x + w / 2, "middle") if al == "ctr" else (x + w - 7.2, "end") if al == "r" else (x + 7.2, "start")
         out.append(f'<text x="{tx:.1f}" y="{top + s * .95:.1f}" font-size="{s:.1f}" fill="{col}" text-anchor="{an}"{" font-weight=" + chr(34) + "700" + chr(34) if bold else ""} font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">{escape(t.strip())}</text>')
         top += s * 1.2
-    return "".join(out)
+    return f"<g{around}>{''.join(out)}</g>" if around else "".join(out)
 
 
 def put(slide, els, box, x: int, y: int, w: int, h: int, source=None) -> None:

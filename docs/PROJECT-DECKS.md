@@ -49,6 +49,26 @@ filled by a model (only with an allowed model and a pack that holds the pages).
 - In a team's own deck an old chart gets the new figures or becomes a marked gap: its workbook held the old project's
   numbers. New pages are added for what finds no frame.
 
+## Pages a model writes (`compose.py`)
+
+Real papers of an early project hold drawings, a pasted quotation and empty delivery pages. Rules alone make a thin deck of
+that, so with "let AI review first" (style new) a model reads the papers as numbered lines and does three jobs:
+
+1. Review: what contradicts, what is claimed but not in the quotation, what a board would stop at, each with its lines and a
+   fix. And at most 8 questions with answers to pick from. The page shows both; an answer changes the next deck.
+2. Write: pages of one chapter at a time. A page that would stand a third empty is asked for once more.
+3. Prove (code, not the model): every figure stands in the lines it cites, every product code somewhere in the papers. What
+   fails is taken off and listed. A proposal of the model says so on the slide and may hold no new figure or date.
+
+Also: of two versions of the same paper the newer counts and the change is listed; a quotation pasted as a picture is read
+cell by cell once and kept (`ocr/`); a model number one digit off the quotation is a failed check; words the person does not
+want on the deck (`ban`) are enforced by the same proof.
+
+A kind with `"written": true` is always made this way and needs a model. `defence` (probation defence) is the first: roles for
+weekly reports, scores, training and project papers, awards, talks with the manager; page order of the usual bilingual form;
+only pictures that a sentence needs. Finished decks of the same kind are ranked (titles that say something, full pages,
+something to look at, no blanks, length for the time) and the best one, from 40 points, lends its page plan, never its content.
+
 ## Rules that hold
 
 - A conflict is never settled in silence. The winning paper is used, the other value stands beside it, the deck says so.
@@ -73,7 +93,10 @@ filled by a model (only with an allowed model and a pack that holds the pages).
 | Papers from our own simulator, 60 unseen seeds | 1500 of 1500 (same author as the reader, so this only shows nothing broke) |
 | Another team's type learned from one example, refilled with a new project, 6 pairs, own simulator | 617 of 617 cells right, 0 leftovers |
 
-Not measured: real papers of real projects.
+First real papers, 22 Dec 2026 (Claude as the model, masked copies, nothing kept): an SRB deck in two versions gave 8 facts and 67
+of 67 quantities of its pasted quotation, and a 19 page DTRb with 0 failed checks, 82 lines of it marked as proposals; 9 papers of
+one new employee gave a 14 page defence with 0 failed checks. Looked at slide by slide after a LibreOffice render. Not measured: a
+finished project against its own approved deck, the Ascend models on these prompts, PowerPoint itself.
 
 Second reader version (any file, scans, pictures), same day: the second set reads 351 of 360 right, 2 wrong, 7 not found. The
 first set can no longer be scored against its answers: the simulator that makes the answer key changed after those papers were

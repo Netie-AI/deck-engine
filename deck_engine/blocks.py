@@ -498,6 +498,8 @@ def _fmt_cell(col, v, st, colmax):
         return charts.sparkline(v, 120, 30, st.c["accent2"] if st.pack["name"] in ("consult", "research") else st.c["accent"], st, dot=True), "sparkcell"
     if f == "status":
         tone = {"ok": "good", "on track": "good", "watch": "warn", "risk": "bad", "below hurdle": "bad", "off track": "bad"}.get(str(v).lower(), col.get("tones", {}).get(v, "neutral"))
+        if tone == "plain":                 # one value of the column is no state: a page reference among tags
+            return f'<span data-ct>{esc(v)}</span>', ""
         return f'<span data-x="box" class="pill pill-{tone}">{esc(v)}</span>', "pillcell"
     return f'<span data-ct>{rich(v)}</span>', ""
 

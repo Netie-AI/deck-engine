@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from . import compose as CP
 from . import exhibits as X
 from . import papers as P
 
@@ -41,8 +42,9 @@ def wide(s: str) -> int:
 
 
 class Deck:
-    def __init__(self, k: dict, s: dict, placed: dict[str, list[dict]] | None = None, wording: dict | None = None):
+    def __init__(self, k: dict, s: dict, placed: dict[str, list[dict]] | None = None, wording: dict | None = None, made: dict | None = None):
         self.k, self.s, self.placed = k, s, placed or {}           # {page id: graphs, pictures and drawings of the papers} (assets.place)
+        self.made = made or {"pages": {}, "book": None, "assets": {}}
         self.names = {f["id"]: f for f in k["fields"]}
         self.word = wording or {}
         self.gaps: list[str] = []
@@ -130,7 +132,11 @@ class Deck:
             if not p:
                 continue
             p = dict(p, zh=(self.word.get("names") or {}).get(pid) or p["zh"], section=(self.word.get("sections") or {}).get(pid) or p["section"])
-            got = (getattr(self, "p_" + pid, None) or self.page)(p, max(0, size.get(pid, 0)))
+            if pid in self.made["pages"]:           # written by a model and proved line by line (compose.py)
+                got = CP.slide(self.made["pages"][pid], self.made["book"], self.made["assets"], size.get("m:" + pid, 0))
+                got = [got]
+            else:
+                got = (getattr(self, "p_" + pid, None) or self.page)(p, max(0, size.get(pid, 0)))
             if size.get(pid, 0) < 0 and got:
                 got = [plain(x) for x in got] if isinstance(got, list) else plain(got)
             # two short tables of one chapter share a page: a page with three lines on it looks unfinished
@@ -160,7 +166,7 @@ class Deck:
                 self.shown[len(slides) - len(got)] = on
             if mine and pid != "cover":
                 before = len(slides)
-                room = self._add(X.slides([a for a in mine if all(a is not b for b in on)], tight), slides, ids, secs, p["section"], room)
+                room = self._add(X.slides([a for a in mine if all(a["id"] != b["id"] for b in on)], tight), slides, ids, secs, p["section"], room)
                 mate = mate if len(slides) == before else None          # the page behind it is a picture now, not the short table
         slides, ids = self._fill(slides, ids, size)
         name = self.show("project") or self.k["zh"]
@@ -214,6 +220,9 @@ class Deck:
                 continue
             if section and section not in secs:
                 secs.append(section)
+            head = ((self.made or {}).get("heads") or {}).get(on[0]["id"]) if len(on) == 1 else None
+            if head:
+                sl["title"] = head
             sl.update(kicker=section, tab=secs.index(section) if section in secs else 0)
             self.shown[len(slides)] = on
             slides.append(sl)
@@ -256,7 +265,12 @@ class Deck:
         return None
 
     def p_cover(self, p, n):
-        meta = [{"value": x, "label": l} for l, x in (("客户", self.show("customer")), ("订单号", self.show("po_no")), ("订单总额", self.show("amount"))) if x]
+        c = self.k.get("cover")
+        if c:                                   # a kind that is not about an order says itself what stands on its cover
+            zh = {f["id"]: f["zh"] for f in self.k["fields"]}
+            return {"layout": "cover", "kicker": self.k["en"], "title": self.show("project") or c["title"], "subtitle": "，".join(x for x in map(self.show, c.get("sub") or []) if x) or self.k["zh"],
+                    "meta": [{"value": cut(self.show(i), 40), "label": zh.get(i, "")} for i in c.get("meta") or [] if self.show(i)] or [{"value": dt.date.today().isoformat(), "label": "日期"}], "image": {"art": "skyline-line", "hero": True}}
+        meta = [{"value": x, "label": l} for l, x in (("客户", self.show("customer")), ("订单号", self.show("po_no")), ("订单总额" if self.show("po_no") else "项目金额", self.show("amount"))) if x]
         return {"layout": "cover", "kicker": self.k["zh"], "title": self.show("project") or "项目名称待补充",
                 "subtitle": "，".join(x for x in (self.day("arrival") and f"{self.day('arrival')}到货", self.day("accept_date") and f"{self.day('accept_date')}初验", self.show("ma_years") and f"维保 {self.show('ma_years')} 年") if x) or self.k["zh"],
                 "meta": meta or [{"value": dt.date.today().isoformat(), "label": "日期"}], "image": {"src": "photos/datacenter.jpg", "licence": "CC0"} if False else {"art": "skyline-line", "hero": True}}
@@ -272,7 +286,7 @@ class Deck:
         hi = [r for r in self.rows("risks") if RED.search(r.get("level") or "")]
         cards = [{"icon": "check-circle", "title": "已经具备", "value": str(len(good)), "unit": "项", "label": "评审要点有资料支持", "points": [c["zh"] for c in good[:6]] or ["暂无"]},
                  {"icon": "alert", "title": "会前要补", "value": str(len(bad)), "unit": "项", "label": "评审人会问到", "highlight": bool(bad), "points": [c["fix"] for c in bad[:5]] or ["没有"]},
-                 {"icon": "shield", "title": "重点风险", "value": str(len(hi) or len(self.rows("risks"))), "unit": "条", "label": "等级高" if hi else "风险清单内", "points": [cut(r["risk"], 26) for r in (hi or self.rows("risks"))[:5]] or ["风险清单待补充"]}]
+                 {"icon": "shield", "title": "重点风险", "value": str(len(hi) or len(self.rows("risks"))), "unit": "条", "label": "等级高" if hi else "风险清单内", "points": [cut(r["risk"], 26) for r in (hi or self.rows("risks"))[:5]] or ["还没有风险清单"]}]
         say = "可以提交评审" if not bad else f"还有=={len(bad)} 项==要在会前补齐"
         when = f"{self.day('arrival')}到货、{self.day('accept_date')}初验，" if self.val("arrival") and self.val("accept_date") else ""
         bl = ([{"type": "kpis", "style": "card", "weight": .3, "items": ks}] if ks else []) + [{"type": "cards", "cols": 3, "style": "top", "items": cards}]
@@ -326,6 +340,13 @@ class Deck:
         rows = self.rows("boq")
         if not rows:
             return self.missing(p, p["section"], "请提供配置清单（BOQ）", ["硬件配置", "服务配置", "型号与数量"])
+        if rows[0].get("unit_of") is not None:          # pasted from a quoting tool: every screw is a line, no picture of a solution
+            if any(a["kind"] == "drawing" for a in self.placed.get("solution") or []):
+                return None
+            by: dict[str, list] = {}
+            for r in rows:
+                by.setdefault(r.get("unit_of") or r.get("group") or "", []).append(r)
+            rows = [dict(v[0], name=u or v[0]["name"], model="") for u, v in by.items()]
         left = list(rows)
         bands = []
         for label, rx, _ in LAYERS:
@@ -522,6 +543,8 @@ class Deck:
         ks = [{"icon": "money", "label": "订单总额", "value": self.show("amount")}] if am else []
         if sv:
             ks.append({"icon": "users", "label": "服务金额", "value": self.show("service_amount"), "foot": f"占订单 {sv['n'] / am['n'] * 100:.1f}%" if am and am["n"] else ""})
+        if len(ks) < 2 and not self.rows("payment"):
+            return self.missing(p)
         bl = [{"type": "kpis", "style": "card", "items": ks}] if ks else []
         title = f"订单总额=={self.show('amount')}==" if am else "付款节点"
         if rows:
@@ -574,11 +597,11 @@ def plain(slide: dict) -> dict:
     return out
 
 
-def make(k: dict, s: dict, placed: dict | None = None, wording: dict | None = None, out: Path | None = None, formats=("pptx", "png"), log=lambda x: None) -> dict:
+def make(k: dict, s: dict, placed: dict | None = None, wording: dict | None = None, made: dict | None = None, out: Path | None = None, formats=("pptx", "png"), log=lambda x: None) -> dict:
     """Build, render, and where a page does not fit, build again with fewer rows on it. The checks of the engine decide."""
     from .. import build as _b  # noqa: F401  (keeps the studio's asset path set up)
     from ... import engine
-    d = Deck(k, s, placed, wording)
+    d = Deck(k, s, placed, wording, made)
     size: dict[str, int] = {}
     best = None
     for turn in range(4):
@@ -597,6 +620,9 @@ def make(k: dict, s: dict, placed: dict | None = None, wording: dict | None = No
             pid = b["pages"][i] if i < len(b["pages"]) else None
             tab = next((x for x in b["spec"]["slides"][i].get("blocks") or [] if x.get("type") == "table"), None) if pid else None
             if not pid:
+                continue
+            if pid in d.made["pages"]:
+                size["m:" + pid] = min(2, size.get("m:" + pid, 0) + 1)
                 continue
             if pid.startswith("x:"):
                 for a in b["shown"].get(i) or []:

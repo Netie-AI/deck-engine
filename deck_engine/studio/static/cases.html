@@ -223,11 +223,13 @@ function drawProject(V) {
     if (V.pictures.length) kids.push(pictureBox(V, set));
     let useAi = false;
     const say = h("span", { class: "muted", role: "status" });
-    const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
+    const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi || V.kind.written }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
     const make = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "3"), h("h2", {}, "生成")),
       qs.length ? h("p", { class: "muted" }, "还有 " + qs.length + " 个问题没答。也可以先生成，缺的地方会写明。") : null,
       h("div", { class: "opts" }, V.kind.own_deck ? h("button", { class: "btn primary", onclick: () => mk("own") }, "用我们自己的模板") : null, h("button", { class: V.kind.own_deck ? "btn" : "btn primary", onclick: () => mk("new") }, "用新版式"), V.ai.ready && V.templates ? h("button", { class: "btn", onclick: () => mk("kb") }, "用公司模板，AI 来填（约 15 分钟）") : null, say),
-      V.ai.ready && V.kind.own_deck ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 把旧句子改成这次的内容") : null,
+      V.ai.ready && V.kind.own_deck ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 把旧句子改成这次的内容") : V.ai.ready && !V.kind.written ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 先审一遍资料，再把缺的页起草出来（草稿会标明，数字都要有出处）") : null,
+      V.kind.written && !V.ai.ready ? h("p", { class: "tag warn", style: "display:inline-block;margin-top:10px" }, "这种胶片要靠模型来写，现在没有可用的模型：" + V.ai.why) : null,
+      askBox(V, set),
       V.decks.map((d) => deckBox(id, d)));
     kids.push(make);
   }
@@ -243,12 +245,31 @@ function pictureBox(V, set) {
       p.kind === "lost" ? null : h("select", { class: "in", "aria-label": (p.title || "图") + " 放在哪一页", onchange: (e) => set({ places: { [p.id]: e.target.value } }) },
         [["no", "不用"], ["more", "放在最后"]].concat(V.pages.map((x) => [x.id, "放在：" + x.zh])).map(([v, z]) => h("option", { value: v, selected: v === p.page }, z))))))));
 }
+/* what the model asked after it read everything: an answer changes the next deck */
+function askBox(V, set) {
+  const asks = ((V.decks.find((d) => d.report && d.report.asks) || {}).report || {}).asks || [], told = V.project.told || {}, ban = V.project.ban || [];
+  if (!asks.length && !V.kind.written) return null;
+  const words = h("input", { class: "in", style: "width:100%", value: ban.join("、"), placeholder: "例如：个人项目的名字", "aria-label": "不要出现在胶片里的词", onchange: (e) => set({ ban: e.target.value.split(/[、,，]/).map((x) => x.trim()).filter(Boolean) }) });
+  return h("details", { open: asks.some((q) => !told[q.ask]), style: "margin-top:12px" }, h("summary", {}, asks.length ? "审完资料后想问你 " + asks.length + " 件事，答了再生成一次会更准" : "不想出现的词"),
+    asks.map((q) => { const i = h("input", { class: "in", style: "flex:1;min-width:160px", value: told[q.ask] || "", placeholder: "或者自己写", "aria-label": q.ask, onchange: (e) => e.target.value.trim() && set({ told: { [q.ask]: e.target.value.trim() } }) });
+      return h("div", { class: "q" }, h("p", {}, h("b", {}, q.ask)), h("p", { class: "muted" }, [q.why, q.who && "问：" + q.who].filter(Boolean).join("。")),
+        h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, q.options.map((o) => h("button", { class: told[q.ask] === o ? "btn sm primary" : "btn sm", "aria-pressed": String(told[q.ask] === o), onclick: () => set({ told: { [q.ask]: o } }) }, o)), i)); }),
+    h("div", { class: "q" }, h("p", {}, h("b", {}, "哪些词不要出现在胶片里？")), words));
+}
 function deckBox(id, d) {
   const base = "/api/cases/projects/" + id + "/decks/" + d.id, R = d.report || {};
+  const lines = (xs) => xs.map((t) => h("div", { class: "line" }, h("div", { class: "g" }, t[0], t[1] ? h("div", { class: "muted" }, t[1]) : null)));
+  const found = (R.findings || []).map((f) => [(f.level === "high" ? "高：" : "中：") + f.text, [f.fix, f.where].filter(Boolean).join("。")]);
+  const vers = (R.versions || []).map((v) => ["用了最新版 " + v.new, v.changes.map((c) => (c.zh || c.id) + "：" + c.old + " 改成 " + c.new).join("；")]);
+  const ex = (R.examples || []).map((x) => [x.name + "，" + x.score + " 分" + (x.used ? "，学了它的页面顺序" : ""), x.why]);
   const todo = [].concat((R.left || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "文件内部") + "还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
-    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用").map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
+    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用" && !x.why.startsWith("这种胶片只放")).map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
   return h("div", { style: "border-top:1px solid var(--line);margin-top:16px;padding-top:14px" },
-    h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), R.pictures && R.pictures.used ? h("span", { class: "tag" }, "用了资料里 " + R.pictures.used + " 张图") : null, h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
+    h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), R.pictures && R.pictures.used ? h("span", { class: "tag" }, "用了资料里 " + R.pictures.used + " 张图") : null, R.drafts ? h("span", { class: "tag warn" }, R.drafts + " 行是建议稿") : null, h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
+    found.length ? h("details", { open: true }, h("summary", {}, "审资料时发现 " + found.length + " 个问题"), lines(found)) : null,
+    vers.length ? h("details", {}, h("summary", {}, "同一份资料有新旧版本，用了新的"), lines(vers)) : null,
+    ex.length ? h("details", {}, h("summary", {}, "比较了 " + ex.length + " 份范例"), lines(ex)) : null,
+    (R.dropped || []).length ? h("details", {}, h("summary", {}, "拿掉了 " + R.dropped.length + " 句：资料里找不到依据"), lines(R.dropped.map((x) => [x.text, x.why]))) : null,
     todo.length ? h("details", { open: true }, h("summary", {}, "发出去之前看这 " + todo.length + " 处"), todo.slice(0, 80).map((t) => h("div", { class: "line" }, h("div", { class: "g" }, t[0], t[1] ? h("div", { class: "muted" }, t[1]) : null)))) : h("p", { class: "tag good", style: "display:inline-block" }, "没有要改的"),
     d.pictures ? h("div", { class: "slides", style: "margin-top:10px" }, Array.from({ length: d.pictures }, (_, i) => h("img", { loading: "lazy", src: base + "/slide/" + (i + 1) + ".png", alt: "第 " + (i + 1) + " 页", onclick: (e) => zoom(e.target.src) }))) : h("p", { class: "muted" }, "这台电脑没有 PowerPoint 或 LibreOffice，不能在这里预览。请下载后打开看。"));
 }

@@ -27,6 +27,8 @@ class Change(BaseModel):
     names: dict[str, str] | None = None
     roles: dict[str, str] | None = None
     places: dict[str, str] | None = None
+    told: dict[str, str] | None = None                      # answers to what the model asked after reading the papers
+    ban: list[str] | None = Field(None, max_length=30)      # words that must not stand on the deck
 
 
 class Label(BaseModel):
@@ -37,6 +39,7 @@ class Label(BaseModel):
 class Make(BaseModel):
     style: str = Field("new", pattern="^(own|new|kb)$")
     ai: bool = False
+    look: int | None = Field(None, ge=0, le=20)
 
 
 class About(BaseModel):
@@ -164,7 +167,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
     @r.post("/api/cases/projects/{pid}/make")
     def make(pid: str, x: Make):
         run(desk._pdir, pid)
-        return job(desk.make, pid, x.style, x.ai, lock=True)
+        return job(desk.make, pid, x.style, x.ai, x.look, lock=True)
 
     @r.get("/api/cases/projects/{pid}/decks/{n}/file")
     def deck_file(pid: str, n: str):

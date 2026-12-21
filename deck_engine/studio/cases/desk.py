@@ -8,6 +8,7 @@ STORE/cases/labels.json     names the person gave to lines the reader did not kn
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import io
 import json
 import re
@@ -16,7 +17,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import agree, ai, assets, deck, exhibits, formats, share, teach
+from . import agree, ai, assets, compose, deck, exhibits, formats, share, teach
 from . import papers as P
 
 LOCK = threading.RLock()
@@ -97,6 +98,7 @@ def delete_kind(store: Path, kid: str) -> None:
 def _add(folder: Path, name: str, blob: bytes, k: dict) -> list[dict]:
     """One dropped file in: opened (zip, mail, old formats), read, kept. -> the digest of every file that came out; the first one
     carries "skipped": what inside it could not be opened and what to do."""
+    P.CACHE = folder.parent.parent / "ocr"
     name = safe(name)
     if len(blob) > MAX_FILE:
         raise DeskError(f"{name}: over {MAX_FILE // 1_000_000} MB")
@@ -117,6 +119,7 @@ def _add(folder: Path, name: str, blob: bytes, k: dict) -> list[dict]:
                 raise
             bad.append(str(e))
             continue
+        dig["stamp"] = _stamp(k, None)
         if n != name:
             dig["from"] = name
         (folder / "files").mkdir(parents=True, exist_ok=True)
@@ -140,12 +143,19 @@ def _keep(folder: Path, dig: dict) -> None:
     _write(folder / "digests" / (dig["name"] + ".json"), dig)
 
 
+def _stamp(k: dict, role: str | None) -> str:
+    """Changes when what is read changes: not when a page of the deck gets another sentence."""
+    how = json.dumps([k.get("detect"), *[k.get(x) for x in ("roles", "fields", "tables", "lists", "pairs")]], ensure_ascii=False, sort_keys=True)
+    return f"r5 {k['id']} {hashlib.sha1(how.encode()).hexdigest()[:12]} {role or ''}"
+
+
 def _digests(folder: Path, k: dict, roles: dict) -> list[dict]:
     """Every paper as this kind reads it. A digest made with an older kind, or by an older reader, is made again."""
+    P.CACHE = folder.parent.parent / "ocr"
     out = []
     for f in sorted((folder / "files").glob("*")) if (folder / "files").is_dir() else []:
         d = _read(folder / "digests" / (f.name + ".json"))
-        stamp = f"r2 {k['id']} {k.get('version')} {sum(len(x['alias']) for x in k['fields'])} {roles.get(f.name) or ''}"
+        stamp = _stamp(k, roles.get(f.name))
         if not d or d.get("stamp") != stamp:
             src = (d or {}).get("from")
             d = P.digest(k, f.name, f.read_bytes(), roles.get(f.name))
@@ -160,7 +170,8 @@ def _digests(folder: Path, k: dict, roles: dict) -> list[dict]:
 def _assets(digs: list[dict]) -> list[dict]:
     """Every graph, picture and drawing once: the same one in two papers counts for the paper that says more about it."""
     out: list[dict] = []
-    for d in digs:
+    keep = {x["name"] for x in agree.versions(digs)[0]}
+    for d in [x for x in digs if x["name"] in keep]:
         for a in d.get("assets") or []:
             a = dict(a, role=d["role"])
             same = next((x for x in out if a["kind"] == x["kind"] and (a["kind"] == "chart" and a["chart"] == x["chart"] or a.get("dh") and bin(int(a["dh"], 16) ^ int(x["dh"], 16)).count("1") <= 3)), None)
@@ -211,10 +222,12 @@ def change(store: Path, pid: str, **k) -> dict:
         d = _pdir(store, pid)
         p = _read(d / "project.json")
         for a, b in k.items():
-            if a in ("answers", "names", "roles", "places") and isinstance(b, dict):
+            if a in ("answers", "names", "roles", "places", "told") and isinstance(b, dict):
                 p[a] = {str(x)[:80]: str(y)[:2000] for x, y in {**p.get(a, {}), **b}.items() if y not in (None, "")}
             elif a == "name":
                 p["name"] = str(b)[:80]
+            elif a == "ban" and isinstance(b, list):        # words that must not stand on the deck
+                p["ban"] = [str(x).strip()[:40] for x in b if str(x).strip()][:30]
             elif a == "deck":
                 p["decks"] = (p.get("decks") or []) + [b]
         _write(d / "project.json", p)
@@ -298,7 +311,7 @@ def view(store: Path, pid: str) -> dict:
     pk = _pages(store, k)
     at = {a["id"]: pid for pid, xs in assets.place(pk, al, p.get("places")).items() for a in xs}
     pics = [{"id": a["id"], "kind": a["kind"], "title": a["title"] or a.get("head") or "", "from": exhibits.from_(a), "page": at.get(a["id"], "no"), "file": bool(a.get("file") or a["kind"] == "drawing"), "say": re.sub("==", "", exhibits.chart_block(a)[1]) if a["kind"] == "chart" else (a["near"] or [""])[0][:120]} for a in al]
-    return {"pictures": pics, "pages": [{"id": x["id"], "zh": x["zh"]} for x in pk["pages"] if x["id"] != "cover"], "project": p, "kind": {"id": k["id"], "zh": k["zh"], "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
+    return {"pictures": pics, "pages": [{"id": x["id"], "zh": x["zh"]} for x in pk["pages"] if x["id"] != "cover"], "project": p, "kind": {"id": k["id"], "zh": k["zh"], "written": bool(k.get("written")), "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
             "files": [{"name": x["name"], "role": x["role"], "role_zh": k["roles"].get(x["role"], {}).get("zh", x["role"]), "fields": len(x["fields"]), "tables": len(x["tables"]), "note": x.get("note") or "", "from": x.get("from") or "", "pictures": len([a for a in x.get("assets") or [] if a["kind"] != "lost"]), "empty": not x["rows"] and x["role"] != "photo" and not x.get("assets")} for x in digs],
             "roles": {i: r["zh"] for i, r in k["roles"].items()}, "need": [k["roles"][r]["zh"] for r in papers_of(k) if r not in {x["role"] for x in digs}], "fields": fl, "tables": tl, "lists": ll, "checks": s["checks"], "questions": s["questions"], "unknown": unknown_lines(k, digs),
             "names": olds, "photos": s["photos"], "ai": {"ready": ok, "why": why}, "templates": templates(store), "decks": [x for x in reversed(p.get("decks") or []) if (d / "out" / x["id"]).is_dir()]}
@@ -368,11 +381,12 @@ def ask_model(store: Path, pid: str) -> dict:
 
 # ------------------------------------------------------------------ make
 
-def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=lambda x: None) -> dict:
+def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, look: int | None = None, log=lambda x: None) -> dict:
     """style: "own" fills the team's own deck, "new" draws the pages with the engine, "kb" lets a model fill the company's redrawn pages."""
     d = _pdir(store, pid)
     p, k, digs, s = facts(store, pid)
     n = f"{len(p.get('decks') or []) + 1:02d}"
+    made = None
     out = d / "out" / n
     out.mkdir(parents=True, exist_ok=True)
     log("整理图表和图片")
@@ -415,19 +429,59 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
             words = teach.own_words(k, _read(_root(store) / "kinds" / k["id"] / "old.json", {"fields": {}}), s, {x["old"]: x["new"] for x in view(store, pid)["names"]})
         kk = k if not k.get("template") or k.get("as_base") else dict(k, pages=share.pages_of(k, words))
         placed = assets.place(kk, al, p.get("places"))
-        r = deck.make(kk, s, placed, out=out, log=log)
+        if use_ai or kk.get("written"):
+            made = write_pages(store, pid, kk, s, digs, al, p, log)
+            if made and made["findings"]:
+                s["checks"] = [{"id": f"find:{i}", "zh": f["text"], "fix": f["fix"] or f["text"], "why": f["where"], "soft": f["level"] != "high", "state": "fail", "detail": f["text"]} for i, f in enumerate(made["findings"])] + s["checks"]
+            if made and kk.get("written"):          # here a picture is evidence for a sentence: only where the model or the person put it
+                placed = {i: [a for a in xs if (p.get("places") or {}).get(a["id"]) == i] for i, xs in placed.items()}
+            placed = {i: [a for a in xs if a["id"] not in made["skip"] or (p.get("places") or {}).get(a["id"])] for i, xs in placed.items()} if made else placed
+        r = deck.make(kk, s, placed, {"style": dict(deck.LOOKS[look % len(deck.LOOKS)], variety=True)} if look is not None else None, made=made, out=out, log=log)
         rec["used"] = {a["id"]: i + 1 for i, on in r["shown"].items() for a in on}
         (out / "deck.pptx").replace(out / name)
         rec.update(slides=len(r["pages"]), pictures=len(r["pages"]), open=len([c for c in s["checks"] if c["state"] == "fail"]) + len(r["gaps"]),
                    report={"fails": r["fails"], "gaps": r["gaps"], "score": r["report"].get("score"), "check": [{"page": c["zh"], "text": c["detail"] or c["why"]} for c in s["checks"] if c["state"] == "fail"] + [{"page": "沿用的旧句子" if not k.get("as_base") else "这句旧话没有放进新版式", "text": t[:160]} for n_, ts in words.items() for t in ts]})
+        if made:
+            rec["report"].update(findings=made["findings"], asks=made["asks"], dropped=made["dropped"], drafts=made["drafts"], examples=made["examples"])
+    rec["report"]["versions"] = s.get("versions") or []
     used = rec.get("used") or {}
     left = [a for a in al if a["id"] not in used]
     rec["report"]["pictures"] = {"used": len(used), "left": [{"text": a["title"] if a["kind"] == "lost" else f"{a['title'] or a.get('head') or '图'}（{exhibits.from_(a)}）",
-                                                             "why": "" if a["kind"] == "lost" else "你选了不用" if (p.get("places") or {}).get(a["id"]) == "no" else "扫描页，内容已经读成文字" if a["kind"] == "scan" else "旧胶片里的图，要用请在上面选页面" if a["role"] == "deck" else "图太多，放到上限为止。要用请把别的选成不用"} for a in left]}
+                                                             "why": "" if a["kind"] == "lost" else "你选了不用" if (p.get("places") or {}).get(a["id"]) == "no" else "扫描页，内容已经读成文字" if a["kind"] == "scan" else "这张图的内容已经重新画在胶片里" if made and a["id"] in made["skip"] else "结束页后面的备份页，要用请在上面选页面" if a.get("spare") else "旧胶片里的图，要用请在上面选页面" if a["role"] == "deck" else "这种胶片只放能当证据的图，要用请在上面选页面" if k.get("written") else "图太多，放到上限为止。要用请把别的选成不用"} for a in left]}
     scan = [f"{f['zh']} {s['fields'][f['id']]['show']}（{s['fields'][f['id']]['paper']}）" for f in k["fields"] if f["id"] in s["fields"] and P.SCAN in str(s["fields"][f["id"]].get("loc") or "")]
     rec["report"]["scan"] = scan
     change(store, pid, deck=rec)
     return rec
+
+
+def write_pages(store: Path, pid: str, k: dict, s: dict, digs: list[dict], al: list[dict], p: dict, log=lambda x: None) -> dict | None:
+    """The model's review and pages (compose.py). Kept with the project: the same papers and answers are not sent twice."""
+    ok, why = ai.ready()
+    if not ok:
+        if k.get("written"):
+            raise DeskError(f"这种胶片要靠模型读资料来写，现在没有可用的模型：{why}")
+        return None
+    use, _ = agree.versions([x for x in digs if x["role"] != "deck"])
+    book = compose.Book(use, k.get("room") or compose.MOST)
+    book.ban = tuple(p.get("ban") or ())
+    ranked = compose.examples(digs, k.get("minutes") or 0)
+    best = next((x for x in ranked if x["score"] >= 40), None)
+    said = {q: a for q, a in (p.get("told") or {}).items() if a}
+    key = hashlib.sha1((str(compose.RULES) + str(book.ban) + str(best and best["outline"]) + str(k.get("rules")) + book.text + json.dumps(said, ensure_ascii=False, sort_keys=True) + json.dumps([k["id"], [(x["id"], x.get("tell")) for x in k["pages"]]], ensure_ascii=False)).encode()).hexdigest()[:16]
+    f = _pdir(store, pid) / "written.json"
+    old = _read(f) or {}
+    if old.get("key") != key:
+        log("模型在审资料")
+        notes = compose.review(k, s, book, ai._ask)
+        _write(f, {"key": key, "notes": notes})
+        w = compose.compose(k, s, book, notes, ai._ask, al, said, example=best["outline"] if best else "", log=log)
+        old = {"key": key, "notes": notes, **w}
+        _write(f, old)
+    elif "pages" not in old:
+        old.update(compose.compose(k, s, book, old["notes"], ai._ask, al, said, example=best["outline"] if best else "", log=log))
+        _write(f, old)
+    drafts = sum(bool(x.get("draft")) for g in old["pages"].values() for b in g["blocks"] for x in [b] + (b.get("items") or [] if b["b"] != "bullets" else []) + (b.get("rows") or []))
+    return {"pages": old["pages"], "book": book, "assets": {a["id"]: a for a in al}, "skip": old.get("skip") or [], "heads": old.get("heads") or {}, "findings": old["notes"]["findings"], "asks": old["notes"]["asks"], "dropped": old["dropped"], "drafts": drafts, "examples": [{a: x[a] for a in ("name", "score", "why")} | {"used": x is best} for x in ranked]}
 
 
 def _template_pages(k: dict) -> dict:

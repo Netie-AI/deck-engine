@@ -6,6 +6,7 @@ A finding is {"value", "show", "paper", "role", "loc", "label", "how"}: the type
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import io
 import json
 import re
@@ -236,6 +237,106 @@ def _ocr_rows(image, loc: str, rows: list, t0: int) -> int:
     return len(lines)
 
 
+def _lines_of(im) -> tuple[list[int], list[int]]:
+    """Where a table is ruled: y of the lines across, x of the lines down. Dotted lines count; text does not reach from edge to edge."""
+    import numpy as np
+    a = np.array(im.convert("L")) < 150
+    h, w = a.shape
+
+    def ruled(m, need: float) -> list[int]:
+        n, L = m.shape
+        bins = max(12, L // 14)
+        cut = m[:, : L // bins * bins].reshape(n, bins, -1).any(axis=2).mean(axis=1)
+        at = [i for i in range(n) if cut[i] >= need]
+        out: list[int] = []
+        for i in at:
+            if not out or i - last > 3:
+                out.append(i)
+            last = i
+        return out
+    ys = ruled(a, .9)
+    # a line down is thin and dark from row to row, with white on both sides; a column of digits is not
+    rows_ = [i for i in range(h) if all(abs(i - y) > 1 for y in ys)]
+    d = a[rows_].mean(axis=0)
+    xs: list[int] = []
+    for x in range(w):
+        side = min(d[max(0, x - 4):max(1, x - 1)].mean() if x > 4 else 0, d[x + 2:x + 5].mean() if x < w - 5 else 0)
+        if d[x] >= .28 and d[x] >= 2.2 * side + .1 and (not xs or x - xs[-1] > 4):
+            xs.append(x)
+    return ys, xs
+
+
+def _grid_rows(im, loc: str, rows: list, t: int) -> int:
+    """A ruled table in a picture, cell by cell: each column is read on its own, so words of two cells never run together."""
+    from PIL import Image
+    from intake import ocr
+    ys, xs = _lines_of(im)
+    if len(ys) < 5 or len(xs) < 3:
+        return 0
+    if ys[0] > im.height * .02:
+        ys.insert(0, 0)
+    if im.height - ys[-1] > im.height * .015:
+        ys.append(im.height - 1)
+    xs = [x for i, x in enumerate(xs) if i == 0 or x - xs[i - 1] > im.width * .025]
+    if xs[0] > im.width * .04:
+        xs.insert(0, 0)
+    if im.width - xs[-1] > im.width * .03:
+        xs.append(im.width - 1)
+    if len(xs) < 4:
+        return 0
+    eng, _ = ocr.engine()
+    if eng is None:
+        return -1
+    import numpy as np
+    k = min(3.0, max(1.0, 2000 / max(im.size)))
+    big = im.convert("RGB").resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+    cells = [[[] for _ in xs[1:]] for _ in ys[1:]]
+    whole: dict[int, str] = {}
+    for c, (l, r) in enumerate(zip(xs, xs[1:])):
+        part = big.crop((int((l + 1) * k), 0, int(r * k), big.height))
+        pad = Image.new("RGB", (part.width + 40, part.height), "white")
+        pad.paste(part, (20, 0))
+        try:
+            res = eng(np.array(pad), use_cls=False)
+        except Exception:
+            continue
+        for b, s, conf in ocr._boxes(res[0] if isinstance(res, tuple) else res):
+            y = sum(q[1] for q in b) / 4 / k
+            i = next((i for i, (u, d) in enumerate(zip(ys, ys[1:])) if u <= y < d), None)
+            if i is not None and conf >= .5 and s.strip():
+                cells[i][c].append((y, min(q[0] for q in b), s.strip()))
+    # the last column holds the quantities: one short number a cell, read by itself, because a finder of text lines misses single digits
+    l, r = xs[-2], xs[-1]
+    for i, (u, d) in enumerate(zip(ys, ys[1:])):
+        if d - u < 6 or not any(cells[i][c] for c in range(len(xs) - 2)):
+            continue
+        one = big.crop((int((l + 2) * k), int((u + 1.5) * k), int((r - 1) * k), int((d - .5) * k)))
+        dark = np.array(one.convert("L")) < 150
+        yy, xx = np.where(dark)
+        if not len(yy):
+            continue
+        box = one.crop((max(0, xx.min() - 12), max(0, yy.min() - 8), min(one.width, xx.max() + 12), min(one.height, yy.max() + 8)))
+        pad = Image.new("RGB", (max(box.width + 24, 64), box.height + 12), "white")
+        pad.paste(box, ((pad.width - box.width) // 2, 6))
+        try:
+            res = eng(np.array(pad), use_det=False, use_cls=False, use_rec=True)
+            t_, c_ = (res.txts[0], res.scores[0]) if getattr(res, "txts", None) else ("", 0)
+        except Exception:
+            continue
+        t_ = t_.strip()
+        if re.fullmatch(r"[\d,.]+", t_):
+            cells[i][-1] = [(0, 0, t_)] if c_ >= .8 else [(0, 0, t_ + "?")]
+    if hasattr(eng, "update_params"):       # the engine keeps the last setting: back to finding lines for the next picture
+        eng.update_params(use_det=True, use_cls=True, use_rec=True)
+    n = 0
+    for i, row in enumerate(cells):
+        got = [_clean(" ".join(s for _, _, s in sorted(x, key=lambda q: (round(q[0] / 4), q[1])))) for x in row]
+        if any(got):
+            _row(rows, loc + SCAN, got, t)
+            n += 1
+    return n
+
+
 def _scan_pdf(blob: bytes, rows: list, only: set[int] | None = None, most: int = 40) -> int:
     import pypdfium2 as pdfium
     n = 0
@@ -350,7 +451,9 @@ def role_of(k: dict, name: str, rows: list) -> str:
         if s > score:
             best, score = rid, s
     if Path(name).suffix.lower() == ".pptx" and re.search(k.get("detect") or "$^", name + " " + head, re.I):
-        return "deck"
+        # the review before this one, of the same project, is a paper to read; a finished deck of this very kind is an example
+        early = next((i for i, r in k["roles"].items() if r.get("early") and re.search(r["file"], name, re.I)), None)
+        return early or "deck"
     return best if score >= .7 else "other"
 
 
@@ -415,6 +518,8 @@ def typed(kind_: str, s: str):
         return (v, v) if v else None
     if kind_ == "money":
         v = money_of(s)
+        if v and not v[1] and v[0] < 100:           # a bare "3" next to a word like price is a count
+            return None
         return ({"n": v[0], "cur": v[1]}, s if len(s) < 40 else f"{v[1]} {v[0]:,.0f}".strip()) if v else None
     if kind_ == "number":
         v = number_of(s)
@@ -471,12 +576,13 @@ def unit_fits(f: dict, after: str) -> bool:
 
 
 def fields_in(k: dict, paper: dict, extra: list[dict] = ()) -> dict[str, list[dict]]:
+    """`fit` of a field: what its value has to look like (a network names speeds or layers, not a sales channel)."""
     out: dict[str, list[dict]] = {}
     tabs = {i for t in paper.get("_tables") or [] for i in t["rows_at"]}
 
     def add(f, raw, loc, label, how):
         v = typed(f["type"], raw)
-        if v is None or (f.get("only") and paper["role"] not in f["only"] + ["other"]):
+        if v is None or f.get("fit") and not re.search(f["fit"], str(v[1]), re.I) or (f.get("only") and paper["role"] not in f["only"] + ["other"]):
             return
         if f["type"] == "number" and f.get("unit") == "kW" and re.search(r"\d\s*w(?:att)?s?\b", raw, re.I) and not re.search(r"kw|kva", raw, re.I):
             v = (v[0] / 1000, f"{v[0] / 1000:g}")
@@ -550,6 +656,27 @@ def _head_of(spec: dict, cells: list[str]) -> dict[int, str]:
     return got
 
 
+PART = re.compile(r"^(?:\d{8,10}|\d{4,6}[A-Z]{2,4}(?:-[0-9A-Z]{1,4})?|\d{7,8}-\d{3})$")
+COUNT = re.compile(r"^\d{1,5}$")
+
+
+def _bare_boq(rows: list) -> list[dict]:
+    """A configuration list with no header line, the way it is pasted from a quoting tool: part code, model, description, number at the end.
+    The line above a part (6.1.2 Controller Enclosure) names its group; a total line closes a unit."""
+    out, unit, group = [], "", ""
+    for r in rows:
+        c = [x for x in r["cells"] if x]
+        code = next((x for x in c[:2] if PART.match(x.replace(" ", "").upper())), None)
+        if r.get("t") is None or len(c) < 1:
+            continue
+        if code and COUNT.match(c[-1]) and len(c) >= 3:
+            rest = [x for x in c[c.index(code) + 1:-1]]
+            out.append({"no": code, "name": max(rest, key=len) if rest else code, "model": rest[0] if len(rest) > 1 else code, "qty": c[-1], "group": group or unit, "unit_of": unit, "_loc": r["loc"]})
+        elif not code and len(c) <= 2 and re.match(r"^\d+(\.\d+)*$", c[0]) and len(c) == 2:
+            unit, group = (c[1], "") if c[0].count(".") <= 1 else (unit, c[1])
+    return out if len(out) >= 3 else []
+
+
 def tables_in(k: dict, paper: dict) -> dict[str, dict]:
     """{table id: {"rows": [{col: text}], "head": {col: header text}, "loc", "paper", "role"}}, one table of each type per paper:
     the best header wins; two tables with the same header (a BOQ split over sheets) are joined."""
@@ -606,6 +733,10 @@ def tables_in(k: dict, paper: dict) -> dict[str, dict]:
                 out[spec["id"]]["rows"] += got
             continue
         out[spec["id"]] = {"rows": got, "head": head, "loc": rows[i]["loc"], "paper": paper["name"], "role": paper["role"]}
+    if "boq" not in out and any(t["id"] == "boq" for t in k["tables"]):
+        got = _bare_boq(rows)
+        if got:
+            out["boq"] = {"rows": got, "head": {"name": "描述", "model": "部件", "qty": "数量", "group": "分组"}, "loc": got[0]["_loc"], "paper": paper["name"], "role": paper["role"]}
     if "site" not in out and paper["role"] == "survey":       # no header the kind knows, but the lines have the shape of a survey
         hit = pair_rows(k, paper)
         if len(hit) >= 2:
@@ -701,12 +832,49 @@ def lists_in(k: dict, paper: dict) -> dict[str, dict]:
     return out
 
 
+CACHE: Path | None = None           # where the text of pasted tables is kept on this computer (desk sets it)
+
+
+def _pasted_tables(p: dict, got: list[dict], most: int = 24) -> None:
+    """People paste a quotation or a plan into a slide as a picture. A picture that holds a table is read as one (marked, like any scan);
+    the picture itself stays available. A graph is not a table: most of its lines hold one number."""
+    from PIL import Image
+    for n, a in enumerate([a for a in got if a.get("blob") and not a.get("alone") and a["kind"] in ("figure", "photo")][:most]):
+        rows: list = []
+        kept = CACHE / (hashlib.sha1(a["blob"]).hexdigest() + ".json") if CACHE else None
+        if kept and kept.is_file():         # the same picture stands in every version of a deck: read once
+            for c in json.loads(kept.read_text("utf-8")):
+                _row(rows, a["loc"] + SCAN, c, 95000 + n)
+        else:
+            _grid_rows(Image.open(io.BytesIO(a["blob"])), a["loc"], rows, 95000 + n)
+            if kept:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_text(json.dumps([r["cells"] for r in rows], ensure_ascii=False), "utf-8")
+        if not rows:
+            continue                        # no ruled lines: a photo or a drawing, shown as it is
+        wide = [r for r in rows if len([c for c in r["cells"] if c]) >= 3]
+        if len(wide) >= 3 and len(wide) >= .3 * len(rows):
+            p["rows"] += rows
+            a["kind"] = "scan"
+            a["table"] = True
+
+
 def digest(k: dict, name: str, blob: bytes, role: str | None = None, extra: list[dict] = ()) -> dict:
     """One paper read and understood: what the store keeps next to the file."""
     from . import assets
     p = read(name, blob)
     p["role"] = role or role_of(k, name, p["rows"])
+    end = 0
+    if Path(name).suffix.lower() == ".pptx":        # slides behind the closing page are spare ones: read, but never put on a page unasked
+        on = {int(m[1]) for r in p["rows"] if (m := re.search(r"slide (\d+)", r["loc"]))}
+        last = max(on, default=0)
+        end = next((n for n in range(max(3, last // 2), last) if n not in on), 0)
+    # a photographed page is text; a photo of people under a banner has letters in it and is still a photo
+    page = p["note"] == "ocr" and sum(len(c) for r in p["rows"] for c in r["cells"]) > 240
+    got = [dict(a, kind="scan") if page and a.get("alone") else a for a in assets.of(name, blob, p["role"])]
+    if p["role"] != "deck":
+        _pasted_tables(p, got)
     tables = tables_in(k, p) if p["role"] != "deck" else {}
     return {"name": name, "role": p["role"], "rows": p["rows"], "tables": tables, "fields": fields_in(k, p, extra) if p["role"] != "deck" else {},
             "lists": lists_in(k, p) if p["role"] != "deck" else {}, "pictures": len(p["pictures"]), "note": p["note"],
-            "assets": [dict(a, kind="scan") if p["note"] == "ocr" and a.get("alone") else a for a in assets.of(name, blob, p["role"])]}
+            "assets": [dict(a, spare=True) if end and (m := re.match(r"第 (\d+) 页", a["loc"])) and int(m[1]) > end else a for a in got], "end": end}

@@ -381,7 +381,7 @@ def _pptx(blob: bytes) -> list[dict]:
                     except Exception:
                         pass
                 elif getattr(x, "has_table", False) and x.has_table:
-                    table = True
+                    table = table or len(x.table.rows) > 1             # one row at the top is a chapter strip
                 elif x.shape_type in (9, 5) or x._element.tag.endswith("}cxnSp"):
                     lines_drawn += 1
                 elif x.has_text_frame:
@@ -406,7 +406,9 @@ def _pptx(blob: bytes) -> list[dict]:
             out.append({"raw": raw, "is_chart": chart, "title": under[0][1] if under else "", "head": title, "near": [t for t in texts if _tells(t)][:5], "loc": f"第 {n} 页"})
         short = [t for _, _, t in lines if _w(t) <= 36]
         smart = b"drawingml/2006/diagram" in s.part.blob
-        if smart or not items and not table and (lines_drawn >= 2 and shapes + lines_drawn >= 8 or boxes >= 8 and len(short) >= .7 * len(lines)):
+        area = [(x.width or 0) * (x.height or 0) / (W * H) for x, _, c in items if not c]
+        inside = not any(c for _, _, c in items) and all(a < .06 for a in area)            # small pictures are the devices in the drawing
+        if smart or inside and not table and (lines_drawn >= 2 and shapes + lines_drawn >= 8 or boxes >= 8 and len(short) >= .7 * len(lines)):
             out.append({"drawing": n, "title": "", "head": title, "near": [], "loc": f"第 {n} 页", "is_chart": False})
     for a in out:
         a["often"] = seen.get(hashlib.sha1(a["raw"]).hexdigest(), 1) if a.get("raw") and not a["is_chart"] else 1
@@ -546,6 +548,8 @@ def of(name: str, blob: bytes, role: str = "") -> list[dict]:
             out.append({"id": _id(name, "lost", i), "kind": "lost", "paper": name, "role": role, "loc": "", "title": a["lost"], "near": [], "head": ""})
             continue
         base = {"paper": name, "role": role, "loc": a["loc"], "title": a["title"], "head": a["head"], "near": a["near"]}
+        if a.get("drawing") and re.match(r"^\s*(目\s*录|agenda|contents?|table of contents)\s*$", a["head"], re.I):
+            continue                    # a list of chapters is not a drawing
         if a.get("drawing"):
             out.append(dict(base, id=_id(name, "d", a["drawing"]), kind="drawing", slide=a["drawing"], title=a["head"]))
         elif a["is_chart"]:
@@ -593,7 +597,7 @@ def place(k: dict, assets: list[dict], chosen: dict | None = None) -> dict[str, 
         if a["kind"] == "lost":
             continue
         # a page of a scan is read as text, and a picture out of an old deck may be another project's: only when the person says so
-        pick = chosen.get(a["id"]) or ("no" if a["kind"] == "scan" or a["role"] == "deck" else None)
+        pick = chosen.get(a["id"]) or ("no" if a["kind"] == "scan" or a["role"] == "deck" or a.get("spare") else None)
         if pick == "no":
             continue
         if pick not in ids | {"more"}:

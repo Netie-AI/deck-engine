@@ -745,6 +745,9 @@ def _chart(slide, it, st):
         plot.gap_width = 60 if kind != "hbar" else 45
         if kind == "stacked":
             plot.overlap = 100
+        # a bar is read by its length: left alone, PowerPoint starts 86, 87 and 100 at 80 and the first looks like a third of the last
+        if all(v is None or v >= 0 for sp in series for v in sp["values"]):
+            ch.value_axis.minimum_scale = 0
     for s_, sp in zip(plot.series, series):
         col = sp.get("color") or st.series(0)
         if kind in ("line", "dumbbell"):

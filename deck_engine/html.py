@@ -123,6 +123,8 @@ b{font-weight:700}
 .pill-good{background:var(--good-soft);color:var(--good-ink)}
 .pill-bad{background:var(--bad-soft);color:var(--bad-ink)}
 .pill-warn{background:var(--warn-soft);color:var(--warn-ink)}
+.pill-done{background:#E4F1E8;color:#1E6B3A}
+.pill-accent{background:var(--accent);color:#FFFFFF}
 .pill-neutral{background:var(--card);color:var(--muted)}
 /* tables */
 .tbl{border-collapse:collapse;table-layout:fixed;color:var(--ink)}

@@ -1,6 +1,6 @@
 {
  "id": "dtrb",
- "version": "2026.12.21",
+ "version": "2026.12.21.1",
  "zh": "DTRb 交付技术评审",
  "en": "Delivery technical review",
  "detect": "dtr ?b|交付技术评审",
@@ -54,6 +54,13 @@
    "en": "Solution design",
    "detect": "方案设计|high level design|总体架构|组网|topology|\\bhld\\b|\\blld\\b",
    "file": "方案设计|design|(?<![a-z])[hl]ld(?![a-z])|架构|设计"
+  },
+  "srb": {
+   "zh": "前期评审材料（SRB）",
+   "en": "Earlier review deck",
+   "detect": "\\bSRB\\b|方案评审|评审材料|机会点",
+   "file": "(?<![a-z])srb(?![a-z])|方案评审|评审材料",
+   "early": true
   },
   "tender": {
    "zh": "投标条款答复",
@@ -143,6 +150,80 @@
    "name": true
   },
   {
+   "id": "deal",
+   "zh": "机会点",
+   "en": "Opportunity",
+   "type": "code",
+   "alias": [
+    "机会点",
+    "机会点编号",
+    "opportunity( no| id)?"
+   ],
+   "wins": [
+    "srb",
+    "design"
+   ]
+  },
+  {
+   "id": "part_amount",
+   "zh": "可参与金额",
+   "en": "Our share",
+   "type": "money",
+   "alias": [
+    "可参与金额",
+    "可参与空间",
+    "addressable amount"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "buy_when",
+   "zh": "计划采购时间",
+   "en": "Planned purchase",
+   "type": "text",
+   "alias": [
+    "计划采购时间",
+    "计划招标时间",
+    "planned purchase"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "finish_when",
+   "zh": "计划完成交付",
+   "en": "Planned completion",
+   "type": "text",
+   "alias": [
+    "计划完成交付时间",
+    "计划交付时间",
+    "计划启动交付时间",
+    "planned completion",
+    "计划完成交付"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "place",
+   "zh": "项目地点",
+   "en": "Site",
+   "type": "text",
+   "alias": [
+    "项目地点",
+    "交付地点",
+    "site location"
+   ],
+   "wins": [
+    "srb",
+    "sow"
+   ]
+  },
+  {
    "id": "po_no",
    "zh": "订单号",
    "en": "PO number",
@@ -215,6 +296,7 @@
     "合同总价",
     "总金额",
     "总价",
+    "项目总金额",
     "订单金额",
     "含税总价",
     "total (order |contract )?(value|amount|price)",
@@ -877,7 +959,8 @@
    "say": [
     "(?:网络|组网)(?:方案|方式|架构)?(?:采用|为|是|：|:)\\s*(?P<v>[^。；;\\n]{4,40})",
     "(?:network|fabric)(?: design| layout)?(?: is| uses|:)\\s*(?:a |an )?(?P<v>[^.;\\n]{6,50})"
-   ]
+   ],
+   "fit": "\\d\\s*G|GE\\b|RoCE|叶|脊|平面|leaf|spine|InfiniBand|层|环|ring|fabric|双|mesh"
   },
   {
    "id": "decision",
@@ -2025,7 +2108,8 @@
     "amount",
     "accept_date"
    ],
-   "ai": true
+   "ai": true,
+   "tell": "the board's one page: the answer in the title (ready, ready with conditions, or not), 3 to 5 key figures, then what is firm, what must be closed first, the biggest risks"
   },
   {
    "id": "overview",
@@ -2055,7 +2139,8 @@
      "客户经理",
      "写客户为什么要做"
     ]
-   ]
+   ],
+   "tell": "who the customer is, what they want and why now, the money (total and our share), the timing, the competition; facts table beside the customer's needs"
   },
   {
    "id": "tender",
@@ -2128,7 +2213,8 @@
      "服务代表",
      "谁负责供电、土建、网络"
     ]
-   ]
+   ],
+   "tell": "what we deliver, what partners deliver, what the customer does, layer by layer; and what is NOT included or not yet owned"
   },
   {
    "id": "conditions",
@@ -2145,7 +2231,8 @@
    "needs": [
     "conditions"
    ],
-   "optional": true
+   "optional": true,
+   "tell": "where the earlier review stands: which parts are signed by whom, which are empty, and every open finding as a condition with fix and owner role"
   },
   {
    "id": "solution",
@@ -2298,7 +2385,8 @@
      "产品经理",
      "评审人会问服务怎么报价"
     ]
-   ]
+   ],
+   "tell": "the configuration by product: model, quantity, what it is for, support term; and whether it matches the scope"
   },
   {
    "id": "eox",
@@ -2376,7 +2464,8 @@
      "现场工程师",
      "来自工勘表"
     ]
-   ]
+   ],
+   "tell": "power, rack and cooling: what the papers say about the room, what is not known, what has to be measured before order"
   },
   {
    "id": "site",
@@ -2403,7 +2492,8 @@
      "现场工程师",
      "机柜位、配电、走线"
     ]
-   ]
+   ],
+   "tell": "site survey plan: what must be checked, why, against which requirement of this project, who; mark that the survey has not been done"
   },
   {
    "id": "photos",
@@ -2443,7 +2533,8 @@
      "项目经理",
      "到货、开始安装、初验、终验的日期"
     ]
-   ]
+   ],
+   "tell": "milestones from purchase to go-live on a time line with the dates the papers give, and the steps between as drafts"
   },
   {
    "id": "raci",
@@ -2471,7 +2562,8 @@
      "服务交付经理",
      "只上架，还是也布线"
     ]
-   ]
+   ],
+   "tell": "responsibility matrix: 9 to 12 work items (site, power, racking, cabling, OS, virtualisation, storage, network, GPU servers, container platform, AI platform, monitoring, acceptance) by Huawei, partners, customer; use R A C I"
   },
   {
    "id": "team",
@@ -2505,7 +2597,8 @@
    "needs": [
     "third"
    ],
-   "optional": true
+   "optional": true,
+   "tell": "third-party parts: each part not made by us, who buys, installs and maintains it, what is open"
   },
   {
    "id": "acceptance",
@@ -2530,7 +2623,8 @@
      "客户经理",
      "通过标准要客户同意"
     ]
-   ]
+   ],
+   "tell": "acceptance: 7 to 10 basic cases for exactly the products in this project with method and pass criterion (drafts); a line that POC results are not acceptance cases"
   },
   {
    "id": "care",
@@ -2559,7 +2653,8 @@
      "服务代表",
      "响应时间、是否驻场"
     ]
-   ]
+   ],
+   "tell": "support: what the configuration includes per product and for how long, what is not covered, where terms differ, who watches alarms"
   },
   {
    "id": "business",
@@ -2586,7 +2681,8 @@
      "客户经理",
      "算每个节点能收多少"
     ]
-   ]
+   ],
+   "tell": "money and services: total and our share, what service lines the configuration holds and what is missing from the offer, payment and acceptance trigger as open points"
   },
   {
    "id": "risks",
@@ -2606,7 +2702,8 @@
      "项目经理",
      "每条要有措施、责任人、关闭日期"
     ]
-   ]
+   ],
+   "tell": "risk register: 6 to 9 rows from the findings and the papers: area, risk, action, owner role, level"
   },
   {
    "id": "assumptions",
@@ -2655,7 +2752,8 @@
      0.4
     ]
    ],
-   "say": "{n} 条假设，不成立就要改方案"
+   "say": "{n} 条假设，不成立就要改方案",
+   "tell": "4 to 6 assumptions the plan stands on and what happens if they fail"
   },
   {
    "id": "decision",
@@ -2672,7 +2770,8 @@
     "ask"
    ],
    "needs": [],
-   "ai": true
+   "ai": true,
+   "tell": "what the board is asked to decide today, and what must be closed before that, with owner role"
   }
  ],
  "checks": [

@@ -509,6 +509,12 @@ def L_panels(s, box, st):
         out.append((x, y, w, kh, strip[0]))
         box = (x, y + kh + st.gap, w, h - kh - st.gap)
         bl = [b for b in bl if b is not strip[0]]
+    for b in [b for b in bl if b.get("across") in ("top", "bottom")]:      # a band over or under all panels, as high as it needs
+        x, y, w, h = box
+        bh = min(h * .42, B.min_height(b, w, st) * 1.15 + 20)
+        out.append((x, y if b["across"] == "top" else y + h - bh, w, bh, b))
+        box = (x, y + bh + st.gap if b["across"] == "top" else y, w, h - bh - st.gap)
+        bl = [q for q in bl if q is not b]
     cols = sorted({b.get("col", 0) for b in bl})
     groups = [[b for b in bl if b.get("col", 0) == c] for c in cols]
     for (x, y, w, h), g in zip(hsplit(box, [g[0].get("col_weight", 1) for g in groups], st.gap), groups):

@@ -165,8 +165,10 @@ def draw_all(assets: list[dict], read) -> None:
         if not els or not box[2] or not box[3]:
             continue
         a["_plain"] = copy.deepcopy(els)            # in the colours of whatever theme they land in: for a team's own deck
+        own = drawing.theme_of(sl)
         for e in els:
-            drawing.recolour(e)
+            drawing.recolour(e, own)
+            drawing.readable(e)
         a["_shapes"], a["_box"], a["_from"] = els, box, sl
         pics.append((a, drawing.svg(els, box, sl)))
     if not pics:

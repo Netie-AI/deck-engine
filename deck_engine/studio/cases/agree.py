@@ -35,9 +35,63 @@ def from_tables(k: dict, tables: dict, paper: dict) -> dict[str, list[dict]]:
     return out
 
 
+VERSION = re.compile(r"[ _\-（(]*(?:v\s*\d+(?:\.\d+)*|20\d{6}|\d{4}|最终版?|终稿|final|副本|copy|\(\d+\))[)）]*(?=$|[ _\-.])", re.I)
+
+
+def versions(papers: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The same paper in two versions: the newer one counts, the older is not a second opinion. -> (papers that count, what changed)"""
+    by: dict[tuple, list[dict]] = {}
+    for p in papers:
+        st = Path(p["name"]).stem
+        base = P.norm(VERSION.sub("", st))
+        by.setdefault((p["role"], base) if base and base != P.norm(st) else (p["role"], p["name"]), []).append(p)
+    out, notes = [], []
+    for ps in by.values():
+        if len(ps) == 1 or ps[0]["role"] == "photo":
+            out += ps
+            continue
+        key = lambda p: [int(x) for x in re.findall(r"\d+", Path(p["name"]).stem)]      # noqa: E731
+        ps.sort(key=key)
+        new, old = ps[-1], ps[-2]
+        out.append(new)
+        ch = []
+        for fid in new["fields"]:
+            if old["fields"].get(fid) and not P.same(old["fields"][fid][0]["value"], new["fields"][fid][0]["value"]):
+                ch.append({"id": fid, "old": old["fields"][fid][0]["show"], "new": new["fields"][fid][0]["show"]})
+        notes.append({"new": new["name"], "old": [p["name"] for p in ps[:-1]], "changes": ch})
+    return out, notes
+
+
+def near_codes(papers: list[dict], boq: dict | None) -> list[dict]:
+    """A model number on a page that differs from the configuration list in one digit: CE9885 on the page, CE9855 in the list."""
+    if not boq:
+        return []
+    rx = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,5})[- ]?(\d{4,5})(?![0-9])")
+    have = {m[1] + m[2] for r in boq["rows"] for m in rx.finditer(" ".join(str(r.get(c) or "") for c in ("name", "model")))}
+    out, seen = [], set()
+    for p in papers:
+        for r in p["rows"]:
+            if P.SCAN in r["loc"]:
+                continue
+            for m in rx.finditer(" ".join(r["cells"])):
+                c = m[1] + m[2]
+                if c in have or c in seen or c[:4].isdigit():
+                    continue
+                twin = [h for h in have if len(h) == len(c) and h[:len(m[1])] == m[1] and sum(a != b for a, b in zip(h, c)) == 1]
+                if twin:
+                    seen.add(c)
+                    out.append({"page": c, "list": twin[0], "loc": r["loc"], "paper": p["name"]})
+    return out
+
+
 def _amount(s) -> float | None:
     v = P.money_of(s) if s else None
     return v[0] if v else None
+
+
+def CP_place(loc: str) -> str:
+    m = re.search(r"(?:slide|page)\s*(\d+)", str(loc))
+    return f"第{m[1]}页" if m else str(loc)
 
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -47,7 +101,7 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
     """{"fields": {id: {...}}, "tables", "lists", "conflicts", "checks", "questions"} from the digests of all papers."""
     answers = answers or {}
     order = {r: i for i, r in enumerate(k["roles"])}
-    use = [p for p in papers if p["role"] not in ("deck", "photo")]
+    use, changed = versions([p for p in papers if p["role"] not in ("deck", "photo")])
     # tables: the paper named first in `wins` that has one, else any
     tables: dict[str, dict] = {}
     for spec in k["tables"]:
@@ -91,6 +145,11 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
             fields[f["id"]] = got
             if got["state"] == "conflict":
                 conflicts.append(f["id"])
+    if "deal" in fields and "project" in fields:            # the opportunity number has a line of its own
+        g = fields["project"]
+        bare = P._clean(str(g["show"]).replace(str(fields["deal"]["show"]), "")).strip(" -_，,")
+        if bare:
+            fields["project"] = dict(g, value=bare, show=bare)
     boq = tables.get("boq")
     if boq:
         amounts = [(_amount(r.get("amount")), r) for r in boq["rows"]]
@@ -113,7 +172,10 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
         zh = next(f["zh"] for f in list(k["fields"]) + list(extra) if f["id"] == fid)
         checks.insert(0, {"id": "clash:" + fid, "zh": f"{zh}几份资料一致", "fix": f"{zh}对不上，先统一", "why": "评审人会逐份核对", "soft": False, "state": "fail",
                           "detail": "，".join(f"{Path(x['paper']).stem[:16]} 写 {x['show']}" for x in [g] + g["clash"][:2])})
-    out = {"fields": fields, "tables": tables, "lists": lists, "conflicts": conflicts, "checks": checks, "photos": photos}
+    for x in near_codes(use, boq):
+        checks.insert(0, {"id": "code:" + x["page"], "zh": "型号和配置清单一致", "fix": f"{x['page']} 改成 {x['list']}，或更新清单", "why": "型号差一位，备货和报价都会错", "soft": False, "state": "fail",
+                          "detail": f"{Path(x['paper']).stem[:18]} {CP_place(x['loc'])}写 {x['page']}，配置清单是 {x['list']}"})
+    out = {"fields": fields, "tables": tables, "lists": lists, "conflicts": conflicts, "checks": checks, "photos": photos, "versions": changed}
     out["questions"] = questions(k, out, extra)
     return out
 
