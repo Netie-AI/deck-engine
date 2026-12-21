@@ -116,6 +116,19 @@ def write_one(out: Path, seed: int) -> str:
     return f"{seed} {len(got)} papers"
 
 
+def near(digs: list[dict], v) -> str:
+    """Where the value stands in the papers, as written there: this is what the rules did not catch."""
+    from . import papers as P
+    vs = v if isinstance(v, tuple) else (v,)
+    for d in digs:
+        for r in d["rows"]:
+            for c in r["cells"]:
+                for x in vs:
+                    if (isinstance(x, (int, float)) and P.number_of(c) == x) or (isinstance(x, dict) and (P.money_of(c) or (0,))[0] == x["n"]) or (isinstance(x, str) and (P.date_of(c) == x or len(x) > 3 and P.norm(x)[:7] in P.norm(c))):
+                        return f"{d['role']} | " + " | ".join(y[:46] for y in r["cells"][:5])
+    return "nowhere"
+
+
 def measure(out: Path, read=None) -> dict:
     """`read(k, name, blob)` defaults to the rules; pass the model-assisted reader to compare."""
     from . import agree
@@ -148,7 +161,7 @@ def measure(out: Path, read=None) -> dict:
                 ok = g and any(P.same(g["value"], x) or isinstance(x, str) and len(x) > 3 and P.norm(x) in P.norm(str(g["value"])) for x in (v if isinstance(v, tuple) else (v,)))
                 c["right" if ok else "wrong" if g else "missing"] += 1
                 if not ok:
-                    miss.append(f"{f.parent.name} {fid}: " + (f"read {g['value']!r} from {g['paper']} {g['loc']} ({g['how']} {g['label']!r}), " if g else "missing, ") + f"should be {v!r}")
+                    miss.append(f"{f.parent.name} {fid}: " + (f"read {g['value']!r} from {g['paper']} {g['loc']} ({g['how']} {g['label']!r}), " if g else "missing, ") + f"should be {v!r}. near: {near(digs, v)}")
         first = {"boq": "name", "payment": "name", "raci": "task", "risks": "risk", "cases": "case", "conditions": "cond", "team": "role"}
         frm = {"boq": "po", "payment": "po", "raci": "plan", "risks": "risk", "cases": "sow", "conditions": "minutes", "team": "plan", "milestones": "plan", "site": "survey"}
         for tid, role in frm.items():
@@ -169,14 +182,14 @@ def measure(out: Path, read=None) -> dict:
             c["rows_right"] += good
             c["rows_extra"] += max(0, len(got) - max(n, 6 if isinstance(want, int) else n))
             if good < n:
-                miss.append(f"{f.parent.name} table {tid}: {good} of {n}, read {len(got)} rows, head {(s['tables'].get(tid) or {}).get('head')}")
+                miss.append(f"{f.parent.name} table {tid}: {good} of {n}, read {len(got)} rows, head {(s['tables'].get(tid) or {}).get('head')}. near: {near(digs, (want[0][0] if isinstance(want[0][0], tuple) else want[0])) if not isinstance(want, int) else ''}. heads: {[' | '.join(x[:14] for x in r['cells']) for d in digs if d['role'] == role for i, r in enumerate(d['rows']) if len(r['cells']) > 2 and r['t'] and (i == 0 or d['rows'][i - 1]['t'] != r['t'])][:4]}")
         for lid in ("scope_in", "scope_out", "needs") if "sow" in wrote else ():
             got = (s["lists"].get(lid) or {}).get("items") or []
             c["items"] += len(key["lists"][lid])
             good = sum(any(P.norm(y)[:6] in P.norm(g) for g in got for y in x) for x in key["lists"][lid])
             c["items_right"] += good
             if good < len(key["lists"][lid]):
-                miss.append(f"{f.parent.name} list {lid}: {good} of {len(key['lists'][lid])}, read {got[:4]}")
+                miss.append(f"{f.parent.name} list {lid}: {good} of {len(key['lists'][lid])}, read {got[:4]}. heads: {[r['cells'][0][:24] for d in digs if d['role'] == 'sow' for r in d['rows'] if len(r['cells']) == 1 and len(r['cells'][0]) < 26][:14]}")
     return {"counts": c, "miss": miss}
 
 
