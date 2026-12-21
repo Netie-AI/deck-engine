@@ -1,0 +1,66 @@
+"""The template-first harness: what the model may see, which figures may stand, which questions go back to a person."""
+import json
+
+import pytest
+
+from deck_engine.studio import kb_fill as k
+
+
+def test_masker_hides_names_mails_and_digits(tmp_path):
+    f = tmp_path / "mask.txt"
+    f.write_text("Acme Bank\nLim Wei\n", "utf-8")
+    out = k.Masker(str(f))("acme bank, lim wei, a.b@acme.example, 4 racks of 96 kW")
+    assert "acme" not in out.lower() and "lim" not in out.lower() and "@" not in out
+    assert not any(c.isdigit() for c in out)
+
+
+@pytest.mark.parametrize("text,bad", [
+    ("total 241", []), ("up 32%", []), ("182 racks", []), ("grew 99.9%", ["99.9"]), ("777 servers", ["777"]),
+    ("on 2026-12-21 at 09:30, 7x24", []),
+])
+def test_a_figure_stands_in_the_materials_or_follows_from_one_line(text, bad):
+    ok = k.Figures("Racks: 182 now, 241 planned", "| site | kW |\n| A | 88 |\n| B | 120 |")
+    got = k.untraced({"title": text}, ok)
+    assert [b.replace(" ", "") for b in got] == bad
+
+
+def test_column_sum_is_allowed_and_a_wrong_sum_is_not():
+    ok = k.Figures("| site | kW |\n| A | 88 |\n| B | 120 |\n| C | 95 |")
+    assert k.untraced({"t": "303 kW"}, ok) == []
+    assert k.untraced({"t": "350 kW"}, ok)
+
+
+def test_questions_are_ranked_merged_and_capped():
+    raw = [{"rank": 2, "field": "PO date", "ask": "a?"}, {"rank": 1, "field": "Owner", "ask": "b?"}, {"field": "po_date", "ask": "c?"}, {"field": "x"}, "junk"]
+    q = k.questions(raw + [{"field": f"f{i}", "ask": "q?"} for i in range(30)])
+    assert [m["field"] for m in q[:2]] == ["Owner", "PO date"] and len(q) == 12
+    assert sum(m["field"].lower().startswith("po") for m in q) == 1
+
+
+def test_gather_refuses_a_fact_whose_figure_is_in_no_document(monkeypatch):
+    monkeypatch.setattr(k, "ask", lambda *a, **kw: {"facts": [{"slide": 1, "field": "kW", "value": "88 kW", "doc": "survey"}, {"slide": 1, "field": "cost", "value": "SGD 5,120", "doc": "PO"}], "missing": []})
+    got = k.gather([{"moment": "site_survey", "title": "Site"}], [[{"needs": []}]], "Rack load 88 kW")
+    assert [f["field"] for f in got["facts"]] == ["kW"] and [f["field"] for f in got["refused"]] == ["cost"]
+
+
+def test_an_answer_without_its_outer_key_is_asked_again(monkeypatch):
+    answers = iter(['{"slide": 1}', json.dumps({"facts": []})])
+    monkeypatch.setattr(k.provider, "complete", lambda *a, **kw: (next(answers), {}))
+    monkeypatch.setattr(k.time, "sleep", lambda s: None)
+    assert k.ask("s", "p", need="facts") == {"facts": []}
+
+
+def test_ledger_makes_a_used_page_dearer_and_can_take_it_back(tmp_path):
+    led = k.Ledger(tmp_path / "usage.json")
+    t = {"ref": "r1", "bg": "b1", "item": "i1"}
+    free = led.cost(t)
+    led.take(t)
+    assert led.cost(t) > free and k.Ledger(tmp_path / "usage.json").cost(t) == led.cost(t)
+    led.give_back(t)
+    assert led.cost(t) == free
+
+
+def test_engine_pages_are_all_native_and_carry_a_moment():
+    pats = k.patterns()
+    assert len(pats) >= 90
+    assert len({p["ref"] for p in pats}) == len(pats)

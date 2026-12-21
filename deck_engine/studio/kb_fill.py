@@ -582,8 +582,11 @@ Documents given (each has a name and a type):
 
 For every slide list the facts it needs that ARE in the documents (exact value, the document it is in), and the fields that are NOT there.
 Never guess. A missing field becomes a question a busy colleague can answer in one line, with the document that normally holds it.
+Ask only what changes the slide: a figure, a date, an owner, a decision or a name the reader will look for. At most 12 questions for the whole deck,
+the most important first ("rank": 1). One question may cover several slides or several fields of one table ("send the rack list with power and weight").
+A field the slide reads well without is left out of the list.
 Two documents that disagree on one fact are a conflict: list both values.
-JSON only: {{"facts": [{{"slide": 1, "field": "", "value": "", "doc": ""}}], "missing": [{{"slide": 1, "field": "", "ask": "", "usually_in": ""}}], "conflicts": [{{"field": "", "a": "value (doc)", "b": "value (doc)"}}]}}"""
+JSON only: {{"facts": [{{"slide": 1, "field": "", "value": "", "doc": ""}}], "missing": [{{"rank": 1, "slide": 1, "field": "", "ask": "", "usually_in": ""}}], "conflicts": [{{"field": "", "a": "value (doc)", "b": "value (doc)"}}]}}"""
 
 
 def gather(plan: list[dict], cands: list[list[dict]], materials: str) -> dict:
@@ -604,7 +607,20 @@ def gather(plan: list[dict], cands: list[list[dict]], materials: str) -> dict:
             continue
         nums = NUMBER.findall(str(f["value"]))
         (facts if all(n.replace(",", "") in flat for n in nums) else unproven).append(f)      # a figure that is not in the documents is no fact
-    return {"facts": facts, "missing": [m for m in o.get("missing") or [] if isinstance(m, dict)], "conflicts": o.get("conflicts") or [], "refused": unproven}
+    return {"facts": facts, "missing": questions(o.get("missing") or []), "conflicts": o.get("conflicts") or [], "refused": unproven}
+
+
+def questions(raw: list, most: int = 12) -> list[dict]:
+    """The questions a colleague really gets: ranked, no two about the same field, never more than one page of them."""
+    out, seen = [], set()
+    rank_of = lambda m: m["rank"] if isinstance(m.get("rank"), (int, float)) else 99
+    for m in sorted((m for m in raw if isinstance(m, dict) and str(m.get("ask") or "").strip()), key=rank_of):
+        key = re.sub(r"[\W_]+", "", str(m.get("field") or m["ask"]).lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(m)
+    return out[:most]
 
 
 def words(s: str) -> set[str]:
