@@ -222,7 +222,7 @@ def test_the_deck_is_the_same_twice_and_names_its_gaps():
     assert schema.validate(a["spec"]) == []
 
 
-def test_routes(tmp_path, monkeypatch):
+def test_routes(tmp_path, monkeypatch, policy):
     from fastapi.testclient import TestClient
     from deck_engine.studio import app as studio
     monkeypatch.setattr(studio, "STORE", tmp_path)
