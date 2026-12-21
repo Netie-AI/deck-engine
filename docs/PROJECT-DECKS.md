@@ -27,6 +27,9 @@ DTRb ships with the app as the first type, so step 1 is optional for it.
 | `share.py` | give, merge, install |
 | `simulate.py`, `foreign.py` | invented projects with known answers, and papers a model wrote for them |
 
+Three ways to make the deck: the team's own file refilled; the engine's layout by rules; the company's redrawn pages chosen and
+filled by a model (only with an allowed model and a pack that holds the pages).
+
 ## Rules that hold
 
 - A conflict is never settled in silence. The winning paper is used, the other value stands beside it, the deck says so.
@@ -46,6 +49,7 @@ DTRb ships with the app as the first type, so step 1 is optional for it.
 |------|--------|
 | Papers written by a model in its own words, 20 projects, 140 papers, never used for tuning, rules only | 466 of 480 facts right, 0 wrong, 14 not found; 804 of 813 table rows |
 | Same, second fresh set, 15 projects, 105 papers, final rules | 350 of 360 right, 3 wrong, 7 not found; 601 of 601 rows |
+| That second set with a model (Claude) looking for what the rules missed | 357 of 360 right, 3 wrong, 0 not found |
 | Same, first try before tuning (15 other projects) | 234 of 360 right, 10 wrong |
 | Papers from our own simulator, 60 unseen seeds | 1500 of 1500 (same author as the reader, so this only shows nothing broke) |
 | Another team's type learned from one example, refilled with a new project, 6 pairs, own simulator | 617 of 617 cells right, 0 leftovers |
