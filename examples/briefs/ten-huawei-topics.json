@@ -185,7 +185,7 @@
     }
    ],
    "cover": {
-    "web": "lighthouse sea dawn",
+    "web": "lighthouse",
     "veil": "left"
    },
    "illustrative": true
@@ -395,8 +395,8 @@
    ],
    "web": "Singapore tropical data centre standard PUE 2026, liquid cooling cold plate vs immersion vs rear door heat exchanger rack density kW, IMDA green data centre roadmap PUE 1.3, data centre electricity share Singapore 7 percent",
    "cover": {
-    "web": "wind turbines green hills",
-    "veil": "top"
+    "web": "wind turbines",
+    "veil": "left"
    }
   },
   {
@@ -454,7 +454,7 @@
     }
    ],
    "cover": {
-    "web": "sailboat ocean sunrise",
+    "web": "mountain sunrise",
     "veil": "left"
    },
    "illustrative": true
