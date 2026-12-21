@@ -100,7 +100,7 @@ def to_file(p: dict, lang: str) -> tuple[str, bytes]:
 
 
 def write_one(out: Path, seed: int) -> str:
-    from .. import jsonfix, provider
+    from ..kb_fill import ask as model_ask
     lang = "zh" if seed % 3 else "en"
     d = out / f"foreign-{seed}"
     if (d / "papers.json").is_file():
@@ -110,8 +110,7 @@ def write_one(out: Path, seed: int) -> str:
     got = []
     for roles in (["po", "minutes", "survey", "plan"], ["sow", "design", "risk"]):
         ask = f"Language: {'Chinese (English labels here and there are fine)' if lang == 'zh' else 'English'}\nCompany style no. {seed} (vary formats: at least one docx, one xlsx, one pdf)\nPapers to write:\n" + "\n".join(f"- role {r}: {ROLES[r]}" for r in roles) + "\nFacts:\n" + json.dumps(f, ensure_ascii=False)
-        text, _ = provider.ask(SYSTEM, ask, max_tokens=16000)[:2]
-        got += jsonfix.json_from(text)["papers"]
+        got += model_ask(SYSTEM, ask, max_tokens=16000, need="papers")["papers"]
     d.mkdir(parents=True, exist_ok=True)
     for p in got:
         name, blob = to_file(p, lang)
