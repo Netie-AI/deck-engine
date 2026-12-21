@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-UA = "DeckStudio/0.6 (local desktop app)"
+UA = "DeckStudio/0.7 (https://netie.ai; contact@netie.ai) python-urllib"   # Wikimedia refuses files to clients without a contact (HTTP 403)
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 PEXELS = "https://api.pexels.com/v1/search"
 HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org", "images.pexels.com")
@@ -67,7 +67,7 @@ def search(query: str, n: int = 8) -> list[dict]:
 
 def _commons(q: str, n: int) -> list[dict]:
     params = {"action": "query", "generator": "search", "gsrsearch": f"{q} filetype:bitmap", "gsrnamespace": "6",
-              "gsrlimit": "40", "prop": "imageinfo", "iiprop": "url|extmetadata|size", "iiurlwidth": "480",
+              "gsrlimit": "50", "prop": "imageinfo", "iiprop": "url|extmetadata|size", "iiurlwidth": "480",
               "iiextmetadatafilter": "LicenseShortName|Artist", "format": "json"}
     d = json.loads(_get(COMMONS + "?" + urllib.parse.urlencode(params), limit=4_000_000))
     pages = sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
@@ -77,14 +77,14 @@ def _commons(q: str, n: int) -> list[dict]:
         md = ii.get("extmetadata") or {}
         lic = _strip((md.get("LicenseShortName") or {}).get("value", ""))
         w, h = ii.get("width") or 0, ii.get("height") or 0
-        if not FREE.match(lic) or w < 1600 or w < h * 1.2:
+        if not FREE.match(lic) or w < 1200 or w < h * 1.05:
             continue
         if not ii.get("url", "").startswith("https://upload.wikimedia.org/"):
             continue
         artist = _strip((md.get("Artist") or {}).get("value", ""))[:60] or "Wikimedia Commons"
         title = re.sub(r"^File:|\.(jpe?g|png|tiff?)$", "", p.get("title", ""), flags=re.I)[:90]
         out.append({"id": "wm-" + hashlib.sha1(ii["url"].encode()).hexdigest()[:12], "title": title,
-                    "thumb": ii.get("thumburl") or ii["url"], "full": _sized(ii["url"], ii.get("thumburl"), w),
+                    "thumb": ii.get("thumburl") or ii["url"], "full": _sized(ii["url"], ii.get("thumburl"), w, 1920),
                     "page": ii.get("descriptionurl", ""), "credit": f"Photo: {artist}, {'CC0' if lic.upper().startswith('CC0') else 'public domain'}",
                     "licence": "CC0" if lic.upper().startswith("CC0") else "Public domain", "provider": "Wikimedia Commons",
                     "w": w, "h": h})
@@ -93,10 +93,10 @@ def _commons(q: str, n: int) -> list[dict]:
     return out
 
 
-def _sized(url: str, thumb: str | None, w: int) -> str:
-    """A 2400px rendition when the original is bigger (Commons thumbnails take /<n>px- in the name)."""
-    if thumb and w > 2400 and re.search(r"/\d+px-", thumb):
-        return re.sub(r"/\d+px-", "/2400px-", thumb)
+def _sized(url: str, thumb: str | None, w: int, want: int = 2400) -> str:
+    """A `want` px rendition when the original is bigger (Commons thumbnails take /<n>px- in the name)."""
+    if thumb and w > want and re.search(r"/\d+px-", thumb):
+        return re.sub(r"/\d+px-", f"/{want}px-", thumb)
     return url
 
 

@@ -192,7 +192,8 @@ def index(kb: Path, state: Path | None = None, min_quality: int = 3, min_fidelit
             a = assets.get(Path(p["src"]).stem)
             p["what"] = (a["what_en"] if a else "") or ""
             p["kind"] = a["kind"] if a else ""
-            p["words"] = bool(a and a["has_text"] and a["kind"] in ("screenshot", "table", "text", "chart", "diagram"))
+            # a picture nobody labelled may be a table or screenshot of the old deck: treated as words unless it is small
+            p["words"] = bool(a and a["has_text"] and a["kind"] in ("screenshot", "table", "text", "chart", "diagram")) or (a is None and p["area"] > 0.05)
             if p["words"] and p["area"] > 0.06:
                 big_words += 1
         if big_words > 1:
@@ -635,6 +636,10 @@ class Ledger:
         return 0.9 * self.d["ref"].get(t["ref"], 0) + 0.35 * self.d["bg"].get(t["bg"], 0) + 0.03 * self.d["item"].get(t["item"], 0)
 
 
+KB_FIRST = {"architecture", "topology_network", "hardware_detail", "process_flow", "training_concept", "case_study", "site_survey", "capability_map",
+            "org_raci", "section", "agenda", "cover"}
+
+
 def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: list[dict]) -> list[dict]:
     m = slide.get("moment")
     want = words(f"{slide.get('keywords', '')} {slide.get('shape', '')} {slide.get('title', '')}")
@@ -658,6 +663,11 @@ def rank(slide: dict, pool: list[dict], ledger: Ledger, doc_type: str, prev: lis
             s += 0.12 if 10 <= n <= 45 else 0
             s += 0.35 * min(1.0, sum(x["have"] for x in t["slots"]["text"]) / 320) if not t.get("native") else 0.3      # a page that carried little text cannot be dense
         s -= ledger.cost(t)
+        if t.get("native") and ledger.d["ref"].get(t["ref"], 0) >= 2:
+            continue            # a dense engine page already in two decks: others first
+        if m == "cover":
+            big = max((float(t["slide"]["boxes"][x["i"]].get("size") or 0) for x in t["slots"]["text"]), default=0)
+            s += 0.4 if big >= 48 else -0.6 if big < 34 else 0   # a cover whose biggest words are small reads as an inside page
         if t["path"] and re.search(r"ai-?luodi|deck-engine|每月|sample-review", t["path"], re.I):
             s -= 0.5            # made by this engine before: feeding on our own pages is how decks grew alike
         s -= sum(0.35 for p in prev if alike(p["skeleton"], t["skeleton"]) > 0.7)
@@ -919,10 +929,14 @@ class Pictures:
         return self.web(query)
 
     def web(self, query: str, veil: str | None = None) -> dict | None:
-        try:
-            hits = photos.search(query, 6) or photos.search(" ".join(query.split()[:2]), 6)
-        except Exception:
-            return None
+        hits = []
+        for q in (query, " ".join(query.split()[:2]), query.split()[-1] if query.split() else query):
+            try:
+                hits = photos.search(q, 6)
+            except Exception:
+                hits = []
+            if hits:
+                break
         for h in sorted(hits, key=lambda h: self.used[h["id"]]):
             f = self.out / "_web" / f"{h['id']}{'-' + veil if veil else ''}.jpg"
             try:
@@ -1007,7 +1021,7 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
             if t["ref"] in taken:
                 continue
             taken.add(t["ref"])
-        if len(tried) >= 2 + (no == 1):
+        if len(tried) >= 3 + (no == 1):
             taken.discard(t["ref"])
             break
         tried.append(t["ref"])
@@ -1056,7 +1070,7 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                 break
             todo = issues + r["fails"] + eye["defects"]
             notes = "The last version had these problems, fix every one:\n- " + "\n- ".join(todo[:14])
-        if best and best[0] <= 0.7:
+        if best and best[0] <= 0.7 and (best[1]["look"] is None or best[1]["look"] >= 3):
             break
     for ref in tried:
         if not best or ref != best[1]["ref"]:
@@ -1142,6 +1156,9 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         first = [ids[i][x] for x in picks.get(str(i + 1)) or [] if x in ids[i]]
         if i == 0 and cover_ref and c:
             first = [c[0]]
+        if plan[i]["moment"] in KB_FIRST and first and first[0].get("native"):
+            k = [t for t in c if not t.get("native")]
+            first = k[:1] + first if k else first          # the company's own page for what it draws best
         order.append(first + sorted((t for t in c if t not in first), key=lambda t: bool(t.get("native")) != bool(first and first[0].get("native"))))
     ok = Figures(materials, brief["prompt"])
     try:
