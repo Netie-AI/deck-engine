@@ -727,7 +727,7 @@ def fill_table(tbl, home: dict, rows: list[dict]) -> int:
     return len(rows)
 
 
-def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str, bytes]] = (), names: dict | None = None, rewrite=None) -> dict:
+def refill(kind: dict, blob: bytes, old: dict, s: dict, placed: dict[str, list[dict]] | None = None, names: dict | None = None, rewrite=None) -> dict:
     """The team's deck with this project's facts. names: {old short name: new short name} the person gave.
     rewrite(list of {"n", "text", "page"}) -> list of new texts (a model, optional). -> {"pptx", "report"}"""
     from pptx import Presentation
@@ -756,7 +756,8 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
     homes = {(h["n"], h["sid"]): h for h in kind["template"]["homes"]}
     kvs = set(kind["template"].get("kvs") or [])
     numeric = {f["id"]: f for f in kind["fields"] if f["type"] == "number"}
-    pics = [b for _, b in pictures]
+    stock = {n: [a for a in v if a.get("blob") or a["kind"] == "chart"] for n, v in (placed or {}).items()}       # {page number: graphs, pictures, drawings}
+    shown: dict[str, int] = {}
     words = {(w["n"], w["sid"], w["p"]): w["text"] for w in old.get("words") or []}
     todo = []
     for n, sl in enumerate(prs.slides, 1):
@@ -802,6 +803,15 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
                 continue
             if x.shape_type == 13:
                 continue
+            if getattr(x, "has_chart", False) and x.has_chart:      # an old chart carries the old project's figures inside: new figures, or a marked gap
+                a = _chart_for(x.chart, stock.get(str(n)) or [], pg["zh"])
+                if a and _fill_chart(x.chart, a["chart"]):
+                    shown[a["id"]] = n
+                    rep["pictures_new"] += 1
+                else:
+                    _gap(sl, x, f"【待填：图表{'，' + _chart_name(x.chart) if _chart_name(x.chart) else ''}】", pairs)
+                    rep["check"].append({"n": n, "page": pg["zh"], "what": "chart", "text": "旧图表已拿掉。把带数据的 Excel 或 PPT 图表放进资料，这里会自动换上"})
+                continue
             if not x.has_text_frame:
                 continue
             if GUIDE.match(x.text_frame.text.strip()):
@@ -814,8 +824,11 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
         own = [p for p in (x for x in _walk(sl.shapes) if x.shape_type == 13) if (p.width or 0) * (p.height or 0) > .02 * prs.slide_width * prs.slide_height]
         if pg.get("pictures"):
             want = re.search(r"照片|现场|工勘|机房|photo|site|survey", pg["zh"], re.I)
+            here = [a for a in stock.get(str(n)) or [] if a["kind"] in ("photo", "figure") and a["id"] not in shown]
+            here += [a for a in stock.get("more") or [] if want and a["kind"] == "photo" and a["id"] not in shown]
             for x in own[: pg["pictures"]]:
-                if want and pics and _put_picture(sl, x, pics.pop(0)):
+                if here and _put_picture(sl, x, here[0]["blob"], here[0]["kind"] == "figure"):
+                    shown[here.pop(0)["id"]] = n
                     rep["pictures_new"] += 1
                 else:
                     rep["pictures_kept"].append({"n": n, "page": pg["zh"]})
@@ -838,14 +851,19 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
                     if el.get(a):
                         el.set(a, swap_text(el.get(a), pairs) if a != "descr" else "")
         _drop_dead_parts(sl)
+    rid = {i + 1: e.rId for i, e in enumerate(prs.slides._sldIdLst)}
+    more = _more_pages(prs, stock, shown, pages)
     # pages the person does not want this time
     drop = [n for n, p in pages.items() if p["use"] == "drop" or p["use"] == "if" and not any((s["tables"].get(t) or {}).get("rows") for t in p["tables"]) and not any(f in s["fields"] for f in p["fields"])]
     ids = prs.slides._sldIdLst
     for n in sorted(drop, reverse=True):
-        el = ids[n - 1]
+        el = next(e for e in ids if e.rId == rid[n])
         prs.part.drop_rel(el.rId)
         ids.remove(el)
         rep["dropped"].append(pages[n]["zh"])
+    where = {e.rId: i + 1 for i, e in enumerate(ids)}
+    rep["used"] = {**{a: where[rid[n]] for a, n in shown.items() if rid[n] in where}, **{a["id"]: where[r] for a, r in more if r in where}}
+    rep["pages_new"] = len({r for _, r in more})
     cp = prs.core_properties
     cp.author = cp.last_modified_by = cp.comments = cp.keywords = cp.subject = ""
     cp.title = str((s["fields"].get("project") or {}).get("show") or kind["zh"])
@@ -861,15 +879,226 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
     return {"pptx": out, "report": rep}
 
 
-def _put_picture(slide, shape, blob: bytes) -> bool:
-    """A new photo in the frame of the old one: same place, cropped to the frame, never stretched."""
+def _chart_name(ch) -> str:
+    try:
+        return re.sub(r"\s+", " ", ch.chart_title.text_frame.text).strip()[:30] if ch.has_title and ch.chart_title.has_text_frame else ""
+    except Exception:
+        return ""
+
+
+def _chart_for(ch, here: list[dict], page: str) -> dict | None:
+    """The new graph that says the same thing as the old one: by its title and series names, else the only one placed on this page."""
+    from . import assets as A
+    cand = [a for a in here if a["kind"] == "chart" and not a["chart"].get("points")]
+    try:
+        name = _chart_name(ch) + " " + " ".join(str(s.name) for s in ch.plots[0].series)
+    except Exception:
+        name = _chart_name(ch)
+    best = max(cand, key=lambda a: A.like(name, a["title"] + " " + " ".join(s["name"] for s in a["chart"]["series"])), default=None)
+    if best is not None and (len(cand) == 1 or A.like(name, best["title"] + " " + " ".join(s["name"] for s in best["chart"]["series"])) > 0):
+        return best
+    return None
+
+
+def _fill_chart(ch, b: dict) -> bool:
+    """New figures in the team's own chart: its type, colours and place stay."""
+    from pptx.chart.data import CategoryChartData
+    if len(list(ch.plots)) != 1 or "scatter" in str(ch.chart_type).lower() or "XY" in str(ch.chart_type):
+        return False
+    d = CategoryChartData()
+    d.categories = b["categories"]
+    for s in b["series"]:
+        d.add_series(s["name"], s["values"])
+    try:
+        ch.replace_data(d)
+        if ch.has_title:
+            ch.chart_title.text_frame.text = b.get("title") or ""
+            if not b.get("title"):
+                ch.has_title = False
+    except Exception:
+        return False
+    return True
+
+
+def _gap(slide, shape, text: str, pairs) -> None:
+    """A marked empty place where an old chart was."""
+    from pptx.dml.color import RGBColor
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.util import Pt
+    x, y, w, h = shape.left, shape.top, shape.width, shape.height
+    _gone(shape)
+    b = slide.shapes.add_shape(1, x, y, w, h)
+    b.fill.solid()
+    b.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+    b.line.color.rgb = RGBColor(0xC0, 0xC0, 0xC0)
+    b.shadow.inherit = False
+    tf = b.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.paragraphs[0].alignment = PP_ALIGN.CENTER
+    r = tf.paragraphs[0].add_run()
+    r.text = swap_text(text, pairs)
+    r.font.size = Pt(14)
+    r.font.color.rgb = RGBColor(0x59, 0x59, 0x59)
+
+
+def _more_pages(prs, stock: dict[str, list[dict]], shown: dict[str, int], pages: dict[int, dict]) -> list[tuple[dict, str]]:
+    """What found no frame in the team's deck gets a page of its own right after the page it belongs to: that page's title and
+    repeated parts, and the graph (native), the drawing (its shapes) or up to two pictures with the paper's words."""
+    from . import exhibits as X
+    ids = prs.slides._sldIdLst
+    rid = {i + 1: e.rId for i, e in enumerate(ids)}
+    n_old = len(ids)
+    body = [n for n, p in pages.items() if p["kind"] == "page" and p["use"] != "drop"]
+    if not body:
+        return []
+    out = []
+    left = MOST_NEW
+    for key in sorted(stock, key=lambda k: int(k) if k.isdigit() else 9999):
+        todo = [a for a in stock[key] if a["id"] not in shown and a["kind"] in ("chart", "photo", "figure", "drawing")]
+        at = int(key) if key.isdigit() and int(key) <= n_old else body[-1]
+        groups = [[a] for a in todo if a["kind"] != "photo"]
+        ph = [a for a in todo if a["kind"] == "photo"]
+        groups += [ph[i:i + 2] for i in range(0, len(ph), 2)]
+        prev = rid[at]
+        for g in groups:
+            if left <= 0:
+                break
+            sl = _page_like(prs, prs.slides[at - 1], X, g)
+            if sl is None:
+                continue
+            left -= 1
+            el = ids[-1]
+            ids.remove(el)
+            i = [e.rId for e in ids].index(prev)
+            ids.insert(i + 1, el)
+            prev = el.rId
+            out += [(a, el.rId) for a in g]
+    return out
+
+
+MOST_NEW = 12
+
+
+def _page_like(prs, model, X, g: list[dict]):
+    """A new page in the look of `model`: its layout, its title in place, everything else free for the graph or picture."""
+    import copy
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE as T, XL_LEGEND_POSITION
+    from pptx.util import Pt
+    W, H = prs.slide_width, prs.slide_height
+    sl = prs.slides.add_slide(model.slide_layout)
+    for ph in list(sl.placeholders):
+        ph._element.getparent().remove(ph._element)
+    a = g[0]
+    if a["kind"] == "chart":
+        block, title, outs = X.chart_block(a)
+    elif len(g) > 1:
+        block, title, outs = None, "、".join(X.cut(q["title"], 16) for q in g if q["title"]) or "现场照片", []
+    else:
+        block, title, outs = None, re.sub("==", "", X._head(a)), []
+    title = re.sub("==", "", title)
+    old = _title_shape(model, H)
+    top = int(H * .16)
+    if old is not None:
+        el = copy.deepcopy(old._element)
+        sl.shapes._spTree.append(el)
+        new = sl.shapes[-1]
+        if new.is_placeholder and new._element.spPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}xfrm") is None and old.width:
+            new.left, new.top, new.width, new.height = old.left, old.top, old.width, old.height
+        set_par(new.text_frame.paragraphs[0], title)
+        for p in list(new.text_frame.paragraphs)[1:]:
+            p._p.getparent().remove(p._p)
+        size = max([r.font.size.pt for r in new.text_frame.paragraphs[0].runs if r.font.size] or [28])
+        if not new.is_placeholder:
+            new.left, new.width = min(new.left, int(W * .05)) if (new.left or 0) > W * .3 else new.left, int(W * .88) - min(new.left or 0, int(W * .3))
+        new.text_frame.word_wrap = True
+        room = (new.width or W * .9) / 12700 / (size * .52)        # letters on a line; two lines at most, else smaller
+        if X.A._w(title) > room * 1.05:
+            for r in new.text_frame.paragraphs[0].runs:
+                r.font.size = Pt(max(14, int(size * max(.55, room / X.A._w(title)))))
+        top = max(int((old.top or 0) + (old.height or 0) + H * .02), int(H * .12))
+    else:
+        tb = sl.shapes.add_textbox(int(W * .05), int(H * .04), int(W * .9), int(H * .09))
+        tb.text_frame.text = title
+        tb.text_frame.paragraphs[0].runs[0].font.size = Pt(24)
+    foot = int(H * .055)
+    x, w, h = int(W * .05), int(W * .9), H - top - foot - int(H * .03)
+    words = [f"{o['label']}：{o['value']}（{o['foot']}）" for o in outs[:4]] + [X.cut(t, 90) for q in g[:1] for t in q["near"][:4]] if a["kind"] != "drawing" and len(g) == 1 else []
+    main = int(w * .66) if words else w
+    if a["kind"] == "chart" and block.get("points") is None:
+        d = CategoryChartData()
+        ser = block.get("series") or [{"name": block.get("name") or a["title"], "values": block["values"]}]
+        hz = block["chart"] == "hbar"           # PowerPoint draws bars from the bottom up
+        o = (lambda v: list(reversed(v))) if hz else list
+        d.categories = o(block["categories"])
+        for q in ser:
+            d.add_series(q["name"], o(q["values"]))
+        kind = {"line": T.LINE_MARKERS, "area": T.AREA, "donut": T.DOUGHNUT, "hbar": T.BAR_CLUSTERED, "stacked": T.COLUMN_STACKED, "stacked100": T.COLUMN_STACKED_100, "radar": T.RADAR}.get(block["chart"], T.COLUMN_CLUSTERED)
+        ch = sl.shapes.add_chart(kind, x, top, main, h, d).chart
+        ch.font.size = Pt(12)
+        ch.has_legend = len(ser) > 1 or kind == T.DOUGHNUT
+        if ch.has_legend:
+            ch.legend.position, ch.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
+        ch.has_title = False
+        if len(block["categories"]) * len(ser) <= 24:
+            ch.plots[0].has_data_labels = True
+            ch.plots[0].data_labels.font.size = Pt(11)
+    elif a["kind"] == "drawing" and a.get("_shapes"):
+        from . import drawing
+        drawing.put(sl, a["_plain"], a["_box"], x, top, w, h, a["_from"])
+    elif a["kind"] == "chart":
+        return None
+    else:
+        gap = int(W * .02)
+        each = (main - gap * (len(g) - 1)) // len(g)
+        cap = int(H * .05) if len(g) > 1 else 0
+        for i, q in enumerate(g):
+            k = min(each / q["w"], (h - cap) / q["h"])
+            pw, ph_ = int(q["w"] * k), int(q["h"] * k)
+            px, py = x + i * (each + gap) + (each - pw) // 2, top + (h - cap - ph_) // 2
+            sl.shapes.add_picture(io.BytesIO(q["blob"]), px, py, pw, ph_)
+            if cap:
+                _note(sl, px, py + ph_, pw, cap, [X.cut(q["title"], 28)], 12)
+    if words:
+        _note(sl, x + main + int(W * .02), top, w - main - int(W * .02), h, words, 14)
+    _note(sl, x, H - foot, w, foot, ["来源：" + "；".join(dict.fromkeys(X.from_(q) for q in g))], 10)
+    return sl
+
+
+def _title_shape(slide, H):
+    t = slide.shapes.title
+    if t is not None and t.has_text_frame:
+        return t
+    top = [x for x in slide.shapes if x.has_text_frame and x.text_frame.text.strip() and (x.top or 0) < H * .16 and x._element.tag.endswith("}sp")]
+    size = lambda x: max([r.font.size.pt for p in x.text_frame.paragraphs for r in p.runs if r.font.size] or [0])      # noqa: E731
+    return max(top, key=lambda x: (size(x), -(x.top or 0)), default=None)
+
+
+def _note(slide, x, y, w, h, lines: list[str], size: int) -> None:
+    from pptx.util import Pt
+    tb = slide.shapes.add_textbox(x, y, w, h)
+    tf = tb.text_frame
+    tf.word_wrap = True
+    for i, t in enumerate(lines):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        r = p.add_run()
+        r.text = t
+        r.font.size = Pt(size)
+        p.space_after = Pt(8 if size > 11 else 0)
+
+
+def _put_picture(slide, shape, blob: bytes, whole: bool = False) -> bool:
+    """A new photo in the frame of the old one: same place, cropped to the frame, never stretched. whole: a graph or a screenshot is
+    shown in full on white, nothing of it cut off."""
     from PIL import Image, ImageOps
     try:
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(blob))).convert("RGB")
     except Exception:
         return False
     w, h = shape.width, shape.height
-    im = ImageOps.fit(im, (1400, max(1, int(1400 * h / w))))
+    box = (1400, max(1, int(1400 * h / w)))
+    im = ImageOps.pad(im, box, color="white") if whole else ImageOps.fit(im, box)
     b = io.BytesIO()
     im.save(b, "JPEG", quality=86)
     b.seek(0)

@@ -8,6 +8,7 @@ python -m PyInstaller --noconfirm --clean --onefile --console --name NetieDeck \
   --collect-submodules deck_engine --collect-submodules app_studio --collect-submodules doc_studio \
   --collect-submodules intake --collect-submodules gates --collect-submodules uvicorn --collect-submodules numpy \
   --collect-data deck_engine --collect-data app_studio --collect-data doc_studio --collect-data intake --collect-data gates \
+  --collect-all rapidocr --collect-all pillow_heif --hidden-import xlrd --hidden-import olefile \
   --add-data "assets${SEP}assets" --add-data "examples${SEP}examples" \
   --exclude-module pytest --exclude-module tkinter --exclude-module pkg_resources --exclude-module setuptools \
   packaging/netiedeck.py

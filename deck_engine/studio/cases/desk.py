@@ -8,6 +8,7 @@ STORE/cases/labels.json     names the person gave to lines the reader did not kn
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
 import re
 import secrets
@@ -15,7 +16,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import agree, ai, deck, share, teach
+from . import agree, ai, assets, deck, exhibits, formats, share, teach
 from . import papers as P
 
 LOCK = threading.RLock()
@@ -93,33 +94,90 @@ def delete_kind(store: Path, kid: str) -> None:
 
 # ------------------------------------------------------------------ files
 
-def _add(folder: Path, name: str, blob: bytes, k: dict) -> dict:
+def _add(folder: Path, name: str, blob: bytes, k: dict) -> list[dict]:
+    """One dropped file in: opened (zip, mail, old formats), read, kept. -> the digest of every file that came out; the first one
+    carries "skipped": what inside it could not be opened and what to do."""
     name = safe(name)
     if len(blob) > MAX_FILE:
         raise DeskError(f"{name}: over {MAX_FILE // 1_000_000} MB")
-    if Path(name).suffix.lower() not in P.EXT:
-        raise DeskError(f"{name}: this file type is not read. Use Word, Excel, PowerPoint, PDF, pictures, text or .eml.")
-    if len(list((folder / "files").glob("*"))) >= MAX_FILES:
+    try:
+        got = formats.expand(name, blob)
+    except formats.FormatError as e:
+        raise DeskError(str(e)) from None
+    bad = [ln for n, b in got if n == "__skipped__" for ln in b.decode().splitlines()]
+    got = [(safe(n), b) for n, b in got if n != "__skipped__"]
+    if len(list((folder / "files").glob("*"))) + len(got) > MAX_FILES:
         raise DeskError(f"at most {MAX_FILES} files here")
-    dig = P.digest(k, name, blob)               # read first: a file that cannot be read is not kept
-    (folder / "files").mkdir(parents=True, exist_ok=True)
-    (folder / "files" / name).write_bytes(blob)
-    _write(folder / "digests" / (name + ".json"), dig)
-    return dig
+    out = []
+    for n, b in got:
+        try:
+            dig = P.digest(k, n, b)             # read first: a file that cannot be read is not kept
+        except P.PaperError as e:
+            if len(got) == 1:
+                raise
+            bad.append(str(e))
+            continue
+        if n != name:
+            dig["from"] = name
+        (folder / "files").mkdir(parents=True, exist_ok=True)
+        (folder / "files" / n).write_bytes(b)
+        _keep(folder, dig)
+        out.append(dig)
+    if not out:
+        raise DeskError("；".join(bad) or f"{name}：里面没有能读的文件")
+    out[0]["skipped"] = bad
+    return out
+
+
+def _keep(folder: Path, dig: dict) -> None:
+    """The digest beside the file; its pictures as files of their own."""
+    for a in dig.get("assets") or []:
+        b = a.pop("blob", None)
+        if b:
+            (folder / "assets").mkdir(parents=True, exist_ok=True)
+            a["file"] = a["id"] + a["ext"]
+            (folder / "assets" / a["file"]).write_bytes(b)
+    _write(folder / "digests" / (dig["name"] + ".json"), dig)
 
 
 def _digests(folder: Path, k: dict, roles: dict) -> list[dict]:
-    """Every paper as this kind reads it. A digest made with an older kind is made again."""
+    """Every paper as this kind reads it. A digest made with an older kind, or by an older reader, is made again."""
     out = []
     for f in sorted((folder / "files").glob("*")) if (folder / "files").is_dir() else []:
         d = _read(folder / "digests" / (f.name + ".json"))
-        stamp = f"{k['id']} {k.get('version')} {sum(len(x['alias']) for x in k['fields'])} {roles.get(f.name) or ''}"
+        stamp = f"r2 {k['id']} {k.get('version')} {sum(len(x['alias']) for x in k['fields'])} {roles.get(f.name) or ''}"
         if not d or d.get("stamp") != stamp:
+            src = (d or {}).get("from")
             d = P.digest(k, f.name, f.read_bytes(), roles.get(f.name))
             d["stamp"] = stamp
-            _write(folder / "digests" / (f.name + ".json"), d)
+            if src:
+                d["from"] = src
+            _keep(folder, d)
         out.append(d)
     return out
+
+
+def _assets(digs: list[dict]) -> list[dict]:
+    """Every graph, picture and drawing once: the same one in two papers counts for the paper that says more about it."""
+    out: list[dict] = []
+    for d in digs:
+        for a in d.get("assets") or []:
+            a = dict(a, role=d["role"])
+            same = next((x for x in out if a["kind"] == x["kind"] and (a["kind"] == "chart" and a["chart"] == x["chart"] or a.get("dh") and bin(int(a["dh"], 16) ^ int(x["dh"], 16)).count("1") <= 3)), None)
+            if same is None:
+                out.append(a)
+            elif len(a["near"]) > len(same["near"]):
+                out[out.index(same)] = a
+    return out
+
+
+def _load(folder: Path, got: list[dict]) -> list[dict]:
+    """The pictures in memory, the drawings drawn. What cannot be drawn keeps its words and is said."""
+    for a in got:
+        if a.get("file") and (folder / "assets" / a["file"]).is_file():
+            a["blob"] = (folder / "assets" / a["file"]).read_bytes()
+    exhibits.draw_all(got, lambda n: (folder / "files" / n).read_bytes())
+    return got
 
 
 # ------------------------------------------------------------------ projects
@@ -153,8 +211,8 @@ def change(store: Path, pid: str, **k) -> dict:
         d = _pdir(store, pid)
         p = _read(d / "project.json")
         for a, b in k.items():
-            if a in ("answers", "names", "roles") and isinstance(b, dict):
-                p[a] = {str(x)[:80]: str(y)[:2000] for x, y in {**p[a], **b}.items() if y not in (None, "")}
+            if a in ("answers", "names", "roles", "places") and isinstance(b, dict):
+                p[a] = {str(x)[:80]: str(y)[:2000] for x, y in {**p.get(a, {}), **b}.items() if y not in (None, "")}
             elif a == "name":
                 p["name"] = str(b)[:80]
             elif a == "deck":
@@ -165,13 +223,15 @@ def change(store: Path, pid: str, **k) -> dict:
 
 def add_file(store: Path, pid: str, name: str, blob: bytes) -> dict:
     d = _pdir(store, pid)
-    dig = _add(d, name, blob, kind(store, _read(d / "project.json")["kind"]))
-    return {"name": dig["name"], "role": dig["role"], "fields": len(dig["fields"]), "tables": len(dig["tables"]), "note": dig["note"]}
+    digs = _add(d, name, blob, kind(store, _read(d / "project.json")["kind"]))
+    dig = digs[0]
+    return {"name": dig["name"], "role": dig["role"], "fields": len(dig["fields"]), "tables": len(dig["tables"]), "note": dig["note"], "files": [x["name"] for x in digs], "skipped": dig["skipped"], "pictures": sum(len(x["assets"]) for x in digs)}
 
 
 def drop_file(store: Path, pid: str, name: str) -> None:
     d = _pdir(store, pid)
-    for f in (d / "files" / safe(name), d / "digests" / (safe(name) + ".json")):
+    old = [d / "assets" / a["file"] for a in (_read(d / "digests" / (safe(name) + ".json")) or {}).get("assets") or [] if a.get("file")]
+    for f in (d / "files" / safe(name), d / "digests" / (safe(name) + ".json"), *old):
         f.unlink(missing_ok=True)
 
 
@@ -234,10 +294,49 @@ def view(store: Path, pid: str) -> dict:
         short = [n for n in o.get("names") or [] if re.fullmatch(r"[A-Z][A-Za-z0-9&]{1,11}", n) and n in str(((o.get("fields") or {}).get("customer") or {}).get("show") or "")]
         olds = [{"old": n, "new": p["names"].get(n) or cust} for n in short]
     ok, why = ai.ready()
-    return {"project": p, "kind": {"id": k["id"], "zh": k["zh"], "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
-            "files": [{"name": x["name"], "role": x["role"], "role_zh": k["roles"].get(x["role"], {}).get("zh", x["role"]), "fields": len(x["fields"]), "tables": len(x["tables"]), "note": x.get("note") or "", "empty": not x["rows"] and x["role"] != "photo"} for x in digs],
+    al = _assets(digs)
+    pk = _pages(store, k)
+    at = {a["id"]: pid for pid, xs in assets.place(pk, al, p.get("places")).items() for a in xs}
+    pics = [{"id": a["id"], "kind": a["kind"], "title": a["title"] or a.get("head") or "", "from": exhibits.from_(a), "page": at.get(a["id"], "no"), "file": bool(a.get("file") or a["kind"] == "drawing"), "say": re.sub("==", "", exhibits.chart_block(a)[1]) if a["kind"] == "chart" else (a["near"] or [""])[0][:120]} for a in al]
+    return {"pictures": pics, "pages": [{"id": x["id"], "zh": x["zh"]} for x in pk["pages"] if x["id"] != "cover"], "project": p, "kind": {"id": k["id"], "zh": k["zh"], "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
+            "files": [{"name": x["name"], "role": x["role"], "role_zh": k["roles"].get(x["role"], {}).get("zh", x["role"]), "fields": len(x["fields"]), "tables": len(x["tables"]), "note": x.get("note") or "", "from": x.get("from") or "", "pictures": len([a for a in x.get("assets") or [] if a["kind"] != "lost"]), "empty": not x["rows"] and x["role"] != "photo" and not x.get("assets")} for x in digs],
             "roles": {i: r["zh"] for i, r in k["roles"].items()}, "need": [k["roles"][r]["zh"] for r in papers_of(k) if r not in {x["role"] for x in digs}], "fields": fl, "tables": tl, "lists": ll, "checks": s["checks"], "questions": s["questions"], "unknown": unknown_lines(k, digs),
             "names": olds, "photos": s["photos"], "ai": {"ready": ok, "why": why}, "templates": templates(store), "decks": [x for x in reversed(p.get("decks") or []) if (d / "out" / x["id"]).is_dir()]}
+
+
+def _pages(store: Path, k: dict) -> dict:
+    """The kind with the pages a picture can go to: a taught type has the pages of its own deck."""
+    if not k.get("template") or k.get("as_base"):
+        return k
+    return dict(k, pages=share.pages_of(k, teach.own_words(k, _read(_root(store) / "kinds" / k["id"] / "old.json", {"fields": {}}), {"fields": {}}, {})))
+
+
+def thumb(store: Path, pid: str, aid: str, render) -> bytes:
+    """A small picture of one graph, photo or drawing for the page that places them."""
+    from PIL import Image
+    d = _pdir(store, pid)
+    f = d / "assets" / f"{Path(aid).name}.thumb.jpg"
+    if not f.is_file():
+        a = next((dict(x, role=g["role"]) for q in sorted((d / "digests").glob("*.json")) for g in [_read(q) or {}] for x in g.get("assets") or [] if x["id"] == aid), None)
+        if not a:
+            raise FileNotFoundError(aid)
+        if a.get("file"):               # a photo needs no browser: it does not wait behind a deck being made
+            blob = (d / "assets" / a["file"]).read_bytes()
+        elif a["kind"] == "chart":
+            from ... import engine
+            with render:
+                blob = engine.render({"kind": "deck", "meta": {"title": "x", "lang": "zh"}, "style": {"pack": "hw-report", "density": "dense"}, "slides": [dict(exhibits.of_chart(a), source=exhibits.from_(a))]}, formats=("png",))["files"]["slides/01.png"]
+        else:
+            with render:
+                blob = _load(d, [a])[0].get("blob")
+        if not blob:
+            raise FileNotFoundError(aid)
+        im = Image.open(io.BytesIO(blob)).convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im).convert("RGB")
+        im.thumbnail((640, 420))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        im.save(f, "JPEG", quality=82)
+    return f.read_bytes()
 
 
 def name_label(store: Path, pid: str, label: str, field: str) -> None:
@@ -276,7 +375,8 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
     n = f"{len(p.get('decks') or []) + 1:02d}"
     out = d / "out" / n
     out.mkdir(parents=True, exist_ok=True)
-    photos = [(f.name, f.read_bytes()) for f in sorted((d / "files").glob("*")) if f.suffix.lower() in P.PICTURES] if (d / "files").is_dir() else []
+    log("整理图表和图片")
+    al = _load(d, _assets(digs))
     name = safe(re.sub(r"[^\w\u4e00-\u9fff ._-]+", " ", f"{p['name']} {k['zh']} {dt.date.today():%Y%m%d}-{n}").strip() + ".pptx")
     rec = {"id": n, "file": name, "style": style, "at": dt.datetime.now().isoformat(timespec="seconds")}
     if style == "own":
@@ -290,10 +390,11 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
         cust = (s["fields"].get("customer") or {}).get("show") or ""
         names = {x["old"]: x["new"] or cust for x in view(store, pid)["names"]}
         log("填写你们的模板")
-        r = teach.refill(k, (kd / "template.pptx").read_bytes(), _read(kd / "old.json"), s, photos, names, rw)
+        r = teach.refill(k, (kd / "template.pptx").read_bytes(), _read(kd / "old.json"), s, assets.place(_template_pages(k), al, _own_places(store, k, p.get("places"))), names, rw)
         (out / name).write_bytes(r["pptx"])
         rec["report"] = r["report"]
-        rec["slides"] = len(k["template"]["pages"]) - len(r["report"]["dropped"])
+        rec["used"] = r["report"].pop("used")
+        rec["slides"] = len(k["template"]["pages"]) - len(r["report"]["dropped"]) + r["report"]["pages_new"]
         rec["open"] = len(r["report"]["left"]) + len(r["report"]["missing"]) + len(r["report"]["empty"])
         log("生成预览")
         rec["pictures"] = _preview(out / name, out)
@@ -301,24 +402,47 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
         ok, why = ai.ready()
         if not ok or not templates(store):
             raise DeskError(why if not ok else "这台电脑还没有公司模板包")
-        r = _with_templates(store, p, k, s, out, log)
+        r = _with_templates(store, p, k, s, out, log, assets.place(k, al, p.get("places")))
         f = next(iter(sorted(out.glob("*.pptx"))), None)
         if not f:
             raise DeskError("模型没有做出可用的页面，请用另外两种方式")
         f.replace(out / name)
-        rec.update(slides=r["slides"], pictures=r["slides"], open=len(r["issues"]) + len([c for c in s["checks"] if c["state"] == "fail"]),
+        rec.update(used=r["used"], slides=r["slides"], pictures=r["slides"], open=len(r["issues"]) + len([c for c in s["checks"] if c["state"] == "fail"]),
                    report={"fails": r["issues"], "score": r["score"], "check": [{"page": c["zh"], "text": c["detail"] or c["why"]} for c in s["checks"] if c["state"] == "fail"], "planned": r["planned"]})
     else:
         words = {}
         if k.get("template"):
             words = teach.own_words(k, _read(_root(store) / "kinds" / k["id"] / "old.json", {"fields": {}}), s, {x["old"]: x["new"] for x in view(store, pid)["names"]})
         kk = k if not k.get("template") or k.get("as_base") else dict(k, pages=share.pages_of(k, words))
-        r = deck.make(kk, s, deck.pictures_of(photos), out=out, log=log)
+        placed = assets.place(kk, al, p.get("places"))
+        r = deck.make(kk, s, placed, out=out, log=log)
+        rec["used"] = {a["id"]: i + 1 for i, on in r["shown"].items() for a in on}
         (out / "deck.pptx").replace(out / name)
         rec.update(slides=len(r["pages"]), pictures=len(r["pages"]), open=len([c for c in s["checks"] if c["state"] == "fail"]) + len(r["gaps"]),
                    report={"fails": r["fails"], "gaps": r["gaps"], "score": r["report"].get("score"), "check": [{"page": c["zh"], "text": c["detail"] or c["why"]} for c in s["checks"] if c["state"] == "fail"] + [{"page": "沿用的旧句子" if not k.get("as_base") else "这句旧话没有放进新版式", "text": t[:160]} for n_, ts in words.items() for t in ts]})
+    used = rec.get("used") or {}
+    left = [a for a in al if a["id"] not in used]
+    rec["report"]["pictures"] = {"used": len(used), "left": [{"text": a["title"] if a["kind"] == "lost" else f"{a['title'] or a.get('head') or '图'}（{exhibits.from_(a)}）",
+                                                             "why": "" if a["kind"] == "lost" else "你选了不用" if (p.get("places") or {}).get(a["id"]) == "no" else "扫描页，内容已经读成文字" if a["kind"] == "scan" else "旧胶片里的图，要用请在上面选页面" if a["role"] == "deck" else "图太多，放到上限为止。要用请把别的选成不用"} for a in left]}
+    scan = [f"{f['zh']} {s['fields'][f['id']]['show']}（{s['fields'][f['id']]['paper']}）" for f in k["fields"] if f["id"] in s["fields"] and P.SCAN in str(s["fields"][f["id"]].get("loc") or "")]
+    rec["report"]["scan"] = scan
     change(store, pid, deck=rec)
     return rec
+
+
+def _template_pages(k: dict) -> dict:
+    """The pages of the team's own deck, by their number, as places for pictures."""
+    return dict(k, pages=[{"id": str(x["n"]), "zh": x["zh"]} for x in k["template"]["pages"] if x["kind"] == "page" and x["use"] != "drop"])
+
+
+def _own_places(store: Path, k: dict, chosen: dict | None) -> dict:
+    """What the person picked, in the numbers of the team's own deck."""
+    out = {}
+    for aid, page in (chosen or {}).items():
+        m = re.match(r"s(\d+)-", page)
+        zh = next((x["zh"] for x in _pages(store, k)["pages"] if x["id"] == page), "")
+        out[aid] = m[1] if m else next((str(x["n"]) for x in k["template"]["pages"] if zh and assets.like(zh, x["zh"]) >= .5), page)
+    return out
 
 
 def templates(store: Path) -> int:
@@ -327,7 +451,7 @@ def templates(store: Path) -> int:
     return len(kb_fill.polished(_root(store) / "templates"))
 
 
-def _with_templates(store: Path, p: dict, k: dict, s: dict, out: Path, log) -> dict:
+def _with_templates(store: Path, p: dict, k: dict, s: dict, out: Path, log, placed: dict | None = None) -> dict:
     """The company's own page designs, chosen and filled by the model from the settled facts only. Every figure is checked against them."""
     from .. import kb_fill as K
     state = _root(store) / "templates"
@@ -354,13 +478,22 @@ def _with_templates(store: Path, p: dict, k: dict, s: dict, out: Path, log) -> d
     pages = K.label_patterns(K.patterns(), state) + K.polished(state)
     r = K.build(brief, state, state, out, pages, K.Ledger(state / "usage.json"), NoWeb(state, out), K.Masker(None), see=False, workers=3, log=lambda *a: log(" ".join(map(str, a))[-120:]))
     spec = _read(out / "spec.json", {})
-    if spec.get("slides") and spec["slides"][0].get("layout") != "cover" and not (r.get("picks") or [{}])[0].get("ref"):
-        # the pack has no cover pages and a project's words are not searched on the web for a photo: the plain cover, never none
+    # the pack has no cover pages, and the project's own graphs, photos and drawings are not for the model to draw: they are added here
+    cover = bool(spec.get("slides")) and spec["slides"][0].get("layout") != "cover" and not (r.get("picks") or [{}])[0].get("ref")
+    got = exhibits.slides([a for x in k["pages"] + [{"id": "more"}] for a in (placed or {}).get(x["id"]) or [] if a.get("blob") or a["kind"] == "chart"])[:exhibits.MOST]
+    r["used"] = {}
+    if spec.get("slides") and (cover or got):
         from ... import engine
-        log("封面")
-        spec["slides"].insert(0, deck.Deck(k, s).p_cover({}, 0))
+        log("封面和资料里的图")
+        at = max(1, len(spec["slides"]) - 1)
+        spec["slides"][at:at] = [dict(sl, kicker="资料里的图") for sl, _ in got]
+        if cover:
+            spec["slides"].insert(0, deck.Deck(k, s).p_cover({}, 0))
+        first = at + int(cover)
+        r["used"] = {a["id"]: first + i + 1 for i, (_, on) in enumerate(got) for a in on}
         _write(out / "spec.json", spec)
         x = engine.render(spec, formats=("png", "pptx"), base_dir=state, out_dir=str(out))
+        (out / "deck.pptx").write_bytes(exhibits.finish(x["files"]["deck.pptx"], {first + i: on[0] for i, (_, on) in enumerate(got) if on[0]["kind"] == "drawing"}))
         K.contact(out)
         r.update(slides=len(spec["slides"]), issues=[f"slide {i + 1} {y.get('rule')}: {str(y.get('msg'))[:140]}" for i, sl in enumerate(x["report"].get("slides") or []) for y in sl.get("issues") or [] if y.get("severity") == "fail"])
     return r
@@ -407,8 +540,8 @@ def new_lesson(store: Path) -> dict:
 
 
 def lesson_file(store: Path, tid: str, name: str, blob: bytes) -> dict:
-    dig = _add(_tdir(store, tid), name, blob, P.kind("dtrb", store))
-    return {"name": dig["name"], "role": dig["role"], "note": dig["note"]}
+    digs = _add(_tdir(store, tid), name, blob, P.kind("dtrb", store))
+    return {"name": digs[0]["name"], "role": digs[0]["role"], "note": digs[0]["note"], "files": [x["name"] for x in digs], "skipped": digs[0]["skipped"]}
 
 
 def lesson(store: Path, tid: str) -> dict:

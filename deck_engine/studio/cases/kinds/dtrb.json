@@ -1420,6 +1420,9 @@
   },
   {
    "id": "site",
+   "stand": {
+    "actual": "result"
+   },
    "zh": "工勘结果",
    "en": "Site survey",
    "cols": {

@@ -73,7 +73,39 @@ def selftest() -> int:
     pid = desk.new_project(store, "selftest", k["id"])["id"]
     for name, blob in simulate.papers(simulate.make(1), 1).items():
         desk.add_file(store, pid, name, blob)
+    # any file: a scanned page is read, a phone photo and a graph are taken, a zip is opened
+    import io
+    import zipfile
+    from PIL import Image, ImageDraw, ImageFont
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+    scan = Image.new("RGB", (1500, 700), "white")
+    for i, t in enumerate(("SITE SURVEY (fictional)", "Rack power limit: 15 kW", "Floor load limit: 1500 kg/m2")):
+        ImageDraw.Draw(scan).text((90, 90 + i * 170), t, fill="black", font=ImageFont.load_default(64))
+    wb = Workbook()
+    ws = wb.active
+    for row in (("room", "load (kW)"), ("A", 11), ("B", 22), ("C", 33)):
+        ws.append(row)
+    ch = BarChart()
+    ch.add_data(Reference(ws, min_col=2, min_row=1, max_row=4), titles_from_data=True)
+    ch.set_categories(Reference(ws, min_col=1, min_row=2, max_row=4))
+    ws.add_chart(ch, "E2")
+    pdf, book, heic, z = io.BytesIO(), io.BytesIO(), io.BytesIO(), io.BytesIO()
+    scan.save(pdf, "PDF", resolution=150)
+    wb.save(book)
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    Image.effect_noise((900, 600), 90).convert("RGB").save(heic, "HEIF")
+    with zipfile.ZipFile(z, "w") as f:
+        for n, b in (("scan.pdf", pdf), ("load.xlsx", book), ("room.heic", heic)):
+            f.writestr(n, b.getvalue())
+    r = desk.add_file(store, pid, "extra.zip", z.getvalue())
+    assert len(r["files"]) == 3 and not r["skipped"], f"zip: {r}"
+    got = {f["name"]: f for f in desk.view(store, pid)["files"]}
+    assert got["scan.pdf"]["note"] == "ocr", f"a scan was not read on this computer: {got['scan.pdf']}"
     made = desk.make(store, pid)
+    assert made["report"]["pictures"]["used"] >= 3 and not made["report"]["pictures"]["left"], f"pictures: {made['report']['pictures']}"
+    print(f"OK any file: scan read, zip opened, {made['report']['pictures']['used']} graphs and pictures on slides")
     assert made["slides"] >= 15 and not made["report"]["fails"], f"project deck: {made['report']['fails'][:3]}"
     assert c.get("/cases/").status_code == 200 and "教它一种新的胶片" in c.get("/cases/").text
     print(f"OK project deck: {made['slides']} slides from invented papers, layout checks passed")

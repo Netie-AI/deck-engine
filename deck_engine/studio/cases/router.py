@@ -26,6 +26,7 @@ class Change(BaseModel):
     answers: dict[str, str] | None = None
     names: dict[str, str] | None = None
     roles: dict[str, str] | None = None
+    places: dict[str, str] | None = None
 
 
 class Label(BaseModel):
@@ -146,6 +147,10 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def drop_file(pid: str, name: str):
         run(desk.drop_file, pid, name)
         return {"ok": True}
+
+    @r.get("/api/cases/projects/{pid}/pictures/{aid}.jpg")
+    def picture(pid: str, aid: str):
+        return Response(run(desk.thumb, pid, aid, render), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
     @r.post("/api/cases/projects/{pid}/label")
     def label(pid: str, x: Label):

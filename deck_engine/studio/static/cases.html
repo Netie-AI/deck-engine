@@ -50,6 +50,10 @@ select.in{padding:0 6px}
 .bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--accent);width:0}
 .slides{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .slides img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}
+.pic{border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.pic img{width:100%;height:130px;object-fit:contain;background:var(--sunk);border-radius:4px;cursor:zoom-in}
+.pic .s{color:var(--ink-3);flex:1}.pic .in{width:100%}
 table.t{border-collapse:collapse;width:100%;font-size:13px}
 table.t td,table.t th{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 table.t th{color:var(--ink-3);font-weight:500}
@@ -59,7 +63,7 @@ details>summary{cursor:pointer;color:var(--ink-2);padding:6px 0}
 .err{color:var(--bad)}
 .list a{display:block;padding:7px 16px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.list a:hover,.list a.on{background:var(--panel);color:var(--ink)}
 .lbl{display:block;margin:0 0 14px}.lbl span{display:block;font-weight:500;margin-bottom:4px}.lbl small{color:var(--ink-3);display:block;margin-top:3px}.lbl .in{width:100%}
-@media (max-width:900px){.app{grid-template-columns:1fr;height:auto}.side{border-right:0;border-bottom:1px solid var(--line)}.two,.facts{grid-template-columns:1fr}.slides{grid-template-columns:1fr 1fr}.page{padding:20px 16px 60px}}
+@media (max-width:900px){.app{grid-template-columns:1fr;height:auto}.side{border-right:0;border-bottom:1px solid var(--line)}.two,.facts,.pics{grid-template-columns:1fr}.slides{grid-template-columns:1fr 1fr}.page{padding:20px 16px 60px}}
 </style>
 </head>
 <body>
@@ -96,6 +100,7 @@ async function api(path, method, body) {
   return j;
 }
 function fail(e) { const b = h("div", { class: "box err", role: "alert" }, e.message || String(e)); page.prepend(b); setTimeout(() => b.remove(), 12000); page.scrollIntoView(); }
+function tell(bad) { if (!bad.length) return; const b = h("div", { class: "box err", role: "alert" }, h("b", {}, "其他的都放好了，这几个没有读成："), bad.map((t) => h("div", {}, t)), h("button", { class: "btn sm", style: "margin-top:8px", onclick: () => b.remove() }, "知道了")); page.prepend(b); page.scrollIntoView(); }
 async function job(start, say) {
   const { job: id } = await start;
   for (;;) {
@@ -125,13 +130,13 @@ function dropzone(title, hint, url, done) {
   inp.onclick = (e) => e.stopPropagation();
   inp.onchange = () => { send([...inp.files]); inp.value = ""; };
   async function send(files) {
-    let bad = 0;
+    const bad = [];
     for (const f of files) {
       const bar = h("i"), st = h("span", { class: "tag" }, "0%");
       const row = h("div", { class: "line" }, h("div", { class: "g" }, f.name, h("div", { class: "bar" }, bar)), st);
       rows.append(row);
       try {
-        await new Promise((ok, no) => {
+        const j = await new Promise((ok, no) => {
           const x = new XMLHttpRequest();
           x.open("POST", "/api/cases" + url + "?filename=" + encodeURIComponent(f.name));
           x.upload.onprogress = (e) => { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + "%"; st.textContent = p < 100 ? p + "%" : "正在读"; };
@@ -139,8 +144,9 @@ function dropzone(title, hint, url, done) {
           x.onerror = () => no(new Error("没有传成，请再试一次"));
           x.send(f);
         });
-        row.remove();
-      } catch (e) { bad++; st.textContent = "没有读成"; st.className = "tag bad"; row.firstChild.append(h("div", { class: "err" }, e.message)); }
+        if ((j.skipped || []).length) { bad.push(...j.skipped); st.textContent = "有的没读"; st.className = "tag warn"; row.firstChild.append(...j.skipped.map((t) => h("div", { class: "err" }, t))); }
+        else row.remove();
+      } catch (e) { bad.push(e.message); st.textContent = "没有读成"; st.className = "tag bad"; row.firstChild.append(h("div", { class: "err" }, e.message)); }
     }
     done(bad);
   }
@@ -179,10 +185,10 @@ function drawProject(V) {
   const set = async (body) => { try { const y = page.parentElement.scrollTop; drawProject(await api("/projects/" + id, "PATCH", body)); page.parentElement.scrollTop = y; } catch (e) { fail(e); } };
   const byId = Object.fromEntries(V.fields.map((f) => [f.id, f]));
   const files = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "1"), h("h2", {}, "放资料")),
-    ...dropzone("把文件拖到这里，或点一下选择", "Word、Excel、PDF、PPT、照片、邮件、文本都可以，一次能放很多", "/projects/" + id + "/files", (bad) => bad ? null : reload()),
-    V.files.map((f) => h("div", { class: "line" }, h("div", { class: "g" }, f.name, f.note === "scan" ? h("div", { class: "err" }, "这是扫描件，读不到文字。请放原文件，或把要点填在下面。") : f.empty ? h("div", { class: "err" }, "没有读到内容") : null),
+    ...dropzone("把文件拖到这里，或点一下选择", "什么格式都可以：Word、Excel、PPT、PDF、扫描件、照片、邮件、压缩包，旧格式和 WPS 也行。里面的图表和图片会一起用上", "/projects/" + id + "/files", async (bad) => { await reload(); tell(bad); }),
+    V.files.map((f) => h("div", { class: "line" }, h("div", { class: "g" }, f.name, f.from ? h("div", { class: "muted" }, "从 " + f.from + " 打开") : null, f.note === "ocr" ? h("div", { class: "muted" }, "扫描件，用文字识别读的，数字请核对") : null, f.note === "scan" ? h("div", { class: "err" }, "这是扫描件，这台电脑没有认出文字。请放原文件，或把要点填在下面。") : f.empty ? h("div", { class: "err" }, "没有读到内容") : null),
       h("select", { class: "in", "aria-label": f.name + " 是什么资料", onchange: (e) => set({ roles: { [f.name]: e.target.value } }) }, Object.entries(V.roles).map(([r, z]) => h("option", { value: r, selected: r === f.role }, z))),
-      h("span", { class: "tag" }, f.role === "photo" ? "照片" : f.fields + " 个事实，" + f.tables + " 张表"),
+      h("span", { class: "tag" }, f.role === "photo" ? "照片" : f.fields + " 个事实，" + f.tables + " 张表" + (f.pictures ? "，" + f.pictures + " 张图" : "")),
       h("button", { class: "btn sm ghost", "aria-label": "删除 " + f.name, onclick: async () => { try { await api("/projects/" + id + "/files/" + encodeURIComponent(f.name), "DELETE"); reload(); } catch (e) { fail(e); } } }, "删除"))),
     V.need.length ? h("p", { class: "muted", style: "margin:12px 0 0" }, "还可以放：" + V.need.join("、")) : null);
   const kids = [h("div", { class: "head" }, h("h1", {}, V.project.name), h("span", { class: "tag" }, V.kind.zh), h("span", { class: "sp" }), h("button", { class: "btn sm ghost", onclick: async () => { if (confirm("删除这个项目和里面的资料？删了找不回来。")) { await api("/projects/" + id, "DELETE"); go("#"); } } }, "删除项目")), files];
@@ -214,6 +220,7 @@ function drawProject(V) {
       h("select", { class: "in", style: "max-width:170px", "aria-label": u.label + " 是什么", onchange: async (e) => { if (!e.target.value) return; try { drawProject(await api("/projects/" + id + "/label", "POST", { label: u.label, field: e.target.value })); } catch (x) { fail(x); } } }, h("option", { value: "" }, "这是…"), V.fields.map((f) => h("option", { value: f.id }, f.zh)))))));
     check.append(h("details", { open: open.length > 0 && !qs.length }, h("summary", {}, "评审会问的 " + V.checks.length + " 条，" + open.length + " 条要补"), V.checks.map((c) => h("div", { class: "line" }, h("div", { class: "g" }, c.zh, h("div", { class: "muted" }, c.detail || c.why)), h("span", { class: "tag " + ({ pass: "good", fail: "bad" }[c.state] || "") }, { pass: "通过", fail: "要补", unknown: "没有资料" }[c.state])))));
     kids.push(check);
+    if (V.pictures.length) kids.push(pictureBox(V, set));
     let useAi = false;
     const say = h("span", { class: "muted", role: "status" });
     const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
@@ -226,12 +233,22 @@ function drawProject(V) {
   }
   page.replaceChildren(...kids);
 }
+const KINDS = { chart: "图表，重新画成可以改的", figure: "图片，原样放", photo: "照片", drawing: "图形，搬过去还能改", scan: "扫描页，已读成文字", lost: "没有带过来" };
+function pictureBox(V, set) {
+  const on = V.pictures.filter((p) => p.page !== "no" && p.kind !== "lost").length;
+  return h("div", { class: "box" }, h("details", {}, h("summary", {}, "资料里的图表和图片 " + V.pictures.length + " 张，会放进胶片 " + on + " 张。点开可以换页或不用"),
+    h("div", { class: "pics" }, V.pictures.map((p) => h("div", { class: "pic" },
+      p.kind === "lost" ? null : h("img", { loading: "lazy", src: "/api/cases/projects/" + V.project.id + "/pictures/" + p.id + ".jpg", alt: p.title || "资料里的图", onclick: (e) => zoom(e.target.src) }),
+      h("b", {}, p.title || "没有标题"), h("div", { class: "muted" }, KINDS[p.kind] + "。" + p.from), p.say ? h("div", { class: "s" }, p.say) : null,
+      p.kind === "lost" ? null : h("select", { class: "in", "aria-label": (p.title || "图") + " 放在哪一页", onchange: (e) => set({ places: { [p.id]: e.target.value } }) },
+        [["no", "不用"], ["more", "放在最后"]].concat(V.pages.map((x) => [x.id, "放在：" + x.zh])).map(([v, z]) => h("option", { value: v, selected: v === p.page }, z))))))));
+}
 function deckBox(id, d) {
   const base = "/api/cases/projects/" + id + "/decks/" + d.id, R = d.report || {};
   const todo = [].concat((R.left || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "文件内部") + "还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
-    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
+    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用").map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
   return h("div", { style: "border-top:1px solid var(--line);margin-top:16px;padding-top:14px" },
-    h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
+    h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), R.pictures && R.pictures.used ? h("span", { class: "tag" }, "用了资料里 " + R.pictures.used + " 张图") : null, h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
     todo.length ? h("details", { open: true }, h("summary", {}, "发出去之前看这 " + todo.length + " 处"), todo.slice(0, 80).map((t) => h("div", { class: "line" }, h("div", { class: "g" }, t[0], t[1] ? h("div", { class: "muted" }, t[1]) : null)))) : h("p", { class: "tag good", style: "display:inline-block" }, "没有要改的"),
     d.pictures ? h("div", { class: "slides", style: "margin-top:10px" }, Array.from({ length: d.pictures }, (_, i) => h("img", { loading: "lazy", src: base + "/slide/" + (i + 1) + ".png", alt: "第 " + (i + 1) + " 页", onclick: (e) => zoom(e.target.src) }))) : h("p", { class: "muted" }, "这台电脑没有 PowerPoint 或 LibreOffice，不能在这里预览。请下载后打开看。"));
 }
@@ -244,7 +261,7 @@ async function lesson(id) {
   const field = (k, label, small, el) => { f[k] = el; return h("label", { class: "lbl" }, h("span", {}, label), el, small ? h("small", {}, small) : null); };
   const pick = (opts, v) => h("select", { class: "in" }, opts.map((o) => h("option", { value: o, selected: o === v }, o)));
   const kids = [h("h1", {}, "教它一种胶片"), h("p", { class: "lead" }, "放一份做好的 PPT，再放当时用的资料。放得越全，它越知道每个数从哪来。放两三份不同项目的，它还能分出哪些字每次都一样。"),
-    h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "1"), h("h2", {}, "放例子和资料")), ...dropzone("把 PPT 和资料一起拖进来", "PPT 当例子，其他当资料", "/lessons/" + id + "/files", (bad) => bad ? null : lesson(id)),
+    h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "1"), h("h2", {}, "放例子和资料")), ...dropzone("把 PPT 和资料一起拖进来", "PPT 当例子，其他当资料", "/lessons/" + id + "/files", async (bad) => { await lesson(id); tell(bad); }),
       L.files.map((x) => h("div", { class: "line" }, h("div", { class: "g" }, x.name, x.same_as ? h("div", { class: "muted" }, "和 " + x.same_as + " 是同一份的不同版本，只学一份") : null),
         h("select", { class: "in", "aria-label": x.name + " 是什么", onchange: async (e) => { try { await api("/lessons/" + id + "/role", "PUT", { label: x.name, field: e.target.value }); lesson(id); } catch (y) { fail(y); } } }, Object.entries(L.roles).map(([r, z]) => h("option", { value: r, selected: r === x.role }, r === "deck" ? "做好的例子" : z))))))];
   if (L.decks) {

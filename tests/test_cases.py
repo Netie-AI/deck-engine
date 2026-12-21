@@ -4,9 +4,11 @@ import json
 import random
 import re
 import zipfile
+from pathlib import Path
 
 import pytest
 
+from deck_engine import engine
 from deck_engine.studio.cases import agree, ai, desk, foreign, share, simulate as S, teach
 from deck_engine.studio.cases import papers as P
 
@@ -268,3 +270,187 @@ def test_the_kit_for_everyone(tmp_path):
     share.install_once(tmp_path / "st", tmp_path / "next", said.append)
     share.install_once(tmp_path / "st", tmp_path / "next", said.append)
     assert len(said) == 1           # taken once, not on every start
+
+
+# ------------------------------------------------------------------ any file, and the graphs and pictures inside
+
+def _pptx_of(build):
+    import io as _io
+    from pptx import Presentation
+    p = Presentation()
+    build(p)
+    b = _io.BytesIO()
+    p.save(b)
+    return b.getvalue()
+
+
+def _chart_deck(kind, cats, series, title="吞吐测试", say="测试条件：FP16，输入 1024，输出 1024，并发 32。"):
+    from pptx.chart.data import CategoryChartData
+    from pptx.util import Inches
+
+    def go(p):
+        s = p.slides.add_slide(p.slide_layouts[5])
+        s.shapes.title.text = title
+        d = CategoryChartData()
+        d.categories = cats
+        for n, v in series.items():
+            d.add_series(n, v)
+        s.shapes.add_chart(kind, Inches(1), Inches(1.6), Inches(6), Inches(4), d)
+        s.shapes.add_textbox(Inches(7.2), Inches(2), Inches(2.5), Inches(1)).text_frame.text = say
+    return _pptx_of(go)
+
+
+def _topology(p):
+    from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+    from pptx.util import Inches
+    s = p.slides.add_slide(p.slide_layouts[5])
+    s.shapes.title.text = "组网方案"
+    for i in range(4):
+        b = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(.5 + i * 2.3), Inches(5), Inches(1.8), Inches(.8))
+        b.text_frame.text = f"节点 {i + 1}"
+        s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(5), Inches(2.5), b.left, b.top)
+
+
+def test_formats_open_or_say_what_to_do():
+    import zipfile
+    from deck_engine.studio.cases import formats as F
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("a/说明.txt", "承重上限：1500 kg/m2")
+        z.writestr("图.dwg", b"AC1027")
+        z.writestr("__MACOSX/x", b"")
+    got = F.expand("资料.zip", b.getvalue())
+    assert [n for n, _ in got] == ["说明.txt", "__skipped__"] and "PDF" in got[1][1].decode()
+    # a Windows zip: names in GBK without the UTF-8 mark
+    raw = b.getvalue()
+    b2 = io.BytesIO()
+    with zipfile.ZipFile(b2, "w") as z:
+        z.writestr("ABCD.txt", "x")
+    raw = b2.getvalue().replace(b"ABCD.txt", "报告".encode("gb18030") + b".txt")
+    assert F.expand("x.zip", raw)[0][0] == "报告.txt"
+    assert F.expand("导出.xls", "名称\t数量\nA, B\t3".encode("gb18030"))[0] == ("导出.csv", '名称,数量\r\n"A, B",3\r\n'.encode())
+    for n, x in (("a.docx", b"junk"), ("a.pdf", b""), ("a.mp4", b"\0\0"), ("a.rar", b"Rar!\x1a\x07"), ("a.bin", b"\0\1\2")):
+        with pytest.raises(F.FormatError):
+            F.expand(n, x)
+
+
+def test_mail_is_read_and_its_attachment_is_a_paper(tmp_path):
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["Subject"], m["From"], m["To"] = "供电确认", "a@example.com", "b@example.com"
+    m.set_content("单柜供电上限：15 kW。")
+    m.add_attachment("承重上限：1500 kg/m2".encode(), maintype="text", subtype="plain", filename="承重.txt")
+    p = desk.new_project(tmp_path, "x", "dtrb")["id"]
+    r = desk.add_file(tmp_path, p, "确认.eml", m.as_bytes())
+    assert r["files"] == ["确认.eml", "承重.txt"]
+    f = {x["id"]: x["show"] for x in desk.view(tmp_path, p)["fields"]}
+    assert f["rack_limit"] == "15" and f["floor"] == "1500"
+
+
+def test_a_place_in_the_room_is_not_a_count():
+    d = P.digest(K, "工勘.txt", "工勘\n图 1 机柜位置，第 3 排\n机柜数量：4".encode())
+    assert [x["value"] for x in d["fields"]["racks"]] == [4]
+
+
+@pytest.mark.parametrize("kind,series", [("COLUMN_CLUSTERED", 1), ("BAR_CLUSTERED", 4), ("LINE", 2), ("COLUMN_STACKED", 3), ("PIE", 1)])
+def test_a_graph_comes_back_native_with_every_number(kind, series, tmp_path):
+    from pptx import Presentation
+    from pptx.enum.chart import XL_CHART_TYPE
+    from deck_engine.studio.cases import assets as A, exhibits as X
+    cats = [f"{n} 机房" for n in "甲乙丙丁戊己庚辛"]
+    data = {f"系列{i + 1}": [round(3.7 * (j + 1) * (i + 2) % 41, 2) for j in range(8)] for i in range(series)}
+    a = [x for x in A.of("a.pptx", _chart_deck(getattr(XL_CHART_TYPE, kind), cats, data)) if x["kind"] == "chart"]
+    assert len(a) == 1 and "FP16" in a[0]["near"][0]
+    r = engine.render({"kind": "deck", "meta": {"title": "x", "lang": "zh"}, "style": {"pack": "hw-report", "density": "dense"}, "slides": [X.slides(a)[0][0]]}, formats=("pptx",))
+    assert r["report"]["fails"] == 0
+    got = [v for x in Presentation(io.BytesIO(r["files"]["deck.pptx"])).slides[0].shapes if getattr(x, "has_chart", False) and x.has_chart for q in x.chart.plots for s in q.series for v in s.values]
+    assert sorted(got) == sorted(v for x in data.values() for v in x)
+
+
+def test_a_graph_picture_is_shown_and_not_read():
+    from PIL import Image, ImageDraw
+    from deck_engine.studio.cases import assets as A, exhibits as X
+    im = Image.new("RGB", (900, 500), "white")
+    ImageDraw.Draw(im).line([(60 + i * 40, 400 - i * 37 % 300) for i in range(20)], fill=(200, 0, 0), width=5)
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    a = A.of("温度.png", b.getvalue())[0]
+    sl = X.slides([a])[0][0]
+    assert a["kind"] == "figure" and "chart" not in a and sl["blocks"][0]["type"] == "image" and sl["blocks"][0]["fit"] == "contain"
+
+
+def test_a_drawing_moves_with_its_cables():
+    from pptx import Presentation
+    from deck_engine.studio.cases import assets as A, deck
+    blob = _pptx_of(_topology)
+    a = A.of("组网.pptx", blob, "design")
+    assert [x["kind"] for x in a] == ["drawing"]
+    from deck_engine.studio.cases import exhibits as X
+    X.draw_all(a, lambda n: blob)
+    t = S.make(3)
+    r = deck.make(K, agree.settle(K, read(t)), A.place(K, a), formats=("pptx",))
+    i = next(i for i, on in r["shown"].items() if on[0] is a[0])
+    x = Presentation(io.BytesIO(r["files"]["deck.pptx"])).slides[i]._element.xml
+    assert x.count("<p:cxnSp>") == 4 and all(f"节点 {n}" in x for n in range(1, 5)) and "schemeClr" not in x[x.index('name="Drawing"'):x.index("</p:grpSp>")]
+
+
+def test_the_person_decides_where_a_picture_goes(tmp_path):
+    from pptx.enum.chart import XL_CHART_TYPE
+    p = desk.new_project(tmp_path, "x", "dtrb")["id"]
+    desk.add_file(tmp_path, p, "a.pptx", _chart_deck(XL_CHART_TYPE.LINE, ["1月", "2月", "3月"], {"功耗 (kW)": (1, 2, 3)}))
+    v = desk.view(tmp_path, p)
+    aid = v["pictures"][0]["id"]
+    assert "升到" in v["pictures"][0]["say"]
+    for page in ("power", "no"):
+        desk.change(tmp_path, p, places={aid: page})
+        assert desk.view(tmp_path, p)["pictures"][0]["page"] == page
+
+
+def test_old_chart_figures_never_travel():
+    import zipfile
+    from pptx.enum.chart import XL_CHART_TYPE
+    from deck_engine.studio.cases import assets as A
+    a, b = S.make(12), S.make(45)
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.util import Inches
+    p = Presentation(io.BytesIO(team_deck(a)))
+    for title, name in (("性能测试结果", "吞吐"), ("旧成本走势", "成本")):
+        s = p.slides.add_slide(p.slides[1].slide_layout)
+        s.shapes.title.text = title
+        d = CategoryChartData()
+        d.categories = ["OLD-A", "OLD-B"]
+        d.add_series(name, (918273, 645342))
+        s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(2), Inches(6), Inches(4), d)
+    o = io.BytesIO()
+    p.save(o)
+    r = teach.learn([("a.pptx", o.getvalue())], [P.digest(K, n, x) for n, x in files_of(a).items()], K, {"zh": "云服务上线评审"})
+    new = A.of("n.pptx", _chart_deck(XL_CHART_TYPE.COLUMN_CLUSTERED, ["新一", "新二", "新三"], {"吞吐": (11, 22, 33)}))
+    page = next(str(x["n"]) for x in r["kind"]["template"]["pages"] if "性能" in x["zh"])
+    out = teach.refill(r["kind"], o.getvalue(), r["old"], agree.settle(r["kind"], [P.digest(r["kind"], n, f) for n, f in files_of(b).items()]), {page: new})
+    q = Presentation(io.BytesIO(out["pptx"]))
+    ch = [list(x.chart.plots[0].series[0].values) for s in q.slides for x in s.shapes if getattr(x, "has_chart", False) and x.has_chart]
+    assert ch == [[11, 22, 33]] and any("待填" in x.text_frame.text for s in q.slides for x in s.shapes if x.has_text_frame)
+
+    def dig(blob, at=""):
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            for n in z.namelist():
+                t = z.read(n)
+                yield from dig(t, n) if n.endswith(".xlsx") else [(at + n, t)]
+    assert not [n for n, t in dig(out["pptx"]) if b"OLD-" in t or b"918273" in t or b"645342" in t]
+
+
+def test_a_scan_is_read_and_marked():
+    pytest.importorskip("rapidocr")
+    from PIL import Image, ImageDraw, ImageFont
+    f = next((x for x in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "C:/Windows/Fonts/msyh.ttc") if Path(x).is_file()), None)
+    if not f:
+        pytest.skip("no Chinese font to draw the page with")
+    im = Image.new("RGB", (1500, 1300), "white")
+    d = ImageDraw.Draw(im)
+    for i, t in enumerate(["现场勘测记录（虚构）", "机房名称：海岸测试机房", "单柜供电上限：15 kW", "承重上限：1500 kg/m2", "送货电梯可用", "走线架可用", "空调正常运行"]):
+        d.text((120, 100 + i * 150), t, fill="black", font=ImageFont.truetype(f, 54))
+    b = io.BytesIO()
+    im.save(b, "PDF", resolution=150)
+    g = P.digest(K, "勘测.pdf", b.getvalue())
+    assert g["note"] == "ocr" and g["fields"]["rack_limit"][0]["value"] == 15 and P.SCAN in g["fields"]["rack_limit"][0]["loc"]

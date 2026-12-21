@@ -30,6 +30,25 @@ DTRb ships with the app as the first type, so step 1 is optional for it.
 Three ways to make the deck: the team's own file refilled; the engine's layout by rules; the company's redrawn pages chosen and
 filled by a model (only with an allowed model and a pack that holds the pages).
 
+## Any file, and the graphs and pictures inside
+
+- `formats.py` opens what is dropped: zip (names in GBK too), eml and msg with their attachments, doc xls ppt and WPS
+  through the Office on that computer or LibreOffice (xls also without either), heic, svg, macro files without the
+  macros. The content decides, not the ending. What cannot be opened is refused with the next step in plain words.
+- Scanned pages and photos of papers are read on the computer (RapidOCR, models inside the exe). Every place read that
+  way carries the mark in `papers.SCAN`, and the finished deck lists each figure that came from a scan.
+- `assets.py` takes every graph, picture and drawing with the words around it. A graph with numbers in the file is built
+  again as a native chart (`better`: sorted bars, a line for time, a limit kept as a limit) with a title worked out from
+  its own numbers (`say`). A graph that is only a picture is shown as it is; numbers are never read off it. A drawing made
+  of shapes is moved shape by shape with its connectors (`drawing.py`) and stays editable.
+- `assets.place` picks the page by the caption, the heading, the words around it and the paper's role. The person can
+  move or drop each one on the page. What is not used is listed with the reason. Pictures out of an old deck and scanned
+  pages are only used when the person says so.
+- `exhibits.py` lays them out: two small ones share a page, the paper's words stand under them. `Deck._fill` joins short
+  tables, so no page holds two lines.
+- In a team's own deck an old chart gets the new figures or becomes a marked gap: its workbook held the old project's
+  numbers. New pages are added for what finds no frame.
+
 ## Rules that hold
 
 - A conflict is never settled in silence. The winning paper is used, the other value stands beside it, the deck says so.
@@ -54,7 +73,12 @@ filled by a model (only with an allowed model and a pack that holds the pages).
 | Papers from our own simulator, 60 unseen seeds | 1500 of 1500 (same author as the reader, so this only shows nothing broke) |
 | Another team's type learned from one example, refilled with a new project, 6 pairs, own simulator | 617 of 617 cells right, 0 leftovers |
 
-Not measured: real papers of real projects. Scans have no text and are named as such.
+Not measured: real papers of real projects.
+
+Graphs and pictures, same day, invented data: 120 random charts in PowerPoint, Excel and old xls: 1118 of 1118 numbers
+right, 119 taken (the last holds one number and is listed as such). 12 stress decks of random graphs, long names
+and photos: 297 slides, all 915 chart numbers found again in the PPTX, 1 layout failure (a very long title), fixed. Not measured: real papers,
+Word and Visio files with drawn shapes through a real Office, OCR on poor phone photos.
 
 ## Commands
 

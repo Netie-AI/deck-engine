@@ -41,6 +41,8 @@ def pages_of(k: dict, words: dict[int, list[str]] | None = None) -> list[dict]:
                         "cols": [[c, _word(t["cols"][c][0]), 1] for c in cols if c in t["cols"] and c != "no"], "say": p["zh"] + "：共 {n} 条", "words": own if i == 0 else []})
         if p["fields"] and not p["tables"]:
             out.append({"id": f"s{p['n']}-f", "section": p["section"], "moment": "business_insight", "zh": p["zh"], "needs": p["fields"], "facts": p["fields"], "optional": True, "words": own})
+        if not own and not p["fields"] and not p["tables"]:         # a page of a graph or a picture: a place for the new one
+            out.append({"id": f"s{p['n']}-p", "section": p["section"], "moment": "spec_table", "zh": p["zh"], "needs": [], "optional": True})
         if own and not p["fields"] and not p["tables"]:
             out.append({"id": f"s{p['n']}-w", "section": p["section"], "moment": "value_props", "zh": p["zh"], "needs": [], "optional": True, "words": own})
     return out

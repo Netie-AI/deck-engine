@@ -187,6 +187,103 @@ def _pdf(blob: bytes, rows: list, pics: list):
             _row(rows, f"page {n + 1}", cells, t if len(cells) > 1 else None)
 
 
+SCAN = "（扫描识别）"            # on every place read by OCR, so a figure from a scan is always seen as one
+
+
+def _ocr_rows(image, loc: str, rows: list, t0: int) -> int:
+    """A picture of a page read on this computer: printed lines in order, and boxes that stand in columns as the cells of a table.
+    -> how many lines. 0 when nothing is there; -1 when this computer has no reader."""
+    from intake import ocr
+    eng, _ = ocr.engine()
+    if eng is None:
+        return -1
+    import numpy as np
+    im = image.convert("RGB")
+    im.thumbnail((2200, 2200))
+    try:
+        res = eng(np.array(im))
+    except Exception:                       # the reader broke on this page: the file is still kept, and marked as not read
+        return -1
+    boxes = [(min(q[0] for q in b), max(q[0] for q in b), sum(q[1] for q in b) / 4, max(q[1] for q in b) - min(q[1] for q in b), t) for b, t, c in ocr._boxes(res[0] if isinstance(res, tuple) else res) if c >= .5 and t.strip()]
+    lines: list[list] = []
+    for b in sorted(boxes, key=lambda b: b[2]):
+        if lines and abs(lines[-1][-1][2] - b[2]) < max(8, min(b[3], lines[-1][-1][3]) * .55):
+            lines[-1].append(b)
+        else:
+            lines.append([b])
+    i, t = 0, t0
+    lines = [sorted(x) for x in lines]
+    while i < len(lines):
+        j = i
+        while j < len(lines) and len(lines[j]) >= 2:
+            j += 1
+        if j - i >= 2:                      # a table: the columns are where most of its cells start
+            starts: list[float] = []
+            for x in sorted(c[0] for ln in lines[i:j] for c in ln):
+                if not starts or x - starts[-1] > im.width * .035:
+                    starts.append(x)
+            t += 1
+            for ln in lines[i:j]:
+                cells = [""] * len(starts)
+                for c in ln:
+                    n = max((k for k, x in enumerate(starts) if x <= c[0] + im.width * .02), default=0)
+                    cells[n] = (cells[n] + " " + c[4]).strip()
+                _row(rows, loc + SCAN, cells, t)
+            i = j
+        else:
+            _row(rows, loc + SCAN, [" ".join(c[4] for c in lines[i])], None, False)
+            i += 1
+    return len(lines)
+
+
+def _scan_pdf(blob: bytes, rows: list, only: set[int] | None = None, most: int = 40) -> int:
+    import pypdfium2 as pdfium
+    n = 0
+    for i, page in enumerate(pdfium.PdfDocument(blob)):
+        if i >= most or only is not None and i not in only:
+            continue
+        got = _ocr_rows(page.render(scale=2.2).to_pil(), f"page {i + 1}", rows, 80000 + i * 20)
+        if got < 0:
+            return -1
+        n += got
+    return n
+
+
+def _document(blob: bytes, rows: list) -> bool:
+    """A photo or screenshot of a paper is read; a photo of a room is a photo. Many printed lines make a paper."""
+    from PIL import Image, ImageOps
+    got: list = []
+    try:
+        n = _ocr_rows(ImageOps.exif_transpose(Image.open(io.BytesIO(blob))), "图片", got, 90000)
+    except Exception:
+        return False
+    # an axis with its numbers is a graph, not a paper: its figures are never read off
+    wordy = sum(1 for r in got if len(re.findall(r"[\u4e00-\u9fff]|[A-Za-z]{2,}", " ".join(r["cells"]))) >= 2)
+    if n < 6 or wordy < max(5, .6 * len(got)):
+        return False
+    rows += got
+    return True
+
+
+def _mail(blob: bytes) -> str:
+    """Subject, people, date and the words of a mail. What is attached is a paper of its own (formats.expand)."""
+    import email
+    from email import policy
+    from ..notes import _html
+    m = email.message_from_bytes(blob, policy=policy.default)
+    body = m.get_body(preferencelist=("html", "plain"))
+    text = ""
+    if body is not None:
+        try:
+            text = body.get_content()
+        except (LookupError, UnicodeError):         # a charset name nobody knows
+            text = (body.get_payload(decode=True) or b"").decode("gb18030", "replace")
+        if body.get_content_type() == "text/html":
+            text = _html(text)
+    head = [f"{zh}: {m[k]}" for zh, k in (("Subject", "Subject"), ("Date", "Date"), ("From", "From"), ("To", "To")) if m[k]]
+    return "\n".join(head) + "\n" + text
+
+
 def read(name: str, blob: bytes) -> dict:
     """{"name", "rows", "pictures": [bytes], "picture": bool, "note"}"""
     ext = Path(name).suffix.lower()
@@ -194,7 +291,8 @@ def read(name: str, blob: bytes) -> dict:
     pics: list = []
     note = ""
     if ext in PICTURES:
-        return {"name": name, "rows": [], "pictures": [blob], "picture": True, "note": ""}
+        paper = _document(blob, rows)
+        return {"name": name, "rows": rows, "pictures": [blob], "picture": not paper, "note": "ocr" if paper else ""}
     try:
         if ext == ".docx":
             _docx(blob, rows, pics)
@@ -204,8 +302,12 @@ def read(name: str, blob: bytes) -> dict:
             _pptx(blob, rows, pics)
         elif ext == ".pdf":
             _pdf(blob, rows, pics)
-            if not rows:
-                note = "scan"
+            import pypdfium2 as pdfium
+            have = {r["loc"] for r in rows}
+            blank = {i for i in range(min(40, len(pdfium.PdfDocument(blob)))) if f"page {i + 1}" not in have}
+            if blank:                       # pages without letters are scans
+                got = _scan_pdf(blob, rows, blank)
+                note = "ocr" if got > 0 else "" if rows and got == 0 else "scan"
         elif ext == ".csv":
             import csv
             for enc in ("utf-8-sig", "gb18030"):
@@ -219,7 +321,7 @@ def read(name: str, blob: bytes) -> dict:
         elif ext in EXT:
             from intake import to_text
             t = 0
-            for i, ln in enumerate(to_text.convert(name, blob)["markdown"].splitlines(), 1):
+            for i, ln in enumerate((_mail(blob) if ext == ".eml" else to_text.convert(name, blob)["markdown"]).splitlines(), 1):
                 if ln.strip().startswith("|"):
                     cells = [c.strip() for c in ln.strip().strip("|").split("|")]
                     if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
@@ -238,7 +340,7 @@ def read(name: str, blob: bytes) -> dict:
 
 def role_of(k: dict, name: str, rows: list) -> str:
     """What kind of paper it is: the first lines say it, the file name helps, and the tables it holds decide between two."""
-    if Path(name).suffix.lower() in PICTURES:
+    if Path(name).suffix.lower() in PICTURES and not rows:
         return "photo"
     head = " \n".join(" ".join(r["cells"]) for r in rows[:14])
     body = " \n".join(" ".join(r["cells"]) for r in rows[:400])
@@ -295,7 +397,7 @@ def money_of(s: str) -> tuple[float, str] | None:
 
 
 def number_of(s: str) -> float | None:
-    m = re.search(rf"(?<![\w.])-?(?:{NUM})", str(s))
+    m = re.search(rf"(?<![\w.])(?<!第 )(?<!图 )-?(?:{NUM})", str(s))          # row 3 and figure 1 are not amounts
     return float(m[0].replace(",", "")) if m else None
 
 
@@ -343,7 +445,7 @@ def _say(rx: str) -> re.Pattern:
 def _inline(alias: str, kind_: str) -> re.Pattern:
     gap = r"(?:\s*(?:为|是|[:：]|约|不超过|at|is|of|on|:)\s*|\s{1,3}|[^\dA-Za-z\n。；;]{0,8}?)"
     val = {"date": rf"(?:{DATE.pattern})", "money": rf"(?:(?:{CUR})\s*(?:{NUM})(?:\s*(?:万|百万|亿|k|m|million))?|(?:{NUM})\s*(?:万|百万|亿)?\s*(?:{CUR}))",
-           "number": rf"(?:{NUM})", "code": CODE.pattern}.get(kind_)
+           "number": rf"(?<!第)(?<!第 )(?<!图 )(?:{NUM})", "code": CODE.pattern}.get(kind_)
     if not val:
         return re.compile(rf"^(?:{alias})\s*[:：]\s*(?P<v>.+)$", re.I)
     # 空闲机柜 11 is not how many racks are needed: a word in front that turns the meaning is not this label
@@ -458,6 +560,9 @@ def tables_in(k: dict, paper: dict) -> dict[str, dict]:
             continue
         for spec in k["tables"]:
             h = _head_of(spec, r["cells"])
+            for col, other in (spec.get("stand") or {}).items():        # a short survey has only "result", and writes there what was found
+                if col not in h.values() and other in h.values():
+                    h = {c: col if v == other else v for c, v in h.items()}
             if set(spec["need"]) <= set(h.values()) and len(h) >= 2:
                 exact = sum(any(_full(a).match(norm(r["cells"][c])) for a in spec["cols"][col]) for c, col in h.items())
                 pri = 1.5 if paper["role"] == spec["wins"][0] else .7 if paper["role"] in spec["wins"] else 0
@@ -598,8 +703,10 @@ def lists_in(k: dict, paper: dict) -> dict[str, dict]:
 
 def digest(k: dict, name: str, blob: bytes, role: str | None = None, extra: list[dict] = ()) -> dict:
     """One paper read and understood: what the store keeps next to the file."""
+    from . import assets
     p = read(name, blob)
     p["role"] = role or role_of(k, name, p["rows"])
     tables = tables_in(k, p) if p["role"] != "deck" else {}
     return {"name": name, "role": p["role"], "rows": p["rows"], "tables": tables, "fields": fields_in(k, p, extra) if p["role"] != "deck" else {},
-            "lists": lists_in(k, p) if p["role"] != "deck" else {}, "pictures": len(p["pictures"]), "note": p["note"]}
+            "lists": lists_in(k, p) if p["role"] != "deck" else {}, "pictures": len(p["pictures"]), "note": p["note"],
+            "assets": [dict(a, kind="scan") if p["note"] == "ocr" and a.get("alone") else a for a in assets.of(name, blob, p["role"])]}

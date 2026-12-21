@@ -5,13 +5,13 @@ the papers go on the slides as they are written there; the engine's own words ar
 """
 from __future__ import annotations
 
-import base64
 import datetime as dt
 import hashlib
 import json
 import re
 from pathlib import Path
 
+from . import exhibits as X
 from . import papers as P
 
 LOOKS = [{"pack": "hw-report", "density": "dense", "seed": 3}, {"pack": "hw-vivid", "density": "dense", "seed": 7}, {"pack": "huawei-red", "density": "dense", "seed": 5},
@@ -41,8 +41,8 @@ def wide(s: str) -> int:
 
 
 class Deck:
-    def __init__(self, k: dict, s: dict, pictures: list[dict] = (), wording: dict | None = None):
-        self.k, self.s, self.pictures = k, s, list(pictures)
+    def __init__(self, k: dict, s: dict, placed: dict[str, list[dict]] | None = None, wording: dict | None = None):
+        self.k, self.s, self.placed = k, s, placed or {}           # {page id: graphs, pictures and drawings of the papers} (assets.place)
         self.names = {f["id"]: f for f in k["fields"]}
         self.word = wording or {}
         self.gaps: list[str] = []
@@ -117,7 +117,11 @@ class Deck:
         """{"spec", "pages": [page id per slide], "gaps"}. `size` holds a smaller row cap for pages that did not fit."""
         size = size or {}
         slides, ids = [], []
-        self.gaps, self.used, self.team_shown = [], 0, False
+        self.gaps, self.team_shown = [], False
+        self.shown: dict[int, list[dict]] = {}          # slide index -> the assets on it
+        self.over: list[dict] = []
+        tight = {i[2:] for i, v in size.items() if i.startswith("x:") and v}
+        room = X.MOST
         order = self.word.get("order") or [p["id"] for p in self.k["pages"]]
         by = {p["id"]: p for p in self.k["pages"]}
         secs, mate = [], None
@@ -138,7 +142,13 @@ class Deck:
                 mate = None
                 continue
             mate = (p["zh"], p["section"]) if got and p.get("table") and not p.get("words") and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 else None
-            for sl in got if isinstance(got, list) else [got] if got else []:
+            got = got if isinstance(got, list) else [got] if got else []
+            mine = [a for a in self.placed.get(pid) or [] if a.get("blob") or a["kind"] == "chart"]
+            if pid == order[-1]:                        # what fits no page stands before the last one
+                extra = X.slides([a for a in self.placed.get("more") or [] if a.get("blob") or a["kind"] == "chart"], tight)
+                room = self._add(extra, slides, ids, secs, "资料里的图", room)
+            on = [a for sl in got for a in sl.pop("_assets", [])]
+            for sl in got:
                 if p["section"] and p["section"] not in secs:
                     secs.append(p["section"])
                 if sl["layout"] not in ("cover", "closing"):
@@ -146,9 +156,70 @@ class Deck:
                     sl["tab"] = secs.index(p["section"]) if p["section"] in secs else 0
                 slides.append(sl)
                 ids.append(pid)
+            if on:
+                self.shown[len(slides) - len(got)] = on
+            if mine and pid != "cover":
+                before = len(slides)
+                room = self._add(X.slides([a for a in mine if all(a is not b for b in on)], tight), slides, ids, secs, p["section"], room)
+                mate = mate if len(slides) == before else None          # the page behind it is a picture now, not the short table
+        slides, ids = self._fill(slides, ids, size)
         name = self.show("project") or self.k["zh"]
         spec = {"kind": "deck", "meta": {"title": f"{cut(name, 40)} {self.k['zh']}", "lang": "zh", "tabs": secs, "date": dt.date.today().strftime("%Y年%m月")}, "style": self.word.get("style") or style_of(name), "slides": slides}
-        return {"spec": spec, "pages": ids, "gaps": list(self.gaps)}
+        return {"spec": spec, "pages": ids, "gaps": list(self.gaps), "shown": self.shown, "over": self.over}
+
+    def _fill(self, slides: list, ids: list, size: dict) -> tuple[list, list]:
+        """No page with two or three lines on it: two short tables of one chapter share a page, a short table takes the chapter's lone
+        picture beside it, and what is still alone becomes cards across the page. `size["split:<page>"]` undoes it where it did not fit."""
+        def thin(i):
+            sl, b = slides[i], slides[i].get("blocks") or []
+            return sl.get("layout") == "table" and len(b) == 1 and b[0].get("type") == "table" and 0 < len(b[0]["rows"]) <= 4 and ids[i] not in self.gaps and not size.get("split:" + ids[i])
+
+        def lone(i):
+            b = slides[i].get("blocks") or []
+            return ids[i].startswith("x:") and slides[i]["layout"] == "stack" and b[0].get("type") == "image" and self.shown[i][0]["kind"] != "drawing"
+        zh = {p["id"]: (self.word.get("names") or {}).get(p["id"]) or p["zh"] for p in self.k["pages"]}
+        gone: set[int] = set()
+        for i in range(len(slides)):
+            if i in gone or not thin(i):
+                continue
+            sec = slides[i].get("kicker")
+            j = next((j for j in range(i + 1, len(slides)) if j not in gone and slides[j].get("kicker") == sec and thin(j)), None)
+            if j is not None:
+                a, b = slides[i], slides[j]
+                a["blocks"] = [dict(a["blocks"][0], title=a["blocks"][0].get("title") or zh.get(ids[i], "")), dict(b["blocks"][0], title=b["blocks"][0].get("title") or zh.get(ids[j], ""))]
+                a.update(layout="stack", title=a["title"].replace("==", "") + "；" + b["title"], source="；".join(dict.fromkeys(x for t in (a, b) for x in (t.get("source") or "").split("；") if x)))
+                gone.add(j)
+                continue
+            j = i + 1                       # only the picture placed on this very page: it stands right behind it
+            if j < len(slides) and j not in gone and slides[j].get("kicker") == sec and lone(j):
+                b = slides[j]
+                note = [x for x in b["blocks"] if x["type"] != "image"]
+                slides[i].update(layout="panels", source="；".join(x for x in (slides[i].get("source"), b.get("source")) if x),
+                                 blocks=[dict(slides[i]["blocks"][0], col=0, col_weight=1.5), dict(b["blocks"][0], col=1, caption=X.cut(self.shown[j][0]["title"], 30))] + note)
+                self.shown[i] = self.shown.pop(j)
+                gone.add(j)
+                continue
+            t = slides[i]["blocks"][0]
+            if len(t["rows"]) >= 2 and len(t["columns"]) >= 3:
+                c0, *cs = [c for c in t["columns"]]
+                slides[i].update(layout="stack", blocks=[{"type": "cards", "cols": len(t["rows"]), "style": "top", "numbered": True, "items": [{"title": r[c0["key"]], "points": [f"{c['label']}：{r[c['key']]}" for c in cs if r.get(c["key"]) not in ("—", "", None)]} for r in t["rows"]]}])
+        keep = [i for i in range(len(slides)) if i not in gone]
+        self.shown = {n: self.shown[i] for n, i in enumerate(keep) if i in self.shown}
+        return [slides[i] for i in keep], [ids[i] for i in keep]
+
+    def _add(self, got: list, slides: list, ids: list, secs: list, section: str, room: int) -> int:
+        for sl, on in got:
+            if room <= 0:
+                self.over += on
+                continue
+            if section and section not in secs:
+                secs.append(section)
+            sl.update(kicker=section, tab=secs.index(section) if section in secs else 0)
+            self.shown[len(slides)] = on
+            slides.append(sl)
+            ids.append("x:" + on[0]["id"])
+            room -= 1
+        return room
 
     def page(self, p: dict, n: int):
         """A page the kind describes with a table and a sentence: enough for the pages a team adds itself."""
@@ -337,24 +408,16 @@ class Deck:
             return self.missing(p, p["section"], "请提供工勘表", ["供电", "机柜位", "制冷", "承重", "网络端口"])
         no = [r for r in rows if re.search(r"不|not|no\b|fail|超", r.get("result") or "", re.I)]
         tb = self.table("site", [("item", "检查项", 1), ("need", "要求", 1), ("actual", "现场情况", 1.2), ("result", "结论", .5)], rows[:n or 12])
-        pic = self.pictures[:2]
+        pic = [a for a in self.placed.get("site") or [] if a["kind"] == "photo" and a.get("blob")]
+        pic = pic if len(pic) <= 2 else []               # more than two get pages of their own
         if pic:
-            self.used = len(pic)
-            return {"layout": "panels", "title": f"工勘 {len(rows)} 项，" + (f"=={len(no)} 项不满足==：{cut('、'.join(r['item'] for r in no), 24)}" if no else "==全部满足=="), "source": self.src("site") + "；" + "、".join(x["name"] for x in pic),
-                    "blocks": [dict(tb, col=0, col_weight=1.7)] + [{"type": "image", "col": 1, "src": x["src"], "licence": "client", "caption": x["caption"]} for x in pic]}
+            return {"layout": "panels", "title": f"工勘 {len(rows)} 项，" + (f"=={len(no)} 项不满足==：{cut('、'.join(r['item'] for r in no), 24)}" if no else "==全部满足=="), "source": self.src("site") + "；" + "、".join(dict.fromkeys(x["paper"] for x in pic)), "_assets": pic,
+                    "blocks": [dict(tb, col=0, col_weight=1.7)] + [{"type": "image", "col": 1, **X._src(x), "caption": x["title"] or x["head"] or "现场照片"} for x in pic]}
         return {"layout": "table", "title": f"工勘 {len(rows)} 项，" + (f"=={len(no)} 项不满足==：{cut('、'.join(r['item'] for r in no), 24)}" if no else "==全部满足=="), "source": self.src("site"),
                 "blocks": [self.table("site", [("item", "检查项", 1), ("need", "要求", 1), ("actual", "现场情况", 1.2), ("result", "结论", .5)], rows[:n or 12])]}
 
     def p_photos(self, p, n):
-        pics = self.pictures[getattr(self, "used", 0):8]
-        if not pics:
-            return None
-        out = []
-        for i in range(0, len(pics), 3):
-            part = pics[i:i + 3]
-            out.append({"layout": "stack", "title": f"现场照片：{cut('、'.join(x['caption'] for x in part), 44)}", "source": "；".join(x["name"] for x in part),
-                        "blocks": [{"type": "image_cards", "items": [{"image": {"src": x["src"], "licence": "client"}, "title": x["caption"], "text": x.get("text") or ""} for x in part]}]})
-        return out
+        return None                     # its photos come as pages of pictures (exhibits.slides)
 
     def p_plan(self, p, n):
         rows = self.rows("milestones")
@@ -511,29 +574,11 @@ def plain(slide: dict) -> dict:
     return out
 
 
-def pictures_of(files: list[tuple[str, bytes]], most: int = 6, px: int = 1500) -> list[dict]:
-    """Site photos as small JPEGs inside the spec, each with the caption its file name gives."""
-    import io
-    from PIL import Image, ImageOps
-    out = []
-    for name, blob in files[:most]:
-        try:
-            im = ImageOps.exif_transpose(Image.open(io.BytesIO(blob))).convert("RGB")
-        except Exception:
-            continue
-        im.thumbnail((px, px))
-        b = io.BytesIO()
-        im.save(b, "JPEG", quality=84)
-        cap = re.sub(r"^(现场)?照片?[_\- ]*|^(IMG|DSC|PXL|WX)[_\- ]*\d*|\d{6,}|[_]+", " ", Path(name).stem, flags=re.I).strip(" -_")
-        out.append({"name": name, "caption": cap or f"现场照片 {len(out) + 1}", "src": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()})
-    return out
-
-
-def make(k: dict, s: dict, pictures: list[dict] = (), wording: dict | None = None, out: Path | None = None, formats=("pptx", "png"), log=lambda x: None) -> dict:
+def make(k: dict, s: dict, placed: dict | None = None, wording: dict | None = None, out: Path | None = None, formats=("pptx", "png"), log=lambda x: None) -> dict:
     """Build, render, and where a page does not fit, build again with fewer rows on it. The checks of the engine decide."""
     from .. import build as _b  # noqa: F401  (keeps the studio's asset path set up)
     from ... import engine
-    d = Deck(k, s, pictures, wording)
+    d = Deck(k, s, placed, wording)
     size: dict[str, int] = {}
     best = None
     for turn in range(4):
@@ -553,12 +598,25 @@ def make(k: dict, s: dict, pictures: list[dict] = (), wording: dict | None = Non
             tab = next((x for x in b["spec"]["slides"][i].get("blocks") or [] if x.get("type") == "table"), None) if pid else None
             if not pid:
                 continue
+            if pid.startswith("x:"):
+                for a in b["shown"].get(i) or []:
+                    size["x:" + a["id"]] = 1
+                continue
+            bl = b["spec"]["slides"][i].get("blocks") or []
+            if not size.get("split:" + pid) and (len(bl) > 1 and all(x.get("type") == "table" for x in bl) or b["shown"].get(i) or bl and bl[0].get("type") == "cards" and bl[0].get("numbered")):
+                size["split:" + pid] = 1        # what was put together does not fit: apart again
+                continue
             if any(x.get("type") == "cards" for x in b["spec"]["slides"][i].get("blocks") or []):
                 size[pid] = -1
             elif tab and len(tab["rows"]) > 4:
                 size[pid] = max(4, len(tab["rows"]) - 3)
         if size == before:
             break
+    draws = {i: on[0] for i, on in best["shown"].items() if on[0]["kind"] == "drawing"}
+    if draws and "deck.pptx" in best["files"]:
+        best["files"]["deck.pptx"] = X.finish(best["files"]["deck.pptx"], draws)
     if out:
+        if draws:
+            (out / "deck.pptx").write_bytes(best["files"]["deck.pptx"])
         (out / "deck.json").write_text(json.dumps({"pages": best["pages"], "gaps": best["gaps"], "fails": best["fails"]}, ensure_ascii=False, indent=1), "utf-8")
     return best
