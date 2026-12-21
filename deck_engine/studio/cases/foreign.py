@@ -129,7 +129,7 @@ def near(digs: list[dict], v) -> str:
     return "nowhere"
 
 
-def measure(out: Path, read=None) -> dict:
+def measure(out: Path, read=None, model: bool = False) -> dict:
     """`read(k, name, blob)` defaults to the rules; pass the model-assisted reader to compare."""
     from . import agree
     from . import papers as P
@@ -154,6 +154,12 @@ def measure(out: Path, read=None) -> dict:
             digs.append(g)
         c["projects"] += 1
         s = agree.settle(k, digs)
+        if model:                       # the second reader: only for what the rules did not find, each with its quote
+            from . import ai
+            got = ai.find_facts(k, digs, [i for r_ in HOLDS for i in HOLDS[r_] if r_ in wrote and i not in s["fields"]])
+            for i, g in got.items():
+                next(d for d in digs if d["name"] == g["paper"])["fields"].setdefault(i, []).append(g)
+            s = agree.settle(k, digs)
         for role, ids in HOLDS.items():
             for fid in ids if role in wrote else []:
                 v, g = key["fields"][fid], s["fields"].get(fid)
@@ -199,13 +205,14 @@ def main(argv=None) -> int:
     ap.add_argument("-n", type=int, default=12)
     ap.add_argument("--seed", type=int, default=900)
     ap.add_argument("--measure", action="store_true")
+    ap.add_argument("--model", action="store_true", help="with --measure: a model looks for what the rules missed")
     a = ap.parse_args(argv)
     if not a.measure:
         with cf.ThreadPoolExecutor(6) as ex:
             for f in cf.as_completed([ex.submit(write_one, a.out, s) for s in range(a.seed, a.seed + a.n)]):
                 print(f.result() if not f.exception() else f"failed: {type(f.exception()).__name__} {str(f.exception())[:200]}", flush=True)
     else:
-        r = measure(a.out)
+        r = measure(a.out, model=a.model)
         print(json.dumps(r["counts"], ensure_ascii=False))
         print("\n".join(r["miss"]))
     return 0

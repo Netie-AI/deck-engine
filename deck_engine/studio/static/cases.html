@@ -219,7 +219,7 @@ function drawProject(V) {
     const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
     const make = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "3"), h("h2", {}, "生成")),
       qs.length ? h("p", { class: "muted" }, "还有 " + qs.length + " 个问题没答。也可以先生成，缺的地方会写明。") : null,
-      h("div", { class: "opts" }, V.kind.own_deck ? h("button", { class: "btn primary", onclick: () => mk("own") }, "用我们自己的模板") : null, h("button", { class: V.kind.own_deck ? "btn" : "btn primary", onclick: () => mk("new") }, "用新版式"), say),
+      h("div", { class: "opts" }, V.kind.own_deck ? h("button", { class: "btn primary", onclick: () => mk("own") }, "用我们自己的模板") : null, h("button", { class: V.kind.own_deck ? "btn" : "btn primary", onclick: () => mk("new") }, "用新版式"), V.ai.ready && V.templates ? h("button", { class: "btn", onclick: () => mk("kb") }, "用公司模板，AI 来填（约 15 分钟）") : null, say),
       V.ai.ready && V.kind.own_deck ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 把旧句子改成这次的内容") : null,
       V.decks.map((d) => deckBox(id, d)));
     kids.push(make);
@@ -292,7 +292,7 @@ $("#giveb").onclick = async () => {
 $("#packb").onclick = () => $("#pack").click();
 $("#pack").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try { const r = await fetch("/api/cases/install", { method: "POST", body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error || "导入失败");
-    await home(); alert("装好了：" + (j.installed.join("、") || "没有新的") + (j.kept_yours.length ? "\n保留你自己教的：" + j.kept_yours.join("、") : "") + (j.refused.length ? "\n没有通过检查：" + j.refused.map((x) => x.kind).join("、") : "")); } catch (x) { fail(x); } };
+    await home(); alert("装好了：" + (j.installed.join("、") || "没有新的") + (j.templates ? "\n公司模板 " + j.templates + " 页" : "") + (j.kept_yours.length ? "\n保留你自己教的：" + j.kept_yours.join("、") : "") + (j.refused.length ? "\n没有通过检查：" + j.refused.map((x) => x.kind).join("、") : "")); } catch (x) { fail(x); } };
 function route() { const [a, b] = location.hash.slice(1).split("/"); page.parentElement.scrollTop = 0; (a === "p" ? project(b) : a === "t" ? lesson(b) : a === "k" ? kind(b) : start()).catch(fail); }
 window.onhashchange = route; route();
 </script>

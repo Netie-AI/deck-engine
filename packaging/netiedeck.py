@@ -146,6 +146,11 @@ def main() -> int:
         print("Shared templates: put kb-pack-*.zip next to this exe or in Downloads; it is imported on start.")
     from deck_engine.studio import app as studio
     try:
+        from deck_engine.studio.cases import share
+        share.install_once(studio.STORE, Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent)
+    except Exception as e:      # a bad pack never stops the studio
+        print(f"Deck type pack skipped: {type(e).__name__}: {e}")
+    try:
         studio.serve(port=port, open_browser=not a.no_browser)
     except Exception as e:  # never vanish without a word
         print(f"Deck Studio stopped: {type(e).__name__}: {e}")

@@ -237,7 +237,7 @@ def view(store: Path, pid: str) -> dict:
     return {"project": p, "kind": {"id": k["id"], "zh": k["zh"], "learned": bool(learned), "own_deck": bool(learned) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(), "note": k.get("note") or ""},
             "files": [{"name": x["name"], "role": x["role"], "role_zh": k["roles"].get(x["role"], {}).get("zh", x["role"]), "fields": len(x["fields"]), "tables": len(x["tables"]), "note": x.get("note") or "", "empty": not x["rows"] and x["role"] != "photo"} for x in digs],
             "roles": {i: r["zh"] for i, r in k["roles"].items()}, "need": [k["roles"][r]["zh"] for r in papers_of(k) if r not in {x["role"] for x in digs}], "fields": fl, "tables": tl, "lists": ll, "checks": s["checks"], "questions": s["questions"], "unknown": unknown_lines(k, digs),
-            "names": olds, "photos": s["photos"], "ai": {"ready": ok, "why": why}, "decks": [x for x in reversed(p.get("decks") or []) if (d / "out" / x["id"]).is_dir()]}
+            "names": olds, "photos": s["photos"], "ai": {"ready": ok, "why": why}, "templates": templates(store), "decks": [x for x in reversed(p.get("decks") or []) if (d / "out" / x["id"]).is_dir()]}
 
 
 def name_label(store: Path, pid: str, label: str, field: str) -> None:
@@ -270,7 +270,7 @@ def ask_model(store: Path, pid: str) -> dict:
 # ------------------------------------------------------------------ make
 
 def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=lambda x: None) -> dict:
-    """style: "own" fills the team's own deck, "new" draws the pages with the engine."""
+    """style: "own" fills the team's own deck, "new" draws the pages with the engine, "kb" lets a model fill the company's redrawn pages."""
     d = _pdir(store, pid)
     p, k, digs, s = facts(store, pid)
     n = f"{len(p.get('decks') or []) + 1:02d}"
@@ -297,6 +297,17 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
         rec["open"] = len(r["report"]["left"]) + len(r["report"]["missing"]) + len(r["report"]["empty"])
         log("生成预览")
         rec["pictures"] = _preview(out / name, out)
+    elif style == "kb":
+        ok, why = ai.ready()
+        if not ok or not templates(store):
+            raise DeskError(why if not ok else "这台电脑还没有公司模板包")
+        r = _with_templates(store, p, k, s, out, log)
+        f = next(iter(sorted(out.glob("*.pptx"))), None)
+        if not f:
+            raise DeskError("模型没有做出可用的页面，请用另外两种方式")
+        f.replace(out / name)
+        rec.update(slides=r["slides"], pictures=r["slides"], open=len(r["issues"]) + len([c for c in s["checks"] if c["state"] == "fail"]),
+                   report={"fails": r["issues"], "score": r["score"], "check": [{"page": c["zh"], "text": c["detail"] or c["why"]} for c in s["checks"] if c["state"] == "fail"], "planned": r["planned"]})
     else:
         words = {}
         if k.get("template"):
@@ -308,6 +319,40 @@ def make(store: Path, pid: str, style: str = "new", use_ai: bool = False, log=la
                    report={"fails": r["fails"], "gaps": r["gaps"], "score": r["report"].get("score"), "check": [{"page": c["zh"], "text": c["detail"] or c["why"]} for c in s["checks"] if c["state"] == "fail"] + [{"page": "沿用的旧句子" if not k.get("as_base") else "这句旧话没有放进新版式", "text": t[:160]} for n_, ts in words.items() for t in ts]})
     change(store, pid, deck=rec)
     return rec
+
+
+def templates(store: Path) -> int:
+    """How many redrawn company pages are on this computer (they come in the pack, never from the repo)."""
+    from .. import kb_fill
+    return len(kb_fill.polished(_root(store) / "templates"))
+
+
+def _with_templates(store: Path, p: dict, k: dict, s: dict, out: Path, log) -> dict:
+    """The company's own page designs, chosen and filled by the model from the settled facts only. Every figure is checked against them."""
+    from .. import kb_fill as K
+    state = _root(store) / "templates"
+    names = {f["id"]: f for f in k["fields"]}
+    lines = [f"{names[i]['zh']}: {g['show']}{(' ' + names[i]['unit']) if names[i].get('unit') else ''} ({g['paper'] or '项目组确认'})" for i, g in s["fields"].items() if i in names]
+    for t in k["tables"]:
+        got = s["tables"].get(t["id"])
+        if got:
+            cols = [c for c in got["head"]]
+            lines += [f"\n表 {t['zh']}（{got['paper']}）", " | ".join(got["head"][c] or c for c in cols)] + [" | ".join(str(r.get(c) or "") for c in cols) for r in got["rows"][:20]]
+    for x in k["lists"]:
+        got = s["lists"].get(x["id"])
+        if got:
+            lines += [f"\n{x['zh']}（{got['paper']}）"] + [f"- {i}" for i in got["items"]]
+    lines += ["\n评审要点核对"] + [f"- {c['zh']}: {({'pass': '通过', 'fail': '要补', 'unknown': '没有资料'})[c['state']]} {c['detail']}" for c in s["checks"]]
+    want = [x["zh"] for x in k["pages"] if x["id"] != "cover"]
+    brief = {"id": out.name, "title": p["name"], "prompt": f"做一份{k['zh']}胶片，给评审人看。页面按这个顺序，没有资料的页不做：{'、'.join(want)}。" + (f" 团队说明：{k['note']}" if k.get("note") else ""), "materials": "\n".join(lines), "lang": "zh",
+             "doc_type": k["zh"], "slides": min(18, max(8, len([1 for x in k["pages"] if any(n in s["fields"] or n in s["tables"] or n in s["lists"] for n in x.get("needs") or [])])))}
+
+    class NoWeb(K.Pictures):
+        def web(self, *a, **b):         # project words are not typed into a picture search
+            return None
+    K.N_RENDERS = 1                     # in this process: a packed exe cannot start copies of itself
+    pages = K.label_patterns(K.patterns(), state) + K.polished(state)
+    return K.build(brief, state, state, out, pages, K.Ledger(state / "usage.json"), NoWeb(state, out), K.Masker(None), see=False, workers=3, log=lambda *a: log(" ".join(map(str, a))[-120:]))
 
 
 def _preview(pptx: Path, out: Path) -> int:

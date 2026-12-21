@@ -34,7 +34,7 @@ class Label(BaseModel):
 
 
 class Make(BaseModel):
-    style: str = Field("new", pattern="^(own|new)$")
+    style: str = Field("new", pattern="^(own|new|kb)$")
     ai: bool = False
 
 

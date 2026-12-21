@@ -126,7 +126,9 @@ class Deck:
             if not p:
                 continue
             p = dict(p, zh=(self.word.get("names") or {}).get(pid) or p["zh"], section=(self.word.get("sections") or {}).get(pid) or p["section"])
-            got = (getattr(self, "p_" + pid, None) or self.page)(p, size.get(pid, 0))
+            got = (getattr(self, "p_" + pid, None) or self.page)(p, max(0, size.get(pid, 0)))
+            if size.get(pid, 0) < 0 and got:
+                got = [plain(x) for x in got] if isinstance(got, list) else plain(got)
             # two short tables of one chapter share a page: a page with three lines on it looks unfinished
             if got and p.get("table") and not p.get("words") and slides and mate and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 and mate[1] == p["section"]:
                 prev, tb = slides[-1], got[0]["blocks"][0]
@@ -491,6 +493,24 @@ class Deck:
         return {"layout": "closing", "kicker": "请评审", "title": "请同意按本方案交付" if not bad else f"请同意==带条件通过==，{len(bad)} 项由项目组补齐", "subtitle": self.show("project"), "items": items}
 
 
+def plain(slide: dict) -> dict:
+    """The same words in a table: what a card page becomes when its cards do not fit (long names, wider fonts on another computer)."""
+    out = dict(slide, blocks=[])
+    for b in slide.get("blocks") or []:
+        if b.get("type") != "cards":
+            out["blocks"].append(b)
+            continue
+        groups = b.get("rows") or [{"label": "", "items": b.get("items") or []}]
+        rows = []
+        for g in groups:
+            for it in g.get("items") or []:
+                fig = f"{it.get('value') or ''} {it.get('unit') or ''} {it.get('label') or ''}".strip()
+                rows.append({"g": g.get("label") or "", "a": str(it.get("title") or ""), "b": "；".join(str(x) for x in [fig, it.get("text"), *(it.get("points") or []), it.get("foot")] if x) or "—"})
+        cols = ([{"key": "g", "label": "类别", "width": .5}] if any(r["g"] for r in rows) else []) + [{"key": "a", "label": "项目", "width": 1}] + ([{"key": "b", "label": "内容", "width": 2}] if any(r["b"] != "—" for r in rows) else [])
+        out["blocks"].append({"type": "table", "style": "lines", "columns": cols, "rows": rows, **{k: b[k] for k in ("title", "col", "col_weight") if k in b}})
+    return out
+
+
 def pictures_of(files: list[tuple[str, bytes]], most: int = 6, px: int = 1500) -> list[dict]:
     """Site photos as small JPEGs inside the spec, each with the caption its file name gives."""
     import io
@@ -531,7 +551,11 @@ def make(k: dict, s: dict, pictures: list[dict] = (), wording: dict | None = Non
         for i, _ in fails:
             pid = b["pages"][i] if i < len(b["pages"]) else None
             tab = next((x for x in b["spec"]["slides"][i].get("blocks") or [] if x.get("type") == "table"), None) if pid else None
-            if tab and len(tab["rows"]) > 4:
+            if not pid:
+                continue
+            if any(x.get("type") == "cards" for x in b["spec"]["slides"][i].get("blocks") or []):
+                size[pid] = -1
+            elif tab and len(tab["rows"]) > 4:
                 size[pid] = max(4, len(tab["rows"]) - 3)
         if size == before:
             break

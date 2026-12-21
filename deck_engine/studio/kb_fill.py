@@ -990,8 +990,11 @@ class Pictures:
     """The KB's own photos and drawings first (by their labels), then free photos from the web (CC0, public domain, Pexels)."""
 
     def __init__(self, kb: Path, out: Path):
-        c = sqlite3.connect(f"file:{kb/'cards.sqlite'}?mode=ro&immutable=1", uri=True)
         self.kb, self.out, self.used = kb, out, collections.Counter()
+        self.rows = []
+        if not (kb / "cards.sqlite").is_file():         # a laptop with the redrawn pages only: no KB pictures
+            return
+        c = sqlite3.connect(f"file:{kb/'cards.sqlite'}?mode=ro&immutable=1", uri=True)
         self.rows = [(r[0], r[1], words(f"{r[2]} {r[3]}"), r[4], r[5]) for r in c.execute(
             "SELECT id, file, what_en, keywords, quality, kind FROM cards WHERE level='asset' AND quality>=3 AND COALESCE(has_text,0)=0 "
             "AND kind IN ('photo','illustration','device','building','people','map','cover')")]

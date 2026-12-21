@@ -192,7 +192,7 @@ def _base_words() -> set[str]:
     return out
 
 
-def merge(folder: Path, out: Path, log=print) -> dict:
+def merge(folder: Path, out: Path, log=print, templates: Path | None = None) -> dict:
     """All contributions in a folder (and below) into one pack. The newest type wins its page list; labels are united and counted."""
     kinds: dict[str, dict] = {}
     labels: dict[str, dict[str, dict[str, int]]] = {}
@@ -256,6 +256,10 @@ def merge(folder: Path, out: Path, log=print) -> dict:
             z.writestr(f"kinds/{k['id']}/kind.json", json.dumps(k, ensure_ascii=False, indent=1))
         if rep["new_labels"]:
             z.writestr("kinds/dtrb/kind.json", json.dumps(mine, ensure_ascii=False, indent=1))
+        if templates and (templates / "templates.sqlite").is_file():
+            z.write(templates / "templates.sqlite", "templates/templates.sqlite")
+            for f in sorted((templates / "polished").glob("*.jpg")):
+                z.write(f, f"templates/polished/{f.name}")
         z.writestr("cases-pack.json", json.dumps({"version": ver, "kinds": [{"id": k["id"], "zh": k["zh"], "team": k.get("team"), "seen": k.get("seen", 1)} for k in kinds.values()]}, ensure_ascii=False, indent=1))
     rep.update(kinds=len(kinds), pack=str(out), version=ver)
     log(json.dumps(rep, ensure_ascii=False))
@@ -324,7 +328,38 @@ def install(store: Path, blob: bytes) -> dict:
             d.mkdir(parents=True, exist_ok=True)
             (d / "kind.json").write_text(json.dumps(k, ensure_ascii=False, indent=1), "utf-8")
             done.append(k["zh"])
-    return {"installed": done, "refused": refused, "kept_yours": kept}
+        pages = 0
+        if "templates/templates.sqlite" in z.namelist():
+            t = store / "cases" / "templates"
+            (t / "polished").mkdir(parents=True, exist_ok=True)
+            for n in z.namelist():
+                if n == "templates/templates.sqlite" or re.fullmatch(r"templates/polished/[\w.+-]+\.jpg", n):
+                    (t / n.removeprefix("templates/")).write_bytes(z.read(n))
+            from .. import kb_fill
+            pages = len(kb_fill.polished(t))
+    return {"installed": done, "refused": refused, "kept_yours": kept, "templates": pages}
+
+
+def install_once(store: Path, folder: Path, log=print) -> None:
+    """Packs that lie next to the program are taken on start, each one once."""
+    seen = store / "cases" / "packs.json"
+    try:
+        have = json.loads(seen.read_text("utf-8"))
+    except (OSError, ValueError):
+        have = []
+    for f in sorted(folder.glob("cases-pack*.zip")):
+        h = hashlib.sha256(f.read_bytes()).hexdigest()
+        if h in have:
+            continue
+        try:
+            r = install(store, f.read_bytes())
+            log(f"{f.name}: {len(r['installed'])} deck types, {r['templates']} company pages" + (f", {len(r['refused'])} refused" if r["refused"] else ""))
+            have.append(h)
+        except ValueError as e:
+            log(f"{f.name}: {e}")
+    if have:
+        seen.parent.mkdir(parents=True, exist_ok=True)
+        seen.write_text(json.dumps(have), "utf-8")
 
 
 def main(argv=None) -> int:
@@ -332,10 +367,11 @@ def main(argv=None) -> int:
     ap.add_argument("cmd", choices=("merge", "install", "give"))
     ap.add_argument("path", type=Path)
     ap.add_argument("-o", "--out", type=Path)
+    ap.add_argument("--templates", type=Path, help="merge: a folder made by kb_polish export, to send the redrawn company pages along")
     ap.add_argument("--store", type=Path, default=Path.home() / ".deck-studio")
     a = ap.parse_args(argv)
     if a.cmd == "merge":
-        r = merge(a.path, a.out or a.path / f"cases-pack-{dt.date.today():%Y%m%d}.zip")
+        r = merge(a.path, a.out or a.path / f"cases-pack-{dt.date.today():%Y%m%d}.zip", templates=a.templates)
         return 1 if r["refused"] else 0
     print(json.dumps(install(a.store, a.path.read_bytes()) if a.cmd == "install" else give(a.store, a.path), ensure_ascii=False, indent=1))
     return 0
