@@ -220,6 +220,15 @@ code and rules leave; company content goes only to the intranet provider (`ascen
   draft checks, boss summary as WeLink Markdown, deck spec and doc spec (numbers only from results).
   `python -m gates check|validate|confirm|overlap|shadow|human|agreement|proposals|boss`.
 
+## Project decks (docs/PROJECT-DECKS.md is the contract)
+
+`deck_engine/studio/cases/`, page `/cases/`: papers of a project (PO, SOW, BOQ, minutes, survey, plan) in, the review deck out,
+on the user's computer, no model needed. DTRb is the first type (`kinds/dtrb.json`: DRAFT, neutral wording, no company or customer
+names). Any team teaches its own type from one past deck and its papers; the deck file itself is refilled, so the look stays.
+Conflicts become questions, old values without a new one become marked gaps, leftovers are searched for in the finished file.
+What travels (`share.py`) is structure only and is leak-checked. After a change to the reader run `simulate` on new seeds and
+`foreign --measure`; a set used for tuning is not a holdout any more.
+
 ## KB toolbox and the App Engine run
 
 - `studio/kb_extract.py` explodes a knowledge base into page pictures, blank pictures, editable blank

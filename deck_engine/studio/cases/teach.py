@@ -372,7 +372,7 @@ def learn(decks: list[tuple[str, bytes]], digests: list[dict], base: dict, about
     for s in d["slides"]:
         key = P.norm(NUM.sub("", s["title"]))
         mates = [t for t in titles if key in t or any(SequenceMatcher(None, key, x).ratio() > .8 for x in t)]
-        fids = sorted(f for f, at in used_f.items() if s["n"] in at)
+        fids = [f["id"] for f in k["fields"] if s["n"] in used_f.get(f["id"], ())]
         tids = [h["table"] for h in homes if h["n"] == s["n"]]
         same = {P.norm(p) for t in mates for x in [t.get(key) or next(v for kk, v in t.items() if SequenceMatcher(None, key, kk).ratio() > .8)] for q in x["texts"] for p in q["paras"]}
         free = []
@@ -813,6 +813,20 @@ def _put_picture(slide, shape, blob: bytes) -> bool:
     if src is not None:
         src.getparent().remove(src)
     return True
+
+
+def own_words(kind: dict, old: dict, s: dict, names: dict | None = None) -> dict[int, list[str]]:
+    """The sentences the team wrote itself, with this project's facts in them, by page."""
+    ty = {f["id"]: f["type"] for f in kind["fields"]}
+    pairs = [(ty[i], o, s["fields"][i]) for i, o in old["fields"].items() if i in s["fields"] and ty.get(i) not in (None, "number")]
+    pairs += [("text", {"show": a}, {"show": b}) for a, b in (names or {}).items() if a and b]
+    pairs.sort(key=lambda x: (0 if x[0] in ("text", "code") else 1, -len(str(x[1]["show"]))))
+    skip = {p["n"] for p in kind["template"]["pages"] if p["kind"] != "page"}
+    out: dict[int, list[str]] = {}
+    for w in old.get("words") or []:
+        if w["n"] not in skip and len(P.norm(w["text"])) >= 8:
+            out.setdefault(w["n"], []).append(swap_text(w["text"], pairs).strip())
+    return out
 
 
 def leftovers(blob: bytes, old: dict, new_words: set[str] = frozenset(), extra: set[str] = frozenset()) -> list[dict]:

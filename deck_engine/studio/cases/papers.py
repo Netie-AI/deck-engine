@@ -32,7 +32,7 @@ def kinds(store: Path | None = None) -> list[dict]:
     """The kinds that came with the app, and the ones a newer pack put in the store (same id: the newer version wins)."""
     out: dict[str, dict] = {}
     for d in (HERE / "kinds", (store / "cases" / "kinds") if store else None):
-        for f in sorted(d.glob("*.json")) if d and d.is_dir() else []:
+        for f in sorted(d.glob("*.json")) + sorted(d.glob("*/kind.json")) if d and d.is_dir() else []:
             try:
                 k = _kind(str(f), f.stat().st_mtime)
             except ValueError:

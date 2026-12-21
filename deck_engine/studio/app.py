@@ -1081,6 +1081,10 @@ def create_app() -> FastAPI:
     from intake.router import router as intake_router
     app.include_router(intake_router)
 
+    # Project decks (docs/PROJECT-DECKS.md): papers in, the team's own deck out; page at /cases/
+    from .cases.router import build as cases_router
+    app.include_router(cases_router(lambda: STORE, POOL, RENDER, STATIC))
+
     from . import claw
 
     @app.get("/claw")

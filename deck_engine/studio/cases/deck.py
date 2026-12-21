@@ -128,14 +128,14 @@ class Deck:
             p = dict(p, zh=(self.word.get("names") or {}).get(pid) or p["zh"], section=(self.word.get("sections") or {}).get(pid) or p["section"])
             got = (getattr(self, "p_" + pid, None) or self.page)(p, size.get(pid, 0))
             # two short tables of one chapter share a page: a page with three lines on it looks unfinished
-            if got and p.get("table") and slides and mate and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 and mate[1] == p["section"]:
+            if got and p.get("table") and not p.get("words") and slides and mate and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 and mate[1] == p["section"]:
                 prev, tb = slides[-1], got[0]["blocks"][0]
                 prev["blocks"][0].setdefault("title", mate[0])
                 prev.update(layout="stack", title=prev["title"].replace("==", "") + "；" + got[0]["title"], source="；".join(x for x in (prev.get("source"), got[0].get("source")) if x))
                 prev["blocks"].append(dict(tb, title=p["zh"]))
                 mate = None
                 continue
-            mate = (p["zh"], p["section"]) if got and p.get("table") and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 else None
+            mate = (p["zh"], p["section"]) if got and p.get("table") and not p.get("words") and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 else None
             for sl in got if isinstance(got, list) else [got] if got else []:
                 if p["section"] and p["section"] not in secs:
                     secs.append(p["section"])
@@ -150,6 +150,19 @@ class Deck:
 
     def page(self, p: dict, n: int):
         """A page the kind describes with a table and a sentence: enough for the pages a team adds itself."""
+        got = self._page(p, n)
+        words = p.get("words") or []        # what the team wrote itself stays on the page, in its own words
+        if not words:
+            return got
+        bl = {"type": "bullets", "items": words[:9]}
+        first = got[0] if isinstance(got, list) and got else got
+        if first:
+            first["layout"] = "stack"
+            first["blocks"].append(dict(bl, title="说明"))
+            return got
+        return {"layout": "stack", "title": p["zh"], "source": "沿用原来的文字", "blocks": [bl]}
+
+    def _page(self, p: dict, n: int):
         if p.get("table"):
             rows = self.rows(p["table"])
             if not rows:
@@ -162,6 +175,11 @@ class Deck:
                 say += "，" + (f"=={words.format(b=len(b))}==" if b else f"=={p.get('good', '没有问题')}==")
             parts = [rows[i:i + cap] for i in range(0, len(rows), cap)]
             return [{"layout": "table", "title": say + (f"（{i + 1}/{len(parts)}）" if len(parts) > 1 else ""), "source": self.src(p["table"]), "blocks": [self.table(p["table"], [tuple(c) for c in p["cols"]], x)]} for i, x in enumerate(parts)]
+        if p.get("facts"):
+            rows = [{"a": self.names[i]["zh"], "b": self.show(i) + (f" {self.names[i]['unit']}" if self.names[i].get("unit") else ""), "c": self.src(i).split("（")[0]} for i in p["facts"] if self.val(i) is not None and i in self.names]
+            if not rows:
+                return None
+            return {"layout": "table", "title": f"{p['zh']}：{rows[0]['a']}=={cut(rows[0]['b'], 30)}==", "source": self.src(*p["facts"]), "blocks": [{"type": "table", "style": "lines", "columns": [{"key": "a", "label": "项目", "width": .7}, {"key": "b", "label": "内容", "width": 1.8}, {"key": "c", "label": "出处", "width": 1}], "rows": rows[:n or 12]}]}
         return None
 
     def p_cover(self, p, n):

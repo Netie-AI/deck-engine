@@ -66,6 +66,16 @@ def selftest() -> int:
     from deck_engine.studio import hub, kb_pack
     assert hub.SIGNER, "cryptography missing: shared KB packs could not be checked"
     assert kb_pack.status(store)["version"] is None
+    # project decks: an invented project's papers in, its deck out, with no model
+    from deck_engine.studio.cases import desk, simulate
+    k = next(x for x in desk.kinds(store) if x["id"] == "dtrb")
+    pid = desk.new_project(store, "selftest", k["id"])["id"]
+    for name, blob in simulate.papers(simulate.make(1), 1).items():
+        desk.add_file(store, pid, name, blob)
+    made = desk.make(store, pid)
+    assert made["slides"] >= 15 and not made["report"]["fails"], f"project deck: {made['report']['fails'][:3]}"
+    assert c.get("/cases/").status_code == 200 and "教它一种新的胶片" in c.get("/cases/").text
+    print(f"OK project deck: {made['slides']} slides from invented papers, layout checks passed")
     print(f"OK NetieDeck: {len(info['packs'])} packs, providers page ok, rendered {pptx.name} "
           f"({pptx.stat().st_size // 1024} KB, {len(rep.get('slides', []))} slides, fails {rep.get('fails', '?')})")
     return 0
