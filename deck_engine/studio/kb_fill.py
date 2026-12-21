@@ -1195,6 +1195,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     except Exception as e:
         say(f"the gather step failed, slides are written from the materials alone: {e}")
         found = {"facts": [], "missing": [], "conflicts": [], "refused": []}
+    found["missing"] = questions(found.get("missing") or [])
     (out / "needs.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), "utf-8")
     say(f"gather: {len(found['facts'])} facts with a source, {len(found['missing'])} questions, {len(found['conflicts'])} conflicts, {len(found['refused'])} refused")
     for i, s in enumerate(plan):

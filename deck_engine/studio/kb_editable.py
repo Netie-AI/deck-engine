@@ -37,6 +37,7 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -355,6 +356,10 @@ def do_image(bundle: Path, r: dict, ask, rounds: int, layout: str = "canvas") ->
     dest = out_path(bundle, r)
     rep = from_image.convert(jpg, dest.with_suffix(""), rounds, ask, layout=layout)
     spec = rep["spec"]
+    for im in from_image.images_of(spec["slides"][0]):      # crops are written next to the page: name them from the bundle, as every KB spec does
+        f = dest.parent / str(im.get("src") or "")
+        if im.get("src") and not str(im["src"]).startswith("data:") and f.is_file():
+            im["src"] = f.resolve().relative_to(bundle.resolve()).as_posix()
     c = count(spec["slides"][0])
     notes = [n for x in rep["rounds"] for n in x.get("notes") or []] + [f"best of {len(rep['rounds'])} round(s): {rep['best_round']}"]
     return {"source": "image", "spec": spec, **c, "words": None, "estimated": 1 if c["charts"] or c["tables"] else 0,
@@ -374,7 +379,10 @@ def image_runner(images: str, model: str):
             return None
     if images == "see":
         from . import provider
-        if provider.destination() != "ascend":
+        base = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip()
+        own_claude = provider.which() == "shim" and re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base)
+        # the cli shim on this machine is the same `claude` command the owner's decision names, only over HTTP
+        if provider.destination() != "ascend" and not own_claude:
             raise SystemExit(f"--images see sends KB pages to {provider.destination()}: only ascend may read company content")
     return from_image.runner(images, model)
 
@@ -383,6 +391,43 @@ def image_runner(images: str, model: str):
 def assets_index(bundle: Path) -> dict[str, str]:
     d = bundle / "_assets"
     return {f.stem: f.relative_to(bundle).as_posix() for f in d.glob("*.*")} if d.is_dir() else {}
+
+
+def picture_pages(bundle: Path, c: sqlite3.Connection, ask, rounds: int = 3, workers: int = 3, min_quality: int = 3, limit: int = 0,
+                  budget: float = 0, skip: tuple = ("screenshot",), layout: str = "canvas") -> dict:
+    """The good picture and PDF pages (by their card's quality, best first) turned into native slides, several at a time."""
+    import concurrent.futures as cf
+    t0 = time.time()
+    k = sqlite3.connect(f"file:{bundle / 'cards.sqlite'}?mode=ro", uri=True)
+    q = {i.split("/", 1)[1] if i.startswith("local/") else i: (n or 0, kind) for i, n, kind in k.execute("select id, quality, kind from cards where level = 'page'")}
+    k.close()
+    card = lambda r: q.get(r["ref"], q.get(r["ref"].split("/", 1)[-1], (0, "")))
+    rows = [r for r in todo(c, pages(bundle), "image", layout) if card(r)[0] >= min_quality and card(r)[1] not in skip]
+    rows = sorted(rows, key=lambda r: (-card(r)[0], r["ref"]))[:limit or None]
+    done = Counter()
+
+    def one(r):
+        if budget and time.time() - t0 > budget:
+            return r, None, None
+        try:
+            return r, do_image(bundle, r, ask, rounds, layout), None
+        except Exception as e:  # noqa: BLE001  (one page never stops the run)
+            return r, None, f"{type(e).__name__}: {str(e)[:300]}"
+    with cf.ThreadPoolExecutor(max(1, workers)) as ex:
+        for f in cf.as_completed([ex.submit(one, r) for r in rows]):
+            r, row, err = f.result()
+            if row is None and err is None:
+                done["stopped_budget"] += 1
+                continue
+            base = {"item": r["item"], "kb_set": r["kb_set"], "n": r["n"]}
+            if err:
+                tries = (c.execute("select tries from editable where ref=?", (r["ref"],)).fetchone() or [0])[0] or 0
+                save(c, r["ref"], **base, source="image", status="error", tries=tries + 1, error=err)
+            else:
+                save(c, r["ref"], **base, **row)
+            done["error" if err else row["status"]] += 1
+            log(f"{r['ref']}: " + (f"error {err[:160]}" if err else f"picture done, charts {row['charts']} tables {row['tables']} fidelity {row.get('fidelity')}"))
+    return {"todo": len(rows), **done, "seconds": round(time.time() - t0)}
 
 
 def run(bundle: Path, work: list[Path] | None = None, roots: list[Path] | None = None, maps=None, images: str = "auto",
@@ -472,7 +517,7 @@ def get(bundle: Path, ref: str, dest: Path) -> Path:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="kb_editable", description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["run", "status", "loop", "get"])
+    ap.add_argument("cmd", choices=["run", "pictures", "status", "loop", "get"])
     ap.add_argument("ref", nargs="?")
     ap.add_argument("--bundle", default=os.environ.get("KB_BUNDLE", "/kb"))
     ap.add_argument("--work", action="append", default=[], help="kb_extract work folder (holds pptx/<item>.named.pptx)")
@@ -489,6 +534,8 @@ def main(argv=None) -> int:
     ap.add_argument("--layout", choices=["canvas", "engine"], default="canvas",
                     help="canvas: every element at its original place (default); engine: the engine's own layout")
     ap.add_argument("--sleep", type=float, default=3600)
+    ap.add_argument("--workers", type=int, default=3, help="pictures: pages at a time")
+    ap.add_argument("--min-quality", type=int, default=3, help="pictures: lowest card quality worth rebuilding")
     ap.add_argument("-o", "--out")
     a = ap.parse_args(argv)
     b = Path(a.bundle)
@@ -498,6 +545,8 @@ def main(argv=None) -> int:
               layout=a.layout)
     if a.cmd == "run":
         print(json.dumps(run(b, **kw)))
+    elif a.cmd == "pictures":
+        print(json.dumps(picture_pages(b, db(b), image_runner(a.images, a.model), a.rounds, a.workers, a.min_quality, a.limit, a.budget, layout=a.layout)))
     elif a.cmd == "status":
         print(json.dumps(status_of(db(b)), ensure_ascii=False, indent=1))
     elif a.cmd == "get":

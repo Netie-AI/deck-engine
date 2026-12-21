@@ -45,3 +45,11 @@ NAS Huawei-KB (`/mnt/user/appdata/personal/huawei-kb`, 15 Dec 2026): 281 office 
 hub templates (167 .tpl folders, 1,217 template pages) and 114 do not. Backfill: run kb_extract in a
 container on the NAS with LibreOffice, for example
 `docker run --rm -v /mnt/user/appdata/personal/huawei-kb:/kb -v DE:/de python:3.13 sh -c "apt-get update && apt-get install -y libreoffice-impress && pip install -r /de/requirements.txt && cd /de && python -m deck_engine.studio.kb_extract run /kb/store /kb/incoming --out /kb/exploded"`.
+
+## Picture and PDF pages as editable slides
+
+`python -m deck_engine.studio.kb_editable pictures --bundle /kb --images claude|see --min-quality 3 --workers 3 --rounds 2`
+takes the good picture pages (by the quality on their card, best first; screenshots and logs are left alone), rebuilds each
+one as native text, tables and charts at the same places, and keeps the best round. Values read off a chart are marked as
+estimated. Such a page becomes a template like any other once `kb_fill dissect` has read it. `see` sends the page picture to
+Ascend, or to the Claude shim on this machine (127.0.0.1 only) under the owner's 15 Dec 2026 decision; any other address is refused.

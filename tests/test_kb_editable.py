@@ -859,3 +859,39 @@ def test_picture_page_goes_through_from_image(tmp_path, monkeypatch):
     assert res.get("done") == 1, res
     row = kb_editable.db(kb).execute("select source, status, estimated, charts, tables, pictures, pptx from editable").fetchone()
     assert row[:6] == ("image", "done", 1, 1, 1, 1) and (kb / row[6]).is_file()
+
+
+def test_good_picture_pages_are_rebuilt_best_first_and_logs_are_left_alone(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch)
+    kb = tmp_path / "kb"
+    (kb / "demo" / "fpdf").mkdir(parents=True)
+    k = sqlite3.connect(kb / "kb.sqlite")
+    k.execute("create table items(item text primary key, kb_set text, sha256 text, type text, pages int, source text)")
+    k.execute("create table pages(ref text primary key, kb_set text, item text, n int, kind text, page_jpg text, blank_jpg text)")
+    k.execute("insert into items values('fpdf','demo','abc','pdf',4,'x.pdf')")
+    q = sqlite3.connect(kb / "cards.sqlite")
+    q.execute("create table cards(id text primary key, level text, kind text, quality int)")
+    for n, (kind, quality) in enumerate((("chart", 4), ("text", 1), ("screenshot", 5), ("kpi", 5)), 1):
+        slide_picture(kb / "demo" / "fpdf" / f"p00{n}.page.jpg")
+        k.execute("insert into pages values(?,'demo','fpdf',?,'pdf',?,null)", (f"local/demo/fpdf/p00{n}", n, f"demo/fpdf/p00{n}.page.jpg"))
+        q.execute("insert into cards values(?,'page',?,?)", (f"local/demo/fpdf/p00{n}", kind, quality))
+    k.commit(), q.commit()
+    c = kb_editable.db(kb)
+    res = kb_editable.picture_pages(kb, c, kb_editable.image_runner("claude", "sonnet"), rounds=1, workers=2)
+    assert res["todo"] == 2 and res["done"] == 2, res
+    rows = c.execute("select ref, spec from editable order by ref").fetchall()
+    assert [r[0][-4:] for r in rows] == ["p001", "p004"]
+    for _, spec in rows:      # a crop is named from the bundle, so another module can render the page
+        src = next(b["image"]["src"] for b in json.loads(spec)["slides"][0]["boxes"] if b.get("image"))
+        assert (kb / src).is_file()
+
+
+@pytest.mark.parametrize("url,allowed", [("http://127.0.0.1:4311/v1", True), ("http://127.0.0.1.evil.example/v1", False), ("https://api.example.com/v1", False), ("", False)])
+def test_company_pages_go_only_to_this_machines_claude(monkeypatch, url, allowed):
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "shim")
+    monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", url)
+    if allowed:
+        assert kb_editable.image_runner("see", "sonnet")
+    else:
+        with pytest.raises(SystemExit):
+            kb_editable.image_runner("see", "sonnet")
