@@ -20,11 +20,12 @@ done
 docker=""; command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && docker=yes
 browser=""; for b in chromium chromium-browser google-chrome google-chrome-stable; do command -v $b >/dev/null 2>&1 && { browser=$(command -v $b); break; }; done
 office=""; for b in soffice libreoffice; do command -v $b >/dev/null 2>&1 && { office=$(command -v $b); break; }; done
-free_port() {   # the first port nothing listens on
+free_port() {   # the first port nothing listens on; /proc/net is on every Linux, ss is not
   for p in "$@"; do
-    if command -v ss >/dev/null 2>&1; then ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$p\$" || { echo $p; return; }
-    else (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null || { echo $p; return; }; fi
-  done; echo 0; }
+    h=$(printf '%04X' "$p")
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4 == "0A" {print $2}' | grep -q ":$h\$" || { echo "$p"; return; }
+  done
+}
 port=$(free_port 8080 8088 8090 8181 8443 9080 18080 28080)
 admin=$(free_port 8766 8767 18766 28766)
 ai_port=$(free_port 8001 8011 18001 28001)
