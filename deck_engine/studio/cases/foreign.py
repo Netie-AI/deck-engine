@@ -112,10 +112,6 @@ def write_one(out: Path, seed: int) -> str:
         ask = f"Language: {'Chinese (English labels here and there are fine)' if lang == 'zh' else 'English'}\nCompany style no. {seed} (vary formats: at least one docx, one xlsx, one pdf)\nPapers to write:\n" + "\n".join(f"- role {r}: {ROLES[r]}" for r in roles) + "\nFacts:\n" + json.dumps(f, ensure_ascii=False)
         got += model_ask(SYSTEM, ask, max_tokens=16000, need="papers")["papers"]
     d.mkdir(parents=True, exist_ok=True)
-    for p in got:
-        name, blob = to_file(p, lang)
-        p["file"] = name
-        (d / name).write_bytes(blob)
     (d / "papers.json").write_text(json.dumps({"seed": t["seed"], "lang": lang, "papers": got}, ensure_ascii=False, indent=1), "utf-8")
     return f"{seed} {len(got)} papers"
 
@@ -135,7 +131,9 @@ def measure(out: Path, read=None) -> dict:
         wrote = {p["role"] for p in o["papers"]}
         digs = []
         for p in o["papers"]:
-            g = read(k, p["file"], (f.parent / p["file"]).read_bytes())
+            p["file"], blob = to_file(p, o["lang"])
+            (f.parent / p["file"]).write_bytes(blob)
+            g = read(k, p["file"], blob)
             c["papers"] += 1
             c["roles_right"] += g["role"] == p["role"]
             if g["role"] != p["role"]:
