@@ -255,19 +255,21 @@ LOCK = threading.Lock()
 USE = collections.Counter()
 
 
-def ask(system: str, prompt: str, max_tokens: int = 8000) -> dict:
+def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None) -> dict:
+    """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
+    one, and that is a broken answer, not a short one."""
     last = None
     for _ in range(3):
         try:
-            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens=max_tokens)
+            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens)
             with LOCK:
                 USE["calls"] += 1
                 USE["in"] += int(u.get("input_tokens") or 0)
                 USE["out"] += int(u.get("output_tokens") or 0)
             o = jsonfix.json_from(text)
-            if isinstance(o, dict):
+            if isinstance(o, dict) and (need is None or need in o):
                 return o
-            last = ValueError("not a JSON object")
+            last = ValueError(f"no '{need}' in the answer" if need else "not a JSON object")
         except Exception as e:      # a cut answer or a busy provider: ask again, then say so
             last = e
             time.sleep(2)
@@ -308,7 +310,7 @@ def dissect(kb: Path, state: Path, mask: Masker, log=print, workers: int = 3, si
             + " / ".join(mask(str(t["slide"]["boxes"][x["i"]]["text"])).replace("\n", " ")[:18] for x in t["slots"]["text"][:10]) for k, t in enumerate(part))
         try:
             o = ask("You are a careful librarian of slide templates. JSON only.", DISSECT.format(moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()),
-                    types=", ".join(DOC_TYPES), sources=", ".join(SOURCES), pages=pages), 12000).get("pages") or {}
+                    types=", ".join(DOC_TYPES), sources=", ".join(SOURCES), pages=pages), 12000, "pages").get("pages") or {}
         except RuntimeError as e:
             log(f"a batch failed and stays to do: {e}")
             return []
@@ -443,7 +445,7 @@ def gather(plan: list[dict], cands: list[list[dict]], materials: str) -> dict:
                 need.setdefault(f["name"].lower(), f)
         lines.append(f"Slide {i + 1} ({s['moment']}): {s['title']}. Shows: {'; '.join(map(str, s.get('points') or []))}. Fields: "
                      + ", ".join(f"{f['name']} ({f['type']}, from {f['from']})" for f in list(need.values())[:9]))
-    o = ask("You check documents for facts and name the gaps. JSON only.", GATHER.format(plan="\n".join(lines), materials=materials), 9000)
+    o = ask("You check documents for facts and name the gaps. JSON only.", GATHER.format(plan="\n".join(lines), materials=materials), 9000, "facts")
     flat = re.sub(r"[\s,]", "", materials).lower()
     facts, unproven = [], []
     for f in o.get("facts") or []:
@@ -782,7 +784,7 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                 got = ask("You fill slide templates exactly. JSON only.", FILL.format(
                     deck=brief["title"], no=no, of=of, moment=plan.get("moment"), title=plan.get("title"), points="; ".join(map(str, plan.get("points") or [])),
                     facts="; ".join(plan.get("facts") or []) or "see the materials", missing=", ".join(plan.get("missing") or []) or "nothing", tbc="待确认" if brief.get("lang") == "zh" else "TBC",
-                    materials=materials, what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), lang="Chinese (keep product names)" if brief.get("lang") == "zh" else "English", notes=notes), 9000)
+                    materials=materials, what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), lang="Chinese (keep product names)" if brief.get("lang") == "zh" else "English", notes=notes), 9000, "text")
                 slide, issues = apply(t, got, pics.find, mask)
             except Exception as e:
                 log(f"  slide {no}: fill failed on {t['ref']}: {str(e)[:120]}")
@@ -861,7 +863,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     fl = flow(state, brief.get("doc_type", ""))
     story = ask("You plan business decks. JSON only.", STORY.format(brief=brief["prompt"], materials=materials, n=n, k=min(n - 1, 8),
                                                                     flow=("In real decks of this kind the pages run like this (follow it where it fits): " + fl) if fl else "",
-                                                                    moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()), lang="Chinese" if brief.get("lang") == "zh" else "English"))
+                                                                    moments="; ".join(f"{k} = {v}" for k, v in MOMENTS.items()), lang="Chinese" if brief.get("lang") == "zh" else "English"), 9000, "slides")
     plan = [s for s in story.get("slides") or [] if isinstance(s, dict)]
     for s in plan:
         if s.get("moment") not in MOMENTS:
@@ -881,7 +883,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
     ids = [{f"{chr(65 + k)}{i + 1}": t for k, t in enumerate(c[:8])} for i, c in enumerate(cands)]
     listing = "\n".join(f"Slide {i + 1} ({s['moment']}): {s['title']} | wants: {s.get('shape', '')}\n" + "\n".join(f"   {k}: {describe(t)}" for k, t in ids[i].items()) for i, s in enumerate(plan))
     try:
-        picks = ask("You match slides to template pages. JSON only.", PICK.format(slides=listing)).get("picks") or {}
+        picks = ask("You match slides to template pages. JSON only.", PICK.format(slides=listing), 4000, "picks").get("picks") or {}
     except Exception as e:
         say(f"pick call failed, ranking used: {e}")
         picks = {}
