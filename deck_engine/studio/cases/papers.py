@@ -1,0 +1,529 @@
+"""Any paper to rows with their place, what kind of paper it is, and the fields and tables of a kind found in it. Rules only, no model.
+
+A row is {"loc": "page 2" | "Sheet1 row 5" | "table 3 row 2", "cells": [text, ...], "t": table number or None, "head": bool}.
+A finding is {"value", "show", "paper", "role", "loc", "label", "how"}: the typed value, the words as written, and where they stand.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".heic", ".tif", ".tiff"}
+EXT = {".docx", ".xlsx", ".xlsm", ".csv", ".pptx", ".pdf", ".txt", ".md", ".html", ".htm", ".eml"} | PICTURES
+MAX_ROWS = 4000
+
+
+class PaperError(ValueError):
+    pass
+
+
+@lru_cache(maxsize=16)
+def _kind(path: str, stamp: float) -> dict:
+    return json.loads(Path(path).read_text("utf-8"))
+
+
+def kinds(store: Path | None = None) -> list[dict]:
+    """The kinds that came with the app, and the ones a newer pack put in the store (same id: the newer version wins)."""
+    out: dict[str, dict] = {}
+    for d in (HERE / "kinds", (store / "cases" / "kinds") if store else None):
+        for f in sorted(d.glob("*.json")) if d and d.is_dir() else []:
+            try:
+                k = _kind(str(f), f.stat().st_mtime)
+            except ValueError:
+                continue
+            if k.get("id") and (k["id"] not in out or str(k.get("version")) >= str(out[k["id"]].get("version"))):
+                out[k["id"]] = k
+    return list(out.values())
+
+
+def kind(kid: str, store: Path | None = None) -> dict:
+    for k in kinds(store):
+        if k["id"] == kid:
+            return k
+    raise PaperError(f"no such kind of deck: {kid}")
+
+
+# ------------------------------------------------------------------ reading
+
+def _clean(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, dt.datetime):
+        return v.strftime("%Y-%m-%d") if v.time() == dt.time() else v.strftime("%Y-%m-%d %H:%M")
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else f"{v:.10g}"
+    return re.sub(r"[ \t\u00a0\u3000]+", " ", str(v)).strip()
+
+
+def _row(rows: list, loc: str, cells, t=None, head=False, col=0):
+    cells = [_clean(c) for c in cells]
+    while cells and not cells[-1]:
+        cells.pop()
+    if any(cells) and len(rows) < MAX_ROWS:
+        rows.append({"loc": loc, "cells": cells, "t": t, "head": head})
+
+
+def _docx(blob: bytes, rows: list, pics: list):
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+    d = Document(io.BytesIO(blob))
+    nt = np = 0
+    for el in d.element.body.iterchildren():
+        if el.tag == qn("w:p"):
+            p = Paragraph(el, d)
+            np += 1
+            if p.text.strip():
+                style = (p.style.name if p.style is not None else "") or ""
+                bold = bool(p.runs) and all(r.bold for r in p.runs if r.text.strip())
+                for ln in p.text.split("\n"):
+                    _row(rows, f"paragraph {np}", [ln], None, style.lower().startswith(("heading", "title")) or (bold and len(ln) < 40))
+        elif el.tag == qn("w:tbl"):
+            nt += 1
+            for i, r in enumerate(Table(el, d).rows, 1):
+                cells, last = [], None
+                for c in r.cells:           # a merged cell comes back once per grid column: keep it once
+                    if c._tc is not last:
+                        cells.append(c.text.replace("\n", " "))
+                    last = c._tc
+                _row(rows, f"table {nt} row {i}", cells, nt)
+    for s in d.sections:
+        for p in list(s.header.paragraphs) + list(s.footer.paragraphs):
+            if p.text.strip():
+                _row(rows, "header", [p.text])
+    for r in d.part.rels.values():
+        if "image" in r.reltype and not r.is_external:
+            pics.append(r.target_part.blob)
+
+
+def _xlsx(blob: bytes, rows: list, pics: list):
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(blob), data_only=True)
+    raw = None
+    for n, ws in enumerate(wb.worksheets, 1):
+        if ws.sheet_state != "visible":
+            continue
+        gap = 0
+        t = n * 1000
+        for i, r in enumerate(ws.iter_rows(max_row=MAX_ROWS), 1):
+            vals = [c.value for c in r]
+            if not any(v not in (None, "") for v in vals):
+                gap += 1
+                if gap == 1:
+                    t += 1          # a blank row ends a table
+                continue
+            gap = 0
+            if any(isinstance(v, float) and "%" in (c.number_format or "") for v, c in zip(vals, r)):
+                vals = [f"{v * 100:.6g}%" if isinstance(v, (int, float)) and "%" in (c.number_format or "") else v for v, c in zip(vals, r)]
+            _row(rows, f"{ws.title} row {i}", vals, t)
+    if not rows:                    # a workbook saved by a program holds formulas without their results
+        raw = load_workbook(io.BytesIO(blob))
+        if any(str(c.value).startswith("=") for ws in raw.worksheets for r in ws.iter_rows(max_row=200) for c in r if c.value):
+            raise PaperError("this workbook holds formulas without results: open it in Excel, save it, and add it again")
+
+
+def _pptx(blob: bytes, rows: list, pics: list):
+    from pptx import Presentation
+    p = Presentation(io.BytesIO(blob))
+    nt = 0
+
+    def walk(shapes, n):
+        nonlocal nt
+        for sh in sorted(shapes, key=lambda s: ((s.top or 0) // 200000, s.left or 0)):
+            if sh.shape_type == 6:
+                walk(sh.shapes, n)
+            elif getattr(sh, "has_table", False) and sh.has_table:
+                nt += 1
+                for i, r in enumerate(sh.table.rows, 1):
+                    _row(rows, f"slide {n} table row {i}", [c.text.replace("\n", " ") for c in r.cells], 50000 + nt)
+            elif sh.has_text_frame:
+                title = sh.is_placeholder and sh.placeholder_format.type in (1, 3)
+                for par in sh.text_frame.paragraphs:
+                    _row(rows, f"slide {n}", ["".join(r.text for r in par.runs)], None, bool(title))
+    for n, s in enumerate(p.slides, 1):
+        walk(s.shapes, n)
+
+
+def _pdf(blob: bytes, rows: list, pics: list):
+    import pypdfium2 as pdfium
+    d = pdfium.PdfDocument(blob)
+    for n in range(min(len(d), 200)):
+        tp = d[n].get_textpage()
+        # words by their place: a PDF has no table, only words that line up
+        chars = tp.count_chars()
+        if chars < 8:
+            continue
+        lines: dict[int, list] = {}
+        for k in range(tp.count_rects()):
+            l, b, r, t = tp.get_rect(k)
+            txt = tp.get_text_bounded(l, b, r, t).strip()
+            if txt:
+                y = round((b + t) / 2)
+                key = next((q for q in lines if abs(q - y) <= 4), y)
+                lines.setdefault(key, []).append((l, r, txt.replace("\r\n", " ").replace("\n", " ")))
+        prev, cols = None, 0
+        t = 90000 + n * 100
+        for y in sorted(lines, reverse=True):
+            parts = sorted(lines[y])
+            cells, end = [], None
+            for l, r, txt in parts:
+                if end is not None and l - end < 7:
+                    cells[-1] += ("" if l - end < 1.5 else " ") + txt
+                else:
+                    cells.append(txt)
+                end = r
+            if len(cells) == 1 or prev is not None and prev - y > 34:
+                t += 1
+            prev = y
+            _row(rows, f"page {n + 1}", cells, t if len(cells) > 1 else None)
+
+
+def read(name: str, blob: bytes) -> dict:
+    """{"name", "rows", "pictures": [bytes], "picture": bool, "note"}"""
+    ext = Path(name).suffix.lower()
+    rows: list = []
+    pics: list = []
+    note = ""
+    if ext in PICTURES:
+        return {"name": name, "rows": [], "pictures": [blob], "picture": True, "note": ""}
+    try:
+        if ext == ".docx":
+            _docx(blob, rows, pics)
+        elif ext in (".xlsx", ".xlsm"):
+            _xlsx(blob, rows, pics)
+        elif ext == ".pptx":
+            _pptx(blob, rows, pics)
+        elif ext == ".pdf":
+            _pdf(blob, rows, pics)
+            if not rows:
+                note = "scan"
+        elif ext == ".csv":
+            import csv
+            for enc in ("utf-8-sig", "gb18030"):
+                try:
+                    text = blob.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            for i, r in enumerate(csv.reader(io.StringIO(text)), 1):
+                _row(rows, f"row {i}", r, 1)
+        elif ext in EXT:
+            from intake import to_text
+            t = 0
+            for i, ln in enumerate(to_text.convert(name, blob)["markdown"].splitlines(), 1):
+                if ln.strip().startswith("|"):
+                    cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+                    if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
+                        _row(rows, f"line {i}", cells, 7000 + t)
+                else:
+                    t += 1
+                    _row(rows, f"line {i}", [re.sub(r"^#+\s*", "", ln)], None, ln.startswith("#"))
+        else:
+            raise PaperError(f"{ext or 'this file'} is not a paper the studio reads. Save it as PDF, Word, Excel or PowerPoint.")
+    except PaperError:
+        raise
+    except Exception as e:      # a damaged or locked file: said, never skipped in silence
+        raise PaperError(f"{name} could not be opened ({type(e).__name__}). If it has a password or is open in Office, save a copy without it.") from e
+    return {"name": name, "rows": rows, "pictures": pics, "picture": False, "note": note}
+
+
+def role_of(k: dict, name: str, rows: list) -> str:
+    """What kind of paper it is: the first lines say it, the file name helps, and the tables it holds decide between two."""
+    if Path(name).suffix.lower() in PICTURES:
+        return "photo"
+    head = " \n".join(" ".join(r["cells"]) for r in rows[:14])
+    body = " \n".join(" ".join(r["cells"]) for r in rows[:400])
+    best, score = "other", 0.0
+    for rid, r in k["roles"].items():
+        s = 2.2 * bool(re.search(r["file"], Path(name).stem, re.I)) + 2.0 * bool(re.search(r["detect"], head, re.I)) + min(3, len(re.findall(r["detect"], body, re.I))) * .35
+        if s > score:
+            best, score = rid, s
+    if Path(name).suffix.lower() == ".pptx" and re.search(k.get("detect") or "$^", name + " " + head, re.I):
+        return "deck"
+    return best if score >= .7 else "other"
+
+
+# ------------------------------------------------------------------ values
+
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+DATE = re.compile(r"(?<!\d)(20\d\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?|(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)(?!\d)"
+                  r"|(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[ -]([A-Za-z]{3,9})\.?,?[ -](20\d\d)|([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)")
+CUR = r"SGD|S\$|USD|US\$|RMB|CNY|￥|¥|MYR|RM|IDR|Rp|EUR|€|THB|HKD|\$|新元|新币|美元|人民币|元"
+CURN = {"S$": "SGD", "US$": "USD", "￥": "CNY", "¥": "CNY", "RMB": "CNY", "人民币": "CNY", "元": "CNY", "新元": "SGD", "新币": "SGD", "美元": "USD", "RM": "MYR", "Rp": "IDR", "€": "EUR"}
+NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+MONEY = re.compile(rf"(?:(?P<c1>{CUR})\s*)?(?P<n>{NUM})\s*(?P<k>万|百万|亿|k\b|m\b|mil(?:lion)?\b)?\s*(?P<c2>{CUR})?", re.I)
+KM = {"万": 1e4, "百万": 1e6, "亿": 1e8, "k": 1e3, "m": 1e6, "mil": 1e6, "million": 1e6}
+
+
+def date_of(s: str) -> str | None:
+    for m in DATE.finditer(str(s)):
+        g = m.groups()
+        try:
+            if g[0]:
+                y, mo, d = int(g[0]), int(g[1]), int(g[2])
+            elif g[5]:
+                y, mo, d = int(g[5]), int(g[4]), int(g[3])          # day first: the SG and MY habit
+            elif g[8]:
+                y, mo, d = int(g[8]), MONTHS[g[7][:3].lower()], int(g[6])
+            else:
+                y, mo, d = int(g[11]), MONTHS[g[9][:3].lower()], int(g[10])
+            return dt.date(y, mo, d).isoformat()
+        except (KeyError, ValueError):
+            continue
+    return None
+
+
+def money_of(s: str) -> tuple[float, str] | None:
+    best = None
+    for m in MONEY.finditer(str(s)):
+        c = m["c1"] or m["c2"]
+        v = float(m["n"].replace(",", "")) * KM.get((m["k"] or "").lower(), 1)
+        cur = CURN.get(c, CURN.get((c or "").upper(), (c or "").upper())) if c else ""
+        rank = (bool(c), "," in m["n"], v)
+        if best is None or rank > best[0]:
+            best = (rank, (v, cur))
+    return best[1] if best else None
+
+
+def number_of(s: str) -> float | None:
+    m = re.search(rf"(?<![\w.])-?(?:{NUM})", str(s))
+    return float(m[0].replace(",", "")) if m else None
+
+
+CODE = re.compile(r"(?=[A-Za-z0-9/_-]*\d)[A-Za-z0-9][A-Za-z0-9/_-]{3,}")
+EMPTY = re.compile(r"^\s*(tbd|tba|n/?a|待定|待确认|待补充|无|-+|/|—+|\?+|xx+)?\s*$", re.I)
+
+
+def typed(kind_: str, s: str):
+    """(value, words to show) or None when the text holds no value of that type."""
+    s = _clean(s).strip(" ：:;；。,，")
+    if EMPTY.match(s):
+        return None
+    if kind_ == "date":
+        v = date_of(s)
+        return (v, v) if v else None
+    if kind_ == "money":
+        v = money_of(s)
+        return ({"n": v[0], "cur": v[1]}, s if len(s) < 40 else f"{v[1]} {v[0]:,.0f}".strip()) if v else None
+    if kind_ == "number":
+        v = number_of(s)
+        return (v, f"{v:g}") if v is not None else None
+    if kind_ == "code":
+        m = CODE.search(s)
+        return (m[0], m[0]) if m else None
+    return (s, s) if len(s) <= 400 else (s[:400], s[:400])
+
+
+# ------------------------------------------------------------------ fields
+
+def norm(s: str) -> str:
+    return re.sub(r"[\s：:*＊（）()\[\]【】]+", " ", _clean(s)).strip().lower()
+
+
+@lru_cache(maxsize=4096)
+def _full(alias: str) -> re.Pattern:
+    return re.compile(rf"^(?:\d+(?:\.\d+)*[.、 ]*)?(?:{alias})(?: ?[（(\[/].{{0,24}}| (?:sgd|usd|cny|myr|kw|kg.{{0,4}}|date|日期|年|个|年限))?$", re.I)
+
+
+@lru_cache(maxsize=4096)
+def _inline(alias: str, kind_: str) -> re.Pattern:
+    gap = r"(?:\s*(?:为|是|[:：]|约|不超过|at|is|of|on|:)\s*|\s{1,3}|[^\d\n。；;]{0,10}?)"
+    val = {"date": rf"(?:{DATE.pattern})", "money": rf"(?:(?:{CUR})\s*(?:{NUM})(?:\s*(?:万|百万|亿|k|m|million))?|(?:{NUM})\s*(?:万|百万|亿)?\s*(?:{CUR}))",
+           "number": rf"(?:{NUM})", "code": CODE.pattern}.get(kind_)
+    if not val:
+        return re.compile(rf"^(?:{alias})\s*[:：]\s*(?P<v>.+)$", re.I)
+    return re.compile(rf"(?:{alias}){gap}(?P<v>{val})", re.I)
+
+
+def label_hit(label: str, aliases: list[str]) -> bool:
+    n = norm(label)
+    return bool(n) and len(n) <= 40 and any(_full(a).match(n) for a in aliases)
+
+
+def fields_in(k: dict, paper: dict, extra: list[dict] = ()) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    tabs = {i for t in paper.get("_tables") or [] for i in t["rows_at"]}
+
+    def add(f, raw, loc, label, how):
+        v = typed(f["type"], raw)
+        if v is None:
+            return
+        if f["type"] == "number" and f.get("unit") == "kW" and re.search(r"\d\s*w(?:att)?s?\b", raw, re.I) and not re.search(r"kw|kva", raw, re.I):
+            v = (v[0] / 1000, f"{v[0] / 1000:g}")
+        got = out.setdefault(f["id"], [])
+        if all(not same(g["value"], v[0]) for g in got):
+            got.append({"value": v[0], "show": v[1], "paper": paper["name"], "role": paper["role"], "loc": loc, "label": _clean(label)[:60], "how": how})
+    for i, r in enumerate(paper["rows"]):
+        cells = r["cells"]
+        for f in list(k["fields"]) + list(extra):
+            for c, cell in enumerate(cells):
+                if not cell or len(cell) > 600:
+                    continue
+                m = re.match(r"^\s*(.{1,40}?)\s*[:：]\s*(.+)$", cell)
+                if m and label_hit(m[1], f["alias"]):
+                    add(f, m[2], r["loc"], m[1], "label")
+                elif label_hit(cell.rstrip("：: "), f["alias"]) and i not in tabs:
+                    nxt = next((x for x in cells[c + 1:] if x), "")
+                    if nxt and not any(label_hit(nxt, g["alias"]) for g in k["fields"]):
+                        add(f, nxt, r["loc"], cell, "label")
+                    elif not nxt and len(cells) == 1 and i + 1 < len(paper["rows"]) and f["type"] != "text" and not r.get("t"):
+                        add(f, " ".join(paper["rows"][i + 1]["cells"])[:80], paper["rows"][i + 1]["loc"], cell, "next line")
+                elif f["type"] != "text" and len(cell) > 8 and i not in tabs:
+                    for a in f["alias"]:
+                        for m in _inline(a, f["type"]).finditer(cell):
+                            add(f, m["v"], r["loc"], a if a.isascii() is False else m[0][:30], "sentence")
+    return out
+
+
+def same(a, b) -> bool:
+    if isinstance(a, dict) and isinstance(b, dict):
+        return abs(a["n"] - b["n"]) < max(1.0, abs(a["n"]) * 1e-6) and (not a["cur"] or not b["cur"] or a["cur"] == b["cur"])
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) < 1e-6
+    return norm(str(a)) == norm(str(b))
+
+
+# ------------------------------------------------------------------ tables and lists
+
+TOTAL = re.compile(r"^\s*(合计|总计|小计|总价|total|grand total|sub-?total|sum)\b", re.I)
+
+
+def _head_of(spec: dict, cells: list[str]) -> dict[int, str]:
+    got: dict[int, str] = {}
+    used = set()
+    for exact in (True, False):
+        for c, cell in enumerate(cells):
+            if c in got or not cell or len(cell) > 40:
+                continue
+            n = norm(cell)
+            for col, al in spec["cols"].items():
+                if col in used:
+                    continue
+                if any((_full(a).match(n) if exact else re.search(rf"(?:{a})", n, re.I) and len(n) <= 14) for a in al if exact or len(a) > 2 or not a.isascii()):
+                    got[c] = col
+                    used.add(col)
+                    break
+    return got
+
+
+def tables_in(k: dict, paper: dict) -> dict[str, dict]:
+    """{table id: {"rows": [{col: text}], "head": {col: header text}, "loc", "paper", "role"}}, one table of each type per paper:
+    the best header wins; two tables with the same header (a BOQ split over sheets) are joined."""
+    rows = paper["rows"]
+    cands = []
+    for i, r in enumerate(rows):
+        if r.get("t") is None or len([c for c in r["cells"] if c]) < 2:
+            continue
+        for spec in k["tables"]:
+            h = _head_of(spec, r["cells"])
+            if set(spec["need"]) <= set(h.values()) and len(h) >= 2:
+                exact = sum(any(_full(a).match(norm(r["cells"][c])) for a in spec["cols"][col]) for c, col in h.items())
+                pri = 1.5 if paper["role"] == spec["wins"][0] else .7 if paper["role"] in spec["wins"] else 0
+                cands.append((exact + .3 * len(h) + pri - .25 * max(0, len([x for x in r["cells"] if x]) - len(h)), i, spec, h))
+    heads_at = {i for sc, i, spec, h in cands if sum(any(_full(a).match(norm(rows[i]["cells"][c])) for a in spec["cols"][col]) for c, col in h.items()) >= 2}
+    out: dict[str, dict] = {}
+    taken: set[int] = set()
+    paper["_tables"] = []
+    for sc, i, spec, h in sorted(cands, key=lambda x: (-x[0], x[1])):
+        if i in taken:
+            continue
+        got, at, group = [], [i], ""
+        for j in range(i + 1, len(rows)):
+            r = rows[j]
+            if r.get("t") != rows[i]["t"] or j in taken:
+                break
+            if j in heads_at:          # the next table starts right under this one
+                break
+            at.append(j)
+            cells = r["cells"] + [""] * (max(h) + 1 - len(r["cells"]))
+            rec = {col: cells[c] for c, col in h.items()}
+            filled = [x for x in rec.values() if x]
+            if len([c for c in r["cells"] if c]) == 1 and len(h) > 2:
+                group = next(c for c in r["cells"] if c)              # a line across the table names the group below it
+                continue
+            if any(TOTAL.match(c) for c in r["cells"] if c) or len(filled) < 2:
+                continue
+            if group and "group" in spec["cols"] and not rec.get("group"):
+                rec["group"] = group
+            rec["_loc"] = r["loc"]
+            got.append(rec)
+        if not got:
+            continue
+        taken.update(at)
+        paper["_tables"].append({"id": spec["id"], "rows_at": at})
+        head = {col: rows[i]["cells"][c] for c, col in h.items()}
+        if spec["id"] in out:
+            if set(out[spec["id"]]["head"]) == set(head):
+                out[spec["id"]]["rows"] += got
+            continue
+        out[spec["id"]] = {"rows": got, "head": head, "loc": rows[i]["loc"], "paper": paper["name"], "role": paper["role"]}
+    return out
+
+
+BULLET = re.compile(r"^\s*(?:[-*•·●▪■◆✓√]|\(?\d{1,2}[.)、）]|[a-z][.)])\s*")
+
+
+def lists_in(k: dict, paper: dict) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    rows = paper["rows"]
+
+    def heads(cell: str):
+        n = norm(BULLET.sub("", cell))
+        # the longest name wins: "不在范围内" is out of scope, not "范围内"
+        best = None
+        for l in k["lists"]:
+            for a in l["head"]:
+                m = re.search(rf"(?:{a})", n, re.I)
+                if m and len(n) <= 28 and (best is None or len(m[0]) > best[0]):
+                    best = (len(m[0]), l["id"])
+        return best[1] if best else None
+    cur, start = None, -9
+    for i, r in enumerate(rows):
+        cells = [c for c in r["cells"] if c]
+        if len(cells) == 1 and r.get("t") is None:
+            c = cells[0]
+            m = re.match(r"^\s*(.{2,28}?)\s*[:：]\s*(.{4,})$", c)
+            if m and heads(m[1]) and not BULLET.match(c):
+                items = [x.strip() for x in re.split(r"[;；、]|\d[.)]", m[2]) if len(x.strip()) > 1]
+                got = out.setdefault(heads(m[1]), {"items": [], "loc": r["loc"], "paper": paper["name"], "role": paper["role"]})
+                got["items"] += [x for x in items if x not in got["items"]]
+                cur = None
+                continue
+            h = heads(c) if (r.get("head") or len(c) <= 28) and not re.search(r"[。.;；]$", c) else None
+            if h:
+                cur, start = h, i
+                continue
+            if r.get("head") or cur is None or (not BULLET.match(c) and i - start > 12):
+                cur = None if r.get("head") else cur
+                if cur is None:
+                    continue
+            if len(c) > 200:
+                continue
+            got = out.setdefault(cur, {"items": [], "loc": r["loc"], "paper": paper["name"], "role": paper["role"]})
+            v = BULLET.sub("", c).strip(" ;；。")
+            if v and v not in got["items"] and len(got["items"]) < 14:
+                got["items"].append(v)
+        elif len(cells) == 2 and heads(cells[0]) and r.get("t") is not None:
+            got = out.setdefault(heads(cells[0]), {"items": [], "loc": r["loc"], "paper": paper["name"], "role": paper["role"]})
+            got["items"] += [x.strip() for x in re.split(r"[;；\n]", cells[1]) if len(x.strip()) > 1 and x.strip() not in got["items"]]
+            cur = None
+        else:
+            cur = None
+    return out
+
+
+def digest(k: dict, name: str, blob: bytes, role: str | None = None, extra: list[dict] = ()) -> dict:
+    """One paper read and understood: what the store keeps next to the file."""
+    p = read(name, blob)
+    p["role"] = role or role_of(k, name, p["rows"])
+    tables = tables_in(k, p) if p["role"] != "deck" else {}
+    return {"name": name, "role": p["role"], "rows": p["rows"], "tables": tables, "fields": fields_in(k, p, extra) if p["role"] != "deck" else {},
+            "lists": lists_in(k, p) if p["role"] != "deck" else {}, "pictures": len(p["pictures"]), "note": p["note"]}
