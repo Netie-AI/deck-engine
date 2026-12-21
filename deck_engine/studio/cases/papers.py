@@ -333,6 +333,11 @@ def _full(alias: str) -> re.Pattern:
     return re.compile(rf"^(?:\d+(?:\.\d+)*[.、 ]*)?(?:{alias})(?: ?[（(\[/].{{0,24}}| (?:sgd|usd|cny|myr|kw|kg.{{0,4}}|date|日期|年|个|年限))?$", re.I)
 
 
+@lru_cache(maxsize=512)
+def _say(rx: str) -> re.Pattern:
+    return re.compile(rx, re.I)
+
+
 @lru_cache(maxsize=4096)
 def _inline(alias: str, kind_: str) -> re.Pattern:
     gap = r"(?:\s*(?:为|是|[:：]|约|不超过|at|is|of|on|:)\s*|\s{1,3}|[^\d\n。；;]{0,10}?)"
@@ -340,12 +345,25 @@ def _inline(alias: str, kind_: str) -> re.Pattern:
            "number": rf"(?:{NUM})", "code": CODE.pattern}.get(kind_)
     if not val:
         return re.compile(rf"^(?:{alias})\s*[:：]\s*(?P<v>.+)$", re.I)
-    return re.compile(rf"(?:{alias}){gap}(?P<v>{val})", re.I)
+    return re.compile(rf"(?:{alias}){gap}(?P<v>{val})" if not alias.isascii() else rf"(?<![A-Za-z])(?:{alias}){gap}(?P<v>{val})", re.I)
 
 
 def label_hit(label: str, aliases: list[str]) -> bool:
-    n = norm(label)
-    return bool(n) and len(n) <= 40 and any(_full(a).match(n) for a in aliases)
+    if not label or len(label) > 60:
+        return False
+    # "空闲机柜数 (rack_free)", "2.1 楼面承重": the words in brackets and the numbering do not name the field
+    bare = re.sub(r"[（(\[【][^）)\]】]*[）)\]】]", " ", label)
+    return any(n and len(n) <= 40 and any(_full(a).match(n) for a in aliases) for n in {norm(label), norm(bare)})
+
+
+UNITS = re.compile(r"^\s*(kwh?|kva|w\b|kg|%|年|years?|个月|months?|天|days?|人|小时|hours?|sgd|usd|cny|myr|元|g\b|u\b|台|套|柜|racks?|个)", re.I)
+UNIT_OK = {"kW": r"kw|kva|w\b", "kg": r"kg", "kg/m2": r"kg", "年": r"年|year", "个": r"个|柜|rack|台"}
+
+
+def unit_fits(f: dict, after: str) -> bool:
+    """8.3 kW is not a number of racks: a figure followed by the unit of something else is not this field."""
+    m = UNITS.match(after)
+    return not m or f["type"] != "number" or not f.get("unit") or bool(re.match(UNIT_OK.get(f["unit"], ""), m[1], re.I))
 
 
 def fields_in(k: dict, paper: dict, extra: list[dict] = ()) -> dict[str, list[dict]]:
@@ -354,15 +372,22 @@ def fields_in(k: dict, paper: dict, extra: list[dict] = ()) -> dict[str, list[di
 
     def add(f, raw, loc, label, how):
         v = typed(f["type"], raw)
-        if v is None:
+        if v is None or (f.get("only") and paper["role"] not in f["only"] + ["other"]):
             return
         if f["type"] == "number" and f.get("unit") == "kW" and re.search(r"\d\s*w(?:att)?s?\b", raw, re.I) and not re.search(r"kw|kva", raw, re.I):
             v = (v[0] / 1000, f"{v[0] / 1000:g}")
         got = out.setdefault(f["id"], [])
         if all(not same(g["value"], v[0]) for g in got):
             got.append({"value": v[0], "show": v[1], "paper": paper["name"], "role": paper["role"], "loc": loc, "label": _clean(label)[:60], "how": how})
+    paired = {}
+    for h in pair_rows(k, paper) if paper["role"] not in ("po", "boq", "risk") else []:
+        paired[h["i"]] = h
+        for fid, v in ((h["need"], h["a"]), (h["actual"], h["b"])):
+            out.setdefault(fid, []).append({"value": v[0], "show": v[1], "paper": paper["name"], "role": paper["role"], "loc": h["row"]["_loc"], "label": h["row"]["item"][:60], "how": "row"})
     for i, r in enumerate(paper["rows"]):
         cells = r["cells"]
+        if i in paired:
+            continue
         for f in list(k["fields"]) + list(extra):
             for c, cell in enumerate(cells):
                 if not cell or len(cell) > 600:
@@ -379,7 +404,14 @@ def fields_in(k: dict, paper: dict, extra: list[dict] = ()) -> dict[str, list[di
                 elif f["type"] != "text" and len(cell) > 8 and i not in tabs:
                     for a in f["alias"]:
                         for m in _inline(a, f["type"]).finditer(cell):
-                            add(f, m["v"], r["loc"], a if a.isascii() is False else m[0][:30], "sentence")
+                            if unit_fits(f, cell[m.end("v"):]):
+                                add(f, m["v"], r["loc"], a if a.isascii() is False else m[0][:30], "sentence")
+                if f.get("say") and len(cell) > 5 and i not in tabs and (not f.get("only") or paper["role"] in f["only"]):
+                    for rx in f["say"]:
+                        m = _say(rx).search(cell)
+                        if m:
+                            add(f, m["v"], r["loc"], m[0][:30], "sentence")
+                            break
     return out
 
 
@@ -457,6 +489,8 @@ def tables_in(k: dict, paper: dict) -> dict[str, dict]:
             got.append(rec)
         if not got:
             continue
+        if spec["id"] == "site" and paper["role"] not in ("survey", "design", "other"):
+            continue
         taken.update(at)
         paper["_tables"].append({"id": spec["id"], "rows_at": at})
         head = {col: rows[i]["cells"][c] for c, col in h.items()}
@@ -465,6 +499,46 @@ def tables_in(k: dict, paper: dict) -> dict[str, dict]:
                 out[spec["id"]]["rows"] += got
             continue
         out[spec["id"]] = {"rows": got, "head": head, "loc": rows[i]["loc"], "paper": paper["name"], "role": paper["role"]}
+    if "site" not in out and paper["role"] == "survey":       # no header the kind knows, but the lines have the shape of a survey
+        hit = pair_rows(k, paper)
+        if len(hit) >= 2:
+            t = rows[hit[0]["i"]]["t"]
+            at = [i for i, r in enumerate(rows) if r.get("t") == t and len([c for c in r["cells"] if c]) >= 3]
+            got = []
+            for i in at:
+                cells = [c for c in rows[i]["cells"]]
+                cells = cells[1:] if re.fullmatch(r"\d{1,2}", cells[0] or "") else cells
+                res = cells[-1] if OKNO.match(cells[-1]) and len(cells) > 3 else ""
+                if res or any(h["i"] == i for h in hit):
+                    got.append({"item": cells[0], "need": cells[1], "actual": cells[2] if len(cells) > 2 else "", "result": res, "_loc": rows[i]["loc"]})
+            paper["_tables"].append({"id": "site", "rows_at": at})
+            out["site"] = {"rows": got, "head": {"item": "", "need": "", "actual": "", "result": ""}, "loc": rows[at[0]]["loc"], "paper": paper["name"], "role": paper["role"]}
+    return out
+
+
+OKNO = re.compile(r"^\s*(满足|不满足|符合|不符合|通过|不通过|合格|不合格|ok|not ok|pass|fail|yes|no|meets?|超限|√|×|✓|✗)(?![a-z]).{0,12}$", re.I)
+
+
+def pair_rows(k: dict, paper: dict) -> list[dict]:
+    """Survey lines read by their shape, whatever the header says: what the project needs next to what the room gives.
+    [{"need": fid, "actual": fid, "row": {item, need, actual, result}, "i": row number}]"""
+    by = {f["id"]: f for f in k["fields"]}
+    out = []
+    for i, r in enumerate(paper["rows"]):
+        cells = r["cells"]
+        if r.get("t") is None or len(cells) < 3 or not cells[0]:
+            continue
+        at = 1 if re.fullmatch(r"\d{1,2}", cells[0]) else 0
+        rest = [c for c in cells[at + 1:] if c]
+        res = rest.pop() if len(rest) > 1 and OKNO.match(rest[-1]) else ""
+        if len(rest) < 2 or any(DATE.search(c) for c in rest[:2]):
+            continue
+        for need, actual in k.get("pairs") or []:
+            if label_hit(cells[at], by[need]["alias"]) or label_hit(cells[at], by[actual]["alias"]):
+                a, b = typed("number", rest[0]), typed("number", rest[1])
+                if a and b:
+                    out.append({"need": need, "actual": actual, "a": a, "b": b, "i": i, "row": {"item": cells[at], "need": rest[0], "actual": rest[1], "result": res, "_loc": r["loc"]}})
+                break
     return out
 
 

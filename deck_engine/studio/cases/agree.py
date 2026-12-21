@@ -24,6 +24,8 @@ def from_tables(k: dict, tables: dict, paper: dict) -> dict[str, list[dict]]:
             for f in k["fields"]:
                 if tid == "milestones" and f["type"] != "date":
                     continue
+                if tid == "site" and any(f["id"] in x for x in k.get("pairs") or []) and P.number_of(r.get("need") or "") is not None:
+                    continue            # the pair rule has read this line, each side for its own field
                 if P.label_hit(r.get(label, ""), f["alias"]):
                     raw = r.get("start") if tid == "milestones" and f["id"].endswith("_start") and r.get("start") else r.get(value, "")
                     v = P.typed(f["type"], raw or "")

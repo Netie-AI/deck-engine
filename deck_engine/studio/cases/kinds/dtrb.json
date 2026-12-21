@@ -11,13 +11,13 @@
    "zh": "采购订单 / 合同",
    "en": "Purchase order or contract",
    "detect": "purchase order|采购订单|订单号|合同编号|合同金额|p\\.?o\\.? ?(no|number)|contract (no|value)",
-   "file": "\\bpo\\b|_po|po[-_]|purchase|采购|订单|合同|contract"
+   "file": "(?<![a-z])po(?![a-z])|purchase|采购|订单|合同|contract"
   },
   "sow": {
    "zh": "工作说明书 (SOW)",
    "en": "Statement of work",
    "detect": "statement of work|工作说明书|服务范围|不在范围|out of scope|in scope|范围内",
-   "file": "sow|工作说明|范围"
+   "file": "(?<![a-z])sow(?![a-z])|工作说明|statement of work|服务说明"
   },
   "boq": {
    "zh": "配置清单 (BOQ)",
@@ -29,19 +29,19 @@
    "zh": "会议纪要 / 评审结论",
    "en": "Meeting minutes",
    "detect": "会议纪要|minutes of|评审结论|参会|attendees|决议|遗留问题",
-   "file": "纪要|minutes|srb|结论|meeting"
+   "file": "纪要|minutes|srb|结论|meeting|评审会"
   },
   "survey": {
    "zh": "工勘表",
    "en": "Site survey",
-   "detect": "工勘|现场勘察|site survey|承重|市电|机房条件",
-   "file": "工勘|勘察|survey|site"
+   "detect": "工勘|勘察|勘查|勘测|site survey|承重|市电|机房条件",
+   "file": "工勘|勘察|勘查|勘测|survey|机房现场"
   },
   "plan": {
    "zh": "交付计划",
    "en": "Delivery plan",
    "detect": "交付计划|项目计划|delivery plan|里程碑|milestone|raci|职责分工",
-   "file": "计划|plan|schedule|raci"
+   "file": "计划|(?<![a-z])plan|schedule|raci"
   },
   "risk": {
    "zh": "风险清单",
@@ -53,7 +53,7 @@
    "zh": "方案设计",
    "en": "Solution design",
    "detect": "方案设计|high level design|总体架构|组网|topology|\\bhld\\b|\\blld\\b",
-   "file": "方案|design|hld|lld|架构"
+   "file": "方案设计|design|(?<![a-z])[hl]ld(?![a-z])|架构|设计"
   },
   "photo": {
    "zh": "现场照片",
@@ -84,7 +84,9 @@
     "项目名称",
     "项目名",
     "工程名称",
-    "project( name| title)?"
+    "project( name| title)?",
+    "project title",
+    "name of project"
    ],
    "wins": [
     "po",
@@ -109,7 +111,15 @@
     "buyer",
     "customer( name)?",
     "purchaser",
-    "client"
+    "client",
+    "采购单位",
+    "采购人",
+    "客户方",
+    "需方",
+    "bill to",
+    "ordered by",
+    "issued by",
+    "end customer"
    ],
    "wins": [
     "po",
@@ -133,14 +143,30 @@
     "合同号",
     "p\\.?o\\.? ?(no|number|#)\\.?",
     "purchase order( no| number)?",
-    "contract no\\.?"
+    "contract no\\.?",
+    "采购单号",
+    "单号",
+    "订单号码",
+    "order (no|number)\\.?",
+    "po ref(erence)?",
+    "reference( no)?\\.?"
    ],
    "wins": [
     "po",
     "minutes",
     "boq"
    ],
-   "ask": "PO 号是多少？"
+   "ask": "PO 号是多少？",
+   "say": [
+    "(?:采购订单|订单|purchase order|\\bpo)[_\\s#:：-]{1,4}(?P<v>(?:[A-Z]{1,4})?\\d{5,12})(?!\\d)",
+    "(?P<v>\\b(?:PO|CPO|SO)[- ]?\\d{5,12})\\b"
+   ],
+   "only": [
+    "po",
+    "minutes",
+    "boq",
+    "plan"
+   ]
   },
   {
    "id": "po_date",
@@ -155,7 +181,10 @@
     "签署日期",
     "p\\.?o\\.? ?date",
     "order date",
-    "date of order"
+    "date of order",
+    "下单时间",
+    "date issued",
+    "issue date"
    ],
    "wins": [
     "po",
@@ -179,7 +208,18 @@
     "total (order |contract )?(value|amount|price)",
     "contract value",
     "order value",
-    "grand total"
+    "grand total",
+    "金额合计",
+    "总计金额",
+    "合计金额",
+    "订单金额合计",
+    "订单总价",
+    "total",
+    "total price",
+    "order total",
+    "total amount payable",
+    "合计",
+    "总计"
    ],
    "wins": [
     "po",
@@ -237,7 +277,19 @@
     "goods arrival",
     "delivery date",
     "equipment (arrival|delivery)",
-    "arrival( on site)?"
+    "arrival( on site)?",
+    "到货时间",
+    "计划到货日期",
+    "计划到货",
+    "设备到货日期",
+    "到场日期",
+    "goods arrive",
+    "arrival of goods",
+    "equipment arrives",
+    "hardware arrival",
+    "arrival date",
+    "planned arrival",
+    "设备到场"
    ],
    "wins": [
     "plan",
@@ -259,7 +311,23 @@
     "进场",
     "上架开始",
     "install(ation)? start",
-    "site entry"
+    "site entry",
+    "安装开工",
+    "安装启动",
+    "安装",
+    "安装实施",
+    "上架安装",
+    "设备安装",
+    "设备上架安装",
+    "安装上架",
+    "安装开始日期",
+    "计划安装",
+    "installation",
+    "install",
+    "installation begins",
+    "installation starts",
+    "start of installation",
+    "rack and install"
    ],
    "wins": [
     "plan",
@@ -278,7 +346,15 @@
     "计划验收",
     "\\bpac\\b( 日期)?",
     "acceptance( date)?",
-    "provisional acceptance"
+    "provisional acceptance",
+    "验收",
+    "初步验收",
+    "预验收",
+    "计划初验日期",
+    "初验时间",
+    "acceptance test(ing)?",
+    "accept(ed)?( by)?",
+    "customer acceptance"
    ],
    "wins": [
     "plan",
@@ -298,7 +374,12 @@
     "终验日期",
     "终验",
     "\\bfac\\b",
-    "final acceptance"
+    "final acceptance",
+    "最终验收",
+    "终验时间",
+    "final date",
+    "final accept",
+    "final sign-?off"
    ],
    "wins": [
     "plan",
@@ -315,14 +396,32 @@
     "维保开始",
     "质保起算",
     "maintenance start",
-    "warranty start"
+    "warranty start",
+    "维保起始",
+    "维保起算日",
+    "质保起始",
+    "support start",
+    "maintenance (begins|starts|from)",
+    "warranty (begins|starts)",
+    "维保期起算"
    ],
    "wins": [
     "po",
     "sow",
     "minutes"
    ],
-   "ask": "维保从什么时候起算？"
+   "ask": "维保从什么时候起算？",
+   "say": [
+    "自(?P<v>[^，。,;；]{2,24}?)起(?:算|计)?",
+    "(?:从|以)(?P<v>[^，。,;；]{2,24}?)(?:起算|开始计算|为起点)",
+    "(?:period|term|support|maintenance|warranty|it|they|cover)[^.;]{0,30}?(?:starts?|begins?|runs?|counts?|counted|commences?)(?: from| on)? (?P<v>the (?:date|day)[^.;,]{3,60})",
+    "from (?P<v>the (?:date|day)[^.;,]{3,60})"
+   ],
+   "only": [
+    "po",
+    "sow",
+    "minutes"
+   ]
   },
   {
    "id": "ma_years",
@@ -335,14 +434,32 @@
     "质保期",
     "保修期",
     "maintenance (period|term)",
-    "warranty( period)?"
+    "warranty( period)?",
+    "维保期限",
+    "维保服务期",
+    "服务年限",
+    "质保年限",
+    "support (period|term)",
+    "maintenance",
+    "support"
    ],
    "wins": [
     "po",
     "sow",
     "boq"
    ],
-   "unit": "年"
+   "unit": "年",
+   "say": [
+    "(?P<v>\\d{1,2}) ?年(?:期)?.{0,4}(?:维保|质保|保修)",
+    "(?:维保|质保|保修)[^。；;\\d]{0,14}(?P<v>\\d{1,2}) ?年",
+    "(?:support|maintenance|warranty)[^.;\\d]{0,40}?(?P<v>\\d{1,2})[- ]years?",
+    "(?P<v>\\d{1,2})[- ]years?[^.;]{0,20}(?:support|maintenance|warranty)"
+   ],
+   "only": [
+    "po",
+    "sow",
+    "boq"
+   ]
   },
   {
    "id": "sla",
@@ -355,14 +472,23 @@
     "响应时间",
     "sla",
     "service level",
-    "response time"
+    "response time",
+    "服务等级",
+    "响应要求",
+    "service levels?( agreement)?",
+    "support level",
+    "response( level)?"
    ],
    "wins": [
     "sow",
     "po",
     "boq"
    ],
-   "ask": "服务级别是什么？（如 7x24，4 小时到场）"
+   "ask": "服务级别是什么？（如 7x24，4 小时到场）",
+   "say": [
+    "(?:服务|响应)(?:等级|级别|标准)(?:为|是|按|：|:)?\\s*(?P<v>[^。；;\\n]{4,40})",
+    "(?:service level|response|support)[^.;\\d]{0,40}(?P<v>(?:24 ?x ?7|7 ?x ?24|9 ?x ?5|5 ?x ?9|8 ?x ?5)[^.;\\n]{0,40})"
+   ]
   },
   {
    "id": "racks",
@@ -375,14 +501,33 @@
     "占用机柜",
     "机柜",
     "racks?( required| needed)?",
-    "number of racks"
+    "number of racks",
+    "所需机柜",
+    "所需机柜数",
+    "机柜需求",
+    "rack count",
+    "racks? qty",
+    "racks needed",
+    "机柜总数",
+    "柜数"
    ],
    "wins": [
     "design",
     "survey",
     "boq"
    ],
-   "unit": "个"
+   "unit": "个",
+   "say": [
+    "(?:共需|需要|共|占用|合计)\\s*(?P<v>\\d{1,3})\\s*(?:个|台|面)?(?:标准)?机?柜",
+    "(?P<v>\\d{1,3}) racks?\\b(?! at)"
+   ],
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "rack_free",
@@ -395,12 +540,30 @@
     "空余机位",
     "剩余机位",
     "free rack (positions|slots)",
-    "available racks"
+    "available racks",
+    "空闲机柜数?",
+    "空闲机柜位",
+    "空闲机位",
+    "可用机柜数?",
+    "剩余机柜位?",
+    "空机柜数?",
+    "机柜空位",
+    "free racks?",
+    "free rack space",
+    "rack (space|positions)( available)?",
+    "available rack (positions|space)"
    ],
    "wins": [
     "survey"
    ],
-   "unit": "个"
+   "unit": "个",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "rack_kw",
@@ -409,17 +572,34 @@
    "type": "number",
    "alias": [
     "单柜功耗",
-    "单柜功率",
     "每柜功耗",
     "power per rack",
-    "rack power( draw)?"
+    "rack power( draw)?",
+    "单机柜功耗",
+    "单机柜功率",
+    "单柜平均功耗",
+    "单柜负载",
+    "每柜功率",
+    "load per rack",
+    "rack load",
+    "kw per rack",
+    "power draw per rack",
+    "per.rack (power|load)",
+    "单柜功率"
    ],
    "wins": [
     "design",
     "survey"
    ],
    "unit": "kW",
-   "ask": "单柜功耗是多少 kW？"
+   "ask": "单柜功耗是多少 kW？",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "rack_limit",
@@ -432,14 +612,32 @@
     "单柜供电能力",
     "每柜供电上限",
     "rack power limit",
-    "power limit per rack"
+    "power limit per rack",
+    "单机柜功率上限",
+    "单机柜供电上限",
+    "单机柜供电能力",
+    "单柜功率上限",
+    "每柜上限",
+    "单机柜上限",
+    "max(imum)? (power )?per rack",
+    "rack limit",
+    "power feed per rack",
+    "per.rack limit",
+    "power per rack limit"
    ],
    "wins": [
     "survey"
    ],
    "unit": "kW",
    "ask": "现场单柜供电上限是多少 kW？",
-   "must": true
+   "must": true,
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "total_kw",
@@ -451,13 +649,27 @@
     "整体功耗",
     "设备总功率",
     "total power( draw)?",
-    "total load"
+    "total load",
+    "设备总功耗",
+    "总负载",
+    "整体功率",
+    "总功率",
+    "total power (needed|required|load)",
+    "it load",
+    "total rack power"
    ],
    "wins": [
     "design",
     "survey"
    ],
-   "unit": "kW"
+   "unit": "kW",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "total_limit",
@@ -470,12 +682,33 @@
     "供电余量",
     "可用容量",
     "available power",
-    "site power (available|headroom)"
+    "site power (available|headroom)",
+    "机房可用总功率",
+    "可用总功率",
+    "机房总功率",
+    "机房供电能力",
+    "机房总供电",
+    "机房可用功率",
+    "现场可用功率",
+    "总供电能力",
+    "total power on site",
+    "total power available",
+    "total (site|room) power",
+    "power available( on site)?",
+    "room power",
+    "site power"
    ],
    "wins": [
     "survey"
    ],
-   "unit": "kW"
+   "unit": "kW",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "cooling",
@@ -486,11 +719,22 @@
     "制冷方式",
     "冷却方式",
     "制冷",
-    "cooling( method| type)?"
+    "cooling( method| type)?",
+    "冷却",
+    "散热方式",
+    "制冷条件",
+    "cooling (system|provision)"
    ],
    "wins": [
     "survey",
     "design"
+   ],
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
    ]
   },
   {
@@ -502,12 +746,25 @@
     "楼面承重",
     "楼板承重",
     "承重上限",
-    "floor load(ing)?( limit)?"
+    "floor load(ing)?( limit)?",
+    "地板承重",
+    "楼层承重",
+    "地面承重",
+    "floor load(ing)?( capacity| rating| per rack)?",
+    "floor capacity",
+    "floor"
    ],
    "wins": [
     "survey"
    ],
-   "unit": "kg/m2"
+   "unit": "kg/m2",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "weight",
@@ -518,13 +775,25 @@
     "单柜重量",
     "整柜重量",
     "rack weight",
-    "weight per rack"
+    "weight per rack",
+    "机柜重量",
+    "每柜重量",
+    "单机柜重量",
+    "满载重量",
+    "weight( of (a|each) rack)?"
    ],
    "wins": [
     "design",
     "survey"
    ],
-   "unit": "kg"
+   "unit": "kg",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
   },
   {
    "id": "os",
@@ -534,11 +803,20 @@
    "alias": [
     "操作系统",
     "\\bos\\b( version)?",
-    "operating system"
+    "operating system",
+    "系统环境",
+    "系统软件",
+    "服务器操作系统",
+    "os baseline",
+    "software baseline"
    ],
    "wins": [
     "design",
     "sow"
+   ],
+   "say": [
+    "(?:系统环境|操作系统|系统|operating system|\\bos)(?:版本)?(?:采用|为|是|统一为|：|:| is| will be)\\s*(?P<v>[A-Za-z][^。；;，,\\n]{4,30})",
+    "(?P<v>(?:openEuler|Ubuntu|Rocky Linux|CentOS|RHEL|Red Hat|SUSE|Kylin|麒麟|UOS|统信)[ A-Za-z]*\\d[\\d.]*(?: ?(?:LTS|SP\\d))*)"
    ]
   },
   {
@@ -568,11 +846,20 @@
     "参数面",
     "网络方案",
     "network( design)?",
-    "fabric"
+    "fabric",
+    "网络",
+    "网络架构",
+    "网络组网",
+    "组网架构",
+    "network (topology|layout|fabric)"
    ],
    "wins": [
     "design",
     "sow"
+   ],
+   "say": [
+    "(?:网络|组网)(?:方案|方式|架构)?(?:采用|为|是|：|:)\\s*(?P<v>[^。；;\\n]{4,40})",
+    "(?:network|fabric)(?: design| layout)?(?: is| uses|:)\\s*(?:a |an )?(?P<v>[^.;\\n]{6,50})"
    ]
   },
   {
@@ -584,9 +871,23 @@
     "评审结论",
     "结论",
     "review (result|conclusion)",
-    "decision"
+    "decision",
+    "评审结果",
+    "会议结论",
+    "outcome",
+    "result",
+    "review outcome",
+    "conclusion"
    ],
    "wins": [
+    "minutes"
+   ],
+   "say": [
+    "(?:评审|会议|review)[^。.;；]{0,10}(?:结论|结果|result|outcome|decision)(?:为|是| is)?\\s*[:：]?\\s*(?P<v>[^。.;；\\n]{2,40})",
+    "(?P<v>(?:有条件|带条件|不)?通过)(?:评审)?[。.]",
+    "(?P<v>(?:conditionally )?(?:passed|approved)(?: with conditions)?)"
+   ],
+   "only": [
     "minutes"
    ]
   },
@@ -627,7 +928,11 @@
      "item",
      "product",
      "服务内容",
-     "服务项"
+     "服务项",
+     "物料",
+     "货物名称",
+     "goods",
+     "内容"
     ],
     "model": [
      "型号",
@@ -635,7 +940,11 @@
      "编码",
      "part( no| number)?",
      "model",
-     "sku"
+     "sku",
+     "型号规格",
+     "规格型号",
+     "model no",
+     "code"
     ],
     "qty": [
      "数量",
@@ -658,7 +967,9 @@
      "总价",
      "amount",
      "line total",
-     "total"
+     "total",
+     "行金额",
+     "line amount"
     ],
     "group": [
      "类别",
@@ -692,14 +1003,21 @@
      "付款阶段",
      "milestone",
      "stage",
-     "payment"
+     "payment",
+     "款项",
+     "期次",
+     "instal?lment"
     ],
     "pct": [
      "比例",
      "百分比",
      "占比",
      "%",
-     "percent(age)?"
+     "percent(age)?",
+     "share",
+     "付款比例",
+     "支付比例",
+     "portion"
     ],
     "amount": [
      "金额",
@@ -712,7 +1030,12 @@
      "时间",
      "condition",
      "trigger",
-     "due"
+     "due",
+     "when( payable)?",
+     "付款时间",
+     "支付条件",
+     "terms?",
+     "说明"
     ]
    },
    "wins": [
@@ -739,13 +1062,23 @@
      "task",
      "milestone",
      "activity",
-     "phase"
+     "phase",
+     "节点名称",
+     "计划项",
+     "stage",
+     "step",
+     "event",
+     "事项"
     ],
     "start": [
      "开始",
      "开始日期",
      "计划开始",
-     "start( date)?"
+     "start( date)?",
+     "起始",
+     "从",
+     "from",
+     "计划开始日期"
     ],
     "end": [
      "结束",
@@ -757,7 +1090,12 @@
      "时间",
      "end( date)?",
      "finish",
-     "date"
+     "date",
+     "完成时间",
+     "计划完成日期",
+     "计划日期",
+     "to",
+     "until"
     ],
     "owner": [
      "负责人",
@@ -791,7 +1129,12 @@
      "工作内容",
      "activity",
      "task",
-     "work item"
+     "work item",
+     "work",
+     "工作",
+     "item",
+     "活动内容",
+     "事项"
     ],
     "us": [
      "我方",
@@ -800,13 +1143,24 @@
      "交付方",
      "vendor",
      "supplier",
-     "us"
+     "us",
+     "供应方",
+     "我司",
+     "乙方",
+     "服务商",
+     "contractor",
+     "we",
+     "集成商"
     ],
     "customer": [
      "客户",
      "甲方",
      "customer",
-     "client"
+     "client",
+     "用户",
+     "buyer",
+     "owner",
+     "业主"
     ],
     "sub": [
      "分包商",
@@ -837,14 +1191,20 @@
      "角色",
      "岗位",
      "role",
-     "position"
+     "position",
+     "人员",
+     "team",
+     "who"
     ],
     "people": [
      "人数",
      "人员",
      "headcount",
      "people",
-     "persons"
+     "persons",
+     "no\\.? of people",
+     "人员数量",
+     "count"
     ],
     "days": [
      "人天",
@@ -852,7 +1212,12 @@
      "天数",
      "man-?days",
      "person-?days",
-     "effort"
+     "effort",
+     "days",
+     "total days",
+     "天",
+     "工作天数",
+     "投入人天"
     ]
    },
    "wins": [
@@ -874,7 +1239,11 @@
      "风险描述",
      "问题",
      "risk( description)?",
-     "issue"
+     "issue",
+     "what could go wrong",
+     "风险项",
+     "风险内容",
+     "风险事项"
     ],
     "level": [
      "等级",
@@ -883,7 +1252,10 @@
      "严重程度",
      "level",
      "severity",
-     "impact"
+     "impact",
+     "rating",
+     "风险等级",
+     "级"
     ],
     "action": [
      "措施",
@@ -891,12 +1263,20 @@
      "缓解措施",
      "对策",
      "action",
-     "mitigation"
+     "mitigation",
+     "what we (will )?do",
+     "response",
+     "处理措施",
+     "应对",
+     "应对方案",
+     "plan"
     ],
     "owner": [
      "责任人",
      "负责人",
-     "owner"
+     "owner",
+     "who",
+     "负责人员"
     ],
     "due": [
      "关闭日期",
@@ -905,7 +1285,13 @@
      "完成日期",
      "截止",
      "due( date)?",
-     "close( date)?"
+     "close( date)?",
+     "完成时间",
+     "by when",
+     "by",
+     "到期日",
+     "完成期限",
+     "时限"
     ],
     "status": [
      "状态",
@@ -937,7 +1323,16 @@
      "行动项",
      "condition",
      "action item",
-     "open item"
+     "open item",
+     "what",
+     "事项",
+     "内容",
+     "待办事项",
+     "跟踪事项",
+     "action",
+     "issue",
+     "topic",
+     "条件内容"
     ],
     "owner": [
      "责任人",
@@ -950,7 +1345,10 @@
      "截止",
      "计划完成",
      "due( date)?",
-     "deadline"
+     "deadline",
+     "完成时间",
+     "到期",
+     "date"
     ],
     "status": [
      "状态",
@@ -983,14 +1381,31 @@
      "项目",
      "检查项目",
      "item",
-     "check"
+     "check",
+     "项",
+     "检查内容",
+     "核查项",
+     "勘查项目",
+     "勘查项",
+     "指标",
+     "参数"
     ],
     "need": [
      "要求",
      "需求",
      "requirement",
      "needed",
-     "required"
+     "required",
+     "本项目需求",
+     "项目需求",
+     "设计值",
+     "需求值",
+     "我方需求",
+     "design value",
+     "need(ed)?",
+     "what we need",
+     "project need",
+     "需要"
     ],
     "actual": [
      "现场情况",
@@ -999,7 +1414,22 @@
      "实测",
      "actual",
      "found",
-     "as is"
+     "as is",
+     "现场",
+     "勘查结果",
+     "现场条件",
+     "勘测结果",
+     "现场实测",
+     "现场值",
+     "现场上限",
+     "site limit",
+     "found on site",
+     "site",
+     "what we found",
+     "room limit",
+     "measured",
+     "on site",
+     "现场情况 上限"
     ],
     "result": [
      "结论",
@@ -1007,7 +1437,13 @@
      "是否满足",
      "result",
      "ok\\??",
-     "status"
+     "status",
+     "判定",
+     "符合性",
+     "ok",
+     "评估",
+     "verdict",
+     "pass"
     ]
    },
    "wins": [
@@ -1031,14 +1467,23 @@
      "验收项",
      "用例名称",
      "case",
-     "test( case| item)?"
+     "test( case| item)?",
+     "验收用例",
+     "测试用例",
+     "用例名",
+     "check",
+     "what we test"
     ],
     "method": [
      "方法",
      "测试方法",
      "步骤",
      "method",
-     "steps"
+     "steps",
+     "how",
+     "测试步骤",
+     "how we test",
+     "验证方法"
     ],
     "criteria": [
      "通过标准",
@@ -1047,7 +1492,14 @@
      "预期结果",
      "criteria",
      "pass criteria",
-     "expected"
+     "expected",
+     "验收标准",
+     "判定标准",
+     "pass when",
+     "pass if",
+     "合格条件",
+     "result needed",
+     "通过条件"
     ]
    },
    "wins": [
@@ -1155,7 +1607,14 @@
     "工作范围",
     "in scope",
     "scope of (work|services)",
-    "included"
+    "included",
+    "工作内容",
+    "包含",
+    "我方负责",
+    "what we (will )?do",
+    "what is included",
+    "we will",
+    "services? (provided|included)"
    ],
    "wins": [
     "sow",
@@ -1176,7 +1635,15 @@
     "不交付",
     "out of scope",
     "exclusions?",
-    "not included"
+    "not included",
+    "范围之外",
+    "不包括",
+    "不负责",
+    "排除",
+    "what is not included",
+    "what we (do not|will not|don.t) do",
+    "not (in scope|covered)",
+    "excluded"
    ],
    "wins": [
     "sow",
@@ -1215,7 +1682,15 @@
     "建设目标",
     "customer (needs|requirements)",
     "background",
-    "objectives?"
+    "objectives?",
+    "背景(与|和)需求",
+    "背景",
+    "需求",
+    "立项原因",
+    "why",
+    "what (the customer|you) needs?",
+    "customer needs",
+    "needs"
    ],
    "wins": [
     "sow",
@@ -1272,6 +1747,18 @@
    "needs": [
     "project",
     "customer"
+   ],
+   "bring": [
+    [
+     "PO 或合同",
+     "客户经理",
+     "客户名、订单号、金额都从这里来"
+    ],
+    [
+     "SOW 或需求说明",
+     "客户经理",
+     "写客户为什么要做"
+    ]
    ]
   },
   {
@@ -1288,6 +1775,18 @@
    "needs": [
     "scope_in",
     "scope_out"
+   ],
+   "bring": [
+    [
+     "SOW",
+     "客户经理",
+     "范围内和范围外都要写"
+    ],
+    [
+     "合同界面说明",
+     "服务代表",
+     "谁负责供电、土建、网络"
+    ]
    ]
   },
   {
@@ -1324,7 +1823,19 @@
    "needs": [
     "boq"
    ],
-   "ai": true
+   "ai": true,
+   "bring": [
+    [
+     "配置清单（BOQ）",
+     "产品经理",
+     "画方案架构和配置表"
+    ],
+    [
+     "方案设计",
+     "解决方案架构师",
+     "组网、系统、功耗"
+    ]
+   ]
   },
   {
    "id": "boq",
@@ -1340,6 +1851,13 @@
    ],
    "needs": [
     "boq"
+   ],
+   "bring": [
+    [
+     "配置清单（BOQ）",
+     "产品经理",
+     "评审人会问服务怎么报价"
+    ]
    ]
   },
   {
@@ -1357,6 +1875,18 @@
    "needs": [
     "rack_kw",
     "rack_limit"
+   ],
+   "bring": [
+    [
+     "单柜功耗和总功耗",
+     "解决方案架构师",
+     "来自方案设计或功耗计算器"
+    ],
+    [
+     "单柜供电上限、机房余量",
+     "现场工程师",
+     "来自工勘表"
+    ]
    ]
   },
   {
@@ -1372,6 +1902,18 @@
    ],
    "needs": [
     "site"
+   ],
+   "bring": [
+    [
+     "工勘表",
+     "现场工程师",
+     "供电、机位、制冷、承重、端口"
+    ],
+    [
+     "现场照片",
+     "现场工程师",
+     "机柜位、配电、走线"
+    ]
    ]
   },
   {
@@ -1405,6 +1947,13 @@
    ],
    "needs": [
     "milestones"
+   ],
+   "bring": [
+    [
+     "交付计划",
+     "项目经理",
+     "到货、开始安装、初验、终验的日期"
+    ]
    ]
   },
   {
@@ -1421,6 +1970,18 @@
    ],
    "needs": [
     "raci"
+   ],
+   "bring": [
+    [
+     "职责分工表",
+     "服务交付经理",
+     "要有分包商一列"
+    ],
+    [
+     "分包商工作内容",
+     "服务交付经理",
+     "只上架，还是也布线"
+    ]
    ]
   },
   {
@@ -1468,6 +2029,18 @@
    ],
    "needs": [
     "cases"
+   ],
+   "bring": [
+    [
+     "验收用例",
+     "产品服务代表",
+     "上电、指示灯、告警、管理口、系统启动"
+    ],
+    [
+     "客户确认记录",
+     "客户经理",
+     "通过标准要客户同意"
+    ]
    ]
   },
   {
@@ -1485,6 +2058,18 @@
    "needs": [
     "sla",
     "ma_start"
+   ],
+   "bring": [
+    [
+     "维保起算点和年限",
+     "服务代表",
+     "写进合同，避免争议"
+    ],
+    [
+     "服务级别",
+     "服务代表",
+     "响应时间、是否驻场"
+    ]
    ]
   },
   {
@@ -1505,6 +2090,13 @@
    "needs": [
     "payment",
     "amount"
+   ],
+   "bring": [
+    [
+     "订单金额和付款节点",
+     "客户经理",
+     "算每个节点能收多少"
+    ]
    ]
   },
   {
@@ -1518,6 +2110,13 @@
    ],
    "needs": [
     "risks"
+   ],
+   "bring": [
+    [
+     "风险清单",
+     "项目经理",
+     "每条要有措施、责任人、关闭日期"
+    ]
    ]
   },
   {
@@ -1544,14 +2143,16 @@
    "kind": "has",
    "of": "scope_out",
    "zh": "写明不交付什么",
-   "why": "评审人最先看边界，没写清会被直接打回"
+   "why": "评审人最先看边界，没写清会被直接打回",
+   "fix": "写清不交付什么"
   },
   {
    "id": "cases",
    "kind": "has",
    "of": "cases",
    "zh": "验收用例不为空",
-   "why": "空的验收附件会被立刻指出"
+   "why": "空的验收附件会被立刻指出",
+   "fix": "补验收用例"
   },
   {
    "id": "case_criteria",
@@ -1559,7 +2160,8 @@
    "of": "cases",
    "col": "criteria",
    "zh": "每个验收用例都有通过标准",
-   "why": "没有标准就没法签验收"
+   "why": "没有标准就没法签验收",
+   "fix": "给每个用例补通过标准"
   },
   {
    "id": "poc",
@@ -1567,14 +2169,16 @@
    "words": "poc.{0,30}(不作为|不是|not).{0,12}(验收|acceptance)",
    "when": "poc",
    "zh": "写明 POC 结果不作为验收用例",
-   "why": "否则 POC 数字会变成验收标准"
+   "why": "否则 POC 数字会变成验收标准",
+   "fix": "写一句：POC 结果不作为验收用例"
   },
   {
    "id": "ma",
    "kind": "has",
    "of": "ma_start",
    "zh": "写明维保起算点",
-   "why": "维保起算不清会有争议"
+   "why": "维保起算不清会有争议",
+   "fix": "写清维保从哪天起算"
   },
   {
    "id": "sub",
@@ -1582,7 +2186,8 @@
    "of": "raci",
    "col": "sub",
    "zh": "职责表有分包商一列",
-   "why": "谁上架、谁布线会被追问"
+   "why": "谁上架、谁布线会被追问",
+   "fix": "职责表加分包商一列"
   },
   {
    "id": "os",
@@ -1590,7 +2195,8 @@
    "of": "raci",
    "words": "操作系统|装系统|\\bos\\b",
    "zh": "职责表写明谁装操作系统",
-   "why": "胶片和会上说法不一致是常见问题"
+   "why": "胶片和会上说法不一致是常见问题",
+   "fix": "写清谁装操作系统"
   },
   {
    "id": "alarm",
@@ -1598,7 +2204,8 @@
    "of": "raci",
    "words": "告警|监控|网管|monitor|alarm",
    "zh": "写明谁看告警",
-   "why": "交付后没人看告警是常见漏项"
+   "why": "交付后没人看告警是常见漏项",
+   "fix": "写清谁看告警"
   },
   {
    "id": "third",
@@ -1607,7 +2214,8 @@
    "col": "install",
    "zh": "第三方部件写明谁安装、谁维护",
    "why": "责任不清会拖延交付",
-   "soft": true
+   "soft": true,
+   "fix": "写清第三方部件谁安装"
   },
   {
    "id": "risk_owner",
@@ -1615,7 +2223,8 @@
    "of": "risks",
    "col": "owner",
    "zh": "每条风险有责任人",
-   "why": "没有责任人的风险不会关闭"
+   "why": "没有责任人的风险不会关闭",
+   "fix": "给风险补责任人"
   },
   {
    "id": "risk_due",
@@ -1623,7 +2232,8 @@
    "of": "risks",
    "col": "due",
    "zh": "每条风险有关闭日期",
-   "why": "没有日期的风险不会关闭"
+   "why": "没有日期的风险不会关闭",
+   "fix": "给风险补关闭日期"
   },
   {
    "id": "cond_due",
@@ -1632,7 +2242,8 @@
    "col": "due",
    "zh": "每个评审条件有责任人和日期",
    "why": "条件会跟踪到项目结束",
-   "soft": true
+   "soft": true,
+   "fix": "给评审条件补日期"
   },
   {
    "id": "rack_power",
@@ -1640,7 +2251,8 @@
    "a": "rack_kw",
    "b": "rack_limit",
    "zh": "单柜功耗不超过现场上限",
-   "why": "功耗超限是常见的否决点"
+   "why": "功耗超限是常见的否决点",
+   "fix": "单柜功耗超限，改方案或加电"
   },
   {
    "id": "site_power",
@@ -1649,7 +2261,8 @@
    "b": "total_limit",
    "zh": "总功耗不超过机房余量",
    "why": "功耗超限是常见的否决点",
-   "soft": true
+   "soft": true,
+   "fix": "总功耗超过机房余量"
   },
   {
    "id": "rack_pos",
@@ -1658,7 +2271,8 @@
    "b": "rack_free",
    "zh": "机位够用",
    "why": "机位不够要改方案",
-   "soft": true
+   "soft": true,
+   "fix": "机位不够"
   },
   {
    "id": "dates",
@@ -1671,7 +2285,8 @@
     "final_date"
    ],
    "zh": "日期先后合理",
-   "why": "日期倒挂会被逐项检查"
+   "why": "日期倒挂会被逐项检查",
+   "fix": "日期先后不对，先核对"
   },
   {
    "id": "pay",
@@ -1680,7 +2295,8 @@
    "col": "pct",
    "zh": "付款比例合计 100%",
    "why": "合计不对说明漏了节点",
-   "soft": true
+   "soft": true,
+   "fix": "付款比例合计不是 100%"
   },
   {
    "id": "boq_sum",
@@ -1689,13 +2305,15 @@
    "col": "amount",
    "to": "amount",
    "zh": "配置清单合计等于订单总额",
-   "why": "金额对不上要先澄清"
+   "why": "金额对不上要先澄清",
+   "fix": "清单合计和订单金额对不上"
   },
   {
    "id": "qty",
    "kind": "qty",
    "zh": "PO 和 BOQ 的数量一致",
-   "why": "数量对不上会发错货"
+   "why": "数量对不上会发错货",
+   "fix": "PO 和 BOQ 数量对不上"
   },
   {
    "id": "spares",
@@ -1703,7 +2321,26 @@
    "of": "spares",
    "zh": "有备件计划",
    "why": "新产品的备件要赶上交付窗口",
-   "soft": true
+   "soft": true,
+   "fix": "补备件计划"
   }
+ ],
+ "pairs": [
+  [
+   "rack_kw",
+   "rack_limit"
+  ],
+  [
+   "total_kw",
+   "total_limit"
+  ],
+  [
+   "racks",
+   "rack_free"
+  ],
+  [
+   "weight",
+   "floor"
+  ]
  ]
 }
