@@ -613,6 +613,63 @@ def _gone(x) -> None:
     el.getparent().remove(el)
 
 
+KEEP_RELS = ("/slideLayout", "/notesSlide", "/slideMaster", "/theme", "/tags")
+
+
+def _drop_dead_parts(slide) -> int:
+    """Taking a shape off a slide leaves its file in the package: the old customer's workbook would travel inside the new deck.
+    Every relation the slide no longer names goes, and embedded files, controls, comments and their drawings always go."""
+    from lxml import etree
+    xml = etree.tostring(slide._element).decode("utf-8", "ignore")
+    used = set(re.findall(r'r:(?:embed|id|link|pict|dm|lo|qs|cs)="(rId\d+)"', xml)) | set(re.findall(r':(?:embed|id|link)="(rId\d+)"', xml))
+    n = 0
+    for rid, rel in list(slide.part.rels.items()):
+        kind = rel.reltype
+        if kind.endswith(KEEP_RELS):
+            continue
+        dead = rid not in used or kind.endswith(("/oleObject", "/package", "/vmlDrawing", "/control", "/comments"))
+        if dead and not (kind.endswith("/package") and rid in used):
+            slide.part.rels.pop(rid)
+            n += 1
+    return n
+
+
+def _clean_package(blob: bytes) -> bytes:
+    """docProps/app.xml lists the old slide titles and the company; python-pptx carries it over unread."""
+    import zipfile
+    src, out = zipfile.ZipFile(io.BytesIO(blob)), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in src.infolist():
+            data = src.read(i)
+            if i.filename == "docProps/app.xml":
+                data = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Office PowerPoint</Application></Properties>'
+            elif i.filename == "docProps/custom.xml":
+                data = re.sub(rb"(<Properties[^>]*>).*(</Properties>)", rb"\1\2", data, flags=re.S)
+            z.writestr(i.filename, data)
+    return out.getvalue()
+
+
+def audit(blob: bytes, names: list[str]) -> list[dict]:
+    """The raw file, not the slides: files hidden inside it, and old names in any text part (alt text, properties, link targets)."""
+    import html
+    import zipfile
+    out = []
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        for n in z.namelist():
+            if "/embeddings/" in n and "/charts/" not in n:
+                owner = [m for m in z.namelist() if m.endswith(".rels") and "charts" in m and Path(n).name in z.read(m).decode("utf-8", "ignore")]
+                if not owner:
+                    out.append({"n": 0, "what": Path(n).name, "line": "文件里还藏着旧附件"})
+            if n.endswith((".xml", ".rels", ".vml")):
+                t = html.unescape(re.sub(r"</a:p>", "\n", z.read(n).decode("utf-8", "ignore")))
+                flat = t if n.endswith(".rels") else t + "\n" + re.sub(r"<[^>]+>", "", t)
+                m = re.search(r"slides/(?:_rels/)?slide(\d+)", n)
+                for x in names:
+                    if re.search(rf"(?<![A-Za-z0-9]){re.escape(x)}(?![A-Za-z0-9])" if x.isascii() else re.escape(x), flat):
+                        out.append({"n": 0, "what": x, "line": f"在文件内部：{n}" + (f"（幻灯片文件 {m[1]}）" if m else "")})
+    return out
+
+
 def _no_links(p) -> None:
     """The old project's web and file links do not travel under new words."""
     for r in p.runs:
@@ -773,6 +830,14 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
     for w in todo:
         if not w.get("done"):
             rep["check"].append({"n": w["n"], "page": w["page"], "what": "words", "text": w["text"][:160]})
+    for sl in prs.slides:
+        for x in _walk(sl.shapes):          # alt text is written by people too
+            nv = x._element.xpath(".//p:cNvPr")
+            for el in nv:
+                for a in ("descr", "title", "name"):
+                    if el.get(a):
+                        el.set(a, swap_text(el.get(a), pairs) if a != "descr" else "")
+        _drop_dead_parts(sl)
     # pages the person does not want this time
     drop = [n for n, p in pages.items() if p["use"] == "drop" or p["use"] == "if" and not any((s["tables"].get(t) or {}).get("rows") for t in p["tables"]) and not any(f in s["fields"] for f in p["fields"])]
     ids = prs.slides._sldIdLst
@@ -786,9 +851,13 @@ def refill(kind: dict, blob: bytes, old: dict, s: dict, pictures: list[tuple[str
     cp.title = str((s["fields"].get("project") or {}).get("show") or kind["zh"])
     b = io.BytesIO()
     prs.save(b)
-    out = b.getvalue()
+    out = _clean_package(b.getvalue())
     mine = {P.date_of(str(c)) for t in s["tables"].values() for r in t["rows"] for c in r.values() if P.DATE.search(str(c))} | {str(v["value"]) for v in s["fields"].values()} | {P.norm(str(v["show"])) for v in s["fields"].values()} | {P.norm(str(c)) for t in s["tables"].values() for r in t["rows"] for c in r.values()}
-    rep["left"] = leftovers(out, old, mine, {k_ for k_, v in (names or {}).items() if v})
+    extra = {k_ for k_, v in (names or {}).items() if v}
+    rep["left"] = leftovers(out, old, mine, extra)
+    seen = {x["what"] for x in rep["left"]}
+    hidden = [x for x in dict.fromkeys(list(old.get("names") or []) + sorted(extra)) if not any(P.norm(x) in w for w in mine)]
+    rep["left"] += [x for x in audit(out, hidden) if x["what"] not in seen]
     return {"pptx": out, "report": rep}
 
 

@@ -135,6 +135,27 @@ def test_a_missing_fact_is_marked_and_an_old_name_is_found(zh):
     assert teach.leftovers(team_deck(a), r["old"], {P.norm(b["customer"][0])})          # the check can fail: the old deck itself is full of old names
 
 
+def test_old_attachments_and_hidden_names_do_not_travel(zh):
+    """Found on a real deck: the shape was gone from the slide and the old customer's workbook was still inside the file."""
+    from pptx import Presentation
+    from pptx.util import Inches
+    a, b = S.make(12), S.make(45)
+    prs = Presentation(io.BytesIO(team_deck(a)))
+    x = prs.slides[1].shapes.add_ole_object(io.BytesIO(S.boq(a, random.Random(1))[1]), "Excel.Sheet.12", Inches(1), Inches(5))
+    x._element.xpath(".//p:cNvPr")[0].set("descr", a["customer"][0])
+    prs.core_properties.author = a["customer"][0]
+    h = io.BytesIO()
+    prs.save(h)
+    old_deck = h.getvalue()
+    assert teach.audit(old_deck, [a["customer"][0]])            # the check sees it in the old file
+    r = teach.learn([("a.pptx", old_deck)], [P.digest(K, n, f) for n, f in files_of(a).items()], K, {"zh": "云服务上线评审"})
+    out = teach.refill(r["kind"], old_deck, r["old"], agree.settle(r["kind"], [P.digest(r["kind"], n, f) for n, f in files_of(b).items()]))
+    with zipfile.ZipFile(io.BytesIO(out["pptx"])) as z:
+        assert not [n for n in z.namelist() if "embeddings" in n]
+        assert not [n for n in z.namelist() if a["customer"][0] in z.read(n).decode("utf-8", "ignore")]
+    assert out["report"]["attachments"] == 1 and out["report"]["left"] == []
+
+
 def test_versions_are_one_example_and_two_projects_are_two():
     f = [{"name": n, "role": "deck", "text": t} for n, t in (("评审 v1.0.pptx", "甲" * 300), ("评审 v1.1 (1).pptx", "甲" * 290 + "乙" * 10), ("别的项目.pptx", "丙丁" * 200))]
     got = {x["name"]: x["same_as"] for x in teach.sort_files(f)["files"]}

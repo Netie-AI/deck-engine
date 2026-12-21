@@ -31,7 +31,9 @@ DTRb ships with the app as the first type, so step 1 is optional for it.
 
 - A conflict is never settled in silence. The winning paper is used, the other value stands beside it, the deck says so.
 - An old value with no new one becomes a marked gap, never stays. Old attachments, links, notes, author and guidance text go.
-- After a refill the finished file is opened again and searched for the old project's names, dates and amounts.
+- After a refill the finished file is opened again and searched for the old project's names, dates and amounts, on the slides
+  and in the raw package (embedded files, alt text, properties, link targets). Text inside old pictures is not read: those
+  pictures are listed for the person.
 - A model's value counts only when its quote stands in the paper and holds that value. A reworded line may hold no new figure.
 - `old.json` and `template.pptx` never leave the computer unless the person ticks "originals". The give zip is checked for
   names, long numbers, amounts, links and addresses before it is written, and refused when one is left.

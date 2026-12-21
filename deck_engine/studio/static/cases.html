@@ -228,7 +228,7 @@ function drawProject(V) {
 }
 function deckBox(id, d) {
   const base = "/api/cases/projects/" + id + "/decks/" + d.id, R = d.report || {};
-  const todo = [].concat((R.left || []).map((x) => ["第 " + x.n + " 页还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
+  const todo = [].concat((R.left || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "文件内部") + "还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
     (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
   return h("div", { style: "border-top:1px solid var(--line);margin-top:16px;padding-top:14px" },
     h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
