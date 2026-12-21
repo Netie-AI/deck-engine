@@ -31,3 +31,4 @@ battletest/drop/*
 !battletest/drop/README.md
 battletest/results/
 deck_engine/build_info.json
+deploy/team-server/probe.env
