@@ -85,6 +85,11 @@ def make(seed: int) -> dict:
          "third": [(("第三方网卡", "Third-party network card"), ("客户", "Customer"), ("分包商", "Subcontractor"), ("客户", "Customer"))], "owners": own,
          "spares": [(("电源模块", "Power supply"), 2, ("区域备件库", "Regional stock"), arr), (("硬盘", "Disk"), 4, ("客户现场", "Customer site"), arr)],
          "problems": [], "said": {}}
+    t["compat"] = [(x, r.choice(["产品线", "实验室"]), r.choice(["兼容", "兼容", "待测试"]), z) for x, z in (("操作系统与固件", "使用发布版本配套"), ("第三方网卡", "先测驱动，再上线"), ("机柜导轨", "深度 1000 mm"), ("管理软件", "走标准接口"))]
+    t["eox"] = [(b["name"][0], d0 + dt.timedelta(days=365 * r.randint(2, 4)), d0 + dt.timedelta(days=365 * r.randint(7, 9)), own[4]) for b in boq[:3]]
+    t["requests"] = [(f"REQ-{r.randint(10000, 99999)}", x, st, pr, d0 + dt.timedelta(days=r.randint(10, 40)), own[2]) for x, st, pr in (("新版网卡固件适配", "已受理", "实验室测试中"), ("告警对接标准接口", "已关闭", "已随版本发布"))]
+    t["assumptions"] = [("IT", "客户在到货前完成供电改造", "每两周核对一次改造进度", arr - dt.timedelta(days=14), own[0], "高"), ("网络", "现有核心交换机有空闲端口", "开工前拿到端口表", ins, own[1], "中")]
+    t["soc"] = [("交付周期不超过 90 天", "满足", own[0], "到货晚会压缩安装时间", "分批到货"), ("7x24 技术支持", "满足", own[1], "无", "无"), ("提供现场培训", "部分满足", own[2], "客户期望超过两天", "写明两天")][: r.randint(2, 3)]
     # problems put in on purpose: at most three per project
     pool = ["arrival_clash", "boq_sum", "qty", "rack_power", "no_out", "risk_owner", "no_cases", "po_clash"]
     for p in r.sample(pool, r.choice([0, 1, 1, 2, 3])):
@@ -431,6 +436,43 @@ def design(t, r):
     return r.choice(["方案设计.docx", "Solution design.docx", "HLD.docx"]), _save(d)
 
 
+def assess(t, r):
+    """Product assessment: compatibility, end-of-life dates, open requests, assumptions."""
+    from openpyxl import Workbook
+    w = W(r, "zh")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "兼容性"
+    ws.append(["序号", "兼容内容", "主体", "评估结果", "备注"])
+    for i, x in enumerate(t["compat"], 1):
+        ws.append([i, *x])
+    ws = wb.create_sheet("生命周期")
+    ws.append(["产品", "EOM时间", "EOS时间", "风险描述", "应对措施", "责任人"])
+    for x in t["eox"]:
+        ws.append([x[0], w.d(x[1]), w.d(x[2]), "无", "无", x[3]])
+    ws = wb.create_sheet("需求单")
+    ws.append(["序号", "需求单号", "需求描述", "需求状态", "当前进展", "计划关闭日期", "责任人"])
+    for i, x in enumerate(t["requests"], 1):
+        ws.append([i, x[0], x[1], x[2], x[3], w.d(x[4]), x[5]])
+    ws = wb.create_sheet("关键假设")
+    ws.append(["领域", "假设描述", "落地策略", "计划关闭日期", "责任人", "假设风险级别"])
+    for x in t["assumptions"]:
+        ws.append([x[0], x[1], x[2], w.d(x[3]), x[4], x[5]])
+    return r.choice(["产品评估表.xlsx", "兼容性与生命周期评估.xlsx"]), _save(wb)
+
+
+def tender(t, r):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "SOC"
+    ws.append(["标书条款答复（虚构示例）"])
+    ws.append(["序号", "条款", "SOC答复", "答复人", "风险描述", "应对措施"])
+    for i, x in enumerate(t["soc"], 1):
+        ws.append([i, *x])
+    return "SOC答复.xlsx", _save(wb)
+
+
 def photo(t, r, i: int):
     """A drawn stand-in for a site photo: racks, cable tray, floor. It says it is a drawing."""
     from PIL import Image, ImageDraw
@@ -455,7 +497,7 @@ def photo(t, r, i: int):
 
 def papers(t: dict, photos: int = 2) -> dict[str, bytes]:
     out = {}
-    for i, f in enumerate((po, boq, sow, minutes, survey, plan, risk, design)):
+    for i, f in enumerate((po, boq, sow, minutes, survey, plan, risk, design, assess, tender)):
         n, b = f(t, random.Random(t["seed"] * 101 + i))
         out[n] = b
     for i in range(photos):
@@ -471,7 +513,7 @@ def answer_key(t: dict) -> dict:
          "accept_date": d(t["accept_date"]), "final_date": d(t["final_date"]), "ma_start": t["ma_start"], "ma_years": t["ma_years"], "sla": t["sla"], "racks": t["racks"], "rack_free": t["rack_free"], "rack_kw": t["rack_kw"], "rack_limit": t["rack_limit"],
          "total_kw": t["total_kw"], "total_limit": t["total_limit"], "cooling": t["cooling"], "floor": t["floor"], "weight": t["weight"], "os": t["os"], "network": t["network"], "decision": t["decision"]}
     rows = {"boq": [(b["name"], b["qty"], b["amount"]) for b in t["boq"]], "payment": [(a, b) for a, b, _ in t["payment"]], "raci": [(x[0], x[1]) for x in t["raci"]], "risks": [x["risk"] for x in t["risks"]], "cases": [(x[0], x[1]) for x in t["cases"]],
-            "conditions": [x[0] for x in t["conditions"]], "team": [x[0] for x in t["team"]], "third": [x[0] for x in t["third"]], "spares": [x[0] for x in t["spares"]], "milestones": 5, "site": 5}
+            "conditions": [x[0] for x in t["conditions"]], "team": [x[0] for x in t["team"]], "third": [x[0] for x in t["third"]], "spares": [x[0] for x in t["spares"]], "milestones": 5, "site": 5, "compat": 4, "eox": 3, "requests": 2, "assumptions": 2, "soc": len(t["soc"])}
     expect = {"arrival_clash": "arrival", "po_clash": "accept_date", "boq_sum": "boq_sum", "qty": "qty", "rack_power": "rack_power", "risk_owner": "risk_owner", "no_cases": "cases", "no_out": "scope_out"}
     return {"fields": f, "tables": rows, "lists": {"scope_in": t["scope_in"], "scope_out": t["scope_out"], "needs": t["needs"]}, "problems": [expect[p] for p in t["problems"]] + [i for i, z in (("os", "操作系统安装"), ("alarm", "告警监控接入")) if z not in [x[0] for x in t["raci"]]]}
 
@@ -486,7 +528,7 @@ def measure(seeds: range, kind: str = "dtrb", show: bool = True) -> dict:
 
     def eq(a, b):
         return any(P.same(a, x) for x in b) if isinstance(b, tuple) else P.same(a, b)
-    want_role = ["po", "boq", "sow", "minutes", "survey", "plan", "risk", "design"]
+    want_role = ["po", "boq", "sow", "minutes", "survey", "plan", "risk", "design", "assess", "tender"]
     for seed in seeds:
         t = make(seed)
         key = answer_key(t)
@@ -534,7 +576,7 @@ def measure(seeds: range, kind: str = "dtrb", show: bool = True) -> dict:
             c["list_right"] += good
             if good < len(want) or len(got) > len(want):
                 miss.append(f"{seed} list {lid}: read {got}, should be {want}")
-        seen = set(s["conflicts"]) | {x["id"] for x in s["checks"] if x["state"] == "fail"}
+        seen = set(s["conflicts"]) | {x["id"] for x in s["checks"] if x["state"] == "fail" and not x["id"].startswith("clash:")}
         for p in key["problems"]:
             c["problems"] += 1
             c["found"] += p in seen

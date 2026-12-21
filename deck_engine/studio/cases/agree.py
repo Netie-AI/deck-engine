@@ -6,6 +6,7 @@ others are kept next to it and a question is asked. An answer of the user beats 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from . import papers as P
 
@@ -101,6 +102,12 @@ def settle(k: dict, papers: list[dict], answers: dict | None = None, extra: list
                 fields["amount"] = dict(src, value={"n": sum(nums), "cur": cur}, show=f"{cur} {sum(nums):,.0f}".strip(), label="配置清单合计", how="sum")
     photos = sum(1 for p in papers if p["role"] == "photo") + sum(p.get("pictures") or 0 for p in papers if p["role"] == "survey")
     checks = [run_check(c, k, fields, tables, lists, use) for c in k["checks"]]
+    # papers that disagree are the first thing a reviewer finds: a check of its own, so a deck never says "ready" over one
+    for fid in conflicts:
+        g = fields[fid]
+        zh = next(f["zh"] for f in list(k["fields"]) + list(extra) if f["id"] == fid)
+        checks.insert(0, {"id": "clash:" + fid, "zh": f"{zh}几份资料一致", "fix": f"{zh}对不上，先统一", "why": "评审人会逐份核对", "soft": False, "state": "fail",
+                          "detail": "，".join(f"{Path(x['paper']).stem[:16]} 写 {x['show']}" for x in [g] + g["clash"][:2])})
     out = {"fields": fields, "tables": tables, "lists": lists, "conflicts": conflicts, "checks": checks, "photos": photos}
     out["questions"] = questions(k, out, extra)
     return out
@@ -122,7 +129,7 @@ def lines_of(tables: dict, papers: list[dict]) -> list[dict]:
 
 
 def run_check(c: dict, k: dict, fields: dict, tables: dict, lists: dict, papers: list[dict]) -> dict:
-    r = {"id": c["id"], "zh": c["zh"], "why": c["why"], "soft": bool(c.get("soft")), "state": "unknown", "detail": ""}
+    r = {"id": c["id"], "zh": c["zh"], "fix": c.get("fix") or c["zh"], "why": c["why"], "soft": bool(c.get("soft")), "state": "unknown", "detail": ""}
     kind = c["kind"]
     val = lambda i: (fields.get(i) or {}).get("value")      # noqa: E731
     text = " \n".join(" ".join(x["cells"]) for p in papers for x in p["rows"])

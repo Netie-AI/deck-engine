@@ -55,6 +55,18 @@
    "detect": "方案设计|high level design|总体架构|组网|topology|\\bhld\\b|\\blld\\b",
    "file": "方案设计|design|(?<![a-z])[hl]ld(?![a-z])|架构|设计"
   },
+  "tender": {
+   "zh": "投标条款答复",
+   "en": "Tender answers",
+   "detect": "soc ?答复|条款答复|statement of compliance|标书条款|投标",
+   "file": "(?<![a-z])soc(?![a-z])|标书|投标|tender|rfp"
+  },
+  "assess": {
+   "zh": "产品评估（兼容性、生命周期、需求单）",
+   "en": "Product assessment",
+   "detect": "兼容|生命周期|(?<![a-z])eos(?![a-z])|需求单",
+   "file": "兼容|生命周期|eox|评估|compat|lifecycle"
+  },
   "photo": {
    "zh": "现场照片",
    "en": "Site photo",
@@ -944,12 +956,16 @@
      "型号规格",
      "规格型号",
      "model no",
-     "code"
+     "code",
+     "part number",
+     "部件号"
     ],
     "qty": [
      "数量",
      "qty",
-     "quantity"
+     "quantity",
+     "qty\\.",
+     "quantities"
     ],
     "unit": [
      "单位",
@@ -1134,7 +1150,10 @@
      "工作",
      "item",
      "活动内容",
-     "事项"
+     "事项",
+     "activities",
+     "tasks( description)?",
+     "任务描述"
     ],
     "us": [
      "我方",
@@ -1150,7 +1169,9 @@
      "服务商",
      "contractor",
      "we",
-     "集成商"
+     "集成商",
+     "huawei",
+     "华为"
     ],
     "customer": [
      "客户",
@@ -1217,7 +1238,10 @@
      "total days",
      "天",
      "工作天数",
-     "投入人天"
+     "投入人天",
+     "total 人天",
+     "总人天",
+     "合计人天"
     ]
    },
    "wins": [
@@ -1243,7 +1267,8 @@
      "what could go wrong",
      "风险项",
      "风险内容",
-     "风险事项"
+     "风险事项",
+     "风险内容描述"
     ],
     "level": [
      "等级",
@@ -1255,7 +1280,8 @@
      "impact",
      "rating",
      "风险等级",
-     "级"
+     "级",
+     "风险级别"
     ],
     "action": [
      "措施",
@@ -1269,7 +1295,8 @@
      "处理措施",
      "应对",
      "应对方案",
-     "plan"
+     "plan",
+     "应对策略"
     ],
     "owner": [
      "责任人",
@@ -1291,11 +1318,24 @@
      "by",
      "到期日",
      "完成期限",
-     "时限"
+     "时限",
+     "计划关闭日期",
+     "关闭时间"
     ],
     "status": [
      "状态",
      "status"
+    ],
+    "area": [
+     "领域",
+     "风险所属要素",
+     "所属要素",
+     "要素",
+     "area"
+    ],
+    "line": [
+     "产品域",
+     "product line"
     ]
    },
    "wins": [
@@ -1592,6 +1632,238 @@
     "part",
     "qty"
    ]
+  },
+  {
+   "id": "assumptions",
+   "zh": "关键假设",
+   "en": "Key assumptions",
+   "cols": {
+    "area": [
+     "领域",
+     "area"
+    ],
+    "assume": [
+     "假设描述",
+     "假设",
+     "关键假设",
+     "assumption( description)?"
+    ],
+    "action": [
+     "落地策略",
+     "落实措施",
+     "策略",
+     "how to make it hold",
+     "action"
+    ],
+    "line": [
+     "产品域"
+    ],
+    "due": [
+     "计划关闭日期",
+     "关闭日期",
+     "截止日期",
+     "due( date)?"
+    ],
+    "owner": [
+     "责任人",
+     "负责人",
+     "owner"
+    ],
+    "level": [
+     "假设风险级别",
+     "风险级别",
+     "级别",
+     "level"
+    ]
+   },
+   "wins": [
+    "risk",
+    "minutes",
+    "plan"
+   ],
+   "need": [
+    "assume",
+    "action"
+   ]
+  },
+  {
+   "id": "eox",
+   "zh": "产品生命周期",
+   "en": "Product lifecycle",
+   "cols": {
+    "product": [
+     "产品",
+     "产品名称",
+     "型号",
+     "product",
+     "model"
+    ],
+    "eom": [
+     "eom(时间|日期)?",
+     "停止销售",
+     "end of marketing"
+    ],
+    "eos": [
+     "eos(时间|日期)?",
+     "停止服务",
+     "end of service"
+    ],
+    "risk": [
+     "风险描述",
+     "风险"
+    ],
+    "action": [
+     "应对措施",
+     "措施"
+    ],
+    "owner": [
+     "责任人"
+    ]
+   },
+   "wins": [
+    "assess",
+    "boq"
+   ],
+   "need": [
+    "product",
+    "eos"
+   ]
+  },
+  {
+   "id": "compat",
+   "zh": "兼容性确认",
+   "en": "Compatibility",
+   "cols": {
+    "no": [
+     "no",
+     "序号"
+    ],
+    "item": [
+     "兼容内容",
+     "兼容项",
+     "部件",
+     "component",
+     "item"
+    ],
+    "who": [
+     "主体",
+     "确认方",
+     "who"
+    ],
+    "result": [
+     "评估结果",
+     "结论",
+     "结果",
+     "result"
+    ],
+    "note": [
+     "备注",
+     "说明",
+     "note",
+     "remark"
+    ]
+   },
+   "wins": [
+    "assess",
+    "design"
+   ],
+   "need": [
+    "item",
+    "result"
+   ]
+  },
+  {
+   "id": "soc",
+   "zh": "投标条款答复",
+   "en": "Tender answers",
+   "cols": {
+    "no": [
+     "no\\.?",
+     "序号"
+    ],
+    "clause": [
+     "条款",
+     "标书条款",
+     "clause",
+     "requirement"
+    ],
+    "answer": [
+     "soc答复",
+     "答复",
+     "response",
+     "answer"
+    ],
+    "who": [
+     "答复人",
+     "责任人",
+     "owner"
+    ],
+    "risk": [
+     "风险描述",
+     "风险",
+     "risk"
+    ],
+    "action": [
+     "应对措施",
+     "措施",
+     "mitigation"
+    ]
+   },
+   "wins": [
+    "tender",
+    "sow"
+   ],
+   "need": [
+    "clause",
+    "answer"
+   ]
+  },
+  {
+   "id": "requests",
+   "zh": "需求单",
+   "en": "Open requests",
+   "cols": {
+    "no": [
+     "序号"
+    ],
+    "ticket": [
+     "需求单号",
+     "单号",
+     "ticket"
+    ],
+    "what": [
+     "需求描述",
+     "需求",
+     "request"
+    ],
+    "status": [
+     "需求状态",
+     "状态",
+     "status"
+    ],
+    "progress": [
+     "当前进展",
+     "进展",
+     "progress"
+    ],
+    "due": [
+     "计划关闭日期",
+     "关闭日期",
+     "due( date)?"
+    ],
+    "owner": [
+     "责任人",
+     "owner"
+    ]
+   },
+   "wins": [
+    "assess",
+    "minutes"
+   ],
+   "need": [
+    "what",
+    "status"
+   ]
   }
  ],
  "lists": [
@@ -1775,6 +2047,51 @@
    ]
   },
   {
+   "id": "tender",
+   "section": "项目概况",
+   "moment": "spec_table",
+   "zh": "关键投标材料",
+   "names": [
+    "投标材料",
+    "条款答复",
+    "soc",
+    "tender"
+   ],
+   "needs": [
+    "soc"
+   ],
+   "optional": true,
+   "table": "soc",
+   "cols": [
+    [
+     "clause",
+     "条款",
+     1
+    ],
+    [
+     "answer",
+     "答复",
+     1.2
+    ],
+    [
+     "who",
+     "答复人",
+     0.6
+    ],
+    [
+     "risk",
+     "风险",
+     1.2
+    ],
+    [
+     "action",
+     "应对措施",
+     1.2
+    ]
+   ],
+   "say": "{n} 条投标条款要在交付里兑现"
+  },
+  {
    "id": "scope",
    "section": "项目概况",
    "moment": "comparison",
@@ -1851,6 +2168,105 @@
    ]
   },
   {
+   "id": "compat",
+   "section": "产品解决方案",
+   "moment": "spec_table",
+   "zh": "兼容性确认",
+   "names": [
+    "兼容",
+    "compatib"
+   ],
+   "needs": [
+    "compat"
+   ],
+   "optional": true,
+   "table": "compat",
+   "cols": [
+    [
+     "item",
+     "兼容内容",
+     1.4
+    ],
+    [
+     "who",
+     "确认方",
+     0.7
+    ],
+    [
+     "result",
+     "评估结果",
+     0.8
+    ],
+    [
+     "note",
+     "备注",
+     1.6
+    ]
+   ],
+   "say": "{n} 项兼容性",
+   "bad": [
+    "result",
+    "不|否|待|未|risk|not|no\\b",
+    "{b} 项还没确认"
+   ],
+   "good": "全部确认"
+  },
+  {
+   "id": "requests",
+   "section": "产品解决方案",
+   "moment": "status_progress",
+   "zh": "需求单进展",
+   "names": [
+    "需求单",
+    "周边集成",
+    "open request"
+   ],
+   "needs": [
+    "requests"
+   ],
+   "optional": true,
+   "table": "requests",
+   "cols": [
+    [
+     "ticket",
+     "需求单号",
+     0.8
+    ],
+    [
+     "what",
+     "需求",
+     1.6
+    ],
+    [
+     "status",
+     "状态",
+     0.6
+    ],
+    [
+     "progress",
+     "进展",
+     1.3
+    ],
+    [
+     "due",
+     "关闭日期",
+     0.7
+    ],
+    [
+     "owner",
+     "责任人",
+     0.7
+    ]
+   ],
+   "say": "{n} 个需求单",
+   "bad": [
+    "status",
+    "^(?!.*(已关闭|关闭|已完成|closed|done)).+",
+    "{b} 个还没关闭"
+   ],
+   "good": "全部关闭"
+  },
+  {
    "id": "boq",
    "section": "产品解决方案",
    "moment": "spec_table",
@@ -1872,6 +2288,55 @@
      "评审人会问服务怎么报价"
     ]
    ]
+  },
+  {
+   "id": "eox",
+   "section": "产品解决方案",
+   "moment": "spec_table",
+   "zh": "产品生命周期",
+   "names": [
+    "生命周期",
+    "eox",
+    "lifecycle"
+   ],
+   "needs": [
+    "eox"
+   ],
+   "optional": true,
+   "table": "eox",
+   "cols": [
+    [
+     "product",
+     "产品",
+     1.3
+    ],
+    [
+     "eom",
+     "EOM",
+     0.7
+    ],
+    [
+     "eos",
+     "EOS",
+     0.7
+    ],
+    [
+     "risk",
+     "风险",
+     1.1
+    ],
+    [
+     "action",
+     "措施",
+     1.1
+    ],
+    [
+     "owner",
+     "责任人",
+     0.6
+    ]
+   ],
+   "say": "{n} 款产品的停止销售和停止服务时间已核对"
   },
   {
    "id": "power",
@@ -2131,6 +2596,55 @@
      "每条要有措施、责任人、关闭日期"
     ]
    ]
+  },
+  {
+   "id": "assumptions",
+   "section": "服务经营分析",
+   "moment": "risk_issue",
+   "zh": "关键假设",
+   "names": [
+    "关键假设",
+    "假设",
+    "assumption"
+   ],
+   "needs": [
+    "assumptions"
+   ],
+   "optional": true,
+   "table": "assumptions",
+   "cols": [
+    [
+     "area",
+     "领域",
+     0.5
+    ],
+    [
+     "assume",
+     "假设",
+     1.6
+    ],
+    [
+     "action",
+     "落地策略",
+     1.6
+    ],
+    [
+     "owner",
+     "责任人",
+     0.6
+    ],
+    [
+     "due",
+     "关闭日期",
+     0.7
+    ],
+    [
+     "level",
+     "级别",
+     0.4
+    ]
+   ],
+   "say": "{n} 条假设，不成立就要改方案"
   },
   {
    "id": "decision",

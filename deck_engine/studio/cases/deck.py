@@ -93,7 +93,8 @@ class Deck:
         have = [(c, l, w) for c, l, w in cols if any((r.get(c) or "") for r in rows)]
         out = []
         for r in rows:
-            out.append({c: str(r.get(c) or "—").strip() for c, _, _ in have})
+            rec = {c: str(r.get(c) or "—").strip() for c, _, _ in have}
+            out.append({c: (P.date_of(v) if P.DATE.fullmatch(v) else None) or v for c, v in rec.items()})
         columns = []
         for c, l, w in have:
             num = all(re.fullmatch(r"[\d,.% ]+", x[c]) or x[c] == "—" for x in out)
@@ -103,27 +104,38 @@ class Deck:
             next(c for c in columns if c["key"] == status)["format"] = "status"
         return {"type": "table", "style": "lines", "columns": columns, "rows": out, **k}
 
-    def missing(self, page: dict, tab: str, ask: str, what: list[str]) -> dict:
+    def missing(self, page: dict, *_) -> dict:
+        """The reviewer expects this page and no paper holds it: the slide says what to bring and who has it."""
         self.gaps.append(page["id"])
-        need = [{"icon": "info", "title": w, "text": "待补充", "tag": "缺"} for w in what]
-        return {"layout": "stack", "kicker": tab, "title": f"{page['zh']}：资料还没给到，评审前需要补齐", "subtitle": "这一页由资料生成，补上后自动填好",
-                "blocks": [{"type": "callout", "at": "top", "tone": "accent", "label": "需要", "text": ask}, {"type": "cards", "cols": min(3, len(need)), "style": "outline", "items": need}]}
+        rows = [{"a": a, "b": b, "c": c} for a, b, c in page.get("bring") or [[page["zh"], "项目经理", "评审人会问到"]]]
+        return {"layout": "table", "title": f"{page['zh']}：==还差 {len(rows)} 份资料==", "source": "项目资料清单",
+                "blocks": [{"type": "table", "style": "lines", "columns": [{"key": "a", "label": "要什么", "width": 1.1}, {"key": "b", "label": "谁能给", "width": .8}, {"key": "c", "label": "为什么要", "width": 1.8}], "rows": rows},
+                           {"type": "callout", "tone": "accent", "label": "怎么补", "text": "把资料放进这个项目再生成一次，这一页会自动填好。"}]}
 
     # ---- pages
     def build(self, size: dict | None = None) -> dict:
         """{"spec", "pages": [page id per slide], "gaps"}. `size` holds a smaller row cap for pages that did not fit."""
         size = size or {}
         slides, ids = [], []
-        self.gaps = []
+        self.gaps, self.used, self.team_shown = [], 0, False
         order = self.word.get("order") or [p["id"] for p in self.k["pages"]]
         by = {p["id"]: p for p in self.k["pages"]}
-        secs = []
+        secs, mate = [], None
         for pid in order:
             p = by.get(pid)
             if not p:
                 continue
             p = dict(p, zh=(self.word.get("names") or {}).get(pid) or p["zh"], section=(self.word.get("sections") or {}).get(pid) or p["section"])
-            got = getattr(self, "p_" + pid)(p, size.get(pid, 0))
+            got = (getattr(self, "p_" + pid, None) or self.page)(p, size.get(pid, 0))
+            # two short tables of one chapter share a page: a page with three lines on it looks unfinished
+            if got and p.get("table") and slides and mate and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 and mate[1] == p["section"]:
+                prev, tb = slides[-1], got[0]["blocks"][0]
+                prev["blocks"][0].setdefault("title", mate[0])
+                prev.update(layout="stack", title=prev["title"].replace("==", "") + "；" + got[0]["title"], source="；".join(x for x in (prev.get("source"), got[0].get("source")) if x))
+                prev["blocks"].append(dict(tb, title=p["zh"]))
+                mate = None
+                continue
+            mate = (p["zh"], p["section"]) if got and p.get("table") and isinstance(got, list) and len(got) == 1 and len(self.rows(p["table"])) <= 4 else None
             for sl in got if isinstance(got, list) else [got] if got else []:
                 if p["section"] and p["section"] not in secs:
                     secs.append(p["section"])
@@ -135,6 +147,22 @@ class Deck:
         name = self.show("project") or self.k["zh"]
         spec = {"kind": "deck", "meta": {"title": f"{cut(name, 40)} {self.k['zh']}", "lang": "zh", "tabs": secs, "date": dt.date.today().strftime("%Y年%m月")}, "style": self.word.get("style") or style_of(name), "slides": slides}
         return {"spec": spec, "pages": ids, "gaps": list(self.gaps)}
+
+    def page(self, p: dict, n: int):
+        """A page the kind describes with a table and a sentence: enough for the pages a team adds itself."""
+        if p.get("table"):
+            rows = self.rows(p["table"])
+            if not rows:
+                return None if p.get("optional") else self.missing(p)
+            cap = n or 10
+            say = p.get("say", "{n} 条").format(n=len(rows))
+            if p.get("bad"):
+                col, rx, words = p["bad"]
+                b = [r for r in rows if re.search(rx, r.get(col) or "", re.I)]
+                say += "，" + (f"=={words.format(b=len(b))}==" if b else f"=={p.get('good', '没有问题')}==")
+            parts = [rows[i:i + cap] for i in range(0, len(rows), cap)]
+            return [{"layout": "table", "title": say + (f"（{i + 1}/{len(parts)}）" if len(parts) > 1 else ""), "source": self.src(p["table"]), "blocks": [self.table(p["table"], [tuple(c) for c in p["cols"]], x)]} for i, x in enumerate(parts)]
+        return None
 
     def p_cover(self, p, n):
         meta = [{"value": x, "label": l} for l, x in (("客户", self.show("customer")), ("订单号", self.show("po_no")), ("订单总额", self.show("amount"))) if x]
@@ -151,19 +179,20 @@ class Deck:
         bad = [c for c in self.s["checks"] if c["state"] == "fail" and not c["soft"]]
         good = [c for c in self.s["checks"] if c["state"] == "pass"]
         hi = [r for r in self.rows("risks") if RED.search(r.get("level") or "")]
-        cards = [{"icon": "check-circle", "title": "已经具备", "value": str(len(good)), "unit": "项", "label": "评审要点有资料支持", "points": [cut(c["zh"], 20) for c in good[:4]] or ["暂无"]},
-                 {"icon": "alert", "title": "会前要补", "value": str(len(bad)), "unit": "项", "label": "评审人会问到", "highlight": bool(bad), "points": [cut(c["zh"], 20) for c in bad[:4]] or ["没有"]},
-                 {"icon": "shield", "title": "重点风险", "value": str(len(hi) or len(self.rows("risks"))), "unit": "条", "label": "等级高" if hi else "风险清单内", "points": [cut(r["risk"], 26) for r in (hi or self.rows("risks"))[:4]] or ["风险清单待补充"]}]
+        cards = [{"icon": "check-circle", "title": "已经具备", "value": str(len(good)), "unit": "项", "label": "评审要点有资料支持", "points": [c["zh"] for c in good[:6]] or ["暂无"]},
+                 {"icon": "alert", "title": "会前要补", "value": str(len(bad)), "unit": "项", "label": "评审人会问到", "highlight": bool(bad), "points": [c["fix"] for c in bad[:5]] or ["没有"]},
+                 {"icon": "shield", "title": "重点风险", "value": str(len(hi) or len(self.rows("risks"))), "unit": "条", "label": "等级高" if hi else "风险清单内", "points": [cut(r["risk"], 26) for r in (hi or self.rows("risks"))[:5]] or ["风险清单待补充"]}]
         say = "可以提交评审" if not bad else f"还有=={len(bad)} 项==要在会前补齐"
         when = f"{self.day('arrival')}到货、{self.day('accept_date')}初验，" if self.val("arrival") and self.val("accept_date") else ""
-        bl = ([{"type": "kpis", "style": "card", "items": ks}] if ks else []) + [{"type": "cards", "cols": 3, "style": "top", "items": cards}]
+        bl = ([{"type": "kpis", "style": "card", "weight": .3, "items": ks}] if ks else []) + [{"type": "cards", "cols": 3, "style": "top", "items": cards}]
+        say2 = [f"{c['fix']}（{cut(c['detail'], 40)}）" if c["detail"] and c["detail"] != "资料里没有找到" else c["fix"] for c in bad[:3]]
         if bad:
-            bl.append({"type": "callout", "tone": "soft", "label": "先补", "text": "；".join(c["zh"] + (f"（{cut(c['detail'], 40)}）" if c["detail"] else "") for c in bad[:3])})
+            bl.append({"type": "callout", "tone": "soft", "label": "先补", "text": "；".join(say2)})
         return {"layout": "stack", "title": f"{when}{say}", "subtitle": self.show("project"), "source": self.src("amount", "arrival", "risks") or "项目资料", "blocks": bl}
 
     def p_overview(self, p, n):
         ids = ("customer", "project", "po_no", "po_date", "amount", "payment_terms", "ma_years", "ma_start", "decision")
-        rows = [{"a": self.names[i]["zh"], "b": self.show(i) + (f" {self.names[i]['unit']}" if self.names[i].get("unit") else ""), "c": self.src(i)} for i in ids if self.val(i) is not None]
+        rows = [{"a": self.names[i]["zh"], "b": self.show(i) + (f" {self.names[i]['unit']}" if self.names[i].get("unit") else ""), "c": self.src(i).split("（")[0]} for i in ids if self.val(i) is not None]
         needs = self.items("needs")
         if not rows and not needs:
             return self.missing(p, p["section"], "请提供 PO 或 SOW", ["客户", "项目名称", "订单号"])
@@ -182,8 +211,8 @@ class Deck:
             return self.missing(p, p["section"], "请提供 SOW，或写出交付什么、不交付什么", ["交付范围内", "不在范围", "假设与前提"])
         c = self.items("assume")
         cols = [("范围内", a, "check-circle", False, "需要客户确认交付内容"), ("不在范围", b, "alert", True, "SOW 里没有写，评审前必须补上")] + ([("前提", c, "info", False, "")] if c else [])
-        items = [{"icon": ic, "title": t, "value": str(len(x)), "unit": "项", "points": x[:8] or [note], "highlight": hi} for t, x, ic, hi, note in cols]
-        out = {"layout": "stack", "title": f"交付 {len(a)} 项，明确不交付=={len(b)} 项==" if b else f"交付 {len(a)} 项；==不交付什么还没有写明==", "source": self.src("scope_in", "scope_out"), "blocks": [{"type": "cards", "cols": len(items), "style": "top", "items": items}]}
+        rows = [{"label": t, "sub": f"{len(x)} 项" if x else "没有写", "icon": ic, "tone": "accent" if hi else "ink", "items": [{"title": y} for y in x[:6]] or [{"title": note, "tag": "要补"}]} for t, x, ic, hi, note in cols]
+        out = {"layout": "stack", "title": f"交付 {len(a)} 项，明确不交付=={len(b)} 项==" if b else f"交付 {len(a)} 项；==不交付什么还没有写明==", "source": self.src("scope_in", "scope_out"), "blocks": [{"type": "cards", "style": "outline", "rows": rows}]}
         poc = self.check("poc")
         if poc["state"] == "pass":
             out["blocks"].append({"type": "callout", "tone": "soft", "label": "约定", "text": "POC 结果不作为验收用例。"})
@@ -196,8 +225,11 @@ class Deck:
         if not rows:
             return None
         dec = self.show("decision")
-        return {"layout": "table", "title": f"前期评审{dec or '结论待补充'}，{len(rows)} 个条件都要跟到关闭", "source": self.src("conditions"),
-                "blocks": ([{"type": "callout", "at": "top", "tone": "accent", "label": "结论", "text": dec}] if dec else []) + [self.table("conditions", [("cond", "条件", 1.8), ("owner", "责任人", .8), ("due", "完成日期", .8), ("status", "状态", .7), ("ticket", "单号", .8)], rows[:n or 12])]}
+        mark = {"pass": "通过", "fail": "要补", "unknown": "未核对"}
+        ck = [{"a": c["zh"], "b": mark[c["state"]], "c": cut(c["detail"], 50) or "—"} for c in sorted(self.s["checks"], key=lambda c: ("fail", "unknown", "pass").index(c["state"]))[:max(4, 9 - len(rows))]]
+        more = [{"type": "table", "style": "lines", "title": "评审要点自查", "columns": [{"key": "a", "label": "要点", "width": 1.4}, {"key": "b", "label": "结果", "width": .5}, {"key": "c", "label": "说明", "width": 1.8}], "rows": ck}]
+        return {"layout": "stack", "title": f"前期评审{'：' + dec if dec else '还没有结论'}，{len(rows)} 个条件都要跟到关闭", "source": self.src("conditions") + "；自查由程序核对资料得出",
+                "blocks": more[:0] + [self.table("conditions", [("cond", "条件", 1.8), ("owner", "责任人", .8), ("due", "完成日期", .8), ("status", "状态", .7), ("ticket", "单号", .8)], rows[:n or 12], title="评审条件")] + more}
 
     def p_solution(self, p, n):
         rows = self.rows("boq")
@@ -271,19 +303,30 @@ class Deck:
             title = f"单柜 {x:g} kW 超过现场 {y:g} kW 上限，==方案必须先改=="
         else:
             title = f"单柜 {x:g} kW，在现场 {y:g} kW 上限内，==余量 {round((1 - x / y) * 100)}%=="
-        return {"layout": "panels", "title": title, "source": self.src("rack_kw", "rack_limit", "total_limit"),
-                "blocks": [{"type": "cards", "col": 0, "col_weight": 1.2, "cols": 2, "style": "outline", "items": items}, chart]}
+        ks = [{"icon": i["icon"], "label": i["title"], "value": i["value"], "unit": i["unit"], "delta": i["tag"], "foot": i["label"]} for i in items]
+        chart.pop("col")
+        side = [{"icon": "gauge", "title": "制冷", "text": self.show("cooling")}] if self.val("cooling") else []
+        side += [{"icon": "server", "title": "机位", "text": f"需要 {self.show('racks')} 个，现场空 {self.show('rack_free')} 个"}] if self.val("racks") is not None and self.val("rack_free") is not None else []
+        side += [{"icon": "scale", "title": "承重", "text": f"单柜 {self.show('weight')} kg，楼面上限 {self.show('floor')} kg/m2"}] if self.val("weight") is not None and self.val("floor") is not None else []
+        bl = [{"type": "kpis", "style": "card", "weight": .3, "items": ks}, dict(chart, weight=.42)] + ([{"type": "cards", "cols": len(side), "style": "outline", "weight": .28, "items": side}] if side else [])
+        return {"layout": "stack", "title": title, "source": self.src("rack_kw", "rack_limit", "total_limit"), "blocks": bl}
 
     def p_site(self, p, n):
         rows = self.rows("site")
         if not rows:
             return self.missing(p, p["section"], "请提供工勘表", ["供电", "机柜位", "制冷", "承重", "网络端口"])
         no = [r for r in rows if re.search(r"不|not|no\b|fail|超", r.get("result") or "", re.I)]
+        tb = self.table("site", [("item", "检查项", 1), ("need", "要求", 1), ("actual", "现场情况", 1.2), ("result", "结论", .5)], rows[:n or 12])
+        pic = self.pictures[:2]
+        if pic:
+            self.used = len(pic)
+            return {"layout": "panels", "title": f"工勘 {len(rows)} 项，" + (f"=={len(no)} 项不满足==：{cut('、'.join(r['item'] for r in no), 24)}" if no else "==全部满足=="), "source": self.src("site") + "；" + "、".join(x["name"] for x in pic),
+                    "blocks": [dict(tb, col=0, col_weight=1.7)] + [{"type": "image", "col": 1, "src": x["src"], "licence": "client", "caption": x["caption"]} for x in pic]}
         return {"layout": "table", "title": f"工勘 {len(rows)} 项，" + (f"=={len(no)} 项不满足==：{cut('、'.join(r['item'] for r in no), 24)}" if no else "==全部满足=="), "source": self.src("site"),
                 "blocks": [self.table("site", [("item", "检查项", 1), ("need", "要求", 1), ("actual", "现场情况", 1.2), ("result", "结论", .5)], rows[:n or 12])]}
 
     def p_photos(self, p, n):
-        pics = self.pictures[:6]
+        pics = self.pictures[getattr(self, "used", 0):8]
         if not pics:
             return None
         out = []
@@ -302,10 +345,17 @@ class Deck:
         tl = []
         for r in rows[:7]:
             d_ = P.date_of(r.get("end") or "")
-            tl.append({"when": d_ or cut(r.get("end") or "待定", 12), "title": cut(r["name"], 14)})
+            tl.append({"when": d_ or cut(r.get("end") or "未定", 12), "title": cut(r["name"], 26 if r["name"].isascii() else 12)})
         a, b = self.val("arrival"), self.val("accept_date")
         span = (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days if a and b else None
-        bl = [{"type": "timeline", "weight": .4, "items": tl}, self.table("milestones", [("name", "里程碑", 1.4), ("start", "开始", .8), ("end", "完成", .8), ("owner", "负责人", .8)], [dict(r, start=P.date_of(r.get("start") or "") or r.get("start"), end=P.date_of(r.get("end") or "") or r.get("end")) for r in rows[:n or 9]])]
+        spans = [(cut(r["name"], 16), P.date_of(r.get("start") or ""), P.date_of(r.get("end") or "")) for r in rows[:9]]
+        spans = [x for x in spans if x[1] and x[2] and x[1] <= x[2]]
+        gantt = None
+        if len(spans) >= 3:
+            z = dt.date.fromisoformat(min(x[1] for x in spans))
+            wk = lambda v: round((dt.date.fromisoformat(v) - z).days / 7, 1)      # noqa: E731
+            gantt = {"type": "chart", "chart": "gantt", "title": f"周数，从 {z.month}月{z.day}日 起", "categories": [x[0] for x in spans], "start": [wk(x[1]) for x in spans], "end": [wk(x[2]) for x in spans], "unit": "周", "weight": .42}
+        bl = [{"type": "timeline", "weight": .22, "items": tl}] + ([gantt] if gantt else []) + [self.table("milestones", [("name", "里程碑", 1.4), ("start", "开始", .8), ("end", "完成", .8), ("owner", "负责人", .8)], [dict(r, start=P.date_of(r.get("start") or "") or r.get("start"), end=P.date_of(r.get("end") or "") or r.get("end")) for r in rows[:n or 9]])]
         bad = self.check("dates")
         if bad["state"] == "fail":
             bl.append({"type": "callout", "tone": "accent", "label": "日期倒挂", "text": bad["detail"]})
@@ -319,14 +369,22 @@ class Deck:
         tb = self.table("raci", [("task", "工作项", 1.8), ("us", "我方", .6), ("customer", "客户", .6), ("sub", "分包商", .6)], rows[:n or 11])
         for c in tb["columns"][1:]:
             c["align"] = "center"
+        team = [dict(x, _d=P.number_of(x.get("days") or "")) for x in self.rows("team")]
+        team = [x for x in team if x["_d"] is not None]
+        self.team_shown = 2 <= len(team) <= 5
         r = sum(1 for x in rows if (x.get("customer") or "").strip().upper().startswith("R") or "R" == (x.get("customer") or "").strip())
+        note = {"type": "callout", "tone": "accent" if ask else "soft", "label": "要补" if ask else "说明", "text": "；".join(ask) if ask else "R 负责执行，A 对结果负责，C 事前征求意见，I 事后告知"}
+        if self.team_shown:
+            tot = sum(x["_d"] for x in team)
+            return {"layout": "panels", "title": (f"{len(rows)} 项工作都有负责方" if not ask else f"{len(rows)} 项工作已分工，==还有 {len(ask)} 处要写明==") + f"，投入 {tot:g} 人天", "source": self.src("raci", "team"),
+                    "blocks": [dict(tb, col=0, col_weight=1.8), {"type": "chart", "chart": "hbar", "col": 1, "title": f"人天，合计 {tot:g}", "categories": [cut(x["role"], 18 if x["role"].isascii() else 10) for x in team], "values": [x["_d"] for x in team], "value_labels": "all"}, dict(note, col=1)]}
         return {"layout": "table", "title": f"{len(rows)} 项工作都有负责方" + (f"，其中=={r} 项由客户负责==" if r else "") if not ask else f"{len(rows)} 项工作已分工，==还有 {len(ask)} 处要写明==", "source": self.src("raci"),
                 "blocks": [tb, {"type": "callout", "tone": "accent" if ask else "soft", "label": "要补" if ask else "说明", "text": "；".join(ask) if ask else "R 负责执行，A 对结果负责，C 事前征求意见，I 事后告知"}]}
 
     def p_team(self, p, n):
         rows = [dict(r, _d=P.number_of(r.get("days") or "")) for r in self.rows("team")]
         rows = [r for r in rows if r["_d"] is not None]
-        if len(rows) < 2:
+        if len(rows) < 2 or getattr(self, "team_shown", False):
             return None
         tot = sum(r["_d"] for r in rows)
         return {"layout": "panels", "title": f"投入 {len(rows)} 类角色，共=={tot:g} 人天==", "source": self.src("team"),
@@ -334,6 +392,8 @@ class Deck:
 
     def p_parts(self, p, n):
         a, b = self.rows("third"), self.rows("spares")
+        if len(a) + len(b) <= 6:
+            return None         # few lines: they stand on the maintenance page
         bl = []
         if a:
             bl.append(self.table("third", [("part", "第三方部件", 1.4), ("buy", "谁采购", .7), ("install", "谁安装", .7), ("care", "谁维护", .7)], a[:6], title="第三方部件"))
@@ -349,7 +409,10 @@ class Deck:
         if not rows:
             return self.missing(p, p["section"], "请提供客户确认的验收用例和通过标准", ["基本用例", "测试方法", "通过标准"])
         poc = self.check("poc")
-        bl = [self.table("cases", [("case", "用例", 1), ("method", "方法", 1.4), ("criteria", "通过标准", 1.3)], rows[:n or 11])]
+        if len(rows) <= 5 and not n:
+            bl = [{"type": "cards", "cols": len(rows), "numbered": True, "connect": "arrow", "style": "top", "items": [{"title": r["case"], "text": r.get("method") or "", "points": ["通过标准：" + (r.get("criteria") or "没有写")]} for r in rows]}]
+        else:
+            bl = [self.table("cases", [("case", "用例", 1), ("method", "方法", 1.4), ("criteria", "通过标准", 1.3)], rows[:n or 11])]
         bl.append({"type": "callout", "tone": "soft", "label": "约定", "text": "POC 结果不作为验收用例。"} if poc["state"] == "pass" else {"type": "callout", "tone": "accent", "label": "要写明", "text": "POC 结果是否作为验收用例，资料里还没有说明。"})
         return {"layout": "table", "title": f"验收用 =={len(rows)} 个用例==，" + (f"计划{self.day('accept_date')}初验" if self.val("accept_date") else "初验日期待定"), "source": self.src("cases", "accept_date"), "blocks": bl}
 
@@ -358,12 +421,14 @@ class Deck:
         if not items:
             return self.missing(p, p["section"], "请写明维保从什么时候起算、几年、服务级别", ["维保起算", "维保年限", "服务级别"])
         al = [r for r in self.rows("raci") if re.search(r"告警|监控|monitor|alarm", r.get("task") or "", re.I)]
-        bl = [{"type": "cards", "cols": len(items), "style": "top", "items": items}]
-        if self.rows("spares"):
-            bl.append(self.table("spares", [("part", "备件", 1.2), ("qty", "数量", .5), ("place", "存放地点", 1), ("when", "到位日期", .9)], self.rows("spares")[:6], title="备件"))
+        items[0]["highlight"] = True
+        few = len(self.rows("third")) + len(self.rows("spares")) <= 6
+        th = self.table("third", [("part", "第三方部件", 1.4), ("buy", "谁采购", .7), ("install", "谁安装", .7), ("care", "谁维护", .7)], self.rows("third")[:4]) if self.rows("third") and few else None
+        sp = self.table("spares", [("part", "备件", 1.2), ("qty", "数量", .5), ("place", "存放地点", 1), ("when", "到位日期", .9)], self.rows("spares")[:6]) if self.rows("spares") else None
+        bl = [{"type": "cards", "cols": len(items), "style": "top", "weight": .3, "items": items}] + [x for x in (sp, th) if x]
         bl.append({"type": "callout", "tone": "soft" if al else "accent", "label": "告警", "text": f"{al[0]['task']}：客户 {al[0].get('customer') or '—'}，我方 {al[0].get('us') or '—'}，分包商 {al[0].get('sub') or '—'}" if al else "交付后谁看告警，资料里没有写"})
-        s = f"维保{self.show('ma_years')} 年，" if self.val("ma_years") is not None else ""
-        return {"layout": "stack", "title": f"{s}从=={cut(self.show('ma_start'), 24)}==起算" if self.val("ma_start") else f"{s}==起算日期待定==", "source": self.src("ma_start", "sla", "spares"), "blocks": bl}
+        s = f"维保 {self.show('ma_years')} 年，" if self.val("ma_years") is not None else ""
+        return {"layout": "stack", "title": (f"{s}从=={self.show('ma_start')}==起算" if wide(self.show("ma_start")) <= 26 and not self.show("ma_start").isascii() else f"{s}起算点和服务级别==已经写明==") if self.val("ma_start") else f"{s}==起算日期待定==", "source": self.src("ma_start", "sla", "spares"), "blocks": bl}
 
     def p_business(self, p, n):
         rows = self.rows("payment")
@@ -380,6 +445,10 @@ class Deck:
             pc = [P.number_of(r.get("pct") or "") for r in rows]
             rr = [dict(r, amount=r.get("amount") or (f"{am['cur']} {am['n'] * q / 100:,.0f}".strip() if am and q is not None else "")) for r, q in zip(rows, pc)]
             bl.append(self.table("payment", [("name", "付款节点", 1), ("pct", "比例", .5), ("amount", "金额", 1), ("when", "条件", 1.6)], rr[:n or 8]))
+            if None not in pc and len(pc) > 1:
+                run = [sum(pc[:j + 1]) for j in range(len(pc))]
+                bl[-1].update(weight=.45)
+                bl.append({"type": "chart", "chart": "column", "weight": .33, "title": "累计回款比例（%）", "categories": [cut(r["name"], 16) for r in rows], "values": run, "unit": "%", "value_labels": "all"})
             i = next((i for i, r in enumerate(rows) if re.search(r"初验|验收|accept|pac", r["name"], re.I) and not re.search(r"终|final", r["name"], re.I)), None)
             if None not in pc and i is not None:
                 title = f"初验前能收=={sum(pc[:i]):g}%==，初验再收 {pc[i]:g}%"
@@ -400,7 +469,7 @@ class Deck:
     def p_decision(self, p, n):
         bad = [c for c in self.s["checks"] if c["state"] == "fail" and not c["soft"]]
         items = [{"title": "同意按本方案交付" if not bad else "同意带条件通过，条件跟踪到关闭", "text": f"{self.day('arrival')}到货，{self.day('accept_date')}初验" if self.val("arrival") and self.val("accept_date") else "日期待补充", "owner": "评审组", "date": "本次会议"}]
-        items += [{"title": cut(c["zh"], 24), "text": cut(c["detail"] or c["why"], 40), "owner": "项目经理", "date": "会前"} for c in bad[:3]]
+        items += [{"title": c["fix"], "text": cut(c["detail"] if c["detail"] != "资料里没有找到" else c["why"], 40) or c["why"], "owner": "项目经理", "date": "会前"} for c in bad[:3]]
         return {"layout": "closing", "kicker": "请评审", "title": "请同意按本方案交付" if not bad else f"请同意==带条件通过==，{len(bad)} 项由项目组补齐", "subtitle": self.show("project"), "items": items}
 
 
