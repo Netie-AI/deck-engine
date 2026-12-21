@@ -64,3 +64,10 @@ def test_engine_pages_are_all_native_and_carry_a_moment():
     pats = k.patterns()
     assert len(pats) >= 90
     assert len({p["ref"] for p in pats}) == len(pats)
+
+
+def test_a_short_name_is_a_word_of_its_own(tmp_path):
+    (tmp_path / "m.txt").write_text("LTA\nAcme Bank\n", "utf-8")
+    m = k.Masker(str(tmp_path / "m.txt"))
+    assert m("Delta electronics") == "Delta electronics"
+    assert "LTA" not in m("新加坡LTA项目") and "LTA" not in m("LTA-2") and "Acme" not in m("Acme Banking")

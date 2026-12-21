@@ -105,7 +105,8 @@ class Masker:
             for ln in Path(path).read_text("utf-8", "replace").splitlines():
                 t = re.split(r"[=\t|]", ln.strip())[0].strip()
                 if len(t) >= 2 and not t.startswith("#"):
-                    terms.append(re.escape(t))
+                    # a short name counts as a word of its own: "LTA" is in no "Delta", and still in 新加坡LTA项目
+                    terms.append(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])" if t.isascii() and len(t) <= 4 else re.escape(t))
         self.rx = re.compile("|".join(sorted(terms, key=len, reverse=True)), re.I) if terms else None
 
     def __call__(self, s: str) -> str:

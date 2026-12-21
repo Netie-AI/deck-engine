@@ -190,7 +190,7 @@ def polish(r: dict, kb: Path, state: Path, mask: K.Masker, rounds: int = 3, pass
     zh = any("\u4e00" <= ch <= "\u9fff" for ch in f"{r.get('what') or ''}{r.get('use_for') or ''}") and int(K.hashlib.sha1(r["ref"].encode()).hexdigest(), 16) % 2 == 0
     drawn = drawn or Drawn()
     extras = (1, 1, 2, 0, 1)[int(K.hashlib.sha1(r["ref"].encode()).hexdigest(), 16) % 5] + (r["kind"] == "kpi")
-    least = 520 if r["kind"] in ("diagram", "device", "illustration") else 420
+    least = 440 if r["kind"] in ("diagram", "device", "illustration") else 400
     notes, best, last = "", None, ""
     for n in range(1, rounds + 1):
         try:
