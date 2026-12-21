@@ -63,7 +63,7 @@ def test_documents_and_pictures_are_read_and_personal_ids_masked(tmp_path):
     assert "82% on time" in t and "var x" not in t
 
     pic = notes.add(tmp_path, "whiteboard.png", png_bytes())
-    assert pic["kind"] == "picture" and pic["images"] == 1 and pic["chars"] == 0 and "Claude reads" in pic["note"]
+    assert pic["kind"] == "picture" and pic["images"] == 1 and pic["chars"] == 0 and "AI reads" in pic["note"]
     notes.set_read(tmp_path, pic["id"], f"Whiteboard: sprint goals, owner {NAME}, contact {IC}")
     pic = notes.load(tmp_path, pic["id"])
     assert pic["read"] and "read from the pictures by the model" in notes.text_of(tmp_path, pic)

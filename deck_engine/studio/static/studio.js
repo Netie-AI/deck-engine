@@ -975,7 +975,9 @@ function inspector(d, cur) {
     evidenceSec(d, cur),
     h("div", { class: "sec" }, h("h3", {}, "Look", h("button", { class: "btn ghost sm", style: "margin-left:auto", title: "Same content and look, a new composition", onclick: () => rerender({ seed: Math.floor(Math.random() * 9000) + 100, best_of: 0 }) }, ic("shuffle"), "Shuffle")),
       looks, h("div", { style: "margin-top:10px" }, dens),
-      h("div", { class: "hint" }, "Changing the look or density re-renders the same slides; nothing is rewritten.")),
+      h("div", { class: "seg", style: "display:flex;margin-top:8px;flex-wrap:wrap" }, ["Microsoft YaHei", "Noto Sans SC", "SimSun", "Arial"].map((f) =>
+        h("button", { style: "flex:1", onclick: () => rerender({ font_ea: f }) }, f === "Microsoft YaHei" ? "YaHei" : f === "Noto Sans SC" ? "Noto" : f === "SimSun" ? "SimSun" : "Arial"))),
+      h("div", { class: "hint" }, "Changing the look, font or density re-renders the same slides; nothing is rewritten.")),
     h("div", { class: "sec" }, h("h3", {}, "Download", !ship ? h("span", { class: "badge warn" }, "draft") : null),
       h("div", { class: "dl" }, dl(d, "deck.pptx", "PowerPoint"), dl(d, "deck.pdf", "PDF"), dl(d, "contact.png", "Contact sheet"), dl(d, "spec.json", "Spec JSON")),
       h("div", { class: "hint" }, "PowerPoint text, charts and tables are native and editable.", d.fallbacks && d.fallbacks.length ? ` Pictures: ${d.fallbacks.map((f) => `slide ${f.slide} ${f.why}`).join("; ")}.` : "")),

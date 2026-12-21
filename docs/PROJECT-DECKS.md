@@ -17,7 +17,7 @@ DTRb ships with the app as the first type, so step 1 is optional for it.
 
 | File | Does |
 |------|------|
-| `kinds/dtrb.json` | what a delivery review holds: 28 facts, 16 tables, 4 lists, 24 pages, 20 checks, 12 paper types, and which paper wins for each fact |
+| `kinds/dtrb.json` | what a delivery review holds: 28 facts, 16 tables, 4 lists, 24 pages, 20 checks, 13 kinds of file, and which paper wins for each fact |
 | `papers.py` | any file to rows with their place; the type of paper; facts, tables and lists by rules |
 | `agree.py` | one value per fact; conflicts and gaps become questions; the reviewer's checks |
 | `teach.py` | a deck to a type: pages, chapters, tables, facts, guidance lines, what repeats; refill; leftovers |

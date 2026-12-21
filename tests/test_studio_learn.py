@@ -228,6 +228,12 @@ def test_libreoffice_renders_a_pptx_when_installed(deck_file, tmp_path):
         assert n == 0
 
 
+def test_share_font_keeps_common_names_and_hides_the_rest():
+    assert learn.share_font("Calibri") == "Calibri"
+    assert learn.share_font("Project Codename Display") == "custom"
+    assert learn.share_fonts(["Calibri", "Secret Project", "Calibri"]) == ["Calibri", "custom"]
+
+
 def test_a_pdf_or_image_is_refused_for_rebuilding(tmp_path):
     p = tmp_path / "x.pdf"
     p.write_bytes(base64.b64decode("JVBERi0xLjQK"))
