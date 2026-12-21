@@ -32,6 +32,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import sqlite3
@@ -989,14 +990,14 @@ class Pictures:
             "SELECT id, file, what_en, keywords, quality, kind FROM cards WHERE level='asset' AND quality>=3 AND COALESCE(has_text,0)=0 "
             "AND kind IN ('photo','illustration','device','building','people','map','cover')")]
 
-    def find(self, query: str, ratio: float = 1.6) -> dict | None:
+    def find(self, query: str, ratio: float = 1.6, own: bool = False) -> dict | None:
         q = words(query)
         best = sorted(((len(q & w) / max(1, len(q)) + 0.05 * ql - 0.4 * self.used[i], i, f) for i, f, w, ql, _ in self.rows if q & w), reverse=True)
         if best and best[0][0] >= 0.62:
             with LOCK:
                 self.used[best[0][1]] += 1
             return {"src": best[0][2], "licence": "own", "from": "kb"}
-        return self.web(query)
+        return None if own else self.web(query)
 
     def web(self, query: str, veil: str | None = None) -> dict | None:
         hits = []
@@ -1099,7 +1100,13 @@ def render_one(slide: dict, kb: Path, lang: str, style: dict | None = None) -> d
     return {"png": r["png"], "fails": [f"{i.get('rule')}: {str(i.get('msg'))[:160]}" for i in fails]}
 
 
-def look_at(png: bytes, title: str) -> dict:
+LOOK_COVER = """This is the cover of a business deck called: {title}
+The big photo is a chosen metaphor (an eagle, a lighthouse, a bridge): do not judge whether it fits the topic, and a cover needs no content beyond title, subtitle and one line of details.
+List only real defects a reader would see: a title that is hard to read, words over a busy part of the photo, cut or overflowing words, a blurred or badly cropped photo, empty boxes.
+JSON only: {{"score": 1 to 5 (5 = could be shown to a customer), "defects": ["what and where, short"]}}"""
+
+
+def look_at(png: bytes, title: str, ask_for: str = "") -> dict:
     import base64
     from PIL import Image
     im = Image.open(io.BytesIO(png)).convert("RGB")
@@ -1107,7 +1114,7 @@ def look_at(png: bytes, title: str) -> dict:
     b = io.BytesIO()
     im.save(b, "JPEG", quality=82)
     try:
-        text, u = provider.see(LOOK.format(title=title), ["data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()], max_tokens=1200)
+        text, u = provider.see((ask_for or LOOK).format(title=title), ["data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()], max_tokens=1200)
         with LOCK:
             USE["looks"] += 1
             USE["in"] += int(u.get("input_tokens") or 0)
@@ -1125,10 +1132,10 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
     tried, held = [], []
     for t in order:
         with LOCK:
-            if t["ref"] in taken or len(tried) < 3 and ledger.full(t):
+            if t["ref"] in taken or ledger.full(t):
                 continue
             taken.add(t["ref"])
-        if len(tried) >= 3 + (no == 1):
+        if len(tried) >= (3 if best and (best[1]["look"] is None or best[1]["look"] >= 3) and not best[1]["hard"] else 5):      # a poor page is not settled for after three
             taken.discard(t["ref"])
             break
         tried.append(t["ref"])
@@ -1197,6 +1204,124 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
         return b
     log(f"  slide {no}: no page worked")
     return {"no": no, "ref": None, "slide": None, "hard": 99}
+
+
+COVER = """Write the words of a deck's cover. JSON only.
+Deck: {title}. Brief: {brief}
+What its documents say (figures and names only from here): {materials}
+title: what the deck is about, at most {n} characters, no figure needed, no document code. subtitle: the one line a director should remember, at most {m} characters, may hold one
+figure of the documents. meta: who presents to whom and the date, at most 40 characters, only if the documents or the brief say so. Language {lang}.{illus}
+{{"title": "", "subtitle": "", "meta": ""}}"""
+RED, INK, GREY = "#C7000B", "#1D1D1F", "#5F6368"
+# Six ways to put a big picture and a title on one page. The words always stand on a plain area: colour, white, or a dark fade baked into the photo.
+COVERS = {
+    "slab": {"photo": (.42, 0, .58, 1), "plain": [(0, 0, .42, 1, RED)], "text": (.045, .32, .335), "ink": ("#FFFFFF", "#FFE3E3"), "size": 64},
+    "night": {"photo": (0, 0, 1, 1), "fade": "left", "plain": [(.06, .30, .006, .34, RED)], "text": (.085, .29, .50), "ink": ("#FFFFFF", "#E6E6EA"), "size": 74},
+    "band": {"photo": (0, 0, 1, .60), "plain": [(0, .60, 1, .012, RED)], "text": (.06, .665, .86), "ink": (INK, GREY), "size": 62},
+    "card": {"photo": (0, 0, 1, 1), "plain": [(.06, .27, .52, .48, "#FFFFFF"), (.06, .27, .52, .014, RED)], "text": (.09, .335, .46), "ink": (INK, GREY), "size": 64},
+    "split": {"photo": (.50, 0, .50, 1), "plain": [(0, 0, .50, 1, "#FFFFFF"), (0, .94, .50, .06, RED), (.06, .285, .07, .010, RED)], "text": (.06, .33, .40), "ink": (INK, GREY), "size": 68},
+    "foot": {"photo": (0, 0, 1, 1), "plain": [(0, .64, 1, .36, "#17171B"), (0, .64, .30, .012, RED)], "text": (.06, .695, .86), "ink": ("#FFFFFF", "#D5D5DA"), "size": 62},
+}
+
+
+def cropped(src: str, ratio: float, fade: str = "") -> str:
+    """The photo cut to its place (nothing is stretched), with a dark fade on the text side when the words stand on it."""
+    import base64
+    from PIL import Image
+    im = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1])) if src.startswith("data:") else src).convert("RGB")
+    w, h = im.size
+    if w / h > ratio:
+        nw = round(h * ratio)
+        x = round((w - nw) * .5)
+        im = im.crop((x, 0, x + nw, h))
+    else:
+        nh = round(w / ratio)
+        y = round((h - nh) * .38)
+        im = im.crop((0, y, w, y + nh))
+    if im.width > 1920:
+        im = im.resize((1920, round(1920 / ratio)), Image.LANCZOS)
+    if fade:
+        ramp = Image.new("L", (256, 1))
+        ramp.putdata([round(238 * max(0.0, min(1.0, (.86 - x / 255) / .36))) for x in range(256)])
+        im = Image.composite(Image.new("RGB", im.size, "#0E1118"), im, ramp.resize(im.size, Image.BILINEAR))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=88)
+    return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+def cover_slide(kind: str, words_: dict, pic: dict) -> dict:
+    c = COVERS[kind]
+    x, y, w, h = c["photo"]
+    img = {"src": cropped(pic["src"], w * 16 / (h * 9), c.get("fade", "")), "licence": pic.get("licence") or "own", "fit": "cover"}
+    if pic.get("credit"):
+        img["credit"] = pic["credit"]
+    tx, ty, tw = c["text"]
+    title, sub, meta = (str(words_.get(k) or "").strip() for k in ("title", "subtitle", "meta"))
+    px = w_title = c["size"]
+    most = 3 if tw < .45 else 1 if ty > .6 and units(title) * 50 < tw * 1920 else 2
+    for px in range(w_title, 39, -2):        # the largest size at which the title keeps to its lines and leaves no single word behind
+        full = units(title) * px * 1.05 / (tw * 1920)
+        lines = max(1, math.ceil(full))
+        if lines <= most and (lines == 1 or full - (lines - 1) > .22):
+            break
+    th = lines * px * 1.22 / 1080 + .012
+    sh = max(1, math.ceil(units(sub) * 28 * 1.05 / (tw * 1920))) * 28 * 1.4 / 1080 + .008
+    boxes = [{"x": x, "y": y, "w": w, "h": h, "image": img}]
+    boxes += [{"x": a, "y": b, "w": d, "h": e, "shape": {"kind": "rect", "fill": f}} for a, b, d, e, f in c["plain"]]
+    boxes.append({"x": tx, "y": ty, "w": tw, "h": th, "text": title, "size": px, "bold": True, "color": c["ink"][0], "role": "title", "wrap": True})
+    if sub:
+        boxes.append({"x": tx, "y": ty + th + .022, "w": tw, "h": sh, "text": sub, "size": 28, "color": c["ink"][1], "wrap": True})
+    if meta:
+        boxes.append({"x": tx, "y": min(.945, ty + th + (sh + .045 if sub else .03)), "w": tw, "h": .036, "text": meta, "size": 20, "color": c["ink"][1]})
+    return {"layout": "canvas", "title": title, "boxes": boxes}
+
+
+def make_cover(plan: dict, brief: dict, materials: str, ok: Figures, pics: Pictures, kb: Path, ledger: Ledger, see: bool, log, tries: Path | None) -> dict | None:
+    """A cover from the brief's picture (the company library first, then free photos). None when there is no picture: then a library cover is filled."""
+    want = brief.get("cover") or {}
+    pic = pics.find(want["kb"], own=True) if want.get("kb") else None
+    pic = pic or (pics.web(want["web"]) if want.get("web") else None)
+    if not pic:
+        return None
+    if not str(pic["src"]).startswith("data:"):
+        pic = dict(pic, src=str(kb / pic["src"]))
+    zh = brief.get("lang") == "zh"
+    got = ask("You write short, plain cover lines.", COVER.format(title=re.sub("==", "", str(plan.get("title"))), brief=brief["prompt"][:600], materials=materials[:5000], n=22 if zh else 46, m=36 if zh else 80,
+              lang="Chinese (keep product names)" if zh else "English", illus=(" End meta with 示例数据." if zh else " End meta with: illustrative data.") if brief.get("illustrative") else ""), 1200, "title")
+    best = None
+    for kind in sorted(COVERS, key=lambda k: (ledger.d["ref"].get(f"cover/{k}", 0), hashlib.sha1((brief["id"] + k).encode()).hexdigest()))[:3]:
+        t = {"ref": f"cover/{kind}", "bg": "", "item": "", "moment": "cover"}
+        ledger.take(t)
+        slide = cover_slide(kind, got, pic)
+        try:
+            shot = render_one(slide, kb, brief.get("lang", "en"), brief["style"])
+        except Exception as e:
+            log(f"  cover {kind} did not render: {str(e)[:120]}")
+            ledger.give_back(t)
+            continue
+        eye = look_at(shot["png"], str(got["title"]), LOOK_COVER) if see else {"score": None, "defects": []}
+        bad = untraced({"t": [b.get("text", "") for b in slide["boxes"]]}, ok)
+        hard = len(shot["fails"]) + len(bad)
+        if tries:
+            tries.mkdir(parents=True, exist_ok=True)
+            from PIL import Image
+            Image.open(io.BytesIO(shot["png"])).convert("RGB").resize((960, 540)).save(tries / f"s01-cover-{kind}.jpg", quality=80)
+            (tries / f"s01-cover-{kind}.json").write_text(json.dumps({"ref": t["ref"], "fails": shot["fails"], "look": eye}, ensure_ascii=False, indent=1), "utf-8")
+        key = hard + .6 * max(0, 4 - (eye["score"] if eye["score"] is not None else 4))
+        res = {"no": 1, "ref": t["ref"], "moment": "cover", "wanted": "cover", "slide": slide, "png": shot["png"], "fails": shot["fails"], "issues": bad, "look": eye["score"], "defects": eye["defects"],
+               "round": 1, "hard": hard, "t": t}
+        if best and best[0] <= key:
+            ledger.give_back(t)
+        else:
+            if best:
+                ledger.give_back(best[1]["t"])
+            best = (key, res)
+        if key <= 0:
+            break
+    if best:
+        log(f"  slide 1: cover {best[1]['ref']} picture from {pic.get('from')}, fails {best[1]['hard']}, look {best[1]['look']}")
+        return best[1]
+    return None
 
 
 def cover_picture(slide: dict, cover: dict, pics: Pictures) -> None:
@@ -1295,7 +1420,8 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         f = out / "_slides" / f"{i + 1:02d}.json"
         if f.is_file():
             return json.loads(f.read_text("utf-8"))
-        res = make_slide(i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say, out / "_tries")
+        res = make_cover(s, brief, materials, ok, pics, kb, ledger, see, say, out / "_tries") if i == 0 else None
+        res = res or make_slide(i + 1, len(plan), s, order[i], brief, materials, ok, pics, mask, kb, ledger, taken, see, say, out / "_tries")
         if res.get("slide"):
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps({k: v for k, v in res.items() if k not in ("png", "t")}, ensure_ascii=False), "utf-8")

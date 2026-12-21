@@ -77,3 +77,19 @@ def test_a_schema_error_survives_the_render_pool():
     import pickle
     from deck_engine.engine import SpecError
     assert pickle.loads(pickle.dumps(SpecError(["slides[0]: a", "slides[1]: b"]))).errors == ["slides[0]: a", "slides[1]: b"]
+
+
+@pytest.mark.parametrize("kind", list(k.COVERS))
+def test_cover_words_stand_on_a_plain_area(kind, tmp_path):
+    from PIL import Image
+    Image.new("RGB", (1600, 1200), "#88AACC").save(tmp_path / "p.jpg")
+    s = k.cover_slide(kind, {"title": "Ascend cluster delivery review for the year", "subtitle": "Three conditions to close", "meta": "Dec"}, {"src": str(tmp_path / "p.jpg")})
+    words = [b for b in s["boxes"] if b.get("text")]
+    plain = [b for b in s["boxes"] if b.get("shape") and b["w"] > .3 and b["h"] > .2]
+    photo = next(b for b in s["boxes"] if b.get("image"))
+    for w in words:
+        inside = any(p["x"] <= w["x"] and w["x"] + w["w"] <= p["x"] + p["w"] + .001 and p["y"] <= w["y"] and w["y"] + w["h"] <= p["y"] + p["h"] + .001 for p in plain)
+        below = w["y"] >= photo["y"] + photo["h"]
+        assert inside or below or k.COVERS[kind].get("fade"), (kind, w)
+    ys = sorted((w["y"], w["h"]) for w in words)
+    assert all(a + h <= b + 1e-6 for (a, h), (b, _) in zip(ys, ys[1:]))
