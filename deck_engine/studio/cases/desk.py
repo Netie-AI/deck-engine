@@ -482,3 +482,26 @@ def set_kind(store: Path, kid: str, uses: dict | None = None, **k) -> None:
                 o[a] = str(k[a])[:600]
         o["version"] = dt.datetime.now().strftime("%Y.%m.%d.%H%M%S")
         _write(kd / "kind.json", o)
+
+
+def main(argv=None) -> int:
+    """python -m deck_engine.studio.cases.desk demo STORE --seed 3 --style kb      one invented project, start to finish"""
+    import argparse
+    from . import simulate
+    ap = argparse.ArgumentParser(prog="desk")
+    ap.add_argument("cmd", choices=("demo",))
+    ap.add_argument("store", type=Path)
+    ap.add_argument("--seed", type=int, default=3)
+    ap.add_argument("--style", default="new", choices=("new", "kb"))
+    a = ap.parse_args(argv)
+    t = simulate.make(a.seed)
+    pid = new_project(a.store, t["project"][0], "dtrb")["id"]
+    for n, b in simulate.papers(t, 2).items():
+        add_file(a.store, pid, n, b)
+    r = make(a.store, pid, a.style, log=lambda m: print(dt.datetime.now().strftime("%H:%M:%S"), m, flush=True))
+    print(json.dumps({"project": pid, **{x: r[x] for x in ("file", "slides", "open")}, "fails": r["report"]["fails"]}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
