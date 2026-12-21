@@ -69,7 +69,8 @@ Docs: gov-official (GB/T 9704-2012), report-blue (annual report), memo.
 Page shape choices (`style.VARIETY`): a pack lists what it allows (`msg_styles` bar|rail|line|plain, `callout_styles`
 note|soft|outline, `bg_tones` white|warm|cool, `interludes` dark statement pages, `chart_styles` grid|focus|labels,
 `margin_scales`, plus `title_styles` rail|number and card `top`), the seed picks, `style.<key>` wins. A pack that lists
-nothing keeps the old page. `studio/look.py` judges looks by page skeleton (a colour blind grid of used cells and the
+nothing keeps the old page. The wider lists count only when the style says `variety: true` (every deck the studio makes new); a spec without it
+picks from the pack's `classic` lists, so a deck saved before 18 Dec 2026 looks the same when it is made again. `studio/look.py` judges looks by page skeleton (a colour blind grid of used cells and the
 background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.

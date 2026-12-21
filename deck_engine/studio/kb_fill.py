@@ -1056,6 +1056,7 @@ def veiled(f: Path, side: str) -> None:
 LOOKS = [{"pack": "hw-vivid", "density": "dense", "seed": 7, "palette": "vivid"}, {"pack": "hw-report", "density": "dense", "seed": 3},
          {"pack": "huawei-red", "density": "dense", "seed": 5}, {"pack": "hw-report", "density": "dense", "seed": 19, "card": "outline"},
          {"pack": "hw-vivid", "density": "dense", "seed": 23}, {"pack": "huawei-red", "density": "dense", "seed": 31}]
+LOOKS = [dict(x, variety=True) for x in LOOKS]
 
 
 N_RENDERS = max(1, int(os.environ.get("KB_FILL_RENDERS") or max(2, (os.cpu_count() or 4) // 3)))      # one Chrome uses several cores

@@ -315,6 +315,7 @@ def prepare(spec: dict, opts: dict, sets: list[dict]) -> dict:
     spec = copy.deepcopy(spec)
     spec["kind"] = "deck"
     st = spec.setdefault("style", {})
+    st.setdefault("variety", True)      # a deck made now: the seed picks from every page shape of its pack (style.resolve)
     for k in ("pack", "density", "seed", "accent"):
         if opts.get(k) not in (None, ""):
             st[k] = opts[k]

@@ -214,6 +214,10 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     pack = load_pack(pack_name)
     seed = str(s.get("seed", 1))
     rng = Rng(seed)
+    if pack.get("classic") is not None and not s.get("variety"):
+        # The pack's lists grew on 18 Dec 2026. A spec written before that names a seed and expects the page it always got:
+        # only a style that says variety: true (every deck the studio makes new) picks from the wider lists.
+        pack = {**{k: v for k, v in pack.items() if k not in {x[0] for x in VARIETY.values()}}, **pack["classic"]}
     density = s.get("density") or (preset.get("density") if preset else None) or pack.get("density", "standard")
     if density not in DENSITY:
         density = "standard"

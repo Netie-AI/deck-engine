@@ -32,7 +32,7 @@ def sigs(pack, tmp_path_factory):
     out = {}
     for sd in SEEDS:
         spec = json.loads(json.dumps(SPEC))
-        spec["style"] = {"pack": pack, "seed": sd}
+        spec["style"] = {"pack": pack, "seed": sd, "variety": True}
         engine.render(spec, formats=("png",), out_dir=root / str(sd))
         out[sd] = look.deck_signature(root / str(sd))
     return out
@@ -48,3 +48,11 @@ def test_seeds_of_one_pack_have_different_page_shapes(pack, tmp_path_factory):
     assert min(d) >= 0.15, m["d"]
     assert sum(d) / len(d) >= 0.26, m["d"]
     assert max(d) >= look.CLEAR, m["d"]
+
+
+def test_a_spec_that_asks_for_no_variety_keeps_the_page_it_always_got():
+    """Packs learned new title treatments on 18 Dec 2026; a deck saved before that must not change when it is made again."""
+    from deck_engine import style
+    old = {"rule", "bar"}
+    assert {style.resolve({"pack": "huawei-red", "seed": n}).title_style for n in range(20)} == old
+    assert {style.resolve({"pack": "huawei-red", "seed": n, "variety": True}).title_style for n in range(20)} - old

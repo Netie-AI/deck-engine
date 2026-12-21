@@ -25,5 +25,6 @@
   "photo_filter": "grayscale",
   "msg_styles": ["bar", "line"],
   "interludes": [false, true],
-  "margin_scales": [1.0, 1.15]
+  "margin_scales": [1.0, 1.15],
+  "classic": {}
 }

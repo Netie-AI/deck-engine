@@ -32,5 +32,6 @@
   "bg_tones": ["white", "warm"],
   "interludes": [false, true],
   "chart_styles": ["", "grid", "focus", "labels"],
-  "margin_scales": [0.9, 1.0, 1.2]
+  "margin_scales": [0.9, 1.0, 1.2],
+  "classic": {"title_styles": ["rule", "kicker"], "cards": ["outline", "filled"]}
 }
