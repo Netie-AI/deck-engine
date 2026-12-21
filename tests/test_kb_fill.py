@@ -93,3 +93,12 @@ def test_cover_words_stand_on_a_plain_area(kind, tmp_path):
         assert inside or below or k.COVERS[kind].get("fade"), (kind, w)
     ys = sorted((w["y"], w["h"]) for w in words)
     assert all(a + h <= b + 1e-6 for (a, h), (b, _) in zip(ys, ys[1:]))
+
+
+def test_contrast_reads_the_shape_under_the_words():
+    from deck_engine.layouts import _ground
+    band, photo = {"x": 0, "y": .6, "w": 1, "h": .4, "shape": {"kind": "rect", "fill": "#17171B"}}, {"x": 0, "y": 0, "w": 1, "h": 1, "image": {"src": "a"}}
+    word = {"x": .1, "y": .7, "w": .5, "h": .1, "text": "t"}
+    assert _ground([photo, band, word], 2) == "#17171B"
+    assert _ground([band, photo, word], 2) == ""                         # the photo covers the band
+    assert _ground([photo, band, dict(word, y=.55)], 2) == ""            # half on the photo: not known

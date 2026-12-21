@@ -1276,6 +1276,10 @@ def cover_slide(kind: str, words_: dict, pic: dict) -> dict:
         boxes.append({"x": tx, "y": ty + th + .022, "w": tw, "h": sh, "text": sub, "size": 28, "color": c["ink"][1], "wrap": True})
     if meta:
         boxes.append({"x": tx, "y": min(.945, ty + th + (sh + .045 if sub else .03)), "w": tw, "h": .036, "text": meta, "size": 20, "color": c["ink"][1]})
+    if c.get("fade"):
+        for b in boxes:
+            if "text" in b:
+                b["ground"] = "#0E1118"      # the fade baked into the photo
     return {"layout": "canvas", "title": title, "boxes": boxes}
 
 

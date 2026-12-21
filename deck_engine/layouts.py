@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import math
+import re
 from pathlib import Path
 
 from . import archetypes as ARCH
@@ -1195,6 +1196,30 @@ def F_quote(s, st, ctx):
 CANVAS_KEYS = ("text", "image", "chart", "block")
 
 
+def _ground(boxes: list, k: int) -> str:
+    """The colour the words of box k stand on: its own `ground` (a dark fade inside a picture), else the last filled shape
+    drawn before it that holds the whole box, unless a picture was drawn over that shape. Empty when neither is known."""
+    bx = boxes[k]
+    if bx.get("ground"):
+        return str(bx["ground"])
+    f = lambda b: (float(b.get("x", 0)), float(b.get("y", 0)), float(b.get("w", 0)), float(b.get("h", 0)))
+    x, y, w, h = f(bx)
+    for b in reversed([b for b in boxes[:k] if isinstance(b, dict)]):
+        a, c, d, e = f(b)
+        meets = a < x + w and x < a + d and c < y + h and y < c + e
+        if not meets:
+            continue
+        sp = b.get("shape")
+        fill = sp.get("fill") if isinstance(sp, dict) and sp.get("kind", "rect") != "ellipse" and sp.get("opacity") in (None, 1) else None
+        if b.get("image") or not (a <= x + .002 and c <= y + .002 and a + d >= x + w - .002 and c + e >= y + h - .002):
+            if b.get("image") or fill:
+                return ""
+            continue
+        if fill:
+            return str(fill)
+    return ""
+
+
 def F_canvas(s, st, ctx):
     """A free page: an optional full-bleed background picture (a KB template's art with its words lifted
     off) and boxes placed by fractions of the slide. Each box holds text (native text box in PPTX), a
@@ -1249,6 +1274,8 @@ def F_canvas(s, st, ctx):
             elif bx.get("font"):
                 extra += f"font-family:{font_stack(bx['font'])};"
             under = ' data-u="1"' if bx.get("underline") else ""
+            on = _ground(s["boxes"], k)
+            ground = f' data-bg="{esc(on)}"' if re.fullmatch(r"#[0-9A-Fa-f]{6}", on) else ""
             valign = {"top": "flex-start", "bottom": "flex-end"}.get(bx.get("valign"), "center")
             fmin = f' data-fit-min="{float(bx["fit_min"]):.2f}"' if bx.get("fit_min") else ""
             text = str(bx.get("text", "")).replace("\x0b", "\n")
@@ -1260,7 +1287,7 @@ def F_canvas(s, st, ctx):
                 body = rich(text)
             out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};display:flex;align-items:{valign};'
                        f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
-                       f'<div data-x="text"{under} style="font-size:calc({size:.1f}px*var(--fit,1));line-height:{line:g};color:{color};font-weight:{weight};'
+                       f'<div data-x="text"{under}{ground} style="font-size:calc({size:.1f}px*var(--fit,1));line-height:{line:g};color:{color};font-weight:{weight};'
                        f'text-align:{align};white-space:{wrap};width:100%;{extra}">{body}</div></div>')
     out.append("</div>")
     return "".join(out)

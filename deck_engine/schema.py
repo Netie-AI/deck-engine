@@ -194,7 +194,7 @@ def _canvas(s, p):
             errs.append(f"{q}.shape: one of {layouts.BOX_SHAPES}, or a shape object {{kind, fill, line, line_w, radius}}")
         elif bx.get("shape") is not None and not isinstance(bx["shape"], (str, dict)):
             errs.append(f"{q}.shape: one of {layouts.BOX_SHAPES}, or a shape object {{kind, fill, line, line_w, radius}}")
-        for key in ("fill", "line_color"):
+        for key in ("fill", "line_color", "ground"):
             if bx.get(key) is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(bx[key])):
                 errs.append(f"{q}.{key}: a colour #RRGGBB")
         for key, lo, hi in (("line_w", 0, 40), ("radius", 0, 540), ("opacity", 0, 1), ("line", 0.8, 3)):
