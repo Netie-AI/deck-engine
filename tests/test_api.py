@@ -170,6 +170,10 @@ def test_preview_shoots_only_the_slides_asked_for_and_governs_the_whole_deck(cli
     rep = body["report"]
     assert len(rep["slides"]) == len(spec["slides"]) and rep["fails"] == 0 and "repair" in rep
     assert client.post("/preview", json={"spec": spec, "width": 100}).status_code == 422
+    fine = client.post("/preview", json={"spec": spec, "shots": [2], "width": 3840}).json()   # a video crops into it
+    picture = Image.open(io.BytesIO(__import__("base64").b64decode(fine["images"]["2"].split(",")[1])))
+    assert fine["width"] == 3840 and picture.size == (3840, 2160)
+    assert client.post("/preview", json={"spec": spec, "width": 3841}).status_code == 422
     assert client.post("/preview", json={"spec": load("doc-memo.json")}).status_code == 422
 
 
