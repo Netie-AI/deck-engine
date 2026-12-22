@@ -13,6 +13,7 @@ its licence and credit, printed on the cover.
 | Own-drawn line icons (`deck_engine/icons.py`, `icon_set: "house"`, 115 icons) | Drawn by code in this repo | CC0 |
 | Vendored Lucide icon subset (`deck_engine/assets_icons/lucide/`, `icon_set: "lucide"`, 174 SVGs, pinned at `lucide-static` v0.460.0) | https://github.com/lucide-icons/lucide (`lucide-static` 0.460.0) | ISC (portions Copyright Cole Bemis 2013-2022 as part of Feather, MIT); full licence text below and in `deck_engine/assets_icons/lucide/LICENSE` |
 | `assets/photos/parachute-sky.jpg` (huawei-red and huawei-review `hero.photo`, used when a deck sets `meta.cover_photo`) | "Alone in the sky" by Michel Paz, via Unsplash, https://commons.wikimedia.org/wiki/File:Alone_in_the_sky_(Unsplash).jpg (original https://unsplash.com/photos/b3iMnze2xRQ) | CC0 1.0, http://creativecommons.org/publicdomain/zero/1.0/ |
+| `assets/screenshots/decks/retail-board-02-margin-bridge.png`, `portfolio-matrix-04-region-heat.png`, `before-after-01-handling-time.png` and `assets/screenshots/apps/insights-overview.png` (the pictures in README.md) | Rendered by code in this repo from its own fictional examples (`examples/`, `app_studio/kinds/insights/`); how each was made is in `assets/screenshots/README.md` | CC0 (dedicated to the public domain by the author) |
 
 Rule: any image added to `assets/` or referenced by an example spec must be CC0 or from Pexels
 (Pexels licence), and must get a row here with its file name, source URL and licence. A spec image
