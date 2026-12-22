@@ -494,7 +494,7 @@ def _fmt_cell(col, v, st, colmax):
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
-        bs, vs = (f' style="width:calc(100% - {vw + 20:.0f}px)"', f' style="width:{vw:.0f}px"') if vw else ("", "")
+        bs, vs = (f' style="width:calc(100% - {vw + 20:.0f}px)"', f' style="width:{vw + 20:.0f}px"') if vw else ("", "")
         return (f'<span class="cbar"{bs}><span data-x="box" class="cbar-fill" style="width:{frac * 100:.1f}%"></span></span>'
                 f'<span data-ct class="cbar-val"{vs}>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>'), "barcell"
     if f == "spark":
