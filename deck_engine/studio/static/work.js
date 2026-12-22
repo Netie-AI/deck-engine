@@ -138,7 +138,7 @@ function composer(ctx, big) {
 
 /* ---------------------------------------------------------------- pages */
 function show(...kids) { $("#main").replaceChildren(...kids.flat().filter(Boolean)); $("#main").scrollTop = 0; }
-const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型：海报和短片现在就能做，胶片、文档要先填 key。", "No model is connected yet: posters and films work now, slides and documents need a key. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
+const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型：海报、短片、现成应用和看成品现在就能用，胶片、文档要先填 key。", "No model is connected yet: posters, films, ready-made apps and finished examples work now; slides and documents need a key. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
 
 /** One example of every kind first, those in the language of the page before the others. */
 function examples(all) {
@@ -211,7 +211,7 @@ function plan(v, cid, m) {
   const office = v.files.filter((f) => /\.(pptx|docx|xlsx)$/i.test(f.name)), EXT = { deck: /\.pptx$/i, doc: /\.docx$/i, sheet: /\.xlsx$/i }, KIND = { deck: "PowerPoint", doc: "Word", sheet: "Excel" };
   const ways = h("div");
   const paintWays = () => {
-    const opts = [["new", { deck: L("华为汇报风（自动排版）", "Work-report look (laid out for you)"), poster: L("自动排版，做好后能换", "Laid out for you, can be changed after"), film: L("浅色，字幕加免费音乐，做好后能换", "Light, captions and free music, can be changed after") }[b.make] || L("标准格式", "Standard format")]];
+    const opts = [["new", { deck: L("华为汇报风（自动排版）", "Work-report look (laid out for you)"), poster: L("自动排版，做好后能换", "Laid out for you, can be changed after"), film: L("浅色，字幕加免费音乐，做好后能换", "Light, captions and free music, can be changed after") }[b.make] || (b.make === "app" && b.ready && !v.files.length ? L("现成应用，马上能用", "Ready-made app, works at once") : L("标准格式", "Standard format"))]];
     if (b.like_run) opts.push(["run:" + b.like_run, L("和上次一样", "Same as last time")]);
     for (const f of office) if (EXT[b.make] && EXT[b.make].test(f.name)) opts.push(["f:" + f.id, L("照着 ", "Like ") + f.name]);
     for (const s of S.home.samples.filter((s) => s.kind === b.make).slice(0, 5)) if (!office.some((f) => f.name === s.file)) opts.push(["s:" + s.id, L("照着模板 ", "Template ") + s.name]);
@@ -244,11 +244,12 @@ function plan(v, cid, m) {
   const shots = h("div", { class: "small muted", style: "margin-top:8px" }, L("一行是一个镜头，第一行是标题。画面上只有你写的字。", "One line is one shot, the first line is the title. Only your words are on screen. "), S.home.ai.ready ? L("只写一两行时，模型会帮你分成几个镜头。", "With only a line or two, the model cuts it into shots. ") : "", L("一条 20 秒的短片要几分钟。要配音，做好后点「细调」。", "A 20 second film takes a few minutes. For a voice, press Fine-tune afterwards."));
   const words = h("div", { class: "note", style: "margin-top:12px" }, h("span", {}, L("海报上只写你说的字。", "Only your words go on the poster. "), v.pictures.length ? L("会用你放进来的照片。", "Your photo is used. ") : h("button", { class: "btn sm", style: "margin-right:8px", onclick: () => pickFiles(more, "image/*") }, L("加一张照片", "Add a photo")), null));
   const paperRow = h("div", { style: "display:contents" }, h("span", {}, L("资料", "Papers")), samples.length ? h("div", { class: "choice2" }, samples.slice(0, 8).map((f) => h("span", { class: "fchip" }, ic("file"), h("span", {}, f.name))), samples.length > 8 ? h("span", { class: "muted small" }, `+${samples.length - 8}`) : null, h("button", { class: "btn ghost sm", onclick: () => pickFiles(more) }, L("再加", "Add"))) : drop);
-  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length; };
+  const whole = () => b.make === "app" && b.ready && !samples.length;        // a ready-made app brings its own tables: no papers, no model
+  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole(); };
   const paintMake = () => {
-    const p = b.make === "poster", f = b.make === "film", o = p || f; paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !o; shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; if (ask) ask.hidden = o;
+    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;
-    if (o) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
+    if (p || f) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
     paintStart(); };
   const sizeRow = h("div", { style: "display:contents" }, h("span", {}, L("尺寸", "Size")), size);
   paintMake();

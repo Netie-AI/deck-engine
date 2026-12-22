@@ -218,3 +218,37 @@ def test_the_commands_of_the_log_case_run_as_they_are_written(tmp_path):
     import openpyxl
     wb = openpyxl.load_workbook(tmp_path / "新日报.xlsx")
     assert "12月日报" in wb.sheetnames and wb["12月日报"]["C3"].value == "示例周会" and "12月日报" not in openpyxl.load_workbook(tmp_path / "我的日报.xlsx").sheetnames
+
+
+def test_a_ready_made_app_can_be_started_from_the_chat_without_papers_or_a_model(web, needs_browser):
+    """In the real page: the button was grey, because everything else needs papers."""
+    import socket
+    import threading
+
+    import uvicorn
+    from playwright.sync_api import sync_playwright
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(web.app, host="127.0.0.1", port=port, log_level="error"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    while not srv.started:
+        time.sleep(.05)
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch(channel="chrome")
+            pg = b.new_page()
+            pg.route("**/fonts.g*", lambda r: r.abort())
+            pg.goto(f"http://127.0.0.1:{port}/#/")
+            state = {}
+            for text in ("做一个ERP，管订单和库存", "这个月人力分析，给领导看"):
+                pg.goto(f"http://127.0.0.1:{port}/#/")
+                pg.fill(".composer2 textarea", text)
+                pg.click(".send")
+                pg.wait_for_selector(".plan .go .accent")
+                state[text] = pg.is_enabled(".plan .go .accent")
+                pg.goto("about:blank")
+            b.close()
+        assert list(state.values()) == [True, False], state          # a report without papers still waits for them
+    finally:
+        srv.should_exit = True
