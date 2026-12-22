@@ -59,8 +59,8 @@ def state() -> dict:
     elif kokoro:
         en, zh = "Voice by Kokoro on this computer", "配音用本机的 Kokoro"
     else:
-        en = "No voice: add a plaza key in the Deck tab. Films get captions and music"
-        zh = "没有配音：在胶片页填平台 key 即可。现在的片子有字幕和音乐"
+        en = "No voice: add a plaza key on the home page under Connections. Films get captions and music"
+        zh = "没有配音：在首页「连接」里填平台 key 即可。现在的片子有字幕和音乐"
     return {"ready": bool(out), "voices": out, "en": en, "zh": zh}
 
 

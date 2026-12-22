@@ -7,6 +7,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from vid_engine import planner, presets, qc, spec as spec_mod
@@ -404,7 +405,22 @@ def test_photo_collage_uses_three_panels():
     assert "GaussianBlur" in fn
 
 
-def test_live_plate_pins_netie_and_drops_dark_chip():
+@pytest.fixture
+def laptop(monkeypatch):
+    """A drawn laptop on a desk in place of the stock clip: the placing of the screen is what is tested, not a download."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (1280, 720), (84, 78, 72, 255))
+    d = ImageDraw.Draw(im)
+    d.polygon([(262, 92), (786, 104), (768, 466), (248, 450)], fill=(16, 16, 18, 255))          # lid with a black bezel
+    d.polygon([(282, 112), (764, 122), (750, 408), (270, 394)], fill=(214, 222, 230, 255))      # the glass
+    d.polygon([(248, 454), (768, 470), (900, 620), (150, 600)], fill=(74, 74, 78, 255))         # keyboard and palm rest
+    monkeypatch.setattr(primitives, "_footage_frame", lambda cid, t: im.copy())
+    primitives._LCD_TRACK.clear()
+    yield im
+    primitives._LCD_TRACK.clear()
+
+
+def test_live_plate_pins_netie_and_drops_dark_chip(laptop):
     im = primitives.render_frame(
         "live_plate", 0.50, 1.4, 960, 540, seed=3,
         footage_id="mk-308", ui_kind="ledger",
@@ -423,7 +439,9 @@ def test_live_plate_pins_netie_and_drops_dark_chip():
         assert "send me a link" not in joined
 
 
-def test_live_plate_ui_stays_inside_lcd():
+def test_live_plate_ui_stays_inside_lcd(laptop):
+    on_glass = primitives.detect_lcd_quad(laptop)
+    assert on_glass and abs(on_glass[0][0] - 282) < 14 and abs(on_glass[2][1] - 408) < 14, on_glass
     primitives._LCD_TRACK.clear()
     im = primitives.render_frame(
         "live_plate", 0.55, 1.6, 960, 540, seed=3,
@@ -432,6 +450,11 @@ def test_live_plate_ui_stays_inside_lcd():
     fp = Path("/tmp") / "mk308_inside.jpg"
     im.convert("RGB").save(fp, quality=92)
     assert not qc._ui_spills_onto_chassis(fp)
+    slipped = Path("/tmp") / "mk308_slipped.jpg"           # the same screen a hand lower, on the keyboard: the check must see it
+    low = im.convert("RGB")
+    low.paste(im.convert("RGB").crop((210, 80, 640, 340)), (210, 250))
+    low.save(slipped, quality=92)
+    assert qc._ui_spills_onto_chassis(slipped)
     arr = np.asarray(im.convert("RGB"), dtype=np.float32)
     r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
     orange = (r > 180) & (g > 85) & (g < 200) & (b < 130) & (r > g + 25)

@@ -2092,7 +2092,7 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
         why = "; ".join((extra or {}).get("voice_notes") or []) or "no voice is set up on this computer"
         issues.append(issue("voice", "fail" if method == "partial" else "warn",
                             ("some lines were not read out: " if method == "partial" else "the film has captions and no voice: ") + why, "vo.voice",
-                            "Add a plaza key in the Deck tab, allow the paid key for this job, or choose no voice"))
+                            "Add a plaza key on the home page under Connections, allow the paid key for this job, or choose no voice"))
     skipped = []
     if video_path is None:
         skipped.append({"rule": "video", "en": "no MP4 yet: picture and sound are not checked", "zh": "还没有 MP4：画面和声音没有检查"})
