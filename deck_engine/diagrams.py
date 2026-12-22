@@ -160,9 +160,13 @@ def _pyramid(spec, w, h, st):
 def _process(spec, w, h, st):
     steps = spec.get("steps", [])
     n = max(len(steps), 1)
-    head_h = min(64, max(h * 0.22, min(42, h * 0.4)))      # a low band still has room for its words
     tip = 22
     sw = (w + tip * (n - 1) * 0.0) / n
+    head_h = min(64, h * 0.22)
+    if head_h < 42:                     # a low band: the arrows get room for their words when the lists below leave it
+        fs = st.t["body"]
+        need = max([sum(est_lines(str(x), fs, sw - 40) for x in s.get("items") or [s.get("text") or ""]) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
+        head_h = max(head_h, min(42, h - 14 - need))
     out = []
     svg = [f'<svg width="{w:.0f}" height="{head_h:.0f}" style="position:absolute;left:0;top:0">']
     pcols = []
