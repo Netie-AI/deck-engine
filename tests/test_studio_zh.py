@@ -27,7 +27,7 @@ T, P = _json("T", "{", "}"), _json("P", "[", "]")
 HOLE = re.compile(r"\{([#*!]?)(\d+)\}")
 
 # Shown as they are: names of products, models, files, keys and fonts; code; units; a mark in a badge.
-NAMES = {"Huawei-KB", "Deck Studio", "Doc Studio", "App Studio", "AI", "Cursor", "PowerPoint", "PDF", "Word", "Zip", "JSON", "English", "Ctrl+Enter",
+NAMES = {"https://kb.example:8766", "Huawei-KB", "Deck Studio", "Doc Studio", "App Studio", "AI", "Cursor", "PowerPoint", "PDF", "Word", "Zip", "JSON", "English", "Ctrl+Enter",
          "Enter", "A1", "Aa", "d", "i", "v", "Arial", "Georgia", "Microsoft YaHei", "Noto Sans SC", "B", "I", "U", "X", "Y", "W", "H", "API key",
          "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "OPENVAULT_KEY", "CURSOR_API_KEY", "ASCEND_API_KEY=your-key", "ASCEND_API_KEY=...", "OPENVAULT_KEY=...",
          "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL", "APP_STUDIO_CURSOR_MODEL", "~/.deck-studio/.env", "https://api.cursor.com/v1", "https://host/v1",
@@ -134,7 +134,7 @@ def test_one_rule_for_the_language():
     for f in [Z.STATIC / "work.html", Z.STATIC / "cases.html", Z.ROOT / "media_engine" / "static" / "index.html", Z.ROOT / "vid_engine" / "static" / "index.html", *Z.PAGES]:
         s = f.read_text(encoding="utf-8")
         if f.suffix == ".html":
-            first = s.index('src="/static/shell.js"')               # the shell holds the rule, so it comes before every other script of ours
+            first = s.index('<script src="/static/shell.js"')               # the shell holds the rule, so it comes before every other script of ours
             assert all(s.index(m) >= first for m in re.findall(r'<script src="/[^"]+"', s)), f.name
     for f in list(Z.STATIC.glob("*.js")) + list(Z.STATIC.glob("*.html")) + Z.PAGES:
         s = f.read_text(encoding="utf-8")
@@ -254,12 +254,12 @@ def test_the_users_words_stay_and_the_switch_goes_back(site, chrome):
     pg.wait_for_selector(".bubble")
     assert pg.inner_text("#ptitle") == "Remove" and pg.inner_text(".bubble") == "Run the panel"
     assert pg.inner_text("#tabs button >> nth=0") == T["Conversation"]
-    pg.click(".sh-lang")
-    pg.wait_for_function("document.querySelector('#tabs button').textContent === 'Conversation'")
+    pg.click(".sh-lang"); pg.click(".sh-pop button:text-is('English')")
+    pg.wait_for_function("document.querySelector('#tabs button')?.textContent === 'Conversation'")
     assert pg.evaluate("document.documentElement.lang") == "en" and "New deck" in pg.inner_text("a.new")
     assert not [t for t in pg.evaluate(LEFT) if CJK.search(t) and t not in ("\u4e2d\u6587",) and "\u4ea4\u4ed8" not in t]
-    pg.click(".sh-lang")
-    pg.wait_for_function(f"document.querySelector('#tabs button').textContent === '{T['Conversation']}'")
+    pg.click(".sh-lang"); pg.click(".sh-pop button:text-is('\u4e2d\u6587')")
+    pg.wait_for_function(f"document.querySelector('#tabs button')?.textContent === '{T['Conversation']}'")
     assert not pg.errs, pg.errs
     pg.context.close()
 
@@ -267,7 +267,7 @@ def test_the_users_words_stay_and_the_switch_goes_back(site, chrome):
 @pytest.mark.parametrize("browser_lang,want", [("en-US", "en"), ("zh-CN", "zh"), ("ms-MY", "zh")])
 def test_every_page_starts_in_the_same_language(site, chrome, browser_lang, want):
     ctx = chrome.new_context(locale=browser_lang)
-    for path, sel, zh in (("/", "a.new", "\u65b0\u5bf9\u8bdd"), ("/deck/", "a.new", "\u65b0\u5efa\u80f6\u7247"), ("/doc/workbook/", "#fresh", "\u65b0\u5efa")):
+    for path, sel, zh in (("/", "nav.engines a", "\u65b0\u5bf9\u8bdd"), ("/deck/", "a.new", "\u65b0\u5efa\u80f6\u7247"), ("/doc/workbook/", "#fresh", "\u65b0\u8868\u683c")):
         pg = ctx.new_page()
         pg.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
         pg.goto(site[0] + path, wait_until="domcontentloaded")

@@ -7,6 +7,12 @@
 (() => {
   "use strict";
 const T = {
+  "No model yet: your data is laid out by rules, without a storyline.": "还没连模型：先按规则排你的数据，没有故事线。",
+  "No model yet: your files are laid out by rules, in their own words.": "还没连模型：先按规则把资料原文排进各章节。",
+  "No model yet: apps are made by rules from your files.": "还没连模型：先按规则用你的资料做应用。",
+  "Connect a model": "连接模型",
+  "Give a finished report or minutes as the sample, and the new record above.": "给一份写好的报告或纪要当样板，新的资料放在上面。",
+  "the token the library owner gives you": "胶片库管理员给你的口令",
   "New deck": "新建胶片",
   "New document": "新建文档",
   "New workbook": "新建表格",
