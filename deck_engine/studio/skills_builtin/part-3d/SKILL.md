@@ -1,6 +1,6 @@
 ---
 name: 3D 零件设计说明
-description: 设计小零件、支架、外壳，要打印或请人加工时使用。3D part brief: use, sizes, material, tolerances, print settings, test.
+description: 设计小零件、支架、外壳，要打印或请人加工时使用。Part brief for 3D printing: use, sizes, material, tolerances, print settings, test.
 triggers: 3D 零件设计说明, 零件设计说明, 打印件说明, 3D 打印方案, 3d part brief, 3d design brief
 output: any
 ---
