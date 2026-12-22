@@ -268,9 +268,7 @@ function home() {
     h("p", { class: "lead" }, "Say it in your own words and drop in every file you have: tables, reports, notes, screenshots. ", m.available ? "AI reads them all once, asks a few questions, then builds the deck. " : "",
       "Every number on a slide is checked against your files."),
     comp,
-    !m.available ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so the studio reads your data with rules and lays it out without a storyline. To let AI understand and write, put ",
-      h("code", {}, "ASCEND_API_KEY=..."), " (the intranet Ascend Model Plaza; or ", h("code", {}, "OPENVAULT_KEY=..."), ") in ", h("code", {}, (m.credential || {}).file || "~/.deck-studio/.env"), " and restart the studio.",
-      h("button", { class: "btn ghost sm", style: "margin-left:8px", onclick: openSettings }, "How")) : null,
+    !m.available ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model yet: your data is laid out by rules, without a storyline. ", h("a", { href: "/#/connect" }, "Connect a model")) : null,
     h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "How the deck reads: words per slide, structure, length. Optional; AI picks one if you don't.")),
     grid,
     h("div", { class: "sect" }, h("h2", {}, "Look"), h("span", { class: "muted" }, "Colours and type. Change it any time after the deck is made.")),
@@ -1344,9 +1342,9 @@ function openSettings() {
   const kbBox = () => h("div", { class: "role llmp" },
     h("label", { class: "lab" }, "Huawei-KB", h("span", {}, kbS ? (kbS.ok ? `linked to ${kbS.host}: ${kbS.decks} decks, ${kbS.files} files to copy looks from` : kbS.configured ? `${kbS.host}: ${kbS.error || "not reachable"}` : "not linked: decks from the team library stay hidden") : "checking")),
     h("div", { class: "pgrid" },
-      h("label", {}, "Address"), inp(kbUrl, (v) => { kbUrl = v.trim(); }, { placeholder: kbS && kbS.host ? `now ${kbS.host} (type to change)` : "https://netie.tailc6ff2e.ts.net:8766", spellcheck: false }),
+      h("label", {}, "Address"), inp(kbUrl, (v) => { kbUrl = v.trim(); }, { placeholder: kbS && kbS.host ? `now ${kbS.host} (type to change)` : "https://kb.example:8766", spellcheck: false }),
       h("label", {}, "Library token"), h("div", { class: "row" },
-        h("input", { class: "field", type: "password", autocomplete: "off", placeholder: kbS && kbS.configured ? "saved (type to replace)" : "the KB token Jian Hong gives you", value: kbTok, oninput: (e) => { kbTok = e.target.value; } }),
+        h("input", { class: "field", type: "password", autocomplete: "off", placeholder: kbS && kbS.configured ? "saved (type to replace)" : "the token the library owner gives you", value: kbTok, oninput: (e) => { kbTok = e.target.value; } }),
         h("button", { class: "btn sm", onclick: saveKB }, "Save and test")),
       h("label", {}, ""), h("div", { class: "small muted" }, "Works on the Tailscale network. Your own uploads stay apart from KB decks in every picker.")));
   const libBox = () => {

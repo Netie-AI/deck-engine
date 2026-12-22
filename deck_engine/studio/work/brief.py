@@ -9,9 +9,9 @@ from pathlib import Path
 
 from .. import skillbook
 
-MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "media": "海报"}
+MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "poster": "海报"}
 EXT = {".pptx": "deck", ".docx": "doc", ".xlsx": "sheet"}
-WORDS = (("media", r"海报|喜报|战报图|贺卡|邀请函|请柬|宣传图|头图|长图|\b(?:poster|flyer|leaflet|greeting card|invitation|banner)s?\b"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote|宣传片?"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
+WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote|宣传片?"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
          ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|minutes|report|memo|letter|邮件"))
 SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style)|like (?:this|the attached)|template", re.I)
 LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
@@ -21,7 +21,7 @@ CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去
 ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
 CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
 
-READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) and posters, notices, cards (media). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
+READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) and posters (poster: one page with few words to hang up or send round). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
 You get the message, their files with the first lines, the projects they have, the kinds of work the assistant knows, what is remembered, and a first reading by rules. Correct the first reading only where the message or the files say otherwise.
 - "title": 4 to 16 characters that name this piece of work.
 - "about": one sentence: whose work or what matter the file is about, who reads it, what it must achieve. Say only what message, files or memory tell; leave the rest out.
@@ -30,7 +30,7 @@ You get the message, their files with the first lines, the projects they have, t
 - "way": "same" only when they want the format of an existing file, else "new". "sample": the name of that file.
 - "project": the id of the project this belongs to when names, customer or matter agree clearly, else "". "why": the word that shows it.
 - "questions": at most 3 things that change the result and that nothing here answers, each with 2 to 4 likely answers, the likeliest first. Never ask what a default settles (colours, fonts, number of pages). No question is a good answer.
-JSON only: {"make": "deck|doc|sheet|app|media", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
+JSON only: {"make": "deck|doc|sheet|app|poster", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
 
 
 def page_of(text: str) -> list[int]:
@@ -89,16 +89,19 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
     b = rules(text, files, projects, store, runs, here)
     skills = {s["slug"]: s for s in skillbook.all(store) if s["on"]}
-    if ask and not (b["make"] == "media" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
+    if ask and not (b["make"] == "poster" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
         shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
-        got = ask(READ, f"Message:\n{text}\n\nFiles:\n{shown}\n\nProjects:\n" + ("\n".join(f"- {p['id']} {p['name']}: {(p.get('about') or '')[:120]}" for p in projects[:30]) or "none")
-                  + (f"\nThis chat is inside project {here}." if here else "") + "\n\nKinds of work:\n" + "\n".join(f"- {s['slug']}: {s['name']}. {s['description']}"[:200] for s in skills.values())
-                  + f"\n\nRemembered:\n{known or 'nothing'}\n\nFirst reading by rules:\n{json.dumps({k: b[k] for k in ('make', 'kind', 'way', 'title', 'project', 'lang')}, ensure_ascii=False)}", "make")
+        try:
+            got = ask(READ, f"Message:\n{text}\n\nFiles:\n{shown}\n\nProjects:\n" + ("\n".join(f"- {p['id']} {p['name']}: {(p.get('about') or '')[:120]}" for p in projects[:30]) or "none")
+                      + (f"\nThis chat is inside project {here}." if here else "") + "\n\nKinds of work:\n" + "\n".join(f"- {s['slug']}: {s['name']}. {s['description']}"[:200] for s in skills.values())
+                      + f"\n\nRemembered:\n{known or 'nothing'}\n\nFirst reading by rules:\n{json.dumps({k: b[k] for k in ('make', 'kind', 'way', 'title', 'project', 'lang')}, ensure_ascii=False)}", "make")
+        except Exception as e:                      # no network, a wrong key: the reading by rules stands, and the card says so
+            got, b["no_model"] = {}, str(e)[:200]
         if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck"):
             b["make"] = got["make"] if not b["sure"] else b["make"]
         for k in ("title", "about", "request"):
             b[k] = str(got.get(k) or b[k])[:600]
-        if not b["told"]:                       # the kind was read off a file name: the model has seen more
+        if not b["told"] and not b.get("no_model"):                       # the kind was read off a file name: the model has seen more
             b["kind"] = got["kind"] if got.get("kind") in skills else ""
         if got.get("lang") in ("zh", "en") and not re.search(r"[\u3400-\u9fff]", text):
             b["lang"] = got["lang"]
@@ -108,10 +111,10 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
                 b.update(way="same", sample=f["id"], make=EXT[Path(f["name"]).suffix.lower()])
         if not here and any(p["id"] == got.get("project") for p in projects):
             b.update(project=got["project"], why=str(got.get("why") or "")[:40], wants_project=True)
-        b["questions"] = [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
+        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
-    if b["make"] == "media":                    # the words on it are all there is: nothing to ask, no project needed
+    if b["make"] == "poster":                   # the words on it are all there is: nothing to ask, no project needed
         from media_engine import plan as poster
         try:
             b["title"] = poster.by_rules(text)["text"]["title"][:16]
@@ -131,6 +134,8 @@ def intent(text: str, run: str, has_files: bool) -> str:
     other = next((k for k, p in WORDS if goal and re.search(p, goal[1], re.I)), None)
     if has_run and other and other != run and not page_of(t):              # "把风险做成 Excel 台账" after a deck is a new file
         return "make"
+    if run == "poster" and not other and not ASKING.search(t) and not re.search(r"再做|另做|新做|[做写](?:一?[个份张])", t):      # what is said under a poster is about it
+        return "change"
     if has_run and (CHANGE.search(t) or page_of(t)) and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):
         return "change"
     if ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t):

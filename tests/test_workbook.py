@@ -264,7 +264,7 @@ def test_the_page_from_upload_to_download(tmp_path, monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     monkeypatch.setattr(plan, "_asker", lambda ask: (None, "no model is set up"))
     c = TestClient(studio.create_app() if hasattr(studio, "create_app") else studio.app, base_url="http://127.0.0.1")
-    assert "Workbook" in c.get("/doc/workbook/").text and "/doc/workbook/" in c.get("/doc/").text
+    assert "Workbook" in c.get("/doc/workbook/").text and "/doc/workbook/" in c.get("/static/shell.js").text
     pid = c.post("/api/workbook/projects").json()["id"]
     at = f"/api/workbook/projects/{pid}"
     assert c.post(f"{at}/look", json={"prompt": "x"}).status_code == 422

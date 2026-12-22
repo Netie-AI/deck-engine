@@ -21,6 +21,7 @@ from .. import deck_like, pagewise, same, skillbook
 from ... import engine, visuals
 from ..cases import ai
 from . import brief as B
+from . import lanes
 from . import memory as M
 
 Err = same.SameError
@@ -194,14 +195,14 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
     if what == "change":
-        return change(store, pid, cid, run, text, log, kept, render)
+        return change(store, pid, cid, run, text, log, kept, render, files)
     if what == "ask":
         return answer(store, pid, cid, text, log)
     log("看你要做什么")
     record: list = []
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
-    b["here"] = not p.get("loose")
+    b["here"], b["said"] = not p.get("loose"), text
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]))
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
@@ -209,6 +210,10 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
                 b["questions"].append(q)
         b["questions"] = b["questions"][:3]
+    if b["make"] == "poster":           # the words are the poster: nothing has to be read, asked or put into a project first
+        b.update(way="new", questions=[], kind="", kind_name="", wants_project=bool(b["here"]), title=b["title"] if ready() and not b.get("no_model") else lanes.poster_title(text) or b["title"])
+    elif lanes.fits_book(p, b):
+        lanes.ask_book(d, p, b, log)
     f, c = _chat(store, pid, cid)
     if b["title"]:
         c["title"] = b["title"]
@@ -267,13 +272,10 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not p.get("about") and (b.get("about") or b.get("request")):
         change_project(store, pid, about=(b.get("about") or b["request"])[:600])
     p = _read(d / "project.json")
-    if b["make"] == "media":                # a poster is made of the person's own words: they are the source its facts are held against
-        at = next(i for i, x in enumerate(c["messages"]) if x["id"] == mid)
-        said = next((x.get("text") or "" for x in reversed(c["messages"][:at]) if x["role"] == "me"), "")
-        b["said"] = b["request"] if b["request"] != m["brief"]["request"] else said
-    elif not same._papers(p):
+    if not same._papers(p) and b["make"] != "poster":
         raise Err("还没有资料。把周报、纪要、方案、表格或照片拖进来，再点开始")
-    told = "\n".join(f"- {a['q']} {a['a']}" for a in b.get("answers") or [] if a.get("a"))
+    b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
+    told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
     rid = _make(store, pid, b, told, log, render)
     r = _read(d / "runs" / rid / "run.json")
     out = _say(store, pid, cid, role="desk", kind="run", run=rid, text=_done(r))
@@ -293,7 +295,11 @@ def _learned(store, pid, cid, mid, said) -> None:
 
 def _done(r: dict) -> str:
     R = r["report"]
-    n = {"pptx": f"{R.get('pages') or r['previews']} 页", "docx": f"{r['previews']} 页", "xlsx": f"{len(R.get('sheets') or []) or 1} 张表", "png": "海报"}.get(r["ext"], "")
+    n = {"pptx": f"{R.get('pages') or r['previews']} 页", "docx": f"{r['previews']} 页", "xlsx": f"{len(R.get('sheets') or []) or 1} 张表"}.get(r["ext"], "")
+    if r["ext"] in ("png", "mp4"):
+        return f"海报做好了，用了 {r['seconds']} 秒。" + ("每个字都和你写的核对过。" if R.get("ok") else "有几处要你看一下。") + ("没找到合适的照片，先用自带的图。放一张照片进来就会换上。" if R.get("drawn") else "") + ("想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。" if r["ext"] == "png" else "")
+    if R.get("proved"):
+        n += f"，{R['formulas']} 个活公式，{R['proved']} 个数和 SQL 对过"
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
 
 
@@ -302,11 +308,21 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     p = _read(d / "project.json")
     known = M.told(store, d)
     want = b["request"] + (f"\nAnswers of the person:\n{told}" if told else "")
-    meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about")}, "told": told}
+    meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said")}, "told": told}
     if b["make"] == "app":
         return _app(store, pid, b, want, meta, log)
-    if b["make"] == "media":
-        return _poster(store, pid, b["said"] + "".join(f"\n{a['a']}" for a in b.get("answers") or [] if a.get("a")), b, meta, log, render)
+    if b["make"] == "poster":
+        t0, rd = time.time(), _new_run(store, pid)
+        try:
+            r = lanes.poster(store, rd, (b.get("said") or b["request"]).strip(), b["lang"], log, pic=lanes.photo(d, p, [f["id"] for f in same._papers(p) if f["kind"] == "picture"]))
+        except Exception:
+            shutil.rmtree(rd, ignore_errors=True)
+            raise
+        return _keep(store, pid, r["ext"], r["report"], {**meta, "title": r["title"] or meta["title"]}, b["request"], [], t0, r["previews"], rd)
+    if lanes.fits_book(p, b):
+        t0 = time.time()
+        r = lanes.make_book(store, d, p, b, want, log, asked="What the person wants changed" not in told)
+        return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], [], t0, log)
     if b["way"] == "same" and (b.get("sample") or b.get("sample_lib")):
         if b.get("sample"):
             f = next(f for f in p["files"] if f["id"] == b["sample"])
@@ -342,7 +358,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
 
 def _keep(store: Path, pid: str, ext: str, report: dict, meta: dict, request: str, record: list, t0: float, previews: int, rd: Path) -> str:
     d = _dir(store, "projects", pid)
-    run = {"at": time.time(), "sample": meta.get("title") or "新文件", "kind": {"pptx": "deck", "docx": "doc", "xlsx": "sheet", "app": "app", "png": "media"}[ext], "ext": ext, "request": request, "seconds": round(time.time() - t0), "calls": len(record), "previews": previews, "report": report, "how": "new", **meta}
+    run = {"at": time.time(), "sample": meta.get("title") or "新文件", "kind": {"pptx": "deck", "docx": "doc", "xlsx": "sheet", "app": "app", "png": "poster", "mp4": "poster"}[ext], "ext": ext, "request": request, "seconds": round(time.time() - t0), "calls": len(record), "previews": previews, "report": report, "how": "new", **meta}
     _write(rd / "run.json", run)
     (rd / "record.md").write_text(same._record(_read(d / "project.json"), {"file": "没有样例，按内容选页面", "say": meta.get("skill") or "通用"}, same.Make(sample="", request=request[:4000] or "--"), run, record), "utf-8")
     return rd.name
@@ -477,40 +493,6 @@ def _app(store, pid, b, want, meta, log) -> str:
         im = Image.open(f).convert("RGB")
         im.crop((0, 0, im.width, min(im.height, int(im.width * .75)))).save(rd / f"p{i:02d}.jpg", "JPEG", quality=86)
     return _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, len(shots[:8]), rd)
-
-
-def _poster(store, pid, words, b, meta, log, render, item: str = "", say: str = "") -> str:
-    """A poster through the media engine: real type, read back from the finished file. Only a free key or free pictures are used here;
-    paying is agreed to on the Media page. `item` and `say`: the next version of one that is there."""
-    from media_engine import plan, refer, work as MW
-    d, t0 = _dir(store, "projects", pid), time.time()
-    p, want, spec, keep = _read(d / "project.json"), {}, None, False
-    if item:
-        it = MW.load(store, item)
-        spec, did = plan.change(it["spec"], say)
-        if not did:
-            raise Err("没看懂要改哪里。可以说「标题改成……」「换成蓝色」「手机长图」「去掉副标题」，或者点「精修」自己改")
-        keep = spec["scene"] == it["spec"]["scene"]
-    else:
-        pics = [f for f in p["files"] if Path(f["name"]).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
-        if pics and B.SAME.search(words):           # "照着这张做": its look, never its words
-            blob = next(x for x in (d / "files").glob(f"{pics[-1]['id']}.*") if x.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")).read_bytes()
-            want = refer.look(blob)["look"]
-        it = MW.new(store, "poster", words)
-    steps = {"plan": "读你的话", "picture": "找图", "type": "排字、核对"}
-    with render or contextlib.nullcontext():
-        try:
-            MW.make_poster(store, it["id"], want or None, spec=spec, label=say[:60], stage=lambda k, s="", t="", *a: log(steps.get(k, "做海报")), keep_picture=keep)
-        except (plan.PlanError, MW.MediaError) as e:
-            raise Err(str(e)) from None
-    v = MW.load(store, it["id"])["versions"][-1]
-    folder, R = MW.root(store) / it["id"] / v["folder"], v["report"]
-    rd = _new_run(store, pid)
-    shutil.copy(folder / "poster.png", rd / "out.png")
-    shutil.copy(folder / "poster.jpg", rd / "p01.jpg")
-    base = f"/api/media/items/{it['id']}/files/{v['folder']}"
-    return _keep(store, pid, "png", {"ok": R["ok"], "score": R["score"], "item": it["id"], "edit": f"/media/#/i/{it['id']}", "files": {x.rsplit(".", 1)[-1]: f"{base}/{x}?download=1" for x in v["files"]},
-                                     "confirm": [], "open": [x["msg"] for x in R["checks"] if x["severity"] == "fail"]}, {**meta, "title": v["spec"]["text"]["title"]}, b["request"], [], t0, 1, rd)
 
 
 # ------------------------------------------------------------------ changing
@@ -648,18 +630,23 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, {"pack": pack}, True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。")
 
 
-def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None) -> dict:
+def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None, files=()) -> dict:
     """What the person says about a finished file."""
     rd, r = _run(store, pid, rid)
     g, t0, record = _read(rd / "pages.json"), time.time(), []
     g = None if g and g.get("same") else g
     if g and re.search(r"换(?:个|一个|一)?(?:样子|风格|版式|一版|排版)|不一样的(?:样子|版)|another look|different (?:look|layout)", text, re.I) and not B.page_of(text):
         return look(store, pid, cid, rid, log, render)
-    if r["kind"] == "media":
-        rid2 = _poster(store, pid, "", {"request": r["request"]}, {k: r.get(k) for k in ("make", "brief", "told")}, log, render, r["report"]["item"], text)
-        f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"
-        _write(f, {**_read(f), "parent": rid, "what": text[:80]})
-        return _tell(store, pid, cid, rid2, "按你说的改好了。", kept=list(kept))
+    if r["kind"] == "poster":
+        nd = _new_run(store, pid)
+        try:
+            d = _dir(store, "projects", pid)
+            x = lanes.change_poster(store, nd, r, text, log, lanes.photo(d, _read(d / "project.json"), files or None) if files or re.search(r"(?:用|换).{0,6}(?:图|照片)|(?:use|with) (?:this|my) (?:photo|picture)", text, re.I) else None)
+        except Exception:
+            shutil.rmtree(nd, ignore_errors=True)
+            raise
+        _keep(store, pid, x["ext"], x["report"], {"title": x["title"], "make": "poster", "skill": "", "brief": r.get("brief"), "parent": rid, "what": text[:80]}, r["request"], [], t0, x["previews"], nd)
+        return _tell(store, pid, cid, nd.name, _done(_read(nd / "run.json")), kept=list(kept))
     nums = B.page_of(text)
     if g:
         first, last = g["first"] + 1, g["first"] + len(g["pages"])
@@ -679,7 +666,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     ask = _ask(record)
     if not g:                                               # a document, a workbook, a deck in the format of a sample: written again with the wish
         b = r.get("brief") or {}
-        b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages")}
+        b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages"), "said": b.get("said") or ""}
         wish = [*(r.get("wishes") or []), text]
         rid2 = _make(store, pid, b, (r.get("told") or "") + "\nWhat the person wants changed against the last version, the newest last:\n" + "\n".join(f"- {w}" for w in wish), log, render)
         f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"

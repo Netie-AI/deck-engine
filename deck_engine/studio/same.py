@@ -31,8 +31,8 @@ from .cases import papers as P
 ID = re.compile(r"^[0-9a-f]{12}$")
 MAX_PAPER, MAX_TABLE, MAX_SAMPLE = 100_000_000, 3_000_000_000, 200_000_000
 KIND = {".pptx": "deck", ".xlsx": "sheet", ".docx": "doc"}
-MIME = {"png": "image/png", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+MIME = {"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "png": "image/png", "mp4": "video/mp4"}
 JOBS: dict[str, dict] = {}
 
 

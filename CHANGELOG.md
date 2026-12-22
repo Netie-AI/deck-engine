@@ -79,6 +79,13 @@
 - Workbooks proved cell by cell with an offline dashboard at `/doc/workbook/` (docs/WORKBOOK.md): big tables are read into SQLite, what the
   files cannot tell is asked, every formula is compared with its SQL. Five reproducible examples; `python -m doc_studio.workbook demo --zip`
   makes the demo pack.
+- One shell for every page (`studio/static/shell.js`): New chat, Projects, Results and templates, Skills with memory and connections, then
+  the editors for slides, documents, workbooks, apps, posters and video. No numbers, no number keys. What runs shows on every page. A drawer in
+  narrow windows. The editors speak Chinese too (`static/zh.js`).
+- Posters and proven workbooks can be asked for on the front page (`studio/work/lanes.py`): the workbook lane's questions stand on the plan
+  card, the dashboard is a link on the result, a poster is changed in words and can be made to move for free.
+- A model that does not answer no longer loses the message: the plan card is read by rules and says so.
+- Pictures of screens and drawings are shown whole (`fit: "whole"`), process arrows keep room for their words in a low band.
 - One front page (docs/WORK.md): a line in your own words and any papers become a deck, a document, a workbook or a small app. Projects hold
   papers, chats, results and memory; memory has a shelf for the person and one per project; ten built-in skills and connectors
   (docs/SKILLS-CONNECTORS.md). Same and Claw are no tabs any more, the slide editor moved to `/deck/`.
@@ -89,6 +96,10 @@
 - Documents: format "report" for anything that is no weekly report, minutes, course or probation; diagrams in documents.
 - Seven examples with invented papers on the front page; new guide and demo script in Chinese and English (`docs/guide/`).
 
+- Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
+  draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
+  PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
+  never sent twice. The same jobs are tools for Claw (`/api/media/tools`, skill `media-studio`, plugin 0.3.0).
 - Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
   Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
   a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their

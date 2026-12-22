@@ -52,6 +52,28 @@ def web(tmp_path, monkeypatch):
     return TestClient(app)
 
 
+@pytest.fixture
+def whole(tmp_path, monkeypatch):
+    """The studio as a person opens it: every page and every maker, no model."""
+    from deck_engine.studio import app as studio
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    monkeypatch.setattr(same.ai, "ready", lambda: (False, "no model"))
+    monkeypatch.setattr("deck_engine.studio.model.available", lambda *_a, **_k: False)
+    return TestClient(studio.create_app(), base_url="http://127.0.0.1:8795")
+
+
+def settled(c, r):
+    import time
+    j = {"state": "running"}
+    for _ in range(600):
+        j = c.get(f"/api/work/jobs/{r.json()['job']}").json()
+        if j["state"] != "running":
+            break
+        time.sleep(.1)
+    assert j["state"] == "done", j
+    return j["result"]
+
+
 def done(c, r):
     j = c.get(f"/api/work/jobs/{r.json()['job']}").json()
     assert j["state"] == "done", j
@@ -121,9 +143,9 @@ def test_a_secret_is_never_remembered(tmp_path):
 
 def test_the_examples_are_complete(web):
     got = web.get("/api/work").json()["demos"]
-    assert len(got) == 7
+    assert len(got) == 9 and {d["make"] for d in got} >= {"deck", "doc", "sheet", "poster"}
     for d in got:
-        assert d["say"] and d["title"] and d["files"], json.dumps(d, ensure_ascii=False)
+        assert d["say"] and d["title"] and (d["files"] or d["make"] == "poster"), json.dumps(d, ensure_ascii=False)
 
 
 def test_a_full_page_becomes_two(web):
@@ -147,33 +169,78 @@ def test_the_page_tells_its_projects_from_old_editor_addresses():
     assert not rx.search("#/p/abc") and not rx.search("#/p/abc/memory") and rx.search("#/p/abc/deck")
 
 
-def test_a_poster_is_made_from_the_line_alone_and_changed_by_words(web, tmp_path, monkeypatch):
-    """No papers, no model answer needed: the words of the message are the source, every one is on the finished picture."""
-    from media_engine import plan as MP
-    from deck_engine.studio import model as SM, photos
-    monkeypatch.setattr(SM, "available", lambda: False)
-    monkeypatch.setattr(photos, "search", lambda *a, **k: (_ for _ in ()).throw(photos.PhotoError("offline")))
-    for k in ("ASCEND_API_FREE", "ASCEND_API_DEF", "ASCEND_API_KEY", "ASCEND_API_MAX"):
-        monkeypatch.delenv(k, raising=False)
-    assert B.rules("做一张海报：周四 12:30 在 5 楼讲周报怎么写", [], [], tmp_path)["make"] == "media"
-    assert B.rules("把答辩内容做成胶片，封面放那张海报", [], [], tmp_path)["make"] == "deck"
-    assert B.intent("做一张喜报", "deck", False) == "make" and B.intent("标题改成 八分钟做周报", "media", False) == "change"
-    at = web.post("/api/work/chats").json()
-    said = "做一张海报\nAI小课「十分钟做周报」\n时间：周四 12:30-13:00\n地点：5楼会议室"
+# ---- posters and proven workbooks, made from a talk
 
-    def down(*_a, **_k):
-        raise AssertionError("the plan of a poster must not wait for a model")
-    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", down)          # a key is set, the model cannot be reached
-    m = done(web, web.post(f"/api/work/projects/{at['pid']}/chats/{at['cid']}/say", json={"text": said, "files": []}))
-    assert m["brief"]["make"] == "media"
-    out = done(web, web.post(f"/api/work/projects/{at['pid']}/chats/{at['cid']}/go", json={"message": m["id"], "change": {}}))
-    run = next(r for r in web.get(f"/api/work/projects/{at['pid']}").json()["runs"] if r["id"] == out["run"])
-    assert run["kind"] == "media" and run["report"]["ok"], run["report"]
-    pic = web.get(f"/api/same/projects/{at['pid']}/runs/{out['run']}/file")
-    assert pic.content.startswith(b"\x89PNG")
-    from media_engine import work as MW
-    spec = MW.load(tmp_path, run["report"]["item"])["versions"][-1]["spec"]
-    assert spec["text"]["title"] == "十分钟做周报" and not MP.untraced(spec, said)
-    out = done(web, web.post(f"/api/work/projects/{at['pid']}/chats/{at['cid']}/say", json={"text": "标题改成 八分钟做周报；换成蓝色", "files": []}))
-    it = MW.load(tmp_path, run["report"]["item"])
-    assert len(it["versions"]) == 2 and it["spec"]["text"]["title"] == "八分钟做周报" and it["spec"]["palette"] == "blue"
+def _talk(c, text, files=()):
+    ch = c.post("/api/work/chats").json()
+    base = f"/api/work/projects/{ch['pid']}"
+    ids = [c.post(f"/api/same/projects/{ch['pid']}/files?filename={n}", content=b).json()["added"][0]["id"] for n, b in files]
+    return ch, base, settled(c, c.post(f"{base}/chats/{ch['cid']}/say", json={"text": text, "files": ids}))
+
+
+def test_a_poster_needs_no_papers_and_changes_in_words(whole):
+    ch, base, plan = _talk(whole, "做张海报「十分钟写好周报」\n时间：周四 12:30-13:00\n地点：5 楼会议室")
+    assert plan["brief"]["make"] == "poster" and plan["brief"]["title"] == "十分钟写好周报" and not plan["brief"]["questions"] and not plan["brief"]["kind"]
+    one = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": plan["id"], "change": {}}))
+    r = next(r for r in whole.get(base).json()["runs"] if r["id"] == one["run"])
+    assert r["kind"] == "poster" and r["ext"] == "png" and r["previews"] == 1 and r["report"]["edit"].startswith("/media/#/i/")
+    f = whole.get(f"/api/same/projects/{ch['pid']}/runs/{r['id']}/file")
+    assert f.status_code == 200 and f.content[:4] == b"\x89PNG"
+    for m in r["report"]["more"]:
+        assert whole.get(m["url"]).status_code == 200, m
+    two = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/say", json={"text": "标题改成「周报这样写」", "files": []}))
+    q = next(r for r in whole.get(base).json()["runs"] if r["id"] == two["run"])
+    assert q["title"] == "周报这样写" and q["parent"] == r["id"] and q["report"]["item"] == r["report"]["item"]
+
+
+def test_a_table_becomes_a_proven_workbook_with_its_questions_on_the_card(whole):
+    rows = "月份,部门,金额\n" + "".join(f"2026-{m:02d},{d},{100 * m + 10 * i}\n" for m in range(1, 11) for i, d in enumerate("甲乙丙丁戊己庚"))
+    ch, base, plan = _talk(whole, "按部门分析金额，做成表格", [("明细.csv", rows.encode("utf-8-sig"))])
+    b = plan["brief"]
+    assert b["make"] == "sheet" and b["book"] and b["questions"] and all(q["default"] for q in b["questions"])
+    red = next(q for q in b["questions"] if q["id"] == "red")
+    one = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": plan["id"], "change": {"answers": [{"q": red["q"], "a": "30%"}]}}))
+    r = next(r for r in whole.get(base).json()["runs"] if r["id"] == one["run"])
+    assert r["report"]["ok"] and r["report"]["proved"] > 5 and r["report"]["edit"] == f"/doc/workbook/#{b['book']}"
+    assert whole.get(f"/api/workbook/projects/{b['book']}").json()["answers"] == {"red": "30%"}
+    assert "sandbox" in whole.get(r["report"]["more"][0]["url"]).headers["content-security-policy"]
+
+
+def test_a_dead_model_does_not_lose_the_message(tmp_path):
+    def dead(*_a):
+        raise RuntimeError("cannot reach it")
+    b = B.understand("帮我写个纪要", [], [], tmp_path, ask=dead)
+    assert b["make"] == "doc" and "cannot reach" in b["no_model"]
+
+
+def test_every_page_has_the_one_shell_and_no_numbers(whole):
+    import re
+    from pathlib import Path
+    js = (Path(same.__file__).parent / "static" / "shell.js").read_text("utf-8")
+    assert "Alt+" not in js and "kbd" not in js
+    for u in ("/", "/deck/", "/doc/", "/doc/workbook/", "/app/", "/media/", "/cases/"):
+        t = whole.get(u).text
+        assert "/static/shell.js" in t, u
+        assert u == "/" or '<nav class="engines"></nav>' in t, u
+    for u in re.findall(r'^    \["\w+", "(/[\w/]*)', js, re.M):
+        assert whole.get(u).status_code == 200, u
+
+
+def test_what_runs_in_a_talk_shows_on_every_page(whole):
+    ch, _, _ = _talk(whole, "做张海报「你好世界」")
+    a = whole.get("/api/activity").json()
+    assert any(j["engine"] == "chat" and j["chat"] == ch["cid"] and j["project"] == ch["pid"] and j["status"] == "done" for j in a)
+
+
+def test_a_photo_put_into_the_talk_is_the_picture_of_the_poster(whole):
+    from PIL import Image
+    b = io.BytesIO()
+    im = Image.effect_noise((900, 700), 60).convert("RGB")
+    im.paste((30, 90, 160), (100, 100, 800, 600))
+    im.save(b, "PNG")
+    ch, base, plan = _talk(whole, "做张海报「团队开放日」\n时间：周五 14:00")
+    one = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": plan["id"], "change": {}}))
+    f = whole.post(f"/api/same/projects/{ch['pid']}/files?filename=照片.png", content=b.getvalue()).json()["added"][0]["id"]
+    two = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/say", json={"text": "用这张照片", "files": [f]}))
+    runs = {r["id"]: r for r in whole.get(base).json()["runs"]}
+    assert runs[one["run"]]["report"]["drawn"] and not runs[two["run"]]["report"]["drawn"] and runs[two["run"]]["kind"] == "poster"

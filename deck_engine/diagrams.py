@@ -204,14 +204,18 @@ def _step_scale(steps, sw, head_h, room, pad, st):
 def _process(spec, w, h, st):
     steps = spec.get("steps", [])
     n = max(len(steps), 1)
+    tip = 22
+    sw = (w + tip * (n - 1) * 0.0) / n
     head_h = min(64, h * 0.22)
+    if head_h < 42:                     # a low band: the arrows get room for their words when the lists below leave it
+        fs = st.t["body"]
+        need = max([sum(est_lines(str(x), fs, sw - 40) for x in s.get("items") or [s.get("text") or ""]) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
+        head_h = max(head_h, min(42, h - 14 - need))
     # Short steps in a tall panel: rather than a thin row over an empty panel, each step is a card from
     # the chevron to the panel bottom, numbered, its items at body size. Chevrons grow with the room.
     cards = step_cards(spec, st) and h - head_h - 14 >= CARD_ROOM
     if cards:
         head_h = max(64, min(96, h * 0.13))
-    tip = 22
-    sw = (w + tip * (n - 1) * 0.0) / n
     out = []
     heads = []      # the chevrons: boxes cut to shape, native chevron (or pentagon) shapes in PPTX, no picture
     pcols = []

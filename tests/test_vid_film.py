@@ -284,9 +284,9 @@ def test_the_preview_runs_in_its_own_box(studio, monkeypatch):
 
 def test_film_is_a_part_of_media_and_not_a_tab_of_its_own(studio):
     page = studio.get("/video/").text
-    assert "/static/shell.js" in page and 'href="/media/" class="on"' in page
+    assert '/static/shell.js"' in page and '<nav class="engines"></nav>' in page
     shell = studio.get("/static/shell.js").text
-    assert re.findall(r'^    \["(\w+)", "/', shell, re.M) == ["home", "deck", "doc", "app", "media", "project"] and 'path.startsWith("/video/") ? "media"' in shell
+    assert 'path.startsWith("/video")) return "media"' in shell and '"/video/"' not in shell
     assert '"film", "Film", "短片"' in studio.get("/media/static/media.js").text
     assert studio.get("/api/video/media-clips").json() == {"clips": []}
 

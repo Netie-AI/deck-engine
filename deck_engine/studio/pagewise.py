@@ -150,7 +150,7 @@ def tidy(b: dict, pics: dict) -> dict | None:
             t = kind
     if t in ("image", "picture"):
         p = pics.get(b.get("pic"))
-        return {"type": "image", "src": p["uri"], "licence": "own", "kind": "screenshot" if p.get("whole") else "photo", "frame": "border" if p.get("whole") else "rounded", "caption": str(b.get("caption") or "")[:40], "facts": b.get("src")} if p else None
+        return {"type": "image", "src": p["uri"], "licence": "own", "kind": "screenshot" if p.get("whole") else "photo", "frame": "border" if p.get("whole") else "rounded", **({"fit": "whole"} if p.get("whole") else {}), "caption": str(b.get("caption") or "")[:40], "facts": b.get("src")} if p else None
     if t == "tiles":
         t = b["type"] = "kpis"
     if t == "icons":

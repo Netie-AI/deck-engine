@@ -244,10 +244,11 @@ What travels (`share.py`) is structure only and is leak-checked. After a change 
 
 ## The front page (docs/WORK.md is the contract)
 
-`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook or app out. Chats live in projects
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app or poster out. Chats live in projects
 and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
+The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
 ## Same format (docs/SAME-FORMAT.md is the contract)
@@ -283,7 +284,7 @@ set by the browser and read back from the finished file. `plan.py` (brief to spe
 `python -m media_engine poster brief.txt`. Film (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`, reached from Media, never a tab of its
 own): `plain.py` makes a film only from the person's lines, `voices.py` reads with the plaza (free first), `tools.py` is the one place
 for ffmpeg, temp folders and web pages. `planner.py`, `floor.py` and `motion/` hold ready-made example stories: not for a colleague's brief.
-Every tab's navigation is `studio/static/shell.js`: add a tab there.
+A poster asked for on the front page is the same item (`studio/work/lanes.py`). `refer.py` copies the look of a finished poster, never its words.
 
 ## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
 

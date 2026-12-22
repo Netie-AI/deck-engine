@@ -43,7 +43,7 @@ with a message: it may have been taken.
 
 | Name | For |
 |------|-----|
-| ASCEND_API_FREE, _DEF, _KEY, _MAX | the same keys the Deck tab uses, tried in this order |
+| ASCEND_API_FREE, _DEF, _KEY, _MAX | the same keys as the rest of the studio (Connections), tried in this order |
 | MEDIA_BASE_URL | another endpoint with the same task API |
 | MEDIA_IMAGE_MODEL, MEDIA_VIDEO_MODEL, MEDIA_VOICE_MODEL | other model ids |
 | MEDIA_PRICE_IMAGE, MEDIA_PRICE_VIDEO | price per picture and per second when the list cannot be read |
@@ -66,9 +66,8 @@ No `spend_up_to` in the call means free routes only.
 
 ## Shell
 
-`static/shell.js` and `shell.css` are the navigation, activity panel, language and theme row of every tab. A new tab
-is one line in `TABS`. Alt+1 to Alt+7 switch tabs. Under 900 px the tabs move to a bar at the bottom. The language
-button changes the shell and the Media tab; the Deck, Doc and App pages keep their own language.
+The navigation is the shell of every page (docs/WORK.md, One shell). A poster can also be asked for on the front page; it is the same
+item and opens here with "Fine-tune".
 
 ## Film
 
