@@ -782,6 +782,61 @@ def _transition_markup_and_js(comp_id: str, trn: str, accent: str, accent2: str,
             f'{{ clipPath: "inset(0% 0% 0% 100%)", duration: {max(0.18, clip_dur - 0.04):.3f}, ease: "power4.inOut" }}, 0);'
         ]
         return html, js
+    if trn in ("dip_white", "dip_dark", "light_flash"):
+        clip_dur = round(min(0.22, max(0.10, dur * 0.14)), 3)
+        fill = "#FFFFFF" if trn == "dip_white" else ("#0B0F17" if trn == "dip_dark" else accent)
+        html = (
+            f'<div id="{comp_id}-flash-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-ignore '
+            f'style="position:absolute;inset:0;pointer-events:none;z-index:40;">'
+            f'<div id="{comp_id}-flash-box" style="position:absolute;inset:0;background:{fill};"></div></div>'
+        )
+        js = [
+            f'tl.fromTo("#{comp_id}-flash-box", {{ opacity: 0.72 }}, '
+            f'{{ opacity: 0, duration: {max(0.08, clip_dur - 0.02):.3f}, ease: "power2.out" }}, 0);'
+        ]
+        return html, js
+    if trn == "iris":
+        clip_dur = round(min(0.42, max(0.22, dur * 0.22)), 3)
+        html = (
+            f'<div id="{comp_id}-iris-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-ignore '
+            f'style="position:absolute;inset:0;pointer-events:none;z-index:40;">'
+            f'<div id="{comp_id}-iris-box" style="position:absolute;inset:0;background:{accent};'
+            f'clip-path:circle(0% at 50% 50%);"></div></div>'
+        )
+        js = [
+            f'tl.fromTo("#{comp_id}-iris-box", {{ clipPath: "circle(0% at 50% 50%)", opacity: 0.85 }}, '
+            f'{{ clipPath: "circle(80% at 50% 50%)", opacity: 0, duration: {max(0.16, clip_dur):.3f}, ease: "power3.out" }}, 0);'
+        ]
+        return html, js
+    if trn in ("explode", "implode", "particle_burst"):
+        clip_dur = round(min(0.36, max(0.18, dur * 0.16)), 3)
+        html = (
+            f'<div id="{comp_id}-burst-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-ignore '
+            f'style="position:absolute;inset:0;pointer-events:none;z-index:40;">'
+            f'<div id="{comp_id}-burst-box" style="position:absolute;inset:0;'
+            f'background:radial-gradient(circle at 50% 48%, {accent}cc 0%, transparent 62%);"></div></div>'
+        )
+        ease = "power4.out" if trn == "explode" else ("power4.in" if trn == "implode" else "power3.out")
+        start_op = "0.0" if trn == "implode" else "0.72"
+        end_op = "0.72" if trn == "implode" else "0.0"
+        js = [
+            f'tl.fromTo("#{comp_id}-burst-box", {{ opacity: {start_op}, scale: {0.2 if trn != "implode" else 1.4} }}, '
+            f'{{ opacity: {end_op}, scale: {1.6 if trn != "implode" else 0.15}, duration: {max(0.14, clip_dur):.3f}, ease: "{ease}" }}, 0);'
+        ]
+        return html, js
+    if trn == "arc_wipe":
+        clip_dur = round(min(0.40, max(0.22, dur * 0.20)), 3)
+        html = (
+            f'<div id="{comp_id}-arc-clip" class="clip" data-start="0" data-duration="{clip_dur}" data-layout-ignore '
+            f'style="position:absolute;inset:0;pointer-events:none;z-index:40;">'
+            f'<div id="{comp_id}-arc-box" style="position:absolute;inset:0;background:{accent};'
+            f'clip-path:ellipse(0% 12% at 50% 50%);"></div></div>'
+        )
+        js = [
+            f'tl.fromTo("#{comp_id}-arc-box", {{ clipPath: "ellipse(0% 8% at 50% 50%)", opacity: 0.9 }}, '
+            f'{{ clipPath: "ellipse(90% 55% at 50% 50%)", opacity: 0, duration: {max(0.18, clip_dur):.3f}, ease: "power3.inOut" }}, 0);'
+        ]
+        return html, js
     if trn == "flash_cut":
         clip_dur = round(min(0.22, max(0.12, dur * 0.15)), 3)
         html = (

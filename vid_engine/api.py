@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import VERSION, audio, compile as compile_mod, floor, nl_edit, planner, presets, qc, render as render_mod, sfx as sfx_mod, spec as spec_mod, structures, style as style_mod
+from .motion import catalog as motion_catalog
 
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("VID_ENGINE_WORKERS", "2")))
 ASSETS = Path(os.environ.get("VID_ENGINE_ASSETS") or (Path(__file__).resolve().parents[1] / "assets"))
@@ -45,6 +46,9 @@ def catalog_payload() -> dict:
         "music_tracks": list(audio.MIXKIT_TRACKS.values()),
         "sfx_cues": list(sfx_mod.SFX_LIBRARY.values()),
         "slogan": planner.SLOGAN,
+        "motion_primitives": motion_catalog()["primitives"],
+        "motion_backends": motion_catalog()["backends"],
+        "recipes": motion_catalog()["recipes"],
     }
 
 

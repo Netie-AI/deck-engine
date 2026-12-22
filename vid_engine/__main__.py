@@ -17,6 +17,8 @@ import threading
 from pathlib import Path
 
 from . import api, compile as compile_mod, floor, footage, nl_edit, planner, presets, qc, render as render_mod, spec as spec_mod
+from .motion import assemble as motion_assemble
+from .motion import recipes as motion_recipes
 
 
 def _load_json_or_brief(arg: str) -> dict:
@@ -79,6 +81,25 @@ def main(argv: list[str] | None = None) -> int:
     s_ck.add_argument("--max-mb", type=float, default=15.0)
     s_ck.add_argument("-o", "--out", help="Optional QC output folder")
 
+    s_rc = sub.add_parser("recipe", help="List or render a motion recipe (launch-vo-kinetic, explode-demo, agent-ui-showcase)")
+    s_rc.add_argument("action", nargs="?", default="list", help="list | render | render-all")
+    s_rc.add_argument("name", nargs="?", help="Recipe id")
+    s_rc.add_argument("-o", "--out", default="out/recipe")
+    s_rc.add_argument("--aspect", choices=list(presets.EXPORT_PRESETS), default="16:9")
+    s_rc.add_argument("--strict", action="store_true")
+    s_rc.add_argument("--fetch-music", action="store_true")
+
+    s_mo = sub.add_parser("motion", help="Preview one motion primitive as a silent MP4")
+    s_mo.add_argument("action", choices=["preview", "list"])
+    s_mo.add_argument("name", nargs="?", help="Primitive id")
+    s_mo.add_argument("--dur", type=float, default=2.0)
+    s_mo.add_argument("--aspect", choices=list(presets.EXPORT_PRESETS), default="16:9")
+    s_mo.add_argument("-o", "--out", default="out/primitive.mp4")
+
+    s_di = sub.add_parser("dissect", help="Download/probe a reference reel: shots, onsets, frames")
+    s_di.add_argument("src", help="Public URL or local mp4")
+    s_di.add_argument("-o", "--out", default="out/dissect")
+
     s_sv = sub.add_parser("serve", help="Run Video Studio web UI + API on 127.0.0.1")
     s_sv.add_argument("--host", default="127.0.0.1")
     s_sv.add_argument("--port", type=int, default=8796)
@@ -98,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
         print("TTS adapters:   " + ", ".join(f"{p['id']} ({'ready' if p['ready'] else 'optional'})" for p in cat["tts_providers"]))
         print("Kokoro voices:  " + ", ".join(v["id"] for v in cat["voices"]))
         print("Mixkit tracks:  " + ", ".join(f"{t['id']} (#{t['mixkit_id']})" for t in cat["music_tracks"]))
+        print("Primitives:     " + ", ".join(p["id"] for p in cat.get("motion_primitives") or []))
+        print("Recipes:        " + ", ".join(r["id"] for r in cat.get("recipes") or []))
+        print("Backends:       " + ", ".join(b["id"] for b in cat.get("motion_backends") or []))
         return 0
 
     if a.cmd == "plan":
@@ -227,6 +251,60 @@ def main(argv: list[str] | None = None) -> int:
         for ln in rep.get("repair") or []:
             print("  " + ln)
         return 0 if rep["ok"] else 1
+
+    if a.cmd == "recipe":
+        if a.action == "list" or not a.action:
+            for r in motion_recipes.list_recipes():
+                print(f"{r['id']:24} {r['shots']} shots  ref={r.get('ref_duration_s')}s  {r['title']}")
+            return 0
+        if a.action == "render-all":
+            names = [r["id"] for r in motion_recipes.list_recipes()]
+            rc = 0
+            for name in names:
+                for aspect in ("16:9", "4:5"):
+                    dest = Path(a.out) / f"{name}-{aspect.replace(':', 'x')}"
+                    res = motion_assemble.render_recipe(
+                        name, dest, aspect=aspect, strict=a.strict, allow_music_fetch=a.fetch_music,
+                    )
+                    print(f"{name} {aspect} -> {dest} ok={res['report']['ok']} size={res['report'].get('size_mb')}")
+                    if not res["report"]["ok"]:
+                        rc = 1
+            return rc
+        if a.action != "render" or not a.name:
+            print("usage: python -m vid_engine recipe render NAME -o out [--aspect 16:9|4:5]", file=sys.stderr)
+            return 2
+        res = motion_assemble.render_recipe(
+            a.name, Path(a.out), aspect=a.aspect, strict=a.strict, allow_music_fetch=a.fetch_music,
+        )
+        rep = res["report"]
+        print(f"ok={rep['ok']} score={rep['score']} fails={rep['fails']} warns={rep['warns']}")
+        for ln in rep.get("repair") or []:
+            print("  " + ln)
+        print(f"wrote {res['video']} contact={res.get('contact')}")
+        return 0 if rep["ok"] else 1
+
+    if a.cmd == "motion":
+        from .motion import primitives as motion_prims
+        if a.action == "list":
+            for p in motion_prims.catalog():
+                print(f"{p['id']:20} {p['about']}")
+            return 0
+        if not a.name:
+            print("usage: python -m vid_engine motion preview NAME --dur 2 -o clip.mp4", file=sys.stderr)
+            return 2
+        ep = presets.export_preset(a.aspect)
+        out_p = Path(a.out)
+        motion_assemble.render_primitive_clip(
+            a.name, a.dur, ep["width"], ep["height"], int(ep["fps"]), out_p, seed=7,
+        )
+        print(f"wrote {out_p}")
+        return 0
+
+    if a.cmd == "dissect":
+        from .motion.dissect import dissect
+        rep = dissect(a.src, Path(a.out))
+        print(f"duration={rep['duration_s']}s shots~={rep['n_shots_scene']} onsets={rep['onsets'].get('n')} -> {a.out}")
+        return 0
 
     if a.cmd == "serve":
         import uvicorn

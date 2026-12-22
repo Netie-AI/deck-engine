@@ -1,0 +1,126 @@
+{
+  "id": "agent-ui-showcase",
+  "title": "Netie agent UI showcase",
+  "pack": "agent-orb",
+  "tone": "apple-drop",
+  "structure": "S6",
+  "music": "clean-pulse",
+  "music_vol": 0.20,
+  "voice": "af_heart",
+  "vo_speed": 0.95,
+  "caption_style": "none",
+  "bpm": 129,
+  "bg": "#07090F",
+  "ink": "#F8FAFC",
+  "ref": {
+    "url": "https://www.instagram.com/reel/DfZiBU0o2Cp/",
+    "duration_s": 48.37,
+    "pacing": [1.6, 1.5, 2.4, 1.6, 1.9, 1.9, 1.4, 1.2, 2.0, 1.5, 3.3, 3.3, 1.4, 6.6, 6.0, 0.9, 1.9, 3.8, 1.6, 2.4]
+  },
+  "shots": [
+    {
+      "id": "s01", "role": "hook", "primitive": "live_plate", "dur": 2.2, "transition": "cut",
+      "text": "Back-office work is slow",
+      "vo_line": "Back-office work is slow. We just made it quiet.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "params": {"footage_id": "mk-50112", "size": 0.09, "stage": "dark"}
+    },
+    {
+      "id": "s02", "role": "intro", "primitive": "live_plate", "dur": 2.4, "transition": "dip_white",
+      "text": "Hi, I am Netie",
+      "vo_line": "Hi, I am Netie, your AI workers.",
+      "vo_pause_after": 0.55, "sfx": "stinger",
+      "params": {"footage_id": "mk-50110", "stage": "light", "size": 0.09, "text": "Hi, I am Netie"}
+    },
+    {
+      "id": "s03", "role": "intro", "primitive": "kinetic_type", "dur": 2.2, "transition": "cut",
+      "text": "Let me show you how this runs",
+      "vo_line": "Let me show you how this runs.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "params": {"stage": "light", "color": "ink", "size": 0.09}
+    },
+    {
+      "id": "s04", "role": "body", "primitive": "panel_3d", "dur": 2.6, "transition": "cut",
+      "text": "Create a worker",
+      "vo_line": "Create a worker, pick the fields, drop the files.",
+      "vo_pause_after": 0.50, "sfx": "whoosh", "brand_tag": "Netie",
+      "params": {"ui_kind": "extract", "fill": 0.80}
+    },
+    {
+      "id": "s05", "role": "body", "primitive": "card_pill_morph", "dur": 2.2, "transition": "cut",
+      "text": "I handle the extract",
+      "vo_line": "I handle the extract and the filing.",
+      "vo_pause_after": 0.50, "sfx": "ui_tap",
+      "pill_text": "Extract and file",
+      "params": {"ui_kind": "ledger", "pill_text": "Extract and file"}
+    },
+    {
+      "id": "s06", "role": "body", "primitive": "stagger_list", "dur": 1.8, "transition": "cut",
+      "text": "Automatic reports",
+      "vo_line": "Automatic reports.",
+      "vo_pause_after": 0.55, "sfx": "ui_tap",
+      "items": ["Weekly pack queued", "Desk owner can send"],
+      "params": {"stage": "dark", "stagger": 0.16}
+    },
+    {
+      "id": "s07", "role": "body", "primitive": "photo_collage", "dur": 2.0, "transition": "cut",
+      "text": "Every desk, every file",
+      "sfx": "whoosh",
+      "params": {"footage_ids": ["mk-308", "mk-50112", "mk-50110", "mk-1974"]}
+    },
+    {
+      "id": "s08", "role": "body", "primitive": "carousel_3d", "dur": 3.4, "transition": "cut",
+      "text": "Every document gets a real pass",
+      "vo_line": "Every document gets a real pass, not a screenshot.",
+      "vo_pause_after": 0.50, "sfx": "whoosh",
+      "params": {"n": 4, "fill": 0.72}
+    },
+    {
+      "id": "s09", "role": "body", "primitive": "hold_ui", "dur": 2.8, "transition": "cut",
+      "text": "It reads, checks, and follows the row",
+      "vo_line": "It reads, checks, and follows the row.",
+      "vo_pause_after": 0.55, "sfx": "ui_tap",
+      "params": {"ui_kind": "extract", "device": "laptop", "fill": 0.82}
+    },
+    {
+      "id": "s10", "role": "payoff", "primitive": "hold_ui", "dur": 5.4, "transition": "cut",
+      "pin_dur": true,
+      "text": "Then you get everything scored",
+      "vo_line": "Then you get everything scored for the desk you run.",
+      "vo_pause_after": 0.60, "sfx": "room_tone",
+      "params": {"ui_kind": "report", "device": "laptop", "fill": 0.84}
+    },
+    {
+      "id": "s11", "role": "payoff", "primitive": "hold_ui", "dur": 5.0, "transition": "cut",
+      "pin_dur": true,
+      "text": "Review every job",
+      "vo_line": "Review every job with notes and a skill split.",
+      "vo_pause_after": 0.55, "sfx": "ui_tap",
+      "params": {"ui_kind": "review", "device": "laptop", "fill": 0.82}
+    },
+    {
+      "id": "s12", "role": "payoff", "primitive": "hold_ui", "dur": 2.2, "transition": "cut",
+      "text": "Job submitted",
+      "sfx": "riser",
+      "params": {"ui_kind": "review", "device": "laptop", "fill": 0.84, "text": "Job submitted"}
+    },
+    {
+      "id": "s13", "role": "payoff", "primitive": "live_plate", "dur": 3.0, "transition": "cut",
+      "text": "Hours back on the same desk",
+      "vo_line": "Hours back on the same desk.",
+      "vo_pause_after": 0.70, "sfx": "stinger",
+      "params": {"footage_id": "mk-50112", "stage": "light", "size": 0.08, "text": "Hours back on the same desk"}
+    },
+    {
+      "id": "s14", "role": "end", "primitive": "kinetic_type", "dur": 2.6, "transition": "arc_wipe",
+      "text": "Do more. Hire less.",
+      "ending_role": "clean_slogan", "sfx": "stinger",
+      "params": {"stage": "light", "color": "ink", "size": 0.10}
+    },
+    {
+      "id": "s15", "role": "end", "primitive": "live_plate", "dur": 2.4, "transition": "cut",
+      "ending_role": "label_frame", "sfx": "room_tone",
+      "params": {"footage_id": "mk-308", "stage": "dark"}
+    }
+  ]
+}

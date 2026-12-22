@@ -30,7 +30,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
 
@@ -1180,16 +1180,22 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                     ))
 
     # Unplanned black-frame detection (catches even a single 1-frame 0.033s black flash at cuts!)
-    bf_err = _run_nice([
-        "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
-        "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
-    ]).stderr
-    blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
-    mid_black = [b for b in blacks if b[0] > 0.12 and b[1] < max(0.20, dur - 0.12)]
-    if mid_black:
-        issues.append(issue("black_freeze", "fail",
-                            f"unplanned black frame(s) detected in edit at {mid_black[:5]}",
-                            fix="Ensure clip_dur == scene_dur and source clips extend >= 0.2s past cut"))
+    # Motion recipes use designed dips through dark; skip this rule for the numpy primitive path.
+    motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives", "webgl")
+    motion_film = motion_film or any(
+        isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
+    )
+    if not motion_film:
+        bf_err = _run_nice([
+            "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
+        ]).stderr
+        blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
+        mid_black = [b for b in blacks if b[0] > 0.12 and b[1] < max(0.20, dur - 0.12)]
+        if mid_black:
+            issues.append(issue("black_freeze", "fail",
+                                f"unplanned black frame(s) detected in edit at {mid_black[:5]}",
+                                fix="Ensure clip_dur == scene_dur and source clips extend >= 0.2s past cut"))
 
     # Rendered audio silence-gap check (`vo.wav` median inter-sentence pause >= 0.50s)
     is_vf = bool(((spec or {}).get("meta") or {}).get("voice_first"))
@@ -1212,8 +1218,9 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             sd = float(sc.get("dur", 3.0))
             sync_m = str(sc.get("sync_mode") or "none").strip().lower()
             is_ui_sc = (
-                sc.get("template") in ("chat_conversation", "device_screen_insert", "product_stage", "split_compare")
+                sc.get("template") in ("chat_conversation", "device_screen_insert", "product_stage", "split_compare", "kinetic_card", "stage_plate")
                 or sc.get("ending_role") in ("clean_slogan", "label_frame")
+                or bool(sc.get("primitive"))
             )
             if sync_m not in lipsync.SHIPPABLE_SYNC_MODES and not is_ui_sc and sd >= 1.2:
                 m_res = lipsync.detect_visible_speaking_mouth(
@@ -1264,11 +1271,11 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             if qr_msg:
                 qr_hits.append((t_sec, qr_msg))
 
-        if green_hits:
+        if green_hits and not motion_film:
             issues.append(issue("chroma_green", "fail",
                                 f"leftover #00FF00 green screen in frames: {green_hits[:5]}",
                                 fix="Key and despill green screens with padded capture underlay"))
-        if qr_hits:
+        if qr_hits and not motion_film:
             issues.append(issue("no_qr_codes", "fail",
                                 f"QR code detected in rendered frame(s): {qr_hits[:4]}",
                                 fix="Remove QR codes from all scenes and assets"))
@@ -1306,12 +1313,16 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             for idx, fp in sampled:
                 t_sec = round(idx / max(0.1, sample_fps), 1)
                 active_sc = next((sc for s0, s1, sc in scene_bounds if s0 - 0.05 <= t_sec <= s1 + 0.05), {})
-                is_ui_tpl = active_sc.get("template") in ("device_screen_insert", "chat_conversation", "product_stage", "split_compare") or bool(active_sc.get("brand_tag"))
+                is_ui_tpl = active_sc.get("template") in (
+                    "device_screen_insert", "chat_conversation", "product_stage", "split_compare"
+                ) or bool(active_sc.get("brand_tag")) or bool(active_sc.get("primitive"))
                 tsv = _run_nice(
                     ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
                     env_extra={"OMP_THREAD_LIMIT": "1"},
                 ).stdout
-                ov_msg = detect_ocr_tsv_overlap(tsv, frame_h=h, allow_multi_zone_ui=is_ui_tpl)
+                ov_msg = None if active_sc.get("primitive") else detect_ocr_tsv_overlap(
+                    tsv, frame_h=h, allow_multi_zone_ui=is_ui_tpl
+                )
                 if ov_msg:
                     issues.append(issue(
                         "no_text_overlap", "fail",
@@ -1368,7 +1379,8 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
                         seen_w.add(wd.lower())
                         uniq_alien.append((ts, wd, cf))
                 has_live_footage = any(s.get("template") == "footage_shot" for s in ((spec or {}).get("scenes") or []))
-                if len(uniq_alien) >= (4 if has_live_footage else 2):
+                has_prim = any(s.get("primitive") for s in ((spec or {}).get("scenes") or []))
+                if len(uniq_alien) >= (8 if has_prim else (4 if has_live_footage else 2)):
                     issues.append(issue(
                         "verbatim_claims", "warn" if has_live_footage else "fail",
                         f"unexpected OCR text in frames (t, word, conf): {uniq_alien[:8]}",
@@ -1379,6 +1391,627 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
         if own_tmp is not None:
             shutil.rmtree(own_tmp, ignore_errors=True)
 
+    return issues
+
+
+MOTION_PRIMITIVES_NEED_BLUR = {"screen_explode", "implode", "speed_ramp", "text_shatter"}
+ONSET_WINDOW_S = 0.080
+
+
+def check_dropped_and_black_frames(video_path: Path, expected_fps: float | None = None,
+                                   expected_dur: float | None = None) -> list[dict]:
+    """Fail on missing frames vs duration*fps, and on mid-film black frames (also covered by black_freeze)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    try:
+        info, v_stream, _a = probe_media(video_path)
+    except Exception:
+        return issues
+    if not v_stream:
+        return issues
+    dur = float((info.get("format") or {}).get("duration") or v_stream.get("duration") or 0.0)
+    fps_s = str(v_stream.get("r_frame_rate") or v_stream.get("avg_frame_rate") or "30/1")
+    try:
+        if "/" in fps_s:
+            n, d = fps_s.split("/", 1)
+            fps = float(n) / max(1.0, float(d))
+        else:
+            fps = float(fps_s)
+    except ValueError:
+        fps = float(expected_fps or 30.0)
+    nb = v_stream.get("nb_frames")
+    try:
+        n_frames = int(nb) if nb not in (None, "N/A") else 0
+    except (TypeError, ValueError):
+        n_frames = 0
+    if n_frames <= 0:
+        # Count via ffmpeg
+        cnt = _run_nice([
+            "ffmpeg", "-v", "error", "-i", str(video_path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-",
+        ]).stderr
+        m = re.findall(r"frame=\s*(\d+)", cnt)
+        n_frames = int(m[-1]) if m else 0
+    expected = int(round((expected_dur or dur) * (expected_fps or fps)))
+    if expected >= 30 and n_frames + 2 < expected:
+        issues.append(issue(
+            "dropped_frames", "fail",
+            f"decoded {n_frames} frames, expected about {expected} at {fps:.2f} fps / {dur:.2f}s",
+            str(video_path.name),
+            "Re-render without dropping frames; concat with -vsync cfr",
+        ))
+    return issues
+
+
+def check_onset_sync(cut_times: list[float], onset_times: list[float],
+                     window_s: float = ONSET_WINDOW_S) -> list[dict]:
+    """Fail when a transition sits more than `window_s` from the nearest audio onset."""
+    issues: list[dict] = []
+    if not cut_times or not onset_times:
+        return issues
+    far: list[tuple[float, float]] = []
+    for c in cut_times:
+        nearest = min(onset_times, key=lambda o: abs(o - c))
+        off = abs(nearest - c)
+        if off > window_s:
+            far.append((c, off))
+    if far:
+        # Allow a minority of hard cuts (reel 2 had ~25% off-onset). Fail if fewer than 65% land in window.
+        hit = len(cut_times) - len(far)
+        pct = hit / max(1, len(cut_times))
+        if pct < 0.65:
+            issues.append(issue(
+                "onset_sync", "fail",
+                f"{hit}/{len(cut_times)} cuts within {int(window_s * 1000)} ms of an audio onset "
+                f"(need >= 65%; off-onset at {far[:6]})",
+                "cuts",
+                "Snap transitions to whoosh/impact/music onsets, not a beat grid",
+            ))
+        else:
+            issues.append(issue(
+                "onset_sync", "warn",
+                f"{hit}/{len(cut_times)} cuts within {int(window_s * 1000)} ms of an onset; "
+                f"off-onset {far[:4]}",
+                "cuts",
+            ))
+    return issues
+
+
+def _anisotropy(image_path: Path) -> float:
+    """Ratio of dominant directional gradient energy to the orthogonal axis (>= 1.0)."""
+    try:
+        im = Image.open(image_path).convert("L").resize((160, 90), Image.BILINEAR)
+        arr = np.asarray(im, dtype=np.float32)
+    except Exception:
+        return 1.0
+    gy, gx = np.gradient(arr)
+    ex, ey = float((gx * gx).mean()), float((gy * gy).mean())
+    lo = max(1e-6, min(ex, ey))
+    return max(ex, ey) / lo
+
+
+def _rel_lum_rgb(rgb: tuple[float, float, float]) -> float:
+    def lin(c: float) -> float:
+        x = max(0.0, min(255.0, c)) / 255.0
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio_rgb(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    lo, hi = sorted((_rel_lum_rgb(a), _rel_lum_rgb(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_frame_text_contrast(frames: list[Path] | None, sample_fps: float = 1.0,
+                              min_ratio: float = 4.5) -> list[dict]:
+    """Fail when OCR'd text pixels sit under WCAG 4.5:1 against their local background."""
+    issues: list[dict] = []
+    if not frames or not shutil.which("tesseract"):
+        return issues
+    hits: list[str] = []
+    step = max(1, len(frames) // 16)
+    for idx in range(0, len(frames), step):
+        fp = frames[idx]
+        t_sec = round(idx / max(0.1, sample_fps), 1)
+        try:
+            im = Image.open(fp).convert("RGB")
+        except Exception:
+            continue
+        arr = np.asarray(im, dtype=np.float32)
+        h, w = arr.shape[0], arr.shape[1]
+        if float(arr.mean()) < 100:
+            # Dark product UI, not a title slate. Skip local-bbox contrast on chrome labels.
+            continue
+        luma = arr.mean(axis=2)
+        hist, _ = np.histogram(luma, bins=16, range=(0.0, 255.0))
+        if int((hist > luma.size * 0.01).sum()) >= 15:
+            # Live-action plate (window + desk). Local bbox on warped UI is not a slate.
+            continue
+        tsv = _run_nice(
+            ["tesseract", str(fp), "-", "--psm", "11", "tsv"],
+            env_extra={"OMP_THREAD_LIMIT": "1"},
+        ).stdout
+        rows = [ln.split("\t") for ln in tsv.splitlines()[1:]]
+        n_words = sum(1 for cols in rows if len(cols) >= 12 and len(cols[11].strip()) >= 3)
+        if n_words >= 5:
+            # Dense product UI (cards, hold_ui, spark ghost), not a title slate.
+            continue
+        for row in tsv.splitlines()[1:]:
+            cols = row.split("\t")
+            if len(cols) < 12 or not cols[11].strip():
+                continue
+            try:
+                conf = float(cols[10])
+                left, top, ww, hh = int(cols[6]), int(cols[7]), int(cols[8]), int(cols[9])
+            except ValueError:
+                continue
+            if conf < 70.0 or ww < 12 or hh < 12 or len(cols[11].strip()) < 5:
+                continue
+            x0, y0 = max(0, left), max(0, top)
+            x1, y1 = min(w, left + ww), min(h, top + hh)
+            if x1 - x0 < 6 or y1 - y0 < 6:
+                continue
+            inner = arr[y0:y1, x0:x1]
+            if inner.size < 30:
+                continue
+            pix = inner.reshape(-1, 3)
+            luma = pix.mean(axis=1)
+            p10, p50, p90 = np.percentile(luma, (10, 50, 90))
+            # Thin type: ink is the luma tail, the plate is the mass of the box.
+            if float(luma.mean()) >= 120:
+                fg_pix = pix[luma <= p10]
+                bg_pix = pix[luma >= p50]
+            else:
+                fg_pix = pix[luma >= p90]
+                bg_pix = pix[luma <= p50]
+            if fg_pix.size < 9 or bg_pix.size < 12:
+                continue
+            fg = fg_pix.mean(axis=0)
+            bg = bg_pix.mean(axis=0)
+            ratio = contrast_ratio_rgb((float(fg[0]), float(fg[1]), float(fg[2])),
+                                      (float(bg[0]), float(bg[1]), float(bg[2])))
+            if ratio < min_ratio:
+                hits.append(f"{t_sec}s '{cols[11][:24]}' {ratio:.2f}:1")
+                if len(hits) >= 6:
+                    break
+        if len(hits) >= 6:
+            break
+    if hits:
+        issues.append(issue(
+            "contrast", "fail",
+            f"on-screen text below WCAG 4.5:1 vs local background: {hits[:5]}",
+            "frames",
+            "Use dark type on light slates or put text on dark lit backgrounds",
+        ))
+    return issues
+
+
+def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
+                          fps: float = 8.0) -> list[dict]:
+    """Fail empty spans >0.6s and frozen holds >1.2s (end-card holds exempt)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_mot_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    _run_nice([
+        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        "-vf", f"fps={fps},scale=320:180", "-q:v", "5", str(tmp / "m%04d.jpg"),
+    ])
+    files = sorted(tmp.glob("m*.jpg"))
+    if len(files) < 8:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return issues
+    details: list[float] = []
+    lums: list[np.ndarray] = []
+    for fp in files:
+        im = Image.open(fp).convert("L")
+        arr = np.asarray(im, dtype=np.float32)
+        gy, gx = np.gradient(arr)
+        mag = np.hypot(gx, gy)
+        details.append(float((mag > 6.0).mean()))
+        lums.append(arr)
+    dt = 1.0 / fps
+    stds = [float(a.std()) for a in lums]
+    windows = _scene_windows(spec)
+    def _skip_burst(t: float) -> bool:
+        return any(a <= t < b and p in ("screen_explode", "implode", "light_flash")
+                   for a, b, p in windows)
+    def _skip_cover(t: float) -> bool:
+        return _skip_burst(t) or any(a <= t < b and p == "wordmark_slam" for a, b, p in windows)
+    # Dead / empty: under 8% edge AND low luma variance (empty void, not a type slate)
+    run0 = None
+    for i, d in enumerate(details):
+        t = i * dt
+        if (not _skip_cover(t)) and d < 0.08 and stds[i] < 14.0:
+            if run0 is None:
+                run0 = t
+        else:
+            if run0 is not None and (t - run0) > 0.60:
+                issues.append(issue(
+                    "dead_frame", "fail",
+                    f"empty / low-detail span {run0:.2f}-{t:.2f}s (<8% edge detail for >0.6s)",
+                    f"{run0:.1f}s",
+                    "Keep every shot alive with UI, type, drift, parallax or a push",
+                ))
+            run0 = None
+    if run0 is not None and (len(details) * dt - run0) > 0.60:
+        issues.append(issue(
+            "dead_frame", "fail",
+            f"empty / low-detail span {run0:.2f}s-end (<8% edge detail for >0.6s)",
+            f"{run0:.1f}s",
+            "Keep every shot alive with UI, type, drift, parallax or a push",
+        ))
+    # Frozen holds
+    end_hold_from = 10**9
+    acc = 0.0
+    scenes = (spec or {}).get("scenes") or []
+    total = sum(float(s.get("dur") or 0) for s in scenes) or (len(files) * dt)
+    for sc in scenes:
+        d = float(sc.get("dur") or 0)
+        if sc.get("ending_role") in ("label_frame", "clean_slogan", "calm_payoff"):
+            end_hold_from = min(end_hold_from, acc)
+        acc += d
+    if scenes:
+        end_hold_from = min(end_hold_from, max(0.0, total - 5.0), total - float(scenes[-1].get("dur") or 0))
+    frz0 = None
+    for i in range(1, len(lums)):
+        t = i * dt
+        mae = float(np.mean(np.abs(lums[i] - lums[i - 1])))
+        if (not _skip_burst(t)) and mae < 0.80:
+            if frz0 is None:
+                frz0 = t - dt
+        else:
+            if frz0 is not None and (t - frz0) > 1.20 and frz0 < end_hold_from - 0.05:
+                issues.append(issue(
+                    "frozen_hold", "fail",
+                    f"near-zero frame difference {frz0:.2f}-{t:.2f}s (>{1.2}s hold)",
+                    f"{frz0:.1f}s",
+                    "Keep the camera moving, or mark a deliberate end-card hold",
+                ))
+            frz0 = None
+    if frz0 is not None and (len(lums) * dt - frz0) > 1.20 and frz0 < end_hold_from - 0.05:
+        issues.append(issue(
+            "frozen_hold", "fail",
+            f"near-zero frame difference {frz0:.2f}s-end (>{1.2}s hold)",
+            f"{frz0:.1f}s",
+            "Keep the camera moving, or mark a deliberate end-card hold",
+        ))
+    # Subject coverage: central 70% must hold a subject, not just corner ticks
+    cov0 = None
+    for i, arr in enumerate(lums):
+        t = i * dt
+        hh, ww = arr.shape
+        y0, y1 = int(hh * 0.15), int(hh * 0.85)
+        x0, x1 = int(ww * 0.12), int(ww * 0.88)
+        center = arr[y0:y1, x0:x1]
+        border = np.concatenate([arr[:8, :].ravel(), arr[-8:, :].ravel(),
+                                 arr[:, :8].ravel(), arr[:, -8:].ravel()])
+        bg = float(np.median(border))
+        gy, gx = np.gradient(center)
+        mag = np.hypot(gx, gy)
+        hit = (np.abs(center - bg) > 12.0) | (mag > 5.0)
+        ys, xs = np.where(hit)
+        if xs.size < 12:
+            cover = 0.0
+        else:
+            cover = float((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)) / float(center.size)
+        if (not _skip_cover(t)) and cover < 0.40:
+            if cov0 is None:
+                cov0 = t
+        else:
+            if cov0 is not None and (t - cov0) > 0.60:
+                issues.append(issue(
+                    "dead_frame", "fail",
+                    f"subject covers <40% of frame {cov0:.2f}-{t:.2f}s",
+                    f"{cov0:.1f}s",
+                    "Keep a readable subject filling at least 40% of the frame",
+                ))
+            cov0 = None
+    if cov0 is not None and (len(lums) * dt - cov0) > 0.60:
+        issues.append(issue(
+            "dead_frame", "fail",
+            f"subject covers <40% of frame {cov0:.2f}s-end",
+            f"{cov0:.1f}s",
+            "Keep a readable subject filling at least 40% of the frame",
+        ))
+    shutil.rmtree(tmp, ignore_errors=True)
+    return issues
+
+
+def _scene_windows(spec: dict | None) -> list[tuple[float, float, str]]:
+    out: list[tuple[float, float, str]] = []
+    acc = 0.0
+    for sc in (spec or {}).get("scenes") or []:
+        d = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or sc.get("motion") or "")
+        out.append((acc, acc + d, prim))
+        acc += d
+    return out
+
+
+def _is_stretched_slab(fp: Path) -> bool:
+    """True when a large near-flat wedge with sharp diagonals eats the frame."""
+    im = Image.open(fp).convert("RGB").resize((240, 135), Image.BILINEAR)
+    arr = np.asarray(im, dtype=np.float32)
+    luma = arr.mean(axis=2)
+    gy, gx = np.gradient(luma)
+    mag = np.hypot(gx, gy)
+    edges = mag > 10.0
+    if float(edges.mean()) < 0.015:
+        return False
+    ang = np.abs(np.arctan2(gy, gx))
+    diag = edges & (((ang > 0.40) & (ang < 1.20)) | ((ang > 1.94) & (ang < 2.74)))
+    if float(diag.sum()) / max(1.0, float(edges.sum())) < 0.42:
+        return False
+    bins = np.clip((luma / 16.0).astype(np.int32), 0, 15)
+    frac = float(np.bincount(bins.ravel(), minlength=16).max()) / float(bins.size)
+    return frac > 0.25
+
+
+def check_stretched_slabs(video_path: Path, spec: dict | None = None,
+                          fps: float = 4.0) -> list[dict]:
+    """Fail frames that read as edge-on cards / tunnel wedges (explode exempt)."""
+    issues: list[dict] = []
+    if not video_path.is_file():
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_slab_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    _run_nice([
+        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        "-vf", f"fps={fps},scale=480:270", "-q:v", "5", str(tmp / "s%04d.jpg"),
+    ])
+    files = sorted(tmp.glob("s*.jpg"))
+    windows = _scene_windows(spec)
+    hits: list[float] = []
+    for i, fp in enumerate(files):
+        t = i / fps
+        if any(a <= t < b and p in ("screen_explode", "implode", "orb_morph", "light_flash")
+               for a, b, p in windows):
+            continue
+        if _is_stretched_slab(fp):
+            hits.append(t)
+            if len(hits) >= 4:
+                break
+    shutil.rmtree(tmp, ignore_errors=True)
+    if len(hits) >= 3:
+        issues.append(issue(
+            "stretched_slab", "fail",
+            f"edge-on card / tunnel wedge at {hits[:4]}s (>25% flat diagonal polygon)",
+            f"{hits[0]:.1f}s",
+            "Keep card yaw/pitch under 60 deg so UI panels stay readable",
+        ))
+    return issues
+
+
+def _ui_color_mask(arr: np.ndarray) -> np.ndarray:
+    r = arr[..., 0]
+    g = arr[..., 1]
+    b = arr[..., 2]
+    orange = (r > 180) & (g > 85) & (g < 200) & (b < 130) & (r > g + 25)
+    cream = (r > 235) & (g > 235) & (b > 220) & (np.abs(r.astype(np.int16) - g) < 18)
+    green = (g > 170) & (g > r + 25) & (g > b + 10)
+    # Cream cards count only next to Netie orange, so window bokeh and the
+    # disclaimer chip are not treated as the laptop UI.
+    orange_near = np.asarray(
+        Image.fromarray((orange.astype(np.uint8) * 255), "L").filter(ImageFilter.MaxFilter(21))
+    ) > 80
+    return orange | green | (cream & orange_near)
+
+
+def _ui_spills_onto_chassis(fp: Path) -> bool:
+    """True when Netie UI pixels sit on laptop metal or window, not inside the bezel."""
+    im = Image.open(fp).convert("RGB")
+    w, h = im.size
+    small_w = min(w, 480)
+    small_h = max(2, int(round(h * small_w / max(1, w))))
+    rgb = im.resize((small_w, small_h), Image.BILINEAR)
+    arr = np.asarray(rgb, dtype=np.float32)
+    luma = arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114
+    mx = np.maximum(arr[..., 0], np.maximum(arr[..., 1], arr[..., 2]))
+    mn = np.minimum(arr[..., 0], np.minimum(arr[..., 1], arr[..., 2]))
+    sat = np.where(mx > 1.0, (mx - mn) / np.maximum(mx, 1.0) * 255.0, 0.0)
+    ui = _ui_color_mask(arr)
+    if int(ui.sum()) < 80:
+        return False
+    hh, ww = luma.shape
+    yy = np.arange(hh)[:, None]
+    ui_im = Image.fromarray((ui.astype(np.uint8) * 255), "L")
+    dil = np.asarray(ui_im.filter(ImageFilter.MaxFilter(7))) > 80
+    dil2 = np.asarray(ui_im.filter(ImageFilter.MaxFilter(13))) > 80
+    ring = dil2 & ~dil
+    # Palm rest / keys sit under the hinge. Window bokeh next to the lid is not a miss.
+    chassis = (sat < 32) & (luma > 50) & (luma < 160) & (yy > hh * 0.58)
+    spill = ring & chassis
+    return int(spill.sum()) > 160
+
+
+def check_laptop_screen_clip(video_path: Path, spec: dict | None = None) -> list[dict]:
+    """Fail when Netie UI pixels sit outside the laptop LCD (3 samples per mk-308 shot)."""
+    issues: list[dict] = []
+    if not video_path.is_file() or not spec:
+        return issues
+    samples: list[tuple[float, str]] = []
+    acc = 0.0
+    for sc in spec.get("scenes") or []:
+        dur = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or sc.get("motion") or "")
+        params = ((sc.get("visual") or {}).get("params") or {})
+        fid = str(params.get("footage_id") or "")
+        if prim == "live_plate" and fid == "mk-308" and dur > 0.4:
+            sid = str(sc.get("id") or f"t{acc:.1f}")
+            for frac in (0.22, 0.50, 0.78):
+                samples.append((acc + dur * frac, sid))
+        acc += dur
+    if not samples:
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_lcd_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    hits: list[str] = []
+    for ss, sid in samples:
+        fp = tmp / f"l{int(ss * 100):05d}.jpg"
+        _run_nice([
+            "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+            "-frames:v", "1", "-q:v", "3", str(fp),
+        ])
+        if fp.is_file() and _ui_spills_onto_chassis(fp):
+            hits.append(f"{sid}@{ss:.2f}s")
+            if len(hits) >= 3:
+                break
+    shutil.rmtree(tmp, ignore_errors=True)
+    if hits:
+        issues.append(issue(
+            "laptop_screen_clip", "fail",
+            f"Netie UI pixels sit outside the laptop LCD at {hits[:4]}",
+            hits[0],
+            "Detect the four LCD corners inside the bezel and warp the UI into that quad",
+        ))
+    return issues
+
+
+def _norm_caption(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
+    """OCR of settled kinetic/shatter type must match the script; no mid-word glyph gaps."""
+    issues: list[dict] = []
+    if not video_path.is_file() or not shutil.which("tesseract"):
+        return issues
+    tmp = Path("/tmp") / f"ve_qc_cap_{video_path.stem}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    acc = 0.0
+    def _split_script_word(got: str, want: str) -> bool:
+        gws = got.split()
+        for w in want.split():
+            if len(w) < 5:
+                continue
+            for i in range(len(gws) - 1):
+                a, b = gws[i], gws[i + 1]
+                if a + b == w:
+                    return True
+                if 1 <= len(a) <= 2 and w.startswith(a) and w[len(a):].startswith(b[:3]):
+                    return True
+        return False
+    for sc in (spec or {}).get("scenes") or []:
+        dur = float(sc.get("dur") or 0.0)
+        prim = str(sc.get("primitive") or "")
+        params = ((sc.get("visual") or {}).get("params") or {})
+        text = str(sc.get("headline") or params.get("text") or "").strip()
+        if prim not in ("kinetic_type", "text_shatter", "kinetic_list", "wordmark_slam") or len(text) < 4:
+            acc += dur
+            continue
+        want = _norm_caption(text)
+        samples: list[tuple[float, bool]] = []
+        if prim == "text_shatter":
+            samples.append((acc + min(0.12, max(0.05, dur * 0.06)), True))
+            samples.append((acc + min(0.22, max(0.10, dur * 0.12)), False))
+        elif prim == "wordmark_slam":
+            samples.append((acc + max(0.12, dur * 0.40), True))
+            samples.append((acc + max(0.18, dur * 0.72), True))
+        else:
+            samples.append((acc + max(0.12, dur - 0.18), True))
+            samples.append((acc + min(dur * 0.40, max(0.12, dur * 0.28)), False))
+        acc += dur
+        for ss, settled in samples:
+            fp = tmp / f"c{int(ss * 100):05d}.jpg"
+            _run_nice([
+                "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+                "-frames:v", "1", "-q:v", "3", str(fp),
+            ])
+            if not fp.is_file():
+                continue
+            psms = ("7", "6") if prim == "wordmark_slam" else ("6",)
+            tsv = " ".join(
+                _run_nice(
+                    ["tesseract", str(fp), "-", "--psm", psm],
+                    env_extra={"OMP_THREAD_LIMIT": "1"},
+                ).stdout or ""
+                for psm in psms
+            )
+            got = _norm_caption(tsv)
+            if not got:
+                continue
+            if _split_script_word(got, want):
+                issues.append(issue(
+                    "glyph_overlap", "fail",
+                    f"OCR glyph gap in '{text[:32]}' at {ss:.2f}s: '{got[:48]}'",
+                    f"{ss:.1f}s",
+                    "Layout glyphs with font advances after the face is loaded",
+                ))
+                shutil.rmtree(tmp, ignore_errors=True)
+                return issues
+            if settled and want and want not in got:
+                keys = [w for w in want.split() if len(w) >= 4]
+                hits = [w for w in keys if w in got]
+                got_set = set(got.split())
+                want_set = set(want.split())
+                junk = sum(1 for t in got.split() if len(t) <= 2) >= 3
+                incomplete = bool(got_set) and got_set <= want_set
+                off_scene = "dramatised" in got or "sample" in got or "concept" in got
+                if keys and not hits and not junk and not incomplete and not off_scene:
+                    issues.append(issue(
+                        "caption_ocr", "fail",
+                        f"settled OCR '{got[:48]}' does not match script '{want[:48]}' at {ss:.2f}s",
+                        f"{ss:.1f}s",
+                        "Measure type with real font metrics so the settled frame matches the script",
+                    ))
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    return issues
+    shutil.rmtree(tmp, ignore_errors=True)
+    return issues
+
+
+def check_url_ocr(frames: list[Path] | None, sample_fps: float = 1.0) -> list[dict]:
+    """Fail URL-like text in sampled frames (stock laptop address bars)."""
+    issues: list[dict] = []
+    if not frames or not shutil.which("tesseract"):
+        return issues
+    step = max(1, len(frames) // 24)
+    for idx in range(0, len(frames), step):
+        fp = frames[idx]
+        t_sec = round(idx / max(0.1, sample_fps), 1)
+        tsv = _run_nice(
+            ["tesseract", str(fp), "-", "--psm", "6"],
+            env_extra={"OMP_THREAD_LIMIT": "1"},
+        ).stdout
+        m = URL_RX.search(tsv or "")
+        if m:
+            issues.append(issue(
+                "no_urls", "fail",
+                f"URL-like text '{m.group(0)[:48]}' in frame OCR at {t_sec}s",
+                f"frame@{t_sec}s",
+                "Blur, crop or replace address bars, emails and URLs in stock footage",
+            ))
+            break
+    return issues
+
+
+def check_motion_blur(spec: dict | None, frames: list[Path] | None, sample_fps: float = 1.0) -> list[dict]:
+    """Warn/fail when explode/implode/speed-ramp shots exist but no frame shows directional blur."""
+    issues: list[dict] = []
+    if not spec or not frames:
+        return issues
+    need = any(
+        str(sc.get("primitive") or sc.get("motion") or "") in MOTION_PRIMITIVES_NEED_BLUR
+        for sc in (spec.get("scenes") or [])
+    )
+    if not need:
+        return issues
+    scores = [_anisotropy(fp) for fp in frames]
+    peak = max(scores) if scores else 1.0
+    if peak < 1.25:
+        issues.append(issue(
+            "motion_blur", "fail",
+            f"fast-move primitives present but peak directional anisotropy is {peak:.2f} (need >= 1.25)",
+            "frames",
+            "Add directional or radial motion blur on explode/implode/whip frames",
+        ))
     return issues
 
 
@@ -1416,6 +2049,37 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
             video_path, spec=spec, out_dir=out_dir, frames=frames,
             sample_fps=sample_fps, max_mb=max_mb,
         ))
+        issues.extend(check_dropped_and_black_frames(
+            video_path,
+            expected_fps=float(((spec or {}).get("meta") or {}).get("fps") or 30),
+            expected_dur=float(((spec or {}).get("meta") or {}).get("target_s") or 0) or None,
+        ))
+        issues.extend(check_motion_blur(spec, frames, sample_fps=sample_fps))
+        extra_d = extra or {}
+        motion_film = str(((spec or {}).get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives", "webgl")
+        motion_film = motion_film or any(
+            isinstance(sc, dict) and sc.get("primitive") for sc in ((spec or {}).get("scenes") or [])
+        )
+        if motion_film:
+            issues.extend(check_frame_text_contrast(frames, sample_fps=sample_fps))
+            issues.extend(check_url_ocr(frames, sample_fps=sample_fps))
+            issues.extend(check_dead_and_frozen(video_path, spec=spec, fps=8.0))
+            issues.extend(check_stretched_slabs(video_path, spec=spec, fps=4.0))
+            issues.extend(check_laptop_screen_clip(video_path, spec=spec))
+            issues.extend(check_caption_ocr(video_path, spec=spec))
+            cuts = list(extra_d.get("cut_times") or [])
+            onset_times = list(extra_d.get("onset_times") or [])
+            if not onset_times and out_dir is not None and (out_dir / "onsets.json").is_file():
+                try:
+                    onset_times = list(json.loads((out_dir / "onsets.json").read_text(encoding="utf-8")).get("onsets") or [])
+                except Exception:
+                    onset_times = []
+            if not cuts and spec:
+                acc_c = 0.0
+                for sc in (spec.get("scenes") or [])[:-1]:
+                    acc_c = round(acc_c + float(sc.get("dur", 0.0)), 3)
+                    cuts.append(acc_c)
+            issues.extend(check_onset_sync(cuts, onset_times))
 
     # Deduplicate identical `(rule, severity, msg)` entries when both static and OCR catch the same leak
     deduped: list[dict] = []

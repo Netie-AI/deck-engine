@@ -222,6 +222,14 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
     if errs:
         raise spec_mod.SpecError(errs)
 
+    has_prim = any(isinstance(s, dict) and s.get("primitive") for s in spec.get("scenes") or [])
+    if has_prim or str((spec.get("meta") or {}).get("motion_backend") or "") in ("numpy", "primitives"):
+        from .motion.assemble import render_motion_film
+        return render_motion_film(
+            spec, out_dir, aspect=aspect, strict=strict,
+            allow_music_fetch=allow_music_fetch, base_dir=base_dir, snap_onsets=True,
+        )
+
     # 1. Pre-resolve primary music cue for beat detection, then run VOICE-FIRST synthesis & forced alignment!
     prelim_dur = max(1.0, sum(float(s.get("dur", 0)) for s in spec["scenes"]))
     fallback_bpm = float(((spec.get("style") or {}).get("theme") or {}).get("bpm") or 104.0)
