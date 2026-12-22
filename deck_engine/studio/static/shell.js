@@ -96,7 +96,15 @@
     timer = setTimeout(poll, rows.some((j) => j.status === "running") ? 1800 : 9000);
   }
 
-  /* ---------- the foot: one row */
+  /* ---------- the foot: is a model connected, then one row */
+  let ai = null;
+  async function askModel() { try { const r = await fetch("/api/info"); if (r.ok) ai = (await r.json()).model; } catch (e) { return; } document.querySelectorAll(".sh-model").forEach((a) => a.replaceWith(model())); }
+  function model() {
+    const a = el("a", "model sh-model"); a.href = "/#/connect"; const on = ai && ai.available;
+    a.append(el("span", "dot " + (on ? "ok" : ai ? "off" : "")), el("span", "lbl", on ? L("Model connected", "模型已连上") : ai ? L("No model yet: add your key", "还没连模型，点这里填 key") : L("Checking the model", "正在检查模型")));
+    if (on) a.title = [ai.provider_label, ai.llm_model || ai.model].filter(Boolean).join(" · ");
+    return a;
+  }
   function setTheme(v) { if (v === "auto") { delete document.documentElement.dataset.theme; put("ds-theme", null); } else { document.documentElement.dataset.theme = v; put("ds-theme", v); } }
   function choice(label, opts, now, set) {
     const row = el("div", "sh-set"), seg = el("div", "seg"); row.append(el("span", "", label), seg);
@@ -104,6 +112,7 @@
     return row;
   }
   function row() {
+    const f = el("div", "sh-foot"); f.append(model());
     const r = el("div", "sh-row"); btn = el("button", "sh-act"); btn.type = "button"; btn.append(el("i"), el("span"));
     btn.onclick = () => { if (openPop("jobs", r)) paint(); };
     const more = el("button", "sh-lang"); more.type = "button"; more.innerHTML = DOTS; more.title = L("Language and look", "语言和外观"); more.setAttribute("aria-label", more.title);
@@ -111,7 +120,7 @@
       p.append(choice(L("Language", "语言"), [["zh", "中文"], ["en", "English"]], lang, (v) => { said = v; put("ds-lang", v); close(); if (english) return location.reload(); mount(); dispatchEvent(new CustomEvent("ds-lang", { detail: v })); }),
         choice(L("Look", "外观"), [["light", L("Light", "浅色")], ["auto", L("System", "跟随系统")], ["dark", L("Dark", "深色")]], () => get("ds-theme") || "auto", setTheme));
       const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a); };
-    r.append(btn, more); paint(); return r;
+    r.append(btn, more); f.append(r); paint(); return f;
   }
   /** Puts the shell into a page that has <nav class="engines">. */
   function mount() {
@@ -120,7 +129,7 @@
     box.replaceWith(nav());
     const b = document.querySelector(".side .brand"); if (b) { b.href = "/"; b.querySelector("b").textContent = "Deck Studio"; }
     const side = document.querySelector(".side"); let f = side.querySelector(".side-foot"); if (!f) { f = el("div", "side-foot"); side.append(f); }
-    f.querySelector(".sh-row")?.remove(); f.append(row());
+    f.querySelector(".sh-foot")?.remove(); f.append(row());
   }
   /** Narrow windows: the side slides in over the page. */
   function drawer() {
@@ -134,8 +143,8 @@
   const english = !front && /^\/(deck|doc|doc\/workbook|app)\/$/.test(path);
   if (english && lang() === "zh") { const w = el("script"); w.src = "/static/zh.js"; document.head.append(w); }
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
-  window.dsShell = { lang, L, nav, foot: row, refresh: poll };
-  mount(); drawer(); poll();
+  window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel };
+  mount(); drawer(); poll(); askModel();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 })();

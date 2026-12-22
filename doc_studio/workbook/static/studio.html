@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <style>
 [hidden]{display:none!important}
-.wrap{max-width:1180px;margin:0 auto;padding:28px 24px 60px;display:grid;gap:16px}.head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.head h1{font-size:26px;flex:1;min-width:200px}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 24px 60px;display:grid;gap:16px}.head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.head h1{flex:1;min-width:200px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.muted{color:var(--ink-3)}textarea.field{height:96px;padding:10px 11px;resize:vertical;line-height:1.6}
 .drop{border:1.5px dashed var(--line-2);border-radius:var(--r-lg);padding:14px}.drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .wq{padding:14px 0;border-top:1px solid var(--line)}.wq:first-of-type{border-top:0;padding-top:0}.wq b{font-weight:600}.wq p{margin:0 0 8px;color:var(--ink-3)}
@@ -47,7 +47,7 @@ const post = (path, body) => api(path, { method: "POST", headers: { "Content-Typ
 let pid = null, P = null, ans = {}, busy = false;
 document.documentElement.lang = zh ? "zh-CN" : "en";
 const put = (i, e, z) => { $(i).textContent = L(e, z); };
-put("h", "Workbook and dashboard", "表格和看板"); put("fresh", "New workbook", "新表格"); put("rech", "Recent", "最近"); put("pick", "Add files", "加文件"); put("look", "Read and ask", "读文件，问清楚"); put("rerun", "Same book, these files", "照旧重出一版"); put("askh", "Before it is made", "先问几句");
+put("h", "Workbook and dashboard", "表格和看板"); put("fresh", "New workbook", "新建表格"); put("rech", "Recent", "最近"); put("pick", "Add files", "加文件"); put("look", "Read and ask", "读文件，问清楚"); put("rerun", "Same book, these files", "照旧重出一版"); put("askh", "Before it is made", "先问几句");
 put("intro", "Say what it should achieve. The files are read into a database, you are asked what they cannot tell, then every figure comes from SQL and is compared with its formula.", "说清楚要达到什么。文件先读进数据库，看不出来的会问你，每个数都从 SQL 来，再和公式逐格对。");
 put("hint", "Excel, CSV or SQLite, or drop them here. The files stay on this computer. A model, when one is set up, sees column names, ranges and group names, never rows or names of people.", "Excel、CSV 或 SQLite，也可以拖进来。文件留在这台电脑。接了模型的话，它只看到列名、范围和分类名，看不到明细行和人名。"); put("dx", "Excel", "下载 Excel"); put("dh", "Dashboard", "下载看板"); put("ds", "Spec", "下载定义");
 $("prompt").placeholder = L("Example: monthly report for the regional review. Which region is over plan, who has to act, and what does next quarter look like?", "例：给经营例会看的月报。哪个部门超了计划，谁要处理，下个季度大概多少。");

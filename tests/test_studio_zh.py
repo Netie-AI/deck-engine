@@ -270,7 +270,7 @@ def test_the_users_words_stay_and_the_switch_goes_back(site, chrome):
 @pytest.mark.parametrize("browser_lang,want", [("en-US", "en"), ("zh-CN", "zh"), ("ms-MY", "zh")])
 def test_every_page_starts_in_the_same_language(site, chrome, browser_lang, want):
     ctx = chrome.new_context(locale=browser_lang)
-    for path, sel, zh in (("/", "nav.engines a", "\u65b0\u5bf9\u8bdd"), ("/deck/", "a.new", "\u65b0\u5efa\u80f6\u7247"), ("/doc/workbook/", "#fresh", "\u65b0\u8868\u683c")):
+    for path, sel, zh in (("/", "nav.engines a", "\u65b0\u5bf9\u8bdd"), ("/deck/", "a.new", "\u65b0\u5efa\u80f6\u7247"), ("/doc/workbook/", "#fresh", "\u65b0\u5efa\u8868\u683c")):
         pg = ctx.new_page()
         pg.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
         pg.goto(site[0] + path, wait_until="domcontentloaded")

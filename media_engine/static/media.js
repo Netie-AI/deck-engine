@@ -38,7 +38,7 @@ const money = (x) => "$" + (x < 10 ? x.toFixed(2) : x.toFixed(0));
 const put = (el, ...kids) => { el.replaceChildren(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false)); return el; };
 
 /* ---------------------------------------------------------------- shell */
-const MODES = [["poster", "Poster", "海报"], ["picture", "Picture", "图片"], ["clip", "Clip", "视频"], ["film", "Film", "短片"], ["voice", "Voice", "配音"], ["library", "Library", "素材库"]];      // film has its own page (/video/)
+const MODES = [["poster", "Poster", "海报"], ["picture", "Picture", "图片"], ["clip", "Clip", "视频片段"], ["film", "Film", "整条短片"], ["voice", "Voice", "配音"], ["library", "Library", "素材库"]];      // film has its own page (/video/)
 async function boot() {
   S.info = await api("/api/media/info"); $("#ver").textContent = "v" + S.info.version;
   theme(); addEventListener("hashchange", route); addEventListener("ds-lang", () => { chrome(); draw(); });
@@ -49,12 +49,8 @@ async function boot() {
 function chrome() {
   const m = S.it ? { poster: "poster", picture: "picture", clip: "clip", voice: "voice" }[S.it.kind] : S.mode;
   put($("#modes"), MODES.map(([k, en, z]) => h("button", { class: k === m ? "on" : "", role: "tab", "aria-selected": String(k === m), title: { clip: L("One shot, made by a model, billed per second", "一个镜头，由模型生成，按秒计费"), film: L("Several shots from your own lines, free", "多个镜头，用你自己的话来做，免费") }[k], onclick: () => { if (k === "film") { location.href = "/video/"; return; } location.hash = k === "poster" ? "#/" : `#/${k}`; } }, L(en, z))));
-  $("#guide").textContent = L("How to use", "使用指南"); $("#recentH").textContent = L("Recent", "最近");
-  const p = S.info.plaza, a = $("#plaza");
-  a.querySelector(".dot").className = "dot " + (p.on ? "ok" : "off");
-  a.querySelector(".lbl").textContent = p.on ? (p.free ? L("Media models: free key first", "图片视频模型：先用免费 key") : L("Media models: paid key", "图片视频模型：付费 key")) : L("No key: free photos and own art", "没有 key：免费照片和自带图形");
-  a.title = p.on ? Object.values(p.models).join(", ") : L("Add your key under Connections", "到「连接」里填平台 key");
-  $("#hint").textContent = S.info.reader.on === false ? L("Text reader not installed: finished files are not read back", "没装文字识别：成品不会回读核对") : "";
+  $("#guide").textContent = L("How to use", "使用指南"); $("#recentH").textContent = L("Recent", "最近"); $("#newBtn").textContent = L("New poster", "新建海报");
+  $("#hint").textContent = !S.info.plaza.on ? L("No key: free photos and own art", "没有 key：用免费照片和自带图形") : S.info.reader.on === false ? L("Text reader not installed: finished files are not read back", "没装文字识别：成品不会回读核对") : "";
 }
 function theme() {
   const el = $("#theme"); let cur = "auto"; try { cur = localStorage.getItem("ds-theme") || "auto"; } catch (e) { /* */ }
@@ -79,6 +75,8 @@ async function route() {
     if (S.it.spec) { S.spec = structuredClone(S.it.spec); S.brief = S.it.brief; }
     if (S.it.job) watch(S.it.job);
   } else {
+    let from = null; try { from = JSON.parse(sessionStorage.getItem("ds-say") || "null"); sessionStorage.removeItem("ds-say"); } catch (e) { /* the page opens empty */ }      // words said in a chat (work.js toMedia)
+    if (from && from.text && m && m[2] === from.tool) { if (from.tool === "voice") S.voice = { text: from.text, voice: S.info.voices[0], speed: 1 }; else S.pic = { scene: from.text, size: "wide", style: "photo", n: 4, route: "generate" }; }
     S.it = null; S.mode = m && MODES.some((x) => x[0] === m[2]) ? m[2] : "poster";
     if (S.mode === "poster") { S.spec = null; S.brief = ""; S.draft = null; S.touched = {}; S.live = true; S.route = "auto"; }
   }

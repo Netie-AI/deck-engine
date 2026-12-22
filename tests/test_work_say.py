@@ -66,6 +66,7 @@ def test_what_a_result_says_is_english_in_every_case():
     from deck_engine.studio.work.desk import _done
     cases = [{"ext": e, "previews": 3, "seconds": 9, "report": {"ok": ok, "pages": 12, "sheets": [1, 2], "drawn": dr, **pr}}
              for e in ("pptx", "docx", "xlsx", "app", "png", "mp4") for ok in (True, False) for dr in (True, False) for pr in ({}, {"proved": 4, "formulas": 5})]
+    cases += [{"ext": "mp4", "kind": "film", "previews": 3, "seconds": 90, "report": {"ok": ok, "shots": 3, "seconds": 12}} for ok in (True, False)]
     for c in cases:
         assert not CJK.search(tell(_done(c))), (c, tell(_done(c)))
 

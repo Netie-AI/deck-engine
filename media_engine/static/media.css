@@ -93,6 +93,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 @media (max-width: 1180px) { .two { grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); } .wrow.three { grid-template-columns: 84px minmax(0, 1fr) 84px 30px; } }
 @media (max-width: 900px) {
   .two { display: flex; flex-direction: column; height: auto; } .mwork { overflow: auto; } .form { display: contents; } .scroll { overflow: visible; padding: 16px; order: 2; flex: none; } .outp { order: 1; border-left: 0; overflow: visible; }
+  .outp:has(> .stagebox > .big-empty), .below .big-empty, .stagebox:has(> .big-empty) { display: none; }          /* nothing to see yet: the words come first */
   .stagebox { position: static; padding: 12px 16px; } .mfoot { order: 3; position: sticky; bottom: 0; padding: 10px 16px; } .below { padding: 4px 16px 12px; } .mbar { padding: 0 12px; } #hint { display: none; }
   .vline { grid-template-columns: 26px minmax(0, 1fr); } .vline audio { grid-column: 1 / -1; } .li .act { opacity: 1; }
 }

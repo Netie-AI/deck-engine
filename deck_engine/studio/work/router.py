@@ -20,7 +20,7 @@ from . import memory as M
 JOBS: dict[str, dict] = {}
 DEMOS = Path(__file__).resolve().parent / "demos"
 IN_ENGLISH = {"a-analysis": "Timesheet to a report deck", "b-training": "Process rules to a training deck", "c-review": "Project papers to a review deck", "d-probation": "Weekly reports to a probation defence", "e-same": "Same format as a sample", "f-minutes": "Recording text to minutes",
-              "h-poster": "A line to a poster", "i-book": "A list of hours to a workbook and dashboard"}
+              "h-poster": "A line to a poster", "j-film": "Three lines to a film", "i-book": "A list of hours to a workbook and dashboard"}
 
 
 class Name(BaseModel):
