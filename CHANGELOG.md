@@ -14,6 +14,8 @@
 - Tests: `examples/dms-warehouse-ops.json` renders end to end against a fake DMS, every title figure recomputed from the rows.
   Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; none is approved yet), and
   DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
+- The last note under the removed marks folder is gone, and `.gitignore` no longer lets it back in. The history gate still
+  exempts that one path, because main's history holds it.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
