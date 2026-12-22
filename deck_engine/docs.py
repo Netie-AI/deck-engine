@@ -223,7 +223,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
                      f'<div style="margin-right:{di}em">{esc(meta.get("sign_date", meta.get("date", "")))}</div></div>')
 
     css = _doc_css(pack, meta)
-    html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
+    html = (f'<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
             f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
     return html, {"pack": pack, "heads": heads, "figures": figures, "col_px": col_px, "chart_style": cst}
 

@@ -337,22 +337,23 @@ def _string_paths(o, path=()):
 
 
 def test_no_spec_string_leaves_its_html_attribute():
-    """Fuzz: every string field path of the shipped decks (first occurrence of each) gets a value that
-    would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
+    """Fuzz: every string field path of the shipped decks and docs (first occurrence of each) gets a value
+    that would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
     import copy
     from conftest import ROOT
-    from deck_engine import html
+    from deck_engine import docs, html
     payload = 'zq" data-pwn="1'
     files = sorted((ROOT / "examples").glob("*.json")) + [ROOT / "deck_engine" / "house.json", ROOT / "deck_engine" / "exemplars.json"]
     seen, leaks, tried = set(), [], 0
     for f in files:
         d = json.loads(f.read_text(encoding="utf-8"))
-        if d.get("kind", "deck") != "deck" or not d.get("slides") or "data" in d:
+        kind = d.get("kind", "deck")
+        if kind == "deck" and (not d.get("slides") or "data" in d):
             continue
         for path in _string_paths(d):
-            if path[0] not in ("slides", "meta"):
+            if path[0] not in ("slides", "meta", "body"):
                 continue
-            pattern = tuple(k for k in path if not isinstance(k, int))
+            pattern = (kind,) + tuple(k for k in path if not isinstance(k, int))
             if pattern in seen:
                 continue
             seen.add(pattern)
@@ -364,7 +365,8 @@ def test_no_spec_string_leaves_its_html_attribute():
             if schema.validate(s):
                 continue
             try:
-                doc, _ = html.build(s, base_dir=str(f.parent))
+                doc = (html.build if kind == "deck" else docs.build_html)(s, base_dir=str(f.parent))
+                doc = doc[0] if isinstance(doc, tuple) else doc
             except Exception:
                 continue
             tried += 1
