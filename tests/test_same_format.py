@@ -184,11 +184,6 @@ def test_what_does_not_fit_goes_on_a_page_of_its_own():
     assert r["report"]["pages"] == 2 and "（续）" in words(r["pptx"]) and not r["report"]["no_room"]      # several: the page goes on
 
 
-def test_grid_fills_its_width():
-    cells = [deck_like._cell(i, 3, 2, 0, 0, 100, 10) for i in range(3)]
-    assert cells[2] == (0, 10, 100)
-
-
 def test_not_a_deck():
     with pytest.raises(deck_like.DeckLikeError):
         deck_like.learn(b"PK nothing", "x.pptx")
@@ -330,7 +325,6 @@ def client(tmp_path, monkeypatch):
 
 def test_from_papers_to_a_file_over_http(client, tmp_path):
     c = client
-    assert "照着做" in c.get("/same/").text
     p = c.post("/api/same/projects", json={"name": "林示例", "about": "林示例的试用期"}).json()["id"]
     base = f"/api/same/projects/{p}"
     assert c.post(f"{base}/files?filename=周报.md", content=PAPERS[0][1].encode()).json()["added"][0]["kind"] == "paper"
@@ -350,7 +344,7 @@ def test_from_papers_to_a_file_over_http(client, tmp_path):
     assert run["report"]["ok"] and "林示例" in words(c.get(f"{base}/runs/{run['id']}/file").content)
     rec = c.get(f"{base}/runs/{run['id']}/record.md").text
     assert "不要写工号" in rec and "系统提示词" in rec and "总工时：实际 = 35999" in rec       # what the person said and what the data answered are in the prompts
-    assert c.get(base).json()["facts"] == {"n": 4, "fresh": True, "queries": 1}
+    assert c.get(base).json()["facts"] == {"n": 3, "fresh": True, "queries": 1}
     n = sum(k == "items" for k, *_ in c.ask.seen)
     j = c.get("/api/same/jobs/" + c.post(f"{base}/make", json={"sample": s["id"], "request": "再做一份"}).json()["job"]).json()
     assert "collect the facts" in c.get(f"{base}/runs/{j['result']['id']}/record.md").text      # and the reading stands in every record

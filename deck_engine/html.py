@@ -104,7 +104,7 @@ b{font-weight:700}
 .p-take-text{font-size:calc(var(--t-small) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.4}
 /* key message */
 .msg{position:absolute;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
-.msg-label{flex:none;width:126px;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
+.msg-label{flex:none;min-width:126px;white-space:nowrap;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
 .msg-text{flex:1;min-width:0;font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.4;color:var(--ink)}
 /* kpis */
 .kpis{position:relative}
@@ -120,6 +120,7 @@ b{font-weight:700}
 .kpi-unit{font-size:.36em;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
 .kpi-foot{font-size:var(--t-foot);color:var(--muted);margin-top:8px}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:var(--t-foot);font-weight:700;white-space:nowrap;line-height:1.5}
+.tbl-grown .pill{font-size:max(var(--t-foot),.84em)}
 .pill-good{background:var(--good-soft);color:var(--good-ink)}
 .pill-bad{background:var(--bad-soft);color:var(--bad-ink)}
 .pill-warn{background:var(--warn-soft);color:var(--warn-ink)}
@@ -152,7 +153,7 @@ td{font-variant-numeric:tabular-nums}
 /* bullets */
 .bl{list-style:none;display:flex;flex-direction:column;gap:calc(16px * var(--fit,1));overflow:hidden}
 .bl-item{display:flex;gap:14px;align-items:flex-start}
-.bl-card{flex:1;background:var(--card-bg);border-radius:var(--radius);padding:16px 20px;align-items:center;min-height:0}
+.bl-card{flex:1;background:var(--card-bg);border-radius:var(--radius);padding:16px 20px;align-items:center;min-height:min-content}.bl-tight .bl-card{padding:7px 16px}
 .panel-outline .bl-card,.panel-strip .bl-card,.panel-fade .bl-card,.panel-halo .bl-card,.panel-lift .bl-card{background:var(--card)}
 .bl-num{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;
   font-family:var(--f-num);font-weight:700;font-size:var(--t-small)}
@@ -286,6 +287,7 @@ td{font-variant-numeric:tabular-nums}
 .cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
 .cd-surf-dark .cd-tag,.cd-surf-accent .cd-tag{background:rgba(255,255,255,.16);color:#FFFFFF}
 .cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent-text,var(--accent));line-height:1}
+.cd-band .cd-num{color:var(--accent-ink)}
 .cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
 .cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .cd-val{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * .9 * var(--fit,1));line-height:1.1;letter-spacing:-.01em;white-space:nowrap}

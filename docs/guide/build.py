@@ -1,6 +1,7 @@
-"""The user guide in Chinese and English, made by deck-engine itself from this file and pics/.
-    python docs/guide/build.py [--out DIR]          -> Deck-Engine-Guide-zh.docx/.pdf, Deck-Engine-Guide-en.docx/.pdf
-Every company, person and number in it is invented. Pictures are the real pages with the invented project of the guide."""
+"""The user guide and the demo script in Chinese and English, made by deck-engine itself from this file and pics/.
+    python docs/guide/build.py [--out DIR]     -> Deck-Studio-Guide-zh, -en and Demo-Script-zh, -en as .docx and .pdf
+Every company, person and number in it is invented. The pictures are the real pages with the examples that come with the app
+(deck_engine/studio/work/demos), so anybody can repeat each of them."""
 import argparse
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ def pic(name, caption, width=1.0):
     from PIL import Image
     f = HERE / "pics" / name
     w, h = Image.open(f).size
-    return {"type": "image", "src": str(f), "licence": "own", "caption": caption, "ratio": h / w, "width": width}
+    return {"type": "image", "src": str(f), "licence": "own", "caption": caption, "ratio": round(h / w, 4), "width": width}
 
 
 def table(caption, cols, rows, widths=None):
@@ -27,183 +28,199 @@ def table(caption, cols, rows, widths=None):
     return {"type": "table", "caption": caption, "columns": [{"key": ks[i], "label": c, "width": (widths or [1] * len(cols))[i]} for i, c in enumerate(cols)], "rows": [dict(zip(ks, r)) for r in rows]}
 
 
+def case_zh(n, title, files, say, answers, then, name, note, width=1.0):
+    return [H2(f"例 {n}：{title}"), table(f"例 {n} 照着做", ["步骤", "做什么"], [["放资料", files], ["打字", f"「{say}」"], ["回答问题", answers], ["做好后接着说", then]], [.8, 4]), P(note), pic(name, f"例 {n} 做出来的文件", width)]
+
+
+def case_en(n, title, files, say, answers, then, name, note, width=1.0):
+    return [H2(f"Example {n}: {title}"), table(f"Example {n} step by step", ["Step", "What to do"], [["Drop the papers", files], ["Type", f'"{say}"'], ["Answer", answers], ["Then say", then]], [.8, 4]), P(note), pic(name, f"The file of example {n}", width)]
+
+
 ZH = [
-    H1("一分钟看懂"),
-    P("deck-engine 在你自己的电脑上把资料变成文件。你给三样东西：==资料==（写什么）、==样例==（什么样子）、==一句要求==（给谁看）。"),
-    table("要做什么，去哪一页", ["你手上有什么", "想要什么", "用哪一页"], [
-        ["周报、简历、照片，加一份别人做好的胶片", "同样格式的胶片，内容是自己的", "Same 照着做"],
-        ["一张很大的 Excel 或 CSV", "先算清楚，再出胶片", "Same 照着做（会用 SQL 算）"],
-        ["一份做好的 Excel 计划表", "同样格式的计划表", "Same 照着做"],
-        ["录音文字或会议要点", "照公司模板写的纪要、报告", "Doc，或 Same"],
-        ["PO、BOQ、SOW、工勘表", "DTRb 等评审胶片", "Project"],
-        ["只有一个主题，没有样例", "从通用模板开始的胶片", "Deck"]], [1.5, 1.3, 1.1]),
-    C("最重要的一句", "资料给内容，样例给格式。样例里别人的名字、数字、照片不会出现在你的文件里。"),
-    H1("第一次打开"),
-    L("打开 NetieDeck.exe（或在仓库里运行 `studio.cmd`）。浏览器会出现 `http://127.0.0.1:8795`，只有这台电脑能打开。",
-      "点左下角的模型按钮，填昇腾模型广场的地址和自己的 key，点 Connect。它会自己找模型、逐个测试、分配工作。",
-      "没有网也能打开。Project 页不用模型也能做完；Same、Doc、Deck 写字时要模型。"),
-    pic("connect.png", "填一次地址和 key，模型自动找好并测试（图里是示例地址）", .8),
-    C("key 是自己的", "每个人用自己的 key，不要发给别人，也不要写进资料里。程序不会把 key 写进文件或过程记录。"),
-    H1("照着做：五步"),
-    H2("第 1 步：说清楚写的是谁、什么事"),
-    P("点左边的 Same，新建项目。这句话决定从资料里挑哪些内容，所以要写人、岗位、时间范围和重点。"),
-    pic("01-new.png", "新项目。一个项目放一个人或一件事的资料", .85),
-    H2("第 2 步：放资料"),
-    P("Word、Excel、PPT、PDF、图片、邮件、压缩包都可以直接拖进来。旧格式（doc、xls、ppt）会用本机的 Office 转换。文件里的图片会自动取出来，请把图片说明改清楚，放的位置才准。"),
-    P("超过 60 行的数据表会放进本机数据库，页面上标着「数据表，用 SQL 算」。模型只看列名、范围和几个例子，写出问题，由数据库算出答案。文件可以到 3 GB。"),
-    pic("03-papers.png", "资料放好以后。绿色标签的是数据表"),
-    H2("第 3 步：看它读到了什么（可以跳过）"),
-    P("点「先读资料」，再点「看读到的内容」。每个数据库问题都能打开看 SQL 和结果。数字不对，就在这里先发现。"),
-    pic("04-facts.png", "问数据库的问题，每一条都能看到 SQL 和答案"),
-    H2("第 4 步：放样例，写要求"),
-    P("样例是一份做好的 PowerPoint、Excel 或 Word。放一次就会记住，以后的项目直接选。要求写一到三句：是什么文件、给谁看、讲多久、重点是什么。"),
-    pic("02-ready.png", "样例选好、要求写好，就可以点「照着做」"),
-    H2("第 5 步：看结果，补上只有你知道的"),
-    P("做完会显示每一页的图和检查结果。先看「要你放的照片」和「只有你知道，请补上」，再下载。"),
-    pic("05-result.png", "结果和检查。点图可以放大"),
-    H1("真实跑过的例子"),
-    P("下面都是示例数据，公司和人名是虚构的。原始文件和要求可以照着再做一遍。"),
-    "EXAMPLE",
-    H1("要求怎么写"),
-    P("好的要求说四件事：文件是什么、听众是谁、多长、重点和底线。下面的句子可以直接复制，改掉括号里的内容。"),
-    table("可以直接用的要求", ["场景", "要放的资料", "要求（复制后改）"], [
-        ["转正答辩", "日报、周报、个人信息、项目照片；样例用公司答辩模板", "（姓名）的转正答辩胶片，讲 15 分钟，听众是主管、导师和 HRBP。按模板填写，结论先行，用数字和项目说话，不足要诚实。"],
-        ["新员工宣传", "周报、荣誉、照片；样例用同事做过的宣传", "给（部门）同事看的优秀新员工宣传，主角是（姓名）。讲清楚他是谁、学了什么、做了哪些项目、带给团队什么、下一步去哪里。"],
-        ["培训计划和月报", "日报、周报；样例用同事的 Excel 计划表", "（姓名）的入职培训计划与月度报告，第 1、2 个月。照这个工作簿的格式做我自己的一份。"],
-        ["数据分析胶片", "一张明细表和会议要点；样例用上个月的胶片", "（主题）月度分析胶片，给（主管）看，讲 10 分钟。结论先行，指出最高和最低，最后给出要批的决定。"],
-        ["流程培训", "流程文件、操作指导；样例用部门胶片", "给新同事的培训胶片，8 到 10 页：（流程）是什么、怎么走、每一步谁负责、材料要准备什么。"],
-        ["会议纪要", "录音文字；样例用部门的纪要", "整理成纪要。没有说清楚的责任人和时间写「待确认」。"]], [.7, 1.3, 2.2]),
-    C("改一次，记住", "看过结果后，在样例下面写一句「每次都要注意」，例如：不要写同事的工号；每页标题写结论。以后用这个样例都会照做。"),
-    H1("怎么看检查结果"),
-    table("每一栏的意思", ["显示的字", "意思", "你要做什么"], [
-        ["检查通过", "没有丢内容，样例的内容没有留下", "看一遍图，下载"],
-        ["要你放的照片", "文件里有虚线框，写着要什么照片", "在 PowerPoint 里换成照片"],
-        ["只有你知道，请补上", "资料里没有，也没有猜", "补在资料里再做一次，或直接改文件"],
-        ["去掉了：资料里没有依据", "模型写了一个数，但在资料里找不到", "数是对的就把来源放进资料"],
-        ["放不下，没有画出来的", "这一页没有空位了", "在要求里说少几件事，或允许加页"]], [1.1, 1.6, 1.5]),
-    H1("模型看到的提示词"),
-    P("每次做完都可以下载「过程记录」：用了哪些文件、每一次提问的完整提示词、模型的回答、用时和检查结果。主要有五种提问。"),
-    table("五种提问", ["顺序", "问什么", "守住的规则"], [
-        ["1 查数据", "看列名和范围，写 8 到 14 条 SELECT", "只能读；比例要按数量加权；说明排除了什么"],
-        ["2 收集事实", "逐行读资料，记下事实和它在第几行", "数字和日期照抄；计划就写计划，估算就写估算"],
-        ["3 定页面", "样例的每一页放什么，哪些页不要", "一页一个结论；照片、日期等只有本人知道的列出来问"],
-        ["4 写每一页", "每个文字框、表格、图表写什么", "不超过能放下的字数；每一句说明依据哪条事实"],
-        ["5 改正", "没有依据的数字、放不下的句子，退回一次", "改不好就去掉，并写在结果里"]], [.7, 1.5, 1.9]),
+    H1("一分钟上手"),
+    L("打开 Deck Studio。第一次先点左边的「连接」，填昇腾模型广场的 key，点「连接并测试」。", "把资料拖进输入框。Word、Excel、PPT、PDF、照片、邮件、压缩包都可以，一次放多少份都行。", "用自己的话打一句要做什么，按发送。写得随便也没关系。", "看一眼它理解得对不对，点「开始做」。问题可以不答。", "做好后点「看和改」，点图形换样式，或者打字说哪里要改，然后下载。"),
+    pic("home.jpg", "首页。只有一个输入框，下面有六个做好的示例"),
+    C("不会写要求也没关系", "先点一个示例，按发送，走一遍就会了。示例里的公司、人和数字都是编的。"),
+    H1("一句话怎么说"),
+    P("不用写长提示词。说清一件事就够：要做什么。给谁看、讲多久、重点是什么，它缺了会问你。"),
+    table("随便说也能听懂", ["你打的字", "它会怎么做"], [
+        ["帮我做dtrb", "用「交付技术评审」技能做胶片，问你评审阶段，并问要不要放进一个项目"],
+        ["这个月人力分析，给领导看", "先用数据库算清楚表格，再做结论先行的胶片"],
+        ["三家比一下 给个推荐 word就行", "把报价换到同一口径，写一份 Word，开头就是推荐"],
+        ["把聊天整成 excel action list，谁做什么几时", "做一张行动表，没有人负责的留空，不会替你编"],
+        ["照着这个样例，做我的", "借样例的格式，内容全部换成你的"],
+        ["用这些数据做个看板", "做一个能筛选、能导出的小应用"]], [1.6, 2.6]),
+    C("想更准一点", "多说半句：给谁看、多长时间、最想让他决定什么。例如「给交付主管看，10 分钟，要他批夜班岗位」。"),
+    H1("五步，每一步看什么"),
+    H2("第 1 步：放资料，打一句话"),
+    pic("ask.jpg", "资料已经放好，话也写好了，按发送", .85),
+    H2("第 2 步：确认"),
+    P("它先说自己的理解：做成什么、什么样子、用哪几份资料、用哪个技能。不对就点一下改掉。最多问三个问题，点选项或者自己写，不答也能做。"),
+    pic("plan.jpg", "确认卡。做成什么、样子、资料都可以点着改", .85),
+    H2("第 3 步：开始做"),
+    P("下面会一直显示做到哪一步。可以去做别的事，也可以开新对话同时做另一份。"),
+    H2("第 4 步：看结果"),
+    pic("done.jpg", "结果卡。黄色一栏是资料里没有、只有你知道的事，回一句就补上", .85),
+    L("「检查通过」：没有字放不下、没有看不清，数字都能在资料里找到。", "「去掉了」：资料里没有依据的内容，已经拿掉，点开能看到是哪几条。", "「只有你知道」：回一句话，它会补进去。"),
+    H2("第 5 步：改"),
+    P("==点图形换样式==：打开「看和改」，点页面上任何一个图、表或流程，右边会列出同一类的其他画法，点一下就换，数字和文字不变。"),
+    pic("swap.jpg", "点了柱状图，右边给出折线图、面积图、表格等", .9),
+    pic("swapped.jpg", "换成折线图以后，几秒钟就好", .9),
+    P("==打字改==：说第几页、怎么改。每次修改都会留一个新版本，旧的还在。"),
+    table("常用的修改说法", ["说法", "结果"], [
+        ["第 3 页换成折线图", "只换画法，数字不变"], ["第 4 页太满，拆成两页", "分成两页，各有自己的标题"], ["第 2 页加上值班漏看告警的教训", "从资料里找到这件事，写进第 2 页"],
+        ["删掉第 5 页", "直接删掉"], ["换个样子", "内容不变，图形、排版、配色换一套"], ["再写一份 Word 自评报告", "用同样的资料另做一份文件"]], [1.6, 2.2]),
+    H1("六个完整例子"),
+    P("每个例子的资料都在演示包的「示例资料」里，也可以在首页直接点。下面写了放什么、打什么字、怎么回答、接着说什么。"),
+    *case_zh(1, "表格变汇报胶片", "工时明细 2026.csv、例会要点.md", "这个月人力分析，给领导看", "给谁看：交付主管，只有 10 分钟", "「第 3 页换成折线图」「换个样子」「用这些数据做个看板应用」", "result-a.jpg", "表格会先放进本机数据库，用 SQL 算总数、趋势、占比和差额，再画成图。怎么算的，在结果卡的「过程」里能看到。"),
+    pic("app.jpg", "同样的资料做成的看板应用", .8),
+    *case_zh(2, "流程文件变培训胶片", "变更管理办法 V2.3.md", "帮我做个培训ppt，给新人讲这个流程", "给谁听：第一次提变更的新同事", "「第 4 页太满，拆成两页」「写一份一页的 Word 操作卡」", "result-b.jpg", "资料里没有什么数字，也不会全是箭头和图标：判断流程、泳道图、鱼骨图、对照表按内容选，同一种画法不会连着出现。"),
+    pic("card.jpg", "接着做的一页操作卡", .5),
+    *case_zh(3, "项目资料变评审胶片（DTRb）", "合同、BOQ、SOW、工勘表、SRB 纪要、风险清单等 12 份，一起拖进来", "帮我做dtrb", "评审阶段：首次评审。提示「放进一个项目」时点新建项目", "「这个项目最大的风险是什么？」「把风险和责任人做成 Excel 台账」", "result-c.jpg", "几份资料说法不一样时会摆出来，例如 SOW 写 9x5、标书答 7x24。没有的资料会标出来，不会补一个数。"),
+    pic("register.jpg", "接着做的风险台账", .8),
+    *case_zh(4, "周报变转正答辩", "林示例 周报合集.md", "转正答辩胶片", "给谁看：主管和导师，讲 15 分钟", "「第 2 页加上线上值班漏看告警的教训」「再写一份 Word 自评报告」", "result-d.jpg", "没达标的事会照实写，例如压测 1.8 秒没到 1.5 秒的目标，并写清原因和什么时候复测。"),
+    *case_zh(5, "照着别人的样例做", "述职胶片 样例.pptx、我的周报.md", "照着这个样例，做我的", "不用回答", "「第 3 页：标题写短一点」", "result-e.jpg", "说「照着」「一样的格式」「同款」都行。样例里别人的名字、数字、照片不会留在你的文件里。样例用过一次就存在「模板和成果」，下次直接选。"),
+    *case_zh(6, "录音文字变纪要", "周会录音转写.txt", "写个纪要", "不用回答", "「待办再做一张 Excel 表」", "result-f.jpg", "决定、待办、还没定的事分开写。没有人认领的待办不会替你安排人。", .8),
+    H1("项目、对话和记忆"),
+    P("一个项目放一件事的全部资料。一个项目里可以有很多对话：一个做胶片，一个写纪要，一个做台账。它们共用资料、样子和记忆。"),
+    pic("project-ask.jpg", "说「帮我做dtrb」，它会问要不要放进项目里做", .85),
+    pic("project.jpg", "项目页：对话、资料、成果、记忆都在一起", .85),
+    table("记忆分两层", ["放在哪里", "记什么", "谁能用到"], [["记忆（左边菜单）", "关于你的：岗位、写法习惯，例如「标题写结论」", "所有对话和项目"], ["项目里的记忆", "这件事的：范围、决定、分工、还没定的事", "只有这个项目，不会串到别的项目"]], [1.2, 2.2, 1.5]),
+    pic("memory.jpg", "项目的记忆。做完一件事会自动记几条，说「记住……」也行，每条都能删", .85),
+    H1("技能和连接"),
+    P("技能说明一类文件怎么做：讲哪几页、要问什么、有哪些规矩。自带十个，可以改成你们团队的做法，也可以用一句话教一个新的，或者从文件、网址装一个。"),
+    pic("skills.jpg", "技能页。都是文字，看得懂，改得了", .85),
+    P("连接用来拿资料：本机文件夹、内部接口、网页、公司提供的 MCP 服务。只读取，不会往里面写，每次拿什么都由你点。"),
+    pic("connect.jpg", "连接页。上面是写内容用的模型，下面是拿资料的地方", .85),
+    H1("哪些事它不会做"),
+    L("==不编数字==。每个数字要在资料里找得到，或者由系统用资料里的数字算出来并写明算式。找不到就去掉，并告诉你。", "==不替你拍板==。说法不一致、没有定的事会列出来，等你回一句。", "==不发到外面==。资料、文件和记忆都在你自己的电脑上，只有写内容时会把需要的文字发给你选的模型。"),
+    C("公司内容只用昇腾模型", "连接页里还有其他模型，那是给非公司内容用的。key 每人用自己的，不要发给别人，也不要写进资料里。"),
     H1("常见问题"),
-    table("遇到问题先看这里", ["情况", "怎么办"], [
-        ["页面说没有连上模型", "回到 Deck 页左下角重新 Connect。公司网络要连 VPN"],
-        ["样例放不进去", "ppt、xls、doc 先另存为 pptx、xlsx、docx；有密码的先去掉"],
-        ["没有页面预览图", "电脑上要有 PowerPoint 或 LibreOffice。文件本身是完整的，可以先下载"],
-        ["字太小", "这一页内容多。在要求里写「每页最多 3 点」，再做一次"],
-        ["图片放错地方", "把图片说明写清楚，例如「11 月 5 日，机房冷却管路」"]], [1, 2]),
-    H1("资料安全"),
-    L("资料、样例和结果都存在这台电脑上，页面只在本机打开。", "公司资料只发给昇腾模型。换成其他模型时，这一页会停下来说明原因。",
-      "数据库只能读，不能改；模型看不到整张表。", "给别人样例以前，先看里面有没有客户名字。"),
+    table("遇到问题先看这里", ["现象", "怎么办"], [
+        ["左下角显示没有连上模型", "点「连接」重新填 key，点「连接并测试」。不通多半是没有连公司网络"],
+        ["页面太空或太满", "说「第几页太空，加上……」或「第几页太满，拆成两页」"],
+        ["图形不喜欢", "点那个图，右边选一种；想整份都换就说「换个样子」"],
+        ["数字不对", "点开结果卡的「过程」看它从哪里来的。资料里就是错的，改资料再做一次"],
+        ["内容漏了", "看「去掉了」那一栏，或者直接说「加上……」"],
+        ["想在 PowerPoint 里改", "可以。文字、表格和大部分图表都是原生的，直接双击改"]], [1.2, 2.6]),
 ]
 
 EN = [
-    H1("One minute"),
-    P("deck-engine turns your papers into finished files on your own computer. You give three things: ==papers== (what to say), a ==sample== (what it looks like) and ==one request== (who it is for)."),
-    table("What you want and where to go", ["What you have", "What you want", "Page"], [
-        ["Weekly reports, a CV, photos and a deck somebody else finished", "A deck in the same format with your content", "Same"],
-        ["One very large Excel or CSV", "The numbers worked out, then slides", "Same (it asks the table with SQL)"],
-        ["A finished Excel plan", "Your own plan in that format", "Same"],
-        ["A transcript or meeting notes", "Minutes or a report in the company form", "Doc, or Same"],
-        ["PO, BOQ, SOW, survey forms", "A review deck such as DTRb", "Project"],
-        ["Only a topic and no sample", "A deck from the general templates", "Deck"]], [1.5, 1.3, 1.1]),
-    C("The one rule", "Papers give the content, the sample gives the format. Names, numbers and photos of the sample never appear in your file."),
-    H1("First start"),
-    L("Open NetieDeck.exe (or run `studio.cmd` in the repository). The browser shows `http://127.0.0.1:8795`. Only this computer can open it.",
-      "Press the model button at the bottom left, fill in the address of the Ascend Model Plaza and your own key, press Connect. It finds the models, tests each one and gives them jobs.",
-      "It opens without a network. Project works to the end without a model. Same, Doc and Deck need one to write."),
-    pic("connect.png", "Address and key once; the models are found and tested (example address)", .8),
-    C("Your key is yours", "Everybody uses their own key. Do not send it to anyone or put it in the papers. The program never writes it into a file or a record."),
-    H1("Same format in five steps"),
-    H2("Step 1: say who or what it is about"),
-    P("Press Same on the left and start a project. This sentence decides what is picked from the papers, so name the person, the job, the period and the point."),
-    pic("01-new.png", "A new project. One project holds the papers of one person or one matter", .85),
-    H2("Step 2: drop the papers"),
-    P("Word, Excel, PowerPoint, PDF, pictures, mail and zip files can all be dropped. Old formats (doc, xls, ppt) are converted by the Office on your computer. Pictures inside the files are taken out by themselves. Write a clear line for each picture, so it lands in the right place."),
-    P("A table with more than 60 rows goes into a database on this computer and gets the green label. The model sees only the column names, the ranges and a few values. It writes the questions and the database gives the answers. Files can be up to 3 GB."),
-    pic("03-papers.png", "Papers in place. The green label marks a data table"),
-    H2("Step 3: look at what was read (optional)"),
-    P("Press Read, then look at the content. Every question to the database opens with its SQL and its result. A wrong number is best found here."),
-    pic("04-facts.png", "Questions to the database, each with SQL and answer"),
-    H2("Step 4: choose the sample, write the request"),
-    P("A sample is a finished PowerPoint, Excel or Word file. Drop it once and it is remembered for every project. The request takes one to three sentences: what the file is, who will see it, how long, what matters most."),
-    pic("02-ready.png", "Sample chosen, request written, ready to press Make"),
-    H2("Step 5: check the result and add what only you know"),
-    P("You see every page and the result of the checks. Look first at the photos you should add and the things only you know, then download."),
-    pic("05-result.png", "The result and its checks. Click a page to enlarge it"),
-    H1("Examples that were really run"),
-    P("Example data only; companies and people are invented. You can repeat them with the same files and requests."),
-    "EXAMPLE",
-    H1("How to write the request"),
-    P("A good request says four things: what the file is, who sees it, how long, and what matters. Copy a line and change the words in brackets."),
-    table("Requests you can copy", ["Case", "Papers and sample", "Request (copy and change)"], [
-        ["Probation defence", "Daily and weekly reports, personal details, project photos; sample: the company template", "Probation defence of (name), 15 minutes, for the manager, the mentor and HR. Follow the template, conclusion first, use figures and projects, be honest about weaknesses."],
-        ["New colleague poster", "Weekly reports, awards, photos; sample: a poster a colleague made", "Poster of an excellent new colleague for (department). Who (name) is, what was learned, which projects, what the team gained, what comes next."],
-        ["Training plan and report", "Daily and weekly reports; sample: a colleague's Excel plan", "Onboarding plan and monthly report of (name), months 1 and 2. Make my own version in the format of this workbook."],
-        ["Data analysis deck", "One detail table and meeting notes; sample: last month's deck", "Monthly analysis of (topic) for (manager), 10 minutes. Conclusion first, name the highest and the lowest, end with the decisions to approve."],
-        ["Process training", "Process documents; sample: a department deck", "Training deck for new colleagues, 8 to 10 pages: what (process) is, how it runs, who does each step, what to prepare."],
-        ["Minutes", "Transcript; sample: the department's minutes", "Write the minutes. Where nobody named an owner or a date, write to be confirmed."]], [.7, 1.3, 2.2]),
-    C("Say it once", "After you see a result, write one line under the sample, for example: no staff numbers; every title states the conclusion. Every later file from this sample follows it."),
-    H1("How to read the checks"),
-    table("What each line means", ["On the page", "Meaning", "What to do"], [
-        ["Check passed", "Nothing was lost and nothing of the sample is left", "Look through the pages and download"],
-        ["Photos to add", "The file has a dashed frame that says which photo", "Put the photo there in PowerPoint"],
-        ["Only you know", "Not in the papers and not guessed", "Add it to the papers and run again, or edit the file"],
-        ["Taken off: no evidence", "The model wrote a number that the papers do not have", "If it is right, add its source to the papers"],
-        ["No room", "The page had no space left", "Ask for fewer points or allow more pages"]], [1.1, 1.6, 1.5]),
-    H1("The prompts the model sees"),
-    P("After every run you can download the record: the files used, the complete prompt of every question, the answers, the time and the checks. There are five kinds of question."),
-    table("Five kinds of question", ["Order", "What is asked", "Rules that hold"], [
-        ["1 Data", "Look at columns and ranges, write 8 to 14 SELECT statements", "Read only; rates are weighted; what was left out is said"],
-        ["2 Facts", "Read the papers line by line, note facts and their lines", "Figures and dates copied exactly; a plan is a plan, an estimate is an estimate"],
-        ["3 Pages", "What each page of the sample carries, which pages go", "One message per page; what only the person knows becomes a question"],
-        ["4 Writing", "Words, rows and numbers for every box, table and chart", "Not longer than the box holds; each line names its facts"],
-        ["5 Repair", "Numbers without evidence and lines that do not fit go back once", "What is still wrong is left out and reported"]], [.7, 1.5, 1.9]),
-    H1("Common problems"),
-    table("Look here first", ["What you see", "What to do"], [
-        ["The page says no model is connected", "Go to Deck, bottom left, and Connect again. The company network needs VPN"],
-        ["A sample is refused", "Save ppt, xls or doc as pptx, xlsx or docx; take off the password"],
-        ["No preview pictures", "The computer needs PowerPoint or LibreOffice. The file itself is complete"],
-        ["Text is too small", "The page carries much. Add: at most 3 points a page, and run again"],
-        ["A picture is in the wrong place", "Write a clear line for it, for example: cooling pipes in the hall, 5 November"]], [1, 2]),
-    H1("Safety"),
-    L("Papers, samples and results stay on this computer. The page opens only here.", "Company papers go only to Ascend models. With another model this page stops and says why.",
-      "The database can only be read. The model never sees a whole table.", "Before you share a sample, check it for customer names."),
+    H1("Start in one minute"),
+    L("Open Deck Studio. The first time, open Connections on the left, paste your Ascend Model Plaza key and press Connect and test.", "Drop your papers into the box: Word, Excel, PowerPoint, PDF, photos, mails or a zip, as many as you have.", "Type one line in your own words and press send. Clumsy is fine.", "Check what it understood and press Make it. You may skip the questions.", "Open View and change, click a visual to swap it or type what to change, then download."),
+    pic("en-home.jpg", "The front page: one box, and six examples ready to try"),
+    C("No idea what to type?", "Click an example and press send. Every company, person and figure in the examples is invented."),
+    H1("What to type"),
+    P("There is no prompt to learn. Say what you need. If the reader, the length or the point is missing, it asks."),
+    table("Loose words are enough", ["You type", "What happens"], [
+        ["need slides for tobias on the roll out, where are we and what does he need to decide", "A short deck that ends with the decisions"],
+        ["compare the three quotes and recommend, word is fine", "Offers on the same basis, a Word note that opens with the recommendation"],
+        ["turn this chat into an excel action list", "A table with owner and date; what nobody took stays empty"],
+        ["same format as this sample, my content", "The look of the sample, all content yours"],
+        ["make a dashboard from this data", "A small app with filters and exports"]], [1.8, 2.4]),
+    H1("The five steps"),
+    H2("Steps 1 and 2: send, then check the card"),
+    P("The card says what will be made, in which look, from which papers and with which skill. Click to change any of it. At most three questions; answers are optional."),
+    pic("en-plan.jpg", "The plan card", .85),
+    H2("Steps 3 and 4: make, then read the result"),
+    pic("en-done.jpg", "The result card", .85),
+    L("Checked: nothing overflows, everything is readable, every figure stands in your papers.", "Left out: lines without a source in the papers. Open it to see which.", "Only you know: reply in one line and it is added."),
+    H2("Step 5: change it"),
+    P("==Click a visual== and pick another form of the same content: the figures and words stay. The pictures below show the Chinese page; the English page works the same way."),
+    pic("swap.jpg", "A column chart is selected; line, area and table are offered", .9),
+    P("==Or type it.== Every change is a new version, the old one stays."),
+    table("Changes people ask for", ["You type", "Result"], [["page 3 as a line chart", "Only the form changes"], ["page 4 is too full, split it into two", "Two pages, each with its own title"], ["remove page 5", "Gone"], ["another look", "Same content, other visuals, layout and colours"], ["write a one page Word note with the three decisions", "A second file from the same papers"]], [1.8, 2.2]),
+    H1("Complete examples"),
+    P("The papers are in the demo pack and on the front page. The first example is in English; the others use Chinese papers and work in the same way."),
+    *case_en(1, "Rollout status for a sponsor", "Quillboard_rollout_plan.docx, readiness_tracker.xlsx, email_thread.txt", "need slides for tobias on the quillboard roll out, 6 offices, where are we and what does he need to decide. keep it short pls", "Both dates stay open", '"another look", "write a one page Word note with the three decisions"', "result-r.jpg", "The plan and the mails disagree on one go-live date. The deck shows both and asks for the decision instead of picking one."),
+    *case_en(2, "Timesheet to a report deck", "工时明细 2026.csv, 例会要点.md", "这个月人力分析，给领导看", "The delivery head, ten minutes", '"第 3 页换成折线图" (page 3 as a line chart)', "result-a.jpg", "The table goes into a local database first. Totals, trends, shares and gaps are calculated there, then drawn."),
+    *case_en(3, "Project papers to a delivery review", "12 papers: contract, BOQ, SOW, survey, minutes, risks", "帮我做dtrb", "First review; accept the new project it offers", '"把风险和责任人做成 Excel 台账" (risks and owners as a workbook)', "result-c.jpg", "Where papers contradict each other, the page shows both. What is missing is marked, never filled in."),
+    *case_en(4, "Process rules to a training deck", "变更管理办法 V2.3.md", "帮我做个培训ppt，给新人讲这个流程", "People who raise a change for the first time", '"第 4 页太满，拆成两页" (split page 4)', "result-b.jpg", "Few figures in the papers do not mean arrows on every page: decision flow, swimlane, fishbone and tables are chosen by content."),
+    *case_en(5, "Same format as a sample", "述职胶片 样例.pptx, 我的周报.md", "照着这个样例，做我的", "None", '"第 3 页：标题写短一点" (shorter title on page 3)', "result-e.jpg", "No name, figure or photo of the sample stays. The sample is kept under Templates and results for next time."),
+    H1("Projects, chats and memory"),
+    P("A project holds all papers of one matter. It can have many chats, and they share papers, look and memory. Your own memory (role, habits) is used everywhere; a project's memory (scope, decisions, owners, open points) stays in that project."),
+    pic("project.jpg", "A project: chats, papers, results and memory in one place", .85),
+    H1("Skills and connections"),
+    P("A skill says how one kind of file is made: pages, questions, rules. Ten are built in. Change them, teach a new one in a line, or add one from a file or a link. Connections fetch papers from folders, internal interfaces, web pages and MCP services. They only read."),
+    H1("What it will not do"),
+    L("==Invent figures.== Each one stands in your papers, or was worked out from them with the sum shown.", "==Decide for you.== Contradictions and open points are listed for you to settle.", "==Send your files around.== Papers, results and memory stay on your computer; only the text needed for writing goes to the model you chose."),
+    C("Company content: Ascend models only", "Other providers on the Connections page are for other content. Everybody uses their own key."),
 ]
 
+DEMO_ZH = [
+    H1("演示前 30 分钟"),
+    L("连好公司网络，打开 Deck Studio，在「连接」里点「连接并测试」，看到「已连上」。", "把例 3（帮我做dtrb）从头到尾走一遍，留在页面上备用。", "把演示包里「成品」文件夹打开放在旁边。网络或模型出问题时直接打开成品讲。", "关掉其他窗口和通知，浏览器放大到 110%。"),
+    C("时间要先量一次", "截图里的用时是用测试模型量的（一份 5 到 12 页的胶片大约 1 到 2 分钟）。昇腾模型要多久，请在彩排时记下来，再决定现场做几份。"),
+    H1("十分钟怎么讲"),
+    table("演示流程", ["时间", "做什么", "打的字", "说什么"], [
+        ["0:00", "打开首页", "", "写胶片最花时间的是整理资料和排版。这个工具在自己电脑上做这两件事，人只做判断。"],
+        ["1:00", "点「项目资料变评审胶片」，按发送", "帮我做dtrb", "十二份资料一起放进去，只打了五个字。它自己认出是评审，问我要不要放进项目。"],
+        ["2:00", "选「首次评审」，新建项目，点「开始做」", "", "等的时候开第二个对话，两件事同时做。"],
+        ["2:30", "新对话，点「表格变汇报胶片」，按发送，开始做", "这个月人力分析，给领导看", "这是一张一千多行的明细表，它先用数据库算，再画图。"],
+        ["4:30", "回到第一份，看结果，点开服务级别那一页", "", "SOW 和标书说法不一样，它没有替我选，而是摆出来让我定。"],
+        ["6:00", "点「看和改」，点一个图，换一种画法", "", "数字不变，几秒钟换好。下载以后在 PowerPoint 里也能改。"],
+        ["7:00", "问一个问题", "这个项目最大的风险是什么？", "同一份资料还能直接问，回答下面有依据。"],
+        ["8:00", "再要一份文件", "把风险和责任人做成 Excel 台账", "同一个项目，胶片、台账、纪要用的是同一份资料，说法不会打架。"],
+        ["9:00", "打开「过程」和「去掉了」", "", "每个数字从哪里来都查得到，没有依据的已经去掉。"],
+        ["9:40", "收尾", "", "想请您定两件事：先在哪个团队试用，谁来确认各团队的模板。"]], [.5, 1.7, 1.3, 2.6]),
+    H1("领导可能会问"),
+    table("问答准备", ["问题", "回答"], [
+        ["公司资料会不会传出去？", "资料和文件都在本机。写内容时只把需要的文字发给昇腾模型广场，用自己的 key。"],
+        ["数字会不会编？", "每个数字要在资料里找得到，或者由系统算出来并写明算式，找不到就去掉并列出来。但资料本身错了，它看不出来，还要人核对。"],
+        ["各团队格式不一样怎么办？", "放一份做好的样例，说「照着这个做」。团队的规矩写成技能，大家共用。"],
+        ["能省多少时间？", "现在只有示例的用时，没有真实项目的对比数据。建议先选两三份真实胶片，记下原来要多久、用它要多久。"],
+        ["还有什么没验证？", "昇腾模型上的用时和质量要在公司网络里再跑一轮；下载的文件要在公司电脑的 PowerPoint 里打开看一遍。"]], [1.3, 3]),
+    H1("出问题时"),
+    table("备用办法", ["现象", "怎么接"], [
+        ["模型很慢或不通", "切到提前做好的那个对话，或者打开「成品」里的文件继续讲"],
+        ["某一页不好看", "正好演示怎么改：点图形换一种，或说「这页太满，拆成两页」"],
+        ["问到没做过的文件", "请他说一句要求，当场试一次；说明第一次做的类型要人多看一眼"]], [1.2, 3]),
+]
 
-def example(zh: bool):
-    import json
-    runs = json.loads((HERE / "runs.json").read_text("utf-8"))
-    out = []
-    for r in runs:
-        t = r["zh" if zh else "en"]
-        out += [H2(t["title"]), table(t["title"], ["项目" if zh else "Item", "内容" if zh else "Content"], t["rows"], [.6, 2.6])]
-        out += [pic(p["file"], p["zh" if zh else "en"], p.get("width", 1)) for p in r["pics"]]
-    return out
+DEMO_EN = [
+    H1("Thirty minutes before"),
+    L("Join the company network, open Deck Studio, press Connect and test, wait for Connected.", "Run example 3 (帮我做dtrb) once from start to end and keep the page open.", "Open the folder with finished files next to it. If the network or the model fails, present from there."),
+    C("Measure once", "The times in the pictures were taken with a test model (1 to 2 minutes for 5 to 12 pages). Note the Ascend time in your rehearsal and decide how many files to make live."),
+    H1("Ten minutes"),
+    table("Run sheet", ["Time", "Do", "Type", "Say"], [
+        ["0:00", "Front page", "", "Most time goes into sorting papers and layout. This does both on my own computer; I keep the judgement."],
+        ["1:00", "Project papers example, send", "帮我做dtrb", "Twelve papers, a few words. It saw a review and offers a project."],
+        ["2:30", "Second chat, timesheet example", "这个月人力分析，给领导看", "A table of about a thousand rows: calculated in a database first, then drawn."],
+        ["4:30", "Back to the first result", "", "SOW and tender answer disagree. It shows both and leaves the choice to me."],
+        ["6:00", "Click a chart, pick another form", "", "The figures stay. It is also editable in PowerPoint."],
+        ["7:00", "Ask", "这个项目最大的风险是什么？", "Answers come with their source."],
+        ["8:00", "One more file", "把风险和责任人做成 Excel 台账", "Deck, register and minutes use the same papers."],
+        ["9:30", "Close", "", "Two decisions: which team tries it first, and who confirms each team's template."]], [.5, 1.6, 1.4, 2.6]),
+    H1("Likely questions"),
+    table("Answers", ["Question", "Answer"], [
+        ["Does company content leave?", "Papers and results stay on the computer. The text needed for writing goes to the Ascend Model Plaza with the person's own key."],
+        ["Does it invent figures?", "Each figure is found in the papers or worked out with the sum shown; the rest is removed and listed. Wrong papers still need a human eye."],
+        ["How much time does it save?", "There is no comparison on real projects yet. Measure two or three real decks before and after."],
+        ["What is not proven?", "Time and quality on Ascend models, and a check of the files in PowerPoint on a company computer."]], [1.3, 3]),
+]
+
+BOOKS = [("Deck-Studio-Guide-zh", "zh", "Deck Studio 使用指南", "一句话加资料，做出胶片、文档、表格和小应用", ZH), ("Deck-Studio-Guide-en", "en", "Deck Studio user guide", "One line and your papers become slides, documents, workbooks and small apps", EN),
+         ("Demo-Script-zh", "zh", "十分钟演示脚本", "给领导演示用：先做什么、打什么字、说什么、被问到怎么答", DEMO_ZH), ("Demo-Script-en", "en", "Ten minute demo script", "What to do, type and say, and how to answer", DEMO_EN)]
 
 
-def spec(zh: bool) -> dict:
-    body = [y for x in (ZH if zh else EN) for y in (example(zh) if x == "EXAMPLE" else [x])]
-    return {"kind": "doc", "meta": {"lang": "zh" if zh else "en", "title": "deck-engine 使用指南" if zh else "deck-engine user guide", "short_title": "deck-engine 使用指南" if zh else "deck-engine user guide",
-                                    "subtitle": "资料、样例、一句要求" if zh else "Papers, a sample, one request", "org": "NetieDeck", "date": "2026年12月" if zh else "December 2026",
-                                    "source": "示例数据，非真实数据" if zh else "Example data, not real"},
-            "style": {"pack": "memo"}, "body": body}
+def main():
+    from deck_engine import engine
+    a = argparse.ArgumentParser()
+    a.add_argument("--out", default="out/guide")
+    out = Path(a.parse_args().out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name, lang, title, sub, body in BOOKS:
+        spec = {"kind": "doc", "meta": {"title": title, "subtitle": sub, "short_title": title, "lang": lang, "date": "2026-12-22", "org": ""}, "style": {"pack": "memo-red"}, "body": body}
+        res = engine.render(spec, formats=("docx", "pdf", "png"))
+        for k, v in res["files"].items():
+            if k.endswith((".docx", ".pdf")):
+                (out / f"{name}{Path(k).suffix}").write_bytes(v)
+        pages = sorted(k for k in res["files"] if k.endswith(".png"))
+        (out / "png").mkdir(exist_ok=True)
+        for k in pages:
+            (out / "png" / f"{name}-{Path(k).name}").write_bytes(res["files"][k])
+        print(name, len(pages), "pages")
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser()
-    a.add_argument("--out", default=str(HERE))
-    o = Path(a.parse_args().out)
-    o.mkdir(parents=True, exist_ok=True)
-    from deck_engine import engine
-    for zh in (True, False):
-        r = engine.render(spec(zh), formats=("pdf", "docx"))
-        for k, v in r["files"].items():
-            if k.endswith((".pdf", ".docx")):
-                (o / f"Deck-Engine-Guide-{'zh' if zh else 'en'}{Path(k).suffix}").write_bytes(v)
-        print("zh" if zh else "en", {k: len(v) for k, v in r["files"].items()}, [f for f in r["report"].get("findings", []) if f.get("level") == "fail"][:5])
+    main()

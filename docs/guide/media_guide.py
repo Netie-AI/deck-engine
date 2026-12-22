@@ -98,9 +98,9 @@ PAGES = [
 
 SCENE_ZH = [["谁在做什么", "工程师在核对机柜指示灯"], ["在哪里", "机房的冷通道里"], ["什么光", "左侧冷光"], ["多近", "35mm 中景，平视"], ["一种材质", "金属机柜的细节"]]
 SCENE_EN = [["Who does what", "An engineer checks the lights on a rack"], ["Where", "in the cold aisle of a server room"], ["What light", "cool light from the left"], ["How close", "35 mm medium shot, eye level"], ["One material", "brushed metal"]]
-HELP_ZH = [["没有 key", "海报照样能做，用免费照片和自带图形。要生成图片和视频，到「胶片」页左下角填平台 key"], ["连不上平台", "先连 VPN 或公司网络，再点一次"], ["需要你同意", "只有付费 key 时才会出现：勾选「可以用付费 key」，填上限"],
+HELP_ZH = [["没有 key", "海报照样能做，用免费照片和自带图形。要生成图片和视频，到首页「连接」里填平台 key"], ["连不上平台", "先连 VPN 或公司网络，再点一次"], ["需要你同意", "只有付费 key 时才会出现：勾选「可以用付费 key」，填上限"],
            ["平台没有确认收单", "先到平台任务列表看一眼，程序不会自动重发，免得扣两次钱"], ["字太多放不下", "改短，或换更大的尺寸"], ["未检查", "这台电脑少一个工具，请自己看一眼再发"]]
-HELP_EN = [["No key", "Posters still work, with free photos and own art. For pictures and clips, add a plaza key in the Deck tab, bottom left"], ["Cannot reach the plaza", "Connect the VPN or office network and press again"], ["Needs your OK", "Only paid keys are set: tick the paid key box and set a limit"],
+HELP_EN = [["No key", "Posters still work, with free photos and own art. For pictures and clips, add a plaza key on the home page, under Connections"], ["Cannot reach the plaza", "Connect the VPN or office network and press again"], ["Needs your OK", "Only paid keys are set: tick the paid key box and set a limit"],
            ["The plaza did not confirm", "Look at its task list first. The program never sends an order twice, so you are not charged twice"], ["The words do not fit", "Shorten them, or pick a larger size"], ["Not checked", "This computer lacks a tool. Look at it yourself before you send it"]]
 
 

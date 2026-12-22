@@ -120,9 +120,7 @@ def test_studio_page_lists_claw_and_refuses_a_blank_ask(monkeypatch, tmp_path, p
     monkeypatch.setenv("GDECLAW_URL", "http://127.0.0.1:9")
     from deck_engine.studio.app import create_app
     c = TestClient(create_app())
-    page = c.get("/claw/")
-    assert page.status_code == 200 and "Start here" in page.text and "Kept here" in page.text
-    assert 'href="/claw/"' in c.get("/").text
+    assert c.get("/claw/", follow_redirects=False).headers["location"] == "/"       # no page of its own any more
     bad = c.post("/api/claw/ask", json={"text": "  "})
     assert bad.status_code == 422 and "write what you want" in bad.text and "SECRET" not in bad.text
     kept = c.put("/api/claw/keep", json={"note": "sk=SECRET-NOTE stay"})

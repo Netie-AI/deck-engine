@@ -114,7 +114,7 @@ def _send(path: str, body: dict, model: str, paid: bool, timeout: float):
     if not names:
         if keys(model):
             raise PlazaError("only a free key may be used and none is set: allow a paid key for this job, or add a free key", "money")
-        raise PlazaError("no key for the media models: open Settings in the Deck tab and paste one from the model plaza", "key")
+        raise PlazaError("no key for the media models: open Connections on the home page and paste one from the model plaza", "key")
     passed: list[str] = []
     with _client(timeout) as c:
         for name in names:

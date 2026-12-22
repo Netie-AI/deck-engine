@@ -394,7 +394,7 @@ EXTRACT_JS = r"""
     let anchor = 't';
     const disp = cs.display;
     if ((disp.includes('flex') && (cs.alignItems === 'center' && cs.flexDirection === 'row' || cs.justifyContent === 'center' && cs.flexDirection === 'column'))) anchor = 'm';
-    if (disp.includes('flex') && cs.flexDirection === 'column' && cs.justifyContent === 'flex-end') anchor = 'b';
+    if (disp.includes('flex') && cs.flexDirection === 'column' && /^(flex|flow)?-?end$/.test(cs.justifyContent)) anchor = 'b';
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
     let align = cs.textAlign;
     if (disp.includes('flex') && ((cs.flexDirection !== 'column' && cs.justifyContent === 'center') || (cs.flexDirection === 'column' && cs.alignItems === 'center'))) align = 'center';

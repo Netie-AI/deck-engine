@@ -105,7 +105,7 @@ ZH_KEYWORDS: list[tuple[str, str]] = [
     ("华南", "map-pin"), ("华东", "map-pin"), ("华北", "map-pin"), ("西南", "map-pin"), ("站点", "map-pin"),
     ("安全", "shield"), ("合规", "shield-check"), ("审计", "shield-check"), ("评审", "clipboard"),
     ("准入", "shield-check"), ("隐私", "lock"), ("权限", "key"), ("风控", "shield"),
-    ("未解决告警", "bell"), ("告警", "bell"), ("预警", "bell"), ("升级", "bell"),
+    ("导出", "download"), ("崩溃", "alert"), ("未解决告警", "bell"), ("告警", "bell"), ("预警", "bell"), ("升级", "bell"),
     ("风险", "alert"), ("缺口", "alert"), ("丢标", "alert"), ("瓶颈", "alert"), ("落后", "alert"),
     ("未达", "alert"), ("问题", "alert"), ("投诉", "alert"), ("争议", "alert"),
     ("延误", "hourglass"), ("延期", "hourglass"), ("滞后", "hourglass"), ("等待", "hourglass"),

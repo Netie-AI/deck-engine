@@ -45,7 +45,7 @@ ASSETS = os.environ.get("DECK_ENGINE_ASSETS") or str(ROOT.parent.parent / "asset
 EXAMPLES = ROOT.parent.parent / "examples"
 STORE = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
 ID = re.compile(r"^[a-z0-9]{6,32}$")
-POOL = ThreadPoolExecutor(max_workers=int(os.environ.get("DECK_STUDIO_WORKERS", "2")))
+POOL = ThreadPoolExecutor(max_workers=int(os.environ.get("DECK_STUDIO_WORKERS", "4")))
 RENDER = threading.Semaphore(1)   # one headless browser at a time keeps a laptop responsive
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
@@ -1119,13 +1119,31 @@ def create_app() -> FastAPI:
     from .same import build as same_router
     app.include_router(same_router(lambda: STORE, POOL, RENDER, STATIC))
 
-    from . import claw
+    # One place for skills and one for connections (docs/SKILLS-CONNECTORS.md), and the page that brings everything together
+    from . import connectors, skillbook
+    from .cases import ai
 
-    @app.get("/claw")
-    @app.get("/claw/")
-    def claw_page():
-        html = (STATIC / "claw.html").read_text(encoding="utf-8")
-        return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+    def skill_ask(system: str, prompt: str, need: str) -> dict:
+        ok, why = ai.ready()
+        if not ok:
+            raise ValueError(why)
+        from . import kb_fill
+        return kb_fill.ask(system, prompt, 8000, need)
+    app.include_router(skillbook.build(lambda: STORE, skill_ask))
+    app.include_router(connectors.build(lambda: STORE))
+    from .work.router import build as work_router
+    app.include_router(work_router(lambda: STORE, POOL, RENDER))
+
+    from fastapi.responses import RedirectResponse
+
+    @app.get("/claw", include_in_schema=False)
+    @app.get("/claw/", include_in_schema=False)
+    @app.get("/same", include_in_schema=False)
+    @app.get("/same/", include_in_schema=False)
+    def moved():
+        return RedirectResponse("/")
+
+    from . import claw                  # the assistant app on this computer, when there is one: its API stays, its page is gone
 
     @app.get("/api/claw")
     def claw_status():
@@ -2110,7 +2128,15 @@ def create_app() -> FastAPI:
         body = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
         return JSONResponse(status_code=exc.status_code, content=body)
 
+    def fresh(page: str) -> str:
+        return re.sub(r"/static/([\w.-]+\.(?:js|css))", lambda m: f"{m[0]}?v={int((STATIC / m[1]).stat().st_mtime)}" if (STATIC / m[1]).is_file() else m[0], page)
+
     @app.get("/")
+    def front():
+        return Response(fresh((STATIC / "work.html").read_text("utf-8")), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/deck")
+    @app.get("/deck/")
     def index():
         # the static links carry the files' modification time, so an update is never served stale
         page = (STATIC / "index.html").read_text(encoding="utf-8")

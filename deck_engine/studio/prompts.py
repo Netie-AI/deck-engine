@@ -213,12 +213,19 @@ def match(plan: dict | None, pages: list[dict], k: int = 3, skip: set | None = N
     return [by[i] for i in picked if i in by][:k]
 
 
+# words that ask for a drawing of words: a flow, roles, a choice, causes, a structure, two sides, phases
+DRAWN = ("workflow", "process", "swimlane", "responsib", "raci", "decision tree", "escalat", "org chart", "organisation", "root cause", "why ", " versus ",
+         "roadmap", "phases", "流程", "分工", "职责", "判断", "升级", "组织", "原因", "根因", "对照", "二选一", "路线", "阶段", "分层", "体系")
+
+
 def used_blocks(plan: dict | None) -> set[str]:
     """Block types the storyline is likely to use: every plain block, plus those its layouts and evidence name."""
     base = {"kpis", "cards", "chart", "table", "bullets", "text", "callout"}
     lays = {str(s.get("layout") or "auto") for s in (plan or {}).get("slides") or []}
     text = " ".join(str(s.get(x) or "") for s in (plan or {}).get("slides") or [] for x in ("title", "message", "layout")).lower()
     if lays & {"diagram_side", "strategy-house", "central-hub-radial", "layered-architecture-bands"} or "architecture" in text or "架构" in text:
+        base.add("diagram")
+    if lays & {"framework"} or any(w in text for w in DRAWN):
         base.add("diagram")
     if lays & {"photo_kpi_overlay", "hero_image", "circular-photo-crops", "photo-grid-numbered-tiles"}:
         base |= {"image", "image_cards"}

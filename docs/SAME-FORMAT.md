@@ -1,6 +1,7 @@
 # Same format: papers in, a new file in the format of any finished one
 
-Page `/same/` (tab Same), API `/api/same/...`, code `deck_engine/studio/same.py`. A user guide with pictures, in Chinese
+Reached from the front page (docs/WORK.md) by asking for the same format as a file or by picking a template; API `/api/same/...`,
+code `deck_engine/studio/same.py`. A user guide with pictures, in Chinese
 and English, is `docs/guide/`.
 
 To add rows to your own workbook and keep what is in it, use the logbook instead (docs/LOGBOOK.md); this page always makes a new file.

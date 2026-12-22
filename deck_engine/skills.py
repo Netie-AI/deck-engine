@@ -93,11 +93,17 @@ DECK_FIELDS = {
              "ticks [{at, label}], min, max, today (dashed line), highlight [task index]; "
              "tornado: exactly 2 series [left, right] over the categories (a butterfly: left bars grow left, labels in the middle); "
              "stacked100: 2+ series; each category becomes shares of its total (%, the engine derives them); "
-             "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n",
-    "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
+             "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n; "
+             "lollipop: 1 series, 2 to 20 categories: a ranking with little ink; highlight; horizontal true|false (unset, the box decides); "
+             "slope: the items as categories (up to 16) with exactly 2 series [before, after]; highlight (unset, the largest change); "
+             "bullet: categories, values, targets [n] (actual against plan, the gap beside it; rows that miss turn to the accent); lower_is_better true; max; "
+             "waffle: 1 to 3 categories with shares of 100 as 100 squares; notes [one line each]; shares that add up past 100 get a grid each; "
+             "sankey: flows [{from, to, value}] instead of categories, 2 or 3 columns, one way; highlight [node name or flow index]",
+    "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat|mark, decimals, unit, width, align, higher_is_better}]; "
              "format pct takes the percent itself (36 shows 36.0%, not 0.36); format delta adds a sign and, unless unit is set, a % (a change in counts or money needs unit '' or its unit: net closed 3 shows +3, not +3%; percentage points take unit 'pt'); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
-             "reports read red as the strong colour); "
+             "reports read red as the strong colour); format mark draws a cell that holds R, A, C, I, \u25cf, \u25d0, \u25cb, \u2713 or \u2717 as a chip "
+             "(\"R/C\" is two): a RACI or a check matrix; "
              "rows [{key: value}]; total {key: value}; highlight_rows [index]; style lines|zebra|glass (translucent blue header, tinted key column, white gaps: the fact-table look); title",
     "bullets": "items [string | {title, text, value, num, icon}]; style dot|numbered|check; cards (bool); title",
     "text": "lead; text (string or list of paragraphs); title",
@@ -105,7 +111,7 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap|swimlane|decision|org|fishbone|mindmap|venn|onion|versus|roadmap. Words without numbers have a drawing of their own: who does which step swimlane, what if decision, why fishbone, who reports to whom org, topics mindmap, what is shared venn, inside what onion, two options versus, phases with dates roadmap; process is for one plain chain only. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
                "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
@@ -124,7 +130,15 @@ DECK_FIELDS = {
                "true at this stage, with a number or a date)}] 3-5 rising, x {label, marks [{char, label}]} (point, line, plane, body), "
                "y {label, levels [{icon, label}]}; "
                "hub (coverage round one subject): center {label, icon}, ring [2-6 short words on the inner ring], sectors [{label, icon}] "
-               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]",
+               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]; "
+               "swimlane lanes [2-6 roles], steps 3-12 in order [{label, text, lane (index or name), check true (a decision), to [step index, or {step, label}] "
+               "(unset, the next step)}], phases [{label, span (number of steps)}]; "
+               "decision nodes 4-12 [{id, label, text, kind start|step|check|end}], edges [{from, to, label (yes, no)}]; "
+               "org root {label, sub, items, children [the same, 3 levels, 18 boxes in all]}; "
+               "fishbone head (the problem), bones 3-8 [{label, items}]; mindmap center, branches 3-8 [{label, items}]; "
+               "venn sets 2-3 [{label, items}], overlap {label, items}; onion rings 3-5 [{label, text}] from the outside in; "
+               "versus left {title, sub}, right {title, sub}, rows 3-8 [{label (the aspect), left, right, better left|right}]; "
+               "roadmap phases 3-6 [{when, label, items, current true}]",
     "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
                   "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
                   "move the highlight, count a number up); slide titles morph by themselves. push|wipe take {kind, dir left|right|up|down, ms}. "

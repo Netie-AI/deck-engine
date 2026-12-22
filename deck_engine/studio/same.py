@@ -93,7 +93,7 @@ def _new(store: Path, what: str) -> Path:
 
 def projects(store: Path) -> list[dict]:
     got = [{**_read(d / "project.json", {}), "id": d.name} for d in (store / "same" / "projects").glob("*") if (d / "project.json").is_file()]
-    return sorted(({k: p.get(k) for k in ("id", "name", "at")} for p in got), key=lambda p: -(p["at"] or 0))
+    return sorted(({k: p.get(k) for k in ("id", "name", "at", "about")} for p in got if not p.get("loose")), key=lambda p: -(p["at"] or 0))      # loose: a talk outside a project
 
 
 def samples(store: Path) -> list[dict]:
@@ -116,8 +116,12 @@ def view(store: Path, pid: str) -> dict:
     return {**p, "id": pid, "facts": {"n": len(facts.get("items") or []), "fresh": fresh, "queries": len(facts.get("queries") or [])}, "runs": sorted(runs, key=lambda r: -r.get("at", 0))}
 
 
+def _papers(p: dict) -> list[dict]:
+    return [f for f in p.get("files") or [] if f.get("role") != "sample"]
+
+
 def _key(p: dict) -> str:
-    return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in p.get("files") or []]], ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p)]], ensure_ascii=False).encode()).hexdigest()
 
 
 def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
@@ -276,48 +280,75 @@ def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = 
     p, had = _read(d / "project.json", {}), _read(d / "facts.json", {})
     if had.get("key") == _key(p) and had.get("items"):
         return had["items"]
-    if not p["files"]:
+    if not _papers(p):
         raise SameError("先放资料：周报、纪要、方案、数据表、简历都可以")
     record = [] if record is None else record
     first = len(record)
     ask, about = _asker(record, log), p.get("about") or p["name"]
-    tables = [(f["name"], next((d / "files").glob(f"{f['id']}.*"))) for f in p["files"] if f["kind"] == "table"]
+    tables = [(f["name"], next((d / "files").glob(f"{f['id']}.*"))) for f in _papers(p) if f["kind"] == "table"]
+    from doc_studio.like import number
+    now, was = [f["sha"] for f in _papers(p)], had.get("shas") or []
+    if had.get("items") and was and had.get("about") == p.get("about") and now[:len(was)] == was and not any(f["kind"] == "table" for f in _papers(p)[len(was):]):
+        lines, cut = number(_texts(d, p), "")                       # papers were only added: the new lines alone are read
+        new = {k: v for k, v in lines.items() if int(k[1:]) > had.get("lines", 0)}
+        more = deck_like.collect(new, about, ask, log) if had.get("lines") and new else []
+        if had.get("lines"):
+            items = had["items"] + [{**x, "id": f"H{len(had['items']) + i}"} for i, x in enumerate(more, 1)]
+            _write(d / "read.json", _read(d / "read.json", []) + record[first:])
+            _write(d / "facts.json", {**had, "key": _key(p), "items": items, "shas": now, "lines": len(lines), "cut": cut, "at": time.time()})
+            return items
     got = {"text": "", "queries": [], "failed": []}
-    if tables:
+    small = [(f["name"], q) for f in _papers(p) if f["kind"] == "paper" for q in (d / "files").glob(f"{f['id']}.*") if crunch.data(q)]
+    if tables or small:
         log("把数据表放进本机数据库")
         db = d / "data.db"
-        got = crunch.findings(db, crunch.load(tables, db), about, ask, log)
+        try:
+            got = crunch.findings(db, crunch.load(tables + small, db), about, ask, log)
+        except crunch.CrunchError:              # a small table was read line by line as well: go on without the sums
+            if tables:
+                raise
         (d / "files" / "findings.txt").write_text(got["text"], "utf-8")
-    from doc_studio.like import number
     files = _texts(d, p)
     lines, cut = number(files, "")
     if not lines:
         raise SameError("这些资料里没有读到文字")
-    items = deck_like.collect(lines, about, ask, log)
+    sums = {s for t in got["text"].splitlines() for s in number([("", t)])[0].values()}
+    items = deck_like.collect({k: v for k, v in lines.items() if v not in sums} or lines, about, ask, log)
+    back = {}
+    for k, v in lines.items():
+        back.setdefault(v, k)
+    for t, q in zip(got.get("facts") or [], got["queries"]):            # the answers of the data go in whole, no model retells them
+        src = [back[s] for ln in got["text"].splitlines() if ln.startswith(q["title"] + "：") for s in number([("", ln)])[0].values() if s in back]
+        if src and len(t) < 1500:
+            items.append({"id": f"H{len(items) + 1}", "type": "data", "text": t, "when": "", "src": src})
     if not items:
         raise SameError("资料里没有找到和这个项目有关的内容：请在「写的是谁、什么事」里说清楚")
+    items += deck_like.derive(items, about, ask)
     _write(d / "read.json", record[first:])          # the reading belongs to the record of every file made from these papers
-    _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time()})
+    _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time(), "about": p.get("about"), "shas": now, "lines": len(lines)})
     return items
 
 
 def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
-    out = [(f["name"], (d / "files" / f"{f['id']}.txt").read_text("utf-8")) for f in p["files"] if f["kind"] != "table" and (d / "files" / f"{f['id']}.txt").is_file()]
-    if (d / "files" / "findings.txt").is_file() and any(f["kind"] == "table" for f in p["files"]):
-        out.insert(0, ("数据分析", (d / "files" / "findings.txt").read_text("utf-8")))
+    out = [(f["name"], (d / "files" / f"{f['id']}.txt").read_text("utf-8")) for f in _papers(p) if f["kind"] != "table" and (d / "files" / f"{f['id']}.txt").is_file()]
+    if (d / "files" / "findings.txt").is_file():
+        tabs = [f["name"] for f in _papers(p) if Path(f["name"]).suffix.lower() in crunch.TABLES]
+        out.insert(0, (tabs[0] if tabs else "数据分析", (d / "files" / "findings.txt").read_text("utf-8")))
     return [x for x in out if x[1].strip()]
 
 
-def make(store: Path, pid: str, x: Make, log=lambda m: None) -> dict:
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
     ask = _asker(record, log)
     facts = read_facts(store, pid, log, record)
     p = _read(d / "project.json", {})
     files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
-    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
+    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
     if s["kind"] == "deck":
-        pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"]][:40]
+        mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
+        pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
         r = deck_like.write(blob, files, pics, want, ask, x.lang, x.extra, log, facts)
         out, ext = r["pptx"], "pptx"
     elif s["kind"] == "sheet":
@@ -330,9 +361,11 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None) -> dict:
     rd = d / "runs" / secrets.token_hex(6)
     rd.mkdir(parents=True)
     (rd / f"out.{ext}").write_bytes(out)
+    if s["kind"] == "deck":
+        _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang, "pictures": [q["id"] for q in mine]})
     log("画预览图")
     n = _previews(rd, ext, out)
-    run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"]}
+    run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
     _write(rd / "run.json", run)
     read = _read(d / "read.json", [])
     (rd / "record.md").write_text(_record(p, s, x, run, record if record[:len(read)] == read else read + record), "utf-8")
@@ -433,11 +466,6 @@ def build(store, pool, render, static: Path) -> APIRouter:
             raise
         return f
 
-    @r.get("/same")
-    @r.get("/same/")
-    def page():
-        return Response((static / "same.html").read_text("utf-8"), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-
     @r.get("/api/same")
     def home():
         ok, why = ai.ready()
@@ -513,8 +541,11 @@ def build(store, pool, render, static: Path) -> APIRouter:
             if not (d / what).is_file():
                 raise HTTPException(404, {"error": "not found"})
             return FileResponse(d / what)
+        if what == "file" and not (d / f"out.{meta['ext']}").is_file() and (d / "spec.json").is_file():
+            from .work import desk                      # a small change shows its pages first; the file is written on demand
+            desk.pptx(d, render)
         p = _read(d.parent.parent / "project.json", {})
-        stem = re.sub(r"[^\w. -]+", " ", f"{p.get('name')} {meta['sample']}").strip()[:80]
+        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") == "new" else f"{p.get('name')} {meta['sample']}").strip()[:80]
         name = f"{stem}.{meta['ext']}" if what == "file" else f"{stem} 过程记录.md"
         return FileResponse(d / (f"out.{meta['ext']}" if what == "file" else what), media_type=MIME[meta["ext"]] if what == "file" else "text/markdown; charset=utf-8",
                             headers={"Content-Disposition": f"attachment; filename=\"file.{meta['ext'] if what == 'file' else 'md'}\"; filename*=UTF-8''{quote(name)}"})

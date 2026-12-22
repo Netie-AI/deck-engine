@@ -1,0 +1,256 @@
+"""/api/work/...: the one page of the studio. Uploads, pictures and downloads of a project stay under /api/same/... ."""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import time
+import traceback
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from .. import connectors, crunch, deck_like, same, sheet_like
+from ... import engine
+from . import desk
+from . import memory as M
+
+JOBS: dict[str, dict] = {}
+DEMOS = Path(__file__).resolve().parent / "demos"
+IN_ENGLISH = {"a-analysis": "Timesheet to a report deck", "b-training": "Process rules to a training deck", "c-review": "Project papers to a review deck", "d-probation": "Weekly reports to a probation defence", "e-same": "Same format as a sample", "f-minutes": "Recording text to minutes"}
+
+
+class Name(BaseModel):
+    name: str = Field("", max_length=80)
+    about: str = Field("", max_length=600)
+    loose: bool = False
+
+
+class Say(BaseModel):
+    text: str = Field("", max_length=6000)
+    files: list[str] = Field(default_factory=list, max_length=60)
+
+
+class Go(BaseModel):
+    message: str = Field(max_length=12)
+    change: dict = Field(default_factory=dict)
+
+
+class Swap(BaseModel):
+    page: int
+    block: int | str
+    form: str = Field(max_length=20)
+    chat: str = Field("", max_length=12)
+
+
+class Note(BaseModel):
+    text: str = Field(max_length=300)
+    kind: str = Field("fact", max_length=10)
+    project: str = Field("", max_length=12)
+
+
+class Take(BaseModel):
+    token: str = Field(max_length=80)
+
+
+def build(store, pool, render) -> APIRouter:
+    r = APIRouter()
+    errors = (same.SameError, deck_like.DeckLikeError, sheet_like.SheetLikeError, crunch.CrunchError, engine.SpecError, ValueError)
+
+    def run(fn, *a, **k):
+        try:
+            return fn(store(), *a, **k)
+        except FileNotFoundError:
+            raise HTTPException(404, {"error": "找不到了，可能已经删掉"}) from None
+        except errors as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    def pdir(pid: str):
+        return run(lambda s: same._dir(s, "projects", pid))
+
+    def job(chat: str, fn, *a, **k) -> dict:
+        """One job per talk at a time; the page asks for its state, also after a reload."""
+        if any(j["chat"] == chat and j["state"] == "running" for j in JOBS.values() if chat):
+            raise HTTPException(409, {"error": "上一件事还在做，等它做完再说"})
+        jid = secrets.token_hex(6)
+        JOBS[jid] = {"id": jid, "chat": chat, "state": "running", "say": "", "at": time.time()}
+        for old in sorted((j for j in JOBS.values() if j["state"] != "running"), key=lambda j: j["at"])[:-60]:
+            JOBS.pop(old["id"], None)
+
+        def work():
+            j = JOBS[jid]
+            try:
+                j["result"] = fn(store(), *a, log=lambda m: j.update(say=str(m)), **k)
+                j["state"] = "done"
+            except errors as e:
+                j.update(state="failed", error="；".join(getattr(e, "errors", [])[:3]) or str(e))
+            except Exception as e:
+                traceback.print_exc()
+                j.update(state="failed", error=f"没有做成：{type(e).__name__}: {str(e)[:200]}")
+        pool.submit(work)
+        return {"job": jid}
+
+    @r.get("/api/work")
+    def home():
+        return {**run(desk.home), "demos": demos()}
+
+    @r.get("/api/work/jobs/{jid}")
+    def job_state(jid: str):
+        if jid not in JOBS:
+            raise HTTPException(404, {"error": "这件事的记录不在了，请刷新"})
+        return JOBS[jid]
+
+    # ---- projects and talks
+    @r.post("/api/work/projects")
+    def new(x: Name):
+        return {"pid": run(desk.new_project, x.name.strip() or "新项目", x.about, x.loose)}
+
+    @r.patch("/api/work/projects/{pid}")
+    def patch(pid: str, x: Name):
+        run(desk.change_project, pid, name=x.name.strip() or None, about=x.about.strip() or None)
+        return run(desk.view, pid)
+
+    @r.post("/api/work/chats")
+    def chat(pid: str = ""):
+        return run(desk.new_chat, pid or None)
+
+    @r.get("/api/work/projects/{pid}")
+    def see(pid: str):
+        return run(desk.view, pid)
+
+    @r.get("/api/work/projects/{pid}/chats/{cid}")
+    def see_chat(pid: str, cid: str):
+        v = run(desk.view, pid, cid)
+        v["busy"] = next(({k: j[k] for k in ("id", "say")} for j in JOBS.values() if j["chat"] == cid and j["state"] == "running"), None)
+        return v
+
+    @r.patch("/api/work/projects/{pid}/chats/{cid}")
+    def name_chat(pid: str, cid: str, x: Name):
+        run(desk.rename_chat, pid, cid, x.name)
+        return {"ok": True}
+
+    @r.delete("/api/work/projects/{pid}/chats/{cid}")
+    def drop_chat(pid: str, cid: str):
+        run(desk.drop_chat, pid, cid)
+        return {"ok": True}
+
+    @r.post("/api/work/projects/{pid}/move")
+    def move(pid: str, into: str = "", name: str = ""):
+        into = into or run(desk.new_project, name.strip()[:80] or "新项目")
+        return {"pid": run(desk.move, pid, into)}
+
+    @r.post("/api/work/projects/{pid}/files/{fid}/role/{what}")
+    def role(pid: str, fid: str, what: str):
+        run(desk.role, pid, fid, what)
+        return {"ok": True}
+
+    @r.post("/api/work/projects/{pid}/take")
+    def take(pid: str, x: Take):
+        """What a connector fetched becomes a paper of the project."""
+        name, blob = run(connectors.taken, x.token)
+        t = store() / "same" / "incoming"
+        t.mkdir(parents=True, exist_ok=True)
+        f = t / secrets.token_hex(8)
+        f.write_bytes(blob)
+        try:
+            return run(same.add_file, pid, re.sub(r"[\\/\x00-\x1f]+", "_", name)[-160:], f)
+        finally:
+            f.unlink(missing_ok=True)
+
+    # ---- talking and making
+    @r.post("/api/work/projects/{pid}/chats/{cid}/say")
+    def say(pid: str, cid: str, x: Say):
+        pdir(pid)
+        if not x.text.strip() and not x.files:
+            raise HTTPException(422, {"error": "写一句要做什么，或者放一份资料"})
+        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render)
+
+    @r.post("/api/work/projects/{pid}/chats/{cid}/go")
+    def go(pid: str, cid: str, x: Go):
+        pdir(pid)
+        return job(cid, desk.go, pid, cid, x.message, x.change, render=render)
+
+    @r.get("/api/work/projects/{pid}/runs/{rid}/parts")
+    def parts(pid: str, rid: str):
+        return run(desk.parts, pid, rid)
+
+    @r.get("/api/work/projects/{pid}/runs/{rid}/swap/{page}/{block}/{form}.jpg")
+    def swap_pic(pid: str, rid: str, page: int, block: str, form: str):
+        try:
+            return Response(run(desk.preview, pid, rid, page, block, form, render), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+        except (IndexError, KeyError, TypeError, StopIteration):
+            raise HTTPException(404, {"error": "没有这个图形"}) from None
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/swap")
+    def swap(pid: str, rid: str, x: Swap):
+        pdir(pid)
+        return job(x.chat, desk.swap, pid, x.chat or None, rid, x.page, str(x.block), x.form, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/look")
+    def look(pid: str, rid: str, chat: str = ""):
+        pdir(pid)
+        return job(chat, desk.look, pid, chat or None, rid, render=render)
+
+    # ---- memory
+    def shelf(project: str):
+        return pdir(project) if project else None
+
+    @r.get("/api/work/memory")
+    def memory(project: str = ""):
+        return {"me": M.read(store()), "project": M.read(store(), shelf(project)) if project else [], "kinds": M.KINDS}
+
+    @r.post("/api/work/memory")
+    def remember(x: Note):
+        got = M.add(store(), shelf(x.project), x.kind, x.text)
+        if not got:
+            raise HTTPException(422, {"error": "这句不能记：已经有了、太短，或者像密码、密钥、证件号"})
+        return got
+
+    @r.patch("/api/work/memory/{i}")
+    def rethink(i: str, x: Note):
+        got = run(M.change, shelf(x.project), i, x.text)
+        if not got:
+            raise HTTPException(404, {"error": "这一条已经不在了"})
+        return got
+
+    @r.delete("/api/work/memory/{i}")
+    def forget(i: str, project: str = ""):
+        return {"ok": M.drop(store(), shelf(project), i)}
+
+    # ---- examples to try: invented papers and the words to type
+    def demos() -> list[dict]:
+        out = []
+        for d in sorted(DEMOS.glob("*/demo.json")):
+            x = json.loads(d.read_text("utf-8"))
+            out.append({"id": d.parent.name, **{k: x.get(k) for k in ("title", "say", "make", "about", "answers", "then", "project")}, "lang": x.get("lang") or "zh", "title_en": IN_ENGLISH.get(d.parent.name) or x["title"], "files": [f.name for f in sorted((d.parent / "files").glob("*"))]})
+        return out
+
+    @r.post("/api/work/demos/{did}")
+    def demo(did: str):
+        """A talk with the example's papers in it; the words are put into the box, the person sends them."""
+        d = DEMOS / did
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", did) or not (d / "demo.json").is_file():
+            raise HTTPException(404, {"error": "没有这个示例"})
+        x = json.loads((d / "demo.json").read_text("utf-8"))
+        c = run(desk.new_chat, None)
+        t, ids = store() / "same" / "incoming", []
+        t.mkdir(parents=True, exist_ok=True)
+        import shutil
+        for f in sorted((d / "files").glob("*")):
+            q = t / secrets.token_hex(8)
+            shutil.copyfile(f, q)
+            try:
+                ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q)["added"]]
+            finally:
+                q.unlink(missing_ok=True)
+        return {**c, "say": x["say"], "files": ids}
+
+    @r.get("/api/work/demos/{did}/{name}")
+    def demo_file(did: str, name: str):
+        f = DEMOS / did / "files" / Path(name).name
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", did) or not f.is_file():
+            raise HTTPException(404, {"error": "没有这个文件"})
+        return FileResponse(f, filename=f.name)
+    return r

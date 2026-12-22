@@ -1,0 +1,133 @@
+"""What a message wants. Rules read it first, so a card stands at once and without a model; a model, when there is one,
+corrects the reading, writes the short title and drops questions the message already answers. A clumsy request is the normal
+case: what is missing gets a default the person can see and change, never a refusal."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from .. import skillbook
+
+MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "media": "海报"}
+EXT = {".pptx": "deck", ".docx": "doc", ".xlsx": "sheet"}
+WORDS = (("media", r"海报|喜报|战报图|贺卡|邀请函|请柬|宣传图|头图|长图|\b(?:poster|flyer|leaflet|greeting card|invitation|banner)s?\b"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote|宣传片?"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
+         ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|minutes|report|memo|letter|邮件"))
+SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style)|like (?:this|the attached)|template", re.I)
+LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
+FORMAT_NAME = re.compile(r"样例|模板|示例|范例|参考|格式|template|sample|example|format", re.I)
+PAGE = re.compile(r"第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[页張张]|page\s*(\d{1,2})|p(\d{1,2})\b", re.I)
+CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|change|remove|delete|shorter|replace|make it", re.I)
+ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
+CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
+
+READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) and posters, notices, cards (media). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
+You get the message, their files with the first lines, the projects they have, the kinds of work the assistant knows, what is remembered, and a first reading by rules. Correct the first reading only where the message or the files say otherwise.
+- "title": 4 to 16 characters that name this piece of work.
+- "about": one sentence: whose work or what matter the file is about, who reads it, what it must achieve. Say only what message, files or memory tell; leave the rest out.
+- "request": the request written out properly in 1 to 3 sentences, in the language of the message, with audience, length and stress when they are known.
+- "kind": the slug of the known kind of work that fits, else "".
+- "way": "same" only when they want the format of an existing file, else "new". "sample": the name of that file.
+- "project": the id of the project this belongs to when names, customer or matter agree clearly, else "". "why": the word that shows it.
+- "questions": at most 3 things that change the result and that nothing here answers, each with 2 to 4 likely answers, the likeliest first. Never ask what a default settles (colours, fonts, number of pages). No question is a good answer.
+JSON only: {"make": "deck|doc|sheet|app|media", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
+
+
+def page_of(text: str) -> list[int]:
+    out = []
+    for m in PAGE.finditer(text):
+        t = m[1] or m[2] or m[3]
+        if not t.isdigit():
+            a, _, b = t.partition("十")
+            t = (CN.get(a, 1) if "十" in t else 0) * 10 + CN.get(b, 0) if "十" in t else CN.get(t, 0)
+        out.append(int(t))
+    return [n for n in dict.fromkeys(out) if n]
+
+
+def lang_of(text: str) -> str:
+    return "zh" if len(re.findall(r"[\u3400-\u9fff]", text)) >= max(1, len(re.findall(r"[A-Za-z]{2,}", text)) / 3) else "en"
+
+
+def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs: list[dict] = (), here: str = "") -> dict:
+    """files: [{id, name, head}]; projects: [{id, name, about}]; runs: finished files of this project, newest first."""
+    t = text.strip()
+    said = skillbook.match(store, t, None)
+    skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, " ".join(f["name"] for f in files), None))), None)
+    goal = re.search(r"(?:[做弄变转改]成|生成|\b(?:in)?to an?\b)(.+)", t, re.I)
+    first = sorted((m.start(), i, k) for i, (k, p) in enumerate(WORDS) for m in [goal and re.search(p, goal[1], re.I)] if m)      # "做成胶片，封面放那张海报" is a deck
+    make = first[0][2] if first else next((k for k, p in WORDS if re.search(p, t, re.I)), None)
+    named = bool(make)
+    same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
+    if not make and skill and skill.get("output") in MAKES:
+        make = skill["output"]
+    office = [f for f in files if EXT.get(Path(f["name"]).suffix.lower())]
+    sample = next((f for f in office if FORMAT_NAME.search(f["name"])), None)
+    if same and not sample and not last:
+        sample = next((f for f in office if EXT[Path(f["name"]).suffix.lower()] == make), None) or next((f for k in ((".pptx", ".xlsx", ".docx") if not make else ()) for f in office if f["name"].lower().endswith(k) and (len(files) > 1 or here)), None)
+    if sample and not named:
+        make = EXT[Path(sample["name"]).suffix.lower()]
+    if last and not sample:
+        made = next((r for r in runs if not named or r.get("kind") == make), None)
+        make = make or (made or {}).get("kind")
+    else:
+        made = None
+    m = re.search(r"(\d{1,2})\s*(?:到|至|-|~)?\s*(\d{1,2})?\s*(?:页|pages?|slides?)", t, re.I)
+    lang = lang_of(t or "中")
+    if lang == "en" and len(t.split()) < 8 and files:           # three English words over Chinese papers
+        lang = lang_of(" ".join(f.get("head") or f["name"] for f in files))
+    near = None
+    if not here:
+        words = lambda s: {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{2,}", s)} | {r[i:i + 2] for r in re.findall(r"[\u3400-\u9fff]{2,}", s) for i in range(len(r) - 1)}      # noqa: E731
+        hay = words(t + " " + " ".join(f["name"] for f in files)) - words("项目 胶片 报告 材料 帮我 一个 做个 周报 评审 分析")
+        score = sorted(((len(hay & words(p["name"] + " " + (p.get("about") or ""))), p) for p in projects), key=lambda x: -x[0])
+        near = score[0][1] if score and score[0][0] >= 2 else None
+    return {"make": make or "deck", "sure": bool(make), "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
+            "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": []}
+
+
+def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
+    b = rules(text, files, projects, store, runs, here)
+    skills = {s["slug"]: s for s in skillbook.all(store) if s["on"]}
+    if ask:
+        shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
+        got = ask(READ, f"Message:\n{text}\n\nFiles:\n{shown}\n\nProjects:\n" + ("\n".join(f"- {p['id']} {p['name']}: {(p.get('about') or '')[:120]}" for p in projects[:30]) or "none")
+                  + (f"\nThis chat is inside project {here}." if here else "") + "\n\nKinds of work:\n" + "\n".join(f"- {s['slug']}: {s['name']}. {s['description']}"[:200] for s in skills.values())
+                  + f"\n\nRemembered:\n{known or 'nothing'}\n\nFirst reading by rules:\n{json.dumps({k: b[k] for k in ('make', 'kind', 'way', 'title', 'project', 'lang')}, ensure_ascii=False)}", "make")
+        if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck"):
+            b["make"] = got["make"] if not b["sure"] else b["make"]
+        for k in ("title", "about", "request"):
+            b[k] = str(got.get(k) or b[k])[:600]
+        if not b["told"]:                       # the kind was read off a file name: the model has seen more
+            b["kind"] = got["kind"] if got.get("kind") in skills else ""
+        if got.get("lang") in ("zh", "en") and not re.search(r"[\u3400-\u9fff]", text):
+            b["lang"] = got["lang"]
+        if b["way"] == "new" and got.get("way") == "same" and SAME.search(text):
+            f = next((f for f in files if f["name"] == got.get("sample") and EXT.get(Path(f["name"]).suffix.lower())), None)
+            if f:
+                b.update(way="same", sample=f["id"], make=EXT[Path(f["name"]).suffix.lower()])
+        if not here and any(p["id"] == got.get("project") for p in projects):
+            b.update(project=got["project"], why=str(got.get("why") or "")[:40], wants_project=True)
+        b["questions"] = [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
+    elif b["kind"]:
+        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
+    if not b["title"]:
+        b["title"] = re.sub(r"^(?:请)?(?:帮我|给我|我想|我要)?(?:做|写|弄|搞|生成|整)?(?:一?[个份张])?", "", text.strip().split("\n")[0])[:16] or MAKES[b["make"]]
+    b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""
+    return b
+
+
+def intent(text: str, run: str, has_files: bool) -> str:
+    """make | change | ask, for a message in a chat. run: what the last result is (deck, doc, sheet, app, media), "" for none."""
+    t, has_run = text.strip(), bool(run)
+    goal = re.search(r"(?:[做弄变转写]成|生成|整理成|[做写出弄](?:一?[个份张])|\b(?:in)?to an?\b|\bas an?\b)(.+)", t, re.I)
+    other = next((k for k, p in WORDS if goal and re.search(p, goal[1], re.I)), None)
+    if has_run and other and other != run and not page_of(t):              # "把风险做成 Excel 台账" after a deck is a new file
+        return "make"
+    if has_run and (CHANGE.search(t) or page_of(t)) and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):
+        return "change"
+    if ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t):
+        return "ask"
+    if has_run and not has_files and not any(re.search(p, t, re.I) for _, p in WORDS) and len(t) < 40:
+        return "change"
+    return "make"

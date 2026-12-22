@@ -459,7 +459,7 @@ def test_claw_gets_the_media_skill(tmp_path, monkeypatch):
 
 
 def test_every_tab_has_the_shell_and_the_media_link(web):
-    for path in ("/", "/doc/", "/app/", "/cases/", "/same/", "/claw/", "/media/"):
+    for path in ("/deck/", "/doc/", "/app/", "/cases/", "/media/"):
         t = web.get(path).text
         assert "/static/shell.js" in t and 'href="/media/"' in t, path
 

@@ -223,6 +223,10 @@ QUESTIONS = {
         (("Who reads it?", "谁会看？"), (["Line manager, mentor and HR", "Line manager only"], ["主管、导师和 HR", "仅主管"]), False, 0),
         (("How long?", "篇幅？"), (["Short (3 pages)", "Full (5-6 pages)"], ["精简（3 页）", "完整（5-6 页）"]), False, 0),
     ],
+    "report": [
+        (("Who reads it?", "谁会看？"), (["The person who decides", "People who work by it", "The customer"], ["做决定的人", "照着做的人", "客户"]), False, 0),
+        (("How long?", "篇幅？"), (["Short (1-2 pages)", "Standard (3-5 pages)"], ["精简（1-2 页）", "标准（3-5 页）"]), False, 0),
+    ],
 }
 
 

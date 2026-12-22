@@ -141,6 +141,24 @@ def big(path: Path) -> bool:
     return False
 
 
+def data(path: Path) -> bool:
+    """Is this small file a table of figures? It is read as a paper too, and asked questions like a big one."""
+    ext = path.suffix.lower()
+    try:
+        if ext in (".csv", ".tsv"):
+            grids = [[r for _, r in zip(range(400), _text(path))]]
+        elif ext in (".xlsx", ".xlsm"):
+            import openpyxl
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            grids = [[list(r) for r in ws.iter_rows(values_only=True, max_row=400)] for ws in wb if ws.sheet_state == "visible"]
+            wb.close()
+        else:
+            return False
+    except Exception:                               # what cannot be opened is no table; the paper reader says why
+        return False
+    return any(sum(sum(isinstance(_value(v), (int, float)) and not isinstance(_value(v), bool) for v in r) >= 2 for r in g[1:]) >= 5 for g in grids)
+
+
 def load(files: list[tuple[str, Path]], db: Path) -> list[dict]:
     """All tables of the files in one database file. [{"table", "rows", "file"}]"""
     db.parent.mkdir(parents=True, exist_ok=True)
@@ -242,10 +260,14 @@ def findings(db: Path, tables: list[dict], want: str, ask, log=lambda t: None) -
         go(fixed)
     if not good:
         raise CrunchError("no question to the data gave an answer: " + (bad[0]["why"] if bad else "the model wrote none"))
+    lines = []
+    for q in good:
+        c, rows = q["cols"], q["rows"]
+        lines.append(f"{q['title']}：" + ("，".join(f"{a} = {_say(v)}" for a, v in zip(c, rows[0])) if len(rows) == 1 else "；".join(f"{_say(r[0])} " + "，".join(f"{a} = {_say(v)}" if len(c) > 2 else _say(v) for a, v in zip(c[1:], r[1:])) for r in rows)))
     out = [f"数据范围：{t['file']} 的表「{t['table']}」，共 {t['rows']} 行" for t in tables]
     for q in good:
         if len(q["cols"]) == 1 or len(q["rows"]) == 1:
             out.append(f"{q['title']}：" + "，".join(f"{c} = {_say(v)}" for c, v in zip(q["cols"], q["rows"][0])))
         else:
             out += [f"{q['title']}：{q['cols'][0]} {_say(r[0])}，" + "，".join(f"{c} = {_say(v)}" for c, v in zip(q["cols"][1:], r[1:])) for r in q["rows"]]
-    return {"text": "\n".join(out), "queries": good, "failed": bad}
+    return {"facts": lines, "text": "\n".join(out), "queries": good, "failed": bad}

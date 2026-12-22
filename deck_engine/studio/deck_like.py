@@ -33,6 +33,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
+from .. import visuals
 from .cases.teach import _clean_package, _drop_dead_parts, _gone, _no_links
 
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
@@ -476,17 +477,16 @@ You get the page's job, its slots, the facts it may use (H1 ...) and the picture
   {"drop": true} when the page is better without it
   A slot marked "portrait" shows the person: {"need"} unless the person has a portrait here.
 - wall: the place where the sample had many photos side by side: {"items": [ ... ]} with 1 to 6 of the four forms above (pic, draw, need), laid out side by side; mix them, at most 2 of them "need", prefer drawings with real figures.
-BLOCK, one of
-  {"type": "numbers", "items": [{"n": "79.21%", "t": "what it is"}]} 2 to 6
-  {"type": "chart", "title": "", "unit": "", "labels": [""], "values": [0]} bars, 3 to 10 values of the same kind and unit
-  {"type": "flow", "steps": [{"h": "", "t": ""}]} 3 to 6 steps in order
-  {"type": "cards", "items": [{"h": "", "t": ""}]} 2 to 6
-  {"type": "table", "cols": [""], "rows": [[""]]} at most 5 columns and 7 rows
+BLOCK, one of (use the fields exactly as shown, choose the one that fits what the facts say, not the first one)
+FORMS
 A drawing with much room and few words looks empty: whole sentences in cards and steps, 4 to 6 items, a table with 3 or more columns.
 "add": blocks (each with "src" and a "head", or {"pic": "P2", "head": ""}) for the empty part of the page under the last slot, FREE; [] when there is none. A "new" page has only a title slot: give it 2 to 4 blocks that fill it.
 "notes": what the speaker says, 2 to 4 sentences.
 Every text, row and block names its facts in src. Every figure stands in those facts.
 JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
+
+
+FORMS = ("tiles", "column", "hbar", "line", "donut", "timeline", "roadmap", "swimlane", "decision", "org", "fishbone", "versus", "layers", "matrix", "marks", "cards", "icons", "table", "process")
 
 
 def together(fn, items: list) -> list:
@@ -527,6 +527,50 @@ def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: 
     return out
 
 
+SUMS = """You check whether readers of a document miss figures that the papers do not state but that follow from them: a total, a price with tax, a difference, a share, a rate, how much is short. Subject: SUBJECT
+You get the facts. Give at most 10 results, only those a decision needs. Bring offers to the same basis before you compare them.
+"expr": plain arithmetic with the figures exactly as they stand in the facts you name: + - * / ( ). A tax rate of 13% is (1 + 13/100). No other number.
+"text": one sentence with {x} where the result goes, its unit, and what it covers.
+"decimals": 0 to 2. Nothing to work out: {"items": []}.
+JSON only: {"items": [{"text": "", "expr": "24*38600", "decimals": 0, "src": ["H3"]}]}"""
+
+
+def worked(expr: str, known: set[str]) -> float | None:
+    """The value of plain arithmetic whose every number is known. None for anything else."""
+    import ast
+    ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b}
+
+    def go(n):
+        if isinstance(n, ast.BinOp) and type(n.op) in ops:
+            return ops[type(n.op)](go(n.left), go(n.right))
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float) and (_num(n.value).lstrip("0") or "0") in known | {"1", "100"}:
+            return n.value
+        raise ValueError
+    try:
+        return go(ast.parse(expr.replace(",", "").replace("×", "*").replace("÷", "/").strip(), mode="eval").body) if len(expr) < 200 else None
+    except (ValueError, SyntaxError, ZeroDivisionError, RecursionError, OverflowError):
+        return None
+
+
+def derive(facts: list[dict], subject: str, ask) -> list[dict]:
+    """Facts worked out from facts by code; the model only says which sum. The way it was worked out stands in the text."""
+    if sum(len(_figs(f["text"])) for f in facts) < 6:
+        return []
+    had, out = {f["id"]: f for f in facts}, []
+    got = ask(SUMS.replace("SUBJECT", subject[:400]), "\n".join(f"{f['id']} {f['text']}" for f in facts)[:24_000], "items").get("items") or []
+    for x in got[:10]:
+        src = [s for s in x.get("src") or [] if s in had] if isinstance(x, dict) else []
+        expr, text = str(x.get("expr") or "") if src else "", str(x.get("text") or "") if src else ""
+        v = worked(expr, set().union(*(_figs(had[s]["text"]) for s in src))) if src else None
+        if v is None or "{x}" not in text or not re.search(r"[-+*/]", expr) or _figs(text.replace("{x}", "")) - set().union(*(_figs(had[s]["text"]) for s in src)):
+            continue
+        d = min(2, max(0, int(x["decimals"]))) if str(x.get("decimals")).isdigit() else 1
+        shown = f"{v:,.{d}f}"
+        zh = bool(re.search("[\u3400-\u9fff]", text))
+        out.append({"id": f"H{len(facts) + len(out) + 1}", "type": "sum", "text": text.replace("{x}", shown) + (f"（系统按 {expr} 算出）" if zh else f" (worked out: {expr})"), "when": "", "src": sorted({ln for s in src for ln in had[s]["src"]}), "expr": expr})
+    return out
+
+
 # ------------------------------------------------------------------ proof
 
 def _num(v: float) -> str:
@@ -562,29 +606,23 @@ class Proof:
 
 
 def _block(b, src, pr: Proof, where: str) -> dict | None:
-    """A drawing that may be drawn: right shape, every figure proved."""
+    """A drawing that may be drawn: a block of the engine, every figure proved. Shapes a small model falls back to are read too."""
+    from . import pagewise
     if not isinstance(b, dict):
         return None
-    k, s = b.get("type"), src or b.get("src")
-    ok = lambda t: not str(t or "").strip() or pr.ok(t, s, where)           # noqa: E731
-    if k == "numbers":
-        it = [{"n": str(x.get("n") or "")[:14], "t": str(x.get("t") or "")[:40]} for x in b.get("items") or [] if isinstance(x, dict) and x.get("n")]
-        it = [x for x in it if ok(x["n"]) and ok(x["t"])][:6]
-        return {"type": k, "items": it} if len(it) > 1 else None
-    if k == "chart":
-        lab, val = [str(x)[:18] for x in b.get("labels") or []], b.get("values") or []
-        good = [(a, float(v)) for a, v in zip(lab, val) if isinstance(v, (int, float)) and ok(_num(v)) and ok(a)]
-        return {"type": k, "title": str(b.get("title") or "")[:40] if ok(b.get("title")) else "", "unit": str(b.get("unit") or "")[:10], "labels": [g[0] for g in good], "values": [g[1] for g in good]} if len(good) > 2 else None
-    if k in ("flow", "cards"):
-        it = [{"h": str(x.get("h") or "")[:24], "t": str(x.get("t") or "")[:140]} for x in (b.get("steps") or b.get("items") or []) if isinstance(x, dict)]
-        it = [x for x in it if (x["h"] or x["t"]) and ok(x["h"]) and ok(x["t"])][:6]
-        return {"type": k, "items": it} if len(it) > 1 else None
-    if k == "table":
-        cols = [str(c)[:20] for c in b.get("cols") or []][:6]
-        rows = [[str(c if c is not None else "")[:90] for c in (r + [""] * len(cols))[:len(cols)]] for r in b.get("rows") or [] if isinstance(r, list)][:9]
-        rows = [r for r in rows if all(ok(c) for c in r)]
-        return {"type": k, "cols": cols, "rows": rows} if cols and rows else None
-    return None
+    it = [x if isinstance(x, dict) else {"h": str(x)} for x in b.get("items") or b.get("steps") or []] if b.get("type") in ("numbers", "flow", "cards") else []
+    if b.get("type") == "numbers":
+        b = {"type": "kpis", "title": b.get("title") or "", "items": [{"value": str(x.get("n") or x.get("value") or ""), "label": str(x.get("t") or x.get("label") or "")} for x in it]}
+    elif b.get("type") == "flow":
+        b = {"type": "diagram", "diagram": "process", "title": b.get("title") or "", "steps": [{"label": str(x.get("h") or x.get("label") or ""), "items": [str(x["t"])] if x.get("t") else x.get("items") or []} for x in it]}
+    elif b.get("type") == "cards" and any("h" in x or "t" in x for x in it):
+        b = {**b, "items": [{"title": str(x.get("h") or x.get("title") or ""), "text": str(x.get("t") or x.get("text") or "")} for x in it]}
+    elif b.get("type") == "chart" and "labels" in b and isinstance(b["labels"], list):
+        b = {**{k: v for k, v in b.items() if k != "labels"}, "categories": b["labels"], "chart": b.get("chart") or "column"}
+    pg = {"blocks": [{**b, "src": src or b.get("src")}]}
+    pagewise.prove(pg, pr, where, True)
+    out = pagewise.tidy(pg["blocks"][0], {}) if pg["blocks"] else None
+    return pagewise.drawable({k: v for k, v in out.items() if k != "facts"}) if out else None
 
 
 def _items(v) -> list[dict]:
@@ -665,7 +703,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool) ->
                     fix.append(f"{x.id}: this drawing has too few proved values")
             vals[x.id] = {"drop": True} if not good else good[0] if x.kind != "wall" else {"items": good}
             if not good and x.kind != "text" and x.rect[2] * x.rect[3] > s.W * s.H * .06:
-                fix.append(f"{x.id}: without it this page has a large empty panel: give a drawing from the facts (cards, table, numbers, flow)")
+                fix.append(f"{x.id}: without it this page has a large empty panel: give a drawing from the facts")
     add = []
     for b in got.get("add") or []:
         if isinstance(b, dict) and b.get("pic") in pics:
@@ -705,14 +743,38 @@ def table_height(x: Slot, rows: list[dict], size: float | None = None) -> float:
 
 # ------------------------------------------------------------------ building
 
+LONG = {"process", "timeline", "steps", "band", "stairs", "roadmap", "swimlane"}         # read from left to right
+
+
+def _accent(prs) -> str:
+    """The strong colour a deck uses most, so a drawing looks like a part of it."""
+    named = {}
+    try:
+        theme = next(r.target_part for r in prs.slide_masters[0].part.rels.values() if r.reltype.endswith("/theme"))
+        named = {m[0]: m[1] for m in re.findall(r"<a:(accent\d)>\s*<a:srgbClr val=\"(\w{6})\"", theme.blob.decode("utf-8", "ignore"))}
+    except Exception:
+        pass
+    seen: dict = {}
+    for sl in prs.slides:
+        for kind, v in re.findall(r"<a:(srgbClr|schemeClr) val=\"(\w+)\"", etree.tostring(sl._element).decode()):
+            v = (named.get(v, "") if kind == "schemeClr" else v).upper()
+            if len(v) == 6:
+                c = [int(v[i:i + 2], 16) for i in (0, 2, 4)]
+                if max(c) - min(c) > 90 and sum(c) < 520:
+                    seen[v] = seen.get(v, 0) + 1
+    return "#" + (max(seen, key=seen.get) if seen else "C7000B")
+
+
 class Ink:
     """Colours of the drawings: the accent of the sample, on a panel when the page has a picture behind it."""
 
     def __init__(self, s: Sample):
         self.poster = any(x.shape_type == 13 and r[2] > s.W * .9 and r[3] > s.H * .9 for x, r in _all(s.prs.slides[min(1, len(s.pages) - 1)].shapes))
-        self.main, self.dark = RGBColor(0xC0, 0x00, 0x1C), RGBColor(0x26, 0x26, 0x26)
-        self.soft, self.line, self.mid = RGBColor(0xFB, 0xEE, 0xEE), RGBColor(0xE3, 0xC9, 0xC9), RGBColor(0x59, 0x59, 0x59)
+        self.dark, self.accent = RGBColor(0x26, 0x26, 0x26), _accent(s.prs)
         self.base = 22 if self.poster else 12
+        self.todo: list[tuple] = []             # drawings waiting for the engine
+        self.drawn: list[dict] = []             # where each one stands, for whoever wants to change it later
+        self.at = 0
         self.s = s
 
 
@@ -777,126 +839,20 @@ def _font(r, size, bold, col):
 WHITE = RGBColor(255, 255, 255)
 
 
-def _cell(i: int, n: int, per: int, x, y, w, ch) -> tuple[float, float, float]:
-    """Place of item i in a grid; a last row with fewer items is as wide as the others."""
-    row = i // per
-    here = min(per, n - row * per)
-    return x + (i % per) * w / here, y + row * ch, w / here
-
-
-def _cols(rows: list[list], k: float, w: float) -> list[float]:
-    """Column widths: a short word is never broken, the rest is shared by how much there is to say."""
-    most = [max(width(_plain(str(r[c])), k) for r in rows) + 12 for c in range(len(rows[0]))]
-    least = [min(m, max([width(_plain(str(r[c])), k) for r in rows if width(_plain(str(r[c])), 1) <= 6] + [k * 3.2]) * 1.12 + 13) for c, m in enumerate(most)]
-    spare = w - sum(least)
-    if spare <= 0:
-        return [w * v / sum(least) for v in least]
-    more = [max(.01, m - v) ** .8 for m, v in zip(most, least)]
-    return [v + spare * m / sum(more) for v, m in zip(least, more)]
-
-
 def draw(sl, rect, b: dict, ink: Ink, head: str = "") -> None:
+    """Queues a block for this box; graft.put draws them all at once when the pages are made."""
     x, y, w, h = rect
-    z = ink.base
     if ink.poster:
         _rect(sl, x, y, w, h, WHITE, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-        x, y, w, h = x + 14, y + 12, w - 28, h - 24
-    title = head or b.get("title") or ""
-    if title:
-        _rect(sl, x, y + z * .1, z * .22, z * 1.2, ink.main)
-        _say(sl, x + z * .6, y, w - z, z * 1.5, [(title + (f"（{b['unit']}）" if b.get("unit") else ""), z * 1.05, True, ink.dark)], anchor=MSO_ANCHOR.MIDDLE)
-        y, h = y + z * 1.9, h - z * 1.9
-    if b["type"] == "numbers":
+        x, y, w, h = x + 10, y + 10, w - 20, h - 20
+    uid, b = b.get("uid"), {**{k: v for k, v in b.items() if k not in ("uid", "head")}, "title": head or b.get("title") or ""}
+    if b["type"] == "table":
+        b["grow"] = True
+    if b["type"] == "cards" and "cols" not in b:
         n = len(b["items"])
-        rows = min(range(1, n + 1), key=lambda q: abs((w / -(-n // q)) / max(1, h / q) - 1.5) + (n % -(-n // q) > 0) * .5)
-        per = -(-n // rows)
-        cw, ch = w / per, h / rows
-        big = min([z * 3.2, ch * .42] + [(cw - 20) / max(1, width(it["n"], 1.25)) for it in b["items"]])
-        k = min(_room([(it["t"], z * .9)], cw - 18, ch - 16 - big * 1.25, 1.45) for it in b["items"])
-        for i, it in enumerate(b["items"]):
-            cx, cy, cw = _cell(i, n, per, x, y, w, ch)
-            _rect(sl, cx + 3, cy + 3, cw - 6, ch - 6, ink.soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-            _say(sl, cx + 6, cy + 6, cw - 12, ch - 12, [(it["n"], big, True, ink.main), (it["t"], z * .9 * k, False, ink.dark)], PP_ALIGN.CENTER, MSO_ANCHOR.MIDDLE, 1)
-    elif b["type"] == "chart":
-        from pptx.chart.data import CategoryChartData
-        from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
-        wide = max(width(t, z * .85) for t in b["labels"]) > w / len(b["labels"]) * .95
-        d = CategoryChartData()
-        d.categories = b["labels"][::-1] if wide else b["labels"]
-        d.add_series(title or "", b["values"][::-1] if wide else b["values"])
-        ch = sl.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED if wide else XL_CHART_TYPE.COLUMN_CLUSTERED, Pt(x), Pt(y), Pt(w), Pt(h), d).chart
-        ch.has_legend = ch.has_title = False
-        ch.font.size, ch.font.color.rgb = Pt(z * .85), ink.dark
-        ch.value_axis.visible, ch.value_axis.has_major_gridlines, ch.value_axis.minimum_scale = False, False, 0
-        ch.category_axis.format.line.color.rgb = ink.line
-        ch.category_axis.has_major_gridlines = False
-        pl = ch.plots[0]
-        pl.gap_width, pl.has_data_labels = 60, True
-        pl.data_labels.font.size, pl.data_labels.font.bold = Pt(z * .9), True
-        pl.data_labels.number_format, pl.data_labels.number_format_is_linked = "General", False
-        pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
-        pl.series[0].format.fill.solid()
-        pl.series[0].format.fill.fore_color.rgb = ink.main
-    elif b["type"] == "flow":
-        n, down = len(b["items"]), h > w * .9
-        if down:
-            ch = h / n
-            k = min(_room([(it["h"], z), (it["t"], z * .88)], w - z * 3.4, ch - z * .5 - 8, 1.4) for it in b["items"])
-            for i, it in enumerate(b["items"]):
-                bx = (x, y + i * ch, w, ch - z * .5)
-                _rect(sl, *bx, ink.soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-                _rect(sl, bx[0], bx[1], z * 2, bx[3], ink.main, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-                _say(sl, bx[0], bx[1], z * 2, bx[3], [(str(i + 1), z, True, WHITE)], PP_ALIGN.CENTER, MSO_ANCHOR.MIDDLE)
-                _say(sl, bx[0] + z * 2.6, bx[1] + 3, w - z * 3.2, bx[3] - 6, [(it["h"], z, True, ink.main), (it["t"], z * .88, False, ink.dark)], anchor=MSO_ANCHOR.MIDDLE, scale=k)
-        else:
-            cw, hh = w / n, min(h * .36, z * 2.6)
-            kh = min(_room([(it["h"], z * .95)], cw - 26, hh - 2, 1.2) for it in b["items"])
-            k = min(_room([(it["t"], z * .88)], cw - 22, h - hh - 16, 1.5) for it in b["items"])
-            for i, it in enumerate(b["items"]):
-                q = _rect(sl, x + i * cw, y, cw - 2, hh, ink.main, shape=MSO_SHAPE.PENTAGON if not i else MSO_SHAPE.CHEVRON)
-                q.adjustments[0] = min(.5, 8 / hh)
-                _say(sl, x + i * cw + 11, y, cw - 24, hh, [(it["h"], z * .95, True, WHITE)], PP_ALIGN.CENTER, MSO_ANCHOR.MIDDLE, kh)
-                _rect(sl, x + i * cw + 2, y + hh + 4, cw - 8, h - hh - 4, ink.soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-                _say(sl, x + i * cw + 8, y + hh + 8, cw - 20, h - hh - 12, [(it["t"], z * .88, False, ink.dark)], anchor=MSO_ANCHOR.MIDDLE, scale=k)
-    elif b["type"] == "cards":
-        n = len(b["items"])
-        per = min(range(1, n + 1), key=lambda q: (n % q > 0 and -(-n // q) > 1) + abs((w / q) / max(1, h / -(-n // q)) - 2.2) * .5 + (w / q < z * 12) * 3)
-        rows = -(-n // per)
-        cw, ch = w / per, h / rows
-        k = min(_room([(it["h"], z), (it["t"], z * .9)], cw - z * 1.6, ch - 16, 1.5) for it in b["items"])
-        for i, it in enumerate(b["items"]):
-            cx, cy, cw = _cell(i, n, per, x, y, w, ch)
-            _rect(sl, cx + 2, cy + 2, cw - 6, ch - 6, ink.soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-            _rect(sl, cx + 2, cy + 2, z * .28, ch - 6, ink.main)
-            _say(sl, cx + z * .8, cy + 6, cw - z * 1.3, ch - 14, [(it["h"], z, True, ink.main), (it["t"], z * .9, False, ink.dark)], anchor=MSO_ANCHOR.MIDDLE, scale=k)
-    elif b["type"] == "table":
-        rows = [b["cols"], *b["rows"]]
-        g = sl.shapes.add_table(len(rows), len(b["cols"]), Pt(x), Pt(y), Pt(w), Pt(min(h, len(rows) * z * 2.2)))
-        t = g.table
-        k = z * 1.3
-
-        def tall(k):
-            ws = _cols(rows, k, w)
-            return ws, [max(height([(_plain(str(c)), k)], ws[i] * .94 - 12) for i, c in enumerate(r)) + 7 for r in rows]
-        while k > z * .55 and (sum(tall(k)[1]) * 1.18 > h or k > z * 1.05 and sum(_cols(rows, k, w)) and min(_cols(rows, k, w)) < k * 3):
-            k -= .5
-        ws, need = tall(k)
-        for c, v in enumerate(ws):
-            t.columns[c].width = Pt(v)
-        air = min(max(0, h - sum(need) * 1.12) / len(rows), z * 2.4)
-        for i, r in enumerate(rows):
-            t.rows[i].height = Pt(need[i] + air)
-            for j, c in enumerate(r):
-                q = t.cell(i, j)
-                q.margin_left = q.margin_right = Pt(5)
-                q.margin_top = q.margin_bottom = Pt(3)
-                q.vertical_anchor = MSO_ANCHOR.MIDDLE
-                q.fill.solid()
-                q.fill.fore_color.rgb = ink.main if not i else ink.soft if i % 2 == 0 else WHITE
-                p = q.text_frame.paragraphs[0]
-                run = p.add_run()
-                run.text = str(c)
-                _font(run, k, not i, WHITE if not i else ink.dark)
+        b["cols"] = min(range(1, n + 1), key=lambda q: (n % q > 0 and -(-n // q) > 1) + abs((w / q) / max(1, h / -(-n // q)) - 2.0) * .5 + (w / q < ink.base * 11) * 3)
+    ink.todo.append((sl, (x, y, w, h), {k: v for k, v in b.items() if v != ""}, ink.base * .9))
+    ink.drawn.append({"uid": uid, "slide": ink.at, "at": [round(v / d, 4) for v, d in zip((x, y, w, h), (ink.s.W, ink.s.H, ink.s.W, ink.s.H))]})
 
 
 def _set_par(p, text: str, scale: float = 1.0) -> None:
@@ -1124,7 +1080,7 @@ def _tiles(rect, items: list[dict], pics: dict, gap: float) -> list[tuple]:
         if "pic" in q:
             a, b = (float(v) for v in re.match(r"(\d+)x(\d+)", pics[q["pic"]]["size"]).groups())
             return min(2.2, max(.7, a / b))
-        return {"numbers": 1.6, "chart": 1.9, "flow": 2.6, "cards": 2.2, "table": 2.4}[q["draw"]["type"]] if "draw" in q else 1.1
+        return (2.6 if visuals.form(q["draw"]) in LONG else {"kpis": 1.6, "chart": 1.9}.get(q["draw"]["type"], 2.3)) if "draw" in q else 1.1
     n = len(items)
     rows = min(range(1, n + 1), key=lambda k: abs(w / (h / k) - sum(map(share, items)) / k))
     per, out, cur, target = [], [], [], sum(map(share, items)) / rows
@@ -1261,6 +1217,7 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
         pg = queue.pop(0)
         page = s.pages[pg["like"] - 1]
         sl = _copy_slide(prs, src[pg["like"] - 1])
+        ink.at = len(prs.slides) - len(old)
         if pg.get("as_is"):
             _drop_dead_parts(sl)
             continue
@@ -1283,6 +1240,10 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
                 dead += [here[i] for i in x.parts]
             if v == {"drop": True}:
                 dead.append(sh)
+                if x.kind == "text":            # the small frame that held only these words would stay as an empty box
+                    r = rect
+                    held = [(q, o) for q, o in _all(sl.shapes) if q is not sh and q.shape_type != 13 and o[2] * o[3] < s.W * s.H * .12 and o[0] - 4 <= r[0] + r[2] / 2 <= o[0] + o[2] + 4 and o[1] - 4 <= r[1] + r[3] / 2 <= o[1] + o[3] + 4]
+                    dead += [q for q, o in held if not (q.has_text_frame and q.text_frame.text.strip()) and not any(y is not x and o[0] <= y.rect[0] + y.rect[2] / 2 <= o[0] + o[2] and o[1] <= y.rect[1] + y.rect[3] / 2 <= o[1] + o[3] for y in page["slots"])]
                 continue
             if x.kind == "text":
                 box = x.rect
@@ -1311,6 +1272,11 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
                         _need(sl, box, q["need"], ink, lang)
                 low = max(low, rect[1] + rect[3])
                 dead.append(sh)
+        off = [x.rect for x in page["slots"] if x.kind == "text" and pg["slots"].get(x.id, {"drop": True}) == {"drop": True}]
+        if off:                                     # the dot or number mark of a step that is not there any more goes with its words
+            on = [x.rect for x in page["slots"] if x.kind == "text" and x.rect not in off]
+            by = lambda o, r: r[0] - s.W * .02 <= o[0] + o[2] / 2 <= r[0] + r[2] and -s.H * .07 <= o[1] + o[3] / 2 - (r[1] + r[3] / 2) <= s.H * .07       # noqa: E731
+            dead += [q for q, o in _all(sl.shapes) if o[2] < s.W * .03 and o[3] < s.H * .05 and q.shape_type != 13 and not (q.has_text_frame and q.text_frame.text.strip()) and any(by(o, r) for r in off) and not any(by(o, r) for r in on)]
         if pg.get("new"):
             keep = here[s.slots[page["title"]].at] if page["title"] else None
             mine = {x.at for x in page["slots"]}
@@ -1343,6 +1309,8 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
         t = sl._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}timing")
         if t is not None:                       # animations name shapes that are gone
             sl._element.remove(t)
+    from . import graft
+    s.no_fit, s.drawn = graft.put(ink.todo, ink.accent, lang), ink.drawn
     for el in old:
         prs.part.drop_rel(el.rId)
         ids.remove(el)
@@ -1352,8 +1320,16 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
     cp.author = cp.last_modified_by = cp.comments = cp.keywords = cp.subject = cp.category = ""
     cp.title = ""
     b = io.BytesIO()
+    from ..pptx_out import flat
+    flat(prs)
     prs.save(b)
     return _clean_package(b.getvalue())
+
+
+def blocks_of(pg: dict, n: int) -> list[tuple[dict, str]]:
+    """Every drawing of a page with a name that lasts."""
+    out = [(q["draw"], f"{n}-{i}-{k}") for i, v in pg["slots"].items() if isinstance(v, dict) for k, q in enumerate(v.get("items") or [v]) if "draw" in q]
+    return out + [(b, f"{n}-add-{k}") for k, b in enumerate(pg["add"]) if "pic" not in b]
 
 
 def free_below(s: Sample, low: float) -> tuple[float, float, float, float]:
@@ -1389,12 +1365,12 @@ def _add(sl, s: Sample, ink: Ink, blocks: list[dict], low: float, pics: dict, un
     """Draws the blocks into the free part of the page; returns those that found no room."""
     x, y, w, h = free_below(s, low)
     left = []
-    while blocks and h < (4.2 if len(blocks) == 1 and blocks[0].get("type") == "numbers" else 8) * ink.base * (1 if len(blocks) < 3 else 1.8):
+    while blocks and h < (4.2 if len(blocks) == 1 and blocks[0].get("type") == "kpis" else 8) * ink.base * (1 if len(blocks) < 3 else 1.8):
         left, blocks = [blocks[-1], *left], blocks[:-1]
     z = ink.base
     for b in list(left):                        # no room under the last line: is there an empty part anywhere else?
-        box = _empty(sl, s, z, [*under, *([free_below(s, low)] if blocks else [])])
-        if box and b.get("type") in ("numbers", "cards", "table", "chart", "flow"):
+        box = _empty(sl, s, z, [*under, *(r for q, r, *_ in ink.todo if q is sl), *([free_below(s, low)] if blocks else [])])
+        if box and "pic" not in b:
             draw(sl, box, b, ink, b.get("head") or "")
             left.remove(b)
     if not blocks:
@@ -1403,18 +1379,18 @@ def _add(sl, s: Sample, ink: Ink, blocks: list[dict], low: float, pics: dict, un
         blocks = [{**b, "head": "", "title": ""} for b in blocks]
     want = {"cards": 1.4, "chart": 1.7, "table": 1.7}
     z, gap = ink.base, s.H * .02
-    band = [b for b in blocks if b.get("type") in ("numbers", "flow")][:1] if len(blocks) > 2 or w <= h * 1.3 else []
+    band = [b for b in blocks if "pic" not in b and (b["type"] == "kpis" or visuals.form(b) in LONG)][:1] if len(blocks) > 2 or w <= h * 1.3 else []
     rest = [b for b in blocks if b not in band]
     cols = (3 if len(rest) == 3 and w > h * 1.5 else 2) if len(rest) > 1 and w > h * 1.1 else 1
     rows = [rest[i:i + cols] for i in range(0, len(rest), cols)]
     tall = [max(want.get(b.get("type"), 1.6) for b in r) for r in rows]
-    fixed = min(h * .45, z * (7.4 if band[0]["type"] == "numbers" else 9.5) + (z * 2 if ink.poster else 0)) if band else 0
+    fixed = min(h * .45, z * (10.5 if band[0]["type"] == "kpis" else 11) + (z * 2 if ink.poster else 0)) if band else 0
     if not rows:
         fixed = h
     free = h - fixed - gap * (len(rows) - 1 + (1 if band and rows else 0))
     plan = [(r, free * t / sum(tall)) for r, t in zip(rows, tall)]
     if band:
-        plan.insert(0 if band[0]["type"] == "numbers" else len(plan), (band, fixed))
+        plan.insert(0 if band[0]["type"] == "kpis" else len(plan), (band, fixed))
     for r, rh in plan:
         cw = (w - gap * (len(r) - 1)) / len(r)
         for i, b in enumerate(r):
@@ -1492,7 +1468,7 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("like"), int) and 1 <= p["like"] <= len(s.pages)]
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
-    system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang])
+    system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang]).replace("FORMS\n", "\n".join(f"  {visuals.SHAPES[f]}" for f in FORMS) + "\n")
     whole = " / ".join(f"{i}. {p.get('title')}" for i, p in enumerate(todo, 1))
     jobs: list[dict] = []
     for n, p in enumerate(todo, 1):
@@ -1551,10 +1527,18 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         new = (plan.get("frame") or {}).get(i)
         if isinstance(new, str) and new.strip() != t:
             frame[t] = new.strip() if not new.strip() or pr.ok(new, list(pr.facts), f"frame {i}") else ""
-    out = build(s, pages, pics, lang, frame)
+    for n, pg in enumerate(pages):
+        for q, uid in blocks_of(pg, n):
+            q["uid"] = uid
+    changed = visuals.vary([[(q, 2.0) for q, _ in blocks_of(pg, n)] for n, pg in enumerate(pages)], len(facts), 1)
+    for n, pg in enumerate(pages):              # a changed block is a new one: it gets its name and heading back
+        for q, uid in blocks_of(pg, n):
+            q["uid"] = uid
+            q.setdefault("head", "")
+    out = build(s, json.loads(json.dumps(pages)), pics, lang, frame)
     count = len(Presentation(io.BytesIO(out)).slides)
     end = check(was, kept + [t for t in s.frame.values() if t not in frame], pages, out, lines)
     need = [f"page {n}: {q['need']}" for n, p in enumerate(pages, 1) for v in p["slots"].values() if isinstance(v, dict) for q in v.get("items") or [v] if "need" in q]
-    return {"pptx": out, "facts": facts, "plan": plan, "pages": pages,
-            "report": {"ok": not end["lost"] and not end["left"] and not cut, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
-                       "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or []], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}
+    return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,
+            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+                       "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [*s.no_fit, *(f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or [])], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}

@@ -5,14 +5,13 @@
   "use strict";
   const I = (d) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const TABS = [
-    ["deck", "/", "Deck", "胶片", I('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.6M5.4 13.6h5.2M5 7.8V6.4M8 7.8V5M11 7.8V6"/>')],
+    ["home", "/", "Home", "首页", I('<path d="M2.2 7.4L8 2.6l5.800 4.800M3.800 6.200v7.200h8.400V6.200"/>')],
+    ["deck", "/deck/", "Deck", "胶片", I('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.6M5.4 13.6h5.2M5 7.8V6.4M8 7.8V5M11 7.8V6"/>')],
     ["doc", "/doc/", "Doc", "文档", I('<path d="M4 1.8h5l3 3v9.4H4z"/><path d="M6 8h4M6 10.6h4M9 1.8v3h3"/>')],
     ["app", "/app/", "App", "应用", I('<rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M2 5.6h12M5.4 8.4h2.2v2.6H5.4zM10 8.6h1.6M10 10.8h1.6"/>')],
     ["media", "/media/", "Media", "图片视频", I('<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4"/><path d="M2.4 11.4l3.2-3.3 2.4 2.3 2.2-2 3.4 3.2"/><circle cx="6" cy="5.9" r="1"/>')],
     null,
     ["project", "/cases/", "Project", "项目胶片", I('<path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.6H13c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/>')],
-    ["same", "/same/", "Same format", "照着做", I('<rect x="2" y="2" width="8" height="8" rx="1.2"/><path d="M12 6h.8c.7 0 1.2.5 1.2 1.2v5.6c0 .7-.5 1.2-1.2 1.2H7.2C6.5 14 6 13.5 6 12.8V12"/>')],
-    ["claw", "/claw/", "Claw", "Claw", I('<path d="M4.5 13.5c-2-2-2-5 0-7M11.5 13.5c2-2 2-5 0-7M8 9V2.5M5.8 4.400L8 2.200l2.200 2.200"/>')],
   ];
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private window: the choice lasts for this page */ } };
@@ -46,7 +45,7 @@
   });
 
   /* ---------- activity */
-  const WHERE = { deck: (j) => (j.project ? `/#/p/${j.project}` : "/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}` };
+  const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}` };
   const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"] };
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };

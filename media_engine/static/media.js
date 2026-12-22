@@ -53,7 +53,7 @@ function chrome() {
   const p = S.info.plaza, a = $("#plaza");
   a.querySelector(".dot").className = "dot " + (p.on ? "ok" : "off");
   a.querySelector(".lbl").textContent = p.on ? (p.free ? L("Media models: free key first", "图片视频模型：先用免费 key") : L("Media models: paid key", "图片视频模型：付费 key")) : L("No key: free photos and own art", "没有 key：免费照片和自带图形");
-  a.title = p.on ? Object.values(p.models).join(", ") : L("Add a plaza key in the Deck tab, bottom left", "在胶片页左下角填平台 key");
+  a.title = p.on ? Object.values(p.models).join(", ") : L("Add a plaza key on the home page, under Connections", "在首页「连接」里填平台 key");
   $("#hint").textContent = S.info.reader.on === false ? L("Text reader not installed: finished files are not read back", "没装文字识别：成品不会回读核对") : "";
 }
 function theme() {
@@ -132,7 +132,7 @@ function sceneBox(get, set, kind, secs) {
   return { write, box: h("div", { class: "blk" }, ta, meter, tips), run };
 }
 function payRow(kind, units, redraw) {
-  const p = S.info.plaza; if (!p.on) return h("div", { class: "note", style: "display:block" }, L("No plaza key yet. Posters work without one: free photos and the engine's own art. To generate pictures and clips, paste a key in the Deck tab (bottom left).", "还没有平台 key。海报不用 key 也能做：免费照片和自带图形。要生成图片和视频，到胶片页左下角填 key。"));
+  const p = S.info.plaza; if (!p.on) return h("div", { class: "note", style: "display:block" }, L("No plaza key yet. Posters work without one: free photos and the engine's own art. To generate pictures and clips, add a key on the home page under Connections.", "还没有平台 key。海报不用 key 也能做：免费照片和自带图形。要生成图片和视频，到首页「连接」里填 key。"));
   const cb = h("input", { type: "checkbox", checked: S.paid, onchange: () => { S.paid = cb.checked; redraw(); } });
   const lim = h("input", { class: "field", type: "number", min: 0, step: .2, value: String(S.limit), oninput: () => { S.limit = Math.max(0, +lim.value || 0); redraw(); }, "aria-label": L("Most to spend", "最多花多少") });
   return h("div", { class: "pay" }, h("label", {}, cb, L("A paid key may be used, up to $", "可以用付费 key，最多 $")), lim);
@@ -158,7 +158,7 @@ const ZH = [[/^all (\d+) pieces of text are on the page, letter for letter$/, "$
   [/^asking for (\d+) pictures?$/, "正在要 $1 张图"], [/^judging picture (\d+) of (\d+)$/, "正在给第 $1/$2 张打分"], [/^laying out$/, "排版"], [/^reading the finished picture back$/, "回读成品核对"], [/^setting the words$/, "排字"], [/^frame (\d+) of (\d+)$/, "第 $1/$2 帧"], [/^score (\d+)$/, "$1 分"],
   [/^([\d.]+) s for ([\d.]+) s asked$/, "要 $2 秒，给了 $1 秒"], [/^(\d+) x (\d+) for (\S+) asked$/, "要 $3，给了 $1 x $2"], [/^no blank frame$/, "没有空白帧"], [/^it moves$/, "画面在动"], [/^almost nothing moves$/, "几乎不动"], [/^no letters of its own$/, "画面里没有乱字"], [/^the clip has letters of its own: (.*)$/, "视频里自带乱字：$1"],
   [/^'(.*)' read back from the finished clip: (\d+)%$/, "从成品读回「$1」：$2%"], [/^every word stands still for ([\d.]+) s$/, "字停住不动 $1 秒，看得完"], [/^([\d.]+) s, (\d+) x (\d+)(?:, (with|no) sound)?$/, "$1 秒，$2 x $3"], [/^(\d+) of (\d+) lines read, ([\d.]+) s in all$/, "$2 行读了 $1 行，共 $3 秒"],
-  [/^only a free key may be used.*$/, "没有免费 key。要用付费 key，先在左边勾选并填上限"], [/^no key for the media models.*$/, "还没有 key，到胶片页左下角填"], [/^cannot reach the model plaza.*$/, "连不上模型平台：先连 VPN 或公司网络"], [/^the plaza (?:did not confirm|'s gateway broke off).*$/, "平台没有确认是否收单。为了不重复扣费没有再发，请先到平台任务列表看一眼"],
+  [/^only a free key may be used.*$/, "没有免费 key。要用付费 key，先在左边勾选并填上限"], [/^no key for the media models.*$/, "还没有 key，到首页「连接」里填"], [/^cannot reach the model plaza.*$/, "连不上模型平台：先连 VPN 或公司网络"], [/^the plaza (?:did not confirm|'s gateway broke off).*$/, "平台没有确认是否收单。为了不重复扣费没有再发，请先到平台任务列表看一眼"],
   [/^this would cost ([\d.]+), more than the ([\d.]+) you agreed to$/, "要花 $1，超过你同意的 $2"], [/^no picture was good enough.*$/, "没有一张够好。图都留在下面，自己挑一张，或改画面再来"]];
 const say2 = (m) => { if (!zh() || !m) return m; for (const [a, b] of ZH) if (a.test(m)) return m.replace(a, b); return m; };
 function outPane(...kids) { return h("aside", { class: "outp" }, ...kids); }

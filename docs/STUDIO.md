@@ -6,7 +6,10 @@ and asks a few questions with options. You answer them all at once, and the deck
 PowerPoint with native charts and tables, PDF, PNG. It runs on this laptop only (127.0.0.1) and
 needs nothing else running: no DMS, no OpenVault.
 
-The studio has three tabs, picked at the top of the side bar: Deck (this app), Doc (Word and PDF
+The front page `/` takes one line and any papers and makes decks, documents, workbooks and apps in one place: docs/WORK.md.
+This file is about the slide editor behind it, `/deck/`.
+
+The editor has three tabs, picked at the top of the side bar: Deck (this app), Doc (Word and PDF
 documents, `doc_studio/`) and App (small web apps, `app_studio/`). All three share the same store,
 job pool, file reading, privacy masking, figure guard and review-panel shape; each has its own
 folder, page and HTTP routes. See "Doc tab" and "App tab" below.
