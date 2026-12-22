@@ -21,6 +21,9 @@
 - NaN in data is a missing cell and an infinite cell is a data error that names it (#123); a spec carrying either is a spec error (422),
   never a crash or a printed nan.
 - Composed pages show a value below 0.000001 as itself, never as 0 (DE-JUDGE-2).
+- Every report carries `page_text`: what each slide or page shows, read from the finished page, with the numbers the engine wrote itself
+  (page numbers, ordinals, heading and caption numbers, axis ticks) kept apart, so a caller's number guard judges only real figures.
+  `tests/test_compose_contract.py` holds every figure on a composed page to the evidence (DE-JUDGE-3 to 6).
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,

@@ -11,7 +11,7 @@ from . import iconpick
 from . import layouts as L
 from . import presets as PR
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
+from .util import esc, kicker_html, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -572,11 +572,11 @@ def head_html(s, st, fr, deck_meta) -> str:
     tabs = s.get("_tabs")
     inner = []
     if ts == "band":
-        inner.append(f'<div class="hd-band"><span data-x="text">{esc(kick or deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
+        inner.append(f'<div class="hd-band"><span data-x="text">{kicker_html(kick, s.get("_kicker_auto")) if kick else esc(deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
     if ts == "kicker" and kick:
-        inner.append(f'<div data-x="text" class="hd-kick">{esc(kick)}</div>')
+        inner.append(f'<div data-x="text" class="hd-kick">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
     if ts == "number":     # a numbered kicker: the page's number in the accent, then the kicker
-        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + esc(kick) if kick else ""}</div>')
+        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b data-ordinal>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + kicker_html(kick, s.get("_kicker_auto")) if kick else ""}</div>')
     pad = 30 if ts == "bar" else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
@@ -595,7 +595,7 @@ def head_html(s, st, fr, deck_meta) -> str:
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
     elif kick and ts in ("plain", "rule", "bar", "rail"):
-        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
+        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
     return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
 
@@ -703,8 +703,9 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     parts, info = [], []
     in_tab: dict[int, int] = {}
     _pw, page_h = page_size(spec)
+    auto_n = 0          # slides that ask the engine for their section number ("auto_kicker": true)
     for i, s in enumerate(slides):
-        s = dict(s)
+        s = {k: v for k, v in s.items() if k != "_kicker_auto"}      # only the engine says a number is its own
         s["_i"] = i
         if sections and st.chrome.get("tabs") and s.get("tab") is not None:
             s["_tabs"], s["_tab"] = sections, s["tab"]
@@ -713,6 +714,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "sky-banner-cover", "closing", "glass-card-agenda", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
+                s["_kicker_auto"] = True
+        if s.get("auto_kicker") is True and not s.get("kicker"):
+            # The engine writes the number, so a spec cannot put a figure here; page_text calls it a marker.
+            auto_n += 1
+            s["kicker"], s["_kicker_auto"] = f"{auto_n:02d}", True
         ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used,
                "page_h": page_h}
         layout = s.get("layout", "auto")
@@ -740,7 +746,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             record["layout"] = layout
             record["blocks"] = rec_blocks
         else:
-            s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
+            s["blocks"] = [{**{k: v for k, v in b.items() if k != "_num_auto"}, "_j": j} for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st_s)
             record["layout"] = layout
             # where the title and key message sit, for the studio editor's selection boxes

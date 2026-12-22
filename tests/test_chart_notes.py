@@ -50,6 +50,9 @@ def svg_of(doc):
 # ---------------------------------------------------------------- no new fields: nothing moves
 
 # sha256 of charts.render(spec, 800, 440, frozen(), "x") before the report options existed.
+# DE-JUDGE-4 (#74): axis tick labels gained the attribute data-tick="" (page_text keeps the scale apart from
+# claims). column_axis_hl, line, area and LEGACY_LINE_SVG were re-pinned after checking that removing exactly
+# data-tick="" from the new output gives the old hash for every chart here; nothing else moved.
 PLAIN = {
     "column": {"chart": "column", "categories": CATS, "values": [12.0, 15.5, 14.2, 19.8], "decimals": 1},
     "column_axis_hl": {"chart": "column", "categories": CATS, "values": [3, 5, 4, 6], "axis": True, "highlight": [3]},
@@ -70,21 +73,21 @@ PLAIN = {
 }
 BEFORE = {
     "column": "b9d963ae329e720aa332084ff6d2ac0ef75d1764343824eacde4d9e80ada285b",
-    "column_axis_hl": "d83897c25315ced34312e3c705d5646e2dcdcfd3f3aa2ca2f4212df4ba654690",
+    "column_axis_hl": "cfaa3590a9f026f87f12a6826134ba26cebd069ffab4053eb3fc47405d875b2a",
     "stacked": "d9d6ea0bf1106eb564513b182e20ab7cb073e59a2ffab4039eccc515a4c39e35",
     "combo": "83c0a1c04ff0bbbde6923ae1aff26803cc929695f08eb17e2a3fc953f0407c95",
     # hbar bars thicken with the plot height (cap 64px, 44px for two bars); the old hash had a fixed 30px cap
     "hbar": "8f914f4066dc61179b4cbc2740086b5d1f1ed57ad6012a444a3623fdd9d9e66c",
     # the legacy numeric target now also reaches the native JSON (frame and marks); its SVG is unchanged
     # (LEGACY_LINE_SVG below). Line and area native JSON now carry end_label in every pack (the PPTX writes the
-    # end value Chrome draws); the SVG of both is byte for byte the same.
-    "line": "adf94ec035401b51b3e3b64dc01004dc500c9d0c68f2d19ee807e981ec0fda17",
-    "area": "9a02f10f5bba513bb9688b2c091a8c109855499ff33edc337fbacba4fce7c55b",
+    # end value Chrome draws). Axis tick labels carry data-tick; without it the markup is the one of before.
+    "line": "673dedec81ce229dc89177874585cb018ca990fbfe47da2f8e4100d2cab8db75",
+    "area": "58f45c5e46c60ba7ee64a8f55e322a2c480169628300e14635ce5ac083cca70b",
     "waterfall": "81c3f84d70b25ed107459fb016cebbcc66e20ada862877c5f495bfd7bb45b550",
     "waterfall_below_zero": "6367ed410938dea1332bcfc9e01310a3558309dbc8c12b11d62f17081c3170b4",
 }
 # sha256 of the <svg> part of PLAIN["line"] before the numeric target reached the native chart.
-LEGACY_LINE_SVG = "6a1c3b08887153a1b6bc251651f716a9510ff5304565d4b058c8af672237c8cb"
+LEGACY_LINE_SVG = "d49f560a521c41118c6ca6e4951dcf5b1718abeb3967017c6639c9a5fb6295ea"
 
 
 def test_charts_without_the_new_fields_render_byte_for_byte_as_before():

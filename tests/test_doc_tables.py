@@ -103,3 +103,13 @@ def test_long_table_leaves_no_lone_rows():
     assert len(on[0]) >= 3 and len(on[-1]) >= 2, [len(r) for r in on]
     first = next(i for i, r in enumerate(rows) if r)
     assert "By market" in pages[first]
+
+
+def test_a_two_row_table_is_not_tied_to_the_heading_after_it():
+    """The keep-with-next of the first rows must stop inside the table: on the last row it reaches past the
+    table, and a short table that fits its page moved to the next one with the heading below it."""
+    from pathlib import Path
+    import json
+    spec = json.loads((Path(docs.__file__).parents[1] / "doc_studio/examples/probation-en.json").read_text("utf-8"))
+    pages = _pages_text(docs.render(spec, formats=("pdf",))["files"]["doc.pdf"])
+    assert "Goals for the next 90 days" in pages[0] and "Support I need" in pages[1]
