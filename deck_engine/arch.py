@@ -54,7 +54,7 @@ def _pack(chips, px, width, gap):
     """Chips in a tidy grid: equal widths, as many columns as the widest chip allows."""
     if not chips:
         return []
-    widest = min(width, max(text_width(c["text"], px) + 26 + (px * 1.6 + 12 if c.get("n") is not None else 0) for c in chips))
+    widest = min(width, max(text_width(c["text"], px, True) + 26 + (px * 1.6 + 12 if c.get("n") is not None else 0) for c in chips))
     cols = max(1, min(len(chips), int((width + gap) // (widest + gap))))
     rows_n = math.ceil(len(chips) / cols)
     cols = math.ceil(len(chips) / rows_n)                 # balance: 5 chips in 2 rows go 3 + 2
@@ -89,6 +89,9 @@ def _plan(spec, w, h, st, q=0):
     if any(labels):
         # a short label stays on one line; a long one wraps at about four characters a line
         lw = min(max(text_width(l, lab_px, True) for l in labels) + 30, max(150.0, w * 0.13))
+        # a word cannot wrap: the column holds the longest one ("Management" ran 23px out of its box)
+        lw = max(lw, min(w * 0.2, max(text_width(word, lab_px, True) for l in labels for word in (l.split() or [""]) if word.isascii() or len(l) < 5) + 34)) \
+            if any(word.isascii() or len(l) < 5 for l in labels for word in l.split()) else lw
     sw = w * 0.15 if side else 0.0
     gap = T["gap"]
     leg_h = (chip_px + 18) if legend else 0.0
@@ -103,6 +106,13 @@ def _plan(spec, w, h, st, q=0):
         weights = [float(g.get("w") or max(1.0, math.sqrt(len(g.get("chips") or [])))) for g in groups]
         avail = inner_w - 28 - gap * (len(groups) - 1)
         gws = [avail * wt / sum(weights) for wt in weights]
+        want = [text_width(str(g.get("title") or ""), gt_px, True) + 26 for g in groups]
+        short = sum(max(0.0, n - gw) for n, gw in zip(want, gws))
+        spare = sum(max(0.0, gw - n) for n, gw in zip(want, gws))
+        if short and spare > 0:        # a long title takes width from the groups that have some to give
+            give = min(1.0, short / spare)
+            gain = min(1.0, spare / short)
+            gws = [gw + (n - gw) * gain if n > gw else gw - (gw - n) * give for n, gw in zip(want, gws)]
         tallest = 0.0
         gp = []
         for g, gw in zip(groups, gws):
@@ -187,8 +197,10 @@ def render(spec, w, h, st) -> str:
             out.append(_box(x, gy, gw, gh, f"background:{_rgba(gt, .14)};border-radius:6px;border:1px solid {_rgba(gt, .22)}"))
             cy = gy + T["top"]
             if gd.get("title"):
+                fit = min(1.0, (gw - 18) / max(1.0, text_width(str(gd["title"]), p["gt_px"], True)))
+                t_px = max(14, int(p["gt_px"] * fit))          # still too long: a smaller title, never a cut one
                 out.append(_box(x + 8, cy, gw - 16, p["gt_px"] * 1.35 + 4,
-                                f"text-align:center;font-weight:700;color:{ink};font-size:{p['gt_px']}px;line-height:1.3;white-space:nowrap;overflow:hidden",
+                                f"text-align:center;font-weight:700;color:{ink};font-size:{t_px}px;line-height:{p['gt_px'] * 1.3 / t_px:.2f};white-space:nowrap;overflow:hidden",
                                 rich(gd["title"]), text=True))
                 cy += p["gt_px"] * 1.35 + T["tg"] - 2
             rows_h = len(g["rows"]) * (g["chip_h"] + T["rg"]) - T["rg"]
@@ -222,7 +234,7 @@ def render(spec, w, h, st) -> str:
                 cy += g["chip_h"] + T["rg"]
             if gd.get("note"):
                 out.append(_box(x + 8, gy + gh - 6 - note_h, gw - 16, note_h,
-                                f"text-align:center;color:{st.c['muted']};font-size:{p['chip_px'] - 1}px;line-height:1.35",
+                                f"text-align:center;color:{st.c['muted']};font-size:{max(14, p['chip_px'] - 1)}px;line-height:1.35",
                                 rich(gd["note"]), text=True))
             if gd.get("n") is not None:
                 markers.append((x + 19, gy + 19, gd["n"], 28))
@@ -272,8 +284,8 @@ def render(spec, w, h, st) -> str:
                 out.append(_box(lx, ly + p["leg_h"] / 2 - 1.5, 34, 3,
                                 f"border-top:3px {'dashed' if it.get('dash') else 'solid'} {tone}"))
                 lx += 44
-            tw = text_width(t, p["chip_px"] - 1) + 8
-            out.append(_box(lx, ly, tw, p["leg_h"], f"display:flex;align-items:center;color:{st.c['muted']};font-size:{p['chip_px'] - 1}px;white-space:nowrap",
+            tw = text_width(t, max(14, p["chip_px"] - 1)) + 8
+            out.append(_box(lx, ly, tw, p["leg_h"], f"display:flex;align-items:center;color:{st.c['muted']};font-size:{max(14, p['chip_px'] - 1)}px;white-space:nowrap",
                             rich(t), text=True))
             lx += tw + 26
     out += [_marker(mx, my, n, st, d) for mx, my, n, d in markers]       # on top of everything

@@ -14,7 +14,7 @@ works a task. Studied from how Cursor and Claude Code drive models (docs/HARNESS
    the caller cannot ship it as if it passed.
 5. Route by job. Each step names a route (fast, strong, vision); routes map to models
    (DECK_STUDIO_ROUTE_FAST / _STRONG / _VISION; defaults for the Ascend plaza: deepseek-v4.1-flash,
-   qwen-aw-35b, qwen3.8-27b). Small, checked jobs (pick options, fill slots) go fast; repairs that failed
+   qwen4-35b-a3b, qwen3.8-27b). Small, checked jobs (pick options, fill slots) go fast; repairs that failed
    once on fast go strong.
 6. Verify last. The final step re-reads what was produced (numbers against rows, files open, pictures look
    right) and its result is the run's verdict.
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROUTES = {"fast": ("DECK_STUDIO_ROUTE_FAST", "deepseek-v4.1-flash"),
-          "strong": ("DECK_STUDIO_ROUTE_STRONG", "qwen-aw-35b"),
+          "strong": ("DECK_STUDIO_ROUTE_STRONG", "qwen4-35b-a3b"),
           "vision": ("DECK_STUDIO_ROUTE_VISION", "qwen3.8-27b")}
 TRANSIENT = ("timeout", "timed out", "connection", "temporar", "429", "502", "503", "504", "rate", "overloaded",
              "reset", "unavailable", "not json", "jsondecode")
@@ -60,13 +60,17 @@ def route(name: str):
     want = os.environ.get(env) or (default if os.environ.get("DECK_STUDIO_PROVIDER", "").lower() in ("", "ascend")
                                    and any(os.environ.get(k) for k in ("ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE"))
                                    else None)
-    old = os.environ.get("DECK_STUDIO_LLM_MODEL")
+    old, back = os.environ.get("DECK_STUDIO_LLM_MODEL"), os.environ.get("DECK_STUDIO_LLM_FALLBACK")
     if want:
         os.environ["DECK_STUDIO_LLM_MODEL"] = want
+        if old and old != want and back is not None:        # the model everything else runs on is the first to step in
+            os.environ["DECK_STUDIO_LLM_FALLBACK"] = ",".join([old, *[m for m in back.split(",") if m and m != old]])
     try:
         yield want
     finally:
         if want:
+            if back is not None:
+                os.environ["DECK_STUDIO_LLM_FALLBACK"] = back
             if old is None:
                 os.environ.pop("DECK_STUDIO_LLM_MODEL", None)
             else:

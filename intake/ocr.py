@@ -50,10 +50,10 @@ def _load_engine():
         from rapidocr_onnxruntime import RapidOCR      # the older name; raises ImportError when absent too
     import logging
     for name in ("RapidOCR", "rapidocr", "rapidocr_onnxruntime"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+        logging.getLogger(name).setLevel(logging.ERROR)
     eng = RapidOCR()
     for name in ("RapidOCR", "rapidocr", "rapidocr_onnxruntime"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+        logging.getLogger(name).setLevel(logging.ERROR)
     return eng
 
 

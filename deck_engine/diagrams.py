@@ -7,7 +7,8 @@ import math
 
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap",
+         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -20,6 +21,9 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind in ("delta", "stairs", "hub"):  # before/after circles, maturity staircase, scenario hub
         from . import frames
         return frames.render(spec, w, h, st)
+    from . import diagrams_more
+    if kind in diagrams_more.KINDS:         # words as lanes, trees, causes, rings, sides, phases: native shapes only
+        return diagrams_more.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
            "matrix": _matrix, "house": _house, "layers": _layers, "treemap": _treemap}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
@@ -114,14 +118,22 @@ def _pyramid(spec, w, h, st):
     gap = 6
     lh = (h - gap * (n - 1)) / n
     out = [f'<svg width="{shape_w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0">']
-    cols = []
+    cols, mid, px = [], [], st.t["body"]
+    two = lh >= 2 * 1.2 * px + 8                       # room for a label in two lines
+    word = lambda i: text_width(plain(str(levels[i].get("label") or "")), px, True) / (2 if two else 1) + (px if two else 0) + 14 if i < len(levels) else 0      # noqa: E731
+    top = 0.18                                         # white words beside a narrow tip cannot be read: a longer label gets a blunter tip
+    if not funnel:
+        for i in range(n):
+            c = (i + 0.5) / n
+            top = max(top, min(0.6, (word(i) / shape_w - c) / (1 - c)))
     for i in range(n):
         t0 = i / n
         t1 = (i + 1) / n
         if funnel:
             wt, wb = shape_w * (1 - 0.55 * t0), shape_w * (1 - 0.55 * t1)
         else:
-            wt, wb = shape_w * (0.18 + 0.82 * t0), shape_w * (0.18 + 0.82 * t1)
+            wt, wb = shape_w * (top + (1 - top) * t0), shape_w * (top + (1 - top) * t1)
+        mid.append((wt + wb) / 2)
         y0 = i * (lh + gap)
         col = mix(st.c["accent"], st.c["paper"], 0.12 * i) if not funnel else mix(st.c["accent"], st.c["paper"], 0.1 * i)
         cols.append(col)
@@ -132,7 +144,8 @@ def _pyramid(spec, w, h, st):
         y0 = i * (lh + gap)
         bgc = cols[i] if i < len(cols) else st.c["accent"]
         tc = on_color(bgc)
-        out.append(_abs(shape_w * 0.2, y0, shape_w * 0.6, lh,
+        bw = shape_w * 0.6 if text_width(plain(str(lv.get("label") or "")), px, True) <= min(mid[i] - 8, shape_w * 0.6) else min(mid[i] - 6, shape_w * 0.9)
+        out.append(_abs((shape_w - bw) / 2, y0, bw, lh,
                         f'<div data-x="text" class="dg-node" style="color:{tc};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(lv.get("label", ""))}</div>', "dg-center",
                         bg=cols[i] if i < len(cols) else None))
         if lv.get("text"):
@@ -188,7 +201,7 @@ def _process(spec, w, h, st):
 # ---------------------------------------------------------------- 2x2 matrix
 
 def _matrix(spec, w, h, st):
-    cells = spec.get("cells", [])[:4]
+    cells = (spec.get("cells") or spec.get("items") or [])[:4]       # the field reference says items
     xl, yl = spec.get("x_label", ""), spec.get("y_label", "")
     lh = round(st.t["foot"] * 1.4)          # one line of axis label
     pad = max(34, lh + 14)                  # the axis gutter: left of the cells and under them

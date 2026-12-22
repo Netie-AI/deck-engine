@@ -1,0 +1,17 @@
+# Team Deck server, both apps, no GPU packages. install.sh installs these offline from wheels/.
+markitdown[pptx,docx,xlsx,xls,pdf,outlook]>=0.1.0
+python-pptx==1.0.2
+python-docx==1.2.0
+openpyxl==3.1.5
+pymupdf
+pillow==13.0.0
+numpy
+pypdfium2==5.15.2
+playwright==1.65.2
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+httpx==0.29.0
+cryptography==51.0.1
+opencc-python-reimplemented
+pytesseract

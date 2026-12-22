@@ -1,0 +1,18 @@
+# docker compose up -d   (on the company server)
+# BIND_IP: the server's intranet address, so the port is never on a public interface.
+services:
+  kb:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${PORT:-8080}:8080"
+    environment:
+      KB_TOKEN: "${KB_TOKEN:-}"
+      NGINX_ENVSUBST_FILTER: "KB_TOKEN"
+    volumes:
+      - ${SITE:-/srv/netie/kb}:/srv/netie/kb:ro
+      - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s

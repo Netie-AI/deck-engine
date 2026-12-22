@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目胶片</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F1C18'/%3E%3Cpath d='M9 10h14v12H9z' fill='none' stroke='%23C15F3C' stroke-width='2.4'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<style>
+.engines{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;margin:2px 12px 10px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}
+.engines a{flex:1;text-align:center;height:28px;line-height:28px;border-radius:6px;color:var(--ink-2);font-weight:500;font-size:12.5px;padding:0 2px}
+.engines a.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.main{overflow:auto}
+.page{max-width:1080px;width:100%;margin:0 auto;padding:30px 28px 80px}
+.page h1{font:600 24px/32px var(--font);letter-spacing:0}
+.page h2{font:600 16px/24px var(--font);letter-spacing:0;margin:0}
+.lead{color:var(--ink-3);margin:6px 0 22px;max-width:62ch}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 20px;margin-bottom:16px}
+.pick{text-align:left;cursor:pointer;width:100%;display:block}
+.pick:hover{border-color:var(--ink)}
+.pick b{font-size:16px;display:block;margin-bottom:4px}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.head .sp{flex:1}
+.n{width:24px;height:24px;border-radius:12px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:13px;font-weight:600;flex:none}
+.drop{border:1.5px dashed var(--line-2);border-radius:var(--r-lg);padding:24px;text-align:center;cursor:pointer;color:var(--ink-2)}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop b{display:block;color:var(--ink);font-size:15px}
+.line{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.line:last-child{border-bottom:0}
+.line .g{flex:1;min-width:0;overflow-wrap:anywhere}
+.tag{font-size:12px;line-height:20px;padding:0 8px;border-radius:10px;background:var(--sunk);color:var(--ink-2);white-space:nowrap}
+.tag.good{background:var(--good-soft);color:var(--good)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.bad{background:var(--bad-soft);color:var(--bad)}
+.q{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:var(--r);padding:12px 14px;margin-bottom:10px}
+.q.done{border-left-color:var(--good)}
+.q p{margin:0 0 8px}
+.opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.opt2{border:1px solid var(--line-2);border-radius:var(--r);background:var(--panel);padding:7px 12px;cursor:pointer;text-align:left;font-size:13px}
+.opt2:hover{border-color:var(--ink)}.opt2 small{display:block;color:var(--ink-3)}
+.in{height:36px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--panel);padding:0 10px;min-width:0}
+textarea.in{height:auto;min-height:70px;padding:8px 10px;width:100%}
+select.in{padding:0 6px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px}
+.f{padding:9px 0;border-bottom:1px solid var(--line);min-width:0}
+.f .k{color:var(--ink-3);font-size:12.5px;display:flex;gap:6px}
+.f .v{font-weight:500;overflow-wrap:anywhere;cursor:text}
+.f .s{color:var(--ink-4);font-size:12px;overflow-wrap:anywhere}
+.f.miss .v{color:var(--warn)}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.slides{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.slides img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}
+.pic{border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.pic img{width:100%;height:130px;object-fit:contain;background:var(--sunk);border-radius:4px;cursor:zoom-in}
+.pic .s{color:var(--ink-3);flex:1}.pic .in{width:100%}
+table.t{border-collapse:collapse;width:100%;font-size:13px}
+table.t td,table.t th{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+table.t th{color:var(--ink-3);font-weight:500}
+.steps{display:flex;gap:8px;margin:0 0 20px;flex-wrap:wrap;color:var(--ink-3);font-size:13px}
+details>summary{cursor:pointer;color:var(--ink-2);padding:6px 0}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:50;padding:3vmin;cursor:zoom-out}.zoom img{max-width:100%;max-height:94vh;border-radius:6px}
+.err{color:var(--bad)}
+.list a{display:block;padding:7px 16px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.list a:hover,.list a.on{background:var(--panel);color:var(--ink)}
+.lbl{display:block;margin:0 0 14px}.lbl span{display:block;font-weight:500;margin-bottom:4px}.lbl small{color:var(--ink-3);display:block;margin-top:3px}.lbl .in{width:100%}
+@media (max-width:900px){.app{grid-template-columns:1fr;height:auto}.side{border-right:0;border-bottom:1px solid var(--line)}.two,.facts,.pics{grid-template-columns:1fr}.slides{grid-template-columns:1fr 1fr}.page{padding:20px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="/cases/"><span class="brand-mark"></span><b>项目胶片</b></a>
+    <nav class="engines" aria-label="Pages"><a href="/">← 首页</a><a href="/deck/">Deck</a><a href="/cases/" class="on" aria-current="page">DTRb</a><a href="/doc/">Doc</a><a href="/app/">App</a></nav>
+    <div class="side-h">我的项目</div><div class="list" id="plist"></div>
+    <div class="side-h">胶片类型</div><div class="list" id="klist" style="flex:1;overflow:auto"></div>
+    <div class="side-foot"><button class="btn sm" id="giveb">交回给管理员</button><button class="btn sm ghost" id="packb">导入类型包</button></div>
+  </aside>
+  <main class="main"><div class="page" id="page"></div></main>
+</div>
+<input type="file" id="pack" accept=".zip" hidden>
+<script>
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s);
+const page = $("#page");
+const swap = page.replaceChildren.bind(page);
+page.replaceChildren = (...k) => swap(...k.flat(3).filter((x) => x != null && x !== false));
+let HOME = null;
+function h(tag, a, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(a || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) n[k] = v; else if (k === "value") n.value = v; else n.setAttribute(k, v === true ? "" : v); }
+  for (const k of kids.flat(3)) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+}
+async function api(path, method, body) {
+  let r;
+  try { r = await fetch("/api/cases" + path, { method: method || "GET", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { throw new Error("连不上本机的 NetieDeck，请看黑色窗口是不是关了"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || (j.detail && j.detail[0] && j.detail[0].msg) || "出错了（" + r.status + "）");
+  return j;
+}
+function fail(e) { const b = h("div", { class: "box err", role: "alert" }, e.message || String(e)); page.prepend(b); setTimeout(() => b.remove(), 12000); page.scrollIntoView(); }
+function tell(bad) { if (!bad.length) return; const b = h("div", { class: "box err", role: "alert" }, h("b", {}, "其他的都放好了，这几个没有读成："), bad.map((t) => h("div", {}, t)), h("button", { class: "btn sm", style: "margin-top:8px", onclick: () => b.remove() }, "知道了")); page.prepend(b); page.scrollIntoView(); }
+async function job(start, say) {
+  const { job: id } = await start;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 700));
+    const j = await api("/jobs/" + id);
+    if (j.state === "running") { say(j.say || "正在做"); continue; }
+    if (j.state === "failed") throw new Error(j.error);
+    return j.result;
+  }
+}
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+async function home() { HOME = await api("");
+  $("#plist").replaceChildren(...(HOME.projects.length ? HOME.projects.map((p) => h("a", { href: "#p/" + p.id, class: location.hash === "#p/" + p.id ? "on" : null, title: p.name }, p.name)) : [h("div", { class: "muted", style: "padding:4px 16px" }, "还没有")]));
+  $("#klist").replaceChildren(...HOME.kinds.map((k) => h("a", { href: "#k/" + k.id, class: location.hash === "#k/" + k.id ? "on" : null, title: k.zh }, k.zh, k.learned ? "" : "（自带）")));
+  return HOME; }
+
+/* ---- upload with percent */
+function dropzone(title, hint, url, done) {
+  const inp = h("input", { type: "file", multiple: true, hidden: true });
+  const rows = h("div");
+  const z = h("div", { class: "drop", role: "button", tabindex: 0 }, h("b", {}, title), hint, inp);
+  z.onclick = () => inp.click();
+  z.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } };
+  z.ondragover = (e) => { e.preventDefault(); z.classList.add("over"); };
+  z.ondragleave = () => z.classList.remove("over");
+  z.ondrop = (e) => { e.preventDefault(); z.classList.remove("over"); send([...e.dataTransfer.files]); };
+  inp.onclick = (e) => e.stopPropagation();
+  inp.onchange = () => { send([...inp.files]); inp.value = ""; };
+  async function send(files) {
+    const bad = [];
+    for (const f of files) {
+      const bar = h("i"), st = h("span", { class: "tag" }, "0%");
+      const row = h("div", { class: "line" }, h("div", { class: "g" }, f.name, h("div", { class: "bar" }, bar)), st);
+      rows.append(row);
+      try {
+        const j = await new Promise((ok, no) => {
+          const x = new XMLHttpRequest();
+          x.open("POST", "/api/cases" + url + "?filename=" + encodeURIComponent(f.name));
+          x.upload.onprogress = (e) => { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + "%"; st.textContent = p < 100 ? p + "%" : "正在读"; };
+          x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 ? ok(j) : no(new Error(j.error || "没有读成（" + x.status + "）")); };
+          x.onerror = () => no(new Error("没有传成，请再试一次"));
+          x.send(f);
+        });
+        if ((j.skipped || []).length) { bad.push(...j.skipped); st.textContent = "有的没读"; st.className = "tag warn"; row.firstChild.append(...j.skipped.map((t) => h("div", { class: "err" }, t))); }
+        else row.remove();
+      } catch (e) { bad.push(e.message); st.textContent = "没有读成"; st.className = "tag bad"; row.firstChild.append(h("div", { class: "err" }, e.message)); }
+    }
+    done(bad);
+  }
+  return [z, rows];
+}
+function zoom(src) { const z = h("div", { class: "zoom", onclick: () => z.remove() }, h("img", { src, alt: "放大的页面" })); document.body.append(z); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".zoom").forEach((z) => z.remove()); });
+
+/* ---- start */
+async function start() {
+  const H = await home();
+  page.replaceChildren(
+    h("h1", {}, "把资料放进来，做出你们自己样子的胶片"),
+    h("p", { class: "lead" }, "资料只在这台电脑上读和保存。同一类胶片教一次，以后换一批资料就能再做。"),
+    h("div", { class: "two" },
+      h("div", { class: "box" }, h("h2", {}, "做一份胶片"), h("p", { class: "muted" }, "选类型，放 PO、BOQ、SOW、纪要、工勘表、照片。"),
+        ...H.kinds.map((k) => h("button", { class: "btn", style: "margin:0 8px 8px 0;height:auto;min-height:38px;white-space:normal", onclick: () => newProject(k) }, k.zh + (k.team ? "，" + k.team : "")))),
+      h("div", { class: "box" }, h("h2", {}, "教它一种新的胶片"), h("p", { class: "muted" }, "放一份以前做过的 PPT 和当时用的资料。它会认出页面、表格和每个数从哪份资料来。"),
+        h("button", { class: "btn primary", onclick: async () => { try { const t = await api("/lessons", "POST"); go("#t/" + t.id); } catch (e) { fail(e); } } }, "开始教"))),
+    H.projects.length ? h("div", { class: "box" }, h("h2", {}, "最近的项目"), H.projects.slice(0, 8).map((p) => h("div", { class: "line" }, h("a", { class: "g", href: "#p/" + p.id }, p.name), h("span", { class: "tag" }, p.files + " 份资料"), h("span", { class: "tag" }, p.decks + " 份胶片")))) : null,
+    h("p", { class: "muted" }, H.ai.ready ? "模型已连上（" + H.ai.why + "）：能找规则没找到的内容，也能改写旧句子。" : "现在没有用模型，全部按规则做，也能完整出胶片。要用模型，在 Deck 页左下角填自己的 key。"));
+}
+async function newProject(k) {
+  const name = prompt("项目叫什么？", ""); if (name === null) return;
+  try { const p = await api("/projects", "POST", { name, kind: k.id }); go("#p/" + p.id); } catch (e) { fail(e); }
+}
+
+/* ---- project */
+async function project(id) {
+  home().catch(() => {});
+  let V; try { V = await api("/projects/" + id); } catch (e) { page.replaceChildren(); return fail(e); }
+  drawProject(V);
+}
+function drawProject(V) {
+  const id = V.project.id, reload = () => project(id);
+  const set = async (body) => { try { const y = page.parentElement.scrollTop; drawProject(await api("/projects/" + id, "PATCH", body)); page.parentElement.scrollTop = y; } catch (e) { fail(e); } };
+  const byId = Object.fromEntries(V.fields.map((f) => [f.id, f]));
+  const files = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "1"), h("h2", {}, "放资料")),
+    ...dropzone("把文件拖到这里，或点一下选择", "什么格式都可以：Word、Excel、PPT、PDF、扫描件、照片、邮件、压缩包，旧格式和 WPS 也行。里面的图表和图片会一起用上", "/projects/" + id + "/files", async (bad) => { await reload(); tell(bad); }),
+    V.files.map((f) => h("div", { class: "line" }, h("div", { class: "g" }, f.name, f.from ? h("div", { class: "muted" }, "从 " + f.from + " 打开") : null, f.note === "ocr" ? h("div", { class: "muted" }, "扫描件，用文字识别读的，数字请核对") : null, f.note === "scan" ? h("div", { class: "err" }, "这是扫描件，这台电脑没有认出文字。请放原文件，或把要点填在下面。") : f.empty ? h("div", { class: "err" }, "没有读到内容") : null),
+      h("select", { class: "in", "aria-label": f.name + " 是什么资料", onchange: (e) => set({ roles: { [f.name]: e.target.value } }) }, Object.entries(V.roles).map(([r, z]) => h("option", { value: r, selected: r === f.role }, z))),
+      h("span", { class: "tag" }, f.role === "photo" ? "照片" : f.fields + " 个事实，" + f.tables + " 张表" + (f.pictures ? "，" + f.pictures + " 张图" : "")),
+      h("button", { class: "btn sm ghost", "aria-label": "删除 " + f.name, onclick: async () => { try { await api("/projects/" + id + "/files/" + encodeURIComponent(f.name), "DELETE"); reload(); } catch (e) { fail(e); } } }, "删除"))),
+    V.need.length ? h("p", { class: "muted", style: "margin:12px 0 0" }, "还可以放：" + V.need.join("、")) : null,
+    helpBox(V, reload));
+  const kids = [h("div", { class: "head" }, h("h1", {}, V.project.name), h("span", { class: "tag" }, V.kind.zh), h("span", { class: "sp" }), h("button", { class: "btn sm ghost", onclick: async () => { if (confirm("删除这个项目和里面的资料？删了找不回来。")) { await api("/projects/" + id, "DELETE"); go("#"); } } }, "删除项目")), files];
+  if (V.files.length) {
+    const qs = V.questions, open = V.checks.filter((c) => c.state === "fail");
+    const check = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "2"), h("h2", {}, "核对"), h("span", { class: "sp" }),
+      V.ai.ready ? h("button", { class: "btn sm", id: "askai", onclick: async (e) => { const b = e.target; b.disabled = true; try { const r = await job(api("/projects/" + id + "/ask-model", "POST"), (s) => b.textContent = s); await project(id); alert("找了 " + r.asked + " 项，找到 " + r.found + " 项。每一项都带原文出处，请核对。"); } catch (x) { b.disabled = false; fail(x); } } }, "让 AI 再找一遍") : null));
+    if (qs.length) check.append(h("p", { class: "muted" }, "先答这几个，其他的都已经读到了。"));
+    for (const q of qs) {
+      const f = byId[q.id], box = h("div", { class: "q" }, h("p", {}, h("b", {}, q.ask), h("br"), h("span", { class: "muted" }, q.why)));
+      if (q.options.length) box.append(h("div", { class: "opts" }, q.options.map((o) => h("button", { class: "opt2", onclick: () => set({ answers: { [q.id]: o.value } }) }, o.value, h("small", {}, o.from)))));
+      else if (q.kind === "check") box.append(h("span", { class: "tag" }, "改了资料再放一次就会消失；不改也能生成，胶片上会写明"));
+      else if (f) { const i = h("input", { class: "in", style: "flex:1", placeholder: f.type === "date" ? "例如 2027-03-22" : f.type === "money" ? "例如 SGD 1,200,000" : f.unit ? "数字，单位 " + f.unit : "" });
+        const ok = () => i.value.trim() && set({ answers: { [q.id]: i.value.trim() } }); i.onkeydown = (e) => e.key === "Enter" && ok();
+        box.append(h("div", { class: "opts" }, i, h("button", { class: "btn sm", onclick: ok }, "填上"))); }
+      check.append(box);
+    }
+    if (V.names.length) check.append(h("div", { class: "q" }, h("p", {}, h("b", {}, "旧胶片里的简称，这次换成什么？")), V.names.map((n) => { const i = h("input", { class: "in", value: n.new, onchange: (e) => set({ names: { [n.old]: e.target.value } }) }); return h("div", { class: "opts", style: "margin-bottom:6px" }, h("b", {}, n.old), "换成", i); })));
+    const show = V.fields.filter((f) => f.show || f.must);
+    check.append(h("details", { open: !qs.length }, h("summary", {}, "读到的事实 " + V.fields.filter((f) => f.show).length + " 个，点一下可以改"), h("div", { class: "facts" }, show.map((f) => {
+      const v = h("div", { class: "v", tabindex: 0, title: "点一下修改" }, f.show ? f.show + (f.unit && f.type === "number" ? " " + f.unit : "") : "没有读到");
+      const edit = () => { const i = h("input", { class: "in", style: "width:100%", value: f.show }); v.replaceWith(i); i.focus(); i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); if (e.key === "Escape") drawProject(V); }; i.onblur = () => i.value.trim() !== f.show ? set({ answers: { [f.id]: i.value.trim() || " " } }) : drawProject(V); };
+      v.onclick = edit; v.onkeydown = (e) => e.key === "Enter" && edit();
+      return h("div", { class: "f" + (f.show ? "" : " miss") }, h("div", { class: "k" }, f.zh, f.state === "conflict" ? h("span", { class: "tag warn" }, "写得不一样") : null), v, h("div", { class: "s" }, f.from));
+    }))));
+    check.append(h("details", {}, h("summary", {}, "读到的表格 " + V.tables.filter((t) => t.rows).length + " 张"), V.tables.map((t) => h("div", { class: "line", style: "display:block" }, h("b", {}, t.zh), " ", t.rows ? h("span", { class: "tag good" }, t.rows + " 行") : h("span", { class: "tag warn" }, "还没有"), " ", h("span", { class: "muted" }, t.rows ? t.from : t.ask),
+      t.rows ? h("table", { class: "t" }, h("tr", {}, t.head.map((x) => h("th", {}, x))), t.sample.map((r) => h("tr", {}, r.map((c) => h("td", {}, c))))) : null))));
+    if (V.unknown.length) check.append(h("details", {}, h("summary", {}, "有 " + V.unknown.length + " 行没认出来。告诉它是什么，以后同类资料就认得"), V.unknown.map((u) => h("div", { class: "line" }, h("div", { class: "g" }, h("b", {}, u.label), "：" + u.value, h("div", { class: "muted" }, u.paper)),
+      h("select", { class: "in", style: "max-width:170px", "aria-label": u.label + " 是什么", onchange: async (e) => { if (!e.target.value) return; try { drawProject(await api("/projects/" + id + "/label", "POST", { label: u.label, field: e.target.value })); } catch (x) { fail(x); } } }, h("option", { value: "" }, "这是…"), V.fields.map((f) => h("option", { value: f.id }, f.zh)))))));
+    check.append(h("details", { open: open.length > 0 && !qs.length }, h("summary", {}, "评审会问的 " + V.checks.length + " 条，" + open.length + " 条要补"), V.checks.map((c) => h("div", { class: "line" }, h("div", { class: "g" }, c.zh, h("div", { class: "muted" }, c.detail || c.why)), h("span", { class: "tag " + ({ pass: "good", fail: "bad" }[c.state] || "") }, { pass: "通过", fail: "要补", unknown: "没有资料" }[c.state])))));
+    kids.push(check);
+    if (V.pictures.length) kids.push(pictureBox(V, set));
+    let useAi = false;
+    const say = h("span", { class: "muted", role: "status" });
+    const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi || V.kind.written }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
+    const make = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "3"), h("h2", {}, "生成")),
+      qs.length ? h("p", { class: "muted" }, "还有 " + qs.length + " 个问题没答。也可以先生成，缺的地方会写明。") : null,
+      h("div", { class: "opts" }, V.kind.own_deck ? h("button", { class: "btn primary", onclick: () => mk("own") }, "用我们自己的模板") : null, h("button", { class: V.kind.own_deck ? "btn" : "btn primary", onclick: () => mk("new") }, "用新版式"), V.ai.ready && V.templates ? h("button", { class: "btn", onclick: () => mk("kb") }, "用公司模板，AI 来填（约 15 分钟）") : null, say),
+      V.ai.ready && V.kind.own_deck ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 把旧句子改成这次的内容") : V.ai.ready && !V.kind.written ? h("label", { style: "display:flex;gap:8px;margin-top:10px" }, h("input", { type: "checkbox", onchange: (e) => useAi = e.target.checked }), "让 AI 先审一遍资料，再把缺的页起草出来（草稿会标明，数字都要有出处）") : null,
+      V.kind.written && !V.ai.ready ? h("p", { class: "tag warn", style: "display:inline-block;margin-top:10px" }, "这种胶片要靠模型来写，现在没有可用的模型：" + V.ai.why) : null,
+      askBox(V, set),
+      V.decks.map((d) => deckBox(id, d)));
+    kids.push(make);
+  }
+  page.replaceChildren(...kids);
+}
+const KINDS = { chart: "图表，重新画成可以改的", figure: "图片，原样放", photo: "照片", drawing: "图形，搬过去还能改", scan: "扫描页，已读成文字", lost: "没有带过来" };
+function pictureBox(V, set) {
+  const on = V.pictures.filter((p) => p.page !== "no" && p.kind !== "lost").length;
+  return h("div", { class: "box" }, h("details", {}, h("summary", {}, "资料里的图表和图片 " + V.pictures.length + " 张，会放进胶片 " + on + " 张。点开可以换页或不用"),
+    h("div", { class: "pics" }, V.pictures.map((p) => h("div", { class: "pic" },
+      p.kind === "lost" ? null : h("img", { loading: "lazy", src: "/api/cases/projects/" + V.project.id + "/pictures/" + p.id + ".jpg", alt: p.title || "资料里的图", onclick: (e) => zoom(e.target.src) }),
+      h("b", {}, p.title || "没有标题"), h("div", { class: "muted" }, KINDS[p.kind] + "。" + p.from), p.say ? h("div", { class: "s" }, p.say) : null,
+      p.kind === "lost" ? null : h("select", { class: "in", "aria-label": (p.title || "图") + " 放在哪一页", onchange: (e) => set({ places: { [p.id]: e.target.value } }) },
+        [["no", "不用"], ["more", "放在最后"]].concat(V.pages.map((x) => [x.id, "放在：" + x.zh])).map(([v, z]) => h("option", { value: v, selected: v === p.page }, z))))))));
+}
+/* what the papers cannot answer: where to ask, a prompt to paste, and a box for the answer */
+function helpBox(V, reload) {
+  const R = V.help || [], open = R.filter((r) => !r.done);
+  if (!R.length) return null;
+  const copy = (t, b) => { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { b.textContent = "已复制"; setTimeout(() => b.textContent = "复制提示词", 1500); }, () => { prompt("复制下面的文字", t); }); };
+  return h("details", { open: open.length > 0 && V.files.length > 0, style: "margin-top:14px" },
+    h("summary", {}, open.length ? "资料里没有、要去问的 " + open.length + " 项（已补到 " + (R.length - open.length) + " 项）" : "要去问的资料都补到了"),
+    h("p", { class: "muted" }, "把提示词贴到 WeKnow、GTS 大模型或发给对应的人，把找到的文档下载后拖到上面，或者把回答贴在下面。只有文档和回答里写的，才会进胶片。"),
+    h("a", { class: "btn sm", href: "/api/cases/projects/" + V.project.id + "/help.md", download: "资料求助包.md" }, "下载求助包（全部提示词）"),
+    R.map((r) => h("div", { class: "q" }, h("p", {}, h("b", {}, r.zh), " ", h("span", { class: r.done ? "tag ok" : "tag warn" }, r.done ? "已补到：" + r.by.join("、") : "还缺")),
+      r.why ? h("p", { class: "muted" }, r.why) : null,
+      r.done ? null : r.where.map((w) => h("div", { style: "margin:6px 0" }, h("b", {}, w.name + "："),
+        w.prompt ? [h("pre", { style: "white-space:pre-wrap;margin:4px 0;font:inherit;background:var(--soft,#f6f6f6);padding:8px;border-radius:6px" }, w.prompt), h("button", { class: "btn sm", onclick: (e) => copy(w.prompt, e.target) }, "复制提示词")] : null,
+        w.url ? h("a", { class: "btn sm ghost", href: w.url, target: "_blank", rel: "noopener" }, "在产品文档网站搜：" + w.search) : null)),
+      r.done ? null : (() => { const t = h("textarea", { class: "in", rows: 3, style: "width:100%;margin-top:6px", placeholder: "把拿到的回答贴在这里（要带文档名和版本）", "aria-label": r.zh + " 的回答" });
+        const tool = h("select", { class: "in", "aria-label": "回答来自" }, [["weknow", "WeKnow"], ["gts", "GTS 大模型"], ["person", "同事"], ["customer", "客户"], ["hr", "HRBP"]].map(([v, z]) => h("option", { value: v }, z)));
+        return h("div", {}, t, h("div", { style: "display:flex;gap:8px;margin-top:6px" }, tool, h("button", { class: "btn sm primary", onclick: async (e) => { e.target.disabled = true; try { await api("/projects/" + V.project.id + "/answers", "POST", { need: r.id, text: t.value, tool: tool.value }); reload(); } catch (x) { e.target.disabled = false; fail(x); } } }, "存为资料"))); })())));
+}
+/* what the model asked after it read everything: an answer changes the next deck */
+function askBox(V, set) {
+  const asks = ((V.decks.find((d) => d.report && d.report.asks) || {}).report || {}).asks || [], told = V.project.told || {}, ban = V.project.ban || [];
+  if (!asks.length && !V.kind.written) return null;
+  const words = h("input", { class: "in", style: "width:100%", value: ban.join("、"), placeholder: "例如：个人项目的名字", "aria-label": "不要出现在胶片里的词", onchange: (e) => set({ ban: e.target.value.split(/[、,，]/).map((x) => x.trim()).filter(Boolean) }) });
+  return h("details", { open: asks.some((q) => !told[q.ask]), style: "margin-top:12px" }, h("summary", {}, asks.length ? "审完资料后想问你 " + asks.length + " 件事，答了再生成一次会更准" : "不想出现的词"),
+    asks.map((q) => { const i = h("input", { class: "in", style: "flex:1;min-width:160px", value: told[q.ask] || "", placeholder: "或者自己写", "aria-label": q.ask, onchange: (e) => e.target.value.trim() && set({ told: { [q.ask]: e.target.value.trim() } }) });
+      return h("div", { class: "q" }, h("p", {}, h("b", {}, q.ask)), h("p", { class: "muted" }, [q.why, q.who && "问：" + q.who].filter(Boolean).join("。")),
+        h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, q.options.map((o) => h("button", { class: told[q.ask] === o ? "btn sm primary" : "btn sm", "aria-pressed": String(told[q.ask] === o), onclick: () => set({ told: { [q.ask]: o } }) }, o)), i)); }),
+    h("div", { class: "q" }, h("p", {}, h("b", {}, "哪些词不要出现在胶片里？")), words));
+}
+function deckBox(id, d) {
+  const base = "/api/cases/projects/" + id + "/decks/" + d.id, R = d.report || {};
+  const lines = (xs) => xs.map((t) => h("div", { class: "line" }, h("div", { class: "g" }, t[0], t[1] ? h("div", { class: "muted" }, t[1]) : null)));
+  const found = (R.findings || []).map((f) => [(f.level === "high" ? "高：" : "中：") + f.text, [f.fix, f.where].filter(Boolean).join("。")]);
+  const vers = (R.versions || []).map((v) => ["用了最新版 " + v.new, v.changes.map((c) => (c.zh || c.id) + "：" + c.old + " 改成 " + c.new).join("；")]);
+  const ex = (R.examples || []).map((x) => [x.name + "，" + x.score + " 分" + (x.used ? "，学了它的页面顺序" : ""), x.why]);
+  const todo = [].concat((R.left || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "文件内部") + "还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
+    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用" && !x.why.startsWith("这种胶片只放")).map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
+  return h("div", { style: "border-top:1px solid var(--line);margin-top:16px;padding-top:14px" },
+    h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), R.pictures && R.pictures.used ? h("span", { class: "tag" }, "用了资料里 " + R.pictures.used + " 张图") : null, R.drafts ? h("span", { class: "tag warn" }, R.drafts + " 行是建议稿") : null, h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
+    found.length ? h("details", { open: true }, h("summary", {}, "审资料时发现 " + found.length + " 个问题"), lines(found)) : null,
+    vers.length ? h("details", {}, h("summary", {}, "同一份资料有新旧版本，用了新的"), lines(vers)) : null,
+    ex.length ? h("details", {}, h("summary", {}, "比较了 " + ex.length + " 份范例"), lines(ex)) : null,
+    (R.dropped || []).length ? h("details", {}, h("summary", {}, "拿掉了 " + R.dropped.length + " 句：资料里找不到依据"), lines(R.dropped.map((x) => [x.text, x.why]))) : null,
+    todo.length ? h("details", { open: true }, h("summary", {}, "发出去之前看这 " + todo.length + " 处"), todo.slice(0, 80).map((t) => h("div", { class: "line" }, h("div", { class: "g" }, t[0], t[1] ? h("div", { class: "muted" }, t[1]) : null)))) : h("p", { class: "tag good", style: "display:inline-block" }, "没有要改的"),
+    d.pictures ? h("div", { class: "slides", style: "margin-top:10px" }, Array.from({ length: d.pictures }, (_, i) => h("img", { loading: "lazy", src: base + "/slide/" + (i + 1) + ".png", alt: "第 " + (i + 1) + " 页", onclick: (e) => zoom(e.target.src) }))) : h("p", { class: "muted" }, "这台电脑没有 PowerPoint 或 LibreOffice，不能在这里预览。请下载后打开看。"));
+}
+
+/* ---- teach */
+async function lesson(id) {
+  home().catch(() => {});
+  let L; try { L = await api("/lessons/" + id); } catch (e) { page.replaceChildren(); return fail(e); }
+  const f = {};
+  const field = (k, label, small, el) => { f[k] = el; return h("label", { class: "lbl" }, h("span", {}, label), el, small ? h("small", {}, small) : null); };
+  const pick = (opts, v) => h("select", { class: "in" }, opts.map((o) => h("option", { value: o, selected: o === v }, o)));
+  const kids = [h("h1", {}, "教它一种胶片"), h("p", { class: "lead" }, "放一份做好的 PPT，再放当时用的资料。放得越全，它越知道每个数从哪来。放两三份不同项目的，它还能分出哪些字每次都一样。"),
+    h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "1"), h("h2", {}, "放例子和资料")), ...dropzone("把 PPT 和资料一起拖进来", "PPT 当例子，其他当资料", "/lessons/" + id + "/files", async (bad) => { await lesson(id); tell(bad); }),
+      L.files.map((x) => h("div", { class: "line" }, h("div", { class: "g" }, x.name, x.same_as ? h("div", { class: "muted" }, "和 " + x.same_as + " 是同一份的不同版本，只学一份") : null),
+        h("select", { class: "in", "aria-label": x.name + " 是什么", onchange: async (e) => { try { await api("/lessons/" + id + "/role", "PUT", { label: x.name, field: e.target.value }); lesson(id); } catch (y) { fail(y); } } }, Object.entries(L.roles).map(([r, z]) => h("option", { value: r, selected: r === x.role }, r === "deck" ? "做好的例子" : z))))))];
+  if (L.decks) {
+    const decks = L.files.filter((x) => x.role === "deck");
+    const b = h("button", { class: "btn primary" }, "开始学"), say = h("span", { class: "muted", role: "status" });
+    b.onclick = async () => { if (!f.zh.value.trim()) { f.zh.focus(); return; } b.disabled = true; try { const r = await job(api("/lessons/" + id + "/learn", "POST", { zh: f.zh.value.trim(), team: f.team.value.trim(), often: f.often.value, note: f.note.value.trim(), example: f.example.value }), (s) => say.textContent = s); go("#k/" + r.kind); } catch (e) { b.disabled = false; say.textContent = ""; fail(e); } };
+    kids.push(h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "2"), h("h2", {}, "回答五个问题")),
+      L.guess.id ? h("p", { class: "muted" }, "看起来像“" + L.guess.zh + "”。不对就改名字。") : null, !L.papers ? h("p", { class: "tag warn", style: "display:inline-block" }, "还没有放当时的资料，它只能照着 PPT 本身学") : null,
+      field("zh", "这类胶片叫什么？", "以后在列表里就用这个名字", h("input", { class: "in", value: L.name, maxlength: 60 })),
+      field("team", "哪个团队用？", "", h("input", { class: "in", placeholder: "例如 云服务交付", maxlength: 60 })),
+      field("often", "多久做一次？", "", pick(["每个项目一次", "每周", "每月", "每季度", "只做这一次"], "每个项目一次")),
+      field("example", "用哪一份当模板？", "样式和页面都照这一份", h("select", { class: "in" }, decks.map((d) => h("option", { value: d.name, selected: d.name === L.example }, d.name)))),
+      field("note", "还有什么要告诉它？", "例如谁来看、哪些话一定要写", h("textarea", { class: "in", maxlength: 600 })),
+      h("div", { class: "opts" }, b, say)));
+  }
+  page.replaceChildren(...kids);
+}
+
+/* ---- kind */
+async function kind(id) {
+  home().catch(() => {});
+  let K; try { K = await api("/kinds/" + id); } catch (e) { page.replaceChildren(); return fail(e); }
+  const R = K.report, uses = { always: "每次更新", "if": "有资料才放", fixed: "每次都一样", check: "每次看一眼", drop: "以后不要" };
+  page.replaceChildren(
+    h("div", { class: "head" }, h("h1", {}, K.zh), K.team ? h("span", { class: "tag" }, K.team) : null, h("span", { class: "sp" }), h("button", { class: "btn primary", onclick: () => newProject(K) }, "用它做一份")),
+    K.learned ? h("div", { class: "box" }, h("h2", {}, "学到了什么"), h("p", {}, "例子共 " + R.slides + " 页。认出 " + R.facts + " 个会变的事实" + (R.facts_from_papers ? "，其中 " + R.facts_from_papers + " 个知道从哪份资料来" : "") + "；" + R.tables + " 张表" + ((R.new_tables || []).length ? "，其中 " + R.new_tables.length + " 张是你们独有的" : "") + "。"),
+      (R.learned_labels || []).length ? h("p", { class: "muted" }, "新学到的说法：" + R.learned_labels.slice(0, 20).join("、")) : null, R.attachments ? h("p", { class: "muted" }, "例子里有 " + R.attachments + " 个旧附件，做新胶片时会自动拿掉。") : null, K.note ? h("p", { class: "muted" }, "你写的说明：" + K.note) : null) : null,
+    h("div", { class: "box" }, h("h2", {}, "做这类胶片要准备"), h("p", {}, K.papers.join("、") || "还没有学到资料"), h("p", { class: "muted" }, "会填的内容：" + K.fields.map((f) => f.zh).join("、"))),
+    h("div", { class: "box" }, h("h2", {}, "每一页"), h("table", { class: "t" }, h("tr", {}, ["页", "标题", "内容从哪来", "以后怎么处理"].map((x) => h("th", {}, x))),
+      K.pages.map((p) => h("tr", {}, h("td", {}, p.n), h("td", {}, p.zh, p.section ? h("div", { class: "muted" }, p.section) : null),
+        h("td", {}, [p.tables.length ? "表：" + p.tables.join("、") : "", p.facts.length ? "事实：" + p.facts.slice(0, 8).join("、") : "", p.pictures ? p.pictures + " 张图" : "", p.words ? p.words + " 句自己写的话" : ""].filter(Boolean).join("；") || "没有会变的内容", p.guide.map((g) => h("div", { class: "muted" }, g))),
+        h("td", {}, K.learned ? h("select", { class: "in", "aria-label": "第 " + p.n + " 页怎么处理", onchange: async (e) => { try { await api("/kinds/" + id, "PATCH", { uses: { [p.n]: e.target.value } }); } catch (x) { fail(x); } } }, Object.entries(uses).map(([u, z]) => h("option", { value: u, selected: u === p.use }, z))) : uses[p.use]))))),
+    K.learned ? h("button", { class: "btn sm ghost", onclick: async () => { if (confirm("删除“" + K.zh + "”？已经做好的胶片还在。")) { await api("/kinds/" + id, "DELETE"); go("#"); } } }, "删除这个类型") : null);
+}
+
+/* ---- give back and take a pack */
+$("#giveb").onclick = async () => {
+  const H = await home(), mine = H.kinds.filter((k) => k.learned);
+  const who = h("input", { class: "in", placeholder: "例如 云服务，小王", maxlength: 60 }), all = h("input", { type: "checkbox" }), out = h("div");
+  page.replaceChildren(h("h1", {}, "交回给管理员"), h("p", { class: "lead" }, "把你教会的类型打成一个小文件。管理员合起来以后，大家都能用。"),
+    h("div", { class: "box" }, h("h2", {}, "会放进去"), h("p", {}, (mine.length ? mine.map((k) => k.zh).join("、") : "还没有教过类型") + "，还有你认过的标签。"), h("p", { class: "muted" }, "只有页名、表头、标签和规则。客户名、金额、日期、人名和胶片本身都不放。"),
+      h("label", { class: "lbl" }, h("span", {}, "你是谁？"), who), h("label", { style: "display:flex;gap:8px;margin-bottom:14px" }, all, "把原来的 PPT 和资料也一起交（只在内网交接时勾选）"),
+      h("button", { class: "btn primary", onclick: async (e) => { try { const r = await api("/give", "POST", { originals: all.checked, who: who.value.trim() }); out.replaceChildren(h("p", {}, "做好了，" + Math.max(1, Math.round(r.bytes / 1024)) + " KB。"), h("a", { class: "btn", style: "line-height:36px", href: "/api/cases/give/" + encodeURIComponent(r.file) }, "下载 " + r.file)); } catch (x) { fail(x); } } }, "打包"), out));
+};
+$("#packb").onclick = () => $("#pack").click();
+$("#pack").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { const r = await fetch("/api/cases/install", { method: "POST", body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error || "导入失败");
+    await home(); alert("装好了：" + (j.installed.join("、") || "没有新的") + (j.templates ? "\n公司模板 " + j.templates + " 页" : "") + (j.kept_yours.length ? "\n保留你自己教的：" + j.kept_yours.join("、") : "") + (j.refused.length ? "\n没有通过检查：" + j.refused.map((x) => x.kind).join("、") : "")); } catch (x) { fail(x); } };
+function route() { const [a, b] = location.hash.slice(1).split("/"); page.parentElement.scrollTop = 0; (a === "p" ? project(b) : a === "t" ? lesson(b) : a === "k" ? kind(b) : start()).catch(fail); }
+window.onhashchange = route; route();
+</script>
+</body>
+</html>

@@ -243,15 +243,15 @@ def _img_src(img, w, h, cst, base_dir):
 
 def _table_html(b, C):
     cols = b.get("columns", [])
-    th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
+    th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "center" if c.get("format") == "mark" else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
     rows = []
     for r in b.get("rows", []) + ([b["total"]] if b.get("total") else []):
         tds = []
         for c in cols:
             v = r.get(c["key"])
             txt = _cell_text(c, v)
-            al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "bar", "heat") else "left")
-            col = ""
+            al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "bar", "heat") else "center" if c.get("format") == "mark" else "left")
+            col = "font-weight:700" if c.get("format") == "mark" else ""
             if c.get("format") == "delta" and isinstance(v, (int, float)):
                 col = f"color:{C.get('accent2', '#2E7D32') if v >= 0 else C['accent']};font-weight:700"
             tds.append(f'<td style="text-align:{al};{col}">{esc(txt)}</td>')
@@ -299,7 +299,7 @@ def _doc_css(pack, meta):
     elif pack.get("header") and pack["header"]["kind"] == "line":
         txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
         hs = S.get("header", S["body"])
-        head = f'@top-left{{content:"{css_str(txt)}";font-family:{font_css(hs)};font-size:{hs["pt"]}pt;color:{hs.get("color", C["muted"])};border-bottom:0.5pt solid {C["line"]};vertical-align:bottom;padding-bottom:3pt}}'
+        head = f'@top-left{{content:"{css_str(txt)}";font-family:{font_css(hs)};font-size:{hs["pt"]}pt;color:{hs.get("color", C["muted"])};border-bottom:0.5pt solid {C["line"]};vertical-align:bottom;padding-bottom:3pt{";margin-bottom:9pt" if pack.get("air") else ""}}}'
     first_blank = "@page:first{@top-left{content:none;background:none}@top-center{content:none;background:none}@top-right{content:none;background:none}@bottom-left{content:none;background:none}@bottom-right{content:none;background:none}}" if pack.get("cover") == "report" else ""
     rules = [
         f"@page{{size:A4;margin:{top}mm {right}mm {bottom}mm {left}mm;{head}}}",
@@ -326,6 +326,7 @@ def _doc_css(pack, meta):
         f".kpis{{width:100%;border-collapse:separate;border-spacing:6pt 0;margin:4pt -6pt 10pt -6pt}}.kpis td{{background:{C['soft']};padding:7pt 9pt;vertical-align:top;font-family:{font_css(S['table'])}}}"
         f".k-l{{font-size:8pt;color:{C['muted']}}}.k-v{{font-size:17pt;font-weight:700;color:{C['ink']}}}.k-v small{{font-size:8pt;margin-left:2pt;color:{C['muted']}}}.k-d{{font-size:8pt;font-weight:700;color:{C.get('accent2', C['accent'])}}}",
         f"blockquote{{margin:8pt 0;padding:6pt 14pt;border-left:3pt solid {C['accent']};font-family:{font_css(S['h2'])};font-size:{S['body']['pt'] + 1}pt}}cite{{display:block;font-size:9pt;color:{C['muted']};margin-top:4pt}}",
+        ".doc .tbl{margin:3pt 0 11pt 0}.doc .tcap{margin:10pt 0 0 0}.doc .caption{margin-bottom:4pt}.doc .fig + .caption{margin:4pt 0 10pt 0}" if pack.get("air") else "",
         ".pb{break-after:page}",
         # gov
         f".issuer{{font-family:{font_css(S.get('issuer', S['title']))};font-size:{S.get('issuer', S['title'])['pt']}pt;color:{C['accent']};text-align:center;letter-spacing:{S.get('issuer', S['title']).get('tracking_pt', 4)}pt;margin-top:20mm;line-height:1.2;white-space:nowrap}}",
@@ -350,8 +351,36 @@ def _doc_css(pack, meta):
 
 # ---------------------------------------------------------------- orchestration
 
+def drawn(spec: dict) -> dict:
+    """Diagrams of a document as pictures at print size: a page of paper has no canvas, the drawing is the deck engine's own."""
+    todo = [(i, b) for i, b in enumerate(spec.get("body") or []) if b.get("type") == "diagram"]
+    if not todo:
+        return spec
+    import base64
+    import io
+    from PIL import Image
+    from . import engine
+    lang = (spec.get("meta") or {}).get("lang", "zh")
+    slides = [{"layout": "stack", "title": "x", "blocks": [{k: v for k, v in b.items() if k not in ("caption", "width", "ratio", "takeaway")} | {"title": ""}]} for _, b in todo]
+    got = engine.preview({"kind": "deck", "meta": {"title": "x", "lang": lang}, "style": {"pack": "huawei-review", "bg_tone": "white", "density": "dense"}, "slides": slides}, width=1920)
+    body = list(spec["body"])
+    for n, (i, b) in enumerate(todo):
+        x, y, w, h = got["report"]["boxes"][n][0]["box"]
+        im = Image.open(io.BytesIO(got["images"][n])).convert("RGB")
+        im = im.crop((int(x), int(y), int(x + w), int(y + h)))
+        from PIL import ImageChops
+        edge = ImageChops.difference(im, Image.new("RGB", im.size, im.getpixel((1, 1)))).convert("L").point(lambda v: 255 if v > 12 else 0).getbbox()
+        if edge:
+            im = im.crop((0, max(0, edge[1] - 10), im.width, min(im.height, edge[3] + 10)))
+        out = io.BytesIO()
+        im.save(out, "PNG")
+        body[i] = {"type": "image", "src": "data:image/png;base64," + base64.b64encode(out.getvalue()).decode(), "licence": "own", "caption": b.get("caption") or b.get("title") or "", "width": 1.0, "ratio": round(im.height / im.width, 4)}
+    return {**spec, "body": body}
+
+
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
     from . import pdfread
+    spec = drawn(spec)
     html, info = build_html(spec, base_dir)
     pack = info["pack"]
     files = {}

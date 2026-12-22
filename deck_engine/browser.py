@@ -34,7 +34,8 @@ FIT_JS = r"""
   for (const el of targets) {
     let k = 1.0;
     if (!over(el)) continue;
-    while (over(el) && k > 0.76) { k = +(k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
+    const lo = +(el.dataset.fitMin || 0.76);   // data-fit-min: a canvas box from an original may shrink 10% at most
+    while (over(el) && k > lo + 1e-9) { k = +Math.max(lo, k - 0.03).toFixed(2); el.style.setProperty('--fit', k); }
     const slide = el.closest('.slide');
     out.push({slide: +slide.dataset.i, fit: k, ok: !over(el), cls: el.className.toString().slice(0, 40), where: where(el)});
   }
@@ -225,6 +226,24 @@ MEASURE_JS = r"""
       if (!f) continue;
       plots.push({chart: sp.chart, h: Math.round(el.getBoundingClientRect().height * f[3])});
     }
+    // the lines of every leaf text element (one box per line, not the union of a wrapped paragraph), for the
+    // text_overlap gate: [x, y, w, h] on the slide frame
+    const textRects = [];
+    for (const el of slide.querySelectorAll('[data-x="text"]')) {
+      if (el.querySelector('[data-x="text"]') || !el.textContent.trim()) continue;
+      range.selectNodeContents(el);
+      const lines = [];
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        const l = lines.find(q => Math.abs(q[1] - (r.top - sr.top)) < 3 && Math.abs(q[3] - r.height) < 6 && r.left - sr.left <= q[0] + q[2] + 4);
+        if (l) { const x1 = Math.max(l[0] + l[2], r.right - sr.left); l[0] = Math.min(l[0], r.left - sr.left); l[2] = x1 - l[0]; }
+        else lines.push([r.left - sr.left, r.top - sr.top, r.width, r.height]);
+      }
+      if (!lines.length) continue;
+      const hold = el.closest('[data-bk]');
+      textRects.push({r: lines.slice(0, 12).map(l => l.map(Math.round)), t: el.textContent.trim().slice(0, 24), bk: hold ? hold.dataset.bk : ''});
+      if (textRects.length >= 300) break;
+    }
     const vIcons = slide.querySelectorAll('svg.ico:not(.cd-arrow)').length;
     const vImages = slide.querySelectorAll('img[data-x="image"]:not(.brand-logo):not(.ft-logo)').length;
     const vCharts = slide.querySelectorAll('.chart[data-chart]').length;
@@ -245,7 +264,7 @@ MEASURE_JS = r"""
     };
     res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
       title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
-      chart_plots: plots, visuals}});
+      chart_plots: plots, text_rects: textRects, visuals}});
   }
   return res;
 }
@@ -261,6 +280,7 @@ EXTRACT_JS = r"""
   const BLOCK = new Set(['DIV','P','LI','H1','H2','H3','FIGCAPTION','UL']);
   function runsOf(el) {
     const paras = [[]];
+    let meta = null;           // a canvas paragraph's bullet and level, given to its first run
     const walk = (node, inheritedUpper) => {
       for (const n of node.childNodes) {
         if (n.nodeType === 3) {
@@ -268,14 +288,18 @@ EXTRACT_JS = r"""
           if (!t.trim() && !paras[paras.length - 1].length) continue;
           const cs = getComputedStyle(n.parentElement);
           if (cs.textTransform === 'uppercase') t = t.toUpperCase();
-          paras[paras.length - 1].push({t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
-            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0});
+          const run = {t, color: cs.color, size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600,
+            italic: cs.fontStyle === 'italic', font: cs.fontFamily, ls: parseFloat(cs.letterSpacing) || 0,
+            u: !!n.parentElement.closest('u, [data-u="1"]')};
+          if (meta && !paras[paras.length - 1].length) { Object.assign(run, meta); meta = null; }
+          paras[paras.length - 1].push(run);
         } else if (n.nodeType === 1) {
           if (n.dataset && n.dataset.x && n !== el) continue;   // nested marked element exports itself
-          if (n.tagName === 'BR') { paras.push([]); continue; }
+          if (n.tagName === 'BR') { paras.push([]); if (n.closest('[data-soft]')) meta = {cont: true}; continue; }
           if (!vis(n)) continue;
           const isBlock = BLOCK.has(n.tagName) || getComputedStyle(n).display === 'block' || getComputedStyle(n).display === 'flex';
           if (isBlock && paras[paras.length - 1].length) paras.push([]);
+          if (n.dataset && n.dataset.soft) meta = {bu: n.dataset.bu || null, num: n.dataset.num || null, lvl: +(n.dataset.lvl || 0), buc: n.dataset.buc || null, bus: n.dataset.bus ? +n.dataset.bus : null, sb: n.dataset.sb ? +n.dataset.sb : null, sa: n.dataset.sa ? +n.dataset.sa : null, lh: n.dataset.lh ? +n.dataset.lh : null, lhpx: n.dataset.lhpx ? +n.dataset.lhpx : null};
           walk(n);
           if (isBlock) paras.push([]);
         }
@@ -328,7 +352,7 @@ EXTRACT_JS = r"""
     let anchor = 't';
     const disp = cs.display;
     if ((disp.includes('flex') && (cs.alignItems === 'center' && cs.flexDirection === 'row' || cs.justifyContent === 'center' && cs.flexDirection === 'column'))) anchor = 'm';
-    if (disp.includes('flex') && cs.flexDirection === 'column' && cs.justifyContent === 'flex-end') anchor = 'b';
+    if (disp.includes('flex') && cs.flexDirection === 'column' && /^(flex|flow)?-?end$/.test(cs.justifyContent)) anchor = 'b';
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
     let align = cs.textAlign;
     if (disp.includes('flex') && ((cs.flexDirection !== 'column' && cs.justifyContent === 'center') || (cs.flexDirection === 'column' && cs.alignItems === 'center'))) align = 'center';
@@ -378,6 +402,7 @@ EXTRACT_JS = r"""
     const sides = ['Top','Right','Bottom','Left'].map(s => ({w: parseFloat(cs['border' + s + 'Width']) || 0, c: cs['border' + s + 'Color'], s: cs['border' + s + 'Style']}));
     const grad = cs.backgroundImage !== 'none' ? parseGrad(cs.backgroundImage) : null;
     return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none' && !grad, grad, radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity,
+            oval: !!(el.dataset && el.dataset.oval === '1'),
             shadow: parseShadow(cs.boxShadow)};
   }
   // morph names: a block marked data-morph, or the slide title, gives its shapes a stable name so
@@ -385,7 +410,12 @@ EXTRACT_JS = r"""
   let cur = null;
   const morphOf = (el) => { if (!el || !el.closest) return null; const m = el.closest('[data-morph]');
     return m ? m.dataset.morph : (el.closest('.hd-title') ? 'title' : null); };
-  items.push = function (o) { const m = morphOf(cur); if (m && o && o.kind !== 'bg') o.morph = m; return Array.prototype.push.call(this, o); };
+  // animation targets: the spec path of the block or canvas box an item comes from (blocks[2], boxes[0]),
+  // or 'title' for the slide title, so pptx_out can point p:timing at the shapes it made
+  const tgtOf = (el) => { if (!el || !el.closest) return null; if (el.closest('.hd-title')) return 'title';
+    const b = el.closest('[data-bk]'); return b ? b.dataset.bk.split(' ')[0] : null; };
+  items.push = function (o) { const m = morphOf(cur); if (m && o && o.kind !== 'bg') o.morph = m;
+    const t = tgtOf(cur); if (t && o && o.kind !== 'bg') o.tgt = t; return Array.prototype.push.call(this, o); };
   const walker = (root) => {
     for (const el of root.children) {
       if (!vis(el)) continue;
@@ -422,19 +452,21 @@ EXTRACT_JS = r"""
             const parts = td.tagName === 'TH' ? [td] : Array.from(td.querySelectorAll('[data-ct]'));
             const first = parts[0] ? getComputedStyle(parts[0]) : cs;
             const tbg = getComputedStyle(tr).backgroundColor;
-            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? p.textContent.toUpperCase() : p.textContent)).join(' ').trim(),
+            const txt = p => (p.querySelector && p.querySelector('br') ? p.innerText : p.textContent);
+            cells.push({t: parts.map(p => (getComputedStyle(p).textTransform === 'uppercase' ? txt(p).toUpperCase() : txt(p))).join(' ').trim(),
               w: td.getBoundingClientRect().width, color: first.color, size: parseFloat(first.fontSize), bold: +first.fontWeight >= 600,
               align: cs.textAlign, bg: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : tbg, valign: cs.verticalAlign,
               bt: [parseFloat(cs.borderTopWidth) || 0, cs.borderTopColor], bb: [parseFloat(cs.borderBottomWidth) || 0, cs.borderBottomColor],
               bl: [parseFloat(cs.borderLeftWidth) || 0, cs.borderLeftColor], br: [parseFloat(cs.borderRightWidth) || 0, cs.borderRightColor],
-              font: first.fontFamily, padr: parseFloat(cs.paddingRight),
+              font: first.fontFamily, padr: parseFloat(cs.paddingRight), rs: td.rowSpan || 1, cs: td.colSpan || 1,
               tw: td.tagName !== 'TH' && parts.length ? Math.max(...parts.map(q => q.getBoundingClientRect().right)) - Math.min(...parts.map(q => q.getBoundingClientRect().left)) : 0,
               // a bar drawn before the number: the native cell text starts where Chrome put it, after the bar
               padl: (td.tagName !== 'TH' && parts[0] && td.querySelector('[data-x]')) ? Math.max(parseFloat(cs.paddingLeft), parts[0].getBoundingClientRect().left - td.getBoundingClientRect().left) : parseFloat(cs.paddingLeft)});
           }
           rows.push({h: tr.getBoundingClientRect().height, cells});
         }
-        items.push({kind: 'table', ...rel(r), rows});
+        const cols = Array.from(el.querySelectorAll(':scope > colgroup > col')).map(c => c.getBoundingClientRect().width);
+        items.push({kind: 'table', ...rel(r), rows, cols: cols.length ? cols : null});
         walker(el);   // bars, pills and sparklines inside cells go on top
         continue;
       }
@@ -498,6 +530,7 @@ def session(scale=1):
         if not IMAGE_POLICY["remote"]:  # API mode: the renderer never makes a network request
             ctx.route("**/*", lambda route: route.abort() if route.request.url.startswith(("http:", "https:", "ftp:", "ws:", "wss:", "file:")) else route.continue_())
         page = ctx.new_page()
+        page.set_default_timeout(int(os.environ.get("DECK_ENGINE_PAGE_TIMEOUT") or 30) * 1000)      # a loaded machine needs longer
         try:
             yield page
         finally:
@@ -621,8 +654,8 @@ def element_png(page, i, pic_id) -> bytes:
     return png
 
 
-def pdf(page) -> bytes:
-    return page.pdf(width="1920px", height="1080px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
+def pdf(page, height: int = 1080) -> bytes:
+    return page.pdf(width="1920px", height=f"{height}px", print_background=True, margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
 
 
 def b64(png: bytes) -> str:

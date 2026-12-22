@@ -6,7 +6,10 @@ and asks a few questions with options. You answer them all at once, and the deck
 PowerPoint with native charts and tables, PDF, PNG. It runs on this laptop only (127.0.0.1) and
 needs nothing else running: no DMS, no OpenVault.
 
-The studio has three tabs, picked at the top of the side bar: Deck (this app), Doc (Word and PDF
+The front page `/` takes one line and any papers and makes decks, documents, workbooks and apps in one place: docs/WORK.md.
+This file is about the slide editor behind it, `/deck/`.
+
+The editor has three tabs, picked at the top of the side bar: Deck (this app), Doc (Word and PDF
 documents, `doc_studio/`) and App (small web apps, `app_studio/`). All three share the same store,
 job pool, file reading, privacy masking, figure guard and review-panel shape; each has its own
 folder, page and HTTP routes. See "Doc tab" and "App tab" below.
@@ -55,7 +58,7 @@ deepseek, qwen, custom) when set, else the first configured of OpenVault, Ascend
 Ascend Model Plaza: base `http://models.ascend.huawei.com/v1` (plain HTTP on the intranet, the system
 proxy is skipped unless `DECK_STUDIO_LLM_PROXY=1`), key from the plaza (W3 login, group auto or
 default, not max), model `deepseek-v4.1-flash`; on a timeout, 429, 5xx or "no available channel" it
-retries once, then moves to `qwen-aw-35b` (`DECK_STUDIO_LLM_FALLBACK` changes the list) and the usage
+retries once, then moves to `qwen4-35b-a3b` (`DECK_STUDIO_LLM_FALLBACK` changes the list) and the usage
 says which model failed and why. Pictures (OCR, screenshots) go to `qwen3.8-27b`
 (`DECK_STUDIO_LLM_VISION_MODEL`). Model ids must match the plaza exactly. An unknown
 `DECK_STUDIO_PROVIDER` is refused with a message, never swapped for another. These providers have
@@ -89,6 +92,14 @@ key into a chat. `DECK_STUDIO_ENV=off` reads none of these places (the tests set
 Without a key the studio still works end to end: form-like sheets are read by rules, the questions
 are a fixed set (purpose, audience, length, speaker notes), the deck lays out the data with no
 storyline, and the panel review is a rules review. Nothing is invented on that path either.
+
+### Connect: address and key in, the rest is found (`studio/autoconnect.py`)
+
+`POST /api/providers/{kind}/connect {base, keys: {free, def, max}, proxy}` lists the models of every key, asks the chat models one
+short question, checks with a random number which one really reads pictures, and gives each job a model and a chain of
+models that step in. Per-task models (video, image, speech) are listed and never called. A call goes to the cheapest key that lists the
+model (free, default, max last); a key that is refused or at its limit is followed by the next. The setup is looked at again at start when it is
+older than 20 hours; off the company network the last one stays. Keys live only in ~/.deck-studio/.env.
 
 ## The flow
 
@@ -170,6 +181,21 @@ minutes, review, exam, learning summary, template, award), and takes win, gap an
 from the person's own files (weekly reports, minutes, learning summaries, awards), never from
 courseware. Award pictures are found by name (Best Team, Daily Star). The summary of all this goes
 first in the model's prompt; with no key it drives the probation-defence writer below.
+
+## What the document needs (`studio/needs.py`)
+
+`usecases.json` lists, per kind of document, the sections a reader expects (what each must show, the evidence it takes:
+table, chart data, list, diagram, owner and date), the pictures it needs, the data inputs, the audience, recommended packs
+and the knowledge-base archetypes to pull layouts from. `needs.classify(brief, files)` picks the use case by rules (aliases in
+Chinese and English, file names count) and asks the studio model only when the rules are unsure and saw some signal.
+`needs.check(...)` returns `have`, `missing` (each with `ask`, one question in the user's language, `can_generate` and `how`)
+and `ready`. The engine can write a diagram from text, a summary from the other sections or cited web research; it never
+draws a site photo or a signature and never makes up a risk list, schedule or figure. `build.design` calls it first: when
+a gap only the user can fill is open it returns the questions (`/api/projects/{id}/design` and `/build` job result
+`{deck: null, needs}`) instead of a thin deck. The user answers (`needs_answers`, per section id) or says generate anyway
+(`generate_anyway`); then each open gap becomes a marked placeholder slide added after the repair rounds, so a repair can never fill
+it with invention, and the placeholder rule fails the deck until it is filled. `POST /api/needs`, `GET /api/needs/usecases`,
+`python -m deck_engine.studio.needs check --brief "..." --files a.xlsx b.pdf`. Starter templates skip the check.
 
 ## Probation defence (`studio/defence.py`)
 
@@ -363,6 +389,14 @@ The choice is stored in `settings.json` in the store (OpenVault role names and e
 
 ## Doc tab
 
+**Same format (`doc_studio/like.py`).** A finished .docx is cut into sections and slots (values, paragraphs, action tables, one-table
+forms) with no model. For a new record the model collects decisions, actions, open points and facts with their line numbers, then fills
+the slots. Code proves it: a figure must stand in the cited lines, an owner must be named in the material, a line without a
+source is taken off, an unknown is written as "to confirm", a decision or action left out is asked for once more and then
+reported, and every approved line must stand in the finished file word for word. `skills/minutes.md` holds the minutes rules. Samples stay in
+STORE/docs/samples on this computer. Pictures, comments and the author of the sample are not carried. `POST /api/doc/samples`,
+`POST /api/doc/projects/{pid}/like`. tests/test_doc_like.py.
+
 `doc_studio/`, at http://127.0.0.1:8795/doc/. Same flow as decks: one box for your words and every
 file, Claude reads them once and asks a few questions, the document is written, checked and laid
 out, you ask for changes in words, and a review panel scores it. The output is a Word file with real
@@ -454,7 +488,8 @@ deck_engine/studio/
   provider.py    OpenVault or Cursor HTTP: role name, never a model name
   data.py        uploads and pastes to datasets; the data section of the prompt
   trace.py       the figure guard
-  static/        index.html, studio.css, studio.js (no framework, no build step)
+  editor.py      the editor's patch mechanism: apply, check, geometry, the chat prompt
+  static/        index.html, studio.css, studio.js, workbench.js, editor.js, editor.css (no framework, no build step)
 
 doc_studio/                 the Doc tab; imports deck_engine/studio, never the other way round
   router.py      FastAPI router mounted by studio/app.py: /doc/ and /api/doc/...
@@ -515,6 +550,103 @@ One HTTP request per step (the Anthropic SDK was removed):
 4. Doc tab: build each format from the sample inputs, open the Word file in Word and compare with
    the PDF. App tab: build each kind, click through the preview at laptop and phone width, unzip
    the download and open index.html from disk.
+
+## Editor parity with PowerPoint (audit, Dec 2026)
+
+What the deck view had when this audit was written, against PowerPoint. "KB slide" means a slide on
+a KB template (layout `canvas`, free boxes); every other slide is laid out by the engine.
+
+| Area | Had | Lacked |
+|------|-----|--------|
+| Selection | one box at a time, KB slides only, in Arrange mode | multi-select, box (marquee) select, select on laid-out slides |
+| Align, distribute | none | align left, centre, right, top, middle, bottom; distribute |
+| Z-order, group | none | bring forward or back, to front or back; group and ungroup |
+| Copy, paste, duplicate | Duplicate in the Arrange panel | clipboard, paste on another slide, Ctrl+D |
+| Undo, redo | Arrange-only undo, no redo; whole versions as a coarse undo | one deep undo and redo for every edit, AI edits included |
+| Shortcuts | Left and Right change slide | Ctrl+C, V, D, Z, Y, G, S, A; arrows nudge, Shift+arrows; Delete; Esc |
+| Snapping, guides | none | snap to slide edges, centre and other boxes, with guide lines |
+| Text format | size, colour, bold, align (KB slides); words of laid-out slides in a form | font, italic, underline, bullets, line spacing, vertical align |
+| Insert | text box, picture (KB slides) | shapes (rectangle, rounded, ellipse), table, chart |
+| Chart data | none in the UI (spec JSON download only) | edit categories and values in place |
+| Slide sorter | film strip, select only | reorder by drag, duplicate, delete, new slide |
+| Slide show | none | full screen with transitions and click-by-click animation, presenter view |
+| Zoom, rulers | fit to width | zoom in and out, rulers |
+| Theme, pack | Look grid, density, shuffle, best of 4 | (had it) |
+| Animations | none | entrance, emphasis, exit per element; order, delay, duration, trigger; native PPTX |
+| Transitions | `style.transition` morph or fade in the spec and PPTX, no UI, no preview | per slide fade, push, wipe, morph with live preview |
+| Export | PPTX, PDF, contact sheet, spec JSON | (had it) |
+| Code | spec.json download | edit a slide's JSON in the app, checked before it applies |
+| Chat | "Ask for a change": the model rewrites the deck as a new version | AI edits as the same patch as hand edits, with undo |
+
+## The editor (deck view)
+
+The deck view edits the slide in place, the way PowerPoint does. Files: `static/editor.js` and
+`static/editor.css` (loaded after `studio.js` and `workbench.js`; no framework, no build step, no CDN).
+
+- One mechanism for change. Every edit (drag, type, align, animate, the Code pane, the AI chat) is a
+  JSON patch (RFC 6902) on the version's `spec.json`. The browser applies it to its own copy at once
+  and keeps the inverse, so undo and redo go back 300 steps, AI edits included. Edits are saved
+  through `POST /api/decks/{id}/patch` (autosave after a pause, or Ctrl+S): the same binding, figure
+  guard and governance as every build, then a new version. The status beside the ribbon tabs says
+  unsaved, saving, saved or not saved (with the reason).
+- Free layout. A slide laid out by the engine shows its render with the title, key message and each
+  block selectable (animate them, edit the words, copy a block). Home > Free layout turns it into
+  boxes at the places they render: text boxes for the title and message, a box per block (charts and
+  tables stay native), the source line. KB template slides are free already. On a free slide every
+  box is live: text, shapes and pictures are drawn by the browser; a chart or table box shows its
+  last render until the save draws it again.
+- Editing: click, Shift or Ctrl+click, drag on empty space to box-select; groups select together.
+  Move and resize (eight handles, Shift keeps the shape or the line) with snapping to the slide edges
+  and centre and to other boxes, shown as guide lines (Alt moves freely). Align (to the slide for one
+  box), distribute, to front, forward, backward, to back, group and ungroup, copy, cut and paste
+  between slides, duplicate, delete, nudge. Double-click a text box to type in place. Right-click for
+  the menu. Zoom (Ctrl+wheel, Ctrl+plus and minus, View tab), rulers, snap on or off.
+- Insert: text box, rectangle, rounded rectangle, ellipse, picture (own, up to 4 MB), table and chart.
+  A new table or chart is bound to the first uploaded table when there is one (numbers from rows); a
+  typed one is checked by the figure guard like any typed figure.
+- Panes (right dock): Format (position and size in px, text: font, size, colour, bold, italic,
+  underline, bullets, alignment, line spacing; fill, see-through, line, shape; corner, shadow; chart
+  data: the bound table and columns, or typed values), Motion (the animation list in play order:
+  effect, trigger, direction, duration, delay, reorder, remove; the transition), Notes (speaker
+  notes, shown in presenter view and written into PowerPoint), Code (the slide's JSON, checked as you
+  type through `POST /check`, applied as one undo step), plus Review and Templates as before.
+- Motion: per element entrance (appear, fade, fly in, wipe, zoom), emphasis (pulse, grow, spin) and
+  exit (fade, fly, zoom out), on click, with previous or after previous, with delay and duration;
+  per slide transitions fade, push, wipe (direction, duration) and morph (parts with the same name
+  move between slides: titles, free boxes by id, blocks with a `morph` id). All are previewed with
+  the Web Animations API and written into PowerPoint natively (`deck_engine/motion.py`: p:timing,
+  p:transition). LibreOffice reads them too.
+- Slide Show tab: from the beginning or this slide, full screen; click, Space or Right steps through
+  the animations, then the next slide with its transition; Left goes back; Esc ends. Presenter view
+  (or P during the show) opens a window with the notes, the next slide, a clock and clicks left.
+- Slides: drag thumbnails to reorder; right-click for new, duplicate, delete, move. Thumbnails show a
+  grey mark for a transition and a blue dot for animations.
+- AI: "Ask AI" (Format pane, or Home > Ask AI) sends the words to `POST /api/decks/{id}/chat`, which
+  returns ops only; the editor applies them like a hand edit (Ctrl+Z takes them back) and saves them
+  through `/patch`. With no key the box says so.
+- Keys: Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z), Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Ctrl+G, Ctrl+Shift+G,
+  Ctrl+A, Ctrl+S, Delete, arrows (1 px), Shift+arrows (10 px), Page Up and Down, Esc, F5 (Shift+F5
+  from this slide).
+
+Spec fields the editor writes (all checked by `schema.validate`): free boxes take `fill`,
+`line_color`, `line_w`, `dash`, `radius`, `shape` rect|round|ellipse, `shadow`, `opacity`, `italic`,
+`underline`, `font` (sans, serif, arial, yahei, georgia, mono), `line` (spacing), `bullets`, `valign`,
+`id`, `group`; slides take `transition` and `animations` (see `deck_engine/motion.py`). The figure
+guard reads a free box's words and chart points, never its place, size or motion timings.
+
+Not done yet: rotation, connectors and arrows, crop of pictures, text with mixed formats inside one
+box (one style per box; ==accent== and **bold** marks work), rich tables edited cell by cell on the
+slide, a grid slide sorter view, motion paths, animation by paragraph, sound. Groups are an editor
+idea: PowerPoint gets the shapes, not a group shape.
+
+## HTTP additions (editor)
+
+| Call | What it does |
+|------|--------------|
+| `GET /api/decks/{id}/spec` | the editor's working copy: `spec`, `geometry` (title, message and block boxes per slide, px on 1920x1080, no browser), `bound` (the words as bound) |
+| `POST /api/decks/{id}/check {ops}` | would these ops make a valid deck: `{ok, errors}`; nothing is written |
+| `POST /api/decks/{id}/patch {ops, label}` | apply a JSON patch to the spec; 422 with the schema's words, else a job that binds, checks and renders a new version (`kind: patch`) |
+| `POST /api/decks/{id}/chat {instruction, slide}` | words in, `{ops, say, errors}` out (one repair round); applies nothing; 409 with no model key |
 
 ## HTTP additions (0.5.0)
 

@@ -18,11 +18,17 @@ class SpecError(ValueError):
         super().__init__("; ".join(errors))
         self.errors = errors
 
+    def __reduce__(self):       # it crosses a process border in kb_fill's render pool
+        return type(self), (self.errors,)
+
 
 class QualityError(RuntimeError):
     def __init__(self, report):
         super().__init__(f"{report['fails']} governance failure(s)")
         self.report = report
+
+    def __reduce__(self):
+        return type(self), (self.report,)
 
 
 FORMATS_DECK = ("html", "png", "pptx", "pdf")
@@ -130,7 +136,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
                     report["deck_issues"].extend(c25)
                     report["warns"] += len(c25)
         if "pdf" in formats:
-            files["deck.pdf"] = BR.pdf(page)
+            files["deck.pdf"] = BR.pdf(page, info.get("page_h") or 1080)
     files["report.json"] = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
     if out_dir:
         out = Path(out_dir)

@@ -107,6 +107,11 @@ class Style:
     word_limit: int | None = None
     live_talk: bool = False
     alternate: dict | None = None                # alternating slide palette (mixed-slate)
+    msg_style: str = "bar"                       # key message: bar | rail | line | plain
+    callout_style: str = ""                      # callouts without a tone of their own: "" | note | soft | outline
+    bg_tone: str = "white"                       # paper: white | warm | cool
+    interlude: bool = False                      # statement pages on the pack's dark hero ground
+    chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
 
     @property
     def dark(self) -> bool:
@@ -147,6 +152,46 @@ def _apply_accent(c: dict, acc: str) -> None:
     c["series"] = [acc] + [x for x in c["series"] if x.lower() != acc.lower()]
 
 
+SERIF_FACES = ("Georgia", "Bodoni FLF", "Didot", "STZhongsong", "SimSun", "Times New Roman", "Liberation Serif",
+               "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC", "DE Serif CJK", "Instrument Serif", "IBM Plex Serif",
+               "Source Serif 4", "Newsreader", "Fraunces", "Playfair Display", "Songti SC", "STSong", "FangSong", "KaiTi")
+CJK_SANS = ["Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC"]
+
+
+def sans_cjk(st: "Style") -> None:
+    """A Chinese deck sets its Chinese in a sans face in titles and body, in every pack whose body is sans (a pack
+    whose body text is serif is a serif look on purpose and keeps it). Serif display faces give way to the body
+    stack, and the CJK sans faces come before any fallback, so Chrome never picks a serif CJK face."""
+    body = list(st.fonts.get("body") or [])
+    if body and body[0] in SERIF_FACES:
+        return
+    def fix(stack):
+        latin = [f for f in stack if f not in SERIF_FACES and f not in CJK_SANS]
+        if stack and stack[0] in CJK_SANS:      # the pack leads with a Chinese face on purpose: its digits and Latin come from it too
+            return [stack[0], *latin, *[f for f in CJK_SANS if f != stack[0]]]
+        return latin[:2] + CJK_SANS + latin[2:]
+    fonts = dict(st.fonts)
+    for role in ("body", "num"):
+        if fonts.get(role):
+            fonts[role] = fix(fonts[role])
+    disp = fonts.get("display")
+    if not disp or disp[0] in SERIF_FACES or any(f in SERIF_FACES for f in disp):
+        fonts["display"] = list(fonts["body"])
+        fonts.pop("office_display_latin", None)
+        fonts.pop("office_display_ea", None)
+    else:
+        fonts["display"] = fix(disp)
+    if fonts.get("office_ea") in SERIF_FACES or not fonts.get("office_ea"):
+        fonts["office_ea"] = "Microsoft YaHei"
+    st.fonts = fonts
+
+
+# Seeded page-shape choices: key -> (the pack field that lists what the pack allows, the value when it lists nothing).
+VARIETY = {"msg_style": ("msg_styles", "bar"), "callout_style": ("callout_styles", ""), "bg_tone": ("bg_tones", "white"),
+           "interlude": ("interludes", False), "chart_style": ("chart_styles", ""), "margin_scale": ("margin_scales", 1.0)}
+TONES = {"warm": "#FAF5EA", "cool": "#F0F4FA"}
+
+
 def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     s = dict(style_spec or {})
     preset_raw = s.get("preset")
@@ -171,6 +216,10 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     pack = load_pack(pack_name)
     seed = str(s.get("seed", 1))
     rng = Rng(seed)
+    if pack.get("classic") is not None and not s.get("variety"):
+        # The pack's lists grew on 18 Dec 2026. A spec written before that names a seed and expects the page it always got:
+        # only a style that says variety: true (every deck the studio makes new) picks from the wider lists.
+        pack = {**{k: v for k, v in pack.items() if k not in {x[0] for x in VARIETY.values()}}, **pack["classic"]}
     density = s.get("density") or (preset.get("density") if preset else None) or pack.get("density", "standard")
     if density not in DENSITY:
         density = "standard"
@@ -178,6 +227,25 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     c = dict(pack["colors"])
     if active_p and active_p.get("colors"):
         c.update(active_p["colors"])
+    # Page shape choices (see VARIETY): a pack lists what it allows, the seed picks, the spec's style wins.
+    # A pack that lists nothing keeps the old page, so only the packs that opted in change.
+    def choose(key: str, allowed: list | None = None):
+        if s.get(key) not in (None, ""):
+            return s[key]
+        opts = allowed if allowed is not None else pack.get(VARIETY[key][0])
+        return rng.pick(key, opts) if opts else VARIETY[key][1]
+    msg_style = choose("msg_style")
+    callout_style = choose("callout_style")
+    bg_tone = choose("bg_tone")
+    interlude = choose("interlude")
+    chart_style = choose("chart_style")
+    margin_scale = float(choose("margin_scale"))
+    if bg_tone in TONES and not c.get("dark") and contrast(c["paper"], "#FFFFFF") < 1.15:
+        old = c["paper"]
+        c["paper"] = TONES[bg_tone]
+        for k in ("muted", "neutral", "accent", "accent2", "good", "bad", "warn"):      # text colours keep 4.5:1 on the tinted paper
+            if c.get(k) and contrast(c[k], old) >= 4.0:                                  # (a pale neutral is a bar colour, not text)
+                c[k] = _readable(c[k], c["paper"], c["ink"], need=4.9)
     alternate = copy.deepcopy(pack.get("alternate")) if isinstance(pack.get("alternate"), dict) else None
     if s.get("accent"):
         _apply_accent(c, s["accent"])
@@ -205,7 +273,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     t["foot"] = max(t["foot"], 14)
     title_style = s.get("title_style") or (active_p.get("title_style") if active_p and active_p.get("title_style") else None) or rng.pick("title_style", pack.get("title_styles", ["plain"]))
     card = s.get("card") or (active_p.get("card") if active_p and active_p.get("card") else None) or rng.pick("card", pack.get("cards", ["filled"]))
-    margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or pack.get("margin", 72))
+    margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or round(pack.get("margin", 72) * margin_scale))
     icon_set = s.get("icon_set") or (active_p.get("icon_set") if active_p else None) or pack.get("icon_set", "house")
     if icon_set not in ("house", "lucide"):
         icon_set = "house"
@@ -251,6 +319,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         craft=craft,
         visual_share=visual_share,
         word_limit=word_limit, live_talk=is_live, alternate=alternate,
+        msg_style=msg_style, callout_style=callout_style, bg_tone=bg_tone, interlude=bool(interlude), chart_style=chart_style,
     )
 
 

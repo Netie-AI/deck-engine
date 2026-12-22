@@ -17,8 +17,8 @@
   },
   "type": {"title": 50, "subtitle": 22, "h3": 22, "body": 19, "small": 16, "foot": 14, "kpi": 72, "big": 260},
   "margin": 80, "gap": 24, "radius": 0,
-  "title_styles": ["band", "rule"],
-  "cards": ["outline"],
+  "title_styles": ["band", "rule", "rail", "number"],
+  "cards": ["outline", "top"],
   "card_block": "top",
   "icon_set": "lucide",
   "icon_style": "bare",
@@ -26,5 +26,12 @@
   "density": "standard",
   "hero": {"bg": "#FFFFFF", "ink": "#111111", "accent": "#E2231A",
            "covers": ["split", "band"], "art": ["facade", "skyline-line"], "scrim": false},
-  "photo_filter": "grayscale"
+  "photo_filter": "grayscale",
+  "msg_styles": ["bar", "rail", "line"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [1.0, 1.15],
+  "classic": {"title_styles": ["band", "rule"], "cards": ["outline"]}
 }

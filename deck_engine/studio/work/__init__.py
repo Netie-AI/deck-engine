@@ -1,0 +1,7 @@
+"""The studio as one app: a person types what they need, the studio works out what to make and with what.
+
+    memory.py   what is remembered: about the person (every project) and about one project; said by them or learned from talk
+    brief.py    what a message wants: a deck, a document, a workbook, an app, a change, or an answer; new or in a known format
+    desk.py     projects, their chats and files; making, changing, swapping a visual, another look
+    router.py   /api/work/..., and the page
+"""

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Workbooks proved cell by cell with an offline dashboard at `/doc/workbook/` (docs/WORKBOOK.md): big tables are read into SQLite, what the
+  files cannot tell is asked, every formula is compared with its SQL. Five reproducible examples; `python -m doc_studio.workbook demo --zip`
+  makes the demo pack.
+- One front page (docs/WORK.md): a line in your own words and any papers become a deck, a document, a workbook or a small app. Projects hold
+  papers, chats, results and memory; memory has a shelf for the person and one per project; ten built-in skills and connectors
+  (docs/SKILLS-CONNECTORS.md). Same and Claw are no tabs any more, the slide editor moved to `/deck/`.
+- Slides are written page by page (`studio/pagewise.py`): a page with little to say shares one, a half empty page gets one more round,
+  every figure is proved. Sums are named by the model and worked out by code. Small tables are asked with SQL too.
+- Visuals in families (`visuals.py`): click a chart, table or diagram and take another form of the same content. New: swimlane, decision,
+  org, fishbone, mindmap, venn, onion, versus, roadmap, lollipop, slope, bullet, waffle, sankey.
+- Documents: format "report" for anything that is no weekly report, minutes, course or probation; diagrams in documents.
+- Seven examples with invented papers on the front page; new guide and demo script in Chinese and English (`docs/guide/`).
+
+- Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
+  Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
+  a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their
+  native charts, tables, photo places and drawings (`studio/deck_like.py`); workbooks keep forms, merges, colours and repeated
+  blocks (`studio/sheet_like.py`). Figures without evidence are left out and listed. Each run keeps `record.md` with every
+  prompt and answer. User guide in Chinese and English, made by the engine itself: `docs/guide/`.
+- Connect box: address and up to three keys in; models are found, tested and given jobs, on every computer (`studio/autoconnect.py`).
+  `qwen-aw-35b` is gone from the plaza and replaced by `qwen4-35b-a3b`. The shim uses Sonnet 5.6 and Opus 5.6.
+- Doc tab, "Same format": one finished Word file teaches its format, a new record is written into it and proved line by line
+  (`doc_studio/like.py`).
+- Result cards in the Deck and Doc tabs were cut to 50 px by a ribbon style with the same name. Fixed.
+
+- Use-case needs (`studio/needs.py`, `studio/usecases.json`): before a deck is written the studio works out what kind of document it is
+  (DTRB, weekly or monthly report, probation or performance review, solution proposal, site survey, training summary, minutes,
+  delivery acceptance), compares what the user gave with what that document needs, and asks one question per gap. A gap
+  only the user can fill (site photos, a risk list with owners, a signed form) is never invented; "generate anyway" writes
+  a marked placeholder ("待补充: ..." or "TBD: ...") that governance fails until a person fills it. `POST /api/needs`,
+  `python -m deck_engine.studio.needs check`, and the battle records the questions per case. tests/test_needs.py.
+
 - Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
 - Laptop sync from this HP company laptop: icon and photo tools for the studio, a Claw grader and installer, a model probe that never prints the key, shared slide skills that keep common font names only, and a font switch that re-renders the same slides. Feature tests for that work passed here (102). The full suite on this laptop: 848 passed, 12 failed. The same failures also happen on clean `origin/main` on this laptop (history-hook `sh`, hub pack hash, one golden slide, one preset overflow, and studio model stubs after earlier tests). Live probe: company square `vpn_or_dns` (VPN or DNS), public DeepSeek `no_key`.
 

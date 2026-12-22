@@ -17,8 +17,17 @@ def _id(name: str, taken: set[str]) -> str:
     return floor.ident(name, taken)
 
 
+def tkey_of(plan: dict, key: str) -> str:
+    from .exports import tkey
+    return tkey(plan, key)
+
+
 def build(plan: dict, sets: list[dict], title: str = "") -> dict:
     pr, tg, fc, by, tm = (plan.get(k) for k in ("primary", "target", "forecast", "by", "time"))
+    if plan.get("target_grain"):     # a yearly target does not join month by month: the app shows actuals,
+        tg = fc = None               # the Excel compares the year (exports.compute)
+    if tg and (tkey_of(plan, by["key"]) != by["key"] or tkey_of(plan, tm["key"]) != tm["key"]):
+        tg = fc = None               # differently named keys: keep the app to the main table
     if not (pr and tm):
         raise ValueError("plan_app needs a measure and a time column (use floor.spec otherwise)")
     mix_v = next((v for v in plan.get("views") or [] if v["view"] == "mix"), None)
@@ -62,6 +71,10 @@ def build(plan: dict, sets: list[dict], title: str = "") -> dict:
     unit = pr.get("unit") or (tg or {}).get("unit") or ""
     lab_a, lab_t, lab_f, lab_c = pr["label"], (tg or {}).get("label", "目标"), (fc or {}).get("label", "预测"), (by or {}).get("label", "类别")
     filt = "(:cat IS NULL OR cat = :cat)"
+    for f in plan.get("filters") or []:      # the plan's filters on the main table go into every read of it
+        if f.get("table") == pr["table"] and (pr["table"], f["key"]) in ids:
+            vals = ", ".join("'" + v.replace("'", "''") + "'" for v in f["values"])
+            filt += f" AND {ids[(pr['table'], f['key'])]} {'IN' if f['op'] == 'in' else 'NOT IN'} ({vals})"
     # j: one row per month x cat with actual, target, forecast
     ctes = [f"p AS (SELECT COALESCE(:month, (SELECT MAX(month) FROM {A})) AS m)",
             f"s AS (SELECT month, cat, TOTAL({a}) AS actual FROM {A} WHERE {filt} GROUP BY month, cat)"]

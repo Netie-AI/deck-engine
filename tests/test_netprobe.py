@@ -193,7 +193,7 @@ def test_the_studio_model_is_what_gets_pinged(quiet_env, monkeypatch):
     """A long gap leaves a stale model id in Claw. The probe must send that id."""
     monkeypatch.setenv("DECK_STUDIO_ENV", "1")
     monkeypatch.setenv("ASCEND_API_KEY", FAKE)
-    monkeypatch.setenv("DECK_STUDIO_LLM_MODEL", "qwen-aw-35b")
+    monkeypatch.setenv("DECK_STUDIO_LLM_MODEL", "qwen4-35b-a3b")
     monkeypatch.setattr(netprobe, "_load_studio_env", lambda: None)
     seen = []
 
@@ -203,7 +203,7 @@ def test_the_studio_model_is_what_gets_pinged(quiet_env, monkeypatch):
 
     monkeypatch.setattr(netprobe, "_post", post)
     report = netprobe.probe()
-    assert seen[0] == ("http://models.ascend.huawei.com/v1/chat/completions", "qwen-aw-35b")
+    assert seen[0] == ("http://models.ascend.huawei.com/v1/chat/completions", "qwen4-35b-a3b")
     assert report["ascend"]["state"] == "mismatch"
     assert FAKE not in json.dumps(report)
 

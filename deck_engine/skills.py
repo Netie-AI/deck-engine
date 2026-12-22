@@ -45,7 +45,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "presets": "style.preset picks the full visual family (consulting-light, dark-minimal-photo, mixed-slate, light-executive-insight, dark-tech-neon, consulting-red, minimal-light, editorial-data, bento-grid, zukai-diagram, launch-event, swiss-grid; plus variants keynote-minimal, keynote-light, bento-dark, launch-orange, data-journalism, editorial-magazine, glassmorphism, zen-image, takahashi)",
     "layout_presets": "hero_image (cover/section hero with image/art + 2-4 icon facts), icon_grid (3-6 large-icon cards), kpi_icons (icon KPI strip or 2x2/2x3 grid + quote/exhibit), process_icons (3-6 connected icon steps), chart_callout (highlighted message bar chart + 2-3 icon insight cards), photo_kpi_overlay (full-bleed image + auto contrast scrim + translucent glass KPI cards), bento (asymmetric Bento tile grid)",
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
@@ -93,11 +93,17 @@ DECK_FIELDS = {
              "ticks [{at, label}], min, max, today (dashed line), highlight [task index]; "
              "tornado: exactly 2 series [left, right] over the categories (a butterfly: left bars grow left, labels in the middle); "
              "stacked100: 2+ series; each category becomes shares of its total (%, the engine derives them); "
-             "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n",
-    "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat, decimals, unit, width, align, higher_is_better}]; "
+             "pareto: 1 series; the engine sorts largest first and adds a cumulative-% line on the right axis; highlight_top n; "
+             "lollipop: 1 series, 2 to 20 categories: a ranking with little ink; highlight; horizontal true|false (unset, the box decides); "
+             "slope: the items as categories (up to 16) with exactly 2 series [before, after]; highlight (unset, the largest change); "
+             "bullet: categories, values, targets [n] (actual against plan, the gap beside it; rows that miss turn to the accent); lower_is_better true; max; "
+             "waffle: 1 to 3 categories with shares of 100 as 100 squares; notes [one line each]; shares that add up past 100 get a grid each; "
+             "sankey: flows [{from, to, value}] instead of categories, 2 or 3 columns, one way; highlight [node name or flow index]",
+    "table": "columns [{key, label, format text|num|pct|delta|bar|spark|status|heat|mark, decimals, unit, width, align, higher_is_better}]; "
              "format pct takes the percent itself (36 shows 36.0%, not 0.36); format delta adds a sign and, unless unit is set, a % (a change in counts or money needs unit '' or its unit: net closed 3 shows +3, not +3%; percentage points take unit 'pt'); status columns colour pills by word (ok, on track, watch, "
              "risk, off track) or by tones {word: good|bad|warn|neutral} (in pack hw-report good is red and bad is slate: Chinese "
-             "reports read red as the strong colour); "
+             "reports read red as the strong colour); format mark draws a cell that holds R, A, C, I, \u25cf, \u25d0, \u25cb, \u2713 or \u2717 as a chip "
+             "(\"R/C\" is two): a RACI or a check matrix; "
              "rows [{key: value}]; total {key: value}; highlight_rows [index]; style lines|zebra|glass (translucent blue header, tinted key column, white gaps: the fact-table look); title",
     "bullets": "items [string | {title, text, value, num, icon}]; style dot|numbered|check; cards (bool); title",
     "text": "lead; text (string or list of paragraphs); title",
@@ -105,7 +111,7 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap|swimlane|decision|org|fishbone|mindmap|venn|onion|versus|roadmap. Words without numbers have a drawing of their own: who does which step swimlane, what if decision, why fishbone, who reports to whom org, topics mindmap, what is shared venn, inside what onion, two options versus, phases with dates roadmap; process is for one plain chain only. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
                "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
@@ -124,10 +130,21 @@ DECK_FIELDS = {
                "true at this stage, with a number or a date)}] 3-5 rising, x {label, marks [{char, label}]} (point, line, plane, body), "
                "y {label, levels [{icon, label}]}; "
                "hub (coverage round one subject): center {label, icon}, ring [2-6 short words on the inner ring], sectors [{label, icon}] "
-               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]",
+               "6-10, items [{title (same as a sector label, so it sits beside that sector), text (one line with a number)}]; "
+               "swimlane lanes [2-6 roles], steps 3-12 in order [{label, text, lane (index or name), check true (a decision), to [step index, or {step, label}] "
+               "(unset, the next step)}], phases [{label, span (number of steps)}]; "
+               "decision nodes 4-12 [{id, label, text, kind start|step|check|end}], edges [{from, to, label (yes, no)}]; "
+               "org root {label, sub, items, children [the same, 3 levels, 18 boxes in all]}; "
+               "fishbone head (the problem), bones 3-8 [{label, items}]; mindmap center, branches 3-8 [{label, items}]; "
+               "venn sets 2-3 [{label, items}], overlap {label, items}; onion rings 3-5 [{label, text}] from the outside in; "
+               "versus left {title, sub}, right {title, sub}, rows 3-8 [{label (the aspect), left, right, better left|right}]; "
+               "roadmap phases 3-6 [{when, label, items, current true}]",
     "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
                   "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
-                  "move the highlight, count a number up); slide titles morph by themselves",
+                  "move the highlight, count a number up); slide titles morph by themselves. push|wipe take {kind, dir left|right|up|down, ms}. "
+                  "slide animations [{target title|blocks[n]|boxes[n], type entrance|emphasis|exit, effect appear|fade|fly|wipe|zoom "
+                  "(emphasis pulse|grow|spin), trigger click|with|after, delay ms, duration ms, dir left|right|top|bottom}] play in order; "
+                  "native PowerPoint animations",
     "flow": "bullets flow true|false: a numbered list of 2-6 items in a wide, low box runs across as a timeline (number on a rail, "
             "label, one line) automatically; flow false keeps it a column",
     "panel": "any panelled block (chart, table, text, bullets, diagram, events, timeline) takes panel filled|outline|glass|strip|none, or the layered looks measured on real decks: fade (thin frame, heading on a grey strip fading to clear behind a red bar: the section heading of dense text pages), halo (white on a soft all-round shadow, no border), lift (white on a drop shadow down-right). Use one panel look per slide, fade for text-heavy pages, halo or lift to separate panels without lines",
@@ -181,6 +198,8 @@ RULES = [
     {"rule": "thin", "severity": "warn (dense and packed decks)", "fix": "The page says too little for its density. Add a KPI strip, a second exhibit, a table, reading notes under each exhibit and a takeaway; see the exemplars."},
     {"rule": "sparse", "severity": "warn", "fix": "A card is mostly empty. For a table: add the rest of the rows the evidence has, a total row or a takeaway, or put the table under the chart (layout auto). For cards: give each card a figure with its caption, 2-4 points, tags or a mini chart; or use fewer cards (cols) and add a second zone (a chart, a table or a takeaway callout) under them. For a timeline: give each phase its deliverables, owner or cost, or put a table or KPI strip with it."},
     {"rule": "rhythm", "severity": "warn", "fix": "Third slide of the same family in a row. Change one to a statement, framework or table."},
+    {"rule": "page_repeat", "severity": "warn (studio decks)", "fix": "A slide has the same page shape as the one before it. Change this one to the page type the line names (a timeline, a comparison table, a before/after page, a statement), keeping its claim and figures."},
+    {"rule": "page_variety", "severity": "deck warn (studio decks, 8+ slides)", "fix": "Fewer than 5 page types in the deck. Turn the slides the line names into other page types that fit their claims."},
     {"rule": "banned_word", "severity": "warn", "fix": "Marketing word. Say what was done and what changed."},
     {"rule": "ai_tell", "severity": "warn", "fix": "A phrase that marks generated text. Rewrite as the fact: what moved, from what to what, who did it, by when."},
     {"rule": "question_head", "severity": "warn", "fix": "A heading written as a question. Write the answer as the heading (a noun phrase or a claim)."},
@@ -202,6 +221,14 @@ RULES = [
     {"rule": "cite", "severity": "warn (studio)", "fix": "A cite must be a passage id from the files (E1, E2, ...). Remove ids that are not passages."},
     {"rule": "caption", "severity": "warn (docs)", "fix": "Every chart, table and image in a document needs a caption."},
     {"rule": "heading_skip", "severity": "warn (docs)", "fix": "Headings go one level at a time (1 then 2), never 1 then 3."},
+    {"rule": "dense_fill", "severity": "fail (studio, dense and packed decks)", "fix": "Fill the body to the footer: add evidence blocks (KPI cards, a table, takeaway cards, a callout band) where the page stands empty."},
+    {"rule": "dense_empty_quarter", "severity": "fail (studio, dense and packed decks)", "fix": "A quarter of the body is blank (the line says where): put a block there or widen a neighbour."},
+    {"rule": "dense_blocks", "severity": "fail (studio, dense and packed decks)", "fix": "Carry 6+ distinct blocks on a dense or packed page: KPI rail, exhibits with notes, reading cards or a table, a callout band."},
+    {"rule": "dense_overlap", "severity": "fail (studio, dense and packed decks)", "fix": "Give every block its own cell of the grid."},
+    {"rule": "dense_aligned", "severity": "fail (studio, dense and packed decks)", "fix": "Line block edges up on one grid (shared left and right edges)."},
+    {"rule": "dense_min_font", "severity": "fail (studio, dense and packed decks)", "fix": "Nothing under 14px: shorten words or drop items."},
+    {"rule": "dense_source", "severity": "fail (studio, dense and packed decks)", "fix": "A slide with figures names its source."},
+    {"rule": "dense_chart_height", "severity": "fail (studio, dense and packed decks)", "fix": "A chart under 35% of the content height needs a table or reading cards beside it, or more height."},
     {"rule": "docx_style", "severity": "fail (docs)", "fix": "Word style readback failed. Nothing to change in the spec; report it."},
     {"rule": "font_fallback", "severity": "warn (docs)", "fix": "The pack font is not installed on the render host. Nothing to change in the spec."},
 ]

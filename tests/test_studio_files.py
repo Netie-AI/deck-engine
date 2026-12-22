@@ -147,7 +147,7 @@ def test_photos_come_only_from_free_hosts(monkeypatch):
     monkeypatch.setattr(photos, "_get", lambda url, headers=None, limit=0: seen.append(url) or json.dumps(reply).encode())
     items = photos.search("parachute; in <clouds>", 4)
     assert [i["title"] for i in items] == ["Sky"] and items[0]["licence"] == "CC0" and items[0]["credit"] == "Photo: Example Person, CC0"
-    assert items[0]["full"] == "https://upload.wikimedia.org/2400px-s.jpg"
+    assert items[0]["full"] == "https://upload.wikimedia.org/1920px-s.jpg"      # 1920 px fills a 16:9 page, and Wikimedia throttles odd sizes
     assert "parachute" in seen[0] and "%3C" not in seen[0]
 
 
@@ -312,7 +312,11 @@ def test_http_all_files_photo_and_panel(tmp_path, monkeypatch, policy):
         assert c.get("/api/pack-photo/consult.jpg").status_code == 404
         assert c.put(f"/api/projects/{pid}/photo", json={"mode": "chosen", "id": "wm-nothere"}).status_code == 404
         assert c.get(f"/api/projects/{pid}/photos/..%2Fmeta.jpg").status_code == 404
+        # a probation review is a known use case: the studio asks for what the files do not hold before it builds
         j = _wait(c, c.post(f"/api/projects/{pid}/build", json={"answers": {}, "best_of": 0}).json()["job"])
+        assert j["status"] == "done" and j["result"]["deck"] is None and j["result"]["needs"]["usecase"] == "performance_review", j
+        given = {m["section"]: "Given by the user in the example, with enough words to count as the section." for m in j["result"]["needs"]["missing"]}
+        j = _wait(c, c.post(f"/api/projects/{pid}/build", json={"answers": {}, "best_of": 0, "needs_answers": given}).json()["job"])
         assert j["status"] == "done", j
         did = j["result"]["deck"]
         d = c.get(f"/api/decks/{did}").json()

@@ -723,6 +723,20 @@ async function reread() {
 
 /* ---------------------------------------------------------------- jobs */
 
+/* The studio knows what this kind of document needs. It lists what is missing and one question each; the user adds
+   it (and builds again) or accepts marked placeholders. Nothing is invented to fill a gap. */
+async function needsAsk(pid, kind, n) {
+  const gaps = (n.missing || []).filter((m) => !m.can_generate);
+  const lines = gaps.slice(0, 8).map((m, i) => `${i + 1}. ${m.ask}`).join("\n");
+  const ok = window.confirm(`${n.label}: ${gaps.length} thing(s) still needed\n\n${lines}\n\nOK = generate anyway, with marked placeholders (TBD) for these.\nCancel = go back and add them first.`);
+  render();
+  if (!ok) return;
+  try {
+    const r = await api(`/api/projects/${pid}/${kind}`, { body: { generate_anyway: true, answers: S.answers || {}, best_of: 2 } });
+    watch(r.job, kind);
+  } catch (e) { toast(e.message, true); }
+}
+
 function watch(jid, kind) {
   S.job = { id: jid, kind, project: S.pid, status: "running", stages: [], created: Date.now() / 1000 };
   S.jobFor = kind;
@@ -738,6 +752,7 @@ function watch(jid, kind) {
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
     if (j.status === "error") { toast(j.error, true); render(); return; }
+    if ((kind === "build" || kind === "design") && j.result && j.result.needs && !j.result.deck) { needsAsk(pid, kind, j.result.needs); return; }
     if (kind === "learn") {
       render();
       if (j.result && j.result.ref) openCompare(j.result.ref);
@@ -815,28 +830,22 @@ function setSlide(i, host) {
 function paintDeck(host) {
   const d = S.deck;
   if (!host || !d) return;
-  const n = d.slides.length;
+  const n = ED.spec && ED.did === d.id ? ED.spec.slides.length : d.slides.length;   // the editor's copy may have slides not saved yet
   const cur = d.slides[S.slide] || d.slides[0];
-  const sev = (s) => (s.issues.some((x) => x.severity === "fail") ? "f" : s.issues.some((x) => x.severity === "warn") ? "w" : "");
-  const film = h("div", { class: "film" }, d.slides.map((s, i) => h("button", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); }, title: s.title },
-    h("span", { class: "fn" }, String(i + 1)), h("span", { class: "fi" }, h("img", { src: `/api/decks/${d.id}/slide/${i + 1}.png`, loading: "lazy", alt: "" }),
-      sev(s) ? h("span", { class: "flag" + (sev(s) === "w" ? " w" : "") }) : null))));
+  const film = edFilm(d, host);   // editor.js: thumbnails, drag to reorder, right-click for slide commands
   const vers = h("select", { title: "Version" }, [...S.p.decks].reverse().map((v) => h("option", { value: v.id },
     `v${v.rev || "?"} · ${v.label || ""}${v.fails ? ` · ${v.fails} fail` : ""}`)));
   vers.value = d.id;
   vers.onchange = () => { S.p.current = vers.value; S.deck = null; render(); };
   const center = h("div", { class: "stage-v" },
     h("div", { class: "stage-bar" },
-      h("button", { class: "btn sm icon", title: "Previous (Left arrow)", disabled: S.slide === 0, onclick: () => { S.slide--; paintDeck(host); }, html: ICON.left }),
+      h("button", { class: "btn sm icon", title: "Previous (Page Up)", disabled: S.slide === 0, onclick: () => goSlide(S.slide - 1), html: ICON.left }),
       h("span", { class: "num small" }, `${S.slide + 1} / ${n}`),
-      h("button", { class: "btn sm icon", title: "Next (Right arrow)", disabled: S.slide >= n - 1, onclick: () => { S.slide++; paintDeck(host); }, html: ICON.right }),
+      h("button", { class: "btn sm icon", title: "Next (Page Down)", disabled: S.slide >= n - 1, onclick: () => goSlide(S.slide + 1), html: ICON.right }),
       h("span", { class: "sp" }), vers),
-    WB.arrange && WB.arrange.did === d.id && WB.arrange.slide === S.slide ? arrangeStage(d)
-      : h("img", { class: "slide-big", src: `/api/decks/${d.id}/slide/${S.slide + 1}.png`, alt: cur ? cur.title : "",
-          title: cur && cur.layout === "canvas" ? "Template slide: Layout > Arrange to move boxes" : "", ondblclick: () => { if (cur && cur.layout === "canvas") arrangeToggle(); } }),
-    cur && cur.notes ? h("div", {}, h("div", { class: "small muted", style: "margin:2px 0 4px" }, "Speaker notes"), h("div", { class: "notes" }, cur.notes)) : null,
+    edStage(d),   // editor.js: the live slide (select, drag, resize, type, animate)
     h("div", {}, h("div", { class: "small muted", style: "margin:6px 0 2px" }, "The titles alone should tell the story"),
-      h("div", { class: "ghostdeck" }, d.slides.map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => { S.slide = i; paintDeck(host); } },
+      h("div", { class: "ghostdeck" }, (ED.spec && ED.did === d.id ? ED.spec.slides.map((s, i) => d.slides[baseIndex(i)] || s) : d.slides).map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => goSlide(i) },
         h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit" }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
   host.replaceChildren(ribbon(d), film, center, dock(d, cur));
   const on = film.querySelector("button.on");
@@ -1196,7 +1205,7 @@ function openSettings() {
   };
   // providers and models (connections.py): like GDE Claw's provider screen, no env file to edit
   let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false, curlTxt = "", curlRes = null;
-  const TYPES = { chat: "Chat", image: "Image", speech: "TTS", asr: "ASR", embedding: "Embed" };
+  const TYPES = { chat: "Chat", image: "Image", video: "Video", speech: "TTS", asr: "ASR", embedding: "Embed" };
   const addCurl = async () => {
     try {
       const r = await api("/api/providers/curl", { body: { text: curlTxt, save_key: true } });
@@ -1210,7 +1219,7 @@ function openSettings() {
     paint();
   };
   const loadProv = () => api("/api/providers").then((r) => { prov = r; pk = pk || r.active || r.using in Object.fromEntries(r.providers.map((p) => [p.kind, 1])) && r.using || "ascend"; draft = structuredClone(r.providers.find((p) => p.kind === pk)); paint(); }).catch((e) => toast(e.message, true));
-  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; paint(); };
+  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; conn = null; newKeys = {}; paint(); };
   const refreshInfo = async () => { try { S.info = await api("/api/info"); paintModel(); } catch (e) {} };
   const body = () => ({ kind: draft.kind, base: draft.base, proxy: draft.proxy, models: draft.models.filter((m) => m.id.trim()),
                         model: draft.model, vision: draft.vision || "", fallback: draft.fallback || [] });
@@ -1242,6 +1251,35 @@ function openSettings() {
     try { found = (await api("/api/providers/models", { body: body() })).models; } catch (e) { found = []; toast(e.message, true); }
     paint();
   };
+  // key and address in, the rest is found (autoconnect.py): models, what each is for, which key opens it
+  let newKeys = {}, conn = null;
+  const SLOTS = [["free", "Free key"], ["def", "Default key"], ["max", "Max key"]];
+  const connect = async () => {
+    conn = { wait: true }; paint();
+    try {
+      conn = await api(`/api/providers/${pk}/connect`, { body: { base: draft.base, keys: newKeys, proxy: !!draft.proxy } });
+      prov = conn.state; newKeys = {}; draft = structuredClone(prov.providers.find((p) => p.kind === pk));
+      if (conn.ok) toast(`Connected. ${draft.label} writes with ${conn.model}.`);
+      await refreshInfo();
+    } catch (e) { conn = { ok: false, error: e.message, keys: [], models: [] }; }
+    paint();
+  };
+  const connBox = (cur) => {
+    const slots = cur.slots ? SLOTS : [["", "API key"]], has = (s) => cur.slots ? cur.slots[s] : cur.key_set, any = slots.some(([s]) => has(s) || (newKeys[s] || "").trim());
+    const job = (id) => [conn.model === id && "writes", conn.routes.strong === id && conn.model !== id && "hard repairs", conn.vision === id && "reads pictures", (conn.fallback || []).includes(id) && "steps in"].filter(Boolean).join(", ");
+    return h("div", { class: "note", style: "display:block" }, h("b", {}, "Connect"), h("div", { class: "small muted", style: "margin:4px 0 8px" },
+        cur.slots ? ["One key is enough. With up to three, free is used first, then default, and max only when the others are at their limit (max costs about 10 times the quota). Make them in the ", h("a", { href: "https://models.ascend.huawei.com/dashboard", target: "_blank", rel: "noopener" }, "plaza console"), " (W3 login, office network or VPN). Use your own keys, not a colleague's."]
+          : "Give the key and the address. The models are found and tested for you."),
+      h("div", { class: "pgrid" }, slots.flatMap(([s, t]) => [h("label", {}, t), h("input", { class: "field", type: "password", autocomplete: "off", "aria-label": t, placeholder: has(s) ? "saved (type to replace)" : "paste the key", value: newKeys[s] || "",
+        oninput: (e) => { newKeys[s] = e.target.value; const b = document.getElementById("connectBtn"); if (b && !(conn && conn.wait)) b.disabled = !(cur.slots ? SLOTS : [["", ""]]).some(([k]) => has(k) || (newKeys[k] || "").trim()) && pk !== "custom"; } })])),       // no repaint here: it would swallow the next click
+      h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn accent sm", id: "connectBtn", onclick: connect, disabled: (conn && conn.wait) || !(any || pk === "custom") }, conn && conn.wait ? "Finding and testing models, up to 2 minutes..." : "Find my models and use them")),
+      conn && !conn.wait && conn.keys ? h("div", { style: "margin-top:8px" },
+        conn.ok ? null : h("div", { class: "small", style: "color:var(--bad,#b3261e)" }, conn.error),
+        conn.keys.map((k) => h("div", { class: "small" }, `${k.slot} key: `, k.error || `${k.models} models`)), (conn.changed || []).map((c) => h("div", { class: "small" }, c)),
+        (conn.models || []).length ? h("table", { class: "grid models", style: "margin-top:6px" }, h("tr", {}, ["Model", "For", "Keys", "Now", "Job"].map((t) => h("th", {}, t))),
+          conn.models.map((m) => h("tr", {}, h("td", {}, m.id), h("td", {}, TYPES[m.type] + (m.sees ? " + pictures" : "")), h("td", {}, m.keys.join(", ")),
+            h("td", {}, m.up === null ? (m.type === "chat" ? "not asked" : "listed, not called") : m.up ? `${(m.ms / 1000).toFixed(1)} s` : m.why), h("td", {}, conn.ok ? job(m.id) : "")))) : null) : null);
+  };
   const inp = (v, on, attrs = {}) => h("input", { class: "field", value: v ?? "", oninput: (e) => on(e.target.value), ...attrs });
   const provBox = () => {
     if (!prov || !draft) return h("div", { class: "small muted" }, "Loading providers");
@@ -1253,6 +1291,7 @@ function openSettings() {
       h("div", { class: "seg wrap" }, prov.providers.map((p) => h("button", { class: p.kind === pk ? "on" : "", onclick: () => pick(p.kind) },
         h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
       h("div", { class: "small muted" }, cur.note),
+      connBox(cur),
       h("div", { class: "pgrid" },
         h("label", {}, "Paste a curl"), h("div", {},
           h("textarea", { class: "field", rows: 4, spellcheck: false, placeholder: "Paste one or more curl examples from the model plaza (curl http://.../v1/chat/completions ... \"model\": \"glm-5.3-flash\" ...). Each model is added to the right provider with its type. A real key in the curl is saved too; $NEW_API_KEY is ignored.", value: curlTxt, oninput: (e) => { curlTxt = e.target.value; }, style: "font-family:var(--mono);font-size:12px;min-height:84px" }),

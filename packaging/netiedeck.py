@@ -5,6 +5,7 @@
 - Models are set in the studio's Settings page (providers and keys), no env file to edit.
 - Close this window to stop the studio. Decks and settings stay in %USERPROFILE%\\.deck-studio.
 
+NetieDeck.exe --merge D:\\back   owner: every give-back zip under that folder becomes one cases-pack for everyone
 NetieDeck.exe --selftest   start the app in memory, check its pages, render a 2-slide deck to PPTX, exit 0 when all good
 """
 from __future__ import annotations
@@ -55,6 +56,13 @@ def selftest() -> int:
     prov = c.get("/api/providers").json()
     assert {p["kind"] for p in prov["providers"]} == {"ascend", "deepseek", "qwen", "custom"}
     assert c.get("/").status_code == 200 and "Deck Studio" in c.get("/").text
+    home = c.get("/api/work").json()                    # the front page with its examples, skills and pages
+    assert len(home["demos"]) >= 7, "examples missing"
+    d = c.post(f"/api/work/demos/{home['demos'][0]['id']}").json()
+    assert d["files"] and c.get("/static/work.js").status_code == 200 and c.get("/static/work.css").status_code == 200
+    from deck_engine.studio import skillbook
+    assert len(skillbook.all(store)) >= 10, "skills missing"
+    print(f"OK front page: {len(home['demos'])} examples, {len(skillbook.all(store))} skills")
     from deck_engine import engine
     from deck_engine.studio.app import EXAMPLES
     spec = json.loads((EXAMPLES / "retail-board.json").read_text("utf-8"))   # fictional data, 2 slides, chart
@@ -63,19 +71,100 @@ def selftest() -> int:
     pptx = next(out.glob("*.pptx"), None)
     assert pptx and pptx.stat().st_size > 10_000, "no PPTX written"
     rep = res["report"]
+    from deck_engine.studio import hub, kb_pack
+    assert hub.SIGNER, "cryptography missing: shared KB packs could not be checked"
+    assert kb_pack.status(store)["version"] is None
+    # project decks: an invented project's papers in, its deck out, with no model
+    from deck_engine.studio.cases import desk, simulate
+    k = next(x for x in desk.kinds(store) if x["id"] == "dtrb")
+    pid = desk.new_project(store, "selftest", k["id"])["id"]
+    for name, blob in simulate.papers(simulate.make(1), 1).items():
+        desk.add_file(store, pid, name, blob)
+    # any file: a scanned page is read, a phone photo and a graph are taken, a zip is opened
+    import io
+    import zipfile
+    from PIL import Image, ImageDraw, ImageFont
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+    scan = Image.new("RGB", (1500, 700), "white")
+    for i, t in enumerate(("SITE SURVEY (fictional)", "Rack power limit: 15 kW", "Floor load limit: 1500 kg/m2")):
+        ImageDraw.Draw(scan).text((90, 90 + i * 170), t, fill="black", font=ImageFont.load_default(64))
+    wb = Workbook()
+    ws = wb.active
+    for row in (("room", "load (kW)"), ("A", 11), ("B", 22), ("C", 33)):
+        ws.append(row)
+    ch = BarChart()
+    ch.add_data(Reference(ws, min_col=2, min_row=1, max_row=4), titles_from_data=True)
+    ch.set_categories(Reference(ws, min_col=1, min_row=2, max_row=4))
+    ws.add_chart(ch, "E2")
+    pdf, book, heic, z = io.BytesIO(), io.BytesIO(), io.BytesIO(), io.BytesIO()
+    scan.save(pdf, "PDF", resolution=150)
+    wb.save(book)
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    Image.effect_noise((900, 600), 90).convert("RGB").save(heic, "HEIF")
+    with zipfile.ZipFile(z, "w") as f:
+        for n, b in (("scan.pdf", pdf), ("load.xlsx", book), ("room.heic", heic)):
+            f.writestr(n, b.getvalue())
+    r = desk.add_file(store, pid, "extra.zip", z.getvalue())
+    assert len(r["files"]) == 3 and not r["skipped"], f"zip: {r}"
+    got = {f["name"]: f for f in desk.view(store, pid)["files"]}
+    assert got["scan.pdf"]["note"] == "ocr", f"a scan was not read on this computer: {got['scan.pdf']}"
+    made = desk.make(store, pid)
+    assert made["report"]["pictures"]["used"] >= 3 and not made["report"]["pictures"]["left"], f"pictures: {made['report']['pictures']}"
+    print(f"OK any file: scan read, zip opened, {made['report']['pictures']['used']} graphs and pictures on slides")
+    assert made["slides"] >= 15 and not made["report"]["fails"], f"project deck: {made['report']['fails'][:3]}"
+    assert c.get("/cases/").status_code == 200 and "教它一种新的胶片" in c.get("/cases/").text
+    print(f"OK project deck: {made['slides']} slides from invented papers, layout checks passed")
     print(f"OK NetieDeck: {len(info['packs'])} packs, providers page ok, rendered {pptx.name} "
           f"({pptx.stat().st_size // 1024} KB, {len(rep.get('slides', []))} slides, fails {rep.get('fails', '?')})")
     return 0
 
 
+def _site_config():
+    """netiedeck.json next to the exe (put there by IT or the download page): the company's KB pack server and any
+    other DECK_STUDIO_* defaults, for example {"DECK_STUDIO_KB_PACK_URL": "http://10.1.2.3/kb"}. The user's own
+    environment wins. Keys are never read from this file."""
+    os.environ.setdefault("DECK_STUDIO_KB_PACK", "1")
+    here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+    for f in (here / "netiedeck.json", Path.home() / ".deck-studio" / "netiedeck.json"):
+        try:
+            cfg = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        for k, v in cfg.items():
+            if k.startswith("DECK_STUDIO_") and not k.endswith(("_KEY", "_TOKEN")) and isinstance(v, str):
+                os.environ.setdefault(k, v)
+        print(f"Settings from {f}")
+        break
+
+
+def _self_update():
+    """A newer signed NetieDeck.exe on the company server is swapped in for the next start (never blocks the start)."""
+    if not getattr(sys, "frozen", False) or not os.environ.get("DECK_STUDIO_KB_PACK_URL"):
+        return
+    try:
+        from deck_engine.studio import kb_pack
+        r = kb_pack.app_update(Path(sys.executable), kb_pack.build_version())
+        if r.get("changed"):
+            print(f"NetieDeck {r['version']} downloaded. It starts next time you open NetieDeck.")
+    except Exception as e:  # offline or a bad download: keep working on this version
+        print(f"App update skipped: {type(e).__name__}")
+
+
 def main() -> int:
+    _site_config()
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")
     ap.add_argument("--port", type=int)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.merge:
+        from deck_engine.studio.cases import share
+        return share.main(["merge", a.merge])
     for port in ([a.port] if a.port else PORTS):
         if _studio_at(port):
             print(f"Deck Studio is already running: http://127.0.0.1:{port}/")
@@ -89,12 +178,22 @@ def main() -> int:
         print("No free port between 8795 and 8814. Close another program and try again.")
         input("Press Enter to close.")
         return 1
+    _self_update()
     if os.name == "nt":
         os.system("title NetieDeck - Deck Studio (close this window to stop)")
     print(f"NetieDeck: Deck Studio on http://127.0.0.1:{port}/")
     print("Keep this window open while you work. Close it to stop the studio.")
     print("First time: click the model button at the bottom left to add your model provider.")
+    if os.environ.get("DECK_STUDIO_KB_PACK_URL"):
+        print(f"Shared templates: kept up to date from {os.environ['DECK_STUDIO_KB_PACK_URL']}")
+    else:
+        print("Shared templates: put kb-pack-*.zip next to this exe or in Downloads; it is imported on start.")
     from deck_engine.studio import app as studio
+    try:
+        from deck_engine.studio.cases import share
+        share.install_once(studio.STORE, Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent)
+    except Exception as e:      # a bad pack never stops the studio
+        print(f"Deck type pack skipped: {type(e).__name__}: {e}")
     try:
         studio.serve(port=port, open_browser=not a.no_browser)
     except Exception as e:  # never vanish without a word

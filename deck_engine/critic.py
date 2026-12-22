@@ -12,6 +12,7 @@ from . import aesthetic as AE
 from . import archetypes as ARCH
 from . import craft_critic as CC
 from . import story
+from . import textgate as TG
 from .grounding import missing_result_ids
 from .util import plain
 
@@ -218,6 +219,17 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             issues.append({"rule": "min_font", "severity": "fail", "msg": f"text at {met['min_font']}px; floor is 14px on a 1920 canvas"})
         if met["min_prose"] is not None and met["min_prose"] < 15.5:
             issues.append({"rule": "min_prose", "severity": "warn", "msg": f"running text at {met['min_prose']}px; prose reads best at 16px or more"})
+        # two texts on each other, or text on busy art
+        rects = met.get("text_rects") or []
+        for a, b, share in TG.overlaps(rects)[:3]:
+            issues.append({"rule": "text_overlap", "severity": "fail",
+                           "msg": f"text \"{a['t']}\" and \"{b['t']}\" overlap by {share:.0%} of the smaller; move or drop one"})
+        art = TG.on_art(s)
+        for r in art[:3]:
+            issues.append({"rule": "text_on_art", "severity": "fail",
+                           "msg": f"text \"{r['t']}\" sits on busy art (spread {r['std']}, edges {r['edges']:.0%}); "
+                                  f"put it on a flat area or give it a card"})
+        met.pop("text_rects", None)
         # titles
         if content:
             if not s.get("title"):

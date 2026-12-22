@@ -1,0 +1,3254 @@
+{
+ "id": "dtrb",
+ "version": "2026.12.21.1",
+ "zh": "DTRb 交付技术评审",
+ "en": "Delivery technical review",
+ "detect": "dtr ?b|交付技术评审",
+ "status": "draft",
+ "note": "DRAFT built from public delivery practice and the owner's review checklist. Neutral wording, no company or customer names. Confirm with a reviewer before relying on it.",
+ "roles": {
+  "po": {
+   "zh": "采购订单 / 合同",
+   "en": "Purchase order or contract",
+   "detect": "purchase order|采购订单|订单号|合同编号|合同金额|p\\.?o\\.? ?(no|number)|contract (no|value)",
+   "file": "(?<![a-z])po(?![a-z])|purchase|采购|订单|合同|contract"
+  },
+  "sow": {
+   "zh": "工作说明书 (SOW)",
+   "en": "Statement of work",
+   "detect": "statement of work|工作说明书|服务范围|不在范围|out of scope|in scope|范围内",
+   "file": "(?<![a-z])sow(?![a-z])|工作说明|statement[ _-]of[ _-]work|服务说明"
+  },
+  "boq": {
+   "zh": "配置清单 (BOQ)",
+   "en": "Bill of quantities",
+   "detect": "bill of quantit|配置清单|报价清单|\\bboq\\b",
+   "file": "boq|配置|清单|报价|quote"
+  },
+  "minutes": {
+   "zh": "会议纪要 / 评审结论",
+   "en": "Meeting minutes",
+   "detect": "会议纪要|minutes of|评审结论|参会|attendees|决议|遗留问题",
+   "file": "纪要|minutes|srb|结论|meeting|评审会"
+  },
+  "survey": {
+   "zh": "工勘表",
+   "en": "Site survey",
+   "detect": "工勘|勘察|勘查|勘测|site survey|承重|市电|机房条件",
+   "file": "工勘|勘察|勘查|勘测|survey|机房现场"
+  },
+  "plan": {
+   "zh": "交付计划",
+   "en": "Delivery plan",
+   "detect": "交付计划|项目计划|delivery plan|里程碑|milestone|raci|职责分工",
+   "file": "计划|(?<![a-z])plan|schedule|raci"
+  },
+  "risk": {
+   "zh": "风险清单",
+   "en": "Risk register",
+   "detect": "风险清单|risk register|风险描述|缓解措施|mitigation|风险登记",
+   "file": "风险|risk"
+  },
+  "design": {
+   "zh": "方案设计",
+   "en": "Solution design",
+   "detect": "方案设计|high level design|总体架构|组网|topology|\\bhld\\b|\\blld\\b",
+   "file": "方案设计|design|(?<![a-z])[hl]ld(?![a-z])|架构|设计"
+  },
+  "srb": {
+   "zh": "前期评审材料（SRB）",
+   "en": "Earlier review deck",
+   "detect": "\\bSRB\\b|方案评审|评审材料|机会点",
+   "file": "(?<![a-z])srb(?![a-z])|方案评审|评审材料",
+   "early": true
+  },
+  "tender": {
+   "zh": "投标条款答复",
+   "en": "Tender answers",
+   "detect": "soc ?答复|条款答复|statement of compliance|标书条款|投标",
+   "file": "(?<![a-z])soc(?![a-z])|标书|投标|tender|rfp"
+  },
+  "assess": {
+   "zh": "产品评估（兼容性、生命周期、需求单）",
+   "en": "Product assessment",
+   "detect": "兼容|生命周期|(?<![a-z])eos(?![a-z])|需求单",
+   "file": "兼容|生命周期|eox|评估|compat|lifecycle"
+  },
+  "photo": {
+   "zh": "现场照片",
+   "en": "Site photo",
+   "detect": "$^",
+   "file": "$^"
+  },
+  "deck": {
+   "zh": "旧胶片",
+   "en": "Old deck",
+   "detect": "$^",
+   "file": "$^"
+  },
+  "other": {
+   "zh": "其他",
+   "en": "Other",
+   "detect": "$^",
+   "file": "$^"
+  },
+  "spec": {
+   "zh": "产品资料（规格书、安装指南、白皮书）",
+   "en": "Product documents",
+   "detect": "规格|技术参数|典型功耗|最大功耗|产品描述|安装指南|datasheet|specifications|power consumption",
+   "file": "datasheet|spec|规格|产品描述|安装指南|白皮书|user ?guide|installation",
+   "ref": true
+  },
+  "kb": {
+   "zh": "知识库和同事的回答",
+   "en": "Answers from the knowledge base",
+   "detect": "回答来源|知识库回答",
+   "file": "weknow|gts|知识库|回答|answer",
+   "ref": true
+  },
+  "rules": {
+   "zh": "规范和要求（准入、资质、合规）",
+   "en": "Rules and requirements",
+   "detect": "准入|进场|资质|安全规范|合规意见|作业许可",
+   "file": "准入|进场|资质|规范|合规|permit|qualification|compliance",
+   "ref": true
+  }
+ },
+ "fields": [
+  {
+   "id": "project",
+   "zh": "项目名称",
+   "en": "Project",
+   "type": "text",
+   "alias": [
+    "项目名称",
+    "项目名",
+    "工程名称",
+    "project( name| title)?",
+    "project title",
+    "name of project"
+   ],
+   "wins": [
+    "po",
+    "sow",
+    "minutes",
+    "plan"
+   ],
+   "ask": "项目名称是什么？",
+   "must": true
+  },
+  {
+   "id": "customer",
+   "zh": "客户",
+   "en": "Customer",
+   "type": "text",
+   "alias": [
+    "客户名称",
+    "客户",
+    "买方",
+    "甲方",
+    "采购方",
+    "buyer",
+    "customer( name)?",
+    "purchaser",
+    "client",
+    "采购单位",
+    "采购人",
+    "客户方",
+    "需方",
+    "bill to",
+    "ordered by",
+    "issued by",
+    "end customer"
+   ],
+   "wins": [
+    "po",
+    "sow",
+    "minutes"
+   ],
+   "ask": "客户是谁？（胶片上写的名称）",
+   "must": true,
+   "name": true
+  },
+  {
+   "id": "deal",
+   "zh": "机会点",
+   "en": "Opportunity",
+   "type": "code",
+   "alias": [
+    "机会点",
+    "机会点编号",
+    "opportunity( no| id)?"
+   ],
+   "wins": [
+    "srb",
+    "design"
+   ]
+  },
+  {
+   "id": "part_amount",
+   "zh": "可参与金额",
+   "en": "Our share",
+   "type": "money",
+   "alias": [
+    "可参与金额",
+    "可参与空间",
+    "addressable amount"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "buy_when",
+   "zh": "计划采购时间",
+   "en": "Planned purchase",
+   "type": "text",
+   "alias": [
+    "计划采购时间",
+    "计划招标时间",
+    "planned purchase"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "finish_when",
+   "zh": "计划完成交付",
+   "en": "Planned completion",
+   "type": "text",
+   "alias": [
+    "计划完成交付时间",
+    "计划交付时间",
+    "计划启动交付时间",
+    "planned completion",
+    "计划完成交付"
+   ],
+   "wins": [
+    "srb"
+   ]
+  },
+  {
+   "id": "place",
+   "zh": "项目地点",
+   "en": "Site",
+   "type": "text",
+   "alias": [
+    "项目地点",
+    "交付地点",
+    "site location"
+   ],
+   "wins": [
+    "srb",
+    "sow"
+   ]
+  },
+  {
+   "id": "po_no",
+   "zh": "订单号",
+   "en": "PO number",
+   "type": "code",
+   "alias": [
+    "订单号",
+    "采购订单号",
+    "订单编号",
+    "合同编号",
+    "合同号",
+    "p\\.?o\\.? ?(no|number|#)\\.?",
+    "purchase order( no| number)?",
+    "contract no\\.?",
+    "采购单号",
+    "单号",
+    "订单号码",
+    "order (no|number)\\.?",
+    "po ref(erence)?",
+    "reference( no)?\\.?"
+   ],
+   "wins": [
+    "po",
+    "minutes",
+    "boq"
+   ],
+   "ask": "PO 号是多少？",
+   "say": [
+    "(?:采购订单|订单|purchase order|\\bpo)[_\\s#:：-]{1,4}(?P<v>(?:[A-Z]{1,4})?\\d{5,12})(?!\\d)",
+    "(?P<v>\\b(?:PO|CPO|SO)[- ]?\\d{5,12})\\b"
+   ],
+   "only": [
+    "po",
+    "minutes",
+    "boq",
+    "plan"
+   ]
+  },
+  {
+   "id": "po_date",
+   "zh": "订单日期",
+   "en": "PO date",
+   "type": "date",
+   "alias": [
+    "订单日期",
+    "下单日期",
+    "签订日期",
+    "合同日期",
+    "签署日期",
+    "p\\.?o\\.? ?date",
+    "order date",
+    "date of order",
+    "下单时间",
+    "date issued",
+    "issue date"
+   ],
+   "wins": [
+    "po",
+    "minutes"
+   ],
+   "ask": "PO 是哪天下的？"
+  },
+  {
+   "id": "amount",
+   "zh": "订单总额",
+   "en": "Order value",
+   "type": "money",
+   "alias": [
+    "订单总额",
+    "合同金额",
+    "合同总价",
+    "总金额",
+    "总价",
+    "项目总金额",
+    "订单金额",
+    "含税总价",
+    "total (order |contract )?(value|amount|price)",
+    "contract value",
+    "order value",
+    "grand total",
+    "金额合计",
+    "总计金额",
+    "合计金额",
+    "订单金额合计",
+    "订单总价",
+    "total",
+    "total price",
+    "order total",
+    "total amount payable",
+    "合计",
+    "总计"
+   ],
+   "wins": [
+    "po",
+    "boq",
+    "minutes"
+   ],
+   "ask": "订单总额是多少？（带币种）",
+   "must": true
+  },
+  {
+   "id": "service_amount",
+   "zh": "服务金额",
+   "en": "Service value",
+   "type": "money",
+   "alias": [
+    "服务金额",
+    "服务总价",
+    "服务合计",
+    "service (value|amount|total)",
+    "services? subtotal"
+   ],
+   "wins": [
+    "boq",
+    "po"
+   ]
+  },
+  {
+   "id": "payment_terms",
+   "zh": "付款条件",
+   "en": "Payment terms",
+   "type": "text",
+   "alias": [
+    "付款条件",
+    "付款方式",
+    "支付条款",
+    "payment terms?",
+    "terms of payment"
+   ],
+   "wins": [
+    "po",
+    "sow"
+   ]
+  },
+  {
+   "id": "arrival",
+   "zh": "到货日期",
+   "en": "Goods arrival",
+   "type": "date",
+   "alias": [
+    "到货日期",
+    "到货",
+    "设备到货",
+    "交货日期",
+    "发货到现场",
+    "goods arrival",
+    "delivery date",
+    "equipment (arrival|delivery)",
+    "arrival( on site)?",
+    "到货时间",
+    "计划到货日期",
+    "计划到货",
+    "设备到货日期",
+    "到场日期",
+    "goods arrive",
+    "arrival of goods",
+    "equipment arrives",
+    "hardware arrival",
+    "arrival date",
+    "planned arrival",
+    "设备到场"
+   ],
+   "wins": [
+    "plan",
+    "po",
+    "minutes"
+   ],
+   "ask": "设备哪天到货？",
+   "must": true
+  },
+  {
+   "id": "install_start",
+   "zh": "开始安装",
+   "en": "Installation start",
+   "type": "date",
+   "alias": [
+    "开始安装",
+    "安装开始",
+    "进场日期",
+    "进场",
+    "上架开始",
+    "install(ation)? start",
+    "site entry",
+    "安装开工",
+    "安装启动",
+    "安装",
+    "安装实施",
+    "上架安装",
+    "设备安装",
+    "设备上架安装",
+    "安装上架",
+    "安装开始日期",
+    "计划安装",
+    "installation",
+    "install",
+    "installation begins",
+    "installation starts",
+    "start of installation",
+    "rack and install"
+   ],
+   "wins": [
+    "plan",
+    "minutes"
+   ]
+  },
+  {
+   "id": "accept_date",
+   "zh": "初验日期",
+   "en": "Acceptance",
+   "type": "date",
+   "alias": [
+    "初验日期",
+    "初验",
+    "验收日期",
+    "计划验收",
+    "\\bpac\\b( 日期)?",
+    "acceptance( date)?",
+    "provisional acceptance",
+    "验收",
+    "初步验收",
+    "预验收",
+    "计划初验日期",
+    "初验时间",
+    "acceptance test(ing)?",
+    "accept(ed)?( by)?",
+    "customer acceptance"
+   ],
+   "wins": [
+    "plan",
+    "minutes",
+    "sow",
+    "po"
+   ],
+   "ask": "计划哪天初验？",
+   "must": true
+  },
+  {
+   "id": "final_date",
+   "zh": "终验日期",
+   "en": "Final acceptance",
+   "type": "date",
+   "alias": [
+    "终验日期",
+    "终验",
+    "\\bfac\\b",
+    "final acceptance",
+    "最终验收",
+    "终验时间",
+    "final date",
+    "final accept",
+    "final sign-?off"
+   ],
+   "wins": [
+    "plan",
+    "sow"
+   ]
+  },
+  {
+   "id": "ma_start",
+   "zh": "维保起算",
+   "en": "Maintenance start",
+   "type": "text",
+   "alias": [
+    "维保起算",
+    "维保开始",
+    "质保起算",
+    "maintenance start",
+    "warranty start",
+    "维保起始",
+    "维保起算日",
+    "质保起始",
+    "support start",
+    "maintenance (begins|starts|from)",
+    "warranty (begins|starts)",
+    "维保期起算"
+   ],
+   "wins": [
+    "po",
+    "sow",
+    "minutes"
+   ],
+   "ask": "维保从什么时候起算？",
+   "say": [
+    "自(?P<v>[^，。,;；]{2,24}?)起(?:算|计)?",
+    "(?:从|以)(?P<v>[^，。,;；]{2,24}?)(?:起算|开始计算|为起点)",
+    "(?:period|term|support|maintenance|warranty|it|they|cover)[^.;]{0,30}?(?:starts?|begins?|runs?|counts?|counted|commences?)(?: from| on)? (?P<v>the (?:date|day)[^.;,]{3,60})",
+    "from (?P<v>the (?:date|day)[^.;,]{3,60})"
+   ],
+   "only": [
+    "po",
+    "sow",
+    "minutes"
+   ]
+  },
+  {
+   "id": "ma_years",
+   "zh": "维保年限",
+   "en": "Maintenance years",
+   "type": "number",
+   "alias": [
+    "维保年限",
+    "维保期",
+    "质保期",
+    "保修期",
+    "maintenance (period|term)",
+    "warranty( period)?",
+    "维保期限",
+    "维保服务期",
+    "服务年限",
+    "质保年限",
+    "support (period|term)",
+    "maintenance",
+    "support"
+   ],
+   "wins": [
+    "po",
+    "sow",
+    "boq"
+   ],
+   "unit": "年",
+   "say": [
+    "(?P<v>\\d{1,2}) ?年(?:期)?.{0,4}(?:维保|质保|保修)",
+    "(?:维保|质保|保修)[^。；;\\d]{0,14}(?P<v>\\d{1,2}) ?年",
+    "(?:support|maintenance|warranty)[^.;\\d]{0,40}?(?P<v>\\d{1,2})[- ]years?",
+    "(?P<v>\\d{1,2})[- ]years?[^.;]{0,20}(?:support|maintenance|warranty)"
+   ],
+   "only": [
+    "po",
+    "sow",
+    "boq"
+   ]
+  },
+  {
+   "id": "sla",
+   "zh": "响应级别",
+   "en": "Service level",
+   "type": "text",
+   "alias": [
+    "服务级别",
+    "响应级别",
+    "响应时间",
+    "sla",
+    "service level",
+    "response time",
+    "服务等级",
+    "响应要求",
+    "service levels?( agreement)?",
+    "support level",
+    "response( level)?",
+    "服务水平"
+   ],
+   "wins": [
+    "sow",
+    "po",
+    "boq"
+   ],
+   "ask": "服务级别是什么？（如 7x24，4 小时到场）",
+   "say": [
+    "(?:服务|响应)(?:等级|级别|标准|水平)[^\\d。；;\\n]{0,8}(?P<v>\\d ?[x×*] ?\\d[^。；;\\n]{0,36}|\\d+[^。；;\\n]{2,36})",
+    "(?:service level|response|support)[^.;\\d]{0,40}(?P<v>(?:24 ?x ?7|7 ?x ?24|9 ?x ?5|5 ?x ?9|8 ?x ?5)[^.;\\n]{0,40})"
+   ]
+  },
+  {
+   "id": "racks",
+   "zh": "机柜数",
+   "en": "Racks",
+   "type": "number",
+   "alias": [
+    "机柜数量",
+    "机柜数",
+    "占用机柜",
+    "机柜",
+    "racks?( required| needed)?",
+    "number of racks",
+    "所需机柜",
+    "所需机柜数",
+    "机柜需求",
+    "rack count",
+    "racks? qty",
+    "racks needed",
+    "机柜总数",
+    "柜数"
+   ],
+   "wins": [
+    "design",
+    "survey",
+    "boq"
+   ],
+   "unit": "个",
+   "say": [
+    "(?:共需|需要|共|占用|合计)\\s*(?P<v>\\d{1,3})\\s*(?:个|台|面)?(?:标准)?机?柜",
+    "(?P<v>\\d{1,3}) racks?\\b(?! at)"
+   ],
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "rack_free",
+   "zh": "可用机位",
+   "en": "Free rack positions",
+   "type": "number",
+   "alias": [
+    "可用机位",
+    "可用机柜位",
+    "空余机位",
+    "剩余机位",
+    "free rack (positions|slots)",
+    "available racks",
+    "空闲机柜数?",
+    "空闲机柜位",
+    "空闲机位",
+    "可用机柜数?",
+    "剩余机柜位?",
+    "空机柜数?",
+    "机柜空位",
+    "free racks?",
+    "free rack space",
+    "rack (space|positions)( available)?",
+    "available rack (positions|space)"
+   ],
+   "wins": [
+    "survey"
+   ],
+   "unit": "个",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "rack_kw",
+   "zh": "单柜功耗",
+   "en": "Power per rack",
+   "type": "number",
+   "alias": [
+    "单柜功耗",
+    "每柜功耗",
+    "power per rack",
+    "rack power( draw)?",
+    "单机柜功耗",
+    "单机柜功率",
+    "单柜平均功耗",
+    "单柜负载",
+    "每柜功率",
+    "load per rack",
+    "rack load",
+    "kw per rack",
+    "power draw per rack",
+    "per.rack (power|load)",
+    "单柜功率"
+   ],
+   "wins": [
+    "design",
+    "survey"
+   ],
+   "unit": "kW",
+   "ask": "单柜功耗是多少 kW？",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "rack_limit",
+   "zh": "单柜供电上限",
+   "en": "Limit per rack",
+   "type": "number",
+   "alias": [
+    "单柜供电上限",
+    "单柜上限",
+    "单柜供电能力",
+    "每柜供电上限",
+    "rack power limit",
+    "power limit per rack",
+    "单机柜功率上限",
+    "单机柜供电上限",
+    "单机柜供电能力",
+    "单柜功率上限",
+    "每柜上限",
+    "单机柜上限",
+    "max(imum)? (power )?per rack",
+    "rack limit",
+    "power feed per rack",
+    "per.rack limit",
+    "power per rack limit"
+   ],
+   "wins": [
+    "survey"
+   ],
+   "unit": "kW",
+   "ask": "现场单柜供电上限是多少 kW？",
+   "must": true,
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "total_kw",
+   "zh": "总功耗",
+   "en": "Total power",
+   "type": "number",
+   "alias": [
+    "总功耗",
+    "整体功耗",
+    "设备总功率",
+    "total power( draw)?",
+    "total load",
+    "设备总功耗",
+    "总负载",
+    "整体功率",
+    "总功率",
+    "total power (needed|required|load)",
+    "it load",
+    "total rack power"
+   ],
+   "wins": [
+    "design",
+    "survey"
+   ],
+   "unit": "kW",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "total_limit",
+   "zh": "机房供电余量",
+   "en": "Site power available",
+   "type": "number",
+   "alias": [
+    "机房供电余量",
+    "可用供电",
+    "供电余量",
+    "可用容量",
+    "available power",
+    "site power (available|headroom)",
+    "机房可用总功率",
+    "可用总功率",
+    "机房总功率",
+    "机房供电能力",
+    "机房总供电",
+    "机房可用功率",
+    "现场可用功率",
+    "总供电能力",
+    "total power on site",
+    "total power available",
+    "total (site|room) power",
+    "power available( on site)?",
+    "room power",
+    "site power",
+    "机房总可用(电力|功率|供电)",
+    "总可用功率"
+   ],
+   "wins": [
+    "survey"
+   ],
+   "unit": "kW",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "cooling",
+   "zh": "制冷方式",
+   "en": "Cooling",
+   "type": "text",
+   "alias": [
+    "制冷方式",
+    "冷却方式",
+    "制冷",
+    "cooling( method| type)?",
+    "冷却",
+    "散热方式",
+    "制冷条件",
+    "cooling (system|provision)"
+   ],
+   "wins": [
+    "survey",
+    "design"
+   ],
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "floor",
+   "zh": "楼面承重",
+   "en": "Floor load limit",
+   "type": "number",
+   "alias": [
+    "楼面承重",
+    "楼板承重",
+    "承重上限",
+    "floor load(ing)?( limit)?",
+    "地板承重",
+    "楼层承重",
+    "地面承重",
+    "floor load(ing)?( capacity| rating| per rack)?",
+    "floor capacity",
+    "floor",
+    "楼板承重上限",
+    "承重能力"
+   ],
+   "wins": [
+    "survey"
+   ],
+   "unit": "kg/m2",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "weight",
+   "zh": "单柜重量",
+   "en": "Rack weight",
+   "type": "number",
+   "alias": [
+    "单柜重量",
+    "整柜重量",
+    "rack weight",
+    "weight per rack",
+    "机柜重量",
+    "每柜重量",
+    "单机柜重量",
+    "满载重量",
+    "weight( of (a|each) rack)?"
+   ],
+   "wins": [
+    "design",
+    "survey"
+   ],
+   "unit": "kg",
+   "only": [
+    "design",
+    "survey",
+    "sow",
+    "minutes",
+    "plan"
+   ]
+  },
+  {
+   "id": "os",
+   "zh": "操作系统",
+   "en": "Operating system",
+   "type": "text",
+   "alias": [
+    "操作系统",
+    "\\bos\\b( version)?",
+    "operating system",
+    "系统环境",
+    "系统软件",
+    "服务器操作系统",
+    "os baseline",
+    "software baseline"
+   ],
+   "wins": [
+    "design",
+    "sow"
+   ],
+   "say": [
+    "(?:系统环境|操作系统|系统|operating system|\\bos)(?:版本)?(?:采用|为|是|统一为|：|:| is| will be)\\s*(?P<v>[A-Za-z][^。；;，,\\n]{4,30})",
+    "(?P<v>(?:openEuler|Ubuntu|Rocky Linux|CentOS|RHEL|Red Hat|SUSE|Kylin|麒麟|UOS|统信)[ A-Za-z]*\\d[\\d.]*(?: ?(?:LTS|SP\\d))*)"
+   ]
+  },
+  {
+   "id": "software",
+   "zh": "软件版本",
+   "en": "Software release",
+   "type": "text",
+   "alias": [
+    "软件版本",
+    "软件配套",
+    "版本配套",
+    "software (version|release)"
+   ],
+   "wins": [
+    "design",
+    "sow"
+   ]
+  },
+  {
+   "id": "network",
+   "zh": "组网",
+   "en": "Network",
+   "type": "text",
+   "alias": [
+    "组网方式",
+    "组网",
+    "参数面",
+    "网络方案",
+    "network( design)?",
+    "fabric",
+    "网络",
+    "网络架构",
+    "网络组网",
+    "组网架构",
+    "network (topology|layout|fabric)"
+   ],
+   "wins": [
+    "design",
+    "sow"
+   ],
+   "say": [
+    "(?:网络|组网)(?:方案|方式|架构)?(?:采用|为|是|：|:)\\s*(?P<v>[^。；;\\n]{4,40})",
+    "(?:network|fabric)(?: design| layout)?(?: is| uses|:)\\s*(?:a |an )?(?P<v>[^.;\\n]{6,50})"
+   ],
+   "fit": "\\d\\s*G|GE\\b|RoCE|叶|脊|平面|leaf|spine|InfiniBand|层|环|ring|fabric|双|mesh"
+  },
+  {
+   "id": "decision",
+   "zh": "评审结论",
+   "en": "Review result",
+   "type": "text",
+   "alias": [
+    "评审结论",
+    "结论",
+    "review (result|conclusion)",
+    "decision",
+    "评审结果",
+    "会议结论",
+    "outcome",
+    "result",
+    "review outcome",
+    "conclusion"
+   ],
+   "wins": [
+    "minutes"
+   ],
+   "say": [
+    "(?:评审|会议|review)[^。.;；]{0,10}(?:结论|结果|result|outcome|decision)(?:为|是| is)?\\s*[:：]?\\s*(?P<v>[^。.;；\\n]{2,40})",
+    "(?P<v>(?:有条件|带条件|不)?通过)(?:评审)?[。.]",
+    "(?P<v>(?:conditionally )?(?:passed|approved)(?: with conditions)?)"
+   ],
+   "only": [
+    "minutes"
+   ]
+  },
+  {
+   "id": "poc",
+   "zh": "POC 说明",
+   "en": "PoC note",
+   "type": "text",
+   "alias": [
+    "poc ?(说明|结论|结果)",
+    "poc (result|note)"
+   ],
+   "wins": [
+    "minutes",
+    "sow"
+   ]
+  }
+ ],
+ "tables": [
+  {
+   "id": "boq",
+   "zh": "配置清单",
+   "en": "Bill of quantities",
+   "cols": {
+    "no": [
+     "序号",
+     "item no",
+     "no\\.?",
+     "#"
+    ],
+    "name": [
+     "名称",
+     "描述",
+     "物料描述",
+     "产品名称",
+     "设备名称",
+     "description",
+     "item",
+     "product",
+     "服务内容",
+     "服务项",
+     "物料",
+     "货物名称",
+     "goods",
+     "内容"
+    ],
+    "model": [
+     "型号",
+     "部件编码",
+     "编码",
+     "part( no| number)?",
+     "model",
+     "sku",
+     "型号规格",
+     "规格型号",
+     "model no",
+     "code",
+     "part number",
+     "部件号"
+    ],
+    "qty": [
+     "数量",
+     "qty",
+     "quantity",
+     "qty\\.",
+     "quantities"
+    ],
+    "unit": [
+     "单位",
+     "unit",
+     "uom"
+    ],
+    "price": [
+     "单价",
+     "unit price"
+    ],
+    "amount": [
+     "金额",
+     "合价",
+     "小计",
+     "总价",
+     "amount",
+     "line total",
+     "total",
+     "行金额",
+     "line amount"
+    ],
+    "group": [
+     "类别",
+     "类型",
+     "分类",
+     "category",
+     "type",
+     "group"
+    ]
+   },
+   "wins": [
+    "boq",
+    "po"
+   ],
+   "need": [
+    "name",
+    "qty"
+   ],
+   "ask": "能提供配置清单（BOQ）表格吗？",
+   "must": true
+  },
+  {
+   "id": "payment",
+   "zh": "付款节点",
+   "en": "Payment milestones",
+   "cols": {
+    "name": [
+     "付款节点",
+     "节点",
+     "阶段",
+     "付款阶段",
+     "milestone",
+     "stage",
+     "payment",
+     "款项",
+     "期次",
+     "instal?lment"
+    ],
+    "pct": [
+     "比例",
+     "百分比",
+     "占比",
+     "%",
+     "percent(age)?",
+     "share",
+     "付款比例",
+     "支付比例",
+     "portion"
+    ],
+    "amount": [
+     "金额",
+     "amount"
+    ],
+    "when": [
+     "条件",
+     "付款条件",
+     "触发条件",
+     "时间",
+     "condition",
+     "trigger",
+     "due",
+     "when( payable)?",
+     "付款时间",
+     "支付条件",
+     "terms?",
+     "说明"
+    ]
+   },
+   "wins": [
+    "po",
+    "sow"
+   ],
+   "need": [
+    "name",
+    "pct"
+   ]
+  },
+  {
+   "id": "milestones",
+   "zh": "里程碑",
+   "en": "Milestones",
+   "cols": {
+    "name": [
+     "里程碑",
+     "任务",
+     "阶段",
+     "活动",
+     "工作项",
+     "节点",
+     "task",
+     "milestone",
+     "activity",
+     "phase",
+     "节点名称",
+     "计划项",
+     "stage",
+     "step",
+     "event",
+     "事项"
+    ],
+    "start": [
+     "开始",
+     "开始日期",
+     "计划开始",
+     "start( date)?",
+     "起始",
+     "从",
+     "from",
+     "计划开始日期"
+    ],
+    "end": [
+     "结束",
+     "完成",
+     "结束日期",
+     "计划完成",
+     "完成日期",
+     "日期",
+     "时间",
+     "end( date)?",
+     "finish",
+     "date",
+     "完成时间",
+     "计划完成日期",
+     "计划日期",
+     "to",
+     "until"
+    ],
+    "owner": [
+     "负责人",
+     "责任人",
+     "责任方",
+     "owner",
+     "responsible"
+    ]
+   },
+   "wins": [
+    "plan",
+    "minutes",
+    "sow"
+   ],
+   "need": [
+    "name",
+    "end"
+   ],
+   "ask": "有交付计划吗？请给出到货、安装、验收的日期",
+   "must": true
+  },
+  {
+   "id": "raci",
+   "zh": "职责分工",
+   "en": "Responsibilities",
+   "cols": {
+    "task": [
+     "工作项",
+     "任务",
+     "活动",
+     "工作内容",
+     "activity",
+     "task",
+     "work item",
+     "work",
+     "工作",
+     "item",
+     "活动内容",
+     "事项",
+     "activities",
+     "tasks( description)?",
+     "任务描述"
+    ],
+    "us": [
+     "我方",
+     "厂商",
+     "供应商",
+     "交付方",
+     "vendor",
+     "supplier",
+     "us",
+     "供应方",
+     "我司",
+     "乙方",
+     "服务商",
+     "contractor",
+     "we",
+     "集成商",
+     "huawei",
+     "华为",
+     "卖方",
+     "seller"
+    ],
+    "customer": [
+     "客户",
+     "甲方",
+     "customer",
+     "client",
+     "用户",
+     "buyer",
+     "owner",
+     "业主"
+    ],
+    "sub": [
+     "分包商",
+     "分包",
+     "施工方",
+     "合作方",
+     "subcontractor",
+     "partner"
+    ]
+   },
+   "wins": [
+    "plan",
+    "sow"
+   ],
+   "need": [
+    "task",
+    "customer"
+   ],
+   "ask": "谁负责上架、布线、装系统、看告警？有分包商吗？",
+   "must": true
+  },
+  {
+   "id": "team",
+   "zh": "人力投入",
+   "en": "Team and effort",
+   "cols": {
+    "role": [
+     "角色",
+     "岗位",
+     "role",
+     "position",
+     "人员",
+     "team",
+     "who"
+    ],
+    "people": [
+     "人数",
+     "人员",
+     "headcount",
+     "people",
+     "persons",
+     "no\\.? of people",
+     "人员数量",
+     "count"
+    ],
+    "days": [
+     "人天",
+     "工作量",
+     "天数",
+     "man-?days",
+     "person-?days",
+     "effort",
+     "days",
+     "total days",
+     "天",
+     "工作天数",
+     "投入人天",
+     "total 人天",
+     "总人天",
+     "合计人天",
+     "工日"
+    ]
+   },
+   "wins": [
+    "plan",
+    "boq"
+   ],
+   "need": [
+    "role",
+    "days"
+   ]
+  },
+  {
+   "id": "risks",
+   "zh": "风险清单",
+   "en": "Risks",
+   "cols": {
+    "risk": [
+     "风险",
+     "风险描述",
+     "问题",
+     "risk( description)?",
+     "issue",
+     "what could go wrong",
+     "风险项",
+     "风险内容",
+     "风险事项",
+     "风险内容描述"
+    ],
+    "level": [
+     "等级",
+     "级别",
+     "影响",
+     "严重程度",
+     "level",
+     "severity",
+     "impact",
+     "rating",
+     "风险等级",
+     "级",
+     "风险级别"
+    ],
+    "action": [
+     "措施",
+     "应对措施",
+     "缓解措施",
+     "对策",
+     "action",
+     "mitigation",
+     "what we (will )?do",
+     "response",
+     "处理措施",
+     "应对",
+     "应对方案",
+     "plan",
+     "应对策略"
+    ],
+    "owner": [
+     "责任人",
+     "负责人",
+     "owner",
+     "who",
+     "负责人员"
+    ],
+    "due": [
+     "关闭日期",
+     "计划关闭",
+     "截止日期",
+     "完成日期",
+     "截止",
+     "due( date)?",
+     "close( date)?",
+     "完成时间",
+     "by when",
+     "by",
+     "到期日",
+     "完成期限",
+     "时限",
+     "计划关闭日期",
+     "关闭时间"
+    ],
+    "status": [
+     "状态",
+     "status"
+    ],
+    "area": [
+     "领域",
+     "风险所属要素",
+     "所属要素",
+     "要素",
+     "area"
+    ],
+    "line": [
+     "产品域",
+     "product line"
+    ]
+   },
+   "wins": [
+    "risk",
+    "minutes"
+   ],
+   "need": [
+    "risk",
+    "action"
+   ],
+   "ask": "有风险清单吗？每条风险需要措施、责任人和关闭日期",
+   "must": true
+  },
+  {
+   "id": "conditions",
+   "zh": "评审条件跟踪",
+   "en": "Review conditions",
+   "cols": {
+    "cond": [
+     "条件",
+     "评审条件",
+     "遗留问题",
+     "遗留项",
+     "待办",
+     "行动项",
+     "condition",
+     "action item",
+     "open item",
+     "what",
+     "事项",
+     "内容",
+     "待办事项",
+     "跟踪事项",
+     "action",
+     "issue",
+     "topic",
+     "条件内容"
+    ],
+    "owner": [
+     "责任人",
+     "负责人",
+     "owner"
+    ],
+    "due": [
+     "完成日期",
+     "截止日期",
+     "截止",
+     "计划完成",
+     "due( date)?",
+     "deadline",
+     "完成时间",
+     "到期",
+     "date"
+    ],
+    "status": [
+     "状态",
+     "进展",
+     "status"
+    ],
+    "ticket": [
+     "需求单",
+     "单号",
+     "ticket",
+     "reference"
+    ]
+   },
+   "wins": [
+    "minutes"
+   ],
+   "need": [
+    "cond",
+    "owner"
+   ]
+  },
+  {
+   "id": "site",
+   "stand": {
+    "actual": "result"
+   },
+   "zh": "工勘结果",
+   "en": "Site survey",
+   "cols": {
+    "item": [
+     "检查项",
+     "勘察项",
+     "项目",
+     "检查项目",
+     "item",
+     "check",
+     "项",
+     "检查内容",
+     "核查项",
+     "勘查项目",
+     "勘查项",
+     "指标",
+     "参数"
+    ],
+    "need": [
+     "要求",
+     "需求",
+     "requirement",
+     "needed",
+     "required",
+     "本项目需求",
+     "项目需求",
+     "设计值",
+     "需求值",
+     "我方需求",
+     "design value",
+     "need(ed)?",
+     "what we need",
+     "project need",
+     "需要"
+    ],
+    "actual": [
+     "现场情况",
+     "实际",
+     "现状",
+     "实测",
+     "actual",
+     "found",
+     "as is",
+     "现场",
+     "勘查结果",
+     "现场条件",
+     "勘测结果",
+     "现场实测",
+     "现场值",
+     "现场上限",
+     "site limit",
+     "found on site",
+     "site",
+     "what we found",
+     "room limit",
+     "measured",
+     "on site",
+     "现场情况 上限"
+    ],
+    "result": [
+     "结论",
+     "结果",
+     "是否满足",
+     "result",
+     "ok\\??",
+     "status",
+     "判定",
+     "符合性",
+     "ok",
+     "评估",
+     "verdict",
+     "pass"
+    ]
+   },
+   "wins": [
+    "survey"
+   ],
+   "need": [
+    "item",
+    "actual"
+   ],
+   "ask": "有工勘结果吗？（供电、机柜位、制冷、承重）",
+   "must": true
+  },
+  {
+   "id": "cases",
+   "zh": "验收用例",
+   "en": "Acceptance cases",
+   "cols": {
+    "case": [
+     "用例",
+     "测试项",
+     "验收项",
+     "用例名称",
+     "case",
+     "test( case| item)?",
+     "验收用例",
+     "测试用例",
+     "用例名",
+     "check",
+     "what we test"
+    ],
+    "method": [
+     "方法",
+     "测试方法",
+     "步骤",
+     "method",
+     "steps",
+     "how",
+     "测试步骤",
+     "how we test",
+     "验证方法"
+    ],
+    "criteria": [
+     "通过标准",
+     "标准",
+     "合格标准",
+     "预期结果",
+     "criteria",
+     "pass criteria",
+     "expected",
+     "验收标准",
+     "判定标准",
+     "pass when",
+     "pass if",
+     "合格条件",
+     "result needed",
+     "通过条件"
+    ]
+   },
+   "wins": [
+    "sow",
+    "minutes"
+   ],
+   "need": [
+    "case",
+    "criteria"
+   ],
+   "ask": "客户确认的验收用例和通过标准是什么？",
+   "must": true
+  },
+  {
+   "id": "third",
+   "zh": "第三方部件",
+   "en": "Third-party parts",
+   "cols": {
+    "part": [
+     "第三方部件",
+     "部件",
+     "part",
+     "third.party part"
+    ],
+    "buy": [
+     "采购方",
+     "谁采购",
+     "采购",
+     "bought by",
+     "buyer"
+    ],
+    "install": [
+     "安装方",
+     "谁安装",
+     "安装",
+     "installed by"
+    ],
+    "care": [
+     "维护方",
+     "谁维护",
+     "维护",
+     "maintained by"
+    ]
+   },
+   "wins": [
+    "sow",
+    "boq",
+    "minutes"
+   ],
+   "need": [
+    "part",
+    "install"
+   ]
+  },
+  {
+   "id": "spares",
+   "zh": "备件计划",
+   "en": "Spare parts",
+   "cols": {
+    "part": [
+     "备件",
+     "备件名称",
+     "备件部件",
+     "spare( part)?"
+    ],
+    "qty": [
+     "数量",
+     "qty",
+     "quantity"
+    ],
+    "place": [
+     "存放地点",
+     "库存地点",
+     "库房",
+     "location",
+     "stock"
+    ],
+    "when": [
+     "到位时间",
+     "到位日期",
+     "available",
+     "ready"
+    ]
+   },
+   "wins": [
+    "plan",
+    "sow"
+   ],
+   "need": [
+    "part",
+    "qty"
+   ]
+  },
+  {
+   "id": "assumptions",
+   "zh": "关键假设",
+   "en": "Key assumptions",
+   "cols": {
+    "area": [
+     "领域",
+     "area"
+    ],
+    "assume": [
+     "假设描述",
+     "假设",
+     "关键假设",
+     "assumption( description)?"
+    ],
+    "action": [
+     "落地策略",
+     "落实措施",
+     "策略",
+     "how to make it hold",
+     "action"
+    ],
+    "line": [
+     "产品域"
+    ],
+    "due": [
+     "计划关闭日期",
+     "关闭日期",
+     "截止日期",
+     "due( date)?"
+    ],
+    "owner": [
+     "责任人",
+     "负责人",
+     "owner"
+    ],
+    "level": [
+     "假设风险级别",
+     "风险级别",
+     "级别",
+     "level"
+    ]
+   },
+   "wins": [
+    "risk",
+    "minutes",
+    "plan"
+   ],
+   "need": [
+    "assume",
+    "action"
+   ]
+  },
+  {
+   "id": "eox",
+   "zh": "产品生命周期",
+   "en": "Product lifecycle",
+   "cols": {
+    "product": [
+     "产品",
+     "产品名称",
+     "型号",
+     "product",
+     "model"
+    ],
+    "eom": [
+     "eom(时间|日期)?",
+     "停止销售",
+     "end of marketing"
+    ],
+    "eos": [
+     "eos(时间|日期)?",
+     "停止服务",
+     "end of service"
+    ],
+    "risk": [
+     "风险描述",
+     "风险"
+    ],
+    "action": [
+     "应对措施",
+     "措施"
+    ],
+    "owner": [
+     "责任人"
+    ]
+   },
+   "wins": [
+    "assess",
+    "boq"
+   ],
+   "need": [
+    "product",
+    "eos"
+   ]
+  },
+  {
+   "id": "compat",
+   "zh": "兼容性确认",
+   "en": "Compatibility",
+   "cols": {
+    "no": [
+     "no",
+     "序号"
+    ],
+    "item": [
+     "兼容内容",
+     "兼容项",
+     "部件",
+     "component",
+     "item"
+    ],
+    "who": [
+     "主体",
+     "确认方",
+     "who"
+    ],
+    "result": [
+     "评估结果",
+     "结论",
+     "结果",
+     "result"
+    ],
+    "note": [
+     "备注",
+     "说明",
+     "note",
+     "remark"
+    ]
+   },
+   "wins": [
+    "assess",
+    "design"
+   ],
+   "need": [
+    "item",
+    "result"
+   ]
+  },
+  {
+   "id": "soc",
+   "zh": "投标条款答复",
+   "en": "Tender answers",
+   "cols": {
+    "no": [
+     "no\\.?",
+     "序号"
+    ],
+    "clause": [
+     "条款",
+     "标书条款",
+     "clause",
+     "requirement"
+    ],
+    "answer": [
+     "soc答复",
+     "答复",
+     "response",
+     "answer"
+    ],
+    "who": [
+     "答复人",
+     "责任人",
+     "owner"
+    ],
+    "risk": [
+     "风险描述",
+     "风险",
+     "risk"
+    ],
+    "action": [
+     "应对措施",
+     "措施",
+     "mitigation"
+    ]
+   },
+   "wins": [
+    "tender",
+    "sow"
+   ],
+   "need": [
+    "clause",
+    "answer"
+   ]
+  },
+  {
+   "id": "requests",
+   "zh": "需求单",
+   "en": "Open requests",
+   "cols": {
+    "no": [
+     "序号"
+    ],
+    "ticket": [
+     "需求单号",
+     "单号",
+     "ticket"
+    ],
+    "what": [
+     "需求描述",
+     "需求",
+     "request"
+    ],
+    "status": [
+     "需求状态",
+     "状态",
+     "status"
+    ],
+    "progress": [
+     "当前进展",
+     "进展",
+     "progress"
+    ],
+    "due": [
+     "计划关闭日期",
+     "关闭日期",
+     "due( date)?"
+    ],
+    "owner": [
+     "责任人",
+     "owner"
+    ]
+   },
+   "wins": [
+    "assess",
+    "minutes"
+   ],
+   "need": [
+    "what",
+    "status"
+   ]
+  }
+ ],
+ "lists": [
+  {
+   "id": "scope_in",
+   "zh": "交付范围内",
+   "en": "In scope",
+   "head": [
+    "范围内",
+    "服务范围",
+    "交付范围",
+    "包含内容",
+    "工作范围",
+    "in scope",
+    "scope of (work|services)",
+    "included",
+    "工作内容",
+    "包含",
+    "我方负责",
+    "what we (will )?do",
+    "what is included",
+    "we will",
+    "services? (provided|included)"
+   ],
+   "wins": [
+    "sow",
+    "po"
+   ],
+   "ask": "这次交付包含什么？",
+   "must": true
+  },
+  {
+   "id": "scope_out",
+   "zh": "不在范围",
+   "en": "Out of scope",
+   "head": [
+    "范围外",
+    "不在范围内?",
+    "不包含",
+    "除外责任",
+    "不交付",
+    "out of scope",
+    "exclusions?",
+    "not included",
+    "范围之外",
+    "不包括",
+    "不负责",
+    "排除",
+    "what is not included",
+    "what we (do not|will not|don.t) do",
+    "not (in scope|covered)",
+    "excluded",
+    "outside (the |our |this )?(project )?scope",
+    "not part of",
+    "we (do not|don.t|will not)",
+    "不在(本项目|本次|此次)?.{0,4}范围",
+    "不属于",
+    "除外",
+    "范围外内容",
+    "not do(ing)?",
+    "不做"
+   ],
+   "wins": [
+    "sow",
+    "po"
+   ],
+   "ask": "明确不包含什么？（操作系统、网管、存储、交换机）",
+   "must": true
+  },
+  {
+   "id": "assume",
+   "zh": "假设与前提",
+   "en": "Assumptions",
+   "head": [
+    "假设",
+    "前提",
+    "前置条件",
+    "假设与前提",
+    "assumptions?",
+    "prerequisites?",
+    "dependencies"
+   ],
+   "wins": [
+    "sow",
+    "plan",
+    "minutes"
+   ]
+  },
+  {
+   "id": "needs",
+   "zh": "客户需求",
+   "en": "Customer needs",
+   "head": [
+    "客户需求",
+    "业务需求",
+    "项目背景",
+    "建设目标",
+    "customer (needs|requirements)",
+    "background",
+    "objectives?",
+    "背景(与|和)需求",
+    "背景",
+    "需求",
+    "立项原因",
+    "why",
+    "what (the customer|you) needs?",
+    "customer needs",
+    "needs",
+    "为什么",
+    "reasons?",
+    "现状",
+    "痛点"
+   ],
+   "wins": [
+    "sow",
+    "minutes",
+    "design"
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "id": "cover",
+   "section": "",
+   "moment": "cover",
+   "zh": "封面",
+   "names": [
+    "封面"
+   ],
+   "needs": [
+    "project"
+   ]
+  },
+  {
+   "id": "summary",
+   "section": "项目概况",
+   "moment": "exec_summary",
+   "zh": "一页结论",
+   "names": [
+    "一页结论",
+    "执行摘要",
+    "总体结论",
+    "概要",
+    "executive summary",
+    "summary"
+   ],
+   "needs": [
+    "amount",
+    "accept_date"
+   ],
+   "ai": true,
+   "tell": "the board's one page: the answer in the title (ready, ready with conditions, or not), 3 to 5 key figures, then what is firm, what must be closed first, the biggest risks"
+  },
+  {
+   "id": "overview",
+   "section": "项目概况",
+   "moment": "business_insight",
+   "zh": "项目概况与客户需求",
+   "names": [
+    "项目概况",
+    "项目背景",
+    "客户需求",
+    "项目介绍",
+    "project overview",
+    "background"
+   ],
+   "needs": [
+    "project",
+    "customer"
+   ],
+   "bring": [
+    [
+     "PO 或合同",
+     "客户经理",
+     "客户名、订单号、金额都从这里来"
+    ],
+    [
+     "SOW 或需求说明",
+     "客户经理",
+     "写客户为什么要做"
+    ]
+   ],
+   "tell": "who the customer is, what they want and why now, the money (total and our share), the timing, the competition; facts table beside the customer's needs"
+  },
+  {
+   "id": "tender",
+   "section": "项目概况",
+   "moment": "spec_table",
+   "zh": "关键投标材料",
+   "names": [
+    "投标材料",
+    "条款答复",
+    "soc",
+    "tender"
+   ],
+   "needs": [
+    "soc"
+   ],
+   "optional": true,
+   "table": "soc",
+   "cols": [
+    [
+     "clause",
+     "条款",
+     1
+    ],
+    [
+     "answer",
+     "答复",
+     1.2
+    ],
+    [
+     "who",
+     "答复人",
+     0.6
+    ],
+    [
+     "risk",
+     "风险",
+     1.2
+    ],
+    [
+     "action",
+     "应对措施",
+     1.2
+    ]
+   ],
+   "say": "{n} 条投标条款要在交付里兑现"
+  },
+  {
+   "id": "scope",
+   "section": "项目概况",
+   "moment": "comparison",
+   "zh": "交付范围与边界",
+   "names": [
+    "交付范围",
+    "范围",
+    "边界",
+    "scope"
+   ],
+   "needs": [
+    "scope_in",
+    "scope_out"
+   ],
+   "bring": [
+    [
+     "SOW",
+     "客户经理",
+     "范围内和范围外都要写"
+    ],
+    [
+     "合同界面说明",
+     "服务代表",
+     "谁负责供电、土建、网络"
+    ]
+   ],
+   "tell": "what we deliver, what partners deliver, what the customer does, layer by layer; and what is NOT included or not yet owned"
+  },
+  {
+   "id": "conditions",
+   "section": "项目概况",
+   "moment": "status_progress",
+   "zh": "前期评审条件跟踪",
+   "names": [
+    "评审条件",
+    "遗留",
+    "条件跟踪",
+    "review conditions",
+    "open items"
+   ],
+   "needs": [
+    "conditions"
+   ],
+   "optional": true,
+   "tell": "where the earlier review stands: which parts are signed by whom, which are empty, and every open finding as a condition with fix and owner role"
+  },
+  {
+   "id": "solution",
+   "section": "产品解决方案",
+   "moment": "architecture",
+   "zh": "方案架构",
+   "names": [
+    "方案架构",
+    "总体架构",
+    "产品解决方案",
+    "解决方案",
+    "架构",
+    "solution",
+    "architecture"
+   ],
+   "needs": [
+    "boq"
+   ],
+   "ai": true,
+   "bring": [
+    [
+     "配置清单（BOQ）",
+     "产品经理",
+     "画方案架构和配置表"
+    ],
+    [
+     "方案设计",
+     "解决方案架构师",
+     "组网、系统、功耗"
+    ]
+   ]
+  },
+  {
+   "id": "compat",
+   "section": "产品解决方案",
+   "moment": "spec_table",
+   "zh": "兼容性确认",
+   "names": [
+    "兼容",
+    "compatib"
+   ],
+   "needs": [
+    "compat"
+   ],
+   "optional": true,
+   "table": "compat",
+   "cols": [
+    [
+     "item",
+     "兼容内容",
+     1.4
+    ],
+    [
+     "who",
+     "确认方",
+     0.7
+    ],
+    [
+     "result",
+     "评估结果",
+     0.8
+    ],
+    [
+     "note",
+     "备注",
+     1.6
+    ]
+   ],
+   "say": "{n} 项兼容性",
+   "bad": [
+    "result",
+    "不|否|待|未|risk|not|no\\b",
+    "{b} 项还没确认"
+   ],
+   "good": "全部确认"
+  },
+  {
+   "id": "requests",
+   "section": "产品解决方案",
+   "moment": "status_progress",
+   "zh": "需求单进展",
+   "names": [
+    "需求单",
+    "周边集成",
+    "open request"
+   ],
+   "needs": [
+    "requests"
+   ],
+   "optional": true,
+   "table": "requests",
+   "cols": [
+    [
+     "ticket",
+     "需求单号",
+     0.8
+    ],
+    [
+     "what",
+     "需求",
+     1.6
+    ],
+    [
+     "status",
+     "状态",
+     0.6
+    ],
+    [
+     "progress",
+     "进展",
+     1.3
+    ],
+    [
+     "due",
+     "关闭日期",
+     0.7
+    ],
+    [
+     "owner",
+     "责任人",
+     0.7
+    ]
+   ],
+   "say": "{n} 个需求单",
+   "bad": [
+    "status",
+    "^(?!.*(已关闭|关闭|已完成|closed|done)).+",
+    "{b} 个还没关闭"
+   ],
+   "good": "全部关闭"
+  },
+  {
+   "id": "boq",
+   "section": "产品解决方案",
+   "moment": "spec_table",
+   "zh": "产品与服务配置",
+   "names": [
+    "配置清单",
+    "产品配置",
+    "boq",
+    "设备清单",
+    "bill of quantities"
+   ],
+   "needs": [
+    "boq"
+   ],
+   "bring": [
+    [
+     "配置清单（BOQ）",
+     "产品经理",
+     "评审人会问服务怎么报价"
+    ]
+   ],
+   "tell": "the configuration by product: model, quantity, what it is for, support term; and whether it matches the scope"
+  },
+  {
+   "id": "eox",
+   "section": "产品解决方案",
+   "moment": "spec_table",
+   "zh": "产品生命周期",
+   "names": [
+    "生命周期",
+    "eox",
+    "lifecycle"
+   ],
+   "needs": [
+    "eox"
+   ],
+   "optional": true,
+   "table": "eox",
+   "cols": [
+    [
+     "product",
+     "产品",
+     1.3
+    ],
+    [
+     "eom",
+     "EOM",
+     0.7
+    ],
+    [
+     "eos",
+     "EOS",
+     0.7
+    ],
+    [
+     "risk",
+     "风险",
+     1.1
+    ],
+    [
+     "action",
+     "措施",
+     1.1
+    ],
+    [
+     "owner",
+     "责任人",
+     0.6
+    ]
+   ],
+   "say": "{n} 款产品的停止销售和停止服务时间已核对"
+  },
+  {
+   "id": "power",
+   "section": "产品解决方案",
+   "moment": "kpi_dashboard",
+   "zh": "供电与机柜核对",
+   "names": [
+    "供电",
+    "功耗",
+    "功率",
+    "机柜",
+    "power"
+   ],
+   "needs": [
+    "rack_kw",
+    "rack_limit"
+   ],
+   "bring": [
+    [
+     "单柜功耗和总功耗",
+     "解决方案架构师",
+     "来自方案设计或功耗计算器"
+    ],
+    [
+     "单柜供电上限、机房余量",
+     "现场工程师",
+     "来自工勘表"
+    ]
+   ],
+   "tell": "power, rack and cooling: what the papers say about the room, what is not known, what has to be measured before order"
+  },
+  {
+   "id": "site",
+   "section": "服务交付方案",
+   "moment": "site_survey",
+   "zh": "工勘结果",
+   "names": [
+    "工勘",
+    "勘察",
+    "机房条件",
+    "site survey"
+   ],
+   "needs": [
+    "site"
+   ],
+   "bring": [
+    [
+     "工勘表",
+     "现场工程师",
+     "供电、机位、制冷、承重、端口"
+    ],
+    [
+     "现场照片",
+     "现场工程师",
+     "机柜位、配电、走线"
+    ]
+   ],
+   "tell": "site survey plan: what must be checked, why, against which requirement of this project, who; mark that the survey has not been done"
+  },
+  {
+   "id": "photos",
+   "section": "服务交付方案",
+   "moment": "site_survey",
+   "zh": "现场照片",
+   "names": [
+    "现场照片",
+    "照片",
+    "photos"
+   ],
+   "needs": [
+    "photos"
+   ],
+   "optional": true
+  },
+  {
+   "id": "plan",
+   "section": "服务交付方案",
+   "moment": "roadmap_timeline",
+   "zh": "交付计划与里程碑",
+   "names": [
+    "交付计划",
+    "里程碑",
+    "项目计划",
+    "实施计划",
+    "schedule",
+    "delivery plan",
+    "milestones"
+   ],
+   "needs": [
+    "milestones"
+   ],
+   "bring": [
+    [
+     "交付计划",
+     "项目经理",
+     "到货、开始安装、初验、终验的日期"
+    ]
+   ],
+   "tell": "milestones from purchase to go-live on a time line with the dates the papers give, and the steps between as drafts"
+  },
+  {
+   "id": "raci",
+   "section": "服务交付方案",
+   "moment": "org_raci",
+   "zh": "职责分工",
+   "names": [
+    "职责",
+    "raci",
+    "分工",
+    "责任矩阵",
+    "responsib"
+   ],
+   "needs": [
+    "raci"
+   ],
+   "bring": [
+    [
+     "职责分工表",
+     "服务交付经理",
+     "要有分包商一列"
+    ],
+    [
+     "分包商工作内容",
+     "服务交付经理",
+     "只上架，还是也布线"
+    ]
+   ],
+   "tell": "responsibility matrix: 9 to 12 work items (site, power, racking, cabling, OS, virtualisation, storage, network, GPU servers, container platform, AI platform, monitoring, acceptance) by Huawei, partners, customer; use R A C I"
+  },
+  {
+   "id": "team",
+   "section": "服务交付方案",
+   "moment": "org_raci",
+   "zh": "人力与工作量",
+   "names": [
+    "人力",
+    "团队",
+    "资源",
+    "人天",
+    "team",
+    "effort"
+   ],
+   "needs": [
+    "team"
+   ],
+   "optional": true
+  },
+  {
+   "id": "parts",
+   "section": "服务交付方案",
+   "moment": "spec_table",
+   "zh": "第三方部件与备件",
+   "names": [
+    "第三方",
+    "备件",
+    "third.party",
+    "spare"
+   ],
+   "needs": [
+    "third"
+   ],
+   "optional": true,
+   "tell": "third-party parts: each part not made by us, who buys, installs and maintains it, what is open"
+  },
+  {
+   "id": "acceptance",
+   "section": "服务交付方案",
+   "moment": "process_flow",
+   "zh": "验收标准与用例",
+   "names": [
+    "验收",
+    "acceptance"
+   ],
+   "needs": [
+    "cases"
+   ],
+   "bring": [
+    [
+     "验收用例",
+     "产品服务代表",
+     "上电、指示灯、告警、管理口、系统启动"
+    ],
+    [
+     "客户确认记录",
+     "客户经理",
+     "通过标准要客户同意"
+    ]
+   ],
+   "tell": "acceptance: 7 to 10 basic cases for exactly the products in this project with method and pass criterion (drafts); a line that POC results are not acceptance cases"
+  },
+  {
+   "id": "care",
+   "section": "服务交付方案",
+   "moment": "process_flow",
+   "zh": "维护模式与服务级别",
+   "names": [
+    "维护",
+    "维保",
+    "sla",
+    "服务级别",
+    "maintenance"
+   ],
+   "needs": [
+    "sla",
+    "ma_start"
+   ],
+   "bring": [
+    [
+     "维保起算点和年限",
+     "服务代表",
+     "写进合同，避免争议"
+    ],
+    [
+     "服务级别",
+     "服务代表",
+     "响应时间、是否驻场"
+    ]
+   ],
+   "tell": "support: what the configuration includes per product and for how long, what is not covered, where terms differ, who watches alarms"
+  },
+  {
+   "id": "business",
+   "section": "服务经营分析",
+   "moment": "cost_commercial",
+   "zh": "服务经营与回款",
+   "names": [
+    "经营",
+    "回款",
+    "付款",
+    "商务",
+    "成本",
+    "收入",
+    "payment",
+    "commercial"
+   ],
+   "needs": [
+    "payment",
+    "amount"
+   ],
+   "bring": [
+    [
+     "订单金额和付款节点",
+     "客户经理",
+     "算每个节点能收多少"
+    ]
+   ],
+   "tell": "money and services: total and our share, what service lines the configuration holds and what is missing from the offer, payment and acceptance trigger as open points"
+  },
+  {
+   "id": "risks",
+   "section": "服务经营分析",
+   "moment": "risk_issue",
+   "zh": "风险与应对",
+   "names": [
+    "风险",
+    "risk"
+   ],
+   "needs": [
+    "risks"
+   ],
+   "bring": [
+    [
+     "风险清单",
+     "项目经理",
+     "每条要有措施、责任人、关闭日期"
+    ]
+   ],
+   "tell": "risk register: 6 to 9 rows from the findings and the papers: area, risk, action, owner role, level"
+  },
+  {
+   "id": "assumptions",
+   "section": "服务经营分析",
+   "moment": "risk_issue",
+   "zh": "关键假设",
+   "names": [
+    "关键假设",
+    "假设",
+    "assumption"
+   ],
+   "needs": [
+    "assumptions"
+   ],
+   "optional": true,
+   "table": "assumptions",
+   "cols": [
+    [
+     "area",
+     "领域",
+     0.5
+    ],
+    [
+     "assume",
+     "假设",
+     1.6
+    ],
+    [
+     "action",
+     "落地策略",
+     1.6
+    ],
+    [
+     "owner",
+     "责任人",
+     0.6
+    ],
+    [
+     "due",
+     "关闭日期",
+     0.7
+    ],
+    [
+     "level",
+     "级别",
+     0.4
+    ]
+   ],
+   "say": "{n} 条假设，不成立就要改方案",
+   "tell": "4 to 6 assumptions the plan stands on and what happens if they fail"
+  },
+  {
+   "id": "decision",
+   "section": "服务经营分析",
+   "moment": "action_plan",
+   "zh": "请评审决策",
+   "names": [
+    "决策",
+    "评审结论",
+    "请求",
+    "下一步",
+    "decision",
+    "next steps",
+    "ask"
+   ],
+   "needs": [],
+   "ai": true,
+   "tell": "what the board is asked to decide today, and what must be closed before that, with owner role"
+  }
+ ],
+ "checks": [
+  {
+   "id": "scope_out",
+   "kind": "has",
+   "of": "scope_out",
+   "zh": "写明不交付什么",
+   "why": "评审人最先看边界，没写清会被直接打回",
+   "fix": "写清不交付什么"
+  },
+  {
+   "id": "cases",
+   "kind": "has",
+   "of": "cases",
+   "zh": "验收用例不为空",
+   "why": "空的验收附件会被立刻指出",
+   "fix": "补验收用例"
+  },
+  {
+   "id": "case_criteria",
+   "kind": "filled",
+   "of": "cases",
+   "col": "criteria",
+   "zh": "每个验收用例都有通过标准",
+   "why": "没有标准就没法签验收",
+   "fix": "给每个用例补通过标准"
+  },
+  {
+   "id": "poc",
+   "kind": "says",
+   "words": "poc.{0,30}(不作为|不是|not).{0,12}(验收|acceptance)",
+   "when": "poc",
+   "zh": "写明 POC 结果不作为验收用例",
+   "why": "否则 POC 数字会变成验收标准",
+   "fix": "写一句：POC 结果不作为验收用例"
+  },
+  {
+   "id": "ma",
+   "kind": "has",
+   "of": "ma_start",
+   "zh": "写明维保起算点",
+   "why": "维保起算不清会有争议",
+   "fix": "写清维保从哪天起算"
+  },
+  {
+   "id": "sub",
+   "kind": "col",
+   "of": "raci",
+   "col": "sub",
+   "zh": "职责表有分包商一列",
+   "why": "谁上架、谁布线会被追问",
+   "fix": "职责表加分包商一列"
+  },
+  {
+   "id": "os",
+   "kind": "mention",
+   "of": "raci",
+   "words": "操作系统|装系统|\\bos\\b",
+   "zh": "职责表写明谁装操作系统",
+   "why": "胶片和会上说法不一致是常见问题",
+   "fix": "写清谁装操作系统"
+  },
+  {
+   "id": "alarm",
+   "kind": "mention",
+   "of": "raci",
+   "words": "告警|监控|网管|monitor|alarm",
+   "zh": "写明谁看告警",
+   "why": "交付后没人看告警是常见漏项",
+   "fix": "写清谁看告警"
+  },
+  {
+   "id": "third",
+   "kind": "filled",
+   "of": "third",
+   "col": "install",
+   "zh": "第三方部件写明谁安装、谁维护",
+   "why": "责任不清会拖延交付",
+   "soft": true,
+   "fix": "写清第三方部件谁安装"
+  },
+  {
+   "id": "risk_owner",
+   "kind": "filled",
+   "of": "risks",
+   "col": "owner",
+   "zh": "每条风险有责任人",
+   "why": "没有责任人的风险不会关闭",
+   "fix": "给风险补责任人"
+  },
+  {
+   "id": "risk_due",
+   "kind": "filled",
+   "of": "risks",
+   "col": "due",
+   "zh": "每条风险有关闭日期",
+   "why": "没有日期的风险不会关闭",
+   "fix": "给风险补关闭日期"
+  },
+  {
+   "id": "cond_due",
+   "kind": "filled",
+   "of": "conditions",
+   "col": "due",
+   "zh": "每个评审条件有责任人和日期",
+   "why": "条件会跟踪到项目结束",
+   "soft": true,
+   "fix": "给评审条件补日期"
+  },
+  {
+   "id": "rack_power",
+   "kind": "le",
+   "a": "rack_kw",
+   "b": "rack_limit",
+   "zh": "单柜功耗不超过现场上限",
+   "why": "功耗超限是常见的否决点",
+   "fix": "单柜功耗超限，改方案或加电"
+  },
+  {
+   "id": "site_power",
+   "kind": "le",
+   "a": "total_kw",
+   "b": "total_limit",
+   "zh": "总功耗不超过机房余量",
+   "why": "功耗超限是常见的否决点",
+   "soft": true,
+   "fix": "总功耗超过机房余量"
+  },
+  {
+   "id": "rack_pos",
+   "kind": "le",
+   "a": "racks",
+   "b": "rack_free",
+   "zh": "机位够用",
+   "why": "机位不够要改方案",
+   "soft": true,
+   "fix": "机位不够"
+  },
+  {
+   "id": "dates",
+   "kind": "order",
+   "of": [
+    "po_date",
+    "arrival",
+    "install_start",
+    "accept_date",
+    "final_date"
+   ],
+   "zh": "日期先后合理",
+   "why": "日期倒挂会被逐项检查",
+   "fix": "日期先后不对，先核对"
+  },
+  {
+   "id": "pay",
+   "kind": "sum100",
+   "of": "payment",
+   "col": "pct",
+   "zh": "付款比例合计 100%",
+   "why": "合计不对说明漏了节点",
+   "soft": true,
+   "fix": "付款比例合计不是 100%"
+  },
+  {
+   "id": "boq_sum",
+   "kind": "sumeq",
+   "of": "boq",
+   "col": "amount",
+   "to": "amount",
+   "zh": "配置清单合计等于订单总额",
+   "why": "金额对不上要先澄清",
+   "fix": "清单合计和订单金额对不上"
+  },
+  {
+   "id": "qty",
+   "kind": "qty",
+   "zh": "PO 和 BOQ 的数量一致",
+   "why": "数量对不上会发错货",
+   "fix": "PO 和 BOQ 数量对不上"
+  },
+  {
+   "id": "spares",
+   "kind": "has",
+   "of": "spares",
+   "zh": "有备件计划",
+   "why": "新产品的备件要赶上交付窗口",
+   "soft": true,
+   "fix": "补备件计划"
+  }
+ ],
+ "pairs": [
+  [
+   "rack_kw",
+   "rack_limit"
+  ],
+  [
+   "total_kw",
+   "total_limit"
+  ],
+  [
+   "racks",
+   "rack_free"
+  ],
+  [
+   "weight",
+   "floor"
+  ]
+ ],
+ "sources": [
+  {
+   "id": "spec",
+   "zh": "设备规格",
+   "pages": [
+    "power",
+    "site",
+    "boq"
+   ],
+   "per": "model",
+   "when": {
+    "miss_fields": [
+     "rack_kw",
+     "total_kw"
+    ],
+    "miss_roles": [
+     "spec"
+    ]
+   },
+   "back": [
+    "spec",
+    "kb"
+   ],
+   "why": "功耗、重量、尺寸决定每柜放几台、机房够不够电和承重，评审一定会问",
+   "where": [
+    {
+     "tool": "support",
+     "search": "{item} datasheet 典型功耗 最大功耗 重量 尺寸"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找 {item} 的产品规格书或技术白皮书，给出：典型功耗和最大功耗（W）、满配重量（kg）、高度（U）和深度（mm）、散热量（BTU/h）、工作温度范围、电源规格（输入电压、电源数量和冗余）。每个数字写明出自哪份文档、哪个版本、哪一页，并附文档下载链接。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{item} 用在 {scene} 时，上架、供电和散热要注意什么？请只回答有文档依据的内容，并列出文档名称和版本。"
+    }
+   ],
+   "match": "功耗|power|重量|weight|规格|spec|datasheet"
+  },
+  {
+   "id": "site_entry",
+   "zh": "机房准入和进场要求",
+   "pages": [
+    "site",
+    "plan"
+   ],
+   "when": {
+    "miss_roles": [
+     "survey",
+     "rules"
+    ]
+   },
+   "back": [
+    "rules",
+    "survey",
+    "kb"
+   ],
+   "why": "没有进场条件，计划里的上架日期只是猜测；客户机房常有安全培训、作业许可和搬运时间限制",
+   "where": [
+    {
+     "tool": "customer",
+     "ask": "进场前请确认：1. 人员进场要什么手续（安全培训、证件、提前几天申请）；2. 作业时间和禁止作业的时段；3. 搬运路线、货梯承重和尺寸、卸货平台；4. 动火、登高、带电作业是否要许可；5. 机房的供电、制冷和承重条件，请给最新的机房资料。"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找 {place} 数据中心项目的进场申请模板、现场安全作业规范和工勘检查表（{kind}），附最新版本的下载链接。"
+    },
+    {
+     "tool": "site",
+     "ask": "按工勘检查表拍照并记录：机柜位置和编号、每柜可用功率、PDU 型号和插座、承重、走线方式、搬运路线。"
+    }
+   ],
+   "match": "准入|进场|工勘|机房|site"
+  },
+  {
+   "id": "qualify",
+   "zh": "分包商和人员资质",
+   "pages": [
+    "team",
+    "raci"
+   ],
+   "when": {
+    "text": "分包|subcontract|合作方|安装.{0,6}(由|找)"
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "谁能上架、接线、装系统，要有资质和基线；评审会问分包商在不在基线里",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找本代表处服务分包商基线清单，以及 {scene} 项目对分包商和现场人员的资质要求（安全证书、电工证、登高证、厂商认证），附清单和规范的最新版本。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{place} 交付 {scene} 项目，现场人员需要哪些资质和当地许可？分包商进场前要准备什么？请列出依据的规范名称。"
+    },
+    {
+     "tool": "person",
+     "ask": "请服务交付主管确认：这个项目由哪家分包商做哪几项工作（上架、布线、系统安装），他们是否在基线内。"
+    }
+   ],
+   "match": "资质|分包|基线|证书|qualif"
+  },
+  {
+   "id": "compliance",
+   "zh": "非华为部件的合规答复",
+   "pages": [
+    "parts",
+    "scope"
+   ],
+   "when": {
+    "text": "NVIDIA|SuperMicro|Mellanox|Dell|HPE|Lenovo|Inspur|浪潮|Intel|AMD|第三方|外采|客供"
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "非华为部件能不能碰、谁来维保，要书面合规答复，口头不算",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找交付项目中涉及第三方设备（{items} 中的非华为设备）时的合规要求和书面答复模板：华为人员能否上架、接线、安装系统、做故障定界。"
+    },
+    {
+     "tool": "person",
+     "ask": "请合规接口人书面答复：本项目的非华为设备，华为人员可以做哪些操作，哪些不能做。"
+    }
+   ],
+   "match": "合规|第三方|非华为|complian"
+  },
+  {
+   "id": "acceptance",
+   "zh": "标准验收用例",
+   "pages": [
+    "acceptance"
+   ],
+   "when": {
+    "miss_lists": [
+     "acceptance"
+    ]
+   },
+   "back": [
+    "spec",
+    "rules",
+    "kb"
+   ],
+   "why": "验收用例附件是空的会被当场指出；标准用例裁剪成基本项即可",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {items} 的标准验收用例（硬件安装验收、上电、告警、BMC、系统启动），附最新版本，我会裁剪成基本项。"
+    },
+    {
+     "tool": "support",
+     "search": "{items} 验收 测试用例 acceptance test"
+    }
+   ],
+   "match": "验收|acceptance"
+  },
+  {
+   "id": "service",
+   "zh": "服务 BOQ 和维保级别",
+   "pages": [
+    "care",
+    "business"
+   ],
+   "when": {
+    "miss_fields": [
+     "service_amount",
+     "sla"
+    ]
+   },
+   "back": [
+    "kb",
+    "rules"
+   ],
+   "why": "评审一定问服务怎么报价：安装服务（Day 1）和维保（Day 2）各是什么编码、什么级别",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {items} 对应的安装实施服务和维保服务（Hi-Care）的服务编码、服务级别说明和报价指导，附最新版本。"
+    },
+    {
+     "tool": "gts",
+     "ask": "{scene} 项目的服务 BOQ 一般包含哪些服务项？安装、调测、维保分别怎么报？请列出依据。"
+    }
+   ],
+   "match": "hi-?care|维保|服务编码|服务级别|service"
+  },
+  {
+   "id": "eox",
+   "zh": "产品生命周期（停售、停服日期）",
+   "pages": [
+    "eox"
+   ],
+   "per": "model",
+   "when": {
+    "miss_roles": [
+     "assess"
+    ]
+   },
+   "back": [
+    "assess",
+    "spec",
+    "kb"
+   ],
+   "why": "维保年限超过停服日期，后几年就保不了",
+   "where": [
+    {
+     "tool": "support",
+     "search": "{item} EOM EOS 停止销售 生命周期"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请查 {item} 的停止销售（EOM）和停止服务（EOS）日期，附生命周期公告。"
+    }
+   ],
+   "match": "EOM|EOS|生命周期|停止(销售|服务)|end of"
+  },
+  {
+   "id": "risks",
+   "zh": "同类项目的风险和经验教训",
+   "pages": [
+    "risks",
+    "assumptions"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "kb"
+   ],
+   "why": "别人踩过的坑最可能再出现；评审专家也会按这些来问",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {scene} 类交付项目的经验教训和典型问题案例（交付技术评审意见、现场问题、验收争议），按风险、原因、怎么避免整理，附案例来源。"
+    },
+    {
+     "tool": "gts",
+     "ask": "交付 {scene}（设备：{items}）最常见的 10 个风险是什么？每个写原因、征兆和预防办法，并注明依据的案例或规范。"
+    }
+   ],
+   "match": "风险|经验|教训|案例|risk|lesson"
+  }
+ ],
+ "scene": "数据中心交付项目"
+}

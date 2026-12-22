@@ -248,6 +248,33 @@ def local_root(store: Path) -> Path:
     return Path(os.environ.get("DECK_STUDIO_KB_DIR") or (Path(store) / "kb"))
 
 
+def _residue(r) -> float:
+    if isinstance(r, dict):
+        r = r.get("picture_area", 0)
+    return float(r) if isinstance(r, (int, float)) and not isinstance(r, bool) else 0.0
+
+
+def _arch_label(f: Path, s: dict) -> dict:
+    """A page's archetype: its own (hand cut) word, else the sidecar `python -m deck_engine.studio.kb label` wrote,
+    else read from its geometry now (no model, a few ms). `arch` is always one of kb_label.NAMES or empty."""
+    from . import kb_label
+    side = f.with_name(f.stem + ".label.json")
+    lab = {}
+    if side.is_file():
+        try:
+            lab = json.loads(side.read_text("utf-8"))
+        except Exception:
+            lab = {}
+    if not lab:
+        try:
+            lab = kb_label.label(dict(s, n=s.get("n") or int(f.stem[1:] or 0)))
+        except Exception:
+            lab = {}
+    hand = kb_label.canon(s.get("archetype", ""))
+    arch = hand or lab.get("archetype", "")
+    return {"archetype": "" if s.get("archetype") else lab.get("archetype", ""), "arch": arch, "confidence": "hand" if hand else lab.get("confidence", "")}
+
+
 def local_catalog(store: Path) -> list[dict]:
     """<kb>/<collection>/<item>/pNNN.json + pNNN.blank.jpg, as the hub's <stem>.tpl folders are laid out.
     Copy a hub .tpl folder here (or let sync() do it) and it is a template on this laptop."""
@@ -264,15 +291,19 @@ def local_catalog(store: Path) -> list[dict]:
         if not (f.with_name(f.stem + ".blank.jpg")).is_file():
             continue
         item = f.parent.name
+        lab = _arch_label(f, s)
         out.append({"ref": f"local/{f.parent.parent.name}/{item}/{f.stem}", "src": "local", "name": item,
                     "collection": f.parent.parent.name, "n": int(f.stem[1:] or 1),
-                    "archetype": s.get("archetype", ""), "purpose": s.get("purpose", ""), "use_for": s.get("use_for", ""),
+                    "archetype": s.get("archetype", "") or lab.get("archetype", ""), "arch": lab.get("arch", ""),
+                    "arch_conf": lab.get("confidence", ""), "purpose": s.get("purpose", ""), "use_for": s.get("use_for", ""),
                     "style": s.get("style") or s.get("set"), "counts": s.get("counts", {}), "slots": len(s.get("slots") or []),
                     "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
                     "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
                     "origin": s.get("origin") or {}, "layout_fp": s.get("layout_fp"), "kind": s.get("kind"),
                     "pics": sum(1 for a in s.get("assets") or [] if not a.get("logo")),
-                    "pic_area": (s.get("residue") or {}).get("picture_area", 0),
+                    # residue: kb_extract writes a dict (picture_area), the hub .tpl pages a float share; both are one number here
+                    "residue": _residue(s.get("residue")),
+                    "pic_area": s["residue"].get("picture_area", 0) if isinstance(s.get("residue"), dict) else 0,
                     "editable": bool((s.get("editable") or {}).get("deck"))})
     return out
 
@@ -344,7 +375,8 @@ def find_templates(intent: str, content: dict, limit: int = 5, style: str | None
             if not s or (style and s.get("style") != style):
                 continue
             cands.append({"id": item["id"], "n": n, "name": item.get("name"), "collection": item.get("collection"),
-                          "archetype": s.get("archetype", ""), "purpose": s.get("purpose", "") or item.get("name", ""),
+                          "archetype": s.get("archetype", "") or lab.get("archetype", ""), "arch": lab.get("arch", ""),
+                    "arch_conf": lab.get("confidence", ""), "purpose": s.get("purpose", "") or item.get("name", ""),
                           "use_for": s.get("use_for", ""), "style": s.get("style"), "counts": s.get("counts", {}),
                           "labels": {k: v for k, v in (s.get("labels") or {}).items() if k != "palette"},
                           "quality": (s.get("score") or {}).get("total"), "free": s.get("free") or [],
@@ -520,8 +552,11 @@ if __name__ == "__main__":
     elif cmd == ["search"]:
         for r in search(store, " ".join(a for a in sys.argv[2:] if not a.startswith("--")))[:20]:
             print(f"{r['src']:6} {r['kind']:9} {r.get('quality') or '':>4} {r['ref']}  {r.get('archetype') or r.get('name') or ''}")
+    elif cmd in (["label"], ["stats"]):
+        from . import kb_label
+        sys.exit(kb_label.main(sys.argv[1:]))
     elif cmd == ["whoami"]:
         print(json.dumps(_json("/api/whoami"), ensure_ascii=False))
     else:
-        print("python -m deck_engine.studio.kb sync [--full] | search WORDS | whoami\n"
+        print("python -m deck_engine.studio.kb sync [--full] | search WORDS | label --dir X | stats --dir X | whoami\n"
               "env: DECK_STUDIO_KB_URL (https://kb.netie.ai or the tailnet hub), DECK_STUDIO_KB_TOKEN (personal token)")

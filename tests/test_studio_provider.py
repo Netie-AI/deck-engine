@@ -296,7 +296,7 @@ def test_direct_tool_turn_sends_reasoning_back(monkeypatch):
 
 
 def test_ascend_key_picks_the_plaza_and_falls_back_visibly(monkeypatch):
-    """deepseek-v4.1-flash fails twice with 'no available channel', qwen-aw-35b answers; usage says so."""
+    """deepseek-v4.1-flash fails twice with 'no available channel', qwen4-35b-a3b answers; usage says so."""
     def answer(rec):
         if rec["body"]["model"] == "deepseek-v4.1-flash":
             return 503, json.dumps({"error": {"message": "no available channel for this group"}}).encode()
@@ -310,13 +310,13 @@ def test_ascend_key_picks_the_plaza_and_falls_back_visibly(monkeypatch):
         monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
         assert provider.which() == "ascend"                      # the intranet plaza wins over a public key
         cfg = provider.direct_config()
-        assert cfg["chain"] == ["deepseek-v4.1-flash", "qwen-aw-35b"] and cfg["proxy"] is False
+        assert cfg["chain"] == ["deepseek-v4.1-flash", "qwen4-35b-a3b", "qwen3.8-27b"] and cfg["proxy"] is False
         text, usage = model.ask("sys", "hi", max_tokens=64000)
     finally:
         srv.shutdown()
-    assert [r["body"]["model"] for r in seen] == ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "qwen-aw-35b"]
+    assert [r["body"]["model"] for r in seen] == ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "qwen4-35b-a3b"]
     assert seen[0]["body"]["max_tokens"] == 32768 and seen[0]["path"] == "/v1/chat/completions"
-    assert usage["model"] == "qwen-aw-35b" and usage["provider"] == "ascend"
+    assert usage["model"] == "qwen4-35b-a3b" and usage["provider"] == "ascend"
     assert usage["fallback_from"] and "deepseek-v4.1-flash" in usage["fallback_from"][0]
     assert "test-not-a-real-key" not in json.dumps(usage)
 
@@ -343,7 +343,7 @@ def test_every_model_failing_names_the_chain(monkeypatch):
         _no_vault(monkeypatch)
         monkeypatch.setenv("ASCEND_API_KEY", "k")
         monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
-        monkeypatch.setenv("DECK_STUDIO_LLM_FALLBACK", "qwen-aw-35b,qwen3.8-27b")
+        monkeypatch.setenv("DECK_STUDIO_LLM_FALLBACK", "qwen4-35b-a3b,qwen3.8-27b")
         with pytest.raises(model.ModelError) as ei:
             model.ask("sys", "hi")
     finally:

@@ -1,0 +1,550 @@
+{
+ "id": "defence",
+ "version": "2026.12.22.1",
+ "zh": "转正答辩",
+ "en": "Probation defence",
+ "detect": "转正答辩|probation (performance )?(review|summary|defen[cs]e)|试用期答辩",
+ "status": "draft",
+ "note": "DRAFT. Page order follows the common bilingual probation review form: overview, three months, on-the-job results, growth plan, strengths and gaps. No company or person names. Confirm with your HR partner.",
+ "written": true,
+ "often": "入职 3 到 6 个月",
+ "minutes": 15,
+ "review": "The person defending is the author of most of these papers, and the board will test every claim. Look above all for: a claim in a summary that a weekly report or a score sheet contradicts (a first try failed, a score below full marks, a count that differs), a plan item that never got a result, work that is called done but has no output, results of a team told as one's own, private side projects told as company work, and time that went to something the job does not ask for. In the questions, ask what to keep when there is more than the talk has time for, which project to tell in depth, what the mentor said, and what support is wanted.",
+ "rules": "The deck defends one person in a 15 minute talk. Say what was done, what came out of it and what it proves; own the gaps and show the change made. First person is fine, praise is not. Say 'passed at the second try' when that is what the papers say. Private side projects stay out or are named as private. A note to the author (a paper to add, a sentence to ask for) is no slide content: it belongs in the questions.",
+ "roles": {
+  "weekly": {
+   "zh": "周报 / 日报",
+   "en": "Weekly reports",
+   "detect": "周报|weekly (learning|report)|本周工作",
+   "file": "周报|日报|weekly|daily[ _-]?report"
+  },
+  "self": {
+   "zh": "自己以前的总结",
+   "en": "Own earlier summary",
+   "detect": "工作总结|阶段总结|下一步计划",
+   "file": "总结与下一步|工作总结|阶段总结|自评|self[ _-]?review",
+   "early": true
+  },
+  "training": {
+   "zh": "学习总结 / 培训报告",
+   "en": "Training reports",
+   "detect": "学习总结|学习报告|训练营|培训总结|learning summary",
+   "file": "学习|培训|训练|赋能|training|learning"
+  },
+  "project": {
+   "zh": "项目材料 / 评审纪要",
+   "en": "Project papers",
+   "detect": "评审会议|项目会议纪要|交付范围|dtr ?b|site survey|工勘",
+   "file": "dtr ?b|评审|项目|工勘|poc|project"
+  },
+  "minutes": {
+   "zh": "主管和导师的沟通纪要",
+   "en": "Talks with the manager or mentor",
+   "detect": "沟通会议纪要|沟通对象|一对一|1 ?on ?1",
+   "file": "沟通|一对一|1on1|会议纪要|minutes"
+  },
+  "score": {
+   "zh": "考试成绩 / 证书",
+   "en": "Scores and certificates",
+   "detect": "考试成绩|成绩单|证书编号|certificate of|score report",
+   "file": "成绩|证书|certificate|exam|score"
+  },
+  "comment": {
+   "zh": "导师评语",
+   "en": "Mentor comments",
+   "detect": "导师评议|导师评语|trainer review|mentor comment",
+   "file": "评语|评议|comment"
+  },
+  "honour": {
+   "zh": "荣誉",
+   "en": "Awards",
+   "detect": "最佳学员|最佳团队|学习之星|获评|best trainee|award",
+   "file": "neo|荣誉|获奖|award|best"
+  },
+  "rules": {
+   "zh": "标准和评分要求",
+   "en": "Standards",
+   "detect": "任职资格|评分表|评审要点",
+   "file": "任职资格|评分|要点|标准|standard",
+   "ref": true
+  },
+  "kb": {
+   "zh": "知识库和同事的回答",
+   "en": "Answers",
+   "detect": "回答来源|知识库回答",
+   "file": "weknow|gts|知识库|回答|answer",
+   "ref": true
+  }
+ },
+ "fields": [
+  {
+   "id": "project",
+   "zh": "胶片标题",
+   "en": "Title",
+   "type": "text",
+   "alias": [
+    "胶片标题"
+   ],
+   "wins": [
+    "self"
+   ]
+  },
+  {
+   "id": "name",
+   "zh": "姓名和工号",
+   "en": "Name and ID",
+   "type": "text",
+   "alias": [
+    "人员(?: ?/ ?name ?/ ?id)?",
+    "姓名 ?/ ?工号",
+    "姓名"
+   ],
+   "wins": [
+    "weekly",
+    "self",
+    "training"
+   ],
+   "must": true,
+   "ask": "姓名和工号？"
+  },
+  {
+   "id": "team",
+   "zh": "部门",
+   "en": "Department",
+   "type": "text",
+   "alias": [
+    "团队(?: ?/ ?team)?",
+    "所在部门",
+    "部门"
+   ],
+   "wins": [
+    "weekly",
+    "self"
+   ],
+   "must": true,
+   "ask": "部门？"
+  },
+  {
+   "id": "position",
+   "zh": "岗位",
+   "en": "Position",
+   "type": "text",
+   "alias": [
+    "岗位",
+    "职位",
+    "position"
+   ],
+   "wins": [
+    "self",
+    "weekly"
+   ],
+   "must": true,
+   "ask": "岗位名称？"
+  },
+  {
+   "id": "mentor",
+   "zh": "主管和导师",
+   "en": "Manager and mentor",
+   "type": "text",
+   "alias": [
+    "主管 ?\\| ?导师.*",
+    "直接主管",
+    "主管 ?/ ?导师",
+    "supervisor"
+   ],
+   "wins": [
+    "weekly",
+    "self"
+   ],
+   "must": true,
+   "ask": "主管和导师是谁？"
+  },
+  {
+   "id": "joined",
+   "zh": "入职日期",
+   "en": "Joined",
+   "type": "date",
+   "alias": [
+    "入职日期",
+    "入职时间",
+    "joining date"
+   ],
+   "wins": [
+    "self",
+    "weekly"
+   ],
+   "must": true,
+   "ask": "入职日期？"
+  }
+ ],
+ "tables": [],
+ "lists": [],
+ "checks": [],
+ "pairs": [],
+ "cover": {
+  "title": "新员工转正答辩",
+  "sub": [
+   "position",
+   "team"
+  ],
+  "meta": [
+   "name",
+   "mentor",
+   "joined"
+  ]
+ },
+ "pages": [
+  {
+   "id": "cover",
+   "section": "",
+   "moment": "cover",
+   "zh": "封面",
+   "names": [
+    "封面",
+    "cover"
+   ],
+   "needs": []
+  },
+  {
+   "id": "summary",
+   "section": "个人概述",
+   "moment": "exec_summary",
+   "zh": "一页结论",
+   "names": [
+    "一页结论",
+    "总体结论",
+    "summary"
+   ],
+   "needs": [],
+   "tell": "the whole defence on one page: in the title, what was proved and what is still missing; 4 or 5 figures that hold (each from its source); then three cards: proved by results, still weak, what I ask for"
+  },
+  {
+   "id": "profile",
+   "section": "个人概述",
+   "moment": "body",
+   "zh": "个人概述",
+   "names": [
+    "个人概述",
+    "基本信息",
+    "personal overview"
+   ],
+   "needs": [],
+   "tell": "the form's first page: basic information table (name, department, position, manager, mentor, joined, background) beside the core responsibilities, each as action, scope and result",
+   "bring": [
+    [
+     "姓名、工号、部门、导师",
+     "自己",
+     "评审表第一页就是这些"
+    ]
+   ]
+  },
+  {
+   "id": "month1",
+   "section": "试用期工作表现",
+   "moment": "body",
+   "zh": "第 1 个月：了解",
+   "names": [
+    "第1个月",
+    "1st month",
+    "了解"
+   ],
+   "needs": [],
+   "tell": "month one: what was learned and tried, as a table (date, hours or days, agenda, trainer, result), then what it means for the job. The form asks for: culture and rules, own role, team work",
+   "bring": [
+    [
+     "第 1 个月的周报",
+     "自己",
+     "教练评议要附上"
+    ]
+   ]
+  },
+  {
+   "id": "exams",
+   "section": "试用期工作表现",
+   "moment": "body",
+   "zh": "考核结果",
+   "names": [
+    "考试成绩",
+    "考核",
+    "exam results"
+   ],
+   "needs": [],
+   "tell": "every exam and hands-on test with its result as the papers have it, the chart of the scores, and the one that failed first: why, what changed, what came out at the second try",
+   "bring": [
+    [
+     "考试成绩截图",
+     "学习平台",
+     "评审会问分数和是否一次通过"
+    ]
+   ]
+  },
+  {
+   "id": "month2",
+   "section": "试用期工作表现",
+   "moment": "body",
+   "zh": "第 2 个月：融入",
+   "names": [
+    "第2个月",
+    "2nd month",
+    "融入"
+   ],
+   "needs": [],
+   "tell": "month two: the same table for the second month; the form asks for: working with others, customers, own development plan, security",
+   "bring": [
+    [
+     "第 2 个月的周报",
+     "自己",
+     "没有记录就等于没做"
+    ]
+   ]
+  },
+  {
+   "id": "project",
+   "section": "项目成果与贡献",
+   "moment": "body",
+   "zh": "重点项目",
+   "names": [
+    "重点项目",
+    "项目成果",
+    "OJT",
+    "on-job training"
+   ],
+   "needs": [],
+   "tell": "one real project in depth: what it is, my part, what I found or changed, what the team decided, what is still open. Say clearly what was mine and what was the team's",
+   "bring": [
+    [
+     "一个项目的纪要或交付件",
+     "项目负责人",
+     "这是评审最看重的一页"
+    ]
+   ]
+  },
+  {
+   "id": "outputs",
+   "section": "项目成果与贡献",
+   "moment": "body",
+   "zh": "主要活动和输出",
+   "names": [
+    "主要活动",
+    "输出",
+    "贡献",
+    "contributions"
+   ],
+   "needs": [],
+   "tell": "the form's table: activity, output, who used it, proof. Only outputs that exist; what is planned is marked so"
+  },
+  {
+   "id": "honours",
+   "section": "项目成果与贡献",
+   "moment": "body",
+   "zh": "荣誉和带动团队",
+   "names": [
+    "荣誉",
+    "获奖",
+    "awards"
+   ],
+   "needs": [],
+   "tell": "awards with the photo that proves them, and what was done for the group"
+  },
+  {
+   "id": "feedback",
+   "section": "下一步目标与计划",
+   "moment": "body",
+   "zh": "主管和导师的意见",
+   "names": [
+    "三方意见",
+    "导师评议",
+    "feedback"
+   ],
+   "needs": [],
+   "tell": "what the manager, mentor and HR said, in their sense, and what I did with each: a table (who, what they asked, what I did, where it stands)",
+   "bring": [
+    [
+     "导师评语",
+     "导师",
+     "评审表每个月都有这一栏"
+    ]
+   ]
+  },
+  {
+   "id": "month3",
+   "section": "下一步目标与计划",
+   "moment": "body",
+   "zh": "第 3 个月：价值",
+   "names": [
+    "第3个月",
+    "3rd month",
+    "90天计划"
+   ],
+   "needs": [],
+   "tell": "the plan for month three and up to the confirmation: goals, action, measure, who helps, date"
+  },
+  {
+   "id": "year",
+   "section": "下一步目标与计划",
+   "moment": "body",
+   "zh": "一年目标与计划",
+   "names": [
+    "一年计划",
+    "长期目标",
+    "growth plan",
+    "long-term goal"
+   ],
+   "needs": [],
+   "tell": "the form's one year plan: objectives with two actions each, measure, who helps, as steps on a time line and a table"
+  },
+  {
+   "id": "reflect",
+   "section": "总结与反思",
+   "moment": "body",
+   "zh": "优势、不足和改进",
+   "names": [
+    "成长反思",
+    "优势与不足",
+    "strength and weakness"
+   ],
+   "needs": [],
+   "tell": "strengths with the proof of each, gaps with the change already made and how it will be checked. Real gaps, not disguised strengths"
+  },
+  {
+   "id": "ask",
+   "section": "总结与反思",
+   "moment": "body",
+   "zh": "申请与需要的支持",
+   "names": [
+    "申请转正",
+    "需要的支持",
+    "Q&A",
+    "ask"
+   ],
+   "needs": [],
+   "tell": "what I apply for, what support I need from whom, and the questions the board will ask with a short answer each"
+  }
+ ],
+ "room": 90000,
+ "sources": [
+  {
+   "id": "standard",
+   "zh": "岗位的任职资格标准",
+   "pages": [
+    "profile",
+    "year"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "一年计划要对准任职资格标准，评委会拿它来比",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找 {position} 岗位的任职资格标准（各级别的能力要求和举证要求），附最新版本。"
+    },
+    {
+     "tool": "hr",
+     "ask": "请 HRBP 提供本岗位的任职资格标准和转正评审要点。"
+    }
+   ],
+   "match": "任职资格|standard"
+  },
+  {
+   "id": "form",
+   "zh": "转正答辩评审要点和评分表",
+   "pages": [
+    "summary"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "rules",
+    "kb"
+   ],
+   "why": "知道评委看什么、怎么打分，才知道哪页要讲透",
+   "where": [
+    {
+     "tool": "hr",
+     "ask": "请 HRBP 提供转正答辩的评分表、时间安排和评委名单。"
+    },
+    {
+     "tool": "weknow",
+     "ask": "请找新员工转正答辩的评审要点和常见问题。"
+    }
+   ],
+   "match": "评分|评审要点|评委"
+  },
+  {
+   "id": "example",
+   "zh": "优秀转正答辩范例",
+   "pages": [
+    "summary"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "deck"
+   ],
+   "why": "有一份高分范例，工具会学它的页面顺序（不会抄内容）",
+   "where": [
+    {
+     "tool": "weknow",
+     "ask": "请找近一年评为优秀的转正答辩胶片范例（{position} 或相近岗位），优先交付和技术类。"
+    },
+    {
+     "tool": "person",
+     "ask": "请导师推荐一份他看过的好的转正答辩胶片。"
+    }
+   ],
+   "match": "答辩|probation"
+  },
+  {
+   "id": "scores",
+   "zh": "考试成绩截图",
+   "pages": [
+    "exams"
+   ],
+   "when": {
+    "always": true
+   },
+   "back": [
+    "score"
+   ],
+   "why": "分数要有截图，评委会问是不是一次通过",
+   "where": [
+    {
+     "tool": "person",
+     "ask": "在学习平台的个人记录里截取每门考试的成绩和次数，存成图片拖进来。"
+    }
+   ],
+   "match": "成绩|分|score"
+  },
+  {
+   "id": "comments",
+   "zh": "导师和主管的评议",
+   "pages": [
+    "feedback"
+   ],
+   "when": {
+    "miss_roles": [
+     "comment"
+    ]
+   },
+   "back": [
+    "comment"
+   ],
+   "why": "评审表每个月都有教练评议一栏，空着会被问",
+   "where": [
+    {
+     "tool": "person",
+     "ask": "请导师按月写一两句评议：做得好的一件事、要改的一件事。"
+    }
+   ],
+   "match": "评议|评语|comment"
+  }
+ ],
+ "scene": "新员工转正"
+}

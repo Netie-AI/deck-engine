@@ -17,10 +17,27 @@ import time
 
 from .. import compose, engine, schema, skills, sources
 from . import data as D
-from . import content, defence, evidence, formats, gather, insight, jsonfix, lessons, model, ontology, privacy, trace
+from . import budget, content, pages, prompts, defence, dense, evidence, formats, gather, insight, jsonfix, lessons, model, needs, ontology, privacy, trace
 from ..layouts import ARCHETYPES, CONTENT
 
 REPAIRS = int(os.environ.get("DECK_STUDIO_REPAIRS", "2"))
+MAX_REPAIRS = 4          # the most repair rounds any deck gets
+STRONG_FROM = 3          # repair rounds from this one on go to the strong route
+
+
+def repair_cap(opts: dict) -> int:
+    """Repair rounds: DECK_STUDIO_REPAIRS, up to 4; a dense or packed deck gets at least 4 (it has fit and fill to close)."""
+    n = REPAIRS if REPAIRS > 2 or opts.get("density") not in ("dense", "packed") else MAX_REPAIRS
+    return max(0, min(MAX_REPAIRS, n))
+
+
+def quality(res: dict) -> tuple:
+    """Smaller is better: fails first, then the dense score (higher is better), then the score."""
+    if res.get("stage") != "checked":
+        return (10 ** 6, 0.0, 0.0)
+    rep = res.get("report") or {}
+    d = (rep.get("dense") or {}).get("score")
+    return (rep.get("fails", 0), -(d if d is not None else 0.0), -float(rep.get("score") or 0))
 CJK = re.compile(r"[㐀-鿿]")
 STUDIO_KEYS = sources.KEYS | {"upload"}
 
@@ -70,23 +87,48 @@ Rules: answer first (slide 2 is the summary), one claim per slide, every figure 
 (closing with owner and date per action when the brief allows). Titles alone must tell the story."""
 
 
-def _opts_text(o: dict, sets: list[dict]) -> str:
+def _opts_parts(o: dict, sets: list[dict], plan: dict | None = None, trim: bool = False, skip: tuple = ()) -> list[prompts.Part]:
+    """What a call tells the model about the job, as sized parts (prompts.guard cuts the low priority ones when a call is
+    over its target). `trim` is the writer's form: a long table goes in as its columns and a sample, the budgets only for
+    the block kinds the storyline uses."""
+    P = prompts.Part
     lang = o.get("lang") or lang_of(o.get("brief", ""))
     n = o.get("slides") or ""
-    guide = "\n\n".join(x for x in (formats.guide_text(o.get("format"), bool(o.get("notes"))), o.get("answers") or "",
-                                    _reference_text(o.get("reference")), o.get("learned") or "",
-                                    _privacy_text(sets, o.get("files_private"))) if x)
-    resources = gather.note(o.get("brief", ""))
-    return (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
+    dense_deck = o.get("density") in ("dense", "packed")
+    kinds = budget.kinds_for(plan) if (trim and plan) else None
+    head = (f"## Brief\n{o.get('brief', '').strip() or '(no words: tell the story the data supports)'}\n\n"
             f"Audience: {o.get('audience') or 'management'}. Language: {'Chinese (zh)' if lang == 'zh' else 'English (en)'}. "
             f"Pack: {o.get('pack') or 'huawei-red'}. Density: {o.get('density') or 'dense'}. "
             + (f"Slides: about {n}, cover and closing included. " if n else "")
             + (f"Deck title suggested: \"{o['title']}\". " if o.get("title") else "")
-            + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else "")
-            + (f"\n\n{guide}" if guide else "")
-            + f"\n\n## Data\n{D.for_prompt(sets) if sets else '(no tables uploaded: use only figures the brief and the files give)'}"
-            + (f"\n\n{resources}" if resources else "")
-            + (f"\n\n{FILES_RULE}\n\n{o['files_text']}" if o.get("files_text") else ""))
+            + (f"Source line for slides with numbers: \"{o['source']}\". " if o.get("source") else ""))
+    parts = [P("brief", head, 1)]
+    for name, text, prio in (("format guide", formats.guide_text(o.get("format"), bool(o.get("notes"))), 3),
+                             ("answers", o.get("answers") or "", 2),
+                             ("dense guide", dense.guide(o["density"]) if dense_deck else "", 5),
+                             ("budgets", budget.guide(o, lang, kinds) if dense_deck else "", 4),
+                             ("reference", _reference_text(o.get("reference")), 3),
+                             ("learned", o.get("learned") or "", 6),
+                             ("needs", needs.prompt_text(o.get("needs_result")), 3),
+                             ("privacy", _privacy_text(sets, o.get("files_private")), 2)):
+        if text and name not in skip:
+            parts.append(P(name, text, prio))
+    if sets:
+        full = D.for_prompt(sets, full_rows=12) if trim else D.for_prompt(sets)
+        short = D.for_prompt(sets, full_rows=0, sample=3) if trim else None
+        parts.append(P("data", f"## Data\n{full}", 3, short=f"## Data\n{short}" if short else None))
+    else:
+        parts.append(P("data", "## Data\n(no tables uploaded: use only figures the brief and the files give)", 3))
+    resources = gather.note(o.get("brief", ""))
+    if resources:
+        parts.append(P("resources", resources, 4))
+    if o.get("files_text"):
+        parts.append(P("files", f"{FILES_RULE}\n\n{o['files_text']}", 3))
+    return parts
+
+
+def _opts_text(o: dict, sets: list[dict]) -> str:
+    return "\n\n".join(p.text for p in _opts_parts(o, sets) if p.text)
 
 
 FILES_RULE = """## The user's files (documents, notes, pictures read by OCR)
@@ -138,22 +180,93 @@ def _outline_text(outline: dict | None) -> str:
             f"Deck title: {outline.get('title', '')}\nAnswer: {outline.get('answer', '')}\n" + "\n".join(rows))
 
 
+# ---------------------------------------------------------------- needs
+
+def needs_gate(opts: dict, sets: list[dict], use_model: bool = True) -> dict | None:
+    """Understand the use case before generating (needs.py). None when the brief is a plain deck (no use case is sure),
+    else what the document needs, what the user gave and what is missing; also stored in opts["needs_result"] for the
+    prompt. opts["usecase"] forces a use case, opts["needs"] == "off" skips the check, opts["needs_answers"] holds the
+    user's replies per section (they count as given, and as figures the user typed)."""
+    if opts.get("needs") == "off":
+        return None
+    files = [{"name": m.get("name", ""), "text": m.get("text", ""), "kind": m.get("kind")} for m in opts.get("notes_read") or []]
+    answers = {k: v for k, v in (opts.get("needs_answers") or {}).items() if str(v).strip()}
+    uid = opts.get("usecase")
+    if not uid:
+        cl = needs.classify(opts.get("brief", ""), files, use_model=use_model and model.available())
+        if not cl["sure"]:
+            return None
+        uid = cl["id"]
+    res = needs.check(uid, opts.get("brief", ""), files, sets, kb_matches=opts.get("kb_matches"), answers=answers,
+                      lang=opts.get("lang") or None, writer=use_model and model.available())
+    if not res.get("usecase"):
+        return None
+    if answers and not opts.get("_needs_answers_added"):
+        opts["answers"] = ((opts.get("answers") or "") + "\n" + "\n".join(str(v) for v in answers.values())).strip()
+        opts["_needs_answers_added"] = True
+    opts["needs_result"] = res
+    return res
+
+
+def with_placeholders(spec: dict, res: dict | None, opts: dict, sets: list[dict], notes: list[str]) -> tuple[dict, dict | None]:
+    """The gaps only the user can fill become ONE checklist slide, never made-up content and never a page per gap. The
+    report says the deck is incomplete (needs_missing, one warn). Returns (spec, a fresh check when the slide was added)."""
+    if not res:
+        return spec, None
+    spec, added = needs.ensure_checklist(spec, res)
+    if not added:
+        return spec, None
+    notes.append(f"checklist slide added for: {', '.join(added)}; the deck is incomplete until they are supplied")
+    again = problems(spec, opts, sets)
+    if again["stage"] == "checked":
+        mark_needs_missing(again["report"], needs.needs_missing(res))
+    return spec, again
+
+
+def mark_needs_missing(rep: dict, items: list[dict]) -> None:
+    """The report keeps the list and carries one warn, so an incomplete deck is never shipped silently."""
+    rep["needs_missing"] = items
+    rep.setdefault("deck_issues", []).append({"rule": "needs_missing", "severity": "warn",
+                                              "msg": f"{len(items)} item(s) still needed from the user; see the checklist slide"})
+    rep["warns"] = rep.get("warns", 0) + 1
+    if rep.get("score") is not None:
+        rep["score"] = round(max(0, rep["score"] - 3), 1)   # the critic's price of a deck warn
+
+
 # ---------------------------------------------------------------- outline
+
+def web(opts: dict, sets: list[dict], stage=None) -> dict | None:
+    """opts["web"] and a topic without data: research the web first (web_research.py). `sets` gains the researched
+    tables in place and the cited pages join the files; a provider that cannot search says so in the notes."""
+    if not opts.get("web"):
+        return None
+    from . import web_research
+    return web_research.apply(opts, sets, stage)
+
 
 def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
     """(outline, usage). Without a model key the outline is one slide per dataset."""
+    web(opts, sets)
+    needs_gate(opts, sets, use_model=model.available())
     if not model.available():
         return _compose_outline(opts, sets), {"model": None}
-    text, usage = model.ask(system_prompt(), f"{_opts_text(opts, sets)}\n\n{OUTLINE}", max_tokens=16000,
+    parts = [prompts.Part(x.name, x.text, x.prio, x.group, x.short) for x in prompts.outline_system(opts)] + \
+        [prompts.Part("outline task", OUTLINE, 1)] + _opts_parts(opts, sets, trim=True, skip=("dense guide", "budgets", "learned"))
+    parts, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)
+    system, user = prompts.assemble(parts)
+    prompts.expect("outline", parts, cuts)
+    text, usage = model.ask(system, user, max_tokens=16000,
                             model=role(opts)["model"], effort=os.environ.get("DECK_STUDIO_OUTLINE_EFFORT", "medium"),
                             progress=progress)
+    prompts.flush_pending()
     out = jsonfix.json_from(text)
     slides = [s for s in out.get("slides") or [] if isinstance(s, dict) and s.get("title")]
     if not slides:
         raise model.ModelError("the model returned an outline with no slides")
     keep = ("kicker", "layout", "title", "message", "evidence")
     return {"title": str(out.get("title") or ""), "answer": str(out.get("answer") or ""),
-            "slides": [{k: str(s.get(k) or "") for k in keep} for s in slides[:40]]}, usage
+            "slides": [dict({k: str(s.get(k) or "") for k in keep}, model_layout=str(s.get("layout") or ""))   # pages.deal re-deals these
+                       for s in slides[:40]]}, usage
 
 
 def _compose_outline(opts: dict, sets: list[dict]) -> dict:
@@ -205,14 +318,24 @@ def prepare(spec: dict, opts: dict, sets: list[dict]) -> dict:
     spec = copy.deepcopy(spec)
     spec["kind"] = "deck"
     st = spec.setdefault("style", {})
+    st.setdefault("variety", True)      # a deck made now: the seed picks from every page shape of its pack (style.resolve)
     for k in ("pack", "density", "seed", "accent"):
         if opts.get(k) not in (None, ""):
             st[k] = opts[k]
+    look = opts.get("look") if isinstance(opts.get("look"), dict) else {}
+    for k in ("title_style", "card", "margin", "palette", "icon_style", "msg_style", "callout_style", "bg_tone", "chart_style", "interlude"):      # an art direction (the battle's variety)
+        if look.get(k) not in (None, ""):
+            st[k] = look[k]
+    if look.get("cover"):
+        for sl in spec.get("slides") or []:
+            if isinstance(sl, dict) and sl.get("layout") == "cover":
+                v = sl["variant"] if isinstance(sl.get("variant"), dict) else {}
+                sl["variant"] = {**v, "cover": look["cover"]}
     meta = spec.setdefault("meta", {})
     meta.setdefault("lang", opts.get("lang") or lang_of(opts.get("brief", "")))
     if opts.get("source"):
         meta.setdefault("source", opts["source"])
-    return spec
+    return pages.apply_chrome(spec, opts.get("_pages"))     # the dealt page plan decides which page keeps its bar and band
 
 
 def data_defs(spec: dict, sets: list[dict]) -> dict:
@@ -318,8 +441,13 @@ def problems(spec: dict, opts: dict, sets: list[dict]) -> dict:
     add_leaks(rep, leaks)
     found = content.check(bound, opts, sets)
     content.apply(rep, found)
+    pages.check(rep, bound)
     ev = evidence_of(bound, led, pool, given + "\n" + _cells_text(sets), opts.get("research"))
     add_evidence(rep, ev)
+    if opts.get("density") in ("dense", "packed"):
+        # dense checklist: with a model writing, fails with fixes for the repair loop and the score scaled by the pages
+        # passing; laid out with no model (templates, compose) nobody can repair, so they are warns
+        dense.apply(rep, bound, opts["density"], "fail" if opts.get("_writer") == "model" else "warn")
     evidence.speaker_notes(bound, led)
     return {"stage": "checked", "report": rep, "bound": bound, "untraced": untraced, "prov": prov, "leaks": leaks,
             "content": found, "evidence": ev}
@@ -406,7 +534,7 @@ def add_untraced(rep: dict, untraced: list[dict]) -> None:
     rep["untraced"] = untraced
 
 
-def repair_lines(res: dict) -> list[str]:
+def repair_lines(res: dict, opts: dict | None = None) -> list[str]:
     if res["stage"] in ("data", "spec"):
         return [f"{res['stage']} error: {e}" for e in res["errors"]]
     lines = []
@@ -422,6 +550,8 @@ def repair_lines(res: dict) -> list[str]:
         lines.append(f"{x['severity']} slide {x['slide'] + 1} (sensitive): it prints a {x['kind']} from the uploads. "
                      "Fix: remove it; refer to the person or account by role.")
     lines += [x for x in skills.repair_notes(res["report"], warns=True, spec=res.get("bound")) if "(untraced)" not in x and "(sensitive)" not in x and "(unit)" not in x]
+    if opts and opts.get("density") in ("dense", "packed"):
+        lines = budget.prioritise(lines, res, opts)       # fit before fill, with the exact budget of each box
     return lines
 
 
@@ -435,7 +565,7 @@ def first_fails(res: dict) -> list[dict]:
     return out
 
 
-THIN = ("coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
+THIN = ("page_repeat", "coverage", "thin", "empty_area", "sparse", "information")   # a page that says too little or stands half empty
 CITES = ("cite_missing", "cite")   # file evidence used but not cited: sent back in the first round with the thin pages
 
 
@@ -451,7 +581,8 @@ def research_for(opts: dict, sets: list[dict]) -> evidence.Research:
     return evidence.Research(led if led and not opts.get("files_complete", True) else None, sets)
 
 
-def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0):
+def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0, system: str | None = None,
+         parts: list | None = None, cuts: list | None = None):
     """One model call. A repair round reports on the check stage, so the write stage stays done."""
     key = "check" if repair else "write"
     if repair and progress:
@@ -462,13 +593,31 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
                 last[0] = time.time()
                 stage("check", "running", f"repair {repair}: writing {chars:,} characters")
     tools = research.tools() if research else []
+    if repair >= STRONG_FROM:   # the fast model's own repairs did not do it: later rounds on the strong route (as the App lane)
+        from . import harness
+        with harness.route("strong"):
+            return _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system, parts, cuts)
+    return _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system, parts, cuts)
+
+
+def _ask_on(opts, prompt, research, stage, progress, repair, key, tools, system=None, parts=None, cuts=None):
+    system = system if system is not None else system_prompt()
+    if parts is not None:
+        prompts.expect("repair" if repair else "write", parts, cuts or [])
+    try:
+        return _ask_call(opts, prompt, research, stage, progress, repair, key, tools, system)
+    finally:
+        prompts.flush_pending()
+
+
+def _ask_call(opts, prompt, research, stage, progress, repair, key, tools, system):
     if not tools:
-        return _said_fallback(model.ask(system_prompt(), prompt, progress=progress, **role(opts)), stage, key)
+        return _said_fallback(model.ask(system, prompt, progress=progress, **role(opts)), stage, key)
 
     def on_tool(name, inp):
         stage(key, "running", (f"repair {repair}: " if repair else "") + _tool_line(name, inp))
 
-    text, u = model.ask(system_prompt(), prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
+    text, u = model.ask(system, prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
                         max_turns=evidence.MAX_TURNS, **role(opts))
     opts["research"] = research.trace
     return _said_fallback((text, u), stage, key)
@@ -515,6 +664,49 @@ def needs_repair(res: dict, thin: bool = False) -> bool:
 
 # ---------------------------------------------------------------- the spec
 
+PATCH_REPAIRS = os.environ.get("DECK_STUDIO_PATCH_REPAIRS", "1") != "0"
+
+
+def repair_parts(opts, sets, plan, spec, res, lines, idx, fetched, tail, base_parts, ref="") -> list:
+    """What a repair call sends. When the failing slides are known (idx): the output rule and the fields of their blocks, the
+    rules that fired, the deck as one line per slide, the failing slides as written, the repair lines with their budgets;
+    the model answers with patches for those slides. Otherwise (data or spec errors, most of the deck failing) the whole deck."""
+    U = prompts.Part
+    lang = opts.get("lang") or lang_of(opts.get("brief", ""))
+    if idx is None:
+        parts = [x for x in base_parts if x.group == "system" or x.name in ("brief", "storyline", "binding", "data", "files", "privacy", "needs")]
+        parts += [U("previous spec", f"## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}", 2),
+                  U("repair lines", "## Problems the checker found\n" + "\n".join(f"- {x}" for x in lines[:60]), 1)]
+        if fetched:
+            parts.append(U("fetched passages", fetched, 3))
+        parts.append(U("repair task", tail.strip(), 1))
+        return parts
+    hit = set(re.findall(r"\((\w+)\)", " ".join(lines)))
+    parts = prompts.repair_system(opts, spec, idx, hit)
+    head = _opts_parts(opts, sets, None, trim=True, skip=("dense guide", "budgets", "learned", "format guide", "reference", "answers"))
+    brief = next(x for x in head if x.name == "brief")
+    parts.append(U("brief", brief.text[:900], 1))
+    if sets:
+        cols = D.for_prompt(sets, full_rows=0, sample=0)
+        parts.append(U("data", f"## Data (columns only; the engine binds the numbers)\n{cols}", 4))
+    if spec.get("data"):
+        parts.append(U("derived data", "## Derived datasets already in the spec\n" + json.dumps(spec["data"], ensure_ascii=False), 3))
+    deck = "\n".join(f"{i + 1}. [{sl.get('layout', 'auto')}] {sl.get('title', '')}" + (" <- failing" if i in idx else "")
+                     for i, sl in enumerate(spec.get("slides") or []))
+    parts.append(U("deck outline", f"## The deck, one line per slide\n{deck}", 3))
+    parts.append(U("previous spec", "## The failing slides as written (slide number: spec)\n"
+                   + json.dumps({str(i + 1): spec["slides"][i] for i in idx}, ensure_ascii=False), 2))
+    kinds = {b.get("type") for i in idx for b in (spec["slides"][i].get("blocks") or []) if isinstance(b, dict)}
+    if opts.get("density") in ("dense", "packed"):
+        parts.append(U("budgets", budget.guide(opts, lang, {k for k in kinds if k in ("cards", "bullets", "table", "kpis")} | {"text"}), 4))
+    parts.append(U("binding", BINDING, 4, short=BINDING[:1800]))
+    parts.append(U("repair lines", "## Problems the checker found\n" + "\n".join(f"- {x}" for x in lines[:60]), 1))
+    if fetched:
+        parts.append(U("fetched passages", fetched, 3))
+    parts.append(U("repair task", tail.replace("Return the whole corrected spec as one JSON object. ", "").strip() + "\n\n" + prompts.PATCH_RULE, 1))
+    return parts
+
+
 def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress=None, recipe: dict | None = None,
            use_model: bool = True) -> dict:
     """Write, bind, check and repair. Returns {spec, bound, report, prov, untraced, usage, rounds, notes}.
@@ -522,6 +714,16 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     has one, else each table read by insight.py and laid out by compose.py."""
     stage = stage or (lambda *a, **k: None)
     usage: list[dict] = []
+    gate = needs_gate(opts, sets, use_model=use_model and model.available())
+    if gate and not gate["ready"] and not opts.get("generate_anyway"):
+        # the studio knows what this kind of document needs and the user has not given it: ask, do not write a thin deck
+        stage("data", "done", f"{gate['label']}: {gate['blocking']} thing(s) still needed")
+        return {"blocked": True, "needs": gate, "spec": None, "bound": None, "usage": [], "rounds": 0,
+                "notes": [f"needs input: {gate['blocking']} gap(s) only the user can fill; answer the questions or generate anyway"],
+                "first": None, "web": None}
+    found = web(opts, sets, stage)
+    web_notes = [f"web research: {found['note']}"] if found and found.get("note") else []
+    opts["_writer"] = "model" if model.available() and use_model else "rules"
     if not model.available() or not use_model:
         why = "no model key" if not model.available() else "quick layout"
         res, spec, notes = None, None, []
@@ -552,8 +754,14 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         if res["stage"] != "checked":
             raise BuildError("; ".join(res["errors"][:5]))
         spec, res = linked(spec, res, opts, sets)
+        spec, again = with_placeholders(spec, gate, opts, sets, notes)
+        if again:
+            if again["stage"] != "checked":
+                raise BuildError("; ".join(again["errors"][:5]))
+            res = again
         stage("check", "done", _summ(res))
-        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": notes}
+        return {"spec": spec, **_pick(res), "usage": usage, "rounds": 0, "notes": web_notes + notes, "first": _first(res),
+                "web": found, "needs": gate}
     ref = ""
     draft = defence_draft(opts, sets)
     if draft:
@@ -563,44 +771,94 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
     elif recipe:
         ref = ("\n\n## Reference spec (the starter template the user began from; reuse its bindings and derived datasets "
                "where they fit the storyline above)\n" + json.dumps(recipe["spec"], ensure_ascii=False))
-    base = f"{lessons.preamble('deck')}{_opts_text(opts, sets)}\n\n{_outline_text(plan)}\n\n{BINDING}{ref}\n\nWrite the deck spec now."
+    per_slide = budget.slide_context(plan, opts) if opts.get("density") in ("dense", "packed") else ""
+    if plan and plan.get("slides"):      # a page type per slide, seeded, before the writer starts
+        look = pages.look_of(opts.get("pack"))
+        opts["_art"] = look["art"]
+        opts["_pages"] = pages.deal(plan, opts.get("seed"), look["art"], look["covers"], pages.deck_kind(plan, opts.get("brief", "")))
+        stage("write", "running", f"page plan: {pages.distinct(opts['_pages'])} page shapes dealt")
+    U = prompts.Part
+    parts = (prompts.writer_system(opts, plan)
+             + [U("lessons", lessons.preamble("deck"), 6)] + _opts_parts(opts, sets, plan, trim=True)
+             + [U("storyline", _outline_text(plan), 1), U("budgets per slide", per_slide, 5), U("binding", BINDING, 3),
+                U("reference spec", ref.strip(), 3), U("ask", "Write the deck spec now.", 1)])
+    parts, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)
+    system, base = prompts.assemble(parts)
+    if cuts:
+        stage("write", "running", "prompt over the target, cut: " + "; ".join(f"{c['part']} {c.get('action', '')}" for c in cuts)[:200])
     stage("write", "running", "the model is writing the slides")
     research = research_for(opts, sets)
-    text, u = _ask(opts, base, research, stage, progress)
+    text, u = _ask(opts, base, research, stage, progress, system=system, parts=parts, cuts=cuts)
     usage.append(u)
     spec = prepare(jsonfix.json_from(text), opts, sets)
     stage("write", "done", f"{len(spec.get('slides') or [])} slides written")
     stage("check", "running", "binding data, checking figures and layout")
     res = problems(spec, opts, sets)
+    first = _first(res)
     lessons.record("deck", first_fails(res))   # what the first answer got wrong, for the next run's prompt
     rounds, clean = 0, None
-    while needs_repair(res, thin=True) and rounds < REPAIRS:
+    dense_deck = opts.get("density") in ("dense", "packed")
+    cap = repair_cap(opts)
+    best = (spec, res)                    # dense decks keep the best round: fails first, then dense score, then score
+    while needs_repair(res, thin=True) and rounds < cap:
         if not needs_repair(res):   # only thin or uncited pages: keep the best clean spec in case a fuller one is worse
             if clean and _score(res) <= _score(clean[1]):
                 break               # the last round made the pages no better: stop spending calls
             clean = (spec, res)
         rounds += 1
-        lines = repair_lines(res)
+        lines = repair_lines(res, opts)
         stage("check", "running", f"repair {rounds}: {len(lines)} problem(s) sent back")
         fetched = research.memory() if research else ""
-        prompt = (f"{base}\n\n## Your previous spec\n{json.dumps(spec, ensure_ascii=False)}\n\n## Problems the checker found\n"
-                  + "\n".join(f"- {x}" for x in lines[:60])
-                  + (f"\n\n{fetched}" if fetched else "")
-                  + "\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
-                  + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
-                    " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
-                    " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
-        text, u = _ask(opts, prompt, research, stage, progress, repair=rounds)
+        tail = ("\n\nReturn the whole corrected spec as one JSON object. Fix every fail; fix warns where you can without new problems."
+                + " A half-empty or thin page gets more evidence from the data (a KPI strip, a table, reading notes, a takeaway),"
+                  " never filler. A cite_missing line names the passage: add its id to that slide's \"cite\"; a misquote"
+                  " is fixed with the passage's own words or by dropping the quotation marks and the claim.")
+        if dense_deck:
+            tail = ("\n\nOrder of work: (1) a slide that overflows, shrinks or sets "
+                    "text under 14px is fixed first, by cutting words to the stated budgets or moving a block to a new slide after it "
+                    "(same kicker, its own claim as the title); never by shrinking type, never by adding blocks to it. (2) Only a slide "
+                    "that fits may get another block, and only into the blank area named for it, inside that area's budget. "
+                    "(3) Then the other fails and warns. Keep every figure bound to the data; never pad with filler.")
+        idx, lines = prompts.patchable(res, spec, lines) if PATCH_REPAIRS else (None, lines)
+        rparts = repair_parts(opts, sets, plan, spec, res, lines, idx, fetched, tail, base_parts=parts, ref=ref)
+        rparts, rcuts = prompts.guard(rparts, prompts.REPAIR_TOKENS)
+        if rcuts:
+            stage("check", "running", "prompt over the target, cut: " + "; ".join(f"{c['part']} {c.get('action', '')}" for c in rcuts)[:200])
+        rsystem, prompt = prompts.assemble(rparts)
+        text, u = _ask(opts, prompt, research, stage, progress, repair=rounds, system=rsystem, parts=rparts, cuts=rcuts)
         usage.append(u)
-        spec = prepare(jsonfix.json_from(text), opts, sets)
+        reply = jsonfix.json_from(text)
+        merged = prompts.merge_patch(spec, reply) if idx is not None else None
+        spec = prepare(merged if merged is not None else reply, opts, sets)
         res = problems(spec, opts, sets)
-    if clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
+        if quality(res) < quality(best[1]):
+            best = (spec, res)
+    if dense_deck:
+        spec, res = best
+    elif clean and (needs_repair(res) or _score(clean[1]) > _score(res)):
         spec, res = clean
     if res["stage"] != "checked":
         raise BuildError(f"after {rounds} repair round(s) the spec still has {res['stage']} errors: " + "; ".join(res["errors"][:5]))
     spec, res = linked(spec, res, opts, sets)
+    held: list[str] = []   # placeholders go in after the repair rounds: a repair must never fill a gap with invention
+    spec, again = with_placeholders(spec, gate, opts, sets, held)
+    if again:
+        if again["stage"] != "checked":
+            raise BuildError("; ".join(again["errors"][:5]))
+        res = again
     stage("check", "done", _summ(res) + (f" after {rounds} repair round(s)" if rounds else ""))
-    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": fallback_notes(usage)}
+    return {"spec": spec, **_pick(res), "usage": usage, "rounds": rounds, "notes": web_notes + fallback_notes(usage) + held,
+            "first": first, "web": found, "needs": gate}
+
+
+def _first(res: dict) -> dict:
+    """The first answer as the checker saw it (score, fails, warns, untraced, thin pages), for battle records."""
+    if res.get("stage") != "checked":
+        return {"stage": res.get("stage"), "score": 0, "fails": len(res.get("errors") or []), "warns": 0,
+                "errors": (res.get("errors") or [])[:5]}
+    rep = res.get("report") or {}
+    return {"stage": "checked", "score": rep.get("score"), "fails": rep.get("fails", 0), "warns": rep.get("warns", 0),
+            "untraced": len(res.get("untraced") or []), "thin": thin_pages(res)}
 
 
 def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: int | None, stage=None, progress=None) -> dict:
@@ -608,6 +866,7 @@ def revise(opts: dict, sets: list[dict], spec: dict, instruction: str, slide: in
     stage = stage or (lambda *a, **k: None)
     if not model.available():
         raise BuildError("revising needs a provider (OPENVAULT_KEY, or DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY)")
+    opts["_writer"] = "model"
     base = f"{_opts_text(opts, sets)}\n\n{BINDING}"
     extra = gather.note(instruction)
     if extra:

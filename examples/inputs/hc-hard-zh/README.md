@@ -1,0 +1,1 @@
+Fictional data (no real people or customers), made by make_hard.py with a fixed seed. Same shapes as the real monthly 资源管控 files: tracker (需求表, one sheet per snapshot), worklog (工作安排, two-row header), visa (工签, Sheet2 without header), settlement (结算明细), quota (额度).

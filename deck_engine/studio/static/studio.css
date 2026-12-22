@@ -63,7 +63,7 @@ h3 { font-size: 16px; line-height: 22px; }
 .recent a.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
 .recent .t { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recent .m { display: flex; gap: 6px; align-items: center; font-size: 12px; line-height: 18px; color: var(--ink-3); }
-.side-foot { border-top: 1px solid var(--line); padding: 12px; display: grid; gap: 8px; }
+.side-foot { border-top: 1px solid var(--line); padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .side-foot .seg { display: flex; } .side-foot .seg button { flex: 1; padding: 0 6px; }
 .model { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 18px; color: var(--ink-2); background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r); padding: 7px 10px; cursor: pointer; text-align: left; }
@@ -176,6 +176,7 @@ label.lab { display: block; font-weight: 500; margin-bottom: 6px; }
 .look { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); cursor: pointer; font-weight: 500; font-size: 13px; color: var(--ink-2); transition: all .15s; }
 .look:hover { border-color: var(--line-2); color: var(--ink); }
 .look.on { border-color: var(--ink); color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.look svg { width: 11px; height: 11px; display: block; }
 .sw { display: inline-flex; width: 30px; height: 18px; border-radius: 9px; overflow: hidden; border: 1px solid rgba(0, 0, 0, .08); flex: none; }
 .sw i { flex: 1; }
 .recents { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
@@ -230,7 +231,7 @@ label.lab { display: block; font-weight: 500; margin-bottom: 6px; }
 .result { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); animation: rise .45s var(--ease) both; }
 .result .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; background: var(--sunk); cursor: pointer; }
 .result .strip img { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 4px; background: var(--line); }
-.result .rb { display: flex; align-items: center; gap: 12px; padding: 12px 16px; flex-wrap: wrap; }
+.result .rb, .result .rb:hover:not(:disabled) { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-start; gap: 12px; padding: 12px 16px; height: auto; border: 0; background: none; }  /* .rb is also a ribbon button below */
 .result .rb b { font-family: var(--serif); font-weight: 500; font-size: 16px; }
 .sysline { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
 .sysline::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }

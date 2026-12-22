@@ -5,13 +5,14 @@ from __future__ import annotations
 import base64
 import io
 import math
+import re
 import mimetypes
 from pathlib import Path
 
 from PIL import Image, ImageStat
 
 from . import art, charts, diagrams, icons
-from .util import image_ref, esc, fmt_num, rich, est_lines, text_width, mix, luminance, hex_rgb, contrast, rgb_hex
+from .util import image_ref, esc, fmt_num, plain, rich, est_lines, text_width, mix, luminance, hex_rgb, contrast, on_color, rgb_hex
 
 TYPES = ("kpis", "chart", "table", "bullets", "text", "callout", "image", "image_cards",
          "big_number", "events", "diagram", "timeline", "quote", "spacer", "cards")
@@ -37,12 +38,12 @@ def panel_style(b: dict, st) -> str:
 def panel_inner(b, w, h, st):
     """Inner box size after panel padding and header."""
     ps = panel_style(b, st)
-    pad = {"bare": 0, "none": 0, "strip": 14, "filled": 20, "outline": 20, "glass": 22, "fade": 18, "halo": 20, "lift": 20}.get(ps, 18)
+    pad = {"bare": 0, "none": 0, "strip": 14, "filled": 20, "outline": 20, "glass": 22, "fade": 18, "halo": 20, "lift": 20, "top": 20}.get(ps, 18)
     head = (PANEL_HEAD if ps != "strip" else 42) if (b.get("title") or b.get("note")) and ps != "bare" else 0
     if ps == "bare" and b.get("title") and b["type"] not in ("callout", "quote"):
         head = PANEL_HEAD
-    border = 2 if ps in ("strip", "outline", "glass", "fade") else 0      # 1px border top and bottom
-    lift = 8 if head and ps in ("filled", "outline", "glass", "halo", "lift") else 0  # .p-head margin-top
+    border = 2 if ps in ("strip", "outline", "glass", "fade") else 6 if ps == "top" else 0      # 1px border top and bottom (top: 5px + 1px)
+    lift = 8 if head and ps in ("filled", "outline", "glass", "halo", "lift", "top") else 0  # .p-head margin-top
     rule = 6 if head and ps in ("none", "bare") else 0               # .p-head margin-bottom
     take = take_height(b, w - 2 * max(pad, 14), st)
     return w - 2 * pad - border, h - head - 2 * pad - border - lift - rule - take, ps, pad, head
@@ -446,8 +447,26 @@ def _kpi_rings(b, w, h, st, ctx):
     return f'<div class="kpis" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 
+def _chart_look(b, st):
+    """The seeded chart style, for a bar chart that does not say how it looks: gridlines, one accent bar, or every value labelled."""
+    cs = st.chart_style
+    if not cs or b.get("chart", "column") not in ("column", "hbar") or b.get("look"):
+        return b
+    b = dict(b)
+    if cs == "grid":
+        b.setdefault("axis", True)
+    elif cs == "labels":
+        b.setdefault("value_labels", "all")
+    elif cs == "focus" and len(b.get("series") or []) == 1 and not b.get("highlight"):
+        vals = [v for v in b["series"][0].get("values", []) if isinstance(v, (int, float))]
+        if len(vals) > 1:
+            b["highlight"] = b["series"][0]["values"].index(max(vals))
+    return b
+
+
 def _chart(b, w, h, st, ctx):
     ctx["chart_n"] = ctx.get("chart_n", 0) + 1
+    b = _chart_look(b, st)
     lang = (ctx.get("meta") or {}).get("lang")
     return charts.render(dict(b, _lang=lang) if lang else b, w, h, st, chart_id=f'{ctx.get("slide")}-{ctx["chart_n"]}')
 
@@ -480,8 +499,48 @@ def _fmt_cell(col, v, st, colmax):
         return charts.sparkline(v, 120, 30, st.c["accent2"] if st.pack["name"] in ("consult", "research") else st.c["accent"], st, dot=True), "sparkcell"
     if f == "status":
         tone = {"ok": "good", "on track": "good", "watch": "warn", "risk": "bad", "below hurdle": "bad", "off track": "bad"}.get(str(v).lower(), col.get("tones", {}).get(v, "neutral"))
+        if tone == "plain":                 # one value of the column is no state: a page reference among tags
+            return f'<span data-ct>{esc(v)}</span>', ""
         return f'<span data-x="box" class="pill pill-{tone}">{esc(v)}</span>', "pillcell"
+    if f == "mark":
+        chips = _marks(v, col, st)
+        if chips:
+            return chips, "pillcell"
     return f'<span data-ct>{rich(v)}</span>', ""
+
+
+MARK_SAME = {"\u221a": "\u2713", "\u2714": "\u2713", "\u00d7": "\u2717", "\u2715": "\u2717", "\u2716": "\u2717", "\u2718": "\u2717",
+             "\u25d1": "\u25d0", "\u25d2": "\u25d0", "\u25d3": "\u25d0", "\u26ab": "\u25cf", "\u26aa": "\u25cb", "\u25ef": "\u25cb"}
+
+
+def _marks(v, col, st) -> str:
+    """The chips of a "mark" cell: R A C I letters, dots (full, half, empty), a tick or a cross; "R/C" is two chips.
+    '' when the cell holds words, which then read as plain text."""
+    parts = [MARK_SAME.get(x.strip(), x.strip()) for x in re.split(r"[/,\s\u3001\uff0c]+", str(v)) if x.strip()]
+    if not parts or len(parts) > 3 or any(len(x) > 2 for x in parts):
+        return ""
+    ground = st.c["card"] if st.dark else st.c["paper"]
+    acc, slate = st.c["accent"], st.c.get("accent2") or st.c["neutral"]
+    soft = lambda c, k: (mix(c, ground, k), mix(c, st.c["ink"], 0.45))              # noqa: E731
+    look = {"R": (acc, on_color(acc)), "A": (slate, on_color(slate)), "C": soft(acc, 0.82), "S": soft(acc, 0.82), "I": soft(slate, 0.84),
+            "\u2713": ("#DDEFE3", "#1E6B3A"), "\u2717": ("#FBE3E4", "#A3262E")}
+    tones = col.get("tones") or {}
+    size = "font-size:max(14px,.82em);line-height:1;width:1.8em;height:1.8em;flex:none;border-radius:50%;box-sizing:border-box;"
+    out = []
+    for x in parts:
+        if x in ("\u25cf", "\u25cb", "\u25d0"):               # drawn, so every font shows the same dot
+            c = tone_color(tones[x], st) if x in tones else acc if x != "\u25cb" else slate
+            fill = c if x == "\u25cf" else ground if x == "\u25cb" else f"linear-gradient(90deg, {c} 50%, {ground} 50%)"
+            out.append(f'<span data-x="box" title="{x}" style="{size}width:1.3em;height:1.3em;background:{fill};border:2px solid {c}"></span>')
+            continue
+        bg, fg = look.get(x.upper(), soft(slate, 0.84))
+        if x in tones:
+            bg = tone_color(tones[x], st)
+            fg = on_color(bg)
+        out.append(f'<span data-x="box" data-bg="{bg}" style="{size}background:{bg};color:{fg};font-weight:700;display:flex;align-items:center;'
+                   f'justify-content:center">{esc(x)}</span>')
+    al = {"left": "flex-start", "right": "flex-end"}.get(col.get("align", "center"), "center")
+    return f'<span style="display:flex;gap:6px;align-items:center;justify-content:{al}">{"".join(out)}</span>'
 
 
 def _str_num(s: str):
@@ -493,14 +552,40 @@ def _str_num(s: str):
     return int(x) if x.is_integer() and "." not in t else x
 
 
+ROW_MAX = 58 * 2.2    # a table fills its box: rows grow from 58px to at most 2.2x that
+
+
+def _table_plan(cols, rows, w, h, st) -> tuple[float, list[float], list[float]]:
+    """(type size, column widths, row heights) for a table with "grow": the largest type whose rows fit the box, columns as
+    wide as their words need, a tall row for a long cell instead of the same height for all."""
+    words = [[str(c.get("label", ""))] + ["" if r.get(c["key"]) is None else plain(str(r.get(c["key"]))) for r in rows] for c in cols]
+    size = st.t["body"] * 1.38
+    while True:
+        full = [max(text_width(x, size, True) for x in ws) + 34 for ws in words]
+        if sum(full) <= w:
+            wide = [f + (w - sum(full)) / len(full) for f in full]
+        else:
+            least = [min(f, max([text_width(x, size, True) for x in ws if len(x) <= 7] + [size * 4]) + 34) for f, ws in zip(full, words)]
+            more = [max(0.0, f - m) ** .6 for f, m in zip(full, least)]
+            spare = w - sum(least)
+            wide = [m + max(0.0, spare) * x / (sum(more) or 1) for m, x in zip(least, more)]
+        rh = [max(est_lines(ws[i], size, wd - 30, True) for ws, wd in zip(words, wide)) * size * 1.4 + 16 for i in range(1, len(rows) + 1)]
+        if sum(rh) + 48 + len(rh) <= h or size <= 15:
+            break
+        size -= 1
+    air = min(size * 1.9, max(0.0, h - 48 - len(rh) * 2 - sum(rh)) / max(1, len(rh)))
+    return size, wide, [x + air for x in rh]
+
+
 def _table(b, w, h, st, ctx):
     cols = b.get("columns", [])
     rows = b.get("rows", [])
+    plan = _table_plan(cols, rows, w, h, st) if b.get("grow") and cols and rows and not b.get("total") else None
     total = b.get("total")
     n = len(rows) + (1 if total else 0)
     head_h = 44
     # 1px cell borders add a pixel per row; rows are fixed heights, so text shrinking can not win it back
-    row_h = max(26, min(58, (h - head_h - 3 - n) / max(n, 1)))
+    row_h = max(26, min(ROW_MAX, (h - head_h - 3 - n) / max(n, 1)))   # spare height is shared out, to 2.2x a normal row
     fs = st.t["body"] if row_h >= 46 else (st.t["small"] if row_h >= 34 else max(14, st.t["foot"]))
     hl = set(b.get("highlight_rows", []))
     weights = [c.get("width", 1) for c in cols]
@@ -511,10 +596,13 @@ def _table(b, w, h, st, ctx):
                      if x is not None and len(str(x)) <= 12), default=0) + 30 for c in cols]
         if any(nd > w / len(cols) for nd in need) and sum(need) <= w:
             weights = [nd + (w - sum(need)) / len(cols) for nd in need]
+    if plan:
+        fs, weights = round(plan[0], 1), plan[1]
     tw = sum(weights)
     colmax = {c["key"]: max((abs(r.get(c["key"]) or 0) for r in rows if isinstance(r.get(c["key"]), (int, float))), default=1) for c in cols}
     heat = {c["key"]: _heat_range(c, rows) for c in cols if c.get("format") == "heat"}
-    th = "".join(f'<th style="width:{wt / tw * 100:.2f}%;text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "left")}">{esc(c.get("label", ""))}</th>'
+    hs = f"font-size:{max(16, fs * .8):.0f}px;" if plan else ""
+    th = "".join(f'<th style="{hs}width:{wt / tw * 100:.2f}%;text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "center" if c.get("format") == "mark" else "left")}">{esc(c.get("label", ""))}</th>'
                  for c, wt in zip(cols, weights))
     body = []
     for i, r in enumerate(rows + ([total] if total else [])):
@@ -523,11 +611,13 @@ def _table(b, w, h, st, ctx):
         tds = []
         for c in cols:
             inner, ccls = _fmt_cell(c, r.get(c["key"]), st, colmax[c["key"]])
-            al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "left")
+            al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "center" if c.get("format") == "mark" else "left")
             tint = _heat_style(c, r.get(c["key"]), heat.get(c["key"]), st) if not is_total else ""
+            if c.get("format") == "mark" and row_h >= 64:          # tall rows carry larger chips
+                tint += ";font-size:1.3em"
             tds.append(f'<td class="{ccls}" style="text-align:{al}{tint}">{inner}</td>')
-        body.append(f'<tr class="{cls}" style="height:{row_h:.0f}px">{"".join(tds)}</tr>')
-    return (f'<table class="tbl tbl-{b.get("style", "lines")}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
+        body.append(f'<tr class="{cls}" style="height:{plan[2][i] if plan and not is_total else row_h:.0f}px">{"".join(tds)}</tr>')
+    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
             f'<thead><tr style="height:{head_h}px">{th}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
@@ -586,7 +676,7 @@ def _bullets(b, w, h, st, ctx):
     norm_items = [{"text": it} if isinstance(it, str) else it for it in items]
     per_item = (h - 10 * max(len(items) - 1, 0)) / max(len(items), 1)
     tight = not b.get("cards") and not flow and len(items) >= 2 and per_item < 50
-    ico_px = max(26, min(42, int(per_item - 6))) if tight else (52 if b.get("cards") else 42)
+    ico_px = max(26, min(42, int(per_item - 6))) if tight else ((34 if per_item < 84 else 52) if b.get("cards") else 42)
     inline = tight and all(
         it.get("title") and it.get("text")
         and (text_width(str(it["title"]), st.t["body"], True) + text_width(str(it["text"]), st.t["small"]) + 24) <= (w - ico_px - 18)
@@ -629,7 +719,7 @@ def _bullets(b, w, h, st, ctx):
         return (f'<ul class="bl bl-flow" data-fit style="width:{w:.0f}px;height:{h:.0f}px;padding-top:{pad:.0f}px;grid-template-columns:repeat({n},1fr)">'
                 f'{rail}{"".join(out)}</ul>')
     gap_css = ";gap:calc(8px * var(--fit,1))" if tight else ""
-    return f'<ul class="bl{spread}" data-fit{grow} style="width:{w:.0f}px;height:{h:.0f}px{gap_css}">{"".join(out)}</ul>'
+    return f'<ul class="bl{spread}{' bl-tight' if b.get('cards') and per_item < 84 else ''}" data-fit{grow} style="width:{w:.0f}px;height:{h:.0f}px{gap_css}">{"".join(out)}</ul>'
 
 
 def _text(b, w, h, st, ctx):
@@ -642,7 +732,7 @@ def _text(b, w, h, st, ctx):
 
 
 def _callout(b, w, h, st, ctx):
-    tone = b.get("tone", "accent")
+    tone = b.get("tone") or st.callout_style or "accent"
     label = f'<span data-x="box" class="co-label">{esc(b["label"])}</span>' if b.get("label") else ""
     return (f'<div class="callout co-{tone}" data-x="box" data-fit style="width:{w:.0f}px;height:{h:.0f}px">'
             f'{label}<div data-x="text" class="co-text">{rich(b.get("text", ""))}</div></div>')
@@ -1061,6 +1151,10 @@ def min_height(b, w, st) -> float:
         return 420 + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "hub":
         return 460 + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram":
+        from . import diagrams_more
+        if b.get("diagram") in diagrams_more.KINDS:
+            return diagrams_more.need(b, w, st) + (PANEL_HEAD + 30 if b.get("title") else 0)
     if t == "image":
         return 240
     if t == "cards":

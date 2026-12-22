@@ -24,10 +24,10 @@ from pydantic import BaseModel, Field
 from deck_engine import engine
 from deck_engine.style import list_packs, load_pack
 from deck_engine.studio import app as deck
-from deck_engine.studio import build, model, notes, privacy
+from deck_engine.studio import build, jsonfix, model, notes, privacy
 from deck_engine.studio import data as D
 
-from . import VERSION, compose, formats as F, panel, work
+from . import VERSION, compose, formats as F, like, panel, work
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -40,6 +40,7 @@ STAGES = {
     "revise": [("write", "Make the change"), ("check", "Check figures and personal data"), ("render", "Lay out the pages"),
                ("files", "Build Word and PDF")],
     "render": [("render", "Lay out the pages"), ("files", "Build Word and PDF")],
+    "like": [("data", "Read the sample and your files"), ("write", "Collect, write and prove"), ("files", "Build the Word file")],
     "panel": [("read", "Read the document and your files"), ("panel", "The panel reviews it")],
 }
 
@@ -109,7 +110,7 @@ def _launch(j: dict, fn, *a) -> dict:
         try:
             j["result"] = fn(stage, *a)
             j["status"] = "done"
-        except (model.ModelError, build.BuildError, D.DataInputError, engine.SpecError, notes.NoteError) as e:
+        except (model.ModelError, build.BuildError, D.DataInputError, engine.SpecError, notes.NoteError, like.LikeError) as e:
             deck._fail(j, stage, "; ".join(e.errors[:6]) if hasattr(e, "errors") else str(e))
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
             traceback.print_exc()
@@ -292,7 +293,67 @@ def preview(fmt: str) -> Path | None:
     return out
 
 
+# ---------------------------------------------------------------- write it like this one (like.py)
+
+def _samples() -> Path:
+    return store() / "samples"
+
+
+def _sample(sid: str) -> Path:
+    d = _samples() / sid
+    if not ID.match(sid) or not (d / "sample.docx").is_file():
+        raise HTTPException(404, {"error": "no such sample"})
+    return d
+
+
+def _do_like(stage, pid: str, sid: str, prompt: str):
+    stage("data", "running")
+    d = _sample(sid)
+    info_ = deck._read(d / "learned.json", {})
+    p = _project(pid)
+    metas, sets = _notes(pid, p), _sets(pid, p)
+    files = work.files_raw(_nroot(pid), metas)
+    tables = work.tables_text(sets, work.private_all(sets, metas))
+    if tables:
+        files.append(("tables", tables))
+    stage("data", "done", f"{len(files)} file(s), format of {info_.get('name')}")
+    if not model.available():
+        raise like.LikeError("writing needs a model: open the model settings in the Deck tab, paste your Ascend key and press Find my models")
+    role = model.info(deck._settings())["roles"]["write"]
+
+    def ask(system, user, need):
+        for n in range(3):
+            text, _u = model.ask(system, user + ("\nYour last answer was not the JSON object asked for." if n else ""), model=role["model"], effort=role["effort"], max_tokens=32000)
+            try:
+                o = jsonfix.json_from(text)
+            except Exception:
+                o = None
+            if isinstance(o, dict) and need in o:
+                return o
+        raise like.LikeError("the model did not give a usable answer three times: try again, or choose another model")
+    stage("write", "running", f"{work.who(role)} is writing")
+    r = like.write((d / "sample.docx").read_bytes(), files, prompt, ask, info_.get("kind") or "other", info_.get("lang") or "zh", log=lambda t: stage("write", "running", t))
+    stage("write", "done", f"{len(r['report']['dropped'])} line(s) taken off, {len(r['report']['confirm'])} to confirm")
+    stage("files", "running")
+    p = _project(pid)
+    made = p.setdefault("like", [])
+    vid = deck._new_id()
+    out = _pdir(pid) / "like"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{vid}.docx").write_bytes(r["docx"])
+    made.append({"id": vid, "sample": info_.get("name"), "created": deck._now(), "report": r["report"]})
+    p["title"] = p.get("title") or (prompt.strip().split("\n")[0][:60] or info_.get("name"))
+    _save(pid, p)
+    stage("files", "done", "Word")
+    return {"like": vid}
+
+
 # ---------------------------------------------------------------- HTTP
+
+class Like(BaseModel):
+    sample: str = Field(..., max_length=32)
+    prompt: str = Field("", max_length=20000)
+
 
 class Start(BaseModel):
     prompt: str = Field("", max_length=20000)
@@ -412,7 +473,7 @@ def get_project(pid: str):
         r = deck._read(_pdir(pid) / "versions" / vid / "report.json", {})
         vers.append({"id": vid, "label": m.get("label"), "rev": m.get("rev"), "created": m.get("created"),
                      "score": r.get("score"), "fails": r.get("fails", 0), "pages": r.get("pages")})
-    return {**{k: p.get(k) for k in ("id", "title", "request", "understanding", "answers", "current", "created", "updated")},
+    return {**{k: p.get(k) for k in ("id", "title", "request", "understanding", "answers", "current", "created", "updated", "like")},
             "tables": [D.public(ds, preview=4) for ds in _sets(pid, p)], "files": [notes.public(m) for m in _notes(pid, p)],
             "versions": vers}
 
@@ -473,6 +534,55 @@ def drop_file(pid: str, fid: str):
         raise HTTPException(404, {"error": "no such file"})
     _save(pid, p)
     return {"ok": True}
+
+
+@router.get("/api/doc/samples")
+def samples():
+    got = [{**deck._read(d / "learned.json", {}), "id": d.name} for d in _samples().glob("*") if (d / "learned.json").is_file()]
+    return sorted(got, key=lambda x: -(x.get("created") or 0))
+
+
+@router.post("/api/doc/samples")
+async def add_sample(request: Request, filename: str):
+    """A finished Word document whose format new ones should have. It stays on this computer."""
+    from starlette.concurrency import run_in_threadpool
+    if int(request.headers.get("content-length") or 0) > notes.MAX_BYTES:
+        raise HTTPException(422, {"error": f"{filename}: over {notes.MAX_BYTES // 1_000_000} MB"})
+    blob = await request.body()
+    try:
+        got = await run_in_threadpool(like.learn, blob, filename[:200])
+    except like.LikeError as e:
+        raise HTTPException(422, {"error": str(e)}) from None
+    d = _samples() / deck._new_id()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "sample.docx").write_bytes(blob)
+    got["created"] = deck._now()
+    deck._write(d / "learned.json", got)
+    return {**got, "id": d.name}
+
+
+@router.delete("/api/doc/samples/{sid}")
+def drop_sample(sid: str):
+    shutil.rmtree(_sample(sid))
+    return {"ok": True}
+
+
+@router.post("/api/doc/projects/{pid}/like")
+def write_like(pid: str, x: Like):
+    p = _project(pid)
+    _sample(x.sample)
+    p["request"] = {"prompt": x.prompt, "like": x.sample}
+    _save(pid, p)
+    return _launch(_job("like", pid, "Write it like the sample"), _do_like, pid, x.sample, x.prompt)
+
+
+@router.get("/api/doc/projects/{pid}/like/{vid}.docx")
+def like_file(pid: str, vid: str):
+    f = _pdir(pid) / "like" / f"{vid}.docx"
+    if not ID.match(vid) or not f.is_file():
+        raise HTTPException(404, {"error": "no such file"})
+    return FileResponse(f, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        filename=f"{re.sub(r'[^\w. -]|^[. ]+', '', _project(pid).get('title') or '')[:60] or 'document'}.docx")
 
 
 @router.post("/api/doc/projects/{pid}/start")

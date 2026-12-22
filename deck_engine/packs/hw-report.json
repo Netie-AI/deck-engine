@@ -17,8 +17,8 @@
   },
   "type": {"title": 46, "subtitle": 22, "h3": 24, "body": 21, "small": 19, "foot": 15, "kpi": 44, "big": 160},
   "margin": 90, "margin_y": 52, "gap": 18, "radius": 12,
-  "title_styles": ["kicker"],
-  "cards": ["outline", "outline", "filled"],
+  "title_styles": ["rail", "number", "kicker", "kicker"],
+  "cards": ["outline", "outline", "filled", "top"],
   "chrome": {"tabs": true, "tabs_bar": true, "auto_kicker": true, "page_number": "br", "footer_rule": false,
              "brand_text": "", "source_label": "Source: "},
   "density": "dense",
@@ -27,5 +27,12 @@
            "photo": {"src": "photos/parachute-sky.jpg", "licence": "CC0", "tone": "light", "focus": "50% 40%",
                      "credit": "Photo: Michel Paz (Unsplash), CC0"}},
   "photo_filter": "none",
-  "learned_from": "Measured from the work-report page library in assets/ (46 page types): 1920x1080, padding 52/90, mono red kicker 18px, title 44px/600, grey sub-line 21px, white cards 1px #e7e7e7 radius 10-14, mono figures 34px red or slate, pink callout with a 5px red left rule. Body and card text raised to 21/19px (10-12pt on a 13.33in slide), the sizes a 53-slide project review deck uses for most of its text."
+  "learned_from": "Measured from the work-report page library in assets/ (46 page types): 1920x1080, padding 52/90, mono red kicker 18px, title 44px/600, grey sub-line 21px, white cards 1px #e7e7e7 radius 10-14, mono figures 34px red or slate, pink callout with a 5px red left rule. Body and card text raised to 21/19px (10-12pt on a 13.33in slide), the sizes a 53-slide project review deck uses for most of its text.",
+  "msg_styles": ["bar", "rail", "line"],
+  "callout_styles": ["", "note", "soft", "outline"],
+  "bg_tones": ["white", "cool"],
+  "interludes": [false, true],
+  "chart_styles": ["", "grid", "focus", "labels"],
+  "margin_scales": [1.0, 1.15],
+  "classic": {"title_styles": ["kicker"], "cards": ["outline", "outline", "filled"]}
 }

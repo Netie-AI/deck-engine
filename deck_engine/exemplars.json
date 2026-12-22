@@ -7,7 +7,7 @@
   "label": "示例数据，非真实数据",
   "lang": "zh"
  },
- "style": {
+ "style": {"variety": true, 
   "pack": "huawei-red",
   "seed": 5,
   "density": "packed"

@@ -1,0 +1,584 @@
+"""Same format: one project holds the papers, any finished file is the format, and a new file comes out in that format.
+
+/same/ (the page) and /api/same/... A project is somebody's papers: reports, records, tables of any size, pictures. They are
+read once into numbered facts and serve every file made afterwards. A sample is a finished .pptx, .xlsx or .docx; samples are
+shared by all projects and remember how they were used and what the person said to do differently. Each run keeps a record:
+files, words of the person, every prompt and answer, the checks. Everything stays in the store on this computer; text goes to
+a model only when its provider is on the allow list (intake.reach, Ascend by default)."""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import time
+import traceback
+import zipfile
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from . import crunch, deck_like, sheet_like
+from .cases import ai, assets, formats
+from .cases import papers as P
+
+ID = re.compile(r"^[0-9a-f]{12}$")
+MAX_PAPER, MAX_TABLE, MAX_SAMPLE = 100_000_000, 3_000_000_000, 200_000_000
+KIND = {".pptx": "deck", ".xlsx": "sheet", ".docx": "doc"}
+MIME = {"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+JOBS: dict[str, dict] = {}
+
+
+class SameError(ValueError):
+    pass
+
+
+class New(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    about: str = Field("", max_length=600)
+
+
+class Change(BaseModel):
+    name: str | None = Field(None, max_length=80)
+    about: str | None = Field(None, max_length=600)
+    pictures: dict[str, dict] | None = None            # {id: {"about": "", "use": true}}
+
+
+class Make(BaseModel):
+    sample: str = Field(max_length=12)
+    request: str = Field(min_length=2, max_length=4000)
+    lang: str = Field("zh", pattern="^(zh|en)$")
+    extra: int = Field(2, ge=0, le=8)
+
+
+class Rule(BaseModel):
+    text: str = Field(min_length=2, max_length=400)
+
+
+# ------------------------------------------------------------------ the store
+
+def _read(p: Path, default=None):
+    try:
+        return json.loads(p.read_text("utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _write(p: Path, o) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    t = p.with_suffix(p.suffix + ".tmp")
+    t.write_text(json.dumps(o, ensure_ascii=False, indent=1), "utf-8")
+    t.replace(p)
+
+
+def _dir(store: Path, what: str, i: str) -> Path:
+    d = store / "same" / what / i
+    if not ID.match(i) or not d.is_dir():
+        raise FileNotFoundError(i)
+    return d
+
+
+def _new(store: Path, what: str) -> Path:
+    d = store / "same" / what / secrets.token_hex(6)
+    d.mkdir(parents=True)
+    return d
+
+
+def projects(store: Path) -> list[dict]:
+    got = [{**_read(d / "project.json", {}), "id": d.name} for d in (store / "same" / "projects").glob("*") if (d / "project.json").is_file()]
+    return sorted(({k: p.get(k) for k in ("id", "name", "at", "about")} for p in got if not p.get("loose")), key=lambda p: -(p["at"] or 0))      # loose: a talk outside a project
+
+
+def samples(store: Path) -> list[dict]:
+    got = [{**_read(d / "sample.json", {}), "id": d.name} for d in (store / "same" / "samples").glob("*") if (d / "sample.json").is_file()]
+    return sorted(got, key=lambda s: -(s.get("used") or s.get("at") or 0))
+
+
+def new_project(store: Path, name: str, about: str) -> dict:
+    d = _new(store, "projects")
+    _write(d / "project.json", {"name": name.strip(), "about": about.strip(), "at": time.time(), "files": [], "pictures": []})
+    return view(store, d.name)
+
+
+def view(store: Path, pid: str) -> dict:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json", {})
+    facts = _read(d / "facts.json", {})
+    runs = [{**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()]
+    fresh = facts.get("key") == _key(p)
+    return {**p, "id": pid, "facts": {"n": len(facts.get("items") or []), "fresh": fresh, "queries": len(facts.get("queries") or [])}, "runs": sorted(runs, key=lambda r: -r.get("at", 0))}
+
+
+def _papers(p: dict) -> list[dict]:
+    return [f for f in p.get("files") or [] if f.get("role") != "sample"]
+
+
+def _key(p: dict) -> str:
+    return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p)]], ensure_ascii=False).encode()).hexdigest()
+
+
+def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+    d = _dir(store, "projects", pid)
+    if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
+        parts, bad = [(name, None)], []
+    else:
+        try:
+            parts, bad = formats.expand(name, path.read_bytes()), []
+        except formats.FormatError as e:
+            raise SameError(str(e)) from None
+    added = []
+    for part, blob in parts:
+        f = path if blob is None else _named(path.parent / secrets.token_hex(8), part)
+        if blob is not None:
+            f.write_bytes(blob)
+        try:
+            added.append(_one(d, part, f))
+        except (P.PaperError, crunch.CrunchError, SameError) as e:
+            bad.append(str(e))
+        finally:
+            f.unlink(missing_ok=True)
+    if not added:
+        raise SameError("；".join(bad) or f"{name}：里面没有能读的文件")
+    return {"added": added, "skipped": bad}
+
+
+def _named(path: Path, name: str) -> Path:
+    """The same file with its real ending, which the readers go by."""
+    q = path.with_name(path.name + Path(name).suffix.lower())
+    if path.is_file():
+        path.replace(q)
+    return q
+
+
+def _one(d: Path, name: str, path: Path) -> dict:
+    ext, fid, h = Path(name).suffix.lower(), secrets.token_hex(6), hashlib.sha1()
+    with path.open("rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    p = _read(d / "project.json", {})
+    if any(x["sha"] == h.hexdigest() for x in p["files"]):
+        raise SameError(f"{name}：这份资料已经在项目里了")
+    m = {"id": fid, "name": name, "sha": h.hexdigest(), "size": path.stat().st_size, "kind": "paper", "note": ""}
+    (d / "files").mkdir(exist_ok=True)
+    if ext in crunch.TABLES and crunch.big(path):
+        m["kind"] = "table"
+    else:
+        blob = path.read_bytes()
+        got = P.read(name, blob)
+        lines = [" | ".join(c for c in r["cells"] if c) for r in got["rows"]]
+        m["kind"] = "picture" if got["picture"] else "paper"
+        m["note"] = {"scan": "扫描件，没有读出字", "ocr": "字是从图片里认出来的，请核对"}.get(got["note"], "")
+        seen = {x["dh"] for x in p["pictures"]}
+        for a in assets.of(name, blob):
+            if a["kind"] == "chart":                    # the numbers of a chart are as good as a table
+                c = a["chart"]
+                lines += [f"图表「{a['title']}」{s.get('name') or ''}：" + "，".join(f"{k} = {v}" for k, v in zip(c.get("categories") or [], s.get("values") or []) if v is not None) for s in c.get("series") or []]
+            if a["kind"] not in ("photo", "figure") or a["dh"] in seen:
+                continue
+            seen.add(a["dh"])
+            pic = secrets.token_hex(6)
+            (d / "pictures").mkdir(exist_ok=True)
+            (d / "pictures" / f"{pic}{a['ext']}").write_bytes(a["blob"])
+            p["pictures"].append({"id": pic, "ext": a["ext"], "dh": a["dh"], "file": fid, "name": name, "w": a["w"], "h": a["h"], "use": sum(q["use"] for q in p["pictures"]) < 40,
+                                  "about": " ".join(x for x in (a["title"] or a["head"], *(a["near"][:1])) if x)[:160] or Path(name).stem})
+        text = "\n".join(lines)
+        if not text.strip() and not any(x["file"] == fid for x in p["pictures"]):
+            raise SameError(f"{name}：里面没有读到字，也没有图")
+        (d / "files" / f"{fid}.txt").write_text(text, "utf-8")
+        m["chars"] = len(text)
+    shutil.copyfile(path, d / "files" / f"{fid}{ext if ext != '.txt' else '.orig'}")
+    p["files"].append(m)
+    _write(d / "project.json", p)
+    return m
+
+
+def drop_file(store: Path, pid: str, fid: str) -> dict:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json", {})
+    p["files"] = [f for f in p["files"] if f["id"] != fid]
+    for x in [x for x in p["pictures"] if x["file"] == fid]:
+        (d / "pictures" / f"{x['id']}{x['ext']}").unlink(missing_ok=True)
+    p["pictures"] = [x for x in p["pictures"] if x["file"] != fid]
+    if ID.match(fid):
+        for f in (d / "files").glob(f"{fid}.*"):
+            f.unlink()
+    _write(d / "project.json", p)
+    return view(store, pid)
+
+
+def change(store: Path, pid: str, x: Change) -> dict:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json", {})
+    for k in ("name", "about"):
+        if getattr(x, k) is not None:
+            p[k] = getattr(x, k).strip()
+    for q in p["pictures"]:
+        c = (x.pictures or {}).get(q["id"]) or {}
+        if "about" in c:
+            q["about"] = str(c["about"])[:200]
+        if "use" in c:
+            q["use"] = bool(c["use"])
+    _write(d / "project.json", p)
+    return view(store, pid)
+
+
+def add_sample(store: Path, name: str, blob: bytes) -> dict:
+    kind = KIND.get(Path(name).suffix.lower())
+    if not kind:
+        raise SameError("样例要用 PowerPoint（.pptx）、Excel（.xlsx）或 Word（.docx）。旧格式请先另存为新格式")
+    if kind == "deck":
+        got = deck_like.learn(blob, name)
+        say = f"{got['pages']} 页，{got['counts']['texts']} 处文字，{got['counts']['tables']} 张表，{got['counts']['charts']} 张图表，{got['counts']['photos']} 张图片"
+    elif kind == "sheet":
+        import openpyxl
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(blob))
+        except Exception:
+            raise SameError("这个 Excel 打不开。如果有密码，请先去掉") from None
+        s = [sheet_like.Sheet(ws) for ws in wb.worksheets if ws.sheet_state == "visible"]
+        if not any(x.ok for x in s):
+            raise SameError("没有找到带表头的表格")
+        say = f"{len(s)} 个表：" + "、".join(f"{x.name}（{len(x.cols)} 列）" if x.ok else f"{x.name}（没有表头，会去掉）" for x in s)
+        got = {"name": Path(name).stem[:80]}
+    else:
+        from doc_studio import like
+        got = like.learn(blob, name)
+        say = f"{got['counts']['sections']} 节，{got['counts']['fields']} 个填写项，{got['counts']['tables']} 张表"
+    d = _new(store, "samples")
+    (d / f"sample{Path(name).suffix.lower()}").write_bytes(blob)
+    m = {"name": got.get("name") or Path(name).stem, "file": name, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None}
+    _write(d / "sample.json", m)
+    return {**m, "id": d.name}
+
+
+# ------------------------------------------------------------------ work
+
+def _asker(record: list, log):
+    def ask(system: str, prompt: str, need: str) -> dict:
+        ok, why = ai.ready()
+        if not ok:
+            raise SameError(f"需要模型来写：{why}")
+        from . import kb_fill
+        t = time.time()
+        got = kb_fill.ask(system, prompt, 32000, need)
+        record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
+        return got
+    return ask
+
+
+def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = None) -> list[dict]:
+    """All papers of the project as numbered facts, once. Tables are asked with SQL first; the answers are read like a paper."""
+    d = _dir(store, "projects", pid)
+    p, had = _read(d / "project.json", {}), _read(d / "facts.json", {})
+    if had.get("key") == _key(p) and had.get("items"):
+        return had["items"]
+    if not _papers(p):
+        raise SameError("先放资料：周报、纪要、方案、数据表、简历都可以")
+    record = [] if record is None else record
+    first = len(record)
+    ask, about = _asker(record, log), p.get("about") or p["name"]
+    tables = [(f["name"], next((d / "files").glob(f"{f['id']}.*"))) for f in _papers(p) if f["kind"] == "table"]
+    from doc_studio.like import number
+    now, was = [f["sha"] for f in _papers(p)], had.get("shas") or []
+    if had.get("items") and was and had.get("about") == p.get("about") and now[:len(was)] == was and not any(f["kind"] == "table" for f in _papers(p)[len(was):]):
+        lines, cut = number(_texts(d, p), "")                       # papers were only added: the new lines alone are read
+        new = {k: v for k, v in lines.items() if int(k[1:]) > had.get("lines", 0)}
+        more = deck_like.collect(new, about, ask, log) if had.get("lines") and new else []
+        if had.get("lines"):
+            items = had["items"] + [{**x, "id": f"H{len(had['items']) + i}"} for i, x in enumerate(more, 1)]
+            _write(d / "read.json", _read(d / "read.json", []) + record[first:])
+            _write(d / "facts.json", {**had, "key": _key(p), "items": items, "shas": now, "lines": len(lines), "cut": cut, "at": time.time()})
+            return items
+    got = {"text": "", "queries": [], "failed": []}
+    small = [(f["name"], q) for f in _papers(p) if f["kind"] == "paper" for q in (d / "files").glob(f"{f['id']}.*") if crunch.data(q)]
+    if tables or small:
+        log("把数据表放进本机数据库")
+        db = d / "data.db"
+        try:
+            got = crunch.findings(db, crunch.load(tables + small, db), about, ask, log)
+        except crunch.CrunchError:              # a small table was read line by line as well: go on without the sums
+            if tables:
+                raise
+        (d / "files" / "findings.txt").write_text(got["text"], "utf-8")
+    files = _texts(d, p)
+    lines, cut = number(files, "")
+    if not lines:
+        raise SameError("这些资料里没有读到文字")
+    sums = {s for t in got["text"].splitlines() for s in number([("", t)])[0].values()}
+    items = deck_like.collect({k: v for k, v in lines.items() if v not in sums} or lines, about, ask, log)
+    back = {}
+    for k, v in lines.items():
+        back.setdefault(v, k)
+    for t, q in zip(got.get("facts") or [], got["queries"]):            # the answers of the data go in whole, no model retells them
+        src = [back[s] for ln in got["text"].splitlines() if ln.startswith(q["title"] + "：") for s in number([("", ln)])[0].values() if s in back]
+        if src and len(t) < 1500:
+            items.append({"id": f"H{len(items) + 1}", "type": "data", "text": t, "when": "", "src": src})
+    if not items:
+        raise SameError("资料里没有找到和这个项目有关的内容：请在「写的是谁、什么事」里说清楚")
+    items += deck_like.derive(items, about, ask)
+    _write(d / "read.json", record[first:])          # the reading belongs to the record of every file made from these papers
+    _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time(), "about": p.get("about"), "shas": now, "lines": len(lines)})
+    return items
+
+
+def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
+    out = [(f["name"], (d / "files" / f"{f['id']}.txt").read_text("utf-8")) for f in _papers(p) if f["kind"] != "table" and (d / "files" / f"{f['id']}.txt").is_file()]
+    if (d / "files" / "findings.txt").is_file():
+        tabs = [f["name"] for f in _papers(p) if Path(f["name"]).suffix.lower() in crunch.TABLES]
+        out.insert(0, (tabs[0] if tabs else "数据分析", (d / "files" / "findings.txt").read_text("utf-8")))
+    return [x for x in out if x[1].strip()]
+
+
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run."""
+    d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
+    s, t0, record = _read(sd / "sample.json", {}), time.time(), []
+    ask = _asker(record, log)
+    facts = read_facts(store, pid, log, record)
+    p = _read(d / "project.json", {})
+    files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
+    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
+    if s["kind"] == "deck":
+        mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
+        pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
+        r = deck_like.write(blob, files, pics, want, ask, x.lang, x.extra, log, facts)
+        out, ext = r["pptx"], "pptx"
+    elif s["kind"] == "sheet":
+        r = sheet_like.write(blob, files, want, ask, x.lang, log, facts)
+        out, ext = r["xlsx"], "xlsx"
+    else:
+        from doc_studio import like
+        r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log)
+        out, ext = r["docx"], "docx"
+    rd = d / "runs" / secrets.token_hex(6)
+    rd.mkdir(parents=True)
+    (rd / f"out.{ext}").write_bytes(out)
+    if s["kind"] == "deck":
+        _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang, "pictures": [q["id"] for q in mine]})
+    log("画预览图")
+    n = _previews(rd, ext, out)
+    run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
+    _write(rd / "run.json", run)
+    read = _read(d / "read.json", [])
+    (rd / "record.md").write_text(_record(p, s, x, run, record if record[:len(read)] == read else read + record), "utf-8")
+    s["requests"] = [x.request, *[q for q in s.get("requests") or [] if q != x.request]][:5]
+    s["used"] = time.time()
+    _write(sd / "sample.json", s)
+    return {**run, "id": rd.name}
+
+
+def _drawable(blob: bytes) -> bytes:
+    """For the picture only: LibreOffice mixes up a character that stands in upright and in vertical text of one font, so
+    vertical text is drawn with a sister font."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(blob)) as i, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as o:
+        for n in i.infolist():
+            d = i.read(n)
+            if n.filename.startswith("ppt/slides/slide"):
+                t = d.decode("utf-8")
+                t = re.sub(r"<p:txBody>(?:(?!</p:txBody>).)*?</p:txBody>", lambda m: m[0] if not re.search(r'<a:bodyPr[^>]*vert="(eaVert|wordArtVertRtl)"', m[0]) else re.sub(r"<a:(ea|latin) [^>]*/>", "", m[0]).replace("</a:rPr>", '<a:latin typeface="Noto Sans CJK HK"/><a:ea typeface="Noto Sans CJK HK"/></a:rPr>'), t, flags=re.S)
+                d = t.encode("utf-8")
+            o.writestr(n, d)
+    return out.getvalue()
+
+
+def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
+    """Pictures of the pages, when this computer has Office or LibreOffice. The file is complete without them."""
+    try:
+        pdf = formats.convert(f"x.{ext}", _drawable(blob) if ext == "pptx" and os.name != "nt" else blob, ".pdf")
+        import pypdfium2 as pdfium
+        doc = pdfium.PdfDocument(pdf)
+        for i in range(min(most, len(doc))):
+            w, h = doc[i].get_size()
+            im = doc[i].render(scale=min(1500 / w, 1900 / h)).to_pil().convert("RGB")
+            im.save(rd / f"p{i + 1:02d}.jpg", "JPEG", quality=82)
+        return min(most, len(doc))
+    except Exception:
+        return 0
+
+
+def _record(p: dict, s: dict, x: Make, run: dict, calls: list) -> str:
+    """The whole run on paper: what went in, what was asked, what came back, what was checked."""
+    rep = run["report"]
+    out = [f"# 过程记录：{p['name']}", "", f"- 样例：{s['file']}（{s['say']}）", f"- 要求：{x.request}", f"- 写的是：{p.get('about') or p['name']}",
+           f"- 资料：{'；'.join(f['name'] for f in p['files'])}", f"- 图片：{'；'.join(q['about'] for q in p['pictures'] if q['use']) or '没有'}",
+           f"- 用时 {run['seconds']} 秒，问了模型 {run['calls']} 次（下面还包括读资料时的提问，那几次只做一遍）", "", "## 检查结果", "", "```json", json.dumps(rep, ensure_ascii=False, indent=1), "```", ""]
+    for i, c in enumerate(calls, 1):
+        out += [f"## 第 {i} 次提问（{c['seconds']} 秒）", "", "### 系统提示词", "", "````text", c["system"], "````", "", "### 内容", "", "````text", c["prompt"], "````", "", "### 模型的回答", "", "````json", json.dumps(c["answer"], ensure_ascii=False, indent=1), "````", ""]
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ http
+
+def build(store, pool, render, static: Path) -> APIRouter:
+    r = APIRouter()
+    errors = (SameError, deck_like.DeckLikeError, sheet_like.SheetLikeError, crunch.CrunchError, ValueError)
+
+    def run(fn, *a):
+        try:
+            return fn(store(), *a)
+        except FileNotFoundError:
+            raise HTTPException(404, {"error": "not found"}) from None
+        except errors as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+
+    def job(fn, *a) -> dict:
+        jid = secrets.token_hex(6)
+        JOBS[jid] = {"id": jid, "state": "running", "say": "", "at": time.time()}
+        for old in sorted(JOBS, key=lambda j: JOBS[j]["at"])[:-40]:
+            JOBS.pop(old, None)
+
+        def work():
+            j = JOBS[jid]
+            try:
+                j["result"] = fn(store(), *a, lambda m: j.update(say=str(m)))
+                j["state"] = "done"
+            except errors as e:
+                j.update(state="failed", error=str(e))
+            except Exception as e:
+                traceback.print_exc()
+                j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")
+        pool.submit(work)
+        return {"job": jid}
+
+    async def to_disk(request: Request, limit: int) -> Path:
+        """The upload goes to disk as it comes: a table of a gigabyte never sits in memory."""
+        t = store() / "same" / "incoming"
+        t.mkdir(parents=True, exist_ok=True)
+        f, n = t / secrets.token_hex(8), 0
+        try:
+            with f.open("wb") as o:
+                async for b in request.stream():
+                    n += len(b)
+                    if n > limit:
+                        raise HTTPException(422, {"error": f"超过 {limit // 1_000_000} MB"})
+                    o.write(b)
+        except BaseException:
+            f.unlink(missing_ok=True)
+            raise
+        return f
+
+    @r.get("/api/same")
+    def home():
+        ok, why = ai.ready()
+        return {"projects": projects(store()), "samples": samples(store()), "ai": {"ready": ok, "why": why}}
+
+    @r.get("/api/same/jobs/{jid}")
+    def job_state(jid: str):
+        if jid not in JOBS:
+            raise HTTPException(404, {"error": "no such job"})
+        return JOBS[jid]
+
+    @r.post("/api/same/projects")
+    def new(x: New):
+        return run(new_project, x.name, x.about)
+
+    @r.get("/api/same/projects/{pid}")
+    def see(pid: str):
+        return run(view, pid)
+
+    @r.patch("/api/same/projects/{pid}")
+    def patch(pid: str, x: Change):
+        return run(change, pid, x)
+
+    @r.delete("/api/same/projects/{pid}")
+    def gone(pid: str):
+        shutil.rmtree(run(lambda s: _dir(s, "projects", pid)))
+        return {"ok": True}
+
+    @r.post("/api/same/projects/{pid}/files")
+    async def upload(pid: str, filename: str, request: Request):
+        from starlette.concurrency import run_in_threadpool
+        name = re.sub(r"[\\/\x00-\x1f]+", "_", filename)[-160:]
+        run(lambda s: _dir(s, "projects", pid))
+        f = await to_disk(request, MAX_TABLE if Path(name).suffix.lower() in crunch.TABLES else MAX_PAPER)
+        try:
+            return await run_in_threadpool(run, add_file, pid, name, f)
+        finally:
+            f.unlink(missing_ok=True)
+
+    @r.delete("/api/same/projects/{pid}/files/{fid}")
+    def unload(pid: str, fid: str):
+        return run(drop_file, pid, fid)
+
+    @r.get("/api/same/projects/{pid}/pictures/{pic}")
+    def picture(pid: str, pic: str):
+        d = run(lambda s: _dir(s, "projects", pid))
+        f = next((d / "pictures").glob(f"{pic}.*"), None) if ID.match(pic) else None
+        if not f:
+            raise HTTPException(404, {"error": "no such picture"})
+        return FileResponse(f)
+
+    @r.post("/api/same/projects/{pid}/read")
+    def read(pid: str):
+        run(lambda s: _dir(s, "projects", pid))
+        return job(lambda s, log: {"n": len(read_facts(s, pid, log))})
+
+    @r.get("/api/same/projects/{pid}/facts")
+    def facts(pid: str):
+        return _read(run(lambda s: _dir(s, "projects", pid)) / "facts.json", {"items": [], "queries": []})
+
+    @r.post("/api/same/projects/{pid}/make")
+    def make_(pid: str, x: Make):
+        run(lambda s: (_dir(s, "projects", pid), _dir(s, "samples", x.sample)))
+        return job(lambda s, log: make(s, pid, x, log))
+
+    @r.get("/api/same/projects/{pid}/runs/{rid}/{what}")
+    def out(pid: str, rid: str, what: str):
+        d = run(lambda s: _dir(s, "projects", pid)) / "runs" / rid
+        meta = _read(d / "run.json") if ID.match(rid) else None
+        if not meta or not re.fullmatch(r"p\d\d\.jpg|record\.md|file", what):
+            raise HTTPException(404, {"error": "not found"})
+        if what.endswith(".jpg"):
+            if not (d / what).is_file():
+                raise HTTPException(404, {"error": "not found"})
+            return FileResponse(d / what)
+        if what == "file" and not (d / f"out.{meta['ext']}").is_file() and (d / "spec.json").is_file():
+            from .work import desk                      # a small change shows its pages first; the file is written on demand
+            desk.pptx(d, render)
+        p = _read(d.parent.parent / "project.json", {})
+        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") == "new" else f"{p.get('name')} {meta['sample']}").strip()[:80]
+        name = f"{stem}.{meta['ext']}" if what == "file" else f"{stem} 过程记录.md"
+        return FileResponse(d / (f"out.{meta['ext']}" if what == "file" else what), media_type=MIME[meta["ext"]] if what == "file" else "text/markdown; charset=utf-8",
+                            headers={"Content-Disposition": f"attachment; filename=\"file.{meta['ext'] if what == 'file' else 'md'}\"; filename*=UTF-8''{quote(name)}"})
+
+    @r.post("/api/same/samples")
+    async def sample(filename: str, request: Request):
+        from starlette.concurrency import run_in_threadpool
+        f = await to_disk(request, MAX_SAMPLE)
+        try:
+            return await run_in_threadpool(run, add_sample, filename[-160:], f.read_bytes())
+        finally:
+            f.unlink(missing_ok=True)
+
+    @r.delete("/api/same/samples/{sid}")
+    def unsample(sid: str):
+        shutil.rmtree(run(lambda s: _dir(s, "samples", sid)))
+        return {"ok": True}
+
+    @r.post("/api/same/samples/{sid}/rules")
+    def rule(sid: str, x: Rule):
+        """What the person said after looking at a result: it holds for every file made from this sample from now on."""
+        d = run(lambda s: _dir(s, "samples", sid))
+        m = _read(d / "sample.json", {})
+        m["rules"] = [*[q for q in m.get("rules") or [] if q != x.text.strip()], x.text.strip()][-20:]
+        _write(d / "sample.json", m)
+        return {**m, "id": sid}
+
+    @r.delete("/api/same/samples/{sid}/rules/{n}")
+    def unrule(sid: str, n: int):
+        d = run(lambda s: _dir(s, "samples", sid))
+        m = _read(d / "sample.json", {})
+        if 0 <= n < len(m.get("rules") or []):
+            m["rules"].pop(n)
+            _write(d / "sample.json", m)
+        return {**m, "id": sid}
+    return r

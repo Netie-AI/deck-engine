@@ -246,3 +246,45 @@ Demos kept: examples/hc-review-zh.json and examples/apps/hc-insights-zh.json (Op
 
 Not solved: decks still use the engine's own layouts, not the owner's reference templates. That needs the
 Huawei-KB extraction (docs/KB-MSI-RUN.md) so `kb.find_templates` has real templates to fill.
+
+## KB exploded and used, 15 Dec 2026
+
+What was built: `kb_extract.py` (every page: page picture, blank picture, editable blank slide with named
+slots, masked text, deduped pictures; manifest.jsonl and kb.sqlite), `kb_deck.py` (a bound deck rebuilt on
+KB templates), App Engine `intent.py` + `plan_app.py` + `exports.py` + `pipeline.py`, and `harness.py`.
+Numbers in docs/KB-BUNDLE.md and docs/HARNESS.md.
+
+What the first deck on real templates taught (hc-review-zh, rules writer, no model):
+- The 49 hand-cut infographic templates (podiums, VS, hubs) are art, not data pages: filled with review
+  content they read as noise. The library's work-report pages (function labels Table, Chart, Cards) fit.
+- Picking by slot fit alone chose pages with 90 slots for 12 items; spare slots now cost, and pages that
+  are mostly short labels (diagrams) cost more.
+- Chart and table slots the content does not use showed the neutral placeholder chart: now covered with
+  the slot's own ground colour.
+- Text sized to fit its box instead of the template's size: governance fails fell from 162 to 17-24.
+- Cover, agenda and closing come from the library's function labels; an agenda page with fewer slots
+  than items is refused (the engine's agenda is used).
+- Still weak: the rules writer repeats short fragments in spare slots; a model pass (one JSON call per
+  slide, numbers checked) is the next step on the Ascend plaza. The editable native slides keep the
+  template's neutral chart data until chart rows are passed in.
+
+## 2026-12-15: shared KB pack (kb_pack), first real build on the MSI KB
+
+Built from the MSI KB (library + uploads sets), one time-boxed run under 140 s, signed:
+- 2,788 pages seen, 1,531 shared (1,025 with an editable blank slide), 102 scrubbed decks, 2,693 objects,
+  281 MB full zip. Client update from a local server: 3.7 s; second check: no change; fill_native on a
+  shared page works.
+- Dropped: 1,076 pages with photos or screenshots, 49 with no blank picture, 2 with words inside pictures,
+  130 by the leak gate (staff ids such as `h0061xxxx`, customer and project names from file names, 机密, 报价).
+- Independent audit of the shipped zip (every deck part, embedded workbooks, every spec string): 0 hits.
+
+What the first builds taught:
+- Alt text on layout pictures carried WeLink paths with a staff id (`C:\Users\<id>\AppData\...`): alt
+  text, titles and shape names are now stripped in every part, not only slides.
+- File-name words as deny terms were mostly generic ("the", "board", "level", "blue"): substring matching
+  dropped 1,151 pages in one round. Latin terms now match whole words, generic words are skipped, and
+  `--allow` / `--deny` lists tune it; `gate_hits` in the owner-only report shows what cost pages.
+- Theme and layout names ("Huawei ...") and notes-master prompts held back whole decks: now made generic.
+- Bare 8-digit numbers are dates and chart values far more often than phones: PII patterns need a letter
+  prefix (staff id), separators or a country code (phones).
+- Scrubbed decks are byte-stable (fixed dates and zip times), so an unchanged KB gives an empty delta.

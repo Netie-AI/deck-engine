@@ -1,0 +1,692 @@
+"""Projects, talks and files, and everything that is made from them.
+
+A talk belongs to a project, or to none: then it has a small shelf of its own ("loose") that can move into a project later with
+its files and results. A project is the one of studio/same.py: papers read once into facts, pictures, tables in a local
+database, results. Added here: the talks, the memory, the look the project keeps. A result is never overwritten: a change makes
+a new one that names its parent, so every step back is one click."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import random
+import re
+import secrets
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from .. import deck_like, pagewise, same, skillbook
+from ... import engine, visuals
+from ..cases import ai
+from . import brief as B
+from . import memory as M
+
+Err = same.SameError
+_read, _write, _dir = same._read, same._write, same._dir
+PICK = """You decide how to change a finished file. You get its pages (or sheets) and what the person says.
+"do": "pages" to rewrite some pages, "add" for a new page, "delete" for taking pages out, "look" when only the looks should be different, "all" when the whole file must be written again.
+"pages": the page numbers it is about (for "add": the page it follows). Without a number find the page by its content; all pages when it holds for all.
+JSON only: {"do": "pages", "pages": [2], "say": "one short line in the language of the person: what will be done"}"""
+ANSWER = """You answer a question about somebody's project from the facts and what is remembered, for a busy person. Say only what is there; say plainly when it is not there and which paper would tell. 1 to 6 short sentences or a short list, in the language of the question. No figures that are not in the facts.
+JSON only: {"answer": "", "src": ["H3"]}"""
+
+
+def _ask(record: list):
+    return same._asker(record, None)
+
+
+def ready() -> bool:
+    return ai.ready()[0]
+
+
+# ------------------------------------------------------------------ projects and talks
+
+def home(store: Path) -> dict:
+    ok, why = ai.ready()
+    talks, names = [], {}
+    for d in (store / "same" / "projects").glob("*"):
+        p = _read(d / "project.json")
+        if not p:
+            continue
+        names[d.name] = p
+        for f in (d / "chats").glob("*.json"):
+            c = _read(f, {})
+            talks.append({"id": f.stem, "pid": d.name, "title": c.get("title") or "新对话", "at": c.get("at", 0), "project": None if p.get("loose") else p["name"]})
+    projects = same.projects(store)
+    for p in projects:
+        q = names[p["id"]]
+        p.update(files=len(q.get("files") or []), chats=sum(t["pid"] == p["id"] for t in talks), runs=len(list((store / "same" / "projects" / p["id"] / "runs").glob("*"))), last=max([t["at"] for t in talks if t["pid"] == p["id"]] + [p.get("at") or 0]))
+    return {"projects": sorted(projects, key=lambda p: -p["last"]), "chats": sorted(talks, key=lambda t: -t["at"])[:200], "samples": same.samples(store), "ai": {"ready": ok, "why": why}}
+
+
+def new_project(store: Path, name: str, about: str = "", loose: bool = False) -> str:
+    pid = same.new_project(store, name, about)["id"]
+    if loose:
+        d = _dir(store, "projects", pid)
+        _write(d / "project.json", {**_read(d / "project.json"), "loose": True})
+    return pid
+
+
+def new_chat(store: Path, pid: str | None = None) -> dict:
+    pid = pid or new_project(store, "新对话", loose=True)
+    cid = secrets.token_hex(6)
+    _write(_dir(store, "projects", pid) / "chats" / f"{cid}.json", {"title": "", "at": time.time(), "messages": []})
+    return {"pid": pid, "cid": cid}
+
+
+def _chat(store: Path, pid: str, cid: str) -> tuple[Path, dict]:
+    f = _dir(store, "projects", pid) / "chats" / f"{cid}.json"
+    c = _read(f) if same.ID.match(cid) else None
+    if c is None:
+        raise FileNotFoundError(cid)
+    return f, c
+
+
+def _say(store: Path, pid: str, cid: str, **m) -> dict:
+    f, c = _chat(store, pid, cid)
+    m = {"id": secrets.token_hex(4), "at": time.time(), **m}
+    c["messages"].append(m)
+    c["at"] = time.time()
+    if not c["title"] and m.get("role") == "me":
+        c["title"] = re.sub(r"\s+", " ", m.get("text") or "").strip()[:28]
+    _write(f, c)
+    return m
+
+
+def _edit(store: Path, pid: str, cid: str, mid: str, **k) -> None:
+    f, c = _chat(store, pid, cid)
+    for m in c["messages"]:
+        if m["id"] == mid:
+            m.update(k)
+    _write(f, c)
+
+
+def view(store: Path, pid: str, cid: str | None = None) -> dict:
+    v = same.view(store, pid)
+    d = _dir(store, "projects", pid)
+    v["loose"] = bool(v.get("loose"))
+    v["chats"] = sorted(({"id": f.stem, "title": (c := _read(f, {})).get("title") or "新对话", "at": c.get("at", 0)} for f in (d / "chats").glob("*.json")), key=lambda c: -c["at"])
+    v["memory"] = M.read(store, d)
+    for r in v["runs"]:
+        r.pop("rules", None)
+    if cid:
+        v["chat"] = {"id": cid, **_chat(store, pid, cid)[1]}
+    return v
+
+
+def change_project(store: Path, pid: str, **k) -> None:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    p.update({a: b for a, b in k.items() if b is not None})
+    _write(d / "project.json", p)
+
+
+def role(store: Path, pid: str, fid: str, what: str) -> None:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    for f in p["files"]:
+        if f["id"] == fid:
+            f["role"] = "sample" if what == "sample" else "paper"
+    _write(d / "project.json", p)
+
+
+def rename_chat(store: Path, pid: str, cid: str, title: str) -> None:
+    f, c = _chat(store, pid, cid)
+    c["title"] = title.strip()[:60]
+    _write(f, c)
+
+
+def drop_chat(store: Path, pid: str, cid: str) -> None:
+    f, _ = _chat(store, pid, cid)
+    f.unlink()
+    d = _dir(store, "projects", pid)
+    if _read(d / "project.json").get("loose") and not list((d / "chats").glob("*.json")):
+        shutil.rmtree(d)
+
+
+def move(store: Path, pid: str, into: str) -> str:
+    """A loose talk goes into a project with its files, pictures and results. Returns the project's id."""
+    a, b = _dir(store, "projects", pid), _dir(store, "projects", into)
+    p, q = _read(a / "project.json"), _read(b / "project.json")
+    if not p.get("loose") or pid == into:
+        raise Err("这个对话已经在一个项目里了")
+    have = {f["sha"] for f in q["files"]}
+    come = [f for f in p["files"] if f["sha"] not in have]
+    ids = {f["id"] for f in come}
+    for sub in ("files", "pictures", "runs", "chats"):
+        (b / sub).mkdir(exist_ok=True)
+        for f in (a / sub).glob("*"):
+            if sub == "files" and f.name.split(".")[0] not in ids:
+                continue
+            if not (b / sub / f.name).exists():
+                shutil.move(str(f), b / sub / f.name)
+    q["files"] += come
+    q["pictures"] += [x for x in p["pictures"] if x["file"] in ids]
+    _write(b / "project.json", q)
+    for x in M.read(store, a):
+        M.add(store, b, x["kind"], x["text"], x["by"], x["where"])
+    shutil.rmtree(a)
+    return into
+
+
+# ------------------------------------------------------------------ a message
+
+def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
+    out = []
+    for f in p["files"]:
+        if ids is None or f["id"] in ids:
+            t = d / "files" / f"{f['id']}.txt"
+            out.append({"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else ""})
+    return out
+
+
+def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambda t: None, render=None) -> dict:
+    """What the person typed. Answers with the messages that follow."""
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    _, c = _chat(store, pid, cid)
+    mine = _say(store, pid, cid, role="me", text=text, files=[{"id": f["id"], "name": f["name"]} for f in p["files"] if f["id"] in files])
+    kept = M.heard(store, d, text, c["title"] or text[:30])
+    run = next((m["run"] for m in reversed(c["messages"]) if m.get("run")), None)
+    what = B.intent(text, _read(d / "runs" / run / "run.json", {}).get("kind", "") if run else "", bool(files))
+    if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
+        return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
+    if what == "change":
+        return change(store, pid, cid, run, text, log, kept, render)
+    if what == "ask":
+        return answer(store, pid, cid, text, log)
+    log("看你要做什么")
+    record: list = []
+    runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
+    b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
+    b["here"] = not p.get("loose")
+    if b["kind"]:                       # the skill's own questions come after what the message left open
+        sk = skillbook.questions(skillbook.get(store, b["kind"]))
+        grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
+        for q in sk:                    # "讲多久？" after "这次培训大概讲多久？" is the same question
+            if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
+                b["questions"].append(q)
+        b["questions"] = b["questions"][:3]
+    f, c = _chat(store, pid, cid)
+    if b["title"]:
+        c["title"] = b["title"]
+        _write(f, c)
+    if p.get("loose"):
+        change_project(store, pid, name=b["title"] or p["name"])
+    return _say(store, pid, cid, role="desk", kind="plan", brief=b, kept=kept, state="open")
+
+
+def _facts(store: Path, pid: str, log, record: list) -> tuple[list[dict], dict[str, str]]:
+    from doc_studio.like import number
+    facts = same.read_facts(store, pid, log, record)
+    d = _dir(store, "projects", pid)
+    return facts, number(same._texts(d, _read(d / "project.json")), "")[0]
+
+
+def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> dict:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    record: list = []
+    if not ready():
+        return _say(store, pid, cid, role="desk", kind="text", text="要先连上模型才能回答问题。请在「连接」里填自己的 key。")
+    facts = _facts(store, pid, log, record)[0] if same._papers(p) else []
+    log("找答案")
+    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
+    src = [f["text"] for f in facts if f["id"] in (got.get("src") or [])][:4]
+    return _say(store, pid, cid, role="desk", kind="text", text=str(got["answer"]), src=src)
+
+
+# ------------------------------------------------------------------ making
+
+def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
+    out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
+    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+
+
+def _guide(store: Path, kind: str) -> str:
+    try:
+        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+    except Exception:
+        return ""
+
+
+def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: None, render=None) -> dict:
+    """The plan card was accepted: brief + what the person changed on it + the answers."""
+    d = _dir(store, "projects", pid)
+    _, c = _chat(store, pid, cid)
+    m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
+    if not m:
+        raise Err("这张卡片已经不在了，请重新说一遍")
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib")}}
+    _edit(store, pid, cid, mid, state="done", brief=b)
+    p = _read(d / "project.json")
+    if b["way"] == "same" and b.get("sample"):
+        role(store, pid, b["sample"], "sample")
+    if not p.get("about") and (b.get("about") or b.get("request")):
+        change_project(store, pid, about=(b.get("about") or b["request"])[:600])
+    p = _read(d / "project.json")
+    if not same._papers(p):
+        raise Err("还没有资料。把周报、纪要、方案、表格或照片拖进来，再点开始")
+    told = "\n".join(f"- {a['q']} {a['a']}" for a in b.get("answers") or [] if a.get("a"))
+    rid = _make(store, pid, b, told, log, render)
+    r = _read(d / "runs" / rid / "run.json")
+    out = _say(store, pid, cid, role="desk", kind="run", run=rid, text=_done(r))
+    _learned(store, pid, cid, out["id"], [x.get("text") or "" for x in c["messages"] if x["role"] == "me"] + ([f"Answers to questions:\n{told}"] if told else []))
+    return out
+
+
+def _learned(store, pid, cid, mid, said) -> None:
+    d = _dir(store, "projects", pid)
+    try:
+        got = M.learn(store, d, said, _ask([]), _chat(store, pid, cid)[1]["title"]) if ready() else []
+    except Exception:                   # memory is an extra: the file is done either way
+        got = []
+    if got:
+        _edit(store, pid, cid, mid, kept=got)
+
+
+def _done(r: dict) -> str:
+    R = r["report"]
+    n = {"pptx": f"{R.get('pages') or r['previews']} 页", "docx": f"{r['previews']} 页", "xlsx": f"{len(R.get('sheets') or []) or 1} 张表"}.get(r["ext"], "")
+    return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
+
+
+def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    known = M.told(store, d)
+    want = b["request"] + (f"\nAnswers of the person:\n{told}" if told else "")
+    meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about")}, "told": told}
+    if b["make"] == "app":
+        return _app(store, pid, b, want, meta, log)
+    if b["way"] == "same" and (b.get("sample") or b.get("sample_lib")):
+        if b.get("sample"):
+            f = next(f for f in p["files"] if f["id"] == b["sample"])
+            blob = next(x for x in (d / "files").glob(f"{f['id']}.*") if x.suffix.lower() == Path(f["name"]).suffix.lower()).read_bytes()
+            sid = next((s["id"] for s in same.samples(store) if s.get("sha") == f["sha"]), None)
+            if not sid:
+                sid = same.add_sample(store, f["name"], blob)["id"]
+                sf = store / "same" / "samples" / sid / "sample.json"
+                _write(sf, {**_read(sf), "sha": f["sha"]})
+        else:
+            sid = b["sample_lib"]
+        guide = _guide(store, b.get("kind"))
+        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=2), log, known, meta)
+        return run["id"]
+    record, t0 = [], time.time()
+    facts, lines = _facts(store, pid, log, record)
+    p = _read(d / "project.json")
+    if b["make"] == "deck":
+        last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
+        like = _read(last) if b["way"] == "same" else None
+        seed = like["seed"] if like else random.randrange(1000)
+        look = (like or {}).get("style") or p.get("look")
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
+        if not look:
+            change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
+        return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+    if b["make"] == "sheet":
+        from . import workbook
+        r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
+        return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], record, t0, log)
+    return _doc(store, pid, b, want, known, meta, record, t0, log, render)
+
+
+def _keep(store: Path, pid: str, ext: str, report: dict, meta: dict, request: str, record: list, t0: float, previews: int, rd: Path) -> str:
+    d = _dir(store, "projects", pid)
+    run = {"at": time.time(), "sample": meta.get("title") or "新文件", "kind": {"pptx": "deck", "docx": "doc", "xlsx": "sheet", "app": "app"}[ext], "ext": ext, "request": request, "seconds": round(time.time() - t0), "calls": len(record), "previews": previews, "report": report, "how": "new", **meta}
+    _write(rd / "run.json", run)
+    (rd / "record.md").write_text(same._record(_read(d / "project.json"), {"file": "没有样例，按内容选页面", "say": meta.get("skill") or "通用"}, same.Make(sample="", request=request[:4000] or "--"), run, record), "utf-8")
+    return rd.name
+
+
+def _new_run(store: Path, pid: str) -> Path:
+    rd = _dir(store, "projects", pid) / "runs" / secrets.token_hex(6)
+    rd.mkdir(parents=True)
+    return rd
+
+
+FILES = threading.Lock()
+
+
+def pptx(rd: Path, render=None) -> Path:
+    """The PowerPoint file of a result. Made after the pages are on the screen, or now when somebody already asks for it."""
+    f = rd / "out.pptx"
+    with FILES:
+        if not f.is_file():
+            with render or contextlib.nullcontext():
+                blob = engine.render(_read(rd / "spec.json"), formats=("pptx",))["files"]["deck.pptx"]
+            t = rd / "out.tmp"
+            t.write_bytes(blob)
+            t.replace(f)
+    return f
+
+
+def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, record: list, t0: float, log, render, only: list[int] | None = None) -> str:
+    """Draws the pages and keeps everything needed to change them later without reading the papers again.
+    only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
+    log("画出来")
+    n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
+    keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
+    with render or contextlib.nullcontext():
+        shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+    rd = _new_run(store, pid)
+    for i, blob in shots.items():
+        (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)
+    for i in keep:
+        shutil.copyfile(was / f"p{i:02d}.jpg", rd / f"p{i:02d}.jpg")
+    _write(rd / "pages.json", {"pages": r["pages"], "plan": r["plan"], "boxes": r["boxes"], "first": r["first"], **how})
+    _write(rd / "spec.json", r["spec"])
+    rid = _keep(store, pid, "pptx", r["report"], meta, request, record, t0, n, rd)
+    if only:
+        threading.Thread(target=pptx, args=(rd, render), daemon=True).start()
+    else:
+        log("写 PowerPoint 文件")
+        pptx(rd, render)
+    return rid
+
+
+def _file(store, pid, ext, blob, report, meta, request, record, t0, log) -> str:
+    rd = _new_run(store, pid)
+    (rd / f"out.{ext}").write_bytes(blob)
+    log("画预览图")
+    return _keep(store, pid, ext, report, meta, request, record, t0, same._previews(rd, ext, blob), rd)
+
+
+def fmt_wants_sums(want: str) -> bool:
+    return bool(re.search("比|报价|价|预算|成本|费用|推荐|方案|compare|quote|price|budget|cost|option|recommend", want, re.I))
+
+
+def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
+    """A Word document through the doc studio: its formats, figure check and repair rounds."""
+    from doc_studio import formats as F
+    from doc_studio import work
+    from .. import app as studio, model
+    if not ready():
+        raise Err("需要模型来写：" + ai.ready()[1])
+    d = _dir(store, "projects", pid)
+    files = same._texts(d, _read(d / "project.json"))
+    sums = [f["text"] for f in same.read_facts(store, pid, log, record) if f["type"] == "sum"] if fmt_wants_sums(want) else []
+    if sums:
+        files = [*files, ("系统算出的数" if b["lang"] == "zh" else "Worked out by the system", "\n".join(sums))]
+    text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
+    fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
+    o = {"prompt": want + (f"\nRemembered:\n{known}" if known else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
+    res = work.write(o, stage=lambda k, s="", t="", *a: log(str(t) or "写文档"))
+    for x in res["spec"]["body"]:                  # "1. " typed into a bullet shows two marks
+        if x.get("type") == "bullets":
+            x["items"] = [": ".join(str(i[k]) for k in ("title", "text") if i.get(k)) if isinstance(i, dict) else i for i in x.get("items") or []]
+            x["items"] = [re.sub(r"^\s*(?:\d{1,2}[.、）)]|[一二三四五六七八九十]、)\s*", "", i) if isinstance(i, str) else i for i in x.get("items") or []]
+    if not re.search(r"\d", str((res["spec"].get("meta") or {}).get("date") or "1")):       # "date to be set" is no date
+        res["spec"]["meta"].pop("date")
+    if res["spec"]["style"].get("pack") != "gov-official":      # one look for decks, documents and workbooks
+        res["spec"]["style"]["pack"] = "memo-red"
+    out = engine.render(res["spec"], formats=("docx", "png"))
+    rep = {"ok": not res["untraced"] and not res["leaks"], "dropped": [{"text": u.get("text", ""), "why": f"{u['figure']} 在资料里找不到"} for u in res["untraced"]][:20], "asks": res["gaps"]}
+    rd = _new_run(store, pid)
+    blob = next(v for k, v in out["files"].items() if k.endswith(".docx"))
+    (rd / "out.docx").write_bytes(blob)
+    from PIL import Image
+    shots = sorted(k for k in out["files"] if re.search(r"page.*\.png$", k))
+    for i, k in enumerate(shots[:40], 1):
+        Image.open(io.BytesIO(out["files"][k])).convert("RGB").save(rd / f"p{i:02d}.jpg", "JPEG", quality=84)
+    _write(rd / "spec.json", res["spec"])
+    record += [{"for": "doc", "seconds": 0, "system": "doc_studio", "prompt": want, "answer": res["spec"]}]
+    return _keep(store, pid, "docx", rep, meta, b["request"], record, t0, len(shots[:40]), rd)
+
+
+def _app(store, pid, b, want, meta, log) -> str:
+    """A small data app through the app studio; it runs inside this studio."""
+    from app_studio import router as AR
+    from .. import notes, privacy, shape, app as studio
+    d = _dir(store, "projects", pid)
+    p, t0 = _read(d / "project.json"), time.time()
+    aid = AR.new_project()["id"]
+    q = AR._project(aid)
+    for f in same._papers(p):
+        path = next(x for x in (d / "files").glob(f"{f['id']}.*") if x.suffix != ".txt" or f["name"].lower().endswith(".txt"))
+        blob = path.read_bytes()
+        try:
+            made = shape.read(f["name"], blob, set(q["datasets"])) if Path(f["name"]).suffix.lower() in studio.DATA_EXT else []
+            for ds in made:
+                ds["private"] = privacy.scan(ds)
+                studio._write(AR._pdir(aid) / "data" / f"{ds['name']}.json", ds)
+                q["datasets"].append(ds["name"])
+            if not made:
+                q["notes"].append(notes.add(AR._nroot(aid), f["name"], blob)["id"])
+        except Exception as e:
+            log(f"{f['name']}：{str(e)[:80]}")
+    q["request"] = {"prompt": want, "lang": b["lang"], "kind": None}
+    AR._save(aid, q)
+    AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
+    vid = AR._project(aid)["current"]
+    vd = AR.store() / aid / "versions" / vid
+    r = studio._read(vd / "report.json", {})
+    rd = _new_run(store, pid)
+    shots = sorted((vd / "_check").glob("screen-*.png")) or sorted((vd / "_check").glob("*.png"))[:1]
+    from PIL import Image
+    for i, f in enumerate(shots[:8], 1):
+        im = Image.open(f).convert("RGB")
+        im.crop((0, 0, im.width, min(im.height, int(im.width * .75)))).save(rd / f"p{i:02d}.jpg", "JPEG", quality=86)
+    return _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, len(shots[:8]), rd)
+
+
+# ------------------------------------------------------------------ changing
+
+def _run(store: Path, pid: str, rid: str) -> tuple[Path, dict]:
+    rd = _dir(store, "projects", pid) / "runs" / rid
+    r = _read(rd / "run.json") if same.ID.match(rid) else None
+    if not r:
+        raise FileNotFoundError(rid)
+    return rd, r
+
+
+def parts(store: Path, pid: str, rid: str) -> dict:
+    """The visuals of a deck with their places and the forms each can take."""
+    rd, r = _run(store, pid, rid)
+    g = _read(rd / "pages.json")
+    if not g:
+        return {"pages": []}
+    if g.get("same"):
+        by = {uid: q for n, p in enumerate(g["pages"]) for q, uid in deck_like.blocks_of(p, n)}
+        got = {}
+        for x in g["drawn"]:
+            b = by.get(x["uid"])
+            if b:
+                wide = x["at"][2] * 16 / max(.01, x["at"][3] * 9)
+                got.setdefault(x["slide"], []).append({"block": x["uid"], "at": x["at"], "form": visuals.form(b), "label": visuals.label(visuals.form(b), g["lang"]), "options": visuals.options(_bare(b), wide, g["lang"])})
+        return {"pages": [{"page": n, "title": "", "parts": got[n]} for n in sorted(got)], "same": True}
+    out = []
+    for i, (p, box) in enumerate(zip(g["pages"], g["boxes"])):
+        got = []
+        for j, b in enumerate(p["blocks"]):
+            at = box.get(str(j))
+            if not at:
+                continue
+            wide = at[2] * 16 / max(.01, at[3] * 9)
+            got.append({"block": j, "at": at, "form": visuals.form(b), "label": visuals.label(visuals.form(b), g["lang"]), "options": visuals.options({k: v for k, v in b.items() if k != "facts"}, wide, g["lang"])})
+        out.append({"page": i + 1 + g["first"], "title": p["title"], "parts": got})
+    return {"pages": out, "first": g["first"], "pack": g["style"].get("pack")}
+
+
+def _bare(b: dict) -> dict:
+    return {k: v for k, v in b.items() if k not in ("facts", "uid", "head")}
+
+
+def preview(store: Path, pid: str, rid: str, page: int, block: str, form: str, render=None) -> bytes:
+    """A small picture of one block in another form, drawn in the look of the deck."""
+    rd, _ = _run(store, pid, rid)
+    g = _read(rd / "pages.json")
+    b = _bare(next(q for n, p in enumerate(g["pages"]) for q, u in deck_like.blocks_of(p, n) if u == block) if g.get("same") else g["pages"][page - 1 - g["first"]]["blocks"][int(block)])
+    f = rd / "swap" / f"{page}-{re.sub(r'[^a-z0-9-]', '', block)}-{re.sub(r'[^a-z0-9]', '', form)}.jpg"
+    if not f.is_file():
+        n = visuals.swap(b, form)
+        spec = {"kind": "deck", "auto_icons": True, "meta": {"lang": g["lang"]}, "style": {**(g.get("style") or {"pack": pagewise.LOOKS[0]}), "density": "dense", "variety": True, "bg_tone": "white", "seed": g.get("seed", 0)}, "slides": [{"layout": "canvas", "boxes": [{"id": "a", "x": .02, "y": .03, "w": .96, "h": .94, "block": n}]}]}
+        f.parent.mkdir(exist_ok=True)
+        if render:
+            with render:
+                f.write_bytes(engine.preview(spec, [0], 560)["images"][0])
+        else:
+            f.write_bytes(engine.preview(spec, [0], 560)["images"][0])
+    return f.read_bytes()
+
+
+def _again(store: Path, pid: str, rid: str, pages: list[dict], g: dict, r: dict, what: str, record: list, t0: float, log, render, seed: int | None = None, style: dict | None = None, vary: bool = False, tries: int = 5, only: list[int] | None = None) -> str:
+    """A new result from changed pages; nothing is asked again."""
+    seed = g["seed"] if seed is None else seed
+    out = pagewise.finish(pages, g["plan"], g["lang"], style or g["style"], seed, g["source"], log, None, 0, vary, tries)
+    out["plan"] = g["plan"]
+    out["report"] = {**{k: v for k, v in r["report"].items() if k in ("facts", "lines", "asks", "dropped", "pictures_unused")}, **out["report"]}
+    meta = {"title": r.get("title"), "make": "deck", "skill": r.get("skill", ""), "brief": r.get("brief"), "parent": rid, "what": what}
+    return _deck(store, pid, out, {"seed": seed, "style": {"pack": out["spec"]["style"]["pack"]}, "lang": g["lang"], "source": g["source"]}, meta, r["request"], record, t0, log, render, only)
+
+
+def _tell(store: Path, pid: str, cid: str | None, rid: str, text: str, **k) -> dict:
+    return _say(store, pid, cid, role="desk", kind="run", run=rid, text=text, **k) if cid else {"run": rid, "text": text}
+
+
+def _swap_same(store, pid, cid, rid, r, g, page, uid, form, log, render) -> dict:
+    """The same in a deck made in the format of a sample: the file is built again from the approved answers, no model."""
+    t0, d = time.time(), _dir(store, "projects", pid)
+    b = next(q for n, p in enumerate(g["pages"]) for q, u in deck_like.blocks_of(p, n) if u == uid)
+    was, head = visuals.form(b), {k: b[k] for k in ("uid", "head") if k in b}
+    new = visuals.swap(_bare(b), form)
+    b.clear()
+    b.update(new, **head)
+    log("重新画这一页")
+    have = {q["id"]: q for q in _read(d / "project.json")["pictures"]}
+    pics = deck_like.pictures([(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for i in g["pictures"] if (q := have.get(i))])
+    s = deck_like.Sample(next(_dir(store, "samples", g["same"]).glob("sample.*[xX]")).read_bytes())
+    with render or contextlib.nullcontext():
+        blob = deck_like.build(s, json.loads(json.dumps(g["pages"])), pics, g["lang"], g["frame"])
+    nd = _new_run(store, pid)
+    (nd / "out.pptx").write_bytes(blob)
+    _write(nd / "pages.json", {**g, "drawn": s.drawn})
+    what = f"第 {page} 页：{visuals.label(was, g['lang'])} 换成{visuals.label(form, g['lang'])}"
+    shutil.copyfile(_dir(store, "projects", pid) / "runs" / rid / "record.md", nd / "record.md")
+    _write(nd / "run.json", {**{k: v for k, v in r.items() if k != "id"}, "at": time.time(), "parent": rid, "what": what, "calls": 0, "previews": same._previews(nd, "pptx", blob), "seconds": round(time.time() - t0)})
+    return _tell(store, pid, cid, nd.name, what + "。数字没有变。")
+
+
+def swap(store: Path, pid: str, cid: str | None, rid: str, page: int, block: str, form: str, log=lambda t: None, render=None) -> dict:
+    rd, r = _run(store, pid, rid)
+    g, t0 = _read(rd / "pages.json"), time.time()
+    if g.get("same"):
+        return _swap_same(store, pid, cid, rid, r, g, page, block, form, log, render)
+    block = int(block)
+    pages = g["pages"]
+    p = pages[page - 1 - g["first"]]
+    old = p["blocks"][block]
+    new = visuals.swap({k: v for k, v in old.items() if k != "facts"}, form)
+    p["blocks"][block] = {**new, "facts": old.get("facts")}
+    what = f"第 {page} 页：{visuals.label(visuals.form(old), g['lang'])} 换成{visuals.label(form, g['lang'])}"
+    return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, what, [], t0, log, render, tries=0, only=[page]), what + "。数字没有变。")
+
+
+def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, render=None) -> dict:
+    """The same content with other visuals, arrangement and look. No model."""
+    rd, r = _run(store, pid, rid)
+    g, t0 = _read(rd / "pages.json"), time.time()
+    if not g or g.get("same"):
+        raise Err("照着样例做的文件，样子跟着样例走。可以点图形换画法，或者换一份样例")
+    seed = g["seed"] + 1
+    pages = g["pages"]
+    for i, p in enumerate(pages):
+        p["k"] += 1
+        main = next((b for b in p["blocks"] if visuals.form(b) not in visuals.QUIET), None)
+        if main:                                            # every second page also gets a sister form of its main visual
+            may = [f for f, auto in visuals.forms(visuals.matter({k: v for k, v in main.items() if k != "facts"}), 2.0) if auto and f != visuals.form(main) and f != "table"]
+            if may and (seed + i) % 2:
+                facts = main.get("facts")
+                new = visuals.swap({k: v for k, v in main.items() if k != "facts"}, may[(seed + i) % len(may)])
+                main.clear()
+                main.update(new, facts=facts)
+    packs = list(pagewise.LOOKS)
+    pack = packs[(packs.index(g["style"]["pack"]) + 1) % len(packs)] if g["style"].get("pack") in packs else packs[0]
+    return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, {"pack": pack}, True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。")
+
+
+def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None) -> dict:
+    """What the person says about a finished file."""
+    rd, r = _run(store, pid, rid)
+    g, t0, record = _read(rd / "pages.json"), time.time(), []
+    g = None if g and g.get("same") else g
+    if g and re.search(r"换(?:个|一个|一)?(?:样子|风格|版式|一版|排版)|不一样的(?:样子|版)|another look|different (?:look|layout)", text, re.I) and not B.page_of(text):
+        return look(store, pid, cid, rid, log, render)
+    nums = B.page_of(text)
+    if g:
+        first, last = g["first"] + 1, g["first"] + len(g["pages"])
+        form = next((f for f, x in [*visuals.FORMS.items()] if x[1] in text or re.search(rf"\b{re.escape(x[2])}\b", text, re.I)), None)
+        if len(nums) == 1 and form and first <= nums[0] <= last:             # "第 4 页换成条形图": no model needed when the content can carry it
+            bs = g["pages"][nums[0] - first]["blocks"]
+            for j, b in sorted(((j, b) for j, b in enumerate(bs) if visuals.form(b) not in ("tiles", "rings") or len(bs) == 1), key=lambda x: visuals.form(x[1]) in visuals.QUIET):
+                if form in [f for f, _ in visuals.forms(visuals.matter({k: v for k, v in b.items() if k != "facts"}), 2.0)] and visuals.form(b) != form:
+                    return swap(store, pid, cid, rid, nums[0], j, form, log, render)
+        if nums and re.search(r"删|去掉这|不要(?:第|这)|remove|delete", text, re.I) and not re.search(r"里|中|的", text):
+            left = [p for i, p in enumerate(g["pages"]) if i + first not in nums]
+            if len(left) == len(g["pages"]) or not left:
+                raise Err(f"能删的是第 {first} 到 {last} 页")
+            return _tell(store, pid, cid, _again(store, pid, rid, left, g, r, f"删掉第 {'、'.join(map(str, nums))} 页", [], t0, log, render), f"删掉了第 {'、'.join(map(str, nums))} 页。")
+    if not ready():
+        raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
+    ask = _ask(record)
+    if not g:                                               # a document, a workbook, a deck in the format of a sample: written again with the wish
+        b = r.get("brief") or {}
+        b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages")}
+        wish = [*(r.get("wishes") or []), text]
+        rid2 = _make(store, pid, b, (r.get("told") or "") + "\nWhat the person wants changed against the last version, the newest last:\n" + "\n".join(f"- {w}" for w in wish), log, render)
+        f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"
+        _write(f, {**_read(f), "parent": rid, "wishes": wish, "what": text[:80], "request": b["request"], "brief": r.get("brief"), "told": r.get("told", "")})
+        return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))
+    facts, lines = _facts(store, pid, log, record)
+    pages, d = g["pages"], _dir(store, "projects", pid)
+    todo = [n for n in nums if first <= n <= last]
+    do, say = "pages", ""
+    if not todo or re.search(r"加一?页|增加|add a? ?(?:page|slide)", text, re.I):
+        got = ask(PICK, "Pages:\n" + "\n".join(f"{i}. {p['title']} [{', '.join(visuals.label(visuals.form(b), 'en') for b in p['blocks'])}]" for i, p in enumerate(pages, first)) + f"\n\nThe person says: {text}", "do")
+        do, say = got.get("do") or "pages", str(got.get("say") or "")[:120]
+        todo = [n for n in got.get("pages") or [] if isinstance(n, int) and first <= n <= last] or ([last] if do == "add" else list(range(first, last + 1)))
+    if do == "look":
+        return look(store, pid, cid, rid, log, render)
+    if do == "delete":
+        return _tell(store, pid, cid, _again(store, pid, rid, [p for i, p in enumerate(pages) if i + first not in todo] or pages, g, r, text[:60], record, t0, log, render), say or "删掉了。")
+    pics = _pictures(d, _read(d / "project.json"))
+    log(f"改第 {'、'.join(map(str, todo[:8]))} 页")
+    off: list = []
+    split = len(todo) == 1 and re.search(r"[拆分]成|拆开|拆为|分两页|split", text, re.I)
+    if split:                       # its blocks are shared out, then each half is written into a full page
+        n = todo[0]
+        old = pages[n - first]
+        bs, one = old["blocks"], len(old["blocks"]) == 1
+        load = [pagewise.size(b) for b in bs]
+        cut = min(range(1, len(bs)), key=lambda i: abs(sum(load[:i]) - sum(load[i:]))) if not one else 0
+        halves = [bs, bs] if one else [bs[:cut], bs[cut:]]
+        names = ["; ".join(str(b.get("title") or visuals.form(b)) for b in h) for h in halves]
+
+        def half(i):
+            rule = (f"This page was too full and becomes two. This is part {i + 1} of 2. " + (f"Keep only the {('first', 'second')[i]} half of its content." if one else f"Keep its blocks. The other page shows: {names[1 - i]}. Do not repeat that.")
+                    + " Write a title of its own for what is here, room for larger parts, and add at most one block that supports it.")
+            return pagewise.rewrite({**old, "blocks": halves[i], "k": old["k"] + i}, rule, ask, g["lang"], facts, lines, pics)
+        two = deck_like.together(half, [0, 1])
+        pages[n - first:n - first + 1] = [p for p, _ in two]
+        off += [x for _, o in two for x in o]
+        todo, say = [n, n + 1], say or (f"第 {n} 页拆成了两页。" if g["lang"] == "zh" else f"Page {n} is two pages now.")
+    elif do == "add":
+        base = {"title": "", "subtitle": "", "message": "", "blocks": [{"type": "text", "text": "new page"}], "takeaway": "", "notes": "", "chapter": pages[todo[0] - first].get("chapter", ""), "k": pages[todo[0] - first]["k"] + 1, "facts": []}
+        new, off = pagewise.rewrite(base, f"Write a new page that follows \"{pages[todo[0] - first]['title']}\". {text}", ask, g["lang"], facts, lines, pics)
+        pages.insert(todo[0] - first + 1, new)
+        todo = [todo[0] + 1]
+    else:
+        def one(n):
+            return n, pagewise.rewrite(pages[n - first], text, ask, g["lang"], facts, lines, pics)
+        for n, (new, o) in deck_like.together(one, todo):
+            pages[n - first] = new
+            off += o
+    r["report"]["dropped"] = off[:20]
+    nr = _again(store, pid, rid, pages, g, r, text[:80], record, t0, log, render)
+    out = _tell(store, pid, cid, nr, (say.rstrip("。.") + "。" if say else f"改好了第 {'、'.join(map(str, todo))} 页。"), pages=todo, kept=list(kept))
+    if cid:
+        _learned(store, pid, cid, out["id"], [text])
+    return out

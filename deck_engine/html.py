@@ -10,8 +10,8 @@ from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
 from . import presets as PR
-from .style import resolve, css_vars, color_css_vars, slide_style
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, SLIDE_W, SLIDE_H
+from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
+from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -56,6 +56,8 @@ b{font-weight:700}
 .hd-band{display:flex;justify-content:space-between;font-size:var(--t-foot);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--ink);
   padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:14px}
 .hd-band span:last-child{color:var(--muted)}
+.hd-num b{font-size:1.5em;font-weight:800;margin-right:.35em;letter-spacing:0}
+.hd-rail{position:absolute;background:var(--accent)}
 .tabs{position:absolute;right:0;top:0;display:flex;gap:4px}
 .tab{width:112px;height:30px;display:flex;align-items:center;justify-content:center;font-size:var(--t-foot);color:var(--muted);background:var(--card)}
 .tab.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
@@ -102,7 +104,7 @@ b{font-weight:700}
 .p-take-text{font-size:calc(var(--t-small) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.4}
 /* key message */
 .msg{position:absolute;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
-.msg-label{flex:none;width:126px;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
+.msg-label{flex:none;min-width:126px;white-space:nowrap;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
 .msg-text{flex:1;min-width:0;font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.4;color:var(--ink)}
 /* kpis */
 .kpis{position:relative}
@@ -118,9 +120,12 @@ b{font-weight:700}
 .kpi-unit{font-size:.36em;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
 .kpi-foot{font-size:var(--t-foot);color:var(--muted);margin-top:8px}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:var(--t-foot);font-weight:700;white-space:nowrap;line-height:1.5}
+.tbl-grown .pill{font-size:max(var(--t-foot),.84em)}
 .pill-good{background:var(--good-soft);color:var(--good-ink)}
 .pill-bad{background:var(--bad-soft);color:var(--bad-ink)}
 .pill-warn{background:var(--warn-soft);color:var(--warn-ink)}
+.pill-done{background:#E4F1E8;color:#1E6B3A}
+.pill-accent{background:var(--accent);color:#FFFFFF}
 .pill-neutral{background:var(--card);color:var(--muted)}
 /* tables */
 .tbl{border-collapse:collapse;table-layout:fixed;color:var(--ink)}
@@ -148,7 +153,7 @@ td{font-variant-numeric:tabular-nums}
 /* bullets */
 .bl{list-style:none;display:flex;flex-direction:column;gap:calc(16px * var(--fit,1));overflow:hidden}
 .bl-item{display:flex;gap:14px;align-items:flex-start}
-.bl-card{flex:1;background:var(--card-bg);border-radius:var(--radius);padding:16px 20px;align-items:center;min-height:0}
+.bl-card{flex:1;background:var(--card-bg);border-radius:var(--radius);padding:16px 20px;align-items:center;min-height:min-content}.bl-tight .bl-card{padding:7px 16px}
 .panel-outline .bl-card,.panel-strip .bl-card,.panel-fade .bl-card,.panel-halo .bl-card,.panel-lift .bl-card{background:var(--card)}
 .bl-num{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;
   font-family:var(--f-num);font-weight:700;font-size:var(--t-small)}
@@ -282,6 +287,7 @@ td{font-variant-numeric:tabular-nums}
 .cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
 .cd-surf-dark .cd-tag,.cd-surf-accent .cd-tag{background:rgba(255,255,255,.16);color:#FFFFFF}
 .cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent-text,var(--accent));line-height:1}
+.cd-band .cd-num{color:var(--accent-ink)}
 .cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
 .cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .cd-val{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * .9 * var(--fit,1));line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
@@ -383,6 +389,18 @@ td{font-variant-numeric:tabular-nums}
 .sc-wm .sc-sub{color:var(--hero-ink)}
 .sc-num{font-family:var(--f-num);font-weight:700;font-size:150px;line-height:1;color:var(--accent);margin-bottom:18px}
 /* statement */
+/* page shape choices (style.msg_style, callout_style, card top, interlude) */
+.slide .msg.msg-rail{background:none;border-left:8px solid var(--accent);border-radius:0}
+.slide .msg.msg-line{background:none;border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
+.slide .msg.msg-plain{background:none;border-left:0;border-radius:0;padding-left:0}
+.slide .msg.msg-plain .msg-label,.slide .msg.msg-line .msg-label{width:auto;flex:none;letter-spacing:.14em}
+.slide .co-note{background:none;color:var(--ink);border-left:6px solid var(--accent);border-radius:0;padding-left:22px}
+.slide .co-note .co-label{background:none;color:var(--accent-text,var(--accent));padding:0}
+.slide .co-outline{background:none;color:var(--ink);border:2px solid var(--accent);padding:12px 22px}
+.slide .co-outline .co-label{background:var(--accent);color:var(--accent-ink)}
+.panel-top{background:var(--paper);border:1px solid var(--card-line);border-top:5px solid var(--accent);border-radius:0 0 var(--radius) var(--radius)}
+.panel-top .bl-card{background:var(--card)}
+.stmt-dark{position:absolute;inset:0;color:var(--hero-ink);background:var(--hero-bg);--ink:var(--hero-ink);--accent:var(--hero-accent);--accent-text:var(--hero-accent);}
 .st-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:12px}
 .st-kicker:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
 .st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin-top:28px;max-height:300px;overflow:hidden}
@@ -559,12 +577,16 @@ def head_html(s, st, fr, deck_meta) -> str:
         inner.append(f'<div class="hd-band"><span data-x="text">{esc(kick or deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
     if ts == "kicker" and kick:
         inner.append(f'<div data-x="text" class="hd-kick">{esc(kick)}</div>')
+    if ts == "number":     # a numbered kicker: the page's number in the accent, then the kicker
+        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + esc(kick) if kick else ""}</div>')
     pad = 30 if ts == "bar" else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
         inner.append(f'<div data-x="text" class="hd-sub" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s["subtitle"])}</div>')
     if ts == "bar":
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
+    if ts == "rail":       # a heavy accent rail from the page edge, as tall as the title block
+        out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{y + h:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
     logo_right = 0
@@ -574,7 +596,7 @@ def head_html(s, st, fr, deck_meta) -> str:
     if tabs and st.chrome.get("tabs"):
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
-    elif kick and ts in ("plain", "rule", "bar"):
+    elif kick and ts in ("plain", "rule", "bar", "rail"):
         out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
     return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
@@ -587,7 +609,7 @@ def msg_html(s, st, fr, deck_meta) -> str:
     if label is None:
         label = "核心观点" if deck_meta.get("lang") == "zh" else "Key message"
     lab = f'<span data-x="text" class="msg-label">{esc(label)}</span>' if label else ""
-    return (f'<div data-x="box" class="msg" data-fit style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
+    return (f'<div data-x="box" class="msg msg-{st.msg_style}" data-fit style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">'
             f'{lab}<div data-x="text" class="msg-text">{rich(s["message"])}</div></div>')
 
 
@@ -655,6 +677,8 @@ def invented_text(inner: str, slide: dict, meta: dict) -> list[str]:
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
+    if str((spec.get("meta") or {}).get("lang") or "").lower().startswith("zh"):
+        sans_cjk(st)        # Chinese titles and body in a sans face, unless the pack is a serif look
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
     picked_icons: list[dict] = []
     if want_auto_icons:
@@ -680,6 +704,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                               f'style="height:{lh}px;width:auto;object-fit:contain" alt="{esc(lg.get("alt", "logo"))}">')
     parts, info = [], []
     in_tab: dict[int, int] = {}
+    _pw, page_h = page_size(spec)
     for i, s in enumerate(slides):
         s = dict(s)
         s["_i"] = i
@@ -690,7 +715,8 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "sky-banner-cover", "closing", "glass-card-agenda", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
-        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used}
+        ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used,
+               "page_h": page_h}
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
@@ -719,6 +745,10 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st_s)
             record["layout"] = layout
+            # where the title and key message sit, for the studio editor's selection boxes
+            record["head"] = [round(v) for v in fr["head"]]
+            record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
+            record["title_px"] = st_s.t.get("title")
             body = []
             for (x, y, w, h, b) in placed:
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
@@ -740,14 +770,16 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}</style></head>'
+           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}'
+           + (f".slide{{height:{page_h}px}}@page{{size:1920px {page_h}px;margin:0}}" if page_h != SLIDE_H else "")
+           + '</style></head>'
            f'<body>{"".join(parts)}</body></html>')
     style_out = {"pack": st.pack["name"], "seed": st.seed, "density": st.density,
                  "title_style": st.title_style, "card": st.card,
                  "icon_set": st.icon_set, "icon_style": st.icon_style}
     if st.preset:
         style_out["preset"] = st.preset
-    return doc, {"style": style_out,
+    return doc, {"style": style_out, "page_h": page_h,
                  "coverage_target": st.coverage_target, "slides": info, "_style": st, "_adapted_spec": spec,
                  "_image_files": set(accepted), "auto_icons": picked_icons, "auto_icons_enabled": want_auto_icons,
                  "images": images_used, "private_assets": private_used, "live_talk": st.live_talk,

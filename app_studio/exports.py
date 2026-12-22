@@ -32,28 +32,67 @@ def _rows(sets: list[dict], name: str) -> list[dict]:
 
 
 def _sum(rows, col, **flt) -> float:
-    return round(sum(float(r.get(col) or 0) for r in rows if all(str(r.get(k)) == str(v) for k, v in flt.items())), 4)
+    def ok(r, k, v):
+        x = str(r.get(k))
+        if isinstance(v, str) and v.endswith("*"):
+            return x.startswith(v[:-1])
+        if isinstance(v, (int, float)) or str(v).replace(".", "").isdigit():
+            try:
+                return float(x) == float(v)
+            except ValueError:
+                return False
+        return x == str(v)
+    return round(sum(float(r.get(col) or 0) for r in rows if all(ok(r, k, v) for k, v in flt.items())), 4)
+
+
+def _filtered(rows: list[dict], filters: list[dict], table: str) -> list[dict]:
+    for f in filters or []:
+        if f.get("table") != table:
+            continue
+        vals = set(f["values"])
+        rows = [r for r in rows if (str(r.get(f["key"])) in vals) == (f["op"] == "in")]
+    return rows
+
+
+def tkey(plan: dict, key: str) -> str:
+    """The target table's name for a column of the main table (需求系统部 -> 系统部), from the join pairs."""
+    j = plan.get("join") or {}
+    for a, b in j.get("pairs") or []:
+        if key in (a, b):
+            return b if a == key else a
+    return key
 
 
 def compute(plan: dict, sets: list[dict]) -> dict:
     pr, tg, fc, by, tm = (plan.get(k) for k in ("primary", "target", "forecast", "by", "time"))
     if not pr:
         raise ValueError("the plan has no measure to add up")
-    A = _rows(sets, pr["table"])
+    A = _filtered(_rows(sets, pr["table"]), plan.get("filters"), pr["table"])
     T = _rows(sets, tg["table"]) if tg else []
     F = _rows(sets, fc["table"]) if fc else []
     periods = sorted({str(r[tm["key"]]) for r in A}) if tm else []
     last = periods[-1] if periods else None
-    cats = sorted({str(r[by["key"]]) for r in A}) if by else []
-    tflt = {tm["key"]: last} if tm else {}
-    out = {"unit": pr.get("unit") or (tg or {}).get("unit") or "", "period": last, "periods": periods, "by": by and by["label"],
+    cats = sorted({str(r[by["key"]]) for r in A if r.get(by["key"]) not in (None, "")}) if by else []
+    grain = plan.get("target_grain")
+    tb = tkey(plan, by["key"]) if by else None
+    if grain and last:                 # target given per year: the whole year (settled + forecast) against it
+        year = str(last)[:4]
+        aflt, tflt_t = {tm["key"]: year + "*"}, {grain: int(year)}
+        last = f"{year}年"
+    else:
+        aflt = {tm["key"]: last} if tm else {}
+        tflt_t = {tkey(plan, tm["key"]): last} if tm else {}
+    tflt = aflt
+    states = {str(r.get("状态")) for r in A} if A and "状态" in A[0] else set()
+    split = states and states <= {"实际", "预测"}
+    alab = ("全年需求" if split else "全年") if grain else "实际"
+    out = {"alab": alab, "split": bool(split), "unit": pr.get("unit") or (tg or {}).get("unit") or "", "period": last, "periods": periods, "by": by and by["label"],
            "measure": pr["label"], "target": tg and tg["label"], "forecast": fc and fc["label"], "prov": []}
     # by category, latest period
     rows = []
     for c in cats:
-        f = {by["key"]: c, **tflt}
-        a = _sum(A, pr["key"], **f)
-        t = _sum(T, tg["key"], **f) if tg and by["key"] in (T[0] if T else {}) else None
+        a = _sum(A, pr["key"], **{by["key"]: c, **aflt})
+        t = _sum(T, tg["key"], **{tb: c, **tflt_t}) if tg and tb in (T[0] if T else {}) else None
         r = {"cat": c, "actual": a}
         if t is not None:
             r.update(target=t, gap=round(a - t, 4), rate=round(a / t, 4) if t else None)
@@ -62,7 +101,7 @@ def compute(plan: dict, sets: list[dict]) -> dict:
     out["by_cat"] = rows
     tot = {"actual": round(sum(r["actual"] for r in rows), 4)}
     if tg:
-        tot["target"] = _sum(T, tg["key"], **tflt)
+        tot["target"] = round(sum(r.get("target") or 0 for r in rows), 4) if by else _sum(T, tg["key"], **tflt_t)
         tot["gap"] = round(tot["actual"] - tot["target"], 4)
         tot["rate"] = round(tot["actual"] / tot["target"], 4) if tot["target"] else None
     if fc:
@@ -71,9 +110,13 @@ def compute(plan: dict, sets: list[dict]) -> dict:
     # trend
     trend = []
     for p in periods:
-        r = {"period": p, "actual": _sum(A, pr["key"], **{tm["key"]: p})}
-        if tg:
-            r["target"] = _sum(T, tg["key"], **{tm["key"]: p})
+        if split:      # settled months and forecast months are different things: two series, never one line
+            r = {"period": p, "actual": _sum(A, pr["key"], **{tm["key"]: p, "状态": "实际"}),
+                 "plan": _sum(A, pr["key"], **{tm["key"]: p, "状态": "预测"})}
+        else:
+            r = {"period": p, "actual": _sum(A, pr["key"], **{tm["key"]: p})}
+        if tg and not grain:
+            r["target"] = _sum(T, tg["key"], **{tkey(plan, tm["key"]): p})
         if fc:
             r["forecast"] = _sum(F, fc["key"], **{tm["key"]: p})
         trend.append(r)
@@ -88,7 +131,8 @@ def compute(plan: dict, sets: list[dict]) -> dict:
         f"实际 = {pr['table']}.{pr['key']} 求和" + (f", {tm['key']} = 每一期" if tm else ""),
         *( [f"额度 = {tg['table']}.{tg['key']} 求和, 同一期同一{by['label'] if by else ''}"] if tg else []),
         *( [f"预测 = {fc['table']}.{fc['key']} 求和"] if fc else []),
-        "超额 = 实际 - 额度; 执行率 = 实际 / 额度 (比值来自两个求和, 不是各行比值的平均)",
+        *([f"{alab} = 已结算的实际 + 需求表里的预测 (状态列区分)"] if split and grain else []),
+        f"超额 = {alab} - 额度; 执行率 = {alab} / 额度 (比值来自两个求和, 不是各行比值的平均)",
         f"行数: {pr['table']} {len(A)} 行" + (f", {tg['table']} {len(T)} 行" if tg else ""),
     ]
     return out
@@ -139,22 +183,39 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
         ws.freeze_panes = "A2"
         ref_of[ds["name"]] = {k: f"'{ws.title}'!${L(i)}$2:${L(i)}${n}" for i, k in enumerate(cols, 1)}
 
+    grain = plan.get("target_grain")
+    flt = [f for f in plan.get("filters") or [] if f.get("table") == pr["table"]]
+
     def sumifs(table, col, conds):
-        """conds: [(column, cell or literal)]"""
+        """conds: [(column, cell or literal)]. The plan's filters on the main table ride along: one value is a
+        plain criterion, several an array constant summed (SUM(SUMIFS(..., {"a","b"}))), an exclusion "<>v"."""
         r = ref_of[table]
+        conds = list(conds)
+        arr = None
+        if table == pr["table"]:
+            for f in flt:
+                if f["op"] == "in" and len(f["values"]) == 1:
+                    conds.append((f["key"], '"' + f["values"][0] + '"'))
+                elif f["op"] == "in":
+                    arr = (f["key"], "{" + ",".join('"' + v + '"' for v in f["values"]) + "}")
+                else:
+                    conds += [(f["key"], '"<>' + v + '"') for v in f["values"]]
+        if arr:
+            conds.append(arr)
         parts = [r[col]] + [x for k, v in conds for x in (r[k], v)]
-        return f"SUMIFS({','.join(parts)})" if conds else f"SUM({r[col]})"
+        body = f"SUMIFS({','.join(parts)})" if conds else f"SUM({r[col]})"
+        return f"SUM({body})" if arr else body
 
     sm = wb.create_sheet("汇总")
     unit = c["unit"]
     # block 1: latest period by category
     row = 1
     sm.cell(row, 1, f"{c['period'] or ''} 按{c['by'] or '类别'}: {c['measure']}" + (f" 对比 {c['target']}" if tg else "")).font = Font(bold=True, size=12)
-    hdr = [c["by"] or "类别", f"实际{('(' + unit + ')') if unit else ''}"] + ([f"{c['target']}", "超额", "执行率"] if tg else [])
+    hdr = [c["by"] or "类别", f"{c['alab']}{('(' + unit + ')') if unit else ''}"] + ([f"{c['target']}", "超额", "执行率"] if tg else [])
     row = 3
     if tm:
         sm.cell(2, 1, "期间")
-        sm.cell(2, 2, c["period"])
+        sm.cell(2, 2, int(str(c["period"])[:4]) if grain else c["period"])
     for j, h in enumerate(hdr, 1):
         x = sm.cell(row, j, h)
         x.font, x.fill, x.alignment, x.border = head, hfill, Alignment(horizontal="center"), box
@@ -162,10 +223,10 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     for r in c["by_cat"]:
         row += 1
         sm.cell(row, 1, r["cat"]).border = box
-        conds = [(by["key"], f"$A{row}")] + ([(tm["key"], "$B$2")] if tm else [])
+        conds = [(by["key"], f"$A{row}")] + ([(tm["key"], '$B$2&"*"' if grain else "$B$2")] if tm else [])
         sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], conds))
         if tg:
-            tconds = [(by["key"], f"$A{row}")] + ([(tm["key"], "$B$2")] if tm else [])
+            tconds = [(tkey(plan, by["key"]), f"$A{row}")] + ([(grain, "$B$2")] if grain else [(tkey(plan, tm["key"]), "$B$2")] if tm else [])
             sm.cell(row, 3, "=" + sumifs(tg["table"], tg["key"], tconds))
             sm.cell(row, 4, f"=B{row}-C{row}")
             sm.cell(row, 5, f"=IF(C{row}=0,\"\",B{row}/C{row})")
@@ -191,7 +252,9 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     row = total_row + 3
     sm.cell(row, 1, f"按{tm['label'] if tm else '期间'}的趋势").font = Font(bold=True, size=12)
     row += 1
-    th = [tm["label"] if tm else "期间", "实际"] + (["额度" if tg else ""] if tg else []) + (["预测"] if fc else [])
+    split = c["split"]
+    th = [tm["label"] if tm else "期间", "实际(已结算)" if split else "实际"] + (["预测(需求表)"] if split else []) \
+        + (["额度"] if tg and not grain else []) + (["预测"] if fc else [])
     th = [h for h in th if h]
     for j, h in enumerate(th, 1):
         x = sm.cell(row, j, h)
@@ -200,10 +263,15 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     for p in c["periods"]:
         row += 1
         sm.cell(row, 1, p)
-        sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], [(tm["key"], f"$A{row}")]))
-        j = 3
-        if tg:
-            sm.cell(row, j, "=" + sumifs(tg["table"], tg["key"], [(tm["key"], f"$A{row}")]))
+        if split:
+            sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], [(tm["key"], f"$A{row}"), ("状态", '"实际"')]))
+            sm.cell(row, 3, "=" + sumifs(pr["table"], pr["key"], [(tm["key"], f"$A{row}"), ("状态", '"预测"')]))
+            j = 4
+        else:
+            sm.cell(row, 2, "=" + sumifs(pr["table"], pr["key"], [(tm["key"], f"$A{row}")]))
+            j = 3
+        if tg and not grain:
+            sm.cell(row, j, "=" + sumifs(tg["table"], tg["key"], [(tkey(plan, tm["key"]), f"$A{row}")]))
             j += 1
         if fc:
             sm.cell(row, j, "=" + sumifs(fc["table"], fc["key"], [(tm["key"], f"$A{row}")]))
@@ -236,7 +304,7 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     ov["A1"].font = Font(bold=True, size=18)
     ov["A2"] = f"数据期间 {c['periods'][0]} 至 {c['periods'][-1]}" if c["periods"] else ""
     ov["A2"].font = Font(color=GREY)
-    tiles = [("实际", f"=汇总!B{total_row}", "#,##0.0")]
+    tiles = [(c["alab"], f"=汇总!B{total_row}", "#,##0.0")]
     if tg:
         tiles += [(c["target"], f"=汇总!C{total_row}", "#,##0.0"), ("超额", f"=汇总!D{total_row}", "+#,##0.0;-#,##0.0"),
                   ("执行率", f"=汇总!E{total_row}", "0.0%")]
@@ -251,29 +319,34 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     charts = []
     bar = BarChart()
     bar.type, bar.grouping = "col", "clustered"
-    bar.title = f"{c['period'] or ''} 按{c['by'] or '类别'}: 实际" + (" 对比 额度" if tg else "")
+    bar.title = f"{c['period'] or ''} 按{c['by'] or '类别'}: {c['alab']}" + (f" 对比 {c['target']}" if tg else "")
     bar.add_data(Reference(sm, min_col=2, max_col=3 if tg else 2, min_row=3, max_row=last_cat), titles_from_data=True)
     bar.set_categories(Reference(sm, min_col=1, min_row=first, max_row=last_cat))
-    bar.y_axis.title = unit or None
-    bar.height, bar.width = 8, 16
+    bar.y_axis.title = None
+    bar.height, bar.width = 9, 24          # one chart per band, full width: side by side they overlapped in Excel
     ov.add_chart(bar, "A8")
     charts.append("bar")
     if c["periods"]:
-        line = LineChart()
-        line.title = "趋势"
+        if split:      # settled and forecast months do not overlap: stacked columns, no line falling to zero
+            line = BarChart()
+            line.type, line.grouping, line.overlap = "col", "stacked", 100
+            line.title = "每月: 已结算实际 + 需求表预测"
+        else:
+            line = LineChart()
+            line.title = "趋势"
         line.add_data(Reference(sm, min_col=2, max_col=len(th), min_row=t_first - 1, max_row=t_last), titles_from_data=True)
         line.set_categories(Reference(sm, min_col=1, min_row=t_first, max_row=t_last))
-        line.height, line.width = 8, 16
-        ov.add_chart(line, "G8")
-        charts.append("line")
+        line.height, line.width = 9, 24
+        ov.add_chart(line, "A27")
+        charts.append("stacked-trend" if split else "line")
     if mix:
         st = BarChart()
         st.type, st.grouping, st.overlap = "col", "stacked", 100
         st.title = f"按{mix['by']}的结构"
         st.add_data(Reference(sm, min_col=2, max_col=1 + len(mix["parts"]), min_row=m_first - 1, max_row=m_last), titles_from_data=True)
         st.set_categories(Reference(sm, min_col=1, min_row=m_first, max_row=m_last))
-        st.height, st.width = 8, 16
-        ov.add_chart(st, "A26")
+        st.height, st.width = 9, 24
+        ov.add_chart(st, "A46")
         charts.append("stacked")
     for ch in ov._charts:
         _paint(ch)
@@ -287,6 +360,8 @@ def to_xlsx(plan: dict, sets: list[dict], path: Path, title: str = "") -> dict:
     for i, line_ in enumerate(c["prov"] + ["汇总表每一格都是公式 (SUMIFS 指向数据表), 改数据后按 F9 重算, 数字会跟着变。"], 3):
         src.cell(i, 1, line_)
     src.column_dimensions["A"].width = 100
+    for name, pos in (("汇总", 1), ("口径与来源", 2)):     # the answer first, the raw data after it
+        wb.move_sheet(name, offset=pos - wb.sheetnames.index(name))
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return {"path": str(path), "charts": charts, "expected": _expected(c), "total_row": total_row,
@@ -297,7 +372,20 @@ PALETTE = [RED, "7F7F7F", "1F4E79", "E08A00", "4F7F3F", "A5A5A5"]
 
 
 def _paint(ch):
-    """House colours: the actual series red, the target grey, the rest from the palette; forecast dashed."""
+    """House colours: the actual series red, the target grey, the rest from the palette; forecast dashed.
+    Axes are switched on explicitly (openpyxl 3.1 writes delete=1, and Excel then hides the category names
+    and the value scale), and one series never gets a colour per point (Excel would list every month in
+    the legend)."""
+    from openpyxl.chart.data_source import AxDataSource, StrRef
+    for ax in (getattr(ch, "x_axis", None), getattr(ch, "y_axis", None)):
+        if ax is not None:
+            ax.delete = False
+    if getattr(ch, "x_axis", None) is not None:
+        ch.x_axis.axPos = "b"
+    ch.varyColors = False
+    for s0 in ch.series:      # category names are text (系统部, 2026-01): a number reference shows 1, 2, 3 instead
+        if s0.cat is not None and s0.cat.numRef is not None:
+            s0.cat = AxDataSource(strRef=StrRef(f=s0.cat.numRef.f))
     from openpyxl.chart.shapes import GraphicalProperties
     from openpyxl.drawing.line import LineProperties
     for i, s in enumerate(ch.series):
@@ -310,7 +398,10 @@ def _paint(ch):
         else:
             s.graphicalProperties.solidFill = col
             s.graphicalProperties.line = LineProperties(solidFill=col)
-    ch.legend.position = "b"
+    ch.legend.position = "t"          # on top: at the bottom it sat on the category names
+    ch.legend.overlay = False         # and never drawn over the title
+    if ch.title is not None:
+        ch.title.overlay = False
 
 
 def _expected(c: dict) -> dict:
@@ -388,14 +479,14 @@ def fill_template(template: Path, plan: dict, sets: list[dict], dest: Path, edit
     from openpyxl import load_workbook
     c = compute(plan, sets)
     wb = load_workbook(template)
-    names = {
+    names = {     # specific words first: 额度(人月) is a target even though it says 人月
         "cat": {_norm(c["by"] or ""), "类别", "部门", "系统部", "名称", "category"},
-        "actual": {"实际", _norm(c["measure"]), "结算", "actual", "实际人月"},
+        "period": {"月份", "期间", "月", "month", "period"},
         "target": {"额度", "目标", "预算", _norm(c["target"] or "额度"), "target", "quota"},
+        "forecast": {"预测", "forecast"},
         "gap": {"超额", "差额", "差异", "gap", "variance"},
         "rate": {"执行率", "完成率", "达成率", "rate"},
-        "period": {"月份", "期间", "月", "month", "period"},
-        "forecast": {"预测", "forecast"},
+        "actual": {"实际", _norm(c["measure"]), "结算", "actual", "实际人月"},
     }
     def field(v):
         n = _norm(v)
@@ -490,31 +581,43 @@ def deck_spec(plan: dict, sets: list[dict], title: str = "") -> dict:
     t = title or plan.get("goal") or "数据分析"
     slides = [{"layout": "cover", "title": t, "subtitle": f"数据期间 {c['periods'][0]} 至 {c['periods'][-1]}" if c["periods"] else "",
                "kicker": "数据分析"}]
-    k = [{"label": f"{c['period'] or ''}实际", "value": _n(tot["actual"]), "unit": u}]
+    k = [{"label": f"{c['period'] or ''}{c['alab']}", "value": _n(tot["actual"]), "unit": u}]
     if "target" in tot:
         k += [{"label": c["target"], "value": _n(tot["target"]), "unit": u},
               {"label": "超额", "value": _n(tot["gap"]), "unit": u},
               {"label": "执行率", "value": _n(tot["rate"] * 100 if tot.get("rate") else None), "unit": "%"}]
     over = [r for r in c["by_cat"] if (r.get("gap") or 0) > 0]
-    head = (f"{c['period']}实际{_n(tot['actual'])}{u}" + (f", 超{c['target']}{_n(tot['gap'])}{u}" if "gap" in tot else "")
+    head = (f"{c['period']}{c['alab']}{_n(tot['actual'])}{u}" + (f", 超{c['target']}{_n(tot['gap'])}{u}" if "gap" in tot else "")
             + (f", {len(over)}个{c['by']}超额" if over else ""))
-    slides.append({"layout": "auto", "title": head, "blocks": [{"type": "kpis", "style": "card", "items": k}],
-                   "source": "；".join(c["prov"][:3])})
+    blocks = [{"type": "kpis", "style": "card", "items": k}]
+    if c["by_cat"]:      # the page also says who drives it: four tiles alone left the page empty
+        top = c["by_cat"][:5]
+        cols = [{"key": "cat", "label": c["by"] or "类别"}, {"key": "actual", "label": c["alab"], "format": "num", "decimals": 1}]
+        if "target" in tot:
+            cols += [{"key": "target", "label": c["target"], "format": "num", "decimals": 1},
+                     {"key": "gap", "label": "超额", "format": "delta", "decimals": 1, "unit": "", "higher_is_better": False}]
+        blocks.append({"type": "table", "style": "lines", "title": f"超额最多的{len(top)}个{c['by'] or '类别'}" if "target" in tot
+                       else f"最多的{len(top)}个{c['by'] or '类别'}", "columns": cols, "rows": top})
+    slides.append({"layout": "auto", "title": head, "blocks": blocks, "source": "；".join(c["prov"][:3])})
     if c["trend"]:
-        ser = [{"name": "实际", "values": [r["actual"] for r in c["trend"]]}]
+        ser = [{"name": "实际(已结算)" if c["split"] else "实际", "values": [(r["actual"] or None) if c["split"] else r["actual"] for r in c["trend"]]}]
+        if c["split"]:      # empty segments are left out, or PowerPoint labels them 0.0
+            ser.append({"name": "预测(需求表)", "values": [r["plan"] or None for r in c["trend"]]})
         if "target" in c["trend"][0]:
             ser.append({"name": c["target"], "values": [r["target"] for r in c["trend"]]})
         if "forecast" in c["trend"][0]:
             ser.append({"name": c["forecast"], "values": [r["forecast"] for r in c["trend"]]})
-        a0, a1 = c["trend"][0]["actual"], c["trend"][-1]["actual"]
-        slides.append({"layout": "auto", "title": f"实际从{c['trend'][0]['period']}的{_n(a0)}到{c['trend'][-1]['period']}的{_n(a1)}{u}",
-                       "blocks": [{"type": "chart", "chart": "line", "categories": [r["period"] for r in c["trend"]], "series": ser,
+        settled = [r for r in c["trend"] if r["actual"]] or c["trend"]
+        a0, a1 = settled[0]["actual"], settled[-1]["actual"]
+        slides.append({"layout": "auto", "title": f"已结算实际从{settled[0]['period']}的{_n(a0)}到{settled[-1]['period']}的{_n(a1)}{u}",
+                       "blocks": [{"type": "chart", "chart": "stacked" if c["split"] else "line",
+                                   "categories": [r["period"] for r in c["trend"]], "series": ser,
                                    "decimals": 1, "unit": u, "highlight": len(c["trend"]) - 1}]})
     if c["by_cat"]:
-        cols = [{"key": "cat", "label": c["by"] or "类别"}, {"key": "actual", "label": "实际", "format": "num", "decimals": 1}]
+        cols = [{"key": "cat", "label": c["by"] or "类别"}, {"key": "actual", "label": c["alab"], "format": "num", "decimals": 1}]
         if "target" in tot:
             cols += [{"key": "target", "label": c["target"], "format": "num", "decimals": 1},
-                     {"key": "gap", "label": "超额", "format": "delta", "decimals": 1},
+                     {"key": "gap", "label": "超额", "format": "delta", "decimals": 1, "unit": "", "higher_is_better": False},
                      {"key": "rate_pct", "label": "执行率", "format": "pct", "decimals": 1}]
         rows = [dict(r, rate_pct=round(r["rate"] * 100, 1) if r.get("rate") else None) for r in c["by_cat"]]
         top = c["by_cat"][0]

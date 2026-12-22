@@ -19,7 +19,7 @@ pre{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-3);margin:8px
 </style>
 </head>
 <body><main class="wrap">
-<div class="head"><h1 id="h"></h1><a class="btn ghost" href="/doc/" id="back"></a><button class="btn" id="fresh"></button></div>
+<div class="head"><h1 id="h"></h1><a class="btn ghost" href="/" id="home"></a><button class="btn" id="fresh"></button></div>
 <p class="muted" id="intro" style="margin:-8px 0 0"></p>
 <section class="card"><div class="card-b" style="display:grid;gap:12px">
  <textarea class="field" id="prompt"></textarea>
@@ -43,7 +43,7 @@ const post = (path, body) => api(path, { method: "POST", headers: { "Content-Typ
 let pid = null, P = null, ans = {}, busy = false;
 document.documentElement.lang = zh ? "zh-CN" : "en";
 const put = (i, e, z) => { $(i).textContent = L(e, z); };
-put("h", "Workbook and dashboard", "表格和看板"); put("back", "Doc", "文档"); put("fresh", "New", "新建"); put("pick", "Add files", "加文件"); put("look", "Read and ask", "读文件，问清楚"); put("rerun", "Same book, these files", "照旧重出一版"); put("askh", "Before it is made", "先问几句");
+put("h", "Workbook and dashboard", "表格和看板"); put("home", "\u2190 Home", "\u2190 首页"); put("fresh", "New", "新建"); put("pick", "Add files", "加文件"); put("look", "Read and ask", "读文件，问清楚"); put("rerun", "Same book, these files", "照旧重出一版"); put("askh", "Before it is made", "先问几句");
 put("intro", "Say what it should achieve. The files are read into a database, you are asked what they cannot tell, then every figure comes from SQL and is compared with its formula.", "说清楚要达到什么。文件先读进数据库，看不出来的会问你，每个数都从 SQL 来，再和公式逐格对。");
 put("hint", "Excel, CSV or SQLite, or drop them here. The files stay on this computer. A model, when one is set up, sees column names, ranges and group names, never rows or names of people.", "Excel、CSV 或 SQLite，也可以拖进来。文件留在这台电脑。接了模型的话，它只看到列名、范围和分类名，看不到明细行和人名。"); put("dx", "Excel", "下载 Excel"); put("dh", "Dashboard", "下载看板"); put("ds", "Spec", "下载定义");
 $("prompt").placeholder = L("Example: monthly report for the regional review. Which region is over plan, who has to act, and what does next quarter look like?", "例：给经营例会看的月报。哪个部门超了计划，谁要处理，下个季度大概多少。");

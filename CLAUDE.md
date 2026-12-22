@@ -19,7 +19,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
-   back to qwen-aw-35b, vision qwen3.8-27b; the colleague default and the only one for company
+   back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
    content), DeepSeek (DEEPSEEK_API_KEY), Qwen (DASHSCOPE_API_KEY) or any OpenAI-compatible endpoint
    (DECK_STUDIO_LLM_BASE_URL, _MODEL, _KEY); those send a model id, one model for every job, and a
    fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Apps call the Cursor
@@ -66,6 +66,12 @@ colourful: red and blue leads, six series colours, red title bar; `look: hw-repo
 huawei-review (probation, DRB and monthly reviews), consult, research,
 cn-dashboard, editorial, dark-ops, cinematic-blue.
 Docs: gov-official (GB/T 9704-2012), report-blue (annual report), memo.
+Page shape choices (`style.VARIETY`): a pack lists what it allows (`msg_styles` bar|rail|line|plain, `callout_styles`
+note|soft|outline, `bg_tones` white|warm|cool, `interludes` dark statement pages, `chart_styles` grid|focus|labels,
+`margin_scales`, plus `title_styles` rail|number and card `top`), the seed picks, `style.<key>` wins. A pack that lists
+nothing keeps the old page. The wider lists count only when the style says `variety: true` (every deck the studio makes new); a spec without it
+picks from the pack's `classic` lists, so a deck saved before 18 Dec 2026 looks the same when it is made again. `studio/look.py` judges looks by page skeleton (a colour blind grid of used cells and the
+background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
 
@@ -161,6 +167,28 @@ spec binds by name; derived sets use `{"from": "upload", "upload": name, ...tran
 guard (`studio/trace.py`) traces every number left on a slide to a cell or a plain derivation of
 cells; an untraced figure is a fail (rule `untraced`) and goes back to the model with the layout
 findings (DECK_STUDIO_REPAIRS rounds). No key: the data is laid out through `compose.py`.
+Web research (`studio/web_research.py`, opts `web`): a topic with no data gets one model call that searches
+the web and returns cited facts and tables; they become datasets (`web_facts`, one row per fact with its URL)
+and evidence passages, facts without a source URL are dropped, and ascend (no web) says so and builds without.
+Deck battle (`studio/battle_deck.py`): 24 topics x packs x densities x seeds through outline, design, repairs
+and render; `studio/dense.py` reports the dense-page checklist per slide.
+`battle_deck` deals every case its own pack and look (title treatment, card, cover, palette) and `--variants K` renders one
+brief K ways with the pairwise look distance (`studio/look.py`: layout, colour and hash from slide PNGs, 0 same, 0.20+ clearly
+different); `studio/battle_rank.py` ranks any decks (battle folders or bare .pptx) by governance, dense score, fails, warns,
+look distance and pages.
+Dense decks fit before they fill: `studio/budget.py` gives the writer character budgets from the layout geometry (cards, bullets,
+tables, KPIs; Latin and Chinese; at fit 0.85, never under 14px) in the prompt and per slide, and in a repair sends the exact
+budget of each box ("card 4 body: 96 chars max, now 141"). A slide that overflows, shrinks or sets text under 14px is fixed
+first (cut words or split, no shrinking, no new blocks); only a slide that fits may get a block, into a measured blank area
+with its own budget. Dense decks get 4 repair rounds, the best round is kept (fails, then dense score, then score), rounds 3 and 4
+run on the strong route.
+Prompt sizes (`studio/prompts.py`): every studio call is built from sized parts, measured (`prompts.LOG`, `prompts.table()`,
+DECK_STUDIO_PROMPT_LOG as JSON lines) and held to a target (writer 40k tokens in, repair 20k; DECK_STUDIO_WRITER_TOKENS and
+DECK_STUDIO_REPAIR_TOKENS): lowest priority parts are shortened or cut first and the cuts are logged. The writer gets the director
+sections it needs, the fields of the blocks in use, the 3 house patterns and 1 exemplar that match the storyline, budgets for the
+block kinds in use, and a long table as its columns and a sample (the binder fills the numbers). A repair sends only the failing
+slides (the worst first when they do not all fit) with their repair lines and the model answers with patches that are merged back
+(a list splits a slide); data or spec errors still send the whole deck. DECK_STUDIO_PATCH_REPAIRS=0 turns patches off.
 `studio/learn.py` rebuilds a reference PPTX with the engine and compares slide by slide (no model);
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.
@@ -191,6 +219,46 @@ code and rules leave; company content goes only to the intranet provider (`ascen
   advisory only at >= 90% precision over >= 30 flags and never blocks), recurring comments become
   draft checks, boss summary as WeLink Markdown, deck spec and doc spec (numbers only from results).
   `python -m gates check|validate|confirm|overlap|shadow|human|agreement|proposals|boss`.
+
+## Project decks (docs/PROJECT-DECKS.md is the contract)
+
+`deck_engine/studio/cases/`, page `/cases/`: papers of a project (PO, SOW, BOQ, minutes, survey, plan) in, the review deck out,
+on the user's computer, no model needed. DTRb is the first type (`kinds/dtrb.json`: DRAFT, neutral wording, no company or customer
+names). Any team teaches its own type from one past deck and its papers; the deck file itself is refilled, so the look stays.
+Conflicts become questions, old values without a new one become marked gaps, leftovers are searched for in the finished file.
+What travels (`share.py`) is structure only and is leak-checked. After a change to the reader run `simulate` on new seeds and
+`foreign --measure`; a set used for tuning is not a holdout any more.
+
+## The front page (docs/WORK.md is the contract)
+
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook or app out. Chats live in projects
+and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
+has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
+`visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
+The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
+
+## Same format (docs/SAME-FORMAT.md is the contract)
+
+`studio/same.py`, used by the front page: a project holds the papers, a sample (.pptx, .xlsx, .docx) holds the format, one request says who it is
+for. `deck_like.py` (slides), `sheet_like.py` (workbooks), `doc_studio/like.py` (Word), `crunch.py` (big tables to SQLite, SELECT only).
+Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
+Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.
+Independent questions go out side by side (DECK_STUDIO_PARALLEL, 3). Samples and papers are never committed.
+User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in docs/guide/pics).
+
+## KB toolbox and the App Engine run
+
+- `studio/kb_extract.py` explodes a knowledge base into page pictures, blank pictures, editable blank
+  slides (slots named `S3 header`), masked text, deduped pictures, `manifest.jsonl` and `kb.sqlite`
+  (docs/KB-BUNDLE.md). Runs where the files are, in time-boxed resumable runs (`--budget`).
+- `studio/kb_pack.py` shares the KB with every user (docs/KB-DISTRIBUTION.md): de-identified pages only (no text,
+  no file names, no photos), leak gate over every part, ed25519-signed versioned releases, delta by content hash,
+  served as static files from the company server (`deploy/kb-server/`). The studio and NetieDeck.exe update at start
+  and daily, import `kb-pack-*.zip` found on disk, and the exe swaps in a newer signed build.
+- `studio/kb_deck.py` rebuilds a bound deck on KB templates (pick by slot fit, fill every slot, native
+  blocks in the template's chart and table slots, `fill_native` for the editable slide).
+- `app_studio/pipeline.py`: guess (`intent.py`) -> confirm -> rules-built app (`plan_app.py`) -> Excel,
+  PPT, Word from the same figures (`exports.py`) -> verify, all on `studio/harness.py` (docs/HARNESS.md).
 
 ## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
 

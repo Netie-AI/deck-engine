@@ -1,0 +1,13 @@
+[Unit]
+Description=Team Deck server (uploads, KB, local AI)
+After=network-online.target
+
+[Service]
+Type=forking
+ExecStart=/bin/sh @HOME@/start.sh
+ExecStop=/bin/sh @HOME@/stop.sh
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target

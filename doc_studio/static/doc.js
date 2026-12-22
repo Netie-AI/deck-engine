@@ -236,6 +236,19 @@ function home() {
     h("button", { class: "look" + (!d.pack ? " on" : ""), onclick: () => { d.pack = null; paintLooks(); } }, h("span", { class: "sw" }, h("i", { style: "background:linear-gradient(90deg,#eee,#bbb)" })), "The format's own"),
     S.info.packs.map((p) => h("button", { class: "look" + (d.pack === p.name ? " on" : ""), title: p.label, onclick: () => { d.pack = p.name; paintLooks(); } }, swatch(p), p.name)));
   paintLooks();
+  const likes = h("div", { class: "looks" });
+  const paintLikes = () => fill(likes,
+    h("button", { class: "look" + (!d.like ? " on" : ""), onclick: () => { d.like = null; paintLikes(); } }, "Off"),
+    (S.samples || []).map((x) => h("span", { class: "look" + (d.like === x.id ? " on" : ""), style: "display:inline-flex;gap:6px;align-items:center" },
+      h("button", { style: "all:unset;cursor:pointer", "aria-pressed": String(d.like === x.id), title: `${x.counts.sections} sections, ${x.counts.fields} fields, ${x.counts.tables} tables`, onclick: () => { d.like = x.id; paintLikes(); } }, x.name),
+      h("button", { style: "all:unset;cursor:pointer", title: "Forget this format", "aria-label": `Forget ${x.name}`, html: ICON.x, onclick: async () => { await api(`/api/doc/samples/${x.id}`, { method: "DELETE" }); S.samples = S.samples.filter((y) => y !== x); if (d.like === x.id) d.like = null; paintLikes(); } }))),
+    h("button", { class: "look", onclick: () => { const f = h("input", { type: "file", accept: ".docx", onchange: async () => {
+      if (!f.files[0]) return;
+      try { const got = await api(`/api/doc/samples?filename=${encodeURIComponent(f.files[0].name)}`, { raw: f.files[0] }); S.samples = [got, ...(S.samples || [])]; d.like = got.id; toast(`Learned: ${got.counts.sections} sections, ${got.counts.fields} fields, ${got.counts.tables} tables`); }
+      catch (e) { toast(e.message, true); }
+      paintLikes(); } }); f.click(); } }, "+ Add a finished Word file"));
+  paintLikes();
+  api("/api/doc/samples").then((x) => { S.samples = x; paintLikes(); }).catch(() => {});
   const recent = S.recent.slice(0, 8);
   fill(v, h("div", { class: "hero" },
     h("h1", {}, "What should the document ", h("em", {}, "say"), "?"),
@@ -244,6 +257,8 @@ function home() {
     comp,
     !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so your files are laid out into the document's sections by rules, in their own words. Any model key gives a written document: put ",
       ...KEY_HELP((S.info.model.credential || {}).file), " and restart the studio.") : null,
+    h("div", { class: "sect" }, h("h2", {}, "Same format"), h("span", { class: "muted" }, "照这份写. Give a finished 纪要 or report as the sample and the new record above.")),
+    likes,
     h("div", { class: "sect" }, h("h2", {}, "Format"), h("span", { class: "muted" }, "What the document is. Optional; it is guessed from your words and files if you don't pick one.")),
     grid,
     h("div", { class: "sect" }, h("h2", {}, "Look"), h("span", { class: "muted" }, "Page, type and headers. Change it any time after.")),
@@ -270,11 +285,12 @@ async function start(btn) {
       catch (e) { toast(`${f.name}: ${e.message}`, true); }
     }
     label("Handing over");
-    const r = await api(`/api/doc/projects/${id}/start`, { body: { prompt: d.prompt, format: d.format, lang: d.lang, pack: d.pack } });
-    S.draft = { prompt: "", files: [], format: null, lang: null, pack: null };
+    const r = d.like ? await api(`/api/doc/projects/${id}/like`, { body: { sample: d.like, prompt: d.prompt } }) : await api(`/api/doc/projects/${id}/start`, { body: { prompt: d.prompt, format: d.format, lang: d.lang, pack: d.pack } });
+    const how = d.like ? "like" : "understand";
+    S.draft = { prompt: "", files: [], format: null, lang: null, pack: null, like: d.like };
     S.pid = id; S.p = await api(`/api/doc/projects/${id}`); S.tab = "chat"; S.ver = null; S.answers = null;
     location.hash = `#/p/${id}/chat`;
-    watch(r.job, "understand");
+    watch(r.job, how);
   } catch (e) {
     toast(e.message, true);
     btn.disabled = false; btn.replaceChildren("Start", ic("right"));
@@ -300,6 +316,8 @@ function vChat() {
   const j = S.job && S.job.project === S.pid ? S.job : null;
   if (j && j.kind === "understand" && j.status !== "done") c.append(h("div", { class: "msg" }, who(keyOn() ? "AI" : "Doc Studio"), progress()));
   if (p.understanding) c.append(understanding(p.understanding));
+  if (j && j.kind === "like" && j.status !== "done") c.append(h("div", { class: "msg" }, who("Writing"), progress()));
+  for (const x of p.like || []) c.append(likeCard(x));
   if (j && j.kind === "build" && j.status !== "done") c.append(h("div", { class: "msg" }, who("Writing"), progress()));
   if (p.current) {
     c.append(resultCard());
@@ -403,6 +421,17 @@ async function buildDoc(btn, format, lang, pack) {
     S.p = await api(`/api/doc/projects/${S.pid}`);
     watch(r.job, "build");
   } catch (e) { toast(e.message, true); btn.disabled = false; }
+}
+
+function likeCard(x) {
+  const r = x.report, list = (t, xs, open) => xs.length ? h("details", { open }, h("summary", {}, `${t} (${xs.length})`), h("ul", {}, xs.map((y) => h("li", {}, y)))) : null;
+  return h("div", { class: "result" }, h("div", { class: "rb", style: "display:block" }, h("b", {}, S.p.title || "Your document"), " ", h("span", { class: "badge " + (r.ok ? "good" : "bad") }, r.ok ? "checked" : "look at the points below"),
+    h("div", { class: "small muted" }, `In the format of ${x.sample}. Read ${r.lines} lines: ${Object.entries(r.collected).map(([k, n]) => `${n} ${k}`).join(", ")}.`),
+    h("a", { class: "btn accent sm", style: "margin:8px 0;display:inline-block", href: `/api/doc/projects/${S.pid}/like/${x.id}.docx`, download: `${(S.p.title || "document").slice(0, 60)}.docx` }, "Download Word"),
+    r.cut ? h("div", { class: "note warn" }, r.cut) : null,
+    list("Left out of the document", r.missed, true), list("Old words still in it", r.leftovers, true), list("待确认 / to confirm", r.confirm, true), list("Ask", r.asks.map((a) => a.ask + (a.who ? ` (${a.who})` : "")), true),
+    list("Taken off: not in your files", r.dropped.map((d) => `${d.text}: ${d.why}`), false), list("Kept from the sample's header and footer", r.frame, false),
+    r.pictures ? h("div", { class: "small muted" }, `${r.pictures} picture(s) of the sample were not carried over.`) : null));
 }
 
 function resultCard() {
