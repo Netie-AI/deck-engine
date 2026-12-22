@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "chat-story",
+  "label": {
+    "en": "Chat Screen Story",
+    "zh": "对话叙事"
+  },
+  "about": "Minimal slate stage built around phone and laptop message threads with captions-only beats.",
+  "default_structure": "S1",
+  "colors": {
+    "bg": "#0F131F",
+    "surface": "#1B2234",
+    "ink": "#F9FAFB",
+    "muted": "#CBD5E1",
+    "accent": "#818CF8",
+    "accent2": "#38BDF8",
+    "line": "#2D3854"
+  },
+  "fonts": {
+    "title": "Inter",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "blur_reveal",
+    "default_transition": "logo_morph",
+    "caption_style": "clean",
+    "bpm": 108
+  },
+  "music": "calm-ambient"
+}

@@ -16,7 +16,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
    the local studio: Deck Studio (`deck_engine/studio/`) and its Doc, App and Media tabs (`doc_studio/`,
-   `app_studio/`, `media_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+   `app_studio/`, `media_engine/` with its Film part `vid_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
