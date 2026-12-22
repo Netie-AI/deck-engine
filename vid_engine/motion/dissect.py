@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from . import onsets
+from .. import tools
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -32,16 +33,12 @@ def download_reel(url: str, dest: Path) -> Path:
 
 
 def probe(path: Path) -> dict:
-    proc = _run([
-        "ffprobe", "-v", "error", "-print_format", "json",
-        "-show_format", "-show_streams", str(path),
-    ])
-    return json.loads(proc.stdout or "{}")
+    return tools.probe(path)
 
 
 def scene_cuts(path: Path, threshold: float = 0.28) -> list[float]:
     proc = _run([
-        "ffmpeg", "-v", "info", "-i", str(path),
+        tools.ff(), "-v", "info", "-i", str(path),
         "-vf", f"select='gt(scene,{threshold})',showinfo",
         "-f", "null", "-",
     ])
@@ -62,7 +59,7 @@ def sample_frames(path: Path, out_dir: Path, every_s: float = 0.25, width: int =
     dest = out_dir / "f%04d.jpg"
     fps = 1.0 / max(0.08, every_s)
     _run([
-        "ffmpeg", "-y", "-v", "error", "-i", str(path),
+        tools.ff(), "-y", "-v", "error", "-i", str(path),
         "-vf", f"fps={fps:.4f},scale={width}:-2",
         str(dest),
     ])

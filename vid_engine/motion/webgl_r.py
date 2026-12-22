@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import ui as ui_mod
+from .. import tools
 
 HERE = Path(__file__).resolve().parent / "webgl"
 THREE_CACHE = Path.home() / ".cache" / "vid-engine" / "three" / "three.min.js"
@@ -116,7 +117,7 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
     mb = max(1, min(16, mb))
     chrome = "/usr/bin/google-chrome-stable" if Path("/usr/bin/google-chrome-stable").is_file() else shutil.which("google-chrome")
     n_frames = max(1, int(round(dur * fps)))
-    tmp = Path("/tmp") / f"ve_gl_{out_mp4.stem}"
+    tmp = tools.tmp(f"ve_gl_{out_mp4.stem}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     tex = _tex_files(max(12, n), seed=seed, dest=tmp / "tex")
@@ -124,7 +125,7 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
     bar = ui_mod.paint_prompt_bar(960, 112, t=1.0, text=prompt)
     p_bar = tmp / "pill.jpg"
     bar.convert("RGB").save(p_bar, format="JPEG", quality=92)
-    tmp_mp4 = Path("/tmp") / f"ve_glclip_{out_mp4.stem}.mp4"
+    tmp_mp4 = tools.tmp(f"ve_glclip_{out_mp4.stem}.mp4")
     implode_at = params.get("implode_at")
     implode_at = float(implode_at) if implode_at not in (None, "") else (dur * 0.48 if gl_mode == "explode_implode" else 0.0)
 
@@ -182,7 +183,7 @@ def render_webgl_clip(mode: str, dur: float, width: int, height: int, fps: int,
 
     nice = ["nice", "-n", "15"] if shutil.which("nice") else []
     r = subprocess.run([
-        *nice, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        *nice, tools.ff(), "-y", "-v", "error", "-threads", "2",
         "-framerate", str(fps), "-i", str(tmp / "f%05d.jpg"),
         "-vf", f"scale={width}:{height}:flags=bilinear",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
@@ -214,7 +215,7 @@ def render_webgl_frame(mode: str, t: float, dur: float, width: int, height: int,
     render_webgl_clip(mode, max(0.4, dur), width, height, fps, mp4, seed=seed, params=params)
     idx = min(int(round(t * fps)), max(0, int(round(max(0.4, dur) * fps)) - 1))
     jpg = tmp / "f.jpg"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{idx / fps:.3f}", "-i", str(mp4),
+    subprocess.run([tools.ff(), "-y", "-v", "error", "-ss", f"{idx / fps:.3f}", "-i", str(mp4),
                     "-frames:v", "1", str(jpg)], check=False, env=_ffmpeg_env())
     im = Image.open(jpg).convert("RGBA") if jpg.is_file() else Image.new("RGBA", (width, height), (7, 9, 15, 255))
     shutil.rmtree(tmp, ignore_errors=True)

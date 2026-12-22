@@ -15,10 +15,9 @@ import html as html_mod
 import json
 import re
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
-from . import lipsync, pacing, structures
+from . import lipsync, pacing, structures, tools
 
 SLOGAN = "Do more. Hire less."
 CONCEPT_LABEL = "Concept film, not affiliated"
@@ -38,7 +37,7 @@ TONES: dict[str, dict] = {
     },
     "apple-drop": {
         "id": "apple-drop",
-        "label": "Apple Product Drop",
+        "label": "Calm Product Drop",
         "pack": "apple-reveal",
         "default_structure": "S6",
         "setup_music": "calm-ambient",
@@ -88,7 +87,6 @@ def clean_line(text: str) -> str:
     s = DASH_RX.sub(", ", str(text or ""))
     s = EMAIL_STRIP.sub("", s)
     s = URL_STRIP.sub("", s)
-    s = re.sub(r"\bup\s+to\b", "", s, flags=re.I)
     s = re.sub(r"[\u2018\u2019]", "'", re.sub(r"[\u201c\u201d]", "", s))
     return re.sub(r"\s+", " ", s).strip(" -|,;")
 
@@ -162,12 +160,10 @@ def research_source(brief: str, url: str | None = None, allow_fetch: bool = Fals
 
     if url and allow_fetch:
         parsed = urllib.parse.urlparse(url)
-        if parsed.scheme in ("http", "https") and parsed.hostname and parsed.hostname not in ("localhost", "127.0.0.1"):
+        if parsed.scheme in ("http", "https") and parsed.hostname:
             notes["url"] = f"{parsed.scheme}://{parsed.hostname}{parsed.path}"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "VidEnginePlanner/0.6"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    raw_html = resp.read(250_000).decode("utf-8", errors="ignore")
+                raw_html = tools.fetch(url).decode("utf-8", errors="ignore")
                 t_m = re.search(r"<title[^>]*>([\s\S]{1,140}?)</title>", raw_html, re.I)
                 h1_m = re.search(r"<h1[^>]*>([\s\S]{1,160}?)</h1>", raw_html, re.I)
                 if t_m:

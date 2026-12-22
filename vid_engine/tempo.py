@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import pacing
+from . import tools
 
 PACE_MULTIPLIERS = {
     "slow": 1.20,
@@ -22,7 +23,7 @@ PACE_MULTIPLIERS = {
 
 def _decode_lowband_22k(audio_path: Path, duration_s: float) -> np.ndarray | None:
     sr = 22050
-    if audio_path.suffix.lower() == ".wav" or not shutil.which("ffmpeg"):
+    if audio_path.suffix.lower() == ".wav" or not tools.ffmpeg():
         try:
             with wave.open(str(audio_path), "rb") as wf:
                 in_sr = wf.getframerate()
@@ -48,11 +49,11 @@ def _decode_lowband_22k(audio_path: Path, duration_s: float) -> np.ndarray | Non
                 lp30[i] = y_lo
             return lp145 - lp30
         except Exception:
-            if not shutil.which("ffmpeg"):
+            if not tools.ffmpeg():
                 return None
 
     proc = subprocess.run([
-        "ffmpeg", "-v", "error", "-i", str(audio_path), "-t", f"{max(8.0, duration_s):.2f}",
+        tools.ff(), "-v", "error", "-i", str(audio_path), "-t", f"{max(8.0, duration_s):.2f}",
         "-af", "lowpass=f=145,highpass=f=30",
         "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
     ], capture_output=True, check=False)

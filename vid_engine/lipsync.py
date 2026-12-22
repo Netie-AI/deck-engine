@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from . import tools
 
 BANNED_LIPSYNC_MODELS = {"wav2lip", "wav2lip-gan", "sad-lrs2", "viseme-articulator"}
 SHIPPABLE_SYNC_MODES = {"native-synced", "latentsync", "musetalk"}
@@ -214,13 +215,13 @@ def inspect_frames_mouth_activity(frames_rgb: list[np.ndarray], allow_synthetic_
 
 def detect_visible_speaking_mouth(video_path: Path, ss: float = 0.0, dur: float = 3.0, sample_fps: float = 6.0) -> dict:
     """Sample frames from `video_path` over `[ss, ss + dur]` and detect whether a visible mouth is speaking."""
-    if not video_path.is_file() or not shutil.which("ffmpeg"):
+    if not video_path.is_file() or not tools.ffmpeg():
         return {"face_detected": False, "mouth_speaking": False, "mouth_motion": 0.0, "mouth_series": []}
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     with tempfile.TemporaryDirectory(prefix="vid-mouth-") as tmp_s:
         tmp = Path(tmp_s)
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error",
+            *nice_p, tools.ff(), "-y", "-v", "error",
             "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.6, min(dur, 4.0)):.2f}",
             "-i", str(video_path), "-vf", f"fps={sample_fps:.1f},scale=480:-2",
             "-q:v", "3", str(tmp / "m%03d.jpg"),
@@ -256,11 +257,11 @@ def run_real_lipsync_or_presynced(src_path: Path, ss: float, dur: float, width: 
         seg_wav = tmp / "seg.wav"
         seg_vid = tmp / "seg.mp4"
         subprocess.run([
-            "ffmpeg", "-y", "-v", "error", "-ss", f"{scene_start_s:.3f}", "-t", f"{dur + 0.15:.3f}",
+            tools.ff(), "-y", "-v", "error", "-ss", f"{scene_start_s:.3f}", "-t", f"{dur + 0.15:.3f}",
             "-i", str(vo_wav), str(seg_wav),
         ], check=True)
         subprocess.run([
-            "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.3f}", "-t", f"{dur + 0.15:.3f}",
+            tools.ff(), "-y", "-v", "error", "-ss", f"{ss:.3f}", "-t", f"{dur + 0.15:.3f}",
             "-i", str(src_path), "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps}",
             "-an", str(seg_vid),
         ], check=True)

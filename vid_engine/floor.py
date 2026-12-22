@@ -18,7 +18,6 @@ def clean_copy(text: str) -> str:
     """Normalise dashes to ASCII '-' and strip URLs/emails so floor copy never violates Rule 0."""
     s = DASH_CLEAN_RX.sub(" - ", str(text or ""))
     s = URL_STRIP_RX.sub("", s)
-    s = re.sub(r"\bup\s+to\b", "", s, flags=re.I)
     return re.sub(r"\s+", " ", s).strip(" -|,;")
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import presets, structures, style
 
+ID_RX = re.compile(r"^[A-Za-z0-9_-]{1,40}$")      # a scene id becomes a file name
 HEX_RX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 SAFE_REL_RX = re.compile(r"^[A-Za-z0-9_./\-]+$")
 ALLOWED_LICENCES = {
@@ -35,7 +36,7 @@ FIELDS: dict[str, set[str]] = {
         "slug", "title", "subtitle", "audience", "lang", "aspect", "fps",
         "target_s", "spec_work", "concept_film", "concept_label",
         "dramatised", "dramatised_label", "social_cut", "slogan", "source", "silent",
-        "voice_first", "domain_world", "recipe", "motion_backend", "onset_sync",
+        "voice_first", "domain_world", "recipe", "motion_backend", "onset_sync", "own_words", "not_checked",
     },
     "style": {"pack", "tone", "structure", "arc", "grade", "brand", "theme"},
     "brand": {"name", "logo", "logo_text", "accent", "accent2", "font", "licence"},
@@ -52,7 +53,7 @@ FIELDS: dict[str, set[str]] = {
         "vo_line", "vo_speaker", "vo_voice", "vo_speed", "vo_pause_before", "vo_pause_after", "vo_breath",
         "speech_mode", "vo_group", "j_cut_s", "l_cut_s", "pause_after_kind",
         "ending_role", "energy", "slow_motion", "lip_sync", "sync_mode", "use_clip_audio",
-        "story_state", "primitive", "pin_dur",
+        "story_state", "no_caption", "primitive", "pin_dur",
         "_active_speech_local", "_pinned_in_video", "_demo_media_rel", "_ots_split_t",
     },
     "title": {"id", "scene_id", "text", "at", "start", "end", "dur", "place", "pos", "motion", "anim", "size_pct", "color"},
@@ -314,6 +315,8 @@ def validate(raw: dict) -> list[str]:
         if not isinstance(sc, dict):
             errs.append(f"scenes[{i}]: must be an object")
             continue
+        if sc.get("id") is not None and not ID_RX.match(str(sc["id"])):
+            errs.append(f"scenes[{i}].id: letters, digits, - and _ only, 40 at most")
         tpl = sc.get("template", "stage_plate")
         if tpl not in presets.SCENE_TEMPLATES:
             errs.append(f"scenes[{i}].template: unknown template {tpl!r}")

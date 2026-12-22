@@ -14,7 +14,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import audio, footage, planner, presets, sfx as sfx_mod, spec as spec_mod
+from . import audio, footage, plain, planner, presets, sfx as sfx_mod, spec as spec_mod
 
 
 def _scene_starts(scenes: list[dict]) -> list[float]:
@@ -217,11 +217,31 @@ def regenerate_single_shot(raw_spec: dict, shot_index: int, work_dir: Path,
     return spec, f"Regenerated {sc['id']}: {msg}"
 
 
+ZH = [(r"第\s*(\d{1,2})\s*(?:个|段)?\s*(?:镜头|镜|段|幕)", r" shot \1 "), (r"(?:慢|长|久|延长)(?:一点|一些|些)?", " slower "), (r"(?:快|短|缩短|紧凑)(?:一点|一些|些)?", " faster "),
+      (r"音乐|配乐", " music "), (r"温暖|暖", " warm "), (r"轻快|欢快", " upbeat "), (r"安静|平静|柔和", " calm "), (r"旁白(?:改成|改为|换成)", " vo to: "),
+      (r"(?:和|与|跟)(?=\s*shot)", " and "), (r"交换|对调", " swap "), (r"竖版|竖屏", " 9:16 "), (r"横版|横屏", " 16:9 ")]
+
+
+def _zh(text: str) -> str:
+    """The same few edits said in Chinese."""
+    if not re.search(r"[\u3400-\u9fff]", text):
+        return text
+    head, sep, line = re.split(r"(旁白(?:改成|改为|换成))", text, maxsplit=1) if re.search(r"旁白(?:改成|改为|换成)", text) else (text, "", "")
+    for rx, en in ZH:
+        head = re.sub(rx, en, head)
+    m = re.search(r"swap", head)
+    ns = re.findall(r"shot (\d+)", head)
+    if m and len(ns) == 2:
+        head = f"swap shot {ns[0]} and shot {ns[1]}"
+    return head + (" vo to: " + line.lstrip(" :：") if sep else "")
+
+
 def apply_instruction(raw_spec: dict, instruction: str, work_dir: Path | None = None,
                       allow_network: bool = True) -> tuple[dict, str]:
     """Parse a natural-language edit instruction and patch `film.json` deterministically."""
     spec = spec_mod.normalise(raw_spec)
-    text = (instruction or "").strip()
+    text = _zh((instruction or "").strip())
+    own = bool((spec.get("meta") or {}).get("own_words"))
     low = text.lower()
     scenes = spec["scenes"]
     old_starts = _scene_starts(scenes)
@@ -321,8 +341,11 @@ def apply_instruction(raw_spec: dict, instruction: str, work_dir: Path | None = 
     # 7. VO / Line rewrite ('change shot 2 vo to: ...')
     vo_m = re.search(r"(?:vo|line|say|narration)\s+(?:to|as)\s*[:：]?\s*[\"']?(.+?)[\"']?$", text, re.I)
     if vo_m and s_idx is not None:
-        cleaned = planner.clean_line(vo_m.group(1))
+        cleaned = plain.tidy(vo_m.group(1)) if own else planner.clean_line(vo_m.group(1))
         scenes[s_idx]["vo_line"] = cleaned
+        if own:
+            scenes[s_idx]["no_caption"] = cleaned == scenes[s_idx].get("headline")
+            spec["captions"]["enabled"] = any(not s.get("no_caption") for s in scenes)
         if cleaned and cleaned not in spec["onscreen_copy"]:
             spec["onscreen_copy"].append(cleaned)
         spec["vo"]["script"] = " ".join(s.get("vo_line", "") for s in scenes if s.get("vo_line")).strip()
@@ -350,5 +373,5 @@ def apply_instruction(raw_spec: dict, instruction: str, work_dir: Path | None = 
             break
 
     if not notes:
-        return spec, "No matching timeline field found; try e.g. 'make shot 4 slower', 'swap the music to warmer', or 'add whoosh on shot 3'."
+        return spec, "Nothing was changed. Say it like this: make shot 4 slower / swap the music to warmer / add whoosh on shot 3 (第 4 镜慢一点 / 音乐换温暖的)"
     return spec, "; ".join(notes) + "."

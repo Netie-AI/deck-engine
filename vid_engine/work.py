@@ -13,7 +13,7 @@ from pathlib import Path
 
 from deck_engine.studio import build, model
 
-from . import floor, footage, intake as intake_mod, kit, planner, qc, render as render_mod, spec as spec_mod
+from . import audio, compile as compile_mod, floor, footage, intake as intake_mod, kit, plain, planner, qc, render as render_mod, spec as spec_mod, tools, voices
 
 DIRECTOR_PATH = Path(__file__).resolve().parent / "director.md"
 
@@ -183,3 +183,99 @@ def write(intake_data: dict, out_dir: Path, stage=None, progress=None,
     stage("check", "done", f"score {best['report']['score']}, {best['report']['fails']} fail(s)")
     return {"spec": best["spec"], "storyboard": sb, "report": best["report"], "by": w_role["model"],
             "rounds": rounds, "usage": usage_list}
+
+
+# ---------------------------------------------------------------- the person's own film
+
+SHOTS = """You cut a colleague's brief into the shots of a short film. Reply with one JSON object, nothing else:
+{"shots": [{"show": "words on screen", "say": "words read out"}]}
+- Use only facts in the brief. Never add a number, date, name, link, promise or quote. Names, times and figures stay character for character.
+- The first shot is the title: what the film is about, 2 to 8 words or 4 to 14 Chinese characters.
+- 4 to 9 shots, one idea each, in the order a viewer needs it. The last shot says what to do or remember, if the brief says so.
+- show: at most 12 words or 24 Chinese characters. say: one plain spoken sentence, at most 22 words or 45 Chinese characters.
+- Write in the language of the brief. No slogans, no exclamation marks."""
+
+
+def _shots_by_model(brief: str, rules: dict) -> tuple[dict, list, str]:
+    """(film outline, usage, what to tell the person). What is not in the brief goes back once, then the rules win."""
+    from deck_engine.studio import jsonfix
+    role, used, said, bad = model.info()["roles"]["write"], [], "", []
+    for _ in range(2):
+        text, u = model.ask(SHOTS, f"BRIEF:\n{brief.strip()}{said}", model=role["model"], effort=role["effort"], max_tokens=4000)
+        used.append(u)
+        try:
+            shots = [{"show": plain.tidy(s.get("show")), "say": plain.tidy(s.get("say"))} for s in jsonfix.json_from(text)["shots"]]
+            shots = [s for s in shots if s["show"]]
+            bad = plain.unwritten(shots, brief) or ([] if 2 <= len(shots) <= plain.MAX_SHOTS else ["the number of shots"])
+        except Exception:
+            bad = ["the reply was not a shot list"]
+        if not bad:
+            return {**rules, "title": shots[0]["show"], "shots": shots}, used, ""
+        said = "\n\nYour last answer was refused, these are not in the brief: " + "; ".join(bad[:8]) + ". Leave them out."
+    return rules, used, "the model kept adding what you did not write (" + "; ".join(bad[:4]) + "), so your own lines were used"
+
+
+def thumbs(spec: dict, vdir: Path) -> None:
+    """One small picture per shot from the finished film."""
+    mp4, t = vdir / "film.mp4", 0.0
+    if not mp4.is_file() or not tools.ffmpeg():
+        return
+    for sc in spec.get("scenes") or []:
+        d = float(sc.get("dur") or 0)
+        footage.extract_thumbnail(mp4, vdir / "thumbs" / f"{sc['id']}.jpg", at_s=t + d * .7)
+        t += d
+
+
+def preview_words(spec: dict) -> list[dict]:
+    """Estimated word times for the preview, line by line inside its own shot (nothing is read out yet)."""
+    out, t = [], 0.0
+    for sc in spec.get("scenes") or []:
+        d = float(sc.get("dur") or 0)
+        if sc.get("vo_line"):
+            out += audio.estimate_span_words(str(sc["vo_line"]), t + .3, max(.6, d - .9), speaker=str(sc.get("vo_speaker") or "@Narrator"))
+        t += d
+    vo = spec.get("vo") or {}
+    if not out and vo.get("enabled") and vo.get("script"):
+        out = audio.estimate_span_words(str(vo["script"]), float(vo.get("delay") or .22), max(.6, t - .5))
+    return out
+
+
+def draft(spec: dict, vdir: Path, base_dir: Path | None = None) -> dict:
+    """The film without an MP4: timeline, storyboard and the moving preview. For a computer with no ffmpeg."""
+    norm = spec_mod.normalise(spec)
+    comp = compile_mod.compile_composition(norm, vdir, vo_words=preview_words(norm), base_dir=base_dir)
+    rep = qc.review(spec=norm, base_dir=base_dir, extra={"duration_s": comp["duration_s"], "width": comp["width"], "height": comp["height"]})
+    (vdir / "film.json").write_text(json.dumps(norm, ensure_ascii=False, indent=2), encoding="utf-8")
+    (vdir / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"spec": norm, "report": rep}
+
+
+def write_own(brief: str, vdir: Path, stage=None, aspect: str | None = None, look: str = "light", music: str = "calm-ambient",
+              voice: str = "silent", brand: str = "", write_with_model: bool = False, paid: bool = False, online: bool = True) -> dict:
+    """A film from the person's lines. Nothing is on screen or read out that is not in the brief."""
+    stage = stage or (lambda *a, **k: None)
+    vdir = Path(vdir)
+    vdir.mkdir(parents=True, exist_ok=True)
+    got, used, note, by = plain.read(brief), [], "", "your lines"
+    if write_with_model:
+        if not model.available():
+            note = "no model is connected, so your own lines were used"
+        else:
+            stage("write", "running", "cutting your brief into shots")
+            try:
+                got, used, note = _shots_by_model(brief, got)
+                by = "your lines" if note else model.info()["roles"]["write"]["model"]
+            except model.ModelError as e:
+                note = f"the model did not answer ({e}), so your own lines were used"
+    spec = plain.build(got, aspect=aspect, look=look, music=music, voice=voice, brand=brand)
+    stage("write", "done", f"{len(spec['scenes'])} shots" + (f"; {note}" if note else ""))
+    if not tools.ffmpeg():
+        res = draft(spec, vdir, base_dir=vdir)
+        stage("render", "done", "preview ready; no MP4, because ffmpeg is not on this computer")
+    else:
+        stage("render", "running", "sound, frames and checks; a 20 second film takes a few minutes")
+        with voices.allow_paid(paid):
+            res = render_mod.render(spec, vdir, strict=False, quality="draft", base_dir=vdir, allow_music_fetch=online)
+        thumbs(res["spec"], vdir)
+        stage("render", "done", f"score {res['report']['score']}, {res['report']['fails']} fail(s)")
+    return {"spec": res["spec"], "report": res["report"], "by": by, "note": note, "usage": used, "title": got["title"]}

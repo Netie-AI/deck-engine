@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from . import lipsync
+from . import tools
 
 PEXELS_VIDEOS_URL = "https://api.pexels.com/videos/search"
 ALLOWED_VIDEO_HOSTS = {
@@ -668,7 +669,7 @@ def _make_offline_cinema_clip(out_mp4: Path, shot: dict, idx: int, dur_s: float 
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
-        *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
         "-f", "lavfi", "-i", f"color=c={bg}:s=1280x720:r=24:d={max(3.0, dur_s + 2.0):.2f}",
         "-vf", f"drawbox=x='80+t*32':y=90:w=520:h=520:color={glow}@0.28:t=fill",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -710,7 +711,7 @@ def fetch_clip(cand: dict, shot: dict, idx: int, allow_network: bool = True) -> 
 def measure_clip_look(video_path: Path, sample_t: float = 0.6) -> dict:
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     proc = subprocess.run([
-        *nice_p, "ffmpeg", "-v", "error", "-ss", f"{max(0.0, sample_t):.2f}",
+        *nice_p, tools.ff(), "-v", "error", "-ss", f"{max(0.0, sample_t):.2f}",
         "-i", str(video_path), "-vf", "scale=160:90", "-frames:v", "1",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ], capture_output=True, check=False)
@@ -729,12 +730,12 @@ def extract_thumbnail(video_path: Path, out_jpg: Path, at_s: float = 0.6, width:
     out_jpg.parent.mkdir(parents=True, exist_ok=True)
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     subprocess.run([
-        *nice_p, "ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, at_s):.2f}",
+        *nice_p, tools.ff(), "-y", "-v", "error", "-ss", f"{max(0.0, at_s):.2f}",
         "-i", str(video_path), "-vf", f"scale={width}:-2", "-frames:v", "1", "-q:v", "3", str(out_jpg),
     ], check=False)
     if not out_jpg.is_file():
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+            *nice_p, tools.ff(), "-y", "-v", "error", "-i", str(video_path),
             "-vf", f"scale={width}:-2", "-frames:v", "1", "-q:v", "3", str(out_jpg),
         ], check=False)
     return out_jpg
@@ -744,12 +745,13 @@ def register_local_clip(src_path: Path, project_dir: Path, shot_id: str,
                         credit: str = "User uploaded footage", licence: str = "client-provided",
                         actor_id: str = "", pre_synced: bool = False,
                         use_clip_audio: bool = False) -> dict:
-    """Register a local clip; set `pre_synced=True` for natively synced talking clips (e.g. Google Veo / Flow)."""
+    """Register a local clip; set `pre_synced=True` for natively synced talking clips (a clip whose speaker was recorded with sound)."""
     clips_dir = project_dir / "clips"
     thumbs_dir = project_dir / "thumbs"
     clips_dir.mkdir(parents=True, exist_ok=True)
     thumbs_dir.mkdir(parents=True, exist_ok=True)
     ext = src_path.suffix.lower() if src_path.suffix.lower() in {".mp4", ".mov", ".webm"} else ".mp4"
+    shot_id = re.sub(r"[^A-Za-z0-9_-]", "", shot_id)[:40] or "shot"
     dst = clips_dir / f"{shot_id.lower()}_upload{ext}"
     shutil.copy2(src_path, dst)
     thumb = extract_thumbnail(dst, thumbs_dir / f"{shot_id}.jpg")

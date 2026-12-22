@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import geom, ui as ui_mod
+from .. import tools
 
 PrimitiveFn = Callable[..., Image.Image]
 lerp = geom.lerp
@@ -798,9 +799,14 @@ def kinetic_list(t: float, dur: float, w: int, h: int, seed: int = 7, **params) 
     return im
 
 
+def _cid(v) -> str:
+    """A cache name, never a path: the id comes from the film spec."""
+    return "".join(c for c in str(v) if c.isalnum() or c in "-_")[:80] or "none"
+
+
 def _footage_mp4(cid: str):
     from pathlib import Path
-    p = Path.home() / ".cache" / "vid-engine" / "footage" / f"{cid}.mp4"
+    p = Path.home() / ".cache" / "vid-engine" / "footage" / f"{_cid(cid)}.mp4"
     return p if p.is_file() and p.stat().st_size > 20_000 else None
 
 
@@ -808,14 +814,14 @@ def _footage_still(cid: str) -> Image.Image | None:
     from pathlib import Path
     import subprocess
     cache = Path.home() / ".cache" / "vid-engine" / "footage"
-    jpg = cache / f"{cid}_still.jpg"
+    jpg = cache / f"{_cid(cid)}_still.jpg"
     mp4 = _footage_mp4(cid)
     if jpg.is_file() and jpg.stat().st_size > 800:
         return Image.open(jpg).convert("RGBA")
     if mp4 is not None:
         jpg.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-ss", "1.1", "-i", str(mp4),
+            [tools.ff(), "-y", "-v", "error", "-ss", "1.1", "-i", str(mp4),
              "-frames:v", "1", "-q:v", "3", str(jpg)],
             check=False,
         )
@@ -831,14 +837,14 @@ def _footage_frame(cid: str, t: float) -> Image.Image | None:
     mp4 = _footage_mp4(cid)
     if mp4 is None:
         return _footage_still(cid)
-    cache = Path("/tmp") / "ve_footage_frames" / cid
+    cache = tools.tmp("ve_footage_frames") / _cid(cid)
     cache.mkdir(parents=True, exist_ok=True)
     idx = int(round(max(0.0, t) * 12.0)) % 240
     jpg = cache / f"f{idx:04d}.jpg"
     if not (jpg.is_file() and jpg.stat().st_size > 800):
         ss = 0.35 + (idx / 12.0)
         subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.3f}", "-i", str(mp4),
+            [tools.ff(), "-y", "-v", "error", "-ss", f"{ss:.3f}", "-i", str(mp4),
              "-frames:v", "1", "-q:v", "3", str(jpg)],
             check=False,
         )

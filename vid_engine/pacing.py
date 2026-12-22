@@ -192,7 +192,7 @@ def build_subtitles_from_words(words: list[dict], total_dur: float, aspect: str 
     if not words:
         return []
     line_limit = SUBTITLE_MAX_CHARS_PORTRAIT if aspect in ("9:16", "4:5") else SUBTITLE_MAX_CHARS_16X9
-    max_event_chars = int(line_limit * 1.80)
+    max_event_chars = int(line_limit * (0.80 if any("\u3400" <= c <= "\u9fff" for w in words for c in str(w.get("w"))) else 1.80))
     forbidden = forbidden_windows or []
 
     def _clamp_outside_forbidden(s: float, e: float) -> tuple[float, float] | None:
@@ -241,6 +241,7 @@ def build_subtitles_from_words(words: list[dict], total_dur: float, aspect: str 
     for i, grp in enumerate(merged):
         gw = grp["words"]
         txt = " ".join(str(x["w"]).strip() for x in gw)
+        txt = re.sub(r"(?<=[\u3000-\u9fff\uff00-\uffef]) (?=[\u3000-\u9fff])", "", txt)
         lines = wrap_subtitle_two_lines(txt, aspect=aspect)
         s = round(max(0.0, float(gw[0]["s"])), 3)
         # Netflix TTSG rule: extend out-time ~0.35-0.50s past end of audio when space allows for comfortable reading

@@ -14,7 +14,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,7 +24,7 @@ from pydantic import BaseModel, Field
 from deck_engine.studio import app as deck
 from deck_engine.studio import build, model
 
-from . import VERSION, api as core_api, audio, compile as compile_mod, floor, footage, intake, kit, nl_edit, panel, planner, qc, render as render_mod, spec as spec_mod, work
+from . import VERSION, api as core_api, compile as compile_mod, floor, footage, intake, kit, nl_edit, panel, planner, plain, qc, render as render_mod, spec as spec_mod, tools, voices, work
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -34,7 +33,8 @@ STAGES = {
     "render": [("render", "Render MP4 and run QC gate")],
     "panel": [("panel", "Creative & compliance panel review")],
 }
-_TAB = kit.StudioTabStore("videos", "video", STAGES, project_noun="video project", version_noun="video version")
+MAX_CLIP = 80_000_000
+_TAB = kit.StudioTabStore("videos", "film", STAGES, project_noun="film", version_noun="film version")
 _KNOWN_ERRORS = (model.ModelError, build.BuildError, spec_mod.SpecError, render_mod.QualityError, ValueError)
 
 store = _TAB.root
@@ -126,10 +126,23 @@ class ShotActionReq(BaseModel):
     candidate_id: str | None = None
     vo_line: str | None = None
     caption: str | None = None
+    headline: str | None = None
     sfx_cue: str | None = None
 
 
+class ScriptReq(BaseModel):
+    """A film from the person's own lines (plain.py)."""
+    brief: str = Field("", max_length=8000)
+    aspect: str | None = Field(None, pattern="^(16:9|9:16|4:5)$")
+    look: str = Field("light", max_length=40)
+    music: str = Field("calm-ambient", max_length=40)
+    voice: str = Field("silent", max_length=60)
+    write: bool = False
+    paid: bool = False                      # the person ticked "use a key that costs money" for this film
+
+
 class RerenderReq(BaseModel):
+    paid: bool = False
     spec: dict | None = None
     aspect: str | None = Field(None, description="16:9, 9:16 or 4:5")
     pack: str | None = None
@@ -138,10 +151,7 @@ class RerenderReq(BaseModel):
 
 def _compile_preview_in_vdir(spec: dict, vdir: Path) -> tuple[dict, str, dict]:
     norm = spec_mod.normalise(spec)
-    vo_script = str((norm.get("vo") or {}).get("script") or "")
-    total_d = max(1.0, sum(float(s.get("dur", 0)) for s in norm["scenes"]))
-    words = (audio.estimate_span_words(vo_script, float((norm.get("vo") or {}).get("delay") or 0.22), max(0.6, total_d - 0.5))
-             if (norm.get("vo") or {}).get("enabled") and vo_script else [])
+    words = work.preview_words(norm)
     base = vdir if (vdir / "clips").is_dir() else Path(deck.ASSETS)
     comp = compile_mod.compile_composition(norm, vdir, vo_words=words, base_dir=base)
     static_rep = qc.review(spec=norm, base_dir=base, extra={
@@ -149,13 +159,15 @@ def _compile_preview_in_vdir(spec: dict, vdir: Path) -> tuple[dict, str, dict]:
         "aspect": norm["meta"]["aspect"], "note": "live preview updated (click Render MP4 for full audio/frame QC)",
     })
     deck._write(vdir / "film.json", norm)
+    deck._write(vdir / "edited.json", static_rep)       # the MP4 in this folder is older than its film.json now
     return norm, comp["preview_html"], static_rep
 
 
 def _version_summary(pid: str, vid: str) -> dict:
     d = _pdir(pid) / "versions" / vid
     meta = deck._read(d / "meta.json", {}) or {}
-    rep = deck._read(d / "report.json", {}) or {}
+    edited = deck._read(d / "edited.json")
+    rep = edited or deck._read(d / "report.json", {}) or {}
     sp = deck._read(d / "film.json", {}) or {}
     plan = deck._read(d / "plan.json")
     return {
@@ -169,6 +181,7 @@ def _version_summary(pid: str, vid: str) -> dict:
         "score": rep.get("score", 0),
         "fails": rep.get("fails", 0),
         "warns": rep.get("warns", 0),
+        "edited": bool(edited),
         "has_mp4": (d / "film.mp4").is_file(),
         "has_director_md": (d / "director.md").is_file(),
         "has_edit_md": (d / "edit.md").is_file(),
@@ -195,6 +208,7 @@ def _do_build(stage, pid: str, override_slots: dict | None, aspect: str | None,
         intake_state["normalised"] = intake.normalise_slots({**intake_state["slots"], "lang": intake_state.get("lang", "en")})
         intake_state["storyboard"] = floor.build_storyboard(intake_state["normalised"])
 
+    tools.ff()
     vid = deck._new_id()
     vdir = _pdir(pid) / "versions" / vid
     director_flag = bool(use_director) if use_director is not None else bool(merged.get("director"))
@@ -222,8 +236,27 @@ def _do_build(stage, pid: str, override_slots: dict | None, aspect: str | None,
     return {"version": vid, "project": pid}
 
 
+def _do_script(stage, pid: str, req: ScriptReq) -> dict:
+    vid = deck._new_id()
+    vdir = _pdir(pid) / "versions" / vid
+    online = (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth"
+    with deck.RENDER:
+        res = work.write_own(req.brief, vdir, stage=stage, aspect=req.aspect, look=req.look, music=req.music, voice=req.voice,
+                             write_with_model=req.write, paid=req.paid, online=online)
+    deck._write(vdir / "meta.json", {"id": vid, "created": deck._now(), "by": res["by"], "note": res["note"], "usage": res["usage"], "rounds": 0})
+    p = _project(pid)
+    p.update(title=res["title"][:80], script=req.model_dump(exclude={"paid"}), versions=[vid] + (p.get("versions") or []))
+    st = p.get("intake") or intake.ENGINE.new_state(lang=res["spec"]["meta"]["lang"])
+    if res["note"]:
+        st.setdefault("messages", []).append({"role": "assistant", "text": res["note"], "questions": []})
+    p["intake"] = st
+    _save(pid, p)
+    return {"version": vid, "project": pid}
+
+
 def _do_rerender(stage, pid: str, vid: str, next_spec: dict | None, aspect: str | None,
-                 pack: str | None, quality: str) -> dict:
+                 pack: str | None, quality: str, paid: bool = False) -> dict:
+    tools.ff()                              # no ffmpeg: say so before anything is copied
     _, old_dir = _find(vid)
     sp = json.loads(json.dumps(next_spec if isinstance(next_spec, dict) else deck._read(old_dir / "film.json")))
     new_vid = deck._new_id()
@@ -240,12 +273,14 @@ def _do_rerender(stage, pid: str, vid: str, next_spec: dict | None, aspect: str 
     base = vdir if (vdir / "clips").is_dir() else Path(deck.ASSETS)
     allow_net = (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth"
     stage("render", "running", f"rendering {aspect or (sp.get('meta') or {}).get('aspect', '16:9')} MP4 + QC")
-    with deck.RENDER:
+    with deck.RENDER, voices.allow_paid(paid):
         res = render_mod.render(
             sp, vdir, aspect=aspect, pack=pack, strict=False,
             quality=quality if quality in ("draft", "looks", "delivery") else "draft",
             base_dir=base, allow_music_fetch=allow_net,
         )
+    if ((sp.get("meta") or {}).get("own_words")):
+        work.thumbs(res["spec"], vdir)
     deck._write(vdir / "meta.json", {"id": new_vid, "created": deck._now(), "by": "timeline-edit", "rounds": 0})
     p = _project(pid)
     p["versions"] = [new_vid] + [v for v in (p.get("versions") or []) if v != new_vid]
@@ -403,6 +438,34 @@ def chat_intake_or_nl_edit(pid: str, req: ChatReq):
     return {"intake": st, "storyboard": p.get("storyboard")}
 
 
+@router.get("/api/video/info")
+def film_info():
+    """What this computer can do, for the page: each part that is missing, and what works without it."""
+    return {"version": VERSION, "can": tools.missing(), "voices": voices.state()["voices"], "model": bool(model.available()),
+            "looks": list(plain.LOOKS), "music": list(plain.MUSIC)}
+
+
+@router.post("/api/video/script/check")
+def script_check(req: ScriptReq):
+    """The shots a brief gives, before anything is made."""
+    try:
+        got = plain.read(req.brief)
+        sp = plain.build(got, aspect=req.aspect, look=req.look)
+    except plain.PlainError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "shots": got["shots"], "aspect": sp["meta"]["aspect"], "seconds": round(sum(s["dur"] for s in sp["scenes"]))}
+
+
+@router.post("/api/video/projects/{pid}/script")
+def make_from_script(pid: str, req: ScriptReq):
+    _pdir(pid)
+    try:
+        plain.build(plain.read(req.brief), aspect=req.aspect, look=req.look)
+    except plain.PlainError as e:
+        raise HTTPException(422, {"error": str(e)}) from None
+    return _launch(_job("build", pid, plain.read(req.brief)["title"][:40]), _do_script, pid, req)
+
+
 @router.post("/api/video/projects/{pid}/build")
 def build_video(pid: str, req: BuildReq):
     _pdir(pid)
@@ -441,6 +504,10 @@ def edit_single_shot(vid: str, req: ShotActionReq):
         raise HTTPException(404, {"error": "no film.json in version"})
     allow_net = (os.environ.get("VID_ENGINE_FOOTAGE") or "").lower() != "offline"
 
+    own = bool((cur_spec.get("meta") or {}).get("own_words"))
+    keep = plain.tidy if own else planner.clean_line
+    if req.action in ("swap_footage", "regenerate"):
+        _need_ffmpeg()
     if req.action == "reorder" and req.to_index is not None:
         patched, summary = nl_edit.reorder_shot(cur_spec, req.shot_index, req.to_index)
     elif req.action == "swap_footage":
@@ -456,7 +523,7 @@ def edit_single_shot(vid: str, req: ShotActionReq):
         if 0 <= req.shot_index < len(patched["scenes"]):
             sc = patched["scenes"][req.shot_index]
             if req.vo_line is not None:
-                cl = planner.clean_line(req.vo_line)
+                cl = keep(req.vo_line)
                 sc["vo_line"] = cl
                 if cl and cl not in patched["onscreen_copy"]:
                     patched["onscreen_copy"].append(cl)
@@ -464,10 +531,24 @@ def edit_single_shot(vid: str, req: ShotActionReq):
                 if patched["vo"]["script"] and patched["vo"]["script"] not in patched["onscreen_copy"]:
                     patched["onscreen_copy"].append(patched["vo"]["script"])
             if req.caption is not None:
-                cc = planner.clean_line(req.caption)
+                cc = keep(req.caption)
                 sc["caption"] = cc
                 if cc and cc not in patched["onscreen_copy"]:
                     patched["onscreen_copy"].append(cc)
+            if req.headline is not None:
+                hl = keep(req.headline)
+                if own and sc.get("vo_line") == sc.get("headline"):         # the same words on screen and read out stay the same
+                    sc["vo_line"] = hl
+                sc["headline"] = hl
+                if hl and hl not in patched["onscreen_copy"]:
+                    patched["onscreen_copy"].append(hl)
+            if own:
+                sc["no_caption"] = not sc.get("vo_line") or sc.get("vo_line") == sc.get("headline")
+                patched["captions"]["enabled"] = any(not s.get("no_caption") for s in patched["scenes"])
+                said = " ".join(s["vo_line"] for s in patched["scenes"] if s.get("vo_line"))
+                patched["vo"]["script"] = said
+                if said and said not in patched["onscreen_copy"]:
+                    patched["onscreen_copy"].append(said)
             if req.sfx_cue is not None:
                 sid = sc["id"]
                 ev = next((x for x in patched.get("sfx") or [] if x.get("shot") == sid), None)
@@ -489,30 +570,84 @@ async def upload_shot_clip(vid: str, shot_index: int, request: Request, filename
     cur_spec = deck._read(vdir / "film.json")
     if not isinstance(cur_spec, dict) or not (0 <= shot_index < len(cur_spec.get("scenes") or [])):
         raise HTTPException(422, {"error": "invalid version or shot_index"})
-    raw = await request.body()
-    if not raw or len(raw) > 80_000_000:
-        raise HTTPException(422, {"error": "clip must be 1 byte..80 MB"})
     ext = Path(filename).suffix.lower()
     if ext not in {".mp4", ".mov", ".webm"}:
         raise HTTPException(422, {"error": "clip must be .mp4, .mov or .webm"})
+    _need_ffmpeg()
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > MAX_CLIP:
+            raise HTTPException(413, {"error": "the clip is over 80 MB: cut it shorter first"})
+    if not tools.real_video(bytes(raw[:16])):
+        raise HTTPException(422, {"error": "this file is not a video, whatever its name says"})
     tmp_in = vdir / f"_raw_{shot_index}{ext}"
     tmp_in.write_bytes(raw)
     try:
-        sc = cur_spec["scenes"][shot_index]
-        sid = sc.get("id") or f"SH{shot_index + 1:02d}"
-        reg = footage.register_local_clip(tmp_in, vdir, sid, credit=f"Uploaded clip ({Path(filename).name})")
+        return _put_clip(vdir, cur_spec, shot_index, tmp_in, f"Uploaded clip ({Path(filename).name[:80]})", "client-provided")
     finally:
         tmp_in.unlink(missing_ok=True)
+
+
+def _need_ffmpeg() -> None:
+    if not tools.ffmpeg():
+        raise HTTPException(422, {"error": tools.NO_FFMPEG})
+
+
+@router.get("/api/video/media-clips")
+def media_clips():
+    """Clips made in the Media tab, to put behind a shot."""
+    from media_engine import work as media
+    out = []
+    for it in media.items(deck.STORE):
+        for v in reversed(it.get("versions") or []):
+            f = next((x for x in v.get("files") or [] if str(x).startswith("clean") and str(x).endswith(".mp4")), None)
+            if v.get("kind") == "clip" and f:
+                out.append({"id": it["id"], "v": v["v"], "title": it.get("title") or it["id"]})
+                break
+    return {"clips": out[:40]}
+
+
+class MediaClip(BaseModel):
+    shot_index: int = Field(ge=0, le=60)
+    item: str = Field(pattern="^[a-z0-9]{12}$")
+    v: int = Field(ge=1)
+
+
+@router.post("/api/video/versions/{vid}/use-clip")
+def use_media_clip(vid: str, req: MediaClip):
+    from media_engine import work as media
+    _, vdir = _find(vid)
+    cur_spec = deck._read(vdir / "film.json")
+    if not isinstance(cur_spec, dict) or req.shot_index >= len(cur_spec.get("scenes") or []):
+        raise HTTPException(422, {"error": "no such shot"})
+    _need_ffmpeg()
+    try:
+        it = media.load(deck.STORE, req.item)
+    except media.MediaError as e:
+        raise HTTPException(404, {"error": str(e)}) from None
+    ver = next((x for x in it.get("versions") or [] if x.get("v") == req.v and x.get("kind") == "clip"), None)
+    name = next((x for x in (ver or {}).get("files") or [] if str(x).startswith("clean")), None)
+    src = tools.inside(media.folder(deck.STORE, req.item), f"{ver['folder']}/{name}") if ver and name else None
+    if not src:
+        raise HTTPException(404, {"error": "that clip is not there any more"})
+    return _put_clip(vdir, cur_spec, req.shot_index, src, f"Clip made in the Media tab: {it.get('title') or req.item}"[:120], "own")
+
+
+def _put_clip(vdir: Path, cur_spec: dict, shot_index: int, src: Path, credit: str, licence: str) -> dict:
+    sc = cur_spec["scenes"][shot_index]
+    sid = re.sub(r"[^A-Za-z0-9_-]", "", str(sc.get("id") or ""))[:40] or f"SH{shot_index + 1:02d}"
+    reg = footage.register_local_clip(src, vdir, sid, credit=credit)
     aid = f"clip_{sid.lower()}"
     assets = [a for a in (cur_spec.get("assets") or []) if a.get("id") != aid]
     assets.append({
-        "id": aid, "kind": "video", "src": reg["rel_path"], "licence": "client-provided",
+        "id": aid, "kind": "video", "src": reg["rel_path"], "licence": licence,
         "provider": "local", "credit": reg["credit"], "thumb": reg["thumb_rel"], "score": 100.0,
     })
     cur_spec["assets"] = assets
     sc["asset"] = aid
     norm, prev_html, static_rep = _compile_preview_in_vdir(cur_spec, vdir)
-    return {"spec": norm, "preview_html": prev_html, "report": static_rep, "summary": f"Uploaded {Path(filename).name} to {sid}."}
+    return {"spec": norm, "preview_html": prev_html, "report": static_rep, "summary": f"{credit} is behind shot {sid}."}
 
 
 @router.get("/api/video/versions/{vid}/thumb/{name}")
@@ -531,7 +666,7 @@ def shot_thumbnail(vid: str, name: str):
 def rerender_version(vid: str, req: RerenderReq):
     pid, _ = _find(vid)
     return _launch(_job("render", pid, f"Render {req.aspect or 'MP4'}"),
-                   _do_rerender, pid, vid, req.spec, req.aspect, req.pack, req.quality)
+                   _do_rerender, pid, vid, req.spec, req.aspect, req.pack, req.quality, req.paid)
 
 
 @router.post("/api/video/versions/{vid}/panel")
@@ -541,7 +676,7 @@ def panel_version(vid: str):
 
 
 @router.get("/api/video/versions/{vid}/file/{name}")
-def version_file(vid: str, name: str):
+def version_file(vid: str, name: str, request: Request):
     _, vdir = _find(vid)
     allowed = {
         "film.mp4": "video/mp4",
@@ -557,7 +692,10 @@ def version_file(vid: str, name: str):
     if name not in allowed or not (vdir / name).is_file():
         raise HTTPException(404, {"error": "no such file"})
     if name == "preview.html":
-        return Response((vdir / name).read_bytes(), media_type=allowed[name], headers={"Cache-Control": "no-cache"})
+        # words of a brief, laid out by a model or a person: it runs in its own box, with no access to the studio and no network
+        here = f"{request.url.scheme}://{request.url.netloc}"       # a sandboxed page has no 'self'
+        return Response((vdir / name).read_bytes(), media_type=allowed[name], headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Content-Security-Policy":
+                        f"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src {here} data:; media-src {here}; font-src data:; frame-ancestors 'self'"})
     sp = deck._read(vdir / "film.json", {}) or {}
     slug = (sp.get("meta") or {}).get("slug") or "film"
     aspect = ((sp.get("meta") or {}).get("aspect") or "16-9").replace(":", "x")
@@ -566,3 +704,14 @@ def version_file(vid: str, name: str):
     if name in ("film.mp4", "film.json", "plan.json", "director.md", "edit.md", "report.json"):
         headers["Content-Disposition"] = f"inline; filename=\"{dl_name}\"; filename*=UTF-8''{quote(dl_name)}"
     return FileResponse(vdir / name, media_type=allowed[name], headers=headers)
+
+
+@router.get("/api/video/versions/{vid}/file/composition/assets/{name}")
+def preview_asset(vid: str, name: str):
+    """The clips and pictures the live preview shows."""
+    _, vdir = _find(vid)
+    kinds = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    f = tools.inside(vdir / "composition" / "assets", name) if re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", name) else None
+    if not f or f.suffix.lower() not in kinds:
+        raise HTTPException(404, {"error": "no such file"})
+    return FileResponse(f, media_type=kinds[f.suffix.lower()], headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})

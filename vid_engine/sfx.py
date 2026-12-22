@@ -24,6 +24,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from . import tools
 
 SFX_LIBRARY: dict[str, dict] = {
     "whoosh": {
@@ -254,10 +255,10 @@ def _synth_foley_samples(cue: str, dur_s: float, sr: int = 48000) -> np.ndarray:
 
 
 def _decode_to_mono_48k(audio_file: Path, max_dur: float, sr: int = 48000) -> np.ndarray | None:
-    if not shutil.which("ffmpeg"):
+    if not tools.ffmpeg():
         return None
     proc = subprocess.run([
-        "ffmpeg", "-v", "error", "-i", str(audio_file), "-t", f"{max_dur:.3f}",
+        tools.ff(), "-v", "error", "-i", str(audio_file), "-t", f"{max_dur:.3f}",
         "-af", "silenceremove=start_periods=1:start_threshold=-42dB",
         "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
     ], capture_output=True, check=False)

@@ -2,8 +2,8 @@
   "kind": "film",
   "name": "apple-reveal",
   "label": {
-    "en": "Apple Calm Reveal",
-    "zh": "Apple 克制揭示"
+    "en": "Calm Reveal",
+    "zh": "克制揭示"
   },
   "about": "Dark precision studio, crisp beat cuts, optical word de-blur and clean lower-third captions.",
   "default_structure": "S6",

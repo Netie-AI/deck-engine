@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from . import audio, compile as compile_mod, footage, presets, qc, sfx as sfx_mod, spec as spec_mod, tempo
+from . import tools
 
 
 class QualityError(Exception):
@@ -25,7 +26,7 @@ class QualityError(Exception):
 
 
 def hyperframes_bin() -> str | None:
-    """Locate or bootstrap `hyperframes@0.10.40` CLI binary when Node >= 22.19 is present."""
+    """The HyperFrames CLI when it is installed; None means frames are taken with Chrome or Edge."""
     if (os.environ.get("VID_ENGINE_RENDERER") or "").strip().lower() == "playwright":
         return None
     explicit = os.environ.get("VID_ENGINE_HYPERFRAMES")
@@ -36,18 +37,14 @@ def hyperframes_bin() -> str | None:
         return on_path
 
     cache_prefix = audio.cache_root() / "hyperframes"
-    cached_bin = cache_prefix / "node_modules" / ".bin" / "hyperframes"
+    cached_bin = cache_prefix / "node_modules" / ".bin" / ("hyperframes.cmd" if os.name == "nt" else "hyperframes")
     if cached_bin.is_file():
         return str(cached_bin)
 
-    probe_bin = Path("/tmp/hf-probe/node_modules/.bin/hyperframes")
-    if probe_bin.is_file():
-        return str(probe_bin)
-
-    # Optional auto-bootstrap when npm and Node >= 22.19 are available and network is not disabled
+    # Installing it is the person's choice: VID_ENGINE_BOOTSTRAP_HF=1 (npm, Node >= 22.19)
     npm = shutil.which("npm")
     node = shutil.which("node")
-    if npm and node and (os.environ.get("VID_ENGINE_BOOTSTRAP_HF", "1") != "0"):
+    if npm and node and (os.environ.get("VID_ENGINE_BOOTSTRAP_HF") == "1"):
         try:
             ver = subprocess.run([node, "-v"], capture_output=True, text=True, timeout=5).stdout.strip().lstrip("v")
             parts = [int(x) for x in ver.split(".")[:2]]
@@ -132,7 +129,7 @@ def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             [
-                *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+                *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
                 "-framerate", str(fps),
                 "-i", str(frames_dir / "f%05d.jpg"),
                 "-vf", f"scale={width}:{height}:flags=lanczos",
@@ -154,7 +151,7 @@ def _enforce_size_budget(mp4_path: Path, max_mb: float, duration_s: float) -> No
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     subprocess.run(
         [
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-i", str(mp4_path),
             "-c:v", "libx264", "-b:v", f"{target_kbps}k", "-maxrate", f"{int(target_kbps*1.2)}k",
             "-bufsize", f"{int(target_kbps*2)}k", "-pix_fmt", "yuv420p",
@@ -171,7 +168,7 @@ def write_packaging_artifacts(mp4_path: Path, out_dir: Path, duration_s: float) 
     poster = out_dir / "poster.jpg"
     poster_t = min(max(0.25, duration_s * 0.12), max(0.1, duration_s - 0.2))
     subprocess.run(
-        [*nice_p, "ffmpeg", "-y", "-v", "error", "-ss", f"{poster_t:.2f}", "-i", str(mp4_path),
+        [*nice_p, tools.ff(), "-y", "-v", "error", "-ss", f"{poster_t:.2f}", "-i", str(mp4_path),
          "-frames:v", "1", "-q:v", "3", str(poster)],
         check=False,
     )
@@ -181,7 +178,7 @@ def write_packaging_artifacts(mp4_path: Path, out_dir: Path, duration_s: float) 
     frames_dir.mkdir(parents=True, exist_ok=True)
     sample_fps = 1.0 if duration_s <= 36.0 else round(30.0 / duration_s, 3)
     subprocess.run(
-        [*nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(mp4_path),
+        [*nice_p, tools.ff(), "-y", "-v", "error", "-i", str(mp4_path),
          "-vf", f"fps={sample_fps}", "-q:v", "3", str(frames_dir / "f%03d.jpg")],
         check=False,
     )
@@ -195,8 +192,8 @@ def write_packaging_artifacts(mp4_path: Path, out_dir: Path, duration_s: float) 
         cols = min(6, len(frame_files))
         rows = max(1, math.ceil(len(frame_files) / cols))
         subprocess.run(
-            [*nice_p, "ffmpeg", "-y", "-v", "error", "-pattern_type", "glob",
-             "-i", str(frames_dir / "f*.jpg"),
+            [*nice_p, tools.ff(), "-y", "-v", "error", "-start_number", "1",
+             "-i", str(frames_dir / "f%03d.jpg"),
              "-vf", f"scale=320:-2,tile={cols}x{rows}", "-frames:v", "1", str(contact)],
             check=False,
         )
@@ -246,7 +243,7 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
     if vo_res["method"] == "none" and snap_beats and beat_info.get("beats"):
         spec = tempo.snap_spec_to_beats(spec, beat_info["beats"])
     vo_words = vo_res["words"]
-    vo_wav_for_mix = vo_res["wav"] if vo_res["method"] != "none" else None
+    vo_wav_for_mix = vo_res["wav"] if vo_res["method"] not in ("none", "silent") else None
 
     # 3. Compile HyperFrames composition + planar laptop tracking + on-camera lip-sync + 2-line broadcast captions
     comp_info = compile_mod.compile_composition(
@@ -318,6 +315,7 @@ def render(raw_spec: dict, out_dir: Path, aspect: str | None = None, pack: str |
         extra={
             "renderer": renderer_used,
             "voice_first": True,
+            "voice_notes": vo_res.get("notes") or [],
             "vo_method": vo_res["method"],
             "vo_aligner": vo_res.get("aligner", "dtw"),
             "median_vo_gap_s": gap_info.get("median_gap_s", 0.0),

@@ -15,12 +15,13 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from .. import tools
 
 ONSET_WINDOW_S = 0.080
 
 
 def _decode_mono(audio_path: Path, duration_s: float, sr: int = 22050) -> np.ndarray | None:
-    if audio_path.suffix.lower() == ".wav" or not shutil.which("ffmpeg"):
+    if audio_path.suffix.lower() == ".wav" or not tools.ffmpeg():
         try:
             with wave.open(str(audio_path), "rb") as wf:
                 in_sr = wf.getframerate()
@@ -35,10 +36,10 @@ def _decode_mono(audio_path: Path, duration_s: float, sr: int = 22050) -> np.nda
                 arr = arr[idx]
             return arr
         except Exception:
-            if not shutil.which("ffmpeg"):
+            if not tools.ffmpeg():
                 return None
     proc = subprocess.run([
-        "ffmpeg", "-v", "error", "-i", str(audio_path), "-t", f"{max(4.0, duration_s):.2f}",
+        tools.ff(), "-v", "error", "-i", str(audio_path), "-t", f"{max(4.0, duration_s):.2f}",
         "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
     ], capture_output=True, check=False)
     if proc.returncode != 0 or len(proc.stdout) < sr:

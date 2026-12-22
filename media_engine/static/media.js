@@ -38,7 +38,7 @@ const money = (x) => "$" + (x < 10 ? x.toFixed(2) : x.toFixed(0));
 const put = (el, ...kids) => { el.replaceChildren(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false)); return el; };
 
 /* ---------------------------------------------------------------- shell */
-const MODES = [["poster", "Poster", "海报"], ["picture", "Picture", "图片"], ["clip", "Clip", "视频"], ["voice", "Voice", "配音"], ["library", "Library", "素材库"]];
+const MODES = [["poster", "Poster", "海报"], ["picture", "Picture", "图片"], ["clip", "Clip", "视频"], ["film", "Film", "影片"], ["voice", "Voice", "配音"], ["library", "Library", "素材库"]];      // film has its own page (/video/)
 async function boot() {
   S.info = await api("/api/media/info"); $("#ver").textContent = "v" + S.info.version;
   theme(); addEventListener("hashchange", route); addEventListener("ds-lang", () => { chrome(); draw(); });
@@ -48,7 +48,7 @@ async function boot() {
 }
 function chrome() {
   const m = S.it ? { poster: "poster", picture: "picture", clip: "clip", voice: "voice" }[S.it.kind] : S.mode;
-  put($("#modes"), MODES.map(([k, en, z]) => h("button", { class: k === m ? "on" : "", role: "tab", "aria-selected": String(k === m), onclick: () => { location.hash = k === "poster" ? "#/" : `#/${k}`; } }, L(en, z))));
+  put($("#modes"), MODES.map(([k, en, z]) => h("button", { class: k === m ? "on" : "", role: "tab", "aria-selected": String(k === m), onclick: () => { if (k === "film") { location.href = "/video/"; return; } location.hash = k === "poster" ? "#/" : `#/${k}`; } }, L(en, z))));
   $("#recentH").textContent = L("Recent", "最近");
   const p = S.info.plaza, a = $("#plaza");
   a.querySelector(".dot").className = "dot " + (p.on ? "ok" : "off");
@@ -72,6 +72,7 @@ const KIND = { poster: ["Poster", "海报"], picture: ["Pictures", "图片"], cl
 async function route() {
   const m = location.hash.match(/^#\/(?:i\/([a-z0-9]{12})|(\w+))?/);
   clearTimeout(S.poll); S.job = null;
+  if (m && m[2] === "film") { location.replace("/video/"); return; }
   if (m && m[1]) {
     try { S.it = await api(`/api/media/items/${m[1]}`); } catch (e) { toast(say2(e.message), true); location.hash = "#/library"; return; }
     S.mode = S.it.kind; S.ver = null; S.live = !S.it.versions.length; S.dirty = false; S.draft = S.it.id;

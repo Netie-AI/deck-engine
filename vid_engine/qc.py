@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import wave
 from pathlib import Path
 
@@ -33,6 +34,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
+from . import tools
 
 DASH_RX = re.compile(r"[\u2013\u2014]")
 STRAY_SEP_RX = re.compile(r"[A-Za-z0-9]\s*\|\s*[A-Za-z]|[A-Za-z0-9]\s+(?:\.|·|\u00b7)\s+[A-Za-z]")
@@ -88,6 +90,9 @@ VENDOR_MODEL_RX = re.compile(
     r"OpenAI|Anthropic|Claude|Remotion|Kokoro|Whisper|ElevenLabs)\b",
     re.I,
 )
+
+
+OWN_WORDS_OK = {"no_vendor_models", "no_urls", "no_emails", "no_editor_ui", "no_invented_clients", "no_dashes"}
 
 
 def issue(rule: str, severity: str, msg: str, where: str = "", fix: str = "") -> dict:
@@ -336,11 +341,7 @@ def _frame_stats(image_path: Path) -> tuple[float, float]:
 
 
 def probe_media(video_path: Path) -> tuple[dict, dict | None, dict | None]:
-    raw = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(video_path)],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    info = json.loads(raw)
+    info = tools.probe(video_path)
     v = next((s for s in info.get("streams") or [] if s.get("codec_type") == "video"), None)
     a = next((s for s in info.get("streams") or [] if s.get("codec_type") == "audio"), None)
     return info, v, a
@@ -1154,7 +1155,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             issues.append(issue("audio_loudness", "fail", "no audio stream on non-silent video",
                                 fix="Mix VO and/or music bed onto the MP4"))
         else:
-            eb = _run_nice(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            eb = _run_nice([tools.ff(), "-hide_banner", "-nostats", "-i", str(video_path),
                             "-af", "ebur128=peak=true", "-f", "null", "-"]).stderr
             integ = re.findall(r"I:\s+(-?[\d.]+)\s+LUFS", eb)
             peaks = re.findall(r"Peak:\s+(-?[\d.]+)\s+dBFS", eb)
@@ -1187,7 +1188,7 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
     )
     if not motion_film:
         bf_err = _run_nice([
-            "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            tools.ff(), "-hide_banner", "-nostats", "-i", str(video_path),
             "-vf", "blackdetect=d=0.03:pix_th=0.075", "-an", "-f", "null", "-",
         ]).stderr
         blacks = [(float(m[0]), float(m[1])) for m in re.findall(r"black_start:([\d.]+)\s+black_end:([\d.]+)", bf_err)]
@@ -1243,13 +1244,13 @@ def check_video_file(video_path: Path, spec: dict | None = None, out_dir: Path |
             fd = out_dir / "frames"
             fd.mkdir(parents=True, exist_ok=True)
         else:
-            own_tmp = Path(subprocess.check_output(["mktemp", "-d"]).decode().strip())
+            own_tmp = Path(tempfile.mkdtemp(prefix="film-qc-"))
             fd = own_tmp
-        _run_nice(["ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        _run_nice([tools.ff(), "-y", "-v", "error", "-i", str(video_path),
                    "-vf", f"fps={sample_fps}", "-q:v", "3", str(fd / "f%03d.jpg")])
         frames = sorted(fd.glob("f*.jpg"))
         if not frames:
-            _run_nice(["ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+            _run_nice([tools.ff(), "-y", "-v", "error", "-i", str(video_path),
                        "-frames:v", "1", "-q:v", "3", str(fd / "f001.jpg")])
             frames = sorted(fd.glob("f*.jpg"))
 
@@ -1428,7 +1429,7 @@ def check_dropped_and_black_frames(video_path: Path, expected_fps: float | None 
     if n_frames <= 0:
         # Count via ffmpeg
         cnt = _run_nice([
-            "ffmpeg", "-v", "error", "-i", str(video_path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-",
+            tools.ff(), "-v", "error", "-i", str(video_path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-",
         ]).stderr
         m = re.findall(r"frame=\s*(\d+)", cnt)
         n_frames = int(m[-1]) if m else 0
@@ -1593,11 +1594,11 @@ def check_dead_and_frozen(video_path: Path, spec: dict | None = None,
     issues: list[dict] = []
     if not video_path.is_file():
         return issues
-    tmp = Path("/tmp") / f"ve_qc_mot_{video_path.stem}"
+    tmp = tools.tmp(f"ve_qc_mot_{video_path.stem}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     _run_nice([
-        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        tools.ff(), "-y", "-v", "error", "-i", str(video_path),
         "-vf", f"fps={fps},scale=320:180", "-q:v", "5", str(tmp / "m%04d.jpg"),
     ])
     files = sorted(tmp.glob("m*.jpg"))
@@ -1757,11 +1758,11 @@ def check_stretched_slabs(video_path: Path, spec: dict | None = None,
     issues: list[dict] = []
     if not video_path.is_file():
         return issues
-    tmp = Path("/tmp") / f"ve_qc_slab_{video_path.stem}"
+    tmp = tools.tmp(f"ve_qc_slab_{video_path.stem}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     _run_nice([
-        "ffmpeg", "-y", "-v", "error", "-i", str(video_path),
+        tools.ff(), "-y", "-v", "error", "-i", str(video_path),
         "-vf", f"fps={fps},scale=480:270", "-q:v", "5", str(tmp / "s%04d.jpg"),
     ])
     files = sorted(tmp.glob("s*.jpg"))
@@ -1848,14 +1849,14 @@ def check_laptop_screen_clip(video_path: Path, spec: dict | None = None) -> list
         acc += dur
     if not samples:
         return issues
-    tmp = Path("/tmp") / f"ve_qc_lcd_{video_path.stem}"
+    tmp = tools.tmp(f"ve_qc_lcd_{video_path.stem}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     hits: list[str] = []
     for ss, sid in samples:
         fp = tmp / f"l{int(ss * 100):05d}.jpg"
         _run_nice([
-            "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+            tools.ff(), "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
             "-frames:v", "1", "-q:v", "3", str(fp),
         ])
         if fp.is_file() and _ui_spills_onto_chassis(fp):
@@ -1882,7 +1883,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
     issues: list[dict] = []
     if not video_path.is_file() or not shutil.which("tesseract"):
         return issues
-    tmp = Path("/tmp") / f"ve_qc_cap_{video_path.stem}"
+    tmp = tools.tmp(f"ve_qc_cap_{video_path.stem}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
     acc = 0.0
@@ -1921,7 +1922,7 @@ def check_caption_ocr(video_path: Path, spec: dict | None = None) -> list[dict]:
         for ss, settled in samples:
             fp = tmp / f"c{int(ss * 100):05d}.jpg"
             _run_nice([
-                "ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
+                tools.ff(), "-y", "-v", "error", "-ss", f"{ss:.2f}", "-i", str(video_path),
                 "-frames:v", "1", "-q:v", "3", str(fp),
             ])
             if not fp.is_file():
@@ -2081,6 +2082,24 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
                     cuts.append(acc_c)
             issues.extend(check_onset_sync(cuts, onset_times))
 
+    own = bool(((spec or {}).get("meta") or {}).get("own_words"))
+    if own:
+        # The person typed every word themselves (plain.py): a link, a product name, "up to" or a customer they name is
+        # theirs to show. Secrets, placeholders, overflow, picture and sound rules stay.
+        issues = [x for x in issues if x["rule"] not in OWN_WORDS_OK and not (x["rule"] == "verbatim_claims" and "up to" in x["msg"].lower())]
+    method, asked = (extra or {}).get("vo_method"), str(((spec or {}).get("vo") or {}).get("voice") or "")
+    if method in ("silent", "partial") and asked not in ("silent", "none", ""):
+        why = "; ".join((extra or {}).get("voice_notes") or []) or "no voice is set up on this computer"
+        issues.append(issue("voice", "fail" if method == "partial" else "warn",
+                            ("some lines were not read out: " if method == "partial" else "the film has captions and no voice: ") + why, "vo.voice",
+                            "Add a plaza key in the Deck tab, allow the paid key for this job, or choose no voice"))
+    skipped = []
+    if video_path is None:
+        skipped.append({"rule": "video", "en": "no MP4 yet: picture and sound are not checked", "zh": "还没有 MP4：画面和声音没有检查"})
+    elif not shutil.which("tesseract"):
+        skipped.append({"rule": "reader", "en": "the words in the finished film are not read back (tesseract is not installed)",
+                        "zh": "成片里的字没有回读核对（没装 tesseract）"})
+
     # Deduplicate identical `(rule, severity, msg)` entries when both static and OCR catch the same leak
     deduped: list[dict] = []
     seen: set[tuple[str, str, str]] = set()
@@ -2116,6 +2135,7 @@ def review(spec: dict | None = None, video_path: Path | None = None, out_dir: Pa
         "info": infos,
         "issues": deduped,
         "repair": repair,
+        "skipped": skipped,
     }
     if lint_info:
         rep["hyperframes_lint"] = {k: v for k, v in lint_info.items() if k != "raw"}

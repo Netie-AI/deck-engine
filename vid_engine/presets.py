@@ -50,7 +50,7 @@ EXPORT_PRESETS: dict[str, dict] = {
 MOTION_PRESETS: dict[str, dict] = {
     "hard_cuts_beat": {
         "id": "hard_cuts_beat",
-        "label": {"en": "Apple Hard Cuts on Beat", "zh": "Apple 节拍硬切"},
+        "label": {"en": "Hard Cuts on Beat", "zh": "节拍硬切"},
         "about": "Zero-dissolve frame-accurate beat cuts synced to BPM with crisp micro punch-in per beat.",
         "ease": "power3.out",
         "intro_s": 0.08,
@@ -83,7 +83,7 @@ MOTION_PRESETS: dict[str, dict] = {
     "blur_reveal": {
         "id": "blur_reveal",
         "label": {"en": "Per-Word Blur Reveal", "zh": "逐词焦外浮现"},
-        "about": "Calm Apple-style word-by-word optical de-blur (0.14s per word, 0.06s stagger, zero slide).",
+        "about": "Calm word-by-word optical de-blur (0.14s per word, 0.06s stagger, zero slide).",
         "ease": "power3.out",
         "intro_s": 0.32,
         "beat_locked": False,
@@ -286,7 +286,7 @@ CAPTION_STYLES: dict[str, dict] = {
     "clean": {
         "id": "clean",
         "label": {"en": "Clean Lower-Third", "zh": "纯净字幕"},
-        "about": "Calm cinema/Apple lower-third phrases with subtle backdrop pill inside 80% title-safe zone.",
+        "about": "Calm cinema lower-third phrases with subtle backdrop pill inside 80% title-safe zone.",
     },
     "pop": {
         "id": "pop",
@@ -349,7 +349,7 @@ SCENE_TEMPLATES: dict[str, dict] = {
     "kinetic_card": {
         "id": "kinetic_card",
         "label": {"en": "Kinetic Claim Card", "zh": "动态主张字卡"},
-        "about": "Bold typographic beat card for key claims, metrics, or Apple-style hard-cut word slams.",
+        "about": "Bold typographic beat card for key claims, metrics, or hard-cut word slams.",
         "captions_only_default": False,
     },
     "split_compare": {

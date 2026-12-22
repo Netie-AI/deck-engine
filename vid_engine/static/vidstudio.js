@@ -1,44 +1,55 @@
-/* Video Studio Round 2: Director Planner + Storybook + 6-Track Timeline + Natural-Language Chat Edits */
+/* The Film part of Media: a new film from the person's own lines, then a storyboard, a timeline and a moving preview.
+   #/ a new film   #/p/<id> a film. The navigation, activity panel, language and theme come from /static/shell.js. */
 (function () {
   "use strict";
 
+  const { L } = window.dsShell;
   const $ = (id) => document.getElementById(id);
   const LANE_LEFT = 96;
+  const esc = (s) => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const S = {
-    catalog: null,
-    projects: [],
-    project: null,
-    version: null,
-    spec: null,
-    plan: null,
-    report: null,
-    storyboard: null,
-    centerMode: "stage",
-    playerSrc: "live",
-    inspTab: "clip",
-    sel: { kind: "scene", index: 0 }, // scene | title | sfx | audio
-    time: 0.2,
-    playing: false,
-    rafId: null,
-    lastTick: 0,
-    pxPerSec: 32,
-    undoStack: [],
-    pendingAnswers: {},
-    previewTimer: null,
-    uploadShotIndex: 0,
+    info: null, catalog: null, projects: [], project: null, version: null, spec: null, plan: null, report: null, storyboard: null,
+    centerMode: "stage", playerSrc: "live", inspTab: "clip", sel: { kind: "scene", index: 0 },
+    time: 0.2, playing: false, rafId: null, lastTick: 0, pxPerSec: 32, undoStack: [], previewTimer: null, uploadShotIndex: 0,
+    dirty: false, busy: false, form: { aspect: "", look: "light", voice: "silent", music: "calm-ambient" }, checkTimer: null,
   };
 
-  async function api(path, opts = {}) {
-    const init = { headers: { "Content-Type": "application/json" }, ...opts };
-    if (init.body && typeof init.body !== "string" && !(init.body instanceof Blob)) {
-      init.body = JSON.stringify(init.body);
+  function h(tag, a, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(a || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
     }
-    const res = await fetch(path, init);
+    for (const c of kids.flat(9)) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : String(c));
+    return e;
+  }
+
+  async function api(path, opts = {}) {
+    const init = { ...opts };
+    if (init.body !== undefined && !init.raw) { init.headers = { "Content-Type": "application/json" }; init.body = JSON.stringify(init.body); }
+    let res;
+    try { res = await fetch(path, init); } catch (e) { throw new Error(L("The studio is not answering. Is its window still open?", "本机程序没有回应，看看它的窗口是不是关了")); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || (data.errors || []).join("; ") || res.statusText);
+    if (!res.ok) throw new Error((data.errors || []).join("; ") || (data.detail && data.detail.error) || data.error || res.statusText);
     return data;
   }
+  function toast(msg, bad) {
+    document.querySelectorAll(".toast:not(.sh)").forEach((x) => x.remove());
+    const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, say(msg));
+    document.body.append(t); setTimeout(() => t.remove(), bad ? 9000 : 5000);
+  }
+  const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+  /* the server speaks English; the lines a person meets most are put in Chinese here */
+  const ZH = [[/^write the film first.*/, "先写内容：一行一个镜头，第一行是标题"], [/^this line is too long for one screen, break it in two: /, "这一行一屏放不下，拆成两行："],
+    [/^the words on screen are too long for one shot, shorten them: /, "画面上的字太长，缩短一点："], [/^this would run (\d+) seconds.*/, "会有 $1 秒长，一条片子最多 110 秒：删掉几行"],
+    [/^(\d+) shots are too many.*/, "$1 个镜头太多了，拆成两条片子"], [/^ffmpeg is not on this computer.*/, "这台电脑没有 ffmpeg，不能导出 MP4。装上 ffmpeg，或把 MEDIA_FFMPEG 设成它的路径"],
+    [/^the clip is over 80 MB.*/, "片段超过 80 MB，先剪短"], [/^this file is not a video.*/, "这个文件不是视频，只是名字像"], [/^Nothing was changed\..*/, "没有改动。可以这样说：第 4 镜慢一点 / 音乐换温暖的 / 第 2 镜旁白改成：……"],
+    [/^Slowed shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜放慢到 $2 秒"], [/^Tightened shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜缩短到 $2 秒"], [/^Set shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜改成 $2 秒"],
+    [/^Swapped shot #(\d+) and shot #(\d+).*/, "第 $1 镜和第 $2 镜对调了"], [/^Updated shot #(\d+) VO line.*/, "第 $1 镜的旁白改好了"], [/^Swapped music.*/, "音乐换好了"], [/^Switched aspect ratio to (.*)\.$/, "尺寸改成 $1"],
+    [/^(\d+) shots$/, "$1 个镜头"], [/^sound, frames and checks.*/, "配乐、出帧、检查；20 秒的片子要几分钟"], [/^cutting your brief into shots$/, "正在把内容拆成镜头"],
+    [/^the film has captions and no voice: .*/, "片子有字幕，没有配音"], [/^no model is connected.*/, "没有连接模型，用的是你自己写的分行"]];
+  function say(m) { m = String(m || ""); if (window.dsShell.lang() !== "zh") return m; for (const [rx, z] of ZH) if (rx.test(m)) return m.replace(rx, z); return m; }
 
   function cleanText(s) {
     return String(s || "").replace(/[\u2013\u2014]+/g, ", ").replace(/\s+/g, " ").trim();
@@ -69,279 +80,199 @@
     S.undoStack.push(JSON.stringify(S.spec));
     if (S.undoStack.length > 30) S.undoStack.shift();
   }
+  const own = () => !!(S.spec && S.spec.meta && S.spec.meta.own_words);
+  const canMp4 = () => !S.info || S.info.can.find((c) => c.id === "mp4").on;
+  function newId() { let n = S.spec.scenes.length + 1; const have = new Set(S.spec.scenes.map((x) => x.id)); while (have.has("N" + n)) n++; return "N" + n; }
 
-  function initTheme() {
-    const cur = localStorage.getItem("ds-theme") || "dark";
-    document.documentElement.dataset.theme = cur;
-    document.querySelectorAll("#theme button").forEach((b) => {
-      b.classList.toggle("on", b.dataset.v === cur);
-      b.onclick = () => {
-        localStorage.setItem("ds-theme", b.dataset.v);
-        if (b.dataset.v === "auto") delete document.documentElement.dataset.theme;
-        else document.documentElement.dataset.theme = b.dataset.v;
-        document.querySelectorAll("#theme button").forEach((x) => x.classList.toggle("on", x === b));
-      };
-    });
+  /* ---------------- the words of the page ---------------- */
+  const MODES = [["#/", "Poster", "海报"], ["#/picture", "Picture", "图片"], ["#/clip", "Clip", "视频"], [null, "Film", "影片"], ["#/voice", "Voice", "配音"], ["#/library", "Library", "素材库"]];
+  const LOOK = { light: ["Light", "浅色"], dark: ["Dark", "深色"], warm: ["Warm", "暖色"], bold: ["Bold", "醒目"] };
+  const TUNE = { "calm-ambient": ["Calm", "安静"], "warm-piano": ["Warm piano", "温暖钢琴"], "clean-pulse": ["Light beat", "轻节奏"], "upbeat-pluck": ["Upbeat", "欢快"], none: ["No music", "不要音乐"] };
+  function words() {
+    document.title = L("Media Studio: Film", "图片视频：影片"); document.documentElement.lang = window.dsShell.lang() === "zh" ? "zh-CN" : "en";
+    $("modes").replaceChildren(...MODES.map(([href, en, z]) => h("button", { type: "button", class: href ? "" : "on", onclick: () => { if (href) location.href = "/media/" + href; else location.hash = "#/"; } }, L(en, z))));
+    const T = {
+      newBtn: ["+ New film", "+ 新影片"], recentH: ["Recent", "最近"], sampleH: ["Example stories", "示例故事"], allFilms: ["+ New film", "+ 新影片"],
+      nfTitle: ["A short film from your own words", "用你自己的话做一条短片"], briefL: ["One line is one shot. The first line is the title.", "一行一个镜头，第一行是标题。"],
+      sizeL: ["Size", "尺寸"], lookL: ["Look", "风格"], voiceL: ["Voice", "配音"], musicL: ["Music", "音乐"], makeBtn: ["Make the film", "生成影片"], outlineH: ["What will be in it", "片子里会有什么"],
+      paidL: ["The plaza has only a paid key here. Use it for this film's voice", "这里只有付费 key。这条片子的配音可以用它"], writeL: ["Let the model cut my text into shots (it may not add facts)", "让模型把内容拆成镜头（不许加新的事实）"],
+      renderBtn: ["Make MP4", "导出 MP4"], downloadLink: ["Download MP4", "下载 MP4"], chatH: ["Change it in words", "用一句话改"], sendChatBtn: ["Change", "修改"], safeL: ["Safe area", "安全区"],
+      addSceneBtn: ["+ Shot", "+ 镜头"], splitSceneBtn: ["Split", "切开"], addTitleBtn: ["+ Title", "+ 标题"], addSfxBtn: ["+ Sound", "+ 音效"], delItemBtn: ["Delete", "删除"], undoBtn: ["Undo", "撤销"], zoomL: ["Zoom", "缩放"],
+    };
+    for (const [id, t] of Object.entries(T)) $(id).textContent = L(...t);
+    $("playBtn").textContent = S.playing ? L("Pause", "暂停") : L("Play", "播放");
+    $("stepBackBtn").title = L("One frame back", "上一帧"); $("stepFwdBtn").title = L("One frame on", "下一帧");
+    const seg = { centerTabs: { stage: ["Preview", "预览"], storybook: ["Storyboard", "分镜"] }, playerSource: { live: ["Live preview", "实时预览"], mp4: ["Finished MP4", "成片"] }, inspTabs: { clip: ["Shot", "镜头"], audio: ["Sound", "声音"], theme: ["Look", "风格"], qc: ["Checks", "检查"] } };
+    for (const [id, m] of Object.entries(seg)) document.querySelectorAll(`#${id} button`).forEach((b) => { b.textContent = L(...m[b.dataset.mode || b.dataset.src || b.dataset.itab]); });
+    $("brief").placeholder = L("Safety week starts Monday\nHelmets on before the gate | Please put your helmet on before you reach the gate.\nFire drill Tuesday 14:00\n\nAfter | you can write other words for the voice.",
+      "安全周从周一开始\n戴好头盔再进门 | 请先戴好头盔，再走进大门。\n周二 14:00 消防演练\n\n竖线 | 后面可以写另外念的话。");
+    $("chatInput").placeholder = L("make shot 2 slower", "第 2 镜慢一点");
+    $("chatPane").setAttribute("aria-label", $("chatH").textContent);
+    pickers(); can(); samples();
+  }
+  function segPick(id, rows, key) {
+    $(id).replaceChildren(...rows.map(([v, label]) => h("button", { type: "button", class: S.form[key] === v ? "on" : "", "aria-pressed": String(S.form[key] === v), onclick: () => { S.form[key] = v; pickers(); checkBrief(); } }, label)));
+  }
+  function pickers() {
+    if (!S.info) return;
+    segPick("nfSize", [["", L("Auto", "自动")], ["16:9", "16:9"], ["9:16", "9:16"], ["4:5", "4:5"]], "aspect");
+    segPick("nfLook", S.info.looks.map((x) => [x, L(...(LOOK[x] || [x, x]))]), "look");
+    const fill = (id, key, rows) => { const s = $(id); s.replaceChildren(...rows.map(([v, t]) => h("option", { value: v }, t))); s.value = S.form[key]; s.onchange = () => { S.form[key] = s.value; pickers(); }; };
+    fill("nfVoice", "voice", [["silent", L("No voice, captions only", "不配音，只有字幕")], ...S.info.voices.map((v) => [v.id, v.label])]);
+    fill("nfMusic", "music", S.info.music.map((x) => [x, L(...(TUNE[x] || [x, x]))]));
+    const v = S.info.voices.find((x) => x.id === S.form.voice);
+    $("paidRow").classList.toggle("hide", !(v && v.paid)); $("writeRow").classList.toggle("hide", !S.info.model);
+  }
+  function can() {
+    if (!S.info) return;
+    const off = S.info.can.filter((c) => !c.on);
+    $("can").replaceChildren(...(off.length ? [h("b", {}, L("On this computer", "这台电脑上")), h("ul", {}, off.map((c) => h("li", { class: c.id === "mp4" ? "big" : "" }, L(c.en, c.zh))))] : []));
+  }
+  function samples() {
+    if (!S.catalog) return;
+    $("sampleList").replaceChildren(h("p", { class: "small muted" }, L("Two invented stories with stock clips, to see what the timeline can do.", "两个虚构故事，用素材库片段，看看时间线能做什么。")),
+      ...S.catalog.samples.map((x) => h("button", { class: "sample-btn", type: "button", onclick: guard(() => createSample(x.id)) }, x.title)));
   }
 
-  async function loadCatalogAndProjects() {
-    S.catalog = await api("/api/video/catalog");
-    $("ver").textContent = "v" + (S.catalog.version || "0.2");
-    const sList = $("sampleList");
-    sList.innerHTML = "";
-    (S.catalog.samples || []).forEach((samp) => {
-      const btn = document.createElement("button");
-      btn.className = "sample-btn";
-      btn.textContent = samp.title;
-      btn.onclick = () => createProject(samp.id);
-      sList.appendChild(btn);
-    });
-    await refreshProjects();
-    if (S.projects.length) await openProject(S.projects[0].id);
-    else await createProject();
+  /* ---------------- a new film ---------------- */
+  function checkBrief() {
+    clearTimeout(S.checkTimer);
+    S.checkTimer = setTimeout(guard(async () => {
+      const brief = $("brief").value, out = $("outline"), line = $("briefCheck");
+      if (!brief.trim()) { line.textContent = ""; line.className = "nf-check"; out.replaceChildren(h("li", { class: "none" }, L("The shots appear here while you write.", "边写边出现镜头。"))); $("makeBtn").disabled = true; return; }
+      const r = await api("/api/video/script/check", { method: "POST", body: { brief, aspect: S.form.aspect || null, look: S.form.look } });
+      if (brief !== $("brief").value) return;
+      line.className = "nf-check" + (r.ok ? "" : " bad");
+      line.textContent = r.ok ? L(`${r.shots.length} shots, about ${r.seconds} s, ${r.aspect}`, `${r.shots.length} 个镜头，约 ${r.seconds} 秒，${r.aspect}`) : say(r.error);
+      $("makeBtn").disabled = !r.ok || S.busy;
+      if (r.ok) out.replaceChildren(...r.shots.map((x) => h("li", {}, h("b", {}, x.show), x.say && x.say !== x.show ? h("span", {}, L("Voice: ", "念："), x.say) : null)));
+    }), 250);
+  }
+  const makeFilm = guard(async () => {
+    if (S.busy) return;
+    S.busy = true; $("makeBtn").disabled = true;
+    try {
+      const f = S.form, body = { brief: $("brief").value, aspect: f.aspect || null, look: f.look, music: f.music, voice: f.voice, paid: $("nfPaid").checked, write: $("nfWrite").checked };
+      const p = S.project && !S.version ? S.project : await api("/api/video/projects", { method: "POST" });
+      S.project = p;
+      const job = await api(`/api/video/projects/${p.id}/script`, { method: "POST", body });
+      await waitJob(job.job); $("brief").value = ""; location.hash = `#/p/${p.id}`;
+    } finally { S.busy = false; $("makeBtn").disabled = !$("brief").value.trim(); refreshProjects(); }
+  });
+  async function createSample(id) {
+    if (S.busy) return;
+    S.busy = true;
+    try {
+      const p = await api(`/api/video/projects?sample=${encodeURIComponent(id)}`, { method: "POST" });
+      const job = await api(`/api/video/projects/${p.id}/build`, { method: "POST", body: { director: true } });
+      await waitJob(job.job); location.hash = `#/p/${p.id}`;
+    } finally { S.busy = false; refreshProjects(); }
   }
 
+  /* ---------------- films ---------------- */
   async function refreshProjects() {
-    const res = await api("/api/video/projects");
-    S.projects = res.projects || [];
-    const nav = $("recent");
-    nav.innerHTML = "";
-    S.projects.forEach((p) => {
-      const a = document.createElement("a");
-      a.href = "#/p/" + p.id;
-      a.className = S.project && S.project.id === p.id ? "on" : "";
-      a.textContent = p.title || "Untitled Film";
-      a.onclick = (ev) => { ev.preventDefault(); openProject(p.id); };
-      nav.appendChild(a);
-    });
+    S.projects = ((await api("/api/video/projects")).projects || []).filter((p) => p.versions);
+    $("recent").replaceChildren(...(S.projects.length ? S.projects.slice(0, 14).map((p) => h("a", { href: "#/p/" + p.id, class: S.project && S.project.id === p.id && S.version ? "on" : "" }, h("span", { class: "t" }, p.title || L("Untitled", "未命名"))))
+      : [h("div", { class: "small muted", style: "padding:8px 16px" }, L("What you make appears here.", "做好的会出现在这里。"))]));
   }
-
-  async function createProject(sampleId) {
-    const url = sampleId ? `/api/video/projects?sample=${encodeURIComponent(sampleId)}` : "/api/video/projects";
-    const p = await api(url, { method: "POST", body: {} });
-    await refreshProjects();
-    await openProject(p.id);
-    if (sampleId) triggerBuild();
-  }
-
+  const route = guard(async () => {
+    const m = location.hash.match(/^#\/p\/([a-z0-9]{6,32})$/);
+    stop();
+    $("newView").classList.toggle("hide", !!m); $("editView").classList.toggle("hide", !m); $("allFilms").classList.toggle("hide", !m);
+    if (!m) { S.project = S.version = S.spec = null; checkBrief(); refreshProjects(); return; }
+    try { await openProject(m[1]); } catch (e) { location.hash = "#/"; throw e; }
+  });
   async function openProject(pid) {
     const p = await api(`/api/video/projects/${pid}`);
-    S.project = p;
-    S.storyboard = p.storyboard || (p.intake && p.intake.storyboard) || null;
-    S.pendingAnswers = {};
-    $("projTitle").textContent = p.title || "New Film";
+    S.project = p; S.storyboard = p.storyboard || null; S.undoStack = [];
+    $("projTitle").textContent = p.title || L("Untitled", "未命名");
     renderChat();
-
-    if (p.version_list && p.version_list.length) {
-      await loadVersion(p.version_list[0].id);
-    } else {
-      S.version = null; S.spec = null; S.plan = null; S.report = null;
-      updateTopBadges();
-      renderStorybook();
-      renderTimeline();
-      renderInspector();
-      $("previewFrame").srcdoc = "<body style='background:#070a10;color:#94a3b8;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;'>Describe your film or pick a Director Sample on the left, then click Plan &amp; Render Film.</body>";
-    }
-    await refreshProjects();
+    if (!(p.version_list || []).length) { location.hash = "#/"; return; }
+    await loadVersion(p.version_list[0].id);
+    refreshProjects();
   }
-
+  function frame() {
+    const pf = $("previewFrame"); pf.onload = () => setPlayhead(S.time);
+    pf.src = `/api/video/versions/${S.version.id}/file/preview.html?t=${Date.now()}`;
+  }
   async function loadVersion(vid) {
     const v = await api(`/api/video/versions/${vid}`);
-    S.version = v;
-    S.spec = v.spec;
-    S.plan = v.plan || (v.spec && v.spec.director_plan) || null;
-    S.report = v.report;
-    S.storyboard = (v.spec && v.spec.storyboard) || S.storyboard;
-    S.sel = { kind: "scene", index: 0 };
-
-    const aspect = (S.spec && S.spec.meta && S.spec.meta.aspect) || "16:9";
-    document.querySelectorAll("#aspectSwitch button").forEach((b) => b.classList.toggle("on", b.dataset.aspect === aspect));
-
-    const pf = $("previewFrame");
-    pf.removeAttribute("srcdoc");
-    pf.onload = () => setPlayhead(S.time);
-    pf.src = `/api/video/versions/${vid}/file/preview.html?t=${Date.now()}`;
-
-    if (v.has_mp4) {
-      const mp4Url = `/api/video/versions/${vid}/file/film.mp4?t=${Date.now()}`;
-      $("mp4Player").src = mp4Url;
-      $("downloadLink").href = mp4Url;
-      $("downloadLink").classList.remove("hide");
-    } else {
-      $("downloadLink").classList.add("hide");
-    }
-    $("directorLink").href = `/api/video/versions/${vid}/file/director.md`;
-    $("directorLink").classList.toggle("hide", !v.has_director_md);
-    $("editMdLink").href = `/api/video/versions/${vid}/file/edit.md`;
-    $("editMdLink").classList.toggle("hide", !v.has_edit_md);
-
-    updateTopBadges();
-    renderStorybook();
-    renderTimeline();
-    renderInspector();
-    setPlayhead(0.25);
+    S.version = v; S.spec = v.spec; S.plan = v.plan || (v.spec && v.spec.director_plan) || null; S.report = v.report; S.dirty = !!v.edited;
+    S.storyboard = (v.spec && v.spec.storyboard) || S.storyboard; S.sel = { kind: "scene", index: 0 }; S.time = 0.2;
+    aspects(); frame();
+    const url = `/api/video/versions/${vid}/file/film.mp4`;
+    if (v.has_mp4) { $("mp4Player").src = `${url}?t=${Date.now()}`; $("downloadLink").href = url; } else $("mp4Player").removeAttribute("src");
+    $("downloadLink").classList.toggle("hide", !v.has_mp4);
+    player(v.has_mp4 && !v.edited ? "mp4" : "live"); all(); setPlayhead(0.2);
+  }
+  function aspects() { const a = (S.spec && S.spec.meta && S.spec.meta.aspect) || "16:9"; document.querySelectorAll("#aspectSwitch button").forEach((b) => b.classList.toggle("on", b.dataset.aspect === a)); }
+  function all() { badge(); renderStorybook(); renderTimeline(); renderInspector(); }
+  function changed(res) { if (res) { S.spec = res.spec; S.report = res.report; } S.dirty = true; aspects(); player("live"); frame(); all(); }
+  function badge() {
+    const b = $("qcBadge"), r = S.report || {}, n = (r.skipped || []).length;
+    const made = S.version && S.version.has_mp4 && !S.dirty;
+    b.className = "qc-badge " + (r.fails ? "fail" : made ? "pass" : "");
+    b.textContent = r.fails ? L(`${r.fails} to fix`, `${r.fails} 处要改`) : S.dirty ? L("Changed, make the MP4 again", "有改动，重新导出 MP4") : !made ? L("Preview only", "只有预览") : n ? L(`Checked, ${n} not checked`, `已检查，${n} 项没查`) : L("Checked", "已检查");
+    const rb = $("renderBtn"); rb.disabled = !canMp4() || S.busy; rb.title = canMp4() ? "" : L("This computer has no ffmpeg", "这台电脑没有 ffmpeg");
+    $("downloadLink").classList.toggle("primary", !!made); rb.classList.toggle("primary", !made);
+  }
+  function player(src) {
+    if (S.playing) stop();
+    if (src === "mp4" && !(S.version && S.version.has_mp4)) src = "live";
+    S.playerSrc = src;
+    document.querySelectorAll("#playerSource button").forEach((x) => { x.classList.toggle("on", x.dataset.src === src); if (x.dataset.src === "mp4") x.disabled = !(S.version && S.version.has_mp4); });
+    $("previewFrame").classList.toggle("hide", src === "mp4"); $("mp4Player").classList.toggle("hide", src !== "mp4");
   }
 
-  function updateTopBadges() {
-    const badge = $("qcBadge");
-    if (!S.report) {
-      badge.textContent = S.storyboard ? "PLANNED" : "INTAKE";
-      badge.className = "qc-badge";
-      return;
-    }
-    if (S.report.ok) {
-      badge.textContent = `QC PASS · ${S.report.score}`;
-      badge.className = "qc-badge pass";
-    } else {
-      badge.textContent = `DRAFT · ${S.report.fails} FAIL`;
-      badge.className = "qc-badge fail";
-    }
-  }
-
-  /* ---------------- Chat Intake & Natural-Language Patching ---------------- */
+  /* ---------------- change it in words ---------------- */
   function renderChat() {
-    const box = $("chatScroll");
-    box.innerHTML = "";
-    const intake = (S.project && S.project.intake) || { messages: [], questions: [], ready: false };
-    $("intakeStatus").textContent = S.version ? "NL Edit Ready" : (intake.ready ? "Ready to plan" : `${(intake.missing || []).length || 6} open`);
-
-    if (!intake.messages || !intake.messages.length) {
-      const welcome = document.createElement("div");
-      welcome.className = "cmsg assistant";
-      welcome.textContent = "Describe a film or paste a client link. Once built, type natural-language edits right here (e.g. 'make shot 4 slower' or 'swap the music to warmer').";
-      box.appendChild(welcome);
-    } else {
-      intake.messages.forEach((m, idx) => {
-        const div = document.createElement("div");
-        div.className = "cmsg " + (m.role === "user" ? "user" : "assistant");
-        const txt = document.createElement("div");
-        txt.textContent = m.text;
-        div.appendChild(txt);
-
-        if (m.role === "assistant" && idx === intake.messages.length - 1 && Array.isArray(m.questions) && m.questions.length && !S.version) {
-          m.questions.forEach((q) => {
-            const card = document.createElement("div");
-            card.className = "qcard";
-            const qt = document.createElement("div");
-            qt.className = "qcard-title";
-            qt.textContent = q.question;
-            card.appendChild(qt);
-
-            const opts = document.createElement("div");
-            opts.className = "qopts";
-            (q.options || []).forEach((opt) => {
-              const pill = document.createElement("button");
-              pill.type = "button";
-              const key = q.slot || q.id;
-              const picked = S.pendingAnswers[key] === opt || (intake.slots && intake.slots[key] === opt);
-              pill.className = "qpill" + (picked ? " picked" : "");
-              pill.textContent = opt;
-              pill.onclick = () => { S.pendingAnswers[key] = opt; renderChat(); };
-              opts.appendChild(pill);
-            });
-            card.appendChild(opts);
-            div.appendChild(card);
-          });
-        }
-        box.appendChild(div);
-      });
-    }
+    const box = $("chatScroll"), msgs = ((S.project && S.project.intake) || {}).messages || [];
+    box.replaceChildren(h("div", { class: "cmsg assistant" }, L("Say one change at a time: make shot 2 slower / swap the music to warmer / swap shot 2 and shot 3 / change shot 3 voice line in the storyboard.", "一次说一个改动：第 2 镜慢一点 / 音乐换温暖的 / 第 2 镜和第 3 镜对调 / 第 3 镜旁白改成：……")),
+      ...msgs.filter((m) => m.text).map((m) => h("div", { class: "cmsg " + (m.role === "user" ? "user" : "assistant") }, say(m.text.replace(/^Patched film.json: /, "")))));
     box.scrollTop = box.scrollHeight;
   }
-
-  async function sendChat(settle = false) {
-    if (!S.project) return;
+  const sendChat = guard(async () => {
     const msg = $("chatInput").value.trim();
-    const answers = Object.keys(S.pendingAnswers).length ? { ...S.pendingAnswers } : null;
-    if (!msg && !answers && !settle) return;
-    $("chatInput").value = "";
-    S.pendingAnswers = {};
-    const res = await api(`/api/video/projects/${S.project.id}/chat`, {
-      method: "POST",
-      body: { message: msg, answers, settle },
-    });
-    S.project.intake = res.intake;
-    if (res.spec && res.patched_version) {
-      pushUndo();
-      S.spec = res.spec;
-      S.report = res.report;
-      const pf = $("previewFrame");
-      pf.removeAttribute("srcdoc");
-      pf.src = `/api/video/versions/${res.patched_version}/file/preview.html?t=${Date.now()}`;
-      updateTopBadges();
-      renderStorybook();
-      renderTimeline();
-      renderInspector();
-    } else if (res.storyboard) {
-      S.storyboard = res.storyboard;
-      renderStorybook();
-      updateTopBadges();
-    }
-    renderChat();
-  }
+    if (!msg || !S.version) return;
+    await flush();
+    const res = await api(`/api/video/projects/${S.project.id}/chat`, { method: "POST", body: { message: msg } });
+    $("chatInput").value = ""; S.project.intake = res.intake; renderChat();
+    if (res.spec && !/^Nothing was changed/.test(res.edit_summary || "")) { pushUndo(); changed(res); }
+  });
 
   async function waitJob(jid) {
-    $("jobBar").classList.remove("hide");
+    window.dsShell.refresh(); $("jobBar").classList.remove("hide");
     try {
-      while (true) {
-        const j = await api(`/api/jobs/${jid}`);
-        const running = (j.stages || []).find((s) => s.state === "running") || (j.stages || [])[j.stages.length - 1];
-        $("jobText").textContent = running ? `${running.label}${running.detail ? ": " + running.detail : ""}` : j.label;
+      for (;;) {
+        const j = await api(`/api/jobs/${jid}`), st = j.stages || [], now = st.find((x) => x.state === "running") || st[st.length - 1];
+        const s = Math.round(Date.now() / 1000 - j.created);
+        $("jobText").textContent = `${now && now.detail ? say(now.detail) : L("Working", "进行中")} · ${s} s`;
         if (j.status === "done") return j.result;
-        if (j.status === "error") throw new Error(j.error || "Job failed");
-        await new Promise((r) => setTimeout(r, 650));
+        if (j.status === "error") throw new Error(j.error || L("It did not work", "没有成功"));
+        await new Promise((r) => setTimeout(r, 900));
       }
-    } finally {
-      $("jobBar").classList.add("hide");
-    }
+    } finally { $("jobBar").classList.add("hide"); window.dsShell.refresh(); }
   }
-
-  async function triggerBuild() {
-    if (!S.project) return;
-    if ($("chatInput").value.trim() || Object.keys(S.pendingAnswers).length) await sendChat(true);
-    const job = await api(`/api/video/projects/${S.project.id}/build`, {
-      method: "POST",
-      body: { slots: S.pendingAnswers, director: true },
-    });
-    const res = await waitJob(job.job);
-    await openProject(S.project.id);
-    if (res && res.version) await loadVersion(res.version);
+  const makeMp4 = guard(async () => {
+    if (!S.version || !S.spec || S.busy) return;
+    const names = new Set([S.spec.vo && S.spec.vo.voice, ...S.spec.scenes.map((x) => x.vo_voice)]);
+    const paid = S.info.voices.some((v) => v.paid && names.has(v.id)) ? confirm(L("The voice needs a paid key. Use it for this film?", "配音要用付费 key，这条片子可以用吗？")) : false;
+    S.busy = true; badge();
+    try {
+      const job = await api(`/api/video/versions/${S.version.id}/render`, { method: "POST", body: { spec: S.spec, aspect: S.spec.meta.aspect, paid } });
+      const res = await waitJob(job.job); await openProject(S.project.id); if (res && res.version) await loadVersion(res.version);
+    } finally { S.busy = false; badge(); }
+  });
+  async function push() {
+    S.previewTimer = null;
+    const res = await api(`/api/video/versions/${S.version.id}/preview`, { method: "POST", body: { spec: S.spec, save: true } });
+    S.spec = res.spec; S.report = res.report; frame(); badge(); renderStorybook(); if (S.inspTab === "qc") renderInspector();
   }
-
-  async function triggerRenderMp4(aspectOverride) {
-    if (!S.version || !S.spec) return triggerBuild();
-    const aspect = aspectOverride || (S.spec.meta && S.spec.meta.aspect) || "16:9";
-    S.spec.meta.aspect = aspect;
-    const job = await api(`/api/video/versions/${S.version.id}/render`, {
-      method: "POST",
-      body: { spec: S.spec, aspect },
-    });
-    const res = await waitJob(job.job);
-    await openProject(S.project.id);
-    if (res && res.version) await loadVersion(res.version);
-  }
-
+  async function flush() { if (S.previewTimer) { clearTimeout(S.previewTimer); await push(); } }
   function scheduleLivePreview() {
     if (!S.version || !S.spec) return;
-    renderTimeline();
-    if (S.previewTimer) clearTimeout(S.previewTimer);
-    S.previewTimer = setTimeout(async () => {
-      try {
-        const res = await api(`/api/video/versions/${S.version.id}/preview`, {
-          method: "POST",
-          body: { spec: S.spec, save: true },
-        });
-        S.spec = res.spec;
-        S.report = res.report;
-        const pf = $("previewFrame");
-        pf.removeAttribute("srcdoc");
-        pf.src = `/api/video/versions/${S.version.id}/file/preview.html?t=${Date.now()}`;
-        updateTopBadges();
-        if (S.inspTab === "qc") renderInspector();
-      } catch (err) {
-        console.warn("Live preview warning:", err);
-      }
-    }, 180);
+    S.dirty = true; player("live"); badge(); renderTimeline();
+    clearTimeout(S.previewTimer); S.previewTimer = setTimeout(guard(push), 250);
   }
 
   /* ---------------- Transport & Seeking ---------------- */
@@ -365,9 +296,11 @@
 
   function setPlayhead(t) { seekStage(t); }
 
+  function stop() { S.playing = false; if (S.rafId) cancelAnimationFrame(S.rafId); $("mp4Player").pause(); $("playBtn").textContent = L("Play", "播放"); }
+
   function togglePlay() {
     S.playing = !S.playing;
-    $("playBtn").textContent = S.playing ? "Pause" : "Play";
+    $("playBtn").textContent = S.playing ? L("Pause", "暂停") : L("Play", "播放");
     const vid = $("mp4Player");
     if (S.playerSrc === "mp4" && vid) {
       if (S.playing) vid.play().catch(() => {}); else vid.pause();
@@ -379,8 +312,8 @@
         const dt = (now - S.lastTick) / 1000;
         S.lastTick = now;
         const dur = totalDuration();
-        let next = S.time + dt;
-        if (next >= dur) { next = 0; S.playing = false; $("playBtn").textContent = "Play"; }
+        let next = S.playerSrc === "mp4" && vid ? vid.currentTime : S.time + dt;
+        if (next >= dur) { next = 0; stop(); }
         seekStage(next);
         if (S.playing) S.rafId = requestAnimationFrame(step);
       };
@@ -390,139 +323,38 @@
     }
   }
 
-  /* ---------------- Storybook Page (Thumbnails + VO + Caption + SFX + Music + Single-Shot Regen/Swap) ---------------- */
-  async function runShotAction(payload) {
+  /* ---------------- storyboard ---------------- */
+  const shot = guard(async (payload, path = "shot") => {
     if (!S.version) return;
-    pushUndo();
-    const res = await api(`/api/video/versions/${S.version.id}/shot`, { method: "POST", body: payload });
-    S.spec = res.spec;
-    S.report = res.report;
-    const pf = $("previewFrame");
-    pf.removeAttribute("srcdoc");
-    pf.src = `/api/video/versions/${S.version.id}/file/preview.html?t=${Date.now()}`;
-    updateTopBadges();
-    renderStorybook();
-    renderTimeline();
-    renderInspector();
+    await flush(); pushUndo();
+    changed(await api(`/api/video/versions/${S.version.id}/${path}`, { method: "POST", body: payload }));
+  });
+  const runShotAction = (p) => shot(p);
+  const stock = (i) => { const q = prompt(L("What should the clip show? A few plain English words. They are sent to Pexels when a Pexels key is set.", "片段里要有什么？写几个英文单词。有 Pexels key 时会发给 Pexels。")); if (q && q.trim()) shot({ action: "swap_footage", shot_index: i, query: q.trim().slice(0, 80) }); };
+  const fromMedia = guard(async (i) => {
+    const got = (await api("/api/video/media-clips")).clips, d = $("pickClip");
+    d.replaceChildren(h("h3", {}, L("Clips you made in Media", "你在图片视频里做的片段")), got.length ? h("div", { class: "clips" }, got.map((c) => h("button", { type: "button", class: "btn", onclick: () => { d.close(); shot({ shot_index: i, item: c.id, v: c.v }, "use-clip"); } }, c.title)))
+      : h("p", {}, L("None yet. Make one under Clip, then come back.", "还没有。先在“视频”里做一段，再回来选。")), h("form", { method: "dialog" }, h("button", { class: "btn sm" }, L("Close", "关闭"))));
+    d.showModal();
+  });
+  function clipButtons(i) {
+    const off = canMp4() ? null : L("This computer has no ffmpeg", "这台电脑没有 ffmpeg");
+    const b = (t, fn) => h("button", { type: "button", disabled: !!off, title: off, onclick: fn }, t);
+    return [b(L("Upload a clip", "上传片段"), () => { S.uploadShotIndex = i; $("clipUploadInput").click(); }), b(L("From Media", "从图片视频选"), () => fromMedia(i)), b(L("Stock clip", "素材库"), () => stock(i))];
   }
-
   function renderStorybook() {
-    const wrap = $("storybookContent");
-    wrap.innerHTML = "";
-    const scenes = (S.spec && S.spec.scenes) || [];
-    if (!scenes.length) {
-      wrap.innerHTML = "<div class='sb-banner'>No shots planned yet. Pick a Director Sample or click Plan &amp; Render Film.</div>";
-      return;
-    }
-
-    const dp = (S.spec && S.spec.director_plan) || S.plan || {};
-    const sb = S.storyboard || {};
-    const assetsMap = {};
-    ((S.spec && S.spec.assets) || []).forEach((a) => { assetsMap[a.id] = a; });
-    const sfxByShot = {};
-    ((S.spec && S.spec.sfx) || []).forEach((x) => { if (x.shot) sfxByShot[x.shot] = x; });
-    const cues = ((S.spec && S.spec.music && S.spec.music.cues) || []);
-
-    const ban = document.createElement("div");
-    ban.className = "sb-banner";
-    const chars = (dp.character_bible || []).map((c) => `<span class="sb-chip">${c.id} · ${c.role} · Voice: ${c.voice}</span>`).join("");
-    ban.innerHTML =
-      `<b>Logline:</b> ${dp.logline || sb.cause_chain || ""}` +
-      `<div class="sb-chips">` +
-      `<span class="sb-chip">Tone: ${(dp.tone && dp.tone.picked) || (S.spec.style && S.spec.style.tone) || "warm"}</span>` +
-      `<span class="sb-chip">Structure: ${(S.spec.style && S.spec.style.structure) || "S1"}</span>` +
-      `<span class="sb-chip">Slogan: ${(S.spec.meta && S.spec.meta.slogan) || "Do more. Hire less."}</span>` +
-      chars +
-      `</div>`;
-    wrap.appendChild(ban);
-
-    const grid = document.createElement("div");
-    grid.className = "sb-grid";
-    let accT = 0;
-
-    scenes.forEach((sc, idx) => {
-      const dur = parseFloat(sc.dur) || 4;
-      const startT = accT;
-      accT += dur;
-      const sid = sc.id || `SH0${idx + 1}`;
-      const asset = assetsMap[sc.asset] || {};
-      const sfxEv = sfxByShot[sid] || {};
-      const activeCue = cues.find((c) => startT >= (c.start_s || 0) - 0.1 && startT < (c.end_s || 999)) || cues[0] || { track: (S.spec.music && S.spec.music.track) || "warm-piano" };
-
-      const card = document.createElement("div");
-      card.className = "sb-card" + (S.sel.kind === "scene" && S.sel.index === idx ? " sel" : "");
-
-      const thumbUrl = S.version ? `/api/video/versions/${S.version.id}/thumb/${sid}.jpg?t=${Date.now()}` : "";
-      const thumbWrap = document.createElement("div");
-      thumbWrap.className = "sb-thumb-wrap";
-      thumbWrap.innerHTML =
-        (thumbUrl ? `<img class="sb-thumb" src="${thumbUrl}" alt="${sid}">` : "") +
-        `<span class="sb-badge-top">${idx + 1}. ${sid} · ${(sc.beat || "shot").toUpperCase()} (${sc.pace || "med"})</span>` +
-        `<span class="sb-badge-dur">${startT.toFixed(1)}s · ${dur.toFixed(1)}s</span>`;
-      thumbWrap.onclick = () => {
-        S.sel = { kind: "scene", index: idx };
-        setPlayhead(startT + 0.2);
-        renderStorybook(); renderTimeline(); renderInspector();
-      };
-      card.appendChild(thumbWrap);
-
-      const body = document.createElement("div");
-      body.className = "sb-body";
-      body.innerHTML = `<div class="sb-framing">${sc.framing || "Medium Shot"} · ${asset.provider || "plate"}${asset.score ? " (" + asset.score + ")" : ""}</div>`;
-
-      // Editable VO or Captions-only chat note
-      const voLbl = document.createElement("div");
-      voLbl.className = "sb-field-lbl";
-      voLbl.textContent = sc.captions_only ? "Captions-Only Chat Beat" : `VO (${sc.vo_speaker || "@Narrator"} · ${sc.vo_voice || "bf_emma"})`;
-      body.appendChild(voLbl);
-
-      const voIn = document.createElement("input");
-      voIn.className = "sb-input";
-      voIn.value = sc.captions_only ? (sc.caption || "") : (sc.vo_line || "");
-      voIn.onchange = () => {
-        if (sc.captions_only) runShotAction({ action: "rewrite", shot_index: idx, caption: voIn.value });
-        else runShotAction({ action: "rewrite", shot_index: idx, vo_line: voIn.value });
-      };
-      body.appendChild(voIn);
-
-      // Cues strip (Caption + SFX + Music Cue)
-      const cuesRow = document.createElement("div");
-      cuesRow.className = "sb-cues";
-      cuesRow.innerHTML =
-        `<span class="cue-pill">SFX: ${sfxEv.cue || "none"}</span>` +
-        `<span class="cue-pill">Music: ${activeCue.track}</span>`;
-      body.appendChild(cuesRow);
-      card.appendChild(body);
-
-      // Per-shot actions (Reorder, Swap Footage, Upload, Regenerate Single Shot)
-      const acts = document.createElement("div");
-      acts.className = "sb-actions";
-
-      const leftBtn = document.createElement("button");
-      leftBtn.textContent = "<-"; leftBtn.title = "Move earlier"; leftBtn.disabled = idx === 0;
-      leftBtn.onclick = () => runShotAction({ action: "reorder", shot_index: idx, to_index: idx - 1 });
-
-      const rightBtn = document.createElement("button");
-      rightBtn.textContent = "->"; rightBtn.title = "Move later"; rightBtn.disabled = idx === scenes.length - 1;
-      rightBtn.onclick = () => runShotAction({ action: "reorder", shot_index: idx, to_index: idx + 1 });
-
-      const swapBtn = document.createElement("button");
-      swapBtn.textContent = "Swap Clip";
-      swapBtn.onclick = () => runShotAction({ action: "swap_footage", shot_index: idx });
-
-      const upBtn = document.createElement("button");
-      upBtn.textContent = "Upload";
-      upBtn.onclick = () => { S.uploadShotIndex = idx; $("clipUploadInput").click(); };
-
-      const regenBtn = document.createElement("button");
-      regenBtn.textContent = "Regen Shot";
-      regenBtn.onclick = () => runShotAction({ action: "regenerate", shot_index: idx });
-
-      acts.append(leftBtn, rightBtn, swapBtn, upBtn, regenBtn);
-      card.appendChild(acts);
-      grid.appendChild(card);
-    });
-    wrap.appendChild(grid);
+    const wrap = $("storybookContent"), scenes = (S.spec && S.spec.scenes) || [];
+    let t = 0;
+    wrap.replaceChildren(h("div", { class: "sb-grid" }, scenes.map((sc, i) => {
+      const dur = parseFloat(sc.dur) || 4, start = t; t += dur;
+      const img = h("img", { class: "sb-thumb", alt: "", src: `/api/video/versions/${S.version.id}/thumb/${encodeURIComponent(sc.id)}.jpg?t=${S.version.id}`, onerror: (e) => e.target.replaceWith(h("div", { class: "sb-words" }, sc.headline || sc.vo_line || "")) });
+      const pic = (S.dirty && own()) || !S.version.has_mp4 ? h("div", { class: "sb-words" }, sc.headline || sc.vo_line || "") : img;
+      const line = (label, key, val) => { const f = h("textarea", { class: "field", rows: 2, "aria-label": label }); f.value = val || ""; f.onchange = () => shot({ action: "rewrite", shot_index: i, [key]: f.value }); return [h("div", { class: "sb-field-lbl" }, label), f]; };
+      return h("article", { class: "sb-card" + (S.sel.kind === "scene" && S.sel.index === i ? " sel" : "") },
+        h("button", { type: "button", class: "sb-thumb-wrap", "aria-label": L(`Shot ${i + 1}`, `镜头 ${i + 1}`), onclick: () => { S.sel = { kind: "scene", index: i }; setPlayhead(start + 0.2); all(); } }, pic, h("span", { class: "sb-badge-top" }, String(i + 1)), h("span", { class: "sb-badge-dur" }, `${dur.toFixed(1)} s`)),
+        h("div", { class: "sb-body" }, own() || sc.headline ? line(L("On screen", "画面上的字"), "headline", sc.headline) : null, sc.captions_only ? line(L("Caption", "字幕"), "caption", sc.caption) : line(L("Read out", "念的话"), "vo_line", sc.vo_line)),
+        h("div", { class: "sb-actions" }, h("button", { type: "button", disabled: i === 0, title: L("Earlier", "往前"), onclick: () => shot({ action: "reorder", shot_index: i, to_index: i - 1 }) }, "<"), h("button", { type: "button", disabled: i === scenes.length - 1, title: L("Later", "往后"), onclick: () => shot({ action: "reorder", shot_index: i, to_index: i + 1 }) }, ">"), clipButtons(i)));
+    })));
   }
 
   /* ---------------- 6-Track Timeline: Video, Titles, Captions, VO, Music, SFX ---------------- */
@@ -569,12 +401,12 @@
       return trk;
     }
 
-    const trkVideo = makeLane("V1 Video");
-    const trkTitles = makeLane("T1 Titles");
-    const trkCaps = makeLane("CC Captions");
-    const trkVo = makeLane("VO Voice");
-    const trkMusic = makeLane("MU Music");
-    const trkSfx = makeLane("FX SFX");
+    const trkVideo = makeLane(L("Shots", "镜头"));
+    const trkTitles = makeLane(L("Titles", "标题"));
+    const trkCaps = makeLane(L("Captions", "字幕"));
+    const trkVo = makeLane(L("Voice", "配音"));
+    const trkMusic = makeLane(L("Music", "音乐"));
+    const trkSfx = makeLane(L("Sounds", "音效"));
 
     let cur = 0;
     S.spec.scenes.forEach((sc, idx) => {
@@ -587,8 +419,8 @@
       vClip.className = "tl-clip video" + (sc.captions_only ? " chat" : "") + (S.sel.kind === "scene" && S.sel.index === idx ? " sel" : "");
       vClip.style.left = `${start * S.pxPerSec}px`;
       vClip.style.width = `${Math.max(24, d * S.pxPerSec - 2)}px`;
-      const trnBadge = idx > 0 && sc.transition && sc.transition !== "cut" ? `<span class="trn-chip">${sc.transition}</span>` : "";
-      vClip.innerHTML = `${trnBadge}<span>${sc.id || "SH" + (idx + 1)} · ${sc.action || sc.headline || sc.template}</span>`;
+      const trnBadge = idx > 0 && sc.transition && sc.transition !== "cut" ? `<span class="trn-chip">${esc(((t) => t ? L(t.label.en, t.label.zh) : sc.transition)(S.catalog.transitions.find((t) => t.id === sc.transition)))}</span>` : "";
+      vClip.innerHTML = `${trnBadge}<span>${idx + 1} · ${esc(sc.headline || sc.action || sc.template)}</span>`;
       vClip.onclick = (ev) => {
         ev.stopPropagation();
         S.sel = { kind: "scene", index: idx };
@@ -597,12 +429,12 @@
       };
       const trim = document.createElement("div");
       trim.className = "tl-trim";
-      trim.onmousedown = (ev) => {
+      trim.onpointerdown = (ev) => {
         ev.stopPropagation(); pushUndo();
         const sx = ev.clientX, origD = d;
         const mv = (me) => { sc.dur = Math.round(Math.max(1.2, Math.min(20, origD + (me.clientX - sx) / S.pxPerSec)) * 10) / 10; renderTimeline(); };
-        const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); renderInspector(); scheduleLivePreview(); };
-        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+        const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); renderInspector(); scheduleLivePreview(); };
+        window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
       };
       vClip.appendChild(trim);
       trkVideo.appendChild(vClip);
@@ -613,18 +445,19 @@
         cClip.className = "tl-clip cap";
         cClip.style.left = `${(start + 0.1) * S.pxPerSec}px`;
         cClip.style.width = `${Math.max(18, (d - 0.2) * S.pxPerSec)}px`;
-        cClip.textContent = `[Chat Captions] ${sc.caption || ""}`;
+        cClip.textContent = sc.caption || "";
         trkCaps.appendChild(cClip);
       } else if (sc.vo_line) {
+        const mute = (sc.vo_voice || (S.spec.vo || {}).voice) === "silent";
         const voClip = document.createElement("div");
         voClip.className = "tl-clip vo";
         voClip.style.left = `${(start + 0.18) * S.pxPerSec}px`;
         voClip.style.width = `${Math.max(18, (d - 0.32) * S.pxPerSec)}px`;
-        voClip.textContent = `${sc.vo_speaker || "VO"} (${sc.vo_voice || "bf_emma"}): ${sc.vo_line}`;
+        voClip.textContent = sc.vo_line;
         voClip.onclick = () => { S.sel = { kind: "scene", index: idx }; renderTimeline(); renderInspector(); };
-        trkVo.appendChild(voClip);
+        if (!mute) trkVo.appendChild(voClip);
 
-        if ((S.spec.captions || {}).style !== "none") {
+        if ((S.spec.captions || {}).style !== "none" && !sc.no_caption) {
           const cClip = document.createElement("div");
           cClip.className = "tl-clip cap";
           cClip.style.left = `${(start + 0.18) * S.pxPerSec}px`;
@@ -643,7 +476,7 @@
       bar.className = "tl-clip title" + (S.sel.kind === "title" && S.sel.index === tidx ? " sel" : "");
       bar.style.left = `${at * S.pxPerSec}px`;
       bar.style.width = `${Math.max(24, d * S.pxPerSec)}px`;
-      bar.innerHTML = `<span>${tlObj.text}</span>`;
+      bar.innerHTML = `<span>${esc(tlObj.text)}</span>`;
       bar.onclick = (ev) => { ev.stopPropagation(); S.sel = { kind: "title", index: tidx }; S.inspTab = "clip"; syncInspTabs(); renderTimeline(); renderInspector(); };
       trkTitles.appendChild(bar);
     });
@@ -658,7 +491,7 @@
         mBar.className = "tl-clip music" + (S.sel.kind === "audio" ? " sel" : "");
         mBar.style.left = `${cs * S.pxPerSec}px`;
         mBar.style.width = `${Math.max(24, (ce - cs) * S.pxPerSec - 2)}px`;
-        mBar.innerHTML = `<span class="trn-chip">${c.transition_in || "cue"}</span><span>${c.track} (ducked)</span>`;
+        mBar.innerHTML = `<span class="trn-chip">${esc(c.transition_in || "cue")}</span><span>${esc(c.track)}</span>`;
         mBar.onclick = () => { S.sel = { kind: "audio", index: 0 }; S.inspTab = "audio"; syncInspTabs(); renderTimeline(); renderInspector(); };
         trkMusic.appendChild(mBar);
       });
@@ -666,7 +499,7 @@
       const mBar = document.createElement("div");
       mBar.className = "tl-clip music";
       mBar.style.left = "0px"; mBar.style.width = `${dur * S.pxPerSec}px`;
-      mBar.textContent = `Mixkit: ${((S.spec.music || {}).track) || "warm-piano"} (-16 LUFS ducked)`;
+      mBar.textContent = ((x) => L(...(TUNE[x] || [x, x])))((S.spec.music || {}).track || "none");
       mBar.onclick = () => { S.sel = { kind: "audio", index: 0 }; S.inspTab = "audio"; syncInspTabs(); renderTimeline(); renderInspector(); };
       trkMusic.appendChild(mBar);
     }
@@ -680,7 +513,7 @@
       sBar.style.left = `${at * S.pxPerSec}px`;
       sBar.style.width = `${Math.max(36, d * S.pxPerSec)}px`;
       sBar.textContent = sx.cue;
-      sBar.onmousedown = (ev) => {
+      sBar.onpointerdown = (ev) => {
         ev.stopPropagation();
         S.sel = { kind: "sfx", index: xidx };
         S.inspTab = "clip"; syncInspTabs(); renderTimeline(); renderInspector();
@@ -693,8 +526,8 @@
           sx.at = Math.round(Math.max(0, Math.min(dur - 0.2, origAt + (me.clientX - sx0) / S.pxPerSec)) * 10) / 10;
           renderTimeline();
         };
-        const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) { renderInspector(); scheduleLivePreview(); } };
-        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+        const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); if (moved) { renderInspector(); scheduleLivePreview(); } };
+        window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
       };
       trkSfx.appendChild(sBar);
     });
@@ -732,25 +565,25 @@
     const body = $("inspBody");
     body.innerHTML = "";
     if (!S.spec || !S.catalog) {
-      body.innerHTML = "<div style='color:var(--ink-2)'>Plan &amp; Render a film first to inspect shots, titles, VO, music cues and SFX.</div>";
       return;
     }
 
-    const motionOpts = S.catalog.motion_presets.map((m) => ({ value: m.id, label: m.label.en }));
-    const trnOpts = S.catalog.transitions.map((t) => ({ value: t.id, label: t.label.en }));
-    const sfxOpts = (S.catalog.sfx_cues || []).map((x) => ({ value: x.id, label: `${x.label} (${x.id})` }));
-    const voiceOpts = S.catalog.voices.map((v) => ({ value: v.id, label: v.label }));
+    const motionOpts = S.catalog.motion_presets.map((m) => ({ value: m.id, label: L(m.label.en, m.label.zh) }));
+    const trnOpts = S.catalog.transitions.map((t) => ({ value: t.id, label: L(t.label.en, t.label.zh) }));
+    const sfxOpts = (S.catalog.sfx_cues || []).map((x) => ({ value: x.id, label: x.label }));
+    const voiceOpts = [{ value: "silent", label: L("No voice, captions only", "不配音，只有字幕") }, ...S.info.voices.map((v) => ({ value: v.id, label: v.label }))];
+    const keep = (v) => { if (v && !voiceOpts.some((o) => o.value === v)) voiceOpts.push({ value: v, label: v + L(" (not on this computer)", "（这台电脑没有）") }); return v; };
 
     if (S.inspTab === "clip") {
       if (S.sel.kind === "sfx" && S.spec.sfx && S.spec.sfx[S.sel.index]) {
         const sx = S.spec.sfx[S.sel.index];
-        addField(body, "SFX Cue Type", makeSelect(sfxOpts, sx.cue, (v) => { pushUndo(); sx.cue = v; scheduleLivePreview(); }));
+        addField(body, L("Sound", "音效"), makeSelect(sfxOpts, sx.cue, (v) => { pushUndo(); sx.cue = v; scheduleLivePreview(); }));
         const row = document.createElement("div"); row.className = "fg-row";
         const atIn = document.createElement("input"); atIn.type = "number"; atIn.step = "0.1"; atIn.value = sx.at;
         atIn.onchange = () => { pushUndo(); sx.at = Math.max(0, parseFloat(atIn.value) || 0); scheduleLivePreview(); };
         const volIn = document.createElement("input"); volIn.type = "number"; volIn.step = "0.04"; volIn.value = sx.volume || 0.24;
         volIn.onchange = () => { pushUndo(); sx.volume = Math.max(0, Math.min(1, parseFloat(volIn.value) || 0.24)); scheduleLivePreview(); };
-        addField(row, "Start (s)", atIn); addField(row, "Volume (0..1)", volIn);
+        addField(row, L("Start (s)", "开始（秒）"), atIn); addField(row, L("Volume (0 to 1)", "音量（0 到 1）"), volIn);
         body.appendChild(row);
         return;
       }
@@ -759,41 +592,42 @@
         const tl = S.spec.titles[S.sel.index];
         const inp = document.createElement("input"); inp.type = "text"; inp.value = tl.text || "";
         inp.onchange = () => { pushUndo(); tl.text = ensureApproved(S.spec, inp.value); inp.value = tl.text; scheduleLivePreview(); };
-        addField(body, "Editorial Title (added in edit)", inp);
+        addField(body, L("Title words", "标题文字"), inp);
 
         const row = document.createElement("div"); row.className = "fg-row";
         const atIn = document.createElement("input"); atIn.type = "number"; atIn.step = "0.1"; atIn.value = tl.at;
         atIn.onchange = () => { pushUndo(); tl.at = Math.max(0, parseFloat(atIn.value) || 0); scheduleLivePreview(); };
         const durIn = document.createElement("input"); durIn.type = "number"; durIn.step = "0.1"; durIn.value = tl.dur;
         durIn.onchange = () => { pushUndo(); tl.dur = Math.max(0.5, parseFloat(durIn.value) || 2); scheduleLivePreview(); };
-        addField(row, "Start (s)", atIn); addField(row, "Duration (s)", durIn);
+        addField(row, L("Start (s)", "开始（秒）"), atIn); addField(row, L("Length (s)", "时长（秒）"), durIn);
         body.appendChild(row);
-        addField(body, "Placement", makeSelect(["upper-left", "top-center", "center", "lower-left", "neg-space"].map((p) => ({ value: p, label: p })), tl.place || "upper-left", (v) => { pushUndo(); tl.place = v; scheduleLivePreview(); }));
-        addField(body, "Motion", makeSelect(motionOpts, tl.motion || "blur_reveal", (v) => { pushUndo(); tl.motion = v; scheduleLivePreview(); }));
+        addField(body, L("Place", "位置"), makeSelect(["upper-left", "top-center", "center", "lower-left", "neg-space"].map((p) => ({ value: p, label: p })), tl.place || "upper-left", (v) => { pushUndo(); tl.place = v; scheduleLivePreview(); }));
+        addField(body, L("Movement", "动效"), makeSelect(motionOpts, tl.motion || "blur_reveal", (v) => { pushUndo(); tl.motion = v; scheduleLivePreview(); }));
         return;
       }
 
       const sc = S.spec.scenes[S.sel.index] || S.spec.scenes[0];
       if (!sc) return;
-      const tplOpts = S.catalog.scene_templates.map((t) => ({ value: t.id, label: t.label.en }));
-      addField(body, `Shot #${S.sel.index + 1} (${sc.id || ""}) Template`, makeSelect(tplOpts, sc.template, (v) => { pushUndo(); sc.template = v; renderInspector(); scheduleLivePreview(); }));
+      const tplOpts = S.catalog.scene_templates.map((t) => ({ value: t.id, label: L(t.label.en, t.label.zh) }));
+      addField(body, L(`Shot ${S.sel.index + 1}: layout`, `镜头 ${S.sel.index + 1}：版式`), makeSelect(tplOpts, sc.template, (v) => { pushUndo(); sc.template = v; renderInspector(); scheduleLivePreview(); }));
 
       const row = document.createElement("div"); row.className = "fg-row";
       const durIn = document.createElement("input"); durIn.type = "number"; durIn.step = "0.2"; durIn.value = sc.dur;
       durIn.onchange = () => { pushUndo(); sc.dur = Math.max(1.0, parseFloat(durIn.value) || 4); scheduleLivePreview(); };
-      addField(row, "Duration (s)", durIn);
-      addField(row, "Transition In", makeSelect(trnOpts, sc.transition || "cut", (v) => { pushUndo(); sc.transition = v; scheduleLivePreview(); }));
+      addField(row, L("Length (s)", "时长（秒）"), durIn);
+      addField(row, L("Change from the shot before", "转场"), makeSelect(trnOpts, sc.transition || "cut", (v) => { pushUndo(); sc.transition = v; scheduleLivePreview(); }));
       body.appendChild(row);
 
-      const qIn = document.createElement("input"); qIn.type = "text"; qIn.value = sc.footage_query || "";
-      qIn.onchange = () => { runShotAction({ action: "swap_footage", shot_index: S.sel.index, query: qIn.value }); };
-      addField(body, "Stock Footage Query (Enter to re-search)", qIn);
+      const hIn = document.createElement("textarea"); hIn.className = "field"; hIn.rows = 2; hIn.value = sc.headline || "";
+      hIn.onchange = () => runShotAction({ action: "rewrite", shot_index: S.sel.index, headline: hIn.value });
+      addField(body, L("On screen", "画面上的字"), hIn);
+      addField(body, L("Picture behind the words", "字后面的画面"), h("div", { class: "sb-actions" }, clipButtons(S.sel.index)));
 
       if (!sc.captions_only) {
         const voArea = document.createElement("textarea"); voArea.rows = 2; voArea.value = sc.vo_line || "";
         voArea.onchange = () => { runShotAction({ action: "rewrite", shot_index: S.sel.index, vo_line: voArea.value }); };
-        addField(body, `Shot VO Line (${sc.vo_speaker || "@Narrator"})`, voArea);
-        addField(body, "Character Voice", makeSelect(voiceOpts, sc.vo_voice || "bf_emma", (v) => { pushUndo(); sc.vo_voice = v; scheduleLivePreview(); }));
+        addField(body, L("Read out", "念的话"), voArea);
+        addField(body, L("Voice", "声音"), makeSelect(voiceOpts, keep(sc.vo_voice || "silent"), (v) => { pushUndo(); sc.vo_voice = v; scheduleLivePreview(); }));
       }
       return;
     }
@@ -803,21 +637,19 @@
       S.spec.music = S.spec.music || {};
       S.spec.captions = S.spec.captions || {};
 
-      const provOpts = (S.catalog.tts_providers || []).map((p) => ({ value: p.id, label: `${p.label}${p.ready ? " [ready]" : ""}` }));
-      addField(body, "Pluggable TTS Engine (Commercial-OK)", makeSelect(provOpts, S.spec.vo.provider || "kokoro", (v) => { pushUndo(); S.spec.vo.provider = v; }));
-      addField(body, "Default Narrator Voice", makeSelect(voiceOpts, S.spec.vo.voice || "bf_emma", (v) => { pushUndo(); S.spec.vo.voice = v; renderTimeline(); }));
+      addField(body, L("Voice for the whole film", "全片声音"), makeSelect(voiceOpts, keep(S.spec.vo.voice || "silent"), (v) => { pushUndo(); S.spec.vo.voice = v; S.spec.scenes.forEach((x) => { if (x.vo_line) x.vo_voice = v; }); scheduleLivePreview(); }));
 
-      const cOpts = S.catalog.caption_styles.map((c) => ({ value: c.id, label: c.label.en }));
-      addField(body, "Word-Matched Subtitle Style", makeSelect(cOpts, S.spec.captions.style || "clean", (v) => { pushUndo(); S.spec.captions.style = v; S.spec.captions.enabled = v !== "none"; scheduleLivePreview(); }));
+      const cOpts = S.catalog.caption_styles.map((c) => ({ value: c.id, label: L(c.label.en, c.label.zh) }));
+      addField(body, L("Caption style", "字幕样式"), makeSelect(cOpts, S.spec.captions.style || "clean", (v) => { pushUndo(); S.spec.captions.style = v; S.spec.captions.enabled = v !== "none"; scheduleLivePreview(); }));
 
-      const mOpts = S.catalog.music_tracks.map((m) => ({ value: m.id, label: `${m.title} (${m.id}, ${m.bpm} BPM)` }));
+      const mOpts = [...S.catalog.music_tracks, { id: "none", title: "" }].map((m) => ({ value: m.id, label: L(...(TUNE[m.id] || [m.title, m.title])) }));
       const cues = S.spec.music.cues || [];
       if (cues.length >= 2) {
-        addField(body, "Cue 1 (Setup Music)", makeSelect(mOpts, cues[0].track, (v) => { pushUndo(); cues[0].track = v; renderTimeline(); }));
-        addField(body, "Cue 2 (Twist & Payoff Music)", makeSelect(mOpts, cues[1].track, (v) => { pushUndo(); cues[1].track = v; S.spec.music.track = v; renderTimeline(); }));
-        addField(body, "Cue Change Transition", makeSelect([{ value: "crossfade", label: "Smooth Crossfade" }, { value: "stinger", label: "Stinger Hit" }], cues[1].transition_in || "crossfade", (v) => { pushUndo(); cues[1].transition_in = v; renderTimeline(); }));
+        addField(body, L("First music", "第一段音乐"), makeSelect(mOpts, cues[0].track, (v) => { pushUndo(); cues[0].track = v; scheduleLivePreview(); }));
+        addField(body, L("Second music", "第二段音乐"), makeSelect(mOpts, cues[1].track, (v) => { pushUndo(); cues[1].track = v; S.spec.music.track = v; scheduleLivePreview(); }));
+        addField(body, L("How the music changes", "音乐怎么换"), makeSelect([{ value: "crossfade", label: "Smooth Crossfade" }, { value: "stinger", label: "Stinger Hit" }], cues[1].transition_in || "crossfade", (v) => { pushUndo(); cues[1].transition_in = v; renderTimeline(); }));
       } else {
-        addField(body, "Mixkit Music Bed", makeSelect(mOpts, S.spec.music.track || "warm-piano", (v) => { pushUndo(); S.spec.music.track = v; renderTimeline(); }));
+        addField(body, L("Music", "音乐"), makeSelect(mOpts, S.spec.music.track || "warm-piano", (v) => { pushUndo(); S.spec.music.track = v; scheduleLivePreview(); }));
       }
       return;
     }
@@ -827,14 +659,14 @@
       S.spec.style.theme = S.spec.style.theme || {};
       const th = S.spec.style.theme;
 
-      const pOpts = S.catalog.packs.map((p) => ({ value: p.name, label: `${p.label.en} (${p.name})` }));
-      addField(body, "Visual Pack", makeSelect(pOpts, S.spec.style.pack || "heartwarming", (v) => { pushUndo(); S.spec.style.pack = v; scheduleLivePreview(); }));
+      const pOpts = S.catalog.packs.map((p) => ({ value: p.name, label: L(p.label.en, p.label.zh) }));
+      addField(body, L("Look", "风格"), makeSelect(pOpts, S.spec.style.pack || "heartwarming", (v) => { pushUndo(); S.spec.style.pack = v; scheduleLivePreview(); }));
 
       const fontOpts = S.catalog.fonts.map((f) => ({ value: f, label: f }));
-      addField(body, "Title Font", makeSelect(fontOpts, th.font_title || "Outfit", (v) => { pushUndo(); th.font_title = v; scheduleLivePreview(); }));
-      addField(body, "Subtitle Font", makeSelect(fontOpts, th.font_caption || "Inter", (v) => { pushUndo(); th.font_caption = v; scheduleLivePreview(); }));
+      addField(body, L("Title font", "标题字体"), makeSelect(fontOpts, th.font_title || "Outfit", (v) => { pushUndo(); th.font_title = v; scheduleLivePreview(); }));
+      addField(body, L("Caption font", "字幕字体"), makeSelect(fontOpts, th.font_caption || "Inter", (v) => { pushUndo(); th.font_caption = v; scheduleLivePreview(); }));
 
-      [["accent", "Accent Colour"], ["bg", "Stage Background"]].forEach(([ck, label]) => {
+      [["accent", L("Accent colour", "强调色")], ["bg", L("Background", "背景色")]].forEach(([ck, label]) => {
         const row = document.createElement("div"); row.className = "color-row";
         const cIn = document.createElement("input"); cIn.type = "color"; cIn.value = th[ck] || "#F4A261";
         const hexLbl = document.createElement("span"); hexLbl.textContent = cIn.value;
@@ -846,20 +678,19 @@
 
     if (S.inspTab === "qc") {
       const rep = S.report || { ok: true, score: 100, fails: 0, warns: 0, issues: [] };
-      const sum = document.createElement("div");
-      sum.className = "qc-item " + (rep.ok ? "pass" : "fail");
-      sum.innerHTML = `<b>${rep.ok ? "SHIPPABLE" : "BLOCKED BY QC"}</b> · Score ${rep.score}/100 · ${rep.fails} fail(s), ${rep.warns} warn(s)` +
-        (rep.detected_bpm ? `<br><span style="color:var(--ink-2)">BPM: ${rep.detected_bpm} · VO: ${rep.vo_method || "-"} · Music: ${rep.music_origin || "-"} · Size: ${rep.size_mb || "-"} MB</span>` : "");
-      body.appendChild(sum);
+      const n = S.version && S.version.has_mp4 && !S.dirty;
+      body.append(h("div", { class: "qc-item " + (rep.fails ? "fail" : "") }, h("b", {}, rep.fails ? L(`${rep.fails} to fix before you send it`, `发出去之前要改 ${rep.fails} 处`) : n ? L("Nothing wrong found", "没有发现问题") : L("The words and the layout are fine so far", "文字和版式目前没问题")),
+        rep.size_mb && n ? h("div", { class: "small muted" }, `${rep.size_mb} MB · ${Math.round(rep.duration_s)} s`) : null),
+        ...(rep.skipped || []).map((x) => h("div", { class: "qc-item skip" }, h("b", {}, L("Not checked: ", "没有检查：")), L(x.en, x.zh))));
 
       (rep.issues || []).forEach((iss) => {
         const item = document.createElement("div");
         item.className = `qc-item ${iss.severity}`;
-        item.innerHTML = `<b>[${iss.severity.toUpperCase()} · ${iss.rule}]</b> ${iss.msg}`;
+        item.append(h("b", {}, { fail: L("Fix: ", "要改："), warn: L("Look at: ", "看一下："), info: "" }[iss.severity] || ""), say(iss.msg));
         body.appendChild(item);
       });
 
-      if (S.version && S.version.has_mp4) {
+      if (S.version && S.version.has_mp4 && !S.dirty) {
         const img = document.createElement("img");
         img.className = "contact-thumb";
         img.alt = "Rendered frame contact sheet";
@@ -870,110 +701,45 @@
   }
 
   function bindEvents() {
-    $("newBtn").onclick = () => createProject();
-    $("sendChatBtn").onclick = () => sendChat(false);
-    $("buildDraftBtn").onclick = () => triggerBuild();
-    $("renderBtn").onclick = () => triggerRenderMp4();
-    $("chatInput").addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); sendChat(false); }
-    });
-
-    $("clipUploadInput").onchange = async (ev) => {
-      const f = ev.target.files && ev.target.files[0];
+    $("sendChatBtn").onclick = sendChat; $("renderBtn").onclick = makeMp4; $("makeBtn").onclick = makeFilm; $("brief").oninput = checkBrief;
+    $("brief").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("makeBtn").disabled) { e.preventDefault(); makeFilm(); } });
+    $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); } });
+    $("clipUploadInput").onchange = guard(async (ev) => {
+      const f = ev.target.files && ev.target.files[0]; ev.target.value = "";
       if (!f || !S.version) return;
-      const buf = await f.arrayBuffer();
-      const res = await fetch(`/api/video/versions/${S.version.id}/upload-clip?shot_index=${S.uploadShotIndex}&filename=${encodeURIComponent(f.name)}`, {
-        method: "POST", body: buf,
-      });
-      const data = await res.json();
-      if (data.spec) {
-        S.spec = data.spec; S.report = data.report;
-        renderStorybook(); renderTimeline(); renderInspector(); scheduleLivePreview();
-      }
-      ev.target.value = "";
-    };
-
-    document.querySelectorAll("#centerTabs button").forEach((b) => {
-      b.onclick = () => {
-        S.centerMode = b.dataset.mode;
-        document.querySelectorAll("#centerTabs button").forEach((x) => x.classList.toggle("on", x === b));
-        $("stageView").classList.toggle("hide", S.centerMode !== "stage");
-        $("storybookView").classList.toggle("hide", S.centerMode !== "storybook");
-        if (S.centerMode === "storybook") renderStorybook();
-      };
+      await flush(); pushUndo();
+      const res = await api(`/api/video/versions/${S.version.id}/upload-clip?shot_index=${S.uploadShotIndex}&filename=${encodeURIComponent(f.name)}`, { method: "POST", body: f, raw: true });
+      changed(res);
     });
-
-    document.querySelectorAll("#playerSource button").forEach((b) => {
-      b.onclick = () => {
-        S.playerSrc = b.dataset.src;
-        document.querySelectorAll("#playerSource button").forEach((x) => x.classList.toggle("on", x === b));
-        const showMp4 = S.playerSrc === "mp4" && S.version && S.version.has_mp4;
-        $("previewFrame").classList.toggle("hide", showMp4);
-        $("mp4Player").classList.toggle("hide", !showMp4);
-      };
-    });
-
+    document.querySelectorAll("#centerTabs button").forEach((b) => { b.onclick = () => {
+      S.centerMode = b.dataset.mode;
+      document.querySelectorAll("#centerTabs button").forEach((x) => x.classList.toggle("on", x === b));
+      $("stageView").classList.toggle("hide", S.centerMode !== "stage"); $("storybookView").classList.toggle("hide", S.centerMode !== "storybook");
+    }; });
+    document.querySelectorAll("#playerSource button").forEach((b) => { b.onclick = () => { player(b.dataset.src); setPlayhead(S.time); }; });
     $("safeToggle").onchange = (ev) => $("safeOverlay").classList.toggle("hide", !ev.target.checked);
-
-    document.querySelectorAll("#aspectSwitch button").forEach((b) => {
-      b.onclick = () => {
-        document.querySelectorAll("#aspectSwitch button").forEach((x) => x.classList.toggle("on", x === b));
-        if (S.spec) {
-          pushUndo();
-          S.spec.meta.aspect = b.dataset.aspect;
-          S.spec.meta.social_cut = b.dataset.aspect !== "16:9";
-          scheduleLivePreview();
-        }
-      };
-    });
-
-    document.querySelectorAll("#inspTabs button").forEach((b) => {
-      b.onclick = () => { S.inspTab = b.dataset.itab; syncInspTabs(); renderInspector(); };
-    });
-
+    document.querySelectorAll("#aspectSwitch button").forEach((b) => { b.onclick = () => {
+      if (!S.spec) return;
+      pushUndo(); S.spec.meta.aspect = b.dataset.aspect; S.spec.meta.social_cut = b.dataset.aspect !== "16:9"; aspects(); scheduleLivePreview();
+    }; });
+    document.querySelectorAll("#inspTabs button").forEach((b) => { b.onclick = () => { S.inspTab = b.dataset.itab; syncInspTabs(); renderInspector(); }; });
     $("playBtn").onclick = togglePlay;
-    $("stepBackBtn").onclick = () => setPlayhead(S.time - 1 / 30);
-    $("stepFwdBtn").onclick = () => setPlayhead(S.time + 1 / 30);
+    $("stepBackBtn").onclick = () => setPlayhead(S.time - 1 / 30); $("stepFwdBtn").onclick = () => setPlayhead(S.time + 1 / 30);
     $("scrubRange").oninput = (ev) => setPlayhead(parseFloat(ev.target.value));
     $("zoomRange").oninput = (ev) => { S.pxPerSec = parseInt(ev.target.value, 10) || 32; renderTimeline(); };
-
-    $("tlRuler").onmousedown = (ev) => {
-      const scrubAt = (cx) => setPlayhead((cx - $("tlRuler").getBoundingClientRect().left) / S.pxPerSec);
-      scrubAt(ev.clientX);
-      const mv = (me) => scrubAt(me.clientX);
-      const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
-      window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    $("tlRuler").onpointerdown = (ev) => {
+      const at = (cx) => setPlayhead((cx - $("tlRuler").getBoundingClientRect().left) / S.pxPerSec);
+      at(ev.clientX);
+      const mv = (e) => at(e.clientX), up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+      addEventListener("pointermove", mv); addEventListener("pointerup", up);
     };
-
     $("addSceneBtn").onclick = () => {
       if (!S.spec) return;
       pushUndo();
-      S.spec.scenes.splice(S.sel.index + 1, 0, {
-        id: "SH" + String(S.spec.scenes.length + 1).padStart(2, "0"),
-        beat: "setup", pace: "medium", template: "footage_shot", dur: 4.0,
-        motion: "blur_reveal", transition: "cut", action: "Craft close-up",
-        footage_query: "pouring coffee cup table",
-      });
-      S.sel = { kind: "scene", index: S.sel.index + 1 };
-      renderInspector(); scheduleLivePreview();
+      const t = ensureApproved(S.spec, L("New shot", "新镜头"));
+      S.spec.scenes.splice(S.sel.index + 1, 0, { id: newId(), beat: "product", template: "stage_plate", dur: 3, motion: "kinetic_rise", transition: "cut", headline: t, ...(own() ? { no_caption: true } : {}) });
+      S.sel = { kind: "scene", index: S.sel.index + 1 }; renderInspector(); scheduleLivePreview();
     };
-
-    $("addChatBtn").onclick = () => {
-      if (!S.spec) return;
-      pushUndo();
-      const hdr = ensureApproved(S.spec, "Order Desk");
-      const m1 = ensureApproved(S.spec, "Adding ten bags for morning pickup.");
-      const m2 = ensureApproved(S.spec, "Already weighed and ready.");
-      S.spec.scenes.splice(S.sel.index + 1, 0, {
-        id: "SH" + String(S.spec.scenes.length + 1).padStart(2, "0"),
-        beat: "setup", pace: "medium", template: "chat_conversation", dur: 4.6,
-        motion: "blur_reveal", transition: "cut", captions_only: true, caption: m2,
-        chat: { device: "phone", header: hdr, messages: [{ sender: "them", text: m1 }, { sender: "me", text: m2 }] },
-      });
-      S.sel = { kind: "scene", index: S.sel.index + 1 };
-      renderInspector(); scheduleLivePreview();
-    };
-
     $("splitSceneBtn").onclick = () => {
       if (!S.spec) return;
       let acc = 0;
@@ -983,7 +749,7 @@
           pushUndo();
           const d1 = Math.round((S.time - acc) * 10) / 10;
           const clone = JSON.parse(JSON.stringify(sc));
-          sc.dur = d1; clone.id = sc.id + "B"; clone.dur = Math.round((d - d1) * 10) / 10; clone.vo_line = "";
+          sc.dur = d1; clone.id = newId(); clone.dur = Math.round((d - d1) * 10) / 10; clone.vo_line = ""; if (own()) clone.no_caption = true;
           S.spec.scenes.splice(i + 1, 0, clone);
           S.sel = { kind: "scene", index: i + 1 };
           renderInspector(); scheduleLivePreview();
@@ -995,12 +761,9 @@
 
     $("addTitleBtn").onclick = () => {
       if (!S.spec) return;
-      pushUndo();
-      S.spec.titles = S.spec.titles || [];
-      const txt = ensureApproved(S.spec, "Do more. Hire less.");
-      S.spec.titles.push({ id: "t" + Date.now().toString(36), text: txt, at: Math.round(S.time * 10) / 10, dur: 2.8, place: "upper-left", motion: "blur_reveal", size_pct: 0.052 });
-      S.sel = { kind: "title", index: S.spec.titles.length - 1 };
-      S.inspTab = "clip"; syncInspTabs(); renderInspector(); scheduleLivePreview();
+      pushUndo(); S.spec.titles = S.spec.titles || [];
+      S.spec.titles.push({ id: "t" + Date.now().toString(36), text: ensureApproved(S.spec, L("New title", "新标题")), at: Math.round(S.time * 10) / 10, dur: 2.8, place: "upper-left", motion: "blur_reveal", size_pct: 0.052 });
+      S.sel = { kind: "title", index: S.spec.titles.length - 1 }; S.inspTab = "clip"; syncInspTabs(); renderInspector(); scheduleLivePreview();
     };
 
     $("addSfxBtn").onclick = () => {
@@ -1026,14 +789,13 @@
       renderInspector(); scheduleLivePreview();
     };
 
-    $("undoBtn").onclick = () => {
-      if (!S.undoStack.length) return;
-      S.spec = JSON.parse(S.undoStack.pop());
-      renderStorybook(); renderInspector(); scheduleLivePreview();
-    };
+    $("undoBtn").onclick = () => { if (S.undoStack.length) { S.spec = JSON.parse(S.undoStack.pop()); aspects(); renderStorybook(); renderInspector(); scheduleLivePreview(); } };
+    addEventListener("hashchange", route); addEventListener("ds-lang", () => { words(); if (S.version) { renderChat(); all(); } else checkBrief(); refreshProjects(); });
   }
 
-  initTheme();
-  bindEvents();
-  loadCatalogAndProjects();
+  guard(async () => {
+    [S.info, S.catalog] = await Promise.all([api("/api/video/info"), api("/api/video/catalog")]);
+    $("ver").textContent = "v" + S.info.version;
+    words(); bindEvents(); await route();
+  })();
 })();

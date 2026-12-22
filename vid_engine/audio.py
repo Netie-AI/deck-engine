@@ -13,6 +13,7 @@ Voice-First Laws enforced here:
 from __future__ import annotations
 
 import difflib
+import importlib.util
 import io
 import json
 import math
@@ -28,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from . import pacing, sfx as sfx_mod
+from . import tools, voices
 
 BANNED_VOICES = {"lessac", "amy", "en_us-lessac", "en_us-amy", "edge-tts", "xtts", "f5-tts"}
 COMMERCIAL_OK_PROVIDERS = {
@@ -118,19 +120,11 @@ def available_tts_providers() -> list[dict]:
     out = []
     d = kokoro_dir()
     kokoro_ok = (d / "kokoro-v1.0.int8.onnx").is_file() and (d / "voices-v1.0.bin").is_file()
-    try:
-        import kokoro_onnx  # noqa: F401
-    except ImportError:
-        kokoro_ok = False
+    kokoro_ok = kokoro_ok and importlib.util.find_spec("kokoro_onnx") is not None      # looked up, not loaded
     out.append({**COMMERCIAL_OK_PROVIDERS["kokoro"], "ready": kokoro_ok})
 
     for mod_name, key in (("chatterbox", "chatterbox"), ("orpheus_tts", "orpheus"), ("parler_tts", "parler")):
-        ready = False
-        try:
-            __import__(mod_name)
-            ready = True
-        except ImportError:
-            pass
+        ready = importlib.util.find_spec(mod_name) is not None
         out.append({**COMMERCIAL_OK_PROVIDERS[key], "ready": ready})
 
     out.append({**COMMERCIAL_OK_PROVIDERS["http-local"], "ready": bool(os.environ.get("VID_ENGINE_TTS_URL"))})
@@ -300,8 +294,9 @@ def estimate_span_words(text: str, start_s: float, duration_s: float, speaker: s
     if not clean:
         return []
     has_cjk = bool(re.search(r"[\u3400-\u9fff]", clean))
-    if has_cjk and " " not in clean:
-        tokens = [p.strip() for p in re.split(r"(?<=[，。！？；,.!?])\s*|\n+", clean) if p.strip()]
+    if has_cjk:
+        tokens = [p.strip() for p in re.split(r"(?<=[，。！？；、：,!?])\s*|\n+", clean) if p.strip()]
+        tokens = [t[i:i + 14] for t in tokens for i in range(0, len(t), 14)]
     else:
         tokens = [t for t in re.split(r"\s+", clean) if t]
     if not tokens:
@@ -420,6 +415,8 @@ def _write_wav_mono(path: Path, samples: np.ndarray, sr: int = 24000) -> None:
 
 
 def _try_external_open_tts(provider: str, text: str, voice: str, speed: float, sr: int = 24000) -> np.ndarray | None:
+    if voice.startswith(voices.PREFIX):
+        return voices.speak(text, voice, speed, sr)
     tts_url = os.environ.get("VID_ENGINE_TTS_URL")
     if provider == "http-local" and tts_url:
         try:
@@ -455,9 +452,15 @@ def _kokoro_voice_vector(kokoro, voice_id: str):
     return vid, KOKORO_VOICES.get(vid, KOKORO_VOICES["bf_emma"])["lang"]
 
 
+def _spoken_words(text: str) -> float:
+    """Chinese has no spaces: about 1.8 characters take the time of one English word."""
+    n = len(re.findall(r"[\u3400-\u9fff]", text))
+    return n / 1.8 + len(re.sub(r"[\u3400-\u9fff]", " ", text).split()) if n else len(text.split())
+
+
 def _synth_guide_utterance(text: str, speed: float = 0.96, sr: int = 24000) -> np.ndarray:
     """Conversational-WPM (~139 WPM) guide waveform with realistic syllable envelopes and clause pauses."""
-    words = estimate_span_words(text, 0.0, max(0.65, len(text.split()) / pacing.VO_WPS_TARGET / max(0.88, speed)))
+    words = estimate_span_words(text, 0.0, max(0.65, _spoken_words(text) / pacing.VO_WPS_TARGET / max(0.88, speed)))
     end_t = float(words[-1]["e"]) + 0.05 if words else 0.7
     n = max(1, int(round(end_t * sr)))
     t = np.arange(n, dtype=np.float32) / float(sr)
@@ -490,27 +493,34 @@ def synthesize_utterance(line: str, voice_id: str = "warm_narrator", speed: floa
     clean = (line or "").strip()
     if not clean or voice_id == "none":
         return np.zeros(int(0.1 * sr), dtype=np.float32), "none"
-    validate_voice(voice_id, clean, provider=provider)
     safe_speed = max(0.88, min(1.02, float(speed or 0.96)))
+    if voice_id == "silent":                        # captions only: hold the time the line needs
+        return np.zeros_like(_synth_guide_utterance(clean, speed=safe_speed, sr=sr)), "silent"
+    validate_voice(voice_id, clean, provider=provider)
 
     kokoro = _get_kokoro()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", clean) if s.strip()] or [clean]
     parts: list[np.ndarray] = []
-    method_used = provider if provider != "kokoro" else "kokoro-onnx"
+    method_used = "plaza" if voice_id.startswith(voices.PREFIX) else provider if provider != "kokoro" else "kokoro-onnx"
 
     for s_idx, sent in enumerate(sentences):
         clauses_raw = [sent]
         for c_idx, cl in enumerate(clauses_raw):
-            ext = _try_external_open_tts(provider, cl, voice_id, safe_speed, sr=sr) if provider != "kokoro" else None
+            ext = _try_external_open_tts(provider, cl, voice_id, safe_speed, sr=sr) if provider != "kokoro" or voice_id.startswith(voices.PREFIX) else None
             if ext is not None:
                 seg = ext
-            elif kokoro is not None:
+            elif kokoro is not None and not voice_id.startswith(voices.PREFIX):
                 v_arg, lang_code = _kokoro_voice_vector(kokoro, voice_id)
                 raw_arr, _ = kokoro.create(cl, voice=v_arg, speed=safe_speed, lang=lang_override or lang_code)
                 seg = np.asarray(raw_arr, dtype=np.float32)
             else:
                 seg = _synth_guide_utterance(cl, speed=safe_speed, sr=sr)
                 method_used = "guide-synth"
+                if (os.environ.get("VID_ENGINE_TTS") or "").strip().lower() != "synth":
+                    # no voice on this computer: hold the time the line would take and say so. A humming guide tone
+                    # is for the tests only
+                    seg = np.zeros_like(seg)
+                    method_used = "silent"
 
             # Trim excessive silent padding Kokoro sometimes adds (> 90ms) while preserving natural release
             hop = int(0.010 * sr)
@@ -535,7 +545,7 @@ def synthesize_utterance(line: str, voice_id: str = "warm_narrator", speed: floa
             parts.append(_synth_breath(sr=sr, dur_s=0.11) * 0.45)
 
     full = np.concatenate(parts) if parts else np.zeros(int(0.2 * sr), dtype=np.float32)
-    if method_used != "guide-synth":
+    if method_used not in ("guide-synth", "silent", "plaza"):
         full = shape_voice_tone(full, voice_id, sr=sr)
     return full, method_used
 
@@ -826,7 +836,10 @@ def build_voice_first_timeline(raw_spec: dict, out_dir: Path, beats: list[float]
     return spec, {
         "wav": wav_path,
         "words": words_all,
-        "method": "guide-synth" if "guide-synth" in methods_seen else (next(iter(methods_seen), "kokoro-onnx")),
+        "method": ("guide-synth" if "guide-synth" in methods_seen
+                   else "partial" if "silent" in methods_seen and len(methods_seen - {"none"}) > 1
+                   else next(iter(sorted(methods_seen - {"none"})), "silent")),
+        "notes": voices.notes(),
         "aligner": "faster-whisper-dtw" if "faster-whisper-dtw" in aligners_seen else "dtw-envelope",
         "voice": default_voice,
         "duration_s": total_dur,
@@ -937,7 +950,7 @@ def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path |
 
     if mus.get("src") and base_dir is not None:
         cand = (base_dir / str(mus["src"])).resolve()
-        if cand.is_file() and str(cand).startswith(str(base_dir.resolve())):
+        if cand.is_file() and cand.is_relative_to(base_dir.resolve()):
             return {"path": cand, "origin": "file", "licence": mus.get("licence", "mixkit"), "cues": 1}
 
     cues = [c for c in (mus.get("cues") or []) if isinstance(c, dict) and c.get("track") and c.get("track") != "none"]
@@ -971,7 +984,7 @@ def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path |
         licences.append(lic)
 
         seg: np.ndarray | None = None
-        if src_file.suffix.lower() == ".wav" or not shutil.which("ffmpeg"):
+        if src_file.suffix.lower() == ".wav" or not tools.ffmpeg():
             try:
                 with wave.open(str(src_file), "rb") as wf:
                     in_sr = wf.getframerate()
@@ -992,9 +1005,9 @@ def resolve_music(spec: dict, duration_s: float, out_dir: Path, base_dir: Path |
             except Exception:
                 seg = None
 
-        if seg is None and shutil.which("ffmpeg"):
+        if seg is None and tools.ffmpeg():
             proc = subprocess.run([
-                "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(src_file),
+                tools.ff(), "-v", "error", "-stream_loop", "-1", "-i", str(src_file),
                 "-t", f"{seg_dur:.3f}", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-",
             ], capture_output=True, check=False)
             if proc.returncode == 0 and proc.stdout:
@@ -1108,7 +1121,7 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
         if "tmux-root" in ld or "exec-daemon" in ld:
             env.pop("LD_LIBRARY_PATH", None)
         return subprocess.run(
-            [*nice_prefix, "ffmpeg", "-hide_banner", "-nostats", "-threads", "2", *args],
+            [*nice_prefix, tools.ff(), "-hide_banner", "-nostats", "-threads", "2", *args],
             capture_output=True, text=True, check=False, env=env,
         )
 
@@ -1127,7 +1140,7 @@ def mix_audio_onto_video(video_mp4: Path, vo_wav: Path | None, music_path: Path 
 
     def _decode_stereo_48k(p: Path) -> np.ndarray:
         proc = subprocess.run([
-            *nice_prefix, "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(p),
+            *nice_prefix, tools.ff(), "-v", "error", "-stream_loop", "-1", "-i", str(p),
             "-t", f"{duration_s:.3f}", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-",
         ], capture_output=True, check=False)
         if proc.returncode != 0 or not proc.stdout:

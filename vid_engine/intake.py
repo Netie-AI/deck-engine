@@ -165,13 +165,13 @@ VIDEO_SLOTS = [
         question_en="Which visual and motion style pack should we use?",
         question_zh="采用哪种视觉与动效风格包？",
         options_en=[
-            "apple-reveal (Apple calm reveal + beat cuts)",
+            "apple-reveal (Calm reveal + beat cuts)",
             "heartwarming (Warm cinema + piano)",
             "deadpan-comedy (Snappy cuts + scale slams)",
             "chat-story (Phone/laptop chat focus)",
         ],
         options_zh=[
-            "apple-reveal（Apple 克制揭示 + 节拍硬切）",
+            "apple-reveal（克制揭示 + 节拍硬切）",
             "heartwarming（暖心电影感 + 钢琴）",
             "deadpan-comedy（冷面幽默 + 重拍缩放）",
             "chat-story（屏幕对话主叙事）",

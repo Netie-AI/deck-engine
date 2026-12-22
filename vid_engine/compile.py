@@ -5,6 +5,7 @@ timeline scrubber and the zero-Node Playwright fallback renderer. No external ne
 """
 from __future__ import annotations
 
+import hashlib
 import html as H
 import json
 import math
@@ -19,6 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from . import lipsync, pacing, presets, spec as spec_mod, style as style_mod
+from . import tools
 
 # Minimal deterministic GSAP-compatible paused timeline shim used when local gsap.min.js is unavailable.
 GSAP_SHIM_JS = """(function(){
@@ -124,14 +126,8 @@ def _esc(s: object) -> str:
 
 def _find_gsap_js() -> Path | None:
     cache = Path(os.environ.get("VID_ENGINE_CACHE") or (Path.home() / ".cache" / "vid-engine"))
-    candidates = [
-        cache / "hyperframes" / "node_modules" / "gsap" / "dist" / "gsap.min.js",
-        Path("/tmp/hf-probe/node_modules/gsap/dist/gsap.min.js"),
-    ]
-    for c in candidates:
-        if c.is_file():
-            return c
-    return None
+    c = cache / "hyperframes" / "node_modules" / "gsap" / "dist" / "gsap.min.js"
+    return c if c.is_file() else None
 
 
 def _find_bezel_screen_quad(rgb: np.ndarray) -> np.ndarray | None:
@@ -312,12 +308,12 @@ def _background_patches_shift(prev_gray: np.ndarray, cur_gray: np.ndarray) -> tu
 
 def measure_background_motion_px(src_path: Path, ss: float = 0.0, dur: float = 2.5, sample_fps: float = 12.0) -> float:
     """Measure median per-frame camera motion (`px/frame` at 1280px width) on `src_path`."""
-    if not src_path.is_file() or not shutil.which("ffmpeg"):
+    if not src_path.is_file() or not tools.ffmpeg():
         return 0.0
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     w_s, h_s = 640, 360
     proc = subprocess.run([
-        *nice_p, "ffmpeg", "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.5, min(dur, 3.0)):.2f}",
+        *nice_p, tools.ff(), "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.5, min(dur, 3.0)):.2f}",
         "-i", str(src_path), "-vf", f"fps={sample_fps:.1f},scale={w_s}:{h_s}", "-f", "rawvideo", "-pix_fmt", "gray", "-",
     ], capture_output=True, check=False)
     buf = proc.stdout
@@ -336,13 +332,13 @@ def measure_background_motion_px(src_path: Path, ss: float = 0.0, dur: float = 2
 
 def measure_pin_jitter_px(src_path: Path, ss: float = 0.0, dur: float = 2.5, sample_fps: float = 12.0) -> dict:
     """Measure corner-pin residual (`px/frame`) of bezel quad tracking against background optical feature flow."""
-    if not src_path.is_file() or not shutil.which("ffmpeg"):
+    if not src_path.is_file() or not tools.ffmpeg():
         return {"bg_motion_px": 0.0, "corner_residual_px": 0.0, "quad_frames": 0}
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     with tempfile.TemporaryDirectory(prefix="vid-pinqc-") as tmp_s:
         tmp = Path(tmp_s)
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.6, min(dur, 3.0)):.2f}",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{max(0.6, min(dur, 3.0)):.2f}",
             "-i", str(src_path), "-vf", f"fps={sample_fps:.1f},scale=640:360", "-q:v", "2", str(tmp / "f%03d.jpg"),
         ], check=False)
         fps_list = sorted(tmp.glob("f*.jpg"))
@@ -380,7 +376,7 @@ def auto_crop_demo_panel(demo_path: Path, dst_w: int, dst_h: int, dur: float, fp
     with tempfile.TemporaryDirectory(prefix="vid-democrop-") as tmp_s:
         tmp = Path(tmp_s)
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-i", str(demo_path),
+            *nice_p, tools.ff(), "-y", "-v", "error", "-i", str(demo_path),
             "-vf", "fps=2", "-frames:v", "6", "-q:v", "2", str(tmp / "d%02d.jpg"),
         ], check=False)
         dfiles = sorted(tmp.glob("d*.jpg"))
@@ -436,7 +432,7 @@ def auto_crop_demo_panel(demo_path: Path, dst_w: int, dst_h: int, dur: float, fp
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         vf = f"crop={new_w}:{new_h}:{fx0}:{fy0},scale={dst_w}:{dst_h}:flags=lanczos,fps={fps},format=yuv420p"
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-stream_loop", "-1", "-t", f"{dur + 0.25:.3f}", "-i", str(demo_path),
             "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", str(out_mp4),
         ], check=True)
@@ -461,7 +457,7 @@ def static_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int, he
         in_dir.mkdir()
         out_frames.mkdir()
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
             "-i", str(src_path), "-vf", f"fps={fps}", "-q:v", "2", str(in_dir / "f%04d.jpg"),
         ], check=True)
@@ -532,7 +528,7 @@ def static_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int, he
         g = grade or {}
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-framerate", str(fps), "-i", str(out_frames / "f%04d.jpg"),
             "-vf", f"eq=contrast={float(g.get('contrast', 1.04)):.2f}:saturation={float(g.get('saturation', 1.03)):.2f},format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_mp4),
@@ -553,7 +549,7 @@ def defocus_screen_clip(src_path: Path, ss: float, dur: float, width: int, heigh
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
-        *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
         "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
         "-i", str(src_path), "-vf", vf, "-an",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out_mp4),
@@ -577,7 +573,7 @@ def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int,
         out_frames.mkdir()
 
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
             "-i", str(src_path), "-vf", f"fps={fps}", "-q:v", "2", str(in_dir / "f%04d.jpg"),
         ], check=True)
@@ -653,7 +649,7 @@ def track_and_pin_screen_clip(src_path: Path, ss: float, dur: float, width: int,
         sat = float(g.get("saturation", 1.03))
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([
-            *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+            *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
             "-framerate", str(fps), "-i", str(out_frames / "f%04d.jpg"),
             "-vf", f"eq=contrast={contrast:.2f}:saturation={sat:.2f},format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_mp4),
@@ -687,7 +683,7 @@ def prepare_footage_clip(src_path: Path, ss: float, dur: float, width: int, heig
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
-        *nice_p, "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        *nice_p, tools.ff(), "-y", "-v", "error", "-threads", "2",
         "-stream_loop", "-1", "-ss", f"{max(0.0, ss):.2f}", "-t", f"{dur + 0.25:.3f}",
         "-i", str(src_path), "-vf", vf, "-an",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out_mp4),
@@ -714,7 +710,7 @@ def key_greenscreen_clip(clip_path: Path, capture_path: Path, dst_rect: list[int
     nice_p = ["nice", "-n", "15"] if shutil.which("nice") else []
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        [*nice_p, "ffmpeg", "-y", "-v", "error", "-t", str(dur), "-i", str(clip_path), *cap_in,
+        [*nice_p, tools.ff(), "-y", "-v", "error", "-t", str(dur), "-i", str(clip_path), *cap_in,
          "-filter_complex", graph, "-map", "[vout]", "-an", "-c:v", "libx264", "-preset", "veryfast",
          "-crf", "16", str(out_mp4)],
         check=True,
@@ -875,6 +871,26 @@ def _word_spans(comp_id: str, prefix: str, text: str) -> tuple[str, int]:
     return spans, len(words)
 
 
+def _own_type(sc: dict, c: dict, W: int, H_px: int, on_film: bool) -> tuple[dict, int]:
+    """Colours and type size of one own-words shot: type as large as the line allows, the first and last shot on the
+    dark side of a light look, white over a clip."""
+    text = str(sc.get("headline") or "")
+    wide = sum(1.0 if ord(ch) > 0x2E7F else 0.54 for ch in text) or 1.0
+    room, tall = W * 0.78, H_px * 0.46
+    px = int(min(W, H_px) * 0.17)
+    while px > 40 and math.ceil(wide * px / room * 1.08) * px * 1.14 > tall:
+        px -= 2
+    if wide <= 10 and " " not in text and room / wide * .97 >= min(W, H_px) * .09:      # a short line stays one line
+        px = min(px, int(room / wide * .97))
+    px = min(px, int(room / max((sum(1.0 if ord(ch) > 0x2E7F else 0.6 for ch in w) for w in re.findall(r"[^\s\u2e80-\uffff]+", text)), default=1) or px))
+    if on_film:
+        return {**c, "ink": "#FFFFFF", "muted": "#E5E7EB", "accent": "#FFD08A", "bg": "#0B0F17"}, px
+    if sc.get("template") == "kinetic_card" and style_mod.luminance(c["bg"]) > 0.5:
+        light = c["accent2"] if style_mod.contrast_ratio(c["accent2"], c["ink"]) >= 4.5 else "#FFD08A"
+        return {**c, "bg": c["ink"], "ink": c["bg"], "muted": c["line"], "accent": light}, px
+    return c, px
+
+
 def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                           meta: dict, media_rel: str | None) -> tuple[str, str, list[str]]:
     """Build `(template_html, inline_body_html, js_lines)` for one scene."""
@@ -898,6 +914,10 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
     sub_px = int(short_edge * (0.030 if portrait else 0.030))
     kick_px = int(short_edge * 0.022)
 
+    own = "no_caption" in sc                       # a film from the person's own lines (plain.py)
+    if own:
+        c, h1_px = _own_type(sc, c, W, H_px, bool(media_rel))
+        kick_px = int(short_edge * 0.036)
     js: list[str] = []
     trn_html, trn_js = _transition_markup_and_js(comp_id, trn, c["accent"], c["accent2"], dur)
     js.extend(trn_js)
@@ -931,6 +951,9 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                 f'style="position:absolute;left:0;top:0;width:{W}px;height:{H_px}px;object-fit:cover;z-index:2;">'
             )
 
+    if own and media_html:                          # words over a clip: a scrim that keeps them readable on a bright picture
+        media_html += ('<div data-layout-ignore style="position:absolute;inset:0;z-index:4;pointer-events:none;background:'
+                       'linear-gradient(90deg, rgba(8,10,15,0.74) 0%, rgba(8,10,15,0.58) 60%, rgba(8,10,15,0.36) 100%);"></div>')
     body_blocks: list[str] = [bg_decor, media_html, trn_html]
 
     if tpl == "footage_shot":
@@ -1383,7 +1406,13 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                 )
             beat_html = f'<div style="display:flex;flex-wrap:wrap;margin-bottom:8px;">{"".join(chips)}</div>'
 
-        if mot == "blur_reveal" and " " in headline_raw:
+        if own:
+            # figures in the accent, so a date or an amount is seen first; the bar beside the words grows in
+            h_inner = re.sub(r"(?<![&#\w])\d[\d:.,%/-]*(?<![.,:-])", lambda m: f'<span style="color:{c["accent"]}">{m[0]}</span>', _esc(headline_raw))
+            js.append(f'tl.fromTo("#{comp_id}-hero", {{ opacity: 0, y: {int(short_edge * .05)} }}, {{ opacity: 1, y: 0, duration: 0.42, ease: "power3.out" }}, 0.05);')
+            if tpl != "kinetic_card":
+                js.append(f'tl.fromTo("#{comp_id}-bar", {{ scaleY: 0 }}, {{ scaleY: 1, duration: 0.5, ease: "expo.out" }}, 0.02);')
+        elif mot == "blur_reveal" and " " in headline_raw:
             spans, nw = _word_spans(comp_id, "hw", headline_raw)
             h_inner = spans
             for wi in range(nw):
@@ -1410,14 +1439,16 @@ def _scene_subcomposition(comp_id: str, sc: dict, st: dict, ep: dict,
                 f'{{ scale: 2.2, opacity: 0, duration: 0.48, ease: "expo.out" }}, 0.05);'
             )
 
+        bar = (f'<div id="{comp_id}-bar" style="position:absolute;left:-{int(short_edge * .045)}px;top:6%;bottom:4%;width:{max(6, int(short_edge * .011))}px;'
+               f'background:{c["accent"]};border-radius:99px;transform-origin:50% 0;"></div>') if own and tpl != "kinetic_card" else ""
         body_blocks.append(
             f'{ring_html}'
             f'<div id="{comp_id}-plate-clip" class="clip" data-start="0" data-duration="{clip_dur}" '
             f'style="position:absolute;left:{pad_x}px;right:{pad_x}px;top:{pad_y}px;bottom:{int(H_px*0.22)}px;'
             f'display:flex;flex-direction:column;align-items:{align_css};justify-content:center;text-align:{txt_align};z-index:10;">'
             f'{beat_html}'
-            f'<div id="{comp_id}-hero" style="max-width:{int(W*0.78)}px;">'
-            + (f'<div style="color:{c["accent"]};font-family:\'{f["body"]}\',sans-serif;font-size:{kick_px}px;font-weight:700;letter-spacing:0.08em;margin-bottom:14px;">{kicker}</div>' if kicker and not beat_html else "")
+            f'<div id="{comp_id}-hero" style="max-width:{int(W*(0.80 if own else 0.78))}px;{"position:relative;text-wrap:balance;" if own else ""}">{bar}'
+            + (f'<div style="color:{c["accent"]};font-family:\'{f["body"]}\',sans-serif;font-size:{kick_px}px;font-weight:700;letter-spacing:0.08em;margin-bottom:14px;">{kicker}</div>' if kicker and (own or not beat_html) else "")
             + f'<div style="color:{c["ink"]};font-family:\'{f["title"]}\',sans-serif;font-size:{h1_px}px;font-weight:700;line-height:1.12;">{h_inner}</div>'
             + (f'<div style="color:{c["muted"]};font-family:\'{f["body"]}\',sans-serif;font-size:{sub_px}px;font-weight:500;line-height:1.4;margin-top:18px;">{subline}</div>' if subline else "")
             + '</div></div>'
@@ -1530,7 +1561,7 @@ def _captions_subcomposition_events(comp_id: str, sub_events: list[dict], cap_st
     f = st["fonts"]
     bottom_px = int(H_px * ep["caption_bottom_pct"])
     pad_x = int(W * 0.09)
-    font_px = int(short_edge * 0.030)
+    font_px = int(short_edge * (0.042 if st.get("own") else 0.030))
 
     blocks: list[str] = []
     js: list[str] = []
@@ -1637,7 +1668,7 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
     meta = spec["meta"]
     ep = presets.export_preset(meta.get("aspect"))
     W, H_px, fps = ep["width"], ep["height"], int(meta.get("fps") or ep["fps"])
-    st = style_mod.resolve(spec.get("style"))
+    st = {**style_mod.resolve(spec.get("style")), "own": bool(meta.get("own_words"))}
 
     comp_dir = out_dir / "composition"
     sub_dir = comp_dir / "compositions"
@@ -1657,17 +1688,20 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
     assets_map = {a["id"]: a for a in (spec.get("assets") or []) if isinstance(a, dict) and a.get("id")}
     hosts_html: list[str] = []
     preview_mounts: list[dict] = []
+    used_clips: set[str] = set()
     lipsync_results: dict[str, dict] = {}
     device_pin_metrics: dict[str, dict] = {}
     forbidden_sub_windows: list[tuple[float, float]] = []
 
     cur_t = 0.0
     for idx, sc in enumerate(spec["scenes"], 1):
+        sc.pop("_demo_media_rel", None)         # set further down by this compiler, never by a spec
+        sc.pop("_pinned_in_video", None)
         comp_id = f"scene_{idx:02d}"
         dur = round(float(sc["dur"]), 3)
         media_rel = None
         end_role = sc.get("ending_role") or ""
-        if end_role in ("clean_slogan", "label_frame"):
+        if end_role in ("clean_slogan", "label_frame") or sc.get("no_caption"):
             forbidden_sub_windows.append((cur_t, round(cur_t + dur, 3)))
 
         # Handle 'real demo' screen recording (`device_insert.demo_src`) auto-cropped to active panel!
@@ -1676,7 +1710,7 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
             demo_src_str = str(di_cfg.get("demo_src") or "").strip()
             if demo_src_str:
                 demo_p = (base_dir / demo_src_str).resolve()
-                if demo_p.is_file() and str(demo_p).startswith(str(base_dir.resolve())):
+                if demo_p.is_file() and demo_p.is_relative_to(base_dir.resolve()):
                     portrait_f = H_px > W
                     dev_k = di_cfg.get("device", "laptop")
                     dw_p = int(W * ((0.78 if portrait_f else 0.36) if dev_k == "phone" else (0.86 if portrait_f else 0.72)))
@@ -1698,11 +1732,11 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
 
         if src_candidate and base_dir is not None and not src_candidate.startswith("data:"):
             resolved = (base_dir / src_candidate).resolve()
-            if resolved.is_file() and str(resolved).startswith(str(base_dir.resolve())):
+            if resolved.is_file() and resolved.is_relative_to(base_dir.resolve()):
                 gs = sc.get("green_screen")
                 if isinstance(gs, dict) and gs.get("capture") and gs.get("dst_rect"):
                     cap_p = (base_dir / str(gs["capture"])).resolve()
-                    if cap_p.is_file() and str(cap_p).startswith(str(base_dir.resolve())):
+                    if cap_p.is_file() and cap_p.is_relative_to(base_dir.resolve()):
                         keyed_name = f"keyed_{idx:02d}.mp4"
                         key_greenscreen_clip(resolved, cap_p, gs["dst_rect"], dur, W, H_px, fps, assets_dir / keyed_name)
                         media_rel = f"assets/{keyed_name}"
@@ -1762,12 +1796,19 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
                             if ls_res.get("applied") and (assets_dir / dst_name).is_file():
                                 media_rel = f"assets/{dst_name}"
                         if not media_rel and sc.get("template") != "device_screen_insert":
-                            prepare_footage_clip(
-                                resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps,
-                                grade_cfg, assets_dir / dst_name,
-                                slow_motion=float(sc.get("slow_motion") or 1.0),
-                                clean_plate=end_role in ("clean_slogan", "label_frame"),
-                            )
+                            how = dict(slow_motion=float(sc.get("slow_motion") or 1.0), clean_plate=end_role in ("clean_slogan", "label_frame"))
+                            # cutting a clip to size takes seconds: an edit elsewhere in the film takes the one already cut
+                            seen = resolved.stat()
+                            key = hashlib.sha256(repr((str(resolved), seen.st_mtime_ns, seen.st_size, sc.get("ss"), dur, W, H_px, fps,
+                                                       sorted(grade_cfg.items()), how)).encode()).hexdigest()[:20]
+                            ready = out_dir / "prepared" / f"{key}.mp4"
+                            if not ready.is_file():
+                                ready.parent.mkdir(parents=True, exist_ok=True)
+                                part = ready.with_name(f"{key}.part.mp4")
+                                prepare_footage_clip(resolved, float(sc.get("ss") or 0.0), dur, W, H_px, fps, grade_cfg, part, **how)
+                                part.replace(ready)
+                            used_clips.add(ready.name)
+                            shutil.copy2(ready, assets_dir / dst_name)
                             media_rel = f"assets/{dst_name}"
                     else:
                         dst_name = f"media_{idx:02d}{dst_ext}"
@@ -1787,6 +1828,9 @@ def compile_composition(raw_spec: dict, out_dir: Path, vo_words: list[dict] | No
         cur_t = round(cur_t + dur, 3)
 
     total_dur = round(max(0.5, cur_t), 3)
+    for old in (out_dir / "prepared").glob("*.mp4"):
+        if old.name not in used_clips:
+            old.unlink(missing_ok=True)
 
     # 1. Lay out titles first (max 1 concurrent title, >= 1.5s hold, >= 0.35s gap)
     laid_titles = layout_non_overlapping_titles(spec.get("titles") or [], [], total_dur)
@@ -1911,7 +1955,7 @@ def build_preview_html(spec: dict, st: dict, ep: dict, total_dur: float, fps: in
 <title>{_esc((spec.get('meta') or {}).get('title') or 'Preview')}</title>
 <style>
   html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; background: {st["colors"]["bg"]}; overflow: hidden; display: flex; align-items: center; justify-content: center; }}
-  #stage-wrap {{ position: relative; width: {W}px; height: {H_px}px; background: {st["colors"]["bg"]}; overflow: hidden; transform-origin: center center; }}
+  #stage-wrap {{ position: relative; flex: none; width: {W}px; height: {H_px}px; background: {st["colors"]["bg"]}; overflow: hidden; transform-origin: center center; }}
 </style>
 </head>
 <body>

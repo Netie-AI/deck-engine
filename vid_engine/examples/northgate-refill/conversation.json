@@ -32,7 +32,7 @@
       "slot": "style",
       "question": "Which visual and motion style pack should we use?",
       "options": [
-        "apple-reveal (Apple calm reveal + beat cuts)",
+        "apple-reveal (Calm reveal + beat cuts)",
         "heartwarming (Warm cinema + piano)",
         "deadpan-comedy (Snappy cuts + scale slams)",
         "chat-story (Phone/laptop chat focus)"

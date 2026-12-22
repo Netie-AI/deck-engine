@@ -12,6 +12,7 @@ from PIL import Image
 
 from .. import audio, footage, presets, qc, render as render_mod, sfx as sfx_mod, tempo
 from . import backend, onsets, primitives, recipes as recipes_mod
+from .. import tools
 
 
 def _ffmpeg_env() -> dict:
@@ -33,11 +34,11 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
     params = dict(params or {})
     n_frames = max(1, int(round(dur * fps)))
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path("/tmp") / f"ve_frames_{out_mp4.stem}"
+    tmp = tools.tmp(f"ve_frames_{out_mp4.stem}")
     if tmp.exists():
         shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
-    tmp_mp4 = Path("/tmp") / f"ve_clip_{out_mp4.stem}.mp4"
+    tmp_mp4 = tools.tmp(f"ve_clip_{out_mp4.stem}.mp4")
     be = backend.get_backend(params.pop("backend", None) if "backend" in params else "numpy")
     pal_keys = ("bg", "bg2", "ink", "muted", "accent", "accent2", "paper", "dark", "stage",
                 "ui_kind", "text", "items", "prompt", "button", "pill_text", "mode", "device",
@@ -69,7 +70,7 @@ def render_primitive_clip(name: str, dur: float, width: int, height: int, fps: i
         img = be.render_frame(name, t, dur, rw, rh, seed=seed, **kw)
         img.convert("RGB").save(tmp / f"f{i:05d}.jpg", quality=88, optimize=False)
     _run([
-        "ffmpeg", "-y", "-v", "error", "-threads", "2",
+        tools.ff(), "-y", "-v", "error", "-threads", "2",
         "-framerate", str(fps), "-i", str(tmp / "f%05d.jpg"),
         "-vf", f"scale={width}:{height}:flags=bilinear",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
@@ -121,17 +122,18 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
     width, height, fps = ep["width"], ep["height"], int(ep["fps"])
 
     prelim_dur = max(1.0, sum(float(s.get("dur", 0)) for s in spec["scenes"]))
-    try:
-        audio.ensure_kokoro_weights()
-    except Exception:
-        pass
+    if allow_music_fetch:                                   # 90 MB from the public release page: only when asked to go online
+        try:
+            audio.ensure_kokoro_weights()
+        except Exception:
+            pass
     music_pre = audio.resolve_music(spec, prelim_dur + 12.0, out_dir, base_dir=base_dir, allow_fetch=allow_music_fetch)
     spec, vo_res = audio.build_voice_first_timeline(spec, out_dir, beats=None)
     vo_words = vo_res["words"]
     vo_wav = vo_res["wav"] if vo_res["method"] != "none" else None
-    if vo_res.get("method") == "guide-synth":
+    if vo_res.get("method") in ("guide-synth", "silent"):
         raise RuntimeError(
-            "Kokoro TTS is required for recipe films (guide-synth is not a shippable voice). "
+            "Kokoro TTS is required for recipe films (a guide tone or silence is not a voice). "
             "Install kokoro-onnx and place kokoro-v1.0.int8.onnx + voices-v1.0.bin in "
             "~/.cache/vid-engine/kokoro (Apache-2.0, hexgrad/Kokoro-82M)."
         )
@@ -175,7 +177,7 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
     onset_info["sfx_hits"] = sfx_hits
 
     # Render each scene as a silent clip, then concat
-    clips_dir = Path("/tmp") / f"ve_clips_{out_dir.name}"
+    clips_dir = tools.tmp(f"ve_clips_{out_dir.name}")
     shutil.rmtree(clips_dir, ignore_errors=True)
     clips_dir.mkdir(parents=True, exist_ok=True)
     clip_paths: list[Path] = []
@@ -193,9 +195,9 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
 
     concat_list = out_dir / "concat.txt"
     concat_list.write_text("".join(f"file '{p.resolve()}'\n" for p in clip_paths), encoding="utf-8")
-    silent = Path("/tmp") / f"{out_dir.name}_video_silent.mp4"
+    silent = tools.tmp(f"{out_dir.name}_video_silent.mp4")
     r_cat = _run([
-        "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        tools.ff(), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-r", str(fps), "-vsync", "cfr", "-an", str(silent),
     ])
@@ -213,7 +215,7 @@ def render_motion_film(raw_spec: dict, out_dir: Path, aspect: str | None = None,
         sfx_wav = sfx_res["wav"]
 
     final_mp4 = out_dir / "film.mp4"
-    tmp_final = Path("/tmp") / f"{out_dir.name}_film.mp4"
+    tmp_final = tools.tmp(f"{out_dir.name}_film.mp4")
     mus_cfg = spec.get("music") or {}
     mix_stats = audio.mix_audio_onto_video(
         silent, vo_wav, music_res["path"], tmp_final,
@@ -302,13 +304,13 @@ def side_by_side(ref_mp4: Path, ours_mp4: Path, beats: list[float], out_jpg: Pat
     for i, t in enumerate(beats[:12]):
         a = tmp / f"a{i:02d}.jpg"
         b = tmp / f"b{i:02d}.jpg"
-        _run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(ref_mp4),
+        _run([tools.ff(), "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(ref_mp4),
               "-frames:v", "1", "-vf", f"scale={width}:-2", str(a)])
-        _run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(t, 100):.2f}", "-i", str(ours_mp4),
+        _run([tools.ff(), "-y", "-v", "error", "-ss", f"{min(t, 100):.2f}", "-i", str(ours_mp4),
               "-frames:v", "1", "-vf", f"scale={width}:-2", str(b)])
         pair = tmp / f"p{i:02d}.jpg"
         if a.is_file() and b.is_file():
-            _run(["ffmpeg", "-y", "-v", "error", "-i", str(a), "-i", str(b),
+            _run([tools.ff(), "-y", "-v", "error", "-i", str(a), "-i", str(b),
                   "-filter_complex", "hstack=inputs=2", str(pair)])
             if pair.is_file():
                 tiles.append(pair)
@@ -319,7 +321,7 @@ def side_by_side(ref_mp4: Path, ours_mp4: Path, beats: list[float], out_jpg: Pat
     rows = max(1, math.ceil(n / cols))
     # Stack available pairs vertically after optional 2-col wrap
     inputs = []
-    cmd = ["ffmpeg", "-y", "-v", "error"]
+    cmd = [tools.ff(), "-y", "-v", "error"]
     for p in tiles:
         cmd += ["-i", str(p)]
     if n == 1:

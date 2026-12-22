@@ -168,7 +168,7 @@ STRUCTURES: dict[str, dict] = {
         "twist_test": "Every UI action immediately triggers a visible human result.",
         "beats": [
             {"role": "hook", "weight": 0.17, "template": "kinetic_card", "motion": "hard_cuts_beat",
-             "hint": "Sharp Apple-style beat hook naming the real problem."},
+             "hint": "Sharp beat hook naming the real problem."},
             {"role": "warm", "weight": 0.23, "template": "chat_conversation", "motion": "blur_reveal",
              "hint": "Trigger arrives in a clean phone or laptop conversation (captions only)."},
             {"role": "product", "weight": 0.25, "template": "product_stage", "motion": "logo_swipe",
