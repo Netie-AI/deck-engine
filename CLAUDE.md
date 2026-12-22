@@ -283,6 +283,10 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
   `after` (date order), text keys that number themselves.
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
+- Logbook (`app_studio/logbook.py`, docs/LOGBOOK.md, `python -m app_studio logbook learn|notes|fill|check`): adds rows to the
+  user's OWN workbook (日报, 周报 tabs, trackers) and keeps everything in it; `studio/sheet_like.py` (tab Same) makes a NEW workbook
+  in a sample's format. Look, allowed values, month tabs and contents tab are learned from the file; reruns add nothing; strays go
+  to 待整理, never deleted; notes go to a model only when `intake.reach.check()` says yes.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
   (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
   tests/test_app_templates.py (every kind template scores 100, browser walk included), tests/test_app_probes.py

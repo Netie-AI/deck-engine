@@ -6,6 +6,7 @@
     python -m app_studio build SPEC --data DIR -o OUT                 the app folder, report.json, screenshots in OUT/_check
     python -m app_studio build --kind crm -o OUT                      a template with its example data
     python -m app_studio serve OUT [--port 8800]                      run a built app
+    python -m app_studio logbook learn|notes|fill|check ...           add records to the user's own workbook (docs/LOGBOOK.md)
     python -m app_studio refs [--sync]                                the open-source reference list (library/oss-*.json)
 
 DIR holds the user's files: tables (.csv, .xlsx, .json) become datasets, text (.md, .txt) becomes documents.
@@ -69,6 +70,10 @@ def _build(spec: dict, sets, files, out: Path, browser: bool, brief: str = "") -
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["logbook"]:
+        from . import logbook
+        return logbook.main(argv[1:])
     ap = argparse.ArgumentParser(prog="python -m app_studio")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("kinds")
@@ -89,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("folder")
     s.add_argument("--port", type=int, default=8800)
     s.add_argument("--no-open", action="store_true")
+    sub.add_parser("logbook", help="add records to the user's own workbook in its own look (docs/LOGBOOK.md)", add_help=False)
     s = sub.add_parser("refs")
     s.add_argument("--sync", action="store_true")
     a = ap.parse_args(argv)

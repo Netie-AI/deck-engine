@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Logbook (`python -m app_studio logbook`, docs/LOGBOOK.md): add records to the user's own workbook (daily log, weekly report tabs,
+  trackers) in its own look and prove it with gates; notes to records with repair rounds or by rules. Same format makes a new
+  workbook and drops the old content; logbook keeps the workbook and its rows.
 - App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
   date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
 - App templates that count back from today have their example dates moved to today when the CLI loads them, so they do not rot.
