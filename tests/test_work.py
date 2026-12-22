@@ -143,9 +143,9 @@ def test_a_secret_is_never_remembered(tmp_path):
 
 def test_the_examples_are_complete(web):
     got = web.get("/api/work").json()["demos"]
-    assert len(got) == 9 and {d["make"] for d in got} >= {"deck", "doc", "sheet", "poster"}
+    assert len(got) == 10 and {d["make"] for d in got} >= {"deck", "doc", "sheet", "poster", "app"}
     for d in got:
-        assert d["say"] and d["title"] and (d["files"] or d["make"] == "poster"), json.dumps(d, ensure_ascii=False)
+        assert d["say"] and d["title"] and (d["files"] or d["make"] in ("poster", "app")), json.dumps(d, ensure_ascii=False)
 
 
 def test_a_full_page_becomes_two(web):

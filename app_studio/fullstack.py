@@ -32,7 +32,7 @@ from deck_engine.studio import lessons
 
 from deck_engine.studio import build, jsonfix, model
 
-from . import cursor, floor, pack, stack, template
+from . import cursor, floor, pack, stack, template, ready
 
 REPAIR = """The studio built your app.json and checked it on the user's real data. Fix every problem below (fails
 first; warnings too where the fix is clear) and reply with the WHOLE corrected spec in the same shape:
@@ -220,6 +220,15 @@ def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> d
     docs, qa = inputs(o)
     w = writer(o)
     if w["by"] == "rules":
+        rid = None if o["sets"] or o.get("files") else ready.match(brief(o))
+        if rid:                      # nothing but words that ask for a known app: the ready one, not an empty page
+            spec, rows = ready.build(rid, o.get("lang") or "en")
+            sets = ready.sets(rows)
+            stage("write", "done", f"the ready-made app: {spec['app']['title']}")
+            best = make(spec, {**o, "sets": sets, "free": f"amounts in {spec['app'].get('currency') or ''}"}, out / "try-0", docs, qa)
+            _keep(best, out)
+            stage("check", "done", _line(best["report"]))
+            return {"spec": spec, "issues": best["issues"], "report": best["report"], "by": "rules", "agent": agent, "gaps": [], "notes": "", "rounds": 0, "usage": [], "writer": "ready-made"}
         return _floor(o, out, docs, qa, stage, w["why"], agent)
     who = "Cursor" if w["by"] == "cursor" else f"The {w['label']}"
     stage("write", "running", _start_line(w, "designing the app" if w["by"] == "cursor" else "writing app.json"))

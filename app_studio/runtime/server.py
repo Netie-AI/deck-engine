@@ -100,8 +100,18 @@ def _authorizer(action, a1, a2, _db, _trigger):
     return sqlite3.SQLITE_DENY
 
 
+_NOW = re.compile(r"(\b(?:date|time|datetime|julianday)\s*\(\s*|\bstrftime\s*\(\s*'[^']*'\s*,\s*)'now'(?!\s*,\s*'localtime')", re.I)
+
+
+class _Local(sqlite3.Connection):
+    """SQLite's 'now' is UTC, the rows hold the office's own dates: without this, "today" in Singapore is yesterday until 8 in the morning."""
+
+    def execute(self, sql, *a):
+        return super().execute(_NOW.sub(r"\1'now', 'localtime'", sql), *a)
+
+
 def read_conn(db: Path, seconds: float = QUERY_SECONDS) -> sqlite3.Connection:
-    c = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+    c = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, check_same_thread=False, factory=_Local)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA query_only = ON")
     try:                                   # "revnue" in double quotes errors instead of becoming the text 'revnue'

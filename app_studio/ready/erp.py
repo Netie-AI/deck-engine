@@ -30,7 +30,7 @@ def build(lang):
     sold = {p["sku"]: 0 for p in products}
     for i in range(64):
         day = -358 + int(i * 5.6)
-        st = CANC if i % 17 == 9 else a.pick([QUOTE, CONF]) if day > -9 else a.pick([CONF, SHIP]) if day > -20 else CLOSED
+        st = CANC if i % 17 == 9 else QUOTE if i > 61 else CONF if i > 57 else SHIP if i > 55 else CLOSED
         cu = a.pick(customers)
         no = f"SO-{2001 + i}"
         orders.append({"no": no, "customer_id": cu["id"], "date": a.day(day), "due": a.day(day + a.pick([7, 10, 14])), "status": st, "owner": cu["owner"], "tax": .09})
@@ -167,5 +167,5 @@ def build(lang):
     a.screen("profit", "Profit and loss", "损益", MONEY, a.w("chart", ("Profit per month", "每月利润"), query="by_month", chart="bar", x="month", y="profit", format="money", labels=M), a.w("chart", ("What each category earns", "各类产品赚多少"), query="by_category", chart="bar", x="category", y=["sales", "gross_profit"], format="money", labels=M),
              a.w("table", ("Month by month", "逐月明细"), query="by_month", width=3, formats=dict.fromkeys(["sales", "goods", "running", "profit"], "money"), labels={"month": ("Month", "月份"), **M}), a.w("form", ("Book a running cost", "登记日常费用"), table="costs", width=1, submit=("Book it", "登记")))
     a.check("the goods in store are the sum of all moves", f"WITH s AS ({stock}) SELECT (SELECT TOTAL(units) FROM s) = (SELECT TOTAL(qty) FROM moves) AS ok")
-    a.check("no payment is larger than its invoice", owing + " SELECT MIN(owed) > -0.05 AS ok FROM o")
+    a.check("no payment is larger than its invoice", owing + " SELECT COUNT(*) = 0 AS ok FROM o WHERE owed < -0.05")
     return a.done()

@@ -292,7 +292,7 @@ def validate(spec: dict, datasets: dict[str, dict]) -> tuple[list[str], list[str
             if c.get("ref") and c["ref"] not in tables:
                 E.append(f"{cw}.ref: no table '{c['ref']}'")
             src = c.get("from") or cn
-            if ds is not None and src not in dcols and not (cn == key and key == "id"):
+            if ds is not None and src not in dcols and not (cn == key and key == "id") and not c.get("calc"):
                 if c.get("from"):
                     E.append(f"{cw}.from: dataset '{t['from']}' has no column '{src}' (it has {', '.join(list(dcols)[:12])})")
                 else:

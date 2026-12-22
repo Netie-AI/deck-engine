@@ -235,6 +235,7 @@ function home() {
       "The studio writes the app's data from your files, checks it, runs it, and hands you a zip that works offline."),
     comp,
     !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model yet: apps are made by rules from your files. ", h("a", { href: "/#/connect" }, "Connect a model")) : null,
+    readyApps(d),
     h("div", { class: "sect" }, h("h2", {}, "Kind"), h("span", { class: "muted" }, "What the app is for. Optional; it is guessed from your words and files.")),
     grid,
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),
@@ -242,6 +243,29 @@ function home() {
         r.current ? h("img", { src: `/api/app/versions/${r.current}/shot.png`, loading: "lazy", alt: "", style: "aspect-ratio:16/10;object-fit:cover;object-position:top" }) : h("div", { class: "ph0" }),
         h("div", { class: "meta" }, h("b", { "data-raw": !!r.title }, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
   if (!d.prompt) ta.focus();
+}
+
+/* Ready-made apps: whole systems with invented rows, opened in a few seconds without a model. */
+function readyApps(d) {
+  const zh = (d.lang || window.dsLang()) === "zh", box = h("div");
+  const open = async (r, rows, btn) => {
+    box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    btn.replaceChildren("Opening", h("span", { class: "thinking" }, h("i"), h("i"), h("i")));
+    try { const got = await api(`/api/app/ready/${r.id}`, { body: { lang: zh ? "zh" : "en", rows } }); location.hash = `#/p/${got.id}`; S.tab = "app"; }
+    catch (e) { toast(e.message, true); render(); }
+  };
+  api("/api/app/ready").then(({ apps }) => {
+    const groups = [...new Set(apps.map((a) => a.group))];
+    fill(box, h("div", { class: "sect" }, h("h2", {}, "Ready-made apps"), h("span", { class: "muted" }, "Whole systems, open in seconds, no model needed. All rows are invented.")),
+      groups.map((g) => [h("h3", { class: "rgroup", "data-raw": true }, apps.find((a) => a.group === g).group_name[zh ? "zh" : "en"]),
+        h("div", { class: "akinds" }, apps.filter((a) => a.group === g).map((a) => h("div", { class: "akind ready", id: `ready-${a.id}` },
+          h("img", { src: `/app/static/ready/${a.id}-${zh ? "zh" : "en"}.jpg`, alt: "", loading: "lazy" }),
+          h("div", { class: "meta" }, h("b", { "data-raw": true }, a.name[zh ? "zh" : "en"]), h("span", { "data-raw": true }, a.about[zh ? "zh" : "en"]),
+            h("div", { class: "ract" }, h("button", { class: "btn sm accent", onclick: (e) => open(a, true, e.currentTarget) }, "Open with examples"),
+              h("button", { class: "btn sm", onclick: (e) => open(a, false, e.currentTarget) }, "Start empty"),
+              h("a", { class: "small", href: `/api/app/ready/${a.id}/tables.zip?lang=${zh ? "zh" : "en"}` }, "Tables as CSV"))))))]));
+  }).catch(() => {});
+  return box;
 }
 
 function seg(options, cur, onpick) {

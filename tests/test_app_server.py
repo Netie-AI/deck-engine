@@ -180,3 +180,20 @@ def test_a_taken_port_is_reported_and_the_next_one_used(tmp_path, capsys, monkey
             if h:
                 h.server_close()
         blocker.close()
+
+
+def test_today_is_the_office_day_not_greenwich(tmp_path, monkeypatch):
+    """At 00:30 in Singapore it is still yesterday in UTC: the pages and the rows must agree on the day."""
+    import datetime as dt
+    import time
+    app = server.App(build(tmp_path))
+    try:
+        for zone, hours in (("XXX-14", 14), ("XXX+12", -12)):          # one of the two is always on another day than UTC
+            monkeypatch.setenv("TZ", zone)
+            time.tzset()
+            here = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)).date()
+            row = app.run_sql("SELECT date('now') AS d, date( 'now', '-1 day') AS y, strftime('%Y-%m', 'now') AS m, date('now', 'localtime') AS l, 'now' AS t")["rows"][0]
+            assert row == {"d": str(here), "y": str(here - dt.timedelta(days=1)), "m": str(here)[:7], "l": str(here), "t": "now"}
+    finally:
+        monkeypatch.delenv("TZ", raising=False)
+        time.tzset()

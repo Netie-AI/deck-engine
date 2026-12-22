@@ -60,6 +60,10 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
     if not make and skill and skill.get("output") in MAKES:
         make = skill["output"]
+    from app_studio import ready
+    rid = None if files or make not in (None, "app") else ready.match(t)       # "做一个 ERP": the ready-made app, no papers needed
+    if rid:
+        make, skill = "app", None
     office = [f for f in files if EXT.get(Path(f["name"]).suffix.lower())]
     sample = next((f for f in office if FORMAT_NAME.search(f["name"])), None)
     if same and not sample and not last:
@@ -83,12 +87,19 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         near = score[0][1] if score and score[0][0] >= 2 else None
     return {"make": make or "deck", "sure": bool(make), "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": []}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": [], **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
     b = rules(text, files, projects, store, runs, here)
     skills = {s["slug"]: s for s in skillbook.all(store) if s["on"]}
+    if b.get("ready"):
+        from app_studio import ready
+        name = ready.APPS[b["ready"]]
+        zh = b["lang"] == "zh"
+        b.update(title=name[1] if zh else name[0], kind_name="", wants_project=False,
+                 questions=[{"q": "先放示例数据，还是空的直接用？" if zh else "With example rows, or empty for your own?", "options": ["带示例数据，先看效果", "空的，直接录入"] if zh else ["With example rows", "Empty, for our own"]}])
+        return b
     if ask and not (b["make"] == "poster" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
         shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
         try:

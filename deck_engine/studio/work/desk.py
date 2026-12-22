@@ -272,7 +272,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not p.get("about") and (b.get("about") or b.get("request")):
         change_project(store, pid, about=(b.get("about") or b["request"])[:600])
     p = _read(d / "project.json")
-    if not same._papers(p) and b["make"] != "poster":
+    if not same._papers(p) and b["make"] != "poster" and not (b["make"] == "app" and b.get("ready")):
         raise Err("还没有资料。把周报、纪要、方案、表格或照片拖进来，再点开始")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
@@ -465,6 +465,10 @@ def _app(store, pid, b, want, meta, log) -> str:
     from .. import notes, privacy, shape, app as studio
     d = _dir(store, "projects", pid)
     p, t0 = _read(d / "project.json"), time.time()
+    if b.get("ready") and not same._papers(p):
+        empty = any(re.match(r"空的|empty", str(a.get("a") or ""), re.I) for a in b.get("answers") or [])
+        aid, _ = AR.make_ready(b["ready"], b["lang"], not empty, lambda k, s="", t="", *a: log("搭应用"))
+        return _app_done(store, pid, aid, meta, b, want, t0)
     aid = AR.new_project()["id"]
     q = AR._project(aid)
     for f in same._papers(p):
@@ -483,6 +487,12 @@ def _app(store, pid, b, want, meta, log) -> str:
     q["request"] = {"prompt": want, "lang": b["lang"], "kind": None}
     AR._save(aid, q)
     AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
+    return _app_done(store, pid, aid, meta, b, want, t0)
+
+
+def _app_done(store, pid, aid, meta, b, want, t0) -> str:
+    from app_studio import router as AR
+    from .. import app as studio
     vid = AR._project(aid)["current"]
     vd = AR.store() / aid / "versions" / vid
     r = studio._read(vd / "report.json", {})

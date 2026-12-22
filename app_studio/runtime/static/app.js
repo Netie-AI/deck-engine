@@ -28,6 +28,9 @@
   function T(k) { return (WORDS[S.lang] || WORDS.en)[k] || k; }
 
   /* ---------------------------------------------------------------- DOM and API helpers */
+  /* the day on the wall, not in Greenwich */
+  function today() { var d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
+
   function h(tag, attrs) {
     var e = document.createElement(tag);
     if (attrs) for (var k in attrs) {
@@ -605,7 +608,7 @@
       Object.keys(t.columns || {}).forEach(function (k) { var st = t.columns[k].stamp; if (st && st.when === w.group && st['in']) { done = done.concat(st['in'].map(String)); stampCol = stampCol || k; } });
       if (!done.length) done = lanes.filter(function (l) { return /^(done|closed|resolved|completed|complete|won|lost|cancell?ed|archived)$|已完成|已关闭|已解决|赢单|输单|已取消/i.test(l); });
       var due = Object.keys(t.columns || {}).filter(function (k) { return ['date', 'datetime'].indexOf(t.columns[k].type) >= 0 && /(^|[_\s])(due|deadline)($|[_\s])|期限|截止/i.test(k + ' ' + (t.columns[k].label || '')); })[0];
-      var today = new Date().toISOString().slice(0, 10);
+      var now = today();
       var unit = String(t.label || '').toLowerCase();
       lanes.forEach(function (lane) {
         var items = res.rows.filter(function (r) { return String(r[w.group] === null ? '' : r[w.group]) === lane; });
@@ -624,7 +627,7 @@
           if (id) move(id, lane);
         });
         items.forEach(function (r, i) {
-          var late = due && !isDone && r[due] && String(r[due]).slice(0, 10) < today;
+          var late = due && !isDone && r[due] && String(r[due]).slice(0, 10) < now;
           var cardEl = h('article', { class: 'card' + (late ? ' late' : ''), draggable: t.edit ? 'true' : null, tabindex: '0',
             ondragstart: function (e) { e.dataTransfer.setData('text/plain', String(r[key])); },
             onclick: function () { location.hash = '#/r/' + w.table + '/' + encodeURIComponent(r[key]); } },
@@ -731,7 +734,7 @@
 
   WIDGETS.calendar = function (bodyEl, w, card) {
     return runQuery(w.query).then(function (res) {
-      var rows = res.rows.filter(function (r) { return r[w.date]; }), now = new Date().toISOString().slice(0, 10);
+      var rows = res.rows.filter(function (r) { return r[w.date]; }), now = today();
       var months = rows.map(function (r) { return String(r[w.date]).slice(0, 7); });
       var at = card.getAttribute('data-month') || (months.sort().filter(function (m) { return m >= now.slice(0, 7); })[0] || months[months.length - 1] || now.slice(0, 7));   /* this month, else the next with something in it */
       function shift(n) { var y = +at.slice(0, 4), m = +at.slice(5, 7) - 1 + n; at = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); draw(); }
@@ -890,7 +893,7 @@
   }
   function defaultOf(c) {
     var d = c['default'];
-    if (d === 'me') return S.user; if (d === 'today') return new Date().toISOString().slice(0, 10);
+    if (d === 'me') return S.user; if (d === 'today') return today();
     return d === undefined ? '' : d;
   }
   function buildForm(table, preset, row, fields, onsaved, submitLabel) {
@@ -903,7 +906,7 @@
       if (c.computed) return;
       var v = row ? row[k] : (preset[k] !== undefined ? preset[k] : defaultOf(c));
       if (v === 'me') v = S.user;
-      if (v === 'today') v = new Date().toISOString().slice(0, c.type === 'month' ? 7 : 10);
+      if (v === 'today') v = today().slice(0, c.type === 'month' ? 7 : 10);
       var inp = inputFor(table, k, c, v);
       var auto = !row && k === key && t.auto_key;     /* a text key like IT-4129 numbers itself */
       if (auto) { inp.el.removeAttribute('required'); inp.el.setAttribute('placeholder', t.auto_key); }

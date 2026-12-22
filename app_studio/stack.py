@@ -560,7 +560,7 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         page.wait_for_selector("#drawer.open form", timeout=timeout_ms)
         page.evaluate("""() => {
           const f = document.querySelector('#drawer form');
-          const today = new Date().toISOString().slice(0, 10);
+          const d = new Date(), today = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
           for (const el of f.querySelectorAll('[required]')) {
             if (el.value) continue;
             if (el.tagName === 'SELECT') { const o = [...el.options].find(o => o.value); if (o) el.value = o.value; }
