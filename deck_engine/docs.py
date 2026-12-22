@@ -256,6 +256,25 @@ def _img_src(img, w, h, cst, base_dir):
     return f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode()
 
 
+SEP = re.compile(r"(\s*[|\u00b7]\s*)")
+
+
+def header_text(template: str, meta: dict) -> str:
+    """The running-header text: "{org} | {title}" with each field filled, and a field left empty
+    takes its separator with it (no "| Title" or "2025 |")."""
+    fields = {"year": meta.get("year", ""), "org": meta.get("org", ""),
+              "title": plain(meta.get("short_title", meta.get("title", "")))}
+    bits = SEP.split(template)
+    pieces, seps = bits[0::2], bits[1::2]
+    out = ""
+    for k, piece in enumerate(pieces):
+        val = piece.format(**fields).strip()
+        if not val:
+            continue
+        out += (seps[k - 1] if out and k else "") + val
+    return out
+
+
 def _table_html(b, C):
     cols = b.get("columns", [])
     th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
@@ -306,13 +325,13 @@ def _doc_css(pack, meta):
     even_side = "left" if pack["footer"]["even"] == "left" else "right"
     head = ""
     if pack.get("header") and pack["header"]["kind"] == "band":
-        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(pack["header"]["text"], meta)
         hs = S.get("header", S["body"])
         band = f'background:{C["band"]};color:#fff;font-family:{font_css(hs)};font-size:{hs["pt"]}pt;font-weight:700;'
         head = (f'@top-center{{content:"{css_str(txt)}";{band}width:100%;text-align:left;padding-left:8mm;box-sizing:border-box;'
                 f'vertical-align:middle;height:11mm;margin-top:9mm}}')
     elif pack.get("header") and pack["header"]["kind"] == "line":
-        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(pack["header"]["text"], meta)
         hs = S.get("header", S["body"])
         head = f'@top-left{{content:"{css_str(txt)}";font-family:{font_css(hs)};font-size:{hs["pt"]}pt;color:{hs.get("color", C["muted"])};border-bottom:0.5pt solid {C["line"]};vertical-align:bottom;padding-bottom:3pt}}'
     first_blank = "@page:first{@top-left{content:none;background:none}@top-center{content:none;background:none}@top-right{content:none;background:none}@bottom-left{content:none;background:none}@bottom-right{content:none;background:none}}" if pack.get("cover") == "report" else ""

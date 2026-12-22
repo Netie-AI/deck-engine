@@ -8,6 +8,7 @@
   back from `check` and `POST /check` as repair lines (422). Data binding refuses string columns the same way.
 - A heading that types its own number where the pack numbers it too fails governance (`double_number`, #103), with a repair line; a
   figure at the start (3.5 million users) is not a number of the outline.
+- Running header and memo kicker: an empty org, date or year takes its separator with it, in the PDF and in Word (#51).
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
