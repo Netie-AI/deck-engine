@@ -70,6 +70,11 @@ No `spend_up_to` in the call means free routes only.
 is one line in `TABS`. Alt+1 to Alt+7 switch tabs. Under 900 px the tabs move to a bar at the bottom. The language
 button changes the shell and the Media tab; the Deck, Doc and App pages keep their own language.
 
+## Film
+
+The Film button opens `/video/` (package `vid_engine/`, docs/VID-ENGINE.md): one line is one shot, then a storyboard, a timeline and an
+MP4. It uses this package's plaza connector for the voice and this package's ffmpeg; clips made here can be put behind its shots.
+
 ## Known limits
 
 - Not run against the live plaza yet: the connector is tested against `tests/fake_plaza.py`, a stand-in over real HTTP.

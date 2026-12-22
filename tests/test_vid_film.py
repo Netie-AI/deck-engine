@@ -300,3 +300,35 @@ def test_an_own_film_as_a_real_mp4(studio):
     assert (v["report"]["width"], v["report"]["height"], v["report"]["vo_method"]) == (1080, 1350, "silent")
     assert studio.get(f"/api/video/versions/{vid}/thumb/S02.jpg").headers["content-type"] == "image/jpeg"
     assert studio.get("/api/activity").json()[0]["engine"] == "film"
+
+
+def test_every_frame_waits_for_the_picture_of_its_clip(tmp_path):
+    """The Chrome route took a frame before the clip had reached that moment: black or stuck pictures on a busy computer."""
+    if not tools.ffmpeg():
+        pytest.skip("no ffmpeg")
+    import numpy as np
+    from playwright.sync_api import sync_playwright
+    from vid_engine import compile as compile_mod, render
+    src = tmp_path / "clips" / "s02.mp4"
+    src.parent.mkdir()
+    # red for the first second, then blue
+    subprocess.run([tools.ff(), "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=640x360:r=25:d=1", "-f", "lavfi", "-i", "color=c=blue:s=640x360:r=25:d=4",
+                    "-filter_complex", "[0][1]concat=n=2", "-pix_fmt", "yuv420p", str(src)], check=True)
+    sp = plain.build(plain.read("Title\nSecond"))
+    sp["assets"] = [{"id": "c", "kind": "video", "src": "clips/s02.mp4", "licence": "own"}]
+    sp["scenes"][1]["asset"] = "c"
+    comp = compile_mod.compile_composition(sp, tmp_path, base_dir=tmp_path)
+    start = sp["scenes"][0]["dur"]
+    with sync_playwright() as p:
+        b = render._launch_chromium(p, ["--no-sandbox"])
+        page = b.new_page(viewport={"width": comp["width"], "height": comp["height"]})
+        page.goto(comp["preview_path"].resolve().as_uri())
+        seen = []
+        for t in (start + 1.6, start + .4, start + 1.7):        # out of order: nothing may be left over from the last frame
+            page.evaluate(f"window.__vidSettle({t})")
+            page.screenshot(path=str(tmp_path / "f.png"))
+            from PIL import Image
+            r, _g, bl = np.asarray(Image.open(tmp_path / "f.png").convert("RGB"))[600:900, 1500:1850].reshape(-1, 3).mean(0)
+            seen.append("red" if r > bl + 10 else "blue" if bl > r + 10 else f"neither ({r:.0f}, {bl:.0f})")
+        b.close()
+    assert seen == ["blue", "red", "blue"]

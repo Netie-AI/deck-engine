@@ -122,7 +122,7 @@ def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height
             page.evaluate("window.__vidFixedScale = true; document.getElementById('stage-wrap').style.transform = 'none';")
             for fi in range(total_frames):
                 t = fi / float(fps)
-                page.evaluate(f"window.__vidSeek({t:.5f})")
+                page.evaluate(f"window.__vidSettle({t:.5f})")
                 page.screenshot(path=str(frames_dir / f"f{fi:05d}.jpg"), type="jpeg", quality=92)
             browser.close()
 

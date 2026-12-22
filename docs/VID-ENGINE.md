@@ -1,15 +1,50 @@
-# vid_engine
+# Film (vid_engine)
 
-Voice-first director's video pipeline next to `deck_engine/`, `doc_studio/` and `app_studio/`.
-Turns a short brief or client URL into a governed, editable film (`40 to 55s` or shorter social cuts)
-mixing on-camera lip-synced dialogue (shot / reverse-shot / OTS / two-shot), back-script narration
-over tactile B-roll, planar-tracked physical device screen inserts showing live Netie UI, speech-free
-natural-sound breathing beats, multi-cue music (`-9 dB` look-ahead ducking under speech), broadcast
-two-line subtitles, and a calm three-beat ending (`calm_payoff` -> solitary `clean_slogan` -> `label_frame`).
+The Film part of the Media class: page `/video/`, reached with the Film button in Media, routes `/api/video/...`. It has no tab
+of its own; `studio/static/shell.js` marks Media as the open tab.
+
+## A colleague's own film
+
+One line is one shot, the first line is the title. Words after `|` are read out instead of the line on screen.
+
+```
+Safety week starts Monday
+Helmets on before the gate | Please put your helmet on before you reach the gate.
+Fire drill Tuesday 14:00
+```
+
+`plain.py` puts those words on screen and adds nothing: no slogan, no brand, no claim. A paragraph is cut at its sentences. With a
+model connected the person may let it cut the paragraph into shots; a figure, link or address that is not in the brief goes back
+once, then the person's own lines win. Limits: 24 shots, 110 seconds, 16:9, 9:16 or 4:5.
+
+`planner.py`, `floor.py`, `recipes/` and `motion/` make ready-made fictional stories. On the page they are "Example stories". They
+are not a way to film a brief: the story, the people and the slogan are fixed in the code.
+
+## What works on which computer
+
+| Part | Without it |
+|------|------------|
+| ffmpeg (MEDIA_FFMPEG or the PATH; not inside NetieDeck.exe) | storyboard, timeline and moving preview work; no MP4, no clips behind shots, no voice |
+| plaza key | captions and music, no voice. The free key is used first; a paid key only after a tick for that film |
+| Mixkit reachable | music and sounds are made by the program itself |
+| tesseract | the words in the finished film are not read back; the report says so |
+| Kokoro, faster-whisper, HyperFrames, Three.js | optional, looked up and never loaded or installed unasked. Frames come from Chrome or Edge |
+
+A part that is missing is named on the page. A check that did not run is listed under `skipped` in the report. A film for which a voice
+was asked and not all lines could be read fails (`voice`); it is never filled with a guide tone.
+
+## What a request or a brief may not reach
+
+- Files: a film id, scene id, clip or music path stays inside the film's folder in the store (`tools.inside`, `spec.validate`).
+- Uploads: MP4, MOV or WebM by their first bytes, 80 MB at most. A playlist named .mp4 is refused, since ffmpeg would open what it lists.
+- Web pages: `tools.fetch` reads http and https on ports 80 and 443 from public addresses only, checks each redirect again and
+  connects to the address it checked. Only the example planner and the command line use it.
+- The live preview runs in a sandbox without the studio's origin and without network.
+- "Stock clip" sends the typed words to Pexels when PEXELS_API_KEY is set; the page says so before it does.
 
 No Remotion code or packages, no `Wav2Lip` (LRS2 non-commercial restriction), and no Hunyuan3D assets.
 
-## Voice-First Pipeline
+## The example stories: voice-first pipeline
 
 ```
 brief / URL -> planner.plan_film (corpus-driven from vid_engine/data/pacing_corpus.json:
@@ -32,7 +67,7 @@ brief / URL -> planner.plan_film (corpus-driven from vid_engine/data/pacing_corp
                           cut_mid_word == 0, character_consistency, product_shown, <= 15 MB, zero leaks)
 ```
 
-Core modules hold no keys and call no LLM (Law 3); Studio modules share `deck_engine/studio/harness.py`.
+Core modules hold no keys and call no LLM (Law 3); the chat intake, repair loop and film store are in `vid_engine/kit.py`.
 
 ## Key Modules
 
@@ -76,6 +111,6 @@ Refuses delivery (`ok: false`, `strict` exit 1 / HTTP 422) on any fail:
 - `title_hold` & `voice_pacing`: enforces `>= 1.5s` title hold, zero speech speed-up (`<= 1.05x`), and corpus
   speech density ceiling (`<= 1.95` overall words/s)
 - `character_consistency`, `product_shown`, `file_size <= 15.0 MB`, `stream_aspect`, `audio_loudness`
-  (`-16.0 LUFS`, `<= -1.0 dBTP`), `no_dashes`, never `"up to"`, `slogan`, `concept_disclaimer`,
+  (`-16.0 LUFS`, `<= -1.0 dBTP`), `no_dashes`, no `"up to"`, `slogan`, `concept_disclaimer`,
   `dramatised_disclaimer`, `no_social_logo_card`, `no_secrets`, `no_emails`, `no_urls`, `no_qr_codes`,
   `no_editor_ui`, and `no_vendor_models`

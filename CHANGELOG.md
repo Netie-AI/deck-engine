@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Film part of the Media tab (`vid_engine/`, docs/VID-ENGINE.md): a chat brief becomes a script, a storyboard and an MP4 with voice,
-  captions, music and sound effects, on an editable timeline. Page at `/video/`, opened from Media, Film.
+- Film, a part of the Media tab (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`): one line is one shot, then a storyboard, a timeline
+  and an MP4 with captions, music and a plaza voice. Only the person's own words are used. Without ffmpeg it stops at the moving preview.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is

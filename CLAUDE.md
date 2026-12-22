@@ -259,7 +259,10 @@ set by the browser and read back from the finished file. `plan.py` (brief to spe
 (task API, FREE key first, an uncertain order is never sent twice), `check.py` (every gate; a check that did not run is
 `skipped`, never a pass), `render.py` (repair loop, PNG JPG PDF PPTX), `film.py` (ffmpeg), `work.py` (on `harness.Run`),
 `tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
-`python -m media_engine poster brief.txt`. Every tab's navigation is `studio/static/shell.js`: add a tab there.
+`python -m media_engine poster brief.txt`. Film (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`, reached from Media, never a tab of its
+own): `plain.py` makes a film only from the person's lines, `voices.py` reads with the plaza (free first), `tools.py` is the one place
+for ffmpeg, temp folders and web pages. `planner.py`, `floor.py` and `motion/` hold ready-made example stories: not for a colleague's brief.
+Every tab's navigation is `studio/static/shell.js`: add a tab there.
 
 ## App Studio (full-stack apps)
 

@@ -192,6 +192,6 @@ from this repository's history.
 
 - [CLAUDE.md](CLAUDE.md): the laws, the three layers (idea, art direction, governance), packs, commands and the HTTP API.
 - [docs/STUDIO.md](docs/STUDIO.md): Deck Studio, the editor on top of the engine.
-- [docs/VID-ENGINE.md](docs/VID-ENGINE.md): Video Engine (`vid_engine/`), HyperFrames + FFmpeg + Kokoro + Mixkit rendering, timeline UI and QC gate.
+- [docs/VID-ENGINE.md](docs/VID-ENGINE.md): the Film part of the Media tab: own lines to storyboard, timeline and MP4.
 - [LICENCES.md](LICENCES.md): every image in `assets/` and its licence (CC0 or Pexels).
 - [CHANGELOG.md](CHANGELOG.md): what changed, release by release.

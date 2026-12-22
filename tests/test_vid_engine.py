@@ -146,7 +146,7 @@ def test_studio_storybook_single_shot_actions_and_nl_chat_edits(tmp_path, monkey
     monkeypatch.setattr(studio_app, "STORE", tmp_path / "store")
     c = TestClient(studio_app.create_app())
 
-    assert "Storybook" in c.get("/video/").text
+    assert 'data-mode="storybook"' in c.get("/video/").text       # the page names it in Chinese or English
 
     # Create project and run fast build
     proj = c.post("/api/video/projects").json()

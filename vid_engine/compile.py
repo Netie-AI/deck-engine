@@ -2003,6 +2003,25 @@ def build_preview_html(spec: dict, st: dict, ep: dict, total_dur: float, fps: in
     }}
     window.__vidTime = clamped;
   }};
+  // for the frame by frame renderer: put every clip on this exact moment and wait until its picture is there
+  window.__vidSettle = async function(t) {{
+    window.__vidFixedScale = true;
+    window.__vidSeek(t);
+    const m = MOUNTS.filter((x) => t >= x.start && t < x.start + x.dur);
+    const jobs = [];
+    for (const x of m) for (const v of document.getElementById('host-' + x.id).querySelectorAll('video')) jobs.push(new Promise((ok, no) => {{
+      const want = Math.min(t - x.start, Math.max(0, (v.duration || 1e9) - 0.001));
+      const fin = () => {{ clearTimeout(stop); ok(); }};
+      const stop = setTimeout(() => no(new Error('a clip did not show its picture at ' + t.toFixed(2) + ' s')), 20000);
+      const go = () => {{
+        if (Math.abs(v.currentTime - want) < 0.001 && !v.seeking && v.readyState >= 2) return fin();
+        v.addEventListener('seeked', fin, {{ once: true }}); v.currentTime = want;
+      }};
+      v.onerror = () => {{ clearTimeout(stop); no(new Error('a clip cannot be played by this browser')); }};
+      if (v.readyState >= 1) go(); else {{ v.preload = 'auto'; v.addEventListener('loadedmetadata', go, {{ once: true }}); }}
+    }}));
+    if (jobs.length) {{ await Promise.all(jobs); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }}
+  }};
   window.__vidSeek(0.15);
   window.addEventListener('message', function(ev) {{
     if (ev.data && ev.data.type === 'vid-seek') window.__vidSeek(ev.data.time);
