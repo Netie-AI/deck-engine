@@ -274,6 +274,14 @@ set by the browser and read back from the finished file. `plan.py` (brief to spe
 `tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
 `python -m media_engine poster brief.txt`. Every tab's navigation is `studio/static/shell.js`: add a tab there.
 
+## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
+
+Files plus one request to a proven Excel workbook and an offline dashboard, at `/doc/workbook/`. `store.py` files or DMS rows to
+SQLite, `onto.py` measured ontology, `plan.py` questions, rules' layout (always built, always holds) and the model's pages on
+`harness.Run`, `resolve.py` runs the SQL and proves each formula (`calc.py`) against it, `book.py` xlsx, `dash.py` html,
+`verify.py` LibreOffice recalculation. A formula that differs from its SQL stops the book. A model never sees rows or names of
+people. After a change: `pytest tests/test_workbook.py -q`, then open a built workbook and its dashboard and look.
+
 ## App Studio (full-stack apps)
 
 The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env, or without it the studio
