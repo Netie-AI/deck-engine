@@ -154,7 +154,9 @@ Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
 80 slides or 600 doc blocks max; over HTTP also 60 rows per deck table, 500 per doc table, 400 points per
 chart series, 200 items per list and 20,000 characters per text (`schema.sizes`, after data binding, before
-Chrome; the studio and the CLI are not capped); DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
+Chrome; the studio and the CLI are not capped); DECK_ENGINE_WORKERS (default 2) renders at a time, each within
+DECK_ENGINE_RENDER_TIMEOUT seconds (default 180, 0 off; past it a 503 `{"error": "timeout"}`; the studio and
+the CLI have no such limit). Data: file
 sources are refused (CLI only), a spec field `url` is refused, 20 datasets and 10,000 rows per
 table max, DECK_ENGINE_DMS_TIMEOUT (default 20 s).
 

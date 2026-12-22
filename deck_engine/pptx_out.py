@@ -28,6 +28,7 @@ from pptx.util import Emu, Pt
 
 from . import browser as BR
 from . import motion
+from .budget import check as budget_check
 from .style import slide_style
 from .util import EMU_PER_PX, mix
 
@@ -1483,6 +1484,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        budget_check(f"slide {si + 1} pptx")
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)
