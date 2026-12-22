@@ -1,0 +1,338 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Team tracker",
+  "kind": "tracker",
+  "lang": "en",
+  "purpose": "A team logs work items, moves them across the board and sees what is late. Example data, fictional."
+ },
+ "tables": {
+  "items": {
+   "label": "Items",
+   "label_one": "item",
+   "from": "items",
+   "key": "key",
+   "title": "title",
+   "edit": true,
+   "sort": "due",
+   "date": "opened",
+   "columns": {
+    "key": {
+     "type": "text",
+     "label": "Item"
+    },
+    "title": {
+     "type": "text",
+     "label": "Title",
+     "required": true
+    },
+    "status": {
+     "type": "text",
+     "label": "Status",
+     "options": [
+      "To do",
+      "In progress",
+      "Blocked",
+      "Done",
+      "Dropped"
+     ],
+     "required": true,
+     "default": "To do"
+    },
+    "owner": {
+     "type": "text",
+     "label": "Owner",
+     "default": "me",
+     "required": true
+    },
+    "priority": {
+     "type": "text",
+     "label": "Priority",
+     "options": [
+      "High",
+      "Medium",
+      "Low"
+     ],
+     "default": "Medium",
+     "required": true
+    },
+    "opened": {
+     "type": "date",
+     "label": "Opened",
+     "default": "today",
+     "required": true
+    },
+    "due": {
+     "type": "date",
+     "label": "Due",
+     "after": "opened"
+    },
+    "done_on": {
+     "type": "date",
+     "label": "Done on",
+     "stamp": {
+      "when": "status",
+      "in": [
+       "Done"
+      ]
+     },
+     "after": "opened"
+    },
+    "notes": {
+     "type": "text",
+     "label": "Notes",
+     "long": true
+    }
+   }
+  }
+ },
+ "queries": {
+  "kpis": {
+   "about": "open items, overdue, due in the next 7 days, and done in the last 30 days",
+   "grain": [],
+   "sql": "SELECT COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped')) AS open_items, COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped') AND due < date('now')) AS overdue, COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped') AND due >= date('now') AND due <= date('now', '+7 day')) AS due_soon, COUNT(*) FILTER (WHERE status = 'Done' AND done_on >= date('now', '-30 day')) AS done_30d FROM items WHERE (:owner IS NULL OR owner = :owner)"
+  },
+  "overdue": {
+   "about": "open items past their due date, oldest first",
+   "sql": "SELECT key, title, owner, status, priority, due, CAST(julianday('now') - julianday(due) AS INTEGER) AS days_late FROM items WHERE status NOT IN ('Done', 'Dropped') AND due < date('now') AND (:owner IS NULL OR owner = :owner) ORDER BY due, key"
+  },
+  "due_soon": {
+   "about": "open items due in the next 7 days",
+   "sql": "SELECT key, title, owner, status, due FROM items WHERE status NOT IN ('Done', 'Dropped') AND due >= date('now') AND due <= date('now', '+7 day') AND (:owner IS NULL OR owner = :owner) ORDER BY due, key"
+  },
+  "done_by_week": {
+   "about": "items done per week over the last 12 weeks; the current week is marked as so far",
+   "sql": "SELECT strftime('%Y-W%W', done_on) || CASE WHEN strftime('%Y-W%W', done_on) = strftime('%Y-W%W', 'now') THEN ' (so far)' ELSE '' END AS week, COUNT(*) AS done FROM items WHERE status = 'Done' AND done_on >= date('now', '-84 day') AND (:owner IS NULL OR owner = :owner) GROUP BY 1 ORDER BY 1",
+   "grain": [
+    "week"
+   ]
+  },
+  "by_owner": {
+   "about": "open and overdue items per owner",
+   "sql": "SELECT owner, COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped')) AS open_items, COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped') AND due < date('now')) AS overdue FROM items GROUP BY owner ORDER BY open_items DESC, owner",
+   "grain": [
+    "owner"
+   ],
+   "reconcile": {
+    "with": "kpis_all",
+    "cols": {
+     "open_items": "open_items",
+     "overdue": "overdue"
+    }
+   }
+  },
+  "kpis_all": {
+   "about": "open and overdue items for the whole team (the owner chart adds up to it)",
+   "grain": [],
+   "sql": "SELECT COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped')) AS open_items, COUNT(*) FILTER (WHERE status NOT IN ('Done', 'Dropped') AND due < date('now')) AS overdue FROM items"
+  },
+  "by_status": {
+   "about": "items per status, in board order",
+   "sql": "SELECT status, COUNT(*) AS items FROM items WHERE (:owner IS NULL OR owner = :owner) GROUP BY status ORDER BY CASE status WHEN 'To do' THEN 1 WHEN 'In progress' THEN 2 WHEN 'Blocked' THEN 3 WHEN 'Done' THEN 4 ELSE 5 END",
+   "grain": [
+    "status"
+   ]
+  }
+ },
+ "filters": [
+  {
+   "param": "owner",
+   "label": "Owner",
+   "type": "select",
+   "options_sql": "SELECT DISTINCT owner FROM items WHERE owner <> '' ORDER BY 1",
+   "column": "owner"
+  }
+ ],
+ "screens": [
+  {
+   "id": "mine",
+   "title": "My items",
+   "intro": "Pick yourself as owner to see your own items.",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Open",
+       "query": "kpis",
+       "value": "open_items",
+       "format": "int"
+      },
+      {
+       "label": "Overdue",
+       "query": "kpis",
+       "value": "overdue",
+       "format": "int",
+       "good": "down"
+      },
+      {
+       "label": "Due in the next 7 days",
+       "query": "kpis",
+       "value": "due_soon",
+       "format": "int",
+       "good": "none"
+      },
+      {
+       "label": "Done in the last 30 days",
+       "query": "kpis",
+       "value": "done_30d",
+       "format": "int"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "title": "Overdue",
+     "query": "overdue",
+     "width": 3,
+     "columns": [
+      "key",
+      "title",
+      "owner",
+      "status",
+      "priority",
+      "due",
+      {
+       "key": "days_late",
+       "label": "Days late",
+       "format": "int"
+      }
+     ],
+     "link": {
+      "table": "items",
+      "key": "key"
+     }
+    },
+    {
+     "type": "form",
+     "title": "Add an item",
+     "table": "items",
+     "width": 1,
+     "fields": [
+      "title",
+      "owner",
+      "priority",
+      "due"
+     ],
+     "submit": "Add"
+    },
+    {
+     "type": "table",
+     "title": "Due in the next 7 days",
+     "query": "due_soon",
+     "width": 4,
+     "columns": [
+      "key",
+      "title",
+      "owner",
+      "status",
+      "due"
+     ],
+     "link": {
+      "table": "items",
+      "key": "key"
+     }
+    }
+   ]
+  },
+  {
+   "id": "board",
+   "title": "Board",
+   "widgets": [
+    {
+     "type": "board",
+     "table": "items",
+     "group": "status",
+     "card": [
+      "owner",
+      "priority",
+      "due"
+     ],
+     "width": 4
+    }
+   ]
+  },
+  {
+   "id": "all",
+   "title": "All items",
+   "widgets": [
+    {
+     "type": "records",
+     "table": "items",
+     "columns": [
+      "key",
+      "title",
+      "status",
+      "owner",
+      "priority",
+      "opened",
+      "due",
+      "done_on"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "report",
+   "title": "Report",
+   "widgets": [
+    {
+     "type": "chart",
+     "title": "Done per week (last 12 weeks)",
+     "query": "done_by_week",
+     "chart": "bar",
+     "x": "week",
+     "y": [
+      "done"
+     ],
+     "format": "int",
+     "labels": {
+      "done": "Done"
+     }
+    },
+    {
+     "type": "chart",
+     "title": "Open and overdue by owner",
+     "query": "by_owner",
+     "chart": "bar",
+     "x": "owner",
+     "y": [
+      "open_items",
+      "overdue"
+     ],
+     "format": "int",
+     "labels": {
+      "open_items": "Open",
+      "overdue": "Overdue"
+     }
+    },
+    {
+     "type": "chart",
+     "title": "Items by status",
+     "query": "by_status",
+     "chart": "bar",
+     "x": "status",
+     "y": [
+      "items"
+     ],
+     "format": "int",
+     "sort": "data"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "every done item has a done date",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM items WHERE status = 'Done' AND (done_on IS NULL OR done_on = '')"
+  },
+  {
+   "about": "no item is done before it was opened",
+   "sql": "SELECT COUNT(*) = 0 AS ok FROM items WHERE done_on < opened"
+  },
+  {
+   "about": "owner rows add up to the team's open items",
+   "sql": "SELECT (SELECT TOTAL(n) FROM (SELECT COUNT(*) AS n FROM items WHERE status NOT IN ('Done', 'Dropped') GROUP BY owner)) = (SELECT COUNT(*) FROM items WHERE status NOT IN ('Done', 'Dropped')) AS ok"
+  }
+ ]
+}

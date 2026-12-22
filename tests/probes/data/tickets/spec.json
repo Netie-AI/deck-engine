@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Ticket probes",
+  "kind": "insights",
+  "lang": "en",
+  "purpose": "Ticket load and resolution against SLA. Fictional data."
+ },
+ "tables": {
+  "tickets": {
+   "from": "tickets",
+   "label": "Tickets",
+   "key": "ticket_id",
+   "columns": {
+    "ticket_id": {
+     "type": "text",
+     "label": "Ticket"
+    },
+    "opened": {
+     "type": "date",
+     "label": "Opened"
+    },
+    "resolved": {
+     "type": "date",
+     "label": "Resolved"
+    },
+    "status": {
+     "type": "text",
+     "label": "Status",
+     "options": [
+      "Open",
+      "In progress",
+      "Resolved",
+      "Closed"
+     ]
+    },
+    "priority": {
+     "type": "text",
+     "label": "Priority",
+     "options": [
+      "High",
+      "Medium",
+      "Low"
+     ]
+    },
+    "sla_hours": {
+     "type": "number",
+     "label": "SLA (hours)"
+    },
+    "resolution_hours": {
+     "type": "number",
+     "label": "Resolution (hours)"
+    }
+   }
+  }
+ },
+ "queries": {
+  "totals": {
+   "grain": [],
+   "sql": "SELECT COUNT(*) AS tickets, TOTAL(CASE WHEN status IN ('Resolved', 'Closed') THEN 1 END) AS done FROM tickets"
+  }
+ },
+ "screens": [
+  {
+   "id": "overview",
+   "title": "Overview",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Tickets",
+       "query": "totals",
+       "value": "tickets",
+       "format": "int"
+      },
+      {
+       "label": "Done",
+       "query": "totals",
+       "value": "done",
+       "format": "int"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "done never above tickets",
+   "sql": "SELECT TOTAL(CASE WHEN status IN ('Resolved', 'Closed') THEN 1 END) <= COUNT(*) AS ok FROM tickets"
+  }
+ ]
+}

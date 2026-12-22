@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
+  a board, owner and status filters, open, overdue and due next. Chinese headers now count when it decides what is a status or adds up.
+  A task list with empty notes is read as a table, not as a form. Titles no longer read "file.sheet". tests/test_app_floor.py.
+- Variation bench (`deck_engine/variation/`, docs/VARIATION_ENGINE.md), off unless DECK_VARIATION_ENGINE=1 and used by no page: 16 page
+  shapes and 8 themes without a browser, with a fail-closed figure guard. Decks keep coming from packs, templates and `style.VARIETY`.
+- Logbook (`python -m app_studio logbook`, docs/LOGBOOK.md): add records to the user's own workbook (daily log, weekly report tabs,
+  trackers) in its own look and prove it with gates; notes to records with repair rounds or by rules. Same format makes a new
+  workbook and drops the old content; logbook keeps the workbook and its rows.
+- App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
+  date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
+- App templates that count back from today have their example dates moved to today when the CLI loads them, so they do not rot.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is

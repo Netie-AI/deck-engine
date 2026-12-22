@@ -215,7 +215,7 @@ def test_reply_paths_are_made_safe():
     assert work.parse_files("not json") == ({}, "", [])
 
 
-def test_the_app_is_run_with_the_network_blocked(tmp_path):
+def test_the_app_is_run_with_the_network_blocked(tmp_path, needs_browser):
     site = tmp_path / "site"
     site.mkdir()
     (site / "index.html").write_text(INDEX, encoding="utf-8")
@@ -265,7 +265,7 @@ def client(tmp_path, monkeypatch, policy):
         sources.POLICY.update(saved)
 
 
-def test_http_flow_without_a_key(client):
+def test_http_flow_without_a_key(client, needs_browser):
     """No key: the app is written by rules, built full stack (app.db, server, UI), checked in Chrome, previewed
     through the studio's run route, edited there, zipped with the edits, reviewed and rebuilt as another kind."""
     c = client
@@ -380,7 +380,7 @@ def test_http_flow_with_a_stand_in_cursor_agent(client, monkeypatch):
         if text.startswith("## Change requested"):
             assert '"title": "Site visits"' in text
             return agent_id, json.dumps({"spec": changed, "notes": "renamed", "gaps": []})
-        assert text.startswith("You are the app designer inside App Studio") and "## Template of a related kind: crm" in text   # tracker has no template of its own
+        assert text.startswith("You are the app designer inside App Studio") and "## Template for this kind" in text and '"title": "Team tracker"' in text   # tracker has its own template
         return agent_id, json.dumps({"spec": bad, "notes": "a tracker", "gaps": ["no engineer phone numbers"]})
     monkeypatch.setattr(cursor, "available", lambda: True)
     monkeypatch.setattr(cursor, "ask", ask)

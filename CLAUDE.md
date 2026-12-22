@@ -74,6 +74,8 @@ picks from the pack's `classic` lists, so a deck saved before 18 Dec 2026 looks 
 background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
+`deck_engine/variation/` (docs/VARIATION_ENGINE.md) is a bench for page shapes, off unless DECK_VARIATION_ENGINE=1 and called by nothing:
+packs, templates and `style.VARIETY` win; add looks there, not to the bench.
 
 ## Exemplars
 
@@ -268,7 +270,7 @@ model through `model.ask` with any key) writes one file, app.json;
 the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
 read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
 user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,
-tracker, research, handbook, quiz; each has a checked template in `app_studio/kinds/<kind>/`
+tracker, research, handbook, quiz; insights, crm and tracker have a checked template in `app_studio/kinds/<kind>/`
 (the moban: change it only by a reviewed commit, and it must keep scoring 100).
 - Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
 - Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
@@ -283,8 +285,15 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
   `after` (date order), text keys that number themselves.
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
+- Logbook (`app_studio/logbook.py`, docs/LOGBOOK.md, `python -m app_studio logbook learn|notes|fill|check`): adds rows to the
+  user's OWN workbook (日报, 周报 tabs, trackers) and keeps everything in it; `studio/sheet_like.py` (tab Same) makes a NEW workbook
+  in a sample's format. Look, allowed values, month tabs and contents tab are learned from the file; reruns add nothing; strays go
+  to 待整理, never deleted; notes go to a model only when `intake.reach.check()` says yes.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
-  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
+  tests/test_app_templates.py (every kind template scores 100, browser walk included), tests/test_app_probes.py
+  (the probe corpus in tests/probes/: each round appends its planted errors to probes.json). CI job `render` runs them
+  with the runner's Chrome; off CI a test that needs a browser is skipped with the reason, on CI it fails.
 
 ## Verify a change
 
