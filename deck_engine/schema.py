@@ -37,6 +37,8 @@ def validate(spec: dict) -> list[str]:
         elif pinfo.get("requires_live_talk") and not live_talk:
             errs.append(f"style.preset: '{preset_name}' is text-only and requires live_talk: true")
     pack = st_spec.get("pack")
+    if st_spec.get("title_align") not in (None, "left", "center"):
+        errs.append(f"style.title_align: '{st_spec['title_align']}' is not left or center")
     names = {p["name"]: p["kind"] for p in list_packs()}
     if pack:
         p_as_preset = presets.get(pack) if isinstance(pack, str) and pack not in names else None

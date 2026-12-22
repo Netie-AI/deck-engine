@@ -47,6 +47,8 @@
   native in PowerPoint. The staffing exemplar page uses it.
 - Slide `links [{from, to}]` (#99): a round arrow between two neighbouring panels, a native oval in PowerPoint. Two blocks that are not neighbours
   get a `links` warning, not an arrow. Slides without `links` do not change.
+- Centred slide titles (#42): `style.title_align: center`, or a pack default. Every pack still starts left. On a slide whose section tabs leave no
+  room the title stays left.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

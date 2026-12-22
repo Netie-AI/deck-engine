@@ -101,6 +101,11 @@ def frame(slide, st):
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
         right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") else 0))
     title_w = SLIDE_W - 2 * m - right_reserved
+    centre = st.title_align == "center"
+    if centre:   # mirror the reserved right side, so the title centres on the slide; wide section tabs leave no room for that
+        mirrored = title_w - right_reserved
+        centre = mirrored >= 0.55 * (SLIDE_W - 2 * m)
+        title_w = mirrored if centre else title_w
     hh = head_height(slide, st, title_w)
     foot_h = 34
     body_y = top + hh + st.gap * 0.6
@@ -111,7 +116,7 @@ def frame(slide, st):
         body_y += mh + st.gap * 0.8
     bottom = my * 0.7 if my else max(m * 0.62, 40)
     body_bottom = SLIDE_H - bottom - foot_h
-    return {"head": (m, top, SLIDE_W - 2 * m, hh), "title_w": title_w, "msg": msg,
+    return {"head": (m, top, SLIDE_W - 2 * m, hh), "title_w": title_w, "centre": centre, "msg": msg,
             "body": (m, body_y, SLIDE_W - 2 * m, body_bottom - body_y),
             "foot": (m, SLIDE_H - bottom - 22, SLIDE_W - 2 * m, 30)}
 

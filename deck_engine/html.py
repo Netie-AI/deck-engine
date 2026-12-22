@@ -52,6 +52,8 @@ b{font-weight:700}
 .hd-label{position:absolute;right:0;top:6px;font-size:var(--t-foot);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:right}
 .hd-rule{position:absolute;left:0;right:0;height:1px;background:var(--line)}
 .hd-rule i{position:absolute;left:0;top:-1px;width:96px;height:3px;background:var(--accent)}
+.hd-c .hd-title,.hd-c .hd-sub,.hd-c .hd-kick{text-align:center;margin-left:auto;margin-right:auto}
+.hd-c .hd-rule i{left:50%;margin-left:-48px}
 .hd-bar{position:absolute;left:0;top:4px;width:8px;background:var(--accent)}
 .hd-band{display:flex;justify-content:space-between;font-size:var(--t-foot);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--ink);
   padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:14px}
@@ -580,13 +582,14 @@ def head_html(s, st, fr, deck_meta) -> str:
         inner.append(f'<div data-x="text" class="hd-kick">{esc(kick)}</div>')
     if ts == "number":     # a numbered kicker: the page's number in the accent, then the kicker
         inner.append(f'<div data-x="text" class="hd-kick hd-num"><b>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + esc(kick) if kick else ""}</div>')
-    pad = 30 if ts == "bar" else 0
+    centre = fr.get("centre", False)
+    pad = 30 if ts == "bar" and not centre else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
         inner.append(f'<div data-x="text" class="hd-sub" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s["subtitle"])}</div>')
-    if ts == "bar":
+    if ts == "bar" and not centre:   # a left bar does not sit with a centred title
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
-    if ts == "rail":       # a heavy accent rail from the page edge, as tall as the title block
+    if ts == "rail" and not centre:       # a heavy accent rail from the page edge, as tall as the title block
         out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{y + h:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
@@ -599,7 +602,8 @@ def head_html(s, st, fr, deck_meta) -> str:
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
     elif kick and ts in ("plain", "rule", "bar", "rail"):
         out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
-    return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
+    cls = "hd hd-c" if centre else "hd"
+    return f'<div class="{cls}" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
 
 def msg_html(s, st, fr, deck_meta) -> str:
