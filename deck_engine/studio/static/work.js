@@ -136,7 +136,7 @@ function composer(ctx, big) {
 
 /* ---------------------------------------------------------------- pages */
 function show(...kids) { $("#main").replaceChildren(...kids.flat().filter(Boolean)); $("#main").scrollTop = 0; }
-const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型，写不了内容。", "No model is connected yet, so nothing can be written. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
+const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型：海报现在就能做，胶片、文档要先填 key。", "No model is connected yet: posters work now, slides and documents need a key. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
 
 /** One example of every kind first, those in the language of the page before the others. */
 function examples(all) {

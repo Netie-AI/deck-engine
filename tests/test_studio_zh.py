@@ -133,9 +133,12 @@ def test_server_labels_have_chinese():
 def test_one_rule_for_the_language():
     for f in [Z.STATIC / "work.html", Z.STATIC / "cases.html", Z.ROOT / "media_engine" / "static" / "index.html", Z.ROOT / "vid_engine" / "static" / "index.html", *Z.PAGES]:
         s = f.read_text(encoding="utf-8")
-        if f.suffix == ".html":
-            first = s.index('<script src="/static/shell.js"')               # the shell holds the rule, so it comes before every other script of ours
-            assert all(s.index(m) >= first for m in re.findall(r'<script src="/[^"]+"', s)), f.name
+        if f.suffix == ".html":                 # the shell holds the rule: a script that asks it while it loads comes after it
+            first = s.index('<script src="/static/shell.js"')
+            early = [m for m in re.findall(r'<script src="([^"]+)"', s[:first])]
+            for src in early:
+                js = next(x for x in Z.ROOT.rglob("static/" + src.rsplit("/", 1)[1]) if "node_modules" not in x.parts).read_text(encoding="utf-8")
+                assert not re.search(r"^(?:const|let|var)[^\n]*(?:dsShell|dsLang)", js, re.M), (f.name, src)
     for f in list(Z.STATIC.glob("*.js")) + list(Z.STATIC.glob("*.html")) + Z.PAGES:
         s = f.read_text(encoding="utf-8")
         assert f.name == "shell.js" or not re.search(r"navigator\.language|getItem\(\"ds-lang\"\)|get\(\"ds-lang\"\)", s), f"{f.name} has a language rule of its own"

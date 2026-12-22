@@ -337,6 +337,7 @@ td{font-variant-numeric:tabular-nums}
 .dg-col{justify-content:flex-start}
 .dg-step-fig{margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
 .dg-step-fv{font-weight:800;line-height:1.05;color:var(--ink);font-variant-numeric:tabular-nums}
+.dg-step-fv:last-child{padding-bottom:.2em}
 .dg-step-n{font-weight:800;line-height:1;margin-bottom:14px;font-variant-numeric:tabular-nums}
 .dg-list{list-style:none;display:flex;flex-direction:column;gap:6px}
 .dg-list li{font-size:calc(var(--t-small) * var(--fit,1));line-height:1.4;padding-left:14px;position:relative;color:var(--ink)}
