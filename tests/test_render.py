@@ -266,3 +266,22 @@ def test_a_line_chart_target_renders_clean_and_lives_in_the_native_chart():
     ch = [s for s in slide.shapes if s.has_chart][0].chart
     assert len(ch.plots[0].series) == 2 and 'prstDash val="dash"' in ch._chartSpace.xml
     assert "Target 80%" in [s.text_frame.text for s in slide.shapes if s.has_text_frame]
+
+
+def test_process_chevrons_are_native_shapes_with_no_picture():
+    spec = {"kind": "deck", "meta": {"title": "Process", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "hw-report", "seed": 2},
+            "slides": [{"layout": "auto", "title": "Four steps take claims from 12 days to 5", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "process", "steps": [
+                            {"label": "Intake", "items": ["Web form only"]}, {"label": "Triage", "items": ["Rules route 70%"]},
+                            {"label": "Assess", "items": ["Same day call"]}, {"label": "Pay", "items": ["Pay in 5 days"]}]}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0 and rep["pptx_fallbacks"] == [], rep["pptx_fallbacks"]
+    from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+    shapes = list(Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0].shapes)
+    kinds = [s.auto_shape_type for s in shapes if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
+             and s.auto_shape_type in (MSO_SHAPE.CHEVRON, MSO_SHAPE.PENTAGON)]
+    assert kinds == [MSO_SHAPE.PENTAGON] + [MSO_SHAPE.CHEVRON] * 3
+    texts = [s.text_frame.text for s in shapes if s.has_text_frame]
+    assert all(t in texts for t in ("Intake", "Triage", "Assess", "Pay"))

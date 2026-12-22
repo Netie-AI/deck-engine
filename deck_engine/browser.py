@@ -403,7 +403,8 @@ EXTRACT_JS = r"""
     const grad = cs.backgroundImage !== 'none' ? parseGrad(cs.backgroundImage) : null;
     return {bg: cs.backgroundColor, bgimg: cs.backgroundImage !== 'none' && !grad, grad, radius: parseFloat(cs.borderTopLeftRadius) || 0, borders: sides, opacity: +cs.opacity,
             oval: !!(el.dataset && el.dataset.oval === '1'),
-            shadow: parseShadow(cs.boxShadow)};
+            shadow: parseShadow(cs.boxShadow),
+            shape: el.dataset ? (el.dataset.shape || null) : null, tip: el.dataset && el.dataset.tip ? +el.dataset.tip : null};
   }
   // morph names: a block marked data-morph, or the slide title, gives its shapes a stable name so
   // PowerPoint's morph transition pairs them across slides (pptx_out names them "!!<id>-<n>")

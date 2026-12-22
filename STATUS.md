@@ -158,6 +158,8 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 - Native Word charts (DOCX charts are pictures, listed in docx_notes).
 - Chart target lines: a series in the native PPTX chart on line and area charts (#117); a native line
   shape over bar charts, which stays put if the data is edited in PowerPoint.
+- Process chevrons are native PowerPoint shapes (#112); other diagram geometry (cycle, pyramid,
+  funnel, hub) is still a listed picture.
 - FZXiaoBiaoSong is not installed here; gov titles fall back to STZhongsong (reported).
 - One shipped photo (huawei-red cover). Other packs use procedural art; the studio finds free photos
   online per deck (Wikimedia Commons CC0 or public domain, Pexels with a key).

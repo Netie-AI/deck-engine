@@ -39,6 +39,7 @@
   PowerPoint. The evidence rule counts stack totals as shown.
 - A line or area chart target (#117) is a dashed series inside the native PowerPoint chart, so it moves when the data is edited there. Bar
   charts keep the line shape. The browser render is unchanged.
+- Process chevrons (#112) are native PowerPoint chevron and pentagon shapes in place of one listed picture; same pixels in the browser.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
