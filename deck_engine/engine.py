@@ -167,7 +167,7 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         raise SpecError(["kind: preview is for decks; render a doc with /render"])
     n = len(spec["slides"])
     want = sorted({i for i in (range(n) if shots is None else shots) if 0 <= i < n})
-    width = max(240, min(int(width), 1920))
+    width = max(240, min(int(width), 3840))   # over 1920: a finer device scale, so a crop stays sharp
     doc, info = H.build(spec, base_dir=base_dir)
     info.pop("_style")
     eff_spec = info.pop("_adapted_spec", spec)
