@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
+  draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
+  PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
+  never sent twice. The same jobs are tools for Claw (`/api/media/tools`, skill `media-studio`, plugin 0.3.0).
+- One shell for every tab (`studio/static/shell.js`): navigation with Alt+1 to Alt+7, an activity panel for jobs on any tab, Chinese or
+  English, theme switch on the pages that had none, and a tab bar in narrow windows, which had no navigation before. The Start
+  button of the Deck composer no longer drops to a second line.
+
 - Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
   Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
   a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their

@@ -70,7 +70,7 @@ details>summary{cursor:pointer;color:var(--ink-2);padding:6px 0}
 <div class="app">
   <aside class="side">
     <a class="brand" href="/cases/"><span class="brand-mark"></span><b>项目胶片</b></a>
-    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/" class="on" aria-current="page">Project</a><a href="/same/">Same</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/claw/">Claw</a></nav>
+    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/" class="on" aria-current="page">Project</a><a href="/same/">Same</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/media/">Media</a><a href="/claw/">Claw</a></nav>
     <div class="side-h">我的项目</div><div class="list" id="plist"></div>
     <div class="side-h">胶片类型</div><div class="list" id="klist" style="flex:1;overflow:auto"></div>
     <div class="side-foot"><button class="btn sm" id="giveb">交回给管理员</button><button class="btn sm ghost" id="packb">导入类型包</button></div>
@@ -353,5 +353,6 @@ $("#pack").onchange = async (e) => { const f = e.target.files[0]; e.target.value
 function route() { const [a, b] = location.hash.slice(1).split("/"); page.parentElement.scrollTop = 0; (a === "p" ? project(b) : a === "t" ? lesson(b) : a === "k" ? kind(b) : start()).catch(fail); }
 window.onhashchange = route; route();
 </script>
+<script src="/static/shell.js"></script>
 </body>
 </html>

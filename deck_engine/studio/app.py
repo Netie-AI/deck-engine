@@ -1092,6 +1092,9 @@ def create_app() -> FastAPI:
     from doc_studio.router import router as doc_router
     app.include_router(doc_router)
     app.include_router(app_router)
+    # Media tab (docs/MEDIA-ENGINE.md): posters, pictures, clips and voice lines; page at /media/
+    from media_engine.router import router as media_router
+    app.include_router(media_router)
     # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
     from intake.router import router as intake_router
     app.include_router(intake_router)
@@ -1847,6 +1850,16 @@ def create_app() -> FastAPI:
             return hub.upload(cid, url, hub.token(st=STORE), STORE)
         except Exception as e:  # noqa: BLE001  (hub down, token refused, check failed: the reason is shown)
             raise HTTPException(422, {"error": str(e)[:300]})
+
+    @app.get("/api/activity")
+    def activity():
+        """What is running or just finished, on every tab: the small panel each page shows (static/shell.js)."""
+        with LOCK:
+            rows = sorted(JOBS.values(), key=lambda x: -x["created"])
+            return [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
+                     "created": j["created"], "error": j.get("error"), "done": sum(s["state"] in ("done", "skipped") for s in j.get("stages") or []), "of": len(j.get("stages") or []),
+                     "now": next((s["label"] + (": " + s["detail"] if s.get("detail") else "") for s in j.get("stages") or [] if s["state"] == "running"), "")}
+                    for j in rows if j["status"] == "running" or _now() - j["created"] < 3600][:12]
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):

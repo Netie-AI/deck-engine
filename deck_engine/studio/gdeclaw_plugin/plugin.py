@@ -18,7 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = 8795
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+SKILLS = ("deck-studio", "media-studio")      # shipped with the plugin
 DECK_STYLES = (
     "hw-report", "huawei-review", "huawei-red", "consult", "research",
     "cn-dashboard", "editorial", "dark-ops", "cinematic-blue",
@@ -205,7 +206,7 @@ def sync_installed(home: Path | None = None) -> dict:
     if dest.is_dir() and source.resolve() != dest.resolve() and _version_newer(_plugin_version(source), _plugin_version(dest)):
         try:
             for rel in ("plugin.py", "inject.js", "harness.py", ".gdeclaw-plugin/plugin.json",
-                        "skills/deck-studio/SKILL.md"):
+                        *(f"skills/{n}/SKILL.md" for n in SKILLS)):
                 src = source / rel
                 if src.is_file():
                     target = dest / rel
@@ -311,10 +312,10 @@ def install(home: Path | None = None, pack: Path | None = None, exe: Path | None
     shutil.copy2(HERE / "inject.js", dest / "inject.js")
     if (HERE / "harness.py").is_file():
         shutil.copy2(HERE / "harness.py", dest / "harness.py")
-    skill = dest / "skills" / "deck-studio"
-    skill.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(HERE / "skills" / "deck-studio" / "SKILL.md", skill / "SKILL.md")
-    names = ["deck-studio"]
+    names = list(SKILLS)
+    for n in names:
+        (dest / "skills" / n).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(HERE / "skills" / n / "SKILL.md", dest / "skills" / n / "SKILL.md")
     if pack:
         for src in sorted((Path(pack) / "skills").glob("*/SKILL.md")):
             name = src.parent.name

@@ -78,7 +78,7 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;backgroun
 <div class="app">
   <aside class="side">
     <a class="brand" href="/same/"><span class="brand-mark"></span><b>照着做</b></a>
-    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/">Project</a><a href="/same/" class="on" aria-current="page">Same</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/claw/">Claw</a></nav>
+    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/">Project</a><a href="/same/" class="on" aria-current="page">Same</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/media/">Media</a><a href="/claw/">Claw</a></nav>
     <div class="side-h">我的项目 Projects</div><div class="list" id="plist" style="flex:1;overflow:auto"></div>
     <div class="side-foot"><button class="btn sm" id="newb">新项目 New</button></div>
   </aside>
@@ -240,5 +240,6 @@ async function route() { try { await home(); const id = location.hash.slice(1); 
 $("#newb").onclick = () => { if (location.hash) location.hash = ""; else start(); };
 addEventListener("hashchange", route); route();
 </script>
+<script src="/static/shell.js"></script>
 </body>
 </html>

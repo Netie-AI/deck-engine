@@ -45,6 +45,10 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+QR codes on posters (`media_engine/poster.py`) are computed by `segno` 1.6.6 (BSD-3-Clause), a runtime dependency. Pictures and
+clips that Media Studio generates or finds stay in the user's own store and never enter this repository; a generated picture
+is recorded as `ai` with its model, and the poster says so in small print.
+
 Studio photo search (`deck_engine/studio/photos.py`) keeps only Wikimedia Commons files marked CC0
 or public domain, and Pexels photos (Pexels licence) when the user has set PEXELS_API_KEY. It
 downloads only from upload.wikimedia.org, thumb.wikimedia.org and images.pexels.com.
