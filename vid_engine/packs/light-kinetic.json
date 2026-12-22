@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "light-kinetic",
+  "label": {
+    "en": "Light Kinetic Launch",
+    "zh": "浅底动能发布"
+  },
+  "about": "Warm paper stage, orange-to-sky kinetic type, unhurried VO, morphs rather than hard cuts.",
+  "default_structure": "S6",
+  "colors": {
+    "bg": "#F4EFE6",
+    "surface": "#FFFFFF",
+    "ink": "#111827",
+    "muted": "#6B7280",
+    "accent": "#F4A261",
+    "accent2": "#38BDF8",
+    "line": "#E5E0D6"
+  },
+  "fonts": {
+    "title": "Outfit",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "kinetic_type",
+    "default_transition": "flash_cut",
+    "caption_style": "none",
+    "bpm": 108
+  },
+  "music": "calm-ambient"
+}

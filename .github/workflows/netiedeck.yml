@@ -8,7 +8,7 @@ name: netiedeck
 
 on:
   push:
-    paths: ["deck_engine/**", "app_studio/**", "doc_studio/**", "media_engine/**", "intake/**", "gates/**", "packaging/**", "requirements.txt", ".github/workflows/netiedeck.yml"]
+    paths: ["deck_engine/**", "app_studio/**", "doc_studio/**", "media_engine/**", "vid_engine/**", "intake/**", "gates/**", "packaging/**", "requirements.txt", ".github/workflows/netiedeck.yml"]
   workflow_dispatch:
 
 permissions:

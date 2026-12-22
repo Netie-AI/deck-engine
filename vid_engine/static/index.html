@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Studio: Film</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F1C18'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23F4A261'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/video/static/vidstudio.css">
+</head>
+<body>
+<div class="app vid-app">
+  <aside class="side">
+    <a class="brand" href="/media/"><span class="brand-mark"></span><b>Media Studio</b><span class="ver" id="ver"></span></a>
+    <nav class="engines" aria-label="Pages"><a href="/">Home</a><a href="/deck/">Deck</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/media/" class="on" aria-current="page">Media</a><a href="/cases/">Project</a></nav>
+    <a class="btn new" id="newBtn" href="#/"></a>
+    <div class="side-h" id="recentH"></div>
+    <nav class="recent" id="recent"></nav>
+    <details class="examples"><summary class="side-h" id="sampleH"></summary><div class="sample-list" id="sampleList"></div></details>
+    <div class="side-foot"></div>
+  </aside>
+
+  <main class="vid-workspace">
+    <header class="mbar"><div class="seg" id="modes"></div><a class="btn sm ghost" id="allFilms" href="#/"></a></header>
+
+    <!-- a new film -->
+    <section class="new-film hide" id="newView">
+      <div class="nf-form">
+        <h1 id="nfTitle"></h1>
+        <label class="nf-l" for="brief" id="briefL"></label>
+        <textarea class="field" id="brief" rows="8" maxlength="8000"></textarea>
+        <p class="nf-check" id="briefCheck" role="status"></p>
+        <div class="nf-grid">
+          <div class="nf-row"><span class="nf-l" id="sizeL"></span><div class="seg" id="nfSize"></div></div>
+          <div class="nf-row"><span class="nf-l" id="lookL"></span><div class="seg" id="nfLook"></div></div>
+          <div class="nf-row"><label class="nf-l" for="nfVoice" id="voiceL"></label><select class="field" id="nfVoice"></select></div>
+          <div class="nf-row"><label class="nf-l" for="nfMusic" id="musicL"></label><select class="field" id="nfMusic"></select></div>
+        </div>
+        <label class="nf-tick hide" id="paidRow"><input type="checkbox" id="nfPaid"><span id="paidL"></span></label>
+        <label class="nf-tick hide" id="writeRow"><input type="checkbox" id="nfWrite"><span id="writeL"></span></label>
+        <button class="btn accent lg" id="makeBtn" type="button"></button>
+        <div class="can" id="can"></div>
+      </div>
+      <div class="nf-out">
+        <h2 id="outlineH"></h2>
+        <ol class="outline" id="outline"></ol>
+      </div>
+    </section>
+
+    <!-- a film that exists -->
+    <section class="edit-film hide" id="editView">
+      <header class="vid-top">
+        <h1 id="projTitle"></h1>
+        <span class="qc-badge" id="qcBadge" role="status"></span>
+        <div class="seg" id="centerTabs">
+          <button data-mode="stage" class="on" type="button"></button>
+          <button data-mode="storybook" type="button"></button>
+        </div>
+        <div class="vid-actions">
+          <div class="seg" id="aspectSwitch">
+            <button data-aspect="16:9" class="on" type="button">16:9</button>
+            <button data-aspect="4:5" type="button">4:5</button>
+            <button data-aspect="9:16" type="button">9:16</button>
+          </div>
+          <button class="btn sm primary" id="renderBtn" type="button"></button>
+          <a class="btn sm hide" id="downloadLink" href="#" download></a>
+        </div>
+      </header>
+      <div class="vid-middle">
+        <section class="chat-pane" id="chatPane">
+          <div class="pane-head"><b id="chatH"></b></div>
+          <div class="chat-scroll" id="chatScroll"></div>
+          <div class="chat-foot">
+            <textarea class="field" id="chatInput" rows="2" maxlength="1000"></textarea>
+            <button class="btn sm" id="sendChatBtn" type="button"></button>
+          </div>
+        </section>
+        <section class="stage-pane">
+          <div id="stageView" class="stage-view">
+            <div class="stage-toolbar">
+              <div class="seg" id="playerSource"><button data-src="live" class="on" type="button"></button><button data-src="mp4" type="button"></button></div>
+              <label class="safe-toggle"><input type="checkbox" id="safeToggle"><span id="safeL"></span></label>
+            </div>
+            <div class="canvas-box" id="canvasBox">
+              <iframe id="previewFrame" title="Preview" sandbox="allow-scripts"></iframe>
+              <video id="mp4Player" class="hide" playsinline></video>
+              <div id="safeOverlay" class="safe-overlay hide"><div class="safe-action"></div><div class="safe-title"></div></div>
+            </div>
+            <div class="transport">
+              <button class="tbtn play" id="playBtn" type="button"></button>
+              <button class="tbtn" id="stepBackBtn" type="button">&lt;</button>
+              <button class="tbtn" id="stepFwdBtn" type="button">&gt;</button>
+              <input type="range" id="scrubRange" min="0" max="40" step="0.033" value="0" class="scrub-slider">
+              <span class="timecode" id="timecode"></span>
+            </div>
+          </div>
+          <div id="storybookView" class="storybook-view hide"><div id="storybookContent"></div></div>
+        </section>
+        <aside class="inspector-pane">
+          <nav class="insp-tabs" id="inspTabs">
+            <button data-itab="clip" class="on" type="button"></button>
+            <button data-itab="audio" type="button"></button>
+            <button data-itab="theme" type="button"></button>
+            <button data-itab="qc" type="button"></button>
+          </nav>
+          <div class="insp-body" id="inspBody"></div>
+        </aside>
+      </div>
+      <section class="timeline-pane" id="timelinePane">
+        <div class="tl-toolbar">
+          <div class="tl-tools">
+            <button class="tbtn" id="addSceneBtn" type="button"></button>
+            <button class="tbtn" id="splitSceneBtn" type="button"></button>
+            <button class="tbtn" id="addTitleBtn" type="button"></button>
+            <button class="tbtn" id="addSfxBtn" type="button"></button>
+            <button class="tbtn" id="delItemBtn" type="button"></button>
+            <button class="tbtn" id="undoBtn" type="button"></button>
+          </div>
+          <label class="tl-zoom"><span id="zoomL"></span><input type="range" id="zoomRange" min="18" max="95" value="32"></label>
+        </div>
+        <div class="tl-scroll" id="tlScroll"><div class="tl-canvas" id="tlCanvas">
+          <div class="tl-ruler" id="tlRuler"></div><div class="tl-playhead" id="tlPlayhead"></div><div class="tl-lanes" id="tlLanes"></div>
+        </div></div>
+      </section>
+    </section>
+    <div class="job-bar hide" id="jobBar" role="status"><span class="spin"></span><span id="jobText"></span></div>
+  </main>
+</div>
+<input type="file" id="clipUploadInput" accept=".mp4,.mov,.webm" class="hide">
+<dialog id="pickClip"></dialog>
+<script src="/static/shell.js"></script>
+<script src="/video/static/vidstudio.js"></script>
+</body>
+</html>

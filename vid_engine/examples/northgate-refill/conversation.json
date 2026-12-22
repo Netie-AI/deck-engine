@@ -1,0 +1,199 @@
+{
+  "turn_1_brief": "We want a promo video for Northgate Pharmacy about how morning repeat prescriptions work (fictional example data, not real).",
+  "turn_1_questions": [
+    {
+      "id": "q1",
+      "slot": "audience",
+      "question": "Who is the audience and where will they watch?",
+      "options": [
+        "Customers on mobile social",
+        "Website visitors on a landing page",
+        "B2B buyers and decision makers",
+        "Internal team or store visitors"
+      ],
+      "multi": false,
+      "recommended": 0
+    },
+    {
+      "id": "q2",
+      "slot": "story",
+      "question": "Which 剧情 story structure fits best (warm, twist or payoff)?",
+      "options": [
+        "Twist - S1 Misdirection Reveal",
+        "Warm - S2 Small Object Carries It",
+        "Payoff - S6 Product as Stage",
+        "Twist - S7 Question First"
+      ],
+      "multi": false,
+      "recommended": 0
+    },
+    {
+      "id": "q3",
+      "slot": "style",
+      "question": "Which visual and motion style pack should we use?",
+      "options": [
+        "apple-reveal (Calm reveal + beat cuts)",
+        "heartwarming (Warm cinema + piano)",
+        "deadpan-comedy (Snappy cuts + scale slams)",
+        "chat-story (Phone/laptop chat focus)"
+      ],
+      "multi": false,
+      "recommended": 0
+    },
+    {
+      "id": "q4",
+      "slot": "length",
+      "question": "Target video length and export aspect ratio?",
+      "options": [
+        "24s (16:9)",
+        "24s (9:16)",
+        "24s (4:5)",
+        "15s (9:16)"
+      ],
+      "multi": false,
+      "recommended": 0
+    },
+    {
+      "id": "q5",
+      "slot": "assets",
+      "question": "Which scenes, voiceover and music should carry the film?",
+      "options": [
+        "Phone chat (captions only) + live product stage + Kokoro Emma VO + Mixkit piano",
+        "Laptop product stage + phone chat + Kokoro Adam VO + Mixkit clean pulse",
+        "Captions-only chat & kinetic cards + Mixkit ambient (no VO)"
+      ],
+      "multi": false,
+      "recommended": 0
+    },
+    {
+      "id": "q6",
+      "slot": "claims",
+      "question": "Confirm verbatim approved on-screen claims (separated by | in chat or pick below):",
+      "options": [
+        "Ready in 3 minutes | Every order checked before pickup | Real status on one screen",
+        "Same-day dispatch | Checked twice before shipping | Live tracking on mobile"
+      ],
+      "multi": false,
+      "recommended": 0
+    }
+  ],
+  "turn_2_reply": "Audience: busy families and seniors on mobile social. Story: Twist S1 misdirection reveal where an empty morning counter turns out to be pre-checked care. Style: apple-reveal. Length: 24s in 16:9. Assets: phone chat with captions only, live product stage, Kokoro bf_emma voiceover, and Mixkit warm-piano music. Approved claims: Ready in 3 minutes | Every refill checked by a pharmacist | Real status on one screen | Still waiting in the morning queue?",
+  "settled_slots": {
+    "brief": "We want a promo video for Northgate Pharmacy about how morning repeat prescriptions work (fictional example data, not real).",
+    "audience": "busy families and seniors on mobile social",
+    "story": "S1",
+    "style": "apple-reveal",
+    "aspect": "16:9",
+    "length": "24s (16:9)",
+    "vo_voice": "bf_emma",
+    "music_track": "warm-piano",
+    "assets": "phone chat, product stage, VO:bf_emma, music:warm-piano, Mixkit music, VO:bf_emma",
+    "claims": [
+      "Ready in 3 minutes",
+      "Every refill checked by a pharmacist",
+      "Real status on one screen",
+      "Still waiting in the morning queue?"
+    ],
+    "lang": "en"
+  },
+  "storyboard": {
+    "arc": "twist",
+    "structure": "S1",
+    "structure_name": "Misdirection Reveal",
+    "brand_name": "Northgate Pharmacy",
+    "total_s": 24.0,
+    "cause_chain": "Because beat 1 opens on an everyday wait, the viewer expects friction; because the chat and backstage turn reveal pre-checked care, Northgate Pharmacy proves 'Ready in 3 minutes'.",
+    "twist_seed": "A checked tray badge sits visible in shot 1, paying off at the turn.",
+    "claims": [
+      "Ready in 3 minutes",
+      "Every refill checked by a pharmacist",
+      "Real status on one screen",
+      "Still waiting in the morning queue?"
+    ],
+    "beats": [
+      {
+        "index": 1,
+        "id": "s1",
+        "role": "hook",
+        "template": "stage_plate",
+        "start": 0.0,
+        "dur": 4.08,
+        "motion": "hard_cuts_beat",
+        "headline": "Still waiting in the morning queue?",
+        "vo_line": "A quiet counter at opening time can look like a delay.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Show the apparent wait or misread moment in the first 2 seconds; plant the twist clue."
+      },
+      {
+        "index": 2,
+        "id": "s2",
+        "role": "warm",
+        "template": "chat_conversation",
+        "start": 4.08,
+        "dur": 5.04,
+        "motion": "blur_reveal",
+        "headline": "Every refill checked by a pharmacist",
+        "vo_line": "",
+        "device": "phone",
+        "chat_messages": [
+          {
+            "sender": "them",
+            "text": "Still waiting in the morning queue?"
+          },
+          {
+            "sender": "me",
+            "text": "Every refill checked by a pharmacist"
+          },
+          {
+            "sender": "me",
+            "text": "Ready in 3 minutes"
+          }
+        ],
+        "why": "Deepen the moment through messages on a phone or laptop screen (captions only)."
+      },
+      {
+        "index": 3,
+        "id": "s3",
+        "role": "twist",
+        "template": "split_compare",
+        "start": 9.12,
+        "dur": 5.28,
+        "motion": "logo_swipe",
+        "headline": "Every refill checked by a pharmacist",
+        "vo_line": "Behind the scenes, every regular order was checked before arrival.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Flip the perspective: show what was actually happening behind the scenes."
+      },
+      {
+        "index": 4,
+        "id": "s4",
+        "role": "product",
+        "template": "product_stage",
+        "start": 14.4,
+        "dur": 5.52,
+        "motion": "scale_slam",
+        "headline": "Ready in 3 minutes",
+        "vo_line": "Ready in 3 minutes. Real status on one screen.",
+        "device": "phone",
+        "chat_messages": [],
+        "why": "Show the real product workflow that made the fast care possible."
+      },
+      {
+        "index": 5,
+        "id": "s5",
+        "role": "payoff",
+        "template": "end_card",
+        "start": 19.92,
+        "dur": 4.08,
+        "motion": "logo_morph",
+        "headline": "Northgate Pharmacy",
+        "vo_line": "Northgate Pharmacy. Ready in 3 minutes.",
+        "device": "",
+        "chat_messages": [],
+        "why": "Close on the human payoff and clean brand lockup."
+      }
+    ]
+  }
+}

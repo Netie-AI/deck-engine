@@ -13,6 +13,7 @@ private/
 **/do_not_publish*/
 deck_engine/packs/*/refs/
 deck_engine/packs/*/manifest.json
+vid_engine/motion/webgl/three.min.js
 
 # Official templates, wordmarks and private working material stay off this tree.
 assets/Probation/

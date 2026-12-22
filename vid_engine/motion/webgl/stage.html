@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<style>
+html,body{margin:0;background:#07090f;overflow:hidden}
+canvas{display:block;background:#07090f}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="three.min.js"></script>
+<script>
+(function () {
+  const canvas = document.getElementById("c");
+  let renderer, scene, camera, meshes = [], laptop, pill;
+  let sceneRT, accumA, accumB, depthRT, postScene, postCam, postMat, mixMat, mixScene;
+  let cfg, depthMat;
+
+  function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+  function easeOut4(x) { x = clamp01(x); return 1 - Math.pow(1 - x, 4); }
+  function easeIn4(x) { x = clamp01(x); return Math.pow(x, 4); }
+  function easeOutExpo(x) { x = clamp01(x); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); }
+  function easeInExpo(x) { x = clamp01(x); return x <= 0 ? 0 : Math.pow(2, 10 * x - 10); }
+  function easeBackOut(x) {
+    x = clamp01(x);
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  const POST = `
+    uniform sampler2D tColor;
+    uniform sampler2D tDepth;
+    uniform vec2 res;
+    uniform float burst;
+    uniform float implode;
+    uniform float grain;
+    uniform float time;
+    uniform float focus;
+    varying vec2 vUv;
+    float rand(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){
+      vec2 uv = vUv;
+      vec2 c = uv - 0.5;
+      float r = length(c);
+      // radial zoom-blur for implode + slight explode punch
+      float zoom = implode * 0.62 * (1.0 - r) + burst * 0.22 * r;
+      uv = 0.5 + c * (1.0 - zoom);
+      float ca = burst * 0.010 + implode * 0.012;
+      vec3 col;
+      col.r = texture2D(tColor, uv + c * ca).r;
+      col.g = texture2D(tColor, uv).g;
+      col.b = texture2D(tColor, uv - c * ca).b;
+      float z = texture2D(tDepth, uv).r;
+      float coc = clamp(abs(z - focus) * 3.4, 0.0, 1.0);
+      coc = max(coc, implode * 0.45 * r);
+      vec3 fuzzy = vec3(0.0);
+      float wsum = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 0.5236;
+        float rad = (2.2 + 9.0 * coc) / res.x;
+        vec2 o = vec2(cos(a), sin(a)) * rad;
+        fuzzy += texture2D(tColor, uv + o).rgb;
+        wsum += 1.0;
+      }
+      fuzzy /= wsum;
+      col = mix(col, fuzzy, coc * 0.42);
+      vec3 b = vec3(0.0);
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785;
+        vec2 o = vec2(cos(a), sin(a)) * (3.2 / res.x);
+        b += texture2D(tColor, uv + o).rgb;
+      }
+      b /= 8.0;
+      col += max(b - 0.55, 0.0) * 0.40;
+      col *= 1.0 - 0.38 * r * r;
+      col += (rand(uv * res + time) - 0.5) * grain;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const MIX = `
+    uniform sampler2D tPrev;
+    uniform sampler2D tCurr;
+    uniform float w;
+    varying vec2 vUv;
+    void main(){
+      vec3 a = texture2D(tPrev, vUv).rgb;
+      vec3 b = texture2D(tCurr, vUv).rgb;
+      gl_FragColor = vec4(mix(a, b, w), 1.0);
+    }
+  `;
+
+  function loadTex(src) {
+    return new Promise(function (resolve) {
+      const img = new Image();
+      img.onload = function () {
+        const tex = new THREE.Texture(img);
+        tex.needsUpdate = true;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        resolve(tex);
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = src;
+    });
+  }
+
+  function makeRT(w, h) {
+    return new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true
+    });
+  }
+
+  window.__init = async function (opts) {
+    cfg = opts || {};
+    const w = cfg.width || 1280, h = cfg.height || 720;
+    canvas.width = w; canvas.height = h;
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(w, h, false);
+    renderer.setClearColor(0x07090f, 1);
+    renderer.setPixelRatio(1);
+    const gl = renderer.getContext();
+    if (!gl) throw new Error("no webgl context");
+
+    scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x07090f, 12.0, 30.0);
+    camera = new THREE.PerspectiveCamera(40, w / h, 0.22, 48);
+
+    scene.add(new THREE.AmbientLight(0xc8d4e4, 0.95));
+    const key = new THREE.PointLight(0xffd0a0, 1.15, 40); key.position.set(2.6, 3.1, 6.2); scene.add(key);
+    const fill = new THREE.PointLight(0x7dd3fc, 0.55, 36); fill.position.set(-3.2, -0.4, 5.0); scene.add(fill);
+
+    const n = Math.max(36, Math.min(60, cfg.n || 52));
+    const texList = cfg.textures || [];
+    const loaded = [];
+    for (let i = 0; i < texList.length; i++) loaded.push(await loadTex(texList[i]));
+    if (!loaded.length || !loaded[0]) throw new Error("no textures");
+
+    const rng = (function (s) {
+      return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    })((cfg.seed || 7) * 9973 + 13);
+
+    const baseMat = new THREE.MeshBasicMaterial({ color: 0x121826 });
+    laptop = new THREE.Group();
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.78, 0.07), baseMat);
+    lid.position.set(0, 0.12, 0);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.62, 1.58),
+      new THREE.MeshBasicMaterial({ map: loaded[0] })
+    );
+    screen.position.set(0, 0.12, 0.045);
+    const kbd = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.08, 1.7), baseMat);
+    kbd.position.set(0, -0.82, 0.55);
+    laptop.add(lid); laptop.add(screen); laptop.add(kbd);
+    scene.add(laptop);
+
+    meshes = [];
+    for (let i = 0; i < n; i++) {
+      const tex = loaded[i % loaded.length];
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, side: THREE.DoubleSide });
+      const aspect = 1.35 + rng() * 0.45;
+      const bw = 0.38 + rng() * 1.15 + ((i % 7 === 0) ? 0.70 : 0);
+      const geo = new THREE.PlaneGeometry(bw, bw / aspect);
+      const mesh = new THREE.Mesh(geo, mat);
+      const ring = (i / n) * Math.PI * 2 + rng() * 0.35;
+      const spread = 0.55 + rng() * 3.4;
+      const lane = i % 3;
+      mesh.userData = {
+        ox: 0, oy: 0.12, oz: 0.08,
+        tx: Math.cos(ring) * spread * (0.7 + rng() * 0.8),
+        ty: Math.sin(ring * 1.15) * spread * 0.62 * (0.5 + rng()),
+        tz: lane === 0 ? (2.2 + rng() * 1.6) : (lane === 1 ? (0.55 + rng() * 1.4) : (1.3 + rng() * 1.8)),
+        passer: lane === 0,
+        yaw0: (rng() - 0.5) * 0.95,
+        pitch0: (rng() - 0.5) * 0.55,
+        roll0: (rng() - 0.5) * 0.40,
+        spinY: (rng() - 0.5) * 1.25,
+        spinX: (rng() - 0.5) * 0.55,
+        spinZ: (rng() - 0.5) * 0.35,
+        delay: rng() * 0.04,
+        scale0: 0.45 + rng() * 1.15
+      };
+      scene.add(mesh);
+      meshes.push(mesh);
+    }
+
+    pill = null;
+    if (cfg.prompt_tex) {
+      const ptex = await loadTex(cfg.prompt_tex);
+      if (ptex) {
+        const pmat = new THREE.MeshBasicMaterial({ map: ptex, transparent: true, opacity: 0, side: THREE.DoubleSide });
+        pill = new THREE.Mesh(new THREE.PlaneGeometry(3.55, 0.52), pmat);
+        pill.visible = false;
+        scene.add(pill);
+      }
+    }
+
+    sceneRT = makeRT(w, h);
+    accumA = makeRT(w, h);
+    accumB = makeRT(w, h);
+    depthRT = makeRT(w, h);
+    postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    postMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: accumA.texture },
+        tDepth: { value: depthRT.texture },
+        res: { value: new THREE.Vector2(w, h) },
+        burst: { value: 0 },
+        implode: { value: 0 },
+        grain: { value: 0.04 },
+        time: { value: 0 },
+        focus: { value: 0.28 }
+      },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }",
+      fragmentShader: POST
+    });
+    postScene = new THREE.Scene();
+    postScene.add(new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), postMat));
+    mixMat = new THREE.ShaderMaterial({
+      uniforms: { tPrev: { value: accumA.texture }, tCurr: { value: sceneRT.texture }, w: { value: 1 } },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }",
+      fragmentShader: MIX
+    });
+    mixScene = new THREE.Scene();
+    mixScene.add(new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), mixMat));
+    depthMat = new THREE.MeshDepthMaterial();
+    [sceneRT, accumA, accumB].forEach(function (rt) {
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x07090f, 1);
+      renderer.clear();
+    });
+    renderer.setRenderTarget(depthRT);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.setRenderTarget(null);
+    window.__seek(0, cfg.dur || 2);
+    window.__seek(0, cfg.dur || 2);
+  };
+
+  function pose(t, dur) {
+    const mode = cfg.mode || "explode";
+    const burstS = cfg.burst_s || 0.38;
+    const rushS = cfg.rush_s || 0.28;
+    const split = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
+    let burst = 0, impl = 0, flyT = 0, phase = mode;
+
+    const hold = 0.04;
+    function burstU(x) {
+      if (x <= 0) return 0;
+      // One laptop, then a violent expo-out pop (~8 frames at burst_s=0.38), then a slower coast.
+      const pop = 0.22;
+      if (x < pop) return 0.72 * easeOutExpo(x / pop);
+      const coast = 1 - Math.pow(1 - Math.min(1, (x - pop) / 0.78), 2);
+      return 0.72 + 0.28 * coast;
+    }
+    if (mode === "explode_implode") {
+      if (t < split) {
+        phase = "explode";
+        flyT = Math.max(0, t - hold) / burstS;
+        burst = easeOutExpo(Math.min(1, flyT));
+      } else {
+        phase = "implode";
+        const lt = t - split;
+        impl = easeInExpo(Math.min(1, lt / Math.max(0.12, dur - split)));
+        flyT = 1.0 - impl;
+        burst = Math.max(0, 1.0 - impl * 1.4);
+      }
+    } else if (mode === "explode") {
+      flyT = Math.max(0, t - hold) / burstS;
+      burst = easeOutExpo(Math.min(1, flyT));
+    } else if (mode === "implode") {
+      impl = easeIn4(Math.min(1, t / rushS));
+      flyT = 1.0 - impl;
+      burst = 1.0 - impl;
+    } else if (mode === "carousel") {
+      flyT = 1;
+    } else {
+      flyT = easeBackOut(Math.min(1, t / Math.max(0.22, dur * 0.4)));
+    }
+
+    const camZ = (phase === "explode")
+      ? (t < hold ? 4.18 : (4.18 + easeOutExpo(Math.min(1, (t - hold) / Math.max(0.28, burstS))) * 2.35))
+      : (6.40 + impl * 0.45);
+    camera.position.set(
+      Math.sin(Math.max(0, t - hold) * 1.15) * (0.10 + 0.38 * Math.min(1, flyT)),
+      0.10 + Math.sin(t * 0.85) * 0.14,
+      camZ
+    );
+    camera.lookAt(0, 0.08, 0.12);
+
+    if (laptop) {
+      const hide = (phase === "implode") ? 1 : Math.min(1, Math.max(0, t - hold) / (burstS * 0.55));
+      laptop.visible = hide < 0.92;
+      laptop.rotation.x = -0.12;
+      laptop.position.set(0, 0.05, 0);
+      laptop.scale.setScalar((t < hold ? 1.22 : 1.22 * (1.0 - hide * 0.65)));
+    }
+
+    const n = meshes.length;
+    for (let i = 0; i < n; i++) {
+      const m = meshes[i];
+      const d = m.userData;
+      if (mode === "carousel") {
+        const ang = t * 0.62 + (i / Math.max(1, n)) * Math.PI * 2;
+        m.position.set(Math.sin(ang) * 1.85, Math.cos(ang) * 0.18, Math.cos(ang) * 0.55);
+        m.rotation.set(-0.08, Math.sin(ang) * 0.16, 0);
+        m.scale.setScalar(1.85);
+        continue;
+      }
+      if (mode === "panel") {
+        m.visible = i === 0;
+        const u = easeBackOut(Math.min(1, t / Math.max(0.22, dur * 0.4)));
+        m.position.set(Math.sin(t * 0.4) * 0.08, Math.sin(t * 0.3) * 0.05, 0);
+        m.rotation.set(-0.05, 0.22 * (1 - u), 0);
+        m.scale.setScalar(2.35);
+        continue;
+      }
+      const local = Math.max(0, flyT - d.delay);
+      let u;
+      if (phase === "implode") {
+        u = Math.max(0, 1.0 - impl);
+      } else {
+        u = burstU(local);
+      }
+      let px = d.ox + (d.tx - d.ox) * u;
+      let py = d.oy + (d.ty - d.oy) * u;
+      let pz = d.oz + (d.tz - d.oz) * u;
+      if (phase === "implode") {
+        px = px * (1.0 - impl);
+        py = py * (1.0 - impl);
+        pz = pz * (1.0 - impl) + 0.12 * impl;
+      }
+      m.position.set(px, py, pz);
+      m.rotation.set(
+        d.pitch0 + d.spinX * (local * 1.8 + t * 0.55),
+        d.yaw0 + d.spinY * (local * 2.1 + t * 0.70),
+        d.roll0 + d.spinZ * (local * 1.2 + t * 0.40)
+      );
+      const dist = Math.max(0.55, Math.abs(pz - camZ));
+      let sc = d.scale0 * (0.22 + 1.05 * Math.min(1.35, u)) * (0.75 + 0.40 / dist);
+      if (phase === "implode") sc *= Math.max(0.08, 1.0 - impl * 0.88);
+      m.scale.setScalar(Math.min(1.85, sc));
+      const passed = pz > camZ + 0.22;
+      const born = (phase === "implode") || (t > hold && local > 0.002);
+      m.visible = born && !passed && !(phase === "implode" && impl > 0.90);
+    }
+
+    if (pill) {
+      if (phase === "implode" && impl > 0.28) {
+        pill.visible = true;
+        const pu = easeBackOut(Math.min(1, (impl - 0.28) / 0.72));
+        pill.position.set(0, -0.04, camZ - 3.05);
+        pill.lookAt(camera.position);
+        pill.scale.set(0.92 + pu * 0.22, 0.92 + pu * 0.16, 1);
+        pill.material.opacity = Math.min(1, 0.25 + pu * 1.2);
+        pill.material.transparent = true;
+      } else {
+        pill.visible = false;
+      }
+    }
+    return { burst: burst, impl: impl, phase: phase };
+  }
+
+  function renderScene() {
+    scene.overrideMaterial = null;
+    renderer.setClearColor(0x07090f, 1);
+    renderer.setRenderTarget(sceneRT);
+    renderer.clear();
+    renderer.render(scene, camera);
+  }
+
+  function renderDepth() {
+    scene.overrideMaterial = depthMat;
+    renderer.setRenderTarget(depthRT);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    renderer.setClearColor(0x07090f, 1);
+  }
+
+  window.__seek = function (t, dur) {
+    if (!cfg) return;
+    dur = dur || cfg.dur || 2;
+    const samples = Math.max(1, cfg.mb_samples || 6);
+    const fps = cfg.fps || 30;
+    const burstS = cfg.burst_s || 0.38;
+    const split0 = (cfg.implode_at != null) ? cfg.implode_at : (dur * 0.48);
+    const hold0 = 0.04;
+    if (t < hold0) {
+      pose(t, dur);
+      scene.overrideMaterial = null;
+      renderer.setClearColor(0x07090f, 1);
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      renderer.render(scene, camera);
+      const g0 = renderer.getContext();
+      if (g0 && g0.finish) g0.finish();
+      return;
+    }
+    const last0 = pose(t, dur);
+    const fast = (t < burstS + 0.18) || (t >= split0 && t < split0 + 0.45);
+    const shutter = (1.0 / fps) * (fast ? 1.15 : 0.28);
+    let last = last0;
+
+    renderScene();
+    let dst = accumA;
+    mixMat.uniforms.tPrev.value = sceneRT.texture;
+    mixMat.uniforms.tCurr.value = sceneRT.texture;
+    mixMat.uniforms.w.value = 1.0;
+    renderer.setRenderTarget(accumA);
+    renderer.render(mixScene, postCam);
+
+    for (let s = 1; s < samples; s++) {
+      const u = s / samples;
+      last = pose(t - shutter * u, dur);
+      renderScene();
+      const prev = (s % 2 === 1) ? accumA : accumB;
+      const next = (s % 2 === 1) ? accumB : accumA;
+      mixMat.uniforms.tPrev.value = prev.texture;
+      mixMat.uniforms.tCurr.value = sceneRT.texture;
+      mixMat.uniforms.w.value = 1.0 / (s + 1);
+      renderer.setRenderTarget(next);
+      renderer.render(mixScene, postCam);
+      dst = next;
+    }
+    last = pose(t, dur);
+    // Depth+POST blew 16:9 explode frames to solid white (QC dead_frame). Keep
+    // motion-blur mix for the burst; use the zoom-blur POST only on implode.
+    if (last.impl <= 0.02) {
+      mixMat.uniforms.tPrev.value = dst.texture;
+      mixMat.uniforms.tCurr.value = dst.texture;
+      mixMat.uniforms.w.value = 1.0;
+      renderer.setClearColor(0x07090f, 1);
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      renderer.render(mixScene, postCam);
+      const g1 = renderer.getContext();
+      if (g1 && g1.finish) g1.finish();
+      return;
+    }
+    renderDepth();
+    postMat.uniforms.tColor.value = dst.texture;
+    postMat.uniforms.burst.value = (last.phase === "explode") ? Math.min(1, last.burst) : Math.max(0, 1.0 - last.impl);
+    postMat.uniforms.implode.value = last.impl;
+    postMat.uniforms.time.value = t;
+    postMat.uniforms.focus.value = 0.22 + last.impl * 0.2;
+    renderer.setClearColor(0x07090f, 1);
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(postScene, postCam);
+    const g2 = renderer.getContext();
+    if (g2 && g2.finish) g2.finish();
+  };
+})();
+</script>
+</body>
+</html>

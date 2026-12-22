@@ -1107,6 +1107,9 @@ def create_app() -> FastAPI:
     # Media tab (docs/MEDIA-ENGINE.md): posters, pictures, clips and voice lines; page at /media/
     from media_engine.router import router as media_router
     app.include_router(media_router)
+    # The Film part of Media (docs/VID-ENGINE.md): a script to storyboard to MP4; page at /video/, reached from /media/
+    from vid_engine.router import router as film_router
+    app.include_router(film_router)
     # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
     from intake.router import router as intake_router
     app.include_router(intake_router)

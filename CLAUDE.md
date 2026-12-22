@@ -16,7 +16,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
    the local studio: Deck Studio (`deck_engine/studio/`) and its Doc, App and Media tabs (`doc_studio/`,
-   `app_studio/`, `media_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+   `app_studio/`, `media_engine/` with its Film part `vid_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
@@ -280,7 +280,10 @@ set by the browser and read back from the finished file. `plan.py` (brief to spe
 (task API, FREE key first, an uncertain order is never sent twice), `check.py` (every gate; a check that did not run is
 `skipped`, never a pass), `render.py` (repair loop, PNG JPG PDF PPTX), `film.py` (ffmpeg), `work.py` (on `harness.Run`),
 `tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
-`python -m media_engine poster brief.txt`. Every tab's navigation is `studio/static/shell.js`: add a tab there.
+`python -m media_engine poster brief.txt`. Film (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`, reached from Media, never a tab of its
+own): `plain.py` makes a film only from the person's lines, `voices.py` reads with the plaza (free first), `tools.py` is the one place
+for ffmpeg, temp folders and web pages. `planner.py`, `floor.py` and `motion/` hold ready-made example stories: not for a colleague's brief.
+Every tab's navigation is `studio/static/shell.js`: add a tab there.
 
 ## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
 

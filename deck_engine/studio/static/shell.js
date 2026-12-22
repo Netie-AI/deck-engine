@@ -18,7 +18,7 @@
   const lang = () => get("ds-lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
   const L = (en, zh) => (lang() === "zh" ? zh : en);
   const path = location.pathname;
-  const cur = (TABS.find((t) => t && t[1] !== "/" && path.startsWith(t[1])) || TABS[0])[0];
+  const cur = path.startsWith("/video/") ? "media" : (TABS.find((t) => t && t[1] !== "/" && path.startsWith(t[1])) || TABS[0])[0];   // Film is a part of Media
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
 
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
@@ -45,8 +45,8 @@
   });
 
   /* ---------- activity */
-  const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}` };
-  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"] };
+  const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}` };
+  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"], film: ["Film", "影片"] };
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
   function paint() {
@@ -66,7 +66,7 @@
   function close() { pop?.remove(); pop = null; removeEventListener("pointerdown", away, true); }
   const away = (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(); };
   function done(j) {
-    const here = j.engine === cur && location.hash.includes(j.project || "\0");
+    const here = (j.engine === cur || (j.engine === "film" && path.startsWith("/video/"))) && location.hash.includes(j.project || "\0");
     if (here) return;
     document.querySelectorAll(".toast.sh").forEach((x) => x.remove());
     const a = el("a", "toast sh" + (j.status === "error" ? " bad" : ""), `${L(...(NAME[j.engine] || NAME.deck))} · ${j.label || ""}: ${j.status === "error" ? L("failed", "失败") : L("ready, open it", "好了，打开看看")}`);

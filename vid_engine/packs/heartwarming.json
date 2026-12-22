@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "heartwarming",
+  "label": {
+    "en": "Heartwarming Story",
+    "zh": "暖心剧情"
+  },
+  "about": "Warm amber-slate cinema tone, restrained pushes, soft piano bed and calm human pacing.",
+  "default_structure": "S2",
+  "colors": {
+    "bg": "#1A1512",
+    "surface": "#29211D",
+    "ink": "#FAF6F0",
+    "muted": "#E2D6C8",
+    "accent": "#F4A261",
+    "accent2": "#E76F51",
+    "line": "#3F332C"
+  },
+  "fonts": {
+    "title": "Outfit",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "blur_reveal",
+    "default_transition": "logo_swipe",
+    "caption_style": "clean",
+    "bpm": 96
+  },
+  "music": "warm-piano"
+}

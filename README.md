@@ -104,5 +104,6 @@ Linux, where other fonts stand in.
 - [docs/STUDIO.md](docs/STUDIO.md): the studio, step by step. Chinese quick start: [docs/QUICKSTART-zh.md](docs/QUICKSTART-zh.md).
 - [docs/SAME-FORMAT.md](docs/SAME-FORMAT.md): a new file in the format of one you already have.
 - [docs/MEDIA-ENGINE.md](docs/MEDIA-ENGINE.md): posters, pictures, clips and voice.
+- [docs/VID-ENGINE.md](docs/VID-ENGINE.md): the Film part of the Media tab: own lines to storyboard, timeline and MP4.
 - [CLAUDE.md](CLAUDE.md): the laws, the packs, every command and the HTTP API.
 - [LICENCES.md](LICENCES.md): every picture and its licence. [CHANGELOG.md](CHANGELOG.md): what changed.

@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "agent-orb",
+  "label": {
+    "en": "Agent UI Showcase",
+    "zh": "智能体界面展示"
+  },
+  "about": "Dark gradient stage, 3D panels, orbs, waveform trails, fast-slow-fast pacing.",
+  "default_structure": "S6",
+  "colors": {
+    "bg": "#0B0F17",
+    "surface": "#151D2C",
+    "ink": "#F8FAFC",
+    "muted": "#CBD5E1",
+    "accent": "#F4A261",
+    "accent2": "#38BDF8",
+    "line": "#263248"
+  },
+  "fonts": {
+    "title": "Outfit",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "panel_3d",
+    "default_transition": "dip_dark",
+    "caption_style": "none",
+    "bpm": 129
+  },
+  "music": "clean-pulse"
+}
