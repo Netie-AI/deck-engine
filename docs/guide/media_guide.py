@@ -87,6 +87,13 @@ PAGES = [
 ==1== Start short, 5 seconds is safest. ==2== One action per 3 to 4 seconds
 ==3== One camera move only. ==4== Captions, one per line, set as real type
 ==5== Watch the free rehearsal, it warns when captions run too fast. ==6== Clips are billed per second: read the price first"""),
+    ("10", "用自己的话做短片，免费", "A short film from your own lines, free", """
+==1== 上面点「短片」。==2== 一行一个镜头，第一行是标题。竖线 | 后面写要念的话
+==3== 右边马上列出镜头，先看顺序。==4== 选配音和音乐，不配音就只有字幕
+==5== 点「生成短片」，约 2 分钟。要出 MP4，这台电脑得先装 ffmpeg，页面会提示""", """
+==1== Click Film at the top. ==2== One line is one shot, the first is the title. After a bar | write what is read out
+==3== The shots are listed at once. ==4== Pick voice and music; without a voice there are captions only
+==5== Press Make the film, about 2 minutes. An MP4 needs ffmpeg on this computer, the page tells you"""),
     ("08", "配音", "Voice", """
 ==1== 一行一段音频，写口语短句。==2== 选声音和快慢
 ==3== 点「开始朗读」。==4== 试听，不顺就改字再读

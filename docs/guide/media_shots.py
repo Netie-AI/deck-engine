@@ -308,6 +308,20 @@ def s07(w):
                   m(4, ".blk:has(textarea[rows='2']) textarea", z("字幕，一行一条", "Captions, one per line")), m(5, ".cstage", z("先免费预演", "Free rehearsal first")), m(6, ".mfoot .cost", z("价格在这里", "The price shows here"), "circle", pad=0)], (X, 140, W - X, 700))
 
 
+FILM = {"zh": "安全周\n进门先戴好头盔 | 进门之前，请先戴好安全帽。\n周二 14:00 消防演练", "en": "Safety week\nHelmets on at the gate | Please put your helmet on before the gate.\nFire drill Tuesday 14:00"}
+
+
+def s10(w):
+    w.size(700)
+    w.pg.goto(w.base + "/video/")
+    w.pg.wait_for_selector("textarea")
+    w.pg.locator("textarea").first.fill(FILM[w.lang])
+    time.sleep(2)
+    z = w.z
+    w.shot("10", [m(1, "#modes button:nth-child(4)", z("短片", "Film"), "circle", pad=-2), m(2, "textarea", z("一行一个镜头", "One line, one shot")), m(3, ".outp, aside:last-of-type", z("先看有哪些镜头", "See the shots first")), m(4, "select", z("配音、音乐可选", "Voice and music")),
+                  m(5, "button.accent", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 640))
+
+
 def s08(w):
     w.size(640)
     w.go("#/voice")
@@ -327,7 +341,7 @@ def s09(w):
     w.shot("09", [m(1, "#modes button:last-child", z("素材库", "Library"), "circle", pad=-2), m(2, ".lib > .chips2", z("按类型找", "Filter by kind")), m(3, ".li", z("点开继续改", "Open it to go on")), m(4, ".li .act", z("收藏、删除（可撤销）", "Star, or delete with undo"), "circle", pad=-3), m(5, "#recent", z("最近做的", "Recent"))], (0, 0, 1200, 560))
 
 
-SHOTS = {f.__name__[1:]: f for f in (s00, s01, s02, s03, s04, s05, s06, s07, s08, s09)}
+SHOTS = {f.__name__[1:]: f for f in (s00, s01, s02, s03, s04, s05, s06, s07, s10, s08, s09)}
 
 
 def main():

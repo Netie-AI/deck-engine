@@ -54,7 +54,7 @@
 
   /* ---------- activity */
   const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}` };
-  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"], film: ["Film", "影片"], workbook: ["Workbook", "表格"] };
+  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"], film: ["Film", "短片"], workbook: ["Workbook", "表格"] };
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
   function paint() {

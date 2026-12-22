@@ -470,6 +470,13 @@ def test_every_tab_has_the_shell_and_the_media_link(web):
     for path in ("/deck/", "/doc/", "/app/", "/cases/", "/media/"):
         t = web.get(path).text
         assert "/static/shell.js" in t and 'href="/media/"' in t, path
+    from pathlib import Path
+    root = Path(plan.__file__).resolve().parent.parent
+    pages = [f for d in ("deck_engine", "doc_studio", "app_studio", "media_engine", "vid_engine") for f in (root / d).rglob("static/*.html") if "/static/shell.js" in f.read_text("utf-8")]
+    assert len(pages) >= 6
+    for f in pages:                                     # shell.js asks lang.js for the language: without it the page stays blank
+        t = f.read_text("utf-8")
+        assert 0 < t.find("/static/lang.js") < t.find("/static/shell.js"), f
 
 
 def test_very_large_figures_are_read_back(tmp_path):
