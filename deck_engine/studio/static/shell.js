@@ -8,6 +8,7 @@
     ["chat", "/", "New chat", "新对话", I('<path d="M8 3v10M3 8h10"/>')],
     ["projects", "/#/projects", "Projects", "项目", I('<path d="M2 4.5A1.5 1.5 0 013.5 3h3L8 4.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>')],
     ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
+    ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
     ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
   ];
   const EDITORS = [
@@ -28,8 +29,9 @@
   const path = location.pathname, front = path === "/";
 
   function current() {
-    if (front) { const h = location.hash; return !h || h === "#/" ? "chat" : /^#\/(projects|p\/)/.test(h) ? "projects" : h.startsWith("#/library") ? "library" : /^#\/(skills|memory|connect)/.test(h) ? "custom" : ""; }
+    if (front) { const h = location.hash; return !h || h === "#/" ? "chat" : /^#\/(projects|p\/)/.test(h) ? "projects" : h.startsWith("#/library") ? "library" : h.startsWith("#/play") ? "play" : /^#\/(skills|memory|connect)/.test(h) ? "custom" : ""; }
     if (path.startsWith("/cases")) return "projects";
+    if (path.startsWith("/annotate")) return "media";
     if (path.startsWith("/video")) return "media";              // the film page is a part of posters and video
     return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
   }

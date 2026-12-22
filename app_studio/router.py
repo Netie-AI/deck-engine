@@ -439,6 +439,13 @@ def static(name: str):
     return FileResponse(STATIC / name, headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/app/static/ready/{name}", include_in_schema=False)
+def ready_picture(name: str):
+    if not re.fullmatch(r"[a-z0-9]+-(en|zh)\.jpg", name) or not (STATIC / "ready" / name).is_file():
+        raise HTTPException(404, {"error": "not found"})
+    return FileResponse(STATIC / "ready" / name, headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/api/app/info")
 def info():
     w = fullstack.writer()

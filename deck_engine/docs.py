@@ -541,27 +541,37 @@ def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = N
                 text.append(ln)
         out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers, "ticks": ticks})
     return out
-def drawn(spec: dict) -> dict:
-    """Diagrams of a document as pictures at print size: a page of paper has no canvas, the drawing is the deck engine's own."""
-    todo = [(i, b) for i, b in enumerate(spec.get("body") or []) if b.get("type") == "diagram"]
+def picture_of(block: dict, lang: str = "zh", base_dir=None):
+    """One marked picture or diagram as an image, without the slide around it."""
+    return _pictures([block], lang, base_dir)[0]
+
+
+def _pictures(blocks: list[dict], lang: str, base_dir=None) -> list:
+    import io
+    from PIL import Image, ImageChops
+    from . import engine
+    slides = [{"layout": "stack", "title": "x", "blocks": [{k: v for k, v in b.items() if k not in ("caption", "width", "ratio", "takeaway")} | {"title": ""} | ({"mark_scale": 1.45} if b.get("marks") else {})]} for b in blocks]
+    got = engine.preview({"kind": "deck", "meta": {"title": "x", "lang": lang}, "style": {"pack": "huawei-review", "bg_tone": "white", "density": "dense"}, "slides": slides}, width=1920, base_dir=base_dir)
+    out = []
+    for n, b in enumerate(blocks):
+        x, y, w, h = got["report"]["boxes"][n][0]["box"]
+        im = Image.open(io.BytesIO(got["images"][n])).convert("RGB").crop((int(x), int(y), int(x + w), int(y + h)))
+        edge = ImageChops.difference(im, Image.new("RGB", im.size, im.getpixel((1, 1)) if not b.get("marks") else (255, 255, 255))).convert("L").point(lambda v: 255 if v > 12 else 0).getbbox()
+        if edge:                          # a drawing keeps the width of the text; a marked picture loses the empty paper on both sides too
+            im = im.crop((max(0, edge[0] - 10) if b.get("marks") else 0, max(0, edge[1] - 10), min(im.width, edge[2] + 10) if b.get("marks") else im.width, min(im.height, edge[3] + 10)))
+        out.append(im)
+    return out
+
+
+def drawn(spec: dict, base_dir=None) -> dict:
+    """Diagrams and marked pictures of a document as pictures at print size: a page of paper has no canvas, the drawing is the deck engine's own."""
+    todo = [(i, b) for i, b in enumerate(spec.get("body") or []) if b.get("type") == "diagram" or b.get("type") == "image" and b.get("marks")]
     if not todo:
         return spec
     import base64
     import io
-    from PIL import Image
-    from . import engine
-    lang = (spec.get("meta") or {}).get("lang", "zh")
-    slides = [{"layout": "stack", "title": "x", "blocks": [{k: v for k, v in b.items() if k not in ("caption", "width", "ratio", "takeaway")} | {"title": ""}]} for _, b in todo]
-    got = engine.preview({"kind": "deck", "meta": {"title": "x", "lang": lang}, "style": {"pack": "huawei-review", "bg_tone": "white", "density": "dense"}, "slides": slides}, width=1920)
     body = list(spec["body"])
-    for n, (i, b) in enumerate(todo):
-        x, y, w, h = got["report"]["boxes"][n][0]["box"]
-        im = Image.open(io.BytesIO(got["images"][n])).convert("RGB")
-        im = im.crop((int(x), int(y), int(x + w), int(y + h)))
-        from PIL import ImageChops
-        edge = ImageChops.difference(im, Image.new("RGB", im.size, im.getpixel((1, 1)))).convert("L").point(lambda v: 255 if v > 12 else 0).getbbox()
-        if edge:
-            im = im.crop((0, max(0, edge[1] - 10), im.width, min(im.height, edge[3] + 10)))
+    for (i, b), im in zip(todo, _pictures([b for _, b in todo], (spec.get("meta") or {}).get("lang", "zh"), base_dir)):
         out = io.BytesIO()
         im.save(out, "PNG")
         body[i] = {"type": "image", "src": "data:image/png;base64," + base64.b64encode(out.getvalue()).decode(), "licence": "own", "caption": b.get("caption") or b.get("title") or "", "width": 1.0, "ratio": round(im.height / im.width, 4)}
@@ -570,7 +580,7 @@ def drawn(spec: dict) -> dict:
 
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
     from . import pdfread
-    spec = drawn(spec)
+    spec = drawn(spec, base_dir)
     html, info = build_html(spec, base_dir)
     pack = info["pack"]
     files = {}

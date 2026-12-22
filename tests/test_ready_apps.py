@@ -190,6 +190,9 @@ def test_a_ready_app_opens_over_http_and_keeps_its_rows_as_data(tmp_path, monkey
     monkeypatch.setattr(stack, "browse", lambda *a, **k: [])
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     c = TestClient(studio.create_app())
+    for a in c.get("/api/app/ready").json()["apps"]:                      # the gallery's pictures are served, not only on disk
+        assert all(c.get(f"/app/static/ready/{a['id']}-{x}.jpg").headers["content-type"] == "image/jpeg" for x in ("en", "zh")), a["id"]
+    assert c.get("/app/static/ready/..%2Fappstudio.js").status_code == 404
     assert len(c.get("/api/app/ready").json()["apps"]) == len(ready.APPS)
     r = c.post("/api/app/ready/goals", json={"lang": "zh", "rows": True}).json()
     assert r["score"] == 100

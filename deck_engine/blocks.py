@@ -830,12 +830,30 @@ def _callout(b, w, h, st, ctx):
             f'{label}<div data-x="text" class="co-text">{rich(b.get("text", ""))}</div></div>')
 
 
+def _marked(b, w, h, st, ctx):
+    """A picture with named marks on it: the whole picture, the marks over it, what they say beside or under it."""
+    from . import marks as MK
+    where, room = MK.side(b, w, h, st)
+    pw, ph = (w - room - st.gap, h) if where == "right" else (w, h - room)
+    nat = natural_of(b, ctx) or (16, 9)
+    k = min(pw / nat[0], ph / nat[1])
+    iw, ih = nat[0] * k, nat[1] * k
+    ox, oy = (pw - iw) / 2, (ph - ih) / 2
+    src = None if b.get("art") else image_ref(b.get("src", ""), ctx.get("base_dir"))
+    field = (f'<div style="position:relative;width:{pw:.0f}px;height:{ph:.0f}px;flex:none"><div style="position:absolute;left:{ox:.1f}px;top:{oy:.1f}px">'
+             f'{img_tag({**b, "fit": "cover"}, iw, ih, st, ctx)}</div>{MK.draw(b, ox, oy, iw, ih, pw, ph, st, src)}</div>')
+    if not where:
+        return field
+    text = MK.legend(b, room, h if where == "right" else room, st, where == "right")
+    return f'<div style="display:flex;flex-direction:{"row" if where == "right" else "column"};gap:{st.gap if where == "right" else 0}px;width:{w:.0f}px;height:{h:.0f}px">{field}{text}</div>'
+
+
 def _image(b, w, h, st, ctx):
     cap = b.get("caption")
     cap_h = 0
     if cap:
         cap_h = est_lines(cap, st.t["foot"], w) * (st.t["foot"] * 1.4) + 10
-    img = framed_img(b, w, h - cap_h, st, ctx)
+    img = _marked(b, w, h - cap_h, st, ctx) if b.get("marks") else framed_img(b, w, h - cap_h, st, ctx)
     narrow = cap and b.get("fit") == "whole" and fit_plan(b, w, h - cap_h, natural_of(b, ctx))[1] < w * .92      # the words sit under the picture, not at the edge of an empty slot
     capt = f'<div data-x="text" class="img-cap" style="height:{cap_h:.0f}px{";text-align:center" if narrow else ""}">{rich(cap)}</div>' if cap else ""
     return f'<figure class="fig" style="width:{w:.0f}px;height:{h:.0f}px">{img}{capt}</figure>'
@@ -1252,7 +1270,7 @@ def min_height(b, w, st) -> float:
     if t == "diagram" and b.get("diagram") == "tree":
         return diagrams.tree_need(b, st, w - 40) + 8 + (PANEL_HEAD if b.get("title") else 0)
     if t == "image":
-        return 240
+        return 420 if b.get("marks") else 240
     if t == "cards":
         if b.get("rows"):
             rows_ = [r for r in b["rows"] if isinstance(r, dict)]

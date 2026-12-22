@@ -30,7 +30,7 @@ def build(lang):
     sold = {p["sku"]: 0 for p in products}
     for i in range(64):
         day = -358 + int(i * 5.6)
-        st = CANC if i % 17 == 9 else QUOTE if i > 61 else CONF if i > 57 else SHIP if i > 55 else CLOSED
+        st = CANC if i % 17 == 9 else QUOTE if i in (63, 60) else CONF if i in (62, 59, 57) else SHIP if i > 54 else CLOSED
         cu = a.pick(customers)
         no = f"SO-{2001 + i}"
         orders.append({"no": no, "customer_id": cu["id"], "date": a.day(day), "due": a.day(day + a.pick([7, 10, 14])), "status": st, "owner": cu["owner"], "tax": .09})

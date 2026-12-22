@@ -157,7 +157,7 @@ DECK_FIELDS = {
             "label, one line) automatically; flow false keeps it a column",
     "panel": "any panelled block (chart, table, text, bullets, diagram, events, timeline) takes panel filled|outline|glass|strip|none, or the layered looks measured on real decks: fade (thin frame, heading on a grey strip fading to clear behind a red bar: the section heading of dense text pages), halo (white on a soft all-round shadow, no border), lift (white on a drop shadow down-right). Use one panel look per slide, fade for text-heavy pages, halo or lift to separate panels without lines",
     "tint": "any panelled block takes tint lavender|cream|blue|pink|green|peach|grey: a pastel zone that groups its content (one hue per group)",
-    "image": "src (asset file or data: URI) + licence ('CC0'|'Pexels'|'own'|'ai'|'client'), kind 'photo'|'screenshot'|'art'|'ai' (when kind or licence is 'ai', generator is required and prompt_note optional), frame 'browser'|'rounded'|'border' (for finished product screenshots), or art (procedural); caption",
+    "image": "src (asset file or data: URI) + licence ('CC0'|'Pexels'|'own'|'ai'|'client'), kind 'photo'|'screenshot'|'art'|'ai' (when kind or licence is 'ai', generator is required and prompt_note optional), frame 'browser'|'rounded'|'border' (for finished product screenshots), or art (procedural); caption. marks [{shape box|circle|arrow|bracket, at [x, y, width, height] as shares of the picture 0 to 1 (an arrow only [x, y]), label = the exact name of the thing, text = what to see or do there}], 9 at most: numbered, named, native in PowerPoint; a mark without an exact name ('here', 'box 1') is refused. Use it for site photos, screenshots and drawings, and only where you know the place in the picture",
     "image_cards": "frame 'browser'|'rounded'|'border', items [{image {art | src+licence}, icon, kicker, title, text, badge}]",
     "quote_block": "text, by",
     "slide": "every slide also takes: kicker (chapter name, '1.2 · section'), subtitle (scope, unit, date), message (the one-line key point "
@@ -184,7 +184,7 @@ DOC_FIELDS = {
     "table": "columns [{key, label, format, width}], rows, total, caption, source",
     "callout": "label, text",
     "quote": "text, by",
-    "image": "src + licence or art; caption",
+    "image": "src + licence or art; caption; marks as on a slide (box, circle, arrow, bracket, each with its exact name)",
     "pagebreak": "{}",
     "toc": "{} (report-blue adds one automatically)",
 }

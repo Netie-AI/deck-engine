@@ -19,6 +19,8 @@ from . import memory as M
 
 JOBS: dict[str, dict] = {}
 DEMOS = Path(__file__).resolve().parent / "demos"
+PLAY = Path(__file__).resolve().parent / "playbook"
+ROOT = Path(__file__).resolve().parents[3]      # the repo, or the folder the exe unpacks into: examples/ stands in both
 IN_ENGLISH = {"j-erp": "One line to a whole ERP", "a-analysis": "Timesheet to a report deck", "b-training": "Process rules to a training deck", "c-review": "Project papers to a review deck", "d-probation": "Weekly reports to a probation defence", "e-same": "Same format as a sample", "f-minutes": "Recording text to minutes",
               "h-poster": "A line to a poster", "i-book": "A list of hours to a workbook and dashboard"}
 
@@ -229,7 +231,7 @@ def build(store, pool, render) -> APIRouter:
         out = []
         for d in sorted(DEMOS.glob("*/demo.json")):
             x = json.loads(d.read_text("utf-8"))
-            out.append({"id": d.parent.name, **{k: x.get(k) for k in ("title", "say", "make", "about", "answers", "then", "project")}, "lang": x.get("lang") or "zh", "title_en": IN_ENGLISH.get(d.parent.name) or x["title"], "files": [f.name for f in sorted((d.parent / "files").glob("*"))]})
+            out.append({"id": d.parent.name, **{k: x.get(k) for k in ("title", "say", "make", "about", "answers", "then", "project")}, "lang": x.get("lang") or "zh", "title_en": IN_ENGLISH.get(d.parent.name) or x["title"], "files": [f.name for f in sorted((d.parent / "files").glob("*"))], "finished": (d.parent / "golden.json").is_file()})
         return out
 
     @r.post("/api/work/demos/{did}")
@@ -251,6 +253,49 @@ def build(store, pool, render) -> APIRouter:
             finally:
                 q.unlink(missing_ok=True)
         return {**c, "say": x["say"], "files": ids}
+
+    # ---- the playbook: every case with its words, papers and finished file (playbook/cases.json is the one source)
+    def cases() -> dict:
+        return json.loads((PLAY / "cases.json").read_text("utf-8"))
+
+    @r.get("/api/work/playbook")
+    def playbook():
+        got, own = cases(), {d["id"]: d for d in demos()}
+        for c in got["cases"]:
+            d = own.get(c["do"].get("demo") or "")
+            c["files"] = d["files"] if d else []
+            c["finished"] = bool(d and d["finished"] or c["do"].get("spec"))
+        return {**got, "guide": (PLAY / "guide.pdf").is_file()}
+
+    @r.post("/api/work/playbook/{cid}/finished")
+    def play_finished(cid: str):
+        c = next((c for c in cases()["cases"] if c["id"] == cid), None)
+        if c and c["do"].get("demo"):
+            return demo_finished(c["do"]["demo"])
+        if not c or not c["do"].get("spec"):
+            raise HTTPException(404, {"error": "这个例子没有成品"})
+        f = ROOT / c["do"]["spec"]
+        t = run(desk.new_chat, None)
+        return {**t, **job(t["cid"], desk.finished, t["pid"], t["cid"], json.loads(f.read_text("utf-8")), f.parent, c["zh"]["title"], render=render)}
+
+    @r.get("/api/work/playbook/{name}")
+    def play_file(name: str):
+        if name == "pack.zip":
+            from . import playbook as PB
+            return Response(PB.pack(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="Playbook-Pack.zip"'})
+        f = PLAY / name if name == "guide.pdf" else PLAY / "pics" / Path(name).name
+        if not f.is_file():
+            raise HTTPException(404, {"error": "没有这个文件"})
+        return FileResponse(f)
+
+    @r.post("/api/work/demos/{did}/finished")
+    def demo_finished(did: str):
+        """The same talk with the finished file in it, drawn from the example's own pages: nothing is asked of a model."""
+        f = DEMOS / did / "golden.json"
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", did) or not f.is_file():
+            raise HTTPException(404, {"error": "这个示例没有成品"})
+        c = demo(did)
+        return {**c, **job(c["cid"], desk.finished, c["pid"], c["cid"], json.loads(f.read_text("utf-8")), f.parent, c["say"], render=render)}
 
     @r.get("/api/work/demos/{did}/{name}")
     def demo_file(did: str, name: str):

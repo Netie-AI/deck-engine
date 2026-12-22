@@ -148,7 +148,7 @@ function examples(all) {
 function home() {
   const c = composer({}, true), H = S.home;
   show(h("div", { class: "wrap" }, h("div", { class: "hello" }, h("h1", {}, L("今天要做什么？", "What do you need today?")), h("p", {}, L("说一句，把资料拖进来。胶片、文档、表格、应用、海报都在这里做。", "Say it in a line and drop your papers. Slides, documents, workbooks, apps and posters are all made here."))), noModel(), c,
-    h("div", { class: "sect2" }, h("h2", {}, L("用示例试一次", "Try an example")), h("span", { class: "muted small" }, L("资料是虚构的，已经备好。点一下，再按发送", "Invented papers, ready to use. Click one, then send"))),
+    h("div", { class: "sect2" }, h("h2", {}, L("用示例试一次", "Try an example")), h("span", { class: "muted small" }, L("资料是虚构的，已经备好。点一下，再按发送", "Invented papers, ready to use. Click one, then send")), h("a", { class: "small", style: "margin-left:auto", href: "#/play" }, L("全部例子和教程", "All examples and the guide"))),
     h("div", { class: "cards3" }, examples(H.demos).map((x) => h("button", { class: "tile", onclick: act(async () => { const r = await W(`/demos/${x.id}`, "POST"); S.draft = { text: r.say, make: "", files: x.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }) }, h("b", {}, L(x.title, x.title_en)), h("p", {}, "「" + x.say + "」"), h("div", { class: "foot" }, h("span", { class: "badge" }, MAKES()[x.make]), x.files.length ? h("span", { class: "badge" }, L(`${x.files.length} 份资料`, `${x.files.length} file${x.files.length > 1 ? "s" : ""}`)) : null)))),
     H.chats.length ? [h("div", { class: "sect2" }, h("h2", {}, L("接着做", "Go on"))), h("div", { class: "rows2" }, H.chats.slice(0, 6).map((t) => h("a", { href: `#/c/${t.pid}/${t.id}` }, ic("chat"), h("div", { class: "g" }, t.title), t.project ? h("span", { class: "badge" }, t.project) : null, h("span", { class: "muted small" }, day(t.at)))))] : null));
   c.focusIn();
@@ -400,6 +400,34 @@ async function fromConnector(done) {
   if (cur.kind !== "web") find({});
 }
 
+/* ---------------------------------------------------------------- the playbook: every example with its words, papers and finished file */
+async function playPage(part) {
+  const B = S.play || (S.play = await W("/playbook")), k = S.lang === "en" ? "en" : "zh";
+  const named = (t) => t.split(/(\[\[.+?\]\])/).map((x) => (x.startsWith("[[") ? h("b", { class: "ctl" }, x.slice(2, -2)) : x));
+  const pic = (c) => { const p = (c.pic || "").replace("LANG", k); return !p ? null : p.startsWith("/") ? p : `/api/work/playbook/${encodeURIComponent(p.replace(/\//g, "-"))}`; };
+  const open = async (c) => {
+    if (c.do.demo) { const r = await W(`/demos/${c.do.demo}`, "POST"); S.draft = { text: r.say, make: "", files: c.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }
+    else if (c.do.ready) { toast(L("正在打开，几秒钟", "Opening, a few seconds")); const r = await api(`/api/app/ready/${c.do.ready}`, "POST", { lang: k, rows: true }); location.href = `/app/#/p/${r.id}`; }
+    else location.href = c.do.open;
+  };
+  const card = (c) => { const x = c[k], src = pic(c) || (c.finished ? `/api/work/playbook/${c.id}.jpg` : null);
+    return h("article", { class: "play", id: "case-" + c.id }, src ? h("img", { src, alt: "", loading: "lazy" }) : null,
+      h("div", { class: "pb" }, h("h3", {}, x.title), h("p", { class: "muted" }, x.use),
+        x.say ? h("div", { class: "sayit" }, h("pre", {}, x.say), h("button", { class: "btn sm", onclick: act(async () => { await navigator.clipboard.writeText(x.say); toast(L("复制好了", "Copied")); }) }, L("复制", "Copy"))) : null,
+        h("ol", {}, x.steps.map((s) => h("li", {}, named(s)))),
+        x.then.length ? h("p", { class: "small" }, L("接着说：", "Then say: "), x.then.map((t) => h("span", { class: "badge" }, t))) : null,
+        c.files.length ? h("p", { class: "small muted" }, L("资料：", "Papers: "), c.files.map((f, i) => [i ? L("、", ", ") : "", h("a", { href: `/api/work/demos/${c.do.demo}/${encodeURIComponent(f)}` }, f)])) : null,
+        h("div", { class: "acts" }, c.do.demo || c.do.ready || c.do.open ? h("button", { class: "btn sm accent", onclick: act(() => open(c)) }, L("试一次", "Try it")) : null,
+          c.finished ? h("button", { class: "btn sm" + (c.do.spec ? " accent" : ""), onclick: act(async () => { const r = await W(`/playbook/${c.id}/finished`, "POST"); go(`#/c/${r.pid}/${r.cid}`); }) }, L("看成品", "See it finished")) : null))); };
+  const parts = B.parts.filter(([id]) => B.cases.some((c) => c.part === id)), on = parts.some(([id]) => id === part) ? part : "";
+  show(h("div", { class: "wrap wide" }, h("h1", {}, L("示例和教程", "Examples and guide")),
+    h("p", { class: "lead" }, L("每个例子都写了要打的话、要放的资料和每一步按哪里。「试一次」由你来按发送；「看成品」不用模型，几秒就有。", "Every example has the words to type, the papers and what to press. Try it leaves the sending to you; See it finished needs no model and takes seconds.")),
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;display:flex;margin:14px 0" }, B.guide ? h("a", { class: "btn sm", href: "/api/work/playbook/guide.pdf", target: "_blank" }, L("带标注的教程（PDF）", "Guide with marked pictures (PDF)")) : null,
+      h("a", { class: "btn sm", href: "/api/work/playbook/pack.zip" }, L("下载示例包：资料、提示词、成品", "Download the pack: papers, prompts, finished files"))),
+    h("div", { class: "tabs2", role: "tablist" }, [["", L("全部", "All")], ...parts.map(([id, zh, en]) => [id, L(zh, en)])].map(([id, t]) => h("button", { role: "tab", "aria-selected": id === on, class: id === on ? "on" : "", onclick: () => go("#/play" + (id ? "/" + id : "")) }, t))),
+    parts.filter(([id]) => !on || id === on).map(([id, zh, en]) => [h("h2", { class: "partname" }, L(zh, en)), h("div", { class: "plays" }, B.cases.filter((c) => c.part === id).map(card))])));
+}
+
 async function route() {
   if (/^#\/p\/[^/]+\/(?!memory$)./.test(location.hash)) { location.replace("/deck/" + location.hash); return; }      // an address saved from the editor when it was the front page
   clearTimeout(S.poll); closeViewer(); document.querySelectorAll(".modal").forEach((m) => m.remove());
@@ -407,7 +435,7 @@ async function route() {
   const m = location.hash.slice(2).split("/");
   try {
     if (!S.home || m[0] === "" || m[0] === "projects" || m[0] === "p") await load(); else side();
-    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "tools") location.replace("#/projects"); else home();
+    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "tools") location.replace("#/projects"); else home();
   } catch (e) { fail(e); if (m[0] === "c" || m[0] === "p") { await load().catch(() => {}); home(); } }
 }
 addEventListener("hashchange", route); route();

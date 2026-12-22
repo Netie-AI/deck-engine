@@ -14,6 +14,7 @@ from . import craft_critic as CC
 from . import story
 from . import textgate as TG
 from .grounding import missing_result_ids
+from .marks import nameless
 from .util import plain
 
 BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "打造", "助力", "抓手", "全方位", "world-class", "best-in-class", "cutting-edge", "synergy",
@@ -280,6 +281,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
         for miss in ungrounded.get(i, []):
             issues.append({"rule": "ungrounded", "severity": "fail",
                            "msg": miss.get("text") or "data slide has no SQL result id"})
+        issues += [{"rule": rule, "severity": "warn", "msg": msg} for rule, msg in nameless(s)]
         for w in BANNED:
             if w.lower() in text.lower():
                 issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'; say what was done instead"})

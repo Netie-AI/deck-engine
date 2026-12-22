@@ -1,0 +1,946 @@
+{
+ "about": "One source for the playbook page (/#/play), the document (docs/guide/playbook.py) and the pack. Invented data only. [[name]] is the exact word on a control; tests/test_playbook.py looks each one up.",
+ "parts": [
+  [
+   "slides",
+   "胶片",
+   "Slides"
+  ],
+  [
+   "docs",
+   "文档",
+   "Documents"
+  ],
+  [
+   "sheets",
+   "表格",
+   "Workbooks"
+  ],
+  [
+   "apps",
+   "应用",
+   "Apps"
+  ],
+  [
+   "media",
+   "图片、海报、视频",
+   "Pictures, posters, video"
+  ],
+  [
+   "projects",
+   "项目评审",
+   "Project reviews"
+  ]
+ ],
+ "cases": [
+  {
+   "id": "a-analysis",
+   "part": "slides",
+   "do": {
+    "demo": "a-analysis"
+   },
+   "zh": {
+    "title": "表格变汇报胶片",
+    "use": "月报、经营分析：手里只有一张明细表",
+    "say": "这个月人力分析，给领导看",
+    "steps": [
+     "在首页按 [[资料]]，放进两份文件",
+     "打上面这句话，按 [[发送]]",
+     "看清楚它的理解，按 [[开始做]]",
+     "按 [[看和改]]，点一个图，在 [[换一种画法]] 里选"
+    ],
+    "then": [
+     "第 3 页换成折线图",
+     "换个样子",
+     "再写一份一页的 Word"
+    ]
+   },
+   "en": {
+    "title": "Timesheet to a report deck",
+    "use": "Monthly review when all you have is a list of rows",
+    "say": "这个月人力分析，给领导看 (or: this month's staffing analysis for my manager)",
+    "steps": [
+     "Press [[Files]] on the front page and add the two files",
+     "Type the line above, press [[Send]]",
+     "Read what it understood, press [[Make it]]",
+     "Press [[View and edit]], click a chart, pick another under [[Show it another way]]"
+    ],
+    "then": [
+     "page 3 as a line chart",
+     "another look",
+     "also as a one page Word file"
+    ]
+   }
+  },
+  {
+   "id": "c-review",
+   "part": "slides",
+   "do": {
+    "demo": "c-review"
+   },
+   "zh": {
+    "title": "项目资料变评审胶片（DTRb）",
+    "use": "交付技术评审：合同、BOQ、SOW、工勘、纪要、风险表都在，胶片还没有",
+    "say": "帮我做dtrb",
+    "steps": [
+     "把项目资料一起放进 [[资料]]，12 份也行",
+     "打这句话，按 [[发送]]；问要不要放进项目，选新建",
+     "问到评审阶段，选首次评审，按 [[开始做]]",
+     "打开 [[去掉了：资料里没有依据]]，看哪些话没有依据"
+    ],
+    "then": [
+     "这个项目最大的风险是什么？",
+     "把风险和责任人做成 Excel 台账",
+     "第 5 页太满，拆成两页"
+    ]
+   },
+   "en": {
+    "title": "Project papers to a delivery review",
+    "use": "Contract, BOQ, SOW, survey, minutes and risks are there, the deck is not",
+    "say": "帮我做dtrb (or: make the delivery review deck from these)",
+    "steps": [
+     "Add all papers with [[Files]], twelve at once is fine",
+     "Type the line, press [[Send]]; when it offers a project, create one",
+     "Choose first review, press [[Make it]]",
+     "Open [[Left out: not in the papers]] to see what had no source"
+    ],
+    "then": [
+     "what is the biggest risk?",
+     "risks and owners as an Excel register",
+     "page 5 is too full, split it"
+    ]
+   }
+  },
+  {
+   "id": "d-probation",
+   "part": "slides",
+   "do": {
+    "demo": "d-probation"
+   },
+   "zh": {
+    "title": "周报变转正答辩",
+    "use": "答辩、述职、年终：平时只写了周报",
+    "say": "转正答辩胶片",
+    "steps": [
+     "把所有周报放进 [[资料]]",
+     "打这句话，按 [[发送]]",
+     "写上给谁看、讲多久，按 [[开始做]]",
+     "没达标的事会照实写，核对原因和下一步"
+    ],
+    "then": [
+     "第 2 页加上线上值班漏看告警的教训",
+     "再写一份 Word 自评报告"
+    ]
+   },
+   "en": {
+    "title": "Weekly reports to a probation defence",
+    "use": "Defence or yearly review when you only have weekly reports",
+    "say": "转正答辩胶片 (or: probation defence deck, 15 minutes)",
+    "steps": [
+     "Add all weekly reports with [[Files]]",
+     "Type the line, press [[Send]]",
+     "Say who listens and for how long, press [[Make it]]",
+     "What missed its target is said as it is: check cause and next step"
+    ],
+    "then": [
+     "page 2: add the missed alarm and what I learned",
+     "also a Word self review"
+    ]
+   }
+  },
+  {
+   "id": "b-training",
+   "part": "slides",
+   "do": {
+    "demo": "b-training"
+   },
+   "pic": "result-b.jpg",
+   "zh": {
+    "title": "流程文件变培训胶片",
+    "use": "培训、宣讲：手里是一份没有数字的制度",
+    "say": "帮我做个培训ppt，给新人讲这个流程",
+    "steps": [
+     "把制度或流程文件放进 [[资料]]",
+     "打这句话，按 [[发送]]，再按 [[开始做]]",
+     "看流程图：每个箭头都写着什么时候走这条路"
+    ],
+    "then": [
+     "第 4 页太满，拆成两页",
+     "写一份一页的 Word 操作卡"
+    ]
+   },
+   "en": {
+    "title": "Process rules to a training deck",
+    "use": "Teaching a rule book that has no figures",
+    "say": "帮我做个培训ppt，给新人讲这个流程 (or: training slides on this process for new staff)",
+    "steps": [
+     "Add the rules with [[Files]]",
+     "Type the line, press [[Send]], then [[Make it]]",
+     "Look at the flow: every arrow says when it is taken"
+    ],
+    "then": [
+     "page 4 is too full, split it",
+     "a one page Word card of the steps"
+    ]
+   }
+  },
+  {
+   "id": "e-same",
+   "part": "slides",
+   "do": {
+    "demo": "e-same"
+   },
+   "pic": "result-e.jpg",
+   "zh": {
+    "title": "照着别人的样例做",
+    "use": "有一份领导认可的胶片，想要同样的格式",
+    "say": "照着这个样例，做我的",
+    "steps": [
+     "样例和自己的资料一起放进 [[资料]]",
+     "打这句话，按 [[发送]]，再按 [[开始做]]",
+     "看 [[样例的内容还留着，请删掉]] 有没有出现，没有就是干净的"
+    ],
+    "then": [
+     "第 3 页：标题写短一点"
+    ]
+   },
+   "en": {
+    "title": "Same format as a sample",
+    "use": "Your manager likes one deck and you want the same format",
+    "say": "照着这个样例，做我的 (or: same format as this sample, my content)",
+    "steps": [
+     "Add the sample and your papers with [[Files]]",
+     "Type the line, press [[Send]], then [[Make it]]",
+     "[[Words of the sample still there]] must not appear; then nothing of the sample is left"
+    ],
+    "then": [
+     "page 3: a shorter title"
+    ]
+   }
+  },
+  {
+   "id": "g-rollout",
+   "part": "slides",
+   "do": {
+    "demo": "g-rollout"
+   },
+   "pic": "result-r.jpg",
+   "zh": {
+    "title": "英文进展汇报",
+    "use": "给英文客户或总部的短胶片",
+    "say": "need slides for tobias on the quillboard roll out, 6 offices, where are we and what does he need to decide. keep it short pls",
+    "steps": [
+     "把计划、跟踪表、邮件放进 [[资料]]",
+     "用英文打这句话，按 [[发送]]",
+     "两份资料日期不一样时，选两个都列出来，按 [[开始做]]"
+    ],
+    "then": [
+     "another look",
+     "write a one page Word note with the three decisions"
+    ]
+   },
+   "en": {
+    "title": "Rollout status for a sponsor",
+    "use": "A short deck for a client or head office",
+    "say": "need slides for tobias on the quillboard roll out, 6 offices, where are we and what does he need to decide. keep it short pls",
+    "steps": [
+     "Add plan, tracker and mails with [[Files]]",
+     "Type the line, press [[Send]]",
+     "The papers disagree on a date: keep both open, press [[Make it]]"
+    ],
+    "then": [
+     "another look",
+     "write a one page Word note with the three decisions"
+    ]
+   }
+  },
+  {
+   "id": "s-business",
+   "part": "slides",
+   "do": {
+    "spec": "examples/hw-business-review.json"
+   },
+   "zh": {
+    "title": "业务回顾胶片：每页一种画法",
+    "use": "想看看能做成什么样，再套自己的内容",
+    "say": "",
+    "steps": [
+     "按 [[看成品]]，几秒后整份胶片出现",
+     "按 [[看和改]]，一页一页看；喜欢哪一页，记下页名",
+     "做自己的胶片时说「第 3 页照这种画法」"
+    ],
+    "then": [
+     "换个样子"
+    ]
+   },
+   "en": {
+    "title": "Business review: one form per page",
+    "use": "See what is possible before you bring your own content",
+    "say": "",
+    "steps": [
+     "Press [[See it finished]]; the deck is there in seconds",
+     "Press [[View and edit]] and go through the pages",
+     "In your own deck say which form you want on which page"
+    ],
+    "then": [
+     "another look"
+    ]
+   }
+  },
+  {
+   "id": "s-gallery",
+   "part": "slides",
+   "do": {
+    "spec": "examples/showcase-gallery-zh.json"
+   },
+   "zh": {
+    "title": "十六种图一次看完",
+    "use": "不知道一组数该用什么图",
+    "say": "",
+    "steps": [
+     "按 [[看成品]]",
+     "点一个图，[[换一种画法]] 里会列出同一组数还能怎么画"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Sixteen charts in one deck",
+    "use": "You have figures and do not know which chart",
+    "say": "",
+    "steps": [
+     "Press [[See it finished]]",
+     "Click a chart: [[Show it another way]] lists every form these figures can take"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "f-minutes",
+   "part": "docs",
+   "do": {
+    "demo": "f-minutes"
+   },
+   "pic": "result-f.jpg",
+   "zh": {
+    "title": "录音文字变纪要",
+    "use": "开完会，手里是一段转写文字",
+    "say": "写个纪要",
+    "steps": [
+     "把转写文字放进 [[资料]]",
+     "打这句话，按 [[发送]]，再按 [[开始做]]",
+     "没有人认领的待办会写待确认，补上名字再发"
+    ],
+    "then": [
+     "待办再做一张 Excel 表"
+    ]
+   },
+   "en": {
+    "title": "Recording text to minutes",
+    "use": "After the meeting there is only a transcript",
+    "say": "写个纪要 (or: write the minutes)",
+    "steps": [
+     "Add the transcript with [[Files]]",
+     "Type the line, press [[Send]], then [[Make it]]",
+     "A task nobody took stays open: fill in the name before you send it"
+    ],
+    "then": [
+     "the actions as an Excel table"
+    ]
+   }
+  },
+  {
+   "id": "w-annual",
+   "part": "docs",
+   "do": {
+    "spec": "examples/doc-annual-report.json"
+   },
+   "zh": {
+    "title": "正式报告：封面、目录、图表、页码",
+    "use": "长报告，要能直接发出去",
+    "say": "",
+    "steps": [
+     "按 [[看成品]]，再按 [[下载]] 拿 Word 文件",
+     "用自己的内容：把资料放进 [[资料]]，说「写一份正式报告，格式照这份」"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Formal report with contents and charts",
+    "use": "A long report that can be sent as it is",
+    "say": "",
+    "steps": [
+     "Press [[See it finished]], then [[Download]] for the Word file",
+     "For your own: add papers with [[Files]] and say: a formal report in this format"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "w-notice",
+   "part": "docs",
+   "do": {
+    "spec": "examples/doc-gov-notice.json"
+   },
+   "zh": {
+    "title": "公文通知（GB/T 9704 版式）",
+    "use": "要红头、文号、版记的正式通知",
+    "say": "",
+    "steps": [
+     "按 [[看成品]]，再按 [[下载]]",
+     "自己的内容在 [[文档]] 页做，格式选公文"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Official notice in the Chinese standard layout",
+    "use": "Notices with a red head and a document number",
+    "say": "",
+    "steps": [
+     "Press [[See it finished]], then [[Download]]",
+     "Your own: use the [[Documents]] page and choose the official format"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "i-book",
+   "part": "sheets",
+   "do": {
+    "demo": "i-book"
+   },
+   "pic": "book.jpg",
+   "zh": {
+    "title": "明细变分析表和看板",
+    "use": "要能追问、能筛选的 Excel，数还不能错",
+    "say": "按部门分析这一年的工时，看哪里在涨，做成表格",
+    "steps": [
+     "把明细放进 [[资料]]，打这句话，按 [[发送]]",
+     "它已经替你选好口径，不对再改，按 [[开始做]]",
+     "结果卡上的 [[看板]] 是一个网页文件，断网也能看"
+    ],
+    "then": [
+     "只看外包"
+    ]
+   },
+   "en": {
+    "title": "A list of hours to a workbook and dashboard",
+    "use": "An Excel you can filter and question, with figures that hold",
+    "say": "按部门分析这一年的工时，看哪里在涨，做成表格 (or: hours by team over the year, what is growing, as a workbook)",
+    "steps": [
+     "Add the list with [[Files]], type the line, press [[Send]]",
+     "The choices are filled in: change what is wrong, press [[Make it]]",
+     "[[Dashboard]] on the result is one web file that works offline"
+    ],
+    "then": [
+     "only contractors"
+    ]
+   }
+  },
+  {
+   "id": "x-month",
+   "part": "sheets",
+   "do": {
+    "open": "/doc/workbook/"
+   },
+   "pic": "pb-book.jpg",
+   "zh": {
+    "title": "七个文件合成一本月报",
+    "use": "部门月度审视：额度、当前、同比、排名、点名",
+    "say": "给经营例会看的外部支援月报。只看人月，不看钱。每个部门三个数：额度、当前、同比，超了和涨得快的标红。部门之间排名。预测和实际差多少。没有需求单却报了工时的人、超时的人、自己批自己的人都要点名。一个人月等于已通过的工时除以当月工作日乘 8。",
+    "steps": [
+     "打开 [[表格]] 页，点示例「外部支援月报」",
+     "看每个数的来历：公式都在格子里，和 SQL 逐格对过",
+     "换成自己的文件，用同一段话"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Seven files in one monthly review",
+    "use": "Monthly review of teams: quota, usage, growth, ranking, names",
+    "say": "给经营例会看的外部支援月报… (the full text is in the pack; English works too)",
+    "steps": [
+     "Open [[Workbooks]] and choose the example Monthly manpower review",
+     "Every figure is a live formula, compared cell by cell with SQL",
+     "Use your own files with the same text"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "x-log",
+   "part": "sheets",
+   "do": {
+    "command": "python -m app_studio logbook fill --help"
+   },
+   "zh": {
+    "title": "日报、周报写进自己的工作簿",
+    "use": "每天往同一本 Excel 里加行，格式不能变",
+    "say": "",
+    "steps": [
+     "先学格式：python -m app_studio logbook learn 我的日报.xlsx",
+     "再填：python -m app_studio logbook fill 我的日报.xlsx 今天.json",
+     "检查：python -m app_studio logbook check 我的日报.xlsx；重复跑不会多出行"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Daily and weekly rows into your own workbook",
+    "use": "Adding rows to the same Excel every day without breaking its look",
+    "say": "",
+    "steps": [
+     "Learn the format: python -m app_studio logbook learn my-log.xlsx",
+     "Fill: python -m app_studio logbook fill my-log.xlsx today.json",
+     "Check: python -m app_studio logbook check my-log.xlsx; running twice adds nothing"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "app-erp",
+   "part": "apps",
+   "do": {
+    "ready": "erp"
+   },
+   "pic": "/app/static/ready/erp-LANG.jpg",
+   "zh": {
+    "title": "整套 ERP 进销存",
+    "use": "管客户、订单、库存、采购、开票和收款",
+    "say": "做一个ERP，管订单、库存、采购和开票",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "打开一张已确认的订单，按 [[发货]]，库存自动扣",
+     "再按 [[开票]]，发票和明细自动生成",
+     "按 [[打印]] 出一张 A4 单据；按错了可以撤销"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "A whole ERP",
+    "use": "Customers, orders, stock, purchasing, invoices and payments",
+    "say": "an ERP for orders, stock, purchasing and invoices",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "Open a confirmed order, press [[Ship]]: stock goes down",
+     "Press [[Make an invoice]]: the invoice and its lines are written",
+     "Press [[Print]] for an A4 page; one undo takes a step back"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-crm360",
+   "part": "apps",
+   "do": {
+    "ready": "crm360"
+   },
+   "pic": "/app/static/ready/crm360-LANG.jpg",
+   "zh": {
+    "title": "完整 CRM",
+    "use": "线索、公司、联系人、商机、报价、活动、续约都连在一起",
+    "say": "做一个CRM",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "打开一条线索，转成公司、联系人和商机",
+     "在备注里打 @，连到任何一条记录，两边都看得到",
+     "按 Ctrl+K，一次搜完所有内容"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "A full CRM",
+    "use": "Leads, companies, contacts, deals, quotes, activities and renewals in one place",
+    "say": "a CRM",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "Open a lead and turn it into a company, a contact and a deal",
+     "Type @ in a note to link any record; both sides show it",
+     "Press Ctrl+K to search everything at once"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-servicedesk",
+   "part": "apps",
+   "do": {
+    "ready": "servicedesk"
+   },
+   "pic": "/app/static/ready/servicedesk-LANG.jpg",
+   "zh": {
+    "title": "服务台和各服务看板",
+    "use": "工单、SLA、服务目录、故障、知识库",
+    "say": "做一个工单系统，要有每个服务的看板",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "看 [[服务看板]]：每个服务的工单、超时和可用率",
+     "把工单在看板上拖到下一列",
+     "从工单写一篇知识，下次直接搜到"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "Service desk with a board per service",
+    "use": "Tickets, SLA, service catalogue, incidents and knowledge",
+    "say": "a service desk with a dashboard for every service",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "Look at the service dashboard: tickets, breaches and uptime of each",
+     "Drag a ticket to the next column",
+     "Write an article from a ticket and find it next time"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-dcroom",
+   "part": "apps",
+   "do": {
+    "ready": "dcroom"
+   },
+   "pic": "/app/static/ready/dcroom-LANG.jpg",
+   "zh": {
+    "title": "机房 3D 布局",
+    "use": "机柜、设备、供电、制冷和待办在一张 3D 图里",
+    "say": "做一个机房布局，要能看3D",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "拖动转视角，点机柜看里面的设备",
+     "换颜色：按功率、按空闲 U 位",
+     "改机柜的位置数字，图马上跟着变"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "Data room in 3D",
+    "use": "Racks, devices, power, cooling and tasks in one 3D view",
+    "say": "a server room layout in 3D",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "Drag to turn, click a rack to see its devices",
+     "Colour by power or by free units",
+     "Change a rack's position and the picture follows"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-parts3d",
+   "part": "apps",
+   "do": {
+    "ready": "parts3d"
+   },
+   "pic": "/app/static/ready/parts3d-LANG.jpg",
+   "zh": {
+    "title": "3D 零件库和打印",
+    "use": "设计小零件，算重量，下载 STL 去打印",
+    "say": "做一个3D零件设计和打印管理",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "打开一个零件，改长宽高",
+     "图下面写着体积和重量",
+     "按 [[STL]] 下载，交给切片软件"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "3D parts and printing",
+    "use": "Design small parts, get the weight, download STL for the printer",
+    "say": "3D part design and print jobs",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "Open a part and change its size",
+     "Volume and weight stand under the picture",
+     "Press [[STL]] and open the file in your slicer"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-designdesk",
+   "part": "apps",
+   "do": {
+    "ready": "designdesk"
+   },
+   "pic": "/app/static/ready/designdesk-LANG.jpg",
+   "zh": {
+    "title": "设计需求台",
+    "use": "设计需求、素材、品牌颜色、审稿",
+    "say": "做一个设计需求管理",
+    "steps": [
+     "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
+     "在看板上看每件设计到哪一步",
+     "品牌颜色和字体放在一处",
+     "审稿意见连到每一稿"
+    ],
+    "then": [
+     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
+    ]
+   },
+   "en": {
+    "title": "Design desk",
+    "use": "Design requests, assets, brand colours and reviews",
+    "say": "a design request desk",
+    "steps": [
+     "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
+     "The board shows where each design stands",
+     "Brand colours and type are kept in one place",
+     "Review notes are linked to each draft"
+    ],
+    "then": [
+     "Your own rows: press [[Tables as CSV]], fill in the columns, import"
+    ]
+   }
+  },
+  {
+   "id": "app-own",
+   "part": "apps",
+   "do": {
+    "open": "/app/"
+   },
+   "pic": "app.jpg",
+   "zh": {
+    "title": "用自己的表做一个应用",
+    "use": "有一张明细，想要能筛选、能录入的小系统",
+    "say": "用这些数据做个看板",
+    "steps": [
+     "打开 [[应用]] 页，把表拖进去",
+     "写一句给谁用、要看什么，按 [[开始]]",
+     "数字都会和表里的格子核对，对不上会标出来"
+    ],
+    "then": [
+     "加一个按部门筛选"
+    ]
+   },
+   "en": {
+    "title": "An app from your own table",
+    "use": "A list you want to filter and edit as a small system",
+    "say": "make a dashboard from this data",
+    "steps": [
+     "Open [[Apps]] and drop the table",
+     "Say who uses it and what to see, press [[Start]]",
+     "Every figure is checked against the cells; a difference is shown"
+    ],
+    "then": [
+     "add a filter by team"
+    ]
+   }
+  },
+  {
+   "id": "h-poster",
+   "part": "media",
+   "do": {
+    "demo": "h-poster"
+   },
+   "pic": "poster.jpg",
+   "zh": {
+    "title": "一句话变海报",
+    "use": "通知、活动、课程海报，字不能错",
+    "say": "做张海报「十分钟写好周报」\n时间：周四 12:30-13:00\n地点：5 楼会议室\n带上自己的电脑",
+    "steps": [
+     "在首页打这几行，一行一件事，按 [[发送]]",
+     "按 [[开始做]]，十几秒后下载图片、PDF 或 PowerPoint",
+     "想换图或版式，按 [[细调]]"
+    ],
+    "then": [
+     "换成蓝色",
+     "手机尺寸",
+     "做成会动的"
+    ]
+   },
+   "en": {
+    "title": "One line to a poster",
+    "use": "Notices, events and classes with no wrong word",
+    "say": "Poster: A weekly report in ten minutes\nWhen: Thursday 12:30-13:00\nWhere: Level 5 meeting room\nBring your laptop",
+    "steps": [
+     "Type the lines on the front page, one thing per line, press [[Send]]",
+     "Press [[Make it]]; seconds later download picture, PDF or PowerPoint",
+     "For another picture or layout press [[Fine-tune]]"
+    ],
+    "then": [
+     "make it blue",
+     "phone size",
+     "make it move"
+    ]
+   }
+  },
+  {
+   "id": "m-picture",
+   "part": "media",
+   "do": {
+    "open": "/media/#/picture"
+   },
+   "pic": "media/06-LANG.jpg",
+   "zh": {
+    "title": "生成一张图",
+    "use": "封面、插图、背景",
+    "say": "清晨的山谷，层叠的山脊，左侧低角度暖光，远景，薄雾质感",
+    "steps": [
+     "打开 [[海报和视频]]，选 [[图片]]",
+     "写画面，不写字：主体、光、角度、材质，或按 [[帮我写]]",
+     "选几张，按 [[生成图片]]；红框是得分最高的一张"
+    ],
+    "then": [
+     "做成视频开头",
+     "放到胶片封面"
+    ]
+   },
+   "en": {
+    "title": "Make a picture",
+    "use": "Covers, illustrations and backgrounds",
+    "say": "A valley at dawn, layered ridges, low warm light from the left, wide shot, soft mist texture",
+    "steps": [
+     "Open [[Posters and video]], choose [[Pictures]]",
+     "Describe the scene, no words in it: subject, light, angle, texture; or press [[Write it for me]]",
+     "Pick how many, press [[Make pictures]]; the outlined one scored best"
+    ],
+    "then": [
+     "start a clip from it",
+     "use it as a deck cover"
+    ]
+   }
+  },
+  {
+   "id": "m-clip",
+   "part": "media",
+   "do": {
+    "open": "/media/#/clip"
+   },
+   "pic": "media/07-LANG.jpg",
+   "zh": {
+    "title": "生成一段视频",
+    "use": "6 到 15 秒的镜头，带字幕",
+    "say": "工程师在机房里核对机柜，左侧冷光，35mm 中景，金属机柜",
+    "steps": [
+     "选 [[视频]]，写画面和每 3 到 4 秒一个动作",
+     "字幕一行一条；先看右边的免费预演",
+     "看清价格，再按 [[生成视频]]"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Make a clip",
+    "use": "A shot of 6 to 15 seconds with captions",
+    "say": "An engineer checks a rack in a server room, cool light from the left, 35mm medium shot, brushed metal",
+    "steps": [
+     "Choose [[Clips]], describe the scene and one action every 3 to 4 seconds",
+     "One caption per line; watch the free rehearsal on the right",
+     "Read the price, then press [[Make the clip]]"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "m-film",
+   "part": "media",
+   "do": {
+    "open": "/video/"
+   },
+   "pic": "media/10-LANG.jpg",
+   "zh": {
+    "title": "几行字变短片",
+    "use": "培训、周报、活动预告，不用模型",
+    "say": "安全周\n进门先戴好头盔 | 进门之前，请先戴好安全帽。\n周二 14:00 消防演练",
+    "steps": [
+     "在「海报和视频」里选 [[短片]]",
+     "一行一个镜头，竖线后面写要读出来的话",
+     "按 [[生成短片]]"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "A few lines to a film",
+    "use": "Training, weekly news, event teasers; no model needed",
+    "say": "Safety week\nHelmets on at the gate | Please put your helmet on before the gate.\nFire drill Tuesday 14:00",
+    "steps": [
+     "Choose [[Film]] in Posters and video",
+     "One line, one shot; after the bar comes what is read aloud",
+     "Press [[Make the film]]"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "p-photo",
+   "part": "media",
+   "do": {
+    "open": "/annotate/"
+   },
+   "pic": "pb-annotate-LANG.jpg",
+   "zh": {
+    "title": "给照片和截图做标注",
+    "use": "工勘照片、操作截图：要圈出来，还要写清楚是什么",
+    "say": "",
+    "steps": [
+     "打开标注页，按 [[放照片]]",
+     "选 [[方框]]、[[圆圈]]、[[箭头]] 或 [[括号]]，在图上拖一下",
+     "写上准确的名字，例如「PDU-A 12 号空开」；没有名字不能导出",
+     "按 [[下载 PowerPoint]]，标注都能再改；或按 [[下载图片]]"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Mark a photo or a screenshot",
+    "use": "Survey photos and how-to pictures: circle it and say what it is",
+    "say": "",
+    "steps": [
+     "Open the marking page, press [[Add a photo]]",
+     "Choose [[Box]], [[Circle]], [[Arrow]] or [[Bracket]] and drag on the picture",
+     "Write the exact name, such as PDU-A breaker 12; without a name there is no export",
+     "Press [[Download PowerPoint]] to keep the marks editable, or [[Download picture]]"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "p-cases",
+   "part": "projects",
+   "do": {
+    "open": "/cases/"
+   },
+   "zh": {
+    "title": "用团队自己的模板出评审胶片",
+    "use": "有历史胶片和项目资料，要原来的样子",
+    "say": "",
+    "steps": [
+     "从 [[项目]] 页打开 [[评审资料逐项核对]]",
+     "第一次用一份历史胶片和它的资料教会类型",
+     "新项目放资料，逐项核对，资料不一致的会变成问题",
+     "旧值没有新值的地方会标出缺口，不会留着上个项目的内容"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Review deck on your team's own template",
+    "use": "You have past decks and project papers and want the same look",
+    "say": "",
+    "steps": [
+     "Open [[Check review papers line by line]] from [[Projects]]",
+     "Teach the type once with one past deck and its papers",
+     "Add the papers of the new project; contradictions become questions",
+     "A value without a new source is marked as a gap, nothing old stays"
+    ],
+    "then": []
+   }
+  }
+ ]
+}

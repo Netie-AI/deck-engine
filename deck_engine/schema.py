@@ -133,7 +133,7 @@ def validate(spec: dict) -> list[str]:
             elif t == "chart":
                 errs += _chart(b, f"body[{j}]")
             elif t == "image":
-                errs += _image(b, f"body[{j}]")
+                errs += _image(b, f"body[{j}]", marks=True)
             elif t == "table":
                 errs += _table(b, f"body[{j}]")
             elif t == "diagram":
@@ -180,10 +180,13 @@ def _colors(obj, path, errs):
             _colors(v, f"{path}[{i}]", errs)
 
 
-def _image(img, p):
+def _image(img, p, marks=False):
     if not isinstance(img, dict):
         return [f"{p}: must be an object"]
     errs = []
+    if img.get("marks") is not None:
+        from . import marks as MK
+        errs += MK.check(img["marks"], f"{p}.marks") if marks else [f"{p}.marks: only a picture block of its own can be marked (type 'image'), so the marks would be lost here"]
     if not img.get("src") and not img.get("art"):
         return [f"{p}: needs 'src' (file/URL) or 'art' (one of {art.KINDS})"]
     if img.get("art") and img["art"] not in art.KINDS:
@@ -424,6 +427,10 @@ def _tree(b, p):
     return errs
 
 
+# the list each drawing is made of (the kinds of diagrams_more check their own)
+NEEDS = {"cycle": ("nodes",), "pyramid": ("levels",), "funnel": ("levels",), "process": ("steps",), "matrix": ("cells", "items"), "treemap": ("items",), "house": ("rows",), "layers": ("layers",)}
+
+
 def _block(b, p):
     if not isinstance(b, dict):
         return [f"{p}: must be an object with a type"]
@@ -436,11 +443,14 @@ def _block(b, p):
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
     if t == "diagram" and b.get("diagram") == "tree":
         return _tree(b, p)
+    if t == "diagram" and b["diagram"] in NEEDS and not any(isinstance(b.get(k), list) and b[k] for k in NEEDS[b["diagram"]]):
+        there = [k for k, v in b.items() if isinstance(v, list) and v]        # drawn anyway it would be one empty arrow with nothing to say so
+        return [f"{p}: a {b['diagram']} is drawn from '{NEEDS[b['diagram']][0]}' and that list is empty" + (f"; found '{there[0]}'" if there else "")]
     if t == "diagram":
         from . import diagrams_more
         return diagrams_more.check(b, p)
     if t == "image":
-        return _image(b, p)
+        return _image(b, p, marks=True)
     if t == "image_cards":
         errs = []
         if b.get("frame") is not None and not isinstance(b["frame"], bool) and b["frame"] not in FRAME_KINDS:
