@@ -3,11 +3,11 @@ and a due date, says what is overdue, and scores 100 on the fictional sample fil
 from __future__ import annotations
 
 import datetime as dt
-import sqlite3
 from pathlib import Path
 
 import pytest
 
+from app_studio.runtime import server
 from app_studio import floor, work
 from app_studio.__main__ import _build, load_dir, template_data
 from deck_engine.studio import data as D
@@ -47,10 +47,10 @@ def test_open_and_overdue_are_counted_from_the_rows(tmp_path):
     sets = D.parse("tasks.csv", csv.encode(), set())
     spec, rep = make(sets, [], "tracker", "en", tmp_path / "app")
     assert rep["score"] == 100, bad(rep)
-    con = sqlite3.connect(tmp_path / "app" / "app.db")
+    con = server.read_conn(tmp_path / "app" / "app.db")          # as the app asks: "now" is the day here, not in Greenwich
     free = {"owner": None, "status": None}
-    assert con.execute(spec["queries"]["state"]["sql"], free).fetchone() == (3, 1, 1)
-    assert con.execute(spec["queries"]["totals"]["sql"], {"owner": "Ana", "status": None}).fetchone() == (2,)      # the filter reaches every figure
+    assert con.execute(spec["queries"]["state"]["sql"], free).fetchone()[:] == (3, 1, 1)
+    assert con.execute(spec["queries"]["totals"]["sql"], {"owner": "Ana", "status": None}).fetchone()[:] == (2,)      # the filter reaches every figure
     rows = con.execute(spec["queries"]["by_due"]["sql"], free).fetchall()
     assert [r[1] for r in rows] == ["Fix the gate", "Order parts", "Paint", "Close the audit"] and [r[-1] for r in rows] == [3, None, None, None]
     con.close()
