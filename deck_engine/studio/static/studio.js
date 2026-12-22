@@ -116,7 +116,7 @@ function paintModel() {
   const m = S.info.model;
   const r = m.roles || {};
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (m.available ? "ok" : "off") }),
-    h("span", { class: "lbl" }, !m.available ? "Set up a model (rules only now)" : m.llm_model ? `${m.provider_label} · ${m.llm_model}` : `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes`),
+    h("span", { class: "lbl" }, !m.available ? "Set up a model (rules only now)" : m.provider === "mock" ? m.provider_label : m.llm_model ? `${m.provider_label} · ${m.llm_model}` : `${modelLabel(r.understand.model)} reads · ${modelLabel(r.write.model)} writes`),
     ic("right"));
 }
 

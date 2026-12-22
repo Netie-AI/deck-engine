@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
+from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, provider, refs, restyle, templates, understand
 from . import data as D
 from . import editor
 
@@ -121,6 +121,15 @@ def _sets(pid: str) -> list[dict]:
         if ds:
             out.append(ds)
     return out
+
+
+def _provider_notes(usage: list[dict]) -> list[str]:
+    """What a reader must know about who wrote it: recorded answers replayed, and whether they were ever checked."""
+    fx = sorted({f for u in usage for f in u.get("fixtures") or []})
+    if not fx:
+        return []
+    return [f"PROVIDER mock: {len(fx)} recorded answer(s) replayed" +
+            (", SIMULATED (not checked against a real model)" if any(f.endswith("[SIMULATED]") for f in fx) else "")]
 
 
 def _ddir(pid: str, did: str) -> Path:
@@ -221,7 +230,7 @@ def _deck_summary(pid: str, did: str) -> dict:
             "style": bound.get("style") or {}, "title": (bound.get("meta") or {}).get("title", ""),
             "data": rep.get("data") or [], "untraced": rep.get("untraced") or [], "leaks": rep.get("leaks") or [],
             "evidence": rep.get("evidence"), "fallbacks": rep.get("pptx_fallbacks") or [], "usage": meta.get("usage") or [], "rounds": meta.get("rounds", 0),
-            "notes": meta.get("notes") or [], "model": meta.get("model"), "rev": meta.get("rev", 0),
+            "notes": (meta.get("notes") or []) + _provider_notes(meta.get("usage") or []), "model": meta.get("model"), "provider": meta.get("provider") or "none", "rev": meta.get("rev", 0),
             "files": sorted(k for k in ("deck.pptx", "deck.pdf", "contact.png", "spec.json") if (d / k).is_file())}
 
 
@@ -329,6 +338,7 @@ def _render_version(stage, pid: str, spec: dict, bound: dict, extra: dict, best_
             "untraced": extra.get("untraced") or [], "prov": extra.get("prov") or [], "leaks": extra.get("leaks") or [],
             "content": extra.get("content"), "evidence": extra.get("evidence"),
             "model": (extra.get("usage") or [{}])[-1].get("model") if extra.get("usage") else None,
+            "provider": next((u.get("provider") for u in reversed(extra.get("usage") or []) if u.get("provider")), "none"),
             "rev": len(p.get("decks") or []) + 1}
     _write(out / "meta.json", meta)
     p.setdefault("decks", []).append(did)
@@ -1165,7 +1175,9 @@ def create_app() -> FastAPI:
         return _settings_out(cur)
 
     # Providers and models from the Settings page (connections.py): no env file to edit by hand.
-    connections.apply(connections.load(STORE))
+    # DECK_STUDIO_PROVIDER=none or mock was written by the person who started this: a saved setup does not replace it.
+    if provider.which() not in provider.OFFLINE:
+        connections.apply(connections.load(STORE))
     if os.environ.get("DECK_STUDIO_PREWARM") != "0" and os.environ.get("DECK_STUDIO_ENV") != "off":
         autoconnect.refresh(STORE)
 

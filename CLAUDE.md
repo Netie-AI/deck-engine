@@ -144,7 +144,7 @@ pptx|pdf|html|png|zip, doc docx|pdf|html|png|zip. Headers: X-Deck-Score, X-Deck-
 X-Deck-Warns, X-Deck-Fallbacks. Errors are 422 with `{"error": "spec", "errors": [...]}` or
 `{"error": "governance", "report": {...}}`, and for data `{"error": "data", "errors": [...]}` (422, or
 502 when DMS is unreachable or returns a partial table).
-`POST /preview {spec, shots?, width?}` returns the governance report, block boxes and JPEG data URIs
+`POST /preview {spec, shots?, width?, bind_data?}` returns the governance report, block boxes and JPEG data URIs
 of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template.
 `GET /sources?space_id=` lists the adapters and, when DECK_ENGINE_DMS_URL is set, the DMS tables and
 columns that Space may read. `/compose {evidence, bind_data}` accepts `data` too: a section's `data`
@@ -161,7 +161,11 @@ of the line is that heading or caption, and TOC page numbers on the contents pag
 `tests/test_compose_contract.py` holds the line: every figure in `text` on a composed page traces to the evidence.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
-80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
+80 slides or 600 doc blocks max; over HTTP also 60 rows per deck table, 500 per doc table, 400 points per
+chart series, 200 items per list and 20,000 characters per text (`schema.sizes`, after data binding, before
+Chrome; the studio and the CLI are not capped); DECK_ENGINE_WORKERS (default 2) renders at a time, each within
+DECK_ENGINE_RENDER_TIMEOUT seconds (default 300, 0 off; past it a 503 `{"error": "timeout"}`; the studio and
+the CLI have no such limit). Data: file
 sources are refused (CLI only), a spec field `url` is refused, 20 datasets and 10,000 rows per
 table max, DECK_ENGINE_DMS_TIMEOUT (default 20 s).
 

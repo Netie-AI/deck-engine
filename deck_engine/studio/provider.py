@@ -12,6 +12,11 @@ that is set (DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, DECK_STUDIO_LLM_BASE_URL).
 Quality does not ride on the model: every figure is traced and every slide
 governed the same way whichever model writes.
 
+Two names never come from a key, only from DECK_STUDIO_PROVIDER itself: `none` (no model call, the studio
+lays out with rules even when a key is there) and `mock` (tests: recorded answers from
+DECK_STUDIO_MOCK_DIR replayed in the wire format; a request no fixture matches fails, and every deck
+built on it says so in its notes). The desktop exe refuses `mock`.
+
 OpenVault and Cursor requests never include a model field. Secrets stay in the
 Authorization header and are never logged, stored or returned.
 """
@@ -19,6 +24,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import time
+from pathlib import Path
 from typing import Any
 
 # OpenVault FreeRoute roles. escalate is the Claude opt-in rung: Studio never sends it.
@@ -60,7 +68,11 @@ DIRECT = {
 }
 RETRY_STATUS = (408, 429, 500, 502, 503, 504)
 RETRY_WORDS = ("channel", "\u6e20\u9053", "model_not_found", "does not exist", "overloaded", "busy")
-NAMES = ("openvault",) + tuple(DIRECT)
+OFFLINE = ("none", "mock")
+NAMES = ("openvault",) + tuple(DIRECT) + OFFLINE
+MOCK_DIR_ENV, MOCK_RECORD_ENV = "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD"
+MOCK_LABELS = ("SIMULATED", "VERIFIED-claude-cli", "VERIFIED-api")
+TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
 
 
 class ProviderError(Exception):
@@ -119,6 +131,18 @@ def _ascend_key_name() -> str | None:
     return None
 
 
+def timeout() -> float:
+    """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900)."""
+    try:
+        return max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
+    except ValueError:
+        raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
+
+
+def mock_dir() -> Path:
+    return Path(os.environ.get(MOCK_DIR_ENV) or Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "provider")
+
+
 def _direct_key_name(name: str) -> str | None:
     if name == "ascend":
         return _ascend_key_name()
@@ -167,6 +191,8 @@ def label() -> str:
         return "Cursor API"
     if n in DIRECT:
         return DIRECT[n]["label"]
+    if n in OFFLINE:
+        return "MOCK answers (a test, not a model)" if n == "mock" else "Rules only"
     return "OpenVault"
 
 
@@ -205,6 +231,8 @@ def available() -> bool:
         return bool(c["base"] and c["model"])
     if n in DIRECT:
         return bool(_direct_key_name(n))
+    if n == "mock":
+        return not getattr(sys, "frozen", False) and mock_dir().is_dir()
     return False
 
 
@@ -222,6 +250,11 @@ def missing_message() -> str:
     if n == "custom":
         return ("custom endpoint needs DECK_STUDIO_LLM_BASE_URL and DECK_STUDIO_LLM_MODEL "
                 "(and DECK_STUDIO_LLM_KEY if it asks for one)")
+    if n == "none":
+        return f"{PROVIDER_ENV}=none: this studio makes no model call; remove that line and restart to use a model"
+    if n == "mock":
+        return ("the mock provider is for tests and never runs in the desktop app" if getattr(sys, "frozen", False) else
+                f"mock provider: no fixture folder at {mock_dir()} (set {MOCK_DIR_ENV})")
     if n != "openvault":
         return (f"unknown {PROVIDER_ENV} '{n[:40]}': use one of {', '.join(NAMES)} "
                 "(Cursor is DECK_STUDIO_CURSOR=1)")
@@ -287,11 +320,11 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
                    "Content-Type": "application/json", "User-Agent": "deck-studio"}
         body: dict[str, Any] = {"messages": messages, "max_tokens": int(max_tokens)}
         trust_env = True
-    else:
+    else:       # OpenVault, and mock, which answers the same body without the network
         url = openvault_url() + "/v1/chat/completions"
         headers = {"Content-Type": "application/json", "Accept": "application/json",
                    "User-Agent": "deck-studio"}
-        key = openvault_key()
+        key = "" if which() == "mock" else openvault_key()
         if key:
             headers["Authorization"] = f"Bearer {key}"
         body = {"role": role, "messages": messages, "max_tokens": int(max_tokens),
@@ -308,10 +341,13 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     msgs = body["messages"] = list(messages)
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     fell: list[str] = []
+    fixtures: list[str] = []
     turn = 0
     while True:
         if direct:
             data = _post_chain(url, headers, body, cfg["chain"], fell, trust_env, cfg["key_name"])
+        elif which() == "mock":
+            data = _mock_post(body, turn, fixtures)
         else:
             data = _post(url, headers, body, trust_env)
         _add_usage(total, data)
@@ -350,9 +386,70 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     if fell:
         # never silent: which models failed before this one answered, and why
         usage["fallback_from"] = fell
+    if fixtures:
+        usage["fixtures"] = fixtures
+        usage["label"] = "SIMULATED" if any(f.endswith("[SIMULATED]") for f in fixtures) else "VERIFIED"
     if body.get("tools"):
         usage["tool_turns"] = turn
     return text, usage
+
+
+# ---------------------------------------------------------------- mock: recorded answers in the wire format
+
+def _request_text(body: dict) -> str:
+    out = []
+    for m in body.get("messages") or []:
+        c = m.get("content")
+        out.append(c if isinstance(c, str) else json.dumps(c, ensure_ascii=False))
+    return "\n".join(out)
+
+
+def _mock_post(body: dict, turn: int, used: list[str]) -> dict:
+    """Answer one request from a fixture: the first file in mock_dir() whose `match` fits (role, every string in
+    `contains` somewhere in the messages, `turn` = tool rounds so far). Its `response` is the provider's JSON
+    exactly as the wire carries it; `status` above 299 is an HTTP error; `delay_s` is waited first, and a delay
+    past the timeout is a timeout. No fixture: fail, after saving the request when recording."""
+    text = _request_text(body)
+    for f in sorted(mock_dir().glob("*.json")):
+        try:
+            fx = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ProviderError(f"mock provider: fixture {f.name} is not JSON") from None
+        m = fx.get("match") or {}
+        if m.get("role") and m["role"] != body.get("role"):
+            continue
+        if "turn" in m and int(m["turn"]) != turn:
+            continue
+        if any(str(x) not in text for x in m.get("contains") or []):
+            continue
+        label = fx.get("label")
+        if label not in MOCK_LABELS:
+            raise ProviderError(f"mock provider: fixture {f.name} has no label ({', '.join(MOCK_LABELS)})")
+        delay, limit = float(fx.get("delay_s") or 0), timeout()
+        if delay > limit:
+            time.sleep(limit)
+            raise ProviderError(f"the provider timed out after {limit:g} s (mock fixture {f.name} answers after {delay:g} s)")
+        if delay:
+            time.sleep(delay)
+        used.append(f"{f.name} [{label}]")
+        status = int(fx.get("status") or 200)
+        resp = fx.get("response")
+        if status >= 300:
+            e = resp.get("error") if isinstance(resp, dict) else None
+            raise ProviderError(_explain(status, str((e or {}).get("message") if isinstance(e, dict) else e or "")[:200]))
+        if not isinstance(resp, dict):
+            raise ProviderError(f"mock provider: fixture {f.name} has no response object")
+        return resp
+    rec = os.environ.get(MOCK_RECORD_ENV)
+    where = ""
+    if rec:
+        d = Path(rec)
+        d.mkdir(parents=True, exist_ok=True)
+        k = len(list(d.glob("pending-*.request.json"))) + 1
+        out = d / f"pending-{k:03d}.request.json"
+        out.write_text(json.dumps({"turn": turn, "body": body}, ensure_ascii=False, indent=1), encoding="utf-8")
+        where = f"; saved as {out.name} for recording"
+    raise ProviderError(f"mock provider: no fixture matches this request (role {body.get('role')}, tool round {turn}){where}")
 
 
 def keys_for(model: str, default: str | None) -> list[str | None]:
@@ -496,7 +593,7 @@ def _arguments(raw) -> dict | None:
 def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
     import httpx
     try:
-        with httpx.Client(timeout=httpx.Timeout(900.0, connect=15.0), trust_env=trust_env) as c:
+        with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
     except httpx.TimeoutException:
         raise ProviderError(f"the {label()} timed out", retryable=True) from None

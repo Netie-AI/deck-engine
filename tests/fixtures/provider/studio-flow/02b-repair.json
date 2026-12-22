@@ -1,0 +1,33 @@
+{
+ "label": "SIMULATED",
+ "note": "Acted out by a subagent (Provider) on 2026-12-22, when the studio began to send this repair; not checked against a real model.",
+ "step": "repair",
+ "match": {
+  "role": "reason",
+  "turn": 0,
+  "contains": [
+   "## Problems the checker found",
+   "## The failing slides as written"
+  ]
+ },
+ "response": {
+  "id": "chatcmpl-sim-02b",
+  "object": "chat.completion",
+  "created": 0,
+  "model": "simulated",
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": "{\"patch\":{\"3\":{\"layout\":\"exhibits\",\"kicker\":\"02 OTIF vs SLA\",\"title\":\"OTIF headroom to the 95% SLA shrank every week, to =={{wk[7].gap_pts:+.1f}} pts== in W48\",\"subtitle\":\"OTIF against the 95% SLA by week, W41 to W48; gap in percentage points\",\"message\":\"OTIF fell week on week seven times in a row; W46 was the last week inside SLA and the miss widened from {{wk[6].gap_pts:+.1f}} to {{wk[7].gap_pts:+.1f}} pts.\",\"source\":\"Source: Example Co warehouse weekly table, W41 to W48. Fictional example data, not real figures.\",\"blocks\":[{\"type\":\"kpis\",\"data\":\"ends\",\"row\":0,\"items\":[{\"label\":\"OTIF, W41\",\"field\":\"otif_w41\",\"unit\":\"%\",\"format\":\",.1f\",\"icon\":\"check\"},{\"label\":\"OTIF, W48\",\"field\":\"otif_w48\",\"unit\":\"%\",\"format\":\",.1f\",\"icon\":\"target\"},{\"label\":\"Lost since W41\",\"field\":\"otif_drop\",\"unit\":\"pts\",\"format\":\",.1f\",\"icon\":\"alert\"},{\"label\":\"Short of the SLA\",\"field\":\"sla_gap\",\"unit\":\"pts\",\"format\":\",.1f\",\"icon\":\"flag\"}]},{\"type\":\"table\",\"data\":\"wk\",\"columns\":[{\"key\":\"week\",\"label\":\"Week\"},{\"key\":\"orders\",\"label\":\"Orders\",\"format\":\"num\",\"decimals\":0},{\"key\":\"otif_pct\",\"label\":\"OTIF\",\"format\":\"pct\",\"decimals\":1},{\"key\":\"gap_pts\",\"label\":\"vs 95% SLA, pts\",\"format\":\"delta\",\"decimals\":1},{\"key\":\"backlog_orders\",\"label\":\"Backlog\",\"format\":\"bar\",\"decimals\":0,\"higher_is_better\":false},{\"key\":\"pick_rate_lph\",\"label\":\"Pick rate, lph\",\"format\":\"num\",\"decimals\":0}],\"highlight_rows\":[6,7],\"takeaway\":\"OTIF fell every week; W47 and W48 are the two weeks below the SLA line\"},{\"type\":\"chart\",\"chart\":\"column\",\"data\":\"wk\",\"x\":\"week\",\"y\":[\"gap_pts\"],\"names\":{\"gap_pts\":\"Gap to the SLA, pts\"},\"title\":\"Gap to the 95% SLA, pts\",\"decimals\":1,\"highlight\":[6,7],\"value_labels\":\"all\"},{\"type\":\"bullets\",\"style\":\"numbered\",\"title\":\"What the weeks show\",\"items\":[{\"title\":\"Inside SLA to W46\",\"text\":\"Headroom shrank from {{wk[0].gap_pts:+.1f}} to {{wk[5].gap_pts:+.1f}} pts\",\"value\":\"{{wk[5].otif_pct:.1f}}%\"},{\"title\":\"First miss in W47\",\"text\":\"On {{wk[6].orders:,.0f}} orders with {{wk[6].backlog_orders:,.0f}} in backlog\",\"value\":\"{{wk[6].otif_pct:.1f}}%\"},{\"title\":\"Deeper miss in W48\",\"text\":\"On {{wk[7].orders:,.0f}} orders, the busiest week of the eight\",\"value\":\"{{wk[7].otif_pct:.1f}}%\"}]},{\"type\":\"callout\",\"label\":\"So what\",\"text\":\"The decline is steady across all eight weeks as volume grew, so getting back inside SLA needs added capacity.\"}],\"notes\":\"This is the week-by-week view against the SLA. Read the gap column: every week lost headroom. W46 was the last week inside SLA at {{wk[5].otif_pct:.1f}}%, only {{wk[5].gap_pts:.1f}} points above the line. W47 missed by {{wk[6].short_pts:.1f}} points and W48 by {{wk[7].short_pts:.1f}}. The backlog and pick rate columns point to the cause, which the next page shows. There was no single bad week; the decline is steady, which is why I treat it as a capacity issue.\"}}}"
+    },
+    "finish_reason": "stop"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 0,
+   "completion_tokens": 0
+  }
+ }
+}

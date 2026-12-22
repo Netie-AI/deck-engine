@@ -140,6 +140,13 @@ def validate(spec: dict) -> list[str]:
 
 
 MAX_SLIDES, MAX_BLOCKS = 80, 600
+# Caps inside a slide or doc block, for specs that come in over HTTP (api.py calls sizes()). Render time of a
+# deck table grows faster than its rows, and a render holds one of DECK_ENGINE_WORKERS slots, so a spec past
+# these is refused before Chrome starts. The studio and the CLI render the user's own files on the user's own
+# computer: they are not capped here.
+MAX_DECK_TABLE_ROWS, MAX_DOC_TABLE_ROWS, MAX_LIST, MAX_POINTS, MAX_TEXT = 60, 500, 200, 400, 20_000
+POINT_LISTS = ("categories", "values")      # a chart line may hold a year of days
+OWN_CAP = ("slides", "body", "boxes")       # validate() caps these lists itself
 COLOR_KEYS = {"accent", "color", "total_color", "up_color", "down_color"}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -433,3 +440,36 @@ def _tokens(o, p: str, errs: list) -> None:
                     errs.append(f"{q}.{name}: must be a tone name (a plain word), not {str(t)[:40]!r}")
         else:
             _tokens(v, q, errs)
+
+
+def sizes(spec: dict) -> list[str]:
+    """What server mode refuses on size alone, checked after data binding and before Chrome."""
+    errs = []
+    deck = spec.get("kind", "deck") == "deck"
+    rows_cap = MAX_DECK_TABLE_ROWS if deck else MAX_DOC_TABLE_ROWS
+
+    def walk(o, p, key=""):
+        if isinstance(o, dict):
+            table = o.get("type") == "table" and isinstance(o.get("rows"), list)
+            if table and len(o["rows"]) > rows_cap:
+                errs.append(f"{p}.rows: {len(o['rows'])} rows, the limit for a {'deck' if deck else 'doc'} table is {rows_cap}"
+                            + (" (show the top rows, or split the table)" if deck else ""))
+            for k, v in o.items():
+                if table and k == "rows":
+                    for i, r in enumerate(v[:rows_cap]):
+                        walk(r, f"{p}.rows[{i}]")
+                else:
+                    walk(v, f"{p}.{k}", k)
+        elif isinstance(o, list):
+            cap = MAX_BLOCKS if key in OWN_CAP else MAX_POINTS if key in POINT_LISTS else MAX_LIST
+            if len(o) > cap and key not in OWN_CAP:
+                errs.append(f"{p}: {len(o)} items, the limit is {cap}")
+            for i, v in enumerate(o[:cap]):
+                walk(v, f"{p}[{i}]")
+        elif isinstance(o, str) and len(o) > MAX_TEXT and not o.startswith("data:"):
+            errs.append(f"{p}: {len(o)} characters, the limit is {MAX_TEXT}")
+
+    for key in ("meta", "slides", "body"):
+        if key in spec:
+            walk(spec[key], key, key)
+    return errs

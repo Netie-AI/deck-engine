@@ -195,3 +195,50 @@ def test_brand_extract_route_and_block_boxes(client):
     boxes = client.post("/preview", json={"spec": spec, "shots": []}).json()["report"]["boxes"]
     i = next(k for k, s in enumerate(spec["slides"]) if s.get("blocks"))
     assert sorted(b["j"] for b in boxes[str(i)]) == list(range(len(spec["slides"][i]["blocks"])))
+
+
+def test_every_route_binds_data_only_with_bind_data(client):
+    """Law 8 (#120): /render, /check, /best-of and /preview refuse a data-bound spec without bind_data,
+    and bind it with bind_data."""
+    spec = {"kind": "deck", "meta": {"lang": "en"},
+            "data": {"sales": {"from": "rows", "rows": [{"region": "North", "rev": 4321}]}},
+            "slides": [{"layout": "statement", "title": "Revenue is {{sales.rev}}"}]}
+    routes = (("/render", {"format": "html"}), ("/check", {}), ("/best-of", {"k": 2}), ("/preview", {"shots": [0]}))
+    for path, extra in routes:
+        r = client.post(path, json={"spec": spec, **extra})
+        assert r.status_code == 422 and "bind_data" in r.json()["errors"][0], (path, r.text[:200])
+        r = client.post(path, json={"spec": spec, "bind_data": True, **extra})
+        assert r.status_code == 200, (path, r.text[:200])
+        if path != "/best-of":      # best-of returns the chosen spec with the numbers in it
+            assert "4,321" in r.text or "4321" in r.text, path
+
+
+def test_a_long_render_stops_at_its_budget_with_503(client, monkeypatch):
+    """The house library (24 slides) takes well over a second; with a 1 s budget the engine stops at a
+    check between stages and the slot is free again (#115)."""
+    import json as _json
+    from deck_engine import skills
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "1")
+    spec = _json.loads(skills.HOUSE.read_text(encoding="utf-8"))
+    r = client.post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 503 and r.json()["error"] == "timeout", r.text[:300]
+    assert "1 s budget" in r.json()["errors"][0]
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0")
+    small = {"kind": "deck", "slides": [{"layout": "cover", "title": "After the timeout"}]}
+    assert client.post("/render", json={"spec": small, "format": "pptx"}).status_code == 200
+
+
+def test_the_caps_and_the_budget_hold_for_http_only(client, monkeypatch):
+    """The studio calls the engine in process: the user's own 80-row table and a year of days still render there,
+    with no clock on it, while the same spec over HTTP is refused."""
+    from deck_engine import engine
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0.000001")
+    spec = {"kind": "deck", "slides": [
+        {"layout": "auto", "title": "Every depot", "blocks": [{"type": "table", "columns": [{"key": "a", "label": "Depot"}],
+                                                              "rows": [{"a": f"Depot {i}"} for i in range(80)]}]},
+        {"layout": "auto", "title": "Every day", "blocks": [{"type": "chart", "chart": "line", "categories": [str(i) for i in range(500)],
+                                                             "series": [{"values": list(range(500))}]}]}]}
+    r = client.post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 422 and len(r.json()["errors"]) == 3, r.text[:300]
+    res = engine.render(spec, formats=("pptx",))
+    assert res["files"]["deck.pptx"][:2] == b"PK" and len(res["report"]["slides"]) == 2

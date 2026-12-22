@@ -28,6 +28,7 @@ from pptx.util import Emu, Pt
 
 from . import browser as BR
 from . import motion
+from .budget import check as budget_check
 from .style import slide_style
 from .util import EMU_PER_PX, mix
 
@@ -504,10 +505,21 @@ def add_table(slide, it, st):
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"  # "No Style, Table Grid" -> then every border is overridden below
     for j, c in enumerate(it.get("cols") or [c["w"] for c in rows[0]["cells"]]):
         tbl.columns[j].width = E(c)
+    _row_heights(gf, rows)
+    row_objs = list(tbl.rows)
     for i, r in enumerate(rows):
-        tbl.rows[i].height = E(r["h"])
+        cells = row_objs[i].cells
         for j, c in enumerate(r["cells"]):
-            _fill_cell(tbl.cell(i, j), c, st)
+            _fill_cell(cells[j], c, st)
+
+
+def _row_heights(gf, rows):
+    """Heights go on each <a:tr> and the frame height is set once: python-pptx's row height setter re-sums
+    every row through a linear lookup, which made a 200-row table take 9 s (#94)."""
+    trs = gf._element.graphic.graphicData.tbl.tr_lst
+    for tr, r in zip(trs, rows):
+        tr.h = E(r["h"])
+    gf.height = Emu(sum(tr.h for tr in trs))
 
 
 def _add_spanned_table(slide, it, st, rows, ncol):
@@ -521,8 +533,7 @@ def _add_spanned_table(slide, it, st, rows, ncol):
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"
     for j, wpx in enumerate(it.get("cols") or [it["w"] / ncol] * ncol):
         tbl.columns[j].width = E(wpx)
-    for i, r in enumerate(rows):
-        tbl.rows[i].height = E(r["h"])
+    _row_heights(gf, rows)
     for cells in _grid(rows, ncol):
         for i, j, rs, cs, c in cells:
             if i >= len(rows) or j >= ncol:
@@ -1473,6 +1484,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        budget_check(f"slide {si + 1} pptx")
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)

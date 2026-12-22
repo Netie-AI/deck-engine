@@ -399,3 +399,134 @@ def test_see_without_a_vision_model_fails_loud(monkeypatch):
     with pytest.raises(model.ModelError) as ei:
         model.see("x", ["data:image/png;base64,AAAA"])
     assert "vision" in str(ei.value)
+
+
+# ---------------------------------------------------------------- none and mock: named, never picked
+
+def _clear(monkeypatch):
+    for k in ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_CURSOR", "OPENVAULT_KEY", "OPENVAULT_URL", "OPENVAULT_BASE_URL",
+              "CURSOR_API_KEY", "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD", "DECK_STUDIO_PROVIDER_TIMEOUT",
+              "ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE", "DEEPSEEK_API_KEY",
+              "DASHSCOPE_API_KEY", "QWEN_API_KEY", "DECK_STUDIO_LLM_BASE_URL"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def _fixture(d, name, content=None, label="SIMULATED", **kw):
+    resp = {"id": "chatcmpl-fixture", "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
+    fx = {"label": label, "match": kw.pop("match", {}), "response": kw.pop("response", resp), **kw}
+    if label is None:
+        fx.pop("label")
+    (d / name).write_text(json.dumps(fx), encoding="utf-8")
+
+
+def test_none_is_rules_only_even_with_a_key(monkeypatch):
+    _clear(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key")
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "none")
+    info = model.info()
+    assert info["provider"] == "none" and info["available"] is False and info["provider_label"] == "Rules only"
+    with pytest.raises(model.ModelError, match="makes no model call"):
+        model.ask("sys", "hello")
+
+
+def test_mock_is_never_picked_silently(monkeypatch, tmp_path):
+    """Fixtures on disk pick nothing: only the exact name in DECK_STUDIO_PROVIDER does, and never in the desktop exe."""
+    _clear(monkeypatch)
+    _fixture(tmp_path, "10-any.json", "{}")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    assert provider.which() == "openvault" and not provider.available()
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key")
+    assert provider.which() == "deepseek"
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    assert provider.available() and "not a model" in model.info()["provider_label"]
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path / "gone"))
+    with pytest.raises(model.ModelError, match="no fixture folder"):
+        model.ask("sys", "hello")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    monkeypatch.setattr(provider.sys, "frozen", True, raising=False)
+    with pytest.raises(model.ModelError, match="never runs in the desktop app"):
+        model.ask("sys", "hello")
+
+
+def test_a_saved_setup_does_not_replace_a_named_none(monkeypatch, tmp_path, policy):
+    from deck_engine.studio import app as studio, connections
+    _clear(monkeypatch)
+    monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    applied = []
+    monkeypatch.setattr(connections, "apply", lambda cfg: applied.append(1))
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "none")
+    studio.create_app()
+    assert applied == [] and provider.which() == "none"
+    monkeypatch.delenv("DECK_STUDIO_PROVIDER")
+    studio.create_app()
+    assert applied == [1]
+
+
+def test_mock_replays_the_wire_format_and_labels_it(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    _fixture(tmp_path, "10-outline.json", '{"title": "Warehouse load"}', match={"role": "reason", "contains": ["Plan the storyline"]})
+    _fixture(tmp_path, "20-panel.json", '{"score": 70}', label="VERIFIED-claude-cli", match={"role": "summarize"})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    assert provider.which() == "mock" and provider.available()
+    text, usage = model.ask("SYS", "Plan the storyline only", model="reason")
+    assert model.json_from(text) == {"title": "Warehouse load"}
+    assert usage["provider"] == "mock" and usage["label"] == "SIMULATED"
+    assert usage["fixtures"] == ["10-outline.json [SIMULATED]"] and usage["input_tokens"] == 11
+    text, usage = model.ask("SYS", "Review the deck", model="summarize")
+    assert usage["label"] == "VERIFIED" and model.json_from(text) == {"score": 70}
+    with pytest.raises(model.ModelError, match="no fixture matches"):
+        model.ask("SYS", "Something nobody recorded", model="reason")
+
+
+def test_mock_records_an_unknown_request_and_still_fails(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    fx, rec = tmp_path / "fx", tmp_path / "rec"
+    fx.mkdir()
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(fx))
+    monkeypatch.setenv("DECK_STUDIO_MOCK_RECORD", str(rec))
+    with pytest.raises(model.ModelError, match="saved as pending-001"):
+        model.ask("SYS", "A new flow", model="ontology")
+    saved = json.loads((rec / "pending-001.request.json").read_text(encoding="utf-8"))
+    assert saved["turn"] == 0 and saved["body"]["role"] == "ontology" and "model" not in saved["body"]
+    assert saved["body"]["messages"][1]["content"] == "A new flow"
+
+
+def test_mock_scripted_delay_is_a_timeout_and_errors_are_plain(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    _fixture(tmp_path, "10-slow.json", "{}", match={"contains": ["slow"]}, delay_s=5)
+    _fixture(tmp_path, "20-busy.json", match={"contains": ["busy"]}, status=429,
+             response={"error": {"type": "rate_limit_error", "message": "slow down"}})
+    _fixture(tmp_path, "30-unlabelled.json", "{}", label=None, match={"contains": ["nolabel"]})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "0.2")
+    import time as _t
+    t0 = _t.time()
+    with pytest.raises(model.ModelError, match="timed out after 0.2 s"):
+        model.ask("SYS", "a slow one")
+    assert _t.time() - t0 < 2
+    with pytest.raises(model.ModelError, match="rate limiting"):
+        model.ask("SYS", "a busy one")
+    with pytest.raises(model.ModelError, match="no label"):
+        model.ask("SYS", "nolabel")
+
+
+def test_mock_runs_the_tool_loop_like_the_wire(monkeypatch, tmp_path):
+    _clear(monkeypatch)
+    call = {"id": "call_1", "type": "function", "function": {"name": "query_table", "arguments": json.dumps({"dataset": "w"})}}
+    _fixture(tmp_path, "10-turn0.json", match={"turn": 0}, response={
+        "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+    _fixture(tmp_path, "20-turn1.json", '{"done": true}', match={"turn": 1, "contains": ["rows: 5"]})
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "mock")
+    monkeypatch.setenv("DECK_STUDIO_MOCK_DIR", str(tmp_path))
+    ran = []
+    text, usage = model.ask("SYS", "write", tools=[{"name": "query_table", "input_schema": {"type": "object"}}],
+                            run_tool=lambda n, i: (ran.append((n, i)) or "rows: 5", False))
+    assert ran == [("query_table", {"dataset": "w"})] and model.json_from(text) == {"done": True}
+    assert usage["tool_turns"] == 1 and usage["input_tokens"] == 16

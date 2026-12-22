@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from . import art, browser as BR, charts
+from .budget import check as budget_check
 from .style import load_pack, resolve
 from .util import esc, image_ref, rich, plain, mix
 
@@ -320,7 +321,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
                      f'<div style="margin-right:{di}em">{esc(meta.get("sign_date", meta.get("date", "")))}</div></div>')
 
     css = _doc_css(pack, meta)
-    html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
+    html = (f'<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
             f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
     return html, {"pack": pack, "heads": heads, "captions": captions, "tick_runs": tick_runs, "figures": figures, "col_px": col_px,
                   "chart_style": cst}
@@ -562,12 +563,14 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         if pack.get("toc") and info["heads"]:
             for h, pno in head_pages(spec, info, pdf):
                 toc_pages[h["k"]] = f"{pno + 1:02d}" if "{nn}" in pack["footer"]["format"] else str(pno + 1)
+            budget_check("doc second pass")
             html, info = build_html(spec, base_dir, toc_pages)
             BR.load(page, html)
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         used_fonts = BR.platform_fonts(page, ROLE_SEL)
         wide = measure_width(page, info["col_px"])
         if "docx" in formats:
+            budget_check("doc figures")
             for f in info["figures"]:
                 el = page.locator(f'[data-fig="{f["i"]}"]')
                 fig_png[f["i"]] = el.screenshot(type="png")
@@ -595,6 +598,7 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         files["contact.png"] = contact_sheet(pngs, cols=4, w=360)
     if "docx" in formats:
         from . import docx_out
+        budget_check("docx")
         data, notes = docx_out.build(spec, pack, info, fig_png, toc_pages if pack.get("toc") else None)
         files["doc.docx"] = data
         report["docx_notes"] = notes

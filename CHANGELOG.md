@@ -13,7 +13,8 @@
 - App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
   date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
 - App templates that count back from today have their example dates moved to today when the CLI loads them, so they do not rot.
-### Word and PDF documents hardened (lane docs)
+
+**Word and PDF documents hardened**
 
 - Table shape is a schema error, not a crash (#52): string columns, list rows, a wrong total or a body that is not a list of blocks come
   back from `check` and `POST /check` as repair lines (422). Data binding refuses string columns the same way.
@@ -36,6 +37,24 @@
   (page numbers, ordinals, heading and caption numbers, axis ticks) kept apart, so a caller's number guard judges only real figures.
   `tests/test_compose_contract.py` holds every figure on a composed page to the evidence (DE-JUDGE-3 to 6).
 
+- HTTP API, sizes (`schema.sizes`): 60 rows per deck table, 500 per doc table, 400 points per chart series, 200 items per list,
+  20,000 characters per text; past them a 422 before Chrome starts (#86). The studio and the CLI are not capped.
+- HTTP API, time: a render may hold its slot for DECK_ENGINE_RENDER_TIMEOUT seconds (default 300, 0 off), then a 503
+  `{"error": "timeout"}` (#115). 80 dense slides in every format took 141 s on a busy two-core machine.
+- `/preview` binds a spec's `data` only with `bind_data: true`, like the other routes (law 8, #120). The editor at `/studio` asks
+  once per data section before it sends that.
+- Long tables cost linear time in PPTX (#94) and Word (#105). `meta.lang` of a document is escaped in the HTML (#68).
+- DMS reader: rows answered for another Space than the one asked for, or with no scope, are refused with a 502 (law 1); a table
+  whose row count changes while it is paged, or does not match its rows, is refused with a 502 (law 8).
+- Tests: `examples/dms-warehouse-ops.json` renders end to end against a fake DMS, every title figure recomputed from the rows.
+  Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; none is approved yet), and
+  DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
+- The last note under the removed marks folder is gone, and `.gitignore` no longer lets it back in. The history gate still
+  exempts that one path, because main's history holds it.
+- `DECK_STUDIO_PROVIDER=none` lays out with rules even when a key is there; `=mock` replays recorded answers for tests, says so on the
+  model button and in the deck's notes, and is refused in the desktop exe. Neither is ever picked without that line. A whole studio
+  session (read, write, repair, panel) runs on recorded answers in tests/test_studio_flow_mock.py.
+- README: the four classes, install and run in five lines; its pictures are one size in `assets/screenshots/`.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
