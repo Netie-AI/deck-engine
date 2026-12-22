@@ -243,6 +243,75 @@ def test_centred_titles_render_clean_and_stay_centred_in_pptx(pack):
     assert abs((sh.left + sh.width / 2) / prs.slide_width - 0.5) < 0.01
 
 
+def _table_deck(cols, rows):
+    return {"kind": "deck", "meta": {"title": "Tables", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 3},
+            "slides": [{"layout": "chart_drivers", "title": "Penang leads at 74% first-contact resolution",
+                        "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "column", "categories": ["Penang", "Ipoh"], "values": [74, 71], "unit": "%"},
+                                   {"type": "table", "columns": cols, "rows": rows}]}]}
+
+
+def test_a_table_that_cuts_off_its_cells_fails_and_one_that_fits_does_not():
+    # seven columns in the side panel: the columns are re-shared and the font steps down, nothing is cut off
+    cols = [{"key": "site", "label": "Site"}, {"key": "a", "label": "Claims", "format": "num"},
+            {"key": "b", "label": "Paid", "format": "num", "unit": " RM"}, {"key": "fcr", "label": "FCR", "format": "pct"},
+            {"key": "chg", "label": "Change", "format": "delta", "unit": "pt"}, {"key": "st", "label": "Status", "format": "status"},
+            {"key": "c", "label": "Cost", "format": "num"}]
+    rows = [{"site": "Ipoh", "a": 2234567, "b": 88765432, "fcr": 71.5, "chg": 8.0, "st": "below hurdle", "c": 5567890}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    # twelve wide number columns cannot fit at any size: the clipped cells are named and the deck fails
+    cols = [{"key": k, "label": "Col " + k, "format": "num"} for k in "abcdefghijkl"]
+    rows = [{k: 123456789 for k in "abcdefghijkl"}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    msgs = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] == "overflow"]
+    assert any("cut off by the column" in m and "123,456,789" in m for m in msgs), msgs
+
+
+# ---------------------------------------------------------------- a table cell must not cut its figure
+
+def _site_table(cols, rows, layout="split"):
+    return {"meta": {"title": "Cell clip test (fictional data)"}, "style": {"pack": "consult"},
+            "slides": [{"layout": layout, "title": "Site A holds the most stock of any site in the network",
+                        "source": "Fictional data.",
+                        "blocks": [{"type": "chart", "chart": "column", "categories": ["A", "B", "C"],
+                                    "series": [{"name": "Stock", "values": [5, 3, 2]}], "title": "Stock"},
+                                   {"type": "table", "title": "Site capacity (kg)", "columns": cols, "rows": rows}]}]}
+
+
+def test_a_cut_figure_in_a_table_cell_fails_governance():
+    """Cells clip (fixed layout, overflow hidden): 123,456,789,012 used to show as 123,456,789 with 0 fails."""
+    keys = ["c", "f", "u", "r", "a", "b", "d"]
+    cols = [{"key": "s", "label": "Site"}] + [{"key": k, "label": k.upper(), "format": "num", "decimals": 0} for k in keys]
+    rows = [dict({"s": "WH-NORTH-CENTRAL-01"}, **{k: 987654321098 - i for i, k in enumerate(keys)}),
+            dict({"s": "WH-SOUTH-02"}, **{k: 876543210987 - i for i, k in enumerate(keys)})]
+    spec = _site_table(cols, rows)
+    rep = engine.render(spec, formats=("html",))["report"]
+    cuts = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and "cut off by the column" in x["msg"]]
+    assert rep["fails"] > 0 and cuts and "987,654,321,098" in cuts[0], cuts
+    with pytest.raises(engine.QualityError):
+        engine.render(spec, formats=("html",), strict=True)
+
+
+def test_a_header_word_that_fits_gets_room_instead_of_a_cut():
+    """WAREHOUSE in a narrow first column ran into the next header; the fit pass now widens it from spare room."""
+    cols = [{"key": "w", "label": "Warehouse"}, {"key": "l", "label": "Load (kg)", "format": "bar", "decimals": 0, "width": 1.6},
+            {"key": "s", "label": "Share (%)", "format": "num", "decimals": 1}, {"key": "c", "label": "Capacity (kg)", "format": "num", "decimals": 0},
+            {"key": "p", "label": "Load (%)", "format": "num", "decimals": 1}, {"key": "r", "label": "Region"}]
+    rows = [{"w": f"WH-{x}", "l": 88000 - 9000 * i, "s": 29.9 - 3 * i, "c": 90000 + 5000 * i, "p": 97.8 - 9 * i, "r": "North"}
+            for i, x in enumerate("EACBD")]
+    spec = _site_table(cols, rows, layout="auto")
+    spec["slides"][0]["blocks"].insert(0, {"type": "kpis", "items": [{"label": "Total load", "value": "294,000 kg"},
+                                                                     {"label": "Warehouses", "value": "5"}]})
+    res = engine.render(spec, formats=("html", "pptx"))
+    rep = res["report"]
+    assert not [x["msg"] for s in rep["slides"] for x in s["issues"] if "cut off by the column" in x["msg"] or x["rule"] == "min_font"], rep["slides"][0]["issues"]
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    tbl = next(sh.table for sh in prs.slides[0].shapes if sh.has_table)
+    assert tbl.cell(0, 0).text == "WAREHOUSE"
+
+
 def _offline_decks():
     """Every example deck that renders with no DMS, and the house and exemplar libraries."""
     out = []

@@ -49,6 +49,9 @@
   get a `links` warning, not an arrow. Slides without `links` do not change.
 - Centred slide titles (#42): `style.title_align: center`, or a pack default. Every pack still starts left. On a slide whose section tabs leave no
   room the title stays left.
+- Table cells never cut their figure (#77, with the browser fit of DE-DM-1): before anything shrinks, a cut column gets the room it lacks from columns
+  whose text leaves space; a cell still cut after fitting is an `overflow` fail that names the value. In new decks (`variety: true`) columns are
+  also planned to hold their longest word or number, bars give way to their number, and the font steps down, never under 14px.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

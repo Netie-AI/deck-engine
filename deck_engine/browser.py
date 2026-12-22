@@ -23,13 +23,66 @@ WHERE_JS = r"""
     const part = NAMES[cls] || cls;
     return (b ? b.dataset.bk + ' ' : (s && el.closest('.cv, .cl') ? 'cover/closing ' : '')) + part;
   };
+  // px of a table cell's text or status pill that falls outside its box. Cells hide what does not fit (fixed
+  // layout), so a wide number shows short (123,456,789,012 as 123,456,789) and no scroll size tells. Only text
+  // and pills count: a sparkline or bar drawn wider than its cell changes no figure. Up to 2px is rounding.
+  const textCut = c => {
+    const cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const l = cr.left + parseFloat(cs.borderLeftWidth), r = cr.right - parseFloat(cs.borderRightWidth);
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    let cut = 0;
+    const see = q => { cut = Math.max(cut, q.right - r, l - q.left); };
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim() || n.parentElement.closest('svg')) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const q of rg.getClientRects()) see(q);
+    }
+    for (const p of c.querySelectorAll('.pill')) see(p.getBoundingClientRect());
+    return cut > 2 ? Math.round(cut) : 0;
+  };
+  // every cell of a table that cuts its text: [{text, px}]
+  const clippedCells = root => Array.from(root.querySelectorAll('td, th')).map(c => ({text: c.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), px: textCut(c)})).filter(x => x.px);
 """
 
 FIT_JS = r"""
 () => {
 """ + WHERE_JS + r"""
   const out = [];
-  const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  // A word or figure that cannot wrap is cut by its cell. Before any text shrinks, give that column the
+  // pixels it lacks from columns whose text leaves room (measured, so no estimate can be off). Cells with
+  // a bar, pill or sparkline give nothing. The PPTX reads the widths back, so it matches.
+  const textRoom = c => {
+    if (c.querySelector('svg, .cbar, .pill')) return 0;
+    const cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const inner = cr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    let widest = 0;
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const q of rg.getClientRects()) widest = Math.max(widest, q.width);
+    }
+    return Math.max(0, Math.floor(inner - widest) - 2);
+  };
+  for (const tb of document.querySelectorAll('table.tbl')) {
+    const head = tb.querySelector('tr');
+    if (!head) continue;
+    const ths = Array.from(head.children), n = ths.length;
+    const need = new Array(n).fill(0), room = new Array(n).fill(Infinity);
+    for (const tr of tb.querySelectorAll('tr')) {
+      if (tr.children.length !== n) continue;
+      Array.from(tr.children).forEach((c, j) => { need[j] = Math.max(need[j], textCut(c)); room[j] = Math.min(room[j], textRoom(c)); });
+    }
+    const lack = need.reduce((a, b) => a + (b > 0 ? b + 1 : 0), 0);
+    const spare = need.reduce((a, b, j) => a + (b > 0 || !isFinite(room[j]) ? 0 : room[j]), 0);
+    if (!lack || lack > spare) continue;
+    const k = lack / spare;
+    const widths = ths.map((th, j) => th.getBoundingClientRect().width + (need[j] > 0 ? need[j] + 1 : -(isFinite(room[j]) ? room[j] : 0) * k));
+    ths.forEach((th, j) => { th.style.width = widths[j].toFixed(2) + 'px'; });
+  }
+  // a cut cell never makes its block overflow: count it, so the block shrinks, and never grows, into a cut number
+  const clipsCell = el => Array.from(el.querySelectorAll('table.tbl')).some(tb => clippedCells(tb).length > 0);
+  const over = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 || clipsCell(el);
   const targets = Array.from(document.querySelectorAll('[data-fit], .p-body'));
   for (const el of targets) {
     let k = 1.0;
@@ -86,6 +139,13 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('.p-body, [data-fit], .blk, .kpi, .ic-body, .tl-body')) {
       const dy = el.scrollHeight - el.clientHeight, dx = el.scrollWidth - el.clientWidth;
       if (dy > 2 || dx > 2) issues.push({rule: 'overflow', severity: 'fail', msg: `${where(el)} overflows by ${Math.max(dx, dy)}px`});
+    }
+    // a table cell that cuts off its number or pill, or lets it run into the next column
+    for (const tb of slide.querySelectorAll('table.tbl')) {
+      const bad = clippedCells(tb);
+      if (bad.length) issues.push({rule: 'overflow', severity: 'fail',
+        msg: `${where(tb.closest('.p-body') || tb)}: ${bad.length} table cell${bad.length > 1 ? 's' : ''} cut off by the column (` +
+             bad.slice(0, 3).map(x => `"${x.text}" by ${x.px}px`).join(', ') + '); widen the column, shorten the value or drop a column'});
     }
     // a line of text wider than its own box (a figure that never wraps runs into the next one)
     for (const el of slide.querySelectorAll('[data-x="text"]')) {
