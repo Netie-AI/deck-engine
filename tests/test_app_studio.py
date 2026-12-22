@@ -270,7 +270,7 @@ def test_http_flow_without_a_key(client):
     through the studio's run route, edited there, zipped with the edits, reviewed and rebuilt as another kind."""
     c = client
     assert c.get("/app/").status_code == 200 and "App Studio" in c.get("/app/").text
-    assert 'href="/app/"' in c.get("/deck/").text
+    assert '"/app/"' in c.get("/static/shell.js").text
     info = c.get("/api/app/info").json()
     assert info["cursor"]["found"] is False and FAKE_KEY not in json.dumps(info)
     assert [k["key"] for k in info["kinds"]] == F.ORDER
