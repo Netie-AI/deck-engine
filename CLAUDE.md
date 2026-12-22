@@ -74,6 +74,8 @@ picks from the pack's `classic` lists, so a deck saved before 18 Dec 2026 looks 
 background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
+`deck_engine/variation/` (docs/VARIATION_ENGINE.md) is a bench for page shapes, off unless DECK_VARIATION_ENGINE=1 and called by nothing:
+packs, templates and `style.VARIETY` win; add looks there, not to the bench.
 
 ## Exemplars
 

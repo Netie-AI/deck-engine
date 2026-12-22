@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Variation bench (`deck_engine/variation/`, docs/VARIATION_ENGINE.md), off unless DECK_VARIATION_ENGINE=1 and used by no page: 16 page
+  shapes and 8 themes without a browser, with a fail-closed figure guard. Decks keep coming from packs, templates and `style.VARIETY`.
 - Logbook (`python -m app_studio logbook`, docs/LOGBOOK.md): add records to the user's own workbook (daily log, weekly report tabs,
   trackers) in its own look and prove it with gates; notes to records with repair rounds or by rules. Same format makes a new
   workbook and drops the old content; logbook keeps the workbook and its rows.
