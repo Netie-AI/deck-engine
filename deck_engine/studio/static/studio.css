@@ -505,6 +505,7 @@ details.raw .body { padding: 12px 16px; overflow: auto; max-height: 360px; }
 .rb:disabled { opacity: .4; cursor: default; }
 .rsel { height: 34px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); color: var(--ink); padding: 0 8px; font: inherit; font-size: 13px; }
 .dock { display: flex; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.convo .dock { display: block; border-left: 0; background: linear-gradient(to top, var(--bg) 70%, transparent); }   /* the change box under a talk, not the editor's panels */
 .pane { width: 336px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .pane-h { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); background: var(--sunk); }
 .pane-h b { flex: 1; font-size: 13px; }
