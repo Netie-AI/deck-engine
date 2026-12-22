@@ -85,14 +85,14 @@
   function newId() { let n = S.spec.scenes.length + 1; const have = new Set(S.spec.scenes.map((x) => x.id)); while (have.has("N" + n)) n++; return "N" + n; }
 
   /* ---------------- the words of the page ---------------- */
-  const MODES = [["#/", "Poster", "海报"], ["#/picture", "Picture", "图片"], ["#/clip", "Clip", "视频"], [null, "Film", "短片"], ["#/voice", "Voice", "配音"], ["#/library", "Library", "素材库"]];
+  const MODES = [["#/", "Poster", "海报"], ["#/picture", "Picture", "图片"], ["#/clip", "Clip", "视频片段"], [null, "Film", "整条短片"], ["#/voice", "Voice", "配音"], ["#/library", "Library", "素材库"]];
   const LOOK = { light: ["Light", "浅色"], dark: ["Dark", "深色"], warm: ["Warm", "暖色"], bold: ["Bold", "醒目"] };
   const TUNE = { "calm-ambient": ["Calm", "安静"], "warm-piano": ["Warm piano", "温暖钢琴"], "clean-pulse": ["Light beat", "轻节奏"], "upbeat-pluck": ["Upbeat", "欢快"], none: ["No music", "不要音乐"] };
   function words() {
     document.title = L("Media Studio: Film", "图片视频：短片"); document.documentElement.lang = window.dsShell.lang() === "zh" ? "zh-CN" : "en";
     $("modes").replaceChildren(...MODES.map(([href, en, z]) => h("button", { type: "button", class: href ? "" : "on", onclick: () => { if (href) location.href = "/media/" + href; else location.hash = "#/"; } }, L(en, z))));
     const T = {
-      newBtn: ["+ New film", "+ 新短片"], recentH: ["Recent", "最近"], sampleH: ["Example stories", "示例故事"], allFilms: ["+ New film", "+ 新短片"],
+      newBtn: ["New film", "新建短片"], recentH: ["Recent", "最近"], sampleH: ["Example stories", "示例故事"], allFilms: ["New film", "新建短片"],
       nfTitle: ["A short film from your own words", "用你自己的话做一条短片"], briefL: ["One line is one shot. The first line is the title.", "一行一个镜头，第一行是标题。"],
       sizeL: ["Size", "尺寸"], lookL: ["Look", "风格"], voiceL: ["Voice", "配音"], musicL: ["Music", "音乐"], makeBtn: ["Make the film", "生成短片"], outlineH: ["What will be in it", "片子里会有什么"],
       paidL: ["The plaza has only a paid key here. Use it for this film's voice", "这里只有付费 key。这条片子的配音可以用它"], writeL: ["Let the model cut my text into shots (it may not add facts)", "让模型把内容拆成镜头（不许加新的事实）"],

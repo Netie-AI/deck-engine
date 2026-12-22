@@ -73,6 +73,7 @@ const fmtLabel = (k, lang) => { const f = fmtOf(k); return f ? f.label[lang === 
 const packOf = (k) => S.info.packs.find((p) => p.name === k);
 const keyOn = () => S.info.model.available;
 
+const LOOK = { memo: "Memo", "memo-red": "Memo, red", "report-blue": "Annual report", "gov-official": "Official document" };
 function lazyImg(src, alt = "") {
   const ph = h("div", { class: "ph" });
   const img = h("img", { alt, decoding: "async" });
@@ -231,12 +232,12 @@ function home() {
     h("div", { class: "shot" }, lazyImg(`/api/doc/format-preview/${f.key}.png`)),
     h("div", { class: "meta" }, h("b", {}, f.label.en, h("span", { class: "zh" }, f.label.zh), d.format === f.key ? h("span", { class: "badge acc" }, "Chosen") : null),
       h("span", {}, d.lang === "zh" ? f.about.zh : f.about.en),
-      h("div", { class: "tags" }, h("span", { class: "badge" }, `${f.pages} pages`), h("span", { class: "badge" }, f.pack))))));
+      h("div", { class: "tags" }, h("span", { class: "badge" }, `${f.pages} pages`), h("span", { class: "badge" }, LOOK[f.pack] || f.pack))))));
   paintFormats();
   const looks = h("div", { class: "looks" });
   const paintLooks = () => fill(looks,
     h("button", { class: "look" + (!d.pack ? " on" : ""), onclick: () => { d.pack = null; paintLooks(); } }, h("span", { class: "sw" }, h("i", { style: "background:linear-gradient(90deg,#eee,#bbb)" })), "The format's own"),
-    S.info.packs.map((p) => h("button", { class: "look" + (d.pack === p.name ? " on" : ""), title: p.label, onclick: () => { d.pack = p.name; paintLooks(); } }, swatch(p), p.name)));
+    S.info.packs.map((p) => h("button", { class: "look" + (d.pack === p.name ? " on" : ""), title: p.label, onclick: () => { d.pack = p.name; paintLooks(); } }, swatch(p), LOOK[p.name] || p.name)));
   paintLooks();
   const likes = h("div", { class: "looks" });
   const paintLikes = () => fill(likes,

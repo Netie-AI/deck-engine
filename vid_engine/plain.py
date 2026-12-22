@@ -22,7 +22,7 @@ SETTING = re.compile(r"^\s*(?:尺寸|画幅|比例|size|aspect|format)\s*[:：]\
 ASK = re.compile(r"^\s*(?:(?:请|麻烦)?(?:帮我|给我|我要|我想要?)?(?:做|拍|制作|生成|来)(?:一)?(?:个|条|段|部|支)?|"
                  r"(?:please\s+)?(?:can you\s+)?(?:make|create|produce|generate|i (?:need|want))\s+(?:me\s+)?(?:an?\s+)?)", re.I)
 ABOUT = re.compile(r"^\s*(?:about\s+)?(?:\d+\s*[- ]?\s*(?:秒钟?|分钟|s\b|secs?\b|seconds?\b|mins?\b|minutes?\b)\s*(?:的|long)?\s*)?"
-                   r"(?:(?:short|vertical|quick)\s+)*(?:(?:film|video|clip|reel|movie)\b\s*)?(?:(?:about|for|on|of|关于)\s*[:：]?\s*)?", re.I)
+                   r"(?:(?:短片|短视频|视频(?!会议|号|通话)|宣传片)[，,]?\s*(?=[^\s]))?(?:(?:short|vertical|quick)\s+)*(?:(?:film|video|clip|reel|movie)\b\s*)?(?:(?:about|for|on|of|关于)\s*[:：]?\s*)?", re.I)
 KIND = re.compile(r"(?:的)?(?:宣传片|短视频|小视频|视频|短片|短片|片子)$")
 TALL = re.compile(r"竖版|竖屏|\b(?:vertical|portrait)\b", re.I)
 LOOKS = {"light": "light-kinetic", "dark": "apple-reveal", "warm": "heartwarming", "bold": "hero-rescue"}
@@ -91,7 +91,7 @@ def read(brief: str) -> dict:
         if not aspect and TALL.search(rows[0]):
             aspect, rows[0] = "9:16", re.sub(r"\s+", " ", TALL.sub("", rows[0]))
         first = ABOUT.sub("", ASK.sub("", rows[0], count=1), count=1).strip()
-        first = KIND.sub("", first.rstrip("。.!！，,")).strip()
+        first = KIND.sub("", first.rstrip("。.!！，,：: ")).strip(" ：:，,")
         rows[0] = (first[:1].upper() + first[1:]) if first else rows[0]
         if not first:
             rows = rows[1:] or rows

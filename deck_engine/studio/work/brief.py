@@ -9,10 +9,13 @@ from pathlib import Path
 
 from .. import skillbook
 
-MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "poster": "海报"}
+MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "poster": "海报", "film": "短片"}
 EXT = {".pptx": "deck", ".docx": "doc", ".xlsx": "sheet"}
-WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote|宣传片?"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
-         ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|minutes|report|memo|letter|邮件"))
+FILM = r"(?:短片|短视频|小视频|宣传片|视频(?!会议|号|通话|监控))(?!的?(?:海报|脚本|文案))|\b(?:film|video|reel)\b(?! (?:call|conference|meeting|wall))"
+WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote"), ("film", FILM), ("deck", "宣传"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
+         ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|脚本|文案|讲稿|发言稿|minutes|report|memo|letter|邮件"))
+ENDS = (("sheet", r"(?<!图|代)表"), *WORDS)            # a Chinese request names its product last: "视频会议系统方案报告" is a report
+MEDIA = (("picture", r"图片|照片|插图|插画|配图|(?:画|生成|做|来)(?:一)?[张幅]图(?!表)|\b(?:draw|picture|photo|illustration)\b"), ("voice", r"配音|朗读|读出来|语音|voice.?over|read (?:this|it) (?:aloud|out)"))
 SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style)|like (?:this|the attached)|template", re.I)
 LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
 FORMAT_NAME = re.compile(r"样例|模板|示例|范例|参考|格式|template|sample|example|format", re.I)
@@ -21,7 +24,7 @@ CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去
 ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
 CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
 
-READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) and posters (poster: one page with few words to hang up or send round). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
+READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) posters (poster: one page with few words to hang up or send round) and short films (film: one line of words per shot, captions and music). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
 You get the message, their files with the first lines, the projects they have, the kinds of work the assistant knows, what is remembered, and a first reading by rules. Correct the first reading only where the message or the files say otherwise.
 - "title": 4 to 16 characters that name this piece of work.
 - "about": one sentence: whose work or what matter the file is about, who reads it, what it must achieve. Say only what message, files or memory tell; leave the rest out.
@@ -30,7 +33,7 @@ You get the message, their files with the first lines, the projects they have, t
 - "way": "same" only when they want the format of an existing file, else "new". "sample": the name of that file.
 - "project": the id of the project this belongs to when names, customer or matter agree clearly, else "". "why": the word that shows it.
 - "questions": at most 3 things that change the result and that nothing here answers, each with 2 to 4 likely answers, the likeliest first. Never ask what a default settles (colours, fonts, number of pages). No question is a good answer.
-JSON only: {"make": "deck|doc|sheet|app|poster", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
+JSON only: {"make": "deck|doc|sheet|app|poster|film", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
 
 
 def page_of(text: str) -> list[int]:
@@ -55,7 +58,9 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, " ".join(f["name"] for f in files), None))), None)
     goal = re.search(r"(?:[做弄变转改]成|生成|\b(?:in)?to an?\b)(.+)", t, re.I)
     first = sorted((m.start(), i, k) for i, (k, p) in enumerate(WORDS) for m in [goal and re.search(p, goal[1], re.I)] if m)      # "做成胶片，封面放那张海报" is a deck
-    make = first[0][2] if first else next((k for k, p in WORDS if re.search(p, t, re.I)), None)
+    clause = re.split(r"[，,。；;\n]", t)[0].strip(" ！!？?的吧")
+    last_word = next((k for k, p in ENDS if re.search(rf"(?:{p})$", clause, re.I)), None) if re.search(r"[\u3400-\u9fff]", clause) else None
+    make = first[0][2] if first else last_word or next((k for k, p in WORDS if re.search(p, t, re.I)), None)
     named = bool(make)
     same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
     if not make and skill and skill.get("output") in MAKES:
@@ -127,15 +132,39 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
     if b["make"] == "poster":                   # the words on it are all there is: nothing to ask, no project needed
         from media_engine import plan as poster
+        from . import lanes
         try:
-            b["title"] = poster.by_rules(text)["text"]["title"][:16]
+            b["title"] = poster.by_rules(text)["text"]["title"][:16] if lanes.poster_words(text) else ""
         except poster.PlanError:
             pass
         b.update(kind="", questions=[], wants_project=False)
+    if b["make"] == "film":                     # one line is one shot: the card shows the lines, and they can be changed there
+        from . import lanes
+        b["script"] = lanes.film_lines(text)
+        b.update(kind="", questions=[], wants_project=False, title=(b["script"] or [""])[0].split(" | ")[0][:16 if re.search(r"[\u3400-\u9fff]", "".join(b["script"])) else 40])
     if not b["title"]:
-        b["title"] = re.sub(r"^(?:请)?(?:帮我|给我|我想|我要)?(?:做|写|弄|搞|生成|整)?(?:一?[个份张])?", "", text.strip().split("\n")[0])[:16] or MAKES[b["make"]]
+        b["title"] = _short(text) or MAKES[b["make"]]
     b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""
     return b
+
+
+def _short(text: str) -> str:
+    """The first line without the asking words: 16 Chinese characters, or whole English words up to 40 letters."""
+    t = re.sub(r"^(?:请|麻烦)?(?:帮我|给我|我想|我要)?(?:整理(?:一下)?|做|写|弄|搞|生成|出)?(?:一?[个份张条封篇段]|一下)?(?:这[个份张条封篇些]?)?", "", text.strip().split("\n")[0])
+    t = re.sub(r"^(?:please\s+)?(?:can you\s+)?(?:make|create|write|build|generate|i (?:need|want))\s+(?:me\s+)?(?:an?\s+)?", "", t, flags=re.I).strip()
+    if re.search(r"[\u3400-\u9fff]", t) or len(t) <= 40:
+        return t if len(t) <= 40 and not re.search(r"[\u3400-\u9fff]", t) else t[:16]
+    return t[:41].rsplit(" ", 1)[0]
+
+
+def media(text: str) -> str:
+    """"picture" or "voice" when that is all that is asked for: they are made on the page of the media tab, not in a talk."""
+    return "" if any(re.search(p, text, re.I) for _, p in WORDS) else next((k for k, p in MEDIA if re.search(p, text, re.I)), "")
+
+
+def media_words(text: str) -> str:
+    """The scene or the line itself, without "生成一张图片，" in front of it."""
+    return re.sub(r"^\s*(?:请|麻烦)?(?:帮我|给我)?(?:(?:生成|画|做|来)一?[张幅个]?(?:图片|照片|插图|插画|配图|图)|给(?:这[段句]话?|下面)?配音|(?:draw|make|create|generate)(?: me)? an? (?:picture|photo|image|illustration)(?: of)?)\s*[，,：:。]?\s*", "", text, flags=re.I).strip()
 
 
 def intent(text: str, run: str, has_files: bool) -> str:
@@ -145,7 +174,7 @@ def intent(text: str, run: str, has_files: bool) -> str:
     other = next((k for k, p in WORDS if goal and re.search(p, goal[1], re.I)), None)
     if has_run and other and other != run and not page_of(t):              # "把风险做成 Excel 台账" after a deck is a new file
         return "make"
-    if run == "poster" and not other and not ASKING.search(t) and not re.search(r"再做|另做|新做|[做写](?:一?[个份张])", t):      # what is said under a poster is about it
+    if run in ("poster", "film") and not other and not ASKING.search(t) and not re.search(r"再做|另做|新做|[做写](?:一?[个份张条])", t):      # what is said under a poster or a film is about it
         return "change"
     if has_run and (CHANGE.search(t) or page_of(t)) and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):
         return "change"

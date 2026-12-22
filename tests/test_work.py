@@ -143,9 +143,9 @@ def test_a_secret_is_never_remembered(tmp_path):
 
 def test_the_examples_are_complete(web):
     got = web.get("/api/work").json()["demos"]
-    assert len(got) == 10 and {d["make"] for d in got} >= {"deck", "doc", "sheet", "poster", "app"}
+    assert len(got) == 11 and {d["make"] for d in got} >= {"deck", "doc", "sheet", "poster", "app", "film"}
     for d in got:
-        assert d["say"] and d["title"] and (d["files"] or d["make"] in ("poster", "app")), json.dumps(d, ensure_ascii=False)
+        assert d["say"] and d["title"] and (d["files"] or d["make"] in ("poster", "app", "film")), json.dumps(d, ensure_ascii=False)
 
 
 def test_a_full_page_becomes_two(web):
@@ -222,6 +222,9 @@ def test_every_page_has_the_one_shell_and_no_numbers(whole):
         t = whole.get(u).text
         assert "/static/shell.js" in t, u
         assert u == "/" or '<nav class="engines"></nav>' in t, u
+    assert "/#/connect" in js and "Model connected" in js                    # whether a model is connected stands once, in the shell
+    for u in ("/deck/", "/doc/", "/doc/workbook/", "/app/", "/media/", "/video/"):          # the button for a new one: the shell draws the plus
+        assert re.search(r'class="btn new"', whole.get(u).text), u
     for u in re.findall(r'^    \["\w+", "(/[\w/]*)', js, re.M):
         assert whole.get(u).status_code == 200, u
 
@@ -244,3 +247,72 @@ def test_a_photo_put_into_the_talk_is_the_picture_of_the_poster(whole):
     two = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/say", json={"text": "用这张照片", "files": [f]}))
     runs = {r["id"]: r for r in whole.get(base).json()["runs"]}
     assert runs[one["run"]]["report"]["drawn"] and not runs[two["run"]]["report"]["drawn"] and runs[two["run"]]["kind"] == "poster"
+
+
+@pytest.mark.parametrize("text,make,title", [
+    ("做一条安全宣传短片", "film", "安全宣传"), ("帮我做个视频介绍950", "film", "介绍950"), ("make a 20 second video about helmet safety", "film", "Helmet safety"),
+    ("视频会议纪要", "doc", None), ("写一份视频会议系统方案报告", "doc", "视频会议系统方案报告"), ("写个视频脚本", "doc", "视频脚本"), ("招新宣传胶片", "deck", "招新宣传胶片"),
+    ("写封邮件", "doc", "邮件"), ("整理这个表", "sheet", None), ("dashboard of the hours", "app", "dashboard of the hours"), ("做个会动的贺卡", "poster", "会动的贺卡")])
+def test_a_clumsy_line_is_read_as_what_it_asks_for(tmp_path, text, make, title):
+    b = B.understand(text, [], [], tmp_path)
+    assert b["make"] == make and (title is None or b["title"] == title), b
+
+
+def test_a_picture_or_a_voice_goes_to_its_own_page_and_is_not_made_into_slides(whole):
+    assert [B.media(t) for t in ("生成一张图片", "帮我画一张图", "给这段话配音", "画一张图表", "带配音的短片", "图片做成海报")] == ["picture", "picture", "voice", "", "", ""]
+    _, _, m = _talk(whole, "给这段话配音：大家早上好")
+    assert m["kind"] == "text" and m["tool"] == "voice" and m["said"] == "大家早上好"
+
+
+def test_an_order_without_words_asks_for_them_and_never_prints_the_order(whole):
+    for text, make in (("做个海报", "poster"), ("做个短片", "film")):
+        ch, base, plan = _talk(whole, text)
+        assert plan["brief"]["make"] == make and not (plan["brief"]["said"] if make == "poster" else plan["brief"]["script"])
+        r = whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": plan["id"], "change": {}})
+        for _ in range(100):
+            j = whole.get(f"/api/work/jobs/{r.json()['job']}").json()
+            if j["state"] != "running":
+                break
+            __import__("time").sleep(.05)
+        assert j["state"] == "failed" and "先写" in j["error"], j
+
+
+def test_what_is_said_under_a_film(tmp_path, monkeypatch):
+    from deck_engine.studio.work import lanes
+    got = {}
+    monkeypatch.setattr(lanes, "film", lambda rd, script, log, pid="", **k: got.update(rows=script.split("\n"), pid=pid, **k) or got)
+    r = {"report": {"script": ["安全周", "戴好安全帽", "有问题马上说"], "look": "light", "music": "calm-ambient", "aspect": "16:9", "film": "abc123"}}
+    say = lambda t: (got.clear(), lanes.change_film(tmp_path, r, t, None), dict(got))[2]          # noqa: E731
+    assert say("第 2 句改成「戴好安全帽再进门」")["rows"] == ["安全周", "戴好安全帽再进门", "有问题马上说"] and got["pid"] == "abc123"
+    assert say("标题改成「安全月」")["rows"][0] == "安全月"
+    assert say("加一句：下班关电源")["rows"] == ["安全周", "戴好安全帽", "下班关电源", "有问题马上说"]
+    assert say("删掉第 3 句")["rows"] == ["安全周", "戴好安全帽"]
+    x = say("竖版，换成深色，换成钢琴")
+    assert (x["aspect"], x["look"], x["music"]) == ("9:16", "dark", "warm-piano") and x["rows"] == r["report"]["script"]
+    assert say("Page 2: vertical")["aspect"] == "9:16" and got["rows"] == r["report"]["script"]
+    assert say('line 3 to "Speak up"')["rows"][2] == "Speak up"
+    for bad in ("第 9 句改成「x」", "弄好看点"):
+        with pytest.raises(Exception, match="只有 3 句|没听懂"):
+            lanes.change_film(tmp_path, r, bad, None)
+
+
+def test_three_lines_become_a_film(whole, monkeypatch):
+    from vid_engine import tools
+    if not tools.ffmpeg():
+        pytest.skip("no ffmpeg on this computer")
+    monkeypatch.setenv("VID_ENGINE_MUSIC", "synth")
+    monkeypatch.setenv("VID_ENGINE_FOOTAGE", "offline")
+    ch, base, plan = _talk(whole, "做条短片：\n安全周从周一开始\n进门先戴好安全帽")
+    assert plan["brief"]["script"] == ["安全周从周一开始", "进门先戴好安全帽"] and not plan["brief"]["questions"]
+    r = whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": plan["id"], "change": {}})
+    for _ in range(1500):
+        j = whole.get(f"/api/work/jobs/{r.json()['job']}").json()
+        if j["state"] != "running":
+            break
+        __import__("time").sleep(.2)
+    assert j["state"] == "done", j
+    run = next(x for x in whole.get(base).json()["runs"] if x["id"] == j["result"]["run"])
+    assert run["kind"] == "film" and run["ext"] == "mp4" and run["previews"] == 2 and run["report"]["script"] == plan["brief"]["script"], run
+    f = whole.get(f"/api/same/projects/{ch['pid']}/runs/{run['id']}/file")
+    assert f.status_code == 200 and b"ftyp" in f.content[:16]
+    assert whole.get("/api/video/projects/" + run["report"]["film"]).json()["versions"]          # "Fine-tune" opens it there

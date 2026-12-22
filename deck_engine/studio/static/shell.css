@@ -19,7 +19,12 @@
 .sh-more svg { width: 12px !important; height: 12px !important; transition: transform .15s; } .sh-more[aria-expanded=true] svg { transform: rotate(90deg); }
 .sh-ed { display: grid; gap: 1px; } .sh-ed[hidden] { display: none; }
 .app > .side > .side-foot { margin-top: auto; padding: 10px 12px; }
-.side-foot #theme { display: none; }                 /* the menu has it, on every page */
+.side-foot > #theme, .side-foot > #modelBtn { display: none; }                 /* the menu has it, on every page */
+.sh-foot { display: grid; gap: 6px; } .sh-foot .model { width: 100%; box-sizing: border-box; } .sh-foot .model .lbl { margin: 0; }
+.meta b > .zh { display: none; }                    /* a card shows its name in one language */
+.btn.new { gap: 8px; } .btn.new svg { width: 14px; height: 14px; flex: none; }
+.btn.new:not(:has(svg))::before { content: ""; width: 14px; height: 14px; flex: none; background: currentColor; clip-path: polygon(44% 8%, 56% 8%, 56% 44%, 92% 44%, 92% 56%, 56% 56%, 56% 92%, 44% 92%, 44% 56%, 8% 56%, 8% 44%, 44% 44%); }
+.main h1, .vid-workspace h1 { font-family: var(--font); font-weight: 600; letter-spacing: 0; }
 .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 6px; }
 .sh-act { display: flex; align-items: center; gap: 8px; height: 34px; min-width: 0; padding: 0 10px; background: none; border: 0; border-radius: var(--r); color: var(--ink-3); font-size: 12.5px; cursor: pointer; }
 .sh-act:hover, .sh-lang:hover { background: var(--line); color: var(--ink); }
@@ -51,7 +56,7 @@
   .app > .side { display: flex !important; position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); max-height: none !important; z-index: 70; transform: translateX(-102%); visibility: hidden; transition: transform .18s, visibility .18s; box-shadow: var(--shadow-lg); border-right: 1px solid var(--line); border-bottom: 0 !important; }
   .side-open .app > .side { transform: none; visibility: visible; } .side-open::after { content: ""; position: fixed; inset: 0; background: rgba(20, 16, 12, .4); z-index: 65; }
   .app > .main { padding-top: 48px; }
-  .sh-menu { display: grid; place-items: center; position: fixed; left: 8px; top: 7px; width: 36px; height: 36px; border: 0; border-radius: var(--r); background: var(--bg); color: var(--ink-2); z-index: 64; cursor: pointer; } .sh-menu svg { width: 18px; height: 18px; }
+  .sh-menu { display: grid; place-items: center; position: fixed; left: 8px; top: 7px; width: 36px; height: 36px; border: 0; border-radius: var(--r); background: var(--bg); color: var(--ink-2); z-index: 30; cursor: pointer; } .sh-menu svg { width: 18px; height: 18px; }
 }
 @media (max-height: 700px) { .engines.shell a { height: 28px; line-height: 28px; } }
 @media (prefers-reduced-motion: reduce) { .app > .side, .sh-more svg { transition: none; } }

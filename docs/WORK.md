@@ -1,7 +1,7 @@
 # The front page: say it in a line, drop the papers
 
 Page `/` (`studio/static/work.html`, `work.css`, `work.js`), API `/api/work/...` (`studio/work/router.py`), logic `studio/work/`.
-Decks, documents, workbooks, small apps and posters are five outputs of one place. The editors are for work by hand: slides
+Decks, documents, workbooks, small apps, posters and short films are six outputs of one place. The editors are for work by hand: slides
 `/deck/`, documents `/doc/`, workbooks `/doc/workbook/`, apps `/app/`, posters and video `/media/`. `/cases/` checks review papers
 line by line and is reached from Projects. `/same/` and `/claw/` lead to the front page.
 
@@ -41,7 +41,9 @@ Nothing that looks like a key, a password or an ID number is remembered (`memory
    - a workbook over data tables goes through the workbook lane (docs/WORKBOOK.md): its questions stand on the plan card with the
      default picked, the result links its dashboard. A list out of papers (risks, actions) stays with `workbook.py`.
    - a poster (docs/MEDIA-ENGINE.md) needs no papers. Only the person's words go on it, and nothing is paid from a chat.
-4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click. A poster: "title: ...", a colour, a size, "make it move".
+   - a film (docs/VID-ENGINE.md) needs none either: one line is one shot. The card holds the lines; with a line or two and a model, the model cuts them into shots.
+   - a picture or a voice line is not made in a talk: the answer opens its page with the words filled in (`brief.media`).
+4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click. A poster: "title: ...", a colour, a size, "make it move". A film: "line 2 to ...", "add a line: ...", a size, a look, the music.
 
 When the model does not answer, the reading by rules stands and the card says so; the message is not lost.
 

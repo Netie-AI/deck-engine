@@ -148,6 +148,7 @@ async function loadRecent() {
 function go(tab) { location.hash = `#/p/${S.pid}/${tab}`; }
 
 async function route() {
+  if (location.hash === "#settings") { history.replaceState(null, "", location.pathname); openSettings(); }       // "More settings" on the connections page
   const m = location.hash.match(/^#\/p\/([a-z0-9]+)(?:\/(\w+))?/);
   if (!m) { S.pid = null; S.p = null; $("#top").classList.add("hide"); loadRecent(); return home(); }
   const [, pid, tab] = m;

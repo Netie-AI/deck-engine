@@ -843,30 +843,36 @@
    "id": "m-film",
    "part": "media",
    "do": {
-    "open": "/video/"
+    "demo": "j-film"
    },
    "pic": "media/10-LANG.jpg",
    "zh": {
     "title": "几行字变短片",
     "use": "培训、周报、活动预告，不用模型",
-    "say": "安全周\n进门先戴好头盔 | 进门之前，请先戴好安全帽。\n周二 14:00 消防演练",
+    "say": "做条短片：\n安全周从周一开始\n进门先戴好安全帽\n有问题马上说",
     "steps": [
-     "在「海报和视频」里选 [[短片]]",
-     "一行一个镜头，竖线后面写要读出来的话",
-     "按 [[生成短片]]"
+     "在首页打这几行，一行一个镜头，按 [[发送]]",
+     "按 [[开始做]]；字幕和免费音乐自动加好",
+     "要配音或选风格，到 [[海报和视频]] 里选 [[短片]]"
     ],
-    "then": []
+    "then": [
+     "竖版",
+     "换成深色"
+    ]
    },
    "en": {
     "title": "A few lines to a film",
     "use": "Training, weekly news, event teasers; no model needed",
-    "say": "Safety week\nHelmets on at the gate | Please put your helmet on before the gate.\nFire drill Tuesday 14:00",
+    "say": "Make a short film:\nSafety week starts on Monday\nHelmets on at the gate\nSee a problem, say it at once",
     "steps": [
-     "Choose [[Film]] in Posters and video",
-     "One line, one shot; after the bar comes what is read aloud",
-     "Press [[Make the film]]"
+     "Type the lines on the front page, one line is one shot, press [[Send]]",
+     "Press [[Make it]]; captions and free music are added",
+     "For a voice or another look choose [[Film]] under [[Posters and video]]"
     ],
-    "then": []
+    "then": [
+     "vertical",
+     "dark"
+    ]
    }
   },
   {

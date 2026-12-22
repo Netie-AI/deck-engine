@@ -16,6 +16,13 @@
   every name from the running page and stops on a mark that is not exact. tests/test_playbook.py looks up every control a case names.
 - A long document in any look may ask for its contents page (`"toc": true`). The letters inside picture data are not read as placeholder text.
 - Two more skills: design brief and review, 3D part brief.
+- Films from the chat box: one line is one shot, captions and free music, no papers or model needed; "line 2 to ...", "vertical", "dark",
+  "piano" change it (`studio/work/lanes.py`). A picture or a voice line opens its own page with the words filled in. The words of a poster
+  or a film stand in a box on the card; an order without words ("make a poster") asks for them and is never printed. "A report on the
+  video meeting system" is a report: a Chinese request names its product last. Titles are no longer cut inside a word.
+- One line on every page says whether a model is connected (`static/shell.js`), one button makes a new one, one heading style. Posters show
+  whole on their tiles. Skill cards and provider notes speak the language of the page. On a phone the film tabs are clear of the menu and
+  the poster page starts with the words. The work document has an example, so its picture is no longer missing.
 - One studio: every page has the same menu (`studio/static/shell.js`) and everything starts from the chat box. Posters come from it too: say
   what and where, one thing per line; no papers, key or model needed, and a change is one more line ("make it blue") (`studio/work/lanes.py`).
 - An English front page answers in English: results, progress and errors go through `static/say.js`; tests/test_work_say.py fails when the

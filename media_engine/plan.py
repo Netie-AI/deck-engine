@@ -85,7 +85,7 @@ WHEN = re.compile(r"(?:(?:20\d\d\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*[日号](?:
                   r"(?:[\s,，]*(?:上午|下午|晚上|中午|早上)?\s*\d{1,2}(?:[:：]\d{2}|点半?|\s*[ap]m)(?:\s*(?:[-~至到–]|to)\s*(?:上午|下午|晚上)?\s*\d{1,2}(?:[:：]\d{2}|点半?|\s*[ap]m)?)?(?:\s*[ap]m)?)?", re.I)
 ROW = re.compile(r"^\s*(\d{1,2}[:：]\d{2}(?:\s*[-~–至到]\s*\d{1,2}[:：]\d{2})?)\s+(.+?)(?:\s*[|｜/]\s*(.+))?$")
 ASK = re.compile(r"^(?:一张|一份|一幅|(?:请|麻烦)?(?:帮我|给我|我要|我想要?)?(?:做|写|生成|设计|出|来|弄)(?:一)?(?:张|个|份|幅)?)|(?:please\s+)?(?:make|create|design|generate|i (?:need|want))\s+(?:me\s+)?(?:a|an)?\s*", re.I)
-POSTER = re.compile(r"(?:的)?(?:宣传|活动|培训|课程)?(?:海报|图片|长图|头图|贺卡|卡片)$|\b(?:poster|flyer|banner|card|picture|image)\b\s*(?:for|about|on|:)?\s*", re.I)
+POSTER = re.compile(r"(?:的)?(?:会动的?|动态的?)?(?:宣传|活动|培训|课程)?(?:海报|图片|长图|头图|贺卡|卡片)$|\b(?:(?:moving|animated)\s+)?(?:poster|flyer|banner|card|picture|image)\b\s*(?:for|about|on|:)?\s*", re.I)
 SIZE_WORD = re.compile(r"\s*(?:a4|\u624b\u673a\u957f\u56fe|\u957f\u56fe|\u7ad6\u7248|\u6a2a\u7248|\u65b9\u56fe|\u5934\u56fe|9\s*[:\uff1a]\s*16|16\s*[:\uff1a]\s*9)\s*", re.I)
 FIGURE = re.compile(r"(\d[\d,.]*\s*(?:%|％|亿元?|万元?|倍|天|小时|分钟|人|家|台|套|个|million|billion|k\b|x\b|days?|hours?)?)", re.I)
 LIMITS = {"kicker": 40, "title": 60, "subtitle": 90, "cta": 40, "foot": 120, "sign": 60}

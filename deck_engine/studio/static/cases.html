@@ -80,7 +80,8 @@ details>summary{cursor:pointer;color:var(--ink-2);padding:6px 0}
 const $ = (s, r) => (r || document).querySelector(s);
 const page = $("#page");
 const swap = page.replaceChildren.bind(page);
-page.replaceChildren = (...k) => swap(...k.flat(3).filter((x) => x != null && x !== false));
+const inEnglish = () => (window.dsLang && window.dsLang() === "en" ? h("p", { class: "lead" }, "This page is in Chinese only: DTRb reviews are held and written in Chinese. For slides in English, use New chat.") : null);
+page.replaceChildren = (...k) => swap(...[inEnglish(), ...k].flat(3).filter((x) => x != null && x !== false));
 let HOME = null;
 function h(tag, a, ...kids) {
   const n = document.createElement(tag);
