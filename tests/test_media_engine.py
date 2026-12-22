@@ -497,5 +497,7 @@ def test_a_time_range_stays_on_one_line():
     with browser.session(scale=1) as pg:
         pg.set_viewport_size({"width": 1240, "height": 1754})
         browser.load(pg, poster.html(s))
+        pg.add_script_tag(content=poster.fit_script())
+        pg.evaluate("mediaFit(document)")
         lines = next(t["lines"] for t in pg.evaluate(check.MEASURE_JS)["texts"] if t["f"] == "facts.0.v")
     assert any("12:30-13:00" in x for x in lines), lines
