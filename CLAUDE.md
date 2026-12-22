@@ -268,7 +268,7 @@ model through `model.ask` with any key) writes one file, app.json;
 the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
 read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
 user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,
-tracker, research, handbook, quiz; each has a checked template in `app_studio/kinds/<kind>/`
+tracker, research, handbook, quiz; insights, crm and tracker have a checked template in `app_studio/kinds/<kind>/`
 (the moban: change it only by a reviewed commit, and it must keep scoring 100).
 - Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
 - Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
@@ -284,7 +284,10 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
-  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
+  tests/test_app_templates.py (every kind template scores 100, browser walk included), tests/test_app_probes.py
+  (the probe corpus in tests/probes/: each round appends its planted errors to probes.json). CI job `render` runs them
+  with the runner's Chrome; off CI a test that needs a browser is skipped with the reason, on CI it fails.
 
 ## Verify a change
 

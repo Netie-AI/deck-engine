@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
+  date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is

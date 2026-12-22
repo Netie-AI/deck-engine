@@ -1,0 +1,86 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Site probes",
+  "kind": "insights",
+  "lang": "en",
+  "purpose": "Pick productivity and receiving by site. Fictional data."
+ },
+ "tables": {
+  "sites": {
+   "from": "sites",
+   "label": "Sites by month",
+   "grain": [
+    "month",
+    "site"
+   ],
+   "columns": {
+    "month": {
+     "type": "month",
+     "label": "Month"
+    },
+    "site": {
+     "type": "text",
+     "label": "Site"
+    },
+    "picked_lines": {
+     "type": "integer",
+     "label": "Picked lines"
+    },
+    "pick_hours": {
+     "type": "number",
+     "label": "Pick hours"
+    },
+    "pick_rate_lph": {
+     "type": "number",
+     "label": "Pick rate (lines per hour)"
+    },
+    "receipts": {
+     "type": "integer",
+     "label": "Receipts"
+    },
+    "dock_to_stock_h": {
+     "type": "number",
+     "label": "Dock to stock (hours)"
+    }
+   }
+  }
+ },
+ "queries": {
+  "totals": {
+   "grain": [],
+   "sql": "SELECT TOTAL(picked_lines) AS lines, TOTAL(picked_lines) / NULLIF(TOTAL(pick_hours), 0) AS rate FROM sites"
+  }
+ },
+ "screens": [
+  {
+   "id": "overview",
+   "title": "Overview",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Picked lines",
+       "query": "totals",
+       "value": "lines",
+       "format": "int"
+      },
+      {
+       "label": "Lines per hour",
+       "query": "totals",
+       "value": "rate",
+       "format": "number"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "lines and hours both positive",
+   "sql": "SELECT MIN(picked_lines) > 0 AND MIN(pick_hours) > 0 AS ok FROM sites"
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+{
+ "version": 1,
+ "app": {
+  "title": "Headcount probes",
+  "kind": "insights",
+  "lang": "en",
+  "purpose": "Leavers and headcount by department. Fictional data."
+ },
+ "tables": {
+  "departments": {
+   "from": "departments",
+   "label": "Departments",
+   "key": "dept",
+   "columns": {
+    "dept": {
+     "type": "text",
+     "label": "Department"
+    },
+    "avg_headcount": {
+     "type": "number",
+     "label": "Average headcount"
+    },
+    "leavers": {
+     "type": "integer",
+     "label": "Leavers"
+    }
+   }
+  },
+  "staff": {
+   "from": "staff",
+   "label": "Staff by month",
+   "grain": [
+    "month",
+    "dept"
+   ],
+   "columns": {
+    "month": {
+     "type": "month",
+     "label": "Month"
+    },
+    "dept": {
+     "type": "text",
+     "label": "Department"
+    },
+    "staff": {
+     "type": "integer",
+     "label": "员工人数",
+     "from": "员工人数"
+    },
+    "leavers": {
+     "type": "integer",
+     "label": "离职人数",
+     "from": "离职人数"
+    }
+   }
+  }
+ },
+ "queries": {
+  "totals": {
+   "grain": [],
+   "sql": "SELECT TOTAL(leavers) AS leavers, 1.0 * TOTAL(leavers) / NULLIF(TOTAL(avg_headcount), 0) AS turnover FROM departments"
+  }
+ },
+ "screens": [
+  {
+   "id": "overview",
+   "title": "Overview",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Leavers",
+       "query": "totals",
+       "value": "leavers",
+       "format": "int"
+      },
+      {
+       "label": "Turnover",
+       "query": "totals",
+       "value": "turnover",
+       "format": "percent"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "leavers never above headcount",
+   "sql": "SELECT TOTAL(leavers) <= TOTAL(avg_headcount) AS ok FROM departments"
+  }
+ ]
+}
