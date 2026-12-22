@@ -15,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
-from .docs import Numberer, _cell_text, cjk_w, header_text, issuer_pt, signer_indents
+from .docs import Numberer, _cell_text, cjk_w, dead_breaks, header_text, issuer_pt, signer_indents
 from .util import plain
 
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
@@ -479,6 +479,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
 
     # ---- body
     num = Numberer(pack.get("numbering", []))
+    dead = dead_breaks(spec, pack)
     for bi, b in enumerate(body):
         t = b.get("type")
         if t == "heading":
@@ -535,7 +536,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
                 r = p.add_run(b["by"])
                 r.font.size = Pt(9)
                 r.font.color.rgb = RGBColor.from_string(hexc(C["muted"]))
-        elif t == "pagebreak":
+        elif t == "pagebreak" and bi not in dead:
             p = para(None)
             p.add_run().add_break(_page_break())
     if meta.get("signer"):

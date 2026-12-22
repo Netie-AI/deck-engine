@@ -9,6 +9,8 @@
 - A heading that types its own number where the pack numbers it too fails governance (`double_number`, #103), with a repair line; a
   figure at the start (3.5 million users) is not a number of the outline.
 - Running header and memo kicker: an empty org, date or year takes its separator with it, in the PDF and in Word (#51).
+- No empty pages (#79): a page break that can only make an empty page is dropped in the PDF and in Word (`page_break` warns); a page with
+  nothing in its text area fails (`blank_page`).
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
