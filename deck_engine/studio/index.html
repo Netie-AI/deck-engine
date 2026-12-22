@@ -323,6 +323,10 @@ function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.spec)
 function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.spec)); S.spec = JSON.parse(S.redo.pop()); S.sel = Math.min(S.sel, S.spec.slides.length - 1); save(); renderAll(); renderBrandBtn(); schedule(0); }
 function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S.spec)); } catch (_) {} }
 function slides() { return (S.spec && S.spec.slides) || []; }
+/* Law 8: the engine binds a spec's data only when asked. The person here agrees once per data section
+   (a sample from the list, or the button on the refusal); a changed or newly pasted data section asks again. */
+function dataKey(sp) { return sp && sp.data ? JSON.stringify(sp.data) : null; }
+function bindOk() { const k = dataKey(S.spec); return !!k && k === S.bindFor; }
 function cur() { return slides()[S.sel]; }
 
 /* ---------------------------------------------------------------- preview: whole deck governed, only changed slides shot */
@@ -352,7 +356,7 @@ async function runPreview() {
   status(shots.length ? `Rendering ${shots.length} of ${n} slide${n > 1 ? "s" : ""}${left ? ` (${left} queued)` : ""}` : "Checking", "busy");
   const t0 = performance.now();
   try {
-    const r = await call("/preview", {spec: S.spec, shots, width: SHOT_W}, {signal: ctrl.signal});
+    const r = await call("/preview", {spec: S.spec, shots, width: SHOT_W, bind_data: bindOk()}, {signal: ctrl.signal});
     if (seq !== S.seq) return;                       // an older answer: drop it
     for (const [i, url] of Object.entries(r.images)) { S.images[i] = url; S.shotKey[i] = keys[i]; }
     for (const i of Object.keys(S.images)) if (+i >= n) { delete S.images[i]; delete S.shotKey[i]; }
@@ -419,6 +423,7 @@ function renderStage() {
   if (S.specErrors.length) {
     out.push(`<h4>Spec errors (nothing rendered)</h4>`);
     for (const e of S.specErrors) out.push(`<div class="iss err"><span class="sev">error</span><span class="rule">spec</span><span>${esc(e)}</span></div>`);
+    if (dataKey(S.spec) && !bindOk()) out.push(`<button class="btn sm" id="bBind">Load the data this deck names</button>`);
   } else if (S.report) {
     const iss = slideIssues(i);
     out.push(`<h4>Slide ${i + 1} checks <span class="grow"></span><button class="btn sm" id="bGhost">Ghost deck</button></h4>`);
@@ -432,6 +437,7 @@ function renderStage() {
     }
   }
   $("#issues").innerHTML = out.join("");
+  const bd = $("#bBind"); if (bd) bd.onclick = () => { S.bindFor = dataKey(S.spec); schedule(0); };
   const g = $("#bGhost"); if (g) g.onclick = () => {
     $("#issues").innerHTML = `<h4>Ghost deck: the titles alone must tell the story <span class="grow"></span><button class="btn sm" id="bBack">Back</button></h4><pre class="ghost">${esc((S.report.ghost_deck || []).join("\n"))}</pre>`;
     $("#bBack").onclick = renderStage;
@@ -672,7 +678,7 @@ async function buildMenus() {
 ;
   $("#lOpen").querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
     closeMenus();
-    try { setSpec(await call("/studio/samples/" + encodeURIComponent(b.dataset.s))); toast("Opened " + b.textContent.trim()); }
+    try { const sp = await call("/studio/samples/" + encodeURIComponent(b.dataset.s)); S.bindFor = dataKey(sp); setSpec(sp); toast("Opened " + b.textContent.trim()); }
     catch (e) { toast(errLines(e)[0]); }
   });
   S.evidenceSample = ev[0] && ev[0].name;
@@ -749,7 +755,7 @@ $("#lExport").querySelectorAll("button").forEach(b => b.onclick = async () => {
   const strict = b.dataset.fmt === "strict", fmt = strict ? "pptx" : b.dataset.fmt;
   status("Exporting " + fmt.toUpperCase(), "busy");
   try {
-    const r = await call("/render", {spec: S.spec, format: fmt, strict}, {raw: true});
+    const r = await call("/render", {spec: S.spec, format: fmt, strict, bind_data: bindOk()}, {raw: true});
     if (!r.ok) { const d = await r.json().catch(() => ({})); const e = new Error("HTTP " + r.status); e.data = d; throw e; }
     const blob = await r.blob(), a = document.createElement("a");
     const cd = r.headers.get("content-disposition") || "", m = /filename\*=UTF-8''([^;]+)/.exec(cd);
@@ -764,7 +770,7 @@ $("#lExport").querySelectorAll("button").forEach(b => b.onclick = async () => {
 
 $("#bBest").onclick = async () => {
   status("Trying 4 compositions per slide", "busy"); $("#bBest").disabled = true;
-  try { const r = await call("/best-of", {spec: S.spec, k: 4}); S.images = {}; S.shotKey = {}; setSpec(r.spec, {keepSel: true}); toast("Kept the best of 4 compositions for every slide"); }
+  try { const r = await call("/best-of", {spec: S.spec, k: 4, bind_data: bindOk()}); S.images = {}; S.shotKey = {}; setSpec(r.spec, {keepSel: true}); toast("Kept the best of 4 compositions for every slide"); }
   catch (e) { toast(errLines(e).join("; "), 6000); status("Best-of failed", "bad"); }
   finally { $("#bBest").disabled = false; }
 };

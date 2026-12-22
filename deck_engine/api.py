@@ -7,7 +7,7 @@
     GET  /skills?kind=deck|doc                                                    -> the director skill pack for the model that writes specs
     GET  /sources?space_id=                                                       -> data adapters and the DMS tables a spec can bind
     GET  /catalog                                                                 -> packs, layouts, blocks, charts, diagrams, art
-    POST /preview  {spec, shots?, width?, theme?, seed?}                          -> governance report + JPEG of the slides asked for
+    POST /preview  {spec, shots?, width?, theme?, seed?, bind_data?}              -> governance report + JPEG of the slides asked for
     POST /brand/extract {pptx (base64)}                                           -> brand (colours, fonts, logo candidates) read from a .pptx/.potx
     GET  /studio                                                                  -> Deck Studio, the editor UI (static, talks to this API only)
     GET  /studio/samples, /studio/samples/{name}                                  -> example specs the editor can open
@@ -78,6 +78,7 @@ class PreviewReq(BaseModel):
     preset: str | None = None
     story: str | None = None
     seed: int | str | None = None
+    bind_data: bool = Field(False, description="resolve spec.data and bind it (law 8: never without this)")
 
 
 class CheckReq(BaseModel):
@@ -215,7 +216,7 @@ def create_app() -> FastAPI:
 
     @app.post("/preview")
     def post_preview(req: PreviewReq):
-        spec = _prep(req.spec, req.theme, req.seed, req.preset, req.story)
+        spec, _ = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
         r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
