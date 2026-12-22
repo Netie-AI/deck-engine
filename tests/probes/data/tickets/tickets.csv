@@ -1,0 +1,7 @@
+ticket_id,opened,resolved,status,priority,sla_hours,resolution_hours
+T-1,2026-02-01,2026-02-02,Resolved,High,8,6
+T-2,2026-02-02,2026-02-05,Resolved,Low,48,70
+T-3,2026-02-03,,Open,Medium,24,
+T-4,2026-02-04,2026-02-04,Resolved,High,8,3
+T-5,2026-02-05,,In progress,Low,48,
+T-6,2026-02-06,2026-02-07,Closed,Medium,24,20

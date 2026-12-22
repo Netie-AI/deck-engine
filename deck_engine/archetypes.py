@@ -165,7 +165,7 @@ def _dense_ribbon(s: dict, st, idx: int, conclusion: str = "") -> str:
     src = s.get("source") or ""
     src_pill = (
         f'<span data-x="text" style="flex:none;font-size:18px;color:rgba(255,255,255,.88);margin-left:auto;padding-left:18px">'
-        f'{esc(src[:72])}  |  {idx + 1:02d}</span>'
+        f'{esc(src[:72])}  |  <span data-ordinal>{idx + 1:02d}</span></span>'
     )
     return (
         f'<div data-takeaway data-x="box" data-bg="{acc}" style="position:absolute;left:{m}px;top:{SLIDE_H - 88}px;width:{SLIDE_W - 2 * m}px;height:40px;'
@@ -262,7 +262,7 @@ def _pitch_foot(s: dict, idx: int, dark: bool = False) -> str:
         f'<div data-footer data-scrim data-layer="L4" style="position:absolute;left:0;top:1016px;width:1920px;height:64px;'
         f'background:{bg};display:flex;justify-content:space-between;align-items:center;padding:0 108px">'
         f'<span data-x="text" data-role="source" class="source" style="font-size:18px;color:{col}">{esc(src)}</span>'
-        f'<span data-x="text" data-role="footer" class="source" style="font-size:18px;font-weight:700;color:{col}">{idx + 1:02d}</span></div>'
+        f'<span data-x="text" data-ordinal data-role="footer" class="source" style="font-size:18px;font-weight:700;color:{col}">{idx + 1:02d}</span></div>'
     )
 
 
@@ -1332,7 +1332,7 @@ def B_section_divider(s: dict, st, ctx: dict, idx: int) -> str:
     return (
         f'<div class="cv" style="background:var(--hero-sky)">{_embed("gradient_mesh", 0, 0, 1920, 1080, "L0", False)}'
         f'{_embed("wave_band", 0, 760, 1920, 320, "L1", True, layers=2, color="#FFFFFF", alpha0=0.5)}'
-        f'<div data-ghost data-x="text" style="position:absolute;right:-40px;top:200px;font-size:320px;font-weight:900;color:rgba(30,53,87,.10)">{idx+1:02d}</div>'
+        f'<div data-ghost data-ordinal data-x="text" style="position:absolute;right:-40px;top:200px;font-size:320px;font-weight:900;color:rgba(30,53,87,.10)">{idx+1:02d}</div>'
         f'<h1 data-x="text" data-role="title" style="position:absolute;left:108px;top:360px;width:1416px;'
         f'font-family:var(--f-display);font-size:72px;font-weight:800;color:#1E3557">{rich(s.get("title", ""))}</h1>'
         f'{_embed("chevron_flow", 108, 840, 1704, 96, "L2", False, steps=("Now", "Pilot", "Scale"), colors=("#375787","#4986C8","#D7B977"))}'

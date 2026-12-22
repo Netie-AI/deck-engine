@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "hero-rescue",
+  "label": {
+    "en": "Hero Rescue Arc",
+    "zh": "痛点破局"
+  },
+  "about": "Deep navy stage with warm gold rescue accents, logo swipes and timed karaoke captions.",
+  "default_structure": "S1",
+  "colors": {
+    "bg": "#0F172A",
+    "surface": "#1E293B",
+    "ink": "#F8FAFC",
+    "muted": "#CBD5E1",
+    "accent": "#FBBF24",
+    "accent2": "#38BDF8",
+    "line": "#334155"
+  },
+  "fonts": {
+    "title": "Inter",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "kinetic_rise",
+    "default_transition": "logo_swipe",
+    "caption_style": "karaoke",
+    "bpm": 112
+  },
+  "music": "warm-piano"
+}

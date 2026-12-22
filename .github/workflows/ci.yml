@@ -39,7 +39,7 @@ jobs:
     # Fonts: Noto CJK and Liberation behind the same alias map as the image (docker/fonts.conf).
     name: render
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,7 +48,7 @@ jobs:
       - name: fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
           fc-cache -f
       - name: install
@@ -56,18 +56,18 @@ jobs:
       - name: chrome
         run: google-chrome --version
       - name: render tests
-        # Three pixel goldens are left out, by name, because they cannot match here: they were
-        # approved on Windows, and the English decks use the consult pack, whose Segoe UI
-        # falls back here to Arial (Liberation Sans), so the mean pixel difference per slide
-        # was 0.013 to 0.047 against a 0.012 tolerance (run 47057113897). Every other test runs,
-        # including the hw-business-review golden (Chinese, Noto CJK matches) and the
-        # governance, native PPTX and law 4 checks on these same decks. Goldens stay a
-        # local check before approve_goldens.py (CLAUDE.md, Verify a change).
-        run: >-
-          python -m pytest tests -q -rs --durations=15
-          --deselect "tests/test_render.py::test_golden_slides[retail-board.json]"
-          --deselect "tests/test_render.py::test_golden_slides[portfolio-matrix.json]"
-          --deselect "tests/test_render.py::test_golden_slides[before-after.json]"
+        # All four pixel goldens run. Linux draws with other fonts than Windows, so it has its own set in
+        # tests/golden/linux, taken from the "golden-renders" artifact of this job after a person looked at it.
+        env:
+          DECK_ENGINE_GOLDEN_OUT: golden-renders
+        run: python -m pytest tests -q -rs --durations=15
+      - name: keep the golden renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-renders
+          path: golden-renders
+          retention-days: 14
 
   image:
     name: image

@@ -28,6 +28,13 @@
                 {"type": "bullets", "style": "numbered", "items": [
                   {"icon": "trend-up", "title": "Penang", "text": "Up 16 points to 74%, the largest gain"},
                   {"icon": "clock", "title": "Kuching", "text": "Down 1 point to 60%: the desk opened there last"},
-                  {"icon": "arrow-right", "title": "Next", "text": "Move the Penang scripts to Kuching in January"}]}]}
+                  {"icon": "arrow-right", "title": "Next", "text": "Move the Penang scripts to Kuching in January"}]}]},
+    {"layout": "chart_drivers",
+     "kicker": "03 Payback",
+     "title": "The triage desk pays back in 2.7 years and returns RM 4.6m by year 5",
+     "subtitle": "Net cash flow per year and cumulative, RM m. Year 0 is the build and the training.",
+     "source": "Harbour Claims business case, base scenario. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "payback", "unit": "m", "decimals": 1, "period": "years", "categories": ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5"], "values": [-6.5, 1.8, 2.6, 3.0, 1.8, 1.9]},
+                {"type": "bullets", "style": "numbered", "items": [{"title": "Build", "text": "RM 6.5m in year 0: the desk, the routing rules and the training"}, {"title": "Savings", "text": "Handling time down 1.6 minutes a claim from year 1"}, {"title": "Risk", "text": "A year-3 slip in Kuching moves payback by about 0.3 years"}]}]}
   ]
 }

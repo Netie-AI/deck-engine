@@ -11,7 +11,7 @@ from . import iconpick
 from . import layouts as L
 from . import presets as PR
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
+from .util import esc, kicker_html, rich, mix, contrast, hex_rgb, luminance, on_color, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -52,6 +52,9 @@ b{font-weight:700}
 .hd-label{position:absolute;right:0;top:6px;font-size:var(--t-foot);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:right}
 .hd-rule{position:absolute;left:0;right:0;height:1px;background:var(--line)}
 .hd-rule i{position:absolute;left:0;top:-1px;width:96px;height:3px;background:var(--accent)}
+.hd-c .hd-title,.hd-c .hd-sub,.hd-c .hd-kick{text-align:center;margin-left:auto;margin-right:auto}
+.hd-c .hd-title{text-wrap:balance}
+.hd-c .hd-rule i{left:50%;margin-left:-48px}
 .hd-bar{position:absolute;left:0;top:4px;width:8px;background:var(--accent)}
 .hd-band{display:flex;justify-content:space-between;font-size:var(--t-foot);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--ink);
   padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:14px}
@@ -332,6 +335,10 @@ td{font-variant-numeric:tabular-nums}
 .dg-note.r{border-left:3px solid var(--accent);padding-left:14px}
 .dg-note.l{border-right:3px solid var(--accent);padding-right:14px;text-align:right}
 .dg-col{justify-content:flex-start}
+.dg-step-fig{margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
+.dg-step-fv{font-weight:800;line-height:1.05;color:var(--ink);font-variant-numeric:tabular-nums}
+.dg-step-fv:last-child{padding-bottom:.2em}
+.dg-step-n{font-weight:800;line-height:1;margin-bottom:14px;font-variant-numeric:tabular-nums}
 .dg-list{list-style:none;display:flex;flex-direction:column;gap:6px}
 .dg-list li{font-size:calc(var(--t-small) * var(--fit,1));line-height:1.4;padding-left:14px;position:relative;color:var(--ink)}
 .dg-list li:before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;background:var(--accent)}
@@ -574,18 +581,19 @@ def head_html(s, st, fr, deck_meta) -> str:
     tabs = s.get("_tabs")
     inner = []
     if ts == "band":
-        inner.append(f'<div class="hd-band"><span data-x="text">{esc(kick or deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
+        inner.append(f'<div class="hd-band"><span data-x="text">{kicker_html(kick, s.get("_kicker_auto")) if kick else esc(deck_meta.get("org", ""))}</span><span data-x="text">{esc(deck_meta.get("date", ""))}</span></div>')
     if ts == "kicker" and kick:
-        inner.append(f'<div data-x="text" class="hd-kick">{esc(kick)}</div>')
+        inner.append(f'<div data-x="text" class="hd-kick">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
     if ts == "number":     # a numbered kicker: the page's number in the accent, then the kicker
-        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + esc(kick) if kick else ""}</div>')
-    pad = 30 if ts == "bar" else 0
+        inner.append(f'<div data-x="text" class="hd-kick hd-num"><b data-ordinal>{int(s.get("_i", 0)) + 1:02d}</b>{" / " + kicker_html(kick, s.get("_kicker_auto")) if kick else ""}</div>')
+    centre = fr.get("centre", False)
+    pad = 30 if ts == "bar" and not centre else 0
     inner.append(f'<div data-x="text" class="hd-title" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>')
     if s.get("subtitle"):
         inner.append(f'<div data-x="text" class="hd-sub" style="padding-left:{pad}px;max-width:{fr["title_w"]:.0f}px">{rich(s["subtitle"])}</div>')
-    if ts == "bar":
+    if ts == "bar" and not centre:   # a left bar does not sit with a centred title
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
-    if ts == "rail":       # a heavy accent rail from the page edge, as tall as the title block
+    if ts == "rail" and not centre:       # a heavy accent rail from the page edge, as tall as the title block
         out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{y + h:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
@@ -597,8 +605,9 @@ def head_html(s, st, fr, deck_meta) -> str:
         cur = s.get("_tab")
         out.append('<div class="tabs">' + "".join(f'<span data-x="box" class="tab{" on" if i == cur else ""}">{esc(t)}</span>' for i, t in enumerate(tabs)) + "</div>")
     elif kick and ts in ("plain", "rule", "bar", "rail"):
-        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{esc(kick)}</div>')
-    return f'<div class="hd" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
+        out.append(f'<div data-x="text" class="hd-label" style="right:{logo_right:.0f}px">{kicker_html(kick, s.get("_kicker_auto"))}</div>')
+    cls = "hd hd-c" if centre else "hd"
+    return f'<div class="{cls}" style="left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px">{"".join(inner)}{"".join(out)}</div>'
 
 
 def msg_html(s, st, fr, deck_meta) -> str:
@@ -674,6 +683,19 @@ def invented_text(inner: str, slide: dict, meta: dict) -> list[str]:
     return bad
 
 
+JOIN_GLYPH = {"right": "&#8594;", "left": "&#8592;", "down": "&#8595;", "up": "&#8593;"}
+
+
+def join_html(cx, cy, d, st) -> str:
+    """The round arrow between two linked panels: an accent disc with a paper ring, so it reads over
+    either panel edge, and the arrow as text (a native oval with its text in PPTX, no picture)."""
+    r = L.JOIN / 2
+    return (f'<div class="abs pjoin" data-x="box" style="left:{cx - r:.0f}px;top:{cy - r:.0f}px;width:{L.JOIN}px;height:{L.JOIN}px;'
+            f'border-radius:50%;background:{st.c["accent"]};border:4px solid {st.c["paper"]};box-sizing:border-box;'
+            f'color:{on_color(st.c["accent"])};font-size:30px;font-weight:700;line-height:{L.JOIN - 8}px;text-align:center">'
+            f'{JOIN_GLYPH[d]}</div>')
+
+
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
@@ -705,8 +727,9 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     parts, info = [], []
     in_tab: dict[int, int] = {}
     _pw, page_h = page_size(spec)
+    auto_n = 0          # slides that ask the engine for their section number ("auto_kicker": true)
     for i, s in enumerate(slides):
-        s = dict(s)
+        s = {k: v for k, v in s.items() if k != "_kicker_auto"}      # only the engine says a number is its own
         s["_i"] = i
         if sections and st.chrome.get("tabs") and s.get("tab") is not None:
             s["_tabs"], s["_tab"] = sections, s["tab"]
@@ -715,6 +738,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             in_tab[tab] = in_tab.get(tab, 0) + 1
             if not s.get("kicker") and s.get("layout") not in ("cover", "hero_image", "sky-banner-cover", "closing", "glass-card-agenda", "agenda"):
                 s["kicker"] = f"{tab + 1}.{in_tab[tab]} · {sections[tab]}"   # "2.1 · section", as the reference pages do
+                s["_kicker_auto"] = True
+        if s.get("auto_kicker") is True and not s.get("kicker"):
+            # The engine writes the number, so a spec cannot put a figure here; page_text calls it a marker.
+            auto_n += 1
+            s["kicker"], s["_kicker_auto"] = f"{auto_n:02d}", True
         ctx = {"slide": i, "meta": meta, "base_dir": base_dir, "image_files": accepted, "images_used": images_used, "private_assets": private_used,
                "page_h": page_h}
         layout = s.get("layout", "auto")
@@ -742,9 +770,13 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             record["layout"] = layout
             record["blocks"] = rec_blocks
         else:
-            s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
+            s["blocks"] = [{**{k: v for k, v in b.items() if k != "_num_auto"}, "_j": j} for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st_s)
+            placed, jn, skipped = L.joins(placed, s, st_s)
             record["layout"] = layout
+            record["pre_issues"] = [{"rule": "links", "severity": "warn",
+                                     "msg": f"from {ln.get('from')} to {ln.get('to')} not drawn: {why}; link two blocks that sit next to each other"}
+                                    for ln, why in skipped]
             # where the title and key message sit, for the studio editor's selection boxes
             record["head"] = [round(v) for v in fr["head"]]
             record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
@@ -760,7 +792,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                             f'{B.render(b, w, h, st_s, ctx)}</div>')
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
+            body += [join_html(cx, cy, d, st_s) for cx, cy, d in jn]
             inner = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta) + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
+        if s.get("links") and "pre_issues" not in record:
+            record["pre_issues"] = [{"rule": "links", "severity": "warn",
+                                     "msg": f"layout '{record['layout']}' draws no arrow between blocks; use a layout with panels, or drop links"}]
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
         s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""

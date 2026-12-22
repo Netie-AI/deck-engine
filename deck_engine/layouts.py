@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import archetypes as ARCH
 from . import blocks as B
-from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, rich, est_lines, hex_rgb
+from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, kicker_html, rich, est_lines, hex_rgb
 
 ARCH_CONTENT = tuple(x for x in ARCH.ALL_ARCHETYPES if x not in ("sky-banner-cover", "glass-card-agenda"))
 ARCH_FULL = ("sky-banner-cover", "glass-card-agenda")
@@ -101,6 +101,11 @@ def frame(slide, st):
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
         right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") else 0))
     title_w = SLIDE_W - 2 * m - right_reserved
+    centre = st.title_align == "center"
+    if centre:   # mirror the reserved right side, so the title centres on the slide; wide section tabs leave no room for that
+        mirrored = title_w - right_reserved
+        centre = mirrored >= 0.55 * (SLIDE_W - 2 * m)
+        title_w = mirrored if centre else title_w
     hh = head_height(slide, st, title_w)
     foot_h = 34
     body_y = top + hh + st.gap * 0.6
@@ -111,7 +116,7 @@ def frame(slide, st):
         body_y += mh + st.gap * 0.8
     bottom = my * 0.7 if my else max(m * 0.62, 40)
     body_bottom = SLIDE_H - bottom - foot_h
-    return {"head": (m, top, SLIDE_W - 2 * m, hh), "title_w": title_w, "msg": msg,
+    return {"head": (m, top, SLIDE_W - 2 * m, hh), "title_w": title_w, "centre": centre, "msg": msg,
             "body": (m, body_y, SLIDE_W - 2 * m, body_bottom - body_y),
             "foot": (m, SLIDE_H - bottom - 22, SLIDE_W - 2 * m, 30)}
 
@@ -162,7 +167,7 @@ def floor_height(b, w, st) -> float:
     if t not in EXHIBITS:
         return 0.0
     chrome = 1000 - B.panel_inner(b if t == "chart" else {**b, "takeaway": None}, w, 1000, st)[1]   # head, padding, border
-    if t == "diagram" and b.get("diagram") in ("process", "layers"):
+    if t == "diagram" and b.get("diagram") in ("process", "layers", "tree"):
         content = B.min_height(b, w, st) - (B.PANEL_HEAD if b.get("title") else 0)
     else:
         content = SHAPES_MIN
@@ -454,6 +459,7 @@ def L_columns(s, box, st):
     for i, b in enumerate(bl):
         if st.card == "strip" and not b.get("num"):
             b.setdefault("num", f"{i + 1:02d}")
+            b["_num_auto"] = True   # the engine's ordinal, not a figure of the spec (page_text markers)
         if b["type"] == "bullets" and st.card != "none" and len(b.get("items", [])) <= 5:
             b.setdefault("cards", True)  # tall columns: items become tiles that share the height
     for c, b in zip(hsplit(box, [b.get("weight", 1) for b in bl], st.gap), bl):
@@ -756,17 +762,79 @@ def place(slide, st):
 
 
 SNUG = 1.7   # a content-sized block given more than this times what it draws is sized to it
+JOIN = 56    # px across the round arrow that joins two linked panels (slide `links`)
+
+
+def joins(placed, slide, st):
+    """Slide `links` [{from, to}] (block indexes): an arrow from one panel to its neighbour, for cause and
+    effect or before and after. The two must sit side by side (sharing at least JOIN + 40px of height) or
+    one above the other (sharing that much width). The gutter between them widens to JOIN + 20px; every
+    block on the same edge moves with them, so the columns stay aligned. Returns (placed, joins, skipped):
+    joins are (cx, cy, direction) with direction right|left|down|up; skipped are the links that could not
+    be drawn, with the reason, for governance to report."""
+    links = [l for l in (slide.get("links") or []) if isinstance(l, dict)]
+    if not links:
+        return placed, [], []
+    blocks = slide.get("blocks") or []
+    boxes = [list(p[:4]) for p in placed]
+    where = {id(p[4]): k for k, p in enumerate(placed)}
+    by_j = {p[4].get("_j"): k for k, p in enumerate(placed) if p[4].get("_j") is not None}   # a layout may place a copy of a block
+    need = JOIN + 20
+    out, skipped = [], []
+    for ln in links:
+        a, b = ln.get("from"), ln.get("to")
+        ka = where.get(id(blocks[a]), by_j.get(a)) if isinstance(a, int) and 0 <= a < len(blocks) else None
+        kb = where.get(id(blocks[b]), by_j.get(b)) if isinstance(b, int) and 0 <= b < len(blocks) else None
+        if ka is None or kb is None or ka == kb:
+            skipped.append((ln, "names no two placed blocks"))
+            continue
+        A, B = boxes[ka], boxes[kb]
+        ov_y = min(A[1] + A[3], B[1] + B[3]) - max(A[1], B[1])
+        ov_x = min(A[0] + A[2], B[0] + B[2]) - max(A[0], B[0])
+        near = st.gap * 1.5 + 2     # neighbours: no other block between them, only the gutter
+        if ov_y >= JOIN + 40 and (0 <= B[0] - (A[0] + A[2]) <= near or 0 <= A[0] - (B[0] + B[2]) <= near):
+            L, R = (A, B) if B[0] >= A[0] + A[2] else (B, A)
+            edge_l, edge_r = L[0] + L[2], R[0]
+            d = max(0.0, (need - (edge_r - edge_l)) / 2)
+            if d:
+                for bx in boxes:     # the whole column on each side of the gutter gives way
+                    if abs(bx[0] + bx[2] - edge_l) < 1.5:
+                        bx[2] -= d
+                    elif abs(bx[0] - edge_r) < 1.5:
+                        bx[0] += d
+                        bx[2] -= d
+            cy = (max(A[1], B[1]) + min(A[1] + A[3], B[1] + B[3])) / 2
+            out.append(((L[0] + L[2] + R[0]) / 2, cy, "right" if L is A else "left"))
+        elif ov_x >= JOIN + 40 and (0 <= B[1] - (A[1] + A[3]) <= near or 0 <= A[1] - (B[1] + B[3]) <= near):
+            T, U = (A, B) if B[1] >= A[1] + A[3] else (B, A)
+            edge_t, edge_u = T[1] + T[3], U[1]
+            d = max(0.0, (need - (edge_u - edge_t)) / 2)
+            if d:
+                for bx in boxes:
+                    if abs(bx[1] + bx[3] - edge_t) < 1.5:
+                        bx[3] -= d
+                    elif abs(bx[1] - edge_u) < 1.5:
+                        bx[1] += d
+                        bx[3] -= d
+            cx = (max(A[0], B[0]) + min(A[0] + A[2], B[0] + B[2])) / 2
+            out.append((cx, (T[1] + T[3] + U[1]) / 2, "down" if T is A else "up"))
+        else:
+            skipped.append((ln, "the two blocks are not side by side or one above the other"))
+    return [(*bx, p[4]) for bx, p in zip(boxes, placed)], out, skipped
 
 
 def _snug(placed, st):
     """A process row, a layers stack or a timeline draws its steps at the top of its box. Given far more
     height than that, the box and its panel stand mostly empty (a short process row in a page-tall grey
     panel). Size such a block to what it draws, with some air, and centre it in the space it was given;
-    the empty-area check still sees the space, so a model repair can fill it with content."""
+    the empty-area check still sees the space, so a model repair can fill it with content.
+    A process that draws step cards (diagrams.step_cards) keeps its box: the cards run down to the bottom."""
+    from . import diagrams
     out = []
     for x, y, w, h, b in placed:
         t = b.get("type")
-        if t == "timeline" or (t == "diagram" and b.get("diagram") in ("process", "layers")):
+        kind = b.get("diagram") if t == "diagram" else None
+        if t == "timeline" or kind == "layers" or (kind == "process" and not diagrams.step_cards(b, st)):
             need = B.min_height(b, w, st) * 1.35
             if need > 0 and h > need * SNUG:
                 nh = max(need, h * 0.5)
@@ -843,7 +911,7 @@ def F_cover(s, st, ctx):
     comp = comp or rng_for(st, s).pick("cover", allowed)
     img = img or {"art": rng_for(st, s).pick("cover-art", st.hero.get("art", ["gradient"])), "hero": True}
     m = st.margin
-    kicker = f'<div data-x="text" class="cv-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else ""
+    kicker = f'<div data-x="text" class="cv-kicker">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>' if s.get("kicker") else ""
     title = f'<h1 data-x="text" class="cv-title">{rich(s.get("title", ""))}</h1>'
     sub = f'<div data-x="text" class="cv-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else ""
     brand_name = ctx["meta"].get("brand") or st.brand.get("name", "")
@@ -917,7 +985,7 @@ def F_section(s, st, ctx):
     wm =f'<div data-x="text" class="sc-wmnum" style="color:rgba({r},{g},{b},.07)">{num}</div>' if num else ""
     return (f'<div class="sc sc-wm" style="background:var(--hero-bg)">{wm}'
             f'<div style="position:absolute;left:{m}px;top:{SLIDE_H * 0.36:.0f}px;width:{SLIDE_W * 0.7:.0f}px">'
-            f'<div data-x="text" class="sc-tag">{esc(s.get("kicker", ""))}</div>{title}{sub}</div></div>')
+            f'<div data-x="text" class="sc-tag">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>{title}{sub}</div></div>')
 
 
 def F_hero_image(s, st, ctx):
@@ -933,7 +1001,7 @@ def F_hero_image(s, st, ctx):
         brand = f'<div class="cv-logo">{logo_img(st, LOGO_COVER)}</div>'
     conf = f'<div data-x="box" class="cv-conf">{esc(ctx["meta"].get("label", ""))}</div>' if ctx["meta"].get("label") else ""
     credit = f'<div data-x="text" class="cv-credit">{esc(img.get("credit", ""))}</div>' if img.get("credit") else ""
-    kicker = f'<div data-x="text" class="cv-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else ""
+    kicker = f'<div data-x="text" class="cv-kicker">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>' if s.get("kicker") else ""
     title = f'<h1 data-x="text" class="cv-title cv-hero-title">{rich(s.get("title", ""))}</h1>'
     sub = f'<div data-x="text" class="cv-sub cv-hero-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else ""
     raw_facts = list(s.get("facts") or s.get("items") or [])[:4]
@@ -994,7 +1062,7 @@ def render_photo_kpi_overlay(s, st, ctx, slide_idx: int, total_slides: int, deck
     card_bg_hex = "#0F1624"
     fr = frame(s, st)
     hx, hy, hw, hh = fr["head"]
-    kick = f'<div data-x="text" class="hd-kick" style="color:{st.hero.get("accent", "#6EFBCB")}">{esc(s["kicker"])}</div>' if s.get("kicker") else ""
+    kick = f'<div data-x="text" class="hd-kick" style="color:{st.hero.get("accent", "#6EFBCB")}">{kicker_html(s["kicker"], s.get("_kicker_auto"))}</div>' if s.get("kicker") else ""
     head = (
         f'<div class="hd" style="left:{hx:.0f}px;top:{hy:.0f}px;width:{hw:.0f}px;height:{hh:.0f}px">'
         f'{kick}<div data-x="text" class="hd-title" style="color:#F8FAFC;max-width:{fr["title_w"]:.0f}px">{rich(s.get("title", ""))}</div>'
@@ -1066,7 +1134,7 @@ def F_statement(s, st, ctx):
     big_h = SLIDE_H * (0.34 if facts else 0.5)
     big = B._big_number({"type": "big_number", **bn}, tw - m, big_h, st, ctx) if bn else ""
     out = [f'<div class="st-wrap{" st-center" if facts else ""}" style="position:absolute;left:{m}px;top:{m:.0f}px;width:{tw - m:.0f}px;height:{SLIDE_H - 2 * m - 40:.0f}px">'
-           + (f'<div data-x="text" class="st-kicker">{esc(s.get("kicker", ""))}</div>' if s.get("kicker") else "")
+           + (f'<div data-x="text" class="st-kicker">{kicker_html(s.get("kicker", ""), s.get("_kicker_auto"))}</div>' if s.get("kicker") else "")
            + f'<div class="st-big" style="height:{big_h:.0f}px;flex:none">{big}</div>'
            + f'<div data-x="text" class="st-text" data-fit>{rich(s.get("title", ""))}</div>'
            + (f'<div data-x="text" class="st-note">{rich(s.get("text", ""))}</div>' if s.get("text") else "")
@@ -1102,7 +1170,7 @@ def F_agenda(s, st, ctx):
         it = {"title": it} if isinstance(it, str) else it
         on = cur == i
         rows.append(f'<div class="ag-row{" on" if on else ""}" style="top:{top + i * rh:.0f}px;height:{rh - 10:.0f}px;left:{SLIDE_W * 0.38:.0f}px;width:{SLIDE_W * 0.62 - m:.0f}px">'
-                    f'<span data-x="text" class="ag-num">{i + 1:02d}</span><div><div data-x="text" class="ag-title">{rich(it.get("title", ""))}</div>'
+                    f'<span data-x="text" data-ordinal class="ag-num">{i + 1:02d}</span><div><div data-x="text" class="ag-title">{rich(it.get("title", ""))}</div>'
                     + (f'<div data-x="text" class="ag-text">{rich(it["text"])}</div>' if it.get("text") else "") + '</div></div>')
     return (f'<div class="ag"><div style="position:absolute;left:{m}px;top:{top:.0f}px;width:{SLIDE_W * 0.3:.0f}px">'
             f'<h1 data-x="text" class="ag-h">{rich(s.get("title", "Agenda"))}</h1><div data-x="box" class="ag-bar"></div>'
@@ -1168,7 +1236,7 @@ def _closing_actions(s, st, items):
                     + '</div>')
         title = it.get("title") or it.get("text", "")
         text = it.get("text", "") if it.get("title") else ""
-        mark = B.icon_html(it["icon"], 58, st, it.get("tone", "accent"), cls="cl-ico") if it.get("icon") else f'<span data-x="text" class="cl-num">{i + 1:02d}</span>'
+        mark = B.icon_html(it["icon"], 58, st, it.get("tone", "accent"), cls="cl-ico") if it.get("icon") else f'<span data-x="text" data-ordinal class="cl-num">{i + 1:02d}</span>'
         rows.append(f'<div data-x="box" class="cl-act" style="left:{rx:.0f}px;top:{top + i * (rh + gap):.0f}px;width:{rw:.0f}px;height:{rh:.0f}px">'
                     f'{mark}'
                     f'<div class="cl-body" data-fit><div data-x="text" class="cl-act-t">{rich(title)}</div>'
@@ -1184,7 +1252,7 @@ def _closing_actions(s, st, items):
                     + (f'<div data-x="text" class="cl-kpi-l">{rich(of["label"])}</div>' if of.get("label") else "") + '</div>')
     return (f'<div class="cl cl-actions" style="background:var(--hero-bg)">'
             f'<div class="cl-left" data-fit style="position:absolute;left:{m}px;top:{m * 1.3:.0f}px;width:{left_w:.0f}px;height:{SLIDE_H - 2.6 * m:.0f}px">'
-            + (f'<div data-x="text" class="cl-kicker">{esc(s["kicker"])}</div>' if s.get("kicker") else "")
+            + (f'<div data-x="text" class="cl-kicker">{kicker_html(s["kicker"], s.get("_kicker_auto"))}</div>' if s.get("kicker") else "")
             + f'<h1 data-x="text" class="cl-title cl-title-s">{rich(s.get("title", ""))}</h1>'
             + (f'<div data-x="text" class="cl-sub">{rich(s.get("subtitle", ""))}</div>' if s.get("subtitle") else "")
             + offer_el

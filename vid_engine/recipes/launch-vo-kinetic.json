@@ -1,0 +1,117 @@
+{
+  "id": "launch-vo-kinetic",
+  "title": "Netie workers launch",
+  "pack": "light-kinetic",
+  "tone": "apple-drop",
+  "structure": "S6",
+  "music": "calm-ambient",
+  "music_vol": 0.20,
+  "voice": "bf_emma",
+  "vo_speed": 0.96,
+  "caption_style": "none",
+  "bpm": 108,
+  "bg": "#F4EFE6",
+  "surface": "#FFFFFF",
+  "ink": "#111827",
+  "ref": {
+    "url": "https://www.instagram.com/reel/Deq1nUPMqtr/",
+    "duration_s": 44.63,
+    "pacing": [3.1, 1.8, 0.8, 1.4, 3.3, 1.8, 3.1, 3.1, 3.9, 1.3, 2.5, 3.0, 2.6, 3.5, 2.5, 2.1, 1.4, 3.4]
+  },
+  "shots": [
+    {
+      "id": "s01", "role": "hook", "primitive": "live_plate", "dur": 3.2, "transition": "cut",
+      "text": "You built a back office",
+      "vo_line": "You built a back office that still runs on people and paper.",
+      "vo_pause_after": 0.55, "sfx": "whoosh",
+      "params": {"footage_id": "mk-308", "size": 0.10, "stage": "light"}
+    },
+    {
+      "id": "s02", "role": "hook", "primitive": "kinetic_type", "dur": 1.8, "transition": "cut",
+      "text": "that still runs on people",
+      "params": {"stage": "light", "color": "ink", "size": 0.10}
+    },
+    {
+      "id": "s03", "role": "hook", "primitive": "kinetic_type", "dur": 0.9, "transition": "cut",
+      "text": "and paper",
+      "params": {"stage": "light", "color": "ink", "size": 0.14}
+    },
+    {
+      "id": "s04", "role": "hook", "primitive": "live_plate", "dur": 2.0, "transition": "dip_white",
+      "text": "Now",
+      "vo_line": "Now you need it to run while you sleep.",
+      "vo_pause_after": 0.60, "sfx": "whoosh",
+      "params": {"footage_id": "mk-50110", "stage": "light", "size": 0.14}
+    },
+    {
+      "id": "s05", "role": "reveal", "primitive": "kinetic_type", "dur": 2.4, "transition": "dip_white",
+      "text": "Meet Netie",
+      "vo_line": "Meet Netie.",
+      "vo_pause_after": 0.70, "sfx": "stinger",
+      "params": {"stage": "light", "color": "ink", "size": 0.14}
+    },
+    {
+      "id": "s06", "role": "demo", "primitive": "hold_ui", "dur": 3.2, "transition": "cut",
+      "text": "Drop in a document",
+      "vo_line": "Drop in a document and watch a worker get to it.",
+      "vo_pause_after": 0.55, "sfx": "ui_tap", "brand_tag": "Netie",
+      "params": {"stage": "light", "ui_kind": "extract", "device": "laptop", "fill": 0.82}
+    },
+    {
+      "id": "s07", "role": "demo", "primitive": "kinetic_list", "dur": 3.0, "transition": "cut",
+      "text": "Extract. File. Report. Repeat.",
+      "vo_line": "Extract. File. Report. Repeat.",
+      "vo_pause_after": 0.80, "sfx": "ui_tap",
+      "items": ["Extract", "File", "Report", "Repeat"],
+      "params": {"ui_kind": "ledger"}
+    },
+    {
+      "id": "s08", "role": "demo", "primitive": "hold_ui", "dur": 3.0, "transition": "cut",
+      "text": "Workers that keep going",
+      "vo_line": "Workers that keep going after you log off.",
+      "vo_pause_after": 0.55, "sfx": "room_tone",
+      "params": {"ui_kind": "workers", "device": "laptop", "fill": 0.80}
+    },
+    {
+      "id": "s09", "role": "demo", "primitive": "stagger_list", "dur": 2.6, "transition": "cut",
+      "text": "Then it finds the pattern",
+      "vo_line": "Then it finds the pattern and does more of it.",
+      "vo_pause_after": 0.60, "sfx": "ui_tap",
+      "items": [
+        "Inbox worker reading the file",
+        "Ledger worker matching the amount",
+        "Report worker drafting the pack"
+      ],
+      "params": {"stage": "light"}
+    },
+    {
+      "id": "s10", "role": "demo", "primitive": "photo_collage", "dur": 2.4, "transition": "cut",
+      "text": "The same desk",
+      "sfx": "whoosh",
+      "params": {"footage_ids": ["mk-308", "mk-50112", "mk-50110", "mk-1974"]}
+    },
+    {
+      "id": "s11", "role": "payoff", "primitive": "live_plate", "dur": 3.6, "transition": "cut",
+      "text": "So while you focus",
+      "vo_line": "So while you focus on the work that needs you, Netie handles the rest.",
+      "vo_pause_after": 0.85, "sfx": "room_tone",
+      "params": {"footage_id": "mk-308", "size": 0.09, "ui_kind": "report"}
+    },
+    {
+      "id": "s12", "role": "payoff", "primitive": "payoff_counter", "dur": 2.8, "transition": "cut",
+      "text": "cleared this week",
+      "params": {"count": 18, "text": "cleared this week"}
+    },
+    {
+      "id": "s13", "role": "payoff", "primitive": "kinetic_type", "dur": 2.6, "transition": "cut",
+      "text": "Do more. Hire less.",
+      "ending_role": "clean_slogan", "sfx": "stinger",
+      "params": {"stage": "light", "color": "ink", "size": 0.11}
+    },
+    {
+      "id": "s14", "role": "end", "primitive": "live_plate", "dur": 2.8, "transition": "cut",
+      "ending_role": "label_frame", "sfx": "room_tone",
+      "params": {"footage_id": "mk-308", "ui_kind": "ledger"}
+    }
+  ]
+}

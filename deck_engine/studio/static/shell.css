@@ -1,0 +1,57 @@
+/* The one shell of the studio (shell.js): navigation, foot, pop-ups, the drawer of narrow windows. Loaded by shell.js on every page. */
+/* one voice for headings on every page */
+:root { --serif: var(--font); }
+.hero h1 { font-size: 30px; line-height: 40px; font-weight: 600; letter-spacing: 0; } .hero h1 em { font-style: normal; }
+.app { grid-template-columns: 264px minmax(0, 1fr); }
+.side .brand b { font-family: var(--font); font-size: 16px; }
+.side .brand { padding: 16px 16px 10px; }
+.side .brand .ver { display: none; }
+.engines.shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 0 8px; margin: 0 0 10px; background: none; border: 0; border-radius: 0; }
+.engines.shell a, .sh-more { display: flex; align-items: center; gap: 10px; height: 32px; line-height: 32px; padding: 0 10px; border-radius: var(--r); color: var(--ink-2); font-size: 13.5px; font-weight: 400; text-align: left; min-width: 0; }
+.engines.shell a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engines.shell svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.engines.shell a:hover:not(.on), .sh-more:hover { background: var(--line); color: var(--ink); }
+.engines.shell a.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); font-weight: 500; }
+.engines.shell a.on svg { color: var(--accent); }
+.engines.shell > a:first-child { font-weight: 500; color: var(--ink); } .engines.shell > a:first-child svg { color: var(--accent); }
+.engines.shell a:focus-visible, .sh-more:focus-visible, .sh-act:focus-visible, .sh-lang:focus-visible, .sh-menu:focus-visible, .sh-pop a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sh-more { border: 0; background: none; cursor: pointer; width: 100%; height: 28px; margin-top: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); gap: 6px; }
+.sh-more svg { width: 12px !important; height: 12px !important; transition: transform .15s; } .sh-more[aria-expanded=true] svg { transform: rotate(90deg); }
+.sh-ed { display: grid; gap: 1px; } .sh-ed[hidden] { display: none; }
+.app > .side > .side-foot { margin-top: auto; padding: 10px 12px; }
+.side-foot #theme { display: none; }                 /* the menu has it, on every page */
+.sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 6px; }
+.sh-act { display: flex; align-items: center; gap: 8px; height: 34px; min-width: 0; padding: 0 10px; background: none; border: 0; border-radius: var(--r); color: var(--ink-3); font-size: 12.5px; cursor: pointer; }
+.sh-act:hover, .sh-lang:hover { background: var(--line); color: var(--ink); }
+.sh-act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-act i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); flex: none; }
+.sh-act.busy { color: var(--ink); } .sh-act.busy i { width: 12px; height: 12px; background: none; border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+.sh-lang { height: 34px; padding: 0; display: grid; place-items: center; background: none; border: 0; border-radius: var(--r); color: var(--ink-3); cursor: pointer; } .sh-lang svg { width: 16px; height: 16px; stroke-width: 2.4; }
+.sh-pop { position: fixed; left: 12px; width: 340px; max-width: calc(100vw - 24px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 75; padding: 8px; display: grid; gap: 2px; }
+.sh-pop h3 { font: 500 12.5px/20px var(--font); color: var(--ink-3); padding: 4px 8px; }
+.sh-pop a { display: grid; gap: 1px; padding: 8px; border-radius: 8px; color: var(--ink); }
+.sh-pop a:hover { background: var(--sunk); }
+.sh-pop b { font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
+.sh-pop b em { font-style: normal; margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 400; white-space: nowrap; }
+.sh-pop b em.bad { color: var(--bad); } .sh-pop b em.good { color: var(--good); }
+.sh-pop small { color: var(--ink-3); font-size: 12px; line-height: 17px; overflow-wrap: anywhere; padding: 0 0 2px; } .sh-pop > small { padding: 0 8px 6px; }
+.sh-set { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 8px; color: var(--ink-3); font-size: 13px; } .sh-set .seg { display: flex; } .sh-set .seg button { flex: 1; padding: 0 6px; }
+.toast.sh { z-index: 85; }
+.sh-menu { display: none; }
+.btn, .field, .seg button, .chip button { touch-action: manipulation; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the composer keeps its main button on the first line */
+.composer { container-type: inline-size; }
+@container (max-width: 860px) { .composer .bar > .muted { display: none; } }
+
+/* narrow windows: the same side, as a drawer */
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr) !important; height: 100dvh !important; }
+  .app > .side { display: flex !important; position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); max-height: none !important; z-index: 70; transform: translateX(-102%); visibility: hidden; transition: transform .18s, visibility .18s; box-shadow: var(--shadow-lg); border-right: 1px solid var(--line); border-bottom: 0 !important; }
+  .side-open .app > .side { transform: none; visibility: visible; } .side-open::after { content: ""; position: fixed; inset: 0; background: rgba(20, 16, 12, .4); z-index: 65; }
+  .app > .main { padding-top: 48px; }
+  .sh-menu { display: grid; place-items: center; position: fixed; left: 8px; top: 7px; width: 36px; height: 36px; border: 0; border-radius: var(--r); background: var(--bg); color: var(--ink-2); z-index: 64; cursor: pointer; } .sh-menu svg { width: 18px; height: 18px; }
+}
+@media (max-height: 700px) { .engines.shell a { height: 28px; line-height: 28px; } }
+@media (prefers-reduced-motion: reduce) { .app > .side, .sh-more svg { transition: none; } }

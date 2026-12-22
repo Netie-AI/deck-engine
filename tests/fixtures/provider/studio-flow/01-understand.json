@@ -1,0 +1,36 @@
+{
+  "label": "SIMULATED",
+  "note": "Acted out by subagents (User, Provider, Recorder); not checked against claude-cli or a real call.",
+  "step": "understand",
+  "match": {
+    "role": "ontology",
+    "turn": 0,
+    "contains": [
+      "## Request",
+      "## Tidy tables",
+      "short weekly ops review deck"
+    ]
+  },
+  "request_sha256": "6f92c0665fcadf797bdf3eba113f12717e2e4b4d1816c7da0478b7e217917fb9",
+  "response": {
+    "id": "chatcmpl-sim-01",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "simulated",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"summary\":\"I read one tidy table, warehouse_weekly_fictional (Example Co, W41 to W48, fictional example data): orders, OTIF %, backlog orders and pick rate per week. The deck will show OTIF sliding from 97.8% in W41 to 93.4% in W48, below the 95% SLA in W47 and W48, while orders rose from 4,210 to 5,650 and backlog from 120 to 470, and it will close on what you need from the director. No form-like sheets or files were given, so nothing was mapped from a form.\",\"deck\":{\"title\":\"Weekly ops review W41 to W48: OTIF below the 95% SLA\",\"format\":\"review\",\"audience\":\"Operations director\",\"lang\":\"en\",\"slides\":6},\"data\":[{\"dataset\":\"warehouse_weekly_fictional\",\"about\":\"Fictional Example Co warehouse figures per week, W41 to W48: orders, OTIF %, backlog orders and pick rate (lines per hour). The only dataset and the evidence for every slide.\",\"use\":true}],\"files\":[],\"extract\":[],\"reference\":{\"summary\":\"\",\"palette\":[],\"patterns\":[],\"slide_types\":[]},\"suggest\":[\"Add OTIF miss reasons for W47 and W48 (late vs incomplete, by cause) so the deck can name the driver instead of inferring it.\",\"Add labour hours or headcount per week to show whether capacity kept pace with the order growth.\",\"Add an order forecast for W49 onward so the ask can be sized against expected volume.\",\"Add the cost and timing of the fix you want (for example temporary staff or an extra shift) so the director can approve a specific request.\"],\"questions\":[{\"id\":\"ask\",\"question\":\"What do you need the director to decide?\",\"options\":[\"Approve extra capacity (temp staff or an extra shift)\",\"Approve a recovery plan with a target week back above 95%\",\"Awareness only, no decision yet\"],\"multi\":false,\"recommended\":0},{\"id\":\"lead\",\"question\":\"Which comparison should lead the deck?\",\"options\":[\"OTIF vs the 95% SLA, week by week\",\"OTIF against order volume (load vs service)\",\"Backlog growth vs pick rate\"],\"multi\":false,\"recommended\":0},{\"id\":\"pick_rate\",\"question\":\"Should pick rate (lines per hour) appear as a driver?\",\"options\":[\"Yes, next to backlog\",\"No, leave it out\"],\"multi\":false,\"recommended\":0},{\"id\":\"notes\",\"question\":\"Do you want speaker notes?\",\"options\":[\"Yes, short notes per slide\",\"No notes\"],\"multi\":false,\"recommended\":0}],\"photo\":\"\"}"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 1117,
+      "completion_tokens": 558,
+      "total_tokens": 1675
+    }
+  }
+}

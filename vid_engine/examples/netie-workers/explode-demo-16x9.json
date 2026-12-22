@@ -1,0 +1,801 @@
+{
+  "kind": "film",
+  "meta": {
+    "slug": "explode-demo",
+    "title": "Netie explode demo",
+    "audience": "Operators who run a back office",
+    "lang": "en",
+    "aspect": "16:9",
+    "fps": 30,
+    "target_s": 35.0,
+    "voice_first": true,
+    "spec_work": true,
+    "concept_film": true,
+    "concept_label": "Concept film, not affiliated",
+    "dramatised": true,
+    "dramatised_label": "Dramatised story with sample data",
+    "social_cut": false,
+    "slogan": "Do more. Hire less.",
+    "source": "Dramatised story with sample data, not real",
+    "motion_backend": "webgl",
+    "recipe": "explode-demo"
+  },
+  "style": {
+    "pack": "apple-reveal",
+    "tone": "apple-drop",
+    "structure": "S6",
+    "brand": {
+      "name": "Netie",
+      "logo_text": "",
+      "accent": "#F4A261",
+      "accent2": "#38BDF8"
+    },
+    "theme": {
+      "bg": "#07090F",
+      "surface": "#151D2C",
+      "ink": "#F8FAFC",
+      "muted": "#CBD5E1",
+      "accent": "#F4A261",
+      "accent2": "#38BDF8",
+      "font_title": "Outfit",
+      "font_body": "Inter",
+      "font_caption": "Inter",
+      "default_motion": "kinetic_type",
+      "default_transition": "flash_cut",
+      "caption_style": "none",
+      "bpm": 129
+    },
+    "arc": "payoff"
+  },
+  "assets": [],
+  "scenes": [
+    {
+      "id": "s01",
+      "beat": "hook",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 1.6,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "light_flash",
+      "primitive": "live_plate",
+      "visual": {
+        "beats": [],
+        "params": {
+          "footage_id": "mk-50110",
+          "mode": "leak"
+        },
+        "primitive": "live_plate"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5
+    },
+    {
+      "id": "s02",
+      "beat": "hook",
+      "pace": "medium",
+      "template": "kinetic_card",
+      "dur": 3.2,
+      "ss": 0.0,
+      "motion": "kinetic_type",
+      "transition": "dip_white",
+      "primitive": "kinetic_type",
+      "visual": {
+        "beats": [
+          "Getting the work in is easy"
+        ],
+        "params": {
+          "stage": "light",
+          "color": "ink",
+          "size": 0.1,
+          "text": "Getting the work in is easy"
+        },
+        "primitive": "kinetic_type"
+      },
+      "speech_mode": "vo",
+      "headline": "Getting the work in is easy",
+      "energy": 5,
+      "vo_line": "Getting the work in is easy. Keeping up?",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true
+    },
+    {
+      "id": "s03",
+      "beat": "hook",
+      "pace": "medium",
+      "template": "kinetic_card",
+      "dur": 2.4,
+      "ss": 0.0,
+      "motion": "text_shatter",
+      "transition": "particle_burst",
+      "primitive": "text_shatter",
+      "visual": {
+        "beats": [
+          "Keeping up?"
+        ],
+        "params": {
+          "stage": "paper",
+          "collapse_s": 0.38,
+          "burst_s": 0.58,
+          "text": "Keeping up?"
+        },
+        "primitive": "text_shatter"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "That is where every desk fills up.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true
+    },
+    {
+      "id": "s04",
+      "beat": "reveal",
+      "pace": "medium",
+      "template": "kinetic_card",
+      "dur": 2.2,
+      "ss": 0.0,
+      "motion": "wordmark_slam",
+      "transition": "dip_dark",
+      "primitive": "wordmark_slam",
+      "visual": {
+        "beats": [
+          "Netie"
+        ],
+        "params": {
+          "end_scale": 2.1,
+          "text": "Netie"
+        },
+        "primitive": "wordmark_slam"
+      },
+      "speech_mode": "vo",
+      "headline": "Netie",
+      "energy": 5,
+      "vo_line": "Netie.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.65,
+      "vo_breath": true
+    },
+    {
+      "id": "s05",
+      "beat": "body",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.6,
+      "ss": 0.0,
+      "motion": "camera_pullback",
+      "transition": "cut",
+      "primitive": "camera_pullback",
+      "visual": {
+        "beats": [
+          "Netie"
+        ],
+        "params": {
+          "ui_kind": "ledger",
+          "device": "laptop",
+          "fill": 0.82,
+          "text": "Netie"
+        },
+        "primitive": "camera_pullback"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Run this ledger from my files.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.5,
+      "vo_breath": true
+    },
+    {
+      "id": "s07",
+      "beat": "body",
+      "pace": "medium",
+      "template": "product_stage",
+      "dur": 3.6,
+      "ss": 0.0,
+      "motion": "screen_explode",
+      "transition": "cut",
+      "primitive": "screen_explode",
+      "visual": {
+        "beats": [
+          "You get every field"
+        ],
+        "params": {
+          "ui_kind": "extract",
+          "n": 52,
+          "burst_s": 0.38,
+          "fill": 0.8,
+          "implode_at": 2.05,
+          "mb_samples": 12,
+          "rush_s": 0.42,
+          "prompt": "Run this ledger from my files",
+          "gl_mode": "explode_implode",
+          "text": "You get every field"
+        },
+        "primitive": "screen_explode"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "pin_dur": true,
+      "brand_tag": "Netie",
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s09",
+      "beat": "body",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.2,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "cut",
+      "primitive": "photo_collage",
+      "visual": {
+        "beats": [
+          "The desk, the files"
+        ],
+        "params": {
+          "footage_ids": [
+            "mk-308",
+            "mk-50112",
+            "mk-50110",
+            "mk-1974"
+          ],
+          "text": "The desk, the files"
+        },
+        "primitive": "photo_collage"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "pin_dur": true
+    },
+    {
+      "id": "s10",
+      "beat": "body",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.8,
+      "ss": 0.0,
+      "motion": "stagger_list",
+      "transition": "cut",
+      "primitive": "stagger_list",
+      "visual": {
+        "beats": [
+          "You name the destination"
+        ],
+        "params": {
+          "stage": "dark",
+          "items": [
+            "Field names from the desk",
+            "Amounts from the page",
+            "A pack the owner can send"
+          ],
+          "text": "You name the destination"
+        },
+        "primitive": "stagger_list"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "You get every field, in your own words.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.4,
+      "vo_breath": true
+    },
+    {
+      "id": "s11",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 3.8,
+      "ss": 0.0,
+      "motion": "circle_reveal",
+      "transition": "iris",
+      "primitive": "circle_reveal",
+      "visual": {
+        "beats": [
+          "It learns your desk"
+        ],
+        "params": {
+          "ui_kind": "report",
+          "fill": 0.82,
+          "text": "It learns your desk"
+        },
+        "primitive": "circle_reveal"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "No extra software and no extra headcount. It learns your desk and automates the grind.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.55,
+      "vo_breath": true
+    },
+    {
+      "id": "s12",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 2.4,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "dip_dark",
+      "primitive": "live_plate",
+      "visual": {
+        "beats": [],
+        "params": {
+          "footage_id": "mk-308"
+        },
+        "primitive": "live_plate"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "pin_dur": true
+    },
+    {
+      "id": "s13",
+      "beat": "payoff",
+      "pace": "held",
+      "template": "product_stage",
+      "dur": 3.0,
+      "ss": 0.0,
+      "motion": "hold_ui",
+      "transition": "cut",
+      "primitive": "hold_ui",
+      "visual": {
+        "beats": [
+          "Your job is to check and send"
+        ],
+        "params": {
+          "ui_kind": "review",
+          "device": "laptop",
+          "fill": 0.82,
+          "text": "Your job is to check and send"
+        },
+        "primitive": "hold_ui"
+      },
+      "speech_mode": "vo",
+      "headline": "",
+      "energy": 5,
+      "vo_line": "Your job is to check and send.",
+      "vo_voice": "am_adam",
+      "vo_speed": 0.96,
+      "vo_pause_before": 0.22,
+      "vo_pause_after": 0.8,
+      "vo_breath": true,
+      "device_insert": {
+        "device": "laptop",
+        "mode": "cutaway",
+        "app_brand": "Netie",
+        "workspace": "Back office",
+        "status": "Desk clear",
+        "rows": [
+          {
+            "tag": "EXTRACT",
+            "title": "Invoice fields pulled",
+            "detail": "Date, amount, vendor, tax"
+          },
+          {
+            "tag": "LEDGER",
+            "title": "18 rows matched",
+            "detail": "October desk ledger reconciled"
+          },
+          {
+            "tag": "REPORT",
+            "title": "Weekly pack queued",
+            "detail": "Approved by the desk owner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s14",
+      "beat": "cta",
+      "pace": "medium",
+      "template": "stage_plate",
+      "dur": 2.4,
+      "ss": 0.0,
+      "motion": "button_spark",
+      "transition": "cut",
+      "primitive": "button_spark",
+      "visual": {
+        "beats": [
+          "Do more. Hire less."
+        ],
+        "params": {
+          "button": "Send",
+          "text": "Do more. Hire less.",
+          "collapse_s": 0.4
+        },
+        "primitive": "button_spark"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "pin_dur": true,
+      "ending_role": "clean_slogan"
+    },
+    {
+      "id": "s15",
+      "beat": "end",
+      "pace": "held",
+      "template": "stage_plate",
+      "dur": 2.8,
+      "ss": 0.0,
+      "motion": "blur_reveal",
+      "transition": "cut",
+      "primitive": "live_plate",
+      "visual": {
+        "beats": [],
+        "params": {
+          "footage_id": "mk-308",
+          "subline": "Dramatised story with sample data\nConcept film, not affiliated"
+        },
+        "primitive": "live_plate"
+      },
+      "speech_mode": "ambient",
+      "headline": "",
+      "energy": 5,
+      "ending_role": "label_frame",
+      "subline": "Dramatised story with sample data\nConcept film, not affiliated"
+    }
+  ],
+  "titles": [
+    {
+      "id": "title_s14",
+      "scene_id": "s14",
+      "text": "Do more. Hire less.",
+      "at": 30.0,
+      "dur": 2.0,
+      "place": "center",
+      "motion": "blur_reveal",
+      "size_pct": 0.064
+    }
+  ],
+  "moves": [],
+  "sfx": [
+    {
+      "id": "sfx_s01",
+      "shot": "s01",
+      "scene_id": "s01",
+      "cue": "impact",
+      "at": 0.02,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s02",
+      "shot": "s02",
+      "scene_id": "s02",
+      "cue": "whoosh",
+      "at": 1.64,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s03",
+      "shot": "s03",
+      "scene_id": "s03",
+      "cue": "impact",
+      "at": 4.84,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s04",
+      "shot": "s04",
+      "scene_id": "s04",
+      "cue": "impact",
+      "at": 7.24,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s05",
+      "shot": "s05",
+      "scene_id": "s05",
+      "cue": "whoosh",
+      "at": 9.44,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s07",
+      "shot": "s07",
+      "scene_id": "s07",
+      "cue": "riser",
+      "at": 12.04,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s07_implode",
+      "shot": "s07",
+      "scene_id": "s07",
+      "cue": "impact",
+      "at": 14.05,
+      "dur": 0.45,
+      "volume": 0.22,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s07_implode_whoosh",
+      "shot": "s07",
+      "scene_id": "s07",
+      "cue": "whoosh",
+      "at": 14.09,
+      "dur": 0.4,
+      "volume": 0.18,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s09",
+      "shot": "s09",
+      "scene_id": "s09",
+      "cue": "whoosh",
+      "at": 15.64,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s10",
+      "shot": "s10",
+      "scene_id": "s10",
+      "cue": "ui_tap",
+      "at": 17.84,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s10_cut",
+      "shot": "s10",
+      "scene_id": "s10",
+      "cue": "whoosh",
+      "at": 17.82,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s11",
+      "shot": "s11",
+      "scene_id": "s11",
+      "cue": "whoosh",
+      "at": 20.64,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s12",
+      "shot": "s12",
+      "scene_id": "s12",
+      "cue": "room_tone",
+      "at": 24.44,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s12_cut",
+      "shot": "s12",
+      "scene_id": "s12",
+      "cue": "whoosh",
+      "at": 24.42,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s13",
+      "shot": "s13",
+      "scene_id": "s13",
+      "cue": "ui_tap",
+      "at": 26.84,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s13_cut",
+      "shot": "s13",
+      "scene_id": "s13",
+      "cue": "whoosh",
+      "at": 26.82,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s14",
+      "shot": "s14",
+      "scene_id": "s14",
+      "cue": "spark",
+      "at": 29.84,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s14_cut",
+      "shot": "s14",
+      "scene_id": "s14",
+      "cue": "whoosh",
+      "at": 29.82,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s15",
+      "shot": "s15",
+      "scene_id": "s15",
+      "cue": "room_tone",
+      "at": 32.24,
+      "dur": 0.55,
+      "volume": 0.24,
+      "licence": "mixkit"
+    },
+    {
+      "id": "sfx_s15_cut",
+      "shot": "s15",
+      "scene_id": "s15",
+      "cue": "whoosh",
+      "at": 32.22,
+      "dur": 0.42,
+      "volume": 0.16,
+      "licence": "mixkit"
+    }
+  ],
+  "vo": {
+    "provider": "kokoro",
+    "script": "Getting the work in is easy. Keeping up? That is where every desk fills up. Netie. Run this ledger from my files. You get every field, in your own words. No extra software and no extra headcount. It learns your desk and automates the grind. Your job is to check and send.",
+    "voice": "am_adam",
+    "speed": 0.96,
+    "delay": 0.26,
+    "breaths": true,
+    "enabled": true
+  },
+  "captions": {
+    "style": "none",
+    "enabled": false
+  },
+  "music": {
+    "track": "beat-drive",
+    "licence": "mixkit",
+    "volume": 0.22,
+    "duck": true,
+    "duck_db": -9.0
+  },
+  "onscreen_copy": [
+    "Do more. Hire less.",
+    "Concept film, not affiliated",
+    "Dramatised story with sample data",
+    "Netie",
+    "Back office",
+    "Desk clear",
+    "EXTRACT",
+    "LEDGER",
+    "REPORT",
+    "WORKER",
+    "Invoice fields pulled",
+    "Date, amount, vendor, tax",
+    "18 rows matched",
+    "October desk ledger reconciled",
+    "Weekly pack queued",
+    "Approved by the desk owner",
+    "Inbox worker",
+    "Ledger worker",
+    "Report worker",
+    "Reading new files as they land",
+    "Matching amounts to the book",
+    "Drafting the weekly pack",
+    "Weekly desk pack",
+    "Hours returned to the same desk",
+    "cleared this week",
+    "Extracted fields",
+    "Date",
+    "Amount",
+    "Tax",
+    "Desk",
+    "12 Oct 2026",
+    "1,240.00",
+    "6%",
+    "Job review",
+    "Skill",
+    "Field extract held",
+    "Notes",
+    "Amounts match the book",
+    "18 files",
+    "State",
+    "Ready to send",
+    "Weekly pack",
+    "Run this ledger from my files",
+    "Extract and file",
+    "The same desk",
+    "The desk, the files",
+    "Every desk, every file",
+    "Field names from the desk",
+    "Amounts from the page",
+    "A pack the owner can send",
+    "Inbox full",
+    "Ledger open",
+    "Report still waiting",
+    "You built a back office",
+    "that still runs on people",
+    "and paper",
+    "Meet Netie",
+    "Hi, I am Netie",
+    "Job submitted",
+    "Hours back on the same desk",
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Getting the work in is easy. Keeping up?",
+    "Getting the work in is easy",
+    "That is where every desk fills up.",
+    "Keeping up?",
+    "Netie.",
+    "Run this ledger from my files.",
+    "You get every field",
+    "You get every field, in your own words.",
+    "You name the destination",
+    "No extra software and no extra headcount. It learns your desk and automates the grind.",
+    "It learns your desk",
+    "Your job is to check and send.",
+    "Your job is to check and send",
+    "Send",
+    "Getting the work in is easy. Keeping up? That is where every desk fills up. Netie. Run this ledger from my files. You get every field, in your own words. No extra software and no extra headcount. It learns your desk and automates the grind. Your job is to check and send."
+  ]
+}

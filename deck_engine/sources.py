@@ -42,6 +42,7 @@ import copy
 import csv
 import io
 import json
+import math
 import os
 import re
 from datetime import UTC, datetime
@@ -151,8 +152,18 @@ class Dms:
         while True:
             page = self._get(f"/v1/library/warehouse/{quote(table, safe='')}/preview",
                              {"limit": PAGE, "offset": len(rows), "space_id": space_id})
-            total = int(page.get("row_count") or 0) if total is None else total
+            count = int(page.get("row_count") or 0)
+            if total is not None and count != total:
+                # offset paging over a table that changed: rows can be skipped or read twice (law 8)
+                raise DataError([f"dms: {table} changed while it was read ({total:,} rows, then {count:,}); "
+                                 "refusing a table that is not one snapshot. Render again."], status=502)
+            total = count
             scope = page.get("scope") or scope
+            if space_id and page.get("scope") != f"space:{space_id}":
+                # law 1: the engine reads under the Space it names; rows answered under another scope
+                # (company-wide, or a DMS that ignored space_id) are not that Space's rows
+                raise DataError([f"dms: asked for {table} under space:{space_id} but DMS answered for "
+                                 f"{page.get('scope') or 'no scope'}; refusing rows outside the Space"], status=502)
             columns = page.get("columns") or columns
             if total > MAX_ROWS:
                 raise DataError([f"dms: {table} has {total:,} rows; the engine reads at most {MAX_ROWS:,}. "
@@ -163,6 +174,9 @@ class Dms:
                 break
         if len(rows) < total:
             raise DataError([f"dms: read {len(rows):,} of {total:,} rows of {table}; refusing a partial table"], status=502)
+        if len(rows) > total:
+            raise DataError([f"dms: read {len(rows):,} rows of {table} but DMS reports {total:,}; "
+                             "refusing a table whose count does not match its rows"], status=502)
         return {"rows": rows, "columns": columns, "total": total, "scope": scope}
 
 
@@ -370,6 +384,29 @@ def transform(rows: list[dict], d: dict, path: str) -> list[dict]:
     return rows
 
 
+NUMERAL = re.compile(r"^[+-]?((\d[\d,]*\.?\d*|\.\d+)([eE][+-]?\d+)?|inf|infinity)$", re.I)
+
+
+def _finite_cells(rows: list[dict], path: str) -> list[str]:
+    """A NaN cell (JSON NaN, a NaN float) is a missing value, as an empty cell is: set to None.
+    An infinite one (JSON Infinity, the text inf or Infinity, a numeral too large for a float such
+    as 1e400) has no figure to show and would drop out of a total unseen, so the dataset is
+    refused, naming the cell."""
+    errs = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            continue
+        for k, v in r.items():
+            if isinstance(v, float) and math.isnan(v):
+                r[k] = None
+            elif (isinstance(v, float) and math.isinf(v)) or (
+                    isinstance(v, str) and NUMERAL.match(v.strip()) and math.isinf(float(v.strip().replace(",", "")))):
+                errs.append(f"{path}: row {i + 1} column '{k}' is {str(v)[:24]!r}, not a finite number")
+                if len(errs) == 5:
+                    return errs
+    return errs
+
+
 def load(defs: Any, base_dir=None) -> tuple[dict[str, list[dict]], list[dict]]:
     """Fetch and transform every dataset. Returns ({name: rows}, provenance)."""
     if not isinstance(defs, dict):
@@ -392,6 +429,9 @@ def load(defs: Any, base_dir=None) -> tuple[dict[str, list[dict]], list[dict]]:
     try:
         for name, d in defs.items():
             got = _fetch(name, d, base_dir, box)
+            bad = _finite_cells(got["rows"], f"data.{name}")
+            if bad:
+                raise DataError(bad)
             rows = transform(got["rows"], d, f"data.{name}")
             sets[name] = rows
             rec = {"name": name, "from": d["from"], "origin": got["origin"], "rows_read": len(got["rows"]),
@@ -501,6 +541,9 @@ def _bind_table(b: dict, rows: list[dict], path: str, errs: list, lang: str, set
             first = (b.get("columns") or [{}])[0].get("key") or _cols(rows)[0]
             out["total"] = {**got[0], first: tot.get("label", "Total")}
     if b.get("columns"):
+        if not isinstance(b["columns"], list) or not all(isinstance(c, dict) for c in b["columns"]):
+            errs.append(f"{path}.columns: must be a list of {{key, label}} objects")
+            return out
         for c in b["columns"]:
             _need(rows, c.get("key"), f"{path}.columns", errs)
         keys = [c.get("key") for c in b["columns"]]

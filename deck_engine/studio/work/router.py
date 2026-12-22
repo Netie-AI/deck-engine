@@ -19,7 +19,8 @@ from . import memory as M
 
 JOBS: dict[str, dict] = {}
 DEMOS = Path(__file__).resolve().parent / "demos"
-IN_ENGLISH = {"a-analysis": "Timesheet to a report deck", "b-training": "Process rules to a training deck", "c-review": "Project papers to a review deck", "d-probation": "Weekly reports to a probation defence", "e-same": "Same format as a sample", "f-minutes": "Recording text to minutes"}
+IN_ENGLISH = {"a-analysis": "Timesheet to a report deck", "b-training": "Process rules to a training deck", "c-review": "Project papers to a review deck", "d-probation": "Weekly reports to a probation defence", "e-same": "Same format as a sample", "f-minutes": "Recording text to minutes",
+              "h-poster": "A line to a poster", "i-book": "A list of hours to a workbook and dashboard"}
 
 
 class Name(BaseModel):
@@ -55,6 +56,10 @@ class Take(BaseModel):
     token: str = Field(max_length=80)
 
 
+def title(store: Path, j: dict) -> str:
+    return (same._read(store / "same" / "projects" / j["project"] / "chats" / f"{j['chat']}.json") or {}).get("title") or ""
+
+
 def build(store, pool, render) -> APIRouter:
     r = APIRouter()
     errors = (same.SameError, deck_like.DeckLikeError, sheet_like.SheetLikeError, crunch.CrunchError, engine.SpecError, ValueError)
@@ -70,19 +75,19 @@ def build(store, pool, render) -> APIRouter:
     def pdir(pid: str):
         return run(lambda s: same._dir(s, "projects", pid))
 
-    def job(chat: str, fn, *a, **k) -> dict:
+    def job(chat: str, fn, pid: str, *a, **k) -> dict:
         """One job per talk at a time; the page asks for its state, also after a reload."""
         if any(j["chat"] == chat and j["state"] == "running" for j in JOBS.values() if chat):
             raise HTTPException(409, {"error": "上一件事还在做，等它做完再说"})
         jid = secrets.token_hex(6)
-        JOBS[jid] = {"id": jid, "chat": chat, "state": "running", "say": "", "at": time.time()}
+        JOBS[jid] = {"id": jid, "chat": chat, "project": pid, "state": "running", "say": "", "at": time.time()}
         for old in sorted((j for j in JOBS.values() if j["state"] != "running"), key=lambda j: j["at"])[:-60]:
             JOBS.pop(old["id"], None)
 
         def work():
             j = JOBS[jid]
             try:
-                j["result"] = fn(store(), *a, log=lambda m: j.update(say=str(m)), **k)
+                j["result"] = fn(store(), pid, *a, log=lambda m: j.update(say=str(m)), **k)
                 j["state"] = "done"
             except errors as e:
                 j.update(state="failed", error="；".join(getattr(e, "errors", [])[:3]) or str(e))

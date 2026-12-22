@@ -2,9 +2,92 @@
 
 ## Unreleased
 
+- One studio: every page has the same menu (`studio/static/shell.js`) and everything starts from the chat box. Posters come from it too: say
+  what and where, one thing per line; no papers, key or model needed, and a change is one more line ("make it blue") (`studio/work/lanes.py`).
+- An English front page answers in English: results, progress and errors go through `static/say.js`; tests/test_work_say.py fails when the
+  server says something that has no line there. The figure at the foot of a step card keeps its descenders. The film button is not squeezed.
+- Media: `Like this poster` copies size, layout and colours of a finished poster and none of its words or pictures (`media_engine/refer.py`;
+  on 24 posters it had not seen: layout and size right 24 times, colour 23). A free rehearsal of a clip shows titles and captions at their
+  real time and warns when they run too fast. A time range never breaks at its hyphen. The order itself ("make a poster") is not printed.
+- Media guide, Chinese on top and English below, with marks on pictures of the real page: `docs/guide/media_shots.py` and `media_guide.py`,
+  opened by "How to use" on the Media page.
+- Documents in a sans style stay sans where Microsoft YaHei is not installed (they fell back to a serif face on Linux).
+
+- Chinese for the Deck, Doc, App and workbook pages (`static/zh.js`, a table and patterns; `static/shell.js` holds one language rule for every page:
+  the stored choice, else English in an English browser, else Chinese). The user's and the model's words are marked `data-raw` and stay. The change box
+  under a talk is full width again. tests/test_studio_zh.py: a label with no Chinese fails.
+- App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
+  a board, owner and status filters, open, overdue and due next. Chinese headers now count when it decides what is a status or adds up.
+  A task list with empty notes is read as a table, not as a form. Titles no longer read "file.sheet". tests/test_app_floor.py.
+- Variation bench (`deck_engine/variation/`, docs/VARIATION_ENGINE.md), off unless DECK_VARIATION_ENGINE=1 and used by no page: 16 page
+  shapes and 8 themes without a browser, with a fail-closed figure guard. Decks keep coming from packs, templates and `style.VARIETY`.
+- Logbook (`python -m app_studio logbook`, docs/LOGBOOK.md): add records to the user's own workbook (daily log, weekly report tabs,
+  trackers) in its own look and prove it with gates; notes to records with repair rounds or by rules. Same format makes a new
+  workbook and drops the old content; logbook keeps the workbook and its rows.
+- App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
+  date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
+- App templates that count back from today have their example dates moved to today when the CLI loads them, so they do not rot.
+
+**Word and PDF documents hardened**
+
+- Table shape is a schema error, not a crash (#52): string columns, list rows, a wrong total or a body that is not a list of blocks come
+  back from `check` and `POST /check` as repair lines (422). Data binding refuses string columns the same way.
+- A heading that types its own number where the pack numbers it too fails governance (`double_number`, #103), with a repair line; a
+  figure at the start (3.5 million users) is not a number of the outline.
+- Running header and memo kicker: an empty org, date or year takes its separator with it, in the PDF and in Word (#51).
+- No empty pages (#79): a page break that can only make an empty page is dropped in the PDF and in Word (`page_break` warns); a page with
+  nothing in its text area fails (`blank_page`).
+- Nothing wider than the text block (#49): Chrome shrank every PDF page to fit a wide table. Long tokens (URLs, IDs) wrap in text and in
+  table cells; a table that is still wider than the page fails (`overflow`), naming its block.
+- Document tables break the same way in the PDF and in Word (#73). Changed output: a table over 12 rows now starts where it falls and
+  flows with its header repeated (the PDF used to push it whole to the next page); a shorter one stays whole in Word too; no row splits.
+- A figure taller than a page fits one page with its caption, at the same scale in the PDF and in Word (#91, `figure_height` warns).
+- Charts in Word files are native charts with their workbook (`docx_charts.py`, #36): Edit Data works. Changed output: they were pictures.
+  Scatter, bubble and charts with drawn notes stay pictures and the report says so.
+- NaN in data is a missing cell and an infinite cell is a data error that names it (#123); a spec carrying either is a spec error (422),
+  never a crash or a printed nan.
+- Composed pages show a value below 0.000001 as itself, never as 0 (DE-JUDGE-2).
+- Every report carries `page_text`: what each slide or page shows, read from the finished page, with the numbers the engine wrote itself
+  (page numbers, ordinals, heading and caption numbers, axis ticks) kept apart, so a caller's number guard judges only real figures.
+  `tests/test_compose_contract.py` holds every figure on a composed page to the evidence (DE-JUDGE-3 to 6).
+
+- HTTP API, sizes (`schema.sizes`): 60 rows per deck table, 500 per doc table, 400 points per chart series, 200 items per list,
+  20,000 characters per text; past them a 422 before Chrome starts (#86). The studio and the CLI are not capped.
+- HTTP API, time: a render may hold its slot for DECK_ENGINE_RENDER_TIMEOUT seconds (default 300, 0 off), then a 503
+  `{"error": "timeout"}` (#115). 80 dense slides in every format took 141 s on a busy two-core machine.
+- `/preview` binds a spec's `data` only with `bind_data: true`, like the other routes (law 8, #120). The editor at `/studio` asks
+  once per data section before it sends that.
+- Long tables cost linear time in PPTX (#94) and Word (#105). `meta.lang` of a document is escaped in the HTML (#68).
+- DMS reader: rows answered for another Space than the one asked for, or with no scope, are refused with a 502 (law 1); a table
+  whose row count changes while it is paged, or does not match its rows, is refused with a 502 (law 8).
+- Tests: `examples/dms-warehouse-ops.json` renders end to end against a fake DMS, every title figure recomputed from the rows.
+  Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; three are approved), and
+  DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
+- The last note under the removed marks folder is gone, and `.gitignore` no longer lets it back in. The history gate still
+  exempts that one path, because main's history holds it.
+- `DECK_STUDIO_PROVIDER=none` lays out with rules even when a key is there; `=mock` replays recorded answers for tests, says so on the
+  model button and in the deck's notes, and is refused in the desktop exe. Neither is ever picked without that line. A whole studio
+  session (read, write, repair, panel) runs on recorded answers in tests/test_studio_flow_mock.py.
+- README: the four classes, install and run in five lines; its pictures are one size in `assets/screenshots/`.
+- Film, a part of the Media tab (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`): one line is one shot, then a storyboard, a timeline
+  and an MP4 with captions, music and a plaza voice. Only the person's own words are used. Without ffmpeg it stops at the moving preview.
+- Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
+  draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
+  PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
+  never sent twice. The same jobs are tools for Claw (`/api/media/tools`, skill `media-studio`, plugin 0.3.0).
+- One shell for every tab (`studio/static/shell.js`): navigation with Alt+1 to Alt+7, an activity panel for jobs on any tab, Chinese or
+  English, theme switch on the pages that had none, and a tab bar in narrow windows, which had no navigation before. The Start
+  button of the Deck composer no longer drops to a second line.
 - Workbooks proved cell by cell with an offline dashboard at `/doc/workbook/` (docs/WORKBOOK.md): big tables are read into SQLite, what the
   files cannot tell is asked, every formula is compared with its SQL. Five reproducible examples; `python -m doc_studio.workbook demo --zip`
   makes the demo pack.
+- One shell for every page (`studio/static/shell.js`): New chat, Projects, Results and templates, Skills with memory and connections, then
+  the editors for slides, documents, workbooks, apps, posters and video. No numbers, no number keys. What runs shows on every page. A drawer in
+  narrow windows. The editors speak Chinese too (`static/zh.js`).
+- Posters and proven workbooks can be asked for on the front page (`studio/work/lanes.py`): the workbook lane's questions stand on the plan
+  card, the dashboard is a link on the result, a poster is changed in words and can be made to move for free.
+- A model that does not answer no longer loses the message: the plan card is read by rules and says so.
+- Pictures of screens and drawings are shown whole (`fit: "whole"`), process arrows keep room for their words in a low band.
 - One front page (docs/WORK.md): a line in your own words and any papers become a deck, a document, a workbook or a small app. Projects hold
   papers, chats, results and memory; memory has a shelf for the person and one per project; ten built-in skills and connectors
   (docs/SKILLS-CONNECTORS.md). Same and Claw are no tabs any more, the slide editor moved to `/deck/`.
@@ -15,6 +98,10 @@
 - Documents: format "report" for anything that is no weekly report, minutes, course or probation; diagrams in documents.
 - Seven examples with invented papers on the front page; new guide and demo script in Chinese and English (`docs/guide/`).
 
+- Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
+  draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
+  PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
+  never sent twice. The same jobs are tools for Claw (`/api/media/tools`, skill `media-studio`, plugin 0.3.0).
 - Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
   Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
   a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their
@@ -37,6 +124,32 @@
 - Claw tab at `/claw/`: skills, channels and memory from this computer, one ask, and Start only launches `gdeclaw.exe`. A local plugin can open the same studio inside the Claw window. Keys stay out of the page.
 - Laptop sync from this HP company laptop: icon and photo tools for the studio, a Claw grader and installer, a model probe that never prints the key, shared slide skills that keep common font names only, and a font switch that re-renders the same slides. Feature tests for that work passed here (102). The full suite on this laptop: 848 passed, 12 failed. The same failures also happen on clean `origin/main` on this laptop (history-hook `sh`, hub pack hash, one golden slide, one preset overflow, and studio model stubs after earlier tests). Live probe: company square `vpn_or_dns` (VPN or DNS), public DeepSeek `no_key`.
 
+
+### Deck engine branches merged (22 Dec 2026)
+
+- Combo chart with stacked bars (#57): `"chart": "combo", "stacked": true` stacks the bar series under the line, totals on top, native in
+  PowerPoint. The evidence rule counts stack totals as shown.
+- A line or area chart target (#117) is a dashed series inside the native PowerPoint chart, so it moves when the data is edited there. Bar
+  charts keep the line shape. The browser render is unchanged.
+- Process chevrons (#112) are native PowerPoint chevron and pentagon shapes in place of one listed picture; same pixels in the browser.
+- Process step cards (#95): a step may carry `figure` and `figure_label` ("5 days", "claim to payment"); in a tall panel each step is then a numbered
+  card down to the panel bottom, not a thin row over an empty panel. Also on with `cards: true` on the diagram and in every deck
+  the studio makes new (`variety: true`); a saved deck without these keeps its page. In a low panel the figure stays, as a line of text.
+- Org or role tree (#109): `diagram: tree` with `root {label, sub, accent, children [...]}`, two levels under the root, at most 8 boxes a level, all
+  native in PowerPoint. The staffing exemplar page uses it.
+- Slide `links [{from, to}]` (#99): a round arrow between two neighbouring panels, a native oval in PowerPoint. Two blocks that are not neighbours
+  get a `links` warning, not an arrow. Slides without `links` do not change.
+- Centred slide titles (#42): `style.title_align: center`, or a pack default. Every pack still starts left. On a slide whose section tabs leave no
+  room the title stays left.
+- Table cells never cut their figure (#77, with the browser fit of DE-DM-1): before anything shrinks, a cut column gets the room it lacks from columns
+  whose text leaves space; a cell still cut after fitting is an `overflow` fail that names the value. In new decks (`variety: true`) columns are
+  also planned to hold their longest word or number, bars give way to their number, and the font steps down, never under 14px.
+- Payback chart (#63): `payback` takes the net cash flow per period, draws the flows, the running total and the point where it first reaches zero,
+  native in PowerPoint; a case that never pays back says so. Slide 3 of `examples/before-after.json` shows it.
+- New charts and diagrams checked with hard content (tests/fixtures/chart-diagram-stress.json) and shown together in `examples/chart-diagram-tour.json`:
+  a stacked combo keeps its line in a band above the stacks in every pack, payback numbers move off the lines, a tree with eight columns wraps
+  and sizes its boxes to their text, step cards share one type scale. Stacked segment labels take a colour that reads on their fill, in the
+  browser and in PowerPoint (there they were all white), and a segment too low for a label has none.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

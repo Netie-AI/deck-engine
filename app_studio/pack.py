@@ -7,6 +7,7 @@ commit, and every harness round is measured against them (docs/APP-LEARNING-LOG.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -87,7 +88,7 @@ def all_kinds() -> list[dict]:
     return [{"key": k, "label": KINDS[k]["label"], "about": KINDS[k]["about"], "template": (ROOT / k / "spec.json").is_file()} for k in ORDER]
 
 
-NEAREST = {"tracker": "crm", "research": "insights", "handbook": "insights", "quiz": "insights"}
+NEAREST = {"tracker": "crm", "research": "insights", "handbook": "insights", "quiz": "insights"}   # used only while a kind has no template
 
 
 def template_kind(kind: str | None) -> str:
@@ -103,6 +104,45 @@ def spec(kind: str) -> dict:
 
 def data_dir(kind: str | None) -> Path:
     return ROOT / template_kind(kind) / "data"
+
+
+DAY = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
+MONTH = re.compile(r"(?<![\d-])(\d{4})-(\d{2})(?![\d-])")
+
+
+def as_of(folder: Path) -> dt.date | None:
+    """The date a data folder was written for, from "As of YYYY-MM-DD" in its README (templates whose queries count
+    back from today say it)."""
+    readme = folder / "README.md"
+    m = re.search(r"As of (\d{4}-\d{2}-\d{2})", readme.read_text(encoding="utf-8")) if readme.is_file() else None
+    return dt.date.fromisoformat(m.group(1)) if m else None
+
+
+def moved(text: str, days: int, months: int) -> str:
+    """Every YYYY-MM-DD moved by `days`, every YYYY-MM by `months`."""
+    def day(m):
+        return (dt.date(int(m[1]), int(m[2]), int(m[3])) + dt.timedelta(days=days)).isoformat()
+
+    def month(m):
+        n = int(m[1]) * 12 + int(m[2]) - 1 + months
+        return f"{n // 12:04d}-{n % 12 + 1:02d}"
+    return MONTH.sub(month, DAY.sub(day, text))
+
+
+def data_today(folder: Path, work: Path, today: dt.date | None = None) -> Path:
+    """`folder` as of today: when its README gives an as-of date, a copy in `work` with every date moved by the days
+    since then, so a template's "last 12 weeks" or "due this week" still has rows (issue #34). Otherwise `folder`."""
+    import shutil
+    base = as_of(folder)
+    if base is None:
+        return folder
+    today = today or dt.date.today()
+    days, months = (today - base).days, (today.year * 12 + today.month) - (base.year * 12 + base.month)
+    dst = work / "data"
+    shutil.copytree(folder, dst)
+    for f in dst.glob("*.csv"):
+        f.write_text(moved(f.read_text(encoding="utf-8"), days, months), encoding="utf-8")
+    return dst
 
 
 RULES = """## How App Studio apps work
@@ -147,7 +187,8 @@ screens. Front end, back end and database are wired by the studio; you decide wh
   per-period totals, and say which in the label ("Headcount, end of {{q.latest_month|month}}"). A stock is never
   "unweighted".
 - When people can edit a row, figures that follow from its dates are computed in the query, not read from a stored
-  column the edit does not update: (julianday(resolved) - julianday(opened)) * 24 AS resolution_hours.
+  column the edit does not update: (julianday(resolved) - julianday(opened)) * 24 AS resolution_hours when both hold a
+  time (datetime). Date-only columns give whole days: count days, or keep the filed hours column for hours.
 - Status words come from the data: the profile lists every value of short columns. Name the done statuses once
   (status IN ('Resolved', 'Closed')) and use the same list for open, overdue and done in every query.
 - Never aggregate a column of the 'one' side after joining the 'many' side (fan-out double counts): aggregate each side in
@@ -259,7 +300,8 @@ def column_notes(sets: list[dict]) -> list[str]:
                                "\"unweighted\" with the label 'average of'")
                 elif kind == "dur" and items:
                     out.append(f"- {name}: a duration per item: AVG over items is right. When people edit the dates, compute it "
-                               "from them in the query instead ((julianday(end) - julianday(start)) * 24 for hours)")
+                               "from them in the query instead ((julianday(end) - julianday(start)) * 24 for hours, only when the dates "
+                               "hold a time; date-only columns give whole days)")
                 elif kind == "dur":
                     out.append(f"- {name}: a duration per row of a table of groups: weight it by the row's count when averaging")
     return out

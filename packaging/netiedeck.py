@@ -63,6 +63,10 @@ def selftest() -> int:
     from deck_engine.studio import skillbook
     assert len(skillbook.all(store)) >= 10, "skills missing"
     print(f"OK front page: {len(home['demos'])} examples, {len(skillbook.all(store))} skills")
+    # the Film part of Media: its page, looks and example plans are in the exe (ffmpeg is not)
+    film = c.get("/api/video/info").json()
+    assert film["looks"] and c.get("/video/").status_code == 200 and c.get("/video/static/vidstudio.js").status_code == 200
+    assert c.post("/api/video/script/check", json={"brief": "Safety week\nHelmets on"}).json()["ok"], "film looks missing from the build"
     from deck_engine import engine
     from deck_engine.studio.app import EXAMPLES
     spec = json.loads((EXAMPLES / "retail-board.json").read_text("utf-8"))   # fictional data, 2 slides, chart

@@ -1,0 +1,58 @@
+{
+  "kind": "deck",
+  "meta": {"title": "Claims programme tour", "org": "Harbour Claims (fictional)", "label": "Example data, not real", "lang": "en"},
+  "style": {"pack": "consult", "seed": 3, "variety": true},
+  "slides": [
+    {"layout": "chart_drivers", "kicker": "01 Growth", "title": "Premium reached RM 412m in FY2026 while margin rose to 11.4%",
+     "subtitle": "Premium by line, RM m, and operating margin, %", "source": "Harbour Claims finance. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "combo", "stacked": true, "decimals": 0,
+                 "categories": ["FY2022", "FY2023", "FY2024", "FY2025", "FY2026"],
+                 "series": [{"name": "Motor", "values": [150, 162, 171, 180, 192]},
+                            {"name": "Property", "values": [90, 96, 104, 113, 121]},
+                            {"name": "Health", "values": [55, 63, 74, 88, 99]},
+                            {"name": "Margin", "type": "line", "unit": "%", "decimals": 1, "values": [8.1, 8.9, 9.6, 10.7, 11.4]}]},
+                {"type": "bullets", "style": "numbered", "items": [
+                  {"title": "Health leads", "text": "Health grew from 55 to 99, the fastest line"},
+                  {"title": "Motor is steady", "text": "Motor still carries 192 of 412"},
+                  {"title": "Margin follows", "text": "Margin rose every year, from 8.1% to 11.4%"}]}]},
+    {"layout": "chart_drivers", "kicker": "02 Service", "title": "First-contact resolution reached 74% in Q4, 6 points under the 80% target",
+     "subtitle": "Claims closed on the first contact, %", "source": "Harbour Claims case log, 2026. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "line", "unit": "%", "decimals": 0, "categories": ["Q1", "Q2", "Q3", "Q4"],
+                 "values": [61, 66, 70, 74], "target": {"value": 80, "label": "Target 80%"}},
+                {"type": "bullets", "style": "numbered", "items": [
+                  {"title": "Steady gain", "text": "Up from 61% in Q1 to 74% in Q4"},
+                  {"title": "The gap", "text": "6 points left, most of it in photo claims"},
+                  {"title": "Next", "text": "Photo estimates go live in Q1"}]}]},
+    {"layout": "auto", "kicker": "03 Process", "title": "Four steps take a claim from 12 days to 5",
+     "subtitle": "Working days per claim after the change", "source": "Harbour Claims process study. Example data, not real.",
+     "blocks": [{"type": "diagram", "diagram": "process", "all_accent": true, "steps": [
+                  {"label": "Intake", "items": ["Web form only", "Policy checked by rule", "Missing papers asked for at once"], "figure": "1 day", "figure_label": "to register, was 3"},
+                  {"label": "Triage", "items": ["Rules route the simple cases", "The desk sees the rest", "Fraud flags go to one team"], "figure": "70%", "figure_label": "routed by rules"},
+                  {"label": "Assess", "items": ["Estimate from photos", "Same day call to the customer", "Site visit only over RM 20,000"], "figure": "2 days", "figure_label": "to assess, was 6"},
+                  {"label": "Pay", "items": ["Paid on approval", "Message on payment", "Reopened cases kept in one list"], "figure": "5 days", "figure_label": "claim to payment, was 12"}]}]},
+    {"layout": "auto", "kicker": "04 Roles", "title": "A claims analytics lead joins the four claims units",
+     "subtitle": "Reporting lines after the change", "source": "Harbour Claims organisation plan. Example data, not real.",
+     "blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Claims director", "sub": "42 staff in five units", "children": [
+                  {"label": "Intake", "sub": "12 staff", "children": [{"label": "Web desk", "sub": "7 staff"}, {"label": "Phone desk", "sub": "5 staff"}]},
+                  {"label": "Assessment", "sub": "18 staff", "children": [{"label": "Motor", "sub": "9 staff"}, {"label": "Property", "sub": "6 staff"}, {"label": "Health", "sub": "3 staff"}]},
+                  {"label": "Payments", "sub": "6 staff", "children": [{"label": "Approvals", "sub": "4 staff"}, {"label": "Recoveries", "sub": "2 staff"}]},
+                  {"label": "Fraud", "sub": "3 staff", "children": [{"label": "Case review", "sub": "3 staff"}]},
+                  {"label": "Claims analytics", "sub": "new unit, 3 staff", "accent": true, "children": [{"label": "Analytics lead", "sub": "hire in Q1", "accent": true}, {"label": "Data analysts", "sub": "2 staff"}]}]}}]},
+    {"layout": "panels", "kicker": "05 Cause and effect", "title": "Slow assessment drives delay complaints, now 60% of all complaints",
+     "subtitle": "Days to assess, and complaints about delay as a share of all complaints", "source": "Harbour Claims case log, 2026. Example data, not real.",
+     "links": [{"from": 0, "to": 1}, {"from": 1, "to": 2}],
+     "blocks": [{"type": "chart", "col": 0, "title": "Days to assess", "chart": "column", "decimals": 0, "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [6, 7, 9, 11]},
+                {"type": "chart", "col": 1, "title": "Delay complaints, % of all", "chart": "line", "unit": "%", "decimals": 0, "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [31, 38, 49, 60]},
+                {"type": "bullets", "col": 2, "title": "What changes it", "items": [
+                  {"title": "Photo estimates", "text": "No site visit under RM 20,000"},
+                  {"title": "Same day call", "text": "The customer hears from us on day 1"},
+                  {"title": "One queue", "text": "Motor and property share assessors"}]}]},
+    {"layout": "chart_drivers", "kicker": "06 Payback", "title": "The programme pays back in 2.7 years and returns RM 4.6m by year 5",
+     "subtitle": "Net cash flow per year and running total, RM m. Year 0 is the build and the training.", "source": "Harbour Claims business case, base scenario. Example data, not real.",
+     "blocks": [{"type": "chart", "chart": "payback", "unit": "m", "decimals": 1, "period": "years", "categories": ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5"], "values": [-6.5, 1.8, 2.6, 3.0, 1.8, 1.9]},
+                {"type": "bullets", "style": "numbered", "items": [
+                  {"title": "Build", "text": "RM 6.5m in year 0"},
+                  {"title": "Savings", "text": "RM 3.0m in year 3, the best year"},
+                  {"title": "Ask", "text": "Approve the year 0 budget this month"}]}]}
+  ]
+}

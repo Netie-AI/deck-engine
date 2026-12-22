@@ -157,7 +157,7 @@ def test_http_flow_without_a_key(tmp_path, monkeypatch, policy):
     try:
         c = TestClient(studio.create_app())
         assert c.get("/doc/").status_code == 200 and "Doc Studio" in c.get("/doc/").text
-        assert 'href="/doc/"' in c.get("/deck/").text                           # the tab bar on the deck page
+        assert '"/doc/"' in c.get("/static/shell.js").text                  # one navigation for every page
         info = c.get("/api/doc/info").json()
         assert [f["key"] for f in info["formats"]] == F.ORDER and {"memo", "report-blue", "gov-official"} <= {p["name"] for p in info["packs"]}
         assert "sk-ant" not in json.dumps(info) and "api_key" not in json.dumps(info).lower()

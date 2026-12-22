@@ -79,11 +79,27 @@ class Rng:
 
 # ---------- numbers ----------
 
+# A kicker the engine wrote itself (hw-report's "2.1 · Plan", a slide's "auto_kicker": true) opens with a
+# section number: an ordinal, not a figure of the data. page_text reports it under "markers" (data-ordinal).
+# A kicker the spec wrote is the writer's text and stays text, numbers and all: a guard must see it.
+_ORDINAL_KICKER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)(?=$|\s*[·.:|/-]\s)")
+
+
+def kicker_html(text, engine_wrote=False) -> str:
+    text = str(text or "")
+    m = _ORDINAL_KICKER.match(text) if engine_wrote else None
+    if not m:
+        return esc(text)
+    return f'<span data-ordinal>{esc(m.group(1))}</span>{esc(text[m.end(1):])}'
+
+
 def fmt_num(v, decimals=None, unit="", sign=False) -> str:
     if v is None:
         return ""
     if isinstance(v, str):
         return v
+    if isinstance(v, float) and not math.isfinite(v):
+        return ""          # never print nan or inf; schema and sources keep them out of specs
     if decimals is None:
         av = abs(v)
         decimals = 0 if av >= 100 or float(v).is_integer() else (1 if av >= 1 else 2)

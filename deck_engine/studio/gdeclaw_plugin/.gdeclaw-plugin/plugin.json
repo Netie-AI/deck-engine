@@ -1,7 +1,7 @@
 {
   "id": "deck-studio",
   "name": "deck-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "business_extension",
   "display_name": {
     "zh": "Deck Studio",
@@ -17,6 +17,6 @@
   },
   "dependencies": [],
   "meta": {
-    "skills": ["deck-studio"]
+    "skills": ["deck-studio", "media-studio"]
   }
 }

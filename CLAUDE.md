@@ -15,8 +15,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    fictional and says so. Private working files stay out of the tree (`.gitignore` holds them).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
-   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
-   `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc, App and Media tabs (`doc_studio/`,
+   `app_studio/`, `media_engine/` with its Film part `vid_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
@@ -42,7 +42,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 |-------|-------|-----------------|
 | Idea | `director.md`, `exemplars.json`, `story.py` | the answer, the storyline, one claim per slide, evidence; checks every title number is shown on its slide, ghost deck, answer first, ends on an ask |
 | Art direction | `style.py`, `layouts.py`, `packs/*.json`, `art.py` | pack (visual language), seeded choices (title treatment, card style, side swaps, cover composition), density; `best_of` keeps the best composition per slide |
-| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc`, `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
+| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc` (+ `docs.measure_width`), `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
 
 ## Pipeline
 
@@ -56,8 +56,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
   element natively), PDF.
 - Doc: spec -> `docs.build_html` (A4 paged CSS, margin boxes for headers and page numbers) ->
   Chrome PDF -> TOC page numbers read back from the PDF (`pdfread.py`, pypdfium2), second pass ->
-  `docx_out.build` (Word styles, odd/even footers with PAGE fields, TOC field pre-filled) ->
-  `docx_out.check`.
+  `docx_out.build` (Word styles, odd/even footers with PAGE fields, TOC field pre-filled, native
+  Word charts from `docx_charts.py`) -> `docx_out.check`.
 
 ## Packs
 
@@ -74,6 +74,8 @@ picks from the pack's `classic` lists, so a deck saved before 18 Dec 2026 looks 
 background class), so a recoloured copy of one template reads as the same look.
 A pack is JSON: colours, fonts (CSS stacks and Office names), type scale, margins, title styles,
 card styles, chrome, hero art. Add a pack by copying one and changing values; no code.
+`deck_engine/variation/` (docs/VARIATION_ENGINE.md) is a bench for page shapes, off unless DECK_VARIATION_ENGINE=1 and called by nothing:
+packs, templates and `style.VARIETY` win; add looks there, not to the bench.
 
 ## Exemplars
 
@@ -142,17 +144,28 @@ pptx|pdf|html|png|zip, doc docx|pdf|html|png|zip. Headers: X-Deck-Score, X-Deck-
 X-Deck-Warns, X-Deck-Fallbacks. Errors are 422 with `{"error": "spec", "errors": [...]}` or
 `{"error": "governance", "report": {...}}`, and for data `{"error": "data", "errors": [...]}` (422, or
 502 when DMS is unreachable or returns a partial table).
-`POST /preview {spec, shots?, width?}` returns the governance report, block boxes and JPEG data URIs
+`POST /preview {spec, shots?, width?, bind_data?}` returns the governance report, block boxes and JPEG data URIs
 of the slides asked for (decks only). `POST /brand/extract {pptx}` returns a brand from a template.
 `GET /sources?space_id=` lists the adapters and, when DECK_ENGINE_DMS_URL is set, the DMS tables and
 columns that Space may read. `/compose {evidence, bind_data}` accepts `data` too: a section's `data`
 becomes its rows, a chart's `data` its chart rows.
 `GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
 lays governed evidence out with no model (the floor and the fallback). `/check` returns `repair`
-lines a caller sends back to its model.
+lines a caller sends back to its model. Every report (`/check`, `/render`, `/preview`) carries `page_text`: per slide
+`{slide, text, page_number, markers, ticks}` read from the fitted page (SVG chart labels too), per doc page `{page,
+text, page_number}` read from the final PDF. A caller's number guard judges `text`; the footer number, the engine's
+own ordinals (`markers`: 01, 02 on agenda, closing, cards; the number of a kicker the engine wrote: hw-report's
+"2.1 · Plan" or a slide's `"auto_kicker": true`) and chart axis tick labels (`ticks`) are kept apart. A kicker the spec
+wrote is text. Doc pages carry `markers` too: heading and caption numbers the engine gave ("2.1", "表 1") when the rest
+of the line is that heading or caption, and TOC page numbers on the contents page; tracked text is read whole. Doc chart axis ticks go to `ticks`.
+`tests/test_compose_contract.py` holds the line: every figure in `text` on a composed page traces to the evidence.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
-80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file
+80 slides or 600 doc blocks max; over HTTP also 60 rows per deck table, 500 per doc table, 400 points per
+chart series, 200 items per list and 20,000 characters per text (`schema.sizes`, after data binding, before
+Chrome; the studio and the CLI are not capped); DECK_ENGINE_WORKERS (default 2) renders at a time, each within
+DECK_ENGINE_RENDER_TIMEOUT seconds (default 300, 0 off; past it a 503 `{"error": "timeout"}`; the studio and
+the CLI have no such limit). Data: file
 sources are refused (CLI only), a spec field `url` is refused, 20 datasets and 10,000 rows per
 table max, DECK_ENGINE_DMS_TIMEOUT (default 20 s).
 
@@ -231,10 +244,11 @@ What travels (`share.py`) is structure only and is leak-checked. After a change 
 
 ## The front page (docs/WORK.md is the contract)
 
-`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook or app out. Chats live in projects
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app or poster out. Chats live in projects
 and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
+The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
 ## Same format (docs/SAME-FORMAT.md is the contract)
@@ -260,6 +274,18 @@ User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in 
 - `app_studio/pipeline.py`: guess (`intent.py`) -> confirm -> rules-built app (`plan_app.py`) -> Excel,
   PPT, Word from the same figures (`exports.py`) -> verify, all on `studio/harness.py` (docs/HARNESS.md).
 
+## Media Studio (`media_engine/`, docs/MEDIA-ENGINE.md)
+
+Posters, pictures, clips and voice at `/media/`. A picture model draws the scene, never a word: type, QR and logo are
+set by the browser and read back from the finished file. `plan.py` (brief to spec, fact guard), `prompts.py`, `plaza.py`
+(task API, FREE key first, an uncertain order is never sent twice), `check.py` (every gate; a check that did not run is
+`skipped`, never a pass), `render.py` (repair loop, PNG JPG PDF PPTX), `film.py` (ffmpeg), `work.py` (on `harness.Run`),
+`tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
+`python -m media_engine poster brief.txt`. Film (`vid_engine/`, docs/VID-ENGINE.md, page `/video/`, reached from Media, never a tab of its
+own): `plain.py` makes a film only from the person's lines, `voices.py` reads with the plaza (free first), `tools.py` is the one place
+for ffmpeg, temp folders and web pages. `planner.py`, `floor.py` and `motion/` hold ready-made example stories: not for a colleague's brief.
+A poster asked for on the front page is the same item (`studio/work/lanes.py`). `refer.py` copies the look of a finished poster, never its words.
+
 ## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
 
 Files plus one request to a proven Excel workbook and an offline dashboard, at `/doc/workbook/`. `store.py` files or DMS rows to
@@ -276,7 +302,7 @@ model through `model.ask` with any key) writes one file, app.json;
 the runtime is fixed and copied into every app: `app_studio/runtime/server.py` (stdlib HTTP, named
 read-only queries, validated edits with an audit history and undo), SQLite app.db loaded from the
 user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: insights, crm,
-tracker, research, handbook, quiz; each has a checked template in `app_studio/kinds/<kind>/`
+tracker, research, handbook, quiz; insights, crm and tracker have a checked template in `app_studio/kinds/<kind>/`
 (the moban: change it only by a reviewed commit, and it must keep scoring 100).
 - Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
 - Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
@@ -291,8 +317,15 @@ tracker, research, handbook, quiz; each has a checked template in `app_studio/ki
   `after` (date order), text keys that number themselves.
 - Commands: `python -m app_studio build --kind crm -o out/app`, `... check spec.json --data folder`,
   `... prompt --kind insights --data folder`, `... serve out/app`, `... refs [--sync]`.
+- Logbook (`app_studio/logbook.py`, docs/LOGBOOK.md, `python -m app_studio logbook learn|notes|fill|check`): adds rows to the
+  user's OWN workbook (日报, 周报 tabs, trackers) and keeps everything in it; `studio/sheet_like.py` (tab Same) makes a NEW workbook
+  in a sample's format. Look, allowed values, month tabs and contents tab are learned from the file; reruns add nothing; strays go
+  to 待整理, never deleted; notes go to a model only when `intake.reach.check()` says yes.
 - Harness rounds and what they changed: docs/APP-LEARNING-LOG.md. Tests: tests/test_app_studio.py
-  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py.
+  (HTTP flow), tests/test_app_checks.py (one per governance rule), tests/test_app_server.py,
+  tests/test_app_templates.py (every kind template scores 100, browser walk included), tests/test_app_probes.py
+  (the probe corpus in tests/probes/: each round appends its planted errors to probes.json). CI job `render` runs them
+  with the runner's Chrome; off CI a test that needs a browser is skipped with the reason, on CI it fails.
 
 ## Verify a change
 

@@ -53,7 +53,7 @@ h3 { font-size: 16px; line-height: 22px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 18px 16px 14px; color: var(--ink); }
 .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--ink); position: relative; flex: none; }
 .brand-mark::before { content: ""; position: absolute; left: 6px; top: 7px; width: 14px; height: 3px; border-radius: 2px; background: var(--bg); box-shadow: 0 5px 0 var(--accent), 0 10px 0 var(--bg); }
-.brand b { font-family: var(--serif); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; }
+.brand b { white-space: nowrap; font-family: var(--serif); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; }
 .brand .ver { margin-left: auto; color: var(--ink-4); font-size: 12px; }
 .side .new { margin: 2px 12px 14px; }
 .side-h { padding: 8px 16px 4px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
@@ -505,6 +505,7 @@ details.raw .body { padding: 12px 16px; overflow: auto; max-height: 360px; }
 .rb:disabled { opacity: .4; cursor: default; }
 .rsel { height: 34px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); color: var(--ink); padding: 0 8px; font: inherit; font-size: 13px; }
 .dock { display: flex; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.convo .dock { display: block; border-left: 0; background: linear-gradient(to top, var(--bg) 70%, transparent); }   /* the change box under a talk, not the editor's panels */
 .pane { width: 336px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .pane-h { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); background: var(--sunk); }
 .pane-h b { flex: 1; font-size: 13px; }

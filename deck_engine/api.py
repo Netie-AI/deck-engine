@@ -7,7 +7,7 @@
     GET  /skills?kind=deck|doc                                                    -> the director skill pack for the model that writes specs
     GET  /sources?space_id=                                                       -> data adapters and the DMS tables a spec can bind
     GET  /catalog                                                                 -> packs, layouts, blocks, charts, diagrams, art
-    POST /preview  {spec, shots?, width?, theme?, seed?}                          -> governance report + JPEG of the slides asked for
+    POST /preview  {spec, shots?, width?, theme?, seed?, bind_data?}              -> governance report + JPEG of the slides asked for
     POST /brand/extract {pptx (base64)}                                           -> brand (colours, fonts, logo candidates) read from a .pptx/.potx
     GET  /studio                                                                  -> Deck Studio, the editor UI (static, talks to this API only)
     GET  /studio/samples, /studio/samples/{name}                                  -> example specs the editor can open
@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from . import art, blocks, charts, compose, diagrams, engine, icons, layouts, presets, schema, skills, sources, story
+from .budget import RenderTimeout, budget
 from .style import list_packs
 from .util import IMAGE_POLICY, plain
 
@@ -78,6 +79,7 @@ class PreviewReq(BaseModel):
     preset: str | None = None
     story: str | None = None
     seed: int | str | None = None
+    bind_data: bool = Field(False, description="resolve spec.data and bind it (law 8: never without this)")
 
 
 class CheckReq(BaseModel):
@@ -117,6 +119,14 @@ def _bind(spec, on, evidence=False):
         raise HTTPException(e.status, {"error": "data", "errors": e.errors})
 
 
+def _sized(spec):
+    """Server mode caps what one spec may hold, after binding (rows arrive with the data)."""
+    errs = schema.sizes(spec)
+    if errs:
+        raise HTTPException(422, {"error": "spec", "errors": errs[:40]})
+    return spec
+
+
 def _prep(spec, theme=None, seed=None, preset=None, story_mode=None):
     spec = copy.deepcopy(spec)
     st = spec.setdefault("style", {})
@@ -144,10 +154,21 @@ def _disposition(spec, fmt):
     return f"attachment; filename=\"{ascii_name}.{fmt}\"; filename*=UTF-8''{quote(f'{name}.{fmt}')}"
 
 
+def _budget_s() -> float:
+    """DECK_ENGINE_RENDER_TIMEOUT: seconds one render may hold its slot (default 300, 0 = no budget)."""
+    try:
+        return float(os.environ.get("DECK_ENGINE_RENDER_TIMEOUT", "300"))
+    except ValueError:
+        return 300.0
+
+
 def _run(fn, *a, **kw):
-    with SLOTS:
+    with SLOTS:   # the budget starts when the request has its slot, not while it waits for one
         try:
-            return fn(*a, **kw)
+            with budget(_budget_s()):
+                return fn(*a, **kw)
+        except RenderTimeout as e:
+            raise HTTPException(503, {"error": "timeout", "errors": [str(e)]})
         except engine.SpecError as e:
             raise HTTPException(422, {"error": "spec", "errors": e.errors})
         except engine.QualityError as e:
@@ -199,7 +220,7 @@ def create_app() -> FastAPI:
             spec, notes = compose.compose(evidence)
         except ValueError as e:
             raise HTTPException(422, {"error": "evidence", "errors": [str(e)]})
-        errs = schema.validate(spec)
+        errs = schema.validate(spec) + schema.sizes(spec)
         if errs:
             raise HTTPException(422, {"error": "spec", "errors": errs})
         return {"spec": spec, "notes": notes, "data": data}
@@ -207,7 +228,7 @@ def create_app() -> FastAPI:
     @app.post("/check")
     def check(req: CheckReq):
         spec, data = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
-        r = _run(engine.render, spec, formats=("html",), base_dir=ASSETS, data=data)
+        r = _run(engine.render, _sized(spec), formats=("html",), base_dir=ASSETS, data=data)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
         rep["skill_version"] = skills.pack(spec.get("kind", "deck"))["version"]
@@ -215,8 +236,8 @@ def create_app() -> FastAPI:
 
     @app.post("/preview")
     def post_preview(req: PreviewReq):
-        spec = _prep(req.spec, req.theme, req.seed, req.preset, req.story)
-        r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
+        spec, _ = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
+        r = _run(engine.preview, _sized(spec), shots=req.shots, width=req.width, base_dir=ASSETS)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
         return {"report": rep, "width": r["width"],
@@ -261,7 +282,7 @@ def create_app() -> FastAPI:
         if req.spec.get("kind", "deck") != "deck":
             raise HTTPException(422, {"error": "spec", "errors": ["best-of is for decks"]})
         spec, _ = _bind(req.spec, req.bind_data)
-        chosen, picks = _run(engine.best_of, spec, k=req.k, base_dir=ASSETS)
+        chosen, picks = _run(engine.best_of, _sized(spec), k=req.k, base_dir=ASSETS)
         return {"spec": chosen, "picks": picks}
 
     @app.post("/render")
@@ -272,6 +293,7 @@ def create_app() -> FastAPI:
         if kind not in FORMATS or fmt not in FORMATS[kind]:
             raise HTTPException(422, {"error": "spec", "errors": [f"format '{fmt}' not available for a {kind}; use {FORMATS.get(kind)}"]})
         spec, data = _bind(spec, req.bind_data)
+        _sized(spec)
         picks = None
         if req.best_of and kind == "deck":
             spec, picks = _run(engine.best_of, spec, k=req.best_of, base_dir=ASSETS)

@@ -6,12 +6,12 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 
 ## App Studio full-stack apps (on main since 0.10.0)
 
-- Templates insights and crm score 100 with 0 warnings, browser walk included. Harness rounds 1
+- Templates insights, crm and tracker score 100 with 0 warnings, browser walk included (CI job `render`). Harness rounds 1
   and 2 (six fictional datasets, agents as the caller model) and their findings are in
   docs/APP-LEARNING-LOG.md; round 2's 13 probes all behave (9 errors caught, 4 old false alarms quiet).
 - Tests: tests/test_app_studio.py (16, HTTP flow), tests/test_app_checks.py (21, one per rule),
   tests/test_app_server.py (7: stamps, date order, key numbering, busy port).
-- Not done: a tracker template (the tracker follows the CRM template); a live run on the Cursor API
+- Not done: a live run on the Cursor API
   (needs CURSOR_API_KEY in ~/.deck-studio/.env).
 
 ## Verified
@@ -61,9 +61,9 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
   export matches the Chrome render.
 - Probation (Chinese): 12 slides, 4 questions asked, 0 fails, 0 untraced; 94.3 in the studio,
   99.0 after the label and table fixes.
-- Not done: the ops review set through either tool; Gemini on the Chinese sets; a payback chart
-  from real rows, where Gemini's visuals are ahead. The before/after (dumbbell) chart is in (#26);
-  its PPTX is checked by XML readback only, not yet opened in PowerPoint.
+- Not done: the ops review set through either tool; Gemini on the Chinese sets. The before/after
+  (dumbbell) chart is in (#26) and the payback chart from rows (#63), where Gemini drew an invented
+  savings curve; both PPTX are checked by XML readback only, not yet opened in PowerPoint.
 
 ## Deck Studio 0.6.0 (engine 0.8.0)
 
@@ -145,18 +145,22 @@ DOCX), CLI, HTTP API, tests. DMS Create drives it over HTTP behind `DMS_CREATE_D
 - Studio: per-slide layout variants side by side, bring-your-own-data into a template (column
   mapping), per-slide history, chart override per exhibit (docs/RESEARCH-STUDIO.md, items 9 to 13).
 
-- Packed pages, gaps against the reference pages: no org or role tree diagram, no arrow between
-  two panels, `combo` cannot stack its bars, a `process` diagram leaves its panel half empty when
-  the steps are short, titles are left-aligned in every pack (4 of 5 reference pages centre them).
+- Packed pages, gaps against the reference pages, closed: `combo` stacks its bars (#57), a short `process`
+  fills its panel with step cards (#95), `diagram: tree` draws an org or role chart (#109), slide `links`
+  draw an arrow between two panels (#99), titles can be centred (`style.title_align`, #42). Every pack
+  still defaults to left titles (4 of 5 reference pages centre them); a pack default is the owner's call.
 - DMS exposes raw warehouse rows to the engine (preview route, 500 per page); grouping and sums
   happen in the engine. A governed DMS query route (verified queries, Connect v2) would let DMS do
   the aggregation and the audit; Connect v2 needs Postgres and a bearer, not wired.
-- A narrow side-column table can clip cell text without a governance fail (seen while building
-  dms-warehouse-ops; the example avoids it). The overflow measure misses clipped table cells.
+- Table cells that clip their text fail `overflow` and columns get room first (#77); before that a
+  narrow side-column table could clip cell text with 0 fails (seen while building dms-warehouse-ops).
 - DMS Create's spec guard does not look at `data`; the engine's `bind_data` gate covers it today.
 
 - Native Word charts (DOCX charts are pictures, listed in docx_notes).
-- Chart target lines are not in the native PPTX chart (the browser render has them).
+- Chart target lines: a series in the native PPTX chart on line and area charts (#117); a native line
+  shape over bar charts, which stays put if the data is edited in PowerPoint.
+- Process chevrons are native PowerPoint shapes (#112); other diagram geometry (cycle, pyramid,
+  funnel, hub) is still a listed picture.
 - FZXiaoBiaoSong is not installed here; gov titles fall back to STZhongsong (reported).
 - One shipped photo (huawei-red cover). Other packs use procedural art; the studio finds free photos
   online per deck (Wikimedia Commons CC0 or public domain, Pexels with a key).

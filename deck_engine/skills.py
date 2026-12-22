@@ -45,7 +45,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe"}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe", title_align "left"|"center" (centred titles; the pack default when absent)}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "presets": "style.preset picks the full visual family (consulting-light, dark-minimal-photo, mixed-slate, light-executive-insight, dark-tech-neon, consulting-red, minimal-light, editorial-data, bento-grid, zukai-diagram, launch-event, swiss-grid; plus variants keynote-minimal, keynote-light, bento-dark, launch-orange, data-journalism, editorial-magazine, glassmorphism, zen-image, takahashi)",
     "layout_presets": "hero_image (cover/section hero with image/art + 2-4 icon facts), icon_grid (3-6 large-icon cards), kpi_icons (icon KPI strip or 2x2/2x3 grid + quote/exhibit), process_icons (3-6 connected icon steps), chart_callout (highlighted message bar chart + 2-3 icon insight cards), photo_kpi_overlay (full-bleed image + auto contrast scrim + translucent glass KPI cards), bento (asymmetric Bento tile grid)",
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
@@ -85,6 +85,10 @@ DECK_FIELDS = {
              "scatter | bubble: points [{label, x, y, size (bubble only)}] instead of categories/values, x_label, y_label, "
              "x_decimals, y_decimals, highlight [point index], zero true|false (unset, an axis whose values sit in a narrow band far above zero starts near the band), quadrants true (split at the mean) or {x, y, names [top-left, "
              "top-right, bottom-left, bottom-right]}; "
+             "combo: stacked true stacks the bar series (segments with a total on top) under the line series on its own axis; "
+             "payback: values [net cash flow per period, investment negative], categories [period 0 first, e.g. Y0..Y5], period ('years'); "
+             "draws the flows as columns, the running total as a line and marks where it first reaches zero (Payback 2.4 years, "
+             "or No payback in 5 years: never claim a payback the rows do not reach); "
              "dumbbell: exactly 2 series [before, after] over the categories (a stem per item from the first value to the second, "
              "both values labelled, the change beside the stem; % units change in pt); highlight (the item in the accent, the rest faded); "
              "change false (no change labels); target {value, label}; "
@@ -111,9 +115,9 @@ DECK_FIELDS = {
     "big_number": "value, unit, label, text",
     "events": "items [{title, text, value, tone good|bad|accent|warn|neutral, icon}]; title",
     "timeline": "items [{when, title, text, current}]",
-    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap|swimlane|decision|org|fishbone|mindmap|venn|onion|versus|roadmap. Words without numbers have a drawing of their own: who does which step swimlane, what if decision, why fishbone, who reports to whom org, topics mindmap, what is shared venn, inside what onion, two options versus, phases with dates roadmap; process is for one plain chain only. Each kind has its own list: "
+    "diagram": "diagram cycle|pyramid|funnel|process|matrix|house|layers|arch|delta|stairs|hub|treemap|swimlane|decision|org|fishbone|mindmap|venn|onion|versus|roadmap|tree. Words without numbers have a drawing of their own: who does which step swimlane, what if decision, why fishbone, who reports to whom org, topics mindmap, what is shared venn, inside what onion, two options versus, phases with dates roadmap; process is for one plain chain only. Each kind has its own list: "
                "cycle nodes [{label, sub, text}] + center (text in the middle); pyramid and funnel levels [{label, title, text}]; "
-               "process steps [{label, icon, items | text}] + active (index of the step in the accent, default the last) or all_accent true; "
+               "process steps [{label, icon, items | text, figure, figure_label}] (figure: the measure of that step, e.g. 5 days, shown at the foot of its card: steps with a figure, or cards true, become cards down to the panel bottom) + active (index of the step in the accent, default the last) or all_accent true; "
                "matrix items [{title, text}] + x_label, y_label; house rows [{label, sub, weight, items [{title, text, icon, items}]}]; "
                "layers layers [{label, items [...], icon}]; treemap items [{label, value, note}] + unit, highlight (index of the accent cell, default 0; up to 12 cells, area = share); "
                "arch (layered solution architecture, the densest page in real solution decks): bands [{label, style dashed|tint|plain, "
@@ -138,7 +142,11 @@ DECK_FIELDS = {
                "fishbone head (the problem), bones 3-8 [{label, items}]; mindmap center, branches 3-8 [{label, items}]; "
                "venn sets 2-3 [{label, items}], overlap {label, items}; onion rings 3-5 [{label, text}] from the outside in; "
                "versus left {title, sub}, right {title, sub}, rows 3-8 [{label (the aspect), left, right, better left|right}]; "
-               "roadmap phases 3-6 [{when, label, items, current true}]",
+               "roadmap phases 3-6 [{when, label, items, current true}]; "
+
+               "tree (org or role chart): root {label, sub (name or one line), accent, children [{label, sub, accent, children "
+               "[{label, sub, accent}]}]}: two levels under the root, at most 8 boxes per level; accent true marks the node the "
+               "slide is about (a new role, the unit in question)",
     "transition": "deck style.transition morph|fade (or per slide transition): PowerPoint morph with a fade fallback. Give a block "
                   "morph \"id\" on two slides in a row and PowerPoint moves, resizes or retypes it between them (zoom into a detail, "
                   "move the highlight, count a number up); slide titles morph by themselves. push|wipe take {kind, dir left|right|up|down, ms}. "
@@ -154,7 +162,7 @@ DECK_FIELDS = {
     "quote_block": "text, by",
     "slide": "every slide also takes: kicker (chapter name, '1.2 · section'), subtitle (scope, unit, date), message (the one-line key point "
              "under the title), source (a source line; every slide with figures needs one), notes (speaker notes, not shown), tab (index of "
-             "the section tab to light in packs with section tabs). Slides are counted from 1 including cover and section slides",
+             "the section tab to light in packs with section tabs). Slides are counted from 1 including cover and section slides. links [{from, to}] (block indexes): a round arrow between two neighbouring panels, side by side or one above the other, for cause and effect or before and after",
     "weight": "any block takes weight (relative share of its stack or row, default 1); use it only to fix a squeezed block",
     "zones": "a zone is one block, one card of a cards block, one row of a house or layers diagram, or the message bar. Dense pages "
              "want 3+ zones, packed pages 5+. To add a zone add a card or a callout; never a second table or chart into a full column",
@@ -183,7 +191,7 @@ DOC_FIELDS = {
 
 # What /check fails or warns on, and the fix a writer should make. Mirrors critic.py and story.py.
 RULES = [
-    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks."},
+    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks. In a document: the table is wider than the page, so drop columns or split it into two tables."},
     {"rule": "offslide", "severity": "fail", "fix": "Something sits outside the 1920x1080 slide. Use fewer items or a roomier layout."},
     {"rule": "min_font", "severity": "fail", "fix": "Text fell below 14px. Shorten labels and cut items so nothing has to shrink."},
     {"rule": "contrast", "severity": "fail", "fix": "Text colour is too close to its background. Drop custom colours; let the pack colour it."},
@@ -220,6 +228,10 @@ RULES = [
     {"rule": "cite_missing", "severity": "warn (studio)", "fix": "The slide uses a passage of the user's files it does not cite. Add the passage id named in the line to the slide's \"cite\" list and the file to its source line."},
     {"rule": "cite", "severity": "warn (studio)", "fix": "A cite must be a passage id from the files (E1, E2, ...). Remove ids that are not passages."},
     {"rule": "caption", "severity": "warn (docs)", "fix": "Every chart, table and image in a document needs a caption."},
+    {"rule": "double_number", "severity": "fail (docs)", "fix": "Delete the number typed at the start of the heading text (一、, （一）, 第一章, 1., 2.1); the pack numbers headings itself. To keep a typed number, set \"number\": false on that heading."},
+    {"rule": "blank_page", "severity": "fail (docs)", "fix": "A page of the document has nothing on it: remove the pagebreak block before it, or give the page its text."},
+    {"rule": "page_break", "severity": "warn (docs)", "fix": "Remove the pagebreak block named in the line: the page starts there anyway."},
+    {"rule": "figure_height", "severity": "warn (docs)", "fix": "The figure is taller than a page with its caption, so it is drawn smaller: lower its \"ratio\"."},
     {"rule": "heading_skip", "severity": "warn (docs)", "fix": "Headings go one level at a time (1 then 2), never 1 then 3."},
     {"rule": "dense_fill", "severity": "fail (studio, dense and packed decks)", "fix": "Fill the body to the footer: add evidence blocks (KPI cards, a table, takeaway cards, a callout band) where the page stands empty."},
     {"rule": "dense_empty_quarter", "severity": "fail (studio, dense and packed decks)", "fix": "A quarter of the body is blank (the line says where): put a block there or widen a neighbour."},

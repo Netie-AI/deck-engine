@@ -1,8 +1,21 @@
 # The front page: say it in a line, drop the papers
 
 Page `/` (`studio/static/work.html`, `work.css`, `work.js`), API `/api/work/...` (`studio/work/router.py`), logic `studio/work/`.
-Decks, documents, workbooks and small apps are four outputs of one place. The slide editor lives at `/deck/`, project decks
-at `/cases/`, the older Doc and App pages at `/doc/` and `/app/`, workbooks proved cell by cell at `/doc/workbook/` (docs/WORKBOOK.md); `/same/` and `/claw/` lead to the front page.
+Decks, documents, workbooks, small apps and posters are five outputs of one place. The editors are for work by hand: slides
+`/deck/`, documents `/doc/`, workbooks `/doc/workbook/`, apps `/app/`, posters and video `/media/`. `/cases/` checks review papers
+line by line and is reached from Projects. `/same/` and `/claw/` lead to the front page.
+
+## One shell
+
+`static/shell.js` and `shell.css` draw the left side of every page: New chat, Projects, Results and templates, Skills with memory
+and connections (one page, three tabs), the editors (can be folded), then what the page lists, then a foot with what runs now
+and a menu for language and look. Under 900 px the side is a drawer behind one button.
+
+- A new page is one line in `NAV` or `EDITORS` and an empty `<nav class="engines"></nav>` in its HTML. No page writes its own navigation.
+- No numbers and no number keys in the navigation: they said nothing about where to go.
+- Start is always the box on the front page. A result opens its own editor with "Fine-tune"; nobody has to know the editors to make a file.
+- The Deck, Doc and App editors were written in English. `static/zh.js` holds their labels in Chinese; only a whole label is replaced,
+  never somebody's content. A label without a line there stays English.
 
 ## How things hang together
 
@@ -23,8 +36,14 @@ Nothing that looks like a key, a password or an ID number is remembered (`memory
 2. `brief.rules` reads the format, a sample, a skill and a matching project off the words and file names; `brief.understand`
    lets the model correct that. The result is the plan card; every line of it can be changed, no question has to be answered.
    A review, a probation or a site survey is offered a project of its own; so is anything whose names match a project.
-3. `desk.go` makes the file: `_deck` (page by page or in the format of a sample), `_doc` (doc studio, pack `memo-red`), `workbook`, `_app`.
-4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click.
+3. `desk.go` makes the file: `_deck` (page by page or in the format of a sample), `_doc` (doc studio, pack `memo-red`), `workbook`, `_app`; `lanes.py` calls the two
+   makers that have a studio of their own:
+   - a workbook over data tables goes through the workbook lane (docs/WORKBOOK.md): its questions stand on the plan card with the
+     default picked, the result links its dashboard. A list out of papers (risks, actions) stays with `workbook.py`.
+   - a poster (docs/MEDIA-ENGINE.md) needs no papers. Only the person's words go on it, and nothing is paid from a chat.
+4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click. A poster: "title: ...", a colour, a size, "make it move".
+
+When the model does not answer, the reading by rules stands and the card says so; the message is not lost.
 
 ## Facts first (`same.read_facts`)
 

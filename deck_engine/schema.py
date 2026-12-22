@@ -1,6 +1,7 @@
 """Spec validation with readable paths. Returns a list of 'path: problem' strings."""
 from __future__ import annotations
 
+import math
 import re
 
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
@@ -11,10 +12,28 @@ IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
 FRAME_KINDS = ("browser", "rounded", "border", "none")
 
 
+def non_finite(o, p: str = "spec", out: list | None = None) -> list[str]:
+    """Paths of NaN or Infinity numbers (Python's json reads both tokens). They have no figure to
+    show: charts and tables would print 'nan' or fail to lay out."""
+    out = [] if out is None else out
+    if isinstance(o, float) and not math.isfinite(o):
+        out.append(f"{p}: {o} is not a number; write the figure, or leave the cell empty")
+    elif isinstance(o, dict):
+        for k, v in o.items():
+            non_finite(v, f"{p}.{k}", out)
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            non_finite(v, f"{p}[{i}]", out)
+    return out
+
+
 def validate(spec: dict) -> list[str]:
     errs = []
     if not isinstance(spec, dict):
         return ["spec: must be a JSON object"]
+    bad = non_finite({k: v for k, v in spec.items() if k != "data"})
+    if bad:
+        return bad[:10]
     kind = spec.get("kind", "deck")
     ss = (spec.get("meta") or {}).get("slide_size") if isinstance(spec.get("meta"), dict) else None
     if ss is not None:
@@ -37,6 +56,8 @@ def validate(spec: dict) -> list[str]:
         elif pinfo.get("requires_live_talk") and not live_talk:
             errs.append(f"style.preset: '{preset_name}' is text-only and requires live_talk: true")
     pack = st_spec.get("pack")
+    if st_spec.get("title_align") not in (None, "left", "center"):
+        errs.append(f"style.title_align: '{st_spec['title_align']}' is not left or center")
     names = {p["name"]: p["kind"] for p in list_packs()}
     if pack:
         p_as_preset = presets.get(pack) if isinstance(pack, str) and pack not in names else None
@@ -77,6 +98,16 @@ def validate(spec: dict) -> list[str]:
                     errs.append(f"{p}.blocks: a content slide needs blocks")
                 for j, b in enumerate(bl or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
+                lk = s.get("links")
+                if lk is not None:
+                    if not isinstance(lk, list):
+                        errs.append(f"{p}.links: a list of {{from, to}}")
+                    else:
+                        for k, ln in enumerate(lk):
+                            ok = isinstance(ln, dict) and all(isinstance(ln.get(e), int) and not isinstance(ln.get(e), bool)
+                                                              and 0 <= ln[e] < len(bl or []) for e in ("from", "to"))
+                            if not ok or ln["from"] == ln["to"]:
+                                errs.append(f"{p}.links[{k}]: from and to are two different block indexes of this slide")
             elif s.get("blocks"):
                 for j, b in enumerate(s.get("blocks") or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
@@ -89,7 +120,13 @@ def validate(spec: dict) -> list[str]:
                                             len(s.get("blocks") or []), len(s.get("boxes") or []))
         errs += motion.check_transition(st_spec.get("transition"), "style.transition")
     else:
-        for j, b in enumerate(spec.get("body", [])):
+        body = spec.get("body", [])
+        if not isinstance(body, list):
+            return errs + ["body: must be a list of blocks"]
+        for j, b in enumerate(body):
+            if not isinstance(b, dict):
+                errs.append(f"body[{j}]: must be an object with a type")
+                continue
             t = b.get("type")
             if t not in DOC_BLOCKS:
                 errs.append(f"body[{j}].type: '{t}' not in {DOC_BLOCKS}")
@@ -97,6 +134,8 @@ def validate(spec: dict) -> list[str]:
                 errs += _chart(b, f"body[{j}]")
             elif t == "image":
                 errs += _image(b, f"body[{j}]")
+            elif t == "table":
+                errs += _table(b, f"body[{j}]")
             elif t == "diagram":
                 errs += _block(b, f"body[{j}]")
     if len(spec.get("slides") or []) > MAX_SLIDES:
@@ -115,6 +154,13 @@ def validate(spec: dict) -> list[str]:
 
 
 MAX_SLIDES, MAX_BLOCKS = 80, 600
+# Caps inside a slide or doc block, for specs that come in over HTTP (api.py calls sizes()). Render time of a
+# deck table grows faster than its rows, and a render holds one of DECK_ENGINE_WORKERS slots, so a spec past
+# these is refused before Chrome starts. The studio and the CLI render the user's own files on the user's own
+# computer: they are not capped here.
+MAX_DECK_TABLE_ROWS, MAX_DOC_TABLE_ROWS, MAX_LIST, MAX_POINTS, MAX_TEXT = 60, 500, 200, 400, 20_000
+POINT_LISTS = ("categories", "values")      # a chart line may hold a year of days
+OWN_CAP = ("slides", "body", "boxes")       # validate() caps these lists itself
 COLOR_KEYS = {"accent", "color", "total_color", "up_color", "down_color"}
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -307,6 +353,15 @@ def _chart(b, p):
     for si, s in enumerate(series):
         if len(s.get("values", [])) != len(cats):
             errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    if k == "combo" and "stacked" in b and not isinstance(b["stacked"], bool):
+        errs.append(f"{p}.stacked: true or false (true stacks the bar series under the line)")
+    if k == "payback":
+        if len(series) != 1:
+            errs.append(f"{p}.values: a payback takes one series, the net cash flow per period (the cumulative line is computed)")
+        elif not 2 <= len(cats) <= 24:
+            errs.append(f"{p}.categories: a payback needs 2 to 24 periods, period 0 first")
+        elif not all(_num(v) for v in series[0].get("values", [])):
+            errs.append(f"{p}.values: every period needs a number (0 for a period with no cash flow)")
     if k == "dumbbell" and series:
         if len(series) != 2:
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
@@ -342,7 +397,36 @@ def _points(b, p, *, bubble):
     return errs
 
 
+def _tree(b, p):
+    """An org tree: root {label, sub, accent, children [...]}, two levels under it, 1-8 boxes per level."""
+    root = b.get("root")
+    if not isinstance(root, dict) or not str(root.get("label", "")).strip():
+        return [f"{p}.root: an org tree needs root {{label, sub, children}}"]
+    errs = []
+    kids = root.get("children") or []
+    if not isinstance(kids, list) or len(kids) > 8:
+        errs.append(f"{p}.root.children: a list of at most 8 boxes")
+        return errs
+    for i, c in enumerate(kids):
+        q = f"{p}.root.children[{i}]"
+        if not isinstance(c, dict) or not str(c.get("label", "")).strip():
+            errs.append(f"{q}: each box needs a label")
+            continue
+        grand = c.get("children") or []
+        if not isinstance(grand, list) or len(grand) > 8:
+            errs.append(f"{q}.children: a list of at most 8 boxes")
+            continue
+        for k, g in enumerate(grand):
+            if not isinstance(g, dict) or not str(g.get("label", "")).strip():
+                errs.append(f"{q}.children[{k}]: each box needs a label")
+            elif g.get("children"):
+                errs.append(f"{q}.children[{k}].children: the tree draws two levels under the root; split a deeper chart over slides")
+    return errs
+
+
 def _block(b, p):
+    if not isinstance(b, dict):
+        return [f"{p}: must be an object with a type"]
     t = b.get("type")
     if t not in blocks.TYPES:
         return [f"{p}.type: '{t}' not in {blocks.TYPES}"]
@@ -350,6 +434,8 @@ def _block(b, p):
         return _chart(b, p)
     if t == "diagram" and b.get("diagram") not in diagrams.KINDS:
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
+    if t == "diagram" and b.get("diagram") == "tree":
+        return _tree(b, p)
     if t == "diagram":
         from . import diagrams_more
         return diagrams_more.check(b, p)
@@ -363,14 +449,27 @@ def _block(b, p):
                  for e in _image(it["image"], f"{p}.items[{k}].image")]
         return errs
     if t == "table":
-        cols = b.get("columns", [])
-        bad = [k for k, c in enumerate(cols) if not isinstance(c, dict)]
-        if bad:   # a model-written spec often sends plain header strings: say so, never crash
-            return [f"{p}.columns[{bad[0]}]: each column is an object {{\"key\", \"label\"}}, not a plain string"]
-        keys = {c.get("key") for c in cols}
-        if not keys:
-            return [f"{p}.columns: table needs columns"]
+        return _table(b, p)
     return []
+
+
+def _table(b, p) -> list[str]:
+    """columns: [{key, label, ...}], rows: [{key: value}], total: {key: value}. A model often writes
+    columns as strings and rows as lists; say so instead of failing inside the renderer."""
+    cols = b.get("columns")
+    if not isinstance(cols, list) or not cols:
+        return [f"{p}.columns: table needs columns, a list of {{key, label}} objects"]
+    errs = [f"{p}.columns[{k}]: must be an object {{key, label}}, got {type(c).__name__} {str(c)[:30]!r}"
+            for k, c in enumerate(cols) if not isinstance(c, dict) or not isinstance(c.get("key"), str)]
+    rows = b.get("rows", [])
+    if not isinstance(rows, list):
+        errs.append(f"{p}.rows: must be a list of objects keyed by column key")
+    else:
+        errs += [f"{p}.rows[{k}]: must be an object keyed by column key, got {type(r).__name__}"
+                 for k, r in enumerate(rows) if not isinstance(r, dict)][:5]
+    if b.get("total") is not None and not isinstance(b["total"], dict):
+        errs.append(f"{p}.total: must be an object keyed by column key")
+    return errs
 
 
 # Fields that name a style token (a card style, a tone, an alignment). They are written into HTML
@@ -396,3 +495,36 @@ def _tokens(o, p: str, errs: list) -> None:
                     errs.append(f"{q}.{name}: must be a tone name (a plain word), not {str(t)[:40]!r}")
         else:
             _tokens(v, q, errs)
+
+
+def sizes(spec: dict) -> list[str]:
+    """What server mode refuses on size alone, checked after data binding and before Chrome."""
+    errs = []
+    deck = spec.get("kind", "deck") == "deck"
+    rows_cap = MAX_DECK_TABLE_ROWS if deck else MAX_DOC_TABLE_ROWS
+
+    def walk(o, p, key=""):
+        if isinstance(o, dict):
+            table = o.get("type") == "table" and isinstance(o.get("rows"), list)
+            if table and len(o["rows"]) > rows_cap:
+                errs.append(f"{p}.rows: {len(o['rows'])} rows, the limit for a {'deck' if deck else 'doc'} table is {rows_cap}"
+                            + (" (show the top rows, or split the table)" if deck else ""))
+            for k, v in o.items():
+                if table and k == "rows":
+                    for i, r in enumerate(v[:rows_cap]):
+                        walk(r, f"{p}.rows[{i}]")
+                else:
+                    walk(v, f"{p}.{k}", k)
+        elif isinstance(o, list):
+            cap = MAX_BLOCKS if key in OWN_CAP else MAX_POINTS if key in POINT_LISTS else MAX_LIST
+            if len(o) > cap and key not in OWN_CAP:
+                errs.append(f"{p}: {len(o)} items, the limit is {cap}")
+            for i, v in enumerate(o[:cap]):
+                walk(v, f"{p}[{i}]")
+        elif isinstance(o, str) and len(o) > MAX_TEXT and not o.startswith("data:"):
+            errs.append(f"{p}: {len(o)} characters, the limit is {MAX_TEXT}")
+
+    for key in ("meta", "slides", "body"):
+        if key in spec:
+            walk(spec[key], key, key)
+    return errs

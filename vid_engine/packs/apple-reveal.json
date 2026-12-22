@@ -1,0 +1,31 @@
+{
+  "kind": "film",
+  "name": "apple-reveal",
+  "label": {
+    "en": "Calm Reveal",
+    "zh": "克制揭示"
+  },
+  "about": "Dark precision studio, crisp beat cuts, optical word de-blur and clean lower-third captions.",
+  "default_structure": "S6",
+  "colors": {
+    "bg": "#0B0F17",
+    "surface": "#151D2C",
+    "ink": "#F8FAFC",
+    "muted": "#CBD5E1",
+    "accent": "#38BDF8",
+    "accent2": "#0EA5E9",
+    "line": "#263248"
+  },
+  "fonts": {
+    "title": "Inter",
+    "body": "Inter",
+    "caption": "Inter"
+  },
+  "motion": {
+    "default_motion": "blur_reveal",
+    "default_transition": "cut",
+    "caption_style": "clean",
+    "bpm": 120
+  },
+  "music": "clean-pulse"
+}

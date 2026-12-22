@@ -8,7 +8,7 @@ import math
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
 KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap",
-         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap")
+         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap", "tree")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -25,7 +25,7 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind in diagrams_more.KINDS:         # words as lanes, trees, causes, rings, sides, phases: native shapes only
         return diagrams_more.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
-           "matrix": _matrix, "house": _house, "layers": _layers, "treemap": _treemap}[kind](spec, w, h, st)
+           "matrix": _matrix, "house": _house, "layers": _layers, "treemap": _treemap, "tree": _tree}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
     return out.replace("<svg width=", '<svg data-x="pic" width=')
 
@@ -157,14 +157,67 @@ def _pyramid(spec, w, h, st):
 
 # ---------------------------------------------------------------- process chevrons
 
+CARD_ROOM = 220   # px under the chevrons from which each step becomes a card down to the panel bottom
+
+
+def step_cards(spec, st) -> bool:
+    """Whether a process may draw its steps as cards: a step has a figure, the diagram says cards: true, or the deck is
+    a new one (style.variety, set by the studio). A saved deck with none of these keeps the plain row it always had."""
+    if isinstance(spec.get("cards"), bool):
+        return spec["cards"]
+    return bool(getattr(st, "variety", False)) or any(isinstance(s, dict) and s.get("figure") not in (None, "") for s in spec.get("steps") or [])
+
+
+def _word_w(text, px) -> float:
+    """The widest piece of a label that cannot break (a Latin word; Chinese breaks anywhere)."""
+    return max((text_width(x, px, True) for t in plain(str(text)).split() for x in ([t] if t.isascii() else t)), default=0.0)
+
+
+def _step_scale(steps, sw, head_h, room, pad, st):
+    """Type sizes shared by every step card, so the cards of a row read as one set: (label px, text scale, figure px).
+    The label is the largest size at which each fits its chevron, the text the largest at which the fullest card fits its
+    room, the figure one line in the narrowest card. Never under 14px: what still does not fit is left to the fit pass."""
+    lw = sw - 50
+    label = next((px for px in (st.t["h3"], st.t["body"], st.t["small"], 16) if px <= st.t["h3"] and all(
+        _word_w(s.get("label", ""), px) <= lw and est_lines(plain(str(s.get("label", ""))), px, lw, True) * px * 1.25 <= head_h - 4 for s in steps)), 14)
+    tw = sw - 14 - 2 * pad
+    figs = [plain(str(s["figure"])) for s in steps if s.get("figure") not in (None, "")]
+    fv = round(st.t["kpi"] * 0.7)
+    while fv > 22 and any(text_width(f, fv, True) * 1.04 > tw for f in figs):
+        fv -= 1
+
+    def need(s, g):
+        px, sm = st.t["body"] * g, st.t["small"] * g
+        hh = st.t["kpi"] * 0.6 * g + 14 + (52 if s.get("icon") else 0)
+        if s.get("items"):
+            hh += sum(est_lines(plain(str(t)), px, tw - 14) * px * 1.4 + 6 for t in s["items"])
+        elif s.get("text"):
+            hh += est_lines(plain(str(s["text"])), px, tw) * px * 1.45
+        if s.get("figure") not in (None, ""):
+            hh += 22 + fv * 1.05 + est_lines(plain(str(s.get("figure_label") or "")), sm, tw) * sm * 1.45
+        return hh
+    low = max(0.6, 14 / st.t["small"])
+    g = next((k / 100 for k in range(125, round(low * 100), -5) if all(need(s, k / 100) <= room for s in steps)), low)
+    return label, g, fv
+
+
 def _process(spec, w, h, st):
     steps = spec.get("steps", [])
     n = max(len(steps), 1)
-    head_h = min(64, h * 0.22)
     tip = 22
     sw = (w + tip * (n - 1) * 0.0) / n
+    head_h = min(64, h * 0.22)
+    if head_h < 42:                     # a low band: the arrows get room for their words when the lists below leave it
+        fs = st.t["body"]
+        need = max([sum(est_lines(str(x), fs, sw - 40) for x in s.get("items") or [s.get("text") or ""]) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
+        head_h = max(head_h, min(42, h - 14 - need))
+    # Short steps in a tall panel: rather than a thin row over an empty panel, each step is a card from
+    # the chevron to the panel bottom, numbered, its items at body size. Chevrons grow with the room.
+    cards = step_cards(spec, st) and h - head_h - 14 >= CARD_ROOM
+    if cards:
+        head_h = max(64, min(96, h * 0.13))
     out = []
-    svg = [f'<svg width="{w:.0f}" height="{head_h:.0f}" style="position:absolute;left:0;top:0">']
+    heads = []      # the chevrons: boxes cut to shape, native chevron (or pentagon) shapes in PPTX, no picture
     pcols = []
     for i in range(n):
         x0 = i * sw
@@ -174,26 +227,53 @@ def _process(spec, w, h, st):
         if st.dark:
             col = st.c["accent"] if i == spec.get("active", n - 1) else st.c["accent_soft"]
         pcols.append(col)
-        svg.append(f'<polygon points="{x0:.1f},0 {x1 - tip:.1f},0 {x1:.1f},{head_h / 2:.1f} {x1 - tip:.1f},{head_h:.1f} {x0:.1f},{head_h:.1f} {x0 + notch:.1f},{head_h / 2:.1f}" fill="{col}"/>')
-    svg.append("</svg>")
-    out.append("".join(svg))
+        cw = x1 - x0
+        cut = (f"polygon(0 0,{cw - tip:.1f}px 0,{cw:.1f}px 50%,{cw - tip:.1f}px 100%,0 100%,{notch:.1f}px 50%)")
+        heads.append(f'<div data-x="box" data-shape="{"chevron" if notch else "pentagon"}" data-tip="{tip}" '
+                     f'style="position:absolute;left:{x0:.1f}px;top:0;width:{cw:.1f}px;height:{head_h:.1f}px;'
+                     f'background:{col};clip-path:{cut}"></div>')
+    out.append("".join(heads))
+    lpx, g, pad = st.t["body"], 1.0, 20 if sw >= 240 else 12
+    if cards:
+        lpx, g, fv = _step_scale(steps, sw, head_h, h - head_h - 12 - 2 * pad - 6, pad, st)
     for i, s in enumerate(steps):
         x0 = i * sw
         out.append(_abs(x0 + (tip if i else 10), 0, sw - tip * 2 - 6, head_h,
-                        f'<div data-x="text" class="dg-node" style="color:{on_color(pcols[i]) if i < len(pcols) else "#FFFFFF"};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(s.get("label", ""))}</div>', "dg-center",
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(pcols[i]) if i < len(pcols) else "#FFFFFF"};font-size:calc({lpx}px*var(--fit,1))">{rich(s.get("label", ""))}</div>', "dg-center",
                         bg=pcols[i] if i < len(pcols) else None))
+        size = f' style="font-size:calc({max(14, round(st.t["body"] * g))}px*var(--fit,1))"' if cards else ""
         body = ""
         if s.get("items"):
-            body = '<ul class="dg-list">' + "".join(f'<li data-x="text">{rich(it)}</li>' for it in s["items"]) + "</ul>"
+            body = '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
         elif s.get("text"):
-            body = f'<div data-x="text" class="dg-b">{rich(s["text"])}</div>'
+            body = f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
         if s.get("icon"):
             if getattr(st, "preset", None) and h >= 220:
                 from . import blocks as B
-                body = f'<div class="dg-step-ico">{B.icon_html(s["icon"], 72, st, "accent")}</div>' + body
+                body = f'<div class="dg-step-ico">{B.icon_html(s["icon"], 56 if cards else 72, st, "accent")}</div>' + body
             else:
                 body = f'<div class="dg-step-ico">{_ico(s["icon"], 38, st.c["accent"], st)}</div>' + body
-        if body:
+        if cards:
+            num = (f'<div data-x="text" class="dg-step-n" style="color:{st.c["accent"]};font-size:calc({round(st.t["kpi"] * 0.6 * g)}px*var(--fit,1))">'
+                   f'{i + 1:02d}</div>')
+            top = head_h + 12
+            if s.get("figure") not in (None, ""):
+                # the step's own measure at the card foot, where a reference page puts it ("5 days", "70%")
+                lab = f'<div data-x="text" class="dg-b" style="font-size:calc({max(14, round(st.t["small"] * g))}px*var(--fit,1))">{rich(str(s["figure_label"]))}</div>' if s.get("figure_label") else ""
+                body += (f'<div class="dg-step-fig"><div data-x="text" class="dg-step-fv" style="font-size:calc({fv}px*var(--fit,1))">'
+                         f'{rich(str(s["figure"]))}</div>{lab}</div>')
+            # the text sits inside the card, so the measure reads the card as a container, not as ink:
+            # a card with two short lines still shows as the space it leaves (coverage, empty_area)
+            out.append(f'<div data-x="box" class="dg-step-card" style="position:absolute;left:{x0 + 2:.0f}px;top:{top:.0f}px;'
+                       f'width:{sw - 14:.0f}px;height:{h - top:.0f}px;background:{st.c["paper"]};border-top:4px solid {pcols[i]};'
+                       f'border-radius:0 0 var(--radius) var(--radius)">'
+                       + _abs(pad, pad, sw - 14 - 2 * pad, h - top - 2 * pad - 4, f'<div class="dg-col" data-fit>{num}{body}</div>') + '</div>')
+        else:
+            if s.get("figure") not in (None, ""):   # no room for cards: the figure stays on the page, as the step's first line
+                fl = f' {rich(str(s["figure_label"]))}' if s.get("figure_label") else ""
+                body = f'<div data-x="text" class="dg-b"><b>{rich(str(s["figure"]))}</b>{fl}</div>' + body
+            if not body:
+                continue
             out.append(_abs(x0 + 4, head_h + 14, sw - 18, h - head_h - 14, f'<div class="dg-col" data-fit data-grow>{body}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
@@ -370,4 +450,137 @@ def _layers(spec, w, h, st):
         out.append(_abs(0, y, w, lh,
                         f'<div class="ly-row">{_ico(ly.get("icon"), ly_px, st.c["accent"], st)}<div data-x="text" class="ly-name">{rich(ly.get("label", ""))}</div><div class="ly-chips">{chips}</div></div>',
                         "ly-box"))
+    return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
+
+
+# ---------------------------------------------------------------- tree: org or role chart
+
+def _tree_levels(spec):
+    root = spec.get("root") or {}
+    kids = [c for c in root.get("children") or [] if isinstance(c, dict)][:8]
+    return root, kids, [g for c in kids for g in (c.get("children") or [])[:8] if isinstance(g, dict)]
+
+
+def _tree_text(nodes, lpx, spx, width) -> float:
+    """Height of the tallest label and sub line among the boxes of one level, wrapped at width."""
+    return max((est_lines(plain(str(n.get("label", ""))), lpx, width, True) * lpx * 1.3
+                + (est_lines(plain(str(n["sub"])), spx, width) * spx * 1.35 + 2 if n.get("sub") else 0) for n in nodes), default=0.0)
+
+
+def _tree_widths(spec, st, w):
+    """(root box, first level box, indent of a second level box, gap between columns): eight columns sit closer."""
+    n1 = max(len(_tree_levels(spec)[1]), 1)
+    gap = st.gap if n1 < 7 else min(st.gap, 14)
+    cw = (w - gap * (n1 - 1)) / n1
+    return min(w, max(280, w * 0.26)), cw, 28 if cw >= 240 else 18, gap
+
+
+def _tree_pad(cw):
+    """Side padding of the text in a (first, second) level box."""
+    return (14, 12) if cw >= 240 else (8, 7)
+
+
+def _tree_words_fit(spec, st, w, g) -> bool:
+    """Whether every single word fits its box at this type scale (a word cannot wrap)."""
+    root, kids, leaves = _tree_levels(spec)
+    rw, cw, ind, _ = _tree_widths(spec, st, w)
+    p1, p2 = _tree_pad(cw)
+    return (all(_word_w(n.get("label", ""), st.t["body"] * g) <= ww - 2 * p1 - 4 for n, ww in [(root, rw)] + [(k, cw) for k in kids])
+            and all(_word_w(n.get("label", ""), st.t["small"] * g) <= cw - ind - 2 * p2 - 6 for n in leaves))
+
+
+def tree_sizes(spec, st, w=1600.0, g=1.0):
+    """(height of the root and first level boxes, {id(node): height of a second level box}) for text at g times the type
+    scale. A label that wraps in a narrow column makes its box taller, so nothing is cut."""
+    root, kids, leaves = _tree_levels(spec)
+    rw, cw, ind, _ = _tree_widths(spec, st, w)
+    p1, p2 = _tree_pad(cw)
+    lab, sub, foot = st.t["body"] * g, max(14, st.t["small"] * g), max(14, st.t["foot"] * g)
+    head = 26 + max(_tree_text([root], lab, sub, rw - 2 * p1 - 4), _tree_text(kids, lab, sub, cw - 2 * p1 - 4))
+    return head, {id(x): 18 + _tree_text([x], sub, foot, cw - ind - 2 * p2 - 8) for x in leaves}
+
+
+def tree_need(spec, st, w=1600.0, vgap=40, lgap=8, g=1.0):
+    """Height the tree draws: the root, the first level and the tallest column of second level boxes."""
+    head, leaf = tree_sizes(spec, st, w, g)
+    _, kids, _ = _tree_levels(spec)
+    cols = [[leaf[id(x)] + lgap for x in (c.get("children") or [])[:8] if isinstance(x, dict)] for c in kids]
+    deep = max((14 + sum(c) for c in cols if c), default=0)
+    return head + (vgap + head if kids else 0) + deep
+
+
+def _tree(spec, w, h, st):
+    """An org or role chart: the root box on top, its children in a row joined by elbow lines, and each
+    child's own reports stacked under it on a spine. Two levels under the root; the boxes, the lines (thin
+    boxes) and every word are native in PPTX, so the tree draws no picture. accent: true marks a node
+    (a new role, the unit in question); the root is the accent block unless a node is marked."""
+    root, kids, _ = _tree_levels(spec)
+    vgap, lgap = 40, 8
+    # spare height goes to the type first (up to 1.25 times, one size per level), then to boxes and gaps; a full tree
+    # gives up gaps, then type down to 14px on the smallest line
+    if tree_need(spec, st, w, vgap, lgap) > h:
+        vgap, lgap = 28, 6
+    low = 14 / st.t["small"]
+    scale = next((x for x in (1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 0.95, 0.9, 0.85, 0.8) if x >= low
+                  and tree_need(spec, st, w, vgap, lgap, x) <= h and _tree_words_fit(spec, st, w, x)), max(0.8, low))
+    head, leaf = tree_sizes(spec, st, w, scale)
+    need = tree_need(spec, st, w, vgap, lgap, scale)
+    if h > need:           # spare height: boxes and gaps grow with it, up to 1.6 times (head boxes 1.4)
+        k = min(1.6, h / need)
+        head, leaf, vgap, lgap = head * min(k, 1.4), {q: v * k for q, v in leaf.items()}, vgap * k, lgap * k
+    line = mix(st.c["muted"], st.c["paper"], 0.35)
+    marked = any(n.get("accent") for n in [root] + kids + [g for c in kids for g in (c.get("children") or []) if isinstance(g, dict)])
+    out = []
+
+    def rule(x, y, ww, hh):
+        out.append(f'<div data-x="box" style="position:absolute;left:{x:.1f}px;top:{y:.1f}px;width:{max(ww, 2):.1f}px;'
+                   f'height:{max(hh, 2):.1f}px;background:{line}"></div>')
+
+    def node(x, y, ww, hh, n, level):
+        hot = bool(n.get("accent")) or (level == 0 and not marked)
+        if hot:
+            bg, ink, mut, bd = st.c["accent"], on_color(st.c["accent"]), on_color(st.c["accent"]), st.c["accent"]
+        else:
+            bg, ink, mut, bd = st.c["paper"], st.c["ink"], st.c["muted"], st.c["line"]
+        lpx = round((st.t["body"] if level < 2 else st.t["small"]) * scale)
+        spx = max(14, round((st.t["small"] if level < 2 else st.t["foot"]) * scale))
+        al = "center" if level < 2 else "left"
+        left = f"border-left:4px solid {st.c['accent']};" if level == 2 and not hot else ""
+        sub = (f'<div data-x="text" style="font-size:calc({spx}px*var(--fit,1));line-height:1.3;color:{mut};text-align:{al}">'
+               f'{rich(n["sub"])}</div>') if n.get("sub") else ""
+        out.append(f'<div data-x="box" class="dg-tree-n" style="position:absolute;left:{x:.1f}px;top:{y:.1f}px;width:{ww:.1f}px;'
+                   f'height:{hh:.1f}px;background:{bg};border:1px solid {bd};{left}border-radius:{"0 var(--radius) var(--radius) 0" if left else "var(--radius)"};box-sizing:border-box;'
+                   f'padding:{8 if level == 2 else 12}px {p2 if level == 2 else p1}px;display:flex;flex-direction:column;justify-content:center;overflow:hidden" data-fit data-bg="{bg}">'
+                   f'<div data-x="text" style="font-size:calc({lpx}px*var(--fit,1));line-height:1.25;font-weight:700;color:{ink};text-align:{al}">'
+                   f'{rich(n.get("label", ""))}</div>{sub}</div>')
+
+    n1 = max(len(kids), 1)
+    rw, cw, ind, gap = _tree_widths(spec, st, w)
+    p1, p2 = _tree_pad(cw)
+    rx = (w - rw) / 2
+    node(rx, 0, rw, head, root, 0)
+    if kids:
+        y1 = head + vgap
+        mid = head + vgap / 2
+        rule(w / 2 - 1, head, 2, vgap / 2 + 1)
+        cx = [i * (cw + gap) + cw / 2 for i in range(n1)]
+        if n1 > 1:
+            rule(cx[0] - 1, mid - 1, cx[-1] - cx[0] + 2, 2)
+        for i, c in enumerate(kids):
+            x = i * (cw + gap)
+            rule(cx[i] - 1, mid - 1, 2, vgap / 2 + 1)
+            node(x, y1, cw, head, c, 1)
+            grand = [g for g in (c.get("children") or []) if isinstance(g, dict)][:8]
+            if grand:
+                sx = x + ind / 2
+                top = y1 + head
+                ly = top + 14
+                for q, g in enumerate(grand):
+                    lh = leaf[id(g)]
+                    mid_y = ly + lh / 2
+                    if q == len(grand) - 1:         # the spine ends at the last box
+                        rule(sx - 1, top, 2, mid_y - top + 1)
+                    rule(sx, mid_y - 1, ind / 2, 2)
+                    node(x + ind, ly, cw - ind, lh, g, 2)
+                    ly += lh + lgap
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

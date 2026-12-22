@@ -264,7 +264,7 @@ def test_the_page_from_upload_to_download(tmp_path, monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
     monkeypatch.setattr(plan, "_asker", lambda ask: (None, "no model is set up"))
     c = TestClient(studio.create_app() if hasattr(studio, "create_app") else studio.app, base_url="http://127.0.0.1")
-    assert "Workbook" in c.get("/doc/workbook/").text and "/doc/workbook/" in c.get("/doc/").text
+    assert "Workbook" in c.get("/doc/workbook/").text and "/doc/workbook/" in c.get("/static/shell.js").text
     pid = c.post("/api/workbook/projects").json()["id"]
     at = f"/api/workbook/projects/{pid}"
     assert c.post(f"{at}/look", json={"prompt": "x"}).status_code == 422
@@ -371,5 +371,6 @@ def test_a_chart_before_its_table_goes_below_instead_of_stopping_the_book(tmp_pa
 
 def test_the_front_page_leads_here_and_back():
     static = ROOT / "deck_engine" / "studio" / "static"
-    assert '"/doc/workbook/"' in (static / "work.js").read_text("utf-8")
-    assert 'href="/" id="home"' in (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")
+    assert '"/doc/workbook/"' in (static / "shell.js").read_text("utf-8")
+    page = (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")      # the way back is the shared navigation
+    assert '<nav class="engines"></nav>' in page and "/static/shell.js" in page and '"chat", "/"' in (static / "shell.js").read_text("utf-8")

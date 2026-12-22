@@ -32,7 +32,7 @@ ID = re.compile(r"^[0-9a-f]{12}$")
 MAX_PAPER, MAX_TABLE, MAX_SAMPLE = 100_000_000, 3_000_000_000, 200_000_000
 KIND = {".pptx": "deck", ".xlsx": "sheet", ".docx": "doc"}
 MIME = {"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "png": "image/png", "mp4": "video/mp4"}
 JOBS: dict[str, dict] = {}
 
 

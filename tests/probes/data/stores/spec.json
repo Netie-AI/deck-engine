@@ -1,0 +1,78 @@
+{
+ "version": 1,
+ "app": {
+  "title": "门店探针",
+  "kind": "insights",
+  "lang": "zh",
+  "purpose": "各门店销售、客单价与坪效。虚构数据。"
+ },
+ "tables": {
+  "stores": {
+   "from": "stores",
+   "label": "门店月度",
+   "grain": [
+    "month",
+    "store"
+   ],
+   "columns": {
+    "month": {
+     "type": "month",
+     "label": "月份"
+    },
+    "store": {
+     "type": "text",
+     "label": "门店"
+    },
+    "sales": {
+     "type": "number",
+     "label": "销售额"
+    },
+    "orders": {
+     "type": "integer",
+     "label": "订单数"
+    },
+    "area": {
+     "type": "number",
+     "label": "面积"
+    }
+   }
+  }
+ },
+ "queries": {
+  "totals": {
+   "grain": [],
+   "sql": "SELECT TOTAL(sales) AS sales, TOTAL(sales) / NULLIF(TOTAL(orders), 0) AS ticket FROM stores"
+  }
+ },
+ "screens": [
+  {
+   "id": "overview",
+   "title": "概览",
+   "widgets": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "销售额",
+       "query": "totals",
+       "value": "sales",
+       "format": "int"
+      },
+      {
+       "label": "客单价",
+       "query": "totals",
+       "value": "ticket",
+       "format": "number"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "about": "订单数为正",
+   "sql": "SELECT MIN(orders) > 0 AS ok FROM stores"
+  }
+ ]
+}

@@ -290,6 +290,35 @@ def test_compose_kpis_copy_the_figure_and_nothing_nonzero_reads_as_zero():
     assert _decimals([812.7, 15.123]) == 2 and _decimals([3.0, 4.0]) == 0 and _decimals([0.5]) == 1
 
 
+def test_compose_shows_tiny_values_as_themselves_never_zero_or_exponent():
+    """DE-JUDGE-2: a fixed 6-place format read 1e-07 as 0, so the KPI said 0 and a chart of
+    such values had 0 places. The DMS judge allows rounding, so only this test sees it."""
+    import re
+    from deck_engine.compose import _decimals, compose
+    from deck_engine.util import fmt_num
+    tiny = [{"k": "a", "v": 1e-7}, {"k": "b", "v": 2e-7}, {"k": "c", "v": 3.5e-7}]
+    ev = {"kind": "deck", "title": "Trace levels", "sections": [
+        {"title": "Headline", "body": "x.", "rows": [{"p": 1e-7, "q": 2.5e-8}]},
+        {"title": "Table", "body": "y.", "rows": tiny},
+        {"title": "Chart", "body": "z.", "charts": [{"label": "v", "type": "bar", "x": "k", "series": ["v"], "rows": tiny}]}]}
+    spec, _ = compose(ev)
+    blocks = [b for s in spec["slides"] for b in s.get("blocks", [])]
+    kpis = [i["value"] for b in blocks if b["type"] == "kpis" for i in b["items"]]
+    assert kpis == ["0.0000001", "0.000000025"]
+    assert not any(re.search(r"\de-?\d", k) for k in kpis)
+    for b in blocks:
+        if b["type"] == "table":
+            col = next(c for c in b["columns"] if c["key"] == "v")
+            shown = [fmt_num(r["v"], col["decimals"]) for r in b["rows"]]   # one precision per column
+            assert [float(x) for x in shown] == [1e-7, 2e-7, 3.5e-7] and shown[2] == "0.00000035"
+        if b["type"] == "chart":
+            assert all(float(fmt_num(v, b["decimals"])) != 0 for v in b["values"])
+    assert {"table", "chart", "kpis"} <= {b["type"] for b in blocks}
+    stray = [f for f in _figures(spec) if f not in {1e-7, 2.5e-8, 2e-7, 3.5e-7}]
+    assert stray == [], stray
+    assert _decimals([0.1 + 0.2]) == 1 and _decimals([0.004567], cap=6) == 6 and _decimals([12.3456], cap=6) == 4
+
+
 def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
     """Law 4: a picture placed from a file (assets/photos, a logo file) gets a pptx_fallbacks entry."""
     from pptx import Presentation
@@ -337,22 +366,23 @@ def _string_paths(o, path=()):
 
 
 def test_no_spec_string_leaves_its_html_attribute():
-    """Fuzz: every string field path of the shipped decks (first occurrence of each) gets a value that
-    would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
+    """Fuzz: every string field path of the shipped decks and docs (first occurrence of each) gets a value
+    that would close an attribute. A spec that validates must not put that marker into the HTML as markup."""
     import copy
     from conftest import ROOT
-    from deck_engine import html
+    from deck_engine import docs, html
     payload = 'zq" data-pwn="1'
     files = sorted((ROOT / "examples").glob("*.json")) + [ROOT / "deck_engine" / "house.json", ROOT / "deck_engine" / "exemplars.json"]
     seen, leaks, tried = set(), [], 0
     for f in files:
         d = json.loads(f.read_text(encoding="utf-8"))
-        if d.get("kind", "deck") != "deck" or not d.get("slides") or "data" in d:
+        kind = d.get("kind", "deck")
+        if kind == "deck" and (not d.get("slides") or "data" in d):
             continue
         for path in _string_paths(d):
-            if path[0] not in ("slides", "meta"):
+            if path[0] not in ("slides", "meta", "body"):
                 continue
-            pattern = tuple(k for k in path if not isinstance(k, int))
+            pattern = (kind,) + tuple(k for k in path if not isinstance(k, int))
             if pattern in seen:
                 continue
             seen.add(pattern)
@@ -364,7 +394,8 @@ def test_no_spec_string_leaves_its_html_attribute():
             if schema.validate(s):
                 continue
             try:
-                doc, _ = html.build(s, base_dir=str(f.parent))
+                doc = (html.build if kind == "deck" else docs.build_html)(s, base_dir=str(f.parent))
+                doc = doc[0] if isinstance(doc, tuple) else doc
             except Exception:
                 continue
             tried += 1
@@ -431,3 +462,139 @@ def test_pitch_light_vendors_ofl_woff2_and_unloaded_face_fails():
     issue = {"check": "C1", "rule": "font_fallback", "severity": "fail",
              "msg": "requested font family not loaded: UnloadedNonexistentSerif"}
     assert "not loaded" in issue["msg"] and issue["severity"] == "fail"
+
+
+def test_a_sans_document_style_never_falls_back_to_a_serif_face():
+    from deck_engine.docs import font_css, load_pack
+    for name in ("memo", "report-blue", "gov-official"):
+        for k, sty in load_pack(name)["styles"].items():
+            css = font_css(sty)
+            assert css.endswith(", sans-serif") == ("Microsoft YaHei" in css or "SimHei" in css), (name, k, css)
+
+
+def test_docx_table_cells_cost_linear_time():
+    """docx_out._table builds the cell grid once (#105): a 500-row table builds fast, every cell in place."""
+    import time
+    from docx import Document
+    from deck_engine import docx_out
+    doc = Document()
+    cols = [{"key": "a", "label": "Name"}, {"key": "b", "label": "Value", "format": "num"}]
+    b = {"type": "table", "columns": cols, "rows": [{"a": f"row {i}", "b": i} for i in range(500)]}
+    C = {"ink": "1F2937", "line": "D1D5DB", "accent": "C00000"}
+    t0 = time.time()
+    docx_out._table(doc, b, C, doc.styles["Normal"], 160)
+    assert time.time() - t0 < 5
+    t = doc.tables[0]
+    assert len(t.rows) == 501
+    assert t.rows[0].cells[0].text == "Name" and t.rows[500].cells[0].text == "row 499"
+    assert t.rows[37].cells[1].text.strip() == "36"
+
+
+def test_caps_inside_a_slide_and_a_doc_block():
+    """A deck table past 60 rows, a doc table past 500, any list past 200, any text past 20,000
+    characters are refused by the HTTP API before Chrome starts (#86): a large table holds a render slot for
+    minutes. validate() alone, which the studio and the CLI use, does not cap them."""
+    cols = [{"key": "a", "label": "A"}]
+
+    def deck(block):
+        return {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [block]}]}
+
+    def doc(block):
+        return {"kind": "doc", "meta": {"title": "T"}, "body": [block]}
+
+    def table(n):
+        return {"type": "table", "columns": cols, "rows": [{"a": str(i)} for i in range(n)]}
+
+    assert schema.sizes(deck(table(60))) == []
+    assert "limit for a deck table is 60" in schema.sizes(deck(table(61)))[0]
+    assert schema.sizes(doc(table(500))) == []
+    assert "limit for a doc table is 500" in schema.sizes(doc(table(501)))[0]
+    assert schema.sizes(deck({"type": "bullets", "items": ["x"] * 200})) == []
+    assert "201 items, the limit is 200" in schema.sizes(deck({"type": "bullets", "items": ["x"] * 201}))[0]
+    many = {"type": "chart", "chart": "line", "categories": [str(i) for i in range(401)], "series": [{"values": list(range(401))}]}
+    errs = schema.sizes(deck(many))
+    assert any("categories: 401 items" in e for e in errs) and any("values: 401 items" in e for e in errs)
+    assert "the limit is 20000" in schema.sizes(deck({"type": "callout", "text": "x" * 20_001}))[0]
+    assert schema.sizes({"kind": "deck", "meta": {"title": "x" * 20_001}, "slides": [{"layout": "cover", "title": "T"}]})
+    # lists with a cap of their own keep it: 600 doc blocks, 400 boxes on a rebuilt page; a year of days fits a line
+    assert schema.sizes({"kind": "doc", "body": [{"type": "paragraph", "text": "x"}] * 600}) == []
+    assert schema.sizes({"kind": "deck", "slides": [{"layout": "canvas", "original": True, "boxes": [{"text": "x"}] * 400}]}) == []
+    assert schema.sizes(deck({"type": "chart", "chart": "line", "categories": ["d"] * 366, "series": [{"values": [1] * 366}]})) == []
+    # the studio renders the user's own data on the user's own computer: no size refusal there
+    assert schema.validate(deck(table(120))) == [] and schema.validate(doc(table(900))) == []
+    for f in ("hw-business-review.json", "doc-annual-report.json", "hw-iron-triangle.json"):
+        assert schema.sizes(load(f)) == []
+
+
+def test_api_refuses_an_oversized_table_at_once(policy):
+    import time
+    from fastapi.testclient import TestClient
+    from deck_engine.api import create_app
+    spec = {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [
+        {"type": "table", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": str(i)} for i in range(1000)]}]}]}
+    t = time.time()
+    r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 422 and r.json()["error"] == "spec"
+    assert "limit for a deck table is 60" in r.json()["errors"][0]
+    assert time.time() - t < 5
+
+
+def _table_item(n):
+    line = [1, "rgb(200, 200, 200)"]
+    cell = lambda t, w: {"t": t, "w": w, "bg": "rgba(0, 0, 0, 0)", "color": "rgb(20, 20, 20)", "size": 18,
+                         "bold": False, "font": "Arial", "align": "left", "bl": line, "br": line, "bt": line, "bb": line}
+    return {"kind": "table", "x": 80, "y": 120, "w": 800, "h": 30 * n,
+            "rows": [{"h": 30, "cells": [cell(f"row {i}", 500), cell(str(i), 300)]} for i in range(n)]}
+
+
+def test_pptx_table_rows_cost_linear_time_and_keep_their_heights():
+    """add_table sets row heights on the XML and the frame height once (#94): 500 rows build fast, and the
+    table is the same as python-pptx's own per-row setter makes it."""
+    import time
+    from pptx import Presentation
+    from deck_engine import pptx_out
+    from deck_engine.style import resolve
+    st = resolve({"pack": "consult"})
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    t = time.time()
+    pptx_out.add_table(slide, _table_item(500), st)
+    assert time.time() - t < 3
+    gf = slide.shapes[0]
+    assert len(gf.table.rows) == 500
+    assert all(r.height == pptx_out.E(30) for r in gf.table.rows)
+    assert gf.height == pptx_out.E(30) * 500
+
+
+def test_render_budget_stops_a_render_and_is_off_outside_it():
+    """A budget past its deadline stops the render at the next check (#115); the CLI has no budget."""
+    import time
+    import pytest
+    from deck_engine.budget import RenderTimeout, budget, check
+    check("anywhere")                    # no budget open: nothing happens
+    with budget(0):
+        time.sleep(0.01)
+        check("off")                     # 0 means no budget
+    with budget(60):
+        check("in time")
+    with budget(0.001):
+        time.sleep(0.01)
+        with pytest.raises(RenderTimeout, match="0.001 s budget .*slide 3 pptx"):
+            check("slide 3 pptx")
+    check("after")                       # the budget closes with its block
+
+
+def test_api_answers_503_when_a_render_runs_past_its_budget(policy, monkeypatch):
+    from fastapi.testclient import TestClient
+    from deck_engine.api import create_app
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0.000001")
+    spec = {"kind": "deck", "slides": [{"layout": "cover", "title": "T"}]}
+    r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 503 and r.json()["error"] == "timeout"
+    assert "budget (stopped at start)" in r.json()["errors"][0]
+
+
+def test_density_counts_an_org_tree_by_its_columns():
+    tree = {"type": "diagram", "diagram": "tree", "root": {"label": "Head", "children": [{"label": "A"}, {"label": "B"}, {"label": "C"}]}}
+    assert story.density({"blocks": [tree]})["zones"] == 3
+    assert story.density({"blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Alone"}}]})["zones"] == 1

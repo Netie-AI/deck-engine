@@ -7,6 +7,7 @@ Only diagram geometry, generated art and gradient scrims become pictures, and ea
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import math
 import re
@@ -28,8 +29,9 @@ from pptx.util import Emu, Pt
 
 from . import browser as BR
 from . import motion
+from .budget import check as budget_check
 from .style import slide_style
-from .util import EMU_PER_PX, mix
+from .util import EMU_PER_PX, mix, on_color
 
 PORTABLE = {
     "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
@@ -326,9 +328,13 @@ def add_box(slide, it, st):
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if r > 0.5 else MSO_SHAPE.RECTANGLE
         if (r >= min(w, h) / 2 - 0.5 and abs(w - h) < 1) or s.get("oval"):
             kind = MSO_SHAPE.OVAL
+        if s.get("shape") in ("chevron", "pentagon"):   # a process step: the tip depth is tip / height
+            kind = MSO_SHAPE.CHEVRON if s["shape"] == "chevron" else MSO_SHAPE.PENTAGON
         sh = slide.shapes.add_shape(kind, E(x), E(y), E(w), E(h))
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
             sh.adjustments[0] = min(0.5, r / max(min(w, h), 1))
+        elif kind in (MSO_SHAPE.CHEVRON, MSO_SHAPE.PENTAGON) and s.get("tip"):
+            sh.adjustments[0] = min(1.0, s["tip"] / max(h, 1))
         if grad:
             set_grad(sh, grad)
         else:
@@ -504,10 +510,21 @@ def add_table(slide, it, st):
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"  # "No Style, Table Grid" -> then every border is overridden below
     for j, c in enumerate(it.get("cols") or [c["w"] for c in rows[0]["cells"]]):
         tbl.columns[j].width = E(c)
+    _row_heights(gf, rows)
+    row_objs = list(tbl.rows)
     for i, r in enumerate(rows):
-        tbl.rows[i].height = E(r["h"])
+        cells = row_objs[i].cells
         for j, c in enumerate(r["cells"]):
-            _fill_cell(tbl.cell(i, j), c, st)
+            _fill_cell(cells[j], c, st)
+
+
+def _row_heights(gf, rows):
+    """Heights go on each <a:tr> and the frame height is set once: python-pptx's row height setter re-sums
+    every row through a linear lookup, which made a 200-row table take 9 s (#94)."""
+    trs = gf._element.graphic.graphicData.tbl.tr_lst
+    for tr, r in zip(trs, rows):
+        tr.h = E(r["h"])
+    gf.height = Emu(sum(tr.h for tr in trs))
 
 
 def _add_spanned_table(slide, it, st, rows, ncol):
@@ -521,8 +538,7 @@ def _add_spanned_table(slide, it, st, rows, ncol):
         sid.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"
     for j, wpx in enumerate(it.get("cols") or [it["w"] / ncol] * ncol):
         tbl.columns[j].width = E(wpx)
-    for i, r in enumerate(rows):
-        tbl.rows[i].height = E(r["h"])
+    _row_heights(gf, rows)
     for cells in _grid(rows, ncol):
         for i, j, rs, cs, c in cells:
             if i >= len(rows) or j >= ncol:
@@ -604,8 +620,79 @@ def add_chart(slide, it, st):
         _keep_negatives_filled(ch)
     if ch is not None and spec.get("frame"):
         _fit_frame(ch, spec)
+    if ch is not None and spec.get("marks") and _target_series(ch, spec, st):
+        it = dict(it, spec=dict(spec, marks=[m for m in spec["marks"] if not (m.get("t") == "line" and "target" in m)]))
+        spec = it["spec"]
     if spec.get("marks"):
         _add_marks(slide, it, st)
+
+
+def _target_series(ch, spec, st) -> bool:
+    """A line or area chart's target line as a series in the chart itself: a dashed constant line with
+    no markers, labels or legend entry, on the same axes. It then moves with the axis when someone edits
+    the data in PowerPoint; a shape over the chart would stay where it was. The points sit on the plot
+    edges (crossBetween midCat), so the line spans the plot as in the SVG. Bar charts keep the shape:
+    there a series would stop at the first and last bar centre. Returns True when the series was added
+    (the caller then drops the drawn line; the label pill stays a shape)."""
+    if spec.get("chart") not in ("line", "area") or not (spec.get("frame") or {}).get("mid"):
+        return False
+    tm = [m for m in spec["marks"] if m.get("t") == "line" and isinstance(m.get("target"), (int, float))]
+    if not tm:
+        return False
+    m = tm[0]
+    pa = ch._chartSpace.find(".//" + qn("c:plotArea"))
+    first = pa.find(qn("c:lineChart")) if spec["chart"] == "line" else pa.find(qn("c:areaChart"))
+    sers = pa.findall(".//" + qn("c:ser"))
+    if first is None or not sers:
+        return False
+    cat = sers[0].find(qn("c:cat"))
+    n = len((spec.get("series") or [{}])[0].get("values") or [])
+    if cat is None or not n:
+        return False
+    idx = max(int(x.find(qn("c:idx")).get("val")) for x in sers) + 1
+    ser = etree.Element(qn("c:ser"))
+    for tag in ("c:idx", "c:order"):
+        etree.SubElement(ser, qn(tag)).set("val", str(idx))
+    etree.SubElement(etree.SubElement(ser, qn("c:tx")), qn("c:v")).text = "Target"
+    sp = etree.SubElement(ser, qn("c:spPr"))
+    ln = etree.SubElement(sp, qn("a:ln"))
+    ln.set("w", str(int(E(m.get("w", 1.4)))))
+    ln.set("cap", "flat")
+    clr = etree.SubElement(etree.SubElement(ln, qn("a:solidFill")), qn("a:srgbClr"))
+    clr.set("val", str(m["color"]).lstrip("#").upper())
+    etree.SubElement(ln, qn("a:prstDash")).set("val", "dash")
+    etree.SubElement(etree.SubElement(ser, qn("c:marker")), qn("c:symbol")).set("val", "none")
+    etree.SubElement(etree.SubElement(ser, qn("c:dLbls")), qn("c:delete")).set("val", "1")
+    ser.append(copy.deepcopy(cat))
+    val = etree.SubElement(ser, qn("c:val"))
+    lit = etree.SubElement(val, qn("c:numLit"))
+    etree.SubElement(lit, qn("c:formatCode")).text = "General"
+    etree.SubElement(lit, qn("c:ptCount")).set("val", str(n))
+    for j in range(n):
+        pt = etree.SubElement(lit, qn("c:pt"))
+        pt.set("idx", str(j))
+        etree.SubElement(pt, qn("c:v")).text = repr(float(m["target"]))
+    etree.SubElement(ser, qn("c:smooth")).set("val", "0")
+    if spec["chart"] == "line":
+        group = first
+        group.findall(qn("c:ser"))[-1].addnext(ser)
+    else:                       # area: a line group of its own on the same two axes, drawn after the area
+        group = etree.Element(qn("c:lineChart"))
+        etree.SubElement(group, qn("c:grouping")).set("val", "standard")
+        etree.SubElement(group, qn("c:varyColors")).set("val", "0")
+        group.append(ser)
+        etree.SubElement(group, qn("c:marker")).set("val", "1")
+        for ax in first.findall(qn("c:axId")):
+            group.append(copy.deepcopy(ax))
+        first.addnext(group)
+    leg = ch._chartSpace.find(".//" + qn("c:legend"))
+    if leg is not None:         # no legend entry for it: the pill names the target
+        le = etree.Element(qn("c:legendEntry"))
+        etree.SubElement(le, qn("c:idx")).set("val", str(idx))
+        etree.SubElement(le, qn("c:delete")).set("val", "1")
+        pos = leg.find(qn("c:legendPos"))
+        (pos.addnext(le) if pos is not None else leg.insert(0, le))
+    return True
 
 
 def _keep_negatives_filled(ch):
@@ -709,6 +796,8 @@ def _chart(slide, it, st):
         ch.value_axis.has_major_gridlines = False
         _style_cat_axis(ch, st)
         return ch
+    if kind == "payback":
+        return _payback(slide, spec, st, (x, y, w, h), cats, fmt, numfmt)
     if kind == "donut":
         cd.add_series(series[0].get("name") or "Share", series[0]["values"])
         gf = slide.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, x, y, w, h, cd)
@@ -736,10 +825,13 @@ def _chart(slide, it, st):
         return _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt)
     for s_ in series:
         cd.add_series(s_.get("name") or " ", [v for v in s_["values"]])
+    stk = kind == "stacked" or (kind == "combo" and spec.get("stacked") is True)   # combo: stacked bars + a line
     ctype = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
              "combo": XL_CHART_TYPE.COLUMN_CLUSTERED, "hbar": XL_CHART_TYPE.BAR_CLUSTERED,
              "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA,
              "dumbbell": XL_CHART_TYPE.LINE_MARKERS}[kind]
+    if stk:
+        ctype = XL_CHART_TYPE.COLUMN_STACKED
     gf = slide.shapes.add_chart(ctype, x, y, w, h, cd)
     ch = gf.chart
     ch.font.size = Pt(7.5)
@@ -747,7 +839,7 @@ def _chart(slide, it, st):
     plot = ch.plots[0]
     if kind in ("column", "stacked", "combo", "hbar"):
         plot.gap_width = 60 if kind != "hbar" else 45
-        if kind == "stacked":
+        if stk:
             plot.overlap = 100
         # a bar is read by its length: left alone, PowerPoint starts 86, 87 and 100 at 80 and the first looks like a third of the last
         if all(v is None or v >= 0 for sp in series for v in sp["values"]):
@@ -781,15 +873,20 @@ def _chart(slide, it, st):
         dl.number_format_is_linked = False
         # column labels carry the bare number like the browser render (the unit is in the title);
         # a word unit makes PowerPoint labels wider and taller than the space the notes left them
-        dl.number_format = numfmt if kind == "hbar" or (unit == "%" and kind != "stacked") else fmt
-        dl.position = XL_LABEL_POSITION.OUTSIDE_END if kind != "stacked" else XL_LABEL_POSITION.CENTER
-        _font(dl.font, st, 16, st.c["ink"] if kind != "stacked" else "#FFFFFF", True)
+        dl.number_format = numfmt if kind == "hbar" or (unit == "%" and not stk) else fmt
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END if not stk else XL_LABEL_POSITION.CENTER
+        _font(dl.font, st, 16, st.c["ink"] if not stk else "#FFFFFF", True)
         if spec.get("polish"):
             dl.font.name = st.office_font("num")[0]
-        if lp is not None:
-            bar_like = [s_ for s_, sp in zip(plot.series, series) if sp.get("type") != "line"]
-            for s_ in bar_like:
-                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, "#FFFFFF" if kind == "stacked" else st.c["ink"])
+        bar_like = [(s_, sp) for s_, sp in zip(plot.series, series) if sp.get("type") != "line"]
+        if stk:                 # each segment as the browser draws it: its own label colour, no label where it is too low
+            from .charts import seg_ink
+            for k, (s_, sp) in enumerate(bar_like):
+                on = [(lp is None or bool(lp[j])) and _seg_high(v, spec, it["h"], st) for j, v in enumerate(sp.get("values") or [])]
+                _point_labels(s_, on, dl.number_format, dl.position, st, spec, seg_ink(k, sp.get("color") or st.series(0), st, spec.get("polish")))
+        elif lp is not None:
+            for s_, _ in bar_like:
+                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, st.c["ink"])
         ch.value_axis.visible = False
         ch.value_axis.has_major_gridlines = False
     else:
@@ -1102,6 +1199,115 @@ def _value_label(pt, position, numfmt, st, spec, color, size):
     d.find(qn("c:idx")).addnext(nf)
 
 
+def _payback(slide, spec, st, box, cats, fmt, numfmt):
+    """Cash flow columns and the running total as a line on the same axes (a lineChart that shares the
+    barChart's axis ids), natively. The payback marker and pill are text and line marks over it."""
+    flows, cum = spec["series"][0], spec["series"][1]
+    cd = CategoryChartData()
+    cd.categories = cats
+    cd.add_series(flows.get("name") or "Net cash flow", flows["values"])
+    cd.add_series(cum.get("name") or "Cumulative", cum["values"])
+    gf = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *box, cd)
+    ch = gf.chart
+    ch.font.size = Pt(7.5)
+    ch.font.name = st.office_font()[0]
+    plot = ch.plots[0]
+    plot.gap_width = 78
+    s0 = plot.series[0]
+    s0.invert_if_negative = False
+    s0.format.fill.solid()
+    s0.format.fill.fore_color.rgb = _rgb(flows.get("color") or st.series(0))
+    for j, col in enumerate(flows.get("point_colors") or []):
+        if col and j < len(cats):
+            pt = s0.points[j]
+            pt.format.fill.solid()
+            pt.format.fill.fore_color.rgb = _rgb(col)
+    if spec.get("labels", True) is not False:
+        dl = s0.data_labels
+        dl.show_value = True
+        dl.number_format_is_linked = False
+        dl.number_format = fmt
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END
+        _font(dl.font, st, 15, st.c["ink"], True)
+        if spec.get("polish"):
+            dl.font.name = st.office_font("num")[0]
+        inside = {"inEnd": XL_LABEL_POSITION.INSIDE_END, "ctr": XL_LABEL_POSITION.CENTER, "inBase": XL_LABEL_POSITION.INSIDE_BASE}
+        for j, pos in enumerate(spec.get("label_pos") or []):      # moved inside its bar, off the running total
+            if pos in inside and j < len(cats):
+                _value_label(s0.points[j], inside[pos], fmt, st, spec, on_color((flows.get("point_colors") or [st.series(0)] * len(cats))[j]), 15)
+    va = ch.value_axis
+    va.has_major_gridlines = True
+    va.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
+    va.format.line.fill.background()
+    va.tick_labels.number_format_is_linked = False
+    va.tick_labels.number_format = fmt
+    _font(va.tick_labels.font, st, 15, st.c["muted"])
+    va.major_tick_mark = XL_TICK_MARK.NONE
+    _style_cat_axis(ch, st)
+    ch.has_legend = True
+    ch.legend.position = XL_LEGEND_POSITION.TOP
+    ch.legend.include_in_layout = False
+    _font(ch.legend.font, st, 15, st.c["muted"])
+    # move the running total into a line chart on the same two axes
+    cs = ch._chartSpace
+    pa = cs.find(".//" + qn("c:plotArea"))
+    bar = pa.find(qn("c:barChart"))
+    ser = bar.findall(qn("c:ser"))[1]
+    bar.remove(ser)
+    for tag in ("c:invertIfNegative", "c:dLbls", "c:dPt"):
+        for e in ser.findall(qn(tag)):
+            ser.remove(e)
+    col = (cum.get("color") or st.c["accent"]).lstrip("#")
+    for e in ser.findall(qn("c:spPr")):
+        ser.remove(e)
+    sp = etree.fromstring(
+        f'<c:spPr xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<a:ln w="{int(E(3))}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill><a:round/></a:ln></c:spPr>')
+    ser.find(qn("c:tx")).addnext(sp)
+    paper = (st.c["paper"] if not st.dark else st.c["card"]).lstrip("#")
+    mk = etree.fromstring(
+        f'<c:marker xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="{paper}"/></a:solidFill>'
+        f'<a:ln w="{int(E(2.5))}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill></a:ln></c:spPr></c:marker>')
+    sp.addnext(mk)
+    last = len(cum["values"]) - 1
+    num_font = st.office_font("num")[0] if spec.get("polish") else st.office_font()[0]
+    dls = etree.fromstring(
+        f'<c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f'<c:dLbl><c:idx val="{last}"/><c:numFmt formatCode="{esc_attr(numfmt)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+        f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="850" b="1"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill>'
+        f'<a:latin typeface="{esc_attr(num_font)}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+        f'<c:dLblPos val="r"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
+        f'<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl>'
+        f'<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/>'
+        f'<c:showBubbleSize val="0"/></c:dLbls>')
+    mk.addnext(dls)
+    etree.SubElement(ser, qn("c:smooth")).set("val", "0")
+    lc = etree.Element(qn("c:lineChart"))
+    etree.SubElement(lc, qn("c:grouping")).set("val", "standard")
+    etree.SubElement(lc, qn("c:varyColors")).set("val", "0")
+    lc.append(ser)
+    etree.SubElement(lc, qn("c:marker")).set("val", "1")
+    for ax in bar.findall(qn("c:axId")):
+        etree.SubElement(lc, qn("c:axId")).set("val", ax.get("val"))
+    bar.addnext(lc)
+    return ch
+
+
+def _seg_high(v, spec, h, st) -> bool:
+    """Whether a stacked segment is tall enough for its label (the browser's rule in charts._bars_core)."""
+    fr = spec.get("frame") or {}
+    if not isinstance(v, (int, float)):
+        return False
+    if fr.get("plot") and fr.get("y") and fr["y"][1] != fr["y"][0]:
+        span, plot = fr["y"][1] - fr["y"][0], fr["plot"][3] * h
+    else:       # no pinned plot: PowerPoint scales the axis itself, a little above the tallest stack
+        bars = [q.get("values") or [] for q in spec.get("series", []) if q.get("type") != "line"]
+        span = max((sum(abs(x) for x in col if isinstance(x, (int, float))) for col in zip(*bars)), default=0) * 1.1
+        plot = h * 0.8
+    return not span or abs(v) / span * plot > st.t["small"] + 6
+
+
 def _point_labels(s_, lp, number_format, position, st, spec, color):
     """Series data labels on the categories value_labels keeps; the others are deleted one by one
     (a series-level c:dLbls overrides the plot's, so it carries the full label settings)."""
@@ -1152,7 +1358,7 @@ def _fit_frame(ch, spec):
         primary.minimum_scale, primary.maximum_scale = lo, hi
         if fr.get("step"):
             primary.major_unit = fr["step"]
-    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall", "bullet"):
+    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall", "bullet", "payback"):
         ch.plots[0].gap_width = max(0, min(500, int(fr["gap"])))
     if fr.get("mid"):  # line points sit on the plot edges, as in the SVG
         va = primary._element
@@ -1491,6 +1697,14 @@ def _make_combo(ch, series, st, spec=None):
                 f'<a:latin typeface="{esc_attr(num_font)}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
                 f'<c:dLblPos val="t"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
                 f'<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+            for j, q in sorted(((int(k), q) for k, q in (series[i].get("label_pos") or {}).items()), reverse=True):   # off the line
+                d = etree.fromstring(etree.tostring(dl))
+                d.tag = qn("c:dLbl")
+                ix = etree.Element(qn("c:idx"))
+                ix.set("val", str(j))
+                d.insert(0, ix)
+                d.find(qn("c:dLblPos")).set("val", q)
+                dl.insert(0, d)
             mk.addnext(dl)
         etree.SubElement(ser, qn("c:smooth")).set("val", "0")
         lc.append(ser)
@@ -1622,6 +1836,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
+        budget_check(f"slide {si + 1} pptx")
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)

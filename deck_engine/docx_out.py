@@ -1,6 +1,7 @@
 """Native Word output. Every look comes from real Word styles (Normal, Title, Heading 1-4, Caption,
 Header, Footer and a few Deck* styles), so a person editing the file in Word keeps the format.
-Charts and photos are inserted as pictures (python-docx has no native charts); each one is listed."""
+Charts are native Word charts (docx_charts.py: the PPTX chart part moved into the package);
+charts with shape annotations, point charts and photos are pictures, each one listed."""
 from __future__ import annotations
 
 import io
@@ -15,7 +16,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
-from .docs import Numberer, _cell_text, cjk_w, issuer_pt, signer_indents
+from .docs import Numberer, _cell_text, cjk_w, dead_breaks, header_text, issuer_pt, keeps_whole, signer_indents
 from .util import plain
 
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
@@ -305,7 +306,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         h = pack.get("header")
         if not h:
             return
-        txt = h["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(h["text"], meta)
         p = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
         p.style = doc.styles["Header"]
         hs = S.get("header", S["body"])
@@ -386,11 +387,13 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         run_fmt(r, pt=12, latin="Segoe UI", ea="Microsoft YaHei")
         r.add_break(_page_break())
     elif cover == "memo":
-        p = para(None)
-        set_par_ind(p._p.get_or_add_pPr())
-        p.paragraph_format.space_after = Pt(6)
-        r = p.add_run(f"{meta.get('org', '')}  ·  {meta.get('date', '')}".upper())
-        run_fmt(r, S["subtitle"], pt=8.5, bold=True, color=C["accent"])
+        kick = "  ·  ".join(str(x) for x in (meta.get("org"), meta.get("date")) if x)
+        if kick:
+            p = para(None)
+            set_par_ind(p._p.get_or_add_pPr())
+            p.paragraph_format.space_after = Pt(6)
+            r = p.add_run(kick.upper())
+            run_fmt(r, S["subtitle"], pt=8.5, bold=True, color=C["accent"])
         p = para(st_title, meta.get("title", ""))
         if meta.get("subtitle"):
             para(st_sub, meta["subtitle"])
@@ -477,6 +480,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
 
     # ---- body
     num = Numberer(pack.get("numbering", []))
+    dead = dead_breaks(spec, pack)
     for bi, b in enumerate(body):
         t = b.get("type")
         if t == "heading":
@@ -504,10 +508,12 @@ def build(spec, pack, info, fig_png, toc_pages=None):
         elif t in ("image", "chart"):
             png = fig_png.get(bi)
             fig = next((f for f in info["figures"] if f["i"] == bi), None)
+            if t == "chart" and fig and _native_chart(doc, lambda: para(st_fig), fig, info, content_mm, notes, bi):
+                png = None
             if png:
-                w = content_mm * (b.get("width", 1.0) if t == "image" else 1.0)
+                w = content_mm * (b.get("width", 1.0) if t == "image" else 1.0) * (fig or {}).get("scale", 1.0)
                 picture(png, w)
-                notes.append(f"body[{bi}] {t} inserted as a picture" + (" (python-docx has no native Word charts; data stays in the spec)" if t == "chart" else ""))
+                notes.append(f"body[{bi}] {t} inserted as a picture")
             if fig:
                 para(st_cap, fig["caption"])
         elif t == "table":
@@ -533,7 +539,7 @@ def build(spec, pack, info, fig_png, toc_pages=None):
                 r = p.add_run(b["by"])
                 r.font.size = Pt(9)
                 r.font.color.rgb = RGBColor.from_string(hexc(C["muted"]))
-        elif t == "pagebreak":
+        elif t == "pagebreak" and bi not in dead:
             p = para(None)
             p.add_run().add_break(_page_break())
     if meta.get("signer"):
@@ -620,9 +626,12 @@ def _table(doc, b, C, st_tab, content_mm):
             cell.width = Mm(content_mm * weights[j] / tw)
     ink, line = C["ink"], C["line"]
     nrows = len(rows) + 1
+    # The grid is built once: Table.cell rebuilds every cell of the table on each call, which made a
+    # 500-row table take 26 s (#105). No cell is merged here, so the grid is row-major, len(cols) wide.
+    grid = t._cells
     for i in range(nrows):
         for j, c in enumerate(cols):
-            cell = t.cell(i, j)
+            cell = grid[i * len(cols) + j]
             p = cell.paragraphs[0]
             p.style = st_tab
             al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "bar", "heat") else "left")
@@ -641,9 +650,19 @@ def _table(doc, b, C, st_tab, content_mm):
                 r.bold = True
             last = i == nrows - 1
             _tc_borders(cell, bottom=(ink, 1.5) if last else (line, 0.5))
-    # repeat header row on page breaks
-    trpr = t.rows[0]._tr.get_or_add_trPr()
-    trpr.append(_el("w:tblHeader"))
+    # repeat header row on page breaks; no row splits across pages; a short table stays whole
+    # (keepNext on every row but the last); a long one keeps its header with 3 body rows and its
+    # last 2 rows together. The same rule the PDF follows (docs.keeps_whole, the .tbl CSS).
+    keep = keeps_whole(b)
+    for i, row in enumerate(t.rows):
+        trpr = row._tr.get_or_add_trPr()
+        trpr.append(_el("w:cantSplit"))
+        if i == 0:
+            trpr.append(_el("w:tblHeader"))
+        if i < nrows - 1 and (keep or i <= 2 or i == nrows - 2):
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    p.paragraph_format.keep_with_next = True
     doc.add_paragraph(style=st_tab).paragraph_format.space_after = Pt(6)
 
 
@@ -681,7 +700,34 @@ def _kpis(doc, b, C, st_tab, content_mm, tsty):
 
 # ---------------------------------------------------------------- readback check
 
-def check(data, pack):
+def _native_chart(doc, new_para, fig, info, content_mm, notes, bi) -> bool:
+    """A native Word chart in a new paragraph, or False with the reason in notes (the caller then
+    inserts the picture)."""
+    from . import docx_charts
+    native = fig.get("native")
+    if native and (fig.get("spec") or {}).get("center"):
+        native = {**native, "center": fig["spec"]["center"]}
+    reason = docx_charts.why_not(native)
+    if reason is None:
+        p = new_para()
+        try:
+            made = docx_charts.add(doc, p, native, info["chart_style"], fig["w"], fig["h"], Mm(content_mm * fig.get("scale", 1.0)))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:     # a shape the builder cannot draw: the picture stands in
+            made = False
+            for child in list(p._p):
+                if child.tag != qn("w:pPr"):
+                    p._p.remove(child)
+            notes.append(f"body[{bi}] native chart failed: {type(e).__name__}")
+        if made:
+            notes.append(f"body[{bi}] chart is a native Word chart ({native['chart']})")
+            return True
+        p._p.getparent().remove(p._p)
+        reason = "the native builder made no chart"
+    notes.append(f"body[{bi}] chart stays a picture: {reason}")
+    return False
+
+
+def check(data, pack, notes=None):
     """Re-open the .docx and confirm the pack's rules really landed in Word's own settings."""
     d = Document(io.BytesIO(data))
     s = d.sections[0]
@@ -711,4 +757,10 @@ def check(data, pack):
     ok(d.settings.odd_and_even_pages_header_footer == oe, f"odd/even page numbers {'on' if oe else 'off'}")
     fx = s.footer._element.xml
     ok("PAGE" in fx, "footer holds a PAGE field")
+    if notes is not None:
+        from .docx_charts import read_back
+        want = sum(1 for n in notes if "is a native Word chart" in n)
+        got = read_back(data)
+        ok(len(got) == want and all(c["workbook"] and c["series"] for c in got),
+           f"native charts: {len(got)} chart parts with data and workbook (built {want})")
     return out

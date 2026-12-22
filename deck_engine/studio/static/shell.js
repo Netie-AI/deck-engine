@@ -1,0 +1,141 @@
+/* The one shell of the studio. Every page has the same left side: say what you need, projects, results, then the editors, then
+   what this page lists, then one foot (what runs now, and a menu for language and look). A new page is one line in NAV or EDITORS.
+   An editor's page has <nav class="engines"> where the navigation goes; the front page (work.js) places nav() and foot() itself. */
+(() => {
+  "use strict";
+  const I = (d) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NAV = [
+    ["chat", "/", "New chat", "新对话", I('<path d="M8 3v10M3 8h10"/>')],
+    ["projects", "/#/projects", "Projects", "项目", I('<path d="M2 4.5A1.5 1.5 0 013.5 3h3L8 4.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>')],
+    ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
+    ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
+  ];
+  const EDITORS = [
+    ["deck", "/deck/", "Slides", "胶片", I('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.6M5.4 13.6h5.2M5 7.8V6.4M8 7.8V5M11 7.8V6"/>')],
+    ["doc", "/doc/", "Documents", "文档", I('<path d="M4 1.8h5l3 3v9.4H4z"/><path d="M6 8h4M6 10.6h4M9 1.8v3h3"/>')],
+    ["book", "/doc/workbook/", "Workbooks", "表格", I('<rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M2 6h12M2 9.7h12M6.2 6v7.5"/>')],
+    ["app", "/app/", "Apps", "应用", I('<rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M2 5.6h12M5.4 8.4h2.2v2.6H5.4zM10 8.6h1.6M10 10.8h1.6"/>')],
+    ["media", "/media/", "Posters and video", "海报和视频", I('<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4"/><path d="M2.4 11.4l3.2-3.3 2.4 2.3 2.2-2 3.4 3.2"/><circle cx="6" cy="5.9" r="1"/>')],
+  ];
+  const DOTS = I('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/>'), CHEV = I('<path d="M6 4l4 4-4 4"/>'), MENU = I('<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>');
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private window: the choice lasts for this page */ } };
+  let said = null;
+  /* The language, one rule for every page: the choice somebody made, else English in an English browser, else Chinese. */
+  const lang = window.dsLang = () => { const v = said || get("ds-lang"); return v === "zh" || v === "en" ? v : (navigator.language || "").toLowerCase().startsWith("en") ? "en" : "zh"; };
+  const L = (en, zh) => (lang() === "zh" ? zh : en);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const path = location.pathname, front = path === "/";
+
+  function current() {
+    if (front) { const h = location.hash; return !h || h === "#/" ? "chat" : /^#\/(projects|p\/)/.test(h) ? "projects" : h.startsWith("#/library") ? "library" : /^#\/(skills|memory|connect)/.test(h) ? "custom" : ""; }
+    if (path.startsWith("/cases")) return "projects";
+    if (path.startsWith("/video")) return "media";              // the film page is a part of posters and video
+    return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
+  }
+  function link(t, on) {
+    const a = el("a", t[0] === on ? "on" : ""); a.href = t[1]; a.innerHTML = t[4]; a.append(el("span", "", L(t[2], t[3])));
+    if (t[0] === on) a.setAttribute("aria-current", "page");
+    return a;
+  }
+  /** The navigation, the same on every page. */
+  function nav() {
+    const on = current(), box = el("nav", "engines shell"), here = EDITORS.some((t) => t[0] === on), kept = get("ds-editors");
+    box.setAttribute("aria-label", L("Main", "主导航"));
+    const list = el("div", "sh-ed"), head = el("button", "sh-more"); head.type = "button"; head.innerHTML = CHEV; head.append(el("span", "", L("Editors", "精细编辑")));
+    head.title = L("Work by hand on one kind of file", "想自己动手细调时用");
+    const open = (b) => { list.hidden = !b; head.setAttribute("aria-expanded", String(b)); };
+    head.onclick = () => { open(list.hidden); put("ds-editors", list.hidden ? "0" : "1"); };
+    list.append(...EDITORS.map((t) => link(t, on))); open(here || (kept ? kept === "1" : innerHeight >= 760));
+    box.append(...NAV.map((t) => link(t, on)), head, list);
+    return box;
+  }
+
+  /* ---------- what runs, on any page */
+  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}` };
+  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"] };
+  const name = (j) => L(...(NAME[j.engine] || NAME.deck)), where = (j) => (WHERE[j.engine] || WHERE.deck)(j);
+  let rows = [], known = null, btn = null, pop = null, timer = 0;
+  const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
+  function paint() {
+    if (!btn) return;
+    const run = rows.filter((j) => j.status === "running");
+    btn.classList.toggle("busy", run.length > 0);
+    btn.lastChild.textContent = run.length > 1 ? L(`${run.length} running`, `${run.length} 件在做`) : run.length ? L(`${name(run[0])}: working`, `${name(run[0])}：正在做`) : L("Nothing running", "没有在做的事");
+    if (!pop || pop.dataset.what !== "jobs") return;
+    pop.replaceChildren(el("h3", "", L("Last hour", "最近一小时")), ...(rows.length ? rows.map((j) => {
+      const a = el("a"), b = el("b", "", `${name(j)}${j.label ? " · " + j.label : ""}`); a.href = where(j);
+      b.append(el("em", j.status === "error" ? "bad" : j.status === "done" ? "good" : "", j.status === "running" ? `${j.of ? `${j.done}/${j.of} · ` : ""}${since(j.created)}` : j.status === "error" ? L("failed", "没做成") : L("done", "做好了")));
+      a.append(b); const s = j.error || j.now; if (s) a.append(el("small", "", s)); a.onclick = close; return a;
+    }) : [el("small", "", L("What you make shows up here, from every page.", "在哪一页做的都会出现在这里。"))]));
+  }
+  function close() { pop?.remove(); pop = null; removeEventListener("pointerdown", away, true); }
+  const away = (e) => { if (pop && !pop.contains(e.target) && !e.target.closest(".sh-row")) close(); };
+  function openPop(what, from) {
+    const same = pop && pop.dataset.what === what; close(); if (same) return null;
+    pop = el("div", "sh-pop"); pop.dataset.what = what; document.body.append(pop);
+    const r = from.getBoundingClientRect(); pop.style.left = "12px"; pop.style.bottom = `${innerHeight - r.top + 8}px`;
+    addEventListener("pointerdown", away, true); return pop;
+  }
+  function done(j) {
+    if ((j.engine === "chat" ? location.hash.includes(j.chat) : j.engine === current()) && location.hash.includes(j.project || "\0")) return;       // it is on the screen
+    document.querySelectorAll(".toast.sh").forEach((x) => x.remove());
+    const a = el("a", "toast sh" + (j.status === "error" ? " bad" : ""), `${name(j)}${j.label ? " · " + j.label : ""}: ${j.status === "error" ? L("not made", "没做成") : L("ready, open it", "好了，打开看看")}`);
+    a.href = where(j); a.setAttribute("role", "status"); document.body.append(a); setTimeout(() => a.remove(), 9000);
+  }
+  async function poll() {
+    clearTimeout(timer);
+    if (!document.hidden) {
+      try {
+        const r = await fetch("/api/activity"); if (r.ok) rows = await r.json();
+        const now = new Map(rows.map((j) => [j.id, j.status]));
+        if (known) for (const j of rows) if (known.get(j.id) === "running" && j.status !== "running") done(j);
+        known = now; paint();
+      } catch (e) { /* the studio is restarting: the next round finds it */ }
+    }
+    timer = setTimeout(poll, rows.some((j) => j.status === "running") ? 1800 : 9000);
+  }
+
+  /* ---------- the foot: one row */
+  function setTheme(v) { if (v === "auto") { delete document.documentElement.dataset.theme; put("ds-theme", null); } else { document.documentElement.dataset.theme = v; put("ds-theme", v); } }
+  function choice(label, opts, now, set) {
+    const row = el("div", "sh-set"), seg = el("div", "seg"); row.append(el("span", "", label), seg);
+    for (const [v, t] of opts) { const b = el("button", v === now() ? "on" : "", t); b.type = "button"; b.onclick = () => { set(v); [...seg.children].forEach((x) => x.classList.toggle("on", x === b)); }; seg.append(b); }
+    return row;
+  }
+  function row() {
+    const r = el("div", "sh-row"); btn = el("button", "sh-act"); btn.type = "button"; btn.append(el("i"), el("span"));
+    btn.onclick = () => { if (openPop("jobs", r)) paint(); };
+    const more = el("button", "sh-lang"); more.type = "button"; more.innerHTML = DOTS; more.title = L("Language and look", "语言和外观"); more.setAttribute("aria-label", more.title);
+    more.onclick = () => { const p = openPop("menu", r); if (!p) return;
+      p.append(choice(L("Language", "语言"), [["zh", "中文"], ["en", "English"]], lang, (v) => { said = v; put("ds-lang", v); close(); if (english) return location.reload(); mount(); dispatchEvent(new CustomEvent("ds-lang", { detail: v })); }),
+        choice(L("Look", "外观"), [["light", L("Light", "浅色")], ["auto", L("System", "跟随系统")], ["dark", L("Dark", "深色")]], () => get("ds-theme") || "auto", setTheme));
+      const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a); };
+    r.append(btn, more); paint(); return r;
+  }
+  /** Puts the shell into a page that has <nav class="engines">. */
+  function mount() {
+    const box = document.querySelector("nav.engines"); if (!box || front) return;
+    document.documentElement.lang = lang() === "zh" ? "zh-CN" : "en";
+    box.replaceWith(nav());
+    const b = document.querySelector(".side .brand"); if (b) { b.href = "/"; b.querySelector("b").textContent = "Deck Studio"; }
+    const side = document.querySelector(".side"); let f = side.querySelector(".side-foot"); if (!f) { f = el("div", "side-foot"); side.append(f); }
+    f.querySelector(".sh-row")?.remove(); f.append(row());
+  }
+  /** Narrow windows: the side slides in over the page. */
+  function drawer() {
+    const b = el("button", "sh-menu"); b.type = "button"; b.innerHTML = MENU; b.setAttribute("aria-label", L("Menu", "菜单")); b.setAttribute("aria-expanded", "false");
+    const set = (on) => { document.body.classList.toggle("side-open", on); b.setAttribute("aria-expanded", String(on)); };
+    b.onclick = () => set(!document.body.classList.contains("side-open")); document.body.append(b);
+    addEventListener("click", (e) => { if (document.body.classList.contains("side-open") && !e.target.closest(".sh-menu, .sh-pop") && (!e.target.closest(".side") || e.target.closest(".side a"))) set(false); });
+    addEventListener("hashchange", () => set(false));
+  }
+  /* ---------- the editors were written in English: zh.js puts their labels in Chinese, never what sits under data-raw */
+  const english = !front && /^\/(deck|doc|doc\/workbook|app)\/$/.test(path);
+  if (english && lang() === "zh") { const w = el("script"); w.src = "/static/zh.js"; document.head.append(w); }
+  const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
+  window.dsShell = { lang, L, nav, foot: row, refresh: poll };
+  mount(); drawer(); poll();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+})();
