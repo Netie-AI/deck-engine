@@ -13,6 +13,8 @@
   nothing in its text area fails (`blank_page`).
 - Nothing wider than the text block (#49): Chrome shrank every PDF page to fit a wide table. Long tokens (URLs, IDs) wrap in text and in
   table cells; a table that is still wider than the page fails (`overflow`), naming its block.
+- Document tables break the same way in the PDF and in Word (#73). Changed output: a table over 12 rows now starts where it falls and
+  flows with its header repeated (the PDF used to push it whole to the next page); a shorter one stays whole in Word too; no row splits.
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
