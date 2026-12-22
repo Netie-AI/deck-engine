@@ -98,7 +98,7 @@ function put(pid, f, say) {
 /** The box to type in. ctx: {pid, cid} of an open talk, or {pid} of a project, or nothing: then a talk is made with the first file or word. */
 function composer(ctx, big) {
   const d = S.draft, chips = h("div", { class: "files" });
-  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：转正答辩胶片；照着这份做我的；这个月人力分析", "Say what you need, in any words. e.g. probation deck; make mine like this file; this month's staffing analysis") : L("继续说：第 3 页换成条形图；写短一点；再做一份 Word", "Go on: page 3 as bars; shorter; also as a Word file"),
+  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：转正答辩胶片；照着这份做我的；做一张培训海报：周四 12:30，5楼", "Say what you need, in any words. e.g. probation deck; make mine like this file; a poster for Thursday's class at 12:30") : L("继续说：第 3 页换成条形图；写短一点；再做一份 Word", "Go on: page 3 as bars; shorter; also as a Word file"),
     oninput: () => { d.text = ta.value; grow(); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }, onpaste: (e) => { const f = [...(e.clipboardData.files || [])]; if (f.length) { e.preventDefault(); add(f); } } });
   ta.value = d.text;
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 260) + "px"; };
@@ -139,7 +139,7 @@ function composer(ctx, big) {
 
 /* ---------------------------------------------------------------- pages */
 function show(...kids) { $("#main").replaceChildren(...kids.flat().filter(Boolean)); $("#main").scrollTop = 0; }
-const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型，写不了内容。", "No model is connected yet, so nothing can be written. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
+const noModel = () => (S.home.ai.ready ? null : h("div", { class: "note warn", style: "margin:14px 0" }, h("span", {}, L("还没有连上模型：海报现在就能做，胶片、文档要先填 key。", "No model is connected yet: posters work now, slides and documents need a key. "), h("a", { href: "#/connect" }, L("去填自己的 key（1 分钟）", "Add your key (1 minute)")))));
 
 function home() {
   const c = composer({}, true), H = S.home;
@@ -226,11 +226,11 @@ function plan(v, cid, m) {
   const join = v.loose && b.wants_project ? h("div", { class: "join" }, h("p", {}, target ? L(`这件事像是项目「${target.name}」的。放进去做吗？资料和记忆就能共用。`, `This looks like part of "${target.name}". Work inside it? Papers and memory are then shared.`) : L("这类事通常会做好几次。放进一个项目里做吗？下次不用再交代一遍。", "This kind of work comes back. Do it inside a project, so you never explain it twice?")),
     h("div", { class: "choice2" }, target ? h("button", { class: "btn sm primary", onclick: mv(`into=${target.id}`) }, L(`放进「${target.name}」`, `Use "${target.name}"`)) : null, h("button", { class: "btn sm", onclick: mv(`name=${encodeURIComponent(b.title)}`) }, L(`新建项目「${b.title}」`, `New project "${b.title}"`)), S.home.projects.length && !target ? h("button", { class: "btn sm ghost", onclick: () => joinBox(pid, cid, "", b.title) }, L("选别的项目", "Pick another")) : null, h("button", { class: "btn sm ghost", onclick: () => join.remove() }, L("先不用", "Not now")))) : null;
   const samples = v.files.filter((f) => f.role !== "sample" && f.id !== b.sample);
-  const drop = h("button", { class: "drop2", onclick: () => pickFiles(more) }, h("b", {}, L("还没有资料，拖进来或点这里", "No papers yet: drop them here or click")), L("周报、纪要、方案、表格、照片、压缩包都行", "Reports, minutes, plans, tables, photos, zips"));
+  const drop = h("button", { class: "drop2", onclick: () => pickFiles(more) }, h("b", {}, ""), h("span", {}, L("周报、纪要、方案、表格、照片、压缩包都行", "Reports, minutes, plans, tables, photos, zips")));
   const more = async (fs) => { try { for (const f of fs) { drop.firstChild.textContent = `${L("正在读", "Reading")} ${f.name}`; await put(pid, f, () => {}); } } catch (e) { fail(e); } await talk(pid, cid); };
   drops(drop, more);
   const lookLabel = h("span", {}, L("样子", "Look")), startB = h("button", { class: "btn accent", onclick: start }, L("开始做", "Make it"));
-  const fit = () => { const m = b.make === "media"; lookLabel.hidden = ways.hidden = m; startB.disabled = !m && !samples.length; drop.firstChild.textContent = m ? L("不用资料。想照着一张图做，就把图拖进来", "No papers needed. Drop a picture to copy its look") : L("还没有资料，拖进来或点这里", "No papers yet: drop them here or click"); };
+  const fit = () => { const m = b.make === "media"; drop.lastChild.hidden = m; lookLabel.hidden = ways.hidden = m; startB.disabled = !m && !samples.length; drop.firstChild.textContent = m ? L("不用资料。想照着一张图做，就把图拖进来", "No papers needed. Drop a picture to copy its look") : L("还没有资料，拖进来或点这里", "No papers yet: drop them here or click"); };
   paintWays(); fit();
   return h("div", { class: "plan" }, h("p", { class: "lead2" }, b.about || b.request),
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); fit(); }), lookLabel, ways,
@@ -244,7 +244,7 @@ function result(v, cid, m, r, newest) {
   if (!r) return h("div", { class: "it muted" }, L("这个结果已经删掉了", "This result was deleted"));
   const pid = v.id, R = r.report || {}, imgs = Array.from({ length: r.previews || 0 }, (_, i) => i + 1), grid = h("div", { class: "thumbs" });
   const few = newest ? 8 : 4;
-  const paint = (all) => grid.replaceChildren(...imgs.slice(0, all ? 99 : few).map((n) => { const im = h("img", { loading: "lazy", src: pageJpg(pid, r, n), alt: `${L("第", "Page ")}${n}${L("页", "")}` }); im.onload = () => { if (im.naturalHeight > im.naturalWidth) grid.classList.add("tall"); }; return h("button", { onclick: () => viewer(pid, cid, r, n) }, im, h("span", { class: "no" }, n)); }));
+  const paint = (all) => grid.replaceChildren(...imgs.slice(0, all ? 99 : few).map((n) => { const im = h("img", { loading: "lazy", src: pageJpg(pid, r, n), alt: `${L("第", "Page ")}${n}${L("页", "")}` }); im.onload = () => { if (im.naturalHeight > im.naturalWidth) grid.classList.add("tall"); }; return h("button", { onclick: () => viewer(pid, cid, r, n) }, im, imgs.length > 1 ? h("span", { class: "no" }, n) : null); })); if (r.ext === "png") grid.classList.add("one");
   paint(false);
   const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}：${x.why || ""}`)))) : null);
   const asks = (R.asks || R.confirm || []).map((a) => (typeof a === "string" ? a : a.q)).filter(Boolean).slice(0, 4);

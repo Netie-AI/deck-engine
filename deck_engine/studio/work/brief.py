@@ -111,6 +111,13 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["questions"] = [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
+    if b["make"] == "media":                    # the words on it are all there is: nothing to ask, no project needed
+        from media_engine import plan as poster
+        try:
+            b["title"] = poster.by_rules(text)["text"]["title"][:16]
+        except poster.PlanError:
+            pass
+        b.update(kind="", questions=[], wants_project=False)
     if not b["title"]:
         b["title"] = re.sub(r"^(?:请)?(?:帮我|给我|我想|我要)?(?:做|写|弄|搞|生成|整)?(?:一?[个份张])?", "", text.strip().split("\n")[0])[:16] or MAKES[b["make"]]
     b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""

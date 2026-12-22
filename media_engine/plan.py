@@ -158,6 +158,9 @@ def by_rules(brief: str, want: dict | None = None) -> dict:
                 t[k] = v
             continue
         loose.append(ln)
+    bare = lambda x: re.sub(r"^(?:手机|竖版|横版|打印|简单|好看|漂亮|正式|phone|simple|nice)+$", "", POSTER.sub("", SIZE_WORD.sub("", ASK.sub("", x.strip(" 。.！!")))).strip(" ，,：:的"), flags=re.I)      # noqa: E731
+    while len(loose) > 1 and (ASK.match(loose[0]) or POSTER.search(loose[0])) and not bare(loose[0]):       # "做一张海报" on a line of its own is the order, not a word of the poster
+        loose.pop(0)
     have = {f["icon"] for f in facts}
     for n, ln in enumerate(loose):
         u = URL.search(ln)

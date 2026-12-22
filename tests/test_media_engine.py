@@ -57,6 +57,14 @@ def test_brief_is_read_without_a_model():
     assert r["layout"] == "agenda" and r["text"]["rows"][1] == {"at": "09:30-10:30", "what": "Prompt basics", "who": "Arun"}
 
 
+def test_the_order_itself_is_not_printed():
+    for first in ("做一张海报", "帮我做一张手机海报", "Make a poster", "请帮我生成一张 A4 海报。"):
+        s = plan.by_rules(first + "\nAI小课「十分钟做周报」\n时间：周四 12:30\n带上自己的电脑")
+        assert s["text"]["title"] == "十分钟做周报" and s["text"]["subtitle"] == "带上自己的电脑", (first, s["text"])
+        assert "海报" not in str(s["text"]) and "poster" not in str(s["text"]).lower()
+    assert plan.by_rules("喜报\n祝贺项目组")["text"]["title"]
+
+
 def test_an_empty_label_is_not_printed():
     s = plan.by_rules("喜报「交付之星」\n祝贺项目组\n落款：\n报名：")
     assert "落款" not in json.dumps(s, ensure_ascii=False) and s["text"]["kicker"] == "喜报"

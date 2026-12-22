@@ -71,6 +71,7 @@
 .res { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 16px 18px; }
 .res .rh { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .res .rh b { font-size: 15px; } .res .rh .sp { flex: 1; }
 .thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; } .thumbs.tall { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.thumbs.one { grid-template-columns: minmax(0, 340px); } .thumbs.one.tall { grid-template-columns: minmax(0, 260px); }
 .thumbs button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; background: #fff; position: relative; } .thumbs button:hover { border-color: var(--accent); } .thumbs img { width: 100%; display: block; }
 .thumbs .no { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px; }
 .todo { margin: 12px 0 0; padding: 10px 14px; background: var(--warn-soft); border-radius: var(--r); font-size: 13px; line-height: 20px; } .todo ul { margin: 4px 0 0; padding-left: 18px; }
