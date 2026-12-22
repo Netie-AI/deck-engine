@@ -118,6 +118,14 @@ def _bind(spec, on, evidence=False):
         raise HTTPException(e.status, {"error": "data", "errors": e.errors})
 
 
+def _sized(spec):
+    """Server mode caps what one spec may hold, after binding (rows arrive with the data)."""
+    errs = schema.sizes(spec)
+    if errs:
+        raise HTTPException(422, {"error": "spec", "errors": errs[:40]})
+    return spec
+
+
 def _prep(spec, theme=None, seed=None, preset=None, story_mode=None):
     spec = copy.deepcopy(spec)
     st = spec.setdefault("style", {})
@@ -200,7 +208,7 @@ def create_app() -> FastAPI:
             spec, notes = compose.compose(evidence)
         except ValueError as e:
             raise HTTPException(422, {"error": "evidence", "errors": [str(e)]})
-        errs = schema.validate(spec)
+        errs = schema.validate(spec) + schema.sizes(spec)
         if errs:
             raise HTTPException(422, {"error": "spec", "errors": errs})
         return {"spec": spec, "notes": notes, "data": data}
@@ -208,7 +216,7 @@ def create_app() -> FastAPI:
     @app.post("/check")
     def check(req: CheckReq):
         spec, data = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
-        r = _run(engine.render, spec, formats=("html",), base_dir=ASSETS, data=data)
+        r = _run(engine.render, _sized(spec), formats=("html",), base_dir=ASSETS, data=data)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
         rep["skill_version"] = skills.pack(spec.get("kind", "deck"))["version"]
@@ -217,7 +225,7 @@ def create_app() -> FastAPI:
     @app.post("/preview")
     def post_preview(req: PreviewReq):
         spec, _ = _bind(_prep(req.spec, req.theme, req.seed, req.preset, req.story), req.bind_data)
-        r = _run(engine.preview, spec, shots=req.shots, width=req.width, base_dir=ASSETS)
+        r = _run(engine.preview, _sized(spec), shots=req.shots, width=req.width, base_dir=ASSETS)
         rep = r["report"]
         rep["repair"] = skills.repair_notes(rep, spec=spec)
         return {"report": rep, "width": r["width"],
@@ -262,7 +270,7 @@ def create_app() -> FastAPI:
         if req.spec.get("kind", "deck") != "deck":
             raise HTTPException(422, {"error": "spec", "errors": ["best-of is for decks"]})
         spec, _ = _bind(req.spec, req.bind_data)
-        chosen, picks = _run(engine.best_of, spec, k=req.k, base_dir=ASSETS)
+        chosen, picks = _run(engine.best_of, _sized(spec), k=req.k, base_dir=ASSETS)
         return {"spec": chosen, "picks": picks}
 
     @app.post("/render")
@@ -273,6 +281,7 @@ def create_app() -> FastAPI:
         if kind not in FORMATS or fmt not in FORMATS[kind]:
             raise HTTPException(422, {"error": "spec", "errors": [f"format '{fmt}' not available for a {kind}; use {FORMATS.get(kind)}"]})
         spec, data = _bind(spec, req.bind_data)
+        _sized(spec)
         picks = None
         if req.best_of and kind == "deck":
             spec, picks = _run(engine.best_of, spec, k=req.best_of, base_dir=ASSETS)

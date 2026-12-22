@@ -451,3 +451,52 @@ def test_docx_table_cells_cost_linear_time():
     assert len(t.rows) == 501
     assert t.rows[0].cells[0].text == "Name" and t.rows[500].cells[0].text == "row 499"
     assert t.rows[37].cells[1].text.strip() == "36"
+
+
+def test_caps_inside_a_slide_and_a_doc_block():
+    """A deck table past 60 rows, a doc table past 500, any list past 200, any text past 20,000
+    characters are refused by the HTTP API before Chrome starts (#86): a large table holds a render slot for
+    minutes. validate() alone, which the studio and the CLI use, does not cap them."""
+    cols = [{"key": "a", "label": "A"}]
+
+    def deck(block):
+        return {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [block]}]}
+
+    def doc(block):
+        return {"kind": "doc", "meta": {"title": "T"}, "body": [block]}
+
+    def table(n):
+        return {"type": "table", "columns": cols, "rows": [{"a": str(i)} for i in range(n)]}
+
+    assert schema.sizes(deck(table(60))) == []
+    assert "limit for a deck table is 60" in schema.sizes(deck(table(61)))[0]
+    assert schema.sizes(doc(table(500))) == []
+    assert "limit for a doc table is 500" in schema.sizes(doc(table(501)))[0]
+    assert schema.sizes(deck({"type": "bullets", "items": ["x"] * 200})) == []
+    assert "201 items, the limit is 200" in schema.sizes(deck({"type": "bullets", "items": ["x"] * 201}))[0]
+    many = {"type": "chart", "chart": "line", "categories": [str(i) for i in range(401)], "series": [{"values": list(range(401))}]}
+    errs = schema.sizes(deck(many))
+    assert any("categories: 401 items" in e for e in errs) and any("values: 401 items" in e for e in errs)
+    assert "the limit is 20000" in schema.sizes(deck({"type": "callout", "text": "x" * 20_001}))[0]
+    assert schema.sizes({"kind": "deck", "meta": {"title": "x" * 20_001}, "slides": [{"layout": "cover", "title": "T"}]})
+    # lists with a cap of their own keep it: 600 doc blocks, 400 boxes on a rebuilt page; a year of days fits a line
+    assert schema.sizes({"kind": "doc", "body": [{"type": "paragraph", "text": "x"}] * 600}) == []
+    assert schema.sizes({"kind": "deck", "slides": [{"layout": "canvas", "original": True, "boxes": [{"text": "x"}] * 400}]}) == []
+    assert schema.sizes(deck({"type": "chart", "chart": "line", "categories": ["d"] * 366, "series": [{"values": [1] * 366}]})) == []
+    # the studio renders the user's own data on the user's own computer: no size refusal there
+    assert schema.validate(deck(table(120))) == [] and schema.validate(doc(table(900))) == []
+    for f in ("hw-business-review.json", "doc-annual-report.json", "hw-iron-triangle.json"):
+        assert schema.sizes(load(f)) == []
+
+
+def test_api_refuses_an_oversized_table_at_once(policy):
+    import time
+    from fastapi.testclient import TestClient
+    from deck_engine.api import create_app
+    spec = {"kind": "deck", "slides": [{"layout": "auto", "title": "T", "blocks": [
+        {"type": "table", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": str(i)} for i in range(1000)]}]}]}
+    t = time.time()
+    r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 422 and r.json()["error"] == "spec"
+    assert "limit for a deck table is 60" in r.json()["errors"][0]
+    assert time.time() - t < 5
