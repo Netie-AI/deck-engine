@@ -996,7 +996,9 @@ def create_app() -> FastAPI:
         sys.path.insert(0, str(ROOT.parent.parent))
     from app_studio.router import router as app_router
     from doc_studio.router import router as doc_router
+    from doc_studio.workbook.router import router as workbook_router
     app.include_router(doc_router)
+    app.include_router(workbook_router)
     app.include_router(app_router)
     # Intake lane (docs/INTAKE.md): drop any file, it files itself under /api/intake/...
     from intake.router import router as intake_router
