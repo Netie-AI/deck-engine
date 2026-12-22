@@ -1,0 +1,1275 @@
+{
+ "title": "外部支援月报（示例）",
+ "subtitle": "示例数据，全部虚构",
+ "note": "用量按人月，不看钱。黄底的格子能改，汇总是活公式。",
+ "lang": "zh",
+ "today": "2026-12-08",
+ "views": [
+  {
+   "name": "cfg",
+   "about": "算到哪个月：sa 需求表已回填到的月份，r 工时完整的最后一个月",
+   "sql": "SELECT (SELECT MAX(\"月份\") FROM \"日历\" WHERE \"已回填\" = '是') AS sa, (SELECT CASE WHEN CAST(substr(MAX(\"日期\"), 9, 2) AS INT) < 25 THEN strftime('%Y-%m', MAX(\"日期\"), 'start of month', '-1 day') ELSE substr(MAX(\"日期\"), 1, 7) END FROM \"工时明细\") AS r"
+  },
+  {
+   "name": "need",
+   "about": "需求表一行一个月；rn 大于 1 是同一个人、同一个项目、同一个月写了两遍",
+   "sql": "SELECT \"部门\" AS dept, \"项目\" AS proj, \"项目编号\" AS code, \"产品\" AS prod, \"工号\" AS id, \"姓名\" AS name, \"来源\" AS home, \"职级\" AS grade, \"计划释放\" AS free, \"月份\" AS mon, \"人月\" AS pm, ROW_NUMBER() OVER (PARTITION BY \"工号\", \"项目编号\", \"月份\" ORDER BY rowid) AS rn FROM \"需求表_long\""
+  },
+  {
+   "name": "hm",
+   "about": "每人每月每个项目的工时；pm = 已通过的工时 / (当月工作日 * 8)",
+   "sql": "SELECT h.\"工号\" AS id, h.\"姓名\" AS name, h.\"人员类别\" AS kind, h.\"项目编号\" AS code, p.\"项目\" AS proj, p.\"部门\" AS dept, p.\"产品\" AS prod, substr(h.\"日期\", 1, 7) AS mon, SUM(CASE WHEN h.\"状态\" = '已通过' THEN h.\"工时\" ELSE 0 END) AS ok, SUM(h.\"工时\") AS allh, SUM(CASE WHEN h.\"状态\" <> '已通过' THEN h.\"工时\" ELSE 0 END) AS wait, SUM(CASE WHEN h.\"审批人工号\" = h.\"工号\" THEN h.\"工时\" ELSE 0 END) AS self, SUM(CASE WHEN h.\"状态\" = '已通过' THEN h.\"工时\" ELSE 0 END) / (MAX(c.\"工作日\") * 8.0) AS pm, MAX(c.\"工作日\") * 8.0 AS full FROM \"工时明细\" h JOIN \"项目表\" p ON p.\"项目编号\" = h.\"项目编号\" JOIN \"日历\" c ON c.\"月份\" = substr(h.\"日期\", 1, 7) GROUP BY 1, 2, 3, 4, 5, 6, 7, 8"
+  },
+  {
+   "name": "fix",
+   "about": "需求表里的工号在工时系统里没有，但姓名对得上：多半是抄错了",
+   "sql": "SELECT n.id AS sheet_id, h.id AS real_id, n.name FROM (SELECT DISTINCT id, name FROM need) n JOIN (SELECT DISTINCT id, name FROM hm) h ON h.name = n.name WHERE n.id NOT IN (SELECT id FROM hm)"
+  },
+  {
+   "name": "who",
+   "about": "需求表里的人，工号已改正",
+   "sql": "SELECT COALESCE(f.real_id, n.id) AS id, n.name, n.dept, n.proj, n.code, n.prod, n.home, n.grade, MAX(n.free) AS free FROM need n LEFT JOIN fix f ON f.sheet_id = n.id GROUP BY n.id, n.name"
+  },
+  {
+   "name": "u",
+   "about": "用量，一人一月一行：已回填用需求表（去重），没回填的月份用工时推算，之后是需求表的预测",
+   "sql": "SELECT n.mon, n.dept, n.prod, n.proj, n.code, COALESCE(f.real_id, n.id) AS id, n.name, n.grade, n.home, n.pm, CASE WHEN n.mon <= cfg.sa THEN '结算' ELSE '预测' END AS kind FROM need n JOIN cfg LEFT JOIN fix f ON f.sheet_id = n.id WHERE n.rn = 1 AND (n.mon <= cfg.sa OR n.mon > cfg.r) UNION ALL SELECT hm.mon, hm.dept, hm.prod, hm.proj, hm.code, hm.id, hm.name, w.grade, w.home, hm.pm, '工时推算' FROM hm JOIN cfg JOIN who w ON w.id = hm.id WHERE hm.mon > cfg.sa AND hm.mon <= cfg.r AND hm.pm > 0"
+  },
+  {
+   "name": "py",
+   "about": "去年用量",
+   "sql": "SELECT \"月份\" AS mon, \"部门\" AS dept, \"产品\" AS prod, \"人月\" AS pm FROM \"去年用量\""
+  },
+  {
+   "name": "d",
+   "about": "每个部门一行：额度、今年已用、剩余预测、去年同期、近 3 个月和前 3 个月",
+   "sql": "SELECT q.\"部门\" AS dept, q.\"业务群\" AS grp, q.\"全年额度\" AS quota, q.\"收入\" AS rev, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND substr(mon, 1, 4) = substr(r, 1, 4) AND mon <= r) AS ytd, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND substr(mon, 1, 4) = substr(r, 1, 4)) AS fy, (SELECT COALESCE(SUM(pm), 0) FROM py JOIN cfg WHERE py.dept = q.\"部门\" AND substr(mon, 6, 2) <= substr(r, 6, 2)) AS ly, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND mon <= r AND mon > strftime('%Y-%m', r || '-01', '-3 months')) AS l3, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND mon <= strftime('%Y-%m', r || '-01', '-3 months') AND mon > strftime('%Y-%m', r || '-01', '-6 months')) AS p3 FROM \"额度表\" q"
+  },
+  {
+   "name": "miss",
+   "about": "报了工时、需求表里没有的外部人员",
+   "sql": "SELECT hm.id, hm.name, hm.dept, hm.proj, MIN(hm.mon) AS a, MAX(hm.mon) AS b, SUM(hm.pm) AS pm FROM hm JOIN cfg WHERE hm.kind = '支援' AND hm.mon <= cfg.r AND hm.id NOT IN (SELECT id FROM who) GROUP BY 1, 2, 3, 4"
+  },
+  {
+   "name": "acc",
+   "about": "上一张需求表的预测对后来的实际，一人一月",
+   "sql": "SELECT k.mon, k.id, COALESCE((SELECT SUM(\"预测人月\") FROM \"上期预测\" x WHERE x.\"月份\" = k.mon AND x.\"工号\" = k.id), 0) AS plan, COALESCE((SELECT SUM(pm) FROM u WHERE u.mon = k.mon AND u.id = k.id), 0) AS act FROM (SELECT \"月份\" AS mon, \"工号\" AS id FROM \"上期预测\" UNION SELECT mon, id FROM u JOIN cfg WHERE mon <= r) k JOIN cfg WHERE k.mon <= cfg.r"
+  }
+ ],
+ "params": [
+  {
+   "id": "r",
+   "label": "算到哪个月",
+   "sql": "SELECT r FROM cfg",
+   "fmt": "text",
+   "note": "工时完整的最后一个月"
+  },
+  {
+   "id": "sa",
+   "label": "需求表回填到",
+   "sql": "SELECT sa FROM cfg",
+   "fmt": "text",
+   "note": "后面到报告月用工时推算"
+  },
+  {
+   "id": "rn",
+   "label": "算到哪个月（算式用）",
+   "sql": "SELECT CAST(replace(r, '-', '') AS INT) FROM cfg",
+   "fmt": "ym"
+  },
+  {
+   "id": "red",
+   "label": "同比超过多少标红",
+   "value": 0.2,
+   "fmt": "pct",
+   "input": true
+  },
+  {
+   "id": "thr",
+   "label": "超额度多少标红",
+   "value": 0.1,
+   "fmt": "pct",
+   "input": true
+  },
+  {
+   "id": "over",
+   "label": "一个月超过几个人月算超时",
+   "value": 1.2,
+   "fmt": "num1",
+   "input": true
+  },
+  {
+   "id": "ur",
+   "label": "利用率目标",
+   "value": 0.8,
+   "fmt": "pct",
+   "input": true
+  }
+ ],
+ "sheets": [
+  {
+   "name": "总览",
+   "group": "给领导看",
+   "ask": "用了多少，哪个部门要管",
+   "blocks": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "今年已用（人月）",
+       "sql": "SELECT SUM(ytd) FROM d",
+       "f": "=SUM({t:score.ytd})",
+       "fmt": "num1",
+       "sub": "SELECT '去年同期 ' || printf('%.1f', SUM(ly)) FROM d"
+      },
+      {
+       "label": "同比",
+       "sql": "SELECT SUM(ytd) / SUM(ly) - 1 FROM d",
+       "f": "=SUM({t:score.ytd})/SUM({t:score.ly})-1",
+       "fmt": "dpct",
+       "state": "SELECT CASE WHEN SUM(ytd) / SUM(ly) - 1 > :red THEN 'bad' ELSE 'good' END FROM d"
+      },
+      {
+       "label": "全年预计 / 额度",
+       "sql": "SELECT SUM(fy) / SUM(quota) FROM d",
+       "f": "=SUM({t:score.fy})/SUM({t:score.quota})",
+       "fmt": "pct",
+       "sub": "SELECT '额度 ' || printf('%.0f', SUM(quota)) || '，预计 ' || printf('%.1f', SUM(fy)) FROM d"
+      },
+      {
+       "label": "报告月实际 / 计划",
+       "sql": "SELECT (SELECT SUM(pm) FROM u WHERE mon = (SELECT r FROM cfg)) / (SELECT SUM(pm) FROM need WHERE mon = (SELECT r FROM cfg) AND rn = 1)",
+       "fmt": "pct",
+       "state": "bad"
+      },
+      {
+       "label": "没有需求单的人月",
+       "sql": "SELECT SUM(pm) FROM miss",
+       "fmt": "num1",
+       "state": "warn",
+       "sub": "SELECT COUNT(DISTINCT id) || ' 人，没算进左边' FROM miss"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "sql": "SELECT '和需求表上的数差在哪：表上到 ' || (SELECT sa FROM cfg) || ' 是 ' || printf('%.1f', a) || '，减去写了两遍的 ' || printf('%.1f', b) || '，加上用工时推算的 ' || printf('%.1f', c) || '，等于 ' || printf('%.1f', a - b + c) || '。' FROM (SELECT (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg)) AS a, (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg) AND rn > 1) AS b, (SELECT SUM(pm) FROM u WHERE kind = '工时推算') AS c)"
+    },
+    {
+     "type": "table",
+     "id": "score",
+     "title": "部门三个维度：额度、当前、同比",
+     "total": true,
+     "sql": "SELECT dept, grp, quota, ytd, fy, fy / quota AS use, CASE WHEN fy > quota * (1 + :thr) THEN '超额度' WHEN fy > quota THEN '接近额度' ELSE '正常' END AS state, ly, ytd / ly - 1 AS yoy, CASE WHEN p3 > 0 THEN l3 / p3 - 1 END AS trend FROM d ORDER BY fy DESC",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门",
+       "width": 12
+      },
+      {
+       "key": "grp",
+       "title": "业务群",
+       "width": 9
+      },
+      {
+       "key": "quota",
+       "title": "全年额度",
+       "fmt": "num1",
+       "input": true,
+       "total": "sum",
+       "band": "额度"
+      },
+      {
+       "key": "ytd",
+       "title": "今年已用",
+       "fmt": "num1",
+       "band": "当前",
+       "total": "sum",
+       "f": "=SUMIFS({t:mx.pm},{t:mx.dept},{dept},{t:mx.year},\"2026\",{t:mx.mon},\"<=\"&{p:rn})"
+      },
+      {
+       "key": "fy",
+       "title": "全年预计",
+       "fmt": "num1",
+       "band": "当前",
+       "total": "sum",
+       "f": "=SUMIFS({t:mx.pm},{t:mx.dept},{dept},{t:mx.year},\"2026\")"
+      },
+      {
+       "key": "use",
+       "title": "预计 / 额度",
+       "fmt": "pct",
+       "band": "当前",
+       "f": "={fy}/{quota}",
+       "total": "={fy}/{quota}"
+      },
+      {
+       "key": "state",
+       "title": "状态",
+       "band": "当前",
+       "f": "=IF({fy}>{quota}*(1+{p:thr}),\"超额度\",IF({fy}>{quota},\"接近额度\",\"正常\"))",
+       "flags": [
+        {
+         "has": "超额度",
+         "style": "bad"
+        },
+        {
+         "has": "接近额度",
+         "style": "warn"
+        },
+        {
+         "has": "正常",
+         "style": "good"
+        }
+       ],
+       "width": 10
+      },
+      {
+       "key": "ly",
+       "title": "去年同期",
+       "fmt": "num1",
+       "band": "同比",
+       "total": "sum"
+      },
+      {
+       "key": "yoy",
+       "title": "同比",
+       "fmt": "dpct",
+       "band": "同比",
+       "f": "={ytd}/{ly}-1",
+       "total": "={ytd}/{ly}-1",
+       "flags": [
+        {
+         "op": ">",
+         "v": "p:red",
+         "style": "bad"
+        },
+        {
+         "op": "<",
+         "v": 0,
+         "style": "good"
+        }
+       ]
+      },
+      {
+       "key": "trend",
+       "title": "近 3 月比前 3 月",
+       "fmt": "dpct",
+       "band": "走势",
+       "flags": [
+        {
+         "op": ">",
+         "v": "p:red",
+         "style": "bad"
+        },
+        {
+         "op": "<",
+         "v": 0,
+         "style": "good"
+        }
+       ],
+       "width": 10
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "score",
+     "kind": "bar",
+     "x": "dept",
+     "y": [
+      {
+       "key": "fy",
+       "name": "全年预计"
+      },
+      {
+       "key": "quota",
+       "name": "全年额度",
+       "color": "#C2C2C2"
+      }
+     ],
+     "title": "全年预计和额度（人月）",
+     "at": "below",
+     "wide": 560,
+     "rows": 15
+    },
+    {
+     "type": "chart",
+     "of": "trend",
+     "kind": "combo",
+     "x": "mon",
+     "y": [
+      {
+       "key": "a",
+       "name": "需求表结算"
+      },
+      {
+       "key": "b",
+       "name": "工时推算",
+       "color": "#00B894"
+      },
+      {
+       "key": "c",
+       "name": "预测",
+       "color": "#B6D5F8"
+      },
+      {
+       "key": "ly",
+       "name": "去年",
+       "line": true,
+       "color": "#666666"
+      }
+     ],
+     "title": "每月用量（人月）",
+     "at": "beside",
+     "wide": 560,
+     "rows": 15
+    }
+   ]
+  },
+  {
+   "name": "要定的事",
+   "group": "给领导看",
+   "ask": "每条一句结论、数据、建议、谁来做",
+   "blocks": [
+    {
+     "type": "findings",
+     "sql": "SELECT level, title, text, act, who FROM (SELECT 1 AS o, CASE WHEN a > p * 1.1 THEN 'bad' ELSE 'info' END AS level, CAST(substr(r, 6) AS INT) || ' 月实际是计划的 ' || printf('%.0f%%', 100.0 * a / p) AS title, '计划 ' || printf('%.1f', p) || ' 人月，按审批通过的工时推算 ' || printf('%.1f', a) AS text, '计划外的人逐个补进需求表，部门说明原因。' AS act, '部门负责人' AS who FROM (SELECT r, (SELECT SUM(pm) FROM need WHERE mon = r AND rn = 1) AS p, (SELECT SUM(pm) FROM u WHERE mon = r) AS a FROM cfg) UNION ALL SELECT 2 AS o, 'bad' AS level, '需求表重复算了 ' || printf('%.1f', x) || ' 人月' AS title, names || ' 各写了两行' AS text, '删掉多出来的行，这份报告已经去重。' AS act, '资源管理' AS who FROM (SELECT SUM(pm) AS x, (SELECT GROUP_CONCAT(name, '、') FROM (SELECT DISTINCT name FROM need WHERE rn > 1 ORDER BY 1)) AS names FROM need JOIN cfg WHERE rn > 1 AND mon <= sa) WHERE x > 0 UNION ALL SELECT 3 AS o, 'bad' AS level, n || ' 个外部人员报了工时，需求表里没有' AS title, '合计 ' || printf('%.1f', x) || ' 人月，没算进用量。最多：' || top AS text, '先确认要不要结算，要的补需求，不要的停报。' AS act, '资源管理' AS who FROM (SELECT COUNT(DISTINCT id) AS n, SUM(pm) AS x, (SELECT name || ' ' || printf('%.1f', pm) FROM miss ORDER BY pm DESC LIMIT 1) AS top FROM miss) WHERE n > 0 UNION ALL SELECT 4 AS o, 'bad' AS level, dept || ' 全年预计超额度 ' || printf('%.0f%%', 100.0 * (fy / quota - 1)) AS title, '额度 ' || printf('%.0f', quota) || '，全年预计 ' || printf('%.1f', fy) || ' 人月' AS text, '压后面的需求，或者拿收入来换额度。' AS act, dept AS who FROM (SELECT * FROM d WHERE fy > quota * (1 + :thr) ORDER BY fy / quota DESC LIMIT 2) UNION ALL SELECT 5 AS o, 'warn' AS level, '计划已经释放、还在报工时：' || n || ' 人' AS title, names AS text, '这个月放人，或者改计划。' AS act, '资源管理' AS who FROM (SELECT COUNT(*) AS n, GROUP_CONCAT(name, '、') AS names FROM (SELECT w.name FROM who w JOIN cfg WHERE w.free < r AND w.id IN (SELECT id FROM hm WHERE mon = r AND ok > 0) ORDER BY 1)) WHERE n > 0 UNION ALL SELECT 6 AS o, 'warn' AS level, n || ' 人自己批自己的工时' AS title, names AS text, '改成上级审批。' AS act, '部门负责人' AS who FROM (SELECT COUNT(*) AS n, GROUP_CONCAT(name, '、') AS names FROM (SELECT DISTINCT name FROM hm WHERE self > 0 ORDER BY 1)) WHERE n > 0 UNION ALL SELECT 7 AS o, 'info' AS level, '工号可能填错：' || name AS title, '需求表写 ' || sheet_id || '，工时系统是 ' || real_id AS text, '改需求表。' AS act, '资源管理' AS who FROM fix) ORDER BY o"
+    }
+   ]
+  },
+  {
+   "name": "部门排名",
+   "group": "给领导看",
+   "ask": "使用率、同比、预测准不准，谁管得好",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "rank",
+     "title": "综合排名（第 1 名管得最好）",
+     "sql": "WITH a AS (SELECT w.dept, SUM(MIN(acc.plan, acc.act)) / SUM(MAX(acc.plan, acc.act)) AS hit FROM acc JOIN who w ON w.id = acc.id JOIN cfg WHERE acc.mon > strftime('%Y-%m', r || '-01', '-3 months') GROUP BY 1), x AS (SELECT d.dept, fy / quota AS use, ytd / ly - 1 AS yoy, COALESCE(a.hit, 0) AS hit FROM d LEFT JOIN a ON a.dept = d.dept), y AS (SELECT *, RANK() OVER (ORDER BY use) AS r1, RANK() OVER (ORDER BY yoy) AS r2, RANK() OVER (ORDER BY hit DESC) AS r3 FROM x) SELECT dept, use, r1, yoy, r2, hit, r3, (r1 + r2 + r3) / 3.0 AS avg3 FROM y ORDER BY avg3, dept",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门",
+       "width": 12
+      },
+      {
+       "key": "use",
+       "title": "预计 / 额度",
+       "fmt": "pct",
+       "band": "使用率",
+       "flags": [
+        {
+         "op": ">",
+         "v": 1.1,
+         "style": "bad"
+        }
+       ]
+      },
+      {
+       "key": "r1",
+       "title": "名次",
+       "fmt": "int",
+       "band": "使用率",
+       "f": "=RANK({use},{#use},1)"
+      },
+      {
+       "key": "yoy",
+       "title": "同比",
+       "fmt": "dpct",
+       "band": "同比",
+       "flags": [
+        {
+         "op": ">",
+         "v": "p:red",
+         "style": "bad"
+        },
+        {
+         "op": "<",
+         "v": 0,
+         "style": "good"
+        }
+       ]
+      },
+      {
+       "key": "r2",
+       "title": "名次",
+       "fmt": "int",
+       "band": "同比",
+       "f": "=RANK({yoy},{#yoy},1)"
+      },
+      {
+       "key": "hit",
+       "title": "近 3 月逐人准确率",
+       "fmt": "pct",
+       "band": "预测",
+       "flags": [
+        {
+         "op": "<",
+         "v": 0.5,
+         "style": "bad"
+        }
+       ],
+       "width": 12
+      },
+      {
+       "key": "r3",
+       "title": "名次",
+       "fmt": "int",
+       "band": "预测",
+       "f": "=RANK({hit},{#hit})"
+      },
+      {
+       "key": "avg3",
+       "title": "平均名次",
+       "fmt": "num1",
+       "f": "=({r1}+{r2}+{r3})/3"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "rank",
+     "kind": "bar",
+     "x": "dept",
+     "y": [
+      {
+       "key": "use",
+       "name": "预计 / 额度"
+      }
+     ],
+     "title": "全年预计占额度",
+     "at": "below",
+     "wide": 560,
+     "rows": 13
+    },
+    {
+     "type": "chart",
+     "of": "rank",
+     "kind": "bar",
+     "x": "dept",
+     "y": [
+      {
+       "key": "hit",
+       "name": "逐人准确率",
+       "color": "#F47230"
+      }
+     ],
+     "title": "近 3 月逐人预测准确率",
+     "at": "beside",
+     "wide": 560,
+     "rows": 13
+    }
+   ]
+  },
+  {
+   "name": "走势和增长",
+   "group": "给领导看",
+   "ask": "每月用多少，比去年多在哪个部门",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "trend",
+     "title": "每月用量（人月）",
+     "total": true,
+     "sql": "SELECT c.\"月份\" AS mon, (SELECT SUM(pm) FROM u WHERE mon = c.\"月份\" AND kind = '结算') AS a, (SELECT SUM(pm) FROM u WHERE mon = c.\"月份\" AND kind = '工时推算') AS b, (SELECT SUM(pm) FROM u WHERE mon = c.\"月份\" AND kind = '预测') AS c, (SELECT SUM(pm) FROM py WHERE substr(mon, 6) = substr(c.\"月份\", 6)) AS ly FROM \"日历\" c WHERE c.\"月份\" LIKE (SELECT substr(r, 1, 4) FROM cfg) || '-%' ORDER BY 1",
+     "cols": [
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "a",
+       "title": "需求表结算",
+       "fmt": "num2",
+       "total": "sum"
+      },
+      {
+       "key": "b",
+       "title": "工时推算",
+       "fmt": "num2",
+       "total": "sum"
+      },
+      {
+       "key": "c",
+       "title": "预测",
+       "fmt": "num2",
+       "total": "sum"
+      },
+      {
+       "key": "ly",
+       "title": "去年",
+       "fmt": "num2",
+       "total": "sum"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "bridge",
+     "title": "增长桥的数",
+     "sql": "WITH x AS (SELECT dept, ytd - ly AS g, ROW_NUMBER() OVER (ORDER BY ytd - ly DESC) AS n FROM d), y AS (SELECT *, (SELECT SUM(ly) FROM d) + SUM(g) OVER (ORDER BY n) AS e FROM x) SELECT step, base, tot, up, down FROM (SELECT 0 AS n, '去年同期' AS step, 0 AS base, (SELECT SUM(ly) FROM d) AS tot, 0 AS up, 0 AS down UNION ALL SELECT n, dept, MIN(e, e - g), 0, MAX(g, 0), MAX(-g, 0) FROM y UNION ALL SELECT 99, '今年', 0, (SELECT SUM(ytd) FROM d), 0, 0) ORDER BY n",
+     "cols": [
+      {
+       "key": "step",
+       "title": "步骤"
+      },
+      {
+       "key": "base",
+       "title": "底座",
+       "fmt": "num1"
+      },
+      {
+       "key": "tot",
+       "title": "总量",
+       "fmt": "num1"
+      },
+      {
+       "key": "up",
+       "title": "增加",
+       "fmt": "num1"
+      },
+      {
+       "key": "down",
+       "title": "减少",
+       "fmt": "num1"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "bridge",
+     "kind": "waterfall",
+     "x": "step",
+     "y": [
+      {
+       "key": "base",
+       "hidden": true
+      },
+      {
+       "key": "tot",
+       "name": "总量",
+       "color": "#257DE0"
+      },
+      {
+       "key": "up",
+       "name": "增加",
+       "color": "#F47230"
+      },
+      {
+       "key": "down",
+       "name": "减少",
+       "color": "#00B894"
+      }
+     ],
+     "title": "去年同期到今年，差在哪个部门（人月）",
+     "at": "side",
+     "wide": 640,
+     "rows": 15
+    }
+   ]
+  },
+  {
+   "name": "部门和月份",
+   "group": "给部门看",
+   "ask": "每个部门每个月用了多少，灰色斜体是预测",
+   "blocks": [
+    {
+     "type": "matrix",
+     "id": "dm",
+     "title": "部门和月份（人月）",
+     "sql": "SELECT dept AS 部门, mon AS 月份, SUM(pm) AS pm, MAX(CASE WHEN kind = '预测' THEN '预测' END) AS k FROM u JOIN cfg WHERE substr(mon, 1, 4) = substr(r, 1, 4) GROUP BY 1, 2 ORDER BY 1",
+     "rows": [
+      "部门"
+     ],
+     "col": "月份",
+     "val": "pm",
+     "kind": "k",
+     "fmt": "num1",
+     "total": true,
+     "scale": true
+    },
+    {
+     "type": "matrix",
+     "id": "pm2",
+     "title": "产品和月份（人月）",
+     "sql": "SELECT prod AS 产品, mon AS 月份, SUM(pm) AS pm, MAX(CASE WHEN kind = '预测' THEN '预测' END) AS k FROM u JOIN cfg WHERE substr(mon, 1, 4) = substr(r, 1, 4) GROUP BY 1, 2 ORDER BY 1",
+     "rows": [
+      "产品"
+     ],
+     "col": "月份",
+     "val": "pm",
+     "kind": "k",
+     "fmt": "num1",
+     "total": true,
+     "scale": true
+    }
+   ]
+  },
+  {
+   "name": "额度分配",
+   "group": "给部门看",
+   "ask": "按收入分额度，改黄底的收入，建议额度跟着变",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "share",
+     "title": "收入占比和人力占比",
+     "total": true,
+     "sql": "SELECT dept, rev, rev * 1.0 / (SELECT SUM(rev) FROM d) AS rs, (SELECT SUM(quota) FROM d) * 1.0 * rev / (SELECT SUM(rev) FROM d) AS give, quota, fy, fy / (SELECT SUM(fy) FROM d) AS ps, fy / (SELECT SUM(fy) FROM d) - rev * 1.0 / (SELECT SUM(rev) FROM d) AS gap FROM d ORDER BY gap DESC",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门",
+       "width": 12
+      },
+      {
+       "key": "rev",
+       "title": "收入",
+       "fmt": "num1",
+       "input": true,
+       "total": "sum"
+      },
+      {
+       "key": "rs",
+       "title": "收入占比",
+       "fmt": "pct",
+       "f": "={rev}/SUM({#rev})"
+      },
+      {
+       "key": "give",
+       "title": "按收入分的额度",
+       "fmt": "num1",
+       "f": "=SUM({t:score.quota})*{rev}/SUM({#rev})",
+       "total": "sum",
+       "width": 13
+      },
+      {
+       "key": "quota",
+       "title": "现在的额度",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "fy",
+       "title": "全年预计",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "ps",
+       "title": "人力占比",
+       "fmt": "pct",
+       "f": "={fy}/SUM({#fy})"
+      },
+      {
+       "key": "gap",
+       "title": "人力多占",
+       "fmt": "dpct",
+       "f": "={ps}-{rs}",
+       "flags": [
+        {
+         "op": ">",
+         "v": 0.05,
+         "style": "bad"
+        },
+        {
+         "op": "<",
+         "v": 0,
+         "style": "good"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "预测准确率",
+   "group": "给部门看",
+   "ask": "上一张需求表填的，和后来的实际差多少",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "acct",
+     "sql": "SELECT mon, SUM(plan) AS plan, SUM(act) AS act, SUM(act) / SUM(plan) AS ratio, SUM(MIN(plan, act)) / SUM(MAX(plan, act)) AS hit, SUM(plan = 0 AND act > 0) AS extra, SUM(plan > 0 AND act = 0) AS idle FROM acc GROUP BY 1 ORDER BY 1 DESC",
+     "cols": [
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "plan",
+       "title": "预测（人月）",
+       "fmt": "num1"
+      },
+      {
+       "key": "act",
+       "title": "实际（人月）",
+       "fmt": "num1"
+      },
+      {
+       "key": "ratio",
+       "title": "实际 / 预测",
+       "fmt": "pct",
+       "f": "={act}/{plan}",
+       "flags": [
+        {
+         "op": ">",
+         "v": 1.1,
+         "style": "bad"
+        },
+        {
+         "op": "<",
+         "v": 0.9,
+         "style": "warn"
+        }
+       ]
+      },
+      {
+       "key": "hit",
+       "title": "逐人准确率",
+       "fmt": "pct",
+       "flags": [
+        {
+         "op": "<",
+         "v": 0.5,
+         "style": "bad"
+        }
+       ]
+      },
+      {
+       "key": "extra",
+       "title": "计划外（人）",
+       "fmt": "int"
+      },
+      {
+       "key": "idle",
+       "title": "计划了没来（人）",
+       "fmt": "int"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "acct",
+     "kind": "bar",
+     "x": "mon",
+     "y": [
+      {
+       "key": "plan",
+       "name": "预测",
+       "color": "#B6D5F8"
+      },
+      {
+       "key": "act",
+       "name": "实际"
+      }
+     ],
+     "title": "预测和实际（人月）",
+     "at": "below",
+     "wide": 640,
+     "rows": 18
+    }
+   ]
+  },
+  {
+   "name": "人员",
+   "group": "给资源管理看",
+   "ask": "每个人用了多少，什么时候放",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "ppl",
+     "filter": true,
+     "total": true,
+     "sql": "SELECT w.name, w.id, w.dept, w.proj, w.prod, w.home, w.grade, (SELECT SUM(pm) FROM u JOIN cfg WHERE u.id = w.id AND substr(mon, 1, 4) = substr(r, 1, 4) AND mon <= r) AS ytd, (SELECT COUNT(DISTINCT mon) FROM u JOIN cfg WHERE u.id = w.id AND mon <= r) AS n, w.free, CASE WHEN w.free IS NULL THEN '没写' WHEN w.free < (SELECT r FROM cfg) AND w.id IN (SELECT id FROM hm JOIN cfg WHERE mon = r AND ok > 0) THEN '过期还在' WHEN w.free < (SELECT r FROM cfg) THEN '已释放' WHEN w.free <= strftime('%Y-%m', (SELECT r FROM cfg) || '-01', '+2 months') THEN '马上到期' ELSE '正常' END AS st FROM who w ORDER BY ytd DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "id",
+       "title": "工号",
+       "fmt": "code"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "proj",
+       "title": "项目",
+       "width": 18
+      },
+      {
+       "key": "prod",
+       "title": "产品"
+      },
+      {
+       "key": "home",
+       "title": "来源"
+      },
+      {
+       "key": "grade",
+       "title": "职级",
+       "fmt": "int"
+      },
+      {
+       "key": "ytd",
+       "title": "今年人月",
+       "fmt": "num2",
+       "bar": true,
+       "total": "sum",
+       "width": 12,
+       "f": "=SUMIFS({t:mx.pm},{t:mx.id},{id},{t:mx.mon},\"<=\"&{p:rn},{t:mx.year},\"2026\")"
+      },
+      {
+       "key": "n",
+       "title": "在岗（月）",
+       "fmt": "int"
+      },
+      {
+       "key": "free",
+       "title": "计划释放"
+      },
+      {
+       "key": "st",
+       "title": "状态",
+       "flags": [
+        {
+         "has": "过期",
+         "style": "bad"
+        },
+        {
+         "has": "没写",
+         "style": "bad"
+        },
+        {
+         "has": "马上",
+         "style": "warn"
+        },
+        {
+         "has": "正常",
+         "style": "good"
+        }
+       ],
+       "width": 11
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "工时对需求表",
+   "group": "给资源管理看",
+   "ask": "用工时推算的人月，和需求表回填的逐人对，对不上的在哪",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "cmpm",
+     "title": "按月",
+     "sql": "SELECT n.mon, COUNT(*) AS n, SUM(ABS(n.pm - COALESCE(h.pm, 0)) < 0.01) AS ok, SUM(n.pm) AS a, SUM(COALESCE(h.pm, 0)) AS b, ROUND(SUM(COALESCE(h.pm, 0)) - SUM(n.pm), 1) AS diff FROM (SELECT mon, id, SUM(pm) AS pm FROM u WHERE kind = '结算' GROUP BY 1, 2) n LEFT JOIN (SELECT mon, id, SUM(pm) AS pm FROM hm GROUP BY 1, 2) h ON h.mon = n.mon AND h.id = n.id GROUP BY 1 ORDER BY 1 DESC",
+     "cols": [
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "n",
+       "title": "人数",
+       "fmt": "int"
+      },
+      {
+       "key": "ok",
+       "title": "一致的人",
+       "fmt": "int"
+      },
+      {
+       "key": "a",
+       "title": "需求表（人月）",
+       "fmt": "num2"
+      },
+      {
+       "key": "b",
+       "title": "工时推算（人月）",
+       "fmt": "num2",
+       "width": 12
+      },
+      {
+       "key": "diff",
+       "title": "差",
+       "fmt": "dnum",
+       "f": "=ROUND({b}-{a},1)"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "dup",
+     "title": "写了两遍的行",
+     "total": true,
+     "sql": "SELECT name, id, proj, MIN(mon) AS a, MAX(mon) AS b, COUNT(*) AS n, SUM(CASE WHEN mon <= (SELECT sa FROM cfg) THEN pm ELSE 0 END) AS pm FROM need WHERE rn > 1 GROUP BY 1, 2, 3 ORDER BY pm DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "id",
+       "title": "工号",
+       "fmt": "code"
+      },
+      {
+       "key": "proj",
+       "title": "项目"
+      },
+      {
+       "key": "a",
+       "title": "从"
+      },
+      {
+       "key": "b",
+       "title": "到"
+      },
+      {
+       "key": "n",
+       "title": "重复几个月",
+       "fmt": "int"
+      },
+      {
+       "key": "pm",
+       "title": "多算的人月（已回填）",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 13
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "wrong",
+     "title": "工号对不上",
+     "sql": "SELECT name, sheet_id, real_id FROM fix",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "sheet_id",
+       "title": "需求表写的",
+       "fmt": "code"
+      },
+      {
+       "key": "real_id",
+       "title": "工时系统里的",
+       "fmt": "code"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "没有需求单",
+   "group": "给资源管理看",
+   "ask": "谁报了工时，需求表里却没有",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "missing",
+     "total": true,
+     "sql": "SELECT name, id, dept, proj, a, b, pm FROM miss ORDER BY pm DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "id",
+       "title": "工号",
+       "fmt": "code"
+      },
+      {
+       "key": "dept",
+       "title": "报在哪个部门"
+      },
+      {
+       "key": "proj",
+       "title": "项目",
+       "width": 18
+      },
+      {
+       "key": "a",
+       "title": "从"
+      },
+      {
+       "key": "b",
+       "title": "到"
+      },
+      {
+       "key": "pm",
+       "title": "人月",
+       "fmt": "num2",
+       "total": "sum",
+       "bar": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "工时体检",
+   "group": "给资源管理看",
+   "ask": "谁超时，谁自己批自己，谁的工时没人批",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "long",
+     "title": "一个月超时的人",
+     "sql": "SELECT name, dept, mon, ok, full, ok / full AS x FROM (SELECT name, MAX(dept) AS dept, mon, SUM(ok) AS ok, MAX(full) AS full FROM hm GROUP BY 1, 3) WHERE ok / full > :over ORDER BY x DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "ok",
+       "title": "工时",
+       "fmt": "num1"
+      },
+      {
+       "key": "full",
+       "title": "满勤工时",
+       "fmt": "num1"
+      },
+      {
+       "key": "x",
+       "title": "人月",
+       "fmt": "num2",
+       "f": "={ok}/{full}"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "selfy",
+     "title": "自己批自己",
+     "total": true,
+     "sql": "SELECT name, dept, SUM(self) AS h FROM hm WHERE self > 0 GROUP BY 1, 2 ORDER BY h DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "h",
+       "title": "工时",
+       "fmt": "num1",
+       "total": "sum"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "waits",
+     "title": "报告月以前还没审批",
+     "total": true,
+     "sql": "SELECT name, dept, mon, SUM(wait) AS h FROM hm JOIN cfg WHERE wait > 0 AND mon <= r GROUP BY 1, 2, 3 ORDER BY 3, h DESC",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "h",
+       "title": "工时",
+       "fmt": "num1",
+       "total": "sum"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "自有利用率",
+   "group": "给资源管理看",
+   "ask": "自己的人用满了没有，没满先别找外部",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "util",
+     "sql": "SELECT name, MAX(dept) AS dept, SUM(ok) AS ok, SUM(full) AS full, SUM(ok) / SUM(full) AS x FROM hm JOIN cfg WHERE kind = '自有' AND mon <= r GROUP BY 1 ORDER BY x",
+     "total": true,
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "ok",
+       "title": "已通过工时",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "full",
+       "title": "满勤工时",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "x",
+       "title": "利用率",
+       "fmt": "pct",
+       "f": "={ok}/{full}",
+       "total": "={ok}/{full}",
+       "flags": [
+        {
+         "op": "<",
+         "v": "p:ur",
+         "style": "warn"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "明细",
+   "group": "底账",
+   "ask": "前面的数都是从这页加出来的",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "mx",
+     "filter": true,
+     "sql": "SELECT name, id, dept, prod, proj, substr(mon, 1, 4) AS year, CAST(replace(mon, '-', '') AS INT) AS mon, pm, kind FROM u ORDER BY mon DESC, dept, name",
+     "cols": [
+      {
+       "key": "name",
+       "title": "姓名"
+      },
+      {
+       "key": "id",
+       "title": "工号",
+       "fmt": "code"
+      },
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "prod",
+       "title": "产品"
+      },
+      {
+       "key": "proj",
+       "title": "项目",
+       "width": 18
+      },
+      {
+       "key": "year",
+       "title": "年",
+       "fmt": "text"
+      },
+      {
+       "key": "mon",
+       "title": "月份",
+       "fmt": "ym"
+      },
+      {
+       "key": "pm",
+       "title": "人月",
+       "fmt": "num2"
+      },
+      {
+       "key": "kind",
+       "title": "口径"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "口径",
+   "group": "底账",
+   "ask": "每个数怎么来的",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "defs",
+     "sql": "WITH x(k, v) AS (VALUES ('人月', '已通过的工时 / (当月工作日 * 8)'), ('今年已用', '已回填的月份用需求表，去掉写了两遍的；之后到报告月用工时推算'), ('全年预计', '今年已用，加上需求表后面月份的预测'), ('同比', '今年到报告月，比去年同样的月份'), ('逐人准确率', '每个人取预测和实际里小的相加，除以大的相加'), ('没有需求单', '工时里标为支援、需求表里没有工号也没有姓名的人'), ('数据', '全部虚构，只为演示')) SELECT k, v FROM x",
+     "cols": [
+      {
+       "key": "k",
+       "title": "说法",
+       "width": 14
+      },
+      {
+       "key": "v",
+       "title": "怎么算",
+       "width": 70
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "部门相加 = 明细",
+   "a": "SELECT SUM(ytd) FROM d",
+   "b": "SELECT SUM(pm) FROM u WHERE mon <= (SELECT r FROM cfg)"
+  },
+  {
+   "name": "需求表 - 写了两遍的 + 推算 = 今年已用",
+   "a": "SELECT (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg)) - (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg) AND rn > 1) + (SELECT SUM(pm) FROM u WHERE kind = '工时推算')",
+   "b": "SELECT SUM(ytd) FROM d"
+  },
+  {
+   "name": "最近回填月：工时推算 = 需求表",
+   "a": "SELECT SUM(hm.pm) FROM hm WHERE mon = (SELECT sa FROM cfg) AND id IN (SELECT id FROM u WHERE mon = (SELECT sa FROM cfg))",
+   "b": "SELECT SUM(pm) FROM u WHERE mon = (SELECT sa FROM cfg)",
+   "note": "推算的口径靠这条站住"
+  },
+  {
+   "name": "工时汇总 = 工时明细（小时）",
+   "a": "SELECT SUM(allh) FROM hm",
+   "b": "SELECT SUM(\"工时\") FROM \"工时明细\""
+  },
+  {
+   "name": "增长桥 = 今年总数",
+   "a": "SELECT SUM(ly) + SUM(ytd - ly) FROM d",
+   "b": "SELECT SUM(ytd) FROM d"
+  }
+ ]
+}
