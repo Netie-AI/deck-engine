@@ -260,6 +260,15 @@ User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in 
 - `app_studio/pipeline.py`: guess (`intent.py`) -> confirm -> rules-built app (`plan_app.py`) -> Excel,
   PPT, Word from the same figures (`exports.py`) -> verify, all on `studio/harness.py` (docs/HARNESS.md).
 
+## Workbook lane (`doc_studio/workbook/`, docs/WORKBOOK.md is the contract)
+
+Files plus one request to a proven Excel workbook and an offline dashboard, at `/doc/workbook/`. `store.py` files or DMS rows to
+SQLite, `onto.py` measured ontology, `plan.py` questions, rules' layout (always built, always holds) and the model's pages on
+`harness.Run`, `resolve.py` runs the SQL and proves each formula (`calc.py`) against it, `book.py` xlsx, `dash.py` html,
+`verify.py` LibreOffice recalculation. A formula that differs from its SQL stops the book. A model never sees rows or names of
+people. After a change: `pytest tests/test_workbook.py -q` and `python -m doc_studio.workbook demo -o out/demo` (every example must give the
+figures in `examples/expected.json`; `--approve` only after looking), then open a built workbook and its dashboard and look.
+
 ## App Studio (full-stack apps)
 
 The model (Cursor Cloud Agents, CURSOR_API_KEY from ~/.deck-studio/.env, or without it the studio

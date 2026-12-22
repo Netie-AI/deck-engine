@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Workbooks proved cell by cell with an offline dashboard at `/doc/workbook/` (docs/WORKBOOK.md): big tables are read into SQLite, what the
+  files cannot tell is asked, every formula is compared with its SQL. Five reproducible examples; `python -m doc_studio.workbook demo --zip`
+  makes the demo pack.
 - One front page (docs/WORK.md): a line in your own words and any papers become a deck, a document, a workbook or a small app. Projects hold
   papers, chats, results and memory; memory has a shelf for the person and one per project; ten built-in skills and connectors
   (docs/SKILLS-CONNECTORS.md). Same and Claw are no tabs any more, the slide editor moved to `/deck/`.

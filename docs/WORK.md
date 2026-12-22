@@ -2,7 +2,7 @@
 
 Page `/` (`studio/static/work.html`, `work.css`, `work.js`), API `/api/work/...` (`studio/work/router.py`), logic `studio/work/`.
 Decks, documents, workbooks and small apps are four outputs of one place. The slide editor lives at `/deck/`, project decks
-at `/cases/`, the older Doc and App pages at `/doc/` and `/app/`; `/same/` and `/claw/` lead to the front page.
+at `/cases/`, the older Doc and App pages at `/doc/` and `/app/`, workbooks proved cell by cell at `/doc/workbook/` (docs/WORKBOOK.md); `/same/` and `/claw/` lead to the front page.
 
 ## How things hang together
 

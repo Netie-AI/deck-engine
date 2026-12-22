@@ -386,7 +386,7 @@ async function fromConnector(done) {
 }
 
 function toolsPage() {
-  const T = [["/cases/", L("DTRb 逐项核对", "DTRb fact check"), L("把 PO、SOW、BOQ、纪要里的数字和条款逐条对一遍，冲突的列成问题，再出评审胶片", "Checks PO, SOW, BOQ and minutes line by line, turns conflicts into questions, then makes the review deck")], ["/deck/", L("胶片精修", "Deck editor"), L("拖动、动画、自由排版，和更多外观", "Drag, animate, free layout, more looks")], ["/app/", L("应用工作台", "App workbench"), L("数据应用的更多设置", "More settings for data apps")], ["/doc/", L("文档工作台", "Document workbench"), L("公文、年报等更多版式", "More document layouts")]];
+  const T = [["/cases/", L("DTRb 逐项核对", "DTRb fact check"), L("把 PO、SOW、BOQ、纪要里的数字和条款逐条对一遍，冲突的列成问题，再出评审胶片", "Checks PO, SOW, BOQ and minutes line by line, turns conflicts into questions, then makes the review deck")], ["/deck/", L("胶片精修", "Deck editor"), L("拖动、动画、自由排版，和更多外观", "Drag, animate, free layout, more looks")], ["/app/", L("应用工作台", "App workbench"), L("数据应用的更多设置", "More settings for data apps")], ["/doc/workbook/", L("表格和看板", "Workbook and dashboard"), L("几张大表合成一本能逐格核对的 Excel 和离线看板，带五个示例", "Big tables become a workbook proved cell by cell and an offline dashboard, with five examples")], ["/doc/", L("文档工作台", "Document workbench"), L("公文、年报等更多版式", "More document layouts")]];
   show(h("div", { class: "wrap" }, h("h1", {}, L("更多工具", "More tools")), h("p", { class: "muted" }, L("平时用不到。需要精细控制时再来。", "Not needed every day. For when you want full control.")), h("div", { class: "rows2" }, T.map(([u, t, d]) => h("a", { href: u }, h("div", { class: "g" }, t, h("small", {}, d)))))));
 }
 
