@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- HTTP API, sizes (`schema.sizes`): 60 rows per deck table, 500 per doc table, 400 points per chart series, 200 items per list,
+  20,000 characters per text; past them a 422 before Chrome starts (#86). The studio and the CLI are not capped.
+- HTTP API, time: a render may hold its slot for DECK_ENGINE_RENDER_TIMEOUT seconds (default 300, 0 off), then a 503
+  `{"error": "timeout"}` (#115). 80 dense slides in every format took 141 s on a busy two-core machine.
+- `/preview` binds a spec's `data` only with `bind_data: true`, like the other routes (law 8, #120). The editor at `/studio` asks
+  once per data section before it sends that.
+- Long tables cost linear time in PPTX (#94) and Word (#105). `meta.lang` of a document is escaped in the HTML (#68).
+- DMS reader: rows answered for another Space than the one asked for, or with no scope, are refused with a 502 (law 1); a table
+  whose row count changes while it is paged, or does not match its rows, is refused with a 502 (law 8).
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is

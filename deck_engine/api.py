@@ -155,11 +155,11 @@ def _disposition(spec, fmt):
 
 
 def _budget_s() -> float:
-    """DECK_ENGINE_RENDER_TIMEOUT: seconds one render may hold its slot (default 180, 0 = no budget)."""
+    """DECK_ENGINE_RENDER_TIMEOUT: seconds one render may hold its slot (default 300, 0 = no budget)."""
     try:
-        return float(os.environ.get("DECK_ENGINE_RENDER_TIMEOUT", "180"))
+        return float(os.environ.get("DECK_ENGINE_RENDER_TIMEOUT", "300"))
     except ValueError:
-        return 180.0
+        return 300.0
 
 
 def _run(fn, *a, **kw):
