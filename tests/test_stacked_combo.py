@@ -105,3 +105,48 @@ def test_evidence_counts_the_stack_totals():
     assert 293 in story.evidence_pool(slide)
     plain = {"title": "x", "blocks": [dict({"type": "chart"}, **dict(SPEC, stacked=False))]}
     assert 293 not in story.evidence_pool(plain)
+
+
+def test_the_line_keeps_its_own_band_above_the_stacks_in_every_look():
+    """Over the bars it would strike through the totals and the segment labels."""
+    for pack in ("consult", "hw-report", "dark-ops"):
+        st = resolve({"pack": pack, "seed": 3})
+        svg = charts.render(SPEC, W, H, st, "x")
+        line = [float(y) for y in re.findall(r"[\d.]+,([\d.]+)", re.search(r'<polyline points="([^"]*)"', svg).group(1))]
+        nat = native_of(svg)
+        totals = [m["box"][1] for m in nat["marks"] if m["t"] == "pill"]
+        assert nat["line_band"] is True and max(line) < min(totals), pack
+
+
+def test_a_low_point_is_labelled_under_the_line_here_and_in_powerpoint():
+    spec = dict(SPEC, series=SPEC["series"][:2] + [dict(SPEC["series"][2], values=[12.0, 3.0, 11.0, 2.0])])
+    st = resolve({"pack": "consult"})
+    nat = native_of(charts.render(spec, W, H, st, "x"))
+    assert nat["series"][2]["label_pos"].get("1") == "b"
+    ch = chart_of(nat, st)
+    line = ch._chartSpace.find(".//" + qn("c:lineChart")).find(qn("c:ser"))
+    low = [d for d in line.iter(qn("c:dLbl")) if d.find(qn("c:idx")).get("val") == "1"][0]
+    assert low.find(qn("c:dLblPos")).get("val") == "b"
+
+
+def chart_of(nat, st):
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    pptx_out.add_chart(slide, {"x": 100, "y": 100, "w": W, "h": H, "spec": nat}, st)
+    return [s for s in slide.shapes if s.has_chart][0].chart
+
+
+def test_powerpoint_segment_labels_read_on_their_fill_and_low_segments_carry_none():
+    from deck_engine.util import contrast
+    spec = {"chart": "stacked", "decimals": 0, "categories": YEARS,
+            "series": [{"name": "A", "values": [150, 162, 171, 180]}, {"name": "B", "values": [90, 96, 104, 113]},
+                       {"name": "C", "values": [60, 63, 74, 1]}]}
+    for pack in ("consult", "dark-ops", "hw-report"):
+        st = resolve({"pack": pack})
+        nat = native_of(charts.render(spec, W, H, st, "x"))
+        bar = chart_of(nat, st)._chartSpace.find(".//" + qn("c:barChart"))
+        for ser, s in zip(bar.findall(qn("c:ser")), nat["series"]):
+            ink = ser.find(qn("c:dLbls")).find(qn("c:txPr")).find(".//" + qn("a:srgbClr")).get("val")
+            assert contrast("#" + ink, s["color"]) >= 3, (pack, s["name"], ink, s["color"])
+        gone = [d.find(qn("c:idx")).get("val") for d in bar.findall(qn("c:ser"))[2].iter(qn("c:dLbl")) if d.find(qn("c:delete")) is not None]
+        assert gone == ["3"], pack

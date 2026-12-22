@@ -435,3 +435,13 @@ def test_linked_panels_get_a_native_round_arrow_and_a_bad_link_is_warned():
     discs = [sh for sh in slide.shapes if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.auto_shape_type == MSO_SHAPE.OVAL
              and sh.text_frame.text == "\u2192"]
     assert len(discs) == 1 and rep["pptx_fallbacks"] == []
+
+
+@pytest.mark.parametrize("pack", ["consult", "hw-report", "dark-ops"])
+@pytest.mark.parametrize("rel", ["examples/chart-diagram-tour.json", "tests/fixtures/chart-diagram-stress.json"])
+def test_new_charts_and_diagrams_stay_clean_with_easy_and_hard_content(rel, pack):
+    """The tour shows each one at its best; the stress deck has eight columns, long names, a line that zigzags, cramped steps."""
+    spec = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    spec["style"]["pack"] = pack
+    rep = engine.render(spec, formats=("pptx",))["report"]
+    assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]

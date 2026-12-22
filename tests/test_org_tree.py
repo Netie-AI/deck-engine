@@ -67,3 +67,26 @@ def test_no_svg_so_no_picture_and_lines_are_boxes():
 def test_min_height_covers_what_it_draws():
     b = dict({"type": "diagram"}, **TREE)
     assert blocks.min_height(b, 1600, ST) >= diagrams.tree_need(TREE, ST)
+
+
+def test_eight_narrow_columns_keep_every_word_and_line_inside_its_box():
+    from deck_engine.util import est_lines
+    names = ["Customer onboarding and intake", "Infrastructure", "Payments", "Fraud", "Analytics", "Legal", "Training and quality assurance", "Facilities"]
+    kids = [{"label": n} for n in names]
+    kids[1]["children"] = [{"label": "Telecommunications", "sub": "9 staff"}, {"label": "Health"}, {"label": "Procurement and supplier management", "sub": "4 staff"}]
+    spec = {"diagram": "tree", "root": {"label": "Operations", "children": kids}}
+    doc = diagrams.render(spec, 1700, 760, ST)
+    bx = boxes(doc)
+    texts = re.findall(r'font-size:calc\((\d+)px\*var\(--fit,1\)\);line-height:1.25;font-weight:700;[^>]*>([^<]*)<', doc)
+    assert len(bx) == len(texts) == 12 and max(b[1] + b[3] for b in bx) <= 760.5
+    for (x, y, bw, bh), (px, t) in zip(bx, texts):
+        px = int(px)
+        assert px >= 14 and max(diagrams._word_w(w, px) for w in t.split()) <= bw - 14, t
+        assert est_lines(t, px, bw - 22, True) * px * 1.25 <= bh, t
+    tele, health, proc = bx[3], bx[4], bx[5]
+    assert health[3] < proc[3] and tele[1] + tele[3] < health[1]          # each box as tall as its own text
+
+
+def test_type_grows_with_spare_height():
+    size = lambda h: int(re.search(r"font-size:calc\((\d+)px", diagrams.render(TREE, 1600, h, ST)).group(1))
+    assert size(900) > size(diagrams.tree_need(TREE, ST, 1600))

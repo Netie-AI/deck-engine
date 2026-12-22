@@ -119,3 +119,18 @@ def test_evidence_counts_the_cumulative_and_the_payback_figure():
     slide = {"title": "Pays back in 2.7 years and returns 4.6 by year 5", "blocks": [dict({"type": "chart"}, **SPEC)]}
     pool = story.evidence_pool(slide)
     assert any(abs(x - 2.7) < 1e-9 for x in pool) and any(abs(x - 4.6) < 1e-6 for x in pool)
+
+
+def test_no_line_runs_through_a_number():
+    """Pays back at exactly one year (the marker stands on a bar) and the running total crosses the top of the next bar."""
+    spec = {"chart": "payback", "categories": ["Y0", "Y1", "Y2", "Y3"], "values": [-3.0, 3.0, 3.1, 3.2], "decimals": 1, "period": "years"}
+    st = resolve({"pack": "consult"})
+    nat = native_of(charts.render(spec, W, H, st, "x"))
+    assert nat["label_pos"][2] in ("inEnd", "ctr", "inBase") and nat["label_pos"][3] == "outEnd"
+    marker = [m for m in nat["marks"] if m["t"] == "line"]
+    assert len(marker) == 2 and marker[0]["pts"][1][1] < marker[1]["pts"][0][1]       # the marker breaks round "3.0"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    pptx_out.add_chart(slide, {"x": 100, "y": 100, "w": W, "h": H, "spec": nat}, st)
+    bar = [s for s in slide.shapes if s.has_chart][0].chart._chartSpace.find(".//" + qn("c:barChart")).find(qn("c:ser"))
+    assert [d.find(qn("c:idx")).get("val") for d in bar.iter(qn("c:dLbl"))] == ["2"]

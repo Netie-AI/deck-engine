@@ -30,7 +30,7 @@ from pptx.util import Emu, Pt
 from . import browser as BR
 from . import motion
 from .style import slide_style
-from .util import EMU_PER_PX, mix
+from .util import EMU_PER_PX, mix, on_color
 
 PORTABLE = {
     "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
@@ -863,10 +863,15 @@ def _chart(slide, it, st):
         _font(dl.font, st, 16, st.c["ink"] if not stk else "#FFFFFF", True)
         if spec.get("polish"):
             dl.font.name = st.office_font("num")[0]
-        if lp is not None:
-            bar_like = [s_ for s_, sp in zip(plot.series, series) if sp.get("type") != "line"]
-            for s_ in bar_like:
-                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, "#FFFFFF" if stk else st.c["ink"])
+        bar_like = [(s_, sp) for s_, sp in zip(plot.series, series) if sp.get("type") != "line"]
+        if stk:                 # each segment as the browser draws it: its own label colour, no label where it is too low
+            from .charts import seg_ink
+            for k, (s_, sp) in enumerate(bar_like):
+                on = [(lp is None or bool(lp[j])) and _seg_high(v, spec, it["h"], st) for j, v in enumerate(sp.get("values") or [])]
+                _point_labels(s_, on, dl.number_format, dl.position, st, spec, seg_ink(k, sp.get("color") or st.series(0), st, spec.get("polish")))
+        elif lp is not None:
+            for s_, _ in bar_like:
+                _point_labels(s_, lp, dl.number_format, dl.position, st, spec, st.c["ink"])
         ch.value_axis.visible = False
         ch.value_axis.has_major_gridlines = False
     else:
@@ -1133,6 +1138,10 @@ def _payback(slide, spec, st, box, cats, fmt, numfmt):
         _font(dl.font, st, 15, st.c["ink"], True)
         if spec.get("polish"):
             dl.font.name = st.office_font("num")[0]
+        inside = {"inEnd": XL_LABEL_POSITION.INSIDE_END, "ctr": XL_LABEL_POSITION.CENTER, "inBase": XL_LABEL_POSITION.INSIDE_BASE}
+        for j, pos in enumerate(spec.get("label_pos") or []):      # moved inside its bar, off the running total
+            if pos in inside and j < len(cats):
+                _value_label(s0.points[j], inside[pos], fmt, st, spec, on_color((flows.get("point_colors") or [st.series(0)] * len(cats))[j]), 15)
     va = ch.value_axis
     va.has_major_gridlines = True
     va.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
@@ -1190,6 +1199,20 @@ def _payback(slide, spec, st, box, cats, fmt, numfmt):
         etree.SubElement(lc, qn("c:axId")).set("val", ax.get("val"))
     bar.addnext(lc)
     return ch
+
+
+def _seg_high(v, spec, h, st) -> bool:
+    """Whether a stacked segment is tall enough for its label (the browser's rule in charts._bars_core)."""
+    fr = spec.get("frame") or {}
+    if not isinstance(v, (int, float)):
+        return False
+    if fr.get("plot") and fr.get("y") and fr["y"][1] != fr["y"][0]:
+        span, plot = fr["y"][1] - fr["y"][0], fr["plot"][3] * h
+    else:       # no pinned plot: PowerPoint scales the axis itself, a little above the tallest stack
+        bars = [q.get("values") or [] for q in spec.get("series", []) if q.get("type") != "line"]
+        span = max((sum(abs(x) for x in col if isinstance(x, (int, float))) for col in zip(*bars)), default=0) * 1.1
+        plot = h * 0.8
+    return not span or abs(v) / span * plot > st.t["small"] + 6
 
 
 def _point_labels(s_, lp, number_format, position, st, spec, color):
@@ -1526,6 +1549,14 @@ def _make_combo(ch, series, st, spec=None):
                 f'<a:latin typeface="{esc_attr(num_font)}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
                 f'<c:dLblPos val="t"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
                 f'<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+            for j, q in sorted(((int(k), q) for k, q in (series[i].get("label_pos") or {}).items()), reverse=True):   # off the line
+                d = etree.fromstring(etree.tostring(dl))
+                d.tag = qn("c:dLbl")
+                ix = etree.Element(qn("c:idx"))
+                ix.set("val", str(j))
+                d.insert(0, ix)
+                d.find(qn("c:dLblPos")).set("val", q)
+                dl.insert(0, d)
             mk.addnext(dl)
         etree.SubElement(ser, qn("c:smooth")).set("val", "0")
         lc.append(ser)

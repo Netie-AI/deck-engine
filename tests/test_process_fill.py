@@ -63,3 +63,17 @@ def test_skills_and_evidence():
     assert "figure_label" in skills.DECK_FIELDS["diagram"]
     slide = {"title": "Claims paid in 5 days", "blocks": [dict({"type": "diagram"}, **SPEC)]}
     assert 5 in story.evidence_pool(slide)
+
+
+def test_the_cards_of_a_row_share_one_type_scale_and_long_names_fit_their_chevron():
+    import re
+    from deck_engine.util import text_width
+    steps = [{"label": "Site survey and design", "items": ["Power, cooling and floor load measured on site"], "figure": "10 days"},
+             {"label": "Order", "items": ["One order"], "figure": "3 days"}, {"label": "Commissioning", "items": ["Burn-in"], "figure": "99.95%"},
+             {"label": "Delivery and customs", "text": "Boxes checked"}, {"label": "Installation", "items": ["One visit"]}, {"label": "Acceptance"}]
+    doc = diagrams._process({"diagram": "process", "steps": steps}, 960, 780, ST)
+    assert "data-grow" not in doc                                # growing card by card gave six sizes in one row
+    lab = {int(x) for x in re.findall(r'class="dg-node" style="[^"]*font-size:calc\((\d+)px', doc)}
+    fig = {int(x) for x in re.findall(r'class="dg-step-fv" style="font-size:calc\((\d+)px', doc)}
+    assert len(lab) == 1 and len(fig) == 1 and min(lab) >= 14
+    assert text_width("Commissioning", lab.pop(), True) <= 160 - 50 and text_width("99.95%", fig.pop(), True) <= 160 - 14 - 24

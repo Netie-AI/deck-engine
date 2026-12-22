@@ -494,7 +494,7 @@ def _fmt_cell(col, v, st, colmax):
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
-        bs, vs = (f' style="width:calc(100% - {vw + 12:.0f}px)"', f' style="width:{vw:.0f}px"') if vw else ("", "")
+        bs, vs = (f' style="width:calc(100% - {vw + 20:.0f}px)"', f' style="width:{vw:.0f}px"') if vw else ("", "")
         return (f'<span class="cbar"{bs}><span data-x="box" class="cbar-fill" style="width:{frac * 100:.1f}%"></span></span>'
                 f'<span data-ct class="cbar-val"{vs}>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>'), "barcell"
     if f == "spark":
@@ -554,7 +554,7 @@ def _floor_widths(cols, rows, weights, w, fs, st):
                 elif f != "spark":
                     need = max(need, _longest(v, px, c is cols[0]))
             if f == "bar" and vw:
-                need = max(need, vw + 12 + 36)       # the number and a bar of at least 36px
+                need = max(need, vw + 20 + 36)       # the number and a bar of at least 36px
             mins.append(need + (14 if i == 0 else 20) + 4)   # cell padding (the first cell keeps 4px on its left)
             vws.append(vw)
         return mins, vws
@@ -1170,7 +1170,7 @@ def min_height(b, w, st) -> float:
     if t == "diagram" and b.get("diagram") == "hub":
         return 460 + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "tree":
-        return diagrams.tree_need(b, st) + 8 + (PANEL_HEAD if b.get("title") else 0)
+        return diagrams.tree_need(b, st, w - 40) + 8 + (PANEL_HEAD if b.get("title") else 0)
     if t == "image":
         return 240
     if t == "cards":

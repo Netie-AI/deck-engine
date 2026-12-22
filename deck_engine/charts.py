@@ -17,7 +17,7 @@ import math
 import re
 
 from . import office
-from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
+from .util import attr_json, contrast, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
 KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell",
          "radar", "gantt", "tornado", "stacked100", "pareto", "payback")
@@ -638,6 +638,14 @@ def _target_h(ink, t, geo, st, ob):
 
 # ---------------------------------------------------------------- column / stacked / combo
 
+def seg_ink(k, fill, st, pol) -> str:
+    """The colour of a stacked segment's own label (k: 0 is the bottom series), the same in the browser and in PowerPoint."""
+    ink = "#FFFFFF" if k == 0 else st.c["ink"]
+    if pol or st.dark or contrast(ink, fill) < 4:      # white on a pale tint, or ink on a slate one, does not read
+        return on_color(fill)
+    return ink
+
+
 def _bars(spec, w, h, st):
     return _annotated(_bars_core, spec, w, h, st)
 
@@ -681,7 +689,9 @@ def _bars_core(spec, w, h, st, extra):
         vmax, vmin = max(vmax, tgt["value"]), min(vmin, tgt["value"])
     if spec.get("y_max") is not None:
         vmax = spec["y_max"]
-    split = pol and bool(line_series) and bool(bar_series)  # report look: bars below, the line in its own band
+    # report look, and stacked bars in every look: bars below, the line in its own band above (over the bars it would
+    # strike through the totals and the segment labels)
+    split = (pol or (stacked and kind == "combo")) and bool(line_series) and bool(bar_series)
     top_v = vmax / 0.62 if split and vmax > 0 else vmax
     ticks, _ = nice_ticks(vmin, top_v * 1.0 if top_v else 1, 4)
     if axis:
@@ -754,7 +764,7 @@ def _bars_core(spec, w, h, st, extra):
                 if stacked:
                     if hh > vpx + 6:
                         out.append(_text(x0 + bwid / 2, yt + hh / 2 + vpx * 0.35, lab, vpx - 2,
-                                         on_color(c) if pol else ("#FFFFFF" if k == 0 or st.dark else st.c["ink"]), weight=600, family=fam))
+                                         seg_ink(k, c, st, pol), weight=600, family=fam))
                 else:
                     ly = (yt - 7) if v >= 0 else (yt + hh + vpx + 2)
                     lpx = vpx if nb == 1 else vpx - 2
@@ -802,7 +812,7 @@ def _bars_core(spec, w, h, st, extra):
         if split:
             # the lowest point sits clear above the tallest bar label, the highest leaves room for its label
             tallest = min(ob[q][1] for q in range(len(ob))) if ob else y(0)
-            f1 = 1 - (tallest - 16 - top) / ph
+            f1 = 1 - (tallest - (16 + (px + 8 if stacked else 0)) - top) / ph      # stacked: room for a label under a low point
             f2 = 1 - (11 + px) / ph
             f1 = min(f1, f2 - 0.08)
             mn, mx = min(vals), max(vals)
@@ -820,19 +830,34 @@ def _bars_core(spec, w, h, st, extra):
         out.append(f'<polyline points="{" ".join(f"{x:.1f},{yy:.1f}" for x, yy in pts)}" fill="none" stroke="{colors[i]}" stroke-width="3" stroke-linejoin="round"/>')
         an = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
         ob += _samples(pts)
+        lpos = []
         for (x, yy), v, j in zip(pts, vals, idx):
             out.append(f'<circle cx="{x:.1f}" cy="{yy:.1f}" r="4.5" fill="{st.c["paper"] if not st.dark else st.c["card"]}" stroke="{colors[i]}" stroke-width="2.5"/>')
             if j < n:
                 an["cx"][j], an["top"][j], an["ceil"][j], an["val"][j] = x, yy - 5, yy - 7, v
             if spec.get("line_labels", True):
-                out.append(_text(x, yy - 11, fmt_num(v, 1) + s.get("unit", ""), px - 1, colors[i], weight=600, family=fam))
-                lr = _lab_rect(x, yy - 11, fmt_num(v, 1) + s.get("unit", ""), px - 1, pol)
+                lab, lx, ly, anc = fmt_num(v, 1) + s.get("unit", ""), x, yy - 11, "middle"
+                if stacked:       # above the point, unless the line runs through that spot: then under a low point, or beside it
+                    lp_ = max(14, px - 1)
+                    k = idx.index(j)
+                    low = all(vals[q] > v for q in (k - 1, k + 1) if 0 <= q < len(vals))
+                    spots = {"t": (x, yy - 11, "middle"), "b": (x, yy + 9 + lp_ * 0.9, "middle"),
+                             "l": (x - 10, yy + lp_ * 0.35, "end"), "r": (x + 10, yy + lp_ * 0.35, "start")}
+                    near = [o for o in _samples(pts) if abs((o[0] + o[2]) / 2 - x) > 8]
+                    hit = {q: sum(_overlaps(_lab_rect(a_, b_, lab, px - 1, pol, c_), o, 0) for o in near) for q, (a_, b_, c_) in spots.items()}
+                    q = "t" if not hit["t"] else min(["t"] + (["b"] if low else []) + ["l", "r"], key=hit.get)
+                    lpos.append(q)
+                    lx, ly, anc = spots[q]
+                out.append(_text(lx, ly, lab, px - 1, colors[i], anc, 600, fam))
+                lr = _lab_rect(lx, ly, lab, px - 1, pol, anc)
                 ob.append(lr)
                 txt.append(lr)
                 if j < n:
-                    an["ceil"][j] = lr[1]
+                    an["ceil"][j] = min(lr[1], yy - 7)
         anchors[i] = an
         native_series.append({"name": s.get("name", ""), "values": s["values"], "color": colors[i], "type": "line", "axis": "y2"})
+        if any(q != "t" for q in lpos):
+            native_series[-1]["label_pos"] = {str(j): q for j, q in zip(idx, lpos) if q != "t"}
     # baseline + categories
     if pol:
         out.append(f'<line x1="{left}" x2="{w - right}" y1="{y(0):.1f}" y2="{y(0):.1f}" stroke="{mix(st.c["muted"], st.c["paper"], 0.45)}" stroke-width="1"/>')
@@ -1425,17 +1450,39 @@ def _payback_core(spec, w, h, st, extra):
         x0 = X(j) - gw / 2
         out.append(f'<rect x="{x0:.1f}" y="{yt:.1f}" width="{gw:.1f}" height="{hh:.1f}" fill="{col}" rx="1.5"/>')
         ob.append((x0, yt, x0 + gw, yt + hh))
-        if spec.get("labels", True) is not False:
-            lab = fmt_num(v, dec)
-            ly = yt - 7 if v >= 0 else yt + hh + vpx + 2 + (9 if abs(cum[j] - v) < 1e-9 else 0)   # clear of the line's point
-            out.append(_text(X(j), ly, lab, vpx - 1, st.c["ink"], weight=600, family=fam))
-            lr = _lab_rect(X(j), ly, lab, vpx - 1, pol)
-            ob.append(lr)
-            txt.append(lr)
         an_bar["cx"][j], an_bar["top"][j], an_bar["ceil"][j], an_bar["val"][j] = X(j), (yt if v >= 0 else yt + hh), yt, v
     pts = [(X(j), Y(c)) for j, c in enumerate(cum[:n])]
     out.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts)}" fill="none" stroke="{c_cum}" stroke-width="3" stroke-linejoin="round"/>')
-    ob += _samples(pts)
+    run = _samples(pts)
+    ob += run
+    # a flow's own number stands outside its bar; where the running total or the payback marker crosses that spot it moves
+    # inside the bar (end, middle, foot), so no line runs through a number
+    lpos = ["outEnd"] * n
+    xp = None if p is None else left + band * (p + 0.5)
+    if spec.get("labels", True) is not False:
+        lp_ = max(14, vpx - 1)
+        for j, v in enumerate(flows[:n]):
+            lab = fmt_num(v, dec)
+            y0, y1 = Y(0), Y(v)
+            yt, hh = min(y0, y1), abs(y1 - y0)
+            up = v >= 0
+            cands = [("outEnd", yt - 7 if up else yt + hh + vpx + 2 + (9 if abs(cum[j] - v) < 1e-9 else 0), st.c["ink"])]   # clear of the point
+            if hh > lp_ * 1.6 and gw >= _tw(lab, lp_, pol, True):
+                inn = on_color(pcols[j])
+                near0, end = (yt + hh - 7, yt + lp_ + 5) if up else (yt + lp_ + 5, yt + hh - 7)
+                cands += [("inEnd", end, inn), ("ctr", yt + hh / 2 + lp_ * 0.35, inn), ("inBase", near0, inn)]
+
+            def hits(b, lab=lab, j=j):
+                r = _lab_rect(X(j), b, lab, vpx - 1, pol)
+                return sum(_overlaps(r, o, 1) for o in run) + (0.5 if xp is not None and r[0] - 3 < xp < r[2] + 3 else 0)
+            pos, ly, ink_ = min(cands, key=lambda c: hits(c[1]))
+            lpos[j] = pos
+            out.append(_text(X(j), ly, lab, vpx - 1, ink_, weight=600, family=fam))
+            lr = _lab_rect(X(j), ly, lab, vpx - 1, pol)
+            ob.append(lr)
+            txt.append(lr)
+            if pos == "outEnd" and up:
+                an_bar["ceil"][j] = lr[1]
     an_cum = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
     for j, (x, y) in enumerate(pts):
         out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{paper}" stroke="{c_cum}" stroke-width="2.5"/>')
@@ -1452,8 +1499,8 @@ def _payback_core(spec, w, h, st, extra):
     ppx = max(14, st.t["small"])
     pw_, ph_ = _pill_wh([text], ppx, False)
     if p is not None:
-        xp = left + band * (p + 0.5)
-        ink.line([(xp, top - 4), (xp, Y(a))], c_cum, w=1.6, dash=True)
+        for s0, s1 in _cut(top - 4, Y(a), [(r[1], r[3]) for r in txt if r[0] - 3 < xp < r[2] + 3], pad=3.0):   # never through a number
+            ink.line([(xp, s0), (xp, s1)], c_cum, w=1.6, dash=True)
         ink.dot(xp, Y(0), 6, c_cum, paper, 2)
         bx0 = min(max(xp - pw_ / 2, 0), w - pw_)
     else:
@@ -1473,6 +1520,7 @@ def _payback_core(spec, w, h, st, extra):
         out.append(_legend(leg, [c_in, c_cum], st, left, 12 + px, w - left, pol))
     native = {"series": [{"name": names[0], "values": flows, "color": c_in, "point_colors": pcols},
                          {"name": names[1], "values": cum, "color": c_cum, "type": "line"}],
+              "label_pos": lpos,
               "payback": None if p is None else round(p, 4)}
     if pol:
         native["polish"] = True

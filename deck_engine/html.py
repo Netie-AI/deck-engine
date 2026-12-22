@@ -53,6 +53,7 @@ b{font-weight:700}
 .hd-rule{position:absolute;left:0;right:0;height:1px;background:var(--line)}
 .hd-rule i{position:absolute;left:0;top:-1px;width:96px;height:3px;background:var(--accent)}
 .hd-c .hd-title,.hd-c .hd-sub,.hd-c .hd-kick{text-align:center;margin-left:auto;margin-right:auto}
+.hd-c .hd-title{text-wrap:balance}
 .hd-c .hd-rule i{left:50%;margin-left:-48px}
 .hd-bar{position:absolute;left:0;top:4px;width:8px;background:var(--accent)}
 .hd-band{display:flex;justify-content:space-between;font-size:var(--t-foot);letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--ink);

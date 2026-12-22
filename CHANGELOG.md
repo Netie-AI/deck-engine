@@ -54,6 +54,10 @@
   also planned to hold their longest word or number, bars give way to their number, and the font steps down, never under 14px.
 - Payback chart (#63): `payback` takes the net cash flow per period, draws the flows, the running total and the point where it first reaches zero,
   native in PowerPoint; a case that never pays back says so. Slide 3 of `examples/before-after.json` shows it.
+- New charts and diagrams checked with hard content (tests/fixtures/chart-diagram-stress.json) and shown together in `examples/chart-diagram-tour.json`:
+  a stacked combo keeps its line in a band above the stacks in every pack, payback numbers move off the lines, a tree with eight columns wraps
+  and sizes its boxes to their text, step cards share one type scale. Stacked segment labels take a colour that reads on their fill, in the
+  browser and in PowerPoint (there they were all white), and a segment too low for a label has none.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
