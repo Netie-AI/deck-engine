@@ -279,6 +279,7 @@ def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = 
     if not p["files"]:
         raise SameError("先放资料：周报、纪要、方案、数据表、简历都可以")
     record = [] if record is None else record
+    first = len(record)
     ask, about = _asker(record, log), p.get("about") or p["name"]
     tables = [(f["name"], next((d / "files").glob(f"{f['id']}.*"))) for f in p["files"] if f["kind"] == "table"]
     got = {"text": "", "queries": [], "failed": []}
@@ -295,6 +296,7 @@ def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = 
     items = deck_like.collect(lines, about, ask, log)
     if not items:
         raise SameError("资料里没有找到和这个项目有关的内容：请在「写的是谁、什么事」里说清楚")
+    _write(d / "read.json", record[first:])          # the reading belongs to the record of every file made from these papers
     _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time()})
     return items
 
@@ -332,7 +334,8 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None) -> dict:
     n = _previews(rd, ext, out)
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"]}
     _write(rd / "run.json", run)
-    (rd / "record.md").write_text(_record(p, s, x, run, record), "utf-8")
+    read = _read(d / "read.json", [])
+    (rd / "record.md").write_text(_record(p, s, x, run, record if record[:len(read)] == read else read + record), "utf-8")
     s["requests"] = [x.request, *[q for q in s.get("requests") or [] if q != x.request]][:5]
     s["used"] = time.time()
     _write(sd / "sample.json", s)
@@ -374,7 +377,7 @@ def _record(p: dict, s: dict, x: Make, run: dict, calls: list) -> str:
     rep = run["report"]
     out = [f"# 过程记录：{p['name']}", "", f"- 样例：{s['file']}（{s['say']}）", f"- 要求：{x.request}", f"- 写的是：{p.get('about') or p['name']}",
            f"- 资料：{'；'.join(f['name'] for f in p['files'])}", f"- 图片：{'；'.join(q['about'] for q in p['pictures'] if q['use']) or '没有'}",
-           f"- 用时 {run['seconds']} 秒，问了模型 {run['calls']} 次", "", "## 检查结果", "", "```json", json.dumps(rep, ensure_ascii=False, indent=1), "```", ""]
+           f"- 用时 {run['seconds']} 秒，问了模型 {run['calls']} 次（下面还包括读资料时的提问，那几次只做一遍）", "", "## 检查结果", "", "```json", json.dumps(rep, ensure_ascii=False, indent=1), "```", ""]
     for i, c in enumerate(calls, 1):
         out += [f"## 第 {i} 次提问（{c['seconds']} 秒）", "", "### 系统提示词", "", "````text", c["system"], "````", "", "### 内容", "", "````text", c["prompt"], "````", "", "### 模型的回答", "", "````json", json.dumps(c["answer"], ensure_ascii=False, indent=1), "````", ""]
     return "\n".join(out)

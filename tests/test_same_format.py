@@ -352,7 +352,8 @@ def test_from_papers_to_a_file_over_http(client, tmp_path):
     assert "不要写工号" in rec and "系统提示词" in rec and "总工时：实际 = 35999" in rec       # what the person said and what the data answered are in the prompts
     assert c.get(base).json()["facts"] == {"n": 4, "fresh": True, "queries": 1}
     n = sum(k == "items" for k, *_ in c.ask.seen)
-    c.post(f"{base}/make", json={"sample": s["id"], "request": "再做一份"})
+    j = c.get("/api/same/jobs/" + c.post(f"{base}/make", json={"sample": s["id"], "request": "再做一份"}).json()["job"]).json()
+    assert "collect the facts" in c.get(f"{base}/runs/{j['result']['id']}/record.md").text      # and the reading stands in every record
     assert sum(k == "items" for k, *_ in c.ask.seen) == n                       # papers are read once for every file made from them
     assert c.get("/api/same").json()["samples"][0]["requests"] == ["再做一份", "优秀员工宣传"]
 
