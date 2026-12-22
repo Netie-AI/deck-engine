@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Posters from the front page: "make a poster" and the words, one thing per line. No papers, no key and no model needed; a change is one more
+  line ("make it blue"). `studio/work/desk._poster`. One list of pages in `studio/static/shell.js`: Home, Deck, Doc, App, Media, Project.
+- Media: `Like this poster` copies size, layout and colours of a finished poster and none of its words or pictures (`media_engine/refer.py`;
+  on 24 posters it had not seen: layout and size right 24 times, colour 23). A free rehearsal of a clip shows titles and captions at their
+  real time and warns when they run too fast. A time range never breaks at its hyphen. The order itself ("make a poster") is not printed.
+- Media guide, Chinese on top and English below, with marks on pictures of the real page: `docs/guide/media_shots.py` and `media_guide.py`,
+  opened by "How to use" on the Media page.
+- Documents in a sans style stay sans where Microsoft YaHei is not installed (they fell back to a serif face on Linux).
+
 - App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
   a board, owner and status filters, open, overdue and due next. Chinese headers now count when it decides what is a status or adds up.
   A task list with empty notes is read as a table, not as a form. Titles no longer read "file.sheet". tests/test_app_floor.py.
