@@ -2,6 +2,7 @@
 
 Spec (JSON):
   title, subtitle, note, lang (zh|en), accent (#RRGGBB)
+  today    "YYYY-MM-DD", only for a book that must come out the same on any day (an example); SQL reads it as today()
   views   [{name, about, sql}]                                     one SELECT each, kept as a table the pages read: the shared definitions
   params  [{id, label, value | sql, fmt, input, note}]            SQL sees them as :id, formulas as {p:id}
   sheets  [{name, group, ask, blocks: [...]}]                      ask: the question the page answers
@@ -17,6 +18,7 @@ A row whose SQL gives _new = 1 is an empty line to fill in: its cells are inputs
 A cell with a formula has its value computed here. When the SQL gives the same key, both must agree: that is the proof."""
 from __future__ import annotations
 
+import datetime as dt
 import re
 import sqlite3
 import time
@@ -40,11 +42,12 @@ class BookError(ValueError):
         super().__init__("; ".join(self.errors[:8]))
 
 
-def connect(db, views: list[dict] | None = None, errors: list | None = None) -> sqlite3.Connection:
+def connect(db, views: list[dict] | None = None, errors: list | None = None, today: str | None = None) -> sqlite3.Connection:
     """Read only. The views of the spec are computed once into temporary tables; the file is never written to."""
     if isinstance(db, sqlite3.Connection):
         return db
     c = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+    c.create_function("today", 0, lambda: today or dt.date.today().isoformat())
     for v in views or []:
         s = str(v.get("sql") or "").strip().rstrip(";").strip()
         try:
@@ -91,6 +94,8 @@ def check_shape(spec: dict) -> list[str]:
         return ["the spec needs a title"]
     if not isinstance(spec.get("sheets"), list) or not spec["sheets"]:
         return ["the spec needs sheets"]
+    if spec.get("today") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(spec["today"])):
+        err.append("today is a date, YYYY-MM-DD")
     for p in spec.get("params") or []:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,30}", str(p.get("id") or "")):
             err.append(f"param id {p.get('id')!r}: letters, digits and _ only")
@@ -217,7 +222,7 @@ class Book:
         if err := check_shape(spec):
             raise BookError(err)
         self.errors: list[str] = []
-        self.spec, self.con, self.tol = spec, connect(db, spec.get("views"), self.errors), tol
+        self.spec, self.con, self.tol = spec, connect(db, spec.get("views"), self.errors, spec.get("today")), tol
         self.lang = spec.get("lang") or "zh"
         self.words = WORDS.get(self.lang, WORDS["en"])
         self.proved = self.differ = 0

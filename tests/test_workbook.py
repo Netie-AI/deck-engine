@@ -67,7 +67,7 @@ def test_months_that_are_not_over_are_a_plan_not_a_fact(tmp_path):
     r = plan.build(seen, tmp_path / "o", {}, ask=None, check=False, log=lambda t: None)
     past = 12 + dt.date.today().month - 1
     con = resolve.connect(seen["db"], json.loads(Path(r["spec"]).read_text("utf-8"))["views"])
-    assert con.execute("SELECT SUM(v), MAX(mon) < strftime('%Y-%m', 'now', 'localtime') FROM base").fetchone() == (3 * past, 1)
+    assert con.execute("SELECT SUM(v), MAX(mon) < substr(today(), 1, 7) FROM base").fetchone() == (3 * past, 1)
     assert r["checks"][-1]["ok"] and r["checks"][-1]["b"] == 108
 
 
@@ -293,4 +293,77 @@ def test_the_page_from_upload_to_download(tmp_path, monkeypatch):
     assert h.headers["content-security-policy"].startswith("sandbox allow-scripts") and "allow-same-origin" not in h.headers["content-security-policy"]
     assert c.get(f"{at}/out/report").status_code == 404 and c.get("/api/workbook/projects/..%2f..").status_code == 404
     wait(c.post(f"{at}/rerun"))
+    ex = c.get("/api/workbook/examples").json()
+    assert len(ex) >= 5 and c.post("/api/workbook/examples/none").status_code == 404
+    got = c.post("/api/workbook/examples/manpower-rolling").json()
+    p = f"/api/workbook/projects/{got['id']}"
+    assert got["ready"] and len(c.get(p).json()["files"]) == 7
+    assert wait(c.post(f"{p}/rerun"))["result"]["ok"]
     assert c.delete(at).json() == {"ok": True} and c.get(at).status_code == 404
+
+
+# ------------------------------------------------------------------ the examples
+
+def test_every_example_gives_the_figures_it_gave_before(tmp_path):
+    from doc_studio.workbook import demo
+    done = demo.build(tmp_path, check=False)
+    assert len(done) == len(demo.catalog()["examples"]) >= 5
+    assert {k: r["moved"] for k, r in done.items() if r["moved"]} == {} and all(r["ok"] for r in done.values())
+    again = demo.one(demo.example("manpower-rolling"), tmp_path / "again", check=False)
+    for kind in ("xlsx", "html"):               # the same bytes, on any day
+        assert Path(again[kind]).read_bytes() == Path(done["manpower-rolling"][kind]).read_bytes()
+    pack = demo.pack(done, tmp_path / "pack.zip")
+    import zipfile
+    names = zipfile.ZipFile(pack).namelist()
+    assert sum(n.endswith(".xlsx") and "/成品/" in n for n in names) == len(done) and "演示包/先看我.txt" in names
+
+
+def test_what_was_planted_in_the_example_files_is_found(tmp_path):
+    """data.truth() works the figures out without the engine; the finished workbook must show each of them."""
+    from doc_studio.workbook import demo
+    from doc_studio.workbook.examples import data
+    t = data.truth()
+    r = demo.one(demo.example("manpower-review"), tmp_path / "m", check=False)
+    wb = openpyxl.load_workbook(r["xlsx"], data_only=True)
+    rows = lambda s: [[c for c in x if c is not None] for x in wb[s].iter_rows(values_only=True)]
+    cells = lambda s: [c for x in rows(s) for c in x]
+    assert r["figures"]["tiles"]["总览 / 今年已用（人月）"] == pytest.approx(t["used"], abs=.01)
+    assert r["figures"]["tiles"]["总览 / 没有需求单的人月"] == pytest.approx(t["absent_pm"], abs=.01)
+    assert r["figures"]["tiles"]["总览 / 同比"] == pytest.approx(t["used"] / t["last_year"] - 1, abs=.001)
+    assert r["figures"]["tiles"]["总览 / 报告月实际 / 计划"] == pytest.approx(t["november"] / t["planned"], abs=.001)
+    assert {n for n in cells("没有需求单") if str(n).startswith("外协")} == set(t["absent"])
+    match = rows("工时对需求表")
+    assert sorted(x[0] for x in match if len(x) == 7 and str(x[0]).startswith("支援")) == t["double_names"]
+    assert [t["wrong_id"][k] for k in ("name", "sheet", "real")] in match
+    health = rows("工时体检")
+    assert sorted([x[0], x[2]] for x in health if len(x) == 6 and str(x[0]).startswith("支援")) == t["over"]
+    assert set(t["self"]) <= {x[0] for x in health if len(x) == 3} and any(x[0] == t["waiting"] and x[2] == "2026-09" for x in health if len(x) == 4)
+
+
+def test_a_moved_figure_is_named_and_nothing_is_packed(tmp_path, monkeypatch):
+    from doc_studio.workbook import demo
+    was = json.loads(demo.EXPECTED.read_text("utf-8"))
+    was["sales-quarter"]["tiles"]["Overview / Growth"] = .5
+    (tmp_path / "e.json").write_text(json.dumps(was), "utf-8")
+    monkeypatch.setattr(demo, "EXPECTED", tmp_path / "e.json")
+    done = demo.build(tmp_path / "o", ["sales-quarter"], check=False)
+    assert done["sales-quarter"]["moved"] == ["tiles > Overview / Growth: was 0.5, is 0.0134"]
+    with pytest.raises(resolve.BookError, match="nothing is packed"):
+        demo.pack(done, tmp_path / "p.zip")
+
+
+def test_copied_rows_are_asked_about(tmp_path):
+    f = _hours(tmp_path / "h.csv", [*HOURS[:120], *HOURS[:3]])
+    seen = plan.look([f], "hours by team", ask=None, root=tmp_path, log=lambda t: None)
+    assert "3 rows are exact copies" in next(q["ask"] for q in seen["questions"] if q["id"] == "double")
+    for say, total in (({}, 123 * 8), ({"double": "Count them once"}, 120 * 8)):
+        r = plan.build(seen, tmp_path / str(total), say, ask=None, check=False, log=lambda t: None)
+        spec = json.loads(Path(r["spec"]).read_text("utf-8"))
+        assert resolve.connect(seen["db"], spec["views"]).execute("SELECT SUM(v) FROM base").fetchone()[0] == total
+        assert r["checks"][-1]["ok"] and r["checks"][-1]["b"] == 123 * 8
+
+
+def test_a_chart_before_its_table_goes_below_instead_of_stopping_the_book(tmp_path):
+    store.load([ORDERS], tmp_path / "d.db")
+    spec = {"title": "x", "sheets": [{"name": "p", "blocks": [{"type": "chart", "of": "t", "kind": "bar", "x": "region", "y": [{"key": "r"}], "at": "side"}, {"type": "table", "id": "t", "sql": "SELECT region, SUM(revenue) AS r FROM orders GROUP BY 1"}]}]}
+    assert plan.finish(spec, tmp_path / "d.db", tmp_path / "o", check=False)["charts"] == 1

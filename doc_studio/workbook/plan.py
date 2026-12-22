@@ -77,7 +77,7 @@ def understand(prompt: str, onto: dict, lang: str = "") -> dict:
     plan = {"table": t["name"], "col": plan["name"], "time": time["name"] if time else None, "kind": time["time"] if time else None, "dims": {c["name"]: c["name"] for c in dims[:12]}} if plan else _plan_table(t, time, dims[:12], onto)
     return {"better": better, "quarter": bool(re.search(r"季度|quarter", prompt, re.I)), "lang": lang, "goal": prompt.strip(), "table": t["name"], "measure": plain[0]["name"] if plain else None, "stock": bool(plain) and plain[0]["role"] == "stock",
             "measures": [c["name"] for c in plain][:6], "plan": plan, "time": time["name"] if time else None, "time_kind": time["time"] if time else None,
-            "dims": [c["name"] for c in dims[:4]], "all_dims": [c["name"] for c in dims[:12]], "red": .2, "drop_running": True, "notes": []}
+            "dims": [c["name"] for c in dims[:4]], "all_dims": [c["name"] for c in dims[:12]], "red": .2, "drop_running": True, "double_rows": t.get("double_rows") or 0, "once": False, "notes": []}
 
 
 def _plan_table(t, time, dims, onto) -> dict | None:
@@ -109,26 +109,34 @@ def questions(u: dict, con) -> list[dict]:
         out.append({"id": "running", "ask": L(f"{span} is not over yet. Count it?", f"{span} 还没过完，算不算进来？") if future else L(f"{last['month']} only runs to {last['to']}. Count it?", f"{last['month']} 只到 {last['to']}，算不算进来？"),
                     "why": L("Those rows are a plan. Added to what happened they hide both.", "这些是预测，和已经发生的加在一起，两个都看不清。") if future else L("Half a month makes every trend look like a drop.", "半个月的数会让趋势看着像下降。"),
                     "options": [L("Leave it out", "先不算"), L("Count it", "算进来")], "default": L("Leave it out", "先不算")})
+    if u.get("double_rows"):
+        n = u["double_rows"]
+        once, every = L("Count them once", "只算一次"), L("Count every row", "每行都算")
+        out.append({"id": "double", "ask": L(f"{n} rows are exact copies of another row. Count them once?", f"有 {n} 行和别的行一模一样，只算一次吗？"), "why": L("Written twice by mistake they inflate the total; two real events that look alike should both count.", "是手误就把总数撑大了；是两件真事只是长得一样，就该都算。"), "options": [once, every], "default": every})
     if not u["plan"]:
         out.append({"id": "plan", "ask": L("Is there an official quota or plan? It is not in these files.", "有没有正式的额度或计划？这些文件里没有。"), "why": L("Without it nobody can say over or under, only up or down.", "没有它只能说涨跌，说不了超没超。"),
                     "options": [L("No, compare with last period", "没有，跟上期比"), L("Yes, I will add the file", "有，我再放文件")], "default": L("No, compare with last period", "没有，跟上期比")})
     more, less, none = L("More is better", "多了好"), L("Less is better", "少了好"), L("Neither, just show it", "不分好坏，照实写")
     out.append({"id": "better", "ask": L(f"Is more {u['measure'] or 'of it'} good or bad?", f"{u['measure'] or '这个数'}多了是好还是坏？"), "why": L("It decides what turns red.", "它决定什么标红。"), "options": [more, less, none], "default": {"up": more, "down": less}.get(u["better"], none)})
     out.append({"id": "red", "ask": L("From how much change the wrong way should a row turn red?", "往坏的方向变多少开始标红？"), "why": L("It can be changed later on the parameter page.", "之后在参数页也能改。"), "options": ["10%", "20%", "30%"], "default": "20%"})
-    return out[:7]
+    return out[:8]
+
+
+def day(u) -> dt.date:
+    return dt.date.fromisoformat(u["today"]) if u.get("today") else dt.date.today()
 
 
 def running(u, con) -> dict | None:
     """Months that are not over: the one the export stops in, and everything from the current month on (a plan, not a fact)."""
     if u["time_kind"] not in ("date", "month", "ym"):
         return None
-    ms, today = month_sql(u["time"], u["time_kind"]), dt.date.today()
+    ms, today = month_sql(u["time"], u["time_kind"]), day(u)
     hi, last = con.execute(f"SELECT MAX({ms}), MAX({q(u['time'])}) FROM {q(u['table'])}").fetchone()
     if not hi:
         return None
     if str(hi) >= f"{today:%Y-%m}":
         first = con.execute(f"SELECT MIN({ms}) FROM {q(u['table'])} WHERE {ms} >= ?", (f"{today:%Y-%m}",)).fetchone()[0]
-        return {"month": first, "to": str(hi), "why": "future", "keep": f"COALESCE({ms}, '') < strftime('%Y-%m', 'now', 'localtime')"}
+        return {"month": first, "to": str(hi), "why": "future", "keep": f"COALESCE({ms}, '') < substr(today(), 1, 7)"}
     if u["time_kind"] == "date":
         try:
             d = dt.date.fromisoformat(str(last)[:10])
@@ -150,6 +158,7 @@ def settle(u: dict, answers: dict | None, qs: list[dict]) -> dict:
         u["red"] = float(m[0]) / 100
     if b := str(a.get("better") or ""):
         u["better"] = "up" if re.search(r"^more|多了好|^up$", b, re.I) else "down" if re.search(r"^less|少了好|^down$", b, re.I) else ""
+    u["once"] = bool(re.search(r"^(count them once|只算一次|once|yes|是)", str(a.get("double") or ""), re.I))
     u["drop_running"] = not re.search(r"^(count|算进|yes|是)", str(a.get("running") or ""), re.I)
     u["answers"] = [{"ask": x["ask"], "answer": a[x["id"]], "chosen": bool((answers or {}).get(x["id"]))} for x in qs if a.get(x["id"])]
     return u
@@ -170,13 +179,14 @@ def floor(u: dict, onto: dict, con) -> dict:
     val = f"COALESCE({q(u['measure'])}, 0)" if u["measure"] else "1"
     what = u["measure"] or L("Rows", "行数")
     dims = u["dims"]
+    F = f"(SELECT DISTINCT * FROM {T})" if u.get("once") else T
     cut = ""
     if (r := running(u, con)) and u["drop_running"]:
         cut = f" WHERE {r['keep']}"
     txt = lambda c, name: f"COALESCE(CAST({q(c)} AS TEXT), {lit(none)}) AS {q(name)}"
     per = lambda m: f"CASE WHEN {m} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' THEN substr({m}, 1, 4) || ' Q' || ((CAST(substr({m}, 6, 2) AS INT) + 2) / 3) END"
     base = ", ".join([f"COALESCE({ms}, {lit(none)}) AS mon", f"{per(ms)} AS per", f"{val} AS v", *[txt(d, d) for d in dims]])
-    views = [{"name": "base", "about": L(f"every row that counts: mon, per (quarter), v = {what}", f"算数的每一行：mon 月份，per 季度，v = {what}"), "sql": f"SELECT {base} FROM {T}{cut}"}]
+    views = [{"name": "base", "about": L(f"every row that counts: mon, per (quarter), v = {what}", f"算数的每一行：mon 月份，per 季度，v = {what}"), "sql": f"SELECT {base} FROM {F}{cut}"}]
     pl, pd = u["plan"], []
     if pl:
         pd = [d for d in dims if d in pl["dims"]]
@@ -277,11 +287,14 @@ def floor(u: dict, onto: dict, con) -> dict:
         sheets.append({"name": L("Crossed", "交叉"), "group": G2, "ask": L(f"Where {a} and {b} meet", f"{a}和{b}交在哪"), "blocks": [{"type": "matrix", "id": "cross", "title": f"{a} × {b}", "sql": f"SELECT {q(a)}, {q(b)}, SUM(v) AS v FROM base WHERE {now} AND {q(b)} IN (SELECT {q(b)} FROM base WHERE {now} GROUP BY 1 ORDER BY SUM(v) DESC LIMIT 16) GROUP BY 1, 2 ORDER BY 1", "rows": [a], "col": b, "val": "v", "fmt": fmt, "total": True, "scale": True, "note": L(f"The 16 largest {b}", f"{b}只列最大的 16 个") if next(c for c in t["cols"] if c["name"] == b)["different"] > 16 else ""}]})
     sheets += _behind(u, onto, L, G3)
     raw = f"SELECT SUM({val}) FROM {T}"
-    if cut:
+    if u.get("once"):
+        part = f"(SELECT SUM(v) FROM base)" + (f" + (SELECT COALESCE(SUM({val}), 0) FROM {F} WHERE NOT ({cut[7:]}))" if cut else "")
+        checks.append({"name": L("Counted plus what was left out = the file", "算进来的 + 没算的 = 文件总数"), "a": f"SELECT {part} + (SELECT SUM({val}) FROM {T}) - (SELECT SUM({val}) FROM {F})", "b": raw, "tol": .01, "note": L(f"{u['double_rows']} copied rows count once", f"{u['double_rows']} 行重复的只算一次") + (L(f"; {r['month']} on is left out", f"；{r['month']} 起没算") if cut else "")})
+    elif cut:
         checks.append({"name": L("Counted plus the months not over = the file", "算进来的 + 没过完的月份 = 文件总数"), "a": f"SELECT (SELECT SUM(v) FROM base) + (SELECT COALESCE(SUM({val}), 0) FROM {T} WHERE NOT ({cut[7:]}))", "b": raw, "tol": .01, "note": L(f"{r['month']} on is left out", f"{r['month']} 起没算")})
     else:
         checks.append({"name": L("The pages add up to the file", "各页的底数 = 文件总数"), "a": "SELECT SUM(v) FROM base", "b": raw, "tol": .01})
-    return {"title": _title(u, L), "subtitle": L(f"From {t['file'] or t['name']}, {t['rows']:,} rows", f"来自 {t['file'] or t['name']}，{t['rows']:,} 行"), "lang": u["lang"], "note": L("Totals and rates are live formulas. Yellow cells can be changed.", "合计和比率是活公式，黄底的格子能改。") + ((" " if u["lang"] != "zh" else "") + L(f"{r['month']} is not finished and is left out.", f"{r['month']} 起还没过完，没算进来。") if cut else ""), "views": views, "params": params, "sheets": sheets, "checks": checks}
+    return {"title": _title(u, L), "subtitle": L(f"From {t['file'] or t['name']}, {t['rows']:,} rows", f"来自 {t['file'] or t['name']}，{t['rows']:,} 行"), "lang": u["lang"], "note": L("Totals and rates are live formulas. Yellow cells can be changed.", "合计和比率是活公式，黄底的格子能改。") + ((" " if u["lang"] != "zh" else "") + L(f"{r['month']} is not finished and is left out.", f"{r['month']} 起还没过完，没算进来。") if cut else ""), "views": views, "params": params, "sheets": sheets, "checks": checks, **({"today": u["today"]} if u.get("today") else {})}
 
 
 def _title(u, L):
@@ -326,7 +339,7 @@ def _behind(u, onto, L, group) -> list[dict]:
     health = {"type": "table", "id": "health", "title": L("Blanks per column", "每列空了多少"), "sql": "SELECT col, n, empty, empty * 1.0 / n AS rate, diff FROM (" + " UNION ALL ".join(rows) + ") ORDER BY empty DESC, o",
               "cols": [{"key": "col", "title": L("Column", "列"), "fmt": "text"}, {"key": "n", "title": L("Rows", "行数"), "fmt": "int"}, {"key": "empty", "title": L("Blank", "空的"), "fmt": "int"}, {"key": "rate", "title": L("Blank share", "空的占比"), "fmt": "pct", "f": "={empty}/{n}", "flags": [{"op": ">", "v": .2, "style": "warn"}]}, {"key": "diff", "title": L("Different values", "不同的值"), "fmt": "int"}]}
     dbl = {"type": "kpis", "items": [{"label": L("Rows", "行数"), "sql": f"SELECT COUNT(*) FROM {T}", "fmt": "int"},
-                                     {"label": L("Exact double rows", "一模一样的重复行"), "sql": f"SELECT COUNT(*) - (SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {T})) FROM {T}", "fmt": "int", "sub": L("Still counted; clean the file if they are mistakes", "现在照算，要是录重了请改源文件"), "state": f"SELECT CASE WHEN COUNT(*) > (SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {T})) THEN 'warn' ELSE 'good' END FROM {T}"}]}
+                                     {"label": L("Exact double rows", "一模一样的重复行"), "sql": f"SELECT COUNT(*) - (SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {T})) FROM {T}", "fmt": "int", "sub": L("Counted once, as you said", "按你说的只算一次") if u.get("once") else L("Still counted; clean the file if they are mistakes", "现在照算，要是录重了请改源文件"), "state": f"SELECT CASE WHEN COUNT(*) > (SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {T})) THEN 'warn' ELSE 'good' END FROM {T}"}]}
     role = {"key": L("key", "主键"), "code": L("code", "编码"), "time": L("time", "时间"), "dimension": L("split", "维度"), "measure": L("adds up", "可以加"), "stock": L("a level, not added over time", "存量，不能跨月加"), "rate": L("a rate, never added", "比率，不能加"), "person": L("person", "人"), "text": L("text", "文字")}
     on = [(x["name"], c["name"], role[c["role"]] + (L(" (plan)", "（计划）") if c.get("plan") else "")) for x in onto["tables"] for c in x["cols"]][:400]
     know = [{"type": "table", "id": "onto", "title": L("What each column was taken for", "每一列当成什么"), "sql": "WITH x(tab, col, role) AS (VALUES " + ", ".join(f"({lit(a)}, {lit(b)}, {lit(c)})" for a, b, c in on) + ") SELECT tab, col, role FROM x",
@@ -431,14 +444,14 @@ def compose(ask, u, onto, fl: dict, db, run, log=print) -> tuple[dict, list[str]
             return ["pages is missing"]
         names = [str(p.get("name") or "") for p in o["pages"]]
         e += [f"page name {n!r}: 1 to 28 characters, none of []:*?/\\'" for n in names if not n or len(n) > 28 or re.search(r"[\[\]:*?/\\']", n)] + ([] if len({n.lower() for n in names}) == len(names) else ["two pages have the same name"])
-        probe = {"title": "x", "views": o.get("views") or [], "params": o.get("params") or [], "sheets": [{"name": "x", "blocks": [{"type": "text", "text": "x"}]}]}
+        probe = {"title": "x", "views": o.get("views") or [], "params": o.get("params") or [], "sheets": [{"name": "x", "blocks": [{"type": "text", "text": "x"}]}], "today": u.get("today")}
         return e + (["the view base is gone"] if not any(v.get("name") == "base" for v in probe["views"]) else []) + _errs(probe, db)
 
     P1 = know + f"\nWHAT EXISTS ALREADY (it runs)\n{json.dumps(have, ensure_ascii=False)}\n\n{RULES}\n\nWrite the outline: at most 12 pages in the order a busy manager reads them, and the views several pages share (one definition, one place). Keep the view base as it is. Leave out data health and definitions, they are added by themselves.\n" + '{"title": "", "subtitle": "", "note": "", "views": [{"name": "", "about": "", "sql": ""}], "params": [{"id": "", "label": "", "value": 0, "fmt": "", "input": true, "note": ""}], "pages": [{"name": "", "group": "who it is for", "ask": "the question it answers", "shows": "tables, charts and formulas on it"}]}'
     o = run.step("outline", lambda: _json(ask, P1), check=lambda x: score(outline_errs(x)), repair=lambda x, e: _json(ask, P1 + f"\n\nYOUR LAST ANSWER\n{json.dumps(x, ensure_ascii=False)}\nWHAT IS WRONG\n- " + "\n- ".join(e[:12]) + "\nAnswer with the whole outline, corrected."), rounds=3, route_name="strong")
     if outline_errs(o):
         return fl, ["the model's outline did not run, so the book is laid out by the rules: " + "; ".join(outline_errs(o)[:3])]
-    spec = {"title": str(o.get("title") or fl["title"])[:80], "subtitle": o.get("subtitle") or fl["subtitle"], "note": o.get("note") or fl["note"], "lang": u["lang"], "views": o["views"], "params": o.get("params") or fl["params"], "sheets": [], "checks": []}
+    spec = {"title": str(o.get("title") or fl["title"])[:80], "subtitle": o.get("subtitle") or fl["subtitle"], "note": o.get("note") or fl["note"], "lang": u["lang"], "views": o["views"], "params": o.get("params") or fl["params"], "sheets": [], "checks": [], **({"today": u["today"]} if u.get("today") else {})}
     _assumed(spec, said, u["lang"] == "zh")
     left = []
     for i, p in enumerate(o["pages"][:12]):
@@ -494,17 +507,17 @@ def _asker(ask):
     return a, None
 
 
-def look(files, prompt: str = "", *, ask="auto", lang: str = "", sets=None, root=None, log=print) -> dict:
-    """Read, understand, ask back. -> {run, understanding, questions, ontology, tables, model}"""
+def look(files, prompt: str = "", *, ask="auto", lang: str = "", sets=None, root=None, today: str | None = None, log=print) -> dict:
+    """Read, understand, ask back. today: a fixed date for a book that must come out the same on any day. -> {run, understanding, questions, ontology, tables, model}"""
     from deck_engine.studio.harness import Run
     ask, _why = _asker(ask)
-    run = Run("workbook", {"s": stamp(files, prompt, sets), "lang": lang, "model": bool(ask)}, root=root, log=log)
+    run = Run("workbook", {"s": stamp(files, prompt, sets), "lang": lang, "model": bool(ask)}, root=Path(root) if root else None, log=log)
     db = run.dir / "data.db"
     tables = run.step("read", lambda: store.load(files, db, sets), fresh=not db.is_file())
     con = resolve.connect(db)
     try:
         onto = run.step("ontology", lambda: O.draft(con, tables))
-        u = understand(prompt, onto, lang)
+        u = {**understand(prompt, onto, lang), **({"today": today} if today else {})}
         qs = questions(u, con)
         problems = []
         if ask:
