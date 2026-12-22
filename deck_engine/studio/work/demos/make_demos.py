@@ -161,13 +161,19 @@ def poster():
                         "about": "写上要出现的字，自动排版，能打印，也能做成会动的", "answers": [], "then": ["换成蓝色", "手机尺寸", "做成会动的"]}).rmdir()
 
 
+def film():
+    """No papers: one line is one shot."""
+    folder("j-film", {"title": "几句话变短片", "say": "做条短片：\n安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "make": "film",
+                      "about": "一行一个镜头，字幕加免费音乐，不用模型", "answers": [], "then": ["竖版", "第 2 句改成「戴好安全帽再进门」", "换成深色"]}).rmdir()
+
+
 def book():
     d = folder("i-book", {"title": "明细变分析表和看板", "say": "按部门分析这一年的工时，看哪里在涨，做成表格", "make": "sheet", "about": "一张工时明细，变成带活公式的 Excel 和一页看板，每个数和 SQL 对过", "answers": [], "then": ["只看外包"]})
     shutil.copyfile(HERE / "a-analysis" / "files" / "工时明细 2026.csv", d / "工时明细 2026.csv")
 
 
 if __name__ == "__main__":
-    for f in (hours, training, review, probation, same, minutes, poster, book):
+    for f in (hours, training, review, probation, same, minutes, poster, book, film):
         f()
 
 # The English example g-rollout (a plan, a tracker, a mail thread) was written by hand; its files are in the repo as they are.

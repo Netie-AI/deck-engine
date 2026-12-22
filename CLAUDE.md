@@ -244,7 +244,7 @@ What travels (`share.py`) is structure only and is leak-checked. After a change 
 
 ## The front page (docs/WORK.md is the contract)
 
-`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app or poster out. Chats live in projects
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app, poster or film out. Chats live in projects
 and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.

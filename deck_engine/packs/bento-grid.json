@@ -1,6 +1,6 @@
 {
   "name": "bento-grid",
-  "label": "Bento product grid (#F5F5F7), rounded white tiles, Netie teal and indigo accents",
+  "label": "Bento product grid (#F5F5F7), rounded white tiles, teal and indigo accents",
   "kind": "deck",
   "colors": {
     "paper": "#EAECEF", "ink": "#111318", "muted": "#525A68", "line": "#D4D9E2",

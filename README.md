@@ -1,6 +1,6 @@
 # deck-engine
 
-Give it your files and say who it is for. It makes the slides, the document, the app or the poster,
+Give it your files and say who it is for. It makes the slides, the document, the app, the poster or the short film,
 and checks every one before you get it. It runs on your own computer.
 
 | Class | You give | You get | Open |
