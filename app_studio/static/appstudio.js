@@ -144,7 +144,7 @@ function themeInit() {
 async function loadRecent() {
   S.recent = await api("/api/app/projects");
   fill($("#recent"), S.recent.length ? S.recent.map((r) => h("a", { href: `#/p/${r.id}`, class: r.id === S.pid ? "on" : "" },
-    h("span", { class: "t" }, r.title || "Untitled"),
+    h("span", { class: "t", "data-raw": !!r.title }, r.title || "Untitled"),
     h("span", { class: "m" }, ago(r.updated), r.kind ? ` · ${kindLabel(r.kind, "en")}` : "",
       r.score !== undefined && r.score !== null ? h("span", { class: "badge " + (r.fails ? "bad" : "good") }, String(r.score)) : null)))
     : h("div", { class: "small muted", style: "padding:8px 10px" }, "Apps you make appear here."));
@@ -174,7 +174,9 @@ function running(kinds) {
 function paintTop() {
   $("#top").classList.remove("hide");
   const prompt = (S.p.request && S.p.request.prompt) || "";
-  $("#ptitle").textContent = S.p.title || prompt.split("\n")[0].slice(0, 160) || "Untitled app";
+  const named = S.p.title || prompt.split("\n")[0].slice(0, 160);
+  $("#ptitle").toggleAttribute("data-raw", !!named);        // the user's words: zh.js leaves them alone
+  $("#ptitle").textContent = named || "Untitled app";
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
 }
 
@@ -195,7 +197,7 @@ function home() {
   setTimeout(grow);
   const att = h("div", { class: "att" });
   const paintAtt = () => fill(att, d.files.map((f, i) => h("span", { class: "chip" }, ic(TABLE_EXT.test(f.name) ? "table" : PIC_EXT.test(f.name) ? "image" : "doc"),
-    h("span", {}, f.name), h("i", {}, kb(f.size)), h("button", { title: "Remove", html: ICON.x, onclick: () => { d.files.splice(i, 1); paintAtt(); } }))),
+    h("span", { "data-raw": true }, f.name), h("i", {}, kb(f.size)), h("button", { title: "Remove", html: ICON.x, onclick: () => { d.files.splice(i, 1); paintAtt(); } }))),
     d.files.length > 1 ? h("span", { class: "small muted", style: "align-self:center" }, `${d.files.length} files`) : null);
   paintAtt();
   const addFiles = (list) => {
@@ -239,7 +241,7 @@ function home() {
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),
       h("div", { class: "recents" }, recent.map((r) => h("a", { class: "rc", href: `#/p/${r.id}` },
         r.current ? h("img", { src: `/api/app/versions/${r.current}/shot.png`, loading: "lazy", alt: "", style: "aspect-ratio:16/10;object-fit:cover;object-position:top" }) : h("div", { class: "ph0" }),
-        h("div", { class: "meta" }, h("b", {}, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
+        h("div", { class: "meta" }, h("b", { "data-raw": !!r.title }, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
   if (!d.prompt) ta.focus();
 }
 
@@ -281,11 +283,11 @@ function vChat() {
   const p = S.p;
   const c = h("div", { class: "convo" });
   const req = p.request || {};
-  c.append(h("div", { class: "msg me" }, h("div", { class: "bubble" }, req.prompt || "(no words: read the files)"),
+  c.append(h("div", { class: "msg me" }, h("div", { class: "bubble", "data-raw": !!req.prompt }, req.prompt || "(no words: read the files)"),
     h("div", { class: "att" },
-      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
+      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", { "data-raw": true }, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      [...new Set((p.tables || []).map((t) => t.file || t.label))].map((f) => h("span", { class: "chip" }, ic("table"), h("span", {}, f))),
+      [...new Set((p.tables || []).map((t) => t.file || t.label))].map((f) => h("span", { class: "chip" }, ic("table"), h("span", { "data-raw": true }, f))),
       req.kind ? h("span", { class: "chip" }, h("span", {}, kindLabel(req.kind, req.lang))) : null,
       req.lang ? h("span", { class: "chip" }, h("span", {}, req.lang === "zh" ? "中文" : "English")) : null)));
   const j = S.job && S.job.project === S.pid ? S.job : null;
@@ -304,11 +306,11 @@ function vChat() {
 function understanding(u) {
   const p = S.p;
   const m = h("div", { class: "msg" }, who(u.by === "cursor" ? "Cursor" : u.by === "model" ? (u.writer || "Model") : "App Studio"));
-  m.append(h("div", { class: "say" }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
+  m.append(h("div", { class: "say", "data-raw": !!(u.by && u.by !== "rules") }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const a = u.app || {};
   facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.app }),
-    h("div", {}, h("b", {}, kindLabel(a.kind, a.lang)), ` in ${a.lang === "zh" ? "Chinese" : "English"}`, a.title ? `: ${a.title}` : "", a.purpose ? `. ${a.purpose}` : "", ".")));
+    h("div", {}, h("b", {}, kindLabel(a.kind, a.lang)), ` in ${a.lang === "zh" ? "Chinese" : "English"}`, h("span", { "data-raw": true }, a.title ? `: ${a.title}` : "", a.purpose ? `. ${a.purpose}` : ""), ".")));
   if (u.cursor_error) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Cursor did not answer: "), u.cursor_error, ". The template app is used.")));
   if (u.model_error) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "The model did not answer while reading: "), u.model_error, ". The questions come from rules; the build still asks the model.")));
   const byId = Object.fromEntries((p.files || []).map((n) => [n.id, n]));
@@ -316,15 +318,15 @@ function understanding(u) {
     const n = byId[f.file];
     if (!n) continue;
     facts.append(h("div", { class: "fact" + (f.use ? " data" : "") }, h("span", { class: "k", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", !f.use ? h("span", { class: "muted" }, " Not used.") : null)));
+      h("div", {}, h("b", { "data-raw": true }, n.name), f.about ? h("span", { "data-raw": !!(u.by && u.by !== "rules") }, `: ${f.about}`) : "", !f.use ? h("span", { class: "muted" }, " Not used.") : null)));
   }
-  for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", {}, t.label), t.untidy ? ": a form-like sheet, read as text." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
+  for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", { "data-raw": true }, t.label), t.untidy ? ": a form-like sheet, read as text." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
   const priv = [...new Set([...(p.tables || []).flatMap((t) => (t.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
   if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the app: "), priv.join(", "), keyOn() ? `. ${isCursor() ? "Cursor" : "The model"} only sees it masked.` : ".")));
-  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
+  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), h("span", { "data-raw": !!(u.by && u.by !== "rules") }, s))));
   m.append(facts);
   if (p.current && !S.editing) {
-    const rows = (u.questions || []).map((q) => { const x = (p.answers || {})[q.id]; return x ? h("div", {}, h("span", { class: "muted" }, q.question), h("b", {}, Array.isArray(x) ? x.join(", ") : x)) : null; }).filter(Boolean);
+    const rows = (u.questions || []).map((q) => { const x = (p.answers || {})[q.id]; return x ? h("div", {}, h("span", { class: "muted", "data-raw": !!(u.by && u.by !== "rules") }, q.question), h("b", { "data-raw": !!(u.by && u.by !== "rules") || ![].concat(x).every((o) => q.options.includes(o)) }, Array.isArray(x) ? x.join(", ") : x)) : null; }).filter(Boolean);
     m.append(h("div", { class: "answered" }, rows.length ? rows : h("div", { class: "muted" }, "Built with the suggested answers."),
       h("div", { style: "margin-top:6px" }, h("button", { class: "btn ghost sm", onclick: () => { S.editing = true; render(); } }, "Change the answers and rebuild"))));
     return m;
@@ -338,7 +340,7 @@ function understanding(u) {
     S.answers._note = (p.answers || {})._note || "";
   }
   const qs = h("div", { class: "qs" });
-  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i)));
+  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i, u.by && u.by !== "rules")));
   const note = h("textarea", { class: "field", rows: 2, placeholder: "Anything else? A screen you need, a filter, what to leave out." });
   note.value = S.answers._note || "";
   note.oninput = () => { S.answers._note = note.value; };
@@ -347,7 +349,7 @@ function understanding(u) {
   return m;
 }
 
-function questionCard(q, i) {
+function questionCard(q, i, by) {      // by: a model wrote it, so its words stay as they are
   const card = h("div", { class: "q", style: `animation-delay:${i * 90}ms` });
   const opts = h("div", { class: "opts" });
   const other = h("input", { class: "field other", placeholder: "Your answer" });
@@ -360,12 +362,12 @@ function questionCard(q, i) {
       if (q.multi) { const cur = new Set(S.answers[q.id] || []); cur.has(o) ? cur.delete(o) : cur.add(o); S.answers[q.id] = [...cur]; }
       else { S.answers[q.id] = o; card.classList.remove("has-other"); }
       paint();
-    } }, o, k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
+    } }, h("span", { "data-raw": !!by }, o), k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
     q.multi ? null : h("button", { class: "opt" + (card.classList.contains("has-other") ? " on" : ""), onclick: () => {
       card.classList.add("has-other"); S.answers[q.id] = other.value; paint(); setTimeout(() => other.focus(), 30); } }, "Other..."));
   };
   paint();
-  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), q.question, q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
+  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": !!by }, q.question), q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
   return card;
 }
 
@@ -400,7 +402,7 @@ function resultCard() {
   const vid = S.p.current;
   return h("div", { class: "result" },
     h("div", { class: "strip app", onclick: () => go("app") }, h("img", { src: `/api/app/versions/${vid}/shot.png`, loading: "lazy", alt: "The app's first screen" })),
-    h("div", { class: "rb" }, h("b", {}, S.p.title || "Your app"),
+    h("div", { class: "rb" }, h("b", { "data-raw": !!S.p.title }, S.p.title || "Your app"),
       cur.score !== undefined ? h("span", { class: "badge " + (cur.fails ? "bad" : "good") }, cur.fails ? `${cur.fails} to fix` : `score ${cur.score}`) : null,
       cur.by ? h("span", { class: "small muted" }, byName(cur.by)) : null,
       h("span", { style: "flex:1" }),
@@ -506,7 +508,7 @@ function paintApp(host) {
   const pickDevice = (v) => { S.device = v; stage.classList.toggle("phone", v === "phone"); paintDevices(); };
   const paintDevices = () => fill(devBox, seg([["laptop", "Laptop"], ["phone", "Phone"]], S.device, pickDevice));
   paintDevices();
-  fill(stage, h("div", { class: "bar" }, h("b", { class: "small" }, d.title || "App"), h("span", { class: "small muted" }, `v${d.rev || 1} · ${kindLabel(d.app_kind, d.lang)}`),
+  fill(stage, h("div", { class: "bar" }, h("b", { class: "small", "data-raw": !!d.title }, d.title || "App"), h("span", { class: "small muted" }, `v${d.rev || 1} · ${kindLabel(d.app_kind, d.lang)}`),
     h("span", { class: "sp", style: "flex:1" }), devBox,
     h("button", { class: "btn ghost sm", onclick: () => { frame.src = src + "?r=" + Date.now(); } }, "Reload"),
     h("a", { class: "btn ghost sm", href: src, target: "_blank", rel: "noopener" }, "New tab")),
@@ -525,15 +527,15 @@ function paintApp(host) {
         h("img", { src: `/api/app/versions/${d.id}/check/${n}`, loading: "lazy", alt: n }))))) : null,
     panelSec(d),
     h("div", { class: "sec" }, h("h3", {}, "Data from your files"), h("div", { class: "small", style: "display:grid;gap:3px;color:var(--ink-2)" },
-      (dat.tables || []).map((t) => h("div", {}, h("b", {}, t.label), `: ${t.rows}${t.of != null && t.of !== t.rows ? ` of ${t.of}` : ""} rows, ${t.columns} columns${t.edit ? ", editable" : ""}`)),
+      (dat.tables || []).map((t) => h("div", {}, h("b", { "data-raw": true }, t.label), `: ${t.rows}${t.of != null && t.of !== t.rows ? ` of ${t.of}` : ""} rows, ${t.columns} columns${t.edit ? ", editable" : ""}`)),
       (dat.assumptions || []).length ? h("div", { class: "muted" }, `Starting values to check: ${dat.assumptions.map((a) => a.table || a).join(", ")}`) : null,
       dat.sections ? h("div", {}, `${dat.sections} section(s) of text`) : null, dat.cards ? h("div", {}, `${dat.cards} flashcard(s)`) : null,
       !(dat.tables || []).length && !dat.sections && !dat.cards ? h("div", { class: "muted" }, "No data: add a table or a document.") : null)),
     issues.length ? h("div", { class: "sec" }, h("h3", {}, "Checks"), h("div", { class: "issues" }, issues.slice(0, 12).map((x) => h("div", { class: x.severity }, x.msg)))) : null,
-    (d.gaps || []).length ? h("div", { class: "sec" }, h("h3", {}, "Not in your files"), h("ul", { class: "gaps" }, d.gaps.map((g) => h("li", {}, g)))) : null,
+    (d.gaps || []).length ? h("div", { class: "sec" }, h("h3", {}, "Not in your files"), h("ul", { class: "gaps", "data-raw": true }, d.gaps.map((g) => h("li", {}, g)))) : null,
     d.by !== "cursor" || stack ? h("div", { class: "sec" }, h("h3", {}, "Kind"), h("div", { class: "kinds" }, S.info.kinds.map((k) => h("button", { class: d.app_kind === k.key ? "on" : "",
       onclick: () => { if (k.key !== d.app_kind) api(`/api/app/versions/${d.id}/kind`, { body: { kind: k.key } }).then((r) => watch(r.job, "kind")).catch((e) => toast(e.message, true)); } }, k.label.en)))) : null,
-    h("div", { class: "sec" }, h("h3", {}, "Files"), h("ol", { class: "flist" }, (d.files || []).map((f) => h("li", {}, f.path, h("span", {}, ` ${kb(f.bytes)}`))))),
+    h("div", { class: "sec" }, h("h3", {}, "Files"), h("ol", { class: "flist", "data-raw": true }, (d.files || []).map((f) => h("li", {}, f.path, h("span", {}, ` ${kb(f.bytes)}`))))),
     h("div", { class: "sec" }, h("h3", {}, "Change it"), changeBox()),
     S.p.versions.length > 1 ? h("div", { class: "sec" }, h("h3", {}, "Versions"), h("div", { class: "versions" }, [...S.p.versions].reverse().map((v) =>
       h("button", { class: v.id === d.id ? "on" : "", onclick: () => api(`/api/app/versions/${v.id}`).then((x) => { S.ver = x; render(); }) },
@@ -550,7 +552,7 @@ function panelSec(d) {
   const [cls, label] = VERDICT[r.verdict] || VERDICT["not yet"];
   return h("div", { class: "sec" }, h("h3", {}, ic("panel"), "Review panel", h("button", { class: "btn ghost sm", style: "margin-left:auto", onclick: run }, "Again")),
     h("div", { class: "score" }, h("b", {}, String(r.score)), h("span", { class: "muted small" }, "/ 100"), h("span", { style: "margin-left:auto", class: "badge " + cls }, label)),
-    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why }, h("span", {}, c.name),
+    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why, "data-raw": r.by !== "rules" }, h("span", { "data-ui": true }, c.name),
       h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
     h("div", { class: "hint" }, r.by === "cursor" ? "By a Cursor agent." : r.by === "model" ? `By the ${r.model || "model"}.` : "By rules (no model key): a rough read."));
@@ -575,16 +577,16 @@ function openReview() {
     h("div", { class: "dr-h" }, h("h2", {}, "Panel review"), h("span", { class: "badge " + cls }, label), h("span", { class: "dr-score" }, `${r.score}/100`),
       h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
     h("div", { class: "dr-b" },
-      r.summary ? h("p", { class: "dr-sum" }, r.summary) : null,
+      r.summary ? h("p", { class: "dr-sum", "data-raw": r.by !== "rules" }, r.summary) : null,
       h("div", { class: "crit wide" }, (r.criteria || []).map((c) => h("div", {}, h("span", {}, c.name),
-        h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`), c.why ? h("p", {}, c.why) : null))),
+        h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`), c.why ? h("p", { "data-raw": r.by !== "rules" }, c.why) : null))),
       (r.questions || []).length ? [h("h3", {}, "What they will ask"), h("div", { class: "qa" }, r.questions.map((q, i) => h("details", { open: i < 2 },
-        h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", {}, q.question), q.who ? h("i", {}, q.who) : null),
-        q.why ? h("div", { class: "small muted" }, "Why they ask: ", q.why) : null,
-        q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), q.answer) : null)))] : null,
+        h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": r.by !== "rules" }, q.question), q.who ? h("i", { "data-raw": r.by !== "rules" }, q.who) : null),
+        q.why ? h("div", { class: "small muted" }, "Why they ask: ", h("span", { "data-raw": r.by !== "rules" }, q.why)) : null,
+        q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), h("span", { "data-raw": r.by !== "rules" }, q.answer)) : null)))] : null,
       (r.fixes || []).length ? [h("h3", {}, "Fixes"), h("div", { class: "fixes" }, r.fixes.map((f, i) => {
         const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !keyOn() || !picks.size; } });
-        return h("label", {}, cb, h("div", {}, h("b", {}, f.slide && files[f.slide - 1] ? files[f.slide - 1] : "Whole app"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
+        return h("label", {}, cb, h("div", {}, h("b", {}, f.slide && files[f.slide - 1] ? files[f.slide - 1] : "Whole app"), f.problem ? h("span", { class: "muted", "data-raw": r.by !== "rules" }, ` ${f.problem}`) : null, h("div", { "data-raw": r.by !== "rules" }, f.fix)));
       })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? `${isCursor() ? "Cursor" : writer().label} changes the app with these fixes; it is checked and run again.` : "Applying fixes needs a model key: any works (colleagues use ASCEND_API_KEY)."), apply)] : null));
   document.body.append(scrim, dr);
 }

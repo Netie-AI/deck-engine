@@ -149,7 +149,7 @@ function themeInit() {
 async function loadRecent() {
   S.recent = await api("/api/doc/projects");
   fill($("#recent"), S.recent.length ? S.recent.map((r) => h("a", { href: `#/p/${r.id}`, class: r.id === S.pid ? "on" : "" },
-    h("span", { class: "t" }, r.title || "Untitled"),
+    h("span", { class: "t", "data-raw": !!r.title }, r.title || "Untitled"),
     h("span", { class: "m" }, ago(r.updated), r.pages ? ` · ${r.pages} p` : "",
       r.score !== undefined && r.score !== null ? h("span", { class: "badge " + (r.fails ? "bad" : "good") }, String(r.score)) : null)))
     : h("div", { class: "small muted", style: "padding:8px 10px" }, "Documents you make appear here."));
@@ -179,7 +179,9 @@ function running(kinds) {
 function paintTop() {
   $("#top").classList.remove("hide");
   const prompt = (S.p.request && S.p.request.prompt) || "";
-  $("#ptitle").textContent = S.p.title || prompt.split("\n")[0].slice(0, 160) || "Untitled document";
+  const named = S.p.title || prompt.split("\n")[0].slice(0, 160);
+  $("#ptitle").toggleAttribute("data-raw", !!named);        // the user's words: zh.js leaves them alone
+  $("#ptitle").textContent = named || "Untitled document";
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
 }
 
@@ -200,7 +202,7 @@ function home() {
   setTimeout(grow);
   const att = h("div", { class: "att" });
   const paintAtt = () => fill(att, d.files.map((f, i) => h("span", { class: "chip" }, ic(TABLE_EXT.test(f.name) ? "table" : PIC_EXT.test(f.name) ? "image" : "doc"),
-    h("span", {}, f.name), h("i", {}, kb(f.size)), h("button", { title: "Remove", html: ICON.x, onclick: () => { d.files.splice(i, 1); paintAtt(); } }))),
+    h("span", { "data-raw": true }, f.name), h("i", {}, kb(f.size)), h("button", { title: "Remove", html: ICON.x, onclick: () => { d.files.splice(i, 1); paintAtt(); } }))),
     d.files.length > 1 ? h("span", { class: "small muted", style: "align-self:center" }, `${d.files.length} files`) : null);
   paintAtt();
   const addFiles = (list) => {
@@ -240,7 +242,7 @@ function home() {
   const paintLikes = () => fill(likes,
     h("button", { class: "look" + (!d.like ? " on" : ""), onclick: () => { d.like = null; paintLikes(); } }, "Off"),
     (S.samples || []).map((x) => h("span", { class: "look" + (d.like === x.id ? " on" : ""), style: "display:inline-flex;gap:6px;align-items:center" },
-      h("button", { style: "all:unset;cursor:pointer", "aria-pressed": String(d.like === x.id), title: `${x.counts.sections} sections, ${x.counts.fields} fields, ${x.counts.tables} tables`, onclick: () => { d.like = x.id; paintLikes(); } }, x.name),
+      h("button", { style: "all:unset;cursor:pointer", "aria-pressed": String(d.like === x.id), title: `${x.counts.sections} sections, ${x.counts.fields} fields, ${x.counts.tables} tables`, onclick: () => { d.like = x.id; paintLikes(); } }, h("span", { "data-raw": true }, x.name)),
       h("button", { style: "all:unset;cursor:pointer", title: "Forget this format", "aria-label": `Forget ${x.name}`, html: ICON.x, onclick: async () => { await api(`/api/doc/samples/${x.id}`, { method: "DELETE" }); S.samples = S.samples.filter((y) => y !== x); if (d.like === x.id) d.like = null; paintLikes(); } }))),
     h("button", { class: "look", onclick: () => { const f = h("input", { type: "file", accept: ".docx", onchange: async () => {
       if (!f.files[0]) return;
@@ -266,7 +268,7 @@ function home() {
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),
       h("div", { class: "recents" }, recent.map((r) => h("a", { class: "rc", href: `#/p/${r.id}` },
         r.current ? h("img", { src: `/api/doc/versions/${r.current}/page/1.png`, loading: "lazy", alt: "", style: "aspect-ratio:210/297;object-fit:cover;object-position:top" }) : h("div", { class: "ph0" }),
-        h("div", { class: "meta" }, h("b", {}, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
+        h("div", { class: "meta" }, h("b", { "data-raw": !!r.title }, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
   if (!d.prompt) ta.focus();
 }
 
@@ -305,11 +307,11 @@ function vChat() {
   const p = S.p;
   const c = h("div", { class: "convo" });
   const req = p.request || {};
-  c.append(h("div", { class: "msg me" }, h("div", { class: "bubble" }, req.prompt || "(no words: read the files)"),
+  c.append(h("div", { class: "msg me" }, h("div", { class: "bubble", "data-raw": !!req.prompt }, req.prompt || "(no words: read the files)"),
     h("div", { class: "att" },
-      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
+      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", { "data-raw": true }, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      [...new Set((p.tables || []).map((t) => t.file || t.label))].map((f) => h("span", { class: "chip" }, ic("table"), h("span", {}, f))),
+      [...new Set((p.tables || []).map((t) => t.file || t.label))].map((f) => h("span", { class: "chip" }, ic("table"), h("span", { "data-raw": true }, f))),
       req.format ? h("span", { class: "chip" }, h("span", {}, fmtLabel(req.format, req.lang))) : null,
       req.lang ? h("span", { class: "chip" }, h("span", {}, req.lang === "zh" ? "中文" : "English")) : null,
       req.pack ? h("span", { class: "chip" }, swatch(packOf(req.pack)), h("span", {}, req.pack)) : null)));
@@ -331,26 +333,26 @@ function vChat() {
 function understanding(u) {
   const p = S.p;
   const m = h("div", { class: "msg" }, who(u.by ? "AI" : "Doc Studio"));
-  m.append(h("div", { class: "say" }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
+  m.append(h("div", { class: "say", "data-raw": !!(u.by) }, (u.summary || "").split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const dd = u.doc || {};
   facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.doc }),
-    h("div", {}, h("b", {}, fmtLabel(dd.format, dd.lang)), ` in ${dd.lang === "zh" ? "Chinese" : "English"}`, dd.audience ? `, for ${dd.audience}` : "", dd.period ? `, ${dd.period}` : "", ".")));
+    h("div", {}, h("b", {}, fmtLabel(dd.format, dd.lang)), ` in ${dd.lang === "zh" ? "Chinese" : "English"}`, dd.audience ? h("span", {}, `, for ${dd.audience}`) : "", dd.period ? h("span", { "data-raw": true }, `, ${dd.period}`) : "", ".")));
   const byId = Object.fromEntries((p.files || []).map((n) => [n.id, n]));
   for (const f of u.files || []) {
     const n = byId[f.file];
     if (!n) continue;
     facts.append(h("div", { class: "fact" + (f.use ? " data" : "") }, h("span", { class: "k", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
+      h("div", {}, h("b", { "data-raw": true }, n.name), f.about ? h("span", { "data-raw": !!(u.by) }, `: ${f.about}`) : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
         !f.use ? h("span", { class: "muted" }, " Not used.") : null)));
   }
-  for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", {}, t.label), t.untidy ? ": a form-like sheet, read line by line." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
+  for (const t of p.tables || []) facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", { "data-raw": true }, t.label), t.untidy ? ": a form-like sheet, read line by line." : `: ${t.rows} rows, ${t.columns.length} columns.`)));
   const priv = [...new Set([...(p.tables || []).flatMap((t) => (t.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
   if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept out of the document: "), priv.join(", "), keyOn() ? ". AI only sees it masked." : ".")));
-  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
+  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), h("span", { "data-raw": !!(u.by) }, s))));
   m.append(facts);
   if (p.current && !S.editing) {
-    const rows = (u.questions || []).map((q) => { const a = (p.answers || {})[q.id]; return a ? h("div", {}, h("span", { class: "muted" }, q.question), h("b", {}, Array.isArray(a) ? a.join(", ") : a)) : null; }).filter(Boolean);
+    const rows = (u.questions || []).map((q) => { const a = (p.answers || {})[q.id]; return a ? h("div", {}, h("span", { class: "muted", "data-raw": !!(u.by) }, q.question), h("b", { "data-raw": !!(u.by) || ![].concat(a).every((o) => q.options.includes(o)) }, Array.isArray(a) ? a.join(", ") : a)) : null; }).filter(Boolean);
     m.append(h("div", { class: "answered" }, rows.length ? rows : h("div", { class: "muted" }, "Built with the suggested answers."),
       h("div", { style: "margin-top:6px" }, h("button", { class: "btn ghost sm", onclick: () => { S.editing = true; render(); } }, "Change the answers and rebuild"))));
     return m;
@@ -364,7 +366,7 @@ function understanding(u) {
     S.answers._note = (p.answers || {})._note || "";
   }
   const qs = h("div", { class: "qs" });
-  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i)));
+  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i, u.by)));
   const note = h("textarea", { class: "field", rows: 2, placeholder: "Anything else? A section you need, what to stress, what to leave out." });
   note.value = S.answers._note || "";
   note.oninput = () => { S.answers._note = note.value; };
@@ -373,7 +375,7 @@ function understanding(u) {
   return m;
 }
 
-function questionCard(q, i) {
+function questionCard(q, i, by) {      // by: a model wrote it, so its words stay as they are
   const card = h("div", { class: "q", style: `animation-delay:${i * 90}ms` });
   const opts = h("div", { class: "opts" });
   const other = h("input", { class: "field other", placeholder: "Your answer" });
@@ -386,12 +388,12 @@ function questionCard(q, i) {
       if (q.multi) { const cur = new Set(S.answers[q.id] || []); cur.has(o) ? cur.delete(o) : cur.add(o); S.answers[q.id] = [...cur]; }
       else { S.answers[q.id] = o; card.classList.remove("has-other"); }
       paint();
-    } }, o, k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
+    } }, h("span", { "data-raw": !!by }, o), k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
     q.multi ? null : h("button", { class: "opt" + (card.classList.contains("has-other") ? " on" : ""), onclick: () => {
       card.classList.add("has-other"); S.answers[q.id] = other.value; paint(); setTimeout(() => other.focus(), 30); } }, "Other..."));
   };
   paint();
-  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), q.question, q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
+  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": !!by }, q.question), q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
   return card;
 }
 
@@ -424,8 +426,8 @@ async function buildDoc(btn, format, lang, pack) {
 }
 
 function likeCard(x) {
-  const r = x.report, list = (t, xs, open) => xs.length ? h("details", { open }, h("summary", {}, `${t} (${xs.length})`), h("ul", {}, xs.map((y) => h("li", {}, y)))) : null;
-  return h("div", { class: "result" }, h("div", { class: "rb", style: "display:block" }, h("b", {}, S.p.title || "Your document"), " ", h("span", { class: "badge " + (r.ok ? "good" : "bad") }, r.ok ? "checked" : "look at the points below"),
+  const r = x.report, list = (t, xs, open) => xs.length ? h("details", { open }, h("summary", {}, `${t} (${xs.length})`), h("ul", { "data-raw": true }, xs.map((y) => h("li", {}, y)))) : null;
+  return h("div", { class: "result" }, h("div", { class: "rb", style: "display:block" }, h("b", { "data-raw": !!S.p.title }, S.p.title || "Your document"), " ", h("span", { class: "badge " + (r.ok ? "good" : "bad") }, r.ok ? "checked" : "look at the points below"),
     h("div", { class: "small muted" }, `In the format of ${x.sample}. Read ${r.lines} lines: ${Object.entries(r.collected).map(([k, n]) => `${n} ${k}`).join(", ")}.`),
     h("a", { class: "btn accent sm", style: "margin:8px 0;display:inline-block", href: `/api/doc/projects/${S.pid}/like/${x.id}.docx`, download: `${(S.p.title || "document").slice(0, 60)}.docx` }, "Download Word"),
     r.cut ? h("div", { class: "note warn" }, r.cut) : null,
@@ -440,7 +442,7 @@ function resultCard() {
   const n = Math.min(4, cur.pages || 1);
   return h("div", { class: "result" },
     h("div", { class: "strip doc", onclick: () => go("doc") }, Array.from({ length: n }, (_, i) => h("img", { src: `/api/doc/versions/${vid}/page/${i + 1}.png`, loading: "lazy", alt: "" }))),
-    h("div", { class: "rb" }, h("b", {}, S.p.title || "Your document"),
+    h("div", { class: "rb" }, h("b", { "data-raw": !!S.p.title }, S.p.title || "Your document"),
       cur.score !== undefined ? h("span", { class: "badge " + (cur.fails ? "bad" : "good") }, cur.fails ? `${cur.fails} to fix` : `score ${cur.score}`) : null,
       cur.pages ? h("span", { class: "small muted" }, `${cur.pages} page(s)`) : null,
       h("span", { style: "flex:1" }),
@@ -545,9 +547,9 @@ function paintDoc(host) {
       d.files.includes("doc.docx") ? h("a", { class: "btn sm", href: `/api/doc/versions/${d.id}/file/doc.docx`, download: "" }, ic("file"), "Word") : null,
       d.files.includes("doc.pdf") ? h("a", { class: "btn sm", href: `/api/doc/versions/${d.id}/file/doc.pdf`, download: "" }, ic("file"), "PDF") : null)),
     panelSec(d),
-    h("div", { class: "sec" }, h("h3", {}, "Sections"), h("ol", { class: "outline" }, d.outline.map((t) => h("li", {}, t || "(untitled)")))),
+    h("div", { class: "sec" }, h("h3", {}, "Sections"), h("ol", { class: "outline" }, d.outline.map((t) => h("li", { "data-raw": !!t }, t || "(untitled)")))),
     issues.length ? h("div", { class: "sec" }, h("h3", {}, "Checks"), h("div", { class: "issues" }, issues.slice(0, 12).map((x) => h("div", { class: x.severity }, x.msg)))) : null,
-    (d.gaps || []).length ? h("div", { class: "sec" }, h("h3", {}, "Not in your files"), h("ul", { class: "gaps" }, d.gaps.map((g) => h("li", {}, g)))) : null,
+    (d.gaps || []).length ? h("div", { class: "sec" }, h("h3", {}, "Not in your files"), h("ul", { class: "gaps", "data-raw": true }, d.gaps.map((g) => h("li", {}, g)))) : null,
     h("div", { class: "sec" }, h("h3", {}, "Look"), looks),
     h("div", { class: "sec" }, h("h3", {}, "Change it"), changeBox()),
     S.p.versions.length > 1 ? h("div", { class: "sec" }, h("h3", {}, "Versions"), h("div", { class: "versions" }, [...S.p.versions].reverse().map((v) =>
@@ -565,7 +567,7 @@ function panelSec(d) {
   const [cls, label] = VERDICT[r.verdict] || VERDICT["not yet"];
   return h("div", { class: "sec" }, h("h3", {}, ic("panel"), "Review panel", h("button", { class: "btn ghost sm", style: "margin-left:auto", onclick: run }, "Again")),
     h("div", { class: "score" }, h("b", {}, String(r.score)), h("span", { class: "muted small" }, "/ 100"), h("span", { style: "margin-left:auto", class: "badge " + cls }, label)),
-    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why }, h("span", {}, c.name),
+    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why, "data-raw": r.by !== "rules" }, h("span", { "data-ui": true }, c.name),
       h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
     h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "AI"}.` : "By rules (no model key): a rough read."));
@@ -589,16 +591,16 @@ function openReview() {
     h("div", { class: "dr-h" }, h("h2", {}, "Panel review"), h("span", { class: "badge " + cls }, label), h("span", { class: "dr-score" }, `${r.score}/100`),
       h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
     h("div", { class: "dr-b" },
-      r.summary ? h("p", { class: "dr-sum" }, r.summary) : null,
+      r.summary ? h("p", { class: "dr-sum", "data-raw": r.by !== "rules" }, r.summary) : null,
       h("div", { class: "crit wide" }, (r.criteria || []).map((c) => h("div", {}, h("span", {}, c.name),
-        h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`), c.why ? h("p", {}, c.why) : null))),
+        h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`), c.why ? h("p", { "data-raw": r.by !== "rules" }, c.why) : null))),
       (r.questions || []).length ? [h("h3", {}, "What they will ask"), h("div", { class: "qa" }, r.questions.map((q, i) => h("details", { open: i < 2 },
-        h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", {}, q.question), q.who ? h("i", {}, q.who) : null),
-        q.why ? h("div", { class: "small muted" }, "Why they ask: ", q.why) : null,
-        q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), q.answer) : null)))] : null,
+        h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": r.by !== "rules" }, q.question), q.who ? h("i", { "data-raw": r.by !== "rules" }, q.who) : null),
+        q.why ? h("div", { class: "small muted" }, "Why they ask: ", h("span", { "data-raw": r.by !== "rules" }, q.why)) : null,
+        q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), h("span", { "data-raw": r.by !== "rules" }, q.answer)) : null)))] : null,
       (r.fixes || []).length ? [h("h3", {}, "Fixes"), h("div", { class: "fixes" }, r.fixes.map((f, i) => {
         const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !keyOn() || !picks.size; } });
-        return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Section ${f.slide}` : "Whole document"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
+        return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Section ${f.slide}` : "Whole document"), f.problem ? h("span", { class: "muted", "data-raw": r.by !== "rules" }, ` ${f.problem}`) : null, h("div", { "data-raw": r.by !== "rules" }, f.fix)));
       })), h("div", { class: "dr-f" }, h("span", { class: "small muted" }, keyOn() ? "AI rewrites with these fixes; every figure is checked again." : "Applying fixes needs a model key: any works (colleagues use ASCEND_API_KEY)."), apply)] : null));
   document.body.append(scrim, dr);
 }

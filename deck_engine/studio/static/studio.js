@@ -139,7 +139,7 @@ async function loadRecent() {
   S.recent = await api("/api/projects");
   const nav = $("#recent");
   nav.replaceChildren(...(S.recent.length ? S.recent.map((r) => h("a", { href: `#/p/${r.id}`, class: r.id === S.pid ? "on" : "" },
-    h("span", { class: "t" }, r.title || "Untitled"),
+    h("span", { class: "t", "data-raw": !!r.title }, r.title || "Untitled"),
     h("span", { class: "m" }, ago(r.updated), r.slides ? ` · ${r.slides} slides` : "",
       r.score !== undefined && r.score !== null ? h("span", { class: "badge " + (r.fails ? "bad" : "good") }, String(r.score)) : null)))
     : [h("div", { class: "small muted", style: "padding:8px 10px" }, "Decks you make appear here.")]));
@@ -166,7 +166,9 @@ async function route() {
 function paintTop() {
   $("#top").classList.remove("hide");
   const prompt = (S.p.request && S.p.request.prompt) || (S.p.brief && S.p.brief.brief) || "";
-  $("#ptitle").textContent = S.p.title || prompt.split("\n")[0].slice(0, 160) || "Untitled deck";
+  const named = S.p.title || prompt.split("\n")[0].slice(0, 160);
+  $("#ptitle").toggleAttribute("data-raw", !!named);        // the user's words: zh.js leaves them alone
+  $("#ptitle").textContent = named || "Untitled deck";
   const pending = S.p.understanding && !S.p.current;
   document.querySelectorAll("#tabs button").forEach((b) => {
     b.classList.toggle("on", b.dataset.tab === S.tab);
@@ -203,13 +205,13 @@ function home() {
   const swap = (from, to, i) => { to.push(from.splice(i, 1)[0]); paintAtt(); };
   const paintAtt = () => att.replaceChildren(
     ...d.files.map((f, i) => h("span", { class: "chip", title: DATA_EXT.test(f.name) ? "A table: charts and figures bind to its rows" : "Read for facts, dates, results and lessons" },
-      ic(fileIcon(f.name)), h("span", {}, f.name), h("i", {}, kb(f.size)),
+      ic(fileIcon(f.name)), h("span", { "data-raw": true }, f.name), h("i", {}, kb(f.size)),
       REF_EXT.test(f.name) ? h("button", { class: "swap", title: "Use it as a look to copy instead", onclick: () => swap(d.files, d.refs, i) }, "content") : null,
       h("button", { title: "Remove", html: ICON.x, onclick: () => { d.files.splice(i, 1); paintAtt(); } }))),
-    ...d.refs.map((f, i) => h("span", { class: "chip ref", title: "Reference slides: the deck mirrors their structure and colours" }, ic("slides"), h("span", {}, f.name),
+    ...d.refs.map((f, i) => h("span", { class: "chip ref", title: "Reference slides: the deck mirrors their structure and colours" }, ic("slides"), h("span", { "data-raw": true }, f.name),
       h("button", { class: "swap", title: "Read it for content instead", onclick: () => swap(d.refs, d.files, i) }, "copy look"),
       h("button", { title: "Remove", html: ICON.x, onclick: () => { d.refs.splice(i, 1); paintAtt(); } }))),
-    ...(d.kb || []).map((k, i) => h("span", { class: "chip ref kbchip", title: "From the team Huawei-KB: the deck copies its structure, palette and fonts (masked text, no pictures)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, k.title),
+    ...(d.kb || []).map((k, i) => h("span", { class: "chip ref kbchip", title: "From the team Huawei-KB: the deck copies its structure, palette and fonts (masked text, no pictures)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", { "data-raw": true }, k.title),
       h("button", { title: "Remove", html: ICON.x, onclick: () => { d.kb.splice(i, 1); paintAtt(); } }))),
     ...(d.files.length + d.refs.length > 1 ? [h("span", { class: "small muted", style: "align-self:center" }, `${d.files.length + d.refs.length} files`)] : []));
   paintAtt();
@@ -276,7 +278,7 @@ function home() {
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),
       h("div", { class: "recents" }, recent.map((r) => h("a", { class: "rc", href: `#/p/${r.id}` },
         r.current ? h("img", { src: `/api/decks/${r.current}/slide/1.png`, loading: "lazy", alt: "" }) : h("div", { class: "ph0" }),
-        h("div", { class: "meta" }, h("b", {}, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
+        h("div", { class: "meta" }, h("b", { "data-raw": !!r.title }, r.title || "Untitled"), h("span", {}, ago(r.updated))))))] : null));
   if (!d.prompt) ta.focus();
 }
 
@@ -338,7 +340,7 @@ async function kbPicker(d, paintAtt, anchor) {
           d.kb = d.kb || []; const i = d.kb.findIndex((k) => k.id === it.id);
           if (i >= 0) d.kb.splice(i, 1); else d.kb.push({ id: it.id, title: it.title }); paintAtt(); load(); } },
           h("span", { class: "sw" }, ...(it.palette || []).slice(0, 4).map((c) => h("i", { style: `background:${c}` }))),
-          h("span", { class: "kbt" }, h("b", {}, it.title), h("span", { class: "small muted" }, [it.work_type, it.slides ? `${it.slides} slides` : "", (it.fonts || [])[0], it.day].filter(Boolean).join(" · "))),
+          h("span", { class: "kbt" }, h("b", { "data-raw": true }, it.title), h("span", { class: "small muted" }, [it.work_type, it.slides ? `${it.slides} slides` : "", (it.fonts || [])[0], it.day].filter(Boolean).join(" · "))),
           it.score != null ? h("span", { class: "badge" }, String(it.score)) : null, on ? h("span", { class: "badge acc" }, "Added") : null);
       }) : [h("div", { class: "small muted" }, "No decks match.")]));
     } catch (e) { list.replaceChildren(h("div", { class: "small" }, e.message)); }
@@ -365,13 +367,13 @@ function vChat() {
   const files = [...new Set(p.datasets.filter((d) => d.file).map((d) => d.file))];
   const loose = p.datasets.filter((d) => !d.file && !d.extracted);
   c.append(h("div", { class: "msg me" },
-    h("div", { class: "bubble" }, req.prompt || "(no words: read the data and tell its story)"),
-    h("div", { class: "att" }, files.map((f) => h("span", { class: "chip" }, ic("table"), h("span", {}, f))),
-      loose.map((d) => h("span", { class: "chip" }, ic("table"), h("span", {}, d.label))),
-      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", {}, n.name),
+    h("div", { class: "bubble", "data-raw": !!req.prompt }, req.prompt || "(no words: read the data and tell its story)"),
+    h("div", { class: "att" }, files.map((f) => h("span", { class: "chip" }, ic("table"), h("span", { "data-raw": true }, f))),
+      loose.map((d) => h("span", { class: "chip" }, ic("table"), h("span", { "data-raw": true }, d.label))),
+      (p.files || []).map((n) => h("span", { class: "chip", title: n.note || "" }, ic(n.kind === "picture" ? "image" : "doc"), h("span", { "data-raw": true }, n.name),
         h("i", {}, n.pages ? `${n.pages} p` : n.chars ? `${Math.max(1, Math.round(n.chars / 1000))}k chars` : n.images ? "picture" : ""))),
-      (p.refs || []).map((r) => r.kind === "kb" ? h("span", { class: "chip ref kbchip", title: "From Huawei-KB (team library on the NAS)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", {}, r.name), h("i", {}, `${(r.facts || []).length} slides`)) :
-        h("span", { class: "chip ref" }, ic("slides"), h("span", {}, r.name), h("i", {}, `${r.pages || 0} pages`),
+      (p.refs || []).map((r) => r.kind === "kb" ? h("span", { class: "chip ref kbchip", title: "From Huawei-KB (team library on the NAS)" }, ic("slides"), h("b", { class: "kbtag" }, "Huawei-KB"), h("span", { "data-raw": true }, r.name), h("i", {}, `${(r.facts || []).length} slides`)) :
+        h("span", { class: "chip ref" }, ic("slides"), h("span", { "data-raw": true }, r.name), h("i", {}, `${r.pages || 0} pages`),
         /\.pptx$/i.test(r.name) ? h("button", { class: "swap", title: "Rebuild this deck with deck-engine and compare it slide by slide (no model)", onclick: () => learnRef(r) },
           "compare") : null)),
       req.format ? h("span", { class: "chip" }, h("span", {}, fmtOf(req.format) ? fmtOf(req.format).label : req.format)) : null,
@@ -407,33 +409,33 @@ function startBox(text) {
 function understanding(u) {
   const p = S.p;
   const m = h("div", { class: "msg" }, who(u.by ? "AI" : "Deck Studio"));
-  m.append(h("div", { class: "say" }, u.summary.split(/\n+/).map((t) => h("p", {}, t))));
+  m.append(h("div", { class: "say", "data-raw": !!u.by }, u.summary.split(/\n+/).map((t) => h("p", {}, t))));
   const facts = h("div", { class: "facts" });
   const made = p.datasets.filter((d) => d.extracted);
   for (const d of made) {
     const cols = d.columns.filter((c) => c.key !== "sheet").map((c) => c.label || c.key);
     facts.append(h("div", { class: "fact form" }, h("span", { class: "k" }, "A1"),
-      h("div", {}, h("b", {}, d.label), ` read cell by cell from ${d.extracted.from.length} sheet(s): ${cols.slice(0, 6).join(", ")}${cols.length > 6 ? ", ..." : ""}.`,
+      h("div", {}, h("b", { "data-raw": true }, d.label), ` read cell by cell from ${d.extracted.from.length} sheet(s): ${cols.slice(0, 6).join(", ")}${cols.length > 6 ? ", ..." : ""}.`,
         d.extracted.missing && d.extracted.missing.length ? h("span", { class: "muted" }, ` ${d.extracted.missing.length} cell(s) not found.`) : "")));
   }
   for (const d of p.datasets.filter((x) => !x.extracted && x.role !== "raw")) {
-    facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", {}, d.label), `: ${fmtN(d.rows)} rows, ${d.columns.length} columns.`, d.about ? ` ${d.about}` : "")));
+    facts.append(h("div", { class: "fact data" }, h("span", { class: "k" }, "#"), h("div", {}, h("b", { "data-raw": true }, d.label), `: ${fmtN(d.rows)} rows, ${d.columns.length} columns.`, d.about ? h("span", { "data-raw": true }, ` ${d.about}`) : "")));
   }
   const byId = Object.fromEntries((p.files || []).map((n) => [n.id, n]));
   for (const f of u.files || []) {
     const n = byId[f.file];
     if (!n) continue;
     facts.append(h("div", { class: "fact" + (f.use ? " data" : "") }, h("span", { class: "k", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", {}, h("b", {}, n.name), f.about ? `: ${f.about}` : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
+      h("div", {}, h("b", { "data-raw": true }, n.name), f.about ? h("span", { "data-raw": !!u.by }, `: ${f.about}`) : "", n.read ? h("span", { class: "badge acc", style: "margin-left:6px" }, "pictures read by AI") : null,
         !f.use ? h("span", { class: "muted" }, " Not used on the slides.") : null)));
   }
   const priv = [...new Set([...p.datasets.flatMap((d) => (d.private || []).map((x) => x.kind)), ...(p.files || []).flatMap((n) => n.private || [])])];
   if (priv.length) facts.append(h("div", { class: "fact priv" }, h("span", { class: "k" }, "!"), h("div", {}, h("b", {}, "Personal data found and kept off the slides: "), priv.join(", "),
     S.info.model.available ? ". AI only sees it masked." : ". It is masked wherever the studio shows it.")));
-  if (u.reference && u.reference.summary) facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.slides }), h("div", {}, h("b", {}, "Copying the reference: "), u.reference.summary,
+  if (u.reference && u.reference.summary) facts.append(h("div", { class: "fact form" }, h("span", { class: "k", html: ICON.slides }), h("div", {}, h("b", {}, "Copying the reference: "), h("span", { "data-raw": true }, u.reference.summary),
     u.reference.palette && u.reference.palette.length ? h("span", { style: "display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle" }, u.reference.palette.map((x) => h("i", { style: `width:12px;height:12px;border-radius:3px;background:${x};display:inline-block` }))) : null)));
-  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), s)));
-  for (const n of u.notes || []) facts.append(h("div", { class: "fact" }, h("span", { class: "k" }, "i"), h("div", {}, n)));
+  for (const s of u.suggest || []) facts.append(h("div", { class: "fact sugg" }, h("span", { class: "k" }, "+"), h("div", {}, h("b", {}, "Could add: "), h("span", { "data-raw": !!u.by }, s))));
+  for (const n of u.notes || []) facts.append(h("div", { class: "fact" }, h("span", { class: "k" }, "i"), h("div", { "data-raw": !!u.by }, n)));
   if (facts.childElementCount) m.append(facts);
   m.append(photoCard(u));
 
@@ -441,9 +443,9 @@ function understanding(u) {
   if (built) {
     const rows = (u.questions || []).map((q) => {
       const a = (p.answers || {})[q.id];
-      return a ? h("div", {}, h("span", { class: "muted" }, q.question), h("b", {}, Array.isArray(a) ? a.join(", ") : a)) : null;
+      return a ? h("div", {}, h("span", { class: "muted", "data-raw": !!u.by }, q.question), h("b", { "data-raw": !!u.by || ![].concat(a).every((x) => q.options.includes(x)) }, Array.isArray(a) ? a.join(", ") : a)) : null;
     }).filter(Boolean);
-    if ((p.answers || {})._note) rows.push(h("div", {}, h("span", { class: "muted" }, "Also"), h("b", {}, p.answers._note)));
+    if ((p.answers || {})._note) rows.push(h("div", {}, h("span", { class: "muted" }, "Also"), h("b", { "data-raw": true }, p.answers._note)));
     m.append(h("div", { class: "answered" }, rows.length ? rows : h("div", { class: "muted" }, "Built with the suggested answers."),
       h("div", { style: "margin-top:6px" }, h("button", { class: "btn ghost sm", onclick: () => { S.editing = true; render(); } }, "Change the answers and rebuild"))));
     return m;
@@ -457,7 +459,7 @@ function understanding(u) {
     S.answers._note = (p.answers || {})._note || "";
   }
   const qs = h("div", { class: "qs" });
-  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i)));
+  (u.questions || []).forEach((q, i) => qs.append(questionCard(q, i, u.by)));
   const note = h("textarea", { class: "field", rows: 2, placeholder: "Anything else? A slide you need, a figure to lead with, what to leave out." });
   note.value = S.answers._note || "";
   note.oninput = () => { S.answers._note = note.value; };
@@ -484,7 +486,7 @@ function photoCard(u) {
     } catch (e) { toast(e.message, true); if (tile) tile.classList.remove("busy"); }
   };
   const tile = (img, label, on, onclick, title) => {
-    const t = h("button", { class: "ptile" + (on ? " on" : ""), title: title || label, onclick: () => onclick(t) }, img, h("span", {}, label));
+    const t = h("button", { class: "ptile" + (on ? " on" : ""), title: title || label, "data-raw": !!title, onclick: () => onclick(t) }, img, h("span", {}, label));
     return t;
   };
   const q = h("input", { class: "field", placeholder: "Search free photos (Wikimedia Commons, CC0)" });
@@ -502,7 +504,7 @@ function photoCard(u) {
     const picked = c.mode === "chosen" ? c : null;
     fill(box,
       h("div", { class: "ph-h" }, h("b", {}, "Cover photo"),
-        h("span", { class: "small muted" }, picked ? `${picked.credit || ""}${picked.licence ? ` · ${picked.licence}` : ""}` : c.mode === "pack" ? "The look's own photo (CC0)" : "No photo: a clean cover"),
+        h("span", { class: "small muted", "data-raw": !!picked }, picked ? `${picked.credit || ""}${picked.licence ? ` · ${picked.licence}` : ""}` : c.mode === "pack" ? "The look's own photo (CC0)" : "No photo: a clean cover"),
         picked && picked.page ? h("a", { class: "small", href: picked.page, target: "_blank", rel: "noopener noreferrer" }, "source") : null,
         S.p.current ? h("button", { class: "btn ghost sm", style: "margin-left:auto", onclick: () => { api(`/api/decks/${S.p.current}/render`, { body: {} }).then((r) => watch(r.job, "render")).catch((e) => toast(e.message, true)); } }, ic("shuffle"), "Re-render with it") : null),
       h("div", { class: "ptiles" },
@@ -517,7 +519,7 @@ function photoCard(u) {
   return box;
 }
 
-function questionCard(q, i) {
+function questionCard(q, i, by) {      // by: a model wrote it, so its words stay as they are
   const card = h("div", { class: "q", style: `animation-delay:${i * 90}ms` });
   const opts = h("div", { class: "opts" });
   const other = h("input", { class: "field other", placeholder: "Your answer" });
@@ -533,13 +535,13 @@ function questionCard(q, i) {
         S.answers[q.id] = [...cur];
       } else { S.answers[q.id] = o; card.classList.remove("has-other"); }
       paint();
-    } }, o, k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
+    } }, h("span", { "data-raw": !!by }, o), k === q.recommended ? h("span", { class: "rec" }, "suggested") : null)),
     q.multi ? null : h("button", { class: "opt" + (card.classList.contains("has-other") ? " on" : ""), onclick: () => {
       card.classList.add("has-other"); S.answers[q.id] = other.value; paint(); setTimeout(() => other.focus(), 30);
     } }, "Other..."));
   };
   paint();
-  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), q.question, q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
+  card.append(h("h3", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": !!by }, q.question), q.multi ? h("span", { class: "small muted" }, "pick any") : null), opts, other);
   return card;
 }
 
@@ -576,7 +578,7 @@ function resultCard() {
   const n = Math.min(4, cur.slides || 4);
   return h("div", { class: "result" },
     h("div", { class: "strip", onclick: () => go("deck") }, Array.from({ length: n }, (_, i) => h("img", { src: `/api/decks/${did}/slide/${i + 1}.png`, loading: "lazy", alt: "" }))),
-    h("div", { class: "rb" }, h("b", {}, S.p.title || "Your deck"),
+    h("div", { class: "rb" }, h("b", { "data-raw": !!S.p.title }, S.p.title || "Your deck"),
       cur.score !== undefined ? h("span", { class: "badge " + (cur.fails ? "bad" : "good") }, cur.fails ? `${cur.fails} to fix` : `score ${cur.score}`) : null,
       h("span", { style: "flex:1" }),
       h("a", { class: "btn sm", href: `/api/decks/${did}/file/deck.pptx`, download: "" }, ic("file"), "PowerPoint"),
@@ -611,7 +613,7 @@ function vData() {
   $("#fileData").onchange = async (e) => { await upload([...e.target.files]); e.target.value = ""; };
   const u = p.understanding;
   if (u && (u.suggest || []).length) page.append(h("div", { class: "note acc", style: "margin-bottom:16px;display:block" }, h("b", {}, "AI suggests adding: "),
-    h("ul", { style: "margin:6px 0 0;padding-left:18px" }, u.suggest.map((s) => h("li", {}, s)))));
+    h("ul", { style: "margin:6px 0 0;padding-left:18px" }, u.suggest.map((s) => h("li", { "data-raw": !!u.by }, s)))));
   const priv = [...new Set(p.datasets.flatMap((d) => (d.private || []).map((x) => x.kind)))];
   if (priv.length) page.append(h("div", { class: "note warn", style: "margin-bottom:16px" }, `Personal data found: ${priv.join(", ")}. It is masked for the model, and a slide that prints it fails the check.`));
   const list = h("div", { class: "stack" });
@@ -634,11 +636,11 @@ const READS = { time: "a trend over time", rank: "a ranking", group: "totals by 
 
 function dsCard(ds) {
   const cols = ds.columns.map((c) => h("span", { class: "chip" + (c.type === "number" ? " n" : ""), title: c.type === "number" ? `min ${fmtN(c.min)} · max ${fmtN(c.max)} · sum ${fmtN(c.sum)}` : `${c.distinct} distinct` },
-    h("i", {}, c.type === "number" ? "#" : c.type === "date" ? "d" : "Aa"), h("span", {}, c.label && c.label !== c.key ? c.label : c.key), c.unit ? h("i", {}, c.unit) : null));
+    h("i", {}, c.type === "number" ? "#" : c.type === "date" ? "d" : "Aa"), h("span", { "data-raw": true }, c.label && c.label !== c.key ? c.label : c.key), c.unit ? h("i", { "data-raw": true }, c.unit) : null));
   const keys = ds.columns.map((c) => c.key);
   const num = new Set(ds.columns.filter((c) => c.type === "number").map((c) => c.key));
   let showCells = false;
-  const tableBox = h("div", { class: "tbl-wrap" });
+  const tableBox = h("div", { class: "tbl-wrap", "data-raw": true });
   const paint = () => {
     const rows = ds.preview;
     const cells = (ds.extracted && ds.extracted.cells) || [];
@@ -649,7 +651,7 @@ function dsCard(ds) {
   paint();
   const x = ds.extracted;
   return h("div", { class: "card" },
-    h("div", { class: "card-h" }, h("h3", {}, ds.label), h("span", { class: "badge" }, `${fmtN(ds.rows)} rows · ${ds.columns.length} columns`),
+    h("div", { class: "card-h" }, h("h3", { "data-raw": true }, ds.label), h("span", { class: "badge" }, `${fmtN(ds.rows)} rows · ${ds.columns.length} columns`),
       x ? h("span", { class: "badge acc" }, x.method === "model" ? "mapped by AI" : "read by rules") : null,
       h("span", { style: "flex:1" }),
       x ? h("button", { class: "btn ghost sm", onclick: (e) => { showCells = !showCells; e.target.textContent = showCells ? "Show values" : "Show cell addresses"; paint(); } }, "Show cell addresses") : null,
@@ -657,7 +659,7 @@ function dsCard(ds) {
         await api(`/api/projects/${S.pid}/data/${ds.name}`, { method: "DELETE" }); await refresh();
       } })),
     h("div", { class: "card-b stack" },
-      ds.about ? h("div", { class: "muted" }, ds.about) : null,
+      ds.about ? h("div", { class: "muted", "data-raw": true }, ds.about) : null,
       x ? h("div", { class: "small muted" }, `Read from ${x.from.join(", ")}.`, x.missing && x.missing.length ? ` Not found: ${x.missing.slice(0, 4).join("; ")}.` : "") : null,
       h("div", { class: "ds-cols" }, cols), tableBox,
       ds.rows > ds.preview.length ? h("div", { class: "hint" }, `First ${ds.preview.length} of ${fmtN(ds.rows)} rows shown. The deck uses all of them.`) : null));
@@ -671,9 +673,9 @@ function filesCard(files) {
       h("span", { class: "small muted", style: "margin-left:auto" }, "Figures written in them may be quoted exactly; the slide names the file.")),
     h("div", { class: "card-b files" }, files.map((n) => h("div", { class: "frow" },
       h("span", { class: "fi", html: n.kind === "picture" ? ICON.image : ICON.doc }),
-      h("div", { class: "fm" }, h("b", {}, n.name),
+      h("div", { class: "fm" }, h("b", { "data-raw": true }, n.name),
         h("span", { class: "small muted" }, [n.kind, n.pages ? `${n.pages} page(s)` : "", n.chars ? `${fmtN(n.chars)} characters` : "", n.images ? `${n.images} picture(s)` : ""].filter(Boolean).join(" · "),
-          (about[n.id] || {}).about ? ` · ${about[n.id].about}` : "", n.note ? ` · ${n.note}` : "")),
+          (about[n.id] || {}).about ? h("span", { "data-raw": !!u.by }, ` · ${about[n.id].about}`) : "", n.note ? ` · ${n.note}` : "")),
       n.read ? h("span", { class: "badge acc" }, "read by AI") : n.images && !n.chars ? h("span", { class: "badge" }, "read when AI reads") : null,
       (n.private || []).length ? h("span", { class: "badge warn", title: "Masked for the model; a slide that prints it fails the check" }, `${n.private.join(", ")} masked`) : null,
       h("button", { class: "btn ghost sm icon", title: "Remove", html: ICON.x, onclick: async () => {
@@ -686,14 +688,14 @@ function colName(c) { let s = ""; c += 1; while (c) { const r = (c - 1) % 26; s 
 function rawCard(ds) {
   const g = ds.grid || [];
   const w = Math.max(0, ...g.map((r) => r.length));
-  const body = h("div", { class: "body" }, h("table", { class: "grid" },
+  const body = h("div", { class: "body", "data-raw": true }, h("table", { class: "grid" },
     h("thead", {}, h("tr", {}, h("th", {}), Array.from({ length: w }, (_, c) => h("th", {}, colName(c))))),
     h("tbody", {}, g.map((r, i) => h("tr", {}, h("th", {}, String(i + 1)), Array.from({ length: w }, (_, c) => {
       const v = r[c];
       return h("td", { class: typeof v === "number" ? "n" : "l" }, v === null || v === undefined ? "" : fmtN(v));
     }))))));
   const into = S.p.datasets.filter((d) => d.extracted && d.extracted.from.includes(ds.name)).map((d) => d.label);
-  return h("details", { class: "raw" }, h("summary", {}, ic("table"), h("b", {}, ds.sheet || ds.label), h("span", { class: "muted small" }, ds.file || ""),
+  return h("details", { class: "raw" }, h("summary", {}, ic("table"), h("b", { "data-raw": true }, ds.sheet || ds.label), h("span", { class: "muted small", "data-raw": true }, ds.file || ""),
     into.length ? h("span", { class: "badge acc" }, `read into ${into.join(", ")}`) : null,
     (ds.private || []).length ? h("span", { class: "badge warn" }, `${ds.private.length} personal value(s) masked`) : null), body);
 }
@@ -846,7 +848,7 @@ function paintDeck(host) {
     edStage(d),   // editor.js: the live slide (select, drag, resize, type, animate)
     h("div", {}, h("div", { class: "small muted", style: "margin:6px 0 2px" }, "The titles alone should tell the story"),
       h("div", { class: "ghostdeck" }, (ED.spec && ED.did === d.id ? ED.spec.slides.map((s, i) => d.slides[baseIndex(i)] || s) : d.slides).map((s, i) => h("div", { class: i === S.slide ? "on" : "", onclick: () => goSlide(i) },
-        h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit" }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
+        h("span", {}, String(i + 1)), h("b", { style: "font-weight:inherit", "data-raw": true }, (s.title || "").replace(/==|\*\*/g, "").replace(/\n/g, " ") || `(${s.layout})`))))));
   host.replaceChildren(ribbon(d), film, center, dock(d, cur));
   const on = film.querySelector("button.on");
   if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -900,12 +902,12 @@ function evidenceSec(d, cur) {
     const where = [p.file, p.page ? `p.${p.page}` : "", p.head || ""].filter(Boolean).join(" · ");
     const long = p.text.length > 260;
     const focus = (mine.focus || {})[id];   // the stretch of the passage this slide rests on
-    const body = h("div", { class: "evi-t" }, long ? (focus || p.text.slice(0, 260) + "...") : p.text);
+    const body = h("div", { class: "evi-t", "data-raw": true }, long ? (focus || p.text.slice(0, 260) + "...") : p.text);
     const more = long ? h("button", { class: "btn xs ghost", onclick: (e) => { body.textContent = p.text; e.target.remove(); } }, "Show all") : null;
-    return h("li", {}, h("div", { class: "evi-h" }, h("code", {}, id), h("span", { class: "muted" }, where)), body, more);
+    return h("li", {}, h("div", { class: "evi-h" }, h("code", {}, id), h("span", { class: "muted", "data-raw": true }, where)), body, more);
   };
   const steps = (ev.research || []).map((r) => {
-    if (r.tool === "search_files") return h("li", {}, h("b", {}, "Searched "), (r.queries || []).map((q) => `"${q}"`).join(", "), h("span", { class: "muted" }, ` → ${(r.found || []).slice(0, 8).join(", ") || "nothing"}`));
+    if (r.tool === "search_files") return h("li", {}, h("b", {}, "Searched "), h("span", { "data-raw": true }, (r.queries || []).map((q) => `"${q}"`).join(", ")), h("span", { class: "muted" }, ` → ${(r.found || []).slice(0, 8).join(", ") || "nothing"}`));
     if (r.tool === "read_passages") return h("li", {}, h("b", {}, "Read "), (r.ids || []).join(", ") || "nothing");
     if (r.tool === "list_quotes") return h("li", {}, h("b", {}, "Listed quotations "), h("span", { class: "muted" }, `→ ${(r.found || []).slice(0, 8).join(", ") || "none"}`));
     if (r.tool === "query_table") return h("li", {}, h("b", {}, "Queried "), h("code", {}, r.dataset), h("span", { class: "muted" }, ` ${Object.keys(r.steps || {}).join(", ") || "all rows"} → ${fmtN(r.rows)} of ${fmtN(r.of)} rows`));
@@ -1055,8 +1057,8 @@ function panelSec(d, fmt) {
   return h("div", { class: "sec" }, h("h3", {}, ic("panel"), who, h("button", { class: "btn ghost sm", style: "margin-left:auto", title: "Review again", onclick: run }, "Again")),
     h("div", { class: "score" }, h("b", {}, String(r.score)), h("span", { class: "muted small" }, "/ 100"),
       h("span", { style: "margin-left:auto", class: "badge " + cls }, label)),
-    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why },
-      h("span", {}, c.name), h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
+    h("div", { class: "crit" }, (r.criteria || []).map((c) => h("div", { title: c.why, "data-raw": r.by !== "rules" },
+      h("span", { "data-ui": true }, c.name), h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`)))),
     h("button", { class: "btn", style: "width:100%;margin-top:12px", onclick: openReview }, `${(r.questions || []).length} questions, ${(r.fixes || []).length} fixes`, ic("right")),
     h("div", { class: "hint" }, r.by === "model" ? `By ${r.model || "AI"}.` : "By rules (no model key): a rough read."));
 }
@@ -1080,19 +1082,19 @@ function openReview() {
     h("div", { class: "dr-h" }, h("h2", {}, "Panel review"), h("span", { class: "badge " + cls }, label), h("span", { class: "dr-score" }, `${r.score}/100`),
       h("button", { class: "btn ghost sm icon", style: "margin-left:auto", html: ICON.x, onclick: close })),
     h("div", { class: "dr-b" },
-      r.summary ? h("p", { class: "dr-sum" }, r.summary) : null,
+      r.summary ? h("p", { class: "dr-sum", "data-raw": r.by !== "rules" }, r.summary) : null,
       h("div", { class: "crit wide" }, (r.criteria || []).map((c) => h("div", {},
         h("span", {}, c.name), h("i", {}, h("u", { style: `width:${c.score * 20}%`, class: c.score <= 2 ? "lo" : c.score >= 4 ? "hi" : "" })), h("b", {}, `${c.score}/5`),
-        c.why ? h("p", {}, c.why) : null))),
+        c.why ? h("p", { "data-raw": r.by !== "rules" }, c.why) : null))),
       (r.questions || []).length ? [h("h3", {}, "What they will ask"),
         h("div", { class: "qa" }, r.questions.map((q, i) => h("details", { open: i < 2 },
-          h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", {}, q.question), q.who ? h("i", {}, q.who) : null),
-          q.why ? h("div", { class: "small muted" }, "Why they ask: ", q.why) : null,
-          q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), q.answer) : null)))] : null,
+          h("summary", {}, h("span", { class: "n" }, String(i + 1)), h("span", { "data-raw": r.by !== "rules" }, q.question), q.who ? h("i", { "data-raw": r.by !== "rules" }, q.who) : null),
+          q.why ? h("div", { class: "small muted" }, "Why they ask: ", h("span", { "data-raw": r.by !== "rules" }, q.why)) : null,
+          q.answer ? h("div", { class: "ans" }, h("b", {}, "Answer from your files: "), h("span", { "data-raw": r.by !== "rules" }, q.answer)) : null)))] : null,
       (r.fixes || []).length ? [h("h3", {}, "Fixes"),
         h("div", { class: "fixes" }, r.fixes.map((f, i) => {
           const cb = h("input", { type: "checkbox", checked: true, onchange: () => { cb.checked ? picks.add(i) : picks.delete(i); apply.disabled = !m || !picks.size; } });
-          return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Slide ${f.slide}` : "Whole deck"), f.problem ? h("span", { class: "muted" }, ` ${f.problem}`) : null, h("div", {}, f.fix)));
+          return h("label", {}, cb, h("div", {}, h("b", {}, f.slide ? `Slide ${f.slide}` : "Whole deck"), f.problem ? h("span", { class: "muted", "data-raw": r.by !== "rules" }, ` ${f.problem}`) : null, h("div", { "data-raw": r.by !== "rules" }, f.fix)));
         })),
         h("div", { class: "dr-f" }, h("span", { class: "small muted" }, m ? "AI rewrites the deck with these fixes; every figure is checked again." : "Applying fixes needs a model key."), apply)] : null));
   document.body.append(scrim, dr);
@@ -1135,7 +1137,7 @@ async function openCompare(rid) {
       h("div", { class: "crit wide" }, scoreBar("Layout", by.layout), scoreBar("Structure", by.structure), scoreBar("Words", by.words), scoreBar("Colour", by.colour)),
       h("div", { class: "small muted" }, "Layout: where the ink is. Structure: tables, charts, pictures and text kept. Words: the original's words on the rebuilt slide. Colour: the two pictures' colours. Your pictures are carried over; logos are not; drawings come over as a picture of the original."),
       h("div", { class: "cmp" }, rep.rows.map((r) => h("section", {},
-        h("div", { class: "cmp-h" }, h("b", {}, `${r.n}. ${r.title || "(no title)"}`), h("span", { class: "badge" }, r.archetype),
+        h("div", { class: "cmp-h" }, h("b", { "data-raw": !!r.title }, `${r.n}. `, r.title || "(no title)"), h("span", { class: "badge" }, r.archetype),
           r.governance.fails ? h("span", { class: "badge bad" }, `${r.governance.fails} fail`) : null,
           h("span", { class: "cmp-s" }, r.scores ? String(Math.round(r.scores.overall)) : "-")),
         h("div", { class: "cmp-p" }, lazyImg(`${base}/original/${r.n}.png`, `original slide ${r.n}`),
@@ -1354,8 +1356,8 @@ function openSettings() {
     return h("div", { class: "role" }, h("label", { class: "lab" }, "House style", h("span", {}, "learned from your reference decks and change requests")),
       h("div", { class: "seg" }, [[true, "Learn and use"], [false, "Off"]].map(([v, t]) => h("button", { class: learn === v ? "on" : "", onclick: () => putSettings({ learn: v }) }, t))),
       h("div", { class: "small muted" }, s.references || s.changes ? `${s.references} reference reading(s), ${s.changes} change request(s).` : "Nothing learned yet. Copy a deck's look or ask for changes, and the next deck starts closer to what you want."),
-      (s.asks || []).length ? h("div", { class: "small" }, "You often ask: ", s.asks.slice(0, 4).join("; ")) : null,
-      (s.patterns || []).length ? h("div", { class: "small" }, "Your references: ", s.patterns.slice(0, 3).join("; ")) : null,
+      (s.asks || []).length ? h("div", { class: "small" }, "You often ask: ", h("span", { "data-raw": true }, s.asks.slice(0, 4).join("; "))) : null,
+      (s.patterns || []).length ? h("div", { class: "small" }, "Your references: ", h("span", { "data-raw": true }, s.patterns.slice(0, 3).join("; "))) : null,
       s.references || s.changes ? h("button", { class: "btn ghost sm", style: "justify-self:start", onclick: forget }, "Forget it") : null);
   };
   let skills = null;
@@ -1367,7 +1369,7 @@ function openSettings() {
     catch (err) { toast(err.message, true); }
   } });
   const skillBox = () => h("div", { class: "role" }, h("label", { class: "lab" }, "Skills", h("span", {}, "deck structures to share: no words, numbers or pictures")),
-    skills && skills.length ? h("div", { class: "skills" }, skills.map((k) => h("div", {}, h("b", {}, k.name),
+    skills && skills.length ? h("div", { class: "skills" }, skills.map((k) => h("div", {}, h("b", { "data-raw": true }, k.name),
       h("span", { class: "small muted" }, `${k.slides} slides · ${k.pack}${k.accent ? " · " + k.accent : ""} · ${k.types.join(", ")}`),
       h("a", { class: "btn ghost sm", href: `/api/skills/${k.name}.zip`, download: "" }, "Download")))) :
       h("div", { class: "small muted" }, "None yet. Rebuild a reference deck and save it as a skill, or add one someone shared."),

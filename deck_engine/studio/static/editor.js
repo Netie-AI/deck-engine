@@ -307,7 +307,7 @@ function boxNode(bx, i, crop, shown) {
     const c = h("div", { class: "ebc" });
     if (crop) { c.style.backgroundImage = `url("${crop.png}")`; c.style.backgroundSize = `${100 / crop.r.w}% ${100 / crop.r.h}%`;
       c.style.backgroundPosition = `${crop.r.w < 1 ? (crop.r.x / (1 - crop.r.w)) * 100 : 0}% ${crop.r.h < 1 ? (crop.r.y / (1 - crop.r.h)) * 100 : 0}%`; }
-    else c.append(h("span", {}, `${(bx.block || {}).type || "chart"}: drawn at save`));
+    else c.append(h("span", { "data-ui": true }, `${(bx.block || {}).type || "chart"}: drawn at save`));
     el.append(c);
   } else if ("text" in bx) {
     const t = h("div", { class: "ebt" });
@@ -345,7 +345,7 @@ function edStage(d) {
   const key = `${ED.did}:${S.slide}:${ED.uids[S.slide]}`;
   if (ED.stageEl && ED.stageKey === key) { paintBoxes(); return ED.stageWrap; }
   ED.stageKey = key;
-  const stage = h("div", { class: "ed-stage" });
+  const stage = h("div", { class: "ed-stage", "data-raw": true });        // the slide itself: never translated
   const wrap = h("div", { class: "ed-wrap", tabindex: "-1" }, stage);
   ED.stageEl = stage; ED.stageWrap = wrap;
   wrap.addEventListener("wheel", (e) => { if (e.ctrlKey) { e.preventDefault(); setZoom(ED.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
@@ -371,10 +371,10 @@ function paintBoxes() {
   } else {
     stage.style.background = colors().paper || "#fff";
     if (png) kids.push(h("img", { class: "ed-bg", src: png, alt: s.title || "", draggable: false }));
-    else kids.push(h("div", { class: "ed-new" }, s.title || "New slide", h("small", {}, "Saved slides show their render here")));
+    else kids.push(h("div", { class: "ed-new" }, s.title || h("span", { "data-ui": true }, "New slide"), h("small", { "data-ui": true }, "Saved slides show their render here")));
     for (const t of targetsOf(s, g)) {
       const r = rectOf(t.t, s, g); if (!r) continue;
-      const el = h("div", { class: "eo", "data-t": t.t, title: `${t.label}: click to select, double-click to edit` }); place(el, r); kids.push(el);
+      const el = h("div", { class: "eo", "data-ui": true, "data-t": t.t, title: `${t.label}: click to select, double-click to edit` }); place(el, r); kids.push(el);
     }
   }
   kids.push(h("div", { class: "ed-guides" }), h("div", { class: "ed-sel" }));
@@ -538,11 +538,11 @@ function stageDbl(e) {
     const i = bi(t), bx = s.boxes[i];
     if (!bx || !("text" in bx)) { if (bx && (bx.block || bx.chart)) wbShow("format"); return; }
     const el = hit.querySelector(".ebt"); if (!el) return;
-    typeIn(el, bx.text || "", (v) => editSlide("Type", (sl) => { sl.boxes[i].text = v; }));
+    typeIn(el, bx.text || "", (v) => editSlide("Typing", (sl) => { sl.boxes[i].text = v; }));
   } else if (t === "title" || t === "message") {
     const key = t === "title" ? "title" : "message";
     const g = geoOf(S.slide);
-    const el = h("div", { class: "eo-edit", style: `font-size:${cq(t === "title" ? (g && g.title_px) || 44 : 26)};color:${colors().ink || "#222"}` });
+    const el = h("div", { class: "eo-edit", "data-raw": true, style: `font-size:${cq(t === "title" ? (g && g.title_px) || 44 : 26)};color:${colors().ink || "#222"}` });
     hit.append(el);
     typeIn(el, s[key] || "", (v) => { el.remove(); if (v !== (s[key] || "")) editSlide(t === "title" ? "Title" : "Key message", (sl) => { sl[key] = v; }); }, () => el.remove());
   } else { wbShow("format"); }
@@ -752,7 +752,7 @@ const trOf = (s) => { const t = s && s.transition !== undefined ? s.transition :
 /** A play layer: the slide drawn so each animation target is its own element. */
 function playLayer(k, host, want = []) {
   const s = ED.spec.slides[k], g = geoOf(k), png = pngOf(k);
-  const layer = h("div", { class: "play" });
+  const layer = h("div", { class: "play", "data-raw": true });
   layer.style.background = colors().paper || "#fff";
   const parts = {};
   const animated = new Set((s.animations || []).map((a) => a.target));
@@ -888,23 +888,24 @@ function slideShow(from = 0, presenter = false) {
   flushSoon();
   let k = from, step = 0, busy = false, cur = null;
   const root = h("div", { class: "show", tabindex: "0" });
-  const stage = h("div", { class: "show-stage" });
+  const stage = h("div", { class: "show-stage", "data-raw": true });
   root.append(stage, h("div", { class: "show-hint" }, "Click, Space or Right: next. Left: back. P: presenter view. Esc: end."));
   document.body.append(root);
   root.requestFullscreen && root.requestFullscreen().catch(() => {});
   root.focus();
   let pv = null;
+  const say = window.dsZh || ((x) => x);        // this window has its own document: zh.js does not see it
   const paintPresenter = () => {
     if (!pv || pv.closed) return;
     const s = ED.spec.slides[k], nx = ED.spec.slides[k + 1];
     const d = pv.document;
-    d.title = "Presenter view";
+    d.title = say("Presenter view");
     d.body.innerHTML = "";
     d.body.style.cssText = "margin:0;font-family:Inter,Segoe UI,sans-serif;background:#1f1c18;color:#f6f4ef;display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px;height:100vh;box-sizing:border-box";
     const im = (src) => (src ? `<img src="${location.origin}${src}" style="width:100%;border-radius:6px;background:#fff">` : `<div style="aspect-ratio:16/9;background:#333;border-radius:6px"></div>`);
-    d.body.innerHTML = `<div>${im(pngOf(k))}<div style="margin-top:12px;font-size:20px;line-height:1.5;white-space:pre-wrap">${(s.notes || "No notes on this slide.").replace(/</g, "&lt;")}</div></div>`
-      + `<div><div style="font-size:13px;opacity:.7">Next</div>${nx ? im(pngOf(k + 1)) : "<div>End of the deck</div>"}<div id="clk" style="font-size:44px;margin-top:16px;font-variant-numeric:tabular-nums"></div>`
-      + `<div style="opacity:.7">Slide ${k + 1} of ${ED.spec.slides.length}${(steps(s.animations).length - step) > 0 ? `, ${steps(s.animations).length - step} click(s) left` : ""}</div></div>`;
+    d.body.innerHTML = `<div>${im(pngOf(k))}<div style="margin-top:12px;font-size:20px;line-height:1.5;white-space:pre-wrap">${(s.notes || say("No notes on this slide.")).replace(/</g, "&lt;")}</div></div>`
+      + `<div><div style="font-size:13px;opacity:.7">${say("Next")}</div>${nx ? im(pngOf(k + 1)) : `<div>${say("End of the deck")}</div>`}<div id="clk" style="font-size:44px;margin-top:16px;font-variant-numeric:tabular-nums"></div>`
+      + `<div style="opacity:.7">${say(`Slide ${k + 1} of ${ED.spec.slides.length}${(steps(s.animations).length - step) > 0 ? `, ${steps(s.animations).length - step} click(s) left` : ""}`)}</div></div>`;
   };
   const t0 = Date.now();
   const clock = setInterval(() => { if (pv && !pv.closed) { const s = Math.floor((Date.now() - t0) / 1000); const c = pv.document.getElementById("clk"); if (c) c.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; } }, 500);
@@ -1058,7 +1059,7 @@ function formatPane() {
       h("button", { class: "btn xs", onclick: () => zorder("backward") }, "Backward"), h("button", { class: "btn xs", onclick: () => zorder("back") }, "To back"))));
   if ("text" in b) {
     const ta = h("textarea", { class: "field", rows: 3 }); ta.value = b.text || "";
-    ta.oninput = () => editSlide("Type", (sl) => ids.forEach((i) => { sl.boxes[i].text = ta.value; }), { group: `x:${S.slide}:${ids.join()}`, soft: true });
+    ta.oninput = () => editSlide("Typing", (sl) => ids.forEach((i) => { sl.boxes[i].text = ta.value; }), { group: `x:${S.slide}:${ids.join()}`, soft: true });
     out.push(h("div", { class: "sec" }, h("h3", {}, "Text"), one ? ta : null,
       h("div", { class: "fgrid" }, h("label", { class: "fl" }, h("span", {}, "Font"), h("select", { class: "field sm", onchange: (e) => setProp("Font", "font", e.target.value) }, FONTS.map(([v, l]) => h("option", { value: v, selected: (b.font || "") === v }, l)))),
         fieldNum("Size", b.size ? Math.round(b.size) : "", set("Size", "size"), { min: 8, max: 400 }), fieldCol("Colour", b.color, set("Colour", "color"), false),
@@ -1245,10 +1246,10 @@ function edFilm(d, host) {
   const film = h("div", { class: "film" }, (live ? ED.spec.slides : d.slides).map((s, i) => {
     const png = live ? pngOf(i) : `/api/decks/${d.id}/slide/${i + 1}.png`;
     const tr = live ? trOf(s).kind : "none";
-    const b = h("button", { class: i === S.slide ? "on" : "", draggable: live, title: s.title || "", onclick: () => goSlide(i),
+    const b = h("button", { class: i === S.slide ? "on" : "", draggable: live, title: s.title || "", "data-raw": true, onclick: () => goSlide(i),
       oncontextmenu: (e) => { e.preventDefault(); S.slide = i; slideMenu(e, i); } },
-      h("span", { class: "fn" }, String(i + 1), tr !== "none" ? h("i", { class: "ftr", title: `Transition: ${tr}` }) : null, (s.animations || []).length ? h("i", { class: "fan", title: `${s.animations.length} animation(s)` }) : null),
-      h("span", { class: "fi" }, png ? h("img", { src: png, loading: "lazy", alt: "" }) : h("span", { class: "fnew" }, s.title || "New"), sev(i) ? h("span", { class: "flag" + (sev(i) === "w" ? " w" : "") }) : null));
+      h("span", { class: "fn", "data-ui": true }, String(i + 1), tr !== "none" ? h("i", { class: "ftr", title: `Transition: ${tr}` }) : null, (s.animations || []).length ? h("i", { class: "fan", title: `${s.animations.length} animation(s)` }) : null),
+      h("span", { class: "fi" }, png ? h("img", { src: png, loading: "lazy", alt: "" }) : h("span", { class: "fnew" }, s.title || h("span", { "data-ui": true }, "New")), sev(i) ? h("span", { class: "flag" + (sev(i) === "w" ? " w" : "") }) : null));
     b.addEventListener("dragstart", (e) => { drag = i; e.dataTransfer.effectAllowed = "move"; b.classList.add("dragging"); });
     b.addEventListener("dragend", () => b.classList.remove("dragging"));
     b.addEventListener("dragover", (e) => { if (drag === null) return; e.preventDefault(); film.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); b.classList.add("drop"); });
