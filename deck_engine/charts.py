@@ -17,10 +17,10 @@ import math
 import re
 
 from . import office
-from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
+from .util import attr_json, contrast, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
 KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell",
-         "radar", "gantt", "tornado", "stacked100", "pareto", "lollipop", "slope", "bullet", "waffle", "sankey")
+         "radar", "gantt", "tornado", "stacked100", "pareto", "lollipop", "slope", "bullet", "waffle", "sankey", "payback")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      # 2026-06, 2026/6, 2026年6月
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
@@ -154,7 +154,7 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
                 f'<svg width="{w:.0f}" height="{h:.0f}" viewBox="0 0 {w:.0f} {h:.0f}">{svg}</svg></div>')
     fn = {"column": _bars, "stacked": _bars, "hbar": _hbar, "line": _line, "area": _line,
           "combo": _bars, "waterfall": _waterfall, "donut": _donut, "scatter": _points, "bubble": _points,
-          "dumbbell": _dumbbell}[kind]
+          "dumbbell": _dumbbell, "payback": _payback}[kind]
     svg, native = fn(spec, w, h, st)
     native.update({"chart": kind, "unit": spec.get("unit", ""), "decimals": spec.get("decimals"),
                    "labels": spec.get("labels", True), "categories": _labels(spec)})
@@ -335,7 +335,7 @@ class _Ink:
     def __init__(self):
         self.svg, self.marks = [], []
 
-    def line(self, pts, color, w=1.2, dash=False, arrow=False):
+    def line(self, pts, color, w=1.2, dash=False, arrow=False, target=None):
         pts = [(float(x), float(y)) for x, y in pts]
         body, head = pts, ""
         if arrow and len(pts) >= 2:
@@ -352,7 +352,7 @@ class _Ink:
         self.svg.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in body)}" fill="none" stroke="{color}" '
                         f'stroke-width="{w}"{da} stroke-linejoin="round" stroke-linecap="{cap}"/>{head}')
         self.marks.append({"t": "line", "pts": [[round(x, 1), round(y, 1)] for x, y in pts], "color": color,
-                           "w": w, "dash": dash, "arrow": arrow})
+                           "w": w, "dash": dash, "arrow": arrow, **({"target": target} if target is not None else {})})
 
     def pill(self, box, lines, *, fill, stroke, color, px, mono=True, bold=True, r=None):
         x0, y0, x1, y1 = box
@@ -622,7 +622,7 @@ def _target_v(ink, t, geo, st, ob):
     # the dashed line stops short of any value label it would strike through
     spans = [(o[0], o[2]) for o in geo.get("texts", ()) if o[1] - 2 <= y <= o[3] + 2]
     for x0, x1 in _cut(left, pr, spans):
-        ink.line([(x0, y), (x1, y)], st.c["muted"], 1.4, dash=True)
+        ink.line([(x0, y), (x1, y)], st.c["muted"], 1.4, dash=True, target=t["value"])
     if geo.get("line"):   # inside the plot: left end above the line, then below, then the right end, then the middle
         mid = (left + pr - pw) / 2
         cands = [(left + 6, y - 5 - ph, left + 6 + pw, y - 5), (left + 6, y + 5, left + 6 + pw, y + 5 + ph),
@@ -676,6 +676,14 @@ def _target_h(ink, t, geo, st, ob):
 
 # ---------------------------------------------------------------- column / stacked / combo
 
+def seg_ink(k, fill, st, pol) -> str:
+    """The colour of a stacked segment's own label (k: 0 is the bottom series), the same in the browser and in PowerPoint."""
+    ink = "#FFFFFF" if k == 0 else st.c["ink"]
+    if pol or st.dark or contrast(ink, fill) < 4:      # white on a pale tint, or ink on a slate one, does not read
+        return on_color(fill)
+    return ink
+
+
 def _bars(spec, w, h, st):
     return _annotated(_bars_core, spec, w, h, st)
 
@@ -707,7 +715,7 @@ def _bars_core(spec, w, h, st, extra):
     left = 8
     right = 8
     axis = spec.get("axis", False)
-    stacked = kind == "stacked"
+    stacked = kind == "stacked" or (kind == "combo" and spec.get("stacked") is True)   # combo: stacked bars + a line
     if stacked:
         tot = [sum((series[i]["values"][j] or 0) for i in bar_series) for j in range(n)]
         vmax = max(tot + [0])
@@ -719,7 +727,9 @@ def _bars_core(spec, w, h, st, extra):
         vmax, vmin = max(vmax, tgt["value"]), min(vmin, tgt["value"])
     if spec.get("y_max") is not None:
         vmax = spec["y_max"]
-    split = pol and bool(line_series) and bool(bar_series)  # report look: bars below, the line in its own band
+    # report look, and stacked bars in every look: bars below, the line in its own band above (over the bars it would
+    # strike through the totals and the segment labels)
+    split = (pol or (stacked and kind == "combo")) and bool(line_series) and bool(bar_series)
     top_v = vmax / 0.62 if split and vmax > 0 else vmax
     ticks, _ = nice_ticks(vmin, top_v * 1.0 if top_v else 1, 4)
     if axis:
@@ -792,7 +802,7 @@ def _bars_core(spec, w, h, st, extra):
                 if stacked:
                     if hh > vpx + 6:
                         out.append(_text(x0 + bwid / 2, yt + hh / 2 + vpx * 0.35, lab, vpx - 2,
-                                         on_color(c) if pol else ("#FFFFFF" if k == 0 or st.dark else st.c["ink"]), weight=600, family=fam))
+                                         seg_ink(k, c, st, pol), weight=600, family=fam))
                 else:
                     ly = (yt - 7) if v >= 0 else (yt + hh + vpx + 2)
                     lpx = vpx if nb == 1 else vpx - 2
@@ -814,6 +824,7 @@ def _bars_core(spec, w, h, st, extra):
             tan["cx"][j], tan["top"][j], tan["ceil"][j], tan["val"][j] = left + band * j + band / 2, y(t), y(t), t
         anchors["total"] = tan
         main = "total"
+    pre = []          # marks this core draws itself, for the native rebuild (stacked combo totals)
     if stacked and labels_on and spec.get("totals", True):
         for j in range(n):
             t = sum((series[i]["values"][j] or 0) for i in bar_series)
@@ -823,6 +834,11 @@ def _bars_core(spec, w, h, st, extra):
                 ob.append(lr)
                 txt.append(lr)
                 anchors["total"]["ceil"][j] = min(anchors["total"]["ceil"][j], lr[1])
+                if kind == "combo":   # PowerPoint has no stack total label: a frameless text box on the same baseline
+                    tpx = max(14, vpx)
+                    pre.append({"t": "pill", "box": [round(lr[0] - 4, 1), round(y(t) - 8 - tpx * 1.02, 1), round(lr[2] - lr[0] + 8, 1),
+                                                     round(tpx * 1.4, 1)], "r": 0, "fill": None, "stroke": None, "sw": 0,
+                                "lines": [fmt_num(t, dec)], "color": st.c["ink"], "px": tpx, "mono": pol, "bold": True})
     # line overlay on secondary axis
     y2 = None
     for i in line_series:
@@ -834,7 +850,7 @@ def _bars_core(spec, w, h, st, extra):
         if split:
             # the lowest point sits clear above the tallest bar label, the highest leaves room for its label
             tallest = min(ob[q][1] for q in range(len(ob))) if ob else y(0)
-            f1 = 1 - (tallest - 16 - top) / ph
+            f1 = 1 - (tallest - (16 + (px + 8 if stacked else 0)) - top) / ph      # stacked: room for a label under a low point
             f2 = 1 - (11 + px) / ph
             f1 = min(f1, f2 - 0.08)
             mn, mx = min(vals), max(vals)
@@ -852,19 +868,34 @@ def _bars_core(spec, w, h, st, extra):
         out.append(f'<polyline points="{" ".join(f"{x:.1f},{yy:.1f}" for x, yy in pts)}" fill="none" stroke="{colors[i]}" stroke-width="3" stroke-linejoin="round"/>')
         an = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
         ob += _samples(pts)
+        lpos = []
         for (x, yy), v, j in zip(pts, vals, idx):
             out.append(f'<circle cx="{x:.1f}" cy="{yy:.1f}" r="4.5" fill="{st.c["paper"] if not st.dark else st.c["card"]}" stroke="{colors[i]}" stroke-width="2.5"/>')
             if j < n:
                 an["cx"][j], an["top"][j], an["ceil"][j], an["val"][j] = x, yy - 5, yy - 7, v
             if spec.get("line_labels", True):
-                out.append(_text(x, yy - 11, fmt_num(v, 1) + s.get("unit", ""), px - 1, colors[i], weight=600, family=fam))
-                lr = _lab_rect(x, yy - 11, fmt_num(v, 1) + s.get("unit", ""), px - 1, pol)
+                lab, lx, ly, anc = fmt_num(v, 1) + s.get("unit", ""), x, yy - 11, "middle"
+                if stacked:       # above the point, unless the line runs through that spot: then under a low point, or beside it
+                    lp_ = max(14, px - 1)
+                    k = idx.index(j)
+                    low = all(vals[q] > v for q in (k - 1, k + 1) if 0 <= q < len(vals))
+                    spots = {"t": (x, yy - 11, "middle"), "b": (x, yy + 9 + lp_ * 0.9, "middle"),
+                             "l": (x - 10, yy + lp_ * 0.35, "end"), "r": (x + 10, yy + lp_ * 0.35, "start")}
+                    near = [o for o in _samples(pts) if abs((o[0] + o[2]) / 2 - x) > 8]
+                    hit = {q: sum(_overlaps(_lab_rect(a_, b_, lab, px - 1, pol, c_), o, 0) for o in near) for q, (a_, b_, c_) in spots.items()}
+                    q = "t" if not hit["t"] else min(["t"] + (["b"] if low else []) + ["l", "r"], key=hit.get)
+                    lpos.append(q)
+                    lx, ly, anc = spots[q]
+                out.append(_text(lx, ly, lab, px - 1, colors[i], anc, 600, fam))
+                lr = _lab_rect(lx, ly, lab, px - 1, pol, anc)
                 ob.append(lr)
                 txt.append(lr)
                 if j < n:
-                    an["ceil"][j] = lr[1]
+                    an["ceil"][j] = min(lr[1], yy - 7)
         anchors[i] = an
         native_series.append({"name": s.get("name", ""), "values": s["values"], "color": colors[i], "type": "line", "axis": "y2"})
+        if any(q != "t" for q in lpos):
+            native_series[-1]["label_pos"] = {str(j): q for j, q in zip(idx, lpos) if q != "t"}
     # baseline + categories
     if pol:
         out.append(f'<line x1="{left}" x2="{w - right}" y1="{y(0):.1f}" y2="{y(0):.1f}" stroke="{mix(st.c["muted"], st.c["paper"], 0.45)}" stroke-width="1"/>')
@@ -894,6 +925,8 @@ def _bars_core(spec, w, h, st, extra):
     geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": anchors, "main": main, "ceil": ceil, "ob": ob,
            "floor": (10 + px + 10) if show_legend else 4, "plot": (left, top, w - right, y(0)), "Y": y,
            "dec": dec, "unit": unit, "line": False, "frame": frame, "texts": txt}
+    if pre:
+        geo["marks"] = pre
     return "".join(out), native, geo
 
 
@@ -1014,7 +1047,8 @@ def plot_overhead(spec: dict, w: float, st, h: float = 600.0) -> float:
         if kind in ("scatter", "bubble"):
             return h - point_frame(s, w, h, st)["box"][3]
         core = {"column": _bars_core, "stacked": _bars_core, "combo": _bars_core, "line": _line_core,
-                "area": _line_core, "waterfall": _waterfall_core, "dumbbell": _dumbbell_core}.get(kind)
+                "area": _line_core, "waterfall": _waterfall_core, "dumbbell": _dumbbell_core,
+                "payback": _payback_core}.get(kind)
         if core is None or not s["series"]:
             return 0.0
         return h - core(s, w, h, st, None)[2]["frame"]["plot"][3] * h
@@ -1104,7 +1138,7 @@ def _line_core(spec, w, h, st, extra):
         lpx = max(14, px)
         bx0, bx1 = lr[0] - 4, lr[2] + 4
         pre += [{"t": "line", "pts": [[round(left, 1), round(ty, 1)], [round(w - right, 1), round(ty, 1)]],
-                 "color": st.c["warn"], "w": 2, "dash": True, "arrow": False},
+                 "color": st.c["warn"], "w": 2, "dash": True, "arrow": False, "target": lt["value"]},
                 {"t": "pill", "box": [round(bx0, 1), round(ty - 8 - lpx * 1.02, 1), round(bx1 - bx0, 1), round(lpx * 1.4, 1)],
                  "r": 0, "fill": None, "stroke": None, "sw": 0, "lines": [str(lt["label"])], "color": st.c["warn"],
                  "px": lpx, "mono": False, "bold": True}]
@@ -1343,6 +1377,198 @@ def _donut(spec, w, h, st):
         out.append(_text(min(w - 4, lx + leg_w), yy + px * 0.3, f"{v / tot * 100:.0f}%", px, st.c["ink"], "end", 700))
     native = {"series": [{"name": spec["series"][0].get("name", ""), "values": vals, "point_colors": colors}]}
     return "".join(out), native
+
+
+# ---------------------------------------------------------------- payback (cash flow, cumulative, break-even)
+
+def payback_point(values):
+    """Where the running sum of the values first goes from below zero to zero or above, counted in
+    periods from the first category (period 0) and interpolated inside the period that crosses, so it
+    is where the drawn cumulative line meets zero. None when it never does."""
+    cum = cumulative(values)
+    for j in range(1, len(cum)):
+        if cum[j - 1] < 0 <= cum[j]:
+            v = values[j] or 0
+            return (j - 1) + (-cum[j - 1] / v if v else 1.0)
+    return None
+
+
+def _far(a, b) -> bool:
+    """Two colours a reader tells apart at a glance (sum of channel gaps)."""
+    from .util import hex_rgb
+    try:
+        return sum(abs(x - y) for x, y in zip(hex_rgb(a), hex_rgb(b))) > 120
+    except Exception:
+        return a.lower() != b.lower()
+
+
+def cumulative(values):
+    out, run = [], 0.0
+    for v in values:
+        run += v or 0
+        out.append(round(run, 6))
+    return out
+
+
+def payback_text(p, n, spec, lang="en") -> str:
+    unit = spec.get("period", "年" if lang == "zh" else "periods")
+    if p is None:
+        return f"{n - 1}{unit}内未回本" if lang == "zh" else f"No payback in {n - 1} {unit}"
+    if lang == "zh":
+        return f"回本期 {p:.1f}{unit}"
+    return f"Payback {p:.1f} {unit}"
+
+
+def _payback(spec, w, h, st):
+    return _annotated(_payback_core, spec, w, h, st)
+
+
+def _payback_core(spec, w, h, st, extra):
+    """Net cash flow per period as columns (outflows grey, inflows in the series colour), the running
+    total as a line on the same axis, and a dashed marker with a pill where the running total first
+    reaches zero. The plot box is pinned so the native rebuild (columns plus a line chart on the same
+    axes) lines up with the marker shapes."""
+    cats = _labels(spec)
+    flows = [v if _isnum(v) else 0 for v in spec["series"][0]["values"]]
+    n = max(len(cats), 1)
+    cum = cumulative(flows)
+    lang = spec.get("_lang") or ("zh" if any(is_cjk(ch) for c in [spec.get("period", "")] + list(cats) for ch in str(c)) else "en")
+    p = payback_point(flows)
+    px = st.t["small"] - 1
+    vpx = st.t["small"]
+    dec = spec.get("decimals")
+    unit = spec.get("unit", "")
+    pol = _polish(st)
+    fam = NUM if pol else BODY
+    paper = st.c["paper"] if not st.dark else st.c["card"]
+    c_cum = st.c["accent"]
+    c_out = _grey(st)
+    c_in = spec["series"][0].get("color")
+    if not c_in:   # the inflow columns never take the line's colour (hw-report's first series is its accent)
+        near = [st.series(i) for i in range(6)]
+        c_in = next((c for c in near if _far(c, c_cum) and _far(c, c_out)), st.c["ink"])
+    show_legend = spec.get("legend", True)
+    top = 12 + (px + 18 if show_legend else 0) + (st.t["small"] * 1.4 + 18)   # room for the payback pill
+    if extra:
+        top += extra["top"]
+    lo = min(flows + cum + [0])
+    hi = max(flows + cum + [0])
+    if hi <= lo:
+        hi = lo + 1
+    ticks, _ = nice_ticks(lo, hi, 4)
+    a, b = ticks[0], ticks[-1]
+    left = max(text_width(fmt_num(b, dec), px), text_width(fmt_num(a, dec), px)) + 16
+    right = 16 + text_width(fmt_num(cum[-1], dec) + unit, px + 1) + 14 + (extra["right"] if extra else 0)
+    pw = w - left - right
+    band = pw / n
+    lines = [_wrap(c, band - 6, px) for c in cats]
+    rows = max((len(x) for x in lines), default=1)
+    bottom = rows * (px + 4) + 14
+    ph = h - top - bottom
+    gw = band * 0.56
+
+    def X(j):
+        return left + band * (j + 0.5)
+
+    def Y(v):
+        return top + ph * (1 - (v - a) / ((b - a) or 1))
+    out, ob, txt = [], [], []
+    for tv in ticks:
+        dash = 'stroke-dasharray="3 5"' if tv != 0 and not pol else ""
+        col = st.c["muted"] if tv == 0 else st.c["line"]
+        out.append(f'<line x1="{left}" x2="{w - right}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="{col}" stroke-width="{1.2 if tv == 0 else 1}" {dash}/>')
+        out.append(_text(left - 10, Y(tv) + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam))
+    pcols = []
+    an_bar = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": gw, "pt": False}
+    for j, v in enumerate(flows[:n]):
+        col = c_in if v >= 0 else c_out
+        pcols.append(col)
+        y0, y1 = Y(0), Y(v)
+        yt, hh = min(y0, y1), max(abs(y1 - y0), 1)
+        x0 = X(j) - gw / 2
+        out.append(f'<rect x="{x0:.1f}" y="{yt:.1f}" width="{gw:.1f}" height="{hh:.1f}" fill="{col}" rx="1.5"/>')
+        ob.append((x0, yt, x0 + gw, yt + hh))
+        an_bar["cx"][j], an_bar["top"][j], an_bar["ceil"][j], an_bar["val"][j] = X(j), (yt if v >= 0 else yt + hh), yt, v
+    pts = [(X(j), Y(c)) for j, c in enumerate(cum[:n])]
+    out.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts)}" fill="none" stroke="{c_cum}" stroke-width="3" stroke-linejoin="round"/>')
+    run = _samples(pts)
+    ob += run
+    # a flow's own number stands outside its bar; where the running total or the payback marker crosses that spot it moves
+    # inside the bar (end, middle, foot), so no line runs through a number
+    lpos = ["outEnd"] * n
+    xp = None if p is None else left + band * (p + 0.5)
+    if spec.get("labels", True) is not False:
+        lp_ = max(14, vpx - 1)
+        for j, v in enumerate(flows[:n]):
+            lab = fmt_num(v, dec)
+            y0, y1 = Y(0), Y(v)
+            yt, hh = min(y0, y1), abs(y1 - y0)
+            up = v >= 0
+            cands = [("outEnd", yt - 7 if up else yt + hh + vpx + 2 + (9 if abs(cum[j] - v) < 1e-9 else 0), st.c["ink"])]   # clear of the point
+            if hh > lp_ * 1.6 and gw >= _tw(lab, lp_, pol, True):
+                inn = on_color(pcols[j])
+                near0, end = (yt + hh - 7, yt + lp_ + 5) if up else (yt + lp_ + 5, yt + hh - 7)
+                cands += [("inEnd", end, inn), ("ctr", yt + hh / 2 + lp_ * 0.35, inn), ("inBase", near0, inn)]
+
+            def hits(b, lab=lab, j=j):
+                r = _lab_rect(X(j), b, lab, vpx - 1, pol)
+                return sum(_overlaps(r, o, 1) for o in run) + (0.5 if xp is not None and r[0] - 3 < xp < r[2] + 3 else 0)
+            pos, ly, ink_ = min(cands, key=lambda c: hits(c[1]))
+            lpos[j] = pos
+            out.append(_text(X(j), ly, lab, vpx - 1, ink_, weight=600, family=fam))
+            lr = _lab_rect(X(j), ly, lab, vpx - 1, pol)
+            ob.append(lr)
+            txt.append(lr)
+            if pos == "outEnd" and up:
+                an_bar["ceil"][j] = lr[1]
+    an_cum = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
+    for j, (x, y) in enumerate(pts):
+        out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{paper}" stroke="{c_cum}" stroke-width="2.5"/>')
+        an_cum["cx"][j], an_cum["top"][j], an_cum["ceil"][j], an_cum["val"][j] = x, y - 5, y - 7, cum[j]
+    # the running total at its end, beside the last point (PowerPoint: a right-side data label)
+    lab = fmt_num(cum[-1], dec) + unit
+    lx, ly = pts[-1][0] + 12, pts[-1][1] + px * 0.4
+    out.append(_text(lx, ly, lab, px + 1, c_cum, "start", 700, family=fam))
+    lr = _lab_rect(lx, ly, lab, px + 1, pol, "start")
+    ob.append(lr)
+    txt.append(lr)
+    ink = _Ink()
+    text = spec.get("payback_label") or payback_text(p, n, spec, lang)
+    ppx = max(14, st.t["small"])
+    pw_, ph_ = _pill_wh([text], ppx, False)
+    if p is not None:
+        for s0, s1 in _cut(top - 4, Y(a), [(r[1], r[3]) for r in txt if r[0] - 3 < xp < r[2] + 3], pad=3.0):   # never through a number
+            ink.line([(xp, s0), (xp, s1)], c_cum, w=1.6, dash=True)
+        ink.dot(xp, Y(0), 6, c_cum, paper, 2)
+        bx0 = min(max(xp - pw_ / 2, 0), w - pw_)
+    else:
+        bx0 = w - right - pw_
+    box = (bx0, top - 10 - ph_, bx0 + pw_, top - 10)
+    ink.pill(box, [text], fill=c_cum if p is not None else paper, stroke=None if p is not None else c_cum,
+             color=on_color(c_cum) if p is not None else c_cum, px=ppx, mono=False, bold=True)
+    ob.append(box)
+    out += ink.svg
+    for j, ls in enumerate(lines):
+        for q, ln in enumerate(ls):
+            out.append(_text(X(j), h - bottom + 16 + px + q * (px + 4) - 4, ln, px, st.c["muted"]))
+    ob.append((0, h - bottom + 6, w, h))
+    names = spec.get("legend_names") or (["净现金流", "累计"] if lang == "zh" else ["Net cash flow", "Cumulative"])
+    if show_legend:
+        leg = {"chart": "combo", "series": [{"name": names[0]}, {"name": names[1], "type": "line"}]}
+        out.append(_legend(leg, [c_in, c_cum], st, left, 12 + px, w - left, pol))
+    native = {"series": [{"name": names[0], "values": flows, "color": c_in, "point_colors": pcols},
+                         {"name": names[1], "values": cum, "color": c_cum, "type": "line"}],
+              "label_pos": lpos,
+              "payback": None if p is None else round(p, 4)}
+    if pol:
+        native["polish"] = True
+    frame = {"plot": [round(left / w, 4), round(top / h, 4), round(pw / w, 4), round(ph / h, 4)], "y": [a, b],
+             "gap": round((band - gw) / gw * 100), "step": ticks[1] - ticks[0] if len(ticks) > 1 else None}
+    ceil = [min(an_bar["ceil"][j], an_cum["ceil"][j]) for j in range(n)]
+    geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": {0: an_bar, 1: an_cum}, "main": 0, "ceil": ceil, "ob": ob,
+           "floor": (12 + px + 10) if show_legend else 4, "plot": (left, top, w - right, Y(0)), "Y": Y,
+           "dec": dec, "unit": unit, "line": False, "frame": frame, "marks": ink.marks, "texts": txt, "pin": True}
+    return "".join(out), native, geo
 
 
 # ---------------------------------------------------------------- dumbbell (before / after per item)

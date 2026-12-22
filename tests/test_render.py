@@ -225,6 +225,113 @@ def test_packed_pages_fit_in_every_deck_pack(pack):
     assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]
 
 
+@pytest.mark.parametrize("pack", ["consult", "hw-report"])
+def test_stacked_combo_renders_clean_and_native(pack):
+    spec = {"kind": "deck", "meta": {"title": "Segment mix", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": pack, "seed": 3},
+            "slides": [{"layout": "auto", "title": "Revenue grew to 412 in FY2026 while margin rose to 11.4%",
+                        "subtitle": "Revenue by segment, RM m, and operating margin, %", "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "combo", "stacked": True, "decimals": 0,
+                                    "categories": ["FY2022", "FY2023", "FY2024", "FY2025", "FY2026"],
+                                    "series": [{"name": "Motor", "values": [150, 162, 171, 180, 192]},
+                                               {"name": "Property", "values": [90, 96, 104, 113, 121]},
+                                               {"name": "Health", "values": [55, 63, 74, 88, 99]},
+                                               {"name": "Margin", "type": "line", "unit": "%",
+                                                "values": [8.1, 8.9, 9.6, 10.7, 11.4]}]}]}]}
+    res = engine.render(spec, formats=("png", "pptx"))
+    issues = [(x["rule"], x["severity"]) for s in res["report"]["slides"] for x in s["issues"]]
+    assert ("evidence", "warn") not in issues and not [i for i in issues if i[1] == "fail"], issues
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    shapes = list(prs.slides[0].shapes)
+    assert sum(1 for sh in shapes if sh.has_chart) == 1 and not any(sh.shape_type == 13 for sh in shapes)
+
+
+@pytest.mark.parametrize("pack", ["consult", "huawei-red", "hw-report"])
+def test_centred_titles_render_clean_and_stay_centred_in_pptx(pack):
+    from pptx.enum.text import PP_ALIGN
+    spec = load("retail-board.json")
+    spec["style"].update({"pack": pack, "title_align": "center"})
+    res = engine.render(spec, formats=("png", "pptx"), base_dir=str(ROOT / "examples"))
+    rep = res["report"]
+    assert [x for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"] == []
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    title = spec["slides"][1]["title"].replace("==", "")
+    shapes = [sh for sh in prs.slides[1].shapes if sh.has_text_frame and sh.text_frame.text.strip() == title]
+    assert shapes, "the title is live text"
+    sh = shapes[0]
+    assert sh.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
+    assert abs((sh.left + sh.width / 2) / prs.slide_width - 0.5) < 0.01
+
+
+def _table_deck(cols, rows):
+    return {"kind": "deck", "meta": {"title": "Tables", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 3},
+            "slides": [{"layout": "chart_drivers", "title": "Penang leads at 74% first-contact resolution",
+                        "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "column", "categories": ["Penang", "Ipoh"], "values": [74, 71], "unit": "%"},
+                                   {"type": "table", "columns": cols, "rows": rows}]}]}
+
+
+def test_a_table_that_cuts_off_its_cells_fails_and_one_that_fits_does_not():
+    # seven columns in the side panel: the columns are re-shared and the font steps down, nothing is cut off
+    cols = [{"key": "site", "label": "Site"}, {"key": "a", "label": "Claims", "format": "num"},
+            {"key": "b", "label": "Paid", "format": "num", "unit": " RM"}, {"key": "fcr", "label": "FCR", "format": "pct"},
+            {"key": "chg", "label": "Change", "format": "delta", "unit": "pt"}, {"key": "st", "label": "Status", "format": "status"},
+            {"key": "c", "label": "Cost", "format": "num"}]
+    rows = [{"site": "Ipoh", "a": 2234567, "b": 88765432, "fcr": 71.5, "chg": 8.0, "st": "below hurdle", "c": 5567890}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    # twelve wide number columns cannot fit at any size: the clipped cells are named and the deck fails
+    cols = [{"key": k, "label": "Col " + k, "format": "num"} for k in "abcdefghijkl"]
+    rows = [{k: 123456789 for k in "abcdefghijkl"}]
+    rep = engine.render(_table_deck(cols, rows), formats=("html",))["report"]
+    msgs = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] == "overflow"]
+    assert any("cut off by the column" in m and "123,456,789" in m for m in msgs), msgs
+
+
+# ---------------------------------------------------------------- a table cell must not cut its figure
+
+def _site_table(cols, rows, layout="split"):
+    return {"meta": {"title": "Cell clip test (fictional data)"}, "style": {"pack": "consult"},
+            "slides": [{"layout": layout, "title": "Site A holds the most stock of any site in the network",
+                        "source": "Fictional data.",
+                        "blocks": [{"type": "chart", "chart": "column", "categories": ["A", "B", "C"],
+                                    "series": [{"name": "Stock", "values": [5, 3, 2]}], "title": "Stock"},
+                                   {"type": "table", "title": "Site capacity (kg)", "columns": cols, "rows": rows}]}]}
+
+
+def test_a_cut_figure_in_a_table_cell_fails_governance():
+    """Cells clip (fixed layout, overflow hidden): 123,456,789,012 used to show as 123,456,789 with 0 fails."""
+    keys = ["c", "f", "u", "r", "a", "b", "d"]
+    cols = [{"key": "s", "label": "Site"}] + [{"key": k, "label": k.upper(), "format": "num", "decimals": 0} for k in keys]
+    rows = [dict({"s": "WH-NORTH-CENTRAL-01"}, **{k: 987654321098 - i for i, k in enumerate(keys)}),
+            dict({"s": "WH-SOUTH-02"}, **{k: 876543210987 - i for i, k in enumerate(keys)})]
+    spec = _site_table(cols, rows)
+    rep = engine.render(spec, formats=("html",))["report"]
+    cuts = [x["msg"] for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail" and "cut off by the column" in x["msg"]]
+    assert rep["fails"] > 0 and cuts and "987,654,321,098" in cuts[0], cuts
+    with pytest.raises(engine.QualityError):
+        engine.render(spec, formats=("html",), strict=True)
+
+
+def test_a_header_word_that_fits_gets_room_instead_of_a_cut():
+    """WAREHOUSE in a narrow first column ran into the next header; the fit pass now widens it from spare room."""
+    cols = [{"key": "w", "label": "Warehouse"}, {"key": "l", "label": "Load (kg)", "format": "bar", "decimals": 0, "width": 1.6},
+            {"key": "s", "label": "Share (%)", "format": "num", "decimals": 1}, {"key": "c", "label": "Capacity (kg)", "format": "num", "decimals": 0},
+            {"key": "p", "label": "Load (%)", "format": "num", "decimals": 1}, {"key": "r", "label": "Region"}]
+    rows = [{"w": f"WH-{x}", "l": 88000 - 9000 * i, "s": 29.9 - 3 * i, "c": 90000 + 5000 * i, "p": 97.8 - 9 * i, "r": "North"}
+            for i, x in enumerate("EACBD")]
+    spec = _site_table(cols, rows, layout="auto")
+    spec["slides"][0]["blocks"].insert(0, {"type": "kpis", "items": [{"label": "Total load", "value": "294,000 kg"},
+                                                                     {"label": "Warehouses", "value": "5"}]})
+    res = engine.render(spec, formats=("html", "pptx"))
+    rep = res["report"]
+    assert not [x["msg"] for s in rep["slides"] for x in s["issues"] if "cut off by the column" in x["msg"] or x["rule"] == "min_font"], rep["slides"][0]["issues"]
+    prs = Presentation(io.BytesIO(res["files"]["deck.pptx"]))
+    tbl = next(sh.table for sh in prs.slides[0].shapes if sh.has_table)
+    assert tbl.cell(0, 0).text == "WAREHOUSE"
+
+
 def _offline_decks():
     """Every example deck that renders with no DMS, and the house and exemplar libraries."""
     out = []
@@ -252,3 +359,109 @@ def test_every_picture_is_listed_and_every_chart_is_native(rel):
         native = sum(1 for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart)
         blocks = sum(1 for b in ss.get("blocks", []) if b.get("type") == "chart")
         assert native >= blocks, f"slide {i + 1}: {blocks} chart block(s), {native} native chart(s)"
+
+
+def test_a_line_chart_target_renders_clean_and_lives_in_the_native_chart():
+    spec = {"kind": "deck", "meta": {"title": "T", "label": "Example data, not real", "lang": "en"}, "style": {"pack": "hw-report"},
+            "slides": [{"layout": "auto", "title": "Resolution reached 74%, under the 80% target", "source": "Example data, not real.",
+                        "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2", "Q3", "Q4"],
+                                    "values": [61, 66, 70, 74], "unit": "%", "target": {"value": 80, "label": "Target 80%"}}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    assert res["report"]["fails"] == 0
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    ch = [s for s in slide.shapes if s.has_chart][0].chart
+    assert len(ch.plots[0].series) == 2 and 'prstDash val="dash"' in ch._chartSpace.xml
+    assert "Target 80%" in [s.text_frame.text for s in slide.shapes if s.has_text_frame]
+
+
+def test_process_chevrons_are_native_shapes_with_no_picture():
+    spec = {"kind": "deck", "meta": {"title": "Process", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "hw-report", "seed": 2},
+            "slides": [{"layout": "auto", "title": "Four steps take claims from 12 days to 5", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "process", "steps": [
+                            {"label": "Intake", "items": ["Web form only"]}, {"label": "Triage", "items": ["Rules route 70%"]},
+                            {"label": "Assess", "items": ["Same day call"]}, {"label": "Pay", "items": ["Pay in 5 days"]}]}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0 and rep["pptx_fallbacks"] == [], rep["pptx_fallbacks"]
+    from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+    shapes = list(Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0].shapes)
+    kinds = [s.auto_shape_type for s in shapes if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
+             and s.auto_shape_type in (MSO_SHAPE.CHEVRON, MSO_SHAPE.PENTAGON)]
+    assert kinds == [MSO_SHAPE.PENTAGON] + [MSO_SHAPE.CHEVRON] * 3
+    texts = [s.text_frame.text for s in shapes if s.has_text_frame]
+    assert all(t in texts for t in ("Intake", "Triage", "Assess", "Pay"))
+
+
+def test_a_process_with_short_steps_fills_its_panel_with_native_step_cards(tmp_path):
+    steps = [{"label": "Intake", "items": ["Web form only", "Auto check of policy"], "figure": "2 days", "figure_label": "to register, was 4"},
+             {"label": "Triage", "items": ["Rules route 70%", "Desk sees the rest"], "figure": "70%", "figure_label": "routed by rules"},
+             {"label": "Assess", "items": ["Photo estimate", "Same day call"], "figure": "1 day", "figure_label": "to assess, was 4"},
+             {"label": "Pay", "items": ["Pay in 5 days", "SMS on payment"], "figure": "5 days", "figure_label": "claim to payment"}]
+    spec = {"kind": "deck", "meta": {"title": "Claims", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 2},
+            "slides": [{"layout": "auto", "title": "Four steps take claims from 12 days to 5", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "process", "steps": steps}]}]}
+    res = engine.render(spec, formats=("pptx",), out_dir=tmp_path)
+    rep = res["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.util import Emu
+    slide = Presentation(str(tmp_path / "deck.pptx")).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    for t in ("01", "04", "2 days", "5 days", "to register, was 4", "Web form only"):
+        assert t in texts, t
+    cards = [sh for sh in slide.shapes if sh.shape_type != MSO_SHAPE_TYPE.PICTURE and sh.height > Emu(500 * 6350) and sh.width < Emu(500 * 6350)]
+    assert len(cards) == 4
+    assert rep["pptx_fallbacks"] == []      # chevrons (#112) and cards are native shapes, no picture
+
+
+def test_org_tree_renders_clean_and_every_box_and_word_is_native():
+    spec = {"kind": "deck", "meta": {"title": "Org", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "hw-report", "seed": 2},
+            "slides": [{"layout": "auto", "title": "A new claims analytics lead joins the 4 claims units", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Claims director", "sub": "Fictional name", "children": [
+                            {"label": "Intake", "sub": "12 staff", "children": [{"label": "Web desk"}, {"label": "Phone desk"}]},
+                            {"label": "Assessment", "sub": "18 staff", "children": [{"label": "Motor"}, {"label": "Property"}]},
+                            {"label": "Payments", "sub": "6 staff"},
+                            {"label": "Claims analytics", "sub": "new, 3 staff", "accent": True}]}}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    assert rep["pptx_fallbacks"] == []
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    for t in ("Claims director", "Intake", "12 staff", "Web desk", "Claims analytics"):
+        assert t in texts, t
+
+
+def test_linked_panels_get_a_native_round_arrow_and_a_bad_link_is_warned():
+    spec = {"kind": "deck", "meta": {"title": "Links", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 2},
+            "slides": [{"layout": "panels", "title": "Slow assessment drives 60% of complaints", "source": "Example data, not real.",
+                        "links": [{"from": 0, "to": 1}, {"from": 0, "to": 2}],
+                        "blocks": [{"type": "chart", "col": 0, "title": "Days to assess", "chart": "column",
+                                    "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [6, 7, 9, 11]},
+                                   {"type": "chart", "col": 1, "title": "Delay complaints, % of all", "chart": "line",
+                                    "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [31, 38, 49, 60], "unit": "%"},
+                                   {"type": "bullets", "col": 2, "title": "Fix", "items": ["Photo estimates", "Same day call"]}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    issues = [(x["rule"], x["severity"]) for s in rep["slides"] for x in s["issues"]]
+    assert ("links", "warn") in issues and not [i for i in issues if i[1] == "fail"], issues
+    from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    discs = [sh for sh in slide.shapes if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.auto_shape_type == MSO_SHAPE.OVAL
+             and sh.text_frame.text == "\u2192"]
+    assert len(discs) == 1 and rep["pptx_fallbacks"] == []
+
+
+@pytest.mark.parametrize("pack", ["consult", "hw-report", "dark-ops"])
+@pytest.mark.parametrize("rel", ["examples/chart-diagram-tour.json", "tests/fixtures/chart-diagram-stress.json"])
+def test_new_charts_and_diagrams_stay_clean_with_easy_and_hard_content(rel, pack):
+    """The tour shows each one at its best; the stress deck has eight columns, long names, a line that zigzags, cramped steps."""
+    spec = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    spec["style"]["pack"] = pack
+    rep = engine.render(spec, formats=("pptx",))["report"]
+    assert rep["fails"] == 0, [(s["i"] + 1, x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"]

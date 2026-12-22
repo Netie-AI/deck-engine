@@ -56,6 +56,8 @@ def validate(spec: dict) -> list[str]:
         elif pinfo.get("requires_live_talk") and not live_talk:
             errs.append(f"style.preset: '{preset_name}' is text-only and requires live_talk: true")
     pack = st_spec.get("pack")
+    if st_spec.get("title_align") not in (None, "left", "center"):
+        errs.append(f"style.title_align: '{st_spec['title_align']}' is not left or center")
     names = {p["name"]: p["kind"] for p in list_packs()}
     if pack:
         p_as_preset = presets.get(pack) if isinstance(pack, str) and pack not in names else None
@@ -96,6 +98,16 @@ def validate(spec: dict) -> list[str]:
                     errs.append(f"{p}.blocks: a content slide needs blocks")
                 for j, b in enumerate(bl or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
+                lk = s.get("links")
+                if lk is not None:
+                    if not isinstance(lk, list):
+                        errs.append(f"{p}.links: a list of {{from, to}}")
+                    else:
+                        for k, ln in enumerate(lk):
+                            ok = isinstance(ln, dict) and all(isinstance(ln.get(e), int) and not isinstance(ln.get(e), bool)
+                                                              and 0 <= ln[e] < len(bl or []) for e in ("from", "to"))
+                            if not ok or ln["from"] == ln["to"]:
+                                errs.append(f"{p}.links[{k}]: from and to are two different block indexes of this slide")
             elif s.get("blocks"):
                 for j, b in enumerate(s.get("blocks") or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
@@ -341,6 +353,15 @@ def _chart(b, p):
     for si, s in enumerate(series):
         if len(s.get("values", [])) != len(cats):
             errs.append(f"{p}.series[{si}]: {len(s.get('values', []))} values for {len(cats)} categories")
+    if k == "combo" and "stacked" in b and not isinstance(b["stacked"], bool):
+        errs.append(f"{p}.stacked: true or false (true stacks the bar series under the line)")
+    if k == "payback":
+        if len(series) != 1:
+            errs.append(f"{p}.values: a payback takes one series, the net cash flow per period (the cumulative line is computed)")
+        elif not 2 <= len(cats) <= 24:
+            errs.append(f"{p}.categories: a payback needs 2 to 24 periods, period 0 first")
+        elif not all(_num(v) for v in series[0].get("values", [])):
+            errs.append(f"{p}.values: every period needs a number (0 for a period with no cash flow)")
     if k == "dumbbell" and series:
         if len(series) != 2:
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
@@ -376,6 +397,33 @@ def _points(b, p, *, bubble):
     return errs
 
 
+def _tree(b, p):
+    """An org tree: root {label, sub, accent, children [...]}, two levels under it, 1-8 boxes per level."""
+    root = b.get("root")
+    if not isinstance(root, dict) or not str(root.get("label", "")).strip():
+        return [f"{p}.root: an org tree needs root {{label, sub, children}}"]
+    errs = []
+    kids = root.get("children") or []
+    if not isinstance(kids, list) or len(kids) > 8:
+        errs.append(f"{p}.root.children: a list of at most 8 boxes")
+        return errs
+    for i, c in enumerate(kids):
+        q = f"{p}.root.children[{i}]"
+        if not isinstance(c, dict) or not str(c.get("label", "")).strip():
+            errs.append(f"{q}: each box needs a label")
+            continue
+        grand = c.get("children") or []
+        if not isinstance(grand, list) or len(grand) > 8:
+            errs.append(f"{q}.children: a list of at most 8 boxes")
+            continue
+        for k, g in enumerate(grand):
+            if not isinstance(g, dict) or not str(g.get("label", "")).strip():
+                errs.append(f"{q}.children[{k}]: each box needs a label")
+            elif g.get("children"):
+                errs.append(f"{q}.children[{k}].children: the tree draws two levels under the root; split a deeper chart over slides")
+    return errs
+
+
 def _block(b, p):
     if not isinstance(b, dict):
         return [f"{p}: must be an object with a type"]
@@ -386,6 +434,8 @@ def _block(b, p):
         return _chart(b, p)
     if t == "diagram" and b.get("diagram") not in diagrams.KINDS:
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
+    if t == "diagram" and b.get("diagram") == "tree":
+        return _tree(b, p)
     if t == "diagram":
         from . import diagrams_more
         return diagrams_more.check(b, p)

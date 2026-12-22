@@ -105,6 +105,17 @@ def evidence_pool(slide) -> set[float]:
                 if v[0]:
                     pool.add(round((v[-1] / v[0] - 1) * 100, 4))
                 pool.add(round(sum(v), 4))
+        if b.get("chart") == "stacked" or (b.get("chart") == "combo" and b.get("stacked") is True):
+            bars = [s.get("values", []) for s in series if s.get("type") != "line"]
+            for col in zip(*bars):          # the stack totals the chart draws over each column
+                pool.add(round(sum(x for x in col if isinstance(x, (int, float))), 4))
+        if b.get("chart") == "payback" and series:
+            from .charts import cumulative, payback_point
+            vals = [x if isinstance(x, (int, float)) else 0 for x in series[0].get("values", [])]
+            pool |= {round(c, 4) for c in cumulative(vals)}
+            pt = payback_point(vals)
+            if pt is not None:          # the pill shows one decimal
+                pool.add(round(pt, 1))
     return pool
 
 
@@ -150,6 +161,10 @@ def density(slide) -> dict:
     walk(blocks)
     walk(slide.get("message") or "")
     def _zones(b):
+        if b.get("type") == "diagram" and b.get("diagram") == "tree":
+            # an org tree reads as one column per line of work under the root
+            kids = [c for c in ((b.get("root") or {}).get("children") or []) if isinstance(c, dict)]
+            return max(1, min(len(kids), 9))
         if b.get("type") == "diagram":
             parts = (b.get("items") or b.get("stages") or b.get("bands") or b.get("levels")
                      or b.get("rows") or b.get("layers") or b.get("steps") or b.get("nodes") or [])

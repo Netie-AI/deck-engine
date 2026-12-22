@@ -1989,5 +1989,74 @@
     "tone": "bad"
    }
   ]
+ },
+ "payback": {
+  "type": "chart",
+  "chart": "payback",
+  "title": "项目现金流与回本时间",
+  "unit": "百万",
+  "decimals": 1,
+  "period": "years",
+  "categories": [
+   "第0年",
+   "第1年",
+   "第2年",
+   "第3年",
+   "第4年",
+   "第5年"
+  ],
+  "values": [
+   -6.5,
+   1.8,
+   2.6,
+   3.0,
+   1.8,
+   1.9
+  ]
+ },
+ "tree": {
+  "type": "diagram",
+  "diagram": "tree",
+  "title": "交付团队分工",
+  "root": {
+   "label": "交付负责人",
+   "sub": "统筹五个小组",
+   "children": [
+    {
+     "label": "现场组",
+     "sub": "到货与安装",
+     "children": [
+      {
+       "label": "安装"
+      },
+      {
+       "label": "测试"
+      }
+     ]
+    },
+    {
+     "label": "网络组",
+     "sub": "配置与割接",
+     "children": [
+      {
+       "label": "配置"
+      },
+      {
+       "label": "割接"
+      }
+     ]
+    },
+    {
+     "label": "数据组",
+     "sub": "新设",
+     "accent": true,
+     "children": [
+      {
+       "label": "分析"
+      }
+     ]
+    }
+   ]
+  }
  }
 }

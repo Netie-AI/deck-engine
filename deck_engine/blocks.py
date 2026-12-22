@@ -5,8 +5,8 @@ from __future__ import annotations
 import base64
 import io
 import math
-import re
 import mimetypes
+import re
 from pathlib import Path
 
 from PIL import Image, ImageStat
@@ -494,8 +494,10 @@ def _fmt_cell(col, v, st, colmax):
         return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals", 1), col.get("unit", "%"), sign=True))}</span>', ""
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
-        return (f'<span class="cbar"><span data-x="box" class="cbar-fill" style="width:{frac * 100:.1f}%"></span></span>'
-                f'<span data-ct class="cbar-val">{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>'), "barcell"
+        vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
+        bs, vs = (f' style="width:calc(100% - {vw + 20:.0f}px)"', f' style="width:{vw:.0f}px"') if vw else ("", "")
+        return (f'<span class="cbar"{bs}><span data-x="box" class="cbar-fill" style="width:{frac * 100:.1f}%"></span></span>'
+                f'<span data-ct class="cbar-val"{vs}>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>'), "barcell"
     if f == "spark":
         return charts.sparkline(v, 120, 30, st.c["accent2"] if st.pack["name"] in ("consult", "research") else st.c["accent"], st, dot=True), "sparkcell"
     if f == "status":
@@ -542,6 +544,86 @@ def _marks(v, col, st) -> str:
                    f'justify-content:center">{esc(x)}</span>')
     al = {"left": "flex-start", "right": "flex-end"}.get(col.get("align", "center"), "center")
     return f'<span style="display:flex;gap:6px;align-items:center;justify-content:{al}">{"".join(out)}</span>'
+
+
+_TOKEN = re.compile(r"[A-Za-z0-9.,%+\-()/:'_&]+|\S")    # a run of Latin letters, digits and signs, or one other character
+
+
+def _longest(s, px, bold=False) -> float:
+    """The widest piece of s that cannot break: a Latin word or a formatted number; CJK breaks anywhere."""
+    return max((text_width(t, px, bold) for t in _TOKEN.findall(str(s))), default=0.0)
+
+
+def _floor_widths(cols, rows, weights, w, fs, st):
+    """(weights, body font px, columns) such that no column is narrower than its widest unbreakable piece:
+    the longest word of its header (caps, letter-spaced), a formatted number, a status pill, a bar's number
+    plus a short bar. A table cell hides what does not fit, so a narrower column cuts it off (governance:
+    overflow). Columns with room to spare give it up in proportion. When the floors are wider than the
+    table, the body font steps down through the pack's smaller sizes (never under 14px); when even that
+    does not fit, the weights stay as they were and the measure reports the clipped cells. Bar columns get
+    _vw, the width of their widest number, so the bar and not the number gives way."""
+    if not cols or w <= 0:
+        return weights, fs, cols
+    hpx = max(14, st.t["foot"])
+
+    def text_of(c, v):
+        f = c.get("format")
+        if f in ("num", "pct", "delta", "heat", "bar") and isinstance(v, (int, float)):
+            return fmt_num(v, c.get("decimals", 1 if f in ("pct", "delta") else None),
+                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta")
+        return None
+
+    def floors(px):
+        mins, vws = [], []
+        for i, c in enumerate(cols):
+            lab = str(c.get("label", "")).upper()
+            need = max((text_width(t, hpx, True) + len(t) * hpx * 0.06 for t in _TOKEN.findall(lab)), default=0.0)
+            f, vw = c.get("format"), 0.0
+            for r in rows:
+                v = (r or {}).get(c["key"])
+                if v is None:
+                    continue
+                txt = text_of(c, v)
+                if f == "status":
+                    need = max(need, text_width(str(v), hpx, True) + 22)
+                elif f == "bar" and txt is not None:
+                    vw = max(vw, text_width(txt, px, True))   # bold: the total row
+                elif txt is not None:
+                    need = max(need, text_width(txt, px, f == "delta"))
+                elif f != "spark":
+                    need = max(need, _longest(v, px, c is cols[0]))
+            if f == "bar" and vw:
+                need = max(need, vw + 20 + 36)       # the number and a bar of at least 36px
+            mins.append(need + (14 if i == 0 else 20) + 4)   # cell padding (the first cell keeps 4px on its left)
+            vws.append(vw)
+        return mins, vws
+
+    sizes = [fs] + [x for x in (st.t["small"], st.t["foot"]) if 14 <= x < fs]
+    for px in sizes:
+        mins, vws = floors(px)
+        if sum(mins) <= w:
+            break
+    else:
+        mins, vws = floors(fs)
+        return weights, fs, [dict(c, _vw=vw) if vw else c for c, vw in zip(cols, vws)]
+    cols = [dict(c, _vw=vw) if vw else c for c, vw in zip(cols, vws)]
+    tw = sum(weights) or 1
+    if all(wt / tw * w >= m - 0.5 for wt, m in zip(weights, mins)):
+        return weights, px, cols
+    fixed = [None] * len(cols)
+    for _ in range(len(cols)):
+        left = w - sum(f for f in fixed if f is not None)
+        free = [i for i, f in enumerate(fixed) if f is None]
+        fw = sum(weights[i] for i in free) or 1
+        short = [i for i in free if weights[i] / fw * left < mins[i]]
+        if not short:
+            break
+        for i in short:
+            fixed[i] = mins[i]
+    left = w - sum(f for f in fixed if f is not None)
+    free = [i for i, f in enumerate(fixed) if f is None]
+    fw = sum(weights[i] for i in free) or 1
+    return [fixed[i] if fixed[i] is not None else weights[i] / fw * left for i in range(len(cols))], px, cols
 
 
 def _str_num(s: str):
@@ -599,6 +681,8 @@ def _table(b, w, h, st, ctx):
             weights = [nd + (w - sum(need)) / len(cols) for nd in need]
     if plan:
         fs, weights = round(plan[0], 1), plan[1]
+    elif getattr(st, "variety", False):   # new decks plan by estimate; in every deck the browser gives a column that really cuts its text room (FIT_JS)
+        weights, fs, cols = _floor_widths(cols, rows + ([total] if total else []), weights, w, fs, st)
     tw = sum(weights)
     colmax = {c["key"]: max((abs(r.get(c["key"]) or 0) for r in rows if isinstance(r.get(c["key"]), (int, float))), default=1) for c in cols}
     heat = {c["key"]: _heat_range(c, rows) for c in cols if c.get("format") == "heat"}
@@ -1138,8 +1222,8 @@ def min_height(b, w, st) -> float:
         row = 40 if st.density == "packed" else 48
         return 44 + row * n + 32 + (PANEL_HEAD + 12 if b.get("title") else 0) + take_height(b, w - 28, st)
     if t == "diagram" and b.get("diagram") == "process":
-        lines = max((len(s.get("items") or []) or est_lines(s.get("text", ""), st.t["small"], w / max(len(b.get("steps", [])), 1) - 24)
-                     for s in b.get("steps", [])), default=0)
+        lines = max(((len(s.get("items") or []) or est_lines(s.get("text", ""), st.t["small"], w / max(len(b.get("steps", [])), 1) - 24))
+                     + (1 if s.get("figure") not in (None, "") else 0) for s in b.get("steps", [])), default=0)
         return 78 + lines * (st.t["small"] * 1.4 + 6) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "arch":
         from . import arch
@@ -1158,6 +1242,8 @@ def min_height(b, w, st) -> float:
         from . import diagrams_more
         if b.get("diagram") in diagrams_more.KINDS:
             return diagrams_more.need(b, w, st) + (PANEL_HEAD + 30 if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "tree":
+        return diagrams.tree_need(b, st, w - 40) + 8 + (PANEL_HEAD if b.get("title") else 0)
     if t == "image":
         return 240
     if t == "cards":

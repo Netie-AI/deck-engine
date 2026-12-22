@@ -592,3 +592,9 @@ def test_api_answers_503_when_a_render_runs_past_its_budget(policy, monkeypatch)
     r = TestClient(create_app()).post("/render", json={"spec": spec, "format": "pptx"})
     assert r.status_code == 503 and r.json()["error"] == "timeout"
     assert "budget (stopped at start)" in r.json()["errors"][0]
+
+
+def test_density_counts_an_org_tree_by_its_columns():
+    tree = {"type": "diagram", "diagram": "tree", "root": {"label": "Head", "children": [{"label": "A"}, {"label": "B"}, {"label": "C"}]}}
+    assert story.density({"blocks": [tree]})["zones"] == 3
+    assert story.density({"blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Alone"}}]})["zones"] == 1

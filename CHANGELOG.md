@@ -104,6 +104,32 @@
 - Laptop sync from this HP company laptop: icon and photo tools for the studio, a Claw grader and installer, a model probe that never prints the key, shared slide skills that keep common font names only, and a font switch that re-renders the same slides. Feature tests for that work passed here (102). The full suite on this laptop: 848 passed, 12 failed. The same failures also happen on clean `origin/main` on this laptop (history-hook `sh`, hub pack hash, one golden slide, one preset overflow, and studio model stubs after earlier tests). Live probe: company square `vpn_or_dns` (VPN or DNS), public DeepSeek `no_key`.
 
 
+### Deck engine branches merged (22 Dec 2026)
+
+- Combo chart with stacked bars (#57): `"chart": "combo", "stacked": true` stacks the bar series under the line, totals on top, native in
+  PowerPoint. The evidence rule counts stack totals as shown.
+- A line or area chart target (#117) is a dashed series inside the native PowerPoint chart, so it moves when the data is edited there. Bar
+  charts keep the line shape. The browser render is unchanged.
+- Process chevrons (#112) are native PowerPoint chevron and pentagon shapes in place of one listed picture; same pixels in the browser.
+- Process step cards (#95): a step may carry `figure` and `figure_label` ("5 days", "claim to payment"); in a tall panel each step is then a numbered
+  card down to the panel bottom, not a thin row over an empty panel. Also on with `cards: true` on the diagram and in every deck
+  the studio makes new (`variety: true`); a saved deck without these keeps its page. In a low panel the figure stays, as a line of text.
+- Org or role tree (#109): `diagram: tree` with `root {label, sub, accent, children [...]}`, two levels under the root, at most 8 boxes a level, all
+  native in PowerPoint. The staffing exemplar page uses it.
+- Slide `links [{from, to}]` (#99): a round arrow between two neighbouring panels, a native oval in PowerPoint. Two blocks that are not neighbours
+  get a `links` warning, not an arrow. Slides without `links` do not change.
+- Centred slide titles (#42): `style.title_align: center`, or a pack default. Every pack still starts left. On a slide whose section tabs leave no
+  room the title stays left.
+- Table cells never cut their figure (#77, with the browser fit of DE-DM-1): before anything shrinks, a cut column gets the room it lacks from columns
+  whose text leaves space; a cell still cut after fitting is an `overflow` fail that names the value. In new decks (`variety: true`) columns are
+  also planned to hold their longest word or number, bars give way to their number, and the font steps down, never under 14px.
+- Payback chart (#63): `payback` takes the net cash flow per period, draws the flows, the running total and the point where it first reaches zero,
+  native in PowerPoint; a case that never pays back says so. Slide 3 of `examples/before-after.json` shows it.
+- New charts and diagrams checked with hard content (tests/fixtures/chart-diagram-stress.json) and shown together in `examples/chart-diagram-tour.json`:
+  a stacked combo keeps its line in a band above the stacks in every pack, payback numbers move off the lines, a tree with eight columns wraps
+  and sizes its boxes to their text, step cards share one type scale. Stacked segment labels take a colour that reads on their fill, in the
+  browser and in PowerPoint (there they were all white), and a segment too low for a label has none.
+
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
 - New chart kinds: radar, gantt (milestones, today line), tornado, stacked100 and pareto (declared transforms of the given
