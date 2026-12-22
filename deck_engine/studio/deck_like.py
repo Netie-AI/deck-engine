@@ -20,7 +20,10 @@ from __future__ import annotations
 import copy
 import io
 import json
+import math
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from lxml import etree
@@ -83,7 +86,11 @@ class Slot:
     near: str = ""
     guide: bool = False
     parts: list = field(default_factory=list)       # a wall or a diagram: the shapes that go when it is filled
+    vertical: bool = False
+    airs: dict = field(default_factory=dict)        # table: line spacing of each row of the sample
+    trim: float = 0                 # narrower than its box, because a logo stands in the corner
     scale: float = 1                # the sample's own shrink on overflow
+    wide: float = 0                 # points until the next thing on the right
     at: int = 0                     # which shape of the slide it is, counted through the groups
 
 
@@ -157,11 +164,23 @@ def _look(p, size: float) -> tuple:
     return (int(pr.get("lvl", 0)) if pr is not None else 0, dot, bool(first is not None and first.font.bold), size, etree.tostring(c[0])[-60:] if c is not None and len(c) else b"")
 
 
+def _right(rect, others, end) -> float:
+    """Width from the left edge of a box to the next thing beside it."""
+    x, y, w, h = rect
+    beside = [o[0] for o in others if o[0] > x + min(w * .5, 12) and o[0] >= x + w - max(6, w * .15) and min(y + h, o[1] + o[3]) - max(y, o[1]) > min(h, o[3]) * .3]
+    return max(w, min(beside + [end]) - x - 3)
+
+
 def _free(rect, others, H) -> float:
     """Empty height under a box: until the next shape that stands under it."""
     x, y, w, h = rect
     below = [o[1] for o in others if o[1] >= y + h - 2 and o[0] < x + w - 4 and o[0] + o[2] > x + 4]
     return max(0.0, min(below + [H * .985]) - (y + h))
+
+
+def _side(frame) -> str:
+    pr, up = frame.paragraphs[0]._p.find(A + "pPr"), frame._txBody.find(f"{A}lstStyle/{A}lvl1pPr")
+    return (pr.get("algn") if pr is not None else None) or (up.get("algn") if up is not None else None) or "l"
 
 
 class Sample:
@@ -180,6 +199,9 @@ class Sample:
             for k in {self._sign(s, r) for s, r in page} - {None}:
                 seen[k] = seen.get(k, 0) + 1
         frame = {k for k, n in seen.items() if n >= max(3, len(flat) * .5)} if len(flat) > 3 else set()
+        self.frame = {f"F{i}": t for i, t in enumerate(dict.fromkeys(k[1] for k in seen if k in frame and k[0] == "text" and len(k[1]) > 3), 1)}      # the same line on most pages
+        # pictures of the layout and the master (a logo in the corner) are not on the slide, but words must not run into them
+        self.under = [[q for y in (sl.slide_layout, sl.slide_layout.slide_master) for x, q in _all(y.shapes) if x.shape_type == 13 and q[2] * q[3] < self.W * self.H * .1] for sl in self.prs.slides]
         for n, page in enumerate(flat, 1):
             self.pages.append(self._page(n, page, frame))
 
@@ -209,6 +231,7 @@ class Sample:
             sid = f"{'g' if getattr(s, 'has_table', False) else 't'}{len(self.slots) + 1}"
             if getattr(s, "has_table", False) and s.has_table:
                 slot = Slot(sid, "table", s, r, was=[self._row(row) for row in s.table.rows], room=max(r[3], min(r[3] + _free(r, [o for o in rects if o is not r], self.H), (self.H * .87 if self.W > self.H else self.H * .97) - r[1])))
+                slot.airs = {i: max([_air(p, c.text_frame)[0] for c in row.cells for p in c.text_frame.paragraphs] or [1]) for i, row in enumerate(s.table.rows)}
                 slot.looks = {i: round(min([_size(p, c.text_frame, 12) for p in c.text_frame.paragraphs] or [12]), 1) for i, row in enumerate(s.table.rows) for c in list(row.cells)[:1]}
             elif s.has_text_frame and s.text_frame.text.strip():
                 t = s.text_frame.text.strip()
@@ -218,7 +241,7 @@ class Sample:
                 if re.fullmatch(r"[\W_]{0,3}|[A-Z]|0\d", t) or t in order:         # 01, >, S: belongs to the drawing
                     continue
                 hold = [q for o, q in boxes if o is not s and q[0] - 6 <= r[0] + r[2] / 2 <= q[0] + q[2] + 6 and q[1] - 4 <= r[1] + min(r[3], q[3]) / 3 <= q[1] + q[3] and q[2] * q[3] > r[2] * min(r[3], q[3]) * .5]
-                slot = self._text(sid, s, r, rects, min(hold, key=lambda q: q[2] * q[3], default=None))
+                slot = self._text(sid, s, r, rects, pics=[q for o, q in page if o.shape_type == 13 and q[2] * q[3] < self.W * self.H * .1] + self.under[n - 1], hold=min(hold, key=lambda q: q[2] * q[3], default=None))
             elif s.shape_type == 13 and r[2] * r[3] > self.W * self.H * .004 and not (r[2] > self.W * .9 and r[3] > self.H * .6):
                 if min(r[2], r[3]) < min(self.W, self.H) * .06:
                     small.append((spot[id(s)], r))
@@ -318,7 +341,7 @@ class Sample:
         cells = list(row.cells)
         return {"c": [("" if c.is_spanned else re.sub(r"\s*\n\s*", " / ", c.text).strip()) for c in cells], "open": [not c.is_spanned for c in cells]}
 
-    def _text(self, sid, s, r, rects, hold=None) -> Slot:
+    def _text(self, sid, s, r, rects, hold=None, pics=()) -> Slot:
         out = Slot(sid, "text", s, r, guide=bool(GUIDE.search(s.text_frame.text)))
         base = 28 if s.is_placeholder and "TITLE" in str(s.placeholder_format.type) else 18
         names, tall = {}, []
@@ -339,16 +362,22 @@ class Sample:
             tall.append((_plain(t), size, *air))
         body = s.text_frame._txBody.find(A + "bodyPr")
         self_w = r[2] - (int(body.get("lIns", 91440)) + int(body.get("rIns", 91440))) / EMU
+        others = [o for o in rects if o is not r]
+        out.wide = _right(r, others, hold[0] + hold[2] - min(14, max(3, r[0] - hold[0])) if hold and hold[0] + hold[2] > r[0] + 30 else self.W * .97)
         if body.get("wrap") == "none":
-            self_w = max(self_w, max(width(q[0], q[1]) for q in tall))
+            self_w = out.wide if _side(s.text_frame) == "l" else max(self_w, r[2])
         if body.get("vert") in ("eaVert", "vert", "vert270", "wordArtVertRtl"):
-            self_w = r[3] - 8
+            self_w, out.vertical = r[3] - 8, True
         if hold:
             self_w = min(self_w, hold[0] + hold[2] - r[0] - 4) if hold[0] + hold[2] > r[0] + 30 else self_w
+        logo = min((q[0] for q in pics if q[0] > r[0] + r[2] * .5 and q[0] < r[0] + r[2] and q[1] < r[1] + r[3] and q[1] + q[3] > r[1] and q[2] * q[3] < r[2] * r[3]), default=0)
+        top = min((q[1] for q in pics if q[0] == logo), default=0)
+        if logo and not out.vertical and _side(s.text_frame) in ("l", "just") and logo - r[0] - 8 < self_w and top < r[1] + min(r[3], height(tall, max(20, self_w)) * 1.05):      # a logo stands in the corner of the box: the words stop before it
+            self_w = out.trim = logo - r[0] - 8
         out.rect = (*r, max(20, self_w))
         need = height(tall, out.rect[4])
         if hold:                                        # it lies on a card: the card is its room, however long the sample's text ran
-            out.room = max(min(r[3], hold[1] + hold[3] - r[1]), hold[1] + hold[3] - r[1] - 4)
+            out.room = max(min(r[3], hold[1] + hold[3] - r[1]), min(hold[1] + hold[3] - r[1] - 4, r[3] + _free(r, others, self.H) * .95))
         else:
             out.room = max(r[3], min(need, r[3] * 1.6)) + (0 if self._filled(s) else _free(r, [o for o in rects if o is not r], self.H) * .6)
         z = max(set(q[1] for q in tall), key=[q[1] for q in tall].count)
@@ -361,7 +390,8 @@ class Sample:
         n0 = len(_plain(out.was[0]))
         if len(tall) == 1 and (need <= z * LINE * 1.2 * k or n0 < 14 and r[3] < z * LINE * 1.9):      # a one-line label stays one line, and about as long
             out.cap = max(n0, min(int(out.rect[4] // z), int(n0 * 1.2)))
-            out.room = z * LINE * 1.1 * k
+            out.room = z * LINE * 1.1 * k + tall[0][3]
+            out.rect = (*out.rect[:4], max(out.rect[4], width(_plain(out.was[0]), z) * 1.04))
         return out
 
     def outline(self, page: dict) -> list[dict]:
@@ -389,6 +419,8 @@ class Sample:
                 z = 22 if self.H > self.W * 1.2 else 12
                 d["words"] = f"a drawing here has room for about {max(20, round(x.rect[2] * x.rect[3] / (z * z * 3.4) / 10) * 10)} characters: use most of it"
                 d["size"] = f"{round(x.rect[2] / self.W * 100)}% x {round(x.rect[3] / self.H * 100)}% of the page, width/height {x.rect[2] / max(1, x.rect[3]):.1f}"
+                if page["n"] == 1 and x.kind == "photo" and x.rect[3] > x.rect[2] * 1.1:
+                    d["portrait"] = True
                 if x.near:
                     d["caption"] = x.near
             out.append(d)
@@ -418,13 +450,14 @@ You get the request, the pages of the sample, the collected facts (H1, H2 ...) a
 RULES
 - Keep the order and the purpose of the sample's pages where the new subject has something for them. A page may be used twice, never more, or left out when the facts have nothing for it; what is too much for its pages is cut to the strongest. A form of the company (instructions, empty tables) keeps every page and its headings.
 - "new": true is a page the sample does not have but the story needs (it takes the frame and title of the page in "like", the rest is drawn). At most EXTRA of them, only for strong evidence that finds no place: a chart, a project told in full.
-- A last page that only says thank you stays as it is: give it "facts": [].
+- A last page that only says thank you stays as it is: give it "facts": []. Every other page needs facts, or it is left out.
 - One message per page: "point" is a full sentence with the strongest figure. No fact on two pages, except the one line summary.
 - "facts": all facts the page should use, the strongest first. Give every page enough to be full. Every award, every result with a figure and every project has a page.
-- "pics": only pictures that belong to the message of that page. A picture is used once.
+- "pics": pictures that belong to the message of that page. A real picture beats a drawing: give every picture that proves or shows something a page; a picture is used once.
 - Honest: a plan is a plan, an estimate is an estimate, a failed first try is said the way the papers say it or left out, never hidden behind "all passed at once".
+- "frame": lines that stand on most pages of the sample (F1, F2 ...). A label that is true for any subject stays: null. A line about the old subject (source, project, period, author, team) gets new words from the facts, or "" to take it off.
 "asks": at most 6 things only the person knows and the presentation needs (a photo, a date, a name).
-JSON only: {"story": "", "pages": [{"like": 1, "new": false, "title": "", "point": "", "facts": ["H1"], "pics": ["P1"]}], "asks": [""]}"""
+JSON only: {"story": "", "frame": {"F1": null}, "pages": [{"like": 1, "new": false, "title": "", "point": "", "facts": ["H1"], "pics": ["P1"]}], "asks": [""]}"""
 
 WRITE = """You fill one page of a new presentation. The page is copied from a sample: background, frames and fonts stay, you give the words and choose what goes where a photo was. The sample's own content belongs to somebody else and never appears.
 Language: LANG. Plain words, short lines, the result before the activity, figures where the facts have them. No slogans, no long dashes.
@@ -435,11 +468,13 @@ You get the page's job, its slots, the facts it may use (H1 ...) and the picture
 - table: a list of {"like": 2, "c": ["", ...], "src": ["H4"]}: "like" is the row of the sample whose form it takes; null in c where the sample shows null. Header rows: {"like": 0, "keep": true}. Leave the sample's data rows out, repeat an empty row as often as needed, up to fits_rows.
   Only what the facts say goes into a cell. A cell that somebody else fills in (review, comment, signature) and a value nobody asks about (hours) stay "". CONFIRM only where a reader must act on it, at most twice in a table.
 - chart: {"labels": ["Jan", ...], "series": [{"name": "", "values": [0]}], "title": "what and in which unit", "src": ["H3"]}: new numbers for the same kind of chart, one value per label, every value in the facts. A chart marked "redraw" cannot take new numbers: {"draw": BLOCK, "src": []} instead. {"drop": true} when the facts have no such numbers. The text beside a chart says what the new numbers show.
+  Dropping a chart or a large photo leaves an empty panel on the page: give a drawing instead whenever the facts have one.
 - photo or diagram: one of
-  {"pic": "P1"}
+  {"pic": "P1"} first choice when a picture is listed for this page
   {"draw": BLOCK, "src": ["H2"]} something true and useful drawn from the facts; think of the shape of the slot
   {"need": "which photo belongs here, in 4 to 12 characters"} when only a real photo will do and the person has none here (portrait, team photo, certificate)
   {"drop": true} when the page is better without it
+  A slot marked "portrait" shows the person: {"need"} unless the person has a portrait here.
 - wall: the place where the sample had many photos side by side: {"items": [ ... ]} with 1 to 6 of the four forms above (pic, draw, need), laid out side by side; mix them, at most 2 of them "need", prefer drawings with real figures.
 BLOCK, one of
   {"type": "numbers", "items": [{"n": "79.21%", "t": "what it is"}]} 2 to 6
@@ -454,6 +489,15 @@ Every text, row and block names its facts in src. Every figure stands in those f
 JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 
 
+def together(fn, items: list) -> list:
+    """The questions that do not depend on each other go out side by side (DECK_STUDIO_PARALLEL, 3)."""
+    n = max(1, min(8, int(os.environ.get("DECK_STUDIO_PARALLEL") or 3)))
+    if n == 1 or len(items) < 2:
+        return [fn(x) for x in items]
+    with ThreadPoolExecutor(n) as pool:
+        return list(pool.map(fn, items))
+
+
 def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: int = 14_000) -> list[dict]:
     parts, cur, size = [], [], 0
     for i, t in lines.items():
@@ -465,9 +509,16 @@ def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: 
     if size or not parts:
         parts.append(cur)
     out, seen = [], set()
-    for n, p in enumerate(parts, 1):
-        log(f"reading part {n} of {len(parts)}")
-        for x in ask(COLLECT.replace("SUBJECT", subject[:400] or "a presentation"), "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []:
+    done = [0]
+
+    def read(p):
+        got = ask(COLLECT.replace("SUBJECT", subject[:400] or "a presentation"), "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []
+        done[0] += 1
+        log(f"read {done[0]} of {len(parts)} parts")
+        return got
+    log(f"reading {len(parts)} part(s)")
+    for got in together(read, parts):
+        for x in got:
             src = [s for s in (x.get("src") or []) if s in lines] if isinstance(x, dict) else []
             t = str(x.get("text") or "").strip() if src else ""
             if t and (key := (src[0], re.sub(r"\W", "", t)[:20])) not in seen:
@@ -613,6 +664,8 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool) ->
                 elif q.get("draw"):
                     fix.append(f"{x.id}: this drawing has too few proved values")
             vals[x.id] = {"drop": True} if not good else good[0] if x.kind != "wall" else {"items": good}
+            if not good and x.kind != "text" and x.rect[2] * x.rect[3] > s.W * s.H * .06:
+                fix.append(f"{x.id}: without it this page has a large empty panel: give a drawing from the facts (cards, table, numbers, flow)")
     add = []
     for b in got.get("add") or []:
         if isinstance(b, dict) and b.get("pic") in pics:
@@ -627,7 +680,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool) ->
 
 def fits(x: Slot, items: list[dict], shrink: float = .8) -> float:
     """Height the words take at the smallest size allowed, over the room they have."""
-    paras = [(_plain(y["text"]), max(8, x.looks[y["look"]]["size"] * shrink), *x.looks[y["look"]]["air"]) for y in items]
+    paras = [(_plain(y["text"]), max(min(8, x.looks[y["look"]]["size"]), x.looks[y["look"]]["size"] * shrink), *x.looks[y["look"]]["air"]) for y in items]
     return height(paras, x.rect[4]) / max(1, x.room) if paras else 0
 
 
@@ -644,7 +697,7 @@ def table_height(x: Slot, rows: list[dict], size: float | None = None) -> float:
             n = 1
             while i + n < len(cs) and not x.was[r["like"]]["open"][i + n]:
                 n += 1
-            tall = max(tall, sum(height([(_plain(q), z)], sum(ws[i:i + n]) - 15) for q in str(c).split("\n")))
+            tall = max(tall, sum(height([(_plain(q), z, x.airs.get(r["like"], 1), 0, 0)], (sum(ws[i:i + n]) - 15) * .96) for q in str(c).split("\n")))
         own = t.rows[r["like"]].height / EMU
         tot += max(tall + 8, own if r.get("keep") else min(own, 26))
     return tot
@@ -824,7 +877,7 @@ def draw(sl, rect, b: dict, ink: Ink, head: str = "") -> None:
 
         def tall(k):
             ws = _cols(rows, k, w)
-            return ws, [max(height([(_plain(str(c)), k)], ws[i] - 12) for i, c in enumerate(r)) + 7 for r in rows]
+            return ws, [max(height([(_plain(str(c)), k)], ws[i] * .94 - 12) for i, c in enumerate(r)) + 7 for r in rows]
         while k > z * .55 and (sum(tall(k)[1]) * 1.18 > h or k > z * 1.05 and sum(_cols(rows, k, w)) and min(_cols(rows, k, w)) < k * 3):
             k -= .5
         ws, need = tall(k)
@@ -881,7 +934,13 @@ def _set_par(p, text: str, scale: float = 1.0) -> None:
 
 def _wider(sl, shape, x: Slot, items: list[dict], W: float) -> None:
     """A line that would break for a few characters gets the empty space on its right."""
-    r = x.rect
+    r, bp = x.rect, shape.text_frame._txBody.find(A + "bodyPr")
+    if bp.get("wrap") == "none":
+        long = max((width(_plain(y["text"]), x.looks[y["look"]]["size"]) for y in items), default=0) * 1.12
+        if long > max(x.wide, r[2]) and _side(shape.text_frame) == "l" and x.room > x.looks[items[0]["look"]]["size"] * LINE * 1.9:       # it runs on without wrapping: now it wraps before its neighbour
+            bp.set("wrap", "square")
+            shape.width = Pt(max(x.wide, r[2]))
+        return
     most = max((width(_plain(y["text"]), x.looks[y["look"]]["size"]) for y in items), default=0) * 1.06 + 4
     if x.shape.rotation or not r[4] < most < r[4] * 1.7 or Sample._filled(shape) or shape._element.getparent().tag.endswith("}grpSp"):
         return
@@ -897,7 +956,12 @@ def _wider(sl, shape, x: Slot, items: list[dict], W: float) -> None:
 
 def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     f = shape.text_frame
-    k = 1.0
+    if x.trim and not shape._element.getparent().tag.endswith("}grpSp"):
+        bp0 = f._txBody.find(A + "bodyPr")
+        shape.width = Pt(x.trim + (int(bp0.get("lIns", 91440)) + int(bp0.get("rIns", 91440))) / EMU)
+    k, longest = 1.0, max((width(_plain(y["text"]), x.looks[y["look"]]["size"]) for y in items), default=0)
+    if len(items) == 1 and x.room < x.looks[items[0]["look"]]["size"] * LINE * 1.9 and longest > max(x.wide, x.rect[4]) > 0 and not x.vertical:      # one line, one line it stays
+        k = max(.55, max(x.wide, x.rect[4]) / (longest * 1.03))
     while k > .7 and fits(x, items, k) * (1.1 if len(items) > 1 else 1) > 1:      # fonts differ from one computer to the next
         k -= .03
     was = [p._p for p in f.paragraphs]
@@ -932,12 +996,44 @@ def _widths(t, x: Slot, rows: list[dict]) -> None:
         for i, c in enumerate(cs):
             if c and op[i] and not (i + 1 < len(op) and not op[i + 1]):
                 need[i] = max(need[i], max(width(_plain(q), 11) for q in str(c).split("\n")) + 16)
-    if max((n / w for n, w in zip(need, ws)), default=0) < 2.4:
+    if max((n / w for n, w in zip(need, ws)), default=0) < 1.9:
         return
     want = [max(w * .45, (n or w * .5) ** .75) for n, w in zip(need, ws)]
     k = sum(ws) / sum(want)
     for c, v in zip(t.columns, want):
         c.width = Pt(v * k)
+
+
+def _heat(t, rows: list[dict], proto: list) -> None:
+    """A table coloured by its numbers gets its colours from the new numbers."""
+    def tint(tc):
+        f = tc.find(f"{A}tcPr/{A}solidFill/{A}srgbClr")
+        return f.get("val") if f is not None else None
+    data = {r["like"] for r in rows if not r.get("keep") and r["like"]}
+    grey = lambda v: max(int(v[i:i + 2], 16) for i in (0, 2, 4)) - min(int(v[i:i + 2], 16) for i in (0, 2, 4)) < 6      # noqa: E731
+    seen = [v for i in data for tc in proto[i].findall(A + "tc") if (v := tint(tc)) and not grey(v)]
+    pal = sorted(set(seen), key=lambda v: -sum(int(v[i:i + 2], 16) * w for i, w in ((0, .3), (2, .59), (4, .11))))
+    if len(pal) < 4 or not all(int(v[:2], 16) >= max(int(v[2:4], 16), int(v[4:], 16)) for v in pal) and not all(int(v[4:], 16) >= int(v[:2], 16) for v in pal):
+        return
+
+    def num(c):
+        m = re.fullmatch(r"\s*([+-]?[\d,]+(?:\.\d+)?)\s*%?\s*", c.text)
+        return float(m[1].replace(",", "")) if m else None
+    cells = [[(c, num(c)) for c in r.cells] for r, y in zip(t.rows, rows) if not y.get("keep") and y["like"]]
+    hot = [j for j in range(len(t.columns)) if sum(tint(tr.findall(A + "tc")[j]) is not None for tr in (proto[i] for i in data)) >= len(data) * .5]
+    col = {j: [r[j][1] for r in cells if r[j][1] is not None] for j in hot}
+    mid = [sum(map(abs, v)) / len(v) for v in col.values() if v]
+    apart = bool(mid) and max(mid) > 4 * max(min(mid), 1e-9)                 # columns of different units are compared each on its own
+    every = [v for q in col.values() for v in q]
+    for r in cells:
+        for j, (c, v) in enumerate(r):
+            if j in hot:
+                val = col[j] if apart else every
+                if v is None or not val or max(val) == min(val):
+                    c.fill.background()
+                else:
+                    c.fill.solid()
+                    c.fill.fore_color.rgb = RGBColor.from_string(pal[round((v - min(val)) / (max(val) - min(val)) * (len(pal) - 1))])
 
 
 def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
@@ -986,6 +1082,7 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
                     run.font.italic = False
                     if x.guide or GUIDE.search(" ".join(x.was[r["like"]]["c"])):
                         run.font.color.rgb = RGBColor(0x26, 0x26, 0x26)
+    _heat(t, rows, proto)
     return table_height(x, rows, size) * 1.04 + loose * sum(not r.get("keep") for r in rows)
 
 
@@ -1081,13 +1178,20 @@ def _fill_chart(shape, v: dict, rect: tuple, poster: bool) -> None:
     for tag in ("dPt", "dLbl", "trendline", "errBars"):
         for e in list(cs.iter(C + tag)):
             e.getparent().remove(e)
+    line, given = "LINE" in str(c.chart_type), [y for q in v["series"] for y in q["values"] if y is not None]
     for ax in cs.iter(C + "valAx"):
         sc = ax.find(C + "scaling")
+        tight = line and sc is not None and sc.find(C + "min") is not None and float(sc.find(C + "min").get("val")) != 0
         for tag in ("max", "min"):
             if sc is not None and (e := sc.find(C + tag)) is not None and not (tag == "min" and float(e.get("val")) == 0):
                 sc.remove(e)
         if (e := ax.find(C + "majorUnit")) is not None:
             ax.remove(e)
+        if tight and max(given) > min(given) > 0:                    # the sample's axis did not start at 0; neither does this one
+            step = 10 ** math.floor(math.log10(max(given) - min(given)))
+            low = math.floor((min(given) - (max(given) - min(given)) * .3) / step) * step
+            e = etree.SubElement(sc, C + "min")
+            e.set("val", f"{max(0, low):g}")
     d = CategoryChartData()
     d.categories = v["labels"]
     for q in v["series"]:
@@ -1148,12 +1252,13 @@ def _copy_slide(prs, src):
     return new
 
 
-def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh") -> bytes:
+def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh", frame: dict[str, str] | None = None) -> bytes:
     prs, ink = s.prs, Ink(s)
     src = list(prs.slides)
     ids = prs.slides._sldIdLst
-    old = list(ids)
-    for pg in pages:
+    old, queue = list(ids), list(pages)
+    while queue:
+        pg = queue.pop(0)
         page = s.pages[pg["like"] - 1]
         sl = _copy_slide(prs, src[pg["like"] - 1])
         if pg.get("as_is"):
@@ -1161,6 +1266,14 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh")
             continue
         here = [x for x, _ in _all(sl.shapes)]
         low, dead = s.H * .12, []
+        for q in here if frame else []:             # source line, period: the same new words on every page
+            if q.has_text_frame and (t := q.text_frame.text.strip()[:80]) in frame:
+                if frame[t]:
+                    _set_par(q.text_frame.paragraphs[0], frame[t])
+                    for extra in q.text_frame.paragraphs[1:]:
+                        extra._p.getparent().remove(extra._p)
+                else:
+                    dead.append(q)
         if page["number"] is not None:
             _set_par(here[page["number"]].text_frame.paragraphs[0], str(len(prs.slides) - len(old)))
         for x in page["slots"]:
@@ -1203,7 +1316,7 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh")
             mine = {x.at for x in page["slots"]}
             for i, (q, orig) in enumerate(zip(here, list(_all(src[pg["like"] - 1].shapes)))):
                 r = orig[1]
-                body = r[1] > s.H * .1 and r[1] + r[3] < s.H * .9 and s._sign(*orig) is None
+                body = s.H * .1 < r[1] + r[3] / 2 < s.H * .935 and (s._sign(*orig) or ("",))[0] != "pic"
                 if q is not keep and (i in mine or body) and q not in dead and not (r[2] > s.W * .9 and r[3] > s.H * .5):
                     dead.append(q)
         dead += [q for q, r in _all(sl.shapes) if r[1] > s.H or r[0] > s.W or r[1] + r[3] < 0 or r[0] + r[2] < 0]
@@ -1213,7 +1326,13 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh")
         for g in [g for g in sl.shapes if g.shape_type == 6 and not any(x.has_text_frame and x.text_frame.text.strip() or x.shape_type == 13 for x, _ in _all(g.shapes))]:
             if any(q._element is not None and pg.get("new") for q in dead):
                 _gone(g)
-        pg["no_room"] = [b.get("head") or b.get("title") or b.get("type") or b.get("pic") for b in _add(sl, s, ink, pg["add"], low, pics)]
+        left = _add(sl, s, ink, pg["add"], low, pics, s.under[pg["like"] - 1])
+        name = pg["slots"].get(page["title"]) if page["title"] else None
+        if left and isinstance(name, list) and not pg.get("more") and (len(left) > 1 or "pic" in left[0]):      # too much for this page: it goes on, nothing is lost
+            title = [{**name[0], "text": name[0]["text"] + ("（续）" if lang == "zh" else " (continued)")}, *name[1:]]
+            queue.insert(0, {"like": pg["like"], "new": True, "more": True, "slots": {page["title"]: title}, "add": left, "notes": ""})
+            left = []
+        pg["no_room"] = [b.get("head") or b.get("title") or b.get("type") or b.get("pic") for b in left]
         if pg.get("notes"):
             sl.notes_slide.notes_text_frame.text = pg["notes"]
         _drop_dead_parts(sl)
@@ -1266,7 +1385,7 @@ def _empty(sl, s: Sample, z: float, taken: list) -> tuple | None:
     return best[1]
 
 
-def _add(sl, s: Sample, ink: Ink, blocks: list[dict], low: float, pics: dict) -> list[dict]:
+def _add(sl, s: Sample, ink: Ink, blocks: list[dict], low: float, pics: dict, under: list = ()) -> list[dict]:
     """Draws the blocks into the free part of the page; returns those that found no room."""
     x, y, w, h = free_below(s, low)
     left = []
@@ -1274,7 +1393,7 @@ def _add(sl, s: Sample, ink: Ink, blocks: list[dict], low: float, pics: dict) ->
         left, blocks = [blocks[-1], *left], blocks[:-1]
     z = ink.base
     for b in list(left):                        # no room under the last line: is there an empty part anywhere else?
-        box = _empty(sl, s, z, [free_below(s, low)] if blocks else [])
+        box = _empty(sl, s, z, [*under, *([free_below(s, low)] if blocks else [])])
         if box and b.get("type") in ("numbers", "cards", "table", "chart", "flow"):
             draw(sl, box, b, ink, b.get("head") or "")
             left.remove(b)
@@ -1369,19 +1488,21 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     log("planning the pages")
     sample = [{"page": p["n"], "title": " ".join(s.slots[p["title"]].was) if p["title"] else "", "texts": [t[:70] for x in p["slots"] if x.kind == "text" and x.id != p["title"] for t in x.was][:14],
                "tables": sum(x.kind == "table" for x in p["slots"]), "photos": sum(x.kind in ("photo", "wall") for x in p["slots"])} for p in s.pages]
-    plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {request}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
+    plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {request}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("like"), int) and 1 <= p["like"] <= len(s.pages)]
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
     system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang])
-    pages, open_ = [], []
     whole = " / ".join(f"{i}. {p.get('title')}" for i, p in enumerate(todo, 1))
+    jobs: list[dict] = []
     for n, p in enumerate(todo, 1):
         page, new = s.pages[p["like"] - 1], bool(p.get("new"))
-        if not new and (page["n"] == len(s.pages) and not p.get("facts") and n == len(todo) or not page["slots"]):
-            pages.append({"like": p["like"], "new": False, "as_is": True, "slots": {}, "add": [], "notes": ""})
+        bye = any(re.search(r"thank|谢谢|感谢|Q\s*&\s*A|the end", " ".join(x.was), re.I) and max(v["size"] for v in x.looks.values()) >= 20 for x in page["slots"] if x.kind == "text")
+        if not new and not p.get("facts") and not bye and page["slots"]:        # nothing to say here: the page goes, its old words with it
             continue
-        log(f"page {n} of {len(todo)}: {p.get('title')}")
+        if not new and (page["n"] == len(s.pages) and not p.get("facts") and n == len(todo) or not page["slots"]):
+            jobs.append({"n": n, "p": p, "done": {"like": p["like"], "new": False, "as_is": True, "slots": {}, "add": [], "notes": ""}})
+            continue
         use = [f for f in p.get("facts") or [] if f in pr.facts]
         mine = "\n".join(f"{i} [{pr.facts[i]['type']}] {pr.facts[i]['when'] + ' ' if pr.facts[i]['when'] else ''}{pr.facts[i]['text']}" for i in dict.fromkeys(use + [f["id"] for f in facts if f["type"] == "person"][:8]))
         slots = [x for x in s.outline(page) if not new or x["id"] == page["title"]]
@@ -1390,30 +1511,50 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         base = (f"Deck: {plan.get('story')}\nPages: {whole}\nThis page: {n}. {p.get('title')}\nMessage: {p.get('point')}\n{'It is a new page.' if new else ''}\n\nSlots:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in slots)
                 + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page"))
         sy = system.replace("FREE", f"about {round(room * 100)}% of the page height is empty there" if room > .12 else "there is no such part on this page")
-        got = ask(sy, base, "slots")
-        off0 = len(pr.off)
-        val, fix = prove(s, page, got, pr, pics, new)
-        if fix:
-            log(f"page {n}: {len(fix)} thing(s) to put right")
-            again = ask(sy, base + "\n\nYour last answer:\n" + json.dumps(got, ensure_ascii=False) + "\n\nReturn it again, complete, with these put right:\n" + "\n".join(f"- {f}" for f in fix), "slots")
-            first = pr.off[off0:]
-            del pr.off[off0:]
-            val2, fix2 = prove(s, page, again, pr, pics, new)
-            if len(fix2) <= len(fix):
-                val, fix = val2, fix2
-            else:
-                pr.off[off0:] = first
-        open_ += [f"page {n} {f}" for f in fix]
-        pages.append({"like": p["like"], "new": new, **val})
+        jobs.append({"n": n, "p": p, "page": page, "new": new, "sy": sy, "base": base})
+    work, count = [j for j in jobs if "done" not in j], [0]
+
+    def first(j):
+        j["got"] = ask(j["sy"], j["base"], "slots")
+        count[0] += 1
+        log(f"wrote {count[0]} of {len(work)} pages: {j['p'].get('title')}")
+
+    def second(j):
+        j["again"] = ask(j["sy"], j["base"] + "\n\nYour last answer:\n" + json.dumps(j["got"], ensure_ascii=False) + "\n\nReturn it again, complete, with these put right:\n" + "\n".join(f"- {f}" for f in j["fix"]), "slots")
+    together(first, work)
+    for j in work:                                  # the proof runs in page order, so the report reads in page order
+        mark = len(pr.off)
+        j["val"], j["fix"] = prove(s, j["page"], j["got"], pr, pics, j["new"])
+        j["off"] = pr.off[mark:]
+        del pr.off[mark:]
+    bad = [j for j in work if j["fix"]]
+    if bad:
+        log(f"{len(bad)} page(s) to put right")
+        together(second, bad)
+    for j in bad:
+        val, fix = prove(s, j["page"], j["again"], pr, pics, j["new"])
+        off = list(pr.off)
+        pr.off.clear()
+        if len(fix) <= len(j["fix"]):
+            j.update(val=val, fix=fix, off=off)
+    pages = [j["done"] if "done" in j else {"like": j["p"]["like"], "new": j["new"], **j["val"]} for j in jobs]
+    pr.off = [o for j in work for o in j["off"]]
+    open_ = [f"page {j['n']} {f}" for j in work for f in j["fix"]]
     given = [q for p in pages for v in [*p["slots"].values(), *p["add"]] if isinstance(v, dict) for q in v.get("items") or [v]]
     used = [v["pic"] for v in given if "pic" in v]
-    whole = {p["like"] for p in pages if p.get("as_is")}
+    whole = {p["like"] for p in pages if p.get("as_is") and s.pages[p["like"] - 1]["slots"]}
     was = [t for g in s.pages if g["n"] not in whole for x in g["slots"] for t in ([c for r in x.was for c in r["c"]] if x.kind == "table" else x.was)]
     kept = [t for p in pages for i, v in p["slots"].items() if v == {"keep": True} for t in s.slots[i].was] + [c for p in pages for i, v in p["slots"].items() if isinstance(v, list) for r in v if r.get("keep") for c in s.slots[i].was[r["like"]]["c"]]
     log("building")
-    out = build(s, pages, pics, lang)
-    end = check(was, kept, pages, out, lines)
+    frame = {}
+    for i, t in s.frame.items():
+        new = (plan.get("frame") or {}).get(i)
+        if isinstance(new, str) and new.strip() != t:
+            frame[t] = new.strip() if not new.strip() or pr.ok(new, list(pr.facts), f"frame {i}") else ""
+    out = build(s, pages, pics, lang, frame)
+    count = len(Presentation(io.BytesIO(out)).slides)
+    end = check(was, kept + [t for t in s.frame.values() if t not in frame], pages, out, lines)
     need = [f"page {n}: {q['need']}" for n, p in enumerate(pages, 1) for v in p["slots"].values() if isinstance(v, dict) for q in v.get("items") or [v] if "need" in q]
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages,
-            "report": {"ok": not end["lost"] and not end["left"] and not cut, "pages": len(pages), "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
-                       "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or []], "open": open_, "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}
+            "report": {"ok": not end["lost"] and not end["left"] and not cut, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+                       "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or []], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}

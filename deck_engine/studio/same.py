@@ -10,11 +10,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import shutil
 import time
 import traceback
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -263,7 +265,7 @@ def _asker(record: list, log):
         from . import kb_fill
         t = time.time()
         got = kb_fill.ask(system, prompt, 32000, need)
-        record.append({"n": len(record) + 1, "for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
+        record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
         return got
     return ask
 
@@ -337,10 +339,25 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None) -> dict:
     return {**run, "id": rd.name}
 
 
+def _drawable(blob: bytes) -> bytes:
+    """For the picture only: LibreOffice mixes up a character that stands in upright and in vertical text of one font, so
+    vertical text is drawn with a sister font."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(blob)) as i, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as o:
+        for n in i.infolist():
+            d = i.read(n)
+            if n.filename.startswith("ppt/slides/slide"):
+                t = d.decode("utf-8")
+                t = re.sub(r"<p:txBody>(?:(?!</p:txBody>).)*?</p:txBody>", lambda m: m[0] if not re.search(r'<a:bodyPr[^>]*vert="(eaVert|wordArtVertRtl)"', m[0]) else re.sub(r"<a:(ea|latin) [^>]*/>", "", m[0]).replace("</a:rPr>", '<a:latin typeface="Noto Sans CJK HK"/><a:ea typeface="Noto Sans CJK HK"/></a:rPr>'), t, flags=re.S)
+                d = t.encode("utf-8")
+            o.writestr(n, d)
+    return out.getvalue()
+
+
 def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
     """Pictures of the pages, when this computer has Office or LibreOffice. The file is complete without them."""
     try:
-        pdf = blob if ext == "pdf" else formats.convert(f"x.{ext}", blob, ".pdf")
+        pdf = formats.convert(f"x.{ext}", _drawable(blob) if ext == "pptx" and os.name != "nt" else blob, ".pdf")
         import pypdfium2 as pdfium
         doc = pdfium.PdfDocument(pdf)
         for i in range(min(most, len(doc))):
@@ -358,8 +375,8 @@ def _record(p: dict, s: dict, x: Make, run: dict, calls: list) -> str:
     out = [f"# 过程记录：{p['name']}", "", f"- 样例：{s['file']}（{s['say']}）", f"- 要求：{x.request}", f"- 写的是：{p.get('about') or p['name']}",
            f"- 资料：{'；'.join(f['name'] for f in p['files'])}", f"- 图片：{'；'.join(q['about'] for q in p['pictures'] if q['use']) or '没有'}",
            f"- 用时 {run['seconds']} 秒，问了模型 {run['calls']} 次", "", "## 检查结果", "", "```json", json.dumps(rep, ensure_ascii=False, indent=1), "```", ""]
-    for c in calls:
-        out += [f"## 第 {c['n']} 次提问（{c['seconds']} 秒）", "", "### 系统提示词", "", "````text", c["system"], "````", "", "### 内容", "", "````text", c["prompt"], "````", "", "### 模型的回答", "", "````json", json.dumps(c["answer"], ensure_ascii=False, indent=1), "````", ""]
+    for i, c in enumerate(calls, 1):
+        out += [f"## 第 {i} 次提问（{c['seconds']} 秒）", "", "### 系统提示词", "", "````text", c["system"], "````", "", "### 内容", "", "````text", c["prompt"], "````", "", "### 模型的回答", "", "````json", json.dumps(c["answer"], ensure_ascii=False, indent=1), "````", ""]
     return "\n".join(out)
 
 

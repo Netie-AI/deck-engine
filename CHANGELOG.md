@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
+  Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
+  a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their
+  native charts, tables, photo places and drawings (`studio/deck_like.py`); workbooks keep forms, merges, colours and repeated
+  blocks (`studio/sheet_like.py`). Figures without evidence are left out and listed. Each run keeps `record.md` with every
+  prompt and answer. User guide in Chinese and English, made by the engine itself: `docs/guide/`.
 - Connect box: address and up to three keys in; models are found, tested and given jobs, on every computer (`studio/autoconnect.py`).
   `qwen-aw-35b` is gone from the plaza and replaced by `qwen4-35b-a3b`. The shim uses Sonnet 5.6 and Opus 5.6.
 - Doc tab, "Same format": one finished Word file teaches its format, a new record is written into it and proved line by line

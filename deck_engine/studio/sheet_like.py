@@ -13,7 +13,7 @@ import openpyxl
 from openpyxl.cell.cell import MergedCell
 from openpyxl.utils import get_column_letter as L
 
-from .deck_like import Proof, collect, width
+from .deck_like import Proof, collect, together, width
 
 
 class SheetLikeError(ValueError):
@@ -333,13 +333,18 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
     sheets = [Sheet(ws) for ws in wb.worksheets if ws.sheet_state == "visible"]
     names = " / ".join(s.name for s in sheets)
     done, dropped, open_, pics = {}, [], [], sum(len(ws._images) for ws in wb.worksheets)
-    for sh in sheets:
+
+    def first(sh):
+        if not sh.ok:
+            return None, None
+        base = f"Request: {request}\nSheets of the workbook: {names}\n\nThis sheet:\n{json.dumps(sh.outline(), ensure_ascii=False)}\n\nFacts:\n{told}"
+        got = ask(system, base, "blocks")
+        log(f"wrote sheet {sh.name}")
+        return base, got
+    for sh, (base, got) in zip(sheets, together(first, sheets)):
         if not sh.ok:
             dropped.append(f"{sh.name}: no table found on this sheet")
             continue
-        log(f"sheet {sh.name}")
-        base = f"Request: {request}\nSheets of the workbook: {names}\n\nThis sheet:\n{json.dumps(sh.outline(), ensure_ascii=False)}\n\nFacts:\n{told}"
-        got = ask(system, base, "blocks")
         if got.get("drop") and not got.get("blocks"):
             dropped.append(f"{sh.name}: {str(got['drop'])[:160]}")
             continue

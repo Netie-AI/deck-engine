@@ -229,6 +229,15 @@ Conflicts become questions, old values without a new one become marked gaps, lef
 What travels (`share.py`) is structure only and is leak-checked. After a change to the reader run `simulate` on new seeds and
 `foreign --measure`; a set used for tuning is not a holdout any more.
 
+## Same format (docs/SAME-FORMAT.md is the contract)
+
+`studio/same.py`, page `/same/`: a project holds the papers, a sample (.pptx, .xlsx, .docx) holds the format, one request says who it is
+for. `deck_like.py` (slides), `sheet_like.py` (workbooks), `doc_studio/like.py` (Word), `crunch.py` (big tables to SQLite, SELECT only).
+Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
+Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.
+Independent questions go out side by side (DECK_STUDIO_PARALLEL, 3). Samples and papers are never committed.
+User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in docs/guide/pics).
+
 ## KB toolbox and the App Engine run
 
 - `studio/kb_extract.py` explodes a knowledge base into page pictures, blank pictures, editable blank

@@ -169,10 +169,19 @@ def test_long_text_shrinks_and_stays_inside_its_room():
     assert sizes and 7 <= min(sizes) < 14 and x.rect[1] + x.room <= 540
 
 
-def test_a_block_without_room_is_reported():
-    big = [{"type": "table", "cols": ["a", "b"], "rows": [["林示例", "周示例"]] * 6, "src": ["H1"], "head": "放不下的表"}] * 3
-    rep = make(model(add=big))["report"]
-    assert rep["no_room"]                                       # said, not silently gone
+def test_a_page_with_nothing_to_say_goes():
+    plan = {"story": "x", "pages": [{"like": 1, "title": "a", "facts": ["H1"]}, {"like": 2, "title": "b", "facts": []}]}      # not a closing page
+    r = make(model(plan=plan))
+    assert r["report"]["pages"] == 1 and "黄旧例" not in words(r["pptx"]) and "730" not in words(r["pptx"])
+
+
+def test_what_does_not_fit_goes_on_a_page_of_its_own():
+    one = {"type": "table", "cols": ["a", "b"], "rows": [["林示例", "周示例"]] * 6, "src": ["H1"], "head": "多出来的表"}
+    plan = {"story": "x", "pages": [{"like": 2, "title": "b", "facts": ["H1"]}]}
+    r = make(model(add=[one], plan=plan))
+    assert r["report"]["pages"] == 1 and (r["report"]["no_room"] or words(r["pptx"]).count("周示例") >= 6)      # one drawing: in an empty corner, or said
+    r = make(model(add=[one] * 3, plan=plan))
+    assert r["report"]["pages"] == 2 and "（续）" in words(r["pptx"]) and not r["report"]["no_room"]      # several: the page goes on
 
 
 def test_grid_fills_its_width():
