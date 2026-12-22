@@ -15,6 +15,8 @@
   model, a pack to download, and a guide of 60 pages with marked pictures. The guides share one annotator (`docs/guide/annotate.py`): it reads
   every name from the running page and stops on a mark that is not exact. tests/test_playbook.py looks up every control a case names.
 - A long document in any look may ask for its contents page (`"toc": true`). The letters inside picture data are not read as placeholder text.
+- NetieDeck.exe: apps can be made and opened in it. `app_studio/runtime/server.py` was missing from the build, so every app failed there. The
+  self test of the built exe now opens an app and reads its rows, makes every finished case, and opens every example.
 - Two more skills: design brief and review, 3D part brief.
 - Films from the chat box: one line is one shot, captions and free music, no papers or model needed; "line 2 to ...", "vertical", "dark",
   "piano" change it (`studio/work/lanes.py`). A picture or a voice line opens its own page with the words filled in. The words of a poster

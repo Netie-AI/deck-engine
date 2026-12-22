@@ -63,6 +63,42 @@ def selftest() -> int:
     from deck_engine.studio import skillbook
     assert len(skillbook.all(store)) >= 10, "skills missing"
     print(f"OK front page: {len(home['demos'])} examples, {len(skillbook.all(store))} skills")
+    # ready-made apps, the playbook, finished files and marks: everything they are made of is in the exe
+    import base64
+    import io as _io
+    import time as _time
+    import zipfile
+    from PIL import Image as _Image
+    assert len(c.get("/api/app/ready").json()["apps"]) >= 14 and c.get("/app/static/ready/erp-en.jpg").status_code == 200, "ready-made apps missing"
+    app = c.post("/api/app/ready/erp", json={"lang": "en", "rows": True})
+    assert app.status_code == 200, app.text[:300]
+    run = f"/api/app/versions/{app.json()['version']}"
+    assert app.json()["score"] == 100 and c.get(f"{run}/run/").status_code == 200, app.json()
+    tables = [t["name"] if isinstance(t, dict) else t for t in c.get(f"{run}/run/api/spec").json()["tables"]]
+    rows = c.get(f"{run}/run/api/t/{tables[0]}").json()
+    assert rows.get("rows"), f"the app opens but table {tables[0]} is empty: {str(rows)[:200]}"
+    assert any(n.endswith("/server.py") for n in zipfile.ZipFile(_io.BytesIO(c.get(f"{run}/app.zip").content)).namelist()), "the downloaded app cannot start"
+    play = c.get("/api/work/playbook").json()
+    assert len(play["cases"]) >= 25 and play["guide"] and c.get("/api/work/playbook/pack.zip").content[:2] == b"PK", "playbook missing"
+    done = [x["id"] for x in play["cases"] if x["finished"]]
+    for case in done:
+        r = c.post(f"/api/work/playbook/{case}/finished")
+        assert r.status_code == 200, (case, r.text[:300])
+        while (j := c.get(f"/api/work/jobs/{r.json()['job']}").json())["state"] == "running":
+            _time.sleep(.5)
+        assert j["state"] == "done", (case, j)
+    for x in home["demos"]:
+        r = c.post(f"/api/work/demos/{x['id']}")
+        assert r.status_code == 200, (x["id"], r.text[:300])
+    books = c.get("/api/workbook/examples").json()
+    for x in books:
+        r = c.post(f"/api/workbook/examples/{x['id']}")
+        assert r.status_code == 200, (x["id"], r.text[:300])
+    b = _io.BytesIO()
+    _Image.new("RGB", (800, 500), "#DDE3E8").save(b, "PNG")
+    r = c.post("/api/annotate/pptx", json={"image": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode(), "marks": [{"shape": "circle", "at": [.4, .4, .1, .1], "label": "PDU-A breaker 12"}], "lang": "en"})
+    assert r.content[:2] == b"PK", r.text[:300]
+    print(f"OK playbook: {len(play['cases'])} cases, an ERP opened, {len(done)} finished files, {len(books)} workbook examples, a marked picture")
     # the Film part of Media: its page, looks and example plans are in the exe (ffmpeg is not)
     film = c.get("/api/video/info").json()
     assert film["looks"] and c.get("/video/").status_code == 200 and c.get("/video/static/vidstudio.js").status_code == 200
