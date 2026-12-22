@@ -13,13 +13,15 @@ Code: `doc_studio/workbook/`. Page: `/doc/workbook/`. Tests: `tests/test_workboo
 5. What the files cannot tell is asked. Nobody has to answer: each question has a default, and the book lists question, answer
    and who gave it (page Definitions).
 
+Months that are not over (the current one, and planned months after it) are asked about and left out by default.
+
 Not promised: that the definition is the right one. SQL and formula can agree on a wrong rule. That is what the questions are for.
 
 ## Steps (each saved by `studio/harness.py`, a stopped run resumes)
 
 | Step | Does | Without a model |
 |------|------|-----------------|
-| read | xlsx, csv, sqlite or DMS rows into SQLite; joins two-row headers, keeps codes as text, leaves total rows out and counts them, adds a long table when months are columns | same |
+| read | xlsx, csv, sqlite or DMS rows into SQLite; joins two-row headers, keeps codes as text, leaves total rows out and counts them, adds a long table when months are columns (whole-row figures such as "used so far" stay out of it, they would be added once per month) | same |
 | ontology | role of each column (key, code, time, dimension, measure, stock, rate, person, text), what one row is, how tables join with the share of rows that find a partner | same, all measured |
 | understand | figure, plan, time, splits, then the questions | rules |
 | outline | pages and shared views; every view must run | the rules' layout |
@@ -62,6 +64,8 @@ Say these five things and leave the layout to the engine. It asks for the rest.
 
 ## Limits
 
+- A check compares two ways to a figure. It cannot see a month that is filled with a forecast instead of the settled value; only
+  somebody who knows the file can say so.
 - 60,000 rows per page, one minute per query. More is refused, not cut.
 - Formula functions are a fixed list; no macros, no pivot tables, no links to other workbooks.
 - `resolve`, `calc`, `book`, `dash` and `verify` import nothing from the studio, so another tool can carry them.

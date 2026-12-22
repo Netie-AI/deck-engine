@@ -24,7 +24,7 @@ from . import book, calc, dash, onto as O, resolve, store
 from .store import q
 from .verify import verify
 
-VERSION = "1"
+VERSION = "2"      # raise it when store.py or onto.py read a file differently, or saved runs answer with the old reading
 SPLIT = 14          # a dimension with more values than this is shown top first, the rest stay in the table
 SAID = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
@@ -104,7 +104,10 @@ def questions(u: dict, con) -> list[dict]:
         out.append({"id": "first", "ask": L("Which split comes first?", "先按哪个维度看？"), "why": L("It gets the first page and the ranking.", "它放第一页，也用它排名。"), "options": u["all_dims"][:5], "default": u["dims"][0]})
     last = running(u, con)
     if last:
-        out.append({"id": "running", "ask": L(f"{last[0]} only runs to {last[1]}. Count it?", f"{last[0]} 只到 {last[1]}，算不算进来？"), "why": L("Half a month makes every trend look like a drop.", "半个月的数会让趋势看着像下降。"),
+        future = last["why"] == "future"
+        span = last["month"] if last["month"] == last["to"] else L(f"{last['month']} to {last['to']}", f"{last['month']} 到 {last['to']}")
+        out.append({"id": "running", "ask": L(f"{span} is not over yet. Count it?", f"{span} 还没过完，算不算进来？") if future else L(f"{last['month']} only runs to {last['to']}. Count it?", f"{last['month']} 只到 {last['to']}，算不算进来？"),
+                    "why": L("Those rows are a plan. Added to what happened they hide both.", "这些是预测，和已经发生的加在一起，两个都看不清。") if future else L("Half a month makes every trend look like a drop.", "半个月的数会让趋势看着像下降。"),
                     "options": [L("Leave it out", "先不算"), L("Count it", "算进来")], "default": L("Leave it out", "先不算")})
     if not u["plan"]:
         out.append({"id": "plan", "ask": L("Is there an official quota or plan? It is not in these files.", "有没有正式的额度或计划？这些文件里没有。"), "why": L("Without it nobody can say over or under, only up or down.", "没有它只能说涨跌，说不了超没超。"),
@@ -115,16 +118,25 @@ def questions(u: dict, con) -> list[dict]:
     return out[:7]
 
 
-def running(u, con):
-    """(month, last day) when the newest month is not finished."""
-    if u["time_kind"] != "date":
+def running(u, con) -> dict | None:
+    """Months that are not over: the one the export stops in, and everything from the current month on (a plan, not a fact)."""
+    if u["time_kind"] not in ("date", "month", "ym"):
         return None
-    hi = con.execute(f"SELECT MAX({q(u['time'])}) FROM {q(u['table'])}").fetchone()[0]
-    try:
-        d = dt.date.fromisoformat(str(hi)[:10])
-    except ValueError:
+    ms, today = month_sql(u["time"], u["time_kind"]), dt.date.today()
+    hi, last = con.execute(f"SELECT MAX({ms}), MAX({q(u['time'])}) FROM {q(u['table'])}").fetchone()
+    if not hi:
         return None
-    return (f"{d:%Y-%m}", d.isoformat()) if (d + dt.timedelta(days=4)).month == d.month else None
+    if str(hi) >= f"{today:%Y-%m}":
+        first = con.execute(f"SELECT MIN({ms}) FROM {q(u['table'])} WHERE {ms} >= ?", (f"{today:%Y-%m}",)).fetchone()[0]
+        return {"month": first, "to": str(hi), "why": "future", "keep": f"COALESCE({ms}, '') < strftime('%Y-%m', 'now', 'localtime')"}
+    if u["time_kind"] == "date":
+        try:
+            d = dt.date.fromisoformat(str(last)[:10])
+        except ValueError:
+            return None
+        if (d + dt.timedelta(days=4)).month == d.month:
+            return {"month": f"{d:%Y-%m}", "to": d.isoformat(), "why": "cut", "keep": f"COALESCE({ms}, '') < substr((SELECT MAX({q(u['time'])}) FROM {q(u['table'])}), 1, 7)"}
+    return None
 
 
 def settle(u: dict, answers: dict | None, qs: list[dict]) -> dict:
@@ -160,7 +172,7 @@ def floor(u: dict, onto: dict, con) -> dict:
     dims = u["dims"]
     cut = ""
     if (r := running(u, con)) and u["drop_running"]:
-        cut = f" WHERE COALESCE({ms}, '') < substr((SELECT MAX({q(u['time'])}) FROM {T}), 1, 7)"
+        cut = f" WHERE {r['keep']}"
     txt = lambda c, name: f"COALESCE(CAST({q(c)} AS TEXT), {lit(none)}) AS {q(name)}"
     per = lambda m: f"CASE WHEN {m} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' THEN substr({m}, 1, 4) || ' Q' || ((CAST(substr({m}, 6, 2) AS INT) + 2) / 3) END"
     base = ", ".join([f"COALESCE({ms}, {lit(none)}) AS mon", f"{per(ms)} AS per", f"{val} AS v", *[txt(d, d) for d in dims]])
@@ -266,10 +278,10 @@ def floor(u: dict, onto: dict, con) -> dict:
     sheets += _behind(u, onto, L, G3)
     raw = f"SELECT SUM({val}) FROM {T}"
     if cut:
-        checks.append({"name": L("Counted plus the running month = the file", "算进来的 + 未完的当月 = 文件总数"), "a": f"SELECT (SELECT SUM(v) FROM base) + (SELECT COALESCE(SUM({val}), 0) FROM {T} WHERE NOT ({cut[7:]}))", "b": raw, "tol": .01, "note": L(f"{r[0]} is left out, it only runs to {r[1]}", f"{r[0]} 没算，只到 {r[1]}")})
+        checks.append({"name": L("Counted plus the months not over = the file", "算进来的 + 没过完的月份 = 文件总数"), "a": f"SELECT (SELECT SUM(v) FROM base) + (SELECT COALESCE(SUM({val}), 0) FROM {T} WHERE NOT ({cut[7:]}))", "b": raw, "tol": .01, "note": L(f"{r['month']} on is left out", f"{r['month']} 起没算")})
     else:
         checks.append({"name": L("The pages add up to the file", "各页的底数 = 文件总数"), "a": "SELECT SUM(v) FROM base", "b": raw, "tol": .01})
-    return {"title": _title(u, L), "subtitle": L(f"From {t['file'] or t['name']}, {t['rows']:,} rows", f"来自 {t['file'] or t['name']}，{t['rows']:,} 行"), "lang": u["lang"], "note": L("Totals and rates are live formulas. Yellow cells can be changed.", "合计和比率是活公式，黄底的格子能改。") + ((" " if u["lang"] != "zh" else "") + L(f"{r[0]} is not finished and is left out.", f"{r[0]} 还没过完，没算进来。") if cut else ""), "views": views, "params": params, "sheets": sheets, "checks": checks}
+    return {"title": _title(u, L), "subtitle": L(f"From {t['file'] or t['name']}, {t['rows']:,} rows", f"来自 {t['file'] or t['name']}，{t['rows']:,} 行"), "lang": u["lang"], "note": L("Totals and rates are live formulas. Yellow cells can be changed.", "合计和比率是活公式，黄底的格子能改。") + ((" " if u["lang"] != "zh" else "") + L(f"{r['month']} is not finished and is left out.", f"{r['month']} 起还没过完，没算进来。") if cut else ""), "views": views, "params": params, "sheets": sheets, "checks": checks}
 
 
 def _title(u, L):

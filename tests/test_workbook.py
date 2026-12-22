@@ -40,18 +40,35 @@ def test_messy_sheets_are_read_the_way_a_person_reads_them(tmp_path):
     ws = wb.active
     ws.title = "Need 2026"
     ws.append(["Example resource list, not real"])
-    ws.append(["Who", None, "Where", None, "Months", None, None, None])
-    ws.append(["Staff No", "Name", "Team", "Name", "202601 (days)", "202602 (days)", "202603 (days)", "202604 (days)"])
-    ws.append(["00123", "Ann Example", "Alder", "Site A", 1, 2, None, 4])
-    ws.append(["00124", "Bob Example", "Birch", "Site B", 5, None, 6, 7])
-    ws.append(["Total", None, None, None, 6, 2, 6, 11])
+    ws.append(["Who", None, "Where", None, "Months", None, None, None, "So far"])
+    ws.append(["Staff No", "Name", "Team", "Name", "202601 (days)", "202602 (days)", "202603 (days)", "202604 (days)", "Used"])
+    ws.append(["00123", "Ann Example", "Alder", "Site A", 1, 2, None, 4, 7])
+    ws.append(["00124", "Bob Example", "Birch", "Site B", 5, None, 6, 7, 18])
+    ws.append(["Total", None, None, None, 6, 2, 6, 11, 25])
     wb.save(tmp_path / "n.xlsx")
     got = store.load([tmp_path / "n.xlsx"], tmp_path / "d.db")
     assert [t["rows"] for t in got] == [2, 6] and "1 total rows left out" in got[0]["note"]
     assert got[0]["cols"][:4] == ["Staff No", "Who Name", "Team", "Where Name"]        # a repeated name takes its group
     con = resolve.connect(tmp_path / "d.db")
     assert con.execute('SELECT "Staff No" FROM n').fetchall() == [("00123",), ("00124",)]
-    assert con.execute("SELECT SUM(value) FROM n_long WHERE month = '2026-01'").fetchone() == (6,)
+    assert con.execute("SELECT SUM(days) FROM n_long WHERE month = '2026-01'").fetchone() == (6,)
+    assert con.execute("SELECT SUM(days) FROM n_long").fetchone() == (25,)
+    assert "Used" not in got[1]["cols"] and "Used" in got[1]["note"]        # 7 on three month rows would add up to 21
+
+
+def test_months_that_are_not_over_are_a_plan_not_a_fact(tmp_path):
+    import datetime as dt
+    y = dt.date.today().year
+    head = ["team", *[f"{y + k}-{m:02d}" for k in (-1, 0, 1) for m in range(1, 13)]]
+    (tmp_path / "need.csv").write_text("\n".join(",".join(map(str, r)) for r in (head, ["Alder", *[1] * 36], ["Birch", *[2] * 36])), "utf-8")
+    seen = plan.look([tmp_path / "need.csv"], "days by team", ask=None, root=tmp_path, log=lambda t: None)
+    q = next(x for x in seen["questions"] if x["id"] == "running")
+    assert f"{y + 1}-12 is not over yet" in q["ask"]
+    r = plan.build(seen, tmp_path / "o", {}, ask=None, check=False, log=lambda t: None)
+    past = 12 + dt.date.today().month - 1
+    con = resolve.connect(seen["db"], json.loads(Path(r["spec"]).read_text("utf-8"))["views"])
+    assert con.execute("SELECT SUM(v), MAX(mon) < strftime('%Y-%m', 'now', 'localtime') FROM base").fetchone() == (3 * past, 1)
+    assert r["checks"][-1]["ok"] and r["checks"][-1]["b"] == 108
 
 
 def test_a_file_without_a_table_is_refused_by_name(tmp_path):

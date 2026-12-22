@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import re
 
-from .store import CODE, q
+from .store import CODE, GRADE, q
 
 PERSON = re.compile(r"(姓名|员工(?!类型|数|体系)|联系人|经理|负责人|审批人|电话|手机|邮箱|身份证|护照|\bname\b|person|employee|manager|owner|approver|phone|mobile|e-?mail|passport)", re.I)
 FREE = re.compile(r"(备注|说明|原因|描述|评语|\bremarks?\b|\bcomments?\b|\bnotes?\b|description)", re.I)
 RATE = re.compile(r"(率|占比|比例|百分比|单价|均价|平均|%|\brate\b|ratio|share|\bpct\b|percent|average|\bavg\b|price)", re.I)
 STOCK = re.compile(r"(余额|库存|在岗|人数|存量|headcount|balance|on.hand|inventory|\bstock\b)", re.I)
-GRADE = re.compile(r"(职级|等级|级别|星级|\bgrade\b|\blevel\b|\brank\b)", re.I)
 WHO = re.compile(r"[A-Za-z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff ,.']+[ (（]*[A-Za-z]?\d{5,}[)）]?")      # a name with a staff number behind it
 TIME = re.compile(r"(日期|时间|月|年份|季度|周|\bdate\b|month|\byear\b|quarter|period|\bday\b|week)", re.I)
 PLAN = re.compile(r"(计划|预算|目标|额度|预测|配额|plan|budget|target|quota|forecast)", re.I)

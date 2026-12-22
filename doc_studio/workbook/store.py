@@ -16,6 +16,7 @@ import sqlite3
 from pathlib import Path
 
 CODE = re.compile(r"(编码|编号|工号|代码|单号|序号|账号|\bcode\b|\bs/n\b|\bid\b|\bno\b\.?|_id$|_no$|_code$|number$)", re.I)
+GRADE = re.compile(r"(职级|等级|级别|星级|\bgrade\b|\blevel\b|\brank\b)", re.I)
 TOTAL = re.compile(r"^\s*(合计|总计|小计|总数|(grand |sub)?total|sum)\s*[:：]?\s*$", re.I)
 MONTH = re.compile(r"^(?:(20\d\d)\s*[-/.年]?\s*)?(1[0-2]|0?[1-9])\s*月(?:份)?$|^(20\d\d)[-/.]?(0[1-9]|1[0-2])$|^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -]?(20\d\d)?$", re.I)
 EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -144,11 +145,15 @@ def put(con: sqlite3.Connection, name: str, rows: list[list], used: set, where: 
     months = [(j, m) for j, c in enumerate(cols) if (m := _month(c, year))]
     if len(months) >= 4 and len({m for _j, m in months}) == len(months):
         mj = {j for j, _m in months}
-        ids = [j for j in range(len(cols)) if j not in mj]
+        # a figure of the whole row (invested so far, year total) would stand on every month row and be added up many times
+        whole = lambda j: not code[j] and not GRADE.search(cols[j]) and (v := [r[j] for r in body if r[j] is not None]) and sum(isinstance(x, (int, float)) for x in v) >= .5 * len(v)
+        ids = [j for j in range(len(cols)) if j not in mj and not whole(j)]
+        units = {m[1].strip() for j in mj if (m := re.search(r"[(（]([^()（）]+)[)）]\s*$", cols[j]))}
         long = [[r[j] for j in ids] + [m, r[k]] for r in body for k, m in months if isinstance(r[k], (int, float))]
         if long:
             zh = any("月" in cols[j] for j, _m in months)
-            out.append(_make(con, _unique(f"{t}_long", used), [cols[j] for j in ids] + (["月份", "数值"] if zh else ["month", "value"]), long, where, f"the month columns of {t}, one row per month"))
+            unit = next(iter(units)) if len(units) == 1 and next(iter(units)) not in {cols[j] for j in ids} else ""
+            out.append(_make(con, _unique(f"{t}_long", used), [cols[j] for j in ids] + (["月份", unit or "数值"] if zh else ["month", unit or "value"]), long, where, f"the month columns of {t}, one row per month" + (f"; whole-row figures stay in {t}: {', '.join(cols[j] for j in range(len(cols)) if j not in mj and j not in ids)[:160]}" if len(ids) + len(mj) < len(cols) else "")))
     return out
 
 
