@@ -47,6 +47,12 @@ def load_dir(paths: list[str]) -> tuple[list[dict], list[tuple[str, str]]]:
     return sets, files
 
 
+def template_data(kind: str | None) -> tuple[list[dict], list[tuple[str, str]]]:
+    """A template's own data with its dates moved to today (pack.data_today, issue #34)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        return load_dir([str(K.data_today(K.data_dir(kind), Path(tmp)))])
+
+
 def _build(spec: dict, sets, files, out: Path, browser: bool, brief: str = "") -> dict:
     from deck_engine.studio import privacy
     from . import template
@@ -92,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{k['key']:10} {k['label']['en']:28} {k['about']['en']}")
         return 0
     if a.cmd == "prompt":
-        sets, files = load_dir(a.data or [str(K.data_dir(a.kind))])
+        sets, files = load_dir(a.data) if a.data else template_data(a.kind)
         text = K.prompt(a.kind, sets, files, a.brief)
         if a.out:
             Path(a.out).write_text(text, encoding="utf-8")
@@ -107,8 +113,10 @@ def main(argv: list[str] | None = None) -> int:
             spec = K.spec(a.kind)
         else:
             ap.error("give a SPEC file or --kind")
-        data = a.data or ([str(K.data_dir(a.kind or spec.get("app", {}).get("kind")))] if a.kind or not a.spec else [])
-        sets, files = load_dir(data)
+        if not a.data and (a.kind or not a.spec):
+            sets, files = template_data(a.kind or spec.get("app", {}).get("kind"))
+        else:
+            sets, files = load_dir(a.data or [])
         if a.cmd == "check" and not a.out:
             with tempfile.TemporaryDirectory() as tmp:
                 rep = _build(spec, sets, files, Path(tmp) / "app", not a.no_browser, a.brief)

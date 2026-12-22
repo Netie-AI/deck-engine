@@ -7,6 +7,7 @@ commit, and every harness round is measured against them (docs/APP-LEARNING-LOG.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -103,6 +104,45 @@ def spec(kind: str) -> dict:
 
 def data_dir(kind: str | None) -> Path:
     return ROOT / template_kind(kind) / "data"
+
+
+DAY = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
+MONTH = re.compile(r"(?<![\d-])(\d{4})-(\d{2})(?![\d-])")
+
+
+def as_of(folder: Path) -> dt.date | None:
+    """The date a data folder was written for, from "As of YYYY-MM-DD" in its README (templates whose queries count
+    back from today say it)."""
+    readme = folder / "README.md"
+    m = re.search(r"As of (\d{4}-\d{2}-\d{2})", readme.read_text(encoding="utf-8")) if readme.is_file() else None
+    return dt.date.fromisoformat(m.group(1)) if m else None
+
+
+def moved(text: str, days: int, months: int) -> str:
+    """Every YYYY-MM-DD moved by `days`, every YYYY-MM by `months`."""
+    def day(m):
+        return (dt.date(int(m[1]), int(m[2]), int(m[3])) + dt.timedelta(days=days)).isoformat()
+
+    def month(m):
+        n = int(m[1]) * 12 + int(m[2]) - 1 + months
+        return f"{n // 12:04d}-{n % 12 + 1:02d}"
+    return MONTH.sub(month, DAY.sub(day, text))
+
+
+def data_today(folder: Path, work: Path, today: dt.date | None = None) -> Path:
+    """`folder` as of today: when its README gives an as-of date, a copy in `work` with every date moved by the days
+    since then, so a template's "last 12 weeks" or "due this week" still has rows (issue #34). Otherwise `folder`."""
+    import shutil
+    base = as_of(folder)
+    if base is None:
+        return folder
+    today = today or dt.date.today()
+    days, months = (today - base).days, (today.year * 12 + today.month) - (base.year * 12 + base.month)
+    dst = work / "data"
+    shutil.copytree(folder, dst)
+    for f in dst.glob("*.csv"):
+        f.write_text(moved(f.read_text(encoding="utf-8"), days, months), encoding="utf-8")
+    return dst
 
 
 RULES = """## How App Studio apps work
