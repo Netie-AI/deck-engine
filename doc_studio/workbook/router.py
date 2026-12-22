@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from deck_engine.studio import app as deck
 
-from . import plan, resolve, store as S
+from . import demo, plan, resolve, store as S
 
 HERE = Path(__file__).resolve().parent
 ID = re.compile(r"^[a-f0-9]{12}$")
@@ -116,11 +116,36 @@ def new():
     return {"id": pid}
 
 
+@router.get("/api/workbook/examples")
+def examples():
+    return [{k: e[k] for k in ("id", "kind", "title", "shows", "prompt")} for e in demo.catalog()["examples"]]
+
+
+@router.post("/api/workbook/examples/{eid}")
+def open_example(eid: str):
+    """A project with the files and the request of an example. One that comes with its spec can be built at once."""
+    try:
+        e = demo.example(eid)
+    except KeyError:
+        raise HTTPException(404, {"error": "no such example"}) from None
+    pid = new()["id"]
+    d = _dir(pid) / "files"
+    files = []
+    for p in demo.files_of(e, d):
+        fid = deck._new_id() + p.suffix
+        p.rename(d / fid)
+        files.append({"id": fid, "name": p.name, "size": (d / fid).stat().st_size})
+    _save(pid, files=files, prompt=e["prompt"], title=e["title"]["zh" if plan.zh(e["prompt"]) else "en"], example=eid, today=demo.catalog()["today"])
+    if spec := demo.spec_of(e):
+        deck._write(_dir(pid) / "out" / "spec.json", spec)
+    return {"id": pid, "ready": bool(spec)}
+
+
 @router.get("/api/workbook/projects/{pid}")
 def get(pid: str):
     p = _p(pid)
     seen = p.get("seen") or {}
-    return {k: p.get(k) for k in ("id", "title", "files", "prompt", "answers", "result", "updated")} | {"seen": {k: seen.get(k) for k in ("questions", "tables", "model", "problems")} | {"understanding": seen.get("understanding"), "links": len((seen.get("ontology") or {}).get("links") or [])} if seen else None}
+    return {k: p.get(k) for k in ("id", "title", "files", "prompt", "answers", "result", "updated", "example")} | {"ready": (_dir(pid) / "out" / "spec.json").is_file()} | {"seen": {k: seen.get(k) for k in ("questions", "tables", "model", "problems")} | {"understanding": seen.get("understanding"), "links": len((seen.get("ontology") or {}).get("links") or [])} if seen else None}
 
 
 @router.delete("/api/workbook/projects/{pid}")
@@ -184,9 +209,10 @@ def look(pid: str, x: Look):
                     if nxt:
                         stage(nxt, "running")
         stage("read", "running")
-        seen = plan.look(_files(pid), x.prompt, lang=x.lang, root=_dir(pid), log=say)
+        seen = plan.look(_files(pid), x.prompt, lang=x.lang, root=_dir(pid), today=_p(pid).get("today"), log=say)
         stage("understand", "done", "; ".join(seen["problems"]) or ("" if seen["model"] else "by rules, no model is set up"))
-        _save(pid, seen=seen, result=None, answers={})
+        ex = _p(pid).get("example")
+        _save(pid, seen=seen, result=None, answers=(demo.example(ex).get("answers") or {}) if ex else {})
         return {"questions": len(seen["questions"])}
     return _job("look", pid, work)
 

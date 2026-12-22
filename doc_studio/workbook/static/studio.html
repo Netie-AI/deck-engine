@@ -13,6 +13,7 @@
 .wq{padding:14px 0;border-top:1px solid var(--line)}.wq:first-of-type{border-top:0;padding-top:0}.wq b{font-weight:600}.wq p{margin:0 0 8px;color:var(--ink-3)}
 .op{border:1px solid var(--line-2);background:var(--panel);border-radius:16px;padding:5px 13px;cursor:pointer;max-width:100%;text-align:left}.op[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}.op:focus-visible{outline:2px solid var(--accent-line)}
 .wq input{max-width:260px;height:34px}.st{display:grid;grid-template-columns:20px 1fr auto;gap:4px 8px;margin:0}.st i{font-style:normal}.bad{color:var(--bad)}.good{color:var(--good)}
+.exs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.exs button{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;padding:14px 16px;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel)}.exs button:hover{border-color:var(--accent-line)}.exs button:focus-visible{outline:2px solid var(--accent-line)}.exs b{display:block;font-weight:600;margin-bottom:4px}.exs span{color:var(--ink-3);font-size:13px;line-height:20px;display:block}
 iframe{width:100%;height:78vh;border:0;border-radius:0 0 var(--r-lg) var(--r-lg);background:var(--panel)}table.t{border-collapse:collapse;width:100%}.t td{padding:5px 10px 5px 0;border-top:1px solid var(--line);vertical-align:top}.t td:last-child{text-align:right}
 pre{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-3);margin:8px 0 0;max-height:160px;overflow:auto}.main{overflow:auto}
 </style>
@@ -31,6 +32,7 @@ pre{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-3);margin:8px
 <section class="card" id="jobc" hidden><div class="card-b" id="job" aria-live="polite"></div></section>
 <section class="card" id="askc" hidden><div class="card-h"><h2 id="askh" style="font-size:18px"></h2></div><div class="card-b" id="ask"></div></section>
 <section class="card" id="outc" hidden><div class="card-h" style="flex-wrap:wrap"><h2 id="outh" style="font-size:18px;flex:1"></h2><a class="btn accent sm" id="dx"></a><a class="btn sm" id="dh"></a><a class="btn sm" id="ds"></a></div><div class="card-b" id="proof"></div><iframe id="frame" title="Dashboard" sandbox="allow-scripts allow-popups"></iframe></section>
+<section id="ex" hidden><h2 id="exh" style="font-size:18px;margin-bottom:10px"></h2><div class="exs" id="exl"></div></section>
 <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.tsv,.db,.sqlite,.sqlite3" hidden>
 </div></main></div>
 <script src="/static/shell.js"></script>
@@ -49,19 +51,20 @@ put("intro", "Say what it should achieve. The files are read into a database, yo
 put("hint", "Excel, CSV or SQLite, or drop them here. The files stay on this computer. A model, when one is set up, sees column names, ranges and group names, never rows or names of people.", "Excel、CSV 或 SQLite，也可以拖进来。文件留在这台电脑。接了模型的话，它只看到列名、范围和分类名，看不到明细行和人名。"); put("dx", "Excel", "下载 Excel"); put("dh", "Dashboard", "下载看板"); put("ds", "Spec", "下载定义");
 $("prompt").placeholder = L("Example: monthly report for the regional review. Which region is over plan, who has to act, and what does next quarter look like?", "例：给经营例会看的月报。哪个部门超了计划，谁要处理，下个季度大概多少。");
 const LABEL = { "Read the files into a database": "把文件读进数据库", "Work out what each column is": "弄清每一列是什么", "Understand the request": "理解要求", "Lay out the pages and prove the SQL": "排页面，验证 SQL", "Write the workbook and the dashboard": "写 Excel 和看板", "Recalculate and compare": "重算一遍再比对" };
+const say = (t) => (!zh ? t : String(t).replace(/(\d+) total rows left out/, "去掉 $1 行合计").replace(/the month columns of (.+?), one row per month/, "把 $1 的月份列竖过来，一个月一行").replace(/; whole-row figures stay in (.+?): /, "；整行的累计数留在 $1：").replace("by rules, no model is set up", "按规则读的，没有接模型").replace("no model is set up", "没有接模型"));
 const fail = (e) => { $("err").textContent = e ? String(e.message || e) : ""; };
 function lock(b) { busy = b; for (const i of ["look", "rerun", "pick", "fresh"]) $(i).disabled = b; const g = $("go"); if (g) g.disabled = b; }
 
 function paint() {
   const p = P || {}; $("files").replaceChildren(...(p.files || []).map((f) => { const c = el("span", "chip"); c.append(el("span", "", f.name), el("i", "", f.size > 1e6 ? (f.size / 1e6).toFixed(1) + " MB" : Math.ceil(f.size / 1e3) + " KB")); const b = el("button", "", "×"); b.setAttribute("aria-label", L("Remove ", "移除 ") + f.name); b.onclick = async () => { try { P.files = await api(`/${pid}/files/${f.id}`, { method: "DELETE" }); paint(); } catch (e) { fail(e); } }; c.append(b); return c; }));
-  $("rerun").hidden = !p.result;
+  $("rerun").hidden = !p.ready; $("rerun").textContent = p.result ? L("Same book, these files", "照旧重出一版") : L("Make the example", "直接做这个示例"); $("rerun").classList.toggle("accent", !!p.ready && !p.result); $("look").classList.toggle("accent", !(p.ready && !p.result)); $("ex").hidden = !!pid;
   const s = p.seen; $("askc").hidden = !s; if (s) questions(s);
   const r = p.result; $("outc").hidden = !r; if (r) result(r);
 }
 function questions(s) {
   const box = $("ask"); box.replaceChildren();
   const n = s.tables.reduce((a, t) => a + t.rows, 0);
-  box.append(el("p", "muted", L(`${s.tables.length} tables, ${n.toLocaleString()} rows. `, `${s.tables.length} 张表，${n.toLocaleString()} 行。`) + s.tables.filter((t) => t.note).map((t) => `${t.table}: ${t.note}`).join("; ")));
+  box.append(el("p", "muted", L(`${s.tables.length} tables, ${n.toLocaleString()} rows. `, `${s.tables.length} 张表，${n.toLocaleString()} 行。`) + s.tables.filter((t) => t.note).map((t) => `${t.table}${L(": ", "：")}${say(t.note)}`).join(L("; ", "。 "))));
   (s.problems || []).forEach((x) => box.append(el("p", "bad", x)));
   s.questions.forEach((q) => {
     const d = el("div", "wq"), row = el("div", "row"), cur = () => ans[q.id] || q.default; d.append(el("b", "", q.ask), el("p", "", q.why));
@@ -81,13 +84,13 @@ function result(r) {
   const line = (ok, t) => { const p = el("p", ok ? "good" : "bad", t); p.style.margin = "0 0 6px"; b.append(p); };
   line(r.ok, L(`${r.sheets.length} pages, ${r.charts} charts, ${r.formulas} live formulas, ${r.proved} compared with SQL.`, `${r.sheets.length} 页，${r.charts} 张图，${r.formulas} 个活公式，其中 ${r.proved} 个和 SQL 对过。`));
   if (r.recalculated) line(!r.recalc_note, r.recalc_note || L(`LibreOffice recalculated all ${r.recalc_same}, every cell the same.`, `LibreOffice 重算了 ${r.recalc_same} 个，逐格一致。`)); else b.append(el("p", "muted", r.recalc_note || L("Not recalculated outside the engine.", "没有在引擎之外重算。")));
-  if (r.why_rules) b.append(el("p", "muted", L("Laid out by rules: ", "按规则排的：") + r.why_rules));
+  if (r.why_rules) b.append(el("p", "muted", L("Laid out by rules: ", "按规则排的：") + say(r.why_rules)));
   (r.left_out || []).forEach((x) => line(false, L("Left out: ", "没放进去：") + x));
   const t = el("table", "t"); r.checks.forEach((c) => { const tr = el("tr"); tr.append(el("td", c.ok ? "good" : "bad", c.ok ? L("match", "对") : L("off", "不对")), el("td", "", c.name), el("td", "", `${(+c.a).toLocaleString()} = ${(+c.b).toLocaleString()}`)); t.append(tr); }); b.append(t);
 }
 function job(j) {
   $("jobc").hidden = false; const b = $("job"); b.replaceChildren();
-  j.stages.forEach((s) => { const p = el("p", "st"); p.append(el("i", s.state === "error" ? "bad" : s.state === "done" ? "good" : "muted", { done: "✓", error: "×", running: "…", pending: "·", skipped: "·" }[s.state]), el("span", s.state === "error" ? "bad" : "", (zh && LABEL[s.label]) || s.label), el("span", "muted", s.ms != null ? (s.ms / 1000).toFixed(1) + " s" : "")); if (s.detail) { p.append(el("span"), el("span", s.state === "error" ? "bad" : "muted", s.detail)); } b.append(p); });
+  j.stages.forEach((s) => { const p = el("p", "st"); p.append(el("i", s.state === "error" ? "bad" : s.state === "done" ? "good" : "muted", { done: "✓", error: "×", running: "…", pending: "·", skipped: "·" }[s.state]), el("span", s.state === "error" ? "bad" : "", (zh && LABEL[s.label]) || s.label), el("span", "muted", s.ms != null ? (s.ms / 1000).toFixed(1) + " s" : "")); if (s.detail) { p.append(el("span"), el("span", s.state === "error" ? "bad" : "muted", say(s.detail))); } b.append(p); });
   if (j.status === "running" && j.log && j.log.length) b.append(el("pre", "", j.log.slice(-8).join("\n")));
 }
 async function run(start) {
@@ -101,6 +104,7 @@ async function run(start) {
 async function need() { if (!pid) { pid = (await post("", {})).id; P = { files: [] }; history.replaceState(null, "", "#" + pid); } }
 async function add(list) { fail(); lock(true); try { await need(); for (const f of list) { P.files = await api(`/${pid}/files?filename=${encodeURIComponent(f.name)}`, { method: "POST", body: f }); paint(); } } catch (e) { fail(e); } lock(false); }
 async function open(id) { fail(); try { P = await api("/" + id); pid = id; ans = { ...(P.answers || {}) }; $("prompt").value = P.prompt || ""; $("jobc").hidden = true; paint(); scrollTo(0, 0); } catch (e) { pid = P = null; history.replaceState(null, "", location.pathname); fail(e); } }
+async function examples() { try { const a = await api("").then(() => fetch("/api/workbook/examples")).then((r) => r.json()); put("exh", "Examples (all data invented)", "示例（数据全部虚构）"); $("exl").replaceChildren(...a.map((x) => { const b = el("button"); b.append(el("b", "", x.title[zh ? "zh" : "en"]), el("span", "", x.shows[zh ? "zh" : "en"])); b.onclick = async () => { fail(); lock(true); try { const r = await fetch("/api/workbook/examples/" + x.id, { method: "POST" }); const d = await r.json(); if (!r.ok) throw new Error((d.detail && d.detail.error) || r.status); history.replaceState(null, "", "#" + d.id); await open(d.id); } catch (e) { fail(e); } lock(false); }; return b; })); $("ex").hidden = !!pid; } catch (e) { /* the page works without them */ } }
 async function recent() { try { const a = (await api("")).filter((x) => x.title); $("recent").replaceChildren(...a.slice(0, 20).map((x) => { const l = el("a", x.id === pid ? "on" : ""), t = el("span", "t", x.title); l.href = "#" + x.id; l.append(t); return l; })); } catch (e) { /* the list is a convenience */ } }
 $("pick").onclick = () => $("file").click(); $("file").onchange = (e) => { add([...e.target.files]); e.target.value = ""; };
 $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); }; $("drop").ondragleave = () => $("drop").classList.remove("over"); $("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); if (!busy) add([...e.dataTransfer.files]); };
@@ -109,4 +113,5 @@ $("rerun").onclick = () => run(() => post(`/${pid}/rerun`)); $("fresh").onclick 
 addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== pid) open(h).then(recent); });
 addEventListener("ds-lang", () => location.reload());
 if (location.hash.length > 1) open(location.hash.slice(1)).then(recent); else { paint(); recent(); }
+examples();
 </script></body></html>

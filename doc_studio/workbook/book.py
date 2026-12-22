@@ -68,7 +68,7 @@ class Writer:
         self.font = book.spec.get("font") or ("Microsoft YaHei" if self.lang == "zh" else "Arial")
         self.wb = xlsxwriter.Workbook(str(path), {"strings_to_numbers": False, "strings_to_formulas": False, "strings_to_urls": False, "nan_inf_to_errors": True})
         self.wb.set_calc_mode("auto")
-        self.wb.set_properties({"title": book.spec["title"], "comments": "Every figure is one SQL SELECT; formulas are live."})
+        self.wb.set_properties({"title": book.spec["title"], "comments": "Every figure is one SQL SELECT; formulas are live.", **({"created": dt.datetime.fromisoformat(book.spec["today"])} if book.spec.get("today") else {})})
         self.fmts: dict = {}
         self.formulas: list = []          # (sheet, cell, value): what verify.py compares after a recalculation
         self.pos: dict = {}               # table id -> where its cells are
@@ -133,7 +133,7 @@ class Writer:
         if t == "chart":
             b["px"] = (b.get("rows") or (max(12, min(26, len(self.k.tables[b["of"]].rows) + 6)) if b["kind"] in ("bar", "stackedbar") else 14)) * ROW_PX
             mate = next((x for x in s["blocks"] if x.get("table") is not None and x["table"].id == b["of"]), None)
-            if b.get("at") == "side" and mate is not None:
+            if b.get("at") == "side" and mate is not None and "row" in mate:        # a table that comes later has no place yet: the chart goes below
                 b["row"] = mate["row"]
                 b["left"] = sum(self._px(w.get(j, 9)) for j in range(len(mate["table"].cols))) + 24 + sum(o["wpx"] + 12 for o in s["blocks"] if o.get("side_of") == b["of"])
                 b["wpx"], b["side_of"] = b.get("wide") or 560, b["of"]
