@@ -33,6 +33,11 @@
 - Laptop sync from this HP company laptop: icon and photo tools for the studio, a Claw grader and installer, a model probe that never prints the key, shared slide skills that keep common font names only, and a font switch that re-renders the same slides. Feature tests for that work passed here (102). The full suite on this laptop: 848 passed, 12 failed. The same failures also happen on clean `origin/main` on this laptop (history-hook `sh`, hub pack hash, one golden slide, one preset overflow, and studio model stubs after earlier tests). Live probe: company square `vpn_or_dns` (VPN or DNS), public DeepSeek `no_key`.
 
 
+### Deck engine branches merged (22 Dec 2026)
+
+- Combo chart with stacked bars (#57): `"chart": "combo", "stacked": true` stacks the bar series under the line, totals on top, native in
+  PowerPoint. The evidence rule counts stack totals as shown.
+
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
 - New chart kinds: radar, gantt (milestones, today line), tornado, stacked100 and pareto (declared transforms of the given
