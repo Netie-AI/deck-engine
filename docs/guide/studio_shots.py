@@ -188,7 +188,7 @@ def mark(w):
 
 
 def book(w):
-    w.size(840)
+    w.size(980)                             # one height from start to end: the board is drawn once
     w.at("/doc/workbook/", "#exl button", 1.5)
     w.pg.click("#exl button:first-child")
     w.pg.wait_for_selector("#rerun")
@@ -199,11 +199,10 @@ def book(w):
     w.pg.click("#rerun")
     w.pg.wait_for_selector("a[href*='xlsx'], a[download]", timeout=240000)
     time.sleep(3)
-    w.size(980)
     w.pg.evaluate("document.querySelector(\"a[href*='xlsx'], a[download]\").scrollIntoView({block: 'center'})")
     time.sleep(1.5)
-    w.pg.evaluate("document.querySelector('.main, main').scrollTop = 0")
-    time.sleep(1)
+    w.pg.evaluate("(() => { let e = document.querySelector('#dx'); const y = e.getBoundingClientRect().top; while (e && e.scrollHeight <= e.clientHeight + 4) e = e.parentElement; (e || document.scrollingElement).scrollTop += y - 90; })()")
+    time.sleep(1.5)
     w.shot("dash", [m(1, "#dx", z("公式都在格子里", "live formulas in the cells"), "circle", pad=0), m(2, "#dh", z("一个网页，断网能看", "one web file, works offline"), "circle", pad=0), m(3, "#ds", z("换文件照样能重出", "make it again with new files"), "circle", pad=0), m(4, "iframe", z("点一下就筛选", "click to filter"), area=z("看板", "Board"))], (222, 0, 978, 980))
 
 
@@ -244,7 +243,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         base = f"http://127.0.0.1:{serve(tmp)}"
         with sync_playwright() as p:
-            b = p.chromium.launch(channel="chrome")
+            b = p.chromium.launch(channel="chrome", args=["--disable-site-isolation-trials", "--disable-features=IsolateSandboxedIframes"])       # a frame of its own process is drawn at the wrong scale
             for lang in a.lang.split(","):
                 cx = b.new_context(viewport={"width": 1200, "height": 840}, device_scale_factor=1.7, locale="zh-CN" if lang == "zh" else "en-US")
                 cx.route("**/fonts.g*", lambda r: r.abort())

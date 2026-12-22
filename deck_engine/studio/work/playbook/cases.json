@@ -387,7 +387,7 @@
     "say": "",
     "steps": [
      "按 [[看成品]]，再按 [[下载]]",
-     "自己的内容在 [[文档]] 页做，格式选公文"
+     "自己的内容在 [[文档]] 页做，样子选 [[gov-official]]"
     ],
     "then": []
    },
@@ -397,7 +397,7 @@
     "say": "",
     "steps": [
      "Press [[See it finished]], then [[Download]]",
-     "Your own: use the [[Documents]] page and choose the official format"
+     "Your own: use the [[Documents]] page and pick the look [[gov-official]]"
     ],
     "then": []
    }
@@ -442,7 +442,7 @@
    "do": {
     "open": "/doc/workbook/"
    },
-   "pic": "pb-book.jpg",
+   "pic": "play/dash-LANG.jpg",
    "zh": {
     "title": "七个文件合成一本月报",
     "use": "部门月度审视：额度、当前、同比、排名、点名",
@@ -508,9 +508,9 @@
     "say": "做一个ERP，管订单、库存、采购和开票",
     "steps": [
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
-     "打开一张已确认的订单，按 [[发货]]，库存自动扣",
-     "再按 [[开票]]，发票和明细自动生成",
-     "按 [[打印]] 出一张 A4 单据；按错了可以撤销"
+     "打开一张已确认的订单，按 [[发货并扣库存]]，库存自动扣",
+     "再按 [[生成发票]]，发票和明细自动生成",
+     "按 [[打印或存 PDF]] 出一张 A4 单据；按错了可以撤销"
     ],
     "then": [
      "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
@@ -522,9 +522,9 @@
     "say": "an ERP for orders, stock, purchasing and invoices",
     "steps": [
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
-     "Open a confirmed order, press [[Ship]]: stock goes down",
-     "Press [[Make an invoice]]: the invoice and its lines are written",
-     "Press [[Print]] for an A4 page; one undo takes a step back"
+     "Open a confirmed order, press [[Ship: take from stock]]: stock goes down",
+     "Press [[Make the invoice]]: the invoice and its lines are written",
+     "Press [[Print or PDF]] for an A4 page; one undo takes a step back"
     ],
     "then": [
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
@@ -654,7 +654,7 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "打开一个零件，改长宽高",
      "图下面写着体积和重量",
-     "按 [[STL]] 下载，交给切片软件"
+     "按 [[保存 STL]] 下载，交给切片软件"
     ],
     "then": [
      "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
@@ -668,7 +668,7 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Open a part and change its size",
      "Volume and weight stand under the picture",
-     "Press [[STL]] and open the file in your slicer"
+     "Press [[Save STL]] and open the file in your slicer"
     ],
     "then": [
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
@@ -885,7 +885,7 @@
    "do": {
     "open": "/annotate/"
    },
-   "pic": "pb-annotate-LANG.jpg",
+   "pic": "play/mark-LANG.jpg",
    "zh": {
     "title": "给照片和截图做标注",
     "use": "工勘照片、操作截图：要圈出来，还要写清楚是什么",
@@ -917,6 +917,7 @@
    "do": {
     "open": "/cases/"
    },
+   "pic": "play/cases-LANG.jpg",
    "zh": {
     "title": "用团队自己的模板出评审胶片",
     "use": "有历史胶片和项目资料，要原来的样子",

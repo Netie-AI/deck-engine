@@ -75,9 +75,9 @@ MARK_JS = r"""
       if (d > 460) continue; const me = [bx - 4, by - 4, bx + bw + 4, by + bh + 4], own = over(me, [x0, y0, x1, y1]);
       if (own && m.how !== 'high' && !(m.inside)) continue;
       const inside = m.how === 'high' && own; let c = inside ? 20 : Math.abs(d - 34) * (d > 120 ? 2.6 : 1.1); for (const o of obs) c += over(me, o) * o[4] * .12; for (const o of boxes) if (over(me, [o[1] - 8, o[2] - 8, o[3] + 8, o[4] + 8])) c += 5000;
-      for (const o of todo) if (o.m !== m && over(me, [o.x0 - 4, o.y0 - 4, o.x1 + 4, o.y1 + 4])) c += o.m.how === 'circle' ? 1500 : 200;
+      for (const o of todo) if (o.m !== m && over(me, [o.x0 - 4, o.y0 - 4, o.x1 + 4, o.y1 + 4])) c += o.m.how === 'circle' ? 9000 : 200;
       if (best && c >= best.c) continue;
-      for (let k = 1; k < 9; k++) { const X = sx + (e[0] - sx) * k / 9, Y = sy + (e[1] - sy) * k / 9; for (const o of obs) if (X > o[0] && X < o[2] && Y > o[1] && Y < o[3]) c += o[4] * 9; for (const o of boxes) if (X > o[1] && X < o[3] && Y > o[2] && Y < o[4]) c += 400; }
+      for (let k = 1; k < 9; k++) { const X = sx + (e[0] - sx) * k / 9, Y = sy + (e[1] - sy) * k / 9; for (const o of obs) if (X > o[0] && X < o[2] && Y > o[1] && Y < o[3]) c += o[4] * 9; for (const o of boxes) if (X > o[1] && X < o[3] && Y > o[2] && Y < o[4]) c += 400; for (const o of todo) if (o.m !== m && o.m.how === 'circle' && X > o.x0 && X < o.x1 && Y > o.y0 && Y < o.y1) c += 1500; }
       if (!best || c < best.c) best = {c, bx, by, e, sx, sy, d: inside ? 0 : d};
     }
     if (!best) { missing.push('no room for label ' + m.n); continue; }

@@ -1,0 +1,211 @@
+{
+"apps-en": {
+"1": "ERP",
+"2": "Open with examples",
+"3": "Start empty",
+"4": "Tables as CSV"
+},
+"apps-zh": {
+"1": "ERP",
+"2": "带示例打开",
+"3": "空的开始",
+"4": "下载 CSV 表"
+},
+"book-en": {
+"1": "Request",
+"2": "Add files",
+"3": "Files added",
+"4": "Read and ask",
+"5": "Make the example"
+},
+"book-zh": {
+"1": "要求",
+"2": "加文件",
+"3": "已放的文件",
+"4": "读文件，问清楚",
+"5": "直接做这个示例"
+},
+"cases-en": {
+"1": "DTRb 交付技术评审",
+"2": "开始教",
+"3": "Deck types"
+},
+"cases-zh": {
+"1": "DTRb 交付技术评审",
+"2": "开始教",
+"3": "胶片类型"
+},
+"connect-en": {
+"1": "Provider",
+"2": "Free key",
+"3": "Connect and test",
+"4": "Local folder"
+},
+"connect-zh": {
+"1": "用哪一家",
+"2": "免费 key",
+"3": "连接并测试",
+"4": "本机文件夹"
+},
+"dash-en": {
+"1": "Excel",
+"2": "Dashboard",
+"3": "Spec",
+"4": "Board"
+},
+"dash-zh": {
+"1": "下载 Excel",
+"2": "下载看板",
+"3": "下载定义",
+"4": "看板"
+},
+"erp-en": {
+"1": "Menu",
+"2": "Key figures",
+"3": "Search",
+"4": "Set your name",
+"5": "Filter"
+},
+"erp-zh": {
+"1": "菜单",
+"2": "关键数",
+"3": "搜索全部",
+"4": "设置你的名字",
+"5": "筛选"
+},
+"home-en": {
+"1": "Message box",
+"2": "Files",
+"3": "Send",
+"4": "Auto",
+"5": "Rollout status for a sponsor",
+"6": "Examples and guide"
+},
+"home-zh": {
+"1": "输入框",
+"2": "资料",
+"3": "发送",
+"4": "自动判断",
+"5": "表格变汇报胶片",
+"6": "示例和教程"
+},
+"mark-en": {
+"1": "Add a photo",
+"2": "Box",
+"3": "Your picture",
+"4": "Name",
+"5": "Download PowerPoint",
+"6": "Download picture"
+},
+"mark-zh": {
+"1": "放照片",
+"2": "方框",
+"3": "你的图",
+"4": "名字",
+"5": "下载 PowerPoint",
+"6": "下载图片"
+},
+"order-en": {
+"1": "Ship: take from stock",
+"2": "Make the invoice",
+"3": "Print or PDF",
+"4": "Linked records"
+},
+"order-zh": {
+"1": "发货并扣库存",
+"2": "生成发票",
+"3": "打印或存 PDF",
+"4": "相关记录"
+},
+"part-en": {
+"1": "3D model",
+"2": "Save STL",
+"3": "Product",
+"4": "Print plan"
+},
+"part-zh": {
+"1": "3D 模型",
+"2": "保存 STL",
+"3": "产品",
+"4": "打印计划"
+},
+"plan-en": {
+"1": "Your words",
+"2": "What it makes",
+"4": "Make it",
+"5": "Details"
+},
+"plan-zh": {
+"1": "你打的话",
+"2": "做成什么",
+"3": "它的问题",
+"4": "开始做",
+"5": "改细节"
+},
+"play-en": {
+"1": "Kinds",
+"2": "Copy",
+"3": "Steps",
+"4": "Try it",
+"5": "See it finished",
+"6": "Download the pack"
+},
+"play-zh": {
+"1": "分类",
+"2": "复制",
+"3": "步骤",
+"4": "试一次",
+"5": "看成品",
+"6": "下载示例包"
+},
+"result-en": {
+"1": "View and edit",
+"2": "Another look",
+"3": "Download",
+"4": "All pages",
+"5": "Message box"
+},
+"result-zh": {
+"1": "看和改",
+"2": "换个样子",
+"3": "下载",
+"4": "所有页",
+"5": "对话框"
+},
+"room-en": {
+"1": "3D room",
+"2": "View",
+"3": "Power"
+},
+"room-zh": {
+"1": "3D 机房",
+"2": "视角",
+"3": "功率"
+},
+"skills-en": {
+"1": "Three pages",
+"2": "Draft it",
+"3": "Choose",
+"4": "One skill"
+},
+"skills-zh": {
+"1": "三页",
+"2": "帮我写",
+"3": "选文件",
+"4": "一个技能"
+},
+"swap-en": {
+"1": "Pages",
+"2": "Picked chart",
+"3": "Show it another way",
+"4": "What to change",
+"5": "Change this page"
+},
+"swap-zh": {
+"1": "页",
+"2": "选中的图",
+"3": "换一种画法",
+"4": "这一页怎么改",
+"5": "改这一页"
+}
+}
