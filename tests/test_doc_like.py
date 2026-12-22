@@ -140,19 +140,15 @@ def test_the_minutes_skill_reaches_the_plain_format_too():
     assert "待确认" in formats.outline_text("minutes", "zh") and "待确认" not in formats.outline_text("weekly", "zh")
 
 
-def test_over_http(tmp_path, monkeypatch):
-    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+def test_over_http(tmp_path, monkeypatch, policy):
     monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
-    import importlib
     import time
 
     from fastapi.testclient import TestClient
 
     from deck_engine.studio import app as appmod
     from deck_engine.studio import model
-    importlib.reload(appmod)
-    from doc_studio import router
-    importlib.reload(router)
+    monkeypatch.setattr(appmod, "STORE", tmp_path)
     c = TestClient(appmod.create_app())
     assert c.post("/api/doc/samples?filename=x.docx", content=b"zzz").status_code == 422
     sid = c.post("/api/doc/samples?filename=周会纪要.docx", content=M.headed()).json()["id"]
