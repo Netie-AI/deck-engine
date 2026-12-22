@@ -371,5 +371,6 @@ def test_a_chart_before_its_table_goes_below_instead_of_stopping_the_book(tmp_pa
 
 def test_the_front_page_leads_here_and_back():
     static = ROOT / "deck_engine" / "studio" / "static"
-    assert '"/doc/workbook/"' in (static / "work.js").read_text("utf-8")
-    assert 'href="/" id="home"' in (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")
+    assert '"/doc/workbook/"' in (static / "shell.js").read_text("utf-8")
+    page = (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")      # the way back is the shared navigation
+    assert '<nav class="engines"></nav>' in page and "/static/shell.js" in page and '"chat", "/"' in (static / "shell.js").read_text("utf-8")

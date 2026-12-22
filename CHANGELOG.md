@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Posters from the front page: "make a poster" and the words, one thing per line. No papers, no key and no model needed; a change is one more
-  line ("make it blue"). `studio/work/desk._poster`. One list of pages in `studio/static/shell.js`: Home, Deck, Doc, App, Media, Project.
+- One studio: every page has the same menu (`studio/static/shell.js`) and everything starts from the chat box. Posters come from it too: say
+  what and where, one thing per line; no papers, key or model needed, and a change is one more line ("make it blue") (`studio/work/lanes.py`).
 - Media: `Like this poster` copies size, layout and colours of a finished poster and none of its words or pictures (`media_engine/refer.py`;
   on 24 posters it had not seen: layout and size right 24 times, colour 23). A free rehearsal of a clip shows titles and captions at their
   real time and warns when they run too fast. A time range never breaks at its hyphen. The order itself ("make a poster") is not printed.
@@ -11,7 +11,7 @@
   opened by "How to use" on the Media page.
 - Documents in a sans style stay sans where Microsoft YaHei is not installed (they fell back to a serif face on Linux).
 
-- Chinese for the Deck, Doc, App and workbook pages (`static/zh.js`, a table and patterns; `static/lang.js`, one language rule for every page:
+- Chinese for the Deck, Doc, App and workbook pages (`static/zh.js`, a table and patterns; `static/shell.js` holds one language rule for every page:
   the stored choice, else English in an English browser, else Chinese). The user's and the model's words are marked `data-raw` and stay. The change box
   under a talk is full width again. tests/test_studio_zh.py: a label with no Chinese fails.
 - App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
@@ -59,7 +59,7 @@
 - DMS reader: rows answered for another Space than the one asked for, or with no scope, are refused with a 502 (law 1); a table
   whose row count changes while it is paged, or does not match its rows, is refused with a 502 (law 8).
 - Tests: `examples/dms-warehouse-ops.json` renders end to end against a fake DMS, every title figure recomputed from the rows.
-  Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; none is approved yet), and
+  Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; three are approved), and
   DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
 - The last note under the removed marks folder is gone, and `.gitignore` no longer lets it back in. The history gate still
   exempts that one path, because main's history holds it.
