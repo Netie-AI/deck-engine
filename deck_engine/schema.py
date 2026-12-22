@@ -6,7 +6,7 @@ import re
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
 from .style import list_packs
 
-DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc")
+DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc", "diagram")
 IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
 FRAME_KINDS = ("browser", "rounded", "border", "none")
 
@@ -97,6 +97,8 @@ def validate(spec: dict) -> list[str]:
                 errs += _chart(b, f"body[{j}]")
             elif t == "image":
                 errs += _image(b, f"body[{j}]")
+            elif t == "diagram":
+                errs += _block(b, f"body[{j}]")
     if len(spec.get("slides") or []) > MAX_SLIDES:
         errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
     if len(spec.get("body") or []) > MAX_BLOCKS:
@@ -348,6 +350,9 @@ def _block(b, p):
         return _chart(b, p)
     if t == "diagram" and b.get("diagram") not in diagrams.KINDS:
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
+    if t == "diagram":
+        from . import diagrams_more
+        return diagrams_more.check(b, p)
     if t == "image":
         return _image(b, p)
     if t == "image_cards":

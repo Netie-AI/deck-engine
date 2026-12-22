@@ -28,7 +28,7 @@ DATE = re.compile(r"\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?|\d{1,2}月\d{1,
                   r"(?:本|下|上)?周[一二三四五六日天]|第\s*\d+\s*周|\bweek\s*\d+\b|\bW\d{1,2}\b", re.I)
 OWNER = re.compile(r"(?:负责人|责任人|负责|owner|by whom|跟进人)[:：\s]\s*([^,，;；()（）]{1,24})|@([\w一-鿿]{1,16})|"
                    r"[(（]([A-Za-z][\w .]{1,20}|[一-鿿]{2,4})[)）]\s*$", re.I)
-CAP = {"weekly": 14, "minutes": 30, "learning": 40, "probation": 28}
+CAP = {"weekly": 14, "minutes": 30, "learning": 40, "probation": 28, "report": 40}
 
 
 def _clean(text: str) -> str:

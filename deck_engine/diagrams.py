@@ -7,7 +7,8 @@ import math
 
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
-KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap")
+KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap",
+         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -20,6 +21,9 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind in ("delta", "stairs", "hub"):  # before/after circles, maturity staircase, scenario hub
         from . import frames
         return frames.render(spec, w, h, st)
+    from . import diagrams_more
+    if kind in diagrams_more.KINDS:         # words as lanes, trees, causes, rings, sides, phases: native shapes only
+        return diagrams_more.render(spec, w, h, st)
     out = {"cycle": _cycle, "pyramid": _pyramid, "funnel": _pyramid, "process": _process,
            "matrix": _matrix, "house": _house, "layers": _layers, "treemap": _treemap}[kind](spec, w, h, st)
     # geometry-only SVG becomes a picture in PPTX; every label stays a native text box on top
@@ -188,7 +192,7 @@ def _process(spec, w, h, st):
 # ---------------------------------------------------------------- 2x2 matrix
 
 def _matrix(spec, w, h, st):
-    cells = spec.get("cells", [])[:4]
+    cells = (spec.get("cells") or spec.get("items") or [])[:4]       # the field reference says items
     xl, yl = spec.get("x_label", ""), spec.get("y_label", "")
     lh = round(st.t["foot"] * 1.4)          # one line of axis label
     pad = max(34, lh + 14)                  # the axis gutter: left of the cells and under them

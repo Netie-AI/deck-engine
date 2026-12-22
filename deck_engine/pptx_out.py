@@ -728,6 +728,10 @@ def _chart(slide, it, st):
         ch.legend.include_in_layout = False
         _font(ch.legend.font, st, 16, st.c["ink"])
         return ch
+    if kind in ("waffle", "sankey"):        # no PowerPoint type: the marks below are the chart
+        return None
+    if kind in ("lollipop", "slope", "bullet"):
+        return _chart_lean(slide, kind, spec, cats, series, x, y, w, h, st, numfmt)
     if kind in ("radar", "gantt", "tornado"):
         return _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt)
     for s_ in series:
@@ -932,6 +936,84 @@ def _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
     return ch
 
 
+def _stem_bars(ser, colour, w_px):
+    """Error bars that run from each value back to zero: the stems of a lollipop, bound to the data."""
+    el = ser._element
+    eb = etree.Element(qn("c:errBars"))
+    for tag, val in (("c:errBarType", "minus"), ("c:errValType", "percentage"), ("c:noEndCap", "1"), ("c:val", "100")):
+        etree.SubElement(eb, qn(tag)).set("val", val)
+    ln = etree.SubElement(etree.SubElement(eb, qn("c:spPr")), qn("a:ln"))
+    ln.set("w", str(int(E(w_px))))
+    etree.SubElement(etree.SubElement(ln, qn("a:solidFill")), qn("a:srgbClr")).set("val", colour.lstrip("#")[:6].upper())
+    el.find(qn("c:cat")).addprevious(eb)
+
+
+def _chart_lean(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
+    """Native rebuilds of lollipop (unfilled bars whose error bars are the stems), slope (one line per item over two times) and
+    bullet (the value bar over its target bar); the dots, target ticks, end labels and headings are marks."""
+    cd = CategoryChartData()
+    cd.categories = cats if kind != "slope" else spec["times"]
+    for s_ in series:
+        cd.add_series(s_.get("name") or " ", list(s_["values"]))
+    side = kind == "bullet" or spec.get("side")
+    ctype = XL_CHART_TYPE.LINE_MARKERS if kind == "slope" else XL_CHART_TYPE.BAR_CLUSTERED if side else XL_CHART_TYPE.COLUMN_CLUSTERED
+    ch = slide.shapes.add_chart(ctype, x, y, w, h, cd).chart
+    ch.font.size = Pt(8)
+    ch.font.name = st.office_font()[0]
+    ch.has_title = ch.has_legend = False
+    plot = ch.plots[0]
+    va = ch.value_axis
+    va.has_major_gridlines = False
+    va.visible = False
+    _style_cat_axis(ch, st)
+    _font(ch.category_axis.tick_labels.font, st, spec.get("px") or 16, st.c["ink"])
+    if side:
+        ch.category_axis.reverse_order = True
+    if kind == "slope":
+        ca = ch.category_axis                    # two upright guides, no labels: the headings are marks
+        ca.tick_label_position = XL_TICK_LABEL_POSITION.NONE
+        ca.format.line.fill.background()
+        ca.has_major_gridlines = True
+        ca.major_gridlines.format.line.color.rgb = _rgb(st.c["line"])
+        for s_, sp in zip(plot.series, series):
+            s_.smooth = False
+            s_.format.line.color.rgb = _rgb(sp["color"])
+            s_.format.line.width = Pt(2 if sp.get("bold") else 1.25)
+            s_.marker.style, s_.marker.size = XL_MARKER_STYLE.CIRCLE, 6
+            s_.marker.format.fill.solid()
+            s_.marker.format.fill.fore_color.rgb = _rgb(sp["color"])
+            s_.marker.format.line.color.rgb = _rgb(sp["color"])
+        return ch
+    if kind == "bullet":
+        plot.overlap = 100
+        ch.category_axis.format.line.fill.background()
+        for s_, sp in zip(plot.series, series):
+            s_.invert_if_negative = False
+            s_.format.fill.solid()
+            s_.format.fill.fore_color.rgb = _rgb(sp["color"])
+            for j, col in enumerate(sp.get("point_colors") or []):
+                if col != sp["color"]:
+                    s_.points[j].format.fill.solid()
+                    s_.points[j].format.fill.fore_color.rgb = _rgb(col)
+        return ch
+    s_, r = plot.series[0], float(spec.get("r") or 10)
+    ch.category_axis.format.line.color.rgb = _rgb(spec.get("stem") or st.c["line"])
+    s_.format.fill.background()
+    s_.format.line.fill.background()
+    if side:                                          # over columns the values are marks: they must clear the dots
+        fmt = '"' + " " * max(2, round(r / 3.2)) + '"' + numfmt        # spaces keep the label clear of its dot
+        plot.has_data_labels = True
+        dl = plot.data_labels
+        dl.number_format_is_linked = False
+        dl.number_format = fmt
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END
+        _font(dl.font, st, spec.get("px") or 16, st.c["ink"], True)
+        for j in spec.get("highlight") or []:
+            _value_label(s_.points[j], XL_LABEL_POSITION.OUTSIDE_END, fmt, st, spec, st.c["accent"], spec.get("px") or 16)
+    _stem_bars(s_, spec.get("stem") or st.c["line"], 4)
+    return ch
+
+
 def _dumbbell(ch, spec, st, numfmt):
     """Before/after dots joined by a stem, natively: a line chart whose series draw no line, only
     circle markers, with high-low lines as the stems (they run from the lowest to the highest point
@@ -1070,7 +1152,7 @@ def _fit_frame(ch, spec):
         primary.minimum_scale, primary.maximum_scale = lo, hi
         if fr.get("step"):
             primary.major_unit = fr["step"]
-    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall"):
+    if fr.get("gap") is not None and spec["chart"] in ("column", "stacked", "combo", "hbar", "waterfall", "bullet"):
         ch.plots[0].gap_width = max(0, min(500, int(fr["gap"])))
     if fr.get("mid"):  # line points sit on the plot edges, as in the SVG
         va = primary._element
@@ -1114,6 +1196,8 @@ def _add_marks(slide, it, st):
 
     def P(x, y):
         return it["x"] + x * kx, it["y"] + y * ky
+    # shapes of the kinds that draw themselves carry no theme style: every fill and line is said, so no theme shadow
+    bare = spec.get("chart") in (None, "lollipop", "slope", "bullet", "waffle", "sankey")
     for m in spec["marks"]:
         t = m.get("t")
         if t == "line":
@@ -1174,6 +1258,59 @@ def _add_marks(slide, it, st):
             else:
                 sh.line.fill.background()
             sh.shadow.inherit = False
+        elif t in ("ell", "poly", "cells"):
+            if t == "ell":
+                (x0, y0), (w, h) = P(*m["box"][:2]), (m["box"][2] * kx, m["box"][3] * ky)
+                sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, E(x0), E(y0), E(w), E(h))
+            else:
+                rings = [m["pts"]] if t == "poly" else [[(a, b), (a + c, b), (a + c, b + d), (a, b + d)] for a, b, c, d in m["rects"]]
+                fb = None
+                for ring in rings:
+                    pts = [(E(a), E(b)) for a, b in (P(*q) for q in ring)]
+                    if fb is None:
+                        fb = slide.shapes.build_freeform(*pts[0], scale=1.0)
+                    else:
+                        fb.move_to(*pts[0])
+                    fb.add_line_segments(pts[1:], close=True)
+                sh = fb.convert_to_shape()
+            if m.get("fill"):
+                set_fill(sh, m["fill"])
+                _alpha(sh.fill._xPr.find(qn("a:solidFill")), float(m.get("alpha", 1)))
+            else:
+                sh.fill.background()
+            if m.get("stroke") and m.get("sw"):
+                set_line(sh, m["stroke"], m["sw"], "dashed" if m.get("dash") else None)
+            else:
+                sh.line.fill.background()
+            sh.shadow.inherit = False
+        elif t == "text":
+            _mark_text(slide, m, P, kx, ky, st)
+            continue
+        if bare:
+            for el in sh._element.findall(qn("p:style")):
+                sh._element.remove(el)
+
+
+def _mark_text(slide, m, P, kx, ky, st):
+    """Lines of a drawn label as one text box, one paragraph a line, aligned in its box."""
+    (x0, y0), w, h = P(*m["box"][:2]), m["box"][2] * kx, m["box"][3] * ky
+    al = m.get("align", "left")
+    slack = 14                                      # Office sets text a little wider: room on the free side
+    x0 -= {"left": 0, "right": slack}.get(al, slack / 2)
+    tf = slide.shapes.add_textbox(E(x0), E(y0), E(w + slack), E(h)).text_frame
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    tf.word_wrap, tf.auto_size, tf.vertical_anchor = False, MSO_AUTO_SIZE.NONE, MSO_ANCHOR.MIDDLE
+    for k, line in enumerate(m["lines"]):
+        p = tf.paragraphs[0] if k == 0 else tf.add_paragraph()
+        p.alignment = {"left": PP_ALIGN.LEFT, "right": PP_ALIGN.RIGHT}.get(al, PP_ALIGN.CENTER)
+        p.line_spacing = Pt(m["lh"] * 0.5)
+        run = p.add_run()
+        run.text = line
+        _font(run.font, st, m["px"], m["color"], bool(m.get("bold")))
+        run.font.name = st.office_font("num" if m.get("mono") else "body")[0]
+        ea = etree.Element(qn("a:ea"))
+        ea.set("typeface", st.office_font()[1])
+        run._r.get_or_add_rPr().find(qn("a:latin")).addnext(ea)
 
 
 def _auto_dec(spec):
@@ -1495,6 +1632,8 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
                 add_table(slide, it, st_s)
             elif k == "spark":
                 add_spark(slide, it)
+            elif k == "shape" and it["shape"].get("marks") is not None:      # diagram geometry (diagrams_more)
+                _add_marks(slide, {**it, "spec": it["shape"]}, st_s)
             elif k == "shape":
                 from .shapes import add_pptx_shape
                 add_pptx_shape(slide, it, st_s, page=page, si=si, fallbacks=fallbacks, allowed=allowed)

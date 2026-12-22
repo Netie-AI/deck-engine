@@ -20,7 +20,7 @@ from . import office
 from .util import attr_json, esc, fmt_num, is_cjk, luminance, mix, nice_ticks, on_color, plain, text_width
 
 KINDS = ("column", "stacked", "hbar", "line", "area", "combo", "waterfall", "donut", "scatter", "bubble", "dumbbell",
-         "radar", "gantt", "tornado", "stacked100", "pareto")
+         "radar", "gantt", "tornado", "stacked100", "pareto", "lollipop", "slope", "bullet", "waffle", "sankey")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      # 2026-06, 2026/6, 2026年6月
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
@@ -370,6 +370,40 @@ class _Ink:
         self.svg.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{fill}"'
                         + (f' stroke="{stroke}" stroke-width="{sw}"' if stroke else "") + "/>")
         self.marks.append({"t": "dot", "c": [round(cx, 1), round(cy, 1)], "r": r, "fill": fill, "stroke": stroke, "sw": sw})
+
+    # shapes of the drawn kinds (sankey, waffle) and of diagrams_more: each is one native shape too
+    def ell(self, cx, cy, rx, ry, fill=None, alpha=1.0, stroke=None, sw=0.0, dash=False):
+        self.svg.append(f'<path d="M{cx - rx:.1f},{cy:.1f}a{rx:.1f},{ry:.1f} 0 1 0 {2 * rx:.1f},0a{rx:.1f},{ry:.1f} 0 1 0 {-2 * rx:.1f},0z" '
+                        f'{_paint(fill, alpha, stroke, sw, dash)}/>')
+        self.marks.append({"t": "ell", "box": [round(cx - rx, 1), round(cy - ry, 1), round(2 * rx, 1), round(2 * ry, 1)],
+                           "fill": fill, "alpha": alpha, "stroke": stroke, "sw": sw, "dash": dash})
+
+    def poly(self, pts, fill=None, alpha=1.0, stroke=None, sw=0.0, dash=False):
+        self.svg.append(f'<polygon points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts)}" {_paint(fill, alpha, stroke, sw, dash)}/>')
+        self.marks.append({"t": "poly", "pts": [[round(x, 1), round(y, 1)] for x, y in pts], "fill": fill, "alpha": alpha,
+                           "stroke": stroke, "sw": sw, "dash": dash})
+
+    def cells(self, rects, fill):
+        """Many equal squares of one colour: one native freeform."""
+        for x, y, w, h in rects:
+            self.svg.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}"/>')
+        if rects:
+            self.marks.append({"t": "cells", "rects": [[round(v, 1) for v in r] for r in rects], "fill": fill})
+
+    def text(self, x, y, w, lines, px, color, align="left", bold=False, mono=False):
+        """Lines of text whose first line box starts at y; x, w is the box they are aligned in."""
+        px = max(14, px)
+        lh = px * 1.28
+        ax, anchor = {"left": (x, "start"), "right": (x + w, "end")}.get(align, (x + w / 2, "middle"))
+        for k, ln in enumerate(lines):
+            self.svg.append(_text(ax, y + k * lh + lh * 0.5 + px * 0.35, ln, px, color, anchor, 700 if bold else 400, NUM if mono else BODY))
+        self.marks.append({"t": "text", "box": [round(x, 1), round(y, 1), round(w, 1), round(lh * len(lines), 1)], "lines": [str(v) for v in lines],
+                           "px": px, "color": color, "align": align, "bold": bold, "mono": mono, "lh": round(lh, 2)})
+
+
+def _paint(fill, alpha, stroke, sw, dash) -> str:
+    return (f'fill="{fill or "none"}"' + (f' fill-opacity="{alpha:.2f}"' if fill and alpha < 1 else "")
+            + (f' stroke="{stroke}" stroke-width="{sw}"' if stroke and sw else "") + (' stroke-dasharray="6 5"' if dash else ""))
 
 
 def _annotated(core, spec, w, h, st):

@@ -45,6 +45,20 @@ def _long(s: str) -> bool:
     return len(CJK.findall(s)) >= 8 or len(s) >= 24
 
 
+WORDED = {"swimlane": ("steps",), "decision": ("nodes",), "org": ("root",), "fishbone": ("bones",), "mindmap": ("branches",),
+          "venn": ("sets", "overlap"), "onion": ("rings",), "versus": ("rows",), "roadmap": ("phases",)}
+
+
+def _said(x) -> list[str]:
+    """The texts of a drawing, one per box or point."""
+    if isinstance(x, list):
+        return [t for v in x for t in _said(v)]
+    if isinstance(x, dict):
+        own = " ".join(str(x[k]) for k in ("when", "label", "title", "text", "sub", "left", "right") if x.get(k))
+        return ([own] if own else []) + [t for k in ("items", "children") for t in _said(x.get(k))]
+    return [str(x)] if x else []
+
+
 def block_info(b: dict) -> tuple[int, int]:
     """(figures, facts) a block carries. Charts count up to 12 points, tables up to 8 rows."""
     t = b.get("type")
@@ -55,6 +69,7 @@ def block_info(b: dict) -> tuple[int, int]:
     if t == "chart":
         series = b.get("series") or ([{"values": b.get("values")}] if b.get("values") else [])
         pts = sum(1 for s in series for v in s.get("values") or [] if isinstance(v, (int, float)))
+        pts += len(b.get("targets") or []) if b.get("chart") == "bullet" else len(b.get("flows") or []) if b.get("chart") == "sankey" else 0
         return min(pts, 12), 0
     if t == "table":
         rows = b.get("rows") or []
@@ -67,6 +82,9 @@ def block_info(b: dict) -> tuple[int, int]:
     if t in ("text", "callout", "quote"):
         s = _text(b) + " " + str(b.get("text") or "")
         return (1 if FIG.search(s) else 0), (1 if _long(s) else 0)
+    if t == "diagram" and b.get("diagram") in WORDED:   # each box, cause or row says one thing; two short ones make a fact
+        said = [str(x) for k in WORDED[b["diagram"]] for x in _said(b.get(k))]
+        return min(sum(1 for x in said if FIG.search(x)), 6), min(sum(1 for x in said if _long(x)) + sum(1 for x in said if not _long(x)) // 2, 8)
     if t == "diagram":
         return 0, len(b.get("nodes") or b.get("items") or []) // 2
     if t == "cards":   # the work-report card: figure, mini chart, body and sub-points, in items or in row bands

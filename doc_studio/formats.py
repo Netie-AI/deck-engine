@@ -120,7 +120,36 @@ FORMATS: dict[str, dict] = {
                   "for. Every claim carries a figure, a date or a named file."),
     },
 }
-ORDER = ["learning", "weekly", "minutes", "probation"]
+FORMATS["report"] = {
+    "label": {"en": "Work document", "zh": "工作文档"},
+    "about": {"en": "A comparison with a recommendation, a process description, a proposal, a note for a decision.",
+              "zh": "比较与推荐、流程说明、方案、决策说明等其他工作文档。"},
+    "pack": "memo", "pages": "2 to 5",
+    "sections": [
+        ("answer", "Conclusion", "结论与建议",
+         r"结论|建议|推荐|决定|conclusion|recommend|decision|answer", "what the reader came for, in three to five lines: the recommendation or the rule, the figure that carries it, what it depends on"),
+        ("compare", "Comparison", "对比",
+         r"对比|比较|报价|选项|方案|compare|option|quote|versus", "only when there are options: one table on the same basis (same tax, same scope), then what separates them"),
+        ("steps", "How it works", "做法与步骤",
+         r"流程|步骤|做法|怎么|提交|审核|办理|process|step|how to|procedure", "only when it is about a process: a drawn flow first, then a table with who, what, where, and what happens when it fails"),
+        ("detail", "Details", "具体情况",
+         r"情况|说明|背景|数据|详情|detail|background|data|situation", "the facts behind the conclusion, a level-2 heading per topic"),
+        ("open", "Open points and risks", "待确认与风险",
+         r"风险|待|未|确认|问题|risk|open|unclear|pending", "what is not settled, who settles it, what it changes"),
+        ("next", "Next steps", "下一步",
+         r"下一步|计划|后续|行动|next|plan|action|follow", "a table: action, owner, date; only what the files say"),
+    ],
+    "order": ["compare", "steps", "open", "next", "answer", "detail"],
+    "default": "detail",
+    "guide": ("A document somebody decides or works by. It opens with the conclusion: when a recommendation is asked for, name one and give the reason and "
+              "the condition, marked as a proposal; never answer that it cannot be decided. Choose the sections the subject needs and leave the others out; "
+              "reword a heading so that it names the subject (分包商入场七步, not 做法与步骤). A new reader understands it without the files: explain a term once. "
+              "A process, a chain of approvals or a decision is drawn: a body block "
+              '{"type":"diagram","diagram":"process","caption":"","steps":[{"label":"","items":[""]}]} for 3 to 6 steps, or '
+              '{"type":"diagram","diagram":"swimlane","caption":"","lanes":["who"],"steps":[{"label":"","text":"","lane":0,"check":false}]} when several people take part. '
+              "No callouts that say the paragraph again. What is a rumour, an estimate or not agreed is said to be so. Figures marked as worked out are used as they stand."),
+}
+ORDER = ["learning", "weekly", "minutes", "probation", "report"]
 PACKS = ["memo", "report-blue", "gov-official"]
 LANGS = ("zh", "en")
 
