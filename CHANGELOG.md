@@ -37,6 +37,8 @@
 
 - Combo chart with stacked bars (#57): `"chart": "combo", "stacked": true` stacks the bar series under the line, totals on top, native in
   PowerPoint. The evidence rule counts stack totals as shown.
+- A line or area chart target (#117) is a dashed series inside the native PowerPoint chart, so it moves when the data is edited there. Bar
+  charts keep the line shape. The browser render is unchanged.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

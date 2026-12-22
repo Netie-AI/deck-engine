@@ -77,8 +77,9 @@ BEFORE = {
     "hbar": "8f914f4066dc61179b4cbc2740086b5d1f1ed57ad6012a444a3623fdd9d9e66c",
     # the legacy numeric target now also reaches the native JSON (frame and marks); its SVG is unchanged
     # (LEGACY_LINE_SVG below). Line and area native JSON now carry end_label in every pack (the PPTX writes the
-    # end value Chrome draws); the SVG of both is byte for byte the same.
-    "line": "adf94ec035401b51b3e3b64dc01004dc500c9d0c68f2d19ee807e981ec0fda17",
+    # end value Chrome draws); the SVG of both is byte for byte the same. T10: the line's target mark also carries
+    # "target": 94, so PowerPoint draws it as a chart series (JSON only, the SVG pin still holds).
+    "line": "191fa1247a535b936b58413f52d708987a039b188d2b0b0fc57ca6eb7e504006",
     "area": "9a02f10f5bba513bb9688b2c091a8c109855499ff33edc337fbacba4fce7c55b",
     "waterfall": "81c3f84d70b25ed107459fb016cebbcc66e20ada862877c5f495bfd7bb45b550",
     "waterfall_below_zero": "6367ed410938dea1332bcfc9e01310a3558309dbc8c12b11d62f17081c3170b4",
@@ -313,7 +314,9 @@ def test_legacy_numeric_target_reaches_powerpoint_with_its_axis():
     assert ch._chartSpace.valAx_lst[0].scaling.maximum == 100
     texts = [s.text_frame.text for s in slide.shapes if s.has_text_frame and s.text_frame.text]
     assert "Goal 90%" in texts
-    assert any(s.shape_type == MSO_SHAPE_TYPE.LINE or "a:prstDash" in s._element.xml for s in slide.shapes if not s.has_chart)
+    # the dashed target is a series in the chart (it moves with the axis), not a line shape over it
+    assert 'prstDash val="dash"' in ch._chartSpace.xml and len(ch.plots[0].series) == 2
+    assert not any(s.shape_type == MSO_SHAPE_TYPE.LINE for s in slide.shapes)
     assert MSO_SHAPE_TYPE.PICTURE not in [s.shape_type for s in slide.shapes]
 
 
