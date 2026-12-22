@@ -198,7 +198,8 @@ Files plus one request to a proven Excel workbook and an offline dashboard, at `
 SQLite, `onto.py` measured ontology, `plan.py` questions, rules' layout (always built, always holds) and the model's pages on
 `harness.Run`, `resolve.py` runs the SQL and proves each formula (`calc.py`) against it, `book.py` xlsx, `dash.py` html,
 `verify.py` LibreOffice recalculation. A formula that differs from its SQL stops the book. A model never sees rows or names of
-people. After a change: `pytest tests/test_workbook.py -q`, then open a built workbook and its dashboard and look.
+people. After a change: `pytest tests/test_workbook.py -q` and `python -m doc_studio.workbook demo -o out/demo` (every example must give the
+figures in `examples/expected.json`; `--approve` only after looking), then open a built workbook and its dashboard and look.
 
 ## App Studio (full-stack apps)
 

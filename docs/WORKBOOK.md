@@ -52,6 +52,31 @@ python -m doc_studio.workbook prompt orders.csv          (exactly what a model w
 The model is the studio's (`studio/provider.py`), including any OpenAI-compatible address such as the CLI shim:
 `DECK_STUDIO_PROVIDER=custom`, `DECK_STUDIO_LLM_BASE_URL`, `DECK_STUDIO_LLM_MODEL`.
 
+## Examples and the demo pack
+
+`doc_studio/workbook/examples/`: `catalog.json` lists them (files, request, answers, what to look at), `data.py` writes the
+manpower files from a fixed seed, `review.json` and `rolling.json` are the two full specs, `expected.json` holds the figures of
+every example. All data is invented.
+
+| Example | Files | Made by |
+|---------|-------|---------|
+| manpower-review | 7 (need sheet, timesheets, projects, quota, last year, forecasts, calendar) | its spec, 14 pages |
+| manpower-rolling | the same 7 | its spec, one yellow sheet that departments fill in |
+| need-ask | the need sheet alone | rules, after 6 questions |
+| sales-quarter | orders and targets | rules |
+| settlement-quota | two small tables | rules |
+
+```
+python -m doc_studio.workbook demo -o out/demo                        build all, compare with expected.json, name what moved
+python -m doc_studio.workbook demo -o out/demo --zip out/demo-pack.zip   the demo pack: data, requests, finished books, a guide
+python -m doc_studio.workbook demo --approve                          write expected.json anew, after looking at the books
+```
+
+The same files, request and date give the same bytes (`today` in the spec fixes the date). In the page, one click on an example
+loads its files and request. `data.truth()` works out what was planted (two rows written twice, a wrong staff number, five people
+without an order, over-hours, self-approval, an unplanned November) without the engine; a test looks for each in the workbook.
+To add one: a line in `catalog.json`, files or a spec, then `demo ID --approve`.
+
 ## How to ask for a hard one
 
 Say these five things and leave the layout to the engine. It asks for the rest.

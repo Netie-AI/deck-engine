@@ -1,0 +1,90 @@
+{
+ "about": "Examples of the workbook lane. All data is invented. python -m doc_studio.workbook demo builds and checks every one.",
+ "today": "2026-12-08",
+ "examples": [
+  {
+   "id": "manpower-review",
+   "kind": "spec",
+   "spec": "review.json",
+   "files": "manpower",
+   "title": {
+    "zh": "外部支援月报",
+    "en": "Monthly manpower review"
+   },
+   "shows": {
+    "zh": "七个文件合成一本月报：额度、当前、同比，排名，重复的行，没有需求单的人，超时，利用率",
+    "en": "Seven files in one monthly review: quota, usage, growth, ranking, double rows, people without an order, over-hours"
+   },
+   "prompt": "给经营例会看的外部支援月报。只看人月，不看钱。每个部门三个数：额度、当前、同比，超了和涨得快的标红。部门之间排名。预测和实际差多少。没有需求单却报了工时的人、超时的人、自己批自己的人都要点名。一个人月等于已通过的工时除以当月工作日乘 8。"
+  },
+  {
+   "id": "manpower-rolling",
+   "kind": "spec",
+   "spec": "rolling.json",
+   "files": "manpower",
+   "title": {
+    "zh": "按季度滚动填报",
+    "en": "Quarterly rolling forecast"
+   },
+   "shows": {
+    "zh": "部门只填一张黄底的表，季度、额度、资源类和能力类自己算",
+    "en": "Departments fill in one yellow sheet; quarters, quota and gaps follow"
+   },
+   "prompt": "一张按季度滚动的外部支援需求表。部门只填后面的月份、什么时候放、谁来接，其他全部自动算。要能看到每个季度、占额度多少、是人手不够还是没有这个能力。"
+  },
+  {
+   "id": "need-ask",
+   "kind": "ask",
+   "files": "manpower",
+   "pick": [
+    "需求表.xlsx"
+   ],
+   "title": {
+    "zh": "只给一张乱表，让它自己问",
+    "en": "One messy sheet, and it asks"
+   },
+   "shows": {
+    "zh": "两行表头、月份横着排、带合计行、写了两遍的行、后面几个月是预测：它自己认出来，再问看不出来的",
+    "en": "Two header rows, months as columns, a total row, copied rows and future months: read by rules, the rest is asked"
+   },
+   "prompt": "外部支援按部门看，每个月用了多少人月，哪个部门涨得最多",
+   "answers": {
+    "double": "只算一次"
+   }
+  },
+  {
+   "id": "sales-quarter",
+   "kind": "ask",
+   "files": [
+    "app_studio/kinds/insights/data/orders.csv",
+    "app_studio/kinds/insights/data/targets.csv"
+   ],
+   "title": {
+    "zh": "季度收入对目标",
+    "en": "Quarterly revenue against target"
+   },
+   "shows": {
+    "zh": "目标在另一个文件里也能接上；没过完的季度不比",
+    "en": "The target sits in another file and is joined; an unfinished quarter is not compared"
+   },
+   "prompt": "Quarterly revenue by region and product, what is growing"
+  },
+  {
+   "id": "settlement-quota",
+   "kind": "ask",
+   "files": [
+    "examples/inputs/hc-demo-zh/settlement.csv",
+    "examples/inputs/hc-demo-zh/quota.csv"
+   ],
+   "title": {
+    "zh": "人力结算对额度",
+    "en": "Settled manpower against quota"
+   },
+   "shows": {
+    "zh": "两个小表，几秒钟出一本",
+    "en": "Two small tables, a book in seconds"
+   },
+   "prompt": "按系统部和资源类型看人月，和额度比，哪里超了"
+  }
+ ]
+}

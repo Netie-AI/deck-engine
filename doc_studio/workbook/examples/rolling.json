@@ -1,0 +1,734 @@
+{
+ "title": "2026 年按季度滚动 外部支援需求（示例）",
+ "subtitle": "示例数据，全部虚构",
+ "note": "一张填报表管全部汇总。只看人月，不看钱。",
+ "lang": "zh",
+ "today": "2026-12-08",
+ "views": [
+  {
+   "name": "cfg",
+   "about": "算到哪个月：sa 需求表已回填到的月份，r 工时完整的最后一个月",
+   "sql": "SELECT (SELECT MAX(\"月份\") FROM \"日历\" WHERE \"已回填\" = '是') AS sa, (SELECT CASE WHEN CAST(substr(MAX(\"日期\"), 9, 2) AS INT) < 25 THEN strftime('%Y-%m', MAX(\"日期\"), 'start of month', '-1 day') ELSE substr(MAX(\"日期\"), 1, 7) END FROM \"工时明细\") AS r"
+  },
+  {
+   "name": "need",
+   "about": "需求表一行一个月；rn 大于 1 是同一个人、同一个项目、同一个月写了两遍",
+   "sql": "SELECT \"部门\" AS dept, \"项目\" AS proj, \"项目编号\" AS code, \"产品\" AS prod, \"工号\" AS id, \"姓名\" AS name, \"来源\" AS home, \"职级\" AS grade, \"计划释放\" AS free, \"月份\" AS mon, \"人月\" AS pm, ROW_NUMBER() OVER (PARTITION BY \"工号\", \"项目编号\", \"月份\" ORDER BY rowid) AS rn FROM \"需求表_long\""
+  },
+  {
+   "name": "hm",
+   "about": "每人每月每个项目的工时；pm = 已通过的工时 / (当月工作日 * 8)",
+   "sql": "SELECT h.\"工号\" AS id, h.\"姓名\" AS name, h.\"人员类别\" AS kind, h.\"项目编号\" AS code, p.\"项目\" AS proj, p.\"部门\" AS dept, p.\"产品\" AS prod, substr(h.\"日期\", 1, 7) AS mon, SUM(CASE WHEN h.\"状态\" = '已通过' THEN h.\"工时\" ELSE 0 END) AS ok, SUM(h.\"工时\") AS allh, SUM(CASE WHEN h.\"状态\" <> '已通过' THEN h.\"工时\" ELSE 0 END) AS wait, SUM(CASE WHEN h.\"审批人工号\" = h.\"工号\" THEN h.\"工时\" ELSE 0 END) AS self, SUM(CASE WHEN h.\"状态\" = '已通过' THEN h.\"工时\" ELSE 0 END) / (MAX(c.\"工作日\") * 8.0) AS pm, MAX(c.\"工作日\") * 8.0 AS full FROM \"工时明细\" h JOIN \"项目表\" p ON p.\"项目编号\" = h.\"项目编号\" JOIN \"日历\" c ON c.\"月份\" = substr(h.\"日期\", 1, 7) GROUP BY 1, 2, 3, 4, 5, 6, 7, 8"
+  },
+  {
+   "name": "fix",
+   "about": "需求表里的工号在工时系统里没有，但姓名对得上：多半是抄错了",
+   "sql": "SELECT n.id AS sheet_id, h.id AS real_id, n.name FROM (SELECT DISTINCT id, name FROM need) n JOIN (SELECT DISTINCT id, name FROM hm) h ON h.name = n.name WHERE n.id NOT IN (SELECT id FROM hm)"
+  },
+  {
+   "name": "who",
+   "about": "需求表里的人，工号已改正",
+   "sql": "SELECT COALESCE(f.real_id, n.id) AS id, n.name, n.dept, n.proj, n.code, n.prod, n.home, n.grade, MAX(n.free) AS free FROM need n LEFT JOIN fix f ON f.sheet_id = n.id GROUP BY n.id, n.name"
+  },
+  {
+   "name": "u",
+   "about": "用量，一人一月一行：已回填用需求表（去重），没回填的月份用工时推算，之后是需求表的预测",
+   "sql": "SELECT n.mon, n.dept, n.prod, n.proj, n.code, COALESCE(f.real_id, n.id) AS id, n.name, n.grade, n.home, n.pm, CASE WHEN n.mon <= cfg.sa THEN '结算' ELSE '预测' END AS kind FROM need n JOIN cfg LEFT JOIN fix f ON f.sheet_id = n.id WHERE n.rn = 1 AND (n.mon <= cfg.sa OR n.mon > cfg.r) UNION ALL SELECT hm.mon, hm.dept, hm.prod, hm.proj, hm.code, hm.id, hm.name, w.grade, w.home, hm.pm, '工时推算' FROM hm JOIN cfg JOIN who w ON w.id = hm.id WHERE hm.mon > cfg.sa AND hm.mon <= cfg.r AND hm.pm > 0"
+  },
+  {
+   "name": "py",
+   "about": "去年用量",
+   "sql": "SELECT \"月份\" AS mon, \"部门\" AS dept, \"产品\" AS prod, \"人月\" AS pm FROM \"去年用量\""
+  },
+  {
+   "name": "d",
+   "about": "每个部门一行：额度、今年已用、剩余预测、去年同期、近 3 个月和前 3 个月",
+   "sql": "SELECT q.\"部门\" AS dept, q.\"业务群\" AS grp, q.\"全年额度\" AS quota, q.\"收入\" AS rev, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND substr(mon, 1, 4) = substr(r, 1, 4) AND mon <= r) AS ytd, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND substr(mon, 1, 4) = substr(r, 1, 4)) AS fy, (SELECT COALESCE(SUM(pm), 0) FROM py JOIN cfg WHERE py.dept = q.\"部门\" AND substr(mon, 6, 2) <= substr(r, 6, 2)) AS ly, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND mon <= r AND mon > strftime('%Y-%m', r || '-01', '-3 months')) AS l3, (SELECT COALESCE(SUM(pm), 0) FROM u JOIN cfg WHERE u.dept = q.\"部门\" AND mon <= strftime('%Y-%m', r || '-01', '-3 months') AND mon > strftime('%Y-%m', r || '-01', '-6 months')) AS p3 FROM \"额度表\" q"
+  },
+  {
+   "name": "miss",
+   "about": "报了工时、需求表里没有的外部人员",
+   "sql": "SELECT hm.id, hm.name, hm.dept, hm.proj, MIN(hm.mon) AS a, MAX(hm.mon) AS b, SUM(hm.pm) AS pm FROM hm JOIN cfg WHERE hm.kind = '支援' AND hm.mon <= cfg.r AND hm.id NOT IN (SELECT id FROM who) GROUP BY 1, 2, 3, 4"
+  },
+  {
+   "name": "acc",
+   "about": "上一张需求表的预测对后来的实际，一人一月",
+   "sql": "SELECT k.mon, k.id, COALESCE((SELECT SUM(\"预测人月\") FROM \"上期预测\" x WHERE x.\"月份\" = k.mon AND x.\"工号\" = k.id), 0) AS plan, COALESCE((SELECT SUM(pm) FROM u WHERE u.mon = k.mon AND u.id = k.id), 0) AS act FROM (SELECT \"月份\" AS mon, \"工号\" AS id FROM \"上期预测\" UNION SELECT mon, id FROM u JOIN cfg WHERE mon <= r) k JOIN cfg WHERE k.mon <= cfg.r"
+  }
+ ],
+ "params": [
+  {
+   "id": "r",
+   "label": "算到哪个月",
+   "sql": "SELECT r FROM cfg",
+   "fmt": "text",
+   "note": "工时完整的最后一个月"
+  },
+  {
+   "id": "sa",
+   "label": "需求表回填到",
+   "sql": "SELECT sa FROM cfg",
+   "fmt": "text",
+   "note": "后面到报告月用工时推算"
+  }
+ ],
+ "sheets": [
+  {
+   "name": "预算和消耗",
+   "group": "看结论",
+   "ask": "全年会用多少，明年报了多少",
+   "blocks": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "2026 全年预计（人月）",
+       "sql": "SELECT SUM(fy) FROM d",
+       "f": "=SUM({t:fill.y26})",
+       "fmt": "num1",
+       "sub": "填报页一改就变"
+      },
+      {
+       "label": "占额度",
+       "sql": "SELECT SUM(fy) / SUM(quota) FROM d",
+       "f": "=SUM({t:fill.y26})/SUM({t:dq.quota})",
+       "fmt": "pct"
+      },
+      {
+       "label": "2027 已报（人月）",
+       "sql": "SELECT SUM(pm) FROM u WHERE mon >= '2027-01'",
+       "f": "=SUM({t:fill.y27})",
+       "fmt": "num1",
+       "state": "warn",
+       "sub": "只有上半年"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "mon",
+     "title": "每月额度和消耗（人月）",
+     "total": true,
+     "sql": "SELECT c.\"月份\" AS mon, (SELECT SUM(pm) FROM py WHERE substr(mon, 6) = substr(c.\"月份\", 6)) AS ly, (SELECT SUM(quota) FROM d) / 12.0 AS q, (SELECT SUM(pm) FROM u WHERE mon = c.\"月份\") AS used, (SELECT SUM(pm) FROM u WHERE mon = c.\"月份\") / ((SELECT SUM(quota) FROM d) / 12.0) AS x, CASE WHEN c.\"月份\" <= :sa THEN '结算' WHEN c.\"月份\" <= :r THEN '工时推算' ELSE '预测' END AS k FROM \"日历\" c WHERE c.\"月份\" < '2027' ORDER BY 1",
+     "cols": [
+      {
+       "key": "mon",
+       "title": "月份"
+      },
+      {
+       "key": "ly",
+       "title": "2025",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "q",
+       "title": "额度 / 12",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "used",
+       "title": "2026",
+       "fmt": "num1",
+       "total": "sum"
+      },
+      {
+       "key": "x",
+       "title": "消耗 / 额度",
+       "fmt": "pct",
+       "f": "={used}/{q}",
+       "total": "={used}/{q}",
+       "flags": [
+        {
+         "op": ">",
+         "v": 1.1,
+         "style": "bad"
+        }
+       ]
+      },
+      {
+       "key": "k",
+       "title": "口径"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "mon",
+     "kind": "line",
+     "x": "mon",
+     "y": [
+      {
+       "key": "ly",
+       "name": "2025",
+       "color": "#8A8A8A"
+      },
+      {
+       "key": "q",
+       "name": "额度",
+       "dash": true,
+       "color": "#F2A600"
+      },
+      {
+       "key": "used",
+       "name": "2026（含预测）"
+      }
+     ],
+     "title": "每月消耗和额度（人月）",
+     "at": "side",
+     "wide": 620,
+     "rows": 15
+    }
+   ]
+  },
+  {
+   "name": "季度滚动",
+   "group": "看结论",
+   "ask": "每个部门每个季度用多少；填报页改了，这里跟着变",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "dq",
+     "title": "部门和季度（人月）",
+     "total": true,
+     "sql": "SELECT dept, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2026-01' AND '2026-03') AS q26Q1, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2026-04' AND '2026-06') AS q26Q2, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2026-07' AND '2026-09') AS q26Q3, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2026-10' AND '2026-12') AS q26Q4, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2027-01' AND '2027-03') AS q27Q1, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND mon BETWEEN '2027-04' AND '2027-06') AS q27Q2, fy, quota, fy / quota AS use FROM d ORDER BY fy DESC",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门",
+       "width": 12
+      },
+      {
+       "key": "q26Q1",
+       "title": "26Q1",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q26Q1},{t:fill.dept},{dept})",
+       "band": "实际"
+      },
+      {
+       "key": "q26Q2",
+       "title": "26Q2",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q26Q2},{t:fill.dept},{dept})",
+       "band": "实际"
+      },
+      {
+       "key": "q26Q3",
+       "title": "26Q3",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q26Q3},{t:fill.dept},{dept})",
+       "band": "实际"
+      },
+      {
+       "key": "q26Q4",
+       "title": "26Q4",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q26Q4},{t:fill.dept},{dept})",
+       "band": "实际加预测"
+      },
+      {
+       "key": "q27Q1",
+       "title": "27Q1",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q27Q1},{t:fill.dept},{dept})",
+       "band": "预测"
+      },
+      {
+       "key": "q27Q2",
+       "title": "27Q2",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.q27Q2},{t:fill.dept},{dept})",
+       "band": "预测"
+      },
+      {
+       "key": "fy",
+       "title": "2026 全年",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.y26},{t:fill.dept},{dept})",
+       "band": "对额度"
+      },
+      {
+       "key": "quota",
+       "title": "额度",
+       "fmt": "num1",
+       "input": true,
+       "total": "sum",
+       "band": "对额度"
+      },
+      {
+       "key": "use",
+       "title": "占额度",
+       "fmt": "pct",
+       "f": "={fy}/{quota}",
+       "total": "={fy}/{quota}",
+       "band": "对额度",
+       "flags": [
+        {
+         "op": ">",
+         "v": 1.1,
+         "style": "bad"
+        },
+        {
+         "op": ">",
+         "v": 1,
+         "style": "warn"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "of": "dq",
+     "kind": "stackedbar",
+     "x": "dept",
+     "y": [
+      {
+       "key": "q26Q1",
+       "name": "26Q1"
+      },
+      {
+       "key": "q26Q2",
+       "name": "26Q2"
+      },
+      {
+       "key": "q26Q3",
+       "name": "26Q3"
+      },
+      {
+       "key": "q26Q4",
+       "name": "26Q4"
+      }
+     ],
+     "title": "2026 每个部门四个季度（人月）",
+     "at": "below",
+     "wide": 640,
+     "rows": 15
+    },
+    {
+     "type": "table",
+     "id": "scene",
+     "title": "人手不够，还是没有这个能力（2026 全年）",
+     "total": true,
+     "sql": "SELECT dept, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND grade < 17 AND mon < '2027') AS a, (SELECT COALESCE(SUM(pm), 0) FROM u WHERE u.dept = d.dept AND grade >= 17 AND mon < '2027') AS b FROM d ORDER BY fy DESC",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门"
+      },
+      {
+       "key": "a",
+       "title": "资源类",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.y26},{t:fill.dept},{dept},{t:fill.scene},\"资源类\")"
+      },
+      {
+       "key": "b",
+       "title": "能力类",
+       "fmt": "num1",
+       "total": "sum",
+       "f": "=SUMIFS({t:fill.y26},{t:fill.dept},{dept},{t:fill.scene},\"能力类\")"
+      },
+      {
+       "key": "c",
+       "title": "能力类占比",
+       "fmt": "pct",
+       "f": "=IFERROR({b}/({a}+{b}),0)",
+       "total": "=IFERROR({b}/({a}+{b}),0)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "滚动填报",
+   "group": "填这里",
+   "ask": "部门只填黄底：后面每个月几个人月、什么时候放、谁来接。新需求写在最下面的空行",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "fill",
+     "filter": true,
+     "total": true,
+     "sql": "SELECT dept, proj, code, prod, id, name, home, grade, scene, free, plan_b, m2601, m2602, m2603, m2604, m2605, m2606, m2607, m2608, m2609, m2610, m2611, m2612, m2701, m2702, m2703, m2704, m2705, m2706, COALESCE(m2601, 0)+COALESCE(m2602, 0)+COALESCE(m2603, 0) AS q26Q1, COALESCE(m2604, 0)+COALESCE(m2605, 0)+COALESCE(m2606, 0) AS q26Q2, COALESCE(m2607, 0)+COALESCE(m2608, 0)+COALESCE(m2609, 0) AS q26Q3, COALESCE(m2610, 0)+COALESCE(m2611, 0)+COALESCE(m2612, 0) AS q26Q4, COALESCE(m2701, 0)+COALESCE(m2702, 0)+COALESCE(m2703, 0) AS q27Q1, COALESCE(m2704, 0)+COALESCE(m2705, 0)+COALESCE(m2706, 0) AS q27Q2, COALESCE(m2601, 0)+COALESCE(m2602, 0)+COALESCE(m2603, 0)+COALESCE(m2604, 0)+COALESCE(m2605, 0)+COALESCE(m2606, 0)+COALESCE(m2607, 0)+COALESCE(m2608, 0)+COALESCE(m2609, 0)+COALESCE(m2610, 0)+COALESCE(m2611, 0)+COALESCE(m2612, 0) AS y26, COALESCE(m2701, 0)+COALESCE(m2702, 0)+COALESCE(m2703, 0)+COALESCE(m2704, 0)+COALESCE(m2705, 0)+COALESCE(m2706, 0) AS y27, _new FROM (SELECT w.dept, w.proj, w.code, w.prod, w.id, w.name, w.home, w.grade, CASE WHEN w.grade >= 17 THEN '能力类' ELSE '资源类' END AS scene, w.free, '' AS plan_b, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-01') AS m2601, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-02') AS m2602, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-03') AS m2603, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-04') AS m2604, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-05') AS m2605, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-06') AS m2606, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-07') AS m2607, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-08') AS m2608, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-09') AS m2609, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-10') AS m2610, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-11') AS m2611, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2026-12') AS m2612, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-01') AS m2701, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-02') AS m2702, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-03') AS m2703, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-04') AS m2704, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-05') AS m2705, (SELECT SUM(pm) FROM u WHERE u.id = w.id AND mon = '2027-06') AS m2706, 0 AS _new FROM who w UNION ALL SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM (WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 12) SELECT n FROM i)) ORDER BY _new, dept, name",
+     "cols": [
+      {
+       "key": "dept",
+       "title": "部门",
+       "list": [
+        "青松部",
+        "白桦部",
+        "云杉部",
+        "红杉部",
+        "银杏部",
+        "海棠部"
+       ],
+       "band": "谁，做什么",
+       "width": 10
+      },
+      {
+       "key": "proj",
+       "title": "项目",
+       "band": "谁，做什么",
+       "width": 17
+      },
+      {
+       "key": "code",
+       "title": "项目编号",
+       "fmt": "code",
+       "band": "谁，做什么"
+      },
+      {
+       "key": "prod",
+       "title": "产品",
+       "list": [
+        "网络",
+        "存储",
+        "云平台",
+        "安全"
+       ],
+       "band": "谁，做什么"
+      },
+      {
+       "key": "id",
+       "title": "工号",
+       "fmt": "code",
+       "band": "谁，做什么"
+      },
+      {
+       "key": "name",
+       "title": "姓名",
+       "band": "谁，做什么"
+      },
+      {
+       "key": "home",
+       "title": "来源",
+       "list": [
+        "本地",
+        "外派"
+       ],
+       "band": "谁，做什么"
+      },
+      {
+       "key": "grade",
+       "title": "职级",
+       "fmt": "int",
+       "band": "谁，做什么"
+      },
+      {
+       "key": "scene",
+       "title": "人手不够还是没能力",
+       "list": [
+        "资源类",
+        "能力类"
+       ],
+       "input": true,
+       "band": "谁，做什么",
+       "width": 11
+      },
+      {
+       "key": "free",
+       "title": "计划释放",
+       "input": true,
+       "band": "谁，做什么"
+      },
+      {
+       "key": "plan_b",
+       "title": "谁来接，什么时候",
+       "fmt": "text",
+       "input": true,
+       "band": "谁，做什么",
+       "width": 18
+      },
+      {
+       "key": "m2601",
+       "title": "2026-01\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2602",
+       "title": "2026-02\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2603",
+       "title": "2026-03\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2604",
+       "title": "2026-04\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2605",
+       "title": "2026-05\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2606",
+       "title": "2026-06\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2607",
+       "title": "2026-07\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2608",
+       "title": "2026-08\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2609",
+       "title": "2026-09\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2610",
+       "title": "2026-10\n结算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2611",
+       "title": "2026-11\n工时推算",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）"
+      },
+      {
+       "key": "m2612",
+       "title": "2026-12\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2026 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2701",
+       "title": "2027-01\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2702",
+       "title": "2027-02\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2703",
+       "title": "2027-03\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2704",
+       "title": "2027-04\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2705",
+       "title": "2027-05\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "m2706",
+       "title": "2027-06\n预测",
+       "fmt": "num2",
+       "total": "sum",
+       "width": 9,
+       "band": "2027 年（人月）",
+       "input": true
+      },
+      {
+       "key": "q26Q1",
+       "title": "26Q1",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2601}:{m2603})"
+      },
+      {
+       "key": "q26Q2",
+       "title": "26Q2",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2604}:{m2606})"
+      },
+      {
+       "key": "q26Q3",
+       "title": "26Q3",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2607}:{m2609})"
+      },
+      {
+       "key": "q26Q4",
+       "title": "26Q4",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2610}:{m2612})"
+      },
+      {
+       "key": "q27Q1",
+       "title": "27Q1",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2701}:{m2703})"
+      },
+      {
+       "key": "q27Q2",
+       "title": "27Q2",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "按季度（自动）",
+       "f": "=SUM({m2704}:{m2706})"
+      },
+      {
+       "key": "y26",
+       "title": "2026 全年",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "全年（自动）",
+       "f": "=SUM({m2601}:{m2612})"
+      },
+      {
+       "key": "y27",
+       "title": "2027 已报",
+       "fmt": "num1",
+       "total": "sum",
+       "band": "全年（自动）",
+       "f": "=SUM({m2701}:{m2706})"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "怎么填",
+   "group": "填这里",
+   "ask": "两分钟看完再填",
+   "blocks": [
+    {
+     "type": "table",
+     "id": "how",
+     "sql": "WITH x(k, v) AS (VALUES ('谁填，什么时候', '部门负责人每月 25 日前更新后面 3 个月；每个季度末把后面两个季度滚一遍'), ('填哪里', '滚动填报页的黄底格子；白底是结算或工时推算的，不要改'), ('怎么算一个人月', '一个人干满一个月填 1，半个月填 0.5'), ('不要写两遍', '同一个人、同一个项目只写一行'), ('新需求', '写在最下面的空行，部门、项目、月份必填，人没定姓名写待定'), ('填完看哪里', '季度滚动页的占额度，红了先和资源管理对')) SELECT k, v FROM x",
+     "cols": [
+      {
+       "key": "k",
+       "title": "问题",
+       "width": 16
+      },
+      {
+       "key": "v",
+       "title": "怎么做",
+       "width": 70
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "去年明细",
+   "group": "底账",
+   "ask": "去年每个月用了多少",
+   "blocks": [
+    {
+     "type": "matrix",
+     "id": "lyx",
+     "title": "2025（人月）",
+     "sql": "SELECT dept AS 部门, mon, SUM(pm) AS pm FROM py GROUP BY 1, 2 ORDER BY 1",
+     "rows": [
+      "部门"
+     ],
+     "col": "mon",
+     "val": "pm",
+     "fmt": "num1",
+     "total": true,
+     "scale": true
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "填报页 = 全年预计",
+   "a": "SELECT SUM(pm) FROM u WHERE mon < '2027'",
+   "b": "SELECT SUM(fy) FROM d"
+  },
+  {
+   "name": "需求表 - 写了两遍的 + 推算 = 今年已用",
+   "a": "SELECT (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg)) - (SELECT SUM(pm) FROM need WHERE mon <= (SELECT sa FROM cfg) AND rn > 1) + (SELECT SUM(pm) FROM u WHERE kind = '工时推算')",
+   "b": "SELECT SUM(ytd) FROM d"
+  },
+  {
+   "name": "部门和季度 = 填报页",
+   "a": "SELECT SUM(pm) FROM u",
+   "b": "SELECT (SELECT SUM(fy) FROM d) + (SELECT SUM(pm) FROM u WHERE mon >= '2027')"
+  }
+ ]
+}
