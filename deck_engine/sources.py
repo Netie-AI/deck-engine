@@ -501,6 +501,9 @@ def _bind_table(b: dict, rows: list[dict], path: str, errs: list, lang: str, set
             first = (b.get("columns") or [{}])[0].get("key") or _cols(rows)[0]
             out["total"] = {**got[0], first: tot.get("label", "Total")}
     if b.get("columns"):
+        if not isinstance(b["columns"], list) or not all(isinstance(c, dict) for c in b["columns"]):
+            errs.append(f"{path}.columns: must be a list of {{key, label}} objects")
+            return out
         for c in b["columns"]:
             _need(rows, c.get("key"), f"{path}.columns", errs)
         keys = [c.get("key") for c in b["columns"]]

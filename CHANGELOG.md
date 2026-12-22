@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Word and PDF documents hardened (lane docs)
+
+- Table shape is a schema error, not a crash (#52): string columns, list rows, a wrong total or a body that is not a list of blocks come
+  back from `check` and `POST /check` as repair lines (422). Data binding refuses string columns the same way.
+
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
