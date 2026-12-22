@@ -1,6 +1,6 @@
 """The Media guide: one document, Chinese on the top half of every page and English on the bottom half, made by the engine.
     python docs/guide/media_shots.py        first, when the page has changed (annotated pictures of the real page)
-    python docs/guide/media_guide.py        -> Media-Guide.pdf, Media-Guide.docx here, and the copy the "How to use" button opens
+    python docs/guide/media_guide.py        -> Media-Guide.docx here, and media_engine/static/guide.pdf, which the "How to use" button opens
 Every name on the posters is invented. The picture models in the pictures are a stand-in."""
 import argparse
 import shutil
@@ -24,9 +24,9 @@ def pic(name: str, tall: float, cap: str) -> dict:
     return {"type": "image", "src": str(f), "licence": "own", "caption": cap, "ratio": h / w, "width": round(min(1, tall * w / h), 3)}
 
 
-def table(cols, rows, widths):
+def table(cap, cols, rows, widths):
     ks = "abcd"
-    return {"type": "table", "columns": [{"key": ks[i], "label": c, "width": widths[i]} for i, c in enumerate(cols)], "rows": [dict(zip(ks, r)) for r in rows]}
+    return {"type": "table", "caption": cap, "columns": [{"key": ks[i], "label": c, "width": widths[i]} for i, c in enumerate(cols)], "rows": [dict(zip(ks, r)) for r in rows]}
 
 
 # number: (Chinese title, English title, Chinese steps, English steps). The first digit of a step is the mark in the picture.
@@ -108,12 +108,12 @@ def body() -> list:
     out = []
     for i, (n, zt, et, zs, es) in enumerate(PAGES, 1):
         out += [BR] if out else []
-        t = .45 if i == 1 else .5                    # the first page also holds the title
+        t = .43 if i == 1 else .5                    # the first page also holds the title
         out += [H(f"{zt} / {et}"), pic(f"{n}-zh", t, "中文界面"), L(zs), pic(f"{n}-en", t, "The page in English"), L(es)]
     out += [BR, H("画面怎么写 / How to write a scene"),
-            P("一句话写齐五样，图就像真的。不要写「高级、震撼、8K」，这些词对画面没有作用。人脸、手和招牌上的字最容易出错，尽量用中景、远景。"), table(["写什么", "例子"], SCENE_ZH, [1, 2.4]),
-            P("Put five things in one sentence and the picture looks real. Leave out words like stunning, premium or 8K: they change nothing. Faces, hands and signs go wrong most often, so prefer medium and wide shots."), table(["Say", "Example"], SCENE_EN, [1, 2.4]),
-            BR, H("遇到问题 / When something stops"), table(["看到", "怎么办"], HELP_ZH, [1, 3]), table(["You see", "Do this"], HELP_EN, [1, 3]),
+            P("一句话写齐五样，图就像真的。不要写「高级、震撼、8K」，这些词对画面没有作用。人脸、手和招牌上的字最容易出错，尽量用中景、远景。"), table("五样东西", ["写什么", "例子"], SCENE_ZH, [1, 2.4]),
+            P("Put five things in one sentence and the picture looks real. Leave out words like stunning, premium or 8K: they change nothing. Faces, hands and signs go wrong most often, so prefer medium and wide shots."), table("The five things", ["Say", "Example"], SCENE_EN, [1, 2.4]),
+            BR, H("遇到问题 / When something stops"), table("看到这句话怎么办", ["看到", "怎么办"], HELP_ZH, [1, 3]), table("What each message means", ["You see", "Do this"], HELP_EN, [1, 3]),
             P("公司内容只用内网平台的 key。发出去之前，请自己看一遍日期、人名和链接。"), P("Use only the intranet plaza key for company content. Before you send anything, check the dates, names and links yourself.")]
     return out
 
@@ -133,10 +133,12 @@ if __name__ == "__main__":
     for k, v in r["files"].items():
         if k.endswith((".pdf", ".docx")):
             (o / f"Media-Guide{Path(k).suffix}").write_bytes(v)
+    if r["report"]["fails"]:
+        raise SystemExit([i for i in r["report"]["issues"] if i["severity"] == "fail"])
     if r["report"].get("pages") != len(PAGES) + 2:
         raise SystemExit(f"{r['report'].get('pages')} pages, expected {len(PAGES) + 2}: a topic runs over its page, shorten its steps")
-    if o == HERE:
-        shutil.copy(o / "Media-Guide.pdf", HERE.parent.parent / "media_engine" / "static" / "guide.pdf")
+    if o == HERE:                           # one copy in the repo: the one the button opens
+        shutil.move(o / "Media-Guide.pdf", HERE.parent.parent / "media_engine" / "static" / "guide.pdf")
     print({k: len(v) for k, v in r["files"].items()}, r["report"].get("pages"))
-    for f in r["report"].get("findings", []):
+    for f in r["report"].get("issues") or r["report"].get("findings") or []:
         print(f.get("level") or f.get("severity"), f.get("rule"), str(f.get("msg") or f)[:160])
