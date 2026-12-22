@@ -461,8 +461,13 @@ def _doc(ev: dict, sections: list[dict], meta: dict, words: dict, notes: list[st
         meta["year"] = str(ev.get("date") or "")[:4]
     labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
     body: list[dict] = []
+    from .docs import typed_number
     for sec in sections:
-        body.append({"type": "heading", "level": 1, "text": str(sec.get("title") or "")})
+        head = str(sec.get("title") or "")
+        typed = typed_number(head)      # the pack numbers the section; a number the caller typed would print twice
+        if typed:
+            head = head.replace(typed, "", 1).strip() or head
+        body.append({"type": "heading", "level": 1, "text": head})
         if sec.get("body"):
             body.append({"type": "paragraph", "text": str(sec["body"])})
         rows = [r for r in sec.get("rows") or [] if isinstance(r, dict)]
