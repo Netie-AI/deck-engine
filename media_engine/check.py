@@ -255,6 +255,9 @@ def finished(spec: dict, m: dict, png: bytes, bare: bytes, ocr_on: bool = True) 
         page = norm("".join(t for _b, t, _c in rows))
         want = [(f, w) for f, w in plan.words(spec) if len(norm(w)) >= 2]
         miss = [(f, w, _near(norm(w), page)) for f, w in want]
+        if any(s < .9 for _f, _w, s in miss) or any(norm(n) not in page for _f, w in want for n in plan.NUM.findall(plan._norm(w))):
+            page += "\n" + norm("".join(t for _b, t, _c in read(png, 640)[0] or []))       # very large type is read better small
+            miss = [(f, w, max(s, _near(norm(w), page))) for f, w, s in miss]
         title = next(s for f, _w, s in miss if f == "title") if any(f == "title" for f, _w in want) else 1
         lost = [f"{f} ({s:.0%})" for f, _w, s in miss if s < .6]
         nums = [f"{f}: {n}" for f, w in want for n in plan.NUM.findall(plan._norm(w)) if norm(n) not in page]

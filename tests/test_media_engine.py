@@ -462,3 +462,10 @@ def test_every_tab_has_the_shell_and_the_media_link(web):
     for path in ("/", "/doc/", "/app/", "/cases/", "/same/", "/claw/", "/media/"):
         t = web.get(path).text
         assert "/static/shell.js" in t and 'href="/media/"' in t, path
+
+
+def test_very_large_figures_are_read_back(tmp_path):
+    reader()
+    s = plan.by_rules("战报「十二月交付」\n本月交付 128 台服务器\n比计划提前 6 天")
+    c = {x["rule"]: x for x in render.make(s, tmp_path)["report"]["checks"]}
+    assert s["layout"] == "figure" and c["read_back"]["severity"] == "pass", c["read_back"]["msg"]
