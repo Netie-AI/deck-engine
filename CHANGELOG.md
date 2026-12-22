@@ -18,6 +18,8 @@
 - A figure taller than a page fits one page with its caption, at the same scale in the PDF and in Word (#91, `figure_height` warns).
 - Charts in Word files are native charts with their workbook (`docx_charts.py`, #36): Edit Data works. Changed output: they were pictures.
   Scatter, bubble and charts with drawn notes stay pictures and the report says so.
+- NaN in data is a missing cell and an infinite cell is a data error that names it (#123); a spec carrying either is a spec error (422),
+  never a crash or a printed nan.
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,

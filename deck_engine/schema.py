@@ -1,6 +1,7 @@
 """Spec validation with readable paths. Returns a list of 'path: problem' strings."""
 from __future__ import annotations
 
+import math
 import re
 
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
@@ -11,10 +12,28 @@ IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
 FRAME_KINDS = ("browser", "rounded", "border", "none")
 
 
+def non_finite(o, p: str = "spec", out: list | None = None) -> list[str]:
+    """Paths of NaN or Infinity numbers (Python's json reads both tokens). They have no figure to
+    show: charts and tables would print 'nan' or fail to lay out."""
+    out = [] if out is None else out
+    if isinstance(o, float) and not math.isfinite(o):
+        out.append(f"{p}: {o} is not a number; write the figure, or leave the cell empty")
+    elif isinstance(o, dict):
+        for k, v in o.items():
+            non_finite(v, f"{p}.{k}", out)
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            non_finite(v, f"{p}[{i}]", out)
+    return out
+
+
 def validate(spec: dict) -> list[str]:
     errs = []
     if not isinstance(spec, dict):
         return ["spec: must be a JSON object"]
+    bad = non_finite({k: v for k, v in spec.items() if k != "data"})
+    if bad:
+        return bad[:10]
     kind = spec.get("kind", "deck")
     ss = (spec.get("meta") or {}).get("slide_size") if isinstance(spec.get("meta"), dict) else None
     if ss is not None:
