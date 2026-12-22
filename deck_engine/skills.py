@@ -169,7 +169,7 @@ DOC_FIELDS = {
 
 # What /check fails or warns on, and the fix a writer should make. Mirrors critic.py and story.py.
 RULES = [
-    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks."},
+    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks. In a document: the table is wider than the page, so drop columns or split it into two tables."},
     {"rule": "offslide", "severity": "fail", "fix": "Something sits outside the 1920x1080 slide. Use fewer items or a roomier layout."},
     {"rule": "min_font", "severity": "fail", "fix": "Text fell below 14px. Shorten labels and cut items so nothing has to shrink."},
     {"rule": "contrast", "severity": "fail", "fix": "Text colour is too close to its background. Drop custom colours; let the pack colour it."},
