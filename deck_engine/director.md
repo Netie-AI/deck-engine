@@ -43,6 +43,7 @@ fails, then the warns that matter, before you render.
 | a plan with dates             | `gantt` (start, end; end == start is a milestone) | weeks or months on one scale |
 | the few causes that matter    | `pareto` (1 series)                    | sorted bars + cumulative % line |
 | mix that differs by size      | `stacked100` (2+ series)               | compares shares when totals differ |
+| when an investment pays back  | `payback` (net cash flow per period)   | the engine computes the cumulative line and the payback point |
 | parts of a whole              | `stacked` (over time), `donut` (<= 5)  | never a donut with 6+ slices            |
 | plan vs actual, two scales    | `combo` (bars + line on y2), `target`  |                                         |
 | two measures per item, where each sits | `scatter`; `bubble` when a third measure is size | `quadrants` to name the four zones (portfolio, priority) |

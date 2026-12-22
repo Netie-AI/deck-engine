@@ -109,6 +109,13 @@ def evidence_pool(slide) -> set[float]:
             bars = [s.get("values", []) for s in series if s.get("type") != "line"]
             for col in zip(*bars):          # the stack totals the chart draws over each column
                 pool.add(round(sum(x for x in col if isinstance(x, (int, float))), 4))
+        if b.get("chart") == "payback" and series:
+            from .charts import cumulative, payback_point
+            vals = [x if isinstance(x, (int, float)) else 0 for x in series[0].get("values", [])]
+            pool |= {round(c, 4) for c in cumulative(vals)}
+            pt = payback_point(vals)
+            if pt is not None:          # the pill shows one decimal
+                pool.add(round(pt, 1))
     return pool
 
 
