@@ -31,6 +31,13 @@ def table(cap, cols, rows, widths):
 
 # number: (Chinese title, English title, Chinese steps, English steps). The first digit of a step is the mark in the picture.
 PAGES = [
+    ("00", "最快的办法：在首页说一句", "The quick way: say it on the home page", """
+==1== 在首页写「做一张海报」，下面一行一件事，按发送，再点「开始做」
+==2== 十几秒后下载图片、PDF 或 PowerPoint。没有 key 也能做
+==4== 接着说「换成蓝色」「标题改成……」就会出新版本。==3== 要换图、做视频，点「精修」""", """
+==1== On the home page write "Make a poster", then one thing per line. Send, then press Make it
+==2== Seconds later, download the picture, PDF or PowerPoint. No key needed
+==4== Say "make it blue" or "title: ..." for a new version. ==3== For another picture or a video, press Fine-tune"""),
     ("01", "先认路", "Find your way", """
 ==1== 左边点「图片视频」。==2== 上面选海报、图片、视频、配音或素材库
 ==3== 写你要的字，==4== 右边马上看到海报，不花钱

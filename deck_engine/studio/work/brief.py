@@ -89,7 +89,7 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
     b = rules(text, files, projects, store, runs, here)
     skills = {s["slug"]: s for s in skillbook.all(store) if s["on"]}
-    if ask:
+    if ask and not (b["make"] == "media" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
         shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
         got = ask(READ, f"Message:\n{text}\n\nFiles:\n{shown}\n\nProjects:\n" + ("\n".join(f"- {p['id']} {p['name']}: {(p.get('about') or '')[:120]}" for p in projects[:30]) or "none")
                   + (f"\nThis chat is inside project {here}." if here else "") + "\n\nKinds of work:\n" + "\n".join(f"- {s['slug']}: {s['name']}. {s['description']}"[:200] for s in skills.values())

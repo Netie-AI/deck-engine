@@ -195,6 +195,23 @@ def m(n, on, text="", how="box", **k):
     return {"n": n, "on": on, "text": text, "how": how, **k}
 
 
+def s00(w):
+    w.size(900)
+    w.pg.goto(w.base + "/#/")
+    w.pg.wait_for_selector(".composer2 textarea")
+    w.pg.fill(".composer2 textarea", w.z("做一张海报\n", "Make a poster\n") + BRIEF[w.lang])
+    w.pg.click(".send")
+    w.pg.wait_for_selector(".plan .btn.accent", timeout=60000)
+    w.pg.click(".plan .btn.accent")
+    w.pg.wait_for_selector(".res img", timeout=180000)
+    time.sleep(2)
+    w.pg.evaluate("document.querySelector('.thread2').scrollTop = 0")
+    time.sleep(.6)
+    z = w.z
+    w.shot("00", [m(1, ".me2", z("在首页说一句", "Say it on the home page")), m(2, ".res .btn.accent", z("下载图片", "Download"), "circle", pad=0), m(3, ".res .rh a.btn:first-of-type", z("进图片视频精修", "Fine-tune in Media"), "circle", pad=0),
+                  m(4, ".composer2", z("接着说就能改", "Keep talking to change it"))], (0, 0, 1200, 900))
+
+
 def s01(w):
     w.go()
     w.brief()
@@ -310,7 +327,7 @@ def s09(w):
     w.shot("09", [m(1, "#modes button:last-child", z("素材库", "Library"), "circle", pad=-2), m(2, ".lib > .chips2", z("按类型找", "Filter by kind")), m(3, ".li", z("点开继续改", "Open it to go on")), m(4, ".li .act", z("收藏、删除（可撤销）", "Star, or delete with undo"), "circle", pad=-3), m(5, "#recent", z("最近做的", "Recent"))], (0, 0, 1200, 560))
 
 
-SHOTS = {f.__name__[1:]: f for f in (s01, s02, s03, s04, s05, s06, s07, s08, s09)}
+SHOTS = {f.__name__[1:]: f for f in (s00, s01, s02, s03, s04, s05, s06, s07, s08, s09)}
 
 
 def main():
@@ -332,6 +349,7 @@ def main():
                 u.urlopen(u.Request(base + "/api/media/memory/forget", method="POST", data=b""))
                 cx = b.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.7, locale="zh-CN" if lang == "zh" else "en-US")
                 cx.route("**/fonts.g*", lambda r: r.abort())
+                cx.add_init_script(f"localStorage.setItem('ds-lang', '{lang}')")
                 pg = cx.new_page()
                 w = Walk(pg, base, lang)
                 for k, f in SHOTS.items():

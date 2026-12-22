@@ -160,7 +160,10 @@ def test_a_poster_is_made_from_the_line_alone_and_changed_by_words(web, tmp_path
     assert B.intent("做一张喜报", "deck", False) == "make" and B.intent("标题改成 八分钟做周报", "media", False) == "change"
     at = web.post("/api/work/chats").json()
     said = "做一张海报\nAI小课「十分钟做周报」\n时间：周四 12:30-13:00\n地点：5楼会议室"
-    monkeypatch.setattr("deck_engine.studio.work.desk.ready", lambda: False)
+
+    def down(*_a, **_k):
+        raise AssertionError("the plan of a poster must not wait for a model")
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", down)          # a key is set, the model cannot be reached
     m = done(web, web.post(f"/api/work/projects/{at['pid']}/chats/{at['cid']}/say", json={"text": said, "files": []}))
     assert m["brief"]["make"] == "media"
     out = done(web, web.post(f"/api/work/projects/{at['pid']}/chats/{at['cid']}/go", json={"message": m["id"], "change": {}}))
