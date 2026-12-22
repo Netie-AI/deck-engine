@@ -90,6 +90,21 @@ Without a key the studio still works end to end: form-like sheets are read by ru
 are a fixed set (purpose, audience, length, speaker notes), the deck lays out the data with no
 storyline, and the panel review is a rules review. Nothing is invented on that path either.
 
+### Without a model on purpose, and testing without a key
+
+Two values of `DECK_STUDIO_PROVIDER` never come from a key or a saved setup; a person has to write them:
+
+| Value | What runs | For |
+|-------|-----------|-----|
+| `none` | no model call, also when a key is there; rules read and lay out | rules only, validation, UI work |
+| `mock` | recorded answers from `DECK_STUDIO_MOCK_DIR` in the wire format, through the same loop as HTTP, tool calls included; `delay_s` scripts a delay, past `DECK_STUDIO_PROVIDER_TIMEOUT` (default 900 s) it is a timeout | tests; refused in the desktop exe |
+
+A request no fixture matches fails; with `DECK_STUDIO_MOCK_RECORD=<dir>` it is saved there first. A fixture carries a
+`label`: `SIMULATED` (acted out, not checked against a model), `VERIFIED-claude-cli` or `VERIFIED-api`. The model
+button says MOCK, and a deck built on recorded answers says so in its notes. The recorded session (read, write, panel
+review of a fictional warehouse table) is `tests/fixtures/provider/studio-flow/`; run_flow.py there runs it. For real
+answers on your own machine use `studio/cli_shim.py` (docs/HARNESS.md).
+
 ### Connect: address and key in, the rest is found (`studio/autoconnect.py`)
 
 `POST /api/providers/{kind}/connect {base, keys: {free, def, max}, proxy}` lists the models of every key, asks the chat models one

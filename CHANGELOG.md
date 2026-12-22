@@ -16,6 +16,10 @@
   DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
 - The last note under the removed marks folder is gone, and `.gitignore` no longer lets it back in. The history gate still
   exempts that one path, because main's history holds it.
+- `DECK_STUDIO_PROVIDER=none` lays out with rules even when a key is there; `=mock` replays recorded answers for tests, says so on the
+  model button and in the deck's notes, and is refused in the desktop exe. Neither is ever picked without that line. A whole studio
+  session (read, write, repair, panel) runs on recorded answers in tests/test_studio_flow_mock.py.
+- README: the four classes, install and run in five lines; its pictures are one size in `assets/screenshots/`.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
