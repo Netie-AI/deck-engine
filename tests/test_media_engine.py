@@ -458,10 +458,10 @@ def test_claw_gets_the_media_skill(tmp_path, monkeypatch):
     assert json.loads((dest / ".gdeclaw-plugin" / "plugin.json").read_text("utf-8"))["meta"]["skills"][:2] == ["deck-studio", "media-studio"]
 
 
-def test_every_tab_has_the_shell_and_the_media_link(web):
-    for path in ("/", "/doc/", "/app/", "/cases/", "/same/", "/claw/", "/media/"):
-        t = web.get(path).text
-        assert "/static/shell.js" in t and 'href="/media/"' in t, path
+def test_every_page_has_the_shell_and_the_shell_leads_here(web):
+    for path in ("/", "/deck/", "/doc/", "/doc/workbook/", "/app/", "/cases/", "/media/"):
+        assert "/static/shell.js" in web.get(path).text, path
+    assert '"/media/"' in web.get("/static/shell.js").text
 
 
 def test_very_large_figures_are_read_back(tmp_path):

@@ -105,7 +105,7 @@ async function boot() {
 function paintModel() {
   $("#modelBtn").replaceChildren(h("span", { class: "dot " + (keyOn() ? "ok" : "off") }),
     h("span", { class: "lbl" }, isCursor() ? `Cursor builds${S.info.cursor.model ? ` (${S.info.cursor.model})` : ""}`
-      : keyOn() ? `${writer().label} builds` : "No model key · rules floor"));
+      : keyOn() ? `${writer().label} builds` : "No model key · rules only"));
 }
 
 function modelInfo() {
@@ -232,8 +232,7 @@ function home() {
       isCursor() ? "A Cursor agent reads them once, asks a few questions, then writes the app. " : keyOn() ? `${writer().label} reads them, asks a few questions, then writes the app. ` : "",
       "The studio writes the app's data from your files, checks it, runs it, and hands you a zip that works offline."),
     comp,
-    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model key found, so apps are written by rules from your files. Any model key works for an app designed by a model: put ",
-      ...KEY_HELP(), " and restart the studio.") : null,
+    !keyOn() ? h("div", { class: "note warn", style: "margin-top:14px;display:block" }, "No model yet: apps are made by rules from your files. ", h("a", { href: "/#/connect" }, "Connect a model")) : null,
     h("div", { class: "sect" }, h("h2", {}, "Kind"), h("span", { class: "muted" }, "What the app is for. Optional; it is guessed from your words and files.")),
     grid,
     recent.length ? [h("div", { class: "sect" }, h("h2", {}, "Recent")),

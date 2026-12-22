@@ -64,7 +64,7 @@ def _files(pid: str) -> list[tuple[str, Path]]:
 def _job(kind: str, pid: str, fn) -> dict:
     if any(j.get("engine") == "workbook" and j["project"] == pid and j["status"] == "running" for j in list(deck.JOBS.values())):
         raise HTTPException(409, {"error": "this workbook is still being made"})
-    j = {"id": deck._new_id(), "kind": kind, "engine": "workbook", "project": pid, "label": kind, "status": "running", "created": deck._now(), "result": None, "error": None, "log": [],
+    j = {"id": deck._new_id(), "kind": kind, "engine": "workbook", "project": pid, "label": _p(pid).get("title") or "", "status": "running", "created": deck._now(), "result": None, "error": None, "log": [],
          "stages": [{"key": k, "label": t, "state": "pending", "detail": "", "ms": None} for k, t in STAGES[kind]]}
     with deck.LOCK:
         deck.JOBS[j["id"]] = j

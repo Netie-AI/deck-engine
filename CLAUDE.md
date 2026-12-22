@@ -231,10 +231,11 @@ What travels (`share.py`) is structure only and is leak-checked. After a change 
 
 ## The front page (docs/WORK.md is the contract)
 
-`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook or app out. Chats live in projects
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app or poster out. Chats live in projects
 and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
+The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
 ## Same format (docs/SAME-FORMAT.md is the contract)
@@ -275,7 +276,7 @@ set by the browser and read back from the finished file. `plan.py` (brief to spe
 (task API, FREE key first, an uncertain order is never sent twice), `check.py` (every gate; a check that did not run is
 `skipped`, never a pass), `render.py` (repair loop, PNG JPG PDF PPTX), `film.py` (ffmpeg), `work.py` (on `harness.Run`),
 `tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
-`python -m media_engine poster brief.txt`. Every tab's navigation is `studio/static/shell.js`: add a tab there.
+`python -m media_engine poster brief.txt`. A poster asked for on the front page is the same item (`studio/work/lanes.py`).
 
 ## App Studio (full-stack apps)
 

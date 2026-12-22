@@ -1873,13 +1873,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/activity")
     def activity():
-        """What is running or just finished, on every tab: the small panel each page shows (static/shell.js)."""
+        """What is running or just finished, on every page: the small panel each of them shows (static/shell.js)."""
+        from .work import router as talks
+        said = [{"id": j["id"], "engine": "chat", "kind": "chat", "label": talks.title(STORE, j), "project": j["project"], "chat": j["chat"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                 "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(talks.JOBS.values()) if j["chat"]]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
-            return [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
+            rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
                      "created": j["created"], "error": j.get("error"), "done": sum(s["state"] in ("done", "skipped") for s in j.get("stages") or []), "of": len(j.get("stages") or []),
                      "now": next((s["label"] + (": " + s["detail"] if s.get("detail") else "") for s in j.get("stages") or [] if s["state"] == "running"), "")}
-                    for j in rows if j["status"] == "running" or _now() - j["created"] < 3600][:12]
+                    for j in rows]
+        return [j for j in sorted([*said, *rows], key=lambda j: -j["created"]) if j["status"] == "running" or _now() - j["created"] < 3600][:12]
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):
