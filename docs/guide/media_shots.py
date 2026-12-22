@@ -13,77 +13,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(Path(__file__).parent)]
 OUT = Path(__file__).parent / "pics" / "media"
 
-W, H, X = 1200, 840, 222                      # a small window: the words stay readable at half a page
-MARK_JS = r"""
-({marks, clip, soft}) => {
-  document.querySelector('#gmarks')?.remove();
-  const NS = 'http://www.w3.org/2000/svg', RED = '#E5342B', W = innerWidth, H = innerHeight;
-  const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p && p.append(e); return e; };
-  const svg = el('svg', {id: 'gmarks', width: W, height: H, viewBox: `0 0 ${W} ${H}`}); svg.style.cssText = 'position:fixed;inset:0;z-index:99999;pointer-events:none;font-family:"Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",Inter,sans-serif';
-  const defs = el('defs', {}, svg), mk = el('marker', {id: 'gah', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5.2, markerHeight: 5.2, orient: 'auto-start-reverse'}, defs); el('path', {d: 'M0 0L10 5L0 10z', fill: RED}, mk);
-  document.body.append(svg);
-  const missing = [], boxes = [], todo = [];
-  for (const m of marks) {
-    const els = [].concat(m.on).flatMap(s => { const f = [...document.querySelectorAll(s)].filter(e => e.getClientRects().length); if (!f.length) missing.push(s); return m.all ? f : f.slice(0, 1); });
-    if (!els.length) continue;
-    const rs = els.map(e => e.getBoundingClientRect()), p = m.pad ?? 5;
-    let x0 = Math.min(...rs.map(r => r.left)) - p, y0 = Math.min(...rs.map(r => r.top)) - p, x1 = Math.max(...rs.map(r => r.right)) + p, y1 = Math.max(...rs.map(r => r.bottom)) + p;
-    x0 = Math.max(clip.x + 3, x0); y0 = Math.max(clip.y + 3, y0); x1 = Math.min(clip.x + clip.width - 3, x1); y1 = Math.min(clip.y + clip.height - 3, y1);
-    if (x1 - x0 < 8 || y1 - y0 < 8) { missing.push([].concat(m.on)[0] + ' is outside the picture'); continue; }
-    const g = el('g', {}, svg), st = {fill: 'none', stroke: RED, 'stroke-width': 3};
-    if (m.how === 'circle') el('ellipse', {cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, rx: (x1 - x0) / 2 + 8, ry: (y1 - y0) / 2 + 7, ...st, 'stroke-width': 3.5}, g);
-    else if (m.how === 'high') { const d = document.createElement('div'); d.className = 'ghigh'; d.style.cssText = `position:fixed;left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px;background:#FFE76B;mix-blend-mode:multiply;border-radius:6px;z-index:99998;pointer-events:none`; document.body.append(d); }
-    else if (m.how === 'brace') { const s = m.side || 'left', d = 11;
-      if (s === 'left' || s === 'right') { const a = s === 'left' ? x0 : x1, k = s === 'left' ? -1 : 1, my = (y0 + y1) / 2; el('path', {d: `M${a} ${y0}q${k * d} 0 ${k * d} ${d}V${my - d}q0 ${d} ${k * d} ${d}q${-k * d} 0 ${-k * d} ${d}V${y1 - d}q0 ${d} ${-k * d} ${d}`, ...st, 'stroke-linecap': 'round'}, g); }
-      else { const a = s === 'top' ? y0 : y1, k = s === 'top' ? -1 : 1, mx = (x0 + x1) / 2; el('path', {d: `M${x0} ${a}q0 ${k * d} ${d} ${k * d}H${mx - d}q${d} 0 ${d} ${k * d}q0 ${-k * d} ${d} ${-k * d}H${x1 - d}q${d} 0 ${d} ${-k * d}`, ...st, 'stroke-linecap': 'round'}, g); } }
-    else el('rect', {x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 8, ...st}, g);
-    todo.push({m, g, x0, y0, x1, y1});
-  }
-  // labels go where the page is empty: every line of text, field and button is an obstacle, and so is every mark
-  const obs = [], cv = document.createElement('canvas').getContext('2d'), add = (r, w) => { if (r.width > 2 && r.height > 2 && r.right > clip.x && r.bottom > clip.y && r.left < clip.x + clip.width && r.top < clip.y + clip.height) obs.push([r.left - 3, r.top - 2, r.right + 3, r.bottom + 2, w]); };
-  const tw = document.createTreeWalker(document.querySelector('.app') || document.body, NodeFilter.SHOW_TEXT);
-  for (let n = tw.nextNode(); n; n = tw.nextNode()) if (n.data.trim() && n.parentElement.getClientRects().length) { const r = document.createRange(); r.selectNodeContents(n); for (const x of r.getClientRects()) add(x, 3); }
-  for (const e of document.querySelectorAll('input,textarea,select')) { const r = e.getBoundingClientRect(); cv.font = getComputedStyle(e).font; const ls = (e.value || e.placeholder || '').split('\n'), lh = parseFloat(getComputedStyle(e).lineHeight) || 20;
-    if (e.tagName === 'TEXTAREA') ls.forEach((t, i) => add({left: r.left + 8, top: r.top + 8 + i * lh, right: r.left + 12 + cv.measureText(t).width, bottom: Math.min(r.bottom, r.top + 8 + (i + 1) * lh), width: 9, height: 9}, 3));
-    else { add({left: r.left, top: r.top, right: r.left + 14 + cv.measureText(ls[0]).width, bottom: r.bottom, width: 9, height: 9}, 3); add(r, .5); } }
-  for (const e of document.querySelectorAll('button,.btn,.lay,.pal,audio,video,.bar')) add(e.getBoundingClientRect(), 2);
-  for (const e of document.querySelectorAll('.canvas,.pcard,.li .im')) add(e.getBoundingClientRect(), soft);
-  const over = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-  const worst = [];
-  todo.sort((a, b) => (b.m.how === 'circle') - (a.m.how === 'circle'));      // the smallest targets get the nearest room
-  for (const {m, g, x0, y0, x1, y1} of todo) {
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, t = el('text', {'font-size': 19, 'font-weight': 700, fill: '#fff', 'dominant-baseline': 'central'}); t.textContent = m.text || ''; svg.append(t);
-    const w = m.text ? t.getBBox().width : 0, bw = 34 + (w ? w + 14 : 0), bh = 34, s = m.side || 'left', ex = m.how === 'circle' ? 10 : 2;
-    const tip = m.how === 'brace' ? (s === 'left' ? [x0 - 24, cy] : s === 'right' ? [x1 + 24, cy] : s === 'top' ? [cx, y0 - 24] : [cx, y1 + 24]) : null;
-    const end = (ax, ay) => { if (tip) return tip; const px = Math.min(x1 - 12, Math.max(x0 + 12, ax)), py = Math.min(y1 - 8, Math.max(y0 + 8, ay));   // the nearest point of the frame
-      if (ax < x0) return [x0 - ex, py]; if (ax > x1) return [x1 + ex, py]; return ay < cy ? [px, y0 - ex] : [px, y1 + ex]; };
-    let best = null;
-    for (let bx = clip.x + 8; bx <= clip.x + clip.width - bw - 8; bx += 9) for (let by = clip.y + 8; by <= clip.y + clip.height - bh - 8; by += 8) {
-      const ax = bx + bw / 2, ay = by + bh / 2, e = end(ax, ay), sx = Math.min(bx + bw, Math.max(bx, e[0])), sy = Math.min(by + bh, Math.max(by, e[1])), d = Math.hypot(e[0] - sx, e[1] - sy);
-      if (d > 460) continue; const me = [bx - 4, by - 4, bx + bw + 4, by + bh + 4], own = over(me, [x0, y0, x1, y1]);
-      if (own && m.how !== 'high' && !(m.inside)) continue;
-      const inside = m.how === 'high' && own; let c = inside ? 20 : Math.abs(d - 34) * (d > 120 ? 2.6 : 1.1); for (const o of obs) c += over(me, o) * o[4] * .12; for (const o of boxes) if (over(me, [o[1] - 8, o[2] - 8, o[3] + 8, o[4] + 8])) c += 5000;
-      for (const o of todo) if (o.m !== m && over(me, [o.x0 - 4, o.y0 - 4, o.x1 + 4, o.y1 + 4])) c += m.how === 'high' || o.m.how === 'high' ? 200 : 160;
-      if (best && c >= best.c) continue;
-      for (let k = 1; k < 9; k++) { const X = sx + (e[0] - sx) * k / 9, Y = sy + (e[1] - sy) * k / 9; for (const o of obs) if (X > o[0] && X < o[2] && Y > o[1] && Y < o[3]) c += o[4] * 9; for (const o of boxes) if (X > o[1] && X < o[3] && Y > o[2] && Y < o[4]) c += 400; }
-      if (!best || c < best.c) best = {c, bx, by, e, sx, sy, d: inside ? 0 : d};
-    }
-    if (!best) { missing.push('no room for label ' + m.n); continue; }
-    const {bx, by, e, sx, sy, d} = best;
-    if (d > 9) { const mx = (sx + e[0]) / 2 - (e[1] - sy) * .12, my = (sy + e[1]) / 2 + (e[0] - sx) * .12;
-      el('path', {d: `M${sx} ${sy}Q${mx} ${my} ${e[0]} ${e[1]}`, fill: 'none', stroke: '#fff', 'stroke-width': 7, 'stroke-opacity': .85}, g); el('path', {d: `M${sx} ${sy}Q${mx} ${my} ${e[0]} ${e[1]}`, fill: 'none', stroke: RED, 'stroke-width': 3, 'marker-end': 'url(#gah)'}, g); }
-    el('rect', {x: bx, y: by, width: bw, height: bh, rx: 17, fill: RED, stroke: '#fff', 'stroke-width': 2}, g);
-    const n = el('text', {x: bx + 17, y: by + 18, 'font-size': 20, 'font-weight': 800, fill: '#fff', 'text-anchor': 'middle', 'dominant-baseline': 'central'}, g); n.textContent = m.n; if (w) { t.setAttribute('x', bx + 33); t.setAttribute('y', by + 18); g.append(t); } else t.remove();
-    svg.append(g); boxes.push([m.n, bx, by, bx + bw, by + bh]);
-    const cover = obs.reduce((k, o) => k + (o[4] >= 2 ? over([bx, by, bx + bw, by + bh], o) : 0), 0) / (bw * bh); if (cover > .12) worst.push(`${m.n} covers ${(cover * 100).toFixed(0)}%`);
-  }
-  const hit = []; for (let i = 0; i < boxes.length; i++) for (let j = 0; j < i; j++) { const a = boxes[i], b = boxes[j]; if (a[1] < b[3] && b[1] < a[3] && a[2] < b[4] && b[2] < a[4]) hit.push(a[0] + ' over ' + b[0]); }
-  return {missing, hit, worst};
-}
-"""
+from annotate import W, Walk, m  # noqa: E402
+
+H, X = 840, 222                      # a small window: the words stay readable at half a page
 
 
 def serve(store: str) -> int:
@@ -129,16 +64,7 @@ CLIP = {"zh": ("工程师在机房里核对机柜，左侧冷光，35mm 中景�
 LINES = {"zh": "先看指示灯\n再听风扇声\n最后关上柜门", "en": "First look at the lights\nThen listen to the fans\nLast, close the door"}
 
 
-class Walk:
-    def __init__(self, pg, base, lang):
-        self.pg, self.base, self.lang, self.item = pg, base, lang, {}
-
-    def z(self, zh, en):
-        return zh if self.lang == "zh" else en
-
-    def size(self, h):
-        self.pg.set_viewport_size({"width": W, "height": h})
-
+class Media(Walk):
     def go(self, path=""):
         self.pg.goto(self.base + "/media/#/")
         self.pg.goto(self.base + "/media/" + path)
@@ -149,10 +75,6 @@ class Walk:
         self.pg.fill("#brief", BRIEF[self.lang])
         self.pg.evaluate("document.activeElement.blur(); document.querySelector('#brief').style.height = '172px'; document.querySelector('#brief').scrollTop = 0")
 
-    def top(self, sel, lead=20):
-        self.pg.evaluate("([s, k]) => { const e = document.querySelector(s), b = e.closest('.scroll, .outp, .lib'); b.scrollTop += e.getBoundingClientRect().top - b.getBoundingClientRect().top - k; }", [sel, lead])
-        time.sleep(.5)
-
     def finish(self):
         for _ in range(400):
             time.sleep(.4)
@@ -161,38 +83,6 @@ class Walk:
         else:
             raise SystemExit("the job did not finish")
         time.sleep(1.5)
-
-    def still(self, sels):
-        """Wait until nothing the marks point at has moved for a second."""
-        js, last, same = "(ss) => ss.map((s) => { const e = document.querySelector(s), r = e ? e.getBoundingClientRect() : {left: 0, top: 0}; return [Math.round(r.left), Math.round(r.top)]; })", None, 0
-        for _ in range(60):
-            now = self.pg.evaluate(js, sels)
-            same = same + 1 if now == last else 0
-            last = now
-            if same >= 4:
-                return now
-            time.sleep(.25)
-        raise SystemExit("the page does not come to rest")
-
-    def shot(self, name, marks, clip=(0, 0, 1200, 840), soft=1.5):
-        c = dict(zip(("x", "y", "width", "height"), clip))
-        self.seen = self.still([x["on"] for x in marks])
-        r = self.pg.evaluate(MARK_JS, {"marks": marks, "clip": c, "soft": soft})
-        if r["missing"] or r["hit"]:
-            self.pg.screenshot(path=str(OUT / f"BAD-{name}-{self.lang}.png"))
-            raise SystemExit(f"{name} {self.lang}: {r}")
-        where = "(ss) => ss.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })"
-        sels = [x["on"] for x in marks]
-        before = self.pg.evaluate(where, sels)
-        self.pg.screenshot(path=str(OUT / f"{name}-{self.lang}.jpg"), type="jpeg", quality=80, clip=c)
-        if self.pg.evaluate(where, sels) != before or before != self.seen:
-            raise SystemExit(f"{name} {self.lang}: the page moved while it was photographed")
-        self.pg.evaluate("document.querySelectorAll('#gmarks, .ghigh').forEach((x) => x.remove())")
-        print(name, self.lang, r["worst"] or "", flush=True)
-
-
-def m(n, on, text="", how="box", **k):
-    return {"n": n, "on": on, "text": text, "how": how, **k}
 
 
 def s00(w):
@@ -208,8 +98,8 @@ def s00(w):
     w.pg.evaluate("document.querySelector('.thread2').scrollTop = 0")
     time.sleep(.6)
     z = w.z
-    w.shot("00", [m(1, ".me2", z("在首页说一句", "Say it on the home page")), m(2, ".res .btn.accent", z("下载图片", "Download"), "circle", pad=0), m(3, ".res .rh a[href*='/media/#']", z("想细调点这里", "Fine-tune it"), "circle", pad=0),
-                  m(4, ".composer2", z("接着说就能改", "Keep talking to change it"))], (0, 0, 1200, 900))
+    w.shot("00", [m(1, ".me2", z("写要什么，一行一件事", "say what you need, one thing per line"), area=z("你打的话", "Your words")), m(2, ".res .btn.accent", z("PNG、PDF、PPTX", "PNG, PDF, PPTX"), "circle", pad=0),
+                  m(3, ".res .rh a[href*='/media/#']", z("换图、换版式、做视频", "another picture, layout or video"), "circle", pad=0), m(4, ".composer2 textarea", z("接着说就能改", "keep talking to change it"), area=z("对话框", "Message box"))], (0, 0, 1200, 900))
 
 
 def s01(w):
@@ -217,9 +107,9 @@ def s01(w):
     w.brief()
     time.sleep(3)
     z = w.z
-    w.shot("01", [m(1, ".engines a[href='/media/']", z("进海报和视频", "Open this page")), m(2, "#modes", z("选做什么", "Pick what to make"), "brace", side="right"),
-                  m(3, "#brief", z("写你要的字", "Type your words")), m(4, ".canvas", z("实时预览", "Live preview")), m(5, "#go", z("按这里生成", "Press to make it"), "circle"),
-                  m(6, ".sh-lang", z("点开选中文或英文", "Language is in here"), "circle", pad=1)])
+    w.shot("01", [m(1, ".engines a[href='/media/']", z("从这里进来", "open this page")), m(2, "#modes", z("选做什么", "pick what to make"), "brace", side="right", area=z("类型", "Kind")),
+                  m(3, "#brief", z("写你要的字", "type your words"), area=z("你的话", "Your words")), m(4, ".canvas", z("边写边变", "follows what you type"), area=z("预览", "Preview")), m(5, "#go", z("写好了按这里", "press when the words are right"), "circle"),
+                  m(6, ".sh-lang", z("选中文或英文", "Chinese or English"), "circle", pad=1)])
 
 
 def s02(w):
@@ -227,8 +117,8 @@ def s02(w):
     w.brief()
     time.sleep(3)
     z = w.z
-    w.shot("02", [m(1, ".blk .chips2", z("没头绪先点一个样例", "Stuck? Start from one of these")), m(2, "#brief", z("一行一件事", "One thing per line"), "high"),
-                  m(3, ".words", z("自动分好格，可以改", "Sorted into fields, edit any"), "brace", side="right", pad=0), m(4, ".canvas", z("点图上的字也能改", "Or click a word here"))], (X, 56, W - X, 640))
+    w.shot("02", [m(1, ".blk .chips2", z("没头绪先点一个", "stuck? start from one"), area=z("样例", "Samples")), m(2, "#brief", z("一行一件事", "one thing per line"), "high", area=z("你的话", "Your words")),
+                  m(3, ".words", z("自动分好，可以改", "sorted for you, edit any"), "brace", side="right", pad=0, area=z("文字，用真字排版", "Words, set as real type")), m(4, ".canvas", z("点图上的字也能改", "click a word here to edit"), area=z("预览", "Preview"))], (X, 56, W - X, 640))
 
 
 def s03(w):
@@ -238,8 +128,8 @@ def s03(w):
     w.top("#like", 22)
     time.sleep(1.5)
     z = w.z
-    w.shot("03", [m(1, ".blk:has(.lays) > .chips2", z("尺寸", "Size")), m(2, ".lays", z("版式，点一下就换", "Layout, one click"), "brace", side="right", pad=0), m(3, ".pals", z("颜色", "Colours")),
-                  m(4, "#like", z("照着一张海报排", "Copy the look of a poster"), "circle"), m(5, ".blk:has(textarea.field):not(:has(#brief)) > h3 .btn", z("帮我写画面", "Writes the scene for you"), "circle")], (X, 56, W - X, 640))
+    w.shot("03", [m(1, ".blk:has(.lays) > .chips2", z("发到哪里就选哪种", "pick where it will be seen"), area=z("尺寸", "Size")), m(2, ".lays", z("点一下就换", "one click changes it"), "brace", side="right", pad=0, area=z("版式", "Layout")), m(3, ".pals", z("点一种", "pick one"), area=z("颜色", "Colours")),
+                  m(4, "#like", z("借它的样子，不借字", "takes its look, not its words"), "circle"), m(5, ".blk:has(textarea.field):not(:has(#brief)) > h3 .btn", z("替你写画面", "writes the scene"), "circle")], (X, 56, W - X, 640))
 
 
 def s04(w):
@@ -249,9 +139,9 @@ def s04(w):
     w.pg.evaluate("document.querySelector('.scroll').scrollTop = 99999")
     time.sleep(1)
     z = w.z
-    w.shot("04", [m(1, "#fields > .blk:last-child > .chips2", z("图从哪来", "Where the picture comes from")), m(2, ".meter", z("画面分数，80 以上再生成", "Scene score, aim for 80")),
-                  m(3, ".tips", z("绿色已有，黄色要补", "Green is there, amber is missing"), "high"), m(4, ".pay:has(input[type=checkbox])", z("不勾就绝不花钱", "Unticked: never spends")),
-                  m(5, ".mfoot .cost", z("按之前先看这里", "Read this before you press"), "circle", pad=0)], (X, 186, W - X, 654))
+    w.shot("04", [m(1, "#fields > .blk:last-child > .chips2", z("生成、照片或不用图", "made, a photo or none"), area=z("图从哪来", "Picture source")), m(2, ".meter", z("80 以上再生成", "aim for 80"), area=z("画面分数", "Scene score")),
+                  m(3, ".tips", z("绿色已有，黄色要补", "green is there, amber is missing"), "high", area=z("还缺什么", "What is missing")), m(4, ".pay:has(input[type=checkbox])", z("不勾就不花钱", "unticked: never spends"), area=z("付费同意", "Payment consent")),
+                  m(5, ".mfoot .cost", z("按之前先看", "read before you press"), "circle", pad=0, area=z("费用", "Cost"))], (X, 186, W - X, 654))
 
 
 def poster(w):
@@ -272,9 +162,9 @@ def poster(w):
 def s05(w):
     poster(w)
     z = w.z
-    w.shot("05", [m(1, ".tabs2 .seg", z("切换：编辑中 / 成品", "Switch: editing or finished")), m(2, ".below .dl", z("下载", "Download"), pad=2),
-                  m(3, ".below .dl button", z("免费变成视频", "Free moving version"), "circle", pad=0), m(4, ".below .say", z("用一句话改", "Change it in one sentence")),
-                  m(5, ".verdict", z("分数和检查结果", "Score and checks"), "high"), m(6, "#go", z("改完出新版本", "Make a new version"), "circle", pad=0)], (X, 56, W - X, 784), soft=.2)
+    w.shot("05", [m(1, ".tabs2 .seg", z("编辑中或成品", "editing or finished"), area=z("切换", "Switch")), m(2, ".below .dl", z("图片、PDF、PPTX", "picture, PDF, PPTX"), pad=2, area=z("下载", "Downloads")),
+                  m(3, ".below .dl button", z("免费变成视频", "a free moving version"), "circle", pad=0), m(4, ".below .say", z("写一句话就改", "type one sentence"), area=z("一句话修改", "Change in words")),
+                  m(5, ".verdict", z("分数和每项检查", "score and every check"), "high", area=z("检查结果", "Checks")), m(6, "#go", z("旧版本还在", "the old one stays"), "circle", pad=0)], (X, 56, W - X, 784), soft=.2)
 
 
 def s06(w):
@@ -285,8 +175,8 @@ def s06(w):
     w.pg.click("#go")
     w.finish()
     z = w.z
-    w.shot("06", [m(1, "textarea", z("只写画面，不写字", "Describe the scene, no words")), m(2, ".blk:has(.pick) .chips2:nth-of-type(2)", z("风格", "Style")), m(3, ".blk > h3 .seg", z("几张", "How many"), "circle"),
-                  m(4, ".pcard.on", z("红框是最好的一张", "The outlined one scored best")), m(5, ".pgrid2 > .blk:first-child .dl", z("保存，或接着做视频", "Save, or start a clip from it"), pad=2)], (X, 56, W - X, 644))
+    w.shot("06", [m(1, "textarea", z("只写画面，不写字", "describe it, no words in it"), area=z("画面", "The scene")), m(2, ".blk:has(.pick) .chips2:nth-of-type(2)", z("点一种", "pick one"), area=z("风格", "Style")), m(3, ".blk > h3 .seg", z("一次出几张", "how many at once"), "circle", area=z("几张", "How many")),
+                  m(4, ".pcard.on", z("红框得分最高", "outlined: best score"), area=z("最好的一张", "Best picture")), m(5, ".pgrid2 > .blk:first-child .dl", z("保存，或接着做视频", "save, or start a clip"), pad=2, area=z("下一步", "Next steps"))], (X, 56, W - X, 644))
 
 
 def s07(w):
@@ -304,8 +194,8 @@ def s07(w):
     w.still(["input[type=range]"])
     w.pg.wait_for_function("document.querySelector('.ct').style.opacity === '1'")
     z = w.z
-    w.shot("07", [m(1, "input[type=range]", z("拖动选秒数", "Drag to set seconds"), "circle", pad=-2), m(2, ".words", z("每 3 到 4 秒一个动作", "One action per 3 to 4 s"), "brace", side="right", pad=0), m(3, ".chips2:has(.pick:nth-child(5))", z("镜头", "Camera")),
-                  m(4, ".blk:has(textarea[rows='2']) textarea", z("字幕，一行一条", "Captions, one per line")), m(5, ".cstage", z("先免费预演", "Free rehearsal first")), m(6, ".mfoot .cost", z("价格在这里", "The price shows here"), "circle", pad=0)], (X, 140, W - X, 700))
+    w.shot("07", [m(1, "input[type=range]", z("拖动选几秒", "drag to set the length"), "circle", pad=-2, area=z("秒数", "Seconds")), m(2, ".words", z("每 3 到 4 秒一个", "one every 3 to 4 seconds"), "brace", side="right", pad=0, area=z("动作", "Actions")), m(3, ".chips2:has(.pick:nth-child(5))", z("点一种", "pick one"), area=z("镜头", "Camera")),
+                  m(4, ".blk:has(textarea[rows='2']) textarea", z("一行一条", "one per line"), area=z("字幕", "Captions")), m(5, ".cstage", z("先看，不花钱", "look first, free"), area=z("预演", "Rehearsal")), m(6, ".mfoot .cost", z("按之前先看", "read before you press"), "circle", pad=0, area=z("费用", "Cost"))], (X, 140, W - X, 700))
 
 
 FILM = {"zh": "安全周\n进门先戴好头盔 | 进门之前，请先戴好安全帽。\n周二 14:00 消防演练", "en": "Safety week\nHelmets on at the gate | Please put your helmet on before the gate.\nFire drill Tuesday 14:00"}
@@ -318,8 +208,8 @@ def s10(w):
     w.pg.locator("textarea").first.fill(FILM[w.lang])
     time.sleep(2)
     z = w.z
-    w.shot("10", [m(1, "#modes button:nth-child(4)", z("短片", "Film"), "circle", pad=-2), m(2, "#brief", z("一行一个镜头", "One line, one shot")), m(3, ".nf-out", z("先看有哪些镜头", "See the shots first")), m(4, "#nfVoice", z("配音、音乐可选", "Voice and music")),
-                  m(5, "#makeBtn", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 940))
+    w.shot("10", [m(1, "#modes button:nth-child(4)", z("几行字变短片", "lines to a film"), "circle", pad=-2), m(2, "#brief", z("一行一个镜头", "one line, one shot"), area=z("要说的话", "Your lines")), m(3, ".nf-out", z("先看有哪些镜头", "see the shots first"), area=z("镜头表", "Shot list")), m(4, "#nfVoice", z("选谁来读", "who reads it"), area=z("配音", "Voice")),
+                  m(5, "#makeBtn", z("免费", "free"), "circle", pad=0)], (X, 0, W - X, 940))
 
 
 def s08(w):
@@ -329,7 +219,7 @@ def s08(w):
     w.pg.click("#go")
     w.finish()
     z = w.z
-    w.shot("08", [m(1, "textarea", z("一行一段", "One line, one file")), m(2, ".blk .chips2", z("选声音", "Pick a voice")), m(3, "#go", z("开始朗读", "Read it"), "circle"), m(4, ".vline audio", z("试听", "Listen")), m(5, ".below .dl", z("下载音频和字幕", "Download sound and subtitles"))], (X, 0, W - X, 640))
+    w.shot("08", [m(1, "textarea", z("一行一段", "one line, one file"), area=z("台词", "Lines")), m(2, ".blk .chips2", z("点一个", "pick one"), area=z("音色", "Voices")), m(3, "#go", z("开始读", "starts reading"), "circle"), m(4, ".vline audio", z("点播放", "press play"), area=z("试听", "Listen")), m(5, ".below .dl", z("声音和字幕", "sound and subtitles"), area=z("下载", "Downloads"))], (X, 0, W - X, 640))
 
 
 def s09(w):
@@ -338,7 +228,7 @@ def s09(w):
     w.pg.hover(".li")
     time.sleep(.6)
     z = w.z
-    w.shot("09", [m(1, "#modes button:last-child", z("素材库", "Library"), "circle", pad=-2), m(2, ".lib > .chips2", z("按类型找", "Filter by kind")), m(3, ".li", z("点开继续改", "Open it to go on")), m(4, ".li .act", z("收藏、删除（可撤销）", "Star, or delete with undo"), "circle", pad=-3), m(5, "#recent", z("最近做的", "Recent"))], (0, 0, 1200, 560))
+    w.shot("09", [m(1, "#modes button:last-child", z("做过的都在这里", "everything you made"), "circle", pad=-2), m(2, ".lib > .chips2", z("按类型找", "filter by kind"), area=z("筛选", "Filter")), m(3, ".li", z("点开继续改", "open it to go on"), area=z("一件成品", "One piece")), m(4, ".li .act", z("收藏或删除，可撤销", "star or delete, with undo"), "circle", pad=-3, area=z("小按钮", "Small buttons")), m(5, "#recent", z("刚做的几件", "the last ones"), area=z("最近", "Recent list"))], (0, 0, 1200, 560))
 
 
 SHOTS = {f.__name__[1:]: f for f in (s00, s01, s02, s03, s04, s05, s06, s07, s10, s08, s09)}
@@ -365,7 +255,7 @@ def main():
                 cx.route("**/fonts.g*", lambda r: r.abort())
                 cx.add_init_script(f"localStorage.setItem('ds-lang', '{lang}')")
                 pg = cx.new_page()
-                w = Walk(pg, base, lang)
+                w = Media(pg, base, lang, OUT)
                 for k, f in SHOTS.items():
                     if not a.only or k in a.only.split(","):
                         w.size(H)

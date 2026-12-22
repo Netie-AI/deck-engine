@@ -223,6 +223,9 @@ Patterns in the exemplars: `two-panels-notes`, `asis-tobe-proof`, `architecture-
 - One table header style per deck. Tables stay at body size: past about 12 rows, continue the
   table on the next slide (title ending "(2/2)") instead of shrinking it.
 - Every number marker on a diagram or picture matches a numbered row on the same slide.
+- Every box, circle, arrow and bracket has a name, and the name is exact: what it is called on the plate, on the screen or in
+  the drawing ("PDU-A breaker 12", "Send button"), never "here", "Step 1" or "Module A". Where more than one arrow leaves a
+  shape, each arrow says when it is taken (yes, no, over 5 days). On a photo or a screenshot use `marks` on the image block.
 - The deck ends on a decision page: options, the recommendation, who decides and by when.
 - Documents are referenced as text (name, date), never as embedded file icons.
 

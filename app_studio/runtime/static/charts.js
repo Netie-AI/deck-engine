@@ -368,7 +368,9 @@
       items = items.slice(0, 6).concat([{ c: (o.words && o.words.other) || (o.lang === 'zh' ? '其他' : 'Other'), v: rest }]);
     }
     var total = items.reduce(function (a, b) { return a + b.v; }, 0) || 1;
-    var fr = frame(host, H), svg = fr.svg, R = Math.min(H / 2 - 10, fr.w / 4), cx = R + 14, cy = H / 2, r0 = R * 0.58, a0 = -Math.PI / 2;
+    /* a narrow card: the names go under the ring, never on top of each other */
+    var slim = (host.clientWidth || 600) < 420, HR = slim ? 190 : H;
+    var fr = frame(host, slim ? HR + 14 + items.length * 24 : H), svg = fr.svg, R = slim ? HR / 2 - 10 : Math.min(H / 2 - 10, fr.w / 4), cx = slim ? fr.w / 2 : R + 14, cy = HR / 2, r0 = R * 0.58, a0 = -Math.PI / 2;
     items.forEach(function (it, i) {
       var a1 = a0 + it.v / total * Math.PI * 2;
       if (it.v > 0) {
@@ -378,9 +380,9 @@
         tip(el('path', { d: p, 'class': 'm c' + (i % PAL) }, svg), it.c + ': ' + F(it.v) + ' (' + (it.v / total * 100).toFixed(1) + '%)');
       }
       a0 = a1;
-      var ly = 20 + i * 24, lx = cx + R + 28;
+      var ly = (slim ? HR + 14 : 20) + i * 24, lx = slim ? 2 : cx + R + 28;
       el('rect', { x: lx, y: ly - 10, width: 10, height: 10, 'class': 'm c' + (i % PAL), rx: 2 }, svg);
-      text(svg, lx + 16, ly, trim(one(it.c, o), 22), 'cx');
+      text(svg, lx + 16, ly, trim(one(it.c, o), slim ? 12 : 22), 'cx');
       text(svg, Math.min(fr.w - 8, lx + 300), ly, F(it.v, true) + '  ' + (it.v / total * 100).toFixed(1) + '%', 'cv', 'end');
     });
     text(svg, cx, cy + 5, F(total, true), 'ctot', 'middle');

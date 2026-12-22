@@ -184,6 +184,8 @@ def style_css(name, sty, colors) -> str:
 
 def build_html(spec, base_dir=None, toc_pages=None):
     pack = load_pack((spec.get("style") or {}).get("pack", "memo"))
+    if spec.get("toc") is True and not pack.get("toc"):          # a long document in a look made for short ones may still ask for its contents page
+        pack = {**pack, "toc": True}
     meta = spec.get("meta", {})
     lang = meta.get("lang", "zh")
     S, C = pack["styles"], pack["colors"]
@@ -255,7 +257,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
                 k += 1
             elif b.get("type") == "heading":
                 tmp.next(b.get("level", 1))
-        parts.append(f'<section class="toc"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
+        parts.append(f'<section class="toc{" toc-long" if len(entries) > 40 else ""}"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
 
     hk = 0
     dead = dead_breaks(spec, pack)
@@ -472,7 +474,7 @@ def _doc_css(pack, meta):
         f".cr-band{{position:absolute;left:0;right:0;top:70mm;height:4mm;background:{C.get('accent2', C['accent'])}}}.cr-img{{position:absolute;left:0;top:74mm;width:100%;height:110mm;object-fit:cover}}"
         f".cr-org{{position:absolute;left:0;right:0;bottom:0;text-align:center;font:12pt 'Microsoft YaHei';line-height:1.8}}",
         f".toc{{break-after:page}}.toc-h{{font:700 22pt 'Microsoft YaHei';color:{C['accent']};margin:4mm 0 10mm 0;letter-spacing:6pt}}"
-        f".toc-e{{display:flex;align-items:baseline;gap:6pt;font-family:'Microsoft YaHei';font-size:10.5pt;line-height:2}}.toc-e i{{flex:1;border-bottom:1pt dotted {C['muted']}}}"
+        f".toc-e{{display:flex;align-items:baseline;gap:6pt;font-family:'Microsoft YaHei';font-size:10.5pt;line-height:2}}.toc-long .toc-e{{line-height:1.6}}.toc-e i{{flex:1;border-bottom:1pt dotted {C['muted']}}}"
         f".toc-l1{{font-weight:700;color:{C['accent']}}}.toc-l2{{padding-left:2em;color:{C['ink']}}}",
         f".badge-h{{display:flex;align-items:center;gap:8pt;text-indent:0}}.badge{{display:inline-flex;align-items:center;justify-content:center;min-width:20pt;height:20pt;border-radius:50%;"
         f"background:{C['accent']};color:#fff;font:700 9pt 'Segoe UI'}}.bt{{border:1pt solid {C['accent']};border-radius:10pt;padding:1pt 12pt}}",
@@ -541,27 +543,37 @@ def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = N
                 text.append(ln)
         out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers, "ticks": ticks})
     return out
-def drawn(spec: dict) -> dict:
-    """Diagrams of a document as pictures at print size: a page of paper has no canvas, the drawing is the deck engine's own."""
-    todo = [(i, b) for i, b in enumerate(spec.get("body") or []) if b.get("type") == "diagram"]
+def picture_of(block: dict, lang: str = "zh", base_dir=None):
+    """One marked picture or diagram as an image, without the slide around it."""
+    return _pictures([block], lang, base_dir)[0]
+
+
+def _pictures(blocks: list[dict], lang: str, base_dir=None) -> list:
+    import io
+    from PIL import Image, ImageChops
+    from . import engine
+    slides = [{"layout": "stack", "title": "x", "blocks": [{k: v for k, v in b.items() if k not in ("caption", "width", "ratio", "takeaway")} | {"title": ""} | ({"mark_scale": 1.45} if b.get("marks") else {})]} for b in blocks]
+    got = engine.preview({"kind": "deck", "meta": {"title": "x", "lang": lang}, "style": {"pack": "huawei-review", "bg_tone": "white", "density": "dense"}, "slides": slides}, width=1920, base_dir=base_dir)
+    out = []
+    for n, b in enumerate(blocks):
+        x, y, w, h = got["report"]["boxes"][n][0]["box"]
+        im = Image.open(io.BytesIO(got["images"][n])).convert("RGB").crop((int(x), int(y), int(x + w), int(y + h)))
+        edge = ImageChops.difference(im, Image.new("RGB", im.size, im.getpixel((1, 1)) if not b.get("marks") else (255, 255, 255))).convert("L").point(lambda v: 255 if v > 12 else 0).getbbox()
+        if edge:                          # a drawing keeps the width of the text; a marked picture loses the empty paper on both sides too
+            im = im.crop((max(0, edge[0] - 10) if b.get("marks") else 0, max(0, edge[1] - 10), min(im.width, edge[2] + 10) if b.get("marks") else im.width, min(im.height, edge[3] + 10)))
+        out.append(im)
+    return out
+
+
+def drawn(spec: dict, base_dir=None) -> dict:
+    """Diagrams and marked pictures of a document as pictures at print size: a page of paper has no canvas, the drawing is the deck engine's own."""
+    todo = [(i, b) for i, b in enumerate(spec.get("body") or []) if b.get("type") == "diagram" or b.get("type") == "image" and b.get("marks")]
     if not todo:
         return spec
     import base64
     import io
-    from PIL import Image
-    from . import engine
-    lang = (spec.get("meta") or {}).get("lang", "zh")
-    slides = [{"layout": "stack", "title": "x", "blocks": [{k: v for k, v in b.items() if k not in ("caption", "width", "ratio", "takeaway")} | {"title": ""}]} for _, b in todo]
-    got = engine.preview({"kind": "deck", "meta": {"title": "x", "lang": lang}, "style": {"pack": "huawei-review", "bg_tone": "white", "density": "dense"}, "slides": slides}, width=1920)
     body = list(spec["body"])
-    for n, (i, b) in enumerate(todo):
-        x, y, w, h = got["report"]["boxes"][n][0]["box"]
-        im = Image.open(io.BytesIO(got["images"][n])).convert("RGB")
-        im = im.crop((int(x), int(y), int(x + w), int(y + h)))
-        from PIL import ImageChops
-        edge = ImageChops.difference(im, Image.new("RGB", im.size, im.getpixel((1, 1)))).convert("L").point(lambda v: 255 if v > 12 else 0).getbbox()
-        if edge:
-            im = im.crop((0, max(0, edge[1] - 10), im.width, min(im.height, edge[3] + 10)))
+    for (i, b), im in zip(todo, _pictures([b for _, b in todo], (spec.get("meta") or {}).get("lang", "zh"), base_dir)):
         out = io.BytesIO()
         im.save(out, "PNG")
         body[i] = {"type": "image", "src": "data:image/png;base64," + base64.b64encode(out.getvalue()).decode(), "licence": "own", "caption": b.get("caption") or b.get("title") or "", "width": 1.0, "ratio": round(im.height / im.width, 4)}
@@ -570,7 +582,7 @@ def drawn(spec: dict) -> dict:
 
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
     from . import pdfread
-    spec = drawn(spec)
+    spec = drawn(spec, base_dir)
     html, info = build_html(spec, base_dir)
     pack = info["pack"]
     files = {}
@@ -804,7 +816,7 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
             issues.append({"rule": "source", "severity": "warn", "msg": f"body[{j}]: numbers without a source (add 'source' or meta.source)"})
-    text = json.dumps(spec, ensure_ascii=False)
+    text = re.sub(r"data:[\w/+.-]+;base64,[\w+/=]*", "", json.dumps(spec, ensure_ascii=False))       # the letters of a picture are not words: "/XXX/" stands in many
     for w in BANNED:
         if w.lower() in text.lower():
             issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Ready-made apps (`app_studio/ready/`, docs/READY-APPS.md): ERP, CRM, service desk, projects, HR, expenses, assets, inspections, data room in
+  3D, 3D parts, design desk, bookings, goals, contracts; Chinese and English, with invented rows or empty, no model. From the App page, the chat
+  ("an ERP for orders and stock") or `python -m app_studio ready erp`. The app runtime (1.1) gained hand-over buttons in one transaction with one
+  undo, notes with @ links shown on both sides, one search over everything, A4 pages, calculated columns, a calendar and a 3D view with STL.
+- "Today" in an app is the day of the computer, not of Greenwich: in Singapore the two differ until 8 in the morning.
+- Marks on pictures (`deck_engine/marks.py`): a box, circle, arrow or bracket on an image block, each with its number and exact name, native in
+  PowerPoint, drawn in documents. A mark without a name, or called "here" or "box 1", is refused. Drawings with placeholder names (`vague_label`)
+  or branches without a condition (`unlabelled_arrow`) warn. A process, cycle or funnel without its list is refused (it drew one empty arrow).
+  The page `/annotate/` does the same for a photo: picture, PowerPoint or Word.
+- Examples and guide (`/#/play`, `studio/work/playbook/cases.json`): 27 cases with the words, papers and steps, "See it finished" without a
+  model, a pack to download, and a guide of 60 pages with marked pictures. The guides share one annotator (`docs/guide/annotate.py`): it reads
+  every name from the running page and stops on a mark that is not exact. tests/test_playbook.py looks up every control a case names.
+- A long document in any look may ask for its contents page (`"toc": true`). The letters inside picture data are not read as placeholder text.
+- Two more skills: design brief and review, 3D part brief.
 - Films from the chat box: one line is one shot, captions and free music, no papers or model needed; "line 2 to ...", "vertical", "dark",
   "piano" change it (`studio/work/lanes.py`). A picture or a voice line opens its own page with the words filled in. The words of a poster
   or a film stand in a box on the card; an order without words ("make a poster") asks for them and is never printed. "A report on the

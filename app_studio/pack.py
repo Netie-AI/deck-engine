@@ -343,16 +343,20 @@ def spread(ds: dict, n: int = 40) -> dict:
 def prompt(kind: str, sets: list[dict], files: list[tuple[str, str]], brief: str = "", lang: str | None = None) -> str:
     """The full prompt pack for one build: rules, the spec reference, the kind's guide and template, the user's data."""
     from deck_engine.studio import data as D
+    from . import ready
     k = SP.kind_of(kind)
-    tpl = spec(k)
+    tpl, rid = spec(k), ready.match(brief)
+    near = f"## Template: a ready-made app close to this request ({ready.APPS[rid][0]}; it passes every check: keep its tables, hand-overs and screens where they fit, use the user's tables and words)\n" if rid else ""
+    if rid:
+        tpl = ready.build(rid, lang or "en", rows=not sets)[0]
     parts = ["You are the app designer inside App Studio. Design a full-stack app for the request below by writing its app.json.",
              RULES, "## The spec (app.json)\n" + SP.__doc__.split("\n\n", 2)[2].split("\nErrors are written")[0].strip(),
              SP.reference(k), f"## Kind: {k} ({KINDS[k]['label']['en']})\n{KINDS[k]['guide']}",
-             (f"## Template for this kind (a complete app that passes every check; follow its shape, use the user's tables)\n"
+             (near or f"## Template for this kind (a complete app that passes every check; follow its shape, use the user's tables)\n"
               if template_kind(k) == k else
               f"## Template of a related kind: {template_kind(k)} (there is no {k} template yet; it passes every check: follow "
               f"its spec shape and SQL habits, and design the screens from the {k} guide above, not from this template)\n")
-             + json.dumps(tpl, ensure_ascii=False, indent=1)]
+             + (json.dumps(tpl, ensure_ascii=False, separators=(",", ":")) if near else json.dumps(tpl, ensure_ascii=False, indent=1))]
     tidy = [ds for ds in sets if not ds.get("grid") and ds.get("rows")]
     if tidy:
         parts.append("## The user's datasets (personal values masked; the studio loads every row into app.db)\n"

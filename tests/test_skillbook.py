@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from deck_engine.studio import connectors, skillbook as S
 
 GOOD = "---\nname: Night Shift\ndescription: handover\ntriggers: handover, 交接班\noutput: doc\n---\n## 页面\n1. 概况\n## 问题\n- 谁接班？（早班 / 晚班）\n"
-BUILTINS = ["data-analysis", "dtrb", "minutes", "newcomer-promo", "probation", "project-review", "site-survey",
+BUILTINS = ["data-analysis", "design-brief", "dtrb", "minutes", "newcomer-promo", "part-3d", "probation", "project-review", "site-survey",
             "solution-proposal", "training-deck", "weekly-report"]
 
 
@@ -181,7 +181,7 @@ def test_router(tmp_path):
     app = FastAPI()
     app.include_router(S.build(lambda: tmp_path, ask=lambda system, prompt, need: {"skill": GOOD}))
     c = TestClient(app)
-    assert len(c.get("/api/skillbook").json()["skills"]) == 10
+    assert len(c.get("/api/skillbook").json()["skills"]) == 12
     slug = c.post("/api/skillbook", json={"text": GOOD}).json()["slug"]
     assert c.get(f"/api/skillbook/{slug}.zip").content[:2] == b"PK"
     assert c.post(f"/api/skillbook/{slug}/on", json={"on": False}).json()["on"] is False

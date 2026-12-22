@@ -102,6 +102,8 @@ Linux, where other fonts stand in.
 ## More
 
 - [docs/STUDIO.md](docs/STUDIO.md): the studio, step by step. Chinese quick start: [docs/QUICKSTART-zh.md](docs/QUICKSTART-zh.md).
+- Playbook: open "Examples and guide" in the studio, or [the guide as PDF](deck_engine/studio/work/playbook/guide.pdf): 27 examples with prompts, papers and finished files.
+- [docs/READY-APPS.md](docs/READY-APPS.md): fourteen ready-made business apps (ERP, CRM, service desk, 3D data room and more).
 - [docs/SAME-FORMAT.md](docs/SAME-FORMAT.md): a new file in the format of one you already have.
 - [docs/MEDIA-ENGINE.md](docs/MEDIA-ENGINE.md): posters, pictures, clips and voice.
 - [docs/VID-ENGINE.md](docs/VID-ENGINE.md): the Film part of the Media tab: own lines to storyboard, timeline and MP4.

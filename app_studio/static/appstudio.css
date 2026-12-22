@@ -42,3 +42,6 @@
 .result .strip.app img { width: 100%; object-fit: cover; object-position: top; border-radius: 6px; }
 @media (max-width: 960px) { .appview { grid-template-columns: 1fr; } .insp { border-left: 0; border-top: 1px solid var(--line); } .stage iframe { min-height: 480px; } }
 .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.shots img{width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:6px}
+.akind.ready { cursor: default; } .akind.ready img { width: 100%; aspect-ratio: 520 / 322; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); display: block; }
+.akind.ready .meta { flex: 1; align-content: start; } .ract { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; } .ract a.small { margin-left: auto; }
+.rgroup { font-size: 14px; font-weight: 600; margin: 18px 0 0; color: var(--ink-2); }

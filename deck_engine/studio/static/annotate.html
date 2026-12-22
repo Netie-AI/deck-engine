@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图片标注 / Mark a picture</title>
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.main{overflow:auto}
+.pg{max-width:1280px;margin:0 auto;padding:26px 28px 60px}
+.pg h1{font:600 24px/32px var(--font);letter-spacing:0;margin:0}
+.pg .lead{color:var(--ink-3);margin:4px 0 16px;max-width:70ch}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tools .sp{flex:1}
+.shape svg{width:18px;height:18px}
+.shape[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.work2{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+.stage{position:relative;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;min-height:320px;display:grid;place-items:center;touch-action:none;user-select:none}
+.stage img{display:block;max-width:100%;max-height:72vh;-webkit-user-drag:none}
+.stage .in{position:relative;cursor:crosshair}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tagn{position:absolute;transform:translate(0,-100%);background:#C8102E;color:#fff;font:600 13px/22px var(--font);padding:0 8px;border-radius:5px;white-space:nowrap;pointer-events:none;border:1px solid #fff;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.tagn.no{background:#8a5a00}
+.drop{padding:60px 24px;text-align:center;cursor:pointer;color:var(--ink-2)}
+.drop b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
+.mk{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:10px 12px;margin-bottom:10px}
+.mk.on{border-color:var(--accent)}
+.mk .h{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-weight:600}
+.mk .h span{flex:1}
+.mk .no{width:22px;height:22px;border-radius:11px;background:#C8102E;color:#fff;display:grid;place-items:center;font-size:12.5px;flex:none}
+.mk input{width:100%;height:36px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--panel);padding:0 10px;color:var(--ink);margin-top:6px}
+.mk input.bad{border-color:var(--bad)}
+.mk small{color:var(--bad);display:block;margin-top:4px}
+.err{color:var(--bad);margin:8px 0}
+@media (max-width:980px){.work2{grid-template-columns:1fr}.pg{padding:18px 14px 50px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side"><a class="brand" href="/"><span class="brand-mark"></span><b>Deck Studio</b></a><nav class="engines"></nav><div style="flex:1"></div></aside>
+  <main class="main"><div class="pg" id="pg"></div></main>
+</div>
+<script src="/static/shell.js"></script>
+<script>
+"use strict";
+const L = (zh, en) => (window.dsLang() === "zh" ? zh : en), $ = (s) => document.querySelector(s);
+const h = (t, a, ...kids) => { const n = document.createElement(t); for (const [k, v] of Object.entries(a || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) n[k] = v; else if (k === "html") n.innerHTML = v; else if (k === "value") n.value = v; else n.setAttribute(k, v === true ? "" : v); } for (const k of kids.flat(3)) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k)); return n; };
+const I = (d) => `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const SHAPES = { box: ["方框", "Box", I('<rect x="3" y="4" width="12" height="10" rx="1"/>')], circle: ["圆圈", "Circle", I('<ellipse cx="9" cy="9" rx="6.5" ry="5.5"/>')], arrow: ["箭头", "Arrow", I('<path d="M3 15L14 4M14 4H8M14 4v6"/>')], bracket: ["括号", "Bracket", I('<path d="M11.500 2.500c-4 0-1.500 6.500-5 6.500 3.500 0 1 6.500 5 6.500"/>')] };
+const S = { img: null, title: "", marks: [], shape: "box", on: -1, busy: "", err: "", tried: false };
+// the words marks.py refuses, said while typing; the server has the last word
+const EMPTY = /^\s*(?:(?:box|circle|arrow|bracket|mark|area|part|item|point|label|step|thing|button|here|there|this|that|note|方框|框|圆圈|圈|箭头|括号|标记|标注|区域|位置|部分|步骤|按钮|这里|这边|那里|此处|这个|注意|重点|看这里|点这里)s?)?[\s\d.#:：、()（）]{0,3}[A-Za-z]?\s*$/i;
+const wrong = (m, i) => { const t = m.label.trim(); return !t || EMPTY.test(t) ? L("写上它准确的名字，例如「PDU-A 12 号空开」", "Write its exact name, such as PDU-A breaker 12") : t.length > 48 ? L("名字最多 48 个字，其余写在下面一行", "48 characters at most; the rest goes in the line below") : S.marks.some((o, j) => j < i && o.label.trim().toLowerCase() === t.toLowerCase()) ? L("这个名字用过了", "This name is used already") : ""; };
+
+function open(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      Object.assign(S, { img: c.toDataURL("image/jpeg", .92), title: S.title || f.name.replace(/\.[^.]+$/, ""), marks: [], on: -1, err: "", tried: false }); draw(); }; im.onerror = () => { S.err = L("这张图打不开，请换 JPG 或 PNG", "This picture cannot be opened, use JPG or PNG"); draw(); }; im.src = r.result; };
+  r.readAsDataURL(f);
+}
+const pick = () => { const i = h("input", { type: "file", accept: "image/*" }); i.onchange = () => open(i.files[0]); i.click(); };
+
+function shape(m, w, hh) {
+  const [x, y, a = 0, b = 0] = m.at, X = x * w, Y = y * hh, W = a * w, H = b * hh, st = 'fill="none" stroke="#C8102E" stroke-width="3"';
+  if (m.shape === "circle") return `<ellipse cx="${X + W / 2}" cy="${Y + H / 2}" rx="${W / 2}" ry="${H / 2}" ${st}/>`;
+  if (m.shape === "arrow") return `<path d="M${X + 40} ${Y + 34}L${X + 3} ${Y + 3}M${X} ${Y}l15 3M${X} ${Y}l4 15" ${st} stroke-linecap="round"/>`;
+  if (m.shape === "bracket") return `<path d="M${X + W} ${Y}q12 0 12 12V${Y + H / 2 - 8}q0 8 8 8q-8 0 -8 8V${Y + H - 12}q0 12 -12 12" ${st}/>`;
+  return `<rect x="${X}" y="${Y}" width="${W}" height="${H}" ${st}/>`;
+}
+function paint(extra) {
+  const box = $(".stage .in"); if (!box) return;
+  const w = box.clientWidth, hh = box.clientHeight, all = extra ? [...S.marks, extra] : S.marks;
+  box.querySelector("svg").innerHTML = all.map((m) => shape(m, w, hh)).join("");
+  box.querySelectorAll(".tagn").forEach((x) => x.remove());
+  S.marks.forEach((m, i) => { const t = h("div", { class: "tagn" + (wrong(m, i) ? " no" : ""), style: `left:${m.at[0] * w + (m.shape === "arrow" ? 40 : 0)}px;top:${Math.max(24, m.at[1] * hh - 5 + (m.shape === "arrow" ? 60 : 0))}px` }, `${i + 1}  ${m.label.trim() || L("还没有名字", "no name yet")}`); box.append(t); });
+}
+function drag(e) {
+  if (e.button) return;
+  const box = $(".stage .in"), r = box.getBoundingClientRect(), at = (v) => [Math.min(1, Math.max(0, (v.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (v.clientY - r.top) / r.height))], [x0, y0] = at(e);
+  if (S.marks.length >= 9) { S.err = L("一张图最多 9 个标注，再多就看不清了", "Nine marks on one picture at most; more cannot be read"); return draw(); }
+  let m = { shape: S.shape, at: S.shape === "arrow" ? [x0, y0] : [x0, y0, 0, 0], label: "", text: "" };
+  const move = (v) => { const [x, y] = at(v); m.at = S.shape === "arrow" ? [x, y] : [Math.min(x, x0), Math.min(y, y0), Math.abs(x - x0), Math.abs(y - y0)]; paint(m); };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+    if (S.shape !== "arrow" && (m.at[2] < .008 || m.at[3] < .008)) { const s = [.1, .1 * r.width / r.height]; m.at = [Math.min(1 - s[0], Math.max(0, x0 - s[0] / 2)), Math.min(1 - s[1], Math.max(0, y0 - s[1] / 2)), ...s]; }      // a click instead of a drag: a frame of a usual size
+    m.at = m.at.map((v) => Math.round(v * 1e4) / 1e4); S.marks.push(m); S.on = S.marks.length - 1; S.err = ""; draw(); document.querySelector(`#mk${S.on} input`)?.focus(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", up); e.preventDefault();
+}
+/** What is wrong with a name, beside the name. Nothing is drawn again: a page that changes under the finger loses the next click. */
+function said(left) {
+  S.marks.forEach((m, i) => { const n = document.querySelector(`#mk${i} input.name`), t = document.querySelector(`#mk${i} small`), bad = (S.tried || left && m.label) ? wrong(m, i) : ""; if (!n) return;
+    if (bad || !wrong(m, i)) { n.classList.toggle("bad", !!bad); t.hidden = !bad; t.textContent = bad; } });
+}
+async function get(fmt, what) {
+  S.tried = true;
+  if (!S.marks.length) S.err = L("先在图上标一处", "Mark something first");
+  else if (S.marks.some(wrong)) S.err = L("每个标注都要有准确的名字，补上再下载", "Every mark needs its exact name before you download");
+  else { S.err = ""; S.busy = what; draw();
+    try {
+      const r = await fetch(`/api/annotate/${fmt}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: S.img, title: S.title, lang: window.dsLang(), marks: S.marks.map((m) => ({ shape: m.shape, at: m.at, label: m.label.trim(), ...(m.text.trim() ? { text: m.text.trim() } : {}) })) }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail?.error || r.status);
+      const a = h("a", { href: URL.createObjectURL(await r.blob()), download: `${(S.title || "marked").replace(/[\\/:*?"<>|]/g, " ")}.${fmt}` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
+    } catch (e) { S.err = String(e.message || e); }
+    S.busy = ""; }
+  draw();
+}
+function draw() {
+  const pg = $("#pg"), ok = !S.busy;
+  pg.replaceChildren(...[h("h1", {}, L("给照片和截图做标注", "Mark a photo or a screenshot")), h("p", { class: "lead" }, L("圈出来，再写上它准确的名字。标签会自动放到不挡内容的地方；下载成 PowerPoint 以后，每个框和字都能再改。", "Frame it, then write its exact name. The labels find a free spot by themselves; in PowerPoint every frame and word can still be edited.")),
+    h("div", { class: "tools" }, h("button", { class: "btn" + (S.img ? "" : " accent"), onclick: pick }, L("放照片", "Add a photo")),
+      S.img ? Object.entries(SHAPES).map(([k, [zh, en, ic]]) => h("button", { class: "btn shape", "aria-pressed": String(S.shape === k), "data-shape": k, onclick: () => { S.shape = k; draw(); } }, h("span", { html: ic, style: "display:inline-flex" }), L(zh, en))) : null, h("span", { class: "sp" }),
+      S.img ? [["pptx", L("下载 PowerPoint", "Download PowerPoint")], ["png", L("下载图片", "Download picture")], ["docx", L("下载 Word", "Download Word")]].map(([f, t], i) => h("button", { class: "btn" + (i ? "" : " accent"), "data-get": f, disabled: !ok, onclick: () => get(f, t) }, S.busy === t ? L("正在做", "Working") : t)) : null),
+    S.err ? h("p", { class: "err", role: "alert" }, S.err) : null,
+    !S.img ? h("div", { class: "stage" }, h("div", { class: "drop", onclick: pick }, h("b", {}, L("把照片拖到这里，或者点一下", "Drop a photo here, or click")), L("工勘照片、操作截图、图纸都行。图片只留在这台电脑上", "Survey photos, screenshots, drawings. The picture stays on this computer")))
+      : h("div", { class: "work2" }, h("div", { class: "stage" }, h("div", { class: "in", onpointerdown: drag }, h("img", { src: S.img, alt: "", onload: () => paint() }), h("svg", {}))),
+        h("div", {}, h("div", { class: "mk" }, h("div", { class: "h" }, h("span", {}, L("标题", "Title"))), h("input", { value: S.title, "aria-label": L("标题", "Title"), oninput: (e) => { S.title = e.target.value; } })),
+          S.marks.map((m, i) => { const bad = S.tried || m.label ? wrong(m, i) : ""; return h("div", { class: "mk" + (i === S.on ? " on" : ""), id: "mk" + i }, h("div", { class: "h" }, h("i", { class: "no", style: "font-style:normal" }, String(i + 1)), h("span", {}, L(...SHAPES[m.shape])), h("button", { class: "btn ghost sm", onclick: () => { S.marks.splice(i, 1); S.on = -1; draw(); } }, L("去掉", "Remove"))),
+            h("input", { class: "name" + (bad ? " bad" : ""), value: m.label, maxlength: 60, placeholder: L("名字（必填），照铭牌或界面上的写", "Exact name (required), as on the plate or screen"), "aria-label": L("名字", "Name"), oninput: (e) => { m.label = e.target.value; paint(); said(); }, onblur: () => said(true) }), h("small", { hidden: !bad }, bad),
+            h("input", { value: m.text, placeholder: L("要看什么、要做什么（可以不写）", "What to see or do there (optional)"), "aria-label": L("说明", "Note"), oninput: (e) => { m.text = e.target.value; } })); }),
+          S.marks.length ? null : h("p", { class: "muted small" }, L("选一种形状，在图上拖一下。", "Pick a shape and drag on the picture."))))].filter(Boolean));
+  const sv = $(".stage .in > svg"); if (sv) { const n = document.createElementNS("http://www.w3.org/2000/svg", "svg"); sv.replaceWith(n); requestAnimationFrame(() => paint()); }
+}
+addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); open(e.dataTransfer.files[0]); });
+addEventListener("paste", (e) => { const f = [...e.clipboardData.files][0]; if (f) open(f); });
+addEventListener("resize", () => paint()); addEventListener("ds-lang", draw); draw();
+</script>
+</body>
+</html>

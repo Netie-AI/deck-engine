@@ -94,6 +94,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("folder")
     s.add_argument("--port", type=int, default=8800)
     s.add_argument("--no-open", action="store_true")
+    s = sub.add_parser("ready", help="the ready-made apps: list them, or build one")
+    s.add_argument("id", nargs="?")
+    s.add_argument("--lang", default="en", choices=["en", "zh"])
+    s.add_argument("--empty", action="store_true", help="without the example rows")
+    s.add_argument("--no-browser", action="store_true")
+    s.add_argument("--thumbs", action="store_true", help="take the small pictures of the App page again (all apps, both languages)")
+    s.add_argument("-o", "--out")
     sub.add_parser("logbook", help="add records to the user's own workbook in its own look (docs/LOGBOOK.md)", add_help=False)
     s = sub.add_parser("refs")
     s.add_argument("--sync", action="store_true")
@@ -103,6 +110,20 @@ def main(argv: list[str] | None = None) -> int:
         for k in K.all_kinds():
             print(f"{k['key']:10} {k['label']['en']:28} {k['about']['en']}")
         return 0
+    if a.cmd == "ready":
+        from . import ready
+        if a.thumbs:
+            return ready.thumbs()
+        if not a.id:
+            for r in ready.catalog():
+                print(f"{r['id']:12} {r['name']['en']:26} {r['name']['zh']}  {r['about']['en']}")
+            return 0
+        out = Path(a.out or f"out/{a.id}")
+        rep = ready.make(a.id, a.lang, out, not a.empty, not a.no_browser)
+        print(f"app folder: {out}\nscore {rep['score']}, {rep['fails']} fail(s), {rep['warns']} warning(s)")
+        for line in stack.repair_lines(rep["issues"], 60):
+            print("- " + line)
+        return 0 if rep["ok"] else 1
     if a.cmd == "prompt":
         sets, files = load_dir(a.data) if a.data else template_data(a.kind)
         text = K.prompt(a.kind, sets, files, a.brief)

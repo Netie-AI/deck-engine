@@ -32,7 +32,7 @@ from deck_engine.studio import app as deck
 from deck_engine.studio import build, model, notes, privacy
 from deck_engine.studio import data as D
 
-from . import VERSION, check, cursor, formats as F, fullstack, panel, stack, work
+from . import VERSION, check, cursor, formats as F, fullstack, panel, stack, work, ready
 from .runtime.server import App
 
 ROOT = Path(__file__).resolve().parent
@@ -439,6 +439,13 @@ def static(name: str):
     return FileResponse(STATIC / name, headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/app/static/ready/{name}", include_in_schema=False)
+def ready_picture(name: str):
+    if not re.fullmatch(r"[a-z0-9]+-(en|zh)\.jpg", name) or not (STATIC / "ready" / name).is_file():
+        raise HTTPException(404, {"error": "not found"})
+    return FileResponse(STATIC / "ready" / name, headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/api/app/info")
 def info():
     w = fullstack.writer()
@@ -446,6 +453,65 @@ def info():
             "writer": {"by": w["by"], "label": w["label"]},
             "model": {k: v for k, v in model.info().items() if k in ("available", "provider", "provider_label", "llm_model", "credential")},
             "langs": [{"key": "zh", "label": "中文"}, {"key": "en", "label": "English"}]}
+
+
+def make_ready(app_id: str, lang: str = "en", rows: bool = True, stage=None) -> tuple[str, str]:
+    """A ready-made app as a project of its own: (project id, version id). No model. With rows, its CSV tables are the project's
+    data, so a change in words or a rebuild later works on them."""
+    stage = stage or (lambda *a, **k: None)
+    if app_id not in ready.APPS:
+        raise HTTPException(404, {"error": f"no ready app '{app_id}'"})
+    stage("data", "running")
+    spec, files = ready.build(app_id, lang, rows)
+    sets = ready.sets(files)
+    pid = new_project()["id"]
+    p = _project(pid)
+    for ds in sets:
+        deck._write(_pdir(pid) / "data" / f"{ds['name']}.json", ds)
+        p["datasets"].append(ds["name"])
+    name = spec["app"]["title"]
+    p.update(title=name, request={"prompt": f"{name}. {spec['app']['purpose']}", "kind": None, "lang": spec["app"]["lang"], "ready": app_id})
+    _save(pid, p)
+    stage("data", "done", f"{len(spec['tables'])} table(s)" + ("" if rows else ", empty"))
+    stage("check", "running", "loading every row, running every query and screen")
+    vid = deck._new_id()
+    out = store() / pid / "versions" / vid
+    o = {"sets": sets, "files": [], "private": [], "free": f"amounts in {spec['app'].get('currency') or ''}", "kind": spec["app"]["kind"], "lang": spec["app"]["lang"], "title": name}
+    best = fullstack.make(spec, o, out / "try-0", [], [])
+    fullstack._keep(best, out)
+    stage("check", "done", fullstack._line(best["report"]))
+    _save_stack(stage, pid, vid, out, {**best, "by": "ready", "writer": "ready-made", "gaps": [], "notes": "", "rounds": 0, "usage": []}, o,
+                {"kind": "build", "label": "Ready-made app", "parent": None})
+    return pid, vid
+
+
+class Ready(BaseModel):
+    lang: str = "en"
+    rows: bool = True
+
+
+@router.get("/api/app/ready")
+def ready_apps():
+    return {"apps": ready.catalog()}
+
+
+@router.post("/api/app/ready/{app_id}")
+def open_ready(app_id: str, x: Ready):
+    _check_choice(None, x.lang)
+    pid, vid = make_ready(app_id, x.lang, x.rows)
+    return {"id": pid, "version": vid, "score": deck._read(_find(vid)[1] / "report.json", {}).get("score")}
+
+
+@router.get("/api/app/ready/{app_id}/tables.zip")
+def ready_tables(app_id: str, lang: str = "en"):
+    """The example rows as CSV files: the columns to fill when somebody brings their own."""
+    if app_id not in ready.APPS:
+        raise HTTPException(404, {"error": f"no ready app '{app_id}'"})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, blob in ready.build(app_id, lang)[1].items():
+            z.writestr(name, b"\xef\xbb\xbf" + blob)          # Excel reads Chinese right only with the mark in front
+    return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{app_id}-tables.zip"'})
 
 
 @router.get("/api/app/projects")

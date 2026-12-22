@@ -277,7 +277,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not p.get("about") and (b.get("about") or b.get("request")):
         change_project(store, pid, about=(b.get("about") or b["request"])[:600])
     p = _read(d / "project.json")
-    if not same._papers(p) and b["make"] not in ("poster", "film"):
+    if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         raise Err("还没有资料。把周报、纪要、方案、表格或照片拖进来，再点开始")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
@@ -473,18 +473,24 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
         res["spec"]["meta"].pop("date")
     if res["spec"]["style"].get("pack") != "gov-official":      # one look for decks, documents and workbooks
         res["spec"]["style"]["pack"] = "memo-red"
-    out = engine.render(res["spec"], formats=("docx", "png"))
     rep = {"ok": not res["untraced"] and not res["leaks"], "dropped": [{"text": u.get("text", ""), "why": f"{u['figure']} 在资料里找不到"} for u in res["untraced"]][:20], "asks": res["gaps"]}
-    rd = _new_run(store, pid)
-    blob = next(v for k, v in out["files"].items() if k.endswith(".docx"))
-    (rd / "out.docx").write_bytes(blob)
+    record += [{"for": "doc", "seconds": 0, "system": "doc_studio", "prompt": want, "answer": res["spec"]}]
+    return _doc_out(store, pid, res["spec"], rep, meta, b["request"], record, t0, log, render)
+
+
+def _doc_out(store, pid, spec, rep, meta, request, record, t0, log, render) -> str:
+    """The Word file of a document spec, with its pages as pictures."""
     from PIL import Image
+    log("排版")
+    with render or contextlib.nullcontext():
+        out = engine.render(spec, formats=("docx", "png"))
+    rd = _new_run(store, pid)
+    (rd / "out.docx").write_bytes(next(v for k, v in out["files"].items() if k.endswith(".docx")))
     shots = sorted(k for k in out["files"] if re.search(r"page.*\.png$", k))
     for i, k in enumerate(shots[:40], 1):
         Image.open(io.BytesIO(out["files"][k])).convert("RGB").save(rd / f"p{i:02d}.jpg", "JPEG", quality=84)
-    _write(rd / "spec.json", res["spec"])
-    record += [{"for": "doc", "seconds": 0, "system": "doc_studio", "prompt": want, "answer": res["spec"]}]
-    return _keep(store, pid, "docx", rep, meta, b["request"], record, t0, len(shots[:40]), rd)
+    _write(rd / "spec.json", spec)
+    return _keep(store, pid, "docx", rep, meta, request, record, t0, len(shots[:40]), rd)
 
 
 def _app(store, pid, b, want, meta, log) -> str:
@@ -493,6 +499,10 @@ def _app(store, pid, b, want, meta, log) -> str:
     from .. import notes, privacy, shape, app as studio
     d = _dir(store, "projects", pid)
     p, t0 = _read(d / "project.json"), time.time()
+    if b.get("ready") and not same._papers(p):
+        empty = any(re.match(r"空的|empty", str(a.get("a") or ""), re.I) for a in b.get("answers") or [])
+        aid, _ = AR.make_ready(b["ready"], b["lang"], not empty, lambda k, s="", t="", *a: log("搭应用"))
+        return _app_done(store, pid, aid, meta, b, want, t0)
     aid = AR.new_project()["id"]
     q = AR._project(aid)
     for f in same._papers(p):
@@ -511,6 +521,12 @@ def _app(store, pid, b, want, meta, log) -> str:
     q["request"] = {"prompt": want, "lang": b["lang"], "kind": None}
     AR._save(aid, q)
     AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
+    return _app_done(store, pid, aid, meta, b, want, t0)
+
+
+def _app_done(store, pid, aid, meta, b, want, t0) -> str:
+    from app_studio import router as AR
+    from .. import app as studio
     vid = AR._project(aid)["current"]
     vd = AR.store() / aid / "versions" / vid
     r = studio._read(vd / "report.json", {})
@@ -583,14 +599,53 @@ def preview(store: Path, pid: str, rid: str, page: int, block: str, form: str, r
     return f.read_bytes()
 
 
+def _own(pages: list[dict], head: dict) -> dict:
+    """A deck whose pages keep the layout they were given (a finished example), with whatever was changed in them."""
+    slides = [head["cover"]] + [{**(p.get("own") or {"layout": "auto"}), **{k: p[k] for k in ("title", "subtitle", "message") if p.get(k)}, **({"blocks": [{k: v for k, v in b.items() if k != "facts"} for b in p["blocks"]]} if p["blocks"] else {})} for p in pages]
+    spec = {"kind": "deck", "meta": head["meta"], "style": head["style"], "slides": slides}
+    rep = engine.preview(spec, shots=[])["report"]
+    bad = {i: x for i, x in pagewise._bad(rep).items() if pagewise._worth(x)[0]}
+    at = [{str(b.get("j")): [round(v / d, 4) for v, d in zip(b["box"], (1920, 1080, 1920, 1080))] for b in (rep.get("boxes") or {}).get(i, []) if b.get("j") is not None} for i in range(1, len(slides))]
+    return {"spec": spec, "pages": pages, "boxes": at, "first": 1, "plan": {"title": head["meta"].get("title"), "subtitle": head["cover"].get("subtitle"), "meta": head["cover"].get("meta") or []},
+            "report": {"ok": not bad, "pages": len(slides), "score": rep.get("score"), "fails": rep.get("fails"), "open": [f"第 {i + 1} 页：{pagewise.SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items()], "forms": [[visuals.form(b) for b in p["blocks"]] for p in pages], "varied": []}}
+
+
+def finished(store: Path, pid: str, cid: str, spec: dict, base: Path, say: str, log=lambda t: None, render=None) -> dict:
+    """The finished file of an example, opened as a result in its chat: every page can be looked at, changed and downloaded. No model."""
+    import base64
+    import mimetypes
+    t0, spec = time.time(), json.loads(json.dumps(spec))
+    for s in spec.get("slides") or [{"blocks": spec.get("body")}]:
+        for b in s.get("blocks") or []:
+            if b.get("type") == "image" and not str(b.get("src", "data:")).startswith("data:"):
+                f = (base / b["src"]).resolve()
+                if base.resolve() not in f.parents:
+                    raise Err(f"图片不在示例里：{b['src']}")
+                b["src"] = f"data:{mimetypes.guess_type(f.name)[0] or 'image/jpeg'};base64," + base64.b64encode(f.read_bytes()).decode()
+    lang, title = spec["meta"].get("lang") or "zh", " ".join(str(spec["meta"].get("title") or "").split())
+    _say(store, pid, cid, role="me", text=say)
+    meta = {"title": title, "make": spec["kind"], "skill": "", "brief": {"make": spec["kind"], "way": "new", "lang": lang, "request": say, "title": title}}
+    told = "这是这个示例做好的样子。可以点图形换画法、下载，或者把资料换成你的，再说一遍同样的话。" if lang == "zh" else "This is the finished file of the example. Click a visual to change it, download it, or drop your own papers and type the same line."
+    if spec["kind"] == "doc":
+        rid = _doc_out(store, pid, spec, {"ok": True, "dropped": []}, meta, say, [], t0, log, render)
+        return _tell(store, pid, cid, rid, told.replace("点图形换画法、", "").replace("Click a visual to change it, download", "Download"))
+    head = {"cover": spec["slides"][0], "meta": spec["meta"], "style": spec["style"]}
+    pages = [{"title": s.get("title", ""), "subtitle": s.get("subtitle", ""), "message": s.get("message", ""), "blocks": s.get("blocks") or [], "takeaway": "", "notes": "", "chapter": s.get("kicker", ""), "k": 0, "facts": [],
+              "own": {k: v for k, v in s.items() if k not in ("title", "subtitle", "message", "blocks")}} for s in spec["slides"][1:]]
+    out = _own(pages, head)
+    rid = _deck(store, pid, out, {"seed": 0, "style": {"pack": spec["style"]["pack"]}, "lang": lang, "source": "", "own": head}, meta, say, [], t0, log, render)
+    return _tell(store, pid, cid, rid, told)
+
+
 def _again(store: Path, pid: str, rid: str, pages: list[dict], g: dict, r: dict, what: str, record: list, t0: float, log, render, seed: int | None = None, style: dict | None = None, vary: bool = False, tries: int = 5, only: list[int] | None = None) -> str:
     """A new result from changed pages; nothing is asked again."""
     seed = g["seed"] if seed is None else seed
-    out = pagewise.finish(pages, g["plan"], g["lang"], style or g["style"], seed, g["source"], log, None, 0, vary, tries)
+    own = g.get("own") and not vary
+    out = _own(pages, g["own"]) if own else pagewise.finish(pages, g["plan"], g["lang"], style or g["style"], seed, g["source"], log, None, 0, vary, tries)
     out["plan"] = g["plan"]
     out["report"] = {**{k: v for k, v in r["report"].items() if k in ("facts", "lines", "asks", "dropped", "pictures_unused")}, **out["report"]}
     meta = {"title": r.get("title"), "make": "deck", "skill": r.get("skill", ""), "brief": r.get("brief"), "parent": rid, "what": what}
-    return _deck(store, pid, out, {"seed": seed, "style": {"pack": out["spec"]["style"]["pack"]}, "lang": g["lang"], "source": g["source"]}, meta, r["request"], record, t0, log, render, only)
+    return _deck(store, pid, out, {"seed": seed, "style": {"pack": out["spec"]["style"]["pack"]}, "lang": g["lang"], "source": g["source"], **({"own": g["own"]} if own else {})}, meta, r["request"], record, t0, log, render, only)
 
 
 def _tell(store: Path, pid: str, cid: str | None, rid: str, text: str, **k) -> dict:
