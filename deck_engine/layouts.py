@@ -762,11 +762,14 @@ def _snug(placed, st):
     """A process row, a layers stack or a timeline draws its steps at the top of its box. Given far more
     height than that, the box and its panel stand mostly empty (a short process row in a page-tall grey
     panel). Size such a block to what it draws, with some air, and centre it in the space it was given;
-    the empty-area check still sees the space, so a model repair can fill it with content."""
+    the empty-area check still sees the space, so a model repair can fill it with content.
+    A process that draws step cards (diagrams.step_cards) keeps its box: the cards run down to the bottom."""
+    from . import diagrams
     out = []
     for x, y, w, h, b in placed:
         t = b.get("type")
-        if t == "timeline" or (t == "diagram" and b.get("diagram") in ("process", "layers")):
+        kind = b.get("diagram") if t == "diagram" else None
+        if t == "timeline" or kind == "layers" or (kind == "process" and not diagrams.step_cards(b, st)):
             need = B.min_height(b, w, st) * 1.35
             if need > 0 and h > need * SNUG:
                 nh = max(need, h * 0.5)

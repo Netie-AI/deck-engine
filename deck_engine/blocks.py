@@ -1068,8 +1068,8 @@ def min_height(b, w, st) -> float:
         row = 40 if st.density == "packed" else 48
         return 44 + row * n + 32 + (PANEL_HEAD + 12 if b.get("title") else 0) + take_height(b, w - 28, st)
     if t == "diagram" and b.get("diagram") == "process":
-        lines = max((len(s.get("items") or []) or est_lines(s.get("text", ""), st.t["small"], w / max(len(b.get("steps", [])), 1) - 24)
-                     for s in b.get("steps", [])), default=0)
+        lines = max(((len(s.get("items") or []) or est_lines(s.get("text", ""), st.t["small"], w / max(len(b.get("steps", [])), 1) - 24))
+                     + (1 if s.get("figure") not in (None, "") else 0) for s in b.get("steps", [])), default=0)
         return 78 + lines * (st.t["small"] * 1.4 + 6) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "arch":
         from . import arch

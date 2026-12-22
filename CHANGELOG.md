@@ -40,6 +40,9 @@
 - A line or area chart target (#117) is a dashed series inside the native PowerPoint chart, so it moves when the data is edited there. Bar
   charts keep the line shape. The browser render is unchanged.
 - Process chevrons (#112) are native PowerPoint chevron and pentagon shapes in place of one listed picture; same pixels in the browser.
+- Process step cards (#95): a step may carry `figure` and `figure_label` ("5 days", "claim to payment"); in a tall panel each step is then a numbered
+  card down to the panel bottom, not a thin row over an empty panel. Also on with `cards: true` on the diagram and in every deck
+  the studio makes new (`variety: true`); a saved deck without these keeps its page. In a low panel the figure stays, as a line of text.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 
