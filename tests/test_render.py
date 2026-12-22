@@ -1,7 +1,9 @@
 """Render tests: real Chrome, real PPTX/DOCX readback. Slower (about a minute each)."""
 import io
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,17 @@ from deck_engine import docx_out, engine
 from deck_engine.style import load_pack
 
 GOLDEN = ROOT / "tests" / "golden"
+# Goldens can be approved per platform: the packs name Windows faces, and Linux (CI, the Docker image) draws
+# them with the image's aliases (docker/fonts.conf), so the same slide differs by typeface. On Linux a deck
+# approved there (tests/golden/linux/<deck>) is read first; without one the Windows set is the reference.
+
+
+def golden_dir(name: str) -> Path:
+    stem = Path(name).stem
+    own = GOLDEN / "linux" / stem
+    return own if sys.platform.startswith("linux") and own.exists() else GOLDEN / stem
+
+
 DECKS = ["retail-board.json", "hw-business-review.json", "portfolio-matrix.json", "before-after.json"]
 DOCS = ["doc-gov-notice.json", "doc-annual-report.json", "doc-memo.json"]
 _cache = {}
@@ -101,10 +114,17 @@ def _diff(a: bytes, b: bytes) -> float:
 
 @pytest.mark.parametrize("name", DECKS)
 def test_golden_slides(name):
-    gdir = GOLDEN / Path(name).stem
+    gdir = golden_dir(name)
     if not gdir.exists():
         pytest.skip("no approved goldens yet: run python tests/approve_goldens.py")
     files = rendered(name, ("png", "pptx"))["files"]
+    out = os.environ.get("DECK_ENGINE_GOLDEN_OUT")  # CI keeps the renders so a person can look at a diff
+    if out:
+        odir = Path(out) / Path(name).stem
+        odir.mkdir(parents=True, exist_ok=True)
+        for k, v in files.items():
+            if k.startswith("slides/"):
+                (odir / k.split("/")[1]).write_bytes(v)
     worst = []
     for g in sorted(gdir.glob("*.png")):
         new = files.get(f"slides/{g.name}")

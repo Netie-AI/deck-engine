@@ -11,6 +11,9 @@
 - Long tables cost linear time in PPTX (#94) and Word (#105). `meta.lang` of a document is escaped in the HTML (#68).
 - DMS reader: rows answered for another Space than the one asked for, or with no scope, are refused with a 502 (law 1); a table
   whose row count changes while it is paged, or does not match its rows, is refused with a 502 (law 8).
+- Tests: `examples/dms-warehouse-ops.json` renders end to end against a fake DMS, every title figure recomputed from the rows.
+  Goldens can be approved per platform (`tests/golden/linux/<deck>`, read first on Linux; none is approved yet), and
+  DECK_ENGINE_GOLDEN_OUT keeps the renders for a person to look at.
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
