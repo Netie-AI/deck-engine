@@ -73,7 +73,7 @@ class BrandReq(BaseModel):
 class PreviewReq(BaseModel):
     spec: dict
     shots: list[int] | None = Field(None, description="slide indexes to shoot; omit for every slide", max_length=80)
-    width: int = Field(960, ge=240, le=1920, description="shot width in px")
+    width: int = Field(960, ge=240, le=3840, description="shot width in px; over 1920 the page is drawn at a finer scale, for video and print")
     theme: str | None = None
     preset: str | None = None
     story: str | None = None
