@@ -226,3 +226,19 @@ def test_a_long_render_stops_at_its_budget_with_503(client, monkeypatch):
     monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0")
     small = {"kind": "deck", "slides": [{"layout": "cover", "title": "After the timeout"}]}
     assert client.post("/render", json={"spec": small, "format": "pptx"}).status_code == 200
+
+
+def test_the_caps_and_the_budget_hold_for_http_only(client, monkeypatch):
+    """The studio calls the engine in process: the user's own 80-row table and a year of days still render there,
+    with no clock on it, while the same spec over HTTP is refused."""
+    from deck_engine import engine
+    monkeypatch.setenv("DECK_ENGINE_RENDER_TIMEOUT", "0.000001")
+    spec = {"kind": "deck", "slides": [
+        {"layout": "auto", "title": "Every depot", "blocks": [{"type": "table", "columns": [{"key": "a", "label": "Depot"}],
+                                                              "rows": [{"a": f"Depot {i}"} for i in range(80)]}]},
+        {"layout": "auto", "title": "Every day", "blocks": [{"type": "chart", "chart": "line", "categories": [str(i) for i in range(500)],
+                                                             "series": [{"values": list(range(500))}]}]}]}
+    r = client.post("/render", json={"spec": spec, "format": "pptx"})
+    assert r.status_code == 422 and len(r.json()["errors"]) == 3, r.text[:300]
+    res = engine.render(spec, formats=("pptx",))
+    assert res["files"]["deck.pptx"][:2] == b"PK" and len(res["report"]["slides"]) == 2
