@@ -136,7 +136,7 @@ def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
 
 # ------------------------------------------------------------------ the shape a model gives -> the shape the engine takes
 
-STATES = (("bad", re.compile("未|没|不|坏|过期|逾期|阻塞|取消|延|晚|open|late|block|overdue|not ", re.I)), ("warn", re.compile("中|待|计划|部分|进行|pending|progress|plan", re.I)), ("good", re.compile("完成|已|正常|通过|关闭|done|closed|ok|pass|ready", re.I)))
+STATES = (("bad", re.compile("^高|^high|未|没|不|坏|过期|逾期|阻塞|取消|延|晚|open|late|block|overdue|not ", re.I)), ("warn", re.compile("中|^medium|待|计划|部分|进行|pending|progress|plan", re.I)), ("good", re.compile("^低|^low|完成|已|正常|通过|关闭|done|closed|ok|pass|ready", re.I)))
 
 
 def tidy(b: dict, pics: dict) -> dict | None:
@@ -544,7 +544,7 @@ def gather(todo: list[dict], had: dict) -> list[dict]:
     todo = [dict(p) for p in todo]
     while len(todo) > 3:
         w = [load(p) for p in todo]
-        may = [(w[i] + w[j], i, j) for i in range(len(todo)) for j in (i + 1,) if j < len(todo) and min(w[i], w[j]) < 4 and w[i] + w[j] <= 9]
+        may = [(w[i] + w[j], i, j) for i in range(len(todo)) for j in (i + 1,) if j < len(todo) and min(w[i], w[j]) < 4 and w[i] + w[j] <= 8.5 and not (todo[i].get("both") and todo[j].get("both"))]
         if not may:
             break
         _, i, j = min(may, key=lambda x: (x[0] + 2 * (todo[x[1]].get("chapter") != todo[x[2]].get("chapter")), x[1]))
@@ -556,7 +556,7 @@ def gather(todo: list[dict], had: dict) -> list[dict]:
 
 
 def _source(files: list[tuple[str, str]], lang: str) -> str:
-    files = [f for f in files if f[0] != "数据分析"] or files
+    files = list({n: (n, t) for n, t in files}.items())
     names = [re.sub(r"\.\w{2,5}$", "", n) for n, _ in files][:3]
     return ("资料来源：" if lang == "zh" else "Source: ") + ("、" if lang == "zh" else ", ").join(names) + (" 等" if len(files) > 3 and lang == "zh" else "")
 
@@ -657,6 +657,8 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
                 hit = {order(cand[i])[int(j)] for x in _last.get(i, []) for j in re.findall(r"blocks\[(\d+)\]", x.get("msg", "")) if int(j) < len(cand[i]["blocks"])}
                 for j in hit or range(len(cand[i]["blocks"])):
                     old = cand[i]["blocks"][j]
+                    if visuals.form(old) in ("tiles", "rings"):             # key figures are picked, not a series: they never become a chart by themselves
+                        continue
                     may = [f for f, auto in visuals.forms(visuals.matter({k: v for k, v in old.items() if k != "facts"}), 1.4) if auto and f != visuals.form(old)]
                     if may:
                         cand[i]["blocks"][j] = {**visuals.swap({k: v for k, v in old.items() if k != "facts"}, may[(turn - 3) % len(may)]), "facts": old.get("facts")}

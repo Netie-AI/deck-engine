@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- One front page (docs/WORK.md): a line in your own words and any papers become a deck, a document, a workbook or a small app. Projects hold
+  papers, chats, results and memory; memory has a shelf for the person and one per project; ten built-in skills and connectors
+  (docs/SKILLS-CONNECTORS.md). Same and Claw are no tabs any more, the slide editor moved to `/deck/`.
+- Slides are written page by page (`studio/pagewise.py`): a page with little to say shares one, a half empty page gets one more round,
+  every figure is proved. Sums are named by the model and worked out by code. Small tables are asked with SQL too.
+- Visuals in families (`visuals.py`): click a chart, table or diagram and take another form of the same content. New: swimlane, decision,
+  org, fishbone, mindmap, venn, onion, versus, roadmap, lollipop, slope, bullet, waffle, sankey.
+- Documents: format "report" for anything that is no weekly report, minutes, course or probation; diagrams in documents.
+- Seven examples with invented papers on the front page; new guide and demo script in Chinese and English (`docs/guide/`).
+
 - Same tab at `/same/` (docs/SAME-FORMAT.md): papers of any kind in, a new file in the format of any finished .pptx, .xlsx or .docx.
   Papers are read once into numbered facts and serve every file made from the project. Tables over 60 rows (up to 3 GB) go into
   a SQLite file on this computer and are asked with read-only SQL written by the model (`studio/crunch.py`). Slides keep their

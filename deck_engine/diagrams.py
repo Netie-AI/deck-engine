@@ -118,14 +118,22 @@ def _pyramid(spec, w, h, st):
     gap = 6
     lh = (h - gap * (n - 1)) / n
     out = [f'<svg width="{shape_w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0">']
-    cols = []
+    cols, mid, px = [], [], st.t["body"]
+    two = lh >= 2 * 1.2 * px + 8                       # room for a label in two lines
+    word = lambda i: text_width(plain(str(levels[i].get("label") or "")), px, True) / (2 if two else 1) + (px if two else 0) + 14 if i < len(levels) else 0      # noqa: E731
+    top = 0.18                                         # white words beside a narrow tip cannot be read: a longer label gets a blunter tip
+    if not funnel:
+        for i in range(n):
+            c = (i + 0.5) / n
+            top = max(top, min(0.6, (word(i) / shape_w - c) / (1 - c)))
     for i in range(n):
         t0 = i / n
         t1 = (i + 1) / n
         if funnel:
             wt, wb = shape_w * (1 - 0.55 * t0), shape_w * (1 - 0.55 * t1)
         else:
-            wt, wb = shape_w * (0.18 + 0.82 * t0), shape_w * (0.18 + 0.82 * t1)
+            wt, wb = shape_w * (top + (1 - top) * t0), shape_w * (top + (1 - top) * t1)
+        mid.append((wt + wb) / 2)
         y0 = i * (lh + gap)
         col = mix(st.c["accent"], st.c["paper"], 0.12 * i) if not funnel else mix(st.c["accent"], st.c["paper"], 0.1 * i)
         cols.append(col)
@@ -136,7 +144,8 @@ def _pyramid(spec, w, h, st):
         y0 = i * (lh + gap)
         bgc = cols[i] if i < len(cols) else st.c["accent"]
         tc = on_color(bgc)
-        out.append(_abs(shape_w * 0.2, y0, shape_w * 0.6, lh,
+        bw = shape_w * 0.6 if text_width(plain(str(lv.get("label") or "")), px, True) <= min(mid[i] - 8, shape_w * 0.6) else min(mid[i] - 6, shape_w * 0.9)
+        out.append(_abs((shape_w - bw) / 2, y0, bw, lh,
                         f'<div data-x="text" class="dg-node" style="color:{tc};font-size:calc({st.t["body"]}px*var(--fit,1))">{rich(lv.get("label", ""))}</div>', "dg-center",
                         bg=cols[i] if i < len(cols) else None))
         if lv.get("text"):

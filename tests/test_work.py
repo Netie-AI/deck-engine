@@ -124,3 +124,24 @@ def test_the_examples_are_complete(web):
     assert len(got) == 7
     for d in got:
         assert d["say"] and d["title"] and d["files"], json.dumps(d, ensure_ascii=False)
+
+
+def test_a_full_page_becomes_two(web):
+    c = web
+    ch = c.post("/api/work/chats").json()
+    pid, cid = ch["pid"], ch["cid"]
+    f = c.post(f"/api/same/projects/{pid}/files?filename=周报.md", content=PAPER.encode()).json()["added"][0]
+    base = f"/api/work/projects/{pid}"
+    plan = done(c, c.post(f"{base}/chats/{cid}/say", json={"text": "帮我弄个ppt", "files": [f["id"]]}))
+    one = done(c, c.post(f"{base}/chats/{cid}/go", json={"message": plan["id"], "change": {}}))
+    two = done(c, c.post(f"{base}/chats/{cid}/say", json={"text": "第 2 页太满，拆成两页", "files": []}))
+    n = {r["id"]: r["report"]["pages"] for r in c.get(base).json()["runs"]}
+    assert n[two["run"]] == n[one["run"]] + 1 and two["pages"] == [2, 3]
+
+
+def test_the_page_tells_its_projects_from_old_editor_addresses():
+    """#/p/<id> and #/p/<id>/memory are projects of this page; #/p/<id>/deck was the editor, which lives under /deck/ now."""
+    import re
+    js = (__import__("pathlib").Path(same.__file__).parent / "static" / "work.js").read_text("utf-8")
+    rx = re.compile(re.search(r"if \(/(\^#.*?)/\.test\(location\.hash\)\)", js)[1].replace("\\/", "/"))
+    assert not rx.search("#/p/abc") and not rx.search("#/p/abc/memory") and rx.search("#/p/abc/deck")

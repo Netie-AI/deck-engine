@@ -165,7 +165,9 @@ async function talk(pid, cid) {
   const comp = composer(ctx, !v.chat.messages.length);
   show(h("div", { class: "talk" }, h("div", { class: "head2" }, v.loose ? h("button", { class: "btn sm", onclick: () => joinBox(pid, cid, "", v.chat.title) }, ic("folder"), L("放进项目", "Move to a project")) : h("a", { class: "crumb", href: `#/p/${pid}` }, ic("folder"), v.name), h("h1", { title: v.chat.title }, v.chat.title || L("新对话", "New chat")), h("span", { class: "sp" }),
     h("button", { class: "btn ghost sm", onclick: () => papers(pid, cid) }, `${L("资料", "Papers")} ${v.files.length}`), h("button", { class: "mini", title: L("删掉这个对话", "Delete chat"), html: ICON.x, onclick: act(async () => { if (!confirm(L("删掉这个对话？做好的文件如果不在项目里也会一起删掉。", "Delete this chat? Files outside a project go with it."))) return; await W(`/projects/${pid}/chats/${cid}`, "DELETE"); await load(); go("#/"); }) })), scroller, h("div", { class: "dock2" }, h("div", {}, comp))));
-  scroller.scrollTop = scroller.scrollHeight;
+  const end = () => { scroller.scrollTop = scroller.scrollHeight; }, t1 = Date.now();
+  end();
+  scroller.querySelectorAll("img").forEach((i) => i.complete || i.addEventListener("load", () => { if (Date.now() - t1 < 4000) end(); }, { once: true }));      // pictures arrive later and push the newest result out of sight
   if (!v.busy) { if (!v.chat.messages.length || !S.draft.text) comp.focusIn(); return; }
   const tick = async () => {
     if (location.hash !== `#/c/${pid}/${cid}`) return;
@@ -389,6 +391,7 @@ function toolsPage() {
 }
 
 async function route() {
+  if (/^#\/p\/[^/]+\/(?!memory$)./.test(location.hash)) { location.replace("/deck/" + location.hash); return; }      // an address saved from the editor when it was the front page
   clearTimeout(S.poll); closeViewer(); document.querySelectorAll(".modal").forEach((m) => m.remove());
   document.documentElement.lang = S.lang === "en" ? "en" : "zh-CN";
   const m = location.hash.slice(2).split("/");

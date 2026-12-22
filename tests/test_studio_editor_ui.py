@@ -58,7 +58,7 @@ def test_editor_in_the_browser(tmp_path, monkeypatch, policy):
             pg.route("**/fonts.googleapis.com/**", lambda route: route.abort())
             errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
-            pg.goto(f"http://127.0.0.1:{port}/#/p/{r['id']}/deck", wait_until="domcontentloaded")
+            pg.goto(f"http://127.0.0.1:{port}/deck/#/p/{r['id']}/deck", wait_until="domcontentloaded")
             pg.wait_for_selector(".ed-stage:not(.sk) .ed-bg", timeout=30000)
             pg.evaluate("ED.autosave = false")
             pg.keyboard.press("PageDown")

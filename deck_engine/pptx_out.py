@@ -1600,6 +1600,18 @@ def set_timing(slide, anims, shapes: dict) -> list[str]:
 
 # ---------------------------------------------------------------- main
 
+
+def flat(prs) -> None:
+    """A shape without a shadow of its own points at no theme effect either: PowerPoint honours the empty effect list, other office
+    programs draw the theme's shadow all the same."""
+    for sl in prs.slides:
+        for st in sl._element.iter(qn("p:style")):
+            sp, ref = st.getparent().find(qn("p:spPr")), st.find(qn("a:effectRef"))
+            lst = sp.find(qn("a:effectLst")) if sp is not None else None
+            if ref is not None and lst is not None and not len(lst):
+                ref.set("idx", "0")
+
+
 def export(page, spec, info, st) -> tuple[bytes, list]:
     prs = Presentation()
     page_h = info.get("page_h") or 1080
@@ -1658,6 +1670,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
         if s.get("notes"):
             slide.notes_slide.notes_text_frame.text = s["notes"]
     bio = io.BytesIO()
+    flat(prs)
     prs.save(bio)
     sz = (spec.get("meta") or {}).get("slide_size")
     if isinstance(sz, dict) and isinstance(sz.get("w"), int) and sz["w"] != 12192000:

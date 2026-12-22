@@ -56,6 +56,13 @@ def selftest() -> int:
     prov = c.get("/api/providers").json()
     assert {p["kind"] for p in prov["providers"]} == {"ascend", "deepseek", "qwen", "custom"}
     assert c.get("/").status_code == 200 and "Deck Studio" in c.get("/").text
+    home = c.get("/api/work").json()                    # the front page with its examples, skills and pages
+    assert len(home["demos"]) >= 7, "examples missing"
+    d = c.post(f"/api/work/demos/{home['demos'][0]['id']}").json()
+    assert d["files"] and c.get("/static/work.js").status_code == 200 and c.get("/static/work.css").status_code == 200
+    from deck_engine.studio import skillbook
+    assert len(skillbook.all(store)) >= 10, "skills missing"
+    print(f"OK front page: {len(home['demos'])} examples, {len(skillbook.all(store))} skills")
     from deck_engine import engine
     from deck_engine.studio.app import EXAMPLES
     spec = json.loads((EXAMPLES / "retail-board.json").read_text("utf-8"))   # fictional data, 2 slides, chart

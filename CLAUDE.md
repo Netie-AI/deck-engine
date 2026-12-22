@@ -229,9 +229,17 @@ Conflicts become questions, old values without a new one become marked gaps, lef
 What travels (`share.py`) is structure only and is leak-checked. After a change to the reader run `simulate` on new seeds and
 `foreign --measure`; a set used for tuning is not a holdout any more.
 
+## The front page (docs/WORK.md is the contract)
+
+`studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook or app out. Chats live in projects
+and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
+has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
+`visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
+The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
-`studio/same.py`, page `/same/`: a project holds the papers, a sample (.pptx, .xlsx, .docx) holds the format, one request says who it is
+`studio/same.py`, used by the front page: a project holds the papers, a sample (.pptx, .xlsx, .docx) holds the format, one request says who it is
 for. `deck_like.py` (slides), `sheet_like.py` (workbooks), `doc_studio/like.py` (Word), `crunch.py` (big tables to SQLite, SELECT only).
 Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
 Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.

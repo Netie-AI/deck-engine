@@ -332,7 +332,8 @@ def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = 
 def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
     out = [(f["name"], (d / "files" / f"{f['id']}.txt").read_text("utf-8")) for f in _papers(p) if f["kind"] != "table" and (d / "files" / f"{f['id']}.txt").is_file()]
     if (d / "files" / "findings.txt").is_file():
-        out.insert(0, ("数据分析", (d / "files" / "findings.txt").read_text("utf-8")))
+        tabs = [f["name"] for f in _papers(p) if Path(f["name"]).suffix.lower() in crunch.TABLES]
+        out.insert(0, (tabs[0] if tabs else "数据分析", (d / "files" / "findings.txt").read_text("utf-8")))
     return [x for x in out if x[1].strip()]
 
 

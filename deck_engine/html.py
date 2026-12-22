@@ -120,6 +120,7 @@ b{font-weight:700}
 .kpi-unit{font-size:.36em;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
 .kpi-foot{font-size:var(--t-foot);color:var(--muted);margin-top:8px}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:var(--t-foot);font-weight:700;white-space:nowrap;line-height:1.5}
+.tbl-grown .pill{font-size:max(var(--t-foot),.84em)}
 .pill-good{background:var(--good-soft);color:var(--good-ink)}
 .pill-bad{background:var(--bad-soft);color:var(--bad-ink)}
 .pill-warn{background:var(--warn-soft);color:var(--warn-ink)}
@@ -286,6 +287,7 @@ td{font-variant-numeric:tabular-nums}
 .cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
 .cd-surf-dark .cd-tag,.cd-surf-accent .cd-tag{background:rgba(255,255,255,.16);color:#FFFFFF}
 .cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent-text,var(--accent));line-height:1}
+.cd-band .cd-num{color:var(--accent-ink)}
 .cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
 .cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .cd-val{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * .9 * var(--fit,1));line-height:1.1;letter-spacing:-.01em;white-space:nowrap}

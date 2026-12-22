@@ -1272,6 +1272,11 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
                         _need(sl, box, q["need"], ink, lang)
                 low = max(low, rect[1] + rect[3])
                 dead.append(sh)
+        off = [x.rect for x in page["slots"] if x.kind == "text" and pg["slots"].get(x.id, {"drop": True}) == {"drop": True}]
+        if off:                                     # the dot or number mark of a step that is not there any more goes with its words
+            on = [x.rect for x in page["slots"] if x.kind == "text" and x.rect not in off]
+            by = lambda o, r: r[0] - s.W * .02 <= o[0] + o[2] / 2 <= r[0] + r[2] and -s.H * .07 <= o[1] + o[3] / 2 - (r[1] + r[3] / 2) <= s.H * .07       # noqa: E731
+            dead += [q for q, o in _all(sl.shapes) if o[2] < s.W * .03 and o[3] < s.H * .05 and q.shape_type != 13 and not (q.has_text_frame and q.text_frame.text.strip()) and any(by(o, r) for r in off) and not any(by(o, r) for r in on)]
         if pg.get("new"):
             keep = here[s.slots[page["title"]].at] if page["title"] else None
             mine = {x.at for x in page["slots"]}
@@ -1315,6 +1320,8 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
     cp.author = cp.last_modified_by = cp.comments = cp.keywords = cp.subject = cp.category = ""
     cp.title = ""
     b = io.BytesIO()
+    from ..pptx_out import flat
+    flat(prs)
     prs.save(b)
     return _clean_package(b.getvalue())
 

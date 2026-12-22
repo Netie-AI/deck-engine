@@ -204,7 +204,11 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     b["here"] = not p.get("loose")
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]))
-        b["questions"] = (b["questions"] + [q for q in sk if not any(q["q"][:6] == x["q"][:6] for x in b["questions"])])[:3]
+        grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
+        for q in sk:                    # "讲多久？" after "这次培训大概讲多久？" is the same question
+            if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
+                b["questions"].append(q)
+        b["questions"] = b["questions"][:3]
     f, c = _chat(store, pid, cid)
     if b["title"]:
         c["title"] = b["title"]
@@ -461,11 +465,12 @@ def _app(store, pid, b, want, meta, log) -> str:
     vd = AR.store() / aid / "versions" / vid
     r = studio._read(vd / "report.json", {})
     rd = _new_run(store, pid)
-    shot = next(iter(sorted((vd / "_check").glob("*.png"))), None)
-    if shot:
-        from PIL import Image
-        Image.open(shot).convert("RGB").save(rd / "p01.jpg", "JPEG", quality=86)
-    return _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, int(bool(shot)), rd)
+    shots = sorted((vd / "_check").glob("screen-*.png")) or sorted((vd / "_check").glob("*.png"))[:1]
+    from PIL import Image
+    for i, f in enumerate(shots[:8], 1):
+        im = Image.open(f).convert("RGB")
+        im.crop((0, 0, im.width, min(im.height, int(im.width * .75)))).save(rd / f"p{i:02d}.jpg", "JPEG", quality=86)
+    return _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, len(shots[:8]), rd)
 
 
 # ------------------------------------------------------------------ changing
@@ -616,7 +621,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         form = next((f for f, x in [*visuals.FORMS.items()] if x[1] in text or re.search(rf"\b{re.escape(x[2])}\b", text, re.I)), None)
         if len(nums) == 1 and form and first <= nums[0] <= last:             # "第 4 页换成条形图": no model needed when the content can carry it
             bs = g["pages"][nums[0] - first]["blocks"]
-            for j, b in sorted(enumerate(bs), key=lambda x: visuals.form(x[1]) in visuals.QUIET):
+            for j, b in sorted(((j, b) for j, b in enumerate(bs) if visuals.form(b) not in ("tiles", "rings") or len(bs) == 1), key=lambda x: visuals.form(x[1]) in visuals.QUIET):
                 if form in [f for f, _ in visuals.forms(visuals.matter({k: v for k, v in b.items() if k != "facts"}), 2.0)] and visuals.form(b) != form:
                     return swap(store, pid, cid, rid, nums[0], j, form, log, render)
         if nums and re.search(r"删|去掉这|不要(?:第|这)|remove|delete", text, re.I) and not re.search(r"里|中|的", text):
@@ -650,7 +655,25 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     pics = _pictures(d, _read(d / "project.json"))
     log(f"改第 {'、'.join(map(str, todo[:8]))} 页")
     off: list = []
-    if do == "add":
+    split = len(todo) == 1 and re.search(r"[拆分]成|拆开|拆为|分两页|split", text, re.I)
+    if split:                       # its blocks are shared out, then each half is written into a full page
+        n = todo[0]
+        old = pages[n - first]
+        bs, one = old["blocks"], len(old["blocks"]) == 1
+        load = [pagewise.size(b) for b in bs]
+        cut = min(range(1, len(bs)), key=lambda i: abs(sum(load[:i]) - sum(load[i:]))) if not one else 0
+        halves = [bs, bs] if one else [bs[:cut], bs[cut:]]
+        names = ["; ".join(str(b.get("title") or visuals.form(b)) for b in h) for h in halves]
+
+        def half(i):
+            rule = (f"This page was too full and becomes two. This is part {i + 1} of 2. " + (f"Keep only the {('first', 'second')[i]} half of its content." if one else f"Keep its blocks. The other page shows: {names[1 - i]}. Do not repeat that.")
+                    + " Write a title of its own for what is here, room for larger parts, and add at most one block that supports it.")
+            return pagewise.rewrite({**old, "blocks": halves[i], "k": old["k"] + i}, rule, ask, g["lang"], facts, lines, pics)
+        two = deck_like.together(half, [0, 1])
+        pages[n - first:n - first + 1] = [p for p, _ in two]
+        off += [x for _, o in two for x in o]
+        todo, say = [n, n + 1], say or (f"第 {n} 页拆成了两页。" if g["lang"] == "zh" else f"Page {n} is two pages now.")
+    elif do == "add":
         base = {"title": "", "subtitle": "", "message": "", "blocks": [{"type": "text", "text": "new page"}], "takeaway": "", "notes": "", "chapter": pages[todo[0] - first].get("chapter", ""), "k": pages[todo[0] - first]["k"] + 1, "facts": []}
         new, off = pagewise.rewrite(base, f"Write a new page that follows \"{pages[todo[0] - first]['title']}\". {text}", ask, g["lang"], facts, lines, pics)
         pages.insert(todo[0] - first + 1, new)

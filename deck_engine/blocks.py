@@ -617,7 +617,7 @@ def _table(b, w, h, st, ctx):
                 tint += ";font-size:1.3em"
             tds.append(f'<td class="{ccls}" style="text-align:{al}{tint}">{inner}</td>')
         body.append(f'<tr class="{cls}" style="height:{plan[2][i] if plan and not is_total else row_h:.0f}px">{"".join(tds)}</tr>')
-    return (f'<table class="tbl tbl-{b.get("style", "lines")}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
+    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
             f'<thead><tr style="height:{head_h}px">{th}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
