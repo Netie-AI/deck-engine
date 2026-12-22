@@ -2,6 +2,7 @@
 plus a native DOCX with real Word styles. Same spec, same charts and artwork as the decks."""
 from __future__ import annotations
 
+import html as html_mod
 import io
 import json
 import re
@@ -13,6 +14,82 @@ from .util import esc, image_ref, rich, plain, mix
 
 MM = 96 / 25.4
 CN = "零一二三四五六七八九十"
+FIG_ROOM_MM = 30      # the text block height a figure leaves for its caption and the heading kept with it
+
+
+def fig_scale(pack, w_px, h_px) -> float:
+    """How much a figure w_px wide and h_px tall shrinks so it fits one page with its caption.
+    Taller than that, Chrome slices it across two pages and Word pushes it past the page foot."""
+    top, _, bottom, _ = pack["page"]["margin_mm"]
+    room = (297 - top - bottom - FIG_ROOM_MM) * MM
+    return min(1.0, room / h_px) if h_px > 0 else 1.0
+
+
+KEEP_TABLE_ROWS = 12   # a table with at most this many body rows (total included) stays on one page
+# a longer table keeps its header with the first 3 body rows and its last 2 rows together
+
+
+def keeps_whole(b) -> bool:
+    """One rule for the PDF and the DOCX: a short table stays whole; a longer one flows from where it falls."""
+    return len(b.get("rows", [])) + (1 if b.get("total") else 0) <= KEEP_TABLE_ROWS
+
+
+TYPED_NUM = re.compile(r"^\s*(第[一二三四五六七八九十百零〇\d]+[章节部分篇]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）]"
+                       r"|\d{1,2}(?:[.．]\d{1,2})+[.．、]?(?=\s|[^\d%x])|\d{1,2}[.．、](?=\s|[^\d])"
+                       r"|(?:chapter|section|part)\s+\d{1,2}\b(?!\s+of\b)[.:]?)", re.I)
+# "3.5 million users" and "2.1 亿元投资" open with a figure, not with a number of the outline
+FIGURE_LEAD = re.compile(r"^\s*\d{1,2}[.．]\d{1,2}\s*(?:[a-z%％]|[万亿千百倍个天年月日周小台套米吨度元分]|(?:[KMG]?W|[KMGTP]B|[KMG]?Hz|kWh|MWh|GWh|USD|SGD|CNY|RMB)\b)")
+
+
+def typed_number(text) -> str | None:
+    """The number a heading's text starts with (一、, （二）, 第三章, 1., 2.1, Chapter 4), if any.
+    A doc pack numbers its headings, so a typed number prints twice (一、一、总体目标)."""
+    t = plain(str(text or ""))
+    m = TYPED_NUM.match(t)
+    return m.group(1) if m and not FIGURE_LEAD.match(t) else None
+
+
+def dead_breaks(spec, pack) -> set[int]:
+    """Body indices of page breaks that can only make an empty page: at the start of a page (after
+    the report cover or the contents, or after another break), at the end of the body, or just
+    before a heading whose style starts a page itself. The PDF and the DOCX both drop them."""
+    body = spec.get("body", [])
+    starts = lambda b: (b.get("type") == "heading" and b.get("level", 1) == 1
+                        and pack["styles"].get("h1", {}).get("page_break_before"))
+    at_start = pack.get("cover") == "report" or bool(pack.get("toc") and spec.get("toc", True))
+    dead = set()
+    for i, b in enumerate(body):
+        if b.get("type") != "pagebreak":
+            at_start = False
+            continue
+        rest = [x for x in body[i + 1:] if x.get("type") != "pagebreak"]
+        if at_start or (not rest and not spec.get("meta", {}).get("signer")) or (rest and starts(rest[0])):
+            dead.add(i)
+        else:
+            at_start = True
+    return dead
+
+
+def blank_pages(page_texts, drawn=None) -> list[int]:
+    """1-based numbers of pages with nothing on them but running header, footer and page number:
+    every line is a page number or also appears on another page, and (when `drawn` gives each
+    page's (images, paths) counts) no picture and no more vector paths than the fewest a page with
+    text of its own draws (the header rule), so a page holding only a figure is not blank."""
+    if len(page_texts) < 2:
+        return []
+    lines = [{x.strip() for x in t.splitlines() if x.strip()} for t in page_texts]
+    seen = {}
+    for ls in lines:
+        for x in ls:
+            seen[x] = seen.get(x, 0) + 1
+    folio = re.compile(r"^[\W\d_]*$")
+    textless = [all(seen[x] > 1 or folio.match(x) for x in ls) for ls in lines]
+    if drawn:
+        chrome = min((p for (_, p), t in zip(drawn, textless) if not t), default=0)
+        textless = [t and img == 0 and p <= chrome for t, (img, p) in zip(textless, drawn)]
+    return [n + 1 for n, t in enumerate(textless) if t]
+
+
 BANNED = ["赋能", "极致", "重磅", "行业领先", "world-class", "best-in-class", "cutting-edge", "synergy"]
 
 
@@ -118,6 +195,8 @@ def build_html(spec, base_dir=None, toc_pages=None):
     num = Numberer(pack.get("numbering", []))
     fig_n = tab_n = 0
     parts, heads, figures = [], [], []
+    captions = []       # numbers the engine gave captions ("表 1", "Figure 2:"): page_text markers
+    tick_runs = []      # each chart's axis tick labels in drawing order: page_text ticks
 
     def cap(kind, text):
         nonlocal fig_n, tab_n
@@ -129,6 +208,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             pre = f"表 {tab_n}" if lang == "zh" else f"Table {tab_n}:"
         if text and re.match(r"^(图|表|Figure|Table)\s*\d", text):
             return text
+        captions.append({"label": pre, "text": plain(text or "")})
         return f"{pre}  {text}" if text else pre
 
     # cover / title block
@@ -177,8 +257,10 @@ def build_html(spec, base_dir=None, toc_pages=None):
         parts.append(f'<section class="toc"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
 
     hk = 0
+    dead = dead_breaks(spec, pack)
     for bi, b in enumerate(body):
         t = b.get("type")
+        n0 = len(parts)
         if t == "heading":
             lv = b.get("level", 1)
             lab = num.next(lv) if b.get("number", True) else ""
@@ -198,18 +280,25 @@ def build_html(spec, base_dir=None, toc_pages=None):
         elif t == "image":
             w = col_px * b.get("width", 1.0)
             h = w * b.get("ratio", 0.5625)
+            k = fig_scale(pack, w, h)
+            w, h = w * k, h * k
             src = _img_src(b, int(w * 2), int(h * 2), cst, base_dir)
             c = cap("fig", b.get("caption", ""))
-            figures.append({"i": bi, "kind": "image", "caption": c})
+            figures.append({"i": bi, "kind": "image", "caption": c, "scale": k})
             parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
                          f'<div class="caption">{esc(c)}</div>')
         elif t == "chart":
             w = 1000
             h = w * b.get("ratio", 0.46)
             svg = charts.render(b, w, h, cst, chart_id=f"d{bi}")
+            ticks = [html_mod.unescape(t) for t in re.findall(r'data-tick="">([^<]*)</text>', svg)]
+            if len(ticks) >= 2:
+                tick_runs.append(ticks)
             c = cap("fig", b.get("caption", ""))
-            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b})
-            parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px:.0f}px">{svg}</figure><div class="caption">{esc(c)}</div>')
+            k = fig_scale(pack, col_px, col_px * h / w)
+            from .docx_charts import native_spec
+            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b, "scale": k, "native": native_spec(svg), "w": w, "h": h})
+            parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px * k:.0f}px;margin-left:auto;margin-right:auto">{svg}</figure><div class="caption">{esc(c)}</div>')
         elif t == "table":
             c = cap("tab", b.get("caption", ""))
             parts.append(f'<div class="caption tcap">{esc(c)}</div>' + _table_html(b, C))
@@ -221,8 +310,10 @@ def build_html(spec, base_dir=None, toc_pages=None):
             parts.append(f'<table class="kpis"><tr>{cells}</tr></table>')
         elif t == "quote":
             parts.append(f'<blockquote>{rich(b.get("text", ""))}' + (f'<cite>{esc(b["by"])}</cite>' if b.get("by") else "") + "</blockquote>")
-        elif t == "pagebreak":
+        elif t == "pagebreak" and bi not in dead:
             parts.append('<div class="pb"></div>')
+        if len(parts) > n0:   # mark the block's first element so governance can name it (no layout change)
+            parts[n0] = re.sub(r"^<(\w+)", rf'<\1 data-b="{bi}"', parts[n0], count=1)
     if meta.get("signer"):
         si, di = signer_indents(meta)
         parts.append(f'<div class="sign"><div style="margin-right:{si}em">{esc(meta["signer"])}</div>'
@@ -231,7 +322,8 @@ def build_html(spec, base_dir=None, toc_pages=None):
     css = _doc_css(pack, meta)
     html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{esc(plain(meta.get("title", "")))}</title>'
             f'<style>{css}</style></head><body class="doc pk-{pack["name"]}">{"".join(parts)}</body></html>')
-    return html, {"pack": pack, "heads": heads, "figures": figures, "col_px": col_px, "chart_style": cst}
+    return html, {"pack": pack, "heads": heads, "captions": captions, "tick_runs": tick_runs, "figures": figures, "col_px": col_px,
+                  "chart_style": cst}
 
 
 def _img_src(img, w, h, cst, base_dir):
@@ -247,6 +339,35 @@ def _img_src(img, w, h, cst, base_dir):
     return f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode()
 
 
+SEP = re.compile(r"(\s*[|\u00b7]\s*)")
+
+
+def header_text(template: str, meta: dict) -> str:
+    """The running-header text: "{org} | {title}" with each field filled, and a field left empty
+    takes its separator with it (no "| Title" or "2025 |")."""
+    fields = {"year": meta.get("year", ""), "org": meta.get("org", ""),
+              "title": plain(meta.get("short_title", meta.get("title", "")))}
+    bits = SEP.split(template)
+    pieces, seps = bits[0::2], bits[1::2]
+    out = ""
+    for k, piece in enumerate(pieces):
+        val = piece.format(**fields).strip()
+        if not val:
+            continue
+        out += (seps[k - 1] if out and k else "") + val
+    return out
+
+
+def _cell_html(txt) -> str:
+    """Cell text, with break points (<wbr>, no characters) inside a token over 24 characters (a URL, a file
+    path, an ID), so it wraps in its column instead of making the table wider than the page."""
+    def soft(m):
+        t = m.group(0)
+        cut = re.sub(r"(?<=[/_\-.?&=@:])(?=\w)", "\x00", t)
+        return "\x00".join("\x00".join(re.findall(r".{1,16}", p)) for p in cut.split("\x00"))
+    return esc(re.sub(r"[\x21-\x7e]{25,}", soft, str(txt or "").replace("\x00", ""))).replace("\x00", "<wbr>")
+
+
 def _table_html(b, C):
     cols = b.get("columns", [])
     th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
@@ -260,9 +381,9 @@ def _table_html(b, C):
             col = ""
             if c.get("format") == "delta" and isinstance(v, (int, float)):
                 col = f"color:{C.get('accent2', '#2E7D32') if v >= 0 else C['accent']};font-weight:700"
-            tds.append(f'<td style="text-align:{al};{col}">{esc(txt)}</td>')
+            tds.append(f'<td style="text-align:{al};{col}">{_cell_html(txt)}</td>')
         rows.append("<tr>" + "".join(tds) + "</tr>")
-    return f'<table class="tbl"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    return f'<table class="tbl{" keep" if keeps_whole(b) else ""}"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
 def _cell_text(c, v):
@@ -297,13 +418,13 @@ def _doc_css(pack, meta):
     even_side = "left" if pack["footer"]["even"] == "left" else "right"
     head = ""
     if pack.get("header") and pack["header"]["kind"] == "band":
-        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(pack["header"]["text"], meta)
         hs = S.get("header", S["body"])
         band = f'background:{C["band"]};color:#fff;font-family:{font_css(hs)};font-size:{hs["pt"]}pt;font-weight:700;'
         head = (f'@top-center{{content:"{css_str(txt)}";{band}width:100%;text-align:left;padding-left:8mm;box-sizing:border-box;'
                 f'vertical-align:middle;height:11mm;margin-top:9mm}}')
     elif pack.get("header") and pack["header"]["kind"] == "line":
-        txt = pack["header"]["text"].format(year=meta.get("year", ""), title=plain(meta.get("short_title", meta.get("title", ""))), org=meta.get("org", ""))
+        txt = header_text(pack["header"]["text"], meta)
         hs = S.get("header", S["body"])
         head = f'@top-left{{content:"{css_str(txt)}";font-family:{font_css(hs)};font-size:{hs["pt"]}pt;color:{hs.get("color", C["muted"])};border-bottom:0.5pt solid {C["line"]};vertical-align:bottom;padding-bottom:3pt}}'
     first_blank = "@page:first{@top-left{content:none;background:none}@top-center{content:none;background:none}@top-right{content:none;background:none}@bottom-left{content:none;background:none}@bottom-right{content:none;background:none}}" if pack.get("cover") == "report" else ""
@@ -313,6 +434,9 @@ def _doc_css(pack, meta):
         f"@page:left{{@bottom-{even_side}{{{box}margin-{even_side}:{'1em' if not pill else '0'}}}}}",
         first_blank,
         "html,body{margin:0;background:#fff}",
+        # a long token (URL, file path, ID) wraps instead of running past the text block, where
+        # Chrome's PDF cuts it off; tables keep their own sizing and are measured instead
+        ".doc p,.doc li,.doc blockquote,.doc .callout,.doc .caption,.doc .subtitle,.doc .title{overflow-wrap:break-word}",
         ".doc{color:%s}" % C["ink"],
         style_css("p.body", S["body"], C), style_css("li", {**S["body"], "indent_chars": 0}, C),
         style_css(".title", S["title"], C), style_css(".subtitle", S["subtitle"], C),
@@ -326,7 +450,8 @@ def _doc_css(pack, meta):
         ".fig{margin:6pt 0 0 0;break-inside:avoid;text-align:center}.fig img{display:block;margin:0 auto}",
         ".chartfig .chart{width:100% !important;height:auto !important}.chartfig svg{width:100%;height:auto}",
         ".caption{break-before:avoid}.tcap{break-after:avoid;margin-top:8pt}",
-        f".tbl{{width:100%;border-collapse:collapse;margin:2pt 0 10pt 0;break-inside:avoid}}.tbl th{{font-weight:700;border-bottom:1pt solid {C['ink']};border-top:1.5pt solid {C['ink']};padding:3pt 5pt}}"
+        f".tbl{{width:100%;border-collapse:collapse;margin:2pt 0 10pt 0}}.tbl.keep{{break-inside:avoid}}.tbl tr{{break-inside:avoid}}"
+        f".tbl tbody tr:nth-child(-n+2):not(:last-child),.tbl tbody tr:nth-last-child(2){{break-after:avoid}}.tbl th{{font-weight:700;border-bottom:1pt solid {C['ink']};border-top:1.5pt solid {C['ink']};padding:3pt 5pt}}"
         f".tbl td{{border-bottom:0.5pt solid {C['line']};padding:3pt 5pt}}.tbl tr:last-child td{{border-bottom:1.5pt solid {C['ink']}}}",
         f".callout{{background:{C['soft']};border-left:3pt solid {C['accent']};padding:6pt 10pt;margin:6pt 0 10pt 0;font-family:{font_css(S['body'])};font-size:{S['body']['pt']}pt;line-height:1.5}}.co-l{{color:{C['accent']};margin-right:8pt}}",
         f".kpis{{width:100%;border-collapse:separate;border-spacing:6pt 0;margin:4pt -6pt 10pt -6pt}}.kpis td{{background:{C['soft']};padding:7pt 9pt;vertical-align:top;font-family:{font_css(S['table'])}}}"
@@ -356,6 +481,66 @@ def _doc_css(pack, meta):
 
 # ---------------------------------------------------------------- orchestration
 
+def pdf_page_text(pdf: bytes, footer_format: str = "{n}", heads: list | None = None,
+                  toc: dict | None = None, toc_word: str | None = None, tick_runs: list | None = None) -> list[dict]:
+    """What each page of the final PDF shows, line by line, for a caller's number guard.
+
+    Kept apart from `text`: the footer page number (`page_number`, the pack's footer format filled with
+    that page's number) and the engine's own numbering (`markers`): a heading's number when the rest of
+    the line is that heading's text (`heads`: label and text per numbered heading and numbered caption,
+    from build_html; a caption with no text is its label alone), and
+    on the contents page the TOC page numbers (`toc`). A chart's axis tick labels (`tick_runs`, in the
+    order the SVG draws them) go to `ticks` where they appear as one contiguous run of whole lines, once per
+    chart; a lone "10" in a table never matches a run. Lines come from pdfread.page_lines, which reads
+    letter-spaced text whole ("30 NOVEMBER", not "3 0 N O V E M B E R")."""
+    from . import pdfread
+    labels = [(str(h.get("label") or "").strip(), re.sub(r"\s+", "", str(h.get("text") or "")))
+              for h in heads or [] if str(h.get("label") or "").strip()]
+    labels.sort(key=lambda lt: -len(lt[0]))      # "1.10" before "1.1"
+    toc_numbers = {str(v) for v in (toc or {}).values()}
+    runs = [list(r) for r in tick_runs or [] if len(r) >= 2]
+    flat = lambda t: re.sub(r"\s+", "", t)
+    out = []
+    with pdfread.open_pdf(pdf) as d:
+        pages = [pdfread.page_lines(d[i]) for i in range(len(d))]
+    for pno, lines in enumerate(pages):
+        mark = footer_format.replace("{nn}", f"{pno + 1:02d}").replace("{n}", str(pno + 1)).strip()
+        number = None
+        if mark in lines:
+            lines.pop(len(lines) - 1 - lines[::-1].index(mark))
+            number = mark
+        is_toc = bool(toc_word) and any(flat(ln) == toc_word for ln in lines)
+        ticks = []
+        for run in list(runs):
+            n = len(run)
+            at = next((k for k in range(len(lines) - n + 1) if lines[k:k + n] == run), None)
+            if at is not None:
+                ticks.extend(run)
+                lines = lines[:at] + lines[at + n:]
+                runs.remove(run)
+        text, markers = [], []
+        for k, ln in enumerate(lines):
+            if is_toc and ln in toc_numbers:
+                markers.append(ln)
+                continue
+            nxt = flat(lines[k + 1]) if k + 1 < len(lines) else ""
+            for lab, head in labels:
+                if ln == lab and (not head or (nxt and (nxt.startswith(head[:12]) or head.startswith(nxt[:12])))):
+                    markers.append(lab)          # the number alone on its line, its heading next
+                    ln = ""
+                    break
+                if head and ln.startswith(lab) and len(ln) > len(lab):
+                    rest = ln[len(lab):].lstrip(" .、:)")
+                    if rest and flat(rest)[:12] and (head.startswith(flat(rest)[:12]) or flat(rest).startswith(head[:12])):
+                        markers.append(lab)
+                        ln = rest
+                        break
+            if ln:
+                text.append(ln)
+        out.append({"page": pno + 1, "text": text, "page_number": number, "markers": markers, "ticks": ticks})
+    return out
+
+
 def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=None, strict=False):
     from . import pdfread
     html, info = build_html(spec, base_dir)
@@ -381,15 +566,20 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
             BR.load(page, html)
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
         used_fonts = BR.platform_fonts(page, ROLE_SEL)
+        wide = measure_width(page, info["col_px"])
         if "docx" in formats:
             for f in info["figures"]:
                 el = page.locator(f'[data-fig="{f["i"]}"]')
                 fig_png[f["i"]] = el.screenshot(type="png")
             if pack.get("cover") == "report":
                 fig_png["cover"] = page.locator('[data-fig="cover"]').screenshot(type="png")
-    report = review_doc(spec, info, pdf, used_fonts)
+    report = review_doc(spec, info, pdf, used_fonts, wide)
     if flow:
         report["chapter_break"] = flow
+    report["page_text"] = pdf_page_text(pdf, pack["footer"]["format"], info["heads"] + info["captions"],
+                                        toc_pages if pack.get("toc") else None,
+                                        "目录" if spec.get("meta", {}).get("lang", "zh") == "zh" else "Contents",
+                                        info["tick_runs"])
     if "html" in formats:
         files["doc.html"] = html.encode("utf-8")
     if "pdf" in formats:
@@ -408,7 +598,7 @@ def render(spec, formats=("html", "pdf", "docx", "png"), out_dir=None, base_dir=
         data, notes = docx_out.build(spec, pack, info, fig_png, toc_pages if pack.get("toc") else None)
         files["doc.docx"] = data
         report["docx_notes"] = notes
-        report["docx_check"] = docx_out.check(data, pack)
+        report["docx_check"] = docx_out.check(data, pack, notes)
         for c in report["docx_check"]:
             if not c["ok"]:
                 report["issues"].append({"rule": "docx_style", "severity": "fail", "msg": c["msg"]})
@@ -502,11 +692,67 @@ def thin_pages(spec, info, pdf, fills) -> list[int]:
     return [i for i, f in enumerate(fills) if i not in skip and f < THIN_PAGE]
 
 
-def review_doc(spec, info, pdf, used_fonts=None) -> dict:
+# Every element laid out at the text block's width: one wider than the block, or whose content is
+# wider than its own box, makes Chrome shrink the whole PDF to fit it (a 10pt body came out at
+# 6.7pt) and what still does not fit is cut off.
+WIDTH_JS = """(W) => {
+  const out = [], seen = new Set();
+  const blockOf = el => {
+    const own = el.closest('[data-b]');
+    if (own) return +own.dataset.b;
+    let top = el;
+    while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+    for (let s = top; s; s = s.previousElementSibling) if (s.dataset && s.dataset.b !== undefined) return +s.dataset.b;
+    return null;
+  };
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('svg') || el.closest('.cover-report')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    const bleedL = Math.max(0, -parseFloat(cs.marginLeft) || 0), bleedR = Math.max(0, -parseFloat(cs.marginRight) || 0);
+    let dx = Math.max(r.right - W - bleedR, -r.left - bleedL);
+    if (cs.display !== 'inline' && cs.overflowX === 'visible' && el.clientWidth) dx = Math.max(dx, el.scrollWidth - el.clientWidth);
+    dx = Math.round(dx);
+    if (dx <= 2) continue;
+    const b = blockOf(el), key = b === null ? 'page' : b;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({b, dx, text: el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)});
+  }
+  return out;
+}"""
+
+
+def measure_width(page, col_px) -> list[dict]:
+    """Lay the doc out at the text block's width and list what is wider (see WIDTH_JS)."""
+    vp = page.viewport_size
+    page.set_viewport_size({"width": int(round(col_px)), "height": vp["height"]})
+    try:
+        return page.evaluate(WIDTH_JS, col_px)
+    finally:
+        page.set_viewport_size(vp)
+
+
+def overflow_issues(wide, body) -> list[dict]:
+    """Governance lines for measure_width's findings: each is a fail (shrunk or cut-off PDF)."""
+    out = []
+    for w in wide or []:
+        b = w.get("b")
+        where = f"body[{b}] ({body[b].get('type')})" if b is not None and 0 <= b < len(body) else "title or cover"
+        out.append({"rule": "overflow", "severity": "fail",
+                    "msg": f"{where} is {w['dx']}px wider than the text block: Chrome shrinks every PDF page to fit it "
+                           f"(type below the pack's sizes) or cuts it off: \"{w.get('text', '')}\""})
+    return out
+
+
+def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
     from . import pdfread
     issues = []
     body = spec.get("body", [])
     last = 0
+    num = Numberer(info["pack"].get("numbering", []))
     for j, b in enumerate(body):
         t = b.get("type")
         if t == "heading":
@@ -514,6 +760,15 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
             if lv > last + 1:
                 issues.append({"rule": "heading_skip", "severity": "warn", "msg": f"body[{j}]: heading level {lv} follows level {last}"})
             last = lv
+            lab = num.next(lv) if b.get("number", True) else ""
+            typed = typed_number(b.get("text", "")) if lab.strip() else None
+            if typed:
+                issues.append({"rule": "double_number", "severity": "fail",
+                               "msg": f"body[{j}]: heading text starts with its own number '{typed}' and the pack numbers it too, so it prints '{lab.strip()} {plain(str(b.get('text', ''))).strip()}'"})
+        fig = next((f for f in info.get("figures", []) if f["i"] == j), None)
+        if fig and fig.get("scale", 1.0) < 1.0:
+            issues.append({"rule": "figure_height", "severity": "warn",
+                           "msg": f"body[{j}]: {t} is taller than a page holds with its caption; drawn at {fig['scale']:.0%} width (lower 'ratio')"})
         if t in ("image", "chart", "table") and not b.get("caption"):
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
@@ -522,12 +777,22 @@ def review_doc(spec, info, pdf, used_fonts=None) -> dict:
     for w in BANNED:
         if w.lower() in text.lower():
             issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})
+    issues += overflow_issues(wide, body)
     if re.search(r"\b(TODO|TBD|XXX)\b|【待补】", text):
         issues.append({"rule": "placeholder", "severity": "fail", "msg": "placeholder text left in"})
+    for i in sorted(dead_breaks(spec, info["pack"])):
+        issues.append({"rule": "page_break", "severity": "warn", "msg": f"body[{i}]: page break dropped, it could only make an empty page"})
     with pdfread.open_pdf(pdf) as d:
         fonts, n_pages = pdfread.fonts(d), len(d)
+        drawn = [(pdfread.count_objects(p, "image"), pdfread.count_objects(p, "path")) for p in d]
+        blank = blank_pages(pdfread.texts(d), drawn)
     fills = page_fills(info["pack"], pdf)
+    blank = [n for n in blank if fills[n - 1] < 0.02]     # anything drawn in the text area is content
+    for n in blank:
+        issues.append({"rule": "blank_page", "severity": "fail", "msg": f"page {n} is empty (only running header, footer or page number)"})
     for pno in thin_pages(spec, info, pdf, fills):
+        if pno + 1 in blank:
+            continue
         issues.append({"rule": "thin_page", "severity": "warn",
                        "msg": f"page {pno + 1} is {fills[pno]:.0%} full and the next page goes on with the text; "
                               f"a table or figure that did not fit moved down: shorten it, split it, or move text up"})

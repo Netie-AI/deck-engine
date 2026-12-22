@@ -1,6 +1,7 @@
 """Spec validation with readable paths. Returns a list of 'path: problem' strings."""
 from __future__ import annotations
 
+import math
 import re
 
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
@@ -11,10 +12,28 @@ IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
 FRAME_KINDS = ("browser", "rounded", "border", "none")
 
 
+def non_finite(o, p: str = "spec", out: list | None = None) -> list[str]:
+    """Paths of NaN or Infinity numbers (Python's json reads both tokens). They have no figure to
+    show: charts and tables would print 'nan' or fail to lay out."""
+    out = [] if out is None else out
+    if isinstance(o, float) and not math.isfinite(o):
+        out.append(f"{p}: {o} is not a number; write the figure, or leave the cell empty")
+    elif isinstance(o, dict):
+        for k, v in o.items():
+            non_finite(v, f"{p}.{k}", out)
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            non_finite(v, f"{p}[{i}]", out)
+    return out
+
+
 def validate(spec: dict) -> list[str]:
     errs = []
     if not isinstance(spec, dict):
         return ["spec: must be a JSON object"]
+    bad = non_finite({k: v for k, v in spec.items() if k != "data"})
+    if bad:
+        return bad[:10]
     kind = spec.get("kind", "deck")
     ss = (spec.get("meta") or {}).get("slide_size") if isinstance(spec.get("meta"), dict) else None
     if ss is not None:
@@ -89,7 +108,13 @@ def validate(spec: dict) -> list[str]:
                                             len(s.get("blocks") or []), len(s.get("boxes") or []))
         errs += motion.check_transition(st_spec.get("transition"), "style.transition")
     else:
-        for j, b in enumerate(spec.get("body", [])):
+        body = spec.get("body", [])
+        if not isinstance(body, list):
+            return errs + ["body: must be a list of blocks"]
+        for j, b in enumerate(body):
+            if not isinstance(b, dict):
+                errs.append(f"body[{j}]: must be an object with a type")
+                continue
             t = b.get("type")
             if t not in DOC_BLOCKS:
                 errs.append(f"body[{j}].type: '{t}' not in {DOC_BLOCKS}")
@@ -97,6 +122,8 @@ def validate(spec: dict) -> list[str]:
                 errs += _chart(b, f"body[{j}]")
             elif t == "image":
                 errs += _image(b, f"body[{j}]")
+            elif t == "table":
+                errs += _table(b, f"body[{j}]")
     if len(spec.get("slides") or []) > MAX_SLIDES:
         errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
     if len(spec.get("body") or []) > MAX_BLOCKS:
@@ -341,6 +368,8 @@ def _points(b, p, *, bubble):
 
 
 def _block(b, p):
+    if not isinstance(b, dict):
+        return [f"{p}: must be an object with a type"]
     t = b.get("type")
     if t not in blocks.TYPES:
         return [f"{p}.type: '{t}' not in {blocks.TYPES}"]
@@ -358,14 +387,27 @@ def _block(b, p):
                  for e in _image(it["image"], f"{p}.items[{k}].image")]
         return errs
     if t == "table":
-        cols = b.get("columns", [])
-        bad = [k for k, c in enumerate(cols) if not isinstance(c, dict)]
-        if bad:   # a model-written spec often sends plain header strings: say so, never crash
-            return [f"{p}.columns[{bad[0]}]: each column is an object {{\"key\", \"label\"}}, not a plain string"]
-        keys = {c.get("key") for c in cols}
-        if not keys:
-            return [f"{p}.columns: table needs columns"]
+        return _table(b, p)
     return []
+
+
+def _table(b, p) -> list[str]:
+    """columns: [{key, label, ...}], rows: [{key: value}], total: {key: value}. A model often writes
+    columns as strings and rows as lists; say so instead of failing inside the renderer."""
+    cols = b.get("columns")
+    if not isinstance(cols, list) or not cols:
+        return [f"{p}.columns: table needs columns, a list of {{key, label}} objects"]
+    errs = [f"{p}.columns[{k}]: must be an object {{key, label}}, got {type(c).__name__} {str(c)[:30]!r}"
+            for k, c in enumerate(cols) if not isinstance(c, dict) or not isinstance(c.get("key"), str)]
+    rows = b.get("rows", [])
+    if not isinstance(rows, list):
+        errs.append(f"{p}.rows: must be a list of objects keyed by column key")
+    else:
+        errs += [f"{p}.rows[{k}]: must be an object keyed by column key, got {type(r).__name__}"
+                 for k, r in enumerate(rows) if not isinstance(r, dict)][:5]
+    if b.get("total") is not None and not isinstance(b["total"], dict):
+        errs.append(f"{p}.total: must be an object keyed by column key")
+    return errs
 
 
 # Fields that name a style token (a card style, a tone, an alignment). They are written into HTML

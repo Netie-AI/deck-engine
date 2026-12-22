@@ -169,7 +169,7 @@ DOC_FIELDS = {
 
 # What /check fails or warns on, and the fix a writer should make. Mirrors critic.py and story.py.
 RULES = [
-    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks."},
+    {"rule": "overflow", "severity": "fail", "fix": "Text does not fit its box. Cut words, split the slide, or use fewer blocks. In a document: the table is wider than the page, so drop columns or split it into two tables."},
     {"rule": "offslide", "severity": "fail", "fix": "Something sits outside the 1920x1080 slide. Use fewer items or a roomier layout."},
     {"rule": "min_font", "severity": "fail", "fix": "Text fell below 14px. Shorten labels and cut items so nothing has to shrink."},
     {"rule": "contrast", "severity": "fail", "fix": "Text colour is too close to its background. Drop custom colours; let the pack colour it."},
@@ -206,6 +206,10 @@ RULES = [
     {"rule": "cite_missing", "severity": "warn (studio)", "fix": "The slide uses a passage of the user's files it does not cite. Add the passage id named in the line to the slide's \"cite\" list and the file to its source line."},
     {"rule": "cite", "severity": "warn (studio)", "fix": "A cite must be a passage id from the files (E1, E2, ...). Remove ids that are not passages."},
     {"rule": "caption", "severity": "warn (docs)", "fix": "Every chart, table and image in a document needs a caption."},
+    {"rule": "double_number", "severity": "fail (docs)", "fix": "Delete the number typed at the start of the heading text (一、, （一）, 第一章, 1., 2.1); the pack numbers headings itself. To keep a typed number, set \"number\": false on that heading."},
+    {"rule": "blank_page", "severity": "fail (docs)", "fix": "A page of the document has nothing on it: remove the pagebreak block before it, or give the page its text."},
+    {"rule": "page_break", "severity": "warn (docs)", "fix": "Remove the pagebreak block named in the line: the page starts there anyway."},
+    {"rule": "figure_height", "severity": "warn (docs)", "fix": "The figure is taller than a page with its caption, so it is drawn smaller: lower its \"ratio\"."},
     {"rule": "heading_skip", "severity": "warn (docs)", "fix": "Headings go one level at a time (1 then 2), never 1 then 3."},
     {"rule": "dense_fill", "severity": "fail (studio, dense and packed decks)", "fix": "Fill the body to the footer: add evidence blocks (KPI cards, a table, takeaway cards, a callout band) where the page stands empty."},
     {"rule": "dense_empty_quarter", "severity": "fail (studio, dense and packed decks)", "fix": "A quarter of the body is blank (the line says where): put a block there or widen a neighbour."},

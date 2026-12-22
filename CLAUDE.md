@@ -42,7 +42,7 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 |-------|-------|-----------------|
 | Idea | `director.md`, `exemplars.json`, `story.py` | the answer, the storyline, one claim per slide, evidence; checks every title number is shown on its slide, ghost deck, answer first, ends on an ask |
 | Art direction | `style.py`, `layouts.py`, `packs/*.json`, `art.py` | pack (visual language), seeded choices (title treatment, card style, side swaps, cover composition), density; `best_of` keeps the best composition per slide |
-| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc`, `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
+| Governance | `browser.py` (measure), `critic.py`, `docs.review_doc` (+ `docs.measure_width`), `docx_out.check` | overflow, off-slide text, min font 14px, contrast, title lines, coverage, empty areas, source lines, banned words, rhythm, thin pages in dense decks; Word style readback |
 
 ## Pipeline
 
@@ -56,8 +56,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
   element natively), PDF.
 - Doc: spec -> `docs.build_html` (A4 paged CSS, margin boxes for headers and page numbers) ->
   Chrome PDF -> TOC page numbers read back from the PDF (`pdfread.py`, pypdfium2), second pass ->
-  `docx_out.build` (Word styles, odd/even footers with PAGE fields, TOC field pre-filled) ->
-  `docx_out.check`.
+  `docx_out.build` (Word styles, odd/even footers with PAGE fields, TOC field pre-filled, native
+  Word charts from `docx_charts.py`) -> `docx_out.check`.
 
 ## Packs
 
@@ -151,7 +151,14 @@ columns that Space may read. `/compose {evidence, bind_data}` accepts `data` too
 becomes its rows, a chart's `data` its chart rows.
 `GET /skills?kind=deck|doc` is the versioned skill pack a model reads. `POST /compose {evidence}`
 lays governed evidence out with no model (the floor and the fallback). `/check` returns `repair`
-lines a caller sends back to its model.
+lines a caller sends back to its model. Every report (`/check`, `/render`, `/preview`) carries `page_text`: per slide
+`{slide, text, page_number, markers, ticks}` read from the fitted page (SVG chart labels too), per doc page `{page,
+text, page_number}` read from the final PDF. A caller's number guard judges `text`; the footer number, the engine's
+own ordinals (`markers`: 01, 02 on agenda, closing, cards; the number of a kicker the engine wrote: hw-report's
+"2.1 · Plan" or a slide's `"auto_kicker": true`) and chart axis tick labels (`ticks`) are kept apart. A kicker the spec
+wrote is text. Doc pages carry `markers` too: heading and caption numbers the engine gave ("2.1", "表 1") when the rest
+of the line is that heading or caption, and TOC page numbers on the contents page; tracked text is read whole. Doc chart axis ticks go to `ticks`.
+`tests/test_compose_contract.py` holds the line: every figure in `text` on a composed page traces to the evidence.
 Server mode is locked down: images only as data: URIs or files in `assets/` (or
 DECK_ENGINE_ASSETS); the headless browser blocks all network requests; colours must be #RRGGBB;
 80 slides or 600 doc blocks max; DECK_ENGINE_WORKERS (default 2) renders at a time. Data: file

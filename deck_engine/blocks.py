@@ -64,7 +64,8 @@ def wrap_panel(b, w, h, st, inner_html):
     head_html = ""
     if head:
         note = f'<span data-x="text" class="p-note">{esc(b.get("note", ""))}</span>' if b.get("note") else ""
-        num = f'<span data-x="box" class="p-num">{esc(b["num"])}</span>' if b.get("num") else ""
+        auto = " data-ordinal" if b.get("_num_auto") else ""
+        num = f'<span data-x="box"{auto} class="p-num">{esc(b["num"])}</span>' if b.get("num") else ""
         fade = ""
         if ps == "fade":   # grey strip fading to clear behind a red bar (measured: alpha 100 to 10)
             r, g, b_ = hex_rgb(st.c["card"])
@@ -621,7 +622,8 @@ def _bullets(b, w, h, st, ctx):
         if it.get("icon") or (style == "icon" and b.get("icon")):
             mark = icon_html(it.get("icon") or b.get("icon"), ico_px, st, it.get("tone", "accent"), cls="bl-ico")
         elif style == "numbered" or it.get("num"):
-            mark = f'<span data-x="box" class="bl-num">{esc(it.get("num", i + 1))}</span>'
+            auto = "" if "num" in it else " data-ordinal"
+            mark = f'<span data-x="box"{auto} class="bl-num">{esc(it.get("num", i + 1))}</span>'
         elif style == "check":
             mark = '<span data-x="text" class="bl-check">&#10003;</span>'
         elif style == "dot":
@@ -825,7 +827,8 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
         else:
             mark = icon_html(it["icon"], ico_sz + (12 if stack_ico else 0), st, tone, cls="cd-ico")
     elif num is not None:
-        mark = f'<span data-x="text" class="cd-num">{esc(num)}</span>'
+        auto = "" if "num" in it else " data-ordinal"
+        mark = f'<span data-x="text"{auto} class="cd-num">{esc(num)}</span>'
     else:
         mark = ""
     tag1 = f'<span data-x="box" class="cd-tag cd-tag-head">{esc(it["tag"])}</span>' if it.get("tag") else ""

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal
 from typing import Any
 
 from . import charts as C
@@ -62,28 +63,30 @@ def _num(v: Any) -> float | None:
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        s = v.strip().replace(",", "")
+        f = float(v)
+    elif isinstance(v, str):
         try:
-            return float(s)
+            f = float(v.strip().replace(",", ""))
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    return f if math.isfinite(f) else None   # NaN is a missing cell; sources refuses an infinite one
 
 
 def _decimals(values: list[float], cap: int = 2) -> int:
     """Places to show: a value's own digits, at most `cap`, but never so few that a non-zero value
-    reads as 0 (0.004567 shows 0.0046). A figure on a slide is a figure the rows say."""
+    reads as 0 (0.004567 shows 0.0046, 1e-07 shows 0.0000001). A figure on a slide is a figure the
+    rows say. Own digits come from 15 significant digits, so float noise (0.1 + 0.2) is not a digit
+    and a value under 1e-6 is not cut to 0 the way a fixed 6-place format cuts it."""
     best = 0
     for v in values:
         if v != int(v):
-            s = f"{v:.6f}".rstrip("0")
-            own = len(s.split(".")[1]) if "." in s else 0
+            own = max(0, -Decimal(f"{v:.15g}").normalize().as_tuple().exponent)
             need = cap
             if 0 < abs(v) < 1:
                 need = max(cap, -math.floor(math.log10(abs(v))) + 1)  # two significant digits
-            best = max(best, min(own, need, 6))
+            best = max(best, min(own, need, 15))
     return best
 
 
@@ -304,12 +307,13 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
             blocks.append({"type": "callout", "label": "So what" if words is WORDS["en"] else "解读", "text": ("" if words is WORDS["zh"] else " ").join(said[:2])})
         elif len(said) <= 5:
             # a few short lines and no exhibit: numbered rows, not four lines lost in a page-size panel
-            return {"layout": "closing", "kicker": f"{n:02d}", "title": title, "items": [{"title": x} for x in said]}
+            return {"layout": "closing", "auto_kicker": True, "title": title, "items": [{"title": x} for x in said]}
         else:
             blocks.append({"type": "text", "text": said})
     if not blocks:
         blocks.append({"type": "text", "text": [title]})
-    slide: dict[str, Any] = {"layout": "auto", "kicker": f"{n:02d}", "title": title, "blocks": blocks}
+    # the engine numbers the section ("01"), so the number is never a figure a guard has to trace
+    slide: dict[str, Any] = {"layout": "auto", "auto_kicker": True, "title": title, "blocks": blocks}
     if message:
         slide["message"] = message
     rid = str(sec.get("result_id") or sec.get("id") or "").strip()
@@ -461,8 +465,13 @@ def _doc(ev: dict, sections: list[dict], meta: dict, words: dict, notes: list[st
         meta["year"] = str(ev.get("date") or "")[:4]
     labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
     body: list[dict] = []
+    from .docs import typed_number
     for sec in sections:
-        body.append({"type": "heading", "level": 1, "text": str(sec.get("title") or "")})
+        head = str(sec.get("title") or "")
+        typed = typed_number(head)      # the pack numbers the section; a number the caller typed would print twice
+        if typed:
+            head = head.replace(typed, "", 1).strip() or head
+        body.append({"type": "heading", "level": 1, "text": head})
         if sec.get("body"):
             body.append({"type": "paragraph", "text": str(sec["body"])})
         rows = [r for r in sec.get("rows") or [] if isinstance(r, dict)]

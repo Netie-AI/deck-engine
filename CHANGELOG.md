@@ -13,6 +13,29 @@
 - App tab: a checked tracker template, the probe corpus (`tests/probes/`, 18 planted errors and false alarms), rule `dayhours` (hours from
   date-only columns), leavers read as a flow, and a browser walk that waits for the records list before it reports a missing button.
 - App templates that count back from today have their example dates moved to today when the CLI loads them, so they do not rot.
+### Word and PDF documents hardened (lane docs)
+
+- Table shape is a schema error, not a crash (#52): string columns, list rows, a wrong total or a body that is not a list of blocks come
+  back from `check` and `POST /check` as repair lines (422). Data binding refuses string columns the same way.
+- A heading that types its own number where the pack numbers it too fails governance (`double_number`, #103), with a repair line; a
+  figure at the start (3.5 million users) is not a number of the outline.
+- Running header and memo kicker: an empty org, date or year takes its separator with it, in the PDF and in Word (#51).
+- No empty pages (#79): a page break that can only make an empty page is dropped in the PDF and in Word (`page_break` warns); a page with
+  nothing in its text area fails (`blank_page`).
+- Nothing wider than the text block (#49): Chrome shrank every PDF page to fit a wide table. Long tokens (URLs, IDs) wrap in text and in
+  table cells; a table that is still wider than the page fails (`overflow`), naming its block.
+- Document tables break the same way in the PDF and in Word (#73). Changed output: a table over 12 rows now starts where it falls and
+  flows with its header repeated (the PDF used to push it whole to the next page); a shorter one stays whole in Word too; no row splits.
+- A figure taller than a page fits one page with its caption, at the same scale in the PDF and in Word (#91, `figure_height` warns).
+- Charts in Word files are native charts with their workbook (`docx_charts.py`, #36): Edit Data works. Changed output: they were pictures.
+  Scatter, bubble and charts with drawn notes stay pictures and the report says so.
+- NaN in data is a missing cell and an infinite cell is a data error that names it (#123); a spec carrying either is a spec error (422),
+  never a crash or a printed nan.
+- Composed pages show a value below 0.000001 as itself, never as 0 (DE-JUDGE-2).
+- Every report carries `page_text`: what each slide or page shows, read from the finished page, with the numbers the engine wrote itself
+  (page numbers, ordinals, heading and caption numbers, axis ticks) kept apart, so a caller's number guard judges only real figures.
+  `tests/test_compose_contract.py` holds every figure on a composed page to the evidence (DE-JUDGE-3 to 6).
+
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
   PDF and an editable PowerPoint file. Free routes first, a paid key only with the person's OK and limit, an uncertain order is
