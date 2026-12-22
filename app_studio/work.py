@@ -281,7 +281,8 @@ def title_of(kind: str, lang: str, prompt: str, files: list[tuple[str, str]], gi
         return given[:60]
     tidy = tidy_sets(sets or [])
     if tidy and (kind in ("insights", "tracker", "crm", "dashboard") or not files):
-        stem = re.sub(r"[_\-]+", " ", re.sub(r"\.(csv|tsv|xlsx|xlsm|json|txt)$", "", tidy[0].get("label") or tidy[0]["name"], flags=re.I)).strip()
+        from .floor import main_set, table_label
+        stem = re.sub(r"[_\-]+", " ", re.sub(r"\.txt$", "", table_label(main_set(tidy, kind), sets), flags=re.I)).strip()
         if stem:
             return (f"{stem}{F.label(kind, 'zh')}" if lang == "zh" else f"{stem[:1].upper()}{stem[1:]} {F.label(kind, 'en').lower()}")[:60]
     for name, text in files[:3]:

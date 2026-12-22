@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
+  a board, owner and status filters, open, overdue and due next. Chinese headers now count when it decides what is a status or adds up.
+  A task list with empty notes is read as a table, not as a form. Titles no longer read "file.sheet". tests/test_app_floor.py.
 - Variation bench (`deck_engine/variation/`, docs/VARIATION_ENGINE.md), off unless DECK_VARIATION_ENGINE=1 and used by no page: 16 page
   shapes and 8 themes without a browser, with a fail-closed figure guard. Decks keep coming from packs, templates and `style.VARIETY`.
 - Logbook (`python -m app_studio logbook`, docs/LOGBOOK.md): add records to the user's own workbook (daily log, weekly report tabs,

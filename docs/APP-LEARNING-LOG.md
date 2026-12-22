@@ -361,3 +361,12 @@ numbers, a single-series line listing every month in the legend; charts side by 
 the title). PowerPoint opens the deck; it labels empty stacked segments 0.0 where Chrome did not (now left
 empty). Word: not checked, a Microsoft account sign-in window opened over Word and computer use may not
 close it.
+
+## Driving the App tab without a key, 22 Dec 2026
+
+Data: examples/inputs/ops-review-zh through the page, request: track issues and actions, filter by status and owner, see what is
+overdue. The rules floor scored 96 and answered a different question: the longest table (monthly KPIs) became the editable list.
+Fixed in `floor.py`: the main table is chosen by role (status 4, due 2, owner 1, then length); roles and additive columns are read from
+the header too, since a Chinese header gets a made-up column name; due list with days late, open rows first; filters reach every
+figure. `data.untidy` read a task list with sparse notes as a form, so the tracker template's own CSV gave an empty notes app.
+Score after: 100 on the eight sample sets tried. The lesson is the one of round 3: a high score does not say the app answers the request.
