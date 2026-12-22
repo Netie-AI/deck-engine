@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Connect box: address and up to three keys in; models are found, tested and given jobs, on every computer (`studio/autoconnect.py`).
+  `qwen-aw-35b` is gone from the plaza and replaced by `qwen4-35b-a3b`. The shim uses Sonnet 5.6 and Opus 5.6.
+- Doc tab, "Same format": one finished Word file teaches its format, a new record is written into it and proved line by line
+  (`doc_studio/like.py`).
+- Result cards in the Deck and Doc tabs were cut to 50 px by a ribbon style with the same name. Fixed.
+
 - Use-case needs (`studio/needs.py`, `studio/usecases.json`): before a deck is written the studio works out what kind of document it is
   (DTRB, weekly or monthly report, probation or performance review, solution proposal, site survey, training summary, minutes,
   delivery acceptance), compares what the user gave with what that document needs, and asks one question per gap. A gap

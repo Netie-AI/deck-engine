@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
+from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, refs, restyle, templates, understand
 from . import data as D
 from . import editor
 
@@ -999,6 +999,13 @@ class ProvidersIn(BaseModel):
 
 class KeyIn(BaseModel):
     key: str = Field("", max_length=4000)
+    slot: str = Field("", pattern="^(max|def|free|)$")
+
+
+class ConnectIn(BaseModel):
+    base: str = Field("", max_length=300)
+    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # slot -> key; only the ones typed now
+    proxy: bool | None = None
 
 
 class TestIn(BaseModel):
@@ -1152,6 +1159,8 @@ def create_app() -> FastAPI:
 
     # Providers and models from the Settings page (connections.py): no env file to edit by hand.
     connections.apply(connections.load(STORE))
+    if os.environ.get("DECK_STUDIO_PREWARM") != "0" and os.environ.get("DECK_STUDIO_ENV") != "off":
+        autoconnect.refresh(STORE)
 
     def _conn(fn):
         try:
@@ -1170,9 +1179,22 @@ def create_app() -> FastAPI:
 
     @app.put("/api/providers/{kind}/key")
     def put_provider_key(kind: str, x: KeyIn):
-        _conn(lambda: connections.set_key(model.ENV_FILE, kind, x.key))
+        _conn(lambda: connections.set_key(model.ENV_FILE, kind, x.key, x.slot))
         connections.apply(connections.load(STORE))
         return connections.public(STORE)
+
+    @app.post("/api/providers/{kind}/connect")
+    def connect_provider(kind: str, x: ConnectIn):
+        """Base URL and key in, everything else found: models, what each is for, which key opens it, who does what."""
+        def go():
+            if kind not in connections.KINDS:
+                raise connections.ConfigError("unknown provider")
+            for slot, key in x.keys.items():
+                if key.strip():
+                    connections.set_key(model.ENV_FILE, kind, key, slot if kind == "ascend" else "")
+            return autoconnect.discover(STORE, kind, x.base or None, x.proxy)
+        r = _conn(go)
+        return {**r, "state": connections.public(STORE)}
 
     @app.post("/api/providers/test")
     def test_provider(x: TestIn):

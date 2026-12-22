@@ -41,7 +41,7 @@ DIRECT = {
     "ascend": {"label": "Ascend Model Plaza", "base": "http://models.ascend.huawei.com/v1",
                "keys": ("ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE", "ASCEND_API_KEY"),
                "model": "deepseek-v4.1-flash", "cap": 32768,
-               "fallback": ("qwen-aw-35b",), "vision": "qwen3.8-27b", "proxy": False},
+               "fallback": ("qwen4-35b-a3b", "qwen3.8-27b"), "vision": "qwen3.8-27b", "proxy": False},
     "deepseek": {"label": "DeepSeek", "base": "https://api.deepseek.com",
                  "keys": ("DEEPSEEK_API_KEY",), "model": "deepseek-flash", "cap": 32768,
                  "fallback": (), "vision": "deepseek-flash", "proxy": True},
@@ -53,7 +53,7 @@ DIRECT = {
     # content still goes to ascend only (law 3).
     "shim": {"label": "Claude shim", "base": "https://api.anthropic.com/v1",
              "keys": ("DECK_STUDIO_SHIM_KEY", "ANTHROPIC_API_KEY"), "model": "claude-haiku-5-5", "cap": 32000,
-             "fallback": ("claude-sonnet-5-5",), "vision": "claude-haiku-5-5", "proxy": True},
+             "fallback": ("claude-sonnet-5-6",), "vision": "claude-haiku-5-5", "proxy": True},
     "custom": {"label": "OpenAI-compatible", "base": "",
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
@@ -311,7 +311,7 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     turn = 0
     while True:
         if direct:
-            data = _post_chain(url, headers, body, cfg["chain"], fell, trust_env)
+            data = _post_chain(url, headers, body, cfg["chain"], fell, trust_env, cfg["key_name"])
         else:
             data = _post(url, headers, body, trust_env)
         _add_usage(total, data)
@@ -355,20 +355,46 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     return text, usage
 
 
-def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: list[str], trust_env: bool) -> dict:
+def keys_for(model: str, default: str | None) -> list[str | None]:
+    """Names of the keys to try for a model, in order: those that list it (DECK_STUDIO_KEY_REACH, found by
+    autoconnect.py), else the one key of the provider. A tier the person pinned is the only one used."""
+    if which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
+        return [default]
+    try:
+        names = json.loads(os.environ.get("DECK_STUDIO_KEY_REACH") or "{}").get(model) or []
+    except (ValueError, AttributeError):
+        names = []
+    allowed = DIRECT[which()]["keys"] if which() in DIRECT else ()
+    return [n for n in names if n in allowed and os.environ.get(n)] or [default]
+
+
+def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: list[str], trust_env: bool, key_name: str | None = None) -> dict:
     """POST with body["model"]; on a retryable failure move down the chain (sticky: later turns keep the model
-    that answered). The first model gets one retry first, since the plaza fails intermittently."""
+    that answered). The first model gets one retry first, since the plaza fails intermittently. A person with more
+    than one key: every key that lists the model is tried before the model is given up, and a refused key is not
+    used again in this call."""
     start = chain.index(body["model"]) if body["model"] in chain else 0
     last: ProviderError | None = None
+    dead: set[str | None] = set()
     for i in range(start, len(chain)):
         body["model"] = chain[i]
-        for attempt in range(2 if i == start else 1):
-            try:
-                return _post(url, headers, body, trust_env)
-            except ProviderError as e:
-                last = e
-                if not e.retryable:
-                    raise
+        keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
+        if not keys:
+            continue
+        for n, k in enumerate(keys):
+            head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
+            for attempt in range(2 if i == start and n == 0 else 1):
+                try:
+                    return _post(url, head, body, trust_env)
+                except ProviderError as e:
+                    last = e
+                    if e.status in (401, 402, 403):
+                        dead.add(k)
+                        break
+                    if not e.retryable:
+                        raise
+        if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
+            raise last                      # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
     raise ProviderError(f"every model in the chain failed ({', '.join(chain)}); last: {last}",
                         status=last.status if last else None)
@@ -392,7 +418,7 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
     body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
-    data = _post(cfg["base"] + "/chat/completions", headers, body, cfg["proxy"])
+    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], [], cfg["proxy"], cfg["key_name"])
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     _add_usage(total, data)
     return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}

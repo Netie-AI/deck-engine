@@ -86,7 +86,7 @@ def test_key_is_required_and_models_listed(server):
     assert e.value.code == 401
     req = urllib.request.Request(url + "/v1/models", headers={"Authorization": "Bearer k1"})
     ids = [m["id"] for m in json.loads(urllib.request.urlopen(req, timeout=10).read())["data"]]
-    assert "claude-sonnet-5-5" in ids
+    assert "claude-sonnet-5-6" in ids
 
 
 def test_binds_loopback_only():

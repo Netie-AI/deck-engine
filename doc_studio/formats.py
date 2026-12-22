@@ -144,7 +144,9 @@ def outline_text(fmt: str, lang: str) -> str:
     """The section outline as the write model reads it."""
     f = FORMATS[fmt]
     lines = [f"- {zh if lang == 'zh' else en}: {need}" for _k, en, zh, _rx, need in f["sections"]]
-    return f"{f['guide']}\nLength: {f['pages']} pages.\nSections, in this order:\n" + "\n".join(lines)
+    from . import like
+    more = "\n" + like.skill(fmt) if fmt == "minutes" else ""
+    return f"{f['guide']}{more}\nLength: {f['pages']} pages.\nSections, in this order:\n" + "\n".join(lines)
 
 
 def guess(text: str) -> str:

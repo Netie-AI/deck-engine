@@ -22,20 +22,35 @@
 
 这时候没有模型也能用：工具按规则把数据排好版，只是不会帮你写故事线。
 
+## 照着一份旧纪要写新纪要
+
+1. 打开 Doc 页签，在「Same format 照这份写」点「+ Add a finished Word file」，选一份你满意的旧纪要（.docx）。
+2. 上面放入新的录音转写或笔记，点 Start。
+3. 下载 Word。表格、字体、标题和旧的一样，内容只来自新材料。没人说过的责任人、时间写「待确认」，并列出要问谁。
+
+发出去之前请记录人核对一遍。周报、月报等 Word 文件也可以这样用。
+
 ## 让 AI 帮你写（加一个 key，大约 5 分钟）
 
 用公司内部的昇腾模型广场，免费，数据不出内网。
 
-1. 用 W3 账号登录 `http://models.ascend.huawei.com`，点「创建 API 密钥」，分组选「自动」或 default（不要选 max，额度消耗是 default 的 10 倍）。
-2. 在 `C:\Users\你的用户名\.deck-studio\` 里新建一个文本文件，名字叫 `.env`，写一行：
+1. 用 W3 账号登录 `https://models.ascend.huawei.com/dashboard`，点「创建 API 密钥」。一个就能用；想更稳，建三个，分组分别选 free、default、max。
+2. 打开 studio，点左下角的模型，把 key 贴进 Free / Default / Max 对应的框，点「Find my models and use them」。
+3. 工具自动找出你的 key 能用的全部模型，逐个试，再分工（写作、难的修改、看图）。先用 free，再用 default，前两个到上限才用 max（max 的额度消耗约是 default 的 10 倍）。
+
+每个人用自己的 key，不要借同事的。key 只存在你自己的电脑上。
+
+不想用页面，也可以手动写文件：
+
+- 在 `C:\Users\你的用户名\.deck-studio\` 里新建一个文本文件，名字叫 `.env`，写一行：
 
 ```
 ASCEND_API_KEY=你的key
 ```
 
-3. 保存，关掉 studio 再双击 `studio.cmd`。左下角显示 `Ascend Model Plaza · deepseek-v4.1-flash` 就成功了。
+- 保存，关掉 studio 再双击 `studio.cmd`。左下角显示 `Ascend Model Plaza · deepseek-v4.1-flash` 就成功了。
 
-主力模型偶尔失败时，工具会自动换成 `qwen-aw-35b` 再试一次，并在结果里写明换过。看图（截图、扫描件）用 `qwen3.8-27b`。
+主力模型偶尔失败时，工具会自动换成 `qwen4-35b-a3b` 再试一次，并在结果里写明换过。看图（截图、扫描件）用 `qwen3.8-27b`。
 
 处理公开资料、或者在家用自己的电脑时，也可以用外部的 key（不要放公司资料）：
 

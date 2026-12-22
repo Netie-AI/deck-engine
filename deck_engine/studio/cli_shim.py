@@ -35,7 +35,7 @@ from pathlib import Path
 
 log = logging.getLogger("cli_shim")
 MODELS = {"haiku": "haiku", "opus": "opus", "sonnet": "sonnet"}
-IDS = ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5")
+IDS = ("claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6")
 MAX_BODY = 40 * 1024 * 1024
 EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
 

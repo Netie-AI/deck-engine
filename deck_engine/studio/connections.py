@@ -32,11 +32,13 @@ KINDS = {
     "custom": {"label": "OpenAI-compatible", "key": "DECK_STUDIO_LLM_KEY", "note": "Any /v1/chat/completions endpoint: a gateway, vLLM, Ollama."},
 }
 # what a model is for. Only chat models write decks; the others are kept so the list matches the plaza.
-TYPES = ("chat", "image", "speech", "asr", "embedding")
+TYPES = ("chat", "image", "video", "speech", "asr", "embedding")
 MODEL_ID = re.compile(r"^[A-Za-z0-9._:/@+\-]{1,120}$")
 URL = re.compile(r"^https?://[^\s'\"<>]{3,300}$")
 SET_BY_PAGE = ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS",
-               "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL", "DECK_STUDIO_LLM_PROXY", "ASCEND_API_TIER")
+               "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL", "DECK_STUDIO_LLM_PROXY", "ASCEND_API_TIER",
+               "DECK_STUDIO_KEY_REACH", "DECK_STUDIO_ROUTE_FAST", "DECK_STUDIO_ROUTE_STRONG", "DECK_STUDIO_ROUTE_VISION")
+AUTO = ("reach", "routes", "checked", "picked")      # what autoconnect.py found; never sent by the page
 
 
 class ConfigError(ValueError):
@@ -105,11 +107,22 @@ def clean(p: dict) -> dict:
             "vision": vision, "fallback": fallback}
 
 
-def save(store: Path, active: str | None, providers: list[dict]) -> dict:
+def save(store: Path, active: str | None, providers: list[dict], auto: dict | None = None) -> dict:
+    """auto: {kind: findings of autoconnect}. Without it a save comes from the page: a changed choice is the person's own."""
     if active is not None and active not in KINDS:
         raise ConfigError(f"unknown active provider {str(active)[:20]!r}")
     got = {p["kind"]: p for p in (clean(p) for p in providers)}
     cur = load(store)
+    for p in cur["providers"]:
+        new = got.get(p["kind"])
+        if new is None:
+            continue
+        if auto and p["kind"] in auto:
+            new.update(auto[p["kind"]])
+        elif new["base"] == p["base"]:      # same address: what was found about it still holds
+            new.update({a: p[a] for a in AUTO if a in p})
+            if (new["model"], new["vision"], new["fallback"]) != (p.get("model"), p.get("vision"), p.get("fallback")):
+                new["picked"] = "hand"
     merged = [got.get(p["kind"], p) for p in cur["providers"]]
     act = next((p for p in merged if p["kind"] == active), None)
     if act and (not act.get("model") or not act.get("base")):
@@ -145,6 +158,16 @@ def apply(cfg: dict) -> None:
     else:
         os.environ.pop("DECK_STUDIO_LLM_VISION_MODEL", None)
     os.environ["DECK_STUDIO_LLM_PROXY"] = "1" if p.get("proxy") else "0"
+    for r in ("fast", "strong", "vision"):
+        m = (p.get("routes") or {}).get(r)
+        if m and m in [x["id"] for x in p["models"]]:
+            os.environ[f"DECK_STUDIO_ROUTE_{r.upper()}"] = m
+    if p.get("reach"):
+        os.environ["DECK_STUDIO_KEY_REACH"] = json.dumps(p["reach"])
+        if os.environ.get("ASCEND_API_TIER") == "KEY":
+            os.environ.pop("ASCEND_API_TIER")       # set by this page before the keys were looked at
+        return
+    os.environ.pop("DECK_STUDIO_KEY_REACH", None)
     if p["kind"] == "ascend" and os.environ.get("ASCEND_API_KEY"):
         os.environ["ASCEND_API_TIER"] = "KEY"   # the key saved here wins over older tier keys
 
@@ -195,7 +218,7 @@ def set_kb(env_file: Path, url: str | None, token: str | None) -> None:
         set_env(env_file, "DECK_STUDIO_KB_TOKEN", token)
 
 
-def set_key(env_file: Path, kind: str, key: str) -> bool:
+def set_key(env_file: Path, kind: str, key: str, slot: str = "") -> bool:
     """Save (or with an empty key, remove) the provider's key in the private env file and this process.
     Returns whether a key is now set. The value is never returned or logged."""
     if kind not in KINDS:
@@ -203,6 +226,12 @@ def set_key(env_file: Path, kind: str, key: str) -> bool:
     key = (key or "").strip()
     if len(key) > 4000 or any(c in key for c in "\r\n\0"):
         raise ConfigError("that does not look like an API key")
+    if slot and kind == "ascend":           # one of the person's three plaza keys: max, def, free
+        name = f"ASCEND_API_{slot.upper()}"
+        if name not in provider.DIRECT["ascend"]["keys"]:
+            raise ConfigError("the plaza keys are max, def and free")
+        set_env(env_file, name, key)
+        return key_set(kind)
     set_env(env_file, KINDS[kind]["key"], key)
     if key and kind == "ascend":
         os.environ["ASCEND_API_TIER"] = "KEY"
@@ -282,7 +311,8 @@ def public(store: Path) -> dict:
     for p in cfg["providers"]:
         k = KINDS[p["kind"]]
         out.append({**p, "label": k["label"], "note": k["note"], "key_name": k["key"], "key_set": key_set(p["kind"]),
-                    "default_base": provider.DIRECT[p["kind"]]["base"]})
+                    "default_base": provider.DIRECT[p["kind"]]["base"],
+                    **({"slots": {s: bool(os.environ.get(f"ASCEND_API_{s.upper()}")) for s in ("max", "def", "free")}} if p["kind"] == "ascend" else {})})
     return {"active": cfg["active"], "providers": out, "env_file": str(_env_file()),
             "using": provider.which(), "available": provider.available()}
 
@@ -309,6 +339,8 @@ def model_type(model: str, endpoint: str) -> str:
         return "asr"
     if "embeddings" in endpoint or "embed" in m or "bge" in m:
         return "embedding"
+    if "video" in endpoint or re.search(r"video|hailuo|sora|kling|veo|minimax-h\d|(^|[-_])(wan[\d.]*|t2v|i2v)([-_.]|$)", m):
+        return "video"
     return "chat"
 
 

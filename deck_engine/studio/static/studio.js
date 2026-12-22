@@ -1205,7 +1205,7 @@ function openSettings() {
   };
   // providers and models (connections.py): like GDE Claw's provider screen, no env file to edit
   let prov = null, pk = null, draft = null, testRes = null, found = null, keyIn = "", busy = false, curlTxt = "", curlRes = null;
-  const TYPES = { chat: "Chat", image: "Image", speech: "TTS", asr: "ASR", embedding: "Embed" };
+  const TYPES = { chat: "Chat", image: "Image", video: "Video", speech: "TTS", asr: "ASR", embedding: "Embed" };
   const addCurl = async () => {
     try {
       const r = await api("/api/providers/curl", { body: { text: curlTxt, save_key: true } });
@@ -1219,7 +1219,7 @@ function openSettings() {
     paint();
   };
   const loadProv = () => api("/api/providers").then((r) => { prov = r; pk = pk || r.active || r.using in Object.fromEntries(r.providers.map((p) => [p.kind, 1])) && r.using || "ascend"; draft = structuredClone(r.providers.find((p) => p.kind === pk)); paint(); }).catch((e) => toast(e.message, true));
-  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; paint(); };
+  const pick = (k) => { pk = k; draft = structuredClone(prov.providers.find((p) => p.kind === k)); testRes = null; found = null; keyIn = ""; conn = null; newKeys = {}; paint(); };
   const refreshInfo = async () => { try { S.info = await api("/api/info"); paintModel(); } catch (e) {} };
   const body = () => ({ kind: draft.kind, base: draft.base, proxy: draft.proxy, models: draft.models.filter((m) => m.id.trim()),
                         model: draft.model, vision: draft.vision || "", fallback: draft.fallback || [] });
@@ -1251,6 +1251,35 @@ function openSettings() {
     try { found = (await api("/api/providers/models", { body: body() })).models; } catch (e) { found = []; toast(e.message, true); }
     paint();
   };
+  // key and address in, the rest is found (autoconnect.py): models, what each is for, which key opens it
+  let newKeys = {}, conn = null;
+  const SLOTS = [["free", "Free key"], ["def", "Default key"], ["max", "Max key"]];
+  const connect = async () => {
+    conn = { wait: true }; paint();
+    try {
+      conn = await api(`/api/providers/${pk}/connect`, { body: { base: draft.base, keys: newKeys, proxy: !!draft.proxy } });
+      prov = conn.state; newKeys = {}; draft = structuredClone(prov.providers.find((p) => p.kind === pk));
+      if (conn.ok) toast(`Connected. ${draft.label} writes with ${conn.model}.`);
+      await refreshInfo();
+    } catch (e) { conn = { ok: false, error: e.message, keys: [], models: [] }; }
+    paint();
+  };
+  const connBox = (cur) => {
+    const slots = cur.slots ? SLOTS : [["", "API key"]], has = (s) => cur.slots ? cur.slots[s] : cur.key_set, any = slots.some(([s]) => has(s) || (newKeys[s] || "").trim());
+    const job = (id) => [conn.model === id && "writes", conn.routes.strong === id && conn.model !== id && "hard repairs", conn.vision === id && "reads pictures", (conn.fallback || []).includes(id) && "steps in"].filter(Boolean).join(", ");
+    return h("div", { class: "note", style: "display:block" }, h("b", {}, "Connect"), h("div", { class: "small muted", style: "margin:4px 0 8px" },
+        cur.slots ? ["One key is enough. With up to three, free is used first, then default, and max only when the others are at their limit (max costs about 10 times the quota). Make them in the ", h("a", { href: "https://models.ascend.huawei.com/dashboard", target: "_blank", rel: "noopener" }, "plaza console"), " (W3 login, office network or VPN). Use your own keys, not a colleague's."]
+          : "Give the key and the address. The models are found and tested for you."),
+      h("div", { class: "pgrid" }, slots.flatMap(([s, t]) => [h("label", {}, t), h("input", { class: "field", type: "password", autocomplete: "off", "aria-label": t, placeholder: has(s) ? "saved (type to replace)" : "paste the key", value: newKeys[s] || "",
+        oninput: (e) => { newKeys[s] = e.target.value; const b = document.getElementById("connectBtn"); if (b && !(conn && conn.wait)) b.disabled = !(cur.slots ? SLOTS : [["", ""]]).some(([k]) => has(k) || (newKeys[k] || "").trim()) && pk !== "custom"; } })])),       // no repaint here: it would swallow the next click
+      h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn accent sm", id: "connectBtn", onclick: connect, disabled: (conn && conn.wait) || !(any || pk === "custom") }, conn && conn.wait ? "Finding and testing models, up to 2 minutes..." : "Find my models and use them")),
+      conn && !conn.wait && conn.keys ? h("div", { style: "margin-top:8px" },
+        conn.ok ? null : h("div", { class: "small", style: "color:var(--bad,#b3261e)" }, conn.error),
+        conn.keys.map((k) => h("div", { class: "small" }, `${k.slot} key: `, k.error || `${k.models} models`)), (conn.changed || []).map((c) => h("div", { class: "small" }, c)),
+        (conn.models || []).length ? h("table", { class: "grid models", style: "margin-top:6px" }, h("tr", {}, ["Model", "For", "Keys", "Now", "Job"].map((t) => h("th", {}, t))),
+          conn.models.map((m) => h("tr", {}, h("td", {}, m.id), h("td", {}, TYPES[m.type] + (m.sees ? " + pictures" : "")), h("td", {}, m.keys.join(", ")),
+            h("td", {}, m.up === null ? (m.type === "chat" ? "not asked" : "listed, not called") : m.up ? `${(m.ms / 1000).toFixed(1)} s` : m.why), h("td", {}, conn.ok ? job(m.id) : "")))) : null) : null);
+  };
   const inp = (v, on, attrs = {}) => h("input", { class: "field", value: v ?? "", oninput: (e) => on(e.target.value), ...attrs });
   const provBox = () => {
     if (!prov || !draft) return h("div", { class: "small muted" }, "Loading providers");
@@ -1262,6 +1291,7 @@ function openSettings() {
       h("div", { class: "seg wrap" }, prov.providers.map((p) => h("button", { class: p.kind === pk ? "on" : "", onclick: () => pick(p.kind) },
         h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
       h("div", { class: "small muted" }, cur.note),
+      connBox(cur),
       h("div", { class: "pgrid" },
         h("label", {}, "Paste a curl"), h("div", {},
           h("textarea", { class: "field", rows: 4, spellcheck: false, placeholder: "Paste one or more curl examples from the model plaza (curl http://.../v1/chat/completions ... \"model\": \"glm-5.3-flash\" ...). Each model is added to the right provider with its type. A real key in the curl is saved too; $NEW_API_KEY is ignored.", value: curlTxt, oninput: (e) => { curlTxt = e.target.value; }, style: "font-family:var(--mono);font-size:12px;min-height:84px" }),

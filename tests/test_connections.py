@@ -27,7 +27,7 @@ class FakeLLM(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.endswith("/models"):
-            return self._send(200, {"data": [{"id": "deepseek-v4.1-flash"}, {"id": "qwen-aw-35b"}, {"id": "bad id!"}]})
+            return self._send(200, {"data": [{"id": "deepseek-v4.1-flash"}, {"id": "qwen4-35b-a3b"}, {"id": "bad id!"}]})
         self._send(404, {})
 
     def do_POST(self):
@@ -67,9 +67,9 @@ def client(tmp_path, monkeypatch, policy):
 
 def prov(llm, **kw):
     p = {"kind": "ascend", "base": llm, "proxy": False,
-         "models": [{"id": "deepseek-v4.1-flash", "max_tokens": 32768}, {"id": "qwen-aw-35b", "max_tokens": 16384},
+         "models": [{"id": "deepseek-v4.1-flash", "max_tokens": 32768}, {"id": "qwen4-35b-a3b", "max_tokens": 16384},
                     {"id": "glm-5.3-flash", "max_tokens": 8192}],
-         "model": "deepseek-v4.1-flash", "vision": "", "fallback": ["qwen-aw-35b"]}
+         "model": "deepseek-v4.1-flash", "vision": "", "fallback": ["qwen4-35b-a3b"]}
     return {**p, **kw}
 
 
@@ -95,7 +95,7 @@ def test_full_flow_key_never_returned(client, llm, tmp_path):
     assert t["ok"] and t["reply"] == "ok" and t["model"] == "deepseek-v4.1-flash"
     bad = client.post("/api/providers/test", json={"provider": prov(llm), "model": "glm-5.3-flash"}).json()
     assert not bad["ok"] and "not in your key's group" in bad["error"]
-    assert client.post("/api/providers/models", json=prov(llm)).json()["models"] == ["deepseek-v4.1-flash", "qwen-aw-35b"]
+    assert client.post("/api/providers/models", json=prov(llm)).json()["models"] == ["deepseek-v4.1-flash", "qwen4-35b-a3b"]
 
     r = client.put("/api/providers", json={"active": "ascend", "providers": [prov(llm)]})
     assert r.status_code == 200 and KEY not in r.text and r.json()["active"] == "ascend"
@@ -105,7 +105,7 @@ def test_full_flow_key_never_returned(client, llm, tmp_path):
     assert provider.which() == "ascend" and provider.available()
     c = provider.direct_config()
     assert (c["base"], c["model"], c["cap"], c["chain"], c["proxy"]) == (
-        llm, "deepseek-v4.1-flash", 32768, ["deepseek-v4.1-flash", "qwen-aw-35b"], False)
+        llm, "deepseek-v4.1-flash", 32768, ["deepseek-v4.1-flash", "qwen4-35b-a3b"], False)
     text, _ = provider.complete("reason", [{"role": "user", "content": "hi"}], max_tokens=100)
     assert text == "ok"
     info = client.get("/api/info").json()["model"]

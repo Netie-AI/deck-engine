@@ -11,7 +11,7 @@ for each job, and a last step that verifies the whole result.
 | API drops | transient errors (timeout, connection, 429, 5xx, reply not JSON) retried with backoff 1, 2, 4 s; others stop with the reason |
 | Score until good | `check(output) -> (score, issues)`, `repair(output, issues)`; rounds until `target`, best kept; below target is marked, never shipped as passed |
 | Persistent memory | first-answer fails go to `lessons.py` and lead the next prompt; `journal.jsonl` keeps every attempt, score and route |
-| Route by job | routes `fast` (picks, slot filling), `strong` (second repair round), `vision`; env `DECK_STUDIO_ROUTE_FAST/_STRONG/_VISION`, Ascend defaults deepseek-v4.1-flash, qwen-aw-35b, qwen3.8-27b |
+| Route by job | routes `fast` (picks, slot filling), `strong` (second repair round), `vision`; env `DECK_STUDIO_ROUTE_FAST/_STRONG/_VISION`, Ascend defaults deepseek-v4.1-flash, qwen4-35b-a3b, qwen3.8-27b |
 | Verify last | the last step re-reads the outputs (Excel recalculated against python's sums, files exist, governance scores) |
 
 ## Weak model rule
@@ -34,7 +34,7 @@ equal after recalculation, PPT and Word 0 fails, verdict ok, about 10 s.
 ## Shim and battle
 
 `DECK_STUDIO_PROVIDER=shim` with DECK_STUDIO_SHIM_KEY (or ANTHROPIC_API_KEY) sends studio calls to Claude
-through Anthropic's OpenAI-compatible endpoint; routes fast=claude-haiku-5-5, strong=claude-sonnet-5-5. It
+through Anthropic's OpenAI-compatible endpoint; routes fast=claude-haiku-5-5, strong=claude-sonnet-5-6. It
 stands in for the Ascend plaza in battle tests on fictional data only (company content stays on ascend).
 `python -m app_studio.battle --data examples/inputs/hc-hard-zh -o out/battle` writes battle.json and battle.md:
 first answer, final answer, rounds, seconds, tokens per case. Results: docs/APP-LEARNING-LOG.md.

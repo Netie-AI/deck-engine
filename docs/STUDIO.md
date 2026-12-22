@@ -55,7 +55,7 @@ deepseek, qwen, custom) when set, else the first configured of OpenVault, Ascend
 Ascend Model Plaza: base `http://models.ascend.huawei.com/v1` (plain HTTP on the intranet, the system
 proxy is skipped unless `DECK_STUDIO_LLM_PROXY=1`), key from the plaza (W3 login, group auto or
 default, not max), model `deepseek-v4.1-flash`; on a timeout, 429, 5xx or "no available channel" it
-retries once, then moves to `qwen-aw-35b` (`DECK_STUDIO_LLM_FALLBACK` changes the list) and the usage
+retries once, then moves to `qwen4-35b-a3b` (`DECK_STUDIO_LLM_FALLBACK` changes the list) and the usage
 says which model failed and why. Pictures (OCR, screenshots) go to `qwen3.8-27b`
 (`DECK_STUDIO_LLM_VISION_MODEL`). Model ids must match the plaza exactly. An unknown
 `DECK_STUDIO_PROVIDER` is refused with a message, never swapped for another. These providers have
@@ -89,6 +89,14 @@ key into a chat. `DECK_STUDIO_ENV=off` reads none of these places (the tests set
 Without a key the studio still works end to end: form-like sheets are read by rules, the questions
 are a fixed set (purpose, audience, length, speaker notes), the deck lays out the data with no
 storyline, and the panel review is a rules review. Nothing is invented on that path either.
+
+### Connect: address and key in, the rest is found (`studio/autoconnect.py`)
+
+`POST /api/providers/{kind}/connect {base, keys: {free, def, max}, proxy}` lists the models of every key, asks the chat models one
+short question, checks with a random number which one really reads pictures, and gives each job a model and a chain of
+models that step in. Per-task models (video, image, speech) are listed and never called. A call goes to the cheapest key that lists the
+model (free, default, max last); a key that is refused or at its limit is followed by the next. The setup is looked at again at start when it is
+older than 20 hours; off the company network the last one stays. Keys live only in ~/.deck-studio/.env.
 
 ## The flow
 
@@ -377,6 +385,14 @@ The choice is stored in `settings.json` in the store (OpenVault role names and e
 - Typed rows, files, DMS tables and URLs in a model-written spec are refused.
 
 ## Doc tab
+
+**Same format (`doc_studio/like.py`).** A finished .docx is cut into sections and slots (values, paragraphs, action tables, one-table
+forms) with no model. For a new record the model collects decisions, actions, open points and facts with their line numbers, then fills
+the slots. Code proves it: a figure must stand in the cited lines, an owner must be named in the material, a line without a
+source is taken off, an unknown is written as "to confirm", a decision or action left out is asked for once more and then
+reported, and every approved line must stand in the finished file word for word. `skills/minutes.md` holds the minutes rules. Samples stay in
+STORE/docs/samples on this computer. Pictures, comments and the author of the sample are not carried. `POST /api/doc/samples`,
+`POST /api/doc/projects/{pid}/like`. tests/test_doc_like.py.
 
 `doc_studio/`, at http://127.0.0.1:8795/doc/. Same flow as decks: one box for your words and every
 file, Claude reads them once and asks a few questions, the document is written, checked and laid
