@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/static/studio.css">
 <style>
-.engines{display:flex;gap:2px;padding:2px;margin:2px 0 10px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}
+.engines{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;margin:2px 0 10px;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r)}
 .engines a{flex:1;text-align:center;height:28px;line-height:28px;border-radius:6px;color:var(--ink-2);font-weight:500;font-size:13px;text-decoration:none}
 .engines a.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
 .work{display:grid;grid-template-columns:280px 1fr;gap:16px;padding:22px;max-width:1100px}
@@ -33,7 +33,7 @@
 <div class="app">
   <aside class="side">
     <a class="brand" href="/claw/"><span class="brand-mark"></span><b>Claw</b></a>
-    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/">Project</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/claw/" class="on" aria-current="page">Claw</a></nav>
+    <nav class="engines" aria-label="Engines"><a href="/">Deck</a><a href="/cases/">Project</a><a href="/same/">Same</a><a href="/doc/">Doc</a><a href="/app/">App</a><a href="/claw/" class="on" aria-current="page">Claw</a></nav>
     <div class="side-foot">
       <div class="seg" id="theme" title="Theme"><button data-v="light">Light</button><button data-v="auto">System</button><button data-v="dark">Dark</button></div>
     </div>

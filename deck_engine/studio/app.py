@@ -1100,6 +1100,10 @@ def create_app() -> FastAPI:
     from .cases.router import build as cases_router
     app.include_router(cases_router(lambda: STORE, POOL, RENDER, STATIC))
 
+    # Same format (docs/SAME-FORMAT.md): any papers in, a new file in the format of any finished one; page at /same/
+    from .same import build as same_router
+    app.include_router(same_router(lambda: STORE, POOL, RENDER, STATIC))
+
     from . import claw
 
     @app.get("/claw")
