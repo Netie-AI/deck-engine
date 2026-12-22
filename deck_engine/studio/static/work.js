@@ -326,14 +326,15 @@ function projectsPage() {
 async function library() {
   await load();
   const all = [], K = { deck: "PowerPoint", sheet: "Excel", doc: "Word" };
-  for (const p of S.home.projects.slice(0, 12)) { const v = await W(`/projects/${p.id}`); all.push(...v.runs.slice(0, 6).map((r) => [p.id, r, p.name])); }
+  const from = [...S.home.projects.slice(0, 12).map((p) => [p.id, p.name]), ...S.home.chats.filter((c) => !c.project).slice(0, 12).map((c) => [c.pid, ""])];
+  for (const [id, runs, name] of await Promise.all(from.map(async ([id, name]) => [id, (await W(`/projects/${id}`).catch(() => ({ runs: [] }))).runs, name]))) all.push(...runs.slice(0, 6).map((r) => [id, r, name]));
   all.sort((a, b) => b[1].at - a[1].at);
   const up = act(async (fs) => { for (const f of fs) { await api(`/api/same/samples?filename=${encodeURIComponent(f.name)}`, "POST", f, true); toast(L(`学会了 ${f.name} 的格式`, `Learned the format of ${f.name}`)); } library(); });
   const z = h("button", { class: "drop2", onclick: () => pickFiles(up, ".pptx,.docx,.xlsx") }, h("b", {}, L("放一份做好的文件，以后照着做", "Add a finished file to copy its format")), L("PowerPoint、Word、Excel。只学格式，里面的内容不会带到新文件里", "PowerPoint, Word, Excel. Only the format is learned, never the content"));
   drops(z, up);
   show(h("div", { class: "wrap wide" }, h("h1", {}, L("成果和模板", "Results and templates")), h("div", { class: "sect2" }, h("h2", {}, L("我的模板", "My templates"))), z, h("div", { class: "cards3", style: "margin-top:12px" }, S.home.samples.map((s) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, s.name), h("p", {}, s.say), (s.rules || []).map((r, i) => h("div", { class: "small" }, "· " + r, h("button", { class: "mini", style: "display:inline-grid", "aria-label": L("删掉", "Delete"), html: ICON.x, onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules/${i}`, "DELETE"); library(); }) }))),
       h("div", { class: "foot" }, h("span", { class: "badge" }, K[s.kind])), h("div", { class: "acts" }, h("button", { class: "btn ghost sm", onclick: () => { const t = h("input", { class: "field", maxlength: 400, placeholder: L("例如：每页标题写结论", "e.g. every title states the result") }); const m = modal(L("用这份模板时每次都要注意", "Always, with this template"), t, h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules`, "POST", { text: t.value }); m.remove(); library(); }) }, L("记住", "Remember")))); t.focus(); } }, L("加注意事项", "Add a rule")), h("button", { class: "btn ghost sm", onclick: act(async () => { if (!confirm(L("去掉这份模板？", "Remove this template?"))) return; await api(`/api/same/samples/${s.id}`, "DELETE"); library(); }) }, L("去掉", "Remove")))))),
-    h("div", { class: "sect2" }, h("h2", {}, L("最近的成果", "Recent results"))), all.length ? h("div", { class: "cards3" }, all.slice(0, 18).map(([pid, r, n]) => runTile(pid, r, n))) : h("div", { class: "empty" }, L("项目里做好的文件会出现在这里", "Files made in projects appear here"))));
+    h("div", { class: "sect2" }, h("h2", {}, L("最近的成果", "Recent results"))), all.length ? h("div", { class: "cards3" }, all.slice(0, 18).map(([pid, r, n]) => runTile(pid, r, n))) : h("div", { class: "empty" }, L("做好的文件会出现在这里", "Finished files appear here"))));
 }
 
 function memoryList(items, pid, again) {
