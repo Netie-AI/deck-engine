@@ -27,7 +27,7 @@ from deck_engine.studio import privacy, trace
 
 from . import spec as SP
 from . import sqlcheck
-from .runtime.server import ApiError, App
+from .runtime.server import ApiError, App, calc
 
 RUNTIME = Path(__file__).resolve().parent / "runtime"
 SQL_TYPES = {"integer": "INTEGER", "number": "REAL", "money": "REAL", "percent": "REAL", "boolean": "INTEGER"}
@@ -141,7 +141,8 @@ def build_db(spec: dict, sets: list[dict], path: Path, docs: list[dict] | None =
     path.unlink(missing_ok=True)
     c = sqlite3.connect(path)
     try:
-        c.execute("CREATE TABLE _audit (id INTEGER PRIMARY KEY, at TEXT, user TEXT, tbl TEXT, rid TEXT, action TEXT, before TEXT, after TEXT)")
+        c.execute("CREATE TABLE _audit (id INTEGER PRIMARY KEY, at TEXT, user TEXT, tbl TEXT, rid TEXT, action TEXT, before TEXT, after TEXT, batch INTEGER)")
+        c.execute("CREATE TABLE _notes (id INTEGER PRIMARY KEY, at TEXT, user TEXT, tbl TEXT, rid TEXT, text TEXT)")
         c.execute("CREATE TABLE _meta (k TEXT PRIMARY KEY, v TEXT)")
         for name, t in (spec.get("tables") or {}).items():
             cols = t.get("columns") or {}
@@ -165,6 +166,9 @@ def build_db(spec: dict, sets: list[dict], path: Path, docs: list[dict] | None =
                         if not ok:
                             bad.setdefault(cn, []).append(r.get(src))
                         row[cn] = scrub(v, cd.get("type") or "text", private or [])
+                    for cn, cd in cols.items():
+                        if cd.get("calc") and row.get(cn) is None:
+                            row[cn] = calc(cd["calc"], row)
                     rows.append(row)
                 for cn, vals in bad.items():
                     ex = ", ".join(repr(x)[:24] for x in list(dict.fromkeys(map(str, vals)))[:3])
@@ -327,7 +331,7 @@ def roundtrip(folder: Path) -> list[dict]:
             cols = t.get("columns") or {}
             body = {}
             for cn, c in cols.items():
-                if c.get("computed") or (cn == key and (c.get("type") or "integer") == "integer"):
+                if c.get("computed") or c.get("calc") or (cn == key and (c.get("type") or "integer") == "integer"):
                     continue
                 if c.get("required") or c.get("options") or cn == key or c.get("unique"):
                     v = sample_value(app, name, cn, c)
@@ -349,7 +353,7 @@ def roundtrip(folder: Path) -> list[dict]:
             if st != 200:
                 out.append(_issue("crud", "fail", f"tables.{name}: a new record cannot be read back ({j2.get('error')})", f"tables.{name}"))
                 continue
-            edit_col = next((cn for cn, c in cols.items() if cn != key and not c.get("ref") and not c.get("unique")
+            edit_col = next((cn for cn, c in cols.items() if cn != key and not c.get("ref") and not c.get("calc") and not c.get("unique")
                              and (c.get("type") or "text") in ("text", "integer", "number", "money")), None)
             if edit_col:
                 nv = "Changed by check" if (cols[edit_col].get("type") or "text") == "text" and not cols[edit_col].get("options") else None
@@ -373,7 +377,7 @@ def roundtrip(folder: Path) -> list[dict]:
             if st != 200 or call("GET", f"/api/t/{name}/{rid}")[0] != 200:
                 out.append(_issue("crud", "fail", f"tables.{name}: undoing a delete does not bring the record back", f"tables.{name}"))
             for cn, c in cols.items():
-                if c.get("required") and cn != key:
+                if c.get("required") and cn != key and c.get("default") is None:      # one with a default is filled, not refused
                     st, j6 = call("POST", f"/api/t/{name}", {k: v for k, v in body.items() if k != cn})
                     if st == 201:
                         out.append(_issue("crud", "fail", f"tables.{name}: a record without {cn} (required) was accepted", f"tables.{name}"))

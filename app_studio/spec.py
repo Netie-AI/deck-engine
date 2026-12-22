@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import re
 
+from .runtime.server import calc, calc_names
+
 IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
-RESERVED = {"_docs", "_qa", "_audit", "_meta"}
+RESERVED = {"_docs", "_qa", "_audit", "_meta", "_notes"}
 TYPES = {"text", "integer", "number", "money", "percent", "date", "month", "boolean", "email", "phone", "url"}
 NUMERIC = {"integer", "number", "money", "percent"}
 FORMATS = {"number", "int", "money", "percent", "pct100", "date", "month", "text"}
@@ -41,6 +43,8 @@ WIDGETS: dict[str, dict] = {
     "form": {"need": ["table"], "about": "a quick-add form for a table with defaults (log a call, add a task)"},
     "text": {"need": ["text"], "about": "words with {{query.column}} figures filled in from the first row of a query"},
     "timeline": {"need": ["query"], "about": "dated rows in order: date, title, body columns"},
+    "calendar": {"need": ["query", "date"], "about": "a month calendar of dated rows; a click opens the record, a plus adds one on that day"},
+    "space": {"need": ["query"], "about": "a 3D view people turn and zoom: rows with a place and a size (racks in a room, bins in a warehouse, parts of a product)"},
     "docs": {"need": [], "about": "search and contents over the user's documents"},
     "quiz": {"need": [], "about": "flashcards from Q/A lines in the files (or a query with q and a columns)"},
     "sources": {"need": ["table"], "about": "research findings with claim, quote, source and link, grouped"},
@@ -55,12 +59,16 @@ FIELDS: dict[str, dict[str, str]] = {
     "spec": {"version": "1", "app": "title, kind, lang, purpose, currency, accent", "tables": "{name: table}",
              "queries": "{name: query}", "filters": "[filter]", "screens": "[screen]", "checks": "[check]", "sources": "set by the studio"},
     "app": {"title": "the app's name", "kind": "|".join(sorted(KINDS)), "lang": "en or zh", "purpose": "one line: who uses it for what (your words)",
-            "currency": "ISO code (MYR, USD, CNY) for format money", "accent": "#RRGGBB"},
+            "currency": "ISO code (MYR, USD, CNY) for format money", "org": "the organisation's name on printed pages", "accent": "#RRGGBB"},
     "data table": {"label": "plural name", "label_one": "singular name", "from": "the dataset it loads from (omit for a table people fill)",
               "key": "the column that identifies a row (omit: an integer id is added; a text key like IT-4129 numbers itself when a new row leaves it empty)", "title": "the column a record is called by",
               "edit": "true: people add, edit and delete rows (validated, kept in a history with undo)", "sort": "column for records",
               "sort_dir": "asc or desc", "columns": "{name: column}", "grain": "columns a row is unique on; checked",
               "date": "the main date column", "seed": "starting rows for a table with no from (at most 100; shown as starting values to check)",
+              "actions": "[{id, label, to: table, map: {its column: value}, lines?: {from, via, to, map}, set?: {column: value}, when?: {column, in}, once?: a ref column of `to`}]: "
+                         "hand this record over in one click (order to invoice). Values: \"$column\" of this row (of the line in lines.map; \"-$qty\" turns the sign), \"$new\" the record just made, "
+                         "\"$parent\" this record, \"today\", \"today+30\", \"me\", or as written",
+              "print": "{title, party: a ref column, party_fields, fields, lines: {table, via, columns, amount}, tax: a percent column, note}: the record as an A4 page",
               "assumption": "true when seed rows are assumptions people should check", "about": "one line"},
     "column": {"type": "|".join(sorted(TYPES)), "label": "header people read", "from": "the dataset column when its name differs",
                "options": "allowed values in workflow order (status, stage, type)", "options_from": "{table, column, order}: options read from a table",
@@ -69,6 +77,7 @@ FIELDS: dict[str, dict[str, str]] = {
                "min": "lowest allowed", "max": "highest allowed", "long": "true: a text area", "help": "a hint under the field",
                "stamp": "{when: an option column, in: [its values]}: a date filled with today when the row reaches those values "
                         "(a board move or a form) and cleared when it leaves them",
+               "calc": "arithmetic on number columns of the same row (qty * price * (1 - discount)); filled on every save",
                "after": "another date column of the table this one cannot be earlier than"},
     "query": {"sql": "one SELECT or WITH over the tables; :param for filters", "about": "one line: what one row is",
               "grain": "columns each result row is unique on ([] = one row); checked", "reconcile": "{with, cols} or {bridge, first, last, col}; checked",
@@ -81,7 +90,7 @@ FIELDS: dict[str, dict[str, str]] = {
                "options_sql": "a SELECT of one column for the values", "column": "the table column records and boards filter on",
                "default": "starting value ('me' works)", "empty": "label for no choice (default 'All'); give one when no choice means a default, "
                "e.g. 'Latest full month'", "partition": "false when the values do not split a total (a month, a scenario)", "note": "a line of help"},
-    "screen": {"id": "short id a-z0-9_-", "title": "tab name", "intro": "a line on top", "widgets": "[widget]"},
+    "screen": {"id": "short id a-z0-9_-", "title": "tab name", "group": "a heading in the side menu; give one to every screen when there are more than 7", "intro": "a line on top", "widgets": "[widget]"},
     "check": {"about": "what it proves", "sql": "SELECT <expression that is 1 when right> AS ok"},
     "kpis": {**COMMON, "items": "[kpi item]", "query": "default query for the items"},
     "kpi item": {"label": "what the figure is", "query": "a one-row query", "value": "its column", "format": "|".join(sorted(FORMATS)),
@@ -114,6 +123,12 @@ FIELDS: dict[str, dict[str, str]] = {
              "submit": "button words", "after": "'open' opens the new record"},
     "text": {**COMMON, "text": "words with {{query.column|format}} placeholders filled from the first row; **bold** and - lists work"},
     "timeline": {**COMMON, "query": "the query", "date": "date column", "title_col": "headline column", "body": "text column", "limit": "rows"},
+    "calendar": {**COMMON, "query": "the query", "date": "date column", "end": "last day column (optional)", "title_col": "words on the day", "color": "column that picks the colour",
+                 "colors": "{value: good|warn|bad|c0..c7}", "link": "{table, key}: a click opens that record", "add": "table whose form a day's plus opens", "add_date": "its date column"},
+    "space": {**COMMON, "query": "the query; one row per thing", "x": "column, metres (default x)", "y": "column (default y)", "z": "height above the floor (default z, or 0)",
+              "w": "width column (default w)", "d": "depth column (default d)", "h": "height column (default h)", "label": "column with its name", "tip": "column with the words shown when pointed at (default: the label)", "shape": "column: box or cylinder (default box)",
+              "color": "column that picks the colour", "colors": "{value: good|warn|bad|c0..c7}", "link": "{table, key}: a click opens that record",
+              "unit": "m, cm or mm (words only)", "floor": "false hides the floor", "stl": "true: the shape can be saved as an STL file for a 3D printer or CAD", "height": "pixels"},
     "docs": {**COMMON},
     "quiz": {**COMMON, "query": "optional: a query with q and a columns", "q": "question column", "a": "answer column"},
     "sources": {**COMMON, "table": "the findings table", "group": "column to group by", "claim": "claim column", "quote": "quote column",
@@ -160,7 +175,7 @@ PARAM = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
 SECRET = re.compile(r"(?:sk-[A-Za-z0-9_\-]{16,}|key_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|"
                     r"(?:password|passwd|api[_-]?key|secret|token)\s*[=:]\s*\S{6,})", re.I)
 URL = re.compile(r"(?:https?|postgres(?:ql)?|mysql|mssql|jdbc|sqlite|file)://", re.I)
-MAX = {"tables": 16, "queries": 60, "screens": 12, "widgets": 16, "filters": 8, "options": 60, "checks": 30}
+MAX = {"tables": 20, "queries": 80, "screens": 16, "widgets": 16, "filters": 8, "options": 60, "checks": 30}
 
 
 def kind_of(k: str | None) -> str:
@@ -310,6 +325,18 @@ def validate(spec: dict, datasets: dict[str, dict]) -> tuple[list[str], list[str
             if c.get("after") is not None and ((cols.get(c["after"]) or {}).get("type") not in ("date", "datetime", "month")
                                                or c.get("type") not in ("date", "datetime", "month")):
                 E.append(f"{cw}.after: names another date column of {name}, and both are dates")
+        for cn, c in cols.items():
+            if isinstance(c, dict) and c.get("calc"):
+                try:
+                    names = calc_names(c["calc"])
+                    calc(c["calc"], {n: 1 for n in names})
+                except (ValueError, SyntaxError) as e:
+                    E.append(f"{where}.columns.{cn}.calc: {e}")
+                    continue
+                bad = [n for n in names if (cols.get(n) or {}).get("type") not in NUMERIC or n == cn]
+                if bad:
+                    E.append(f"{where}.columns.{cn}.calc: {', '.join(bad)} is not a number column of {name}")
+        E += _handover(name, t, tables)
         if t.get("edit") and not any(c.get("required") for c in cols.values() if isinstance(c, dict)):
             W.append(f"{where}: editable but no column is required; mark the ones a record cannot lack")
 
@@ -406,6 +433,78 @@ def validate(spec: dict, datasets: dict[str, dict]) -> tuple[list[str], list[str
     return E, W
 
 
+def _handover(name: str, t: dict, tables: dict) -> list[str]:
+    """Actions and the printed page: every table and column they name exists, so a click never fails on a typo."""
+    E, cols = [], t.get("columns") or {}
+
+    def mapped(m, to, src, where, extra=()):
+        tc = (tables.get(to) or {}).get("columns") or {}
+        if not isinstance(m, dict) or not m:
+            E.append(f"{where}: {{column of {to}: value}}")
+            return
+        for k, v in m.items():
+            if k not in tc:
+                E.append(f"{where}: '{k}' is not a column of {to}")
+            v = v[1:] if isinstance(v, str) and v.startswith("-$") else v
+            if isinstance(v, str) and v.startswith("$") and v[1:] not in src and v[1:] not in extra:
+                E.append(f"{where}.{k}: '{v}' is not a column of the row it copies from")
+        short = [k for k, c in tc.items() if isinstance(c, dict) and c.get("required") and k not in m and c.get("default") is None and not c.get("calc") and k != (tables[to].get("key") or "id")]
+        if short:
+            E.append(f"{where}: {to} needs {', '.join(short)}")
+    seen = set()
+    for i, a in enumerate(t.get("actions") or []):
+        w = f"tables.{name}.actions[{i}]"
+        if not isinstance(a, dict) or not re.fullmatch(r"[a-z0-9_]{1,40}", str(a.get("id") or "")) or a["id"] in seen or not a.get("label"):
+            E.append(f"{w}: a unique id (a-z, 0-9, _) and a label")
+            continue
+        seen.add(a["id"])
+        if (tables.get(a.get("to")) or {}).get("edit") is not True:
+            E.append(f"{w}.to: names a table with \"edit\": true")
+            continue
+        if a.get("map"):
+            mapped(a["map"], a["to"], cols, f"{w}.map", ("id",))
+        ln = a.get("lines")
+        if ln:
+            if not isinstance(ln, dict) or ln.get("from") not in tables or ln.get("via") not in (tables[ln["from"]].get("columns") or {}) or (tables.get(ln.get("to")) or {}).get("edit") is not True:
+                E.append(f"{w}.lines: {{from: table, via: its column that points here, to: an editable table, map}}")
+            else:
+                mapped(ln.get("map"), ln["to"], tables[ln["from"]]["columns"], f"{w}.lines.map", ("new", "parent", "id"))
+        if not a.get("map") and not ln:
+            E.append(f"{w}: makes nothing; give map or lines")
+        for k, v in (a.get("set") or {}).items():
+            if k not in cols:
+                E.append(f"{w}.set: '{k}' is not a column of {name}")
+            elif cols[k].get("options") and v not in cols[k]["options"]:
+                E.append(f"{w}.set.{k}: {v!r} is not one of its options")
+        if a.get("set") and not t.get("edit"):
+            E.append(f"{w}.set: {name} is read-only")
+        wh = a.get("when")
+        if wh and (not isinstance(wh, dict) or wh.get("column") not in cols or not isinstance(wh.get("in"), list)):
+            E.append(f"{w}.when: {{column, in: [values]}}")
+        elif wh and cols[wh["column"]].get("options") and [v for v in wh["in"] if v not in cols[wh["column"]]["options"]]:
+            E.append(f"{w}.when.in: values that are not options of {wh['column']}")
+        if a.get("once") and ((tables[a["to"]].get("columns") or {}).get(a["once"]) or {}).get("ref") != name:
+            E.append(f"{w}.once: a column of {a['to']} that points to {name}")
+    p = t.get("print")
+    if p:
+        w = f"tables.{name}.print"
+        if not isinstance(p, dict) or not p.get("title"):
+            return E + [f"{w}: needs a title"]
+        ref = (cols.get(p.get("party")) or {}).get("ref") if p.get("party") else None
+        if p.get("party") and not ref:
+            E.append(f"{w}.party: a column of {name} that points to another table")
+        E += [f"{w}.fields: '{k}' is not a column of {name}" for k in (p.get("fields") or []) + ([p["tax"]] if p.get("tax") else []) if k not in cols]
+        E += [f"{w}.party_fields: '{k}' is not a column of {ref}" for k in p.get("party_fields") or [] if ref and k not in ((tables.get(ref) or {}).get("columns") or {})]
+        ln = p.get("lines")
+        if ln:
+            lc = (tables.get(ln.get("table")) or {}).get("columns") or {}
+            E += [f"{w}.lines: '{k}' is not a column of {ln.get('table')}" for k in [ln.get("via"), *(ln.get("columns") or []), *([ln["amount"]] if ln.get("amount") else [])] if k not in lc]
+    return E
+
+
+COLOURS = {"good", "warn", "bad", *(f"c{i}" for i in range(8))}
+
+
 def _widget(w, where: str, tables: dict, queries: dict, W: list) -> list[str]:
     E = []
     if not isinstance(w, dict):
@@ -477,7 +576,12 @@ def _widget(w, where: str, tables: dict, queries: dict, W: list) -> list[str]:
         for k in (w.get("defaults") or {}):
             if k not in cols:
                 E.append(f"{where}.defaults: '{k}' is not a column of {w['table']}")
-    if typ == "table" and w.get("link"):
+    if typ in ("calendar", "space"):
+        if [v for v in (w.get("colors") or {}).values() if v not in COLOURS]:
+            E.append(f"{where}.colors: each value is good, warn, bad or c0 to c7")
+        if w.get("add") and ((tables.get(w["add"]) or {}).get("edit") is not True or w.get("add_date") not in ((tables.get(w["add"]) or {}).get("columns") or {})):
+            E.append(f"{where}.add: an editable table, with add_date its date column")
+    if typ in ("table", "calendar", "space") and w.get("link"):
         lk = w["link"]
         if not isinstance(lk, dict) or lk.get("table") not in tables:
             E.append(f"{where}.link: {{table, key}} where table exists and key is the query column holding its key")

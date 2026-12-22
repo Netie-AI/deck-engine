@@ -40,7 +40,7 @@ STOCK_COL = re.compile(r"(headcount|backlog|balance|cash(?!_?flow)|inventory(?!_
 STOCK_ZH = re.compile(r"(人数|在职|余额|库存|存量|积压|面积)")
 # People who joined or left in a period are a flow that adds up across periods, though the name ends in 人数 (round 3)
 FLOW_ZH = re.compile(r"(离职|入职|新增|新招|招聘|流失|辞职|退休|到岗|净增)")
-RATE_ZH = re.compile(r"(率|占比|比例|比重)")
+RATE_ZH = re.compile(r"((?<!功)率|占比|比例|比重)")
 RATE_NAME = re.compile(r"(pct|percent|share|accuracy|otif|margin|conversion|attainment|ratio|probability)", re.I)
 PER_COL = re.compile(r"(_per_|_lph$|_uph$|per_hour|per_day|_rate_[a-z]+$)", re.I)
 AVG_COL = re.compile(r"(^avg_|_avg$|^average_|^mean_)", re.I)
@@ -465,7 +465,8 @@ def run(app: App) -> tuple[list[dict], dict[str, dict]]:
             body0 = _strip_strings(sql)     # other equalities on the same alias narrow the join (ON a.store = b.store AND a.month = p.pm)
             u1 = unique_cols(app.db, t1, {c1} | pinned(body0, a1), cache)
             u2 = unique_cols(app.db, t2, {c2} | pinned(body0, a2), cache)
-            if u1 is False and u2 is False:
+            pairs = t1 == t2 and re.search(rf"\b(?:{a1}\.(\w+)\s*(?:<|>|<>|!=)\s*{a2}\.\1|{a2}\.(\w+)\s*(?:<|>|<>|!=)\s*{a1}\.\2)\b", body0)
+            if u1 is False and u2 is False and not pairs:      # a table against itself with a.id < b.id looks for pairs (two bookings at once), on purpose
                 issues.append(_issue("fanout", "fail", f"{where}: joins {t1}.{c1} = {t2}.{c2}, unique on neither side, so rows multiply; "
                                                        "aggregate one side in a subquery first, then join", where))
         body = _strip_strings(sql)
@@ -724,13 +725,17 @@ def widgets(spec: dict, results: dict[str, dict]) -> list[dict]:
             if typ in ("chart", "kpis", "text") and w.get("query") in results and results[w["query"]].get("truncated"):
                 out.append(_issue("truncated", "fail", f"{where}: query '{w['query']}' returns more than 5,000 rows; a figure is drawn from all "
                                                        "rows or not at all: aggregate in SQL", where))
-            if typ in ("chart", "table", "timeline") and w.get("query") in results:
+            if typ in ("chart", "table", "timeline", "calendar", "space") and w.get("query") in results:
                 res = results[w["query"]]
                 cols = res["columns"]
                 need = []
                 if typ == "chart":
                     ys = w.get("y") if isinstance(w.get("y"), list) else ([w["y"]] if w.get("y") else [])
                     need = [w.get("x")] + ys + [w.get(k) for k in ("series", "y2", "size", "label", "target") if w.get(k)]
+                elif typ == "calendar":
+                    need = [w.get("date"), w.get("end"), w.get("title_col") or "title", w.get("color"), (w.get("link") or {}).get("key", "id") if w.get("link") else None]
+                elif typ == "space":
+                    need = [w.get(k) or k for k in "xywdh"] + [w.get("z"), w.get("label"), w.get("tip"), w.get("color"), w.get("shape"), (w.get("link") or {}).get("key", "id") if w.get("link") else None]
                 elif typ == "table":
                     need = [c if isinstance(c, str) else (c or {}).get("key") for c in w.get("columns") or []]
                     if isinstance(w.get("link"), dict):

@@ -10,14 +10,20 @@
       confirmDel: 'Delete this record? You can undo it right after.', yourName: 'Your name (used for owner and history)', setName: 'Set your name', pickName: 'Pick your name as it appears in the data', assumption: 'Set when the app was made, not read from your files: check and edit.',
       knew: 'Knew it', notyet: 'Not yet', flip: 'Show answer', next: 'Next', shuffle: 'Shuffle', score: 'Score',
       contents: 'Contents', results: 'results', source: 'Source', open: 'Open', moveTo: 'Move to', of: 'of', prior: 'prior', target: 'target', vs: 'vs ', nameFirst: 'Set your name first (top right), then save.', pctOf: '{p} of {t}', other: 'Other', overdue: 'Overdue', ofPrev: 'of prev', showMore: 'Show {n} more', auto: 'Filled automatically', meFirst: 'Showing everyone. Set your name to see only yours.',
-      created_by: 'created', updated_by: 'changed', deleted_by: 'deleted', undo_by: 'undid', more: 'more', page: 'Page' },
+      created_by: 'created', updated_by: 'changed', deleted_by: 'deleted', undo_by: 'undid', more: 'more', page: 'Page', menu: 'Menu',
+      findAll: 'Search everything', findHint: 'Type a name, a number or a word', print: 'Print or PDF', notes: 'Notes', notePh: 'Write a note. Type @ to link another record', noteAdd: 'Add note',
+      mentions: 'Mentioned in', made: 'Made', calc: 'worked out from the other fields', today: 'Today', prevM: 'Earlier month', nextM: 'Later month', addOn: 'Add on', cant: 'needs',
+      left: 'Turn left', right: 'Turn right', bigger: 'Zoom in', smaller: 'Zoom out', above: 'From above', stl: 'Save STL', hint3: 'Drag to turn. Point at a shape to read it, click to open it.' },
     zh: { you: '当前用户', change: '更改', search: '搜索', add: '新增', save: '保存', cancel: '取消', del: '删除', undo: '撤销',
       saved: '已保存', created: '已新增', deleted: '已删除', undone: '已撤销', export: '导出 CSV', exportx: '导出 Excel', all: '全部', close: '关闭',
       history: '修改记录', related: '相关记录', none: '暂无内容。', loading: '加载中', required: '必填', rows: '行',
       confirmDel: '删除这条记录？删除后可立即撤销。', yourName: '你的名字（用于负责人和修改记录）', setName: '设置你的名字', pickName: '选择数据中你的名字', assumption: '建应用时设定的假设，不来自你的文件：请核对并修改。',
       knew: '记住了', notyet: '还没记住', flip: '看答案', next: '下一张', shuffle: '打乱', score: '得分',
-      contents: '目录', results: '条结果', source: '来源', open: '打开', moveTo: '移到', of: '/', prior: '上期', target: '目标', vs: '较', nameFirst: '请先在右上角设置你的名字，再保存。', pctOf: '{t}达成 {p}', other: '其他', overdue: '逾期', ofPrev: '较上一步', showMore: '再显示 {n} 条', auto: '自动填写', meFirst: '当前显示全部。设置你的名字后只看你的。',
-      created_by: '新增', updated_by: '修改', deleted_by: '删除', undo_by: '撤销', more: '更多', page: '页' }
+      contents: '目录', results: '条结果', source: '来源', open: '打开', moveTo: '移到', of: '/', prior: '上期', target: '目标', vs: '较', nameFirst: '请先在右上角设置你的名字，再保存。', pctOf: '占{t} {p}', other: '其他', overdue: '逾期', ofPrev: '较上一步', showMore: '再显示 {n} 条', auto: '自动填写', meFirst: '当前显示全部。设置你的名字后只看你的。',
+      created_by: '新增', updated_by: '修改', deleted_by: '删除', undo_by: '撤销', more: '更多', page: '页', menu: '菜单',
+      findAll: '搜索全部', findHint: '输入名称、编号或关键词', print: '打印或存 PDF', notes: '备注', notePh: '写备注。输入 @ 可以关联另一条记录', noteAdd: '添加备注',
+      mentions: '在这些地方被提到', made: '已生成', calc: '由其他字段算出', today: '今天', prevM: '上个月', nextM: '下个月', addOn: '新增到', cant: '需要',
+      left: '左转', right: '右转', bigger: '放大', smaller: '缩小', above: '俯视', stl: '保存 STL', hint3: '拖动可以转动。指向一个物体看说明，点击打开。' }
   };
   function T(k) { return (WORDS[S.lang] || WORDS.en)[k] || k; }
 
@@ -137,7 +143,16 @@
       S.lang = app.lang === 'zh' ? 'zh' : 'en';
       document.documentElement.lang = S.lang === 'zh' ? 'zh-CN' : 'en';
       document.title = app.title || 'App';
-      if (app.accent && /^#[0-9a-fA-F]{6}$/.test(app.accent)) document.documentElement.style.setProperty('--accent', app.accent);
+      if (app.accent && /^#[0-9a-fA-F]{6}$/.test(app.accent)) {
+        var rootEl = document.documentElement, rgb = function (x) { return [1, 3, 5].map(function (i) { return parseInt(x.slice(i, i + 2), 16); }); };
+        rootEl.style.setProperty('--accent', app.accent);
+        for (var ci = 1; ci < 8; ci++) {      /* two series never share the app's own colour */
+          var cv = getComputedStyle(rootEl).getPropertyValue('--c' + ci).trim();
+          if (!/^#[0-9a-fA-F]{6}$/.test(cv)) continue;
+          var a1 = rgb(cv), a2 = rgb(app.accent), far = Math.abs(a1[0] - a2[0]) + Math.abs(a1[1] - a2[1]) + Math.abs(a1[2] - a2[2]);
+          if (far < 110) rootEl.style.setProperty('--c' + ci, '#2563eb');
+        }
+      }
       S.user = store('app-user:' + (app.title || '')) || '';
       (spec.filters || []).forEach(function (f) {
         var d = f['default'];
@@ -158,16 +173,58 @@
     body.textContent = '';
     var who = needsName() ? h('button', { class: 'who', type: 'button', title: T('yourName'), onclick: function () { askName(); } }, S.user ? T('you') + ': ' + S.user : T('setName')) : null;
     var tabs = h('nav', { class: 'tabs', role: 'tablist', 'aria-label': app.title || 'Screens' });
-    (S.spec.screens || []).forEach(function (s) {
+    var all = S.spec.screens || [], side = all.length > 7 || all.some(function (s) { return s.group; }), last = null;
+    body.className = side ? 'side' : '';
+    all.forEach(function (s) {
+      if (side && s.group && s.group !== last) add(tabs, h('div', { class: 'tg', role: 'presentation' }, s.group));
+      last = s.group || last;
       add(tabs, h('a', { role: 'tab', href: '#/s/' + encodeURIComponent(s.id), id: 'tab-' + s.id, 'data-screen': s.id }, s.title || s.id));
     });
     add(body, h('header', { class: 'top' },
       h('div', { class: 'brand' }, h('h1', { text: app.title || 'App' }), app.purpose ? h('p', { class: 'purpose', text: app.purpose }) : null),
-      who), tabs, h('section', { id: 'filters', class: 'filters', 'aria-label': 'Filters' }),
+      h('div', { class: 'topr' }, h('button', { class: 'find', type: 'button', onclick: palette }, h('span', { text: T('findAll') }), h('kbd', { text: 'Ctrl K' })), who)), tabs, h('section', { id: 'filters', class: 'filters', 'aria-label': 'Filters' }),
       h('main', { id: 'main', tabindex: '-1' }), h('aside', { id: 'drawer', class: 'drawer', 'aria-hidden': 'true' }),
       h('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite' }),
       h('footer', { class: 'foot' }, (S.spec.sources || []).length ? (T('source') + ': ' + S.spec.sources.join(', ')) : ''));
   }
+
+  /* one box over every record, note, document and screen */
+  function palette() {
+    var old = document.getElementById('find'); if (old) { old.remove(); return; }
+    var list = h('ul', { class: 'fres', role: 'listbox' }), input = h('input', { type: 'search', placeholder: T('findHint'), 'aria-label': T('findAll') });
+    var box = h('div', { id: 'find', class: 'findbox', role: 'dialog', 'aria-label': T('findAll'), onclick: function (e) { if (e.target === box) box.remove(); } }, h('div', { class: 'findin' }, input, list));
+    var tm = null, seq = 0;
+    function row(label, title, sub, go) {
+      return h('li', null, h('button', { type: 'button', onclick: function () { box.remove(); go(); } }, h('span', { class: 'fl', text: label }), h('b', { text: title }), sub ? h('span', { class: 'fs', text: sub }) : null));
+    }
+    function load() {
+      var v = input.value.trim(), mine = ++seq;
+      var scr = (S.spec.screens || []).filter(function (s) { return !v || String(s.title).toLowerCase().indexOf(v.toLowerCase()) >= 0; })
+        .map(function (s) { return row(s.group || T('menu'), s.title, '', function () { location.hash = '#/s/' + s.id; }); });
+      if (!v) { list.textContent = ''; add(list, scr); return; }
+      api('GET', 'find' + qs({ q: v })).then(function (j) {
+        if (mine !== seq) return;
+        list.textContent = '';
+        add(list, scr.slice(0, 4), j.rows.filter(function (r) { return r.table; }).map(function (r) {
+          return row(r.label, r.title, r.sub, function () { location.hash = '#/r/' + r.table + '/' + encodeURIComponent(r.id); });
+        }), j.rows.filter(function (r) { return !r.table; }).map(function (r) {
+          var d = (S.spec.screens || []).filter(function (s) { return (s.widgets || []).some(function (w) { return w.type === 'docs'; }); })[0];
+          return d ? row(r.label, r.title, r.sub, function () { location.hash = '#/s/' + d.id; }) : null;
+        }));
+        if (!list.childNodes.length) add(list, h('li', { class: 'empty', text: T('none') }));
+      }).catch(function (e) { list.textContent = ''; add(list, h('li', { class: 'w-error', text: e.message })); });
+    }
+    input.addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(load, 160); });
+    box.addEventListener('keydown', function (e) {
+      var bs = Array.prototype.slice.call(list.querySelectorAll('button')), i = bs.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.stopPropagation(); box.remove(); }
+      if (e.key === 'ArrowDown' && bs.length) { e.preventDefault(); bs[Math.min(bs.length - 1, i + 1)].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) input.focus(); else bs[i - 1].focus(); }
+      if (e.key === 'Enter' && document.activeElement === input && bs.length) { e.preventDefault(); bs[0].click(); }
+    });
+    add(document.body, box); load(); input.focus();
+  }
+  document.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k' && S.spec) { e.preventDefault(); palette(); } });
 
   function needsName() {
     if ((S.spec.filters || []).some(function (f) { return f['default'] === 'me'; })) return true;
@@ -271,7 +328,7 @@
     return api('GET', 'q/' + encodeURIComponent(qn) + qs(params(qn)));
   }
 
-  var WIDTH = { kpis: 4, chart: 2, table: 4, records: 4, board: 4, form: 2, text: 4, docs: 4, quiz: 4, sources: 4, timeline: 2 };
+  var WIDTH = { kpis: 4, chart: 2, table: 4, records: 4, board: 4, form: 2, text: 4, docs: 4, quiz: 4, sources: 4, timeline: 2, calendar: 4, space: 4 };
 
   function renderScreen(screen) {
     var main = document.getElementById('main');
@@ -421,7 +478,7 @@
   }
 
   function dataTable(rows, cols, opts) {
-    var sortKey = null, dir = 1, filterText = '';
+    var sortKey = null, dir = 1, filterText = '', shown = 60;
     var wrap = h('div', { class: 'tw' });
     var tbl = h('table', { class: 'tbl' + (cols.length > 7 ? ' dense' : '') });
     var thead = h('thead'), tbody = h('tbody');
@@ -436,14 +493,15 @@
       tbody.textContent = '';
       var list = rows.filter(function (r) {
         if (!filterText) return true;
-        return cols.some(function (c) { return String(r[c.key] === null ? '' : r[c.key]).toLowerCase().indexOf(filterText) >= 0; });
+        return cols.some(function (c) { return (String(r[c.key] === null ? '' : r[c.key]) + '\n' + cellText(opts.table, c.key, r[c.key], c)).toLowerCase().indexOf(filterText) >= 0; });   /* the words people see, a customer's name too */
       });
       if (sortKey) list = list.slice().sort(function (a, b) {
         var x = a[sortKey], y = b[sortKey];
         if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1;
         return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
       });
-      list.slice(0, opts.limit || 500).forEach(function (r) {
+      var cap = opts.limit || 500, end = Math.min(cap, shown, list.length);
+      list.slice(0, end).forEach(function (r) {
         var tot = opts.totalCol && /^(sub)?total$/i.test(String(r[opts.totalCol] || ''));
         var tr = h('tr', opts.onrow ? { tabindex: '0', class: 'click' + (tot ? ' tot' : ''), onclick: function () { opts.onrow(r); }, onkeydown: function (e) { if (e.key === 'Enter') opts.onrow(r); } } : (tot ? { class: 'tot' } : null));
         cols.forEach(function (c) {
@@ -452,13 +510,15 @@
         });
         add(tbody, tr);
       });
+      moreBtn.hidden = end >= Math.min(cap, list.length);
+      moreBtn.textContent = T('showMore').replace('{n}', Math.min(100, Math.min(cap, list.length) - end));
       count.textContent = list.length + ' ' + T('rows') + (list.length > (opts.limit || 500) ? ' (' + (opts.limit || 500) + ' shown)' : '');
     }
-    var count = h('span', { class: 'count' });
+    var count = h('span', { class: 'count' }), moreBtn = h('button', { type: 'button', class: 'more', onclick: function () { shown += 100; draw(); } });
     var tools = h('div', { class: 'tools' });
     if (opts.search !== false) add(tools, h('input', { type: 'search', placeholder: T('search'), 'aria-label': T('search'), oninput: function (e) { filterText = e.target.value.toLowerCase(); draw(); } }));
     add(tools, count, opts.extra || null);
-    add(wrap, tools, h('div', { class: 'scroll' }, tbl));
+    add(wrap, tools, h('div', { class: 'scroll' }, tbl), moreBtn);
     draw();
     return wrap;
   }
@@ -521,7 +581,7 @@
     return loadRefs(w.table).then(function () { return api('GET', 't/' + w.table + qs(Object.assign({ limit: 1000 }, tableFilterArgs(w.table), w.sort ? { sort: w.sort, dir: w.dir } : {}))); }).then(function (res) {
       bodyEl.textContent = '';
       var key = t.key || 'id';
-      var cols = colsFrom(w.columns, Object.keys(t.columns).filter(function (k) { return k !== key; }).slice(0, 7), w.table);
+      var cols = colsFrom(w.columns, Object.keys(t.columns).filter(function (k) { return k !== key || (t.columns[k].type || 'text') === 'text'; }).slice(0, 8), w.table);   /* an order number is read, a row number is not */
       var extra = h('span', { class: 'acts' },
         (w.add !== false && t.edit) ? h('button', { type: 'button', class: 'primary', onclick: function () { openForm(w.table, {}, null); } }, T('add') + ' ' + (t.label_one || t.label || w.table)) : null,
         exportLink('t/' + w.table, tableFilterArgs(w.table)));
@@ -662,6 +722,66 @@
     });
   };
 
+  function toneOf(w, r) { var m = w.colors || {}, v = w.color ? String(r[w.color]) : ''; return m[v] || 'c0'; }
+  function opener(w, r) { return w.link && S.spec.tables[w.link.table] && r[w.link.key || 'id'] !== null ? function () { location.hash = '#/r/' + w.link.table + '/' + encodeURIComponent(r[w.link.key || 'id']); } : null; }
+  function legend(w, rows) {
+    var seen = {}; rows.forEach(function (r) { if (w.color && r[w.color] !== null && r[w.color] !== '') seen[r[w.color]] = toneOf(w, r); });
+    return Object.keys(seen).length > 1 ? h('div', { class: 'legend' }, Object.keys(seen).map(function (k) { return h('span', null, h('i', { class: seen[k] }), k); })) : null;
+  }
+
+  WIDGETS.calendar = function (bodyEl, w, card) {
+    return runQuery(w.query).then(function (res) {
+      var rows = res.rows.filter(function (r) { return r[w.date]; }), now = new Date().toISOString().slice(0, 10);
+      var months = rows.map(function (r) { return String(r[w.date]).slice(0, 7); });
+      var at = card.getAttribute('data-month') || (months.sort().filter(function (m) { return m >= now.slice(0, 7); })[0] || months[months.length - 1] || now.slice(0, 7));   /* this month, else the next with something in it */
+      function shift(n) { var y = +at.slice(0, 4), m = +at.slice(5, 7) - 1 + n; at = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); draw(); }
+      function draw() {
+        card.setAttribute('data-month', at);
+        bodyEl.textContent = '';
+        var first = new Date(at + '-01T00:00:00Z'), pad = (first.getUTCDay() + 6) % 7, start = new Date(first.getTime() - pad * 864e5);
+        add(bodyEl, h('div', { class: 'calh' }, h('strong', { text: fmt(at, 'month') }), h('button', { type: 'button', class: 'small', onclick: function () { shift(-1); } }, T('prevM')),
+          h('button', { type: 'button', class: 'small', onclick: function () { at = now.slice(0, 7); draw(); } }, T('today')), h('button', { type: 'button', class: 'small', onclick: function () { shift(1); } }, T('nextM')), legend(w, rows)));
+        var grid = h('div', { class: 'cal' });
+        for (var i = 0; i < 7; i++) add(grid, h('div', { class: 'cald', text: new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(start.getTime() + i * 864e5)) }));
+        var weeks = Math.ceil((pad + new Date(Date.UTC(+at.slice(0, 4), +at.slice(5, 7), 0)).getUTCDate()) / 7);
+        for (var k = 0; k < weeks * 7; k++) (function (day) {
+          var on = rows.filter(function (r) { var a = String(r[w.date]).slice(0, 10), b = w.end && r[w.end] ? String(r[w.end]).slice(0, 10) : a; return a <= day && day <= b; });
+          var cell = h('div', { class: 'day' + (day.slice(0, 7) !== at ? ' off' : '') + (day === now ? ' now' : '') }, h('div', { class: 'dn' }, String(+day.slice(8)),
+            w.add ? h('button', { type: 'button', class: 'plus', title: T('addOn') + ' ' + day, 'aria-label': T('addOn') + ' ' + day, onclick: function () { var p = {}; p[w.add_date] = day; openForm(w.add, p, null); } }, '+') : null));
+          var more = null;
+          on.forEach(function (r, i) {
+            var go = opener(w, r), ev = h(go ? 'button' : 'div', { class: 'ev ' + toneOf(w, r), type: go ? 'button' : null, title: String(r[w.title_col || 'title']), onclick: go }, String(r[w.title_col || 'title']));
+            if (i > 3) { ev.hidden = true; if (!more) more = h('button', { type: 'button', class: 'more', onclick: function () { cell.querySelectorAll('[hidden]').forEach(function (x) { x.hidden = false; }); more.remove(); } }, '+' + (on.length - 4)); }
+            add(cell, ev);
+          });
+          add(cell, more); add(grid, cell);
+        })(new Date(start.getTime() + k * 864e5).toISOString().slice(0, 10));
+        add(bodyEl, h('div', { class: 'calw' }, grid));
+      }
+      draw();
+      if (!rows.length) card.setAttribute('data-state', 'empty');
+    });
+  };
+
+  WIDGETS.space = function (bodyEl, w, card) {
+    return runQuery(w.query).then(function (res) {
+      bodyEl.textContent = '';
+      if (!res.rows.length) return empty(bodyEl, card);
+      var u = w.unit || 'm', things = res.rows.map(function (r) {
+        var g = function (k, d) { var v = r[w[k] || k]; return v === null || v === undefined || v === '' ? d : Number(v); };
+        var t = { x: g('x', 0), y: g('y', 0), z: g('z', 0), w: g('w', 1), d: g('d', 1), h: g('h', 1), label: w.label ? String(r[w.label] === null ? '' : r[w.label]) : '',
+          shape: w.shape && /cyl|圆/i.test(String(r[w.shape])) ? 'cylinder' : 'box', cls: toneOf(w, r), open: opener(w, r) };
+        t.tip = [w.tip ? r[w.tip] : t.label, w.color ? r[w.color] : null, [t.w, t.d, t.h].map(function (v) { return fmt(v, 'number'); }).join(' x ') + ' ' + u].filter(Boolean).join('  ');
+        return t;
+      });
+      var host = h('div', { class: 'space-host' });
+      add(bodyEl, host);
+      window.Space.draw(host, things, { height: w.height || 440, floor: w.floor, stl: w.stl, name: w.title || '3D',
+        words: { left: T('left'), right: T('right'), bigger: T('bigger'), smaller: T('smaller'), above: T('above'), stl: T('stl'), hint: T('hint3') } });
+      add(bodyEl, legend(w, res.rows));
+    });
+  };
+
   WIDGETS.docs = function (bodyEl, w, card) {
     var results = h('div', { class: 'docres' }), view = h('article', { class: 'docview' });
     var input = h('input', { type: 'search', placeholder: T('search'), 'aria-label': T('search') });
@@ -787,10 +907,10 @@
       var inp = inputFor(table, k, c, v);
       var auto = !row && k === key && t.auto_key;     /* a text key like IT-4129 numbers itself */
       if (auto) { inp.el.removeAttribute('required'); inp.el.setAttribute('placeholder', t.auto_key); }
-      if (c.stamp) { inp.el.disabled = true; } else { inputs[k] = inp.el; }   /* filled by the server when the status changes */
-      add(form, h('label', { class: 'field', for: inp.id }, h('span', null, labelOf(table, k), c.required && !auto && !c.stamp ? h('em', { text: ' ' + T('required') }) : null), inp.el,
+      if (c.stamp || c.calc) { inp.el.disabled = true; inp.el.removeAttribute('required'); } else { inputs[k] = inp.el; }   /* filled by the server when the status changes */
+      add(form, h('label', { class: 'field', for: inp.id }, h('span', null, labelOf(table, k), c.required && !auto && !c.stamp && !c.calc ? h('em', { text: ' ' + T('required') }) : null), inp.el,
         c.stamp ? h('small', { text: T('auto') + ' (' + labelOf(table, c.stamp.when) + ': ' + [].concat(c.stamp['in']).join(', ') + ')' })
-          : (c.help ? h('small', { text: c.help }) : (auto ? h('small', { text: T('auto') }) : null)), h('small', { class: 'err', 'data-err': k })));
+          : c.calc ? h('small', { text: T('calc') }) : (c.help ? h('small', { text: c.help }) : (auto ? h('small', { text: T('auto') }) : null)), h('small', { class: 'err', 'data-err': k })));
     });
     add(form, msg, h('div', { class: 'acts' }, h('button', { type: 'submit', class: 'primary' }, submitLabel || T('save'))));
     form.addEventListener('submit', function (e) {
@@ -856,6 +976,18 @@
     loadRefs(table).then(function () { return api('GET', 't/' + table + '/' + encodeURIComponent(rid)); }).then(function (j) {
       var key = t.key || 'id', row = j.row;
       var body = openDrawer(titleOf(table, row));
+      var bar = h('div', { class: 'acts do' });
+      (j.actions || []).forEach(function (a) {
+        if (a.made !== null && a.made !== undefined) { add(bar, h('a', { class: 'chip good', href: '#/r/' + a.to + '/' + encodeURIComponent(a.made) }, T('made') + ': ' + (S.spec.tables[a.to].label_one || a.to) + ' ' + a.made)); return; }
+        add(bar, h('button', { type: 'button', class: a.why ? null : 'primary', disabled: !!a.why, title: a.why ? T('cant') + ' ' + a.why : null, onclick: function () {
+          api('POST', 't/' + table + '/' + encodeURIComponent(rid) + '/do/' + a.id).then(function (r) {
+            S.refCache = {}; toast(a.label + ': ' + (r.id === null ? T('saved') : r.id), r.audit); renderScreen(S.screen);
+            if (r.id !== null && S.spec.tables[r.table]) location.hash = '#/r/' + r.table + '/' + encodeURIComponent(r.id); else openRecord(table, rid);
+          }).catch(function (e) { toast(e.message); });
+        } }, a.label));
+      });
+      if (t.print) add(bar, h('a', { class: 'btnl', target: '_blank', rel: 'noopener', href: 'api/print/' + table + '/' + encodeURIComponent(row[key]) }, T('print')));
+      if (bar.childNodes.length) add(body, bar);
       if (t.edit) {
         add(body, buildForm(table, {}, row, null, function (res) { toast(T('saved'), res.audit); renderScreen(S.screen); openRecord(table, rid); }));
         add(body, h('div', { class: 'acts' }, h('button', { type: 'button', class: 'danger', onclick: function () {
@@ -877,6 +1009,7 @@
           onrow: function (r) { location.hash = '#/r/' + rel.table + '/' + encodeURIComponent(r[rkey]); } }));
         add(body, box);
       });
+      add(body, notesBox(table, rid, j));
       if ((j.history || []).length) {
         var ul = h('ul', { class: 'history' });
         j.history.forEach(function (x) {
@@ -886,6 +1019,45 @@
         add(body, h('section', { class: 'rel' }, h('h3', { text: T('history') }), ul));
       }
     }).catch(function (e) { var b = openDrawer(table); add(b, h('p', { class: 'w-error', text: e.message })); });
+  }
+
+  /* notes on a record; @ picks another record, and the note then shows on both */
+  function noteText(el, s) {
+    var re = /@\[([^\]\n]{1,160})\]\(([A-Za-z_]\w*)\/([^)\n]{1,120})\)/g, at = 0, m;
+    while ((m = re.exec(s))) { add(el, s.slice(at, m.index), h('a', { href: '#/r/' + m[2] + '/' + encodeURIComponent(m[3]) }, m[1])); at = m.index + m[0].length; }
+    return add(el, s.slice(at));
+  }
+  function notesBox(table, rid, j) {
+    var ta = h('textarea', { rows: 2, placeholder: T('notePh'), 'aria-label': T('notes') }), pick = h('ul', { class: 'pick' }), msg = h('p', { class: 'form-msg', role: 'alert' }), tm = null, seq = 0;
+    ta.addEventListener('input', function () {
+      clearTimeout(tm); var mine = ++seq, m = /@([^@\[\]\n]{1,40})$/.exec(ta.value.slice(0, ta.selectionStart));
+      if (!m) { pick.textContent = ''; return; }
+      tm = setTimeout(function () {
+        api('GET', 'find' + qs({ q: m[1].trim() })).then(function (r) {
+          if (mine !== seq) return;
+          pick.textContent = '';
+          r.rows.filter(function (x) { return x.table; }).slice(0, 6).forEach(function (x) {
+            add(pick, h('li', null, h('button', { type: 'button', onclick: function () {
+              var at = ta.selectionStart, pre = ta.value.slice(0, at).replace(/@[^@\[\]\n]{1,40}$/, ''), tag = '@[' + x.title.replace(/[\[\]\n]/g, ' ') + '](' + x.table + '/' + x.id + ') ';
+              ta.value = pre + tag + ta.value.slice(at); pick.textContent = ''; ta.focus();
+            } }, h('span', { class: 'fl', text: x.label }), x.title)));
+          });
+        }).catch(function () {});
+      }, 160);
+    });
+    var box = h('section', { class: 'rel notes' }, h('h3', { text: T('notes') }), ta, pick, msg, h('div', { class: 'acts' }, h('button', { type: 'button', onclick: function () {
+      api('POST', 'notes/' + table + '/' + encodeURIComponent(rid), { text: ta.value }).then(function () { openRecord(table, rid); }).catch(function (e) { msg.textContent = e.message; });
+    } }, T('noteAdd'))));
+    (j.notes || []).forEach(function (n) {
+      add(box, h('div', { class: 'nt' }, h('p', { class: 'note' }, n.user + '  ' + n.at.replace('T', ' ').slice(0, 16), n.user === (S.user || 'local user') ? h('button', { type: 'button', class: 'small', onclick: function () {
+        api('DELETE', 'notes/' + n.id).then(function () { openRecord(table, rid); }).catch(function (e) { msg.textContent = e.message; });
+      } }, T('del')) : null), noteText(h('p'), n.text)));
+    });
+    if ((j.mentions || []).length) {
+      add(box, h('h3', { text: T('mentions') }));
+      j.mentions.forEach(function (n) { add(box, h('div', { class: 'nt' }, h('p', { class: 'note' }, h('a', { href: '#/r/' + n.tbl + '/' + encodeURIComponent(n.rid) }, n.label + ': ' + n.title), '  ' + n.user), noteText(h('p'), n.text))); });
+    }
+    return box;
   }
 
   /* ---------------------------------------------------------------- toast and undo */
