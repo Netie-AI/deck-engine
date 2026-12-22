@@ -7,6 +7,8 @@ it back, and a click on it in the studio jumps to its field.
 """
 from __future__ import annotations
 
+import re
+
 from deck_engine import art, icons
 from deck_engine.browser import WORDS_JS
 from deck_engine.util import esc, mix
@@ -23,6 +25,7 @@ html,body{background:var(--paper)}
 .art,.scrim{position:absolute;inset:0}.art img,.art svg{width:100%;height:100%;object-fit:cover;object-position:var(--focus,50% 50%);display:block}
 .zone{position:absolute;display:flex;flex-direction:column;min-width:0;min-height:0}
 .head{display:flex;flex-direction:column;gap:calc(var(--u)*1.6*var(--k));min-width:0}
+.nb{white-space:nowrap}
 .kicker{font-size:max(var(--min),calc(var(--u)*2.3*var(--k)));font-weight:600;color:var(--accent);letter-spacing:.04em}
 .title{font-size:calc(var(--u)*var(--title,10)*min(1,var(--k)));line-height:1.14;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
 html[lang=en] .title{letter-spacing:-.025em;line-height:1.07}
@@ -214,6 +217,9 @@ def _lines(t: dict) -> str:
     return f'<ul class="lines">{rows}</ul>' if rows else ""
 
 
+KEEP = re.compile(r"\d{1,2}[:：]\d{2}(?:\s?[-–~～]\s?\d{1,2}[:：]\d{2})")        # a time range is one word: it never breaks at its hyphen
+
+
 def _facts(t: dict, cols: int = 1) -> str:
     fs = t.get("facts") or []
     if not fs:
@@ -221,7 +227,7 @@ def _facts(t: dict, cols: int = 1) -> str:
     out = ""
     for i, f in enumerate(fs):
         ic = icons.svg(f["icon"] if icons.has(f["icon"], "lucide") else "info", 32, "currentColor", 1.9, "lucide")
-        out += f'<div class="fact">{ic}{_t("fk", f"facts.{i}.k", f.get("k", ""), "span")}{_t("fv", f"facts.{i}.v", f["v"], "span")}</div>'
+        out += f'<div class="fact">{ic}{_t("fk", f"facts.{i}.k", f.get("k", ""), "span")}{KEEP.sub(r'<span class="nb">\g<0></span>', _t("fv", f"facts.{i}.v", f["v"], "span"))}</div>'
     return f'<div class="facts" style="--cols:repeat({min(cols, len(fs))},minmax(0,1fr))">{out}</div>'
 
 

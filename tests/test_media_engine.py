@@ -8,7 +8,7 @@ import time
 import pytest
 
 from fake_plaza import Plaza, clip, scene
-from media_engine import check, film, plan, plaza, prompts, render, tools, work
+from media_engine import check, film, plan, plaza, prompts, refer, render, tools, work
 
 IMG, VID, TTS = plaza.IMAGE_MODEL, plaza.VIDEO_MODEL, plaza.VOICE_MODEL
 ZH = "帮我做一张AI课堂的培训海报，12月24日（周四）下午3点到4点，在5楼会议室，主讲：示例\n十五分钟看懂一个工具\nhttps://example.com/class"
@@ -469,3 +469,33 @@ def test_very_large_figures_are_read_back(tmp_path):
     s = plan.by_rules("战报「十二月交付」\n本月交付 128 台服务器\n比计划提前 6 天")
     c = {x["rule"]: x for x in render.make(s, tmp_path)["report"]["checks"]}
     assert s["layout"] == "figure" and c["read_back"]["severity"] == "pass", c["read_back"]["msg"]
+
+
+def test_a_reference_gives_its_look_and_none_of_its_words(web, tmp_path):
+    reader()
+    for lay, pal, size, brief in (("notice", "blue", "a4", "Notice: car park closed\nWhen: 2 March 08:00\nWhere: Level B2\nPlease use the north car park.\nThe lift stays open.\nSigned: Example Facilities"),
+                                  ("agenda", "green", "wide", "Open day\n09:30 Doors | \n10:00 Talk | Ann\n11:15 Tour | Ben\n13:00 Lunch | "),
+                                  ("honour", "red", "square", "表彰「年度新人」\n示例一 示例二\n落款：示例团队")):
+        d = tmp_path / lay
+        render.make(plan.by_rules(brief, {"layout": lay, "palette": pal, "size": size}), d)
+        r = web.post("/api/media/reference", content=(d / "poster.jpg").read_bytes()).json()
+        assert (r["look"]["layout"], r["look"]["size"], r["look"]["palette"]) == (lay, size, pal), r
+        assert set(r["look"]) <= {"size", "layout", "palette", "accent", "align"} and not any(w in json.dumps(r) for w in ("car park", "Ann", "示例"))
+        plan.clean({**plan.by_rules("Any title"), **r["look"]})
+    assert web.post("/api/media/reference", content=b"not a picture").status_code == 422
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (900, 100), "white").save(b, "PNG")
+    assert web.post("/api/media/reference", content=b.getvalue()).status_code == 422
+
+
+def test_a_time_range_stays_on_one_line():
+    from deck_engine import browser
+    from media_engine import poster
+    s = plan.by_rules("AI小课「十分钟做周报」\n时间：周四 12:30-13:00\n地点：5楼会议室\n主讲：示例同事\n带上自己的电脑\nhttps://example.com/class")
+    s["layout"] = "cover"
+    with browser.session(scale=1) as pg:
+        pg.set_viewport_size({"width": 1240, "height": 1754})
+        browser.load(pg, poster.html(s))
+        lines = next(t["lines"] for t in pg.evaluate(check.MEASURE_JS)["texts"] if t["f"] == "facts.0.v")
+    assert any("12:30-13:00" in x for x in lines), lines

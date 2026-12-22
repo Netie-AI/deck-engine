@@ -49,7 +49,7 @@ async function boot() {
 function chrome() {
   const m = S.it ? { poster: "poster", picture: "picture", clip: "clip", voice: "voice" }[S.it.kind] : S.mode;
   put($("#modes"), MODES.map(([k, en, z]) => h("button", { class: k === m ? "on" : "", role: "tab", "aria-selected": String(k === m), onclick: () => { location.hash = k === "poster" ? "#/" : `#/${k}`; } }, L(en, z))));
-  $("#recentH").textContent = L("Recent", "最近");
+  $("#guide").textContent = L("How to use", "使用指南"); $("#recentH").textContent = L("Recent", "最近");
   const p = S.info.plaza, a = $("#plaza");
   a.querySelector(".dot").className = "dot " + (p.on ? "ok" : "off");
   a.querySelector(".lbl").textContent = p.on ? (p.free ? L("Media models: free key first", "图片视频模型：先用免费 key") : L("Media models: paid key", "图片视频模型：付费 key")) : L("No key: free photos and own art", "没有 key：免费照片和自带图形");
@@ -71,7 +71,7 @@ async function recent() {
 const KIND = { poster: ["Poster", "海报"], picture: ["Pictures", "图片"], clip: ["Clip", "视频"], voice: ["Voice", "配音"] };
 async function route() {
   const m = location.hash.match(/^#\/(?:i\/([a-z0-9]{12})|(\w+))?/);
-  clearTimeout(S.poll); S.job = null;
+  clearTimeout(S.poll); S.job = null; document.querySelectorAll(".toast.bad").forEach((x) => x.remove());
   if (m && m[1]) {
     try { S.it = await api(`/api/media/items/${m[1]}`); } catch (e) { toast(say2(e.message), true); location.hash = "#/library"; return; }
     S.mode = S.it.kind; S.ver = null; S.live = !S.it.versions.length; S.dirty = false; S.draft = S.it.id;
@@ -121,7 +121,8 @@ function sceneBox(get, set, kind, secs) {
     meter.className = "meter " + (r.score >= 80 ? "good" : r.score < 45 ? "low" : ""); sug = r.suggestion; use.disabled = !sug;
     put(meter, h("b", {}, String(r.score)), h("div", { class: "bar" }, h("i", { style: `width:${r.score}%` })), use);
     const o = r.taken_out;
-    put(tips, r.items.map((x) => h("span", { class: x.ok ? "" : "no", title: zh() ? x.tip_zh : x.tip_en }, x.ok ? (zh() ? x.zh : x.en) : (zh() ? x.tip_zh : x.tip_en))),
+    meter.hidden = !ta.value.trim();
+    put(tips, ta.value.trim() && r.items.map((x) => h("span", { class: x.ok ? "" : "no", title: zh() ? x.tip_zh : x.tip_en }, x.ok ? (zh() ? x.zh : x.en) : (zh() ? x.tip_zh : x.tip_en))),
       o.words.length ? h("span", { class: "out" }, L("goes to the type layer, not the picture: ", "不进画面，用真字来排：") + o.words.join(", ")) : null,
       o.empty.length ? h("span", { class: "out" }, L("dropped, changes nothing: ", "已去掉，对画面没有作用：") + o.empty.join(", ")) : null);
   };
@@ -145,6 +146,7 @@ async function costLine(el, kind, units, route) {
 }
 const ZH = [[/^all (\d+) pieces of text are on the page, letter for letter$/, "$1 处文字都在，一字不差"], [/^everything is inside the page$/, "没有出界"], [/^no text sits on other text$/, "没有压字"],
   [/^smallest type (\d+) px, limit (\d+)$/, "最小字号 $1，下限 $2"], [/^lowest contrast ([\d.]+):1, measured.*$/, "最低对比度 $1:1，按每行字背后的真实像素量"], [/^read back from the finished file: (\d+) of (\d+) found, title (\d+)%$/, "从成品里读回：$2 处认出 $1 处，标题 $3%"],
+  [/^this is not a poster: .*$/, "这不像一张海报：请发整张图，短边至少 160 像素"], [/^this file is not a picture: .*$/, "这个文件不是图片：请发 PNG、JPG 或 WebP"],
   [/^no letters on it that nobody asked for$/, "没有多出来的字"], [/^the QR code opens (.*)$/, "二维码扫出 $1"], [/^PNG (\d+) x (\d+), PDF and PowerPoint opened again.*$/, "PNG $1 x $2；PDF 和 PowerPoint 重新打开过，里面是真字"],
   [/^every figure, date and link on it is in your brief$/, "图上的数字、日期、链接都来自你的原话"], [/^typed in later, not in your first brief: (.*)$/, "后来填的，原话里没有：$1"], [/^not in your words: (.*)$/, "你的原话里没有：$1"],
   [/^letters that nobody asked for: (.*)$/, "多出来的字：$1"], [/^too small to read.*$/, "字太小，看不清：把文字改短"], [/^hard to read on the picture: (.*)$/, "压在图上看不清：$1"], [/^the words do not fit this layout.*$/, "这个版式放不下这么多字：改短，或换大尺寸"],
@@ -237,7 +239,7 @@ function drawFields() {
   const okLay = (k) => (k === "agenda" ? (t.rows || []).length : k === "figure" ? t.figure : true);
   const lays = h("div", { class: "lays" }, Object.entries(S.info.layouts).filter(([k]) => okLay(k)).map(([k, v]) => h("button", { type: "button", class: "lay" + (s.layout === k ? " on" : ""), "aria-pressed": String(s.layout === k), "data-lay": k, onclick: () => { changed("layout", k); drawFields(); paintStage(); } }, h("span", { class: "mini" }), h("span", { class: "n" }, zh() ? v.zh : v.en))));
   const acc = h("input", { type: "color", value: (s.accent || S.info.palettes[s.palette][3]).toLowerCase(), "aria-label": L("Own colour", "自定颜色"), oninput: () => { changed("accent", acc.value.toUpperCase()); edited(); } });
-  const look = blk(L("Look", "样子"), null, pick(Object.entries(S.info.sizes).map(([k, v]) => [k, zh() ? v.zh : v.en, `${v.w} x ${v.h}`]), s.size, (v) => { changed("size", v); drawFields(); paintStage(); }), lays,
+  const look = blk(L("Look", "样子"), h("button", { type: "button", class: "btn sm", id: "like", title: L("Takes size, layout and colours. Its words and picture stay behind.", "只取尺寸、版式和颜色，它的字和图不会带过来"), onclick: likeThis }, L("Like this poster", "照着一张海报")), pick(Object.entries(S.info.sizes).map(([k, v]) => [k, zh() ? v.zh : v.en, `${v.w} x ${v.h}`]), s.size, (v) => { changed("size", v); drawFields(); paintStage(); }), lays,
     h("div", { class: "pals" }, Object.entries(S.info.palettes).map(([k, c]) => h("button", { type: "button", class: "pal" + (s.palette === k && !s.accent ? " on" : ""), title: k, "aria-label": k, onclick: () => { delete S.spec.accent; delete S.touched.accent; changed("palette", k); drawFields(); paintStage(); } }, h("i", { style: `background:${c[0]}` }), h("i", { style: `background:${c[3]}` }), h("i", { style: `background:${c[1]}` }))), h("label", { class: "acc" }, acc, L("Own colour", "自定")),
       S.remembered && Object.keys(S.remembered).length && !S.it ? h("span", { class: "small muted" }, L("Starts from what you chose last time. ", "沿用你上次的选择。"), h("a", { href: "#", onclick: async (e) => { e.preventDefault(); await api("/api/media/memory/forget", { method: "POST" }); S.remembered = null; reread(); } }, L("Forget", "不用"))) : null));
   let pic = null;
@@ -251,6 +253,16 @@ function drawFields() {
       S.route === "photo" ? h("div", { class: "wrow" }, h("label", {}, L("Search words", "搜索词")), inp(() => s.query, (v) => { s.query = v; S.repic = true; }, "query"), h("span")) : null);
   }
   put(box, words, look, pic); paintGo(); minis();
+}
+async function likeThis() {
+  const f = await choose(); if (!f) return; const b = $("#like"); b.disabled = true; b.textContent = L("Looking", "在看");
+  try {
+    const r = await api("/api/media/reference", { raw: f }), t = S.spec.text, ok = (k) => (k === "agenda" ? (t.rows || []).length : k === "figure" ? t.figure : true), lay = r.layouts.find(ok);
+    delete S.spec.accent; delete S.touched.accent;
+    for (const [k, v] of Object.entries({ ...r.look, layout: lay })) changed(k, v);
+    S.dirty = true; drawFields(); paintStage(); const n = S.info.layouts[lay], z = S.info.sizes[r.look.size];
+    toast(L(`Taken over: ${n.en}, ${z.en}, colours. Its words and picture were left behind.`, `已照着排：${n.zh}，${z.zh}，颜色。它的字和图没有带过来。`) + (r.reader ? "" : L(" No text reader here, so check the layout.", "这台电脑没有文字识别，版式请自己看一眼。")));
+  } catch (e) { toast(say2(e.message), true); drawFields(); }
 }
 async function ensureDraft() { if (!S.draft) S.draft = (await api("/api/media/items", { body: { kind: "poster" } })).id; return S.draft; }
 const strip = (s) => { const c = structuredClone(s), t = c.text; for (const k of Object.keys(t)) if (t[k] === "") delete t[k]; for (const k of ["lines"]) if (t[k]) t[k] = t[k].filter((x) => x.trim()); if (t.facts) t.facts = t.facts.filter((f) => f.v.trim()); if (t.rows) t.rows = t.rows.filter((r) => r.what.trim()); if (t.figure && !t.figure.value) delete t.figure; return c; };
@@ -316,6 +328,10 @@ function deckBtn(pid) {
 }
 
 /* ---------------------------------------------------------------- picture */
+const SCENES = [["机房", "Server room", "工程师在机房里核对机柜指示灯，左侧冷光，中景，金属机柜的细节", "An engineer checks the lights on a server rack, cool light from the left, medium shot, brushed metal"],
+  ["会议", "Meeting", "四位同事围着木桌看一张图纸，窗边晨光，平视中景，自然表情", "Four colleagues around a wooden table reading a drawing, morning window light, eye level, natural faces"],
+  ["城市", "City", "清晨的海边城市天际线，薄雾，低角度暖光，远景", "A harbour skyline at dawn, thin mist, low warm light, wide shot"],
+  ["产品", "Product", "一台黑色服务器放在浅灰台面上，柔和侧光，45 度近景，细腻磨砂质感", "A black server on a pale grey table, soft side light, 45 degree close shot, fine matte texture"]];
 function pictureView() {
   const o = (S.pic = S.pic || { scene: "", size: "wide", style: "photo", n: 4, route: "generate" }); if (S.it && !o.from) { o.scene = S.it.brief; }
   const sc = sceneBox(() => o.scene, (v) => { o.scene = v; go.disabled = !v.trim(); }, "image");
@@ -323,13 +339,30 @@ function pictureView() {
   const go = h("button", { class: "btn accent lg", id: "go", disabled: !o.scene.trim() || !!S.job, onclick: () => start("/api/media/pictures", { brief: o.scene, opts: { size: o.size, style: o.style, n: o.n, route: o.route }, paid: S.paid, limit: S.paid ? S.limit : null }) }, L("Make pictures", "生成图片"));
   const it = S.it, out = it && it.pictures.length ? [h("div", { class: "pgrid2", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, it.pictures.map((p) => h("div", { class: "blk" }, pcard(p, p.id === it.picked, () => open(`/api/media/items/${it.id}/pictures/${p.file}`, "_blank")), h("div", { class: "dl" }, h("a", { class: "btn sm", href: `/api/media/items/${it.id}/pictures/${p.file}`, download: p.file }, ic("dl"), L("Save", "保存")), h("button", { class: "btn sm", onclick: () => { S.clip = { ...(S.clip || {}), first: `${it.id}/${p.id}`, scene: it.brief }; location.hash = "#/clip"; } }, L("Start a clip", "做成视频开头")), deckBtn(p.id))))), logBox()]
     : h("div", { class: "big-empty" }, S.job ? "" : L("Each picture is judged on arrival: letters in it, sharpness, blank areas. The best is marked.", "每张图到了就打分：有没有乱字、清不清楚、是不是空白，最好的会标出来。"));
-  put($("#view"), h("div", { class: "two" }, h("div", { class: "form" }, h("div", { class: "scroll" }, blk(L("The scene", "画面"), sc.write, sc.box),
+  put($("#view"), h("div", { class: "two" }, h("div", { class: "form" }, h("div", { class: "scroll" }, blk(L("The scene", "画面"), sc.write, sc.box, o.scene.trim() ? null : h("div", { class: "chips2" }, SCENES.map(([z, e, bz, be]) => h("button", { type: "button", class: "pick", onclick: () => { o.scene = L(be, bz); pictureView(); } }, L(e, z))))),
     blk(L("Kind", "类型"), null, pick([["generate", L("Generate", "生成")], ["photo", L("Free photo, English words", "免费照片，用英文词")]], o.route, (v) => { o.route = v; pictureView(); }), pick([["photo", L("Photo", "纪实照片")], ["still", L("Still life", "静物")], ["flat", L("Flat", "扁平插画")], ["paper", L("Paper cut", "剪纸")], ["clay", L("Clay", "黏土")]], o.style, (v) => { o.style = v; pictureView(); }), pick(Object.entries(S.info.sizes).map(([k, v]) => [k, zh() ? v.zh : v.en]), o.size, (v) => { o.size = v; pictureView(); })),
     blk(L("How many", "几张"), seg([[1, "1"], [2, "2"], [4, "4"]], o.n, (v) => { o.n = v; pictureView(); }), payRow("image", o.n, re)), h("div", { class: "note" }, L("Words belong on a poster: they are set as real type there, so they are always right.", "要放字就去做海报：那里用真字排，不会写错。"))), h("div", { class: "mfoot" }, cost, h("span", { class: "sp" }), go)),
   outPane(h("div", { class: "below", style: "padding-top:18px" }, h("div", { id: "job" }, jobCard()), it && it.error && !it.pictures.length ? h("div", { class: "note bad" }, say2(it.error)) : null, out)))); re();
 }
 
 /* ---------------------------------------------------------------- clip */
+/* The words of a clip at their real place and time, over a grey frame: free, before anything is ordered. */
+function clipStage(o) {
+  const tall = o.size.endsWith("9:16"), box = h("div", { class: "cstage" + (tall ? " tall" : "") }), t = h("div", { class: "ct" }), c = h("span"), bar = h("i"), tick = h("div", { class: "cticks" }), sc = h("div", { class: "cs" }), warn = h("div", { class: "small", style: "color:var(--bad)" });
+  box.append(sc, t, h("div", { class: "cc" }, c), h("div", { class: "cbar" }, bar)); let t0 = performance.now();
+  const step = () => {
+    if (!box.isConnected) return; const s = o.seconds, at = ((performance.now() - t0) / 1000) % s, caps = o.captions.split("\n").map((x) => x.trim()).filter(Boolean), n = beats(s), i = Math.min(n - 1, Math.floor(at / s * n));
+    const say = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+    // the same rule as film.layers: title from 0.4 s, captions share the time evenly
+    say(t, o.title.trim().slice(0, 40)); t.style.opacity = t.textContent && at >= .4 && at < Math.min(s - .2, Math.max(2.4, Math.min(4.5, s * .7))) ? 1 : 0; t.style.bottom = caps.length ? "24%" : "12%";
+    t.style.background = S.info.palettes[o.palette][3]; t.style.color = S.info.palettes[o.palette][4];
+    say(c, caps.length ? caps[Math.min(caps.length - 1, Math.floor(at / s * caps.length))].slice(0, 80) : ""); warn.textContent = caps.length && s / caps.length < .8 ? L(`${caps.length} captions in ${s} s: too fast to read. Longer clip or fewer captions.`, `${s} 秒放 ${caps.length} 条字幕，太快看不清：加长或减少字幕。`) : ""; say(sc, o.steps[i] || o.scene.trim().slice(0, 60) || L("The scene", "画面"));
+    bar.style.width = `${at / s * 100}%`; [...tick.children].forEach((x, k) => x.classList.toggle("on", k === i)); setTimeout(step, 120);
+  };
+  const ticks = () => put(tick, Array.from({ length: beats(o.seconds) }, (_, i) => h("span", {}, `${+(o.seconds / beats(o.seconds) * i).toFixed(1)} s`)));
+  ticks(); setTimeout(step, 30);
+  return { el: h("div", { class: "blk" }, h("span", { class: "small muted" }, L("Rehearsal: your words at their time. The picture comes from the model.", "预演：字幕按真实时间出现，画面由模型生成。")), box, tick, warn), ticks };
+}
 const beats = (s) => (s <= 3 ? 1 : s <= 6 ? 2 : s <= 10 ? 3 : 4);
 function clipView() {
   const o = (S.clip = S.clip || {}); const d = { scene: "", seconds: 5, size: "720p-16:9", steps: [], camera: "", sound: "", title: "", captions: "", palette: "red", first: "" }; for (const k in d) if (o[k] === undefined) o[k] = d[k];
@@ -340,10 +373,10 @@ function clipView() {
   const go = h("button", { class: "btn accent lg", id: "go", disabled: !o.scene.trim() || !!S.job || !S.info.plaza.on, onclick: () => start("/api/media/clips", { brief: o.scene, opts: { seconds: o.seconds, size: o.size, steps: o.steps.filter(Boolean), camera: o.camera, sound: o.sound, palette: o.palette, first: o.first || undefined, words: words() }, paid: S.paid, limit: S.paid ? S.limit : null }) }, L("Make the clip", "生成视频"));
   const lab = h("span", { class: "num" }, `${o.seconds} s`), steps = h("div", { class: "words" });
   const drawSteps = () => put(steps, Array.from({ length: beats(o.seconds) }, (_, i) => { const x = h("input", { class: "field", placeholder: [L("opens the rack door", "打开机柜门"), L("looks along the lights", "顺着指示灯看过去"), L("notes it on a tablet", "在平板上记下来"), L("closes the door", "关上柜门")][i] }); x.value = o.steps[i] || ""; x.oninput = () => { o.steps[i] = x.value; }; return h("div", { class: "wrow" }, h("label", {}, L(`Step ${i + 1}`, `第 ${i + 1} 步`)), x, h("span")); }));
-  const rng = h("input", { type: "range", min: 1, max: 15, step: 1, value: String(o.seconds), "aria-label": L("Seconds", "秒数"), oninput: () => { o.seconds = +rng.value; lab.textContent = `${o.seconds} s`; drawSteps(); re(); } }); drawSteps();
+  const rng = h("input", { type: "range", min: 1, max: 15, step: 1, value: String(o.seconds), "aria-label": L("Seconds", "秒数"), oninput: () => { o.seconds = +rng.value; lab.textContent = `${o.seconds} s`; drawSteps(); reh.ticks(); re(); } }); drawSteps();
   const f = (k, ph) => { const x = h("input", { class: "field", placeholder: ph }); x.value = o[k]; x.oninput = () => { o[k] = x.value; }; return x; };
   const cap = h("textarea", { class: "field", rows: 2, placeholder: L("One caption per line, shown one after another", "一行一条字幕，依次出现") }); cap.value = o.captions; cap.oninput = () => { o.captions = cap.value; };
-  const it = S.it, v = verNow();
+  const it = S.it, v = verNow(), reh = clipStage(o);
   put($("#view"), h("div", { class: "two" }, h("div", { class: "form" }, h("div", { class: "scroll" },
     blk(L("The scene", "画面"), sc.write, sc.box, o.first ? h("div", { class: "chips2" }, h("span", { class: "badge acc" }, L("starts from a library picture", "从素材库的图开始")), h("button", { type: "button", class: "pick", onclick: () => { o.first = ""; clipView(); } }, L("Remove", "去掉"))) : null),
     blk(L("What happens", "发生什么"), lab, rng, steps, h("div", { class: "small muted" }, L("One change every 3 to 4 seconds. More than that turns to mush.", "每 3 到 4 秒只放一个变化，多了会糊。"))),
@@ -352,7 +385,7 @@ function clipView() {
   h("div", { class: "mfoot" }, cost, h("span", { class: "sp" }), go)),
   outPane(h("div", { class: "below", style: "padding-top:18px" }, h("div", { id: "job" }, jobCard()), it && it.error && !v ? h("div", { class: "note bad" }, say2(it.error)) : null,
     v ? [h("video", { src: fileUrl(v, "clip.mp4"), controls: true, playsinline: true, style: "width:100%;max-height:60vh;background:#000;border-radius:10px" }), h("div", { class: "dl" }, v.files.map((x) => h("a", { class: "btn sm", href: fileUrl(v, x, true) }, ic("dl"), x.startsWith("clean") ? L("Without words", "无字版") : x.endsWith("srt") ? L("Subtitles", "字幕文件") : "MP4"))), checksBox(v.report), logBox()]
-      : S.job ? null : h("div", { class: "big-empty" }, L("Billed per second by the plaza. The price shows below before you press.\nWant free? Make a poster, then press Make it move.", "平台按秒计费，按下之前下面会显示价格。\n想免费：先做海报，再点「做成视频」。")))))); re();
+      : S.job ? null : [reh.el, h("div", { class: "note" }, L("Billed per second by the plaza. The price shows bottom left before you press. Want free? Make a poster, then press Make it move.", "平台按秒计费，按下之前左下角会显示价格。想免费：先做海报，再点「做成视频」。"))])))); re();
 }
 
 /* ---------------------------------------------------------------- voice */

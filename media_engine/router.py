@@ -15,13 +15,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse, Response
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from deck_engine.studio import app as deck
 from deck_engine.studio import model
 
-from . import VERSION, film, plan, plaza, poster, prompts, tools, work
+from . import VERSION, film, plan, plaza, poster, prompts, refer, tools, work
 
 STATIC = Path(__file__).resolve().parent / "static"
 POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="media")
@@ -107,6 +109,8 @@ def media_page():
 def media_static(name: str):
     if name == "fit.js":
         return Response(poster.fit_script(), media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+    if name == "guide.pdf" and (STATIC / name).is_file():
+        return FileResponse(STATIC / name, media_type="application/pdf", headers={"Cache-Control": "no-cache"})
     if name not in ("media.css", "media.js"):
         raise HTTPException(404, {"error": "not found"})
     return FileResponse(STATIC / name, media_type="text/css" if name.endswith("css") else "text/javascript", headers={"Cache-Control": "no-cache"})
@@ -183,6 +187,20 @@ def live_html(x: Html):
         return Response(poster.html(spec, src, logo, look), media_type="text/html; charset=utf-8")
     except plan.PlanError as e:
         _err(e)
+
+
+@router.post("/api/media/reference")
+async def reference(request: Request):
+    """The look of a finished poster (size, layout, colours). Its words and picture are not kept and not returned."""
+    blob = await request.body()
+    if len(blob) > 40 * 1024 * 1024:
+        raise HTTPException(413, {"error": "the file is over 40 MB"})
+    try:
+        return await run_in_threadpool(refer.look, blob)
+    except plan.PlanError as e:
+        _err(e)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        _err(ValueError("this file is not a picture: send PNG, JPG or WebP"))
 
 
 @router.post("/api/media/lint")
