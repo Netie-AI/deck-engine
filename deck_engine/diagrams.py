@@ -160,7 +160,7 @@ def _pyramid(spec, w, h, st):
 def _process(spec, w, h, st):
     steps = spec.get("steps", [])
     n = max(len(steps), 1)
-    head_h = min(64, h * 0.22)
+    head_h = min(64, max(h * 0.22, min(42, h * 0.4)))      # a low band still has room for its words
     tip = 22
     sw = (w + tip * (n - 1) * 0.0) / n
     out = []

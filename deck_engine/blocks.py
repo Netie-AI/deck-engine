@@ -246,11 +246,17 @@ def natural_of(img: dict, ctx: dict) -> tuple[int, int] | None:
 def fit_plan(img: dict, w: float, h: float, natural) -> tuple[str, float, float, str | None]:
     """How a picture fills its slot: (object-fit, box w, box h, focus or None).
 
-    fit "cover" and "contain" are kept as asked. The default, "smart", fills the slot (no bars) when that
+    fit "cover" and "contain" are kept as asked. "whole" crops nothing: the box takes the picture's shape
+    and is centred in the slot (screenshots, comics, drawings with dimensions). The default, "smart", fills the slot (no bars) when that
     crops at most SMART_CROP of the picture; past that it crops SMART_CROP of the long side and shrinks
     the box on the other side to the picture's shape, centred in the slot, so nothing important is cut
     off and no white bars show. Tall pictures keep their top (headers, titles), wide ones their centre."""
     fit = img.get("fit") or "smart"
+    if fit == "whole" and natural and min(natural) > 0 and w > 0 and h > 0:
+        k = min(w / natural[0], h / natural[1])
+        return "cover", natural[0] * k, natural[1] * k, None
+    if fit == "whole":
+        fit = "contain"
     if fit != "smart":
         return fit, w, h, None
     if not natural or w <= 0 or h <= 0 or natural[0] <= 0 or natural[1] <= 0:
@@ -744,7 +750,8 @@ def _image(b, w, h, st, ctx):
     if cap:
         cap_h = est_lines(cap, st.t["foot"], w) * (st.t["foot"] * 1.4) + 10
     img = framed_img(b, w, h - cap_h, st, ctx)
-    capt = f'<div data-x="text" class="img-cap" style="height:{cap_h:.0f}px">{rich(cap)}</div>' if cap else ""
+    narrow = cap and b.get("fit") == "whole" and fit_plan(b, w, h - cap_h, natural_of(b, ctx))[1] < w * .92      # the words sit under the picture, not at the edge of an empty slot
+    capt = f'<div data-x="text" class="img-cap" style="height:{cap_h:.0f}px{";text-align:center" if narrow else ""}">{rich(cap)}</div>' if cap else ""
     return f'<figure class="fig" style="width:{w:.0f}px;height:{h:.0f}px">{img}{capt}</figure>'
 
 
