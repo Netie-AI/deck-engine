@@ -702,6 +702,8 @@ def _native_chart(doc, new_para, fig, info, content_mm, notes, bi) -> bool:
     inserts the picture)."""
     from . import docx_charts
     native = fig.get("native")
+    if native and (fig.get("spec") or {}).get("center"):
+        native = {**native, "center": fig["spec"]["center"]}
     reason = docx_charts.why_not(native)
     if reason is None:
         p = new_para()

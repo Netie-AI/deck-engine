@@ -44,7 +44,38 @@ def why_not(native: dict | None) -> str | None:
         return f"kind '{native.get('chart')}' is drawn as points"
     if native.get("marks"):
         return "annotations (marks) are drawn as shapes"
+    if native.get("center"):
+        return "the figure in the middle of the ring is drawn as text"
     return None
+
+
+def _same_figures(ch, native: dict, st) -> None:
+    """What the page shows and the plain native chart leaves out: the shares of a donut. And no title of
+    its own: Word prints the name of a lone series as one, and the document already has a caption."""
+    from pptx.util import Pt
+
+    from .pptx_out import _rgb
+    from .util import luminance
+    ch.has_title = False
+    if native.get("chart") != "donut":
+        return
+    plot = ch.plots[0]
+    plot.has_data_labels = True
+    dl = plot.data_labels
+    dl.show_percentage, dl.show_value = True, False
+    dl.number_format, dl.number_format_is_linked = "0%", False
+    colors = native["series"][0].get("point_colors") or []
+    for j, point in enumerate(plot.series[0].points):
+        fill = colors[j] if j < len(colors) and colors[j] else "#000000"
+        font = point.data_label.font
+        font.size, font.bold, font.name = Pt(9), True, st.office_font("num")[0]
+        font.color.rgb = _rgb("#FFFFFF" if luminance(fill) < 0.4 else st.c["ink"])
+    # a label of one point (and its series) starts as "value" or off; ask for the share
+    for el in [*ch._chartSpace.iter(f"{{{NS_C}}}dLbl"), *ch._chartSpace.iter(f"{{{NS_C}}}dLbls")]:
+        for tag, val in (("showVal", "0"), ("showPercent", "1")):
+            hit = el.find(f"{{{NS_C}}}{tag}")
+            if hit is not None:
+                hit.set("val", val)
 
 
 def _chart_parts(native: dict, st, w_px: float, h_px: float):
@@ -60,6 +91,7 @@ def _chart_parts(native: dict, st, w_px: float, h_px: float):
     pptx_out._keep_negatives_filled(ch)
     if native.get("frame"):
         pptx_out._fit_frame(ch, native)
+    _same_figures(ch, native, st)
     cp = slide.shapes[-1].chart_part
     xlsx = cp.chart_workbook.xlsx_part.blob
     return etree.fromstring(cp.blob), xlsx

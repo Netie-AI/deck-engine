@@ -119,3 +119,17 @@ def test_a_chart_the_native_builder_cannot_draw_falls_back_to_the_picture(monkey
     pngs = {f["i"]: make_logo_png() for f in info["figures"]}
     data, notes = docx_out.build(spec, info["pack"], info, pngs, None)
     assert docx_charts.read_back(data) == [] and any("chart inserted as a picture" in n for n in notes)
+
+
+def test_a_donut_keeps_its_shares_and_a_lone_series_prints_no_title():
+    base = {"type": "chart", "caption": "Fictional", "categories": ["A", "B", "C"], "source": "example data"}
+    spec = copy.deepcopy(load("doc-memo.json"))
+    spec["body"] = [dict(base, chart="donut", series=[{"name": "x", "values": [40, 35, 25]}]),
+                    dict(base, chart="line", series=[{"name": "Lone", "values": [4, 6, 5]}])]
+    _, info = docs.build_html(spec)
+    data, notes = docx_out.build(spec, info["pack"], info, {}, None)
+    z = zipfile.ZipFile(io.BytesIO(data))
+    donut, line = (z.read(f"word/charts/chart{n}.xml").decode() for n in (1, 2))
+    assert donut.count("<c:dLbl>") == 3 and '<c:showPercent val="0"/>' not in donut
+    assert '<c:autoTitleDeleted val="1"/>' in line and '<c:autoTitleDeleted val="1"/>' in donut
+    assert docx_charts.why_not({"chart": "donut", "center": "58%"})
