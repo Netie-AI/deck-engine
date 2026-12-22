@@ -431,3 +431,9 @@ def test_pitch_light_vendors_ofl_woff2_and_unloaded_face_fails():
     issue = {"check": "C1", "rule": "font_fallback", "severity": "fail",
              "msg": "requested font family not loaded: UnloadedNonexistentSerif"}
     assert "not loaded" in issue["msg"] and issue["severity"] == "fail"
+
+
+def test_density_counts_an_org_tree_by_its_columns():
+    tree = {"type": "diagram", "diagram": "tree", "root": {"label": "Head", "children": [{"label": "A"}, {"label": "B"}, {"label": "C"}]}}
+    assert story.density({"blocks": [tree]})["zones"] == 3
+    assert story.density({"blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Alone"}}]})["zones"] == 1

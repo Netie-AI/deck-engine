@@ -43,6 +43,8 @@
 - Process step cards (#95): a step may carry `figure` and `figure_label` ("5 days", "claim to payment"); in a tall panel each step is then a numbered
   card down to the panel bottom, not a thin row over an empty panel. Also on with `cards: true` on the diagram and in every deck
   the studio makes new (`variety: true`); a saved deck without these keeps its page. In a low panel the figure stays, as a line of text.
+- Org or role tree (#109): `diagram: tree` with `root {label, sub, accent, children [...]}`, two levels under the root, at most 8 boxes a level, all
+  native in PowerPoint. The staffing exemplar page uses it.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

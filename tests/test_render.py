@@ -309,3 +309,22 @@ def test_a_process_with_short_steps_fills_its_panel_with_native_step_cards(tmp_p
     cards = [sh for sh in slide.shapes if sh.shape_type != MSO_SHAPE_TYPE.PICTURE and sh.height > Emu(500 * 6350) and sh.width < Emu(500 * 6350)]
     assert len(cards) == 4
     assert rep["pptx_fallbacks"] == []      # chevrons (#112) and cards are native shapes, no picture
+
+
+def test_org_tree_renders_clean_and_every_box_and_word_is_native():
+    spec = {"kind": "deck", "meta": {"title": "Org", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "hw-report", "seed": 2},
+            "slides": [{"layout": "auto", "title": "A new claims analytics lead joins the 4 claims units", "source": "Example data, not real.",
+                        "blocks": [{"type": "diagram", "diagram": "tree", "root": {"label": "Claims director", "sub": "Fictional name", "children": [
+                            {"label": "Intake", "sub": "12 staff", "children": [{"label": "Web desk"}, {"label": "Phone desk"}]},
+                            {"label": "Assessment", "sub": "18 staff", "children": [{"label": "Motor"}, {"label": "Property"}]},
+                            {"label": "Payments", "sub": "6 staff"},
+                            {"label": "Claims analytics", "sub": "new, 3 staff", "accent": True}]}}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    assert rep["fails"] == 0, [x["msg"] for s in rep["slides"] for x in s["issues"]]
+    assert rep["pptx_fallbacks"] == []
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+    for t in ("Claims director", "Intake", "12 staff", "Web desk", "Claims analytics"):
+        assert t in texts, t

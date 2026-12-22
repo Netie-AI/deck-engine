@@ -154,6 +154,10 @@ def density(slide) -> dict:
     walk(blocks)
     walk(slide.get("message") or "")
     def _zones(b):
+        if b.get("type") == "diagram" and b.get("diagram") == "tree":
+            # an org tree reads as one column per line of work under the root
+            kids = [c for c in ((b.get("root") or {}).get("children") or []) if isinstance(c, dict)]
+            return max(1, min(len(kids), 9))
         if b.get("type") == "diagram":
             parts = (b.get("items") or b.get("stages") or b.get("bands") or b.get("levels")
                      or b.get("rows") or b.get("layers") or b.get("steps") or b.get("nodes") or [])
