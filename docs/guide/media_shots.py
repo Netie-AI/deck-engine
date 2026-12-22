@@ -208,7 +208,7 @@ def s00(w):
     w.pg.evaluate("document.querySelector('.thread2').scrollTop = 0")
     time.sleep(.6)
     z = w.z
-    w.shot("00", [m(1, ".me2", z("在首页说一句", "Say it on the home page")), m(2, ".res .btn.accent", z("下载图片", "Download"), "circle", pad=0), m(3, ".res .rh a.btn:first-of-type", z("进图片视频精修", "Fine-tune in Media"), "circle", pad=0),
+    w.shot("00", [m(1, ".me2", z("在首页说一句", "Say it on the home page")), m(2, ".res .btn.accent", z("下载图片", "Download"), "circle", pad=0), m(3, ".res .rh a[href*='/media/#']", z("想细调点这里", "Fine-tune it"), "circle", pad=0),
                   m(4, ".composer2", z("接着说就能改", "Keep talking to change it"))], (0, 0, 1200, 900))
 
 
@@ -217,9 +217,9 @@ def s01(w):
     w.brief()
     time.sleep(3)
     z = w.z
-    w.shot("01", [m(1, ".engines a[href='/media/']", z("进图片视频", "Open Media")), m(2, "#modes", z("选做什么", "Pick what to make"), "brace", side="right"),
+    w.shot("01", [m(1, ".engines a[href='/media/']", z("进海报和视频", "Open this page")), m(2, "#modes", z("选做什么", "Pick what to make"), "brace", side="right"),
                   m(3, "#brief", z("写你要的字", "Type your words")), m(4, ".canvas", z("实时预览", "Live preview")), m(5, "#go", z("按这里生成", "Press to make it"), "circle"),
-                  m(6, ".sh-lang", z("中英切换", "Chinese or English"), "circle", pad=1)])
+                  m(6, ".sh-lang", z("点开选中文或英文", "Language is in here"), "circle", pad=1)])
 
 
 def s02(w):
@@ -312,14 +312,14 @@ FILM = {"zh": "安全周\n进门先戴好头盔 | 进门之前，请先戴好安
 
 
 def s10(w):
-    w.size(700)
+    w.size(940)
     w.pg.goto(w.base + "/video/")
     w.pg.wait_for_selector("textarea")
     w.pg.locator("textarea").first.fill(FILM[w.lang])
     time.sleep(2)
     z = w.z
     w.shot("10", [m(1, "#modes button:nth-child(4)", z("短片", "Film"), "circle", pad=-2), m(2, "#brief", z("一行一个镜头", "One line, one shot")), m(3, ".nf-out", z("先看有哪些镜头", "See the shots first")), m(4, "#nfVoice", z("配音、音乐可选", "Voice and music")),
-                  m(5, "#makeBtn", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 640))
+                  m(5, "#makeBtn", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 940))
 
 
 def s08(w):

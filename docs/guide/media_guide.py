@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent.parent))
 
-TITLE = "图片视频使用指南 / Media guide"
+TITLE = "海报和视频使用指南 / Media guide"
 BR = {"type": "pagebreak"}
 H = lambda t, n=1: {"type": "heading", "level": n, "text": t}                   # noqa: E731
 P = lambda t: {"type": "paragraph", "text": t}                                  # noqa: E731
@@ -34,17 +34,17 @@ PAGES = [
     ("00", "最快的办法：在首页说一句", "The quick way: say it on the home page", """
 ==1== 在首页写「做一张海报」，下面一行一件事，按发送，再点「开始做」
 ==2== 十几秒后下载图片、PDF 或 PowerPoint。没有 key 也能做
-==4== 接着说「换成蓝色」「标题改成……」就会出新版本。==3== 要换图、做视频，点「精修」""", """
+==4== 接着说「换成蓝色」「标题改成……」就会出新版本。==3== 要换图、做视频，点「细调」""", """
 ==1== On the home page write "Make a poster", then one thing per line. Send, then press Make it
 ==2== Seconds later, download the picture, PDF or PowerPoint. No key needed
 ==4== Say "make it blue" or "title: ..." for a new version. ==3== For another picture or a video, press Fine-tune"""),
     ("01", "先认路", "Find your way", """
-==1== 左边点「图片视频」。==2== 上面选海报、图片、视频、短片、配音或素材库
+==1== 左边点「海报和视频」。==2== 上面选海报、图片、视频、短片、配音或素材库
 ==3== 写你要的字，==4== 右边马上看到海报，不花钱
-==5== 满意了点「生成海报」。==6== 左下角随时切换中英文""", """
-==1== Click Media on the left. ==2== Choose Poster, Picture, Clip, Film, Voice or Library
+==5== 满意了点「生成海报」。==6== 左下角「⋯」里切换中英文""", """
+==1== Click Posters and video on the left. ==2== Choose Poster, Picture, Clip, Film, Voice or Library
 ==3== Type your words. ==4== The poster shows at once, at no cost
-==5== Happy? Press Make the poster. ==6== Switch Chinese and English bottom left"""),
+==5== Happy? Press Make the poster. ==6== The ... button bottom left switches the language"""),
     ("02", "写字：一行一件事", "Your words: one thing per line", """
 ==1== 没头绪就点一个样例，再改成自己的
 ==2== 时间、地点、主讲各写一行；写了链接会自动变成二维码

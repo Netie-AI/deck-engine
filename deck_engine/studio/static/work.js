@@ -14,7 +14,9 @@ const STEPS = [
   [/^(?:writing|写文档)$|is writing$/, "写文档", "writing"], [/^checking again.*|^repair round.*/, "再核对一遍", "checking again"], [/^(\d+) blocks$/, "写好了，核对数字", "written, checking the figures"], [/is making the change$/, "正在改", "making the change"],
   [/^every figure traced.*/, "数字都核对过了", "every figure traced"], [/^(?:排版、检查|laying out and checking)$/, "排版、检查", "laying out and checking"], [/^(?:改不合适的页|repairing pages)$/, "改不合适的页", "repairing pages"],
 ];
-const tell = (t) => { for (const [re, zh, en] of STEPS) if (re.test(t || "")) return t.replace(re, L(zh, en)); return t; };
+// Everything else the server says (results, errors) is Chinese; an English page reads it from say.js.
+const english = (t) => (S.lang === "en" && /[\u3400-\u9fff]/.test(t || "") ? window.dsSay.reduce((x, [re, en]) => x.replace(new RegExp(re, "g"), en), t).trim() : t);
+const tell = (t) => { for (const [re, zh, en] of STEPS) if (re.test(t || "")) return t.replace(re, L(zh, en)); return english(t); };
 
 function h(tag, a, ...kids) {
   const n = document.createElement(tag);
@@ -38,7 +40,7 @@ async function api(path, method, body, raw) {
   try { r = await fetch(path, { method: method || "GET", headers: body && !raw ? { "Content-Type": "application/json" } : {}, body: body ? (raw ? body : JSON.stringify(body)) : undefined }); }
   catch (e) { throw new Error(L("连不上本机的程序，请看窗口是不是关了", "The program on this computer does not answer. Is its window closed?")); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || (j.detail && (j.detail.error || (j.detail[0] && j.detail[0].msg) || (typeof j.detail === "string" && j.detail))) || `${L("出错了", "Something went wrong")} (${r.status})`);
+  if (!r.ok) throw new Error(tell(j.error || (j.detail && (j.detail.error || (j.detail[0] && j.detail[0].msg) || (typeof j.detail === "string" && j.detail)))) || `${L("出错了", "Something went wrong")} (${r.status})`);
   return j;
 }
 const W = (p, m, b) => api("/api/work" + p, m, b);
@@ -86,7 +88,7 @@ function put(pid, f, say) {
     const x = new XMLHttpRequest();
     x.open("POST", `/api/same/projects/${pid}/files?filename=${encodeURIComponent(f.name)}`);
     x.upload.onprogress = (e) => say(e.loaded / e.total < 1 ? Math.round((e.loaded / e.total) * 100) + "%" : L("正在读", "reading"));
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 ? ok(j) : no(new Error((j.detail && j.detail.error) || j.error || L("没有读成", "could not be read"))); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 ? ok(j) : no(new Error(tell((j.detail && j.detail.error) || j.error) || L("没有读成", "could not be read"))); };
     x.onerror = () => no(new Error(L("没有传成，请再试一次", "Upload failed, try again")));
     x.send(f);
   });
@@ -159,11 +161,11 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, m.text), sources(m), kept(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), sources(m), kept(m, pid, cid)));
   const say = h("span", {}, L("开始", "Starting")), t0 = Date.now(), wait = h("div", { class: "busy", role: "status" }, h("i"), say);
   if (v.busy) list.append(wait);
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
-  if (err) list.append(h("div", { class: "note bad" }, err.error));
+  if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
   if (!v.chat.messages.length) list.append(h("div", { class: "empty" }, v.loose ? L("说一句要做什么。", "Say what you need.") : L(`这个对话在项目「${v.name}」里，会用项目的资料和记忆。`, `This chat is inside "${v.name}" and uses its papers and memory.`)));
   const comp = composer(ctx, !v.chat.messages.length);
   show(h("div", { class: "talk" }, h("div", { class: "head2" }, v.loose ? h("button", { class: "btn sm", onclick: () => joinBox(pid, cid, "", v.chat.title) }, ic("folder"), L("放进项目", "Move to a project")) : h("a", { class: "crumb", href: `#/p/${pid}` }, ic("folder"), v.name), h("h1", { title: v.chat.title }, v.chat.title || L("新对话", "New chat")), h("span", { class: "sp" }),
@@ -202,7 +204,7 @@ function joinBox(pid, cid, hint, title) {
 function plan(v, cid, m) {
   const b = { ...m.brief, answers: m.brief.answers || [] }, pid = v.id;
   const name = (id) => (v.files.find((f) => f.id === id) || {}).name;
-  if (m.state !== "open") return h("div", { class: "plan done" }, h("p", { class: "lead2" }, `${MAKES()[b.make]}：${b.request}`), b.answers.filter((a) => a.a).map((a) => h("div", { class: "small muted" }, `${a.q} ${a.a}`)));
+  if (m.state !== "open") return h("div", { class: "plan done" }, h("p", { class: "lead2" }, `${MAKES()[b.make]}${L("：", ": ")}${b.request}`), b.answers.filter((a) => a.a).map((a) => h("div", { class: "small muted" }, `${a.q} ${a.a}`)));
   const pills = (opts, cur, set) => { const box = h("div", { class: "choice2" }); const paint = () => box.replaceChildren(...opts.map(([k, t]) => h("button", { class: "pill" + (cur() === k ? " on" : ""), "aria-pressed": cur() === k, title: t, onclick: () => { set(k); paint(); } }, t))); paint(); box.paint = paint; return box; };
   const office = v.files.filter((f) => /\.(pptx|docx|xlsx)$/i.test(f.name)), EXT = { deck: /\.pptx$/i, doc: /\.docx$/i, sheet: /\.xlsx$/i }, KIND = { deck: "PowerPoint", doc: "Word", sheet: "Excel" };
   const ways = h("div");
@@ -254,15 +256,15 @@ function result(v, cid, m, r, newest) {
   const few = newest ? 8 : 4; if (r.kind === "poster") grid.classList.add("one");
   const paint = (all) => grid.replaceChildren(...imgs.slice(0, all ? 99 : few).map((n) => { const im = h("img", { loading: "lazy", src: pageJpg(pid, r, n), alt: `${L("第", "Page ")}${n}${L("页", "")}` }); im.onload = () => { if (im.naturalHeight > im.naturalWidth) grid.classList.add("tall"); }; return h("button", { onclick: () => viewer(pid, cid, r, n) }, im, h("span", { class: "no" }, n)); }));
   paint(false);
-  const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}：${x.why || ""}`)))) : null);
+  const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}${L("：", ": ")}${tell(x.why || "")}`)))) : null);
   const asks = (R.asks || R.confirm || []).map((a) => (typeof a === "string" ? a : a.q)).filter(Boolean).slice(0, 4);
   const again = r.ext === "pptx" && r.how === "new" ? h("button", { class: "btn sm", onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST"); await talk(pid, cid); }) }, L("换个样子", "Another look")) : null;
-  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, m.text), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), h("span", { class: "sp" }),
+  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), h("span", { class: "sp" }),
       r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
     grid, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
     newest && (asks.length || (R.photos_needed || []).length) ? h("div", { class: "todo" }, h("b", {}, L("只有你知道，回一句就补上", "Only you know this. Reply and it goes in")), h("ul", {}, [...asks, ...(R.photos_needed || []).map((x) => L("要放照片：", "Photo: ") + x)].map((a) => h("li", {}, a)))) : null,
     list(L("还没改好的", "Not solved yet"), R.open, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
-    h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? r.what + "。" : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid));
+    h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid));
 }
 
 /* the viewer: click a visual, pick another form; say what to change on this page */
@@ -272,7 +274,7 @@ async function viewer(pid, cid, r, n) {
   const live = r.ext === "pptx", parts = live ? await W(`/projects/${pid}/runs/${r.id}/parts`).catch(() => ({ pages: [] })) : { pages: [] };
   const list = h("div", { class: "vlist" }), main = h("div", { class: "vmain" }), sidebar = h("div", { class: "vside" }), total = r.previews;
   let cur = n, sel = null;
-  const job = async (start) => { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在改", "Changing"))); try { const { job: id } = await start(); for (;;) { await new Promise((k) => setTimeout(k, 700)); const j = await W("/jobs/" + id); if (j.state === "running") { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), tell(j.say) || L("正在改", "Changing"))); continue; } if (j.state === "failed") throw new Error(j.error); const v = S.v = await W(`/projects/${pid}`); const nr = v.runs.find((x) => x.id === j.result.run); if (location.hash.startsWith("#/c/")) await talk(pid, cid); return viewer(pid, cid, nr, Math.min(cur, nr.previews)); } } catch (e) { fail(e); paint(); } };
+  const job = async (start) => { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在改", "Changing"))); try { const { job: id } = await start(); for (;;) { await new Promise((k) => setTimeout(k, 700)); const j = await W("/jobs/" + id); if (j.state === "running") { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), tell(j.say) || L("正在改", "Changing"))); continue; } if (j.state === "failed") throw new Error(tell(j.error)); const v = S.v = await W(`/projects/${pid}`); const nr = v.runs.find((x) => x.id === j.result.run); if (location.hash.startsWith("#/c/")) await talk(pid, cid); return viewer(pid, cid, nr, Math.min(cur, nr.previews)); } } catch (e) { fail(e); paint(); } };
   function paint() {
     list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; sel = null; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}` }, h("img", { src: pageJpg(pid, r, i + 1), alt: "" }))));
     const here = (parts.pages || []).find((p) => p.page === cur), stage = h("div", { class: "stage" }, r.ext === "mp4" ? h("video", { src: runUrl(pid, r.id, "file"), poster: pageJpg(pid, r, 1), controls: true, autoplay: true, muted: true, style: "max-width:100%;max-height:calc(100vh - 100px);display:block" }) : h("img", { src: pageJpg(pid, r, cur), alt: `${cur}` }));

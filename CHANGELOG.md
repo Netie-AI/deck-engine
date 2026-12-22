@@ -4,6 +4,8 @@
 
 - One studio: every page has the same menu (`studio/static/shell.js`) and everything starts from the chat box. Posters come from it too: say
   what and where, one thing per line; no papers, key or model needed, and a change is one more line ("make it blue") (`studio/work/lanes.py`).
+- An English front page answers in English: results, progress and errors go through `static/say.js`; tests/test_work_say.py fails when the
+  server says something that has no line there. The figure at the foot of a step card keeps its descenders. The film button is not squeezed.
 - Media: `Like this poster` copies size, layout and colours of a finished poster and none of its words or pictures (`media_engine/refer.py`;
   on 24 posters it had not seen: layout and size right 24 times, colour 23). A free rehearsal of a clip shows titles and captions at their
   real time and warns when they run too fast. A time range never breaks at its hyphen. The order itself ("make a poster") is not printed.
