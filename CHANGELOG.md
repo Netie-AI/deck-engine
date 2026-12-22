@@ -45,6 +45,8 @@
   the studio makes new (`variety: true`); a saved deck without these keeps its page. In a low panel the figure stays, as a line of text.
 - Org or role tree (#109): `diagram: tree` with `root {label, sub, accent, children [...]}`, two levels under the root, at most 8 boxes a level, all
   native in PowerPoint. The staffing exemplar page uses it.
+- Slide `links [{from, to}]` (#99): a round arrow between two neighbouring panels, a native oval in PowerPoint. Two blocks that are not neighbours
+  get a `links` warning, not an arrow. Slides without `links` do not change.
 
 ### Chart kinds and the hw-vivid pack (8 Dec 2026)
 

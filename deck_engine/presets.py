@@ -689,7 +689,7 @@ def adapt_spec(spec: dict) -> dict:
     slides = out.get("slides") or []
 
     for idx, s in enumerate(slides):
-        if not isinstance(s, dict):
+        if not isinstance(s, dict) or s.get("links"):   # links name blocks by index: such a slide keeps its blocks
             continue
         lay = s.get("layout", "auto")
         title_txt = str(s.get("title") or "")

@@ -77,6 +77,16 @@ def validate(spec: dict) -> list[str]:
                     errs.append(f"{p}.blocks: a content slide needs blocks")
                 for j, b in enumerate(bl or []):
                     errs += _block(b, f"{p}.blocks[{j}]")
+                lk = s.get("links")
+                if lk is not None:
+                    if not isinstance(lk, list):
+                        errs.append(f"{p}.links: a list of {{from, to}}")
+                    else:
+                        for k, ln in enumerate(lk):
+                            ok = isinstance(ln, dict) and all(isinstance(ln.get(e), int) and not isinstance(ln.get(e), bool)
+                                                              and 0 <= ln[e] < len(bl or []) for e in ("from", "to"))
+                            if not ok or ln["from"] == ln["to"]:
+                                errs.append(f"{p}.links[{k}]: from and to are two different block indexes of this slide")
             elif s.get("blocks"):
                 for j, b in enumerate(s.get("blocks") or []):
                     errs += _block(b, f"{p}.blocks[{j}]")

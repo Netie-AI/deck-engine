@@ -328,3 +328,24 @@ def test_org_tree_renders_clean_and_every_box_and_word_is_native():
     texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
     for t in ("Claims director", "Intake", "12 staff", "Web desk", "Claims analytics"):
         assert t in texts, t
+
+
+def test_linked_panels_get_a_native_round_arrow_and_a_bad_link_is_warned():
+    spec = {"kind": "deck", "meta": {"title": "Links", "label": "Example data, not real", "lang": "en"},
+            "style": {"pack": "consult", "seed": 2},
+            "slides": [{"layout": "panels", "title": "Slow assessment drives 60% of complaints", "source": "Example data, not real.",
+                        "links": [{"from": 0, "to": 1}, {"from": 0, "to": 2}],
+                        "blocks": [{"type": "chart", "col": 0, "title": "Days to assess", "chart": "column",
+                                    "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [6, 7, 9, 11]},
+                                   {"type": "chart", "col": 1, "title": "Delay complaints, % of all", "chart": "line",
+                                    "categories": ["Q1", "Q2", "Q3", "Q4"], "values": [31, 38, 49, 60], "unit": "%"},
+                                   {"type": "bullets", "col": 2, "title": "Fix", "items": ["Photo estimates", "Same day call"]}]}]}
+    res = engine.render(spec, formats=("pptx",))
+    rep = res["report"]
+    issues = [(x["rule"], x["severity"]) for s in rep["slides"] for x in s["issues"]]
+    assert ("links", "warn") in issues and not [i for i in issues if i[1] == "fail"], issues
+    from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+    slide = Presentation(io.BytesIO(res["files"]["deck.pptx"])).slides[0]
+    discs = [sh for sh in slide.shapes if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.auto_shape_type == MSO_SHAPE.OVAL
+             and sh.text_frame.text == "\u2192"]
+    assert len(discs) == 1 and rep["pptx_fallbacks"] == []

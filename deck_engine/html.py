@@ -11,7 +11,7 @@ from . import iconpick
 from . import layouts as L
 from . import presets as PR
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
-from .util import esc, rich, mix, contrast, hex_rgb, luminance, page_size, SLIDE_W, SLIDE_H
+from .util import esc, rich, mix, contrast, hex_rgb, luminance, on_color, page_size, SLIDE_W, SLIDE_H
 
 BASE_CSS = r"""
 *{box-sizing:border-box;margin:0;padding:0}
@@ -675,6 +675,19 @@ def invented_text(inner: str, slide: dict, meta: dict) -> list[str]:
     return bad
 
 
+JOIN_GLYPH = {"right": "&#8594;", "left": "&#8592;", "down": "&#8595;", "up": "&#8593;"}
+
+
+def join_html(cx, cy, d, st) -> str:
+    """The round arrow between two linked panels: an accent disc with a paper ring, so it reads over
+    either panel edge, and the arrow as text (a native oval with its text in PPTX, no picture)."""
+    r = L.JOIN / 2
+    return (f'<div class="abs pjoin" data-x="box" style="left:{cx - r:.0f}px;top:{cy - r:.0f}px;width:{L.JOIN}px;height:{L.JOIN}px;'
+            f'border-radius:50%;background:{st.c["accent"]};border:4px solid {st.c["paper"]};box-sizing:border-box;'
+            f'color:{on_color(st.c["accent"])};font-size:30px;font-weight:700;line-height:{L.JOIN - 8}px;text-align:center">'
+            f'{JOIN_GLYPH[d]}</div>')
+
+
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
@@ -745,7 +758,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         else:
             s["blocks"] = [dict(b, _j=j) for j, b in enumerate(s.get("blocks", []))]
             layout, fr, placed = L.place(s, st_s)
+            placed, jn, skipped = L.joins(placed, s, st_s)
             record["layout"] = layout
+            record["pre_issues"] = [{"rule": "links", "severity": "warn",
+                                     "msg": f"from {ln.get('from')} to {ln.get('to')} not drawn: {why}; link two blocks that sit next to each other"}
+                                    for ln, why in skipped]
             # where the title and key message sit, for the studio editor's selection boxes
             record["head"] = [round(v) for v in fr["head"]]
             record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
@@ -761,7 +778,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                             f'{B.render(b, w, h, st_s, ctx)}</div>')
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
+            body += [join_html(cx, cy, d, st_s) for cx, cy, d in jn]
             inner = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta) + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
+        if s.get("links") and "pre_issues" not in record:
+            record["pre_issues"] = [{"rule": "links", "severity": "warn",
+                                     "msg": f"layout '{record['layout']}' draws no arrow between blocks; use a layout with panels, or drop links"}]
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
         s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""

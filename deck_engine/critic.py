@@ -168,7 +168,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
     for rec, m in zip(info["slides"], measured):
         i = rec["i"]
         s = slides[i]
-        issues = list(m["issues"]) + plot["slides"].get(i, [])
+        issues = list(m["issues"]) + plot["slides"].get(i, []) + rec.get("pre_issues", [])
         if rec.get("invented"):   # never invent words: a layout shows only what the spec gave it
             ex = "; ".join(f'"{t[:40]}"' for t in rec["invented"][:3])
             zh = str((spec.get("meta") or {}).get("lang", "")).startswith("zh")
