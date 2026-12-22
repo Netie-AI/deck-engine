@@ -2,7 +2,7 @@
 
 Ideas worth doing later. Not commitments.
 
-- Native Word charts in DOCX (python-docx has none; build the chart part and workbook by hand).
+- Native Word charts in DOCX: done (#36, `docx_charts.py`); scatter, bubble and charts with marks still pictures.
 - Dashed target series in native PPTX line charts.
 - GB/T 9704 document grid (docGrid linesAndChars) instead of tracking -0.25pt to get 28 chars x 22
   lines in Word exactly.

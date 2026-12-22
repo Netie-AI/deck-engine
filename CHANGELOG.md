@@ -16,6 +16,8 @@
 - Document tables break the same way in the PDF and in Word (#73). Changed output: a table over 12 rows now starts where it falls and
   flows with its header repeated (the PDF used to push it whole to the next page); a shorter one stays whole in Word too; no row splits.
 - A figure taller than a page fits one page with its caption, at the same scale in the PDF and in Word (#91, `figure_height` warns).
+- Charts in Word files are native charts with their workbook (`docx_charts.py`, #36): Edit Data works. Changed output: they were pictures.
+  Scatter, bubble and charts with drawn notes stay pictures and the report says so.
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
