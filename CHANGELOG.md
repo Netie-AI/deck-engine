@@ -20,6 +20,7 @@
   Scatter, bubble and charts with drawn notes stay pictures and the report says so.
 - NaN in data is a missing cell and an infinite cell is a data error that names it (#123); a spec carrying either is a spec error (422),
   never a crash or a printed nan.
+- Composed pages show a value below 0.000001 as itself, never as 0 (DE-JUDGE-2).
 
 - Media tab at `/media/` (docs/MEDIA-ENGINE.md), package `media_engine/`: posters, pictures, clips and voice lines. A picture model
   draws the scene and never a word; type, QR code and logo are set by the browser and read back from the finished PNG. PNG, JPG,
