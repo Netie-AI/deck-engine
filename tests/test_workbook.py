@@ -367,3 +367,9 @@ def test_a_chart_before_its_table_goes_below_instead_of_stopping_the_book(tmp_pa
     store.load([ORDERS], tmp_path / "d.db")
     spec = {"title": "x", "sheets": [{"name": "p", "blocks": [{"type": "chart", "of": "t", "kind": "bar", "x": "region", "y": [{"key": "r"}], "at": "side"}, {"type": "table", "id": "t", "sql": "SELECT region, SUM(revenue) AS r FROM orders GROUP BY 1"}]}]}
     assert plan.finish(spec, tmp_path / "d.db", tmp_path / "o", check=False)["charts"] == 1
+
+
+def test_the_front_page_leads_here_and_back():
+    static = ROOT / "deck_engine" / "studio" / "static"
+    assert '"/doc/workbook/"' in (static / "work.js").read_text("utf-8")
+    assert 'href="/" id="home"' in (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")

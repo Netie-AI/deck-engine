@@ -411,9 +411,9 @@ def laptop(monkeypatch):
     from PIL import Image, ImageDraw
     im = Image.new("RGBA", (1280, 720), (84, 78, 72, 255))
     d = ImageDraw.Draw(im)
-    d.polygon([(262, 92), (786, 104), (768, 466), (248, 450)], fill=(16, 16, 18, 255))          # lid with a black bezel
-    d.polygon([(282, 112), (764, 122), (750, 408), (270, 394)], fill=(214, 222, 230, 255))      # the glass
-    d.polygon([(248, 454), (768, 470), (900, 620), (150, 600)], fill=(74, 74, 78, 255))         # keyboard and palm rest
+    d.polygon([(262, 36), (786, 48), (768, 410), (248, 394)], fill=(16, 16, 18, 255))          # lid with a black bezel
+    d.polygon([(282, 56), (764, 66), (750, 352), (270, 338)], fill=(214, 222, 230, 255))      # the glass
+    d.polygon([(248, 398), (768, 414), (900, 564), (150, 544)], fill=(74, 74, 78, 255))         # keyboard and palm rest
     monkeypatch.setattr(primitives, "_footage_frame", lambda cid, t: im.copy())
     primitives._LCD_TRACK.clear()
     yield im
@@ -441,7 +441,7 @@ def test_live_plate_pins_netie_and_drops_dark_chip(laptop):
 
 def test_live_plate_ui_stays_inside_lcd(laptop):
     on_glass = primitives.detect_lcd_quad(laptop)
-    assert on_glass and abs(on_glass[0][0] - 282) < 14 and abs(on_glass[2][1] - 408) < 14, on_glass
+    assert on_glass and abs(on_glass[0][0] - 282) < 14 and abs(on_glass[2][1] - 352) < 14, on_glass
     primitives._LCD_TRACK.clear()
     im = primitives.render_frame(
         "live_plate", 0.55, 1.6, 960, 540, seed=3,
@@ -452,7 +452,7 @@ def test_live_plate_ui_stays_inside_lcd(laptop):
     assert not qc._ui_spills_onto_chassis(fp)
     slipped = Path("/tmp") / "mk308_slipped.jpg"           # the same screen a hand lower, on the keyboard: the check must see it
     low = im.convert("RGB")
-    low.paste(im.convert("RGB").crop((210, 80, 640, 340)), (210, 250))
+    low.paste(im.convert("RGB").crop((210, 40, 640, 300)), (210, 250))
     low.save(slipped, quality=92)
     assert qc._ui_spills_onto_chassis(slipped)
     arr = np.asarray(im.convert("RGB"), dtype=np.float32)
