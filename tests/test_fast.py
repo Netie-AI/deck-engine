@@ -431,3 +431,11 @@ def test_pitch_light_vendors_ofl_woff2_and_unloaded_face_fails():
     issue = {"check": "C1", "rule": "font_fallback", "severity": "fail",
              "msg": "requested font family not loaded: UnloadedNonexistentSerif"}
     assert "not loaded" in issue["msg"] and issue["severity"] == "fail"
+
+
+def test_a_sans_document_style_never_falls_back_to_a_serif_face():
+    from deck_engine.docs import font_css, load_pack
+    for name in ("memo", "report-blue", "gov-official"):
+        for k, sty in load_pack(name)["styles"].items():
+            css = font_css(sty)
+            assert css.endswith(", sans-serif") == ("Microsoft YaHei" in css or "SimHei" in css), (name, k, css)

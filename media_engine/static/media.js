@@ -389,13 +389,14 @@ function clipView() {
 }
 
 /* ---------------------------------------------------------------- voice */
+const VOICE = { "知性女声": "Calm woman", "沉稳男声": "Steady man", "元气女声": "Lively woman", "少年音": "Young man" };
 function voiceView() {
   const o = (S.voice = S.voice || { text: "", voice: S.info.voices[0], speed: 1 }), it = S.it, v = verNow(); if (it && o.of !== it.id) { o.of = it.id; o.text = it.brief; }
   const ta = h("textarea", { class: "field brief", placeholder: L("One line, one file. Each gets its start and end time.", "一行一个音频，自动给出起止时间。") }); ta.value = o.text;
   const sec = h("span", { class: "small muted num" }), n = () => { sec.textContent = L(`about ${Math.ceil(o.text.replace(/\s/g, "").length / 4.2)} s`, `约 ${Math.ceil(o.text.replace(/\s/g, "").length / 4.2)} 秒`); go.disabled = !o.text.trim() || !!S.job || !S.info.plaza.on; };
   const go = h("button", { class: "btn accent lg", id: "go", onclick: () => start("/api/media/voices", { brief: o.text, opts: { voice: o.voice, speed: o.speed }, paid: S.paid }) }, L("Read it", "开始朗读"));
   ta.oninput = () => { o.text = ta.value; n(); };
-  put($("#view"), h("div", { class: "two" }, h("div", { class: "form" }, h("div", { class: "scroll" }, blk(L("Lines", "台词"), null, ta, sec), blk(L("Voice", "音色"), null, pick(S.info.voices.map((x) => [x, x]), o.voice, (x) => { o.voice = x; voiceView(); }), seg([[.85, L("Slow", "慢")], [1, L("Normal", "正常")], [1.15, L("Fast", "快")]], o.speed, (x) => { o.speed = x; voiceView(); })), payRow("voice", 1, () => {})), h("div", { class: "mfoot" }, h("span", { class: "sp" }), go)),
+  put($("#view"), h("div", { class: "two" }, h("div", { class: "form" }, h("div", { class: "scroll" }, blk(L("Lines", "台词"), null, ta, sec), blk(L("Voice", "音色"), null, pick(S.info.voices.map((x) => [x, zh() ? x : VOICE[x] || x]), o.voice, (x) => { o.voice = x; voiceView(); }), seg([[.85, L("Slow", "慢")], [1, L("Normal", "正常")], [1.15, L("Fast", "快")]], o.speed, (x) => { o.speed = x; voiceView(); })), payRow("voice", 1, () => {})), h("div", { class: "mfoot" }, h("span", { class: "sp" }), go)),
   outPane(h("div", { class: "below", style: "padding-top:18px" }, h("div", { id: "job" }, jobCard()), it && it.error && !v ? h("div", { class: "note bad" }, say2(it.error)) : null, v ? [v.lines.map((x, i) => h("div", { class: "vline" }, h("span", { class: "num muted" }, String(i + 1)), h("span", {}, x.text, h("div", { class: "small muted num" }, `${x.from.toFixed(1)} - ${x.to.toFixed(1)} s`)), h("audio", { controls: true, preload: "none", src: fileUrl(v, x.file) }))), h("div", { class: "dl" }, v.files.map((x) => h("a", { class: "btn sm", href: fileUrl(v, x, true) }, ic("dl"), x))), checksBox(v.report)] : S.job ? null : h("div", { class: "big-empty" }, L("The lines play here.", "读好的音频会在这里。")))))); n();
 }
 

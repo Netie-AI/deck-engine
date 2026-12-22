@@ -71,8 +71,14 @@ def css_str(t) -> str:
     return " ".join(str(t or "").split("\n")).replace("\\", "\\\\").replace('"', '\\"')
 
 
+SANS_CJK = {"Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "DengXian"}
+
+
 def font_css(sty) -> str:
-    return ", ".join(f"'{f}'" for f in sty.get("css", [])) + ", serif"
+    css = list(sty.get("css", []))
+    if SANS_CJK & set(css):             # a sans style stays sans where YaHei is not installed (Linux, the server)
+        return ", ".join(f"'{f}'" for f in css + [x for x in ("Noto Sans CJK SC", "Noto Sans SC") if x not in css]) + ", sans-serif"
+    return ", ".join(f"'{f}'" for f in css) + ", serif"
 
 
 def style_css(name, sty, colors) -> str:

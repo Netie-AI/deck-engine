@@ -21,9 +21,10 @@ textarea.brief { min-height: 168px; font-size: 15px; line-height: 24px; }
 .words { display: grid; gap: 8px; }
 .wrow { display: grid; grid-template-columns: 108px minmax(0, 1fr) 30px; gap: 8px; align-items: center; }
 .wrow > label, .wrow > .field.k { font-size: 13px; color: var(--ink-2); }
+.wrow > .field.k { padding: 0 2px 0 10px; }
 .wrow .btn.icon { width: 30px; height: 30px; }
 .wrow.three { grid-template-columns: 110px minmax(0, 1fr) 110px 30px; }
-.lays { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.lays { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
 .lay { border: 1px solid var(--line); border-radius: 8px; padding: 0; background: var(--panel); cursor: pointer; overflow: hidden; display: grid; color: var(--ink-2); font-size: 12px; line-height: 16px; }
 .lay:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
 .lay.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--ink); }
