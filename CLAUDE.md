@@ -15,8 +15,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    fictional and says so. Private working files stay out of the tree (`.gitignore` holds them).
 3. The engine holds no keys and calls no LLM. Idea generation (brief to spec) happens in the caller,
    through OpenVault, using `deck_engine/director.md` as the prompt pack. The one exception is
-   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc and App tabs (`doc_studio/`,
-   `app_studio/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
+   the local studio: Deck Studio (`deck_engine/studio/`) and its Doc, App and Media tabs (`doc_studio/`,
+   `app_studio/`, `media_engine/`). Decks and docs call OpenVault over HTTP with a role name (OPENVAULT_KEY), or
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
@@ -267,6 +267,15 @@ SQLite, `onto.py` measured ontology, `plan.py` questions, rules' layout (always 
 `harness.Run`, `resolve.py` runs the SQL and proves each formula (`calc.py`) against it, `book.py` xlsx, `dash.py` html,
 `verify.py` LibreOffice recalculation. A formula that differs from its SQL stops the book. A model never sees rows or names of
 people. After a change: `pytest tests/test_workbook.py -q`, then open a built workbook and its dashboard and look.
+
+## Media Studio (`media_engine/`, docs/MEDIA-ENGINE.md)
+
+Posters, pictures, clips and voice at `/media/`. A picture model draws the scene, never a word: type, QR and logo are
+set by the browser and read back from the finished file. `plan.py` (brief to spec, fact guard), `prompts.py`, `plaza.py`
+(task API, FREE key first, an uncertain order is never sent twice), `check.py` (every gate; a check that did not run is
+`skipped`, never a pass), `render.py` (repair loop, PNG JPG PDF PPTX), `film.py` (ffmpeg), `work.py` (on `harness.Run`),
+`tools.py` (the same jobs for Claw). Studio family: it may import `studio/`; the engine imports none of it.
+`python -m media_engine poster brief.txt`. Every tab's navigation is `studio/static/shell.js`: add a tab there.
 
 ## App Studio (full-stack apps)
 

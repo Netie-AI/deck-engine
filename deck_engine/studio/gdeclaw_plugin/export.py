@@ -86,7 +86,7 @@ def export(out: Path, skills: Path | None = None) -> dict:
     for f in PLUGIN_FILES:
         shutil.copy2(HERE / f, plug / f)
     names = []
-    for src in [HERE / "skills" / "deck-studio" / "SKILL.md"] + (sorted(Path(skills).glob("*/SKILL.md")) if skills else []):
+    for src in [HERE / "skills" / n / "SKILL.md" for n in ("deck-studio", "media-studio")] + (sorted(Path(skills).glob("*/SKILL.md")) if skills else []):
         name = src.parent.name
         if not NAME.match(name) or name in names:
             continue

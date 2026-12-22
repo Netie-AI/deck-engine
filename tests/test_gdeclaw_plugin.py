@@ -71,7 +71,7 @@ def _claw_pack(tmp_path):
 
 def test_export_lays_out_the_claw_folder(tmp_path):
     out, rep = _claw_pack(tmp_path)
-    assert rep["skills"] == ["deck-studio", "biz-talk", "huawei-email-table"]   # a bad folder name is skipped
+    assert rep["skills"] == ["deck-studio", "media-studio", "biz-talk", "huawei-email-table"]   # a bad folder name is skipped
     man = json.loads((out / "plugin" / "deck-studio" / ".gdeclaw-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert man["meta"]["skills"] == rep["skills"]
     for name in rep["skills"]:

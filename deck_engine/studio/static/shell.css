@@ -1,0 +1,44 @@
+/* The shell every tab shares: one navigation, the activity panel, the language and theme row. Loaded by shell.js. */
+.engines.shell { display: grid; grid-template-columns: 1fr; gap: 1px; padding: 0 8px; margin: 0 0 12px; background: none; border: 0; }
+.engines.shell a { display: flex; align-items: center; gap: 10px; height: 32px; line-height: 32px; padding: 0 10px; border-radius: var(--r); color: var(--ink-2); font-size: 13.5px; font-weight: 500; text-align: left; }
+.engines.shell a svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.engines.shell a:hover:not(.on) { background: var(--line); color: var(--ink); }
+.engines.shell a.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.engines.shell a.on svg { color: var(--accent); }
+.engines.shell a:focus-visible, .sh-act:focus-visible, .sh-pop a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.engines.shell kbd { margin-left: auto; font: 500 11px/16px var(--font); color: var(--ink-4); }
+.engines.shell .sep { height: 1px; background: var(--line); margin: 5px 10px; }
+.side-foot .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.sh-act { display: flex; align-items: center; gap: 8px; height: 34px; min-width: 0; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+.sh-act:hover, .sh-lang:hover { border-color: var(--line-2); }
+.sh-act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-act i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); flex: none; }
+.sh-act.busy i { width: 12px; height: 12px; background: none; border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+.sh-lang { height: 34px; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+.sh-pop { position: fixed; left: 12px; bottom: 150px; width: 360px; max-width: calc(100vw - 24px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); z-index: 45; padding: 8px; }
+.sh-pop h3 { font-size: 15px; padding: 6px 8px; }
+.sh-pop a { display: grid; gap: 1px; padding: 8px; border-radius: 8px; color: var(--ink); }
+.sh-pop a:hover { background: var(--sunk); }
+.sh-pop b { font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
+.sh-pop b em { font-style: normal; margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 400; }
+.sh-pop b em.bad { color: var(--bad); } .sh-pop b em.good { color: var(--good); }
+.sh-pop small { color: var(--ink-3); font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
+.sh-bar { display: none; }
+.btn, .field, .seg button, .chip button { touch-action: manipulation; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the composer keeps its main button on the first line */
+.composer { container-type: inline-size; }
+@container (max-width: 860px) { .composer .bar > .muted { display: none; } }
+
+/* narrow windows had no navigation at all: a bar at the bottom */
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr) !important; height: calc(100dvh - 56px) !important; }
+  .app > .side { display: none !important; }
+  .sh-bar { position: fixed; inset: auto 0 0 0; height: 56px; display: flex; background: var(--panel); border-top: 1px solid var(--line-2); z-index: 30; overflow-x: auto; }
+  .sh-bar a { flex: 1 0 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; line-height: 13px; color: var(--ink-3); }
+  .sh-bar a svg { width: 18px; height: 18px; } .sh-bar a.on { color: var(--accent); font-weight: 600; }
+  .toast { bottom: 72px !important; }
+}
+@media (max-height: 760px) { .engines.shell a { height: 28px; line-height: 28px; } .engines.shell .sep { margin: 3px 10px; } }
+.app > .side > .side-foot { margin-top: auto; }

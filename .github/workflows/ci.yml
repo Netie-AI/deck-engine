@@ -48,7 +48,7 @@ jobs:
       - name: fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
           fc-cache -f
       - name: install
