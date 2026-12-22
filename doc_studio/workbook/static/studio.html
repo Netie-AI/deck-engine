@@ -33,11 +33,13 @@ pre{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-3);margin:8px
 <section id="recent"></section>
 <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.tsv,.db,.sqlite,.sqlite3" hidden>
 </main>
+<script src="/static/lang.js"></script>
 <script>
 "use strict";
-const $ = (i) => document.getElementById(i), get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-const zh = (get("ds-lang") || navigator.language || "").toLowerCase().startsWith("zh"), L = (e, z) => (zh ? z : e);
+const $ = (i) => document.getElementById(i);
+const zh = window.dsLang() === "zh", L = (e, z) => (zh ? z : e);
 const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
+const raw = (n) => { n.setAttribute("data-raw", ""); return n; };        // the user's words: zh.js leaves them alone
 const api = async (path, o = {}) => { const r = await fetch("/api/workbook/projects" + path, o); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error((d.detail && (d.detail.error || JSON.stringify(d.detail))) || d.error || r.status); return d; };
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 let pid = null, P = null, ans = {}, busy = false;
@@ -53,7 +55,7 @@ const fail = (e) => { $("err").textContent = e ? String(e.message || e) : ""; };
 function lock(b) { busy = b; for (const i of ["look", "rerun", "pick", "fresh"]) $(i).disabled = b; const g = $("go"); if (g) g.disabled = b; }
 
 function paint() {
-  const p = P || {}; $("files").replaceChildren(...(p.files || []).map((f) => { const c = el("span", "chip"); c.append(el("span", "", f.name), el("i", "", f.size > 1e6 ? (f.size / 1e6).toFixed(1) + " MB" : Math.ceil(f.size / 1e3) + " KB")); const b = el("button", "", "×"); b.setAttribute("aria-label", L("Remove ", "移除 ") + f.name); b.onclick = async () => { try { P.files = await api(`/${pid}/files/${f.id}`, { method: "DELETE" }); paint(); } catch (e) { fail(e); } }; c.append(b); return c; }));
+  const p = P || {}; $("files").replaceChildren(...(p.files || []).map((f) => { const c = el("span", "chip"); c.append(raw(el("span", "", f.name)), el("i", "", f.size > 1e6 ? (f.size / 1e6).toFixed(1) + " MB" : Math.ceil(f.size / 1e3) + " KB")); const b = el("button", "", "×"); b.setAttribute("aria-label", L("Remove ", "移除 ") + f.name); b.onclick = async () => { try { P.files = await api(`/${pid}/files/${f.id}`, { method: "DELETE" }); paint(); } catch (e) { fail(e); } }; c.append(b); return c; }));
   $("rerun").hidden = !p.ready; $("rerun").textContent = p.result ? L("Same book, these files", "照旧重出一版") : L("Make the example", "直接做这个示例"); $("rerun").classList.toggle("accent", !!p.ready && !p.result); $("look").classList.toggle("accent", !(p.ready && !p.result)); $("ex").hidden = !!pid;
   const s = p.seen; $("askc").hidden = !s; if (s) questions(s);
   const r = p.result; $("outc").hidden = !r; if (r) result(r);
@@ -64,10 +66,10 @@ function questions(s) {
   box.append(el("p", "muted", L(`${s.tables.length} tables, ${n.toLocaleString()} rows. `, `${s.tables.length} 张表，${n.toLocaleString()} 行。`) + s.tables.filter((t) => t.note).map((t) => `${t.table}${L(": ", "：")}${say(t.note)}`).join(L("; ", "。 "))));
   (s.problems || []).forEach((x) => box.append(el("p", "bad", x)));
   s.questions.forEach((q) => {
-    const d = el("div", "wq"), row = el("div", "row"), cur = () => ans[q.id] || q.default; d.append(el("b", "", q.ask), el("p", "", q.why));
+    const d = el("div", "wq"), row = el("div", "row"), cur = () => ans[q.id] || q.default; d.append(raw(el("b", "", q.ask)), raw(el("p", "", q.why)));
     const inp = el("input", "field"); inp.placeholder = L("or type it", "或者自己写"); inp.setAttribute("aria-label", q.ask);
-    const mark = () => row.querySelectorAll(".op").forEach((b) => b.setAttribute("aria-pressed", b.textContent === cur()));
-    (q.options || []).forEach((o) => { const b = el("button", "op", o); b.onclick = () => { ans[q.id] = o; inp.value = ""; mark(); }; row.append(b); });
+    const mark = () => row.querySelectorAll(".op").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === cur()));
+    (q.options || []).forEach((o) => { const b = raw(el("button", "op", o)); b.dataset.v = o; b.onclick = () => { ans[q.id] = o; inp.value = ""; mark(); }; row.append(b); });
     if (ans[q.id] && !(q.options || []).includes(ans[q.id])) inp.value = ans[q.id];
     inp.oninput = () => { if (inp.value.trim()) ans[q.id] = inp.value.trim(); else delete ans[q.id]; mark(); };
     row.append(inp); d.append(row); box.append(d); mark();
@@ -75,7 +77,7 @@ function questions(s) {
   const g = el("button", "btn accent", L("Make it", "开始做")); g.id = "go"; g.disabled = busy; g.style.marginTop = "14px"; g.onclick = () => run(() => post(`/${pid}/build`, { answers: ans })); box.append(g);
 }
 function result(r) {
-  $("outh").textContent = r.title; const u = `/api/workbook/projects/${pid}/out/`;
+  raw($("outh")).textContent = r.title; const u = `/api/workbook/projects/${pid}/out/`;
   $("dx").href = u + "xlsx?download=1"; $("dh").href = u + "html?download=1"; $("ds").href = u + "spec?download=1"; $("frame").src = u + "html?t=" + Date.now();
   const b = $("proof"); b.replaceChildren();
   const line = (ok, t) => { const p = el("p", ok ? "good" : "bad", t); p.style.margin = "0 0 6px"; b.append(p); };
@@ -83,7 +85,7 @@ function result(r) {
   if (r.recalculated) line(!r.recalc_note, r.recalc_note || L(`LibreOffice recalculated all ${r.recalc_same}, every cell the same.`, `LibreOffice 重算了 ${r.recalc_same} 个，逐格一致。`)); else b.append(el("p", "muted", r.recalc_note || L("Not recalculated outside the engine.", "没有在引擎之外重算。")));
   if (r.why_rules) b.append(el("p", "muted", L("Laid out by rules: ", "按规则排的：") + say(r.why_rules)));
   (r.left_out || []).forEach((x) => line(false, L("Left out: ", "没放进去：") + x));
-  const t = el("table", "t"); r.checks.forEach((c) => { const tr = el("tr"); tr.append(el("td", c.ok ? "good" : "bad", c.ok ? L("match", "对") : L("off", "不对")), el("td", "", c.name), el("td", "", `${(+c.a).toLocaleString()} = ${(+c.b).toLocaleString()}`)); t.append(tr); }); b.append(t);
+  const t = el("table", "t"); r.checks.forEach((c) => { const tr = el("tr"); tr.append(el("td", c.ok ? "good" : "bad", c.ok ? L("match", "对") : L("off", "不对")), raw(el("td", "", c.name)), el("td", "", `${(+c.a).toLocaleString()} = ${(+c.b).toLocaleString()}`)); t.append(tr); }); b.append(t);
 }
 function job(j) {
   $("jobc").hidden = false; const b = $("job"); b.replaceChildren();
@@ -101,12 +103,12 @@ async function run(start) {
 async function need() { if (!pid) { pid = (await post("", {})).id; P = { files: [] }; history.replaceState(null, "", "#" + pid); } }
 async function add(list) { fail(); lock(true); try { await need(); for (const f of list) { P.files = await api(`/${pid}/files?filename=${encodeURIComponent(f.name)}`, { method: "POST", body: f }); paint(); } } catch (e) { fail(e); } lock(false); }
 async function open(id) { fail(); try { P = await api("/" + id); pid = id; ans = { ...(P.answers || {}) }; $("prompt").value = P.prompt || ""; $("jobc").hidden = true; paint(); scrollTo(0, 0); } catch (e) { pid = P = null; history.replaceState(null, "", location.pathname); fail(e); } }
-async function examples() { try { const a = await api("").then(() => fetch("/api/workbook/examples")).then((r) => r.json()); put("exh", "Examples (all data invented)", "示例（数据全部虚构）"); $("exl").replaceChildren(...a.map((x) => { const b = el("button"); b.append(el("b", "", x.title[zh ? "zh" : "en"]), el("span", "", x.shows[zh ? "zh" : "en"])); b.onclick = async () => { fail(); lock(true); try { const r = await fetch("/api/workbook/examples/" + x.id, { method: "POST" }); const d = await r.json(); if (!r.ok) throw new Error((d.detail && d.detail.error) || r.status); history.replaceState(null, "", "#" + d.id); await open(d.id); } catch (e) { fail(e); } lock(false); }; return b; })); $("ex").hidden = !!pid; } catch (e) { /* the page works without them */ } }
-async function recent() { try { const a = (await api("")).filter((x) => x.title && x.id !== pid); $("recent").replaceChildren(...(a.length ? [el("h2", "", L("Earlier", "之前做的"))] : []), ...a.slice(0, 8).map((x) => { const l = el("a", "", x.title); l.href = "#" + x.id; l.style.cssText = "display:block;padding:6px 0"; return l; })); } catch (e) { /* the list is a convenience */ } }
+async function examples() { try { const a = await api("").then(() => fetch("/api/workbook/examples")).then((r) => r.json()); put("exh", "Examples (all data invented)", "示例（数据全部虚构）"); $("exl").replaceChildren(...a.map((x) => { const b = el("button"); b.append(raw(el("b", "", x.title[zh ? "zh" : "en"])), raw(el("span", "", x.shows[zh ? "zh" : "en"]))); b.onclick = async () => { fail(); lock(true); try { const r = await fetch("/api/workbook/examples/" + x.id, { method: "POST" }); const d = await r.json(); if (!r.ok) throw new Error((d.detail && d.detail.error) || r.status); history.replaceState(null, "", "#" + d.id); await open(d.id); } catch (e) { fail(e); } lock(false); }; return b; })); $("ex").hidden = !!pid; } catch (e) { /* the page works without them */ } }
+async function recent() { try { const a = (await api("")).filter((x) => x.title && x.id !== pid); $("recent").replaceChildren(...(a.length ? [el("h2", "", L("Earlier", "之前做的"))] : []), ...a.slice(0, 8).map((x) => { const l = raw(el("a", "", x.title)); l.href = "#" + x.id; l.style.cssText = "display:block;padding:6px 0"; return l; })); } catch (e) { /* the list is a convenience */ } }
 $("pick").onclick = () => $("file").click(); $("file").onchange = (e) => { add([...e.target.files]); e.target.value = ""; };
 $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); }; $("drop").ondragleave = () => $("drop").classList.remove("over"); $("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); if (!busy) add([...e.dataTransfer.files]); };
 $("look").onclick = () => { if (!(P && P.files && P.files.length)) return fail(L("Add a file first.", "先加文件。")); run(() => post(`/${pid}/look`, { prompt: $("prompt").value, lang: "" })); };
 $("rerun").onclick = () => run(() => post(`/${pid}/rerun`)); $("fresh").onclick = () => { location.hash = ""; location.reload(); };
 addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== pid) open(h); });
 if (location.hash.length > 1) open(location.hash.slice(1)).then(recent); else { paint(); recent(); } examples();
-</script></body></html>
+</script><script src="/static/zh.js"></script></body></html>

@@ -137,7 +137,7 @@ function templatesPanel(d, cur) {
       : WB.alts ? h("div", { class: "tgrid" }, WB.alts.map((a, i) => h("button", { class: "tcard" + (a.current ? " cur" : ""), title: `Rebuild slide ${S.slide + 1} on ${LAYOUT_NAMES[a.layout] || a.layout}`,
           onclick: () => restyle({ layout: a.layout }, `Slide ${S.slide + 1} on ${LAYOUT_NAMES[a.layout] || a.layout}`) },
           h("img", { src: `/api/decks/${d.id}/alts/${S.slide}/${a.png}`, loading: "lazy", alt: "" }),
-          h("span", { class: "tmeta" }, h("b", {}, `${i + 1}. ${LAYOUT_NAMES[a.layout] || a.layout}`),
+          h("span", { class: "tmeta" }, h("b", {}, `${i + 1}. `, h("span", {}, LAYOUT_NAMES[a.layout] || a.layout)),
             h("span", { class: "badge " + (a.fails ? "bad" : "good") }, a.fails ? `${a.fails} fail` : `score ${a.score ?? "-"}`), a.current ? h("span", { class: "badge" }, "now") : null))))
       : h("button", { class: "btn", style: "width:100%", onclick: () => loadAlts(true) }, ic("shuffle"), "Show this slide on every layout"));
   const kbx = WB.kb;
@@ -159,13 +159,13 @@ function templatesPanel(d, cur) {
       : h("div", { class: "tlist" }, kbx.items.map((t, i) => h("button", { class: "trow", title: `Rebuild slide ${S.slide + 1} on this template`,
           onclick: () => restyle({ template: t.ref, keep_chart: keep.checked }, `Slide ${S.slide + 1} on ${t.archetype || t.name}`) },
           h("img", { src: `/api/kb/pic?ref=${encodeURIComponent(t.ref)}`, loading: "lazy", alt: "" }),
-          h("span", { class: "tmeta" }, h("b", {}, `${i + 1}. ${t.archetype || t.name}`),
-            h("span", { class: "small muted" }, t.purpose || t.name || ""),
+          h("span", { class: "tmeta" }, h("b", { "data-raw": true }, `${i + 1}. ${t.archetype || t.name}`),
+            h("span", { class: "small muted", "data-raw": true }, t.purpose || t.name || ""),
             h("span", { class: "chips" }, h("span", { class: "badge good", title: "How well its slots fit this slide's words and figures" }, `fit ${Math.round((t.fit || 0) * 100)}%`),
               t.quality != null ? h("span", { class: `badge ${t.quality >= 80 ? "good" : t.quality >= 65 ? "" : "warn"}`, title: "Measured page quality: clean background, hierarchy, alignment, contrast, type scale, space, palette" }, `quality ${t.quality}`) : null,
               t.room === 1 ? null : h("span", { class: "badge warn", title: "No free ground big enough for this slide's chart: it goes on a white backing" }, "tight for chart"),
               t.labels && t.labels.kind ? h("span", { class: "badge" }, t.labels.kind) : null,
-              t.labels && t.labels.accent ? h("span", { class: "badge" }, t.labels.accent) : null,
+              t.labels && t.labels.accent ? h("span", { class: "badge", "data-raw": true }, t.labels.accent) : null,
               Object.entries(t.counts || {}).filter(([, n]) => n).map(([r, n]) => h("span", { class: "badge" }, `${r} ${n}`)),
               h("span", { class: "badge", title: t.origin && t.origin.original ? `Original: ${t.origin.original}` : "" }, t.origin && t.origin.owner ? `by ${t.origin.owner}` : t.src)))))));
   return h("div", {}, alts, kb);

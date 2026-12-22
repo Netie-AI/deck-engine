@@ -353,6 +353,7 @@ $("#pack").onchange = async (e) => { const f = e.target.files[0]; e.target.value
 function route() { const [a, b] = location.hash.slice(1).split("/"); page.parentElement.scrollTop = 0; (a === "p" ? project(b) : a === "t" ? lesson(b) : a === "k" ? kind(b) : start()).catch(fail); }
 window.onhashchange = route; route();
 </script>
+<script src="/static/lang.js"></script>
 <script src="/static/shell.js"></script>
 </body>
 </html>

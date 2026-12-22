@@ -688,3 +688,12 @@ that table laid out with no model.
 | `GET /api/projects/{id}/refs/{rid}/learn/{original,rebuilt}/{n}.png` | one picture |
 | `POST /api/projects/{id}/refs/{rid}/learn/skill {name}` | save the structure as a skill (checked) |
 | `GET /api/skills`, `GET /api/skills/{name}.zip`, `POST /api/skills?filename=x.zip` | list, share, add a shared skill |
+
+## Language
+
+One rule, `static/lang.js` (`dsLang()`), loaded first on every page: the choice in `ds-lang`, else English in an English browser, else Chinese.
+The front page, Media and Project carry both languages in their scripts. Deck, Doc, App and the server lines of the workbook page are written in
+English and shown in Chinese by `static/zh.js`: `T` for exact words, `P` for words with a value (`{#0}` a number, `{0}` anything, `{*0}` looked up
+itself, `{!0}` the same and required). The scripts never read a shown text back, so nothing depends on the language.
+- A new label needs a line in `zh.js`; tests/test_studio_zh.py names the ones that have none.
+- Words of the user or of a model get `"data-raw": true` on the smallest element that holds them; `"data-ui": true` inside it turns the table on again.

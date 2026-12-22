@@ -15,11 +15,19 @@
   ];
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private window: the choice lasts for this page */ } };
-  const lang = () => get("ds-lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+  const lang = window.dsLang;                      // lang.js: one rule for every page
   const L = (en, zh) => (lang() === "zh" ? zh : en);
   const path = location.pathname;
   const cur = path.startsWith("/video/") ? "media" : (TABS.find((t) => t && t[1] !== "/" && path.startsWith(t[1])) || TABS[0])[0];   // Film is a part of Media
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+
+  /* Deck, Doc and App are written in English: zh.js puts them in Chinese. It stays loaded after a switch back. */
+  function words() {
+    if (lang() !== "zh" || !["deck", "doc", "app"].includes(cur) || document.querySelector("script[data-zh]")) return;
+    const s = el("script"); s.src = "/static/zh.js"; s.setAttribute("data-zh", ""); s.onload = paint; document.head.append(s);
+  }
+  const t9 = (s) => (window.dsZh ? window.dsZh(s || "") : s || "");
+  const now9 = (s) => { const [a, ...b] = String(s || "").split(": "); return b.length ? `${t9(a)}${L(": ", "：")}${t9(b.join(": "))}` : t9(a); };
 
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
 
@@ -45,8 +53,8 @@
   });
 
   /* ---------- activity */
-  const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}` };
-  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"], film: ["Film", "影片"] };
+  const WHERE = { deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}` };
+  const NAME = { deck: ["Deck", "胶片"], doc: ["Doc", "文档"], app: ["App", "应用"], media: ["Media", "图片视频"], film: ["Film", "影片"], workbook: ["Workbook", "表格"] };
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
   function paint() {
@@ -57,10 +65,10 @@
     if (!pop) return;
     pop.replaceChildren(el("h3", "", L("Activity, last hour", "最近一小时")), ...(rows.length ? rows.map((j) => {
       const a = el("a"); a.href = (WHERE[j.engine] || WHERE.deck)(j);
-      const b = el("b", "", `${L(...(NAME[j.engine] || NAME.deck))} · ${j.label || j.kind || ""}`);
+      const b = el("b", "", `${L(...(NAME[j.engine] || NAME.deck))} · ${t9(j.label || j.kind)}`);
       const st = j.status === "running" ? `${j.done}/${j.of} · ${since(j.created)}` : j.status === "error" ? L("failed", "失败") : L("done", "完成");
       b.append(el("em", j.status === "error" ? "bad" : j.status === "done" ? "good" : "", st));
-      a.append(b); const s = j.error || j.now; if (s) a.append(el("small", "", s)); a.onclick = close; return a;
+      a.append(b); const s = j.error ? t9(j.error) : now9(j.now); if (s) a.append(el("small", "", s)); a.onclick = close; return a;
     }) : [el("small", "", L("Nothing has run yet.", "还没有任务。"))]));
   }
   function close() { pop?.remove(); pop = null; removeEventListener("pointerdown", away, true); }
@@ -69,7 +77,7 @@
     const here = (j.engine === cur || (j.engine === "film" && path.startsWith("/video/"))) && location.hash.includes(j.project || "\0");
     if (here) return;
     document.querySelectorAll(".toast.sh").forEach((x) => x.remove());
-    const a = el("a", "toast sh" + (j.status === "error" ? " bad" : ""), `${L(...(NAME[j.engine] || NAME.deck))} · ${j.label || ""}: ${j.status === "error" ? L("failed", "失败") : L("ready, open it", "好了，打开看看")}`);
+    const a = el("a", "toast sh" + (j.status === "error" ? " bad" : ""), `${L(...(NAME[j.engine] || NAME.deck))} · ${t9(j.label)}: ${j.status === "error" ? L("failed", "失败") : L("ready, open it", "好了，打开看看")}`);
     a.href = (WHERE[j.engine] || WHERE.deck)(j); a.setAttribute("role", "status"); document.body.append(a); setTimeout(() => a.remove(), 9000);
   }
   async function poll() {
@@ -92,7 +100,7 @@
     const row = el("div", "sh-row");
     btn = el("button", "sh-act"); btn.type = "button"; btn.append(el("i"), el("span")); btn.onclick = () => { if (pop) return close(); pop = el("div", "sh-pop"); document.body.append(pop); paint(); addEventListener("pointerdown", away, true); };
     const lg = el("button", "sh-lang", lang() === "zh" ? "EN" : "中文"); lg.type = "button"; lg.title = L("Switch to Chinese", "切换到英文");
-    lg.onclick = () => { put("ds-lang", lang() === "zh" ? "en" : "zh"); nav(); foot(); dispatchEvent(new CustomEvent("ds-lang", { detail: lang() })); };
+    lg.onclick = () => { put("ds-lang", lang() === "zh" ? "en" : "zh"); nav(); foot(); words(); dispatchEvent(new CustomEvent("ds-lang", { detail: lang() })); };
     row.append(btn, lg); f.prepend(row);
     if (!document.querySelector("#theme") && !f.querySelector(".sh-theme")) {
       const seg = el("div", "seg sh-theme");
@@ -107,7 +115,7 @@
     paint();
   }
   window.dsShell = { lang, L, refresh: poll };
-  nav(); foot(); poll();
+  nav(); foot(); words(); poll();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 })();

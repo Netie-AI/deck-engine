@@ -3,7 +3,7 @@
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
 const S = { home: null, v: null, lang: "zh", draft: { text: "", make: "", files: [] }, poll: null, open: {} };
-try { S.lang = localStorage.getItem("ds-lang") || "zh"; } catch (e) {}
+S.lang = window.dsLang();       // lang.js
 const L = (zh, en) => (S.lang === "en" ? en : zh);
 // What the server says while it works, in the language of the page: [pattern, Chinese, English]
 const STEPS = [

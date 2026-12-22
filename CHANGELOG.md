@@ -11,6 +11,9 @@
   opened by "How to use" on the Media page.
 - Documents in a sans style stay sans where Microsoft YaHei is not installed (they fell back to a serif face on Linux).
 
+- Chinese for the Deck, Doc, App and workbook pages (`static/zh.js`, a table and patterns; `static/lang.js`, one language rule for every page:
+  the stored choice, else English in an English browser, else Chinese). The user's and the model's words are marked `data-raw` and stay. The change box
+  under a talk is full width again. tests/test_studio_zh.py: a label with no Chinese fails.
 - App tab without a key: a tracker or CRM is built on the table with a status, an owner and a due date (it took the longest table), with
   a board, owner and status filters, open, overdue and due next. Chinese headers now count when it decides what is a status or adds up.
   A task list with empty notes is read as a table, not as a form. Titles no longer read "file.sheet". tests/test_app_floor.py.
