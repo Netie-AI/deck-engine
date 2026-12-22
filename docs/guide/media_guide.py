@@ -108,7 +108,7 @@ def body() -> list:
     out = []
     for i, (n, zt, et, zs, es) in enumerate(PAGES, 1):
         out += [BR] if out else []
-        t = .45 if i == 1 else .54                   # the first page also holds the title
+        t = .45 if i == 1 else .5                    # the first page also holds the title
         out += [H(f"{zt} / {et}"), pic(f"{n}-zh", t, "中文界面"), L(zs), pic(f"{n}-en", t, "The page in English"), L(es)]
     out += [BR, H("画面怎么写 / How to write a scene"),
             P("一句话写齐五样，图就像真的。不要写「高级、震撼、8K」，这些词对画面没有作用。人脸、手和招牌上的字最容易出错，尽量用中景、远景。"), table(["写什么", "例子"], SCENE_ZH, [1, 2.4]),
