@@ -433,3 +433,21 @@ def test_pitch_light_vendors_ofl_woff2_and_unloaded_face_fails():
     issue = {"check": "C1", "rule": "font_fallback", "severity": "fail",
              "msg": "requested font family not loaded: UnloadedNonexistentSerif"}
     assert "not loaded" in issue["msg"] and issue["severity"] == "fail"
+
+
+def test_docx_table_cells_cost_linear_time():
+    """docx_out._table builds the cell grid once (#105): a 500-row table builds fast, every cell in place."""
+    import time
+    from docx import Document
+    from deck_engine import docx_out
+    doc = Document()
+    cols = [{"key": "a", "label": "Name"}, {"key": "b", "label": "Value", "format": "num"}]
+    b = {"type": "table", "columns": cols, "rows": [{"a": f"row {i}", "b": i} for i in range(500)]}
+    C = {"ink": "1F2937", "line": "D1D5DB", "accent": "C00000"}
+    t0 = time.time()
+    docx_out._table(doc, b, C, doc.styles["Normal"], 160)
+    assert time.time() - t0 < 5
+    t = doc.tables[0]
+    assert len(t.rows) == 501
+    assert t.rows[0].cells[0].text == "Name" and t.rows[500].cells[0].text == "row 499"
+    assert t.rows[37].cells[1].text.strip() == "36"
