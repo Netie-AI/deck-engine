@@ -167,6 +167,8 @@ def sans_cjk(st: "Style") -> None:
         return
     def fix(stack):
         latin = [f for f in stack if f not in SERIF_FACES and f not in CJK_SANS]
+        if stack and stack[0] in CJK_SANS:      # the pack leads with a Chinese face on purpose: its digits and Latin come from it too
+            return [stack[0], *latin, *[f for f in CJK_SANS if f != stack[0]]]
         return latin[:2] + CJK_SANS + latin[2:]
     fonts = dict(st.fonts)
     for role in ("body", "num"):
