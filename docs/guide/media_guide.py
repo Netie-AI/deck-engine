@@ -39,10 +39,10 @@ PAGES = [
 ==2== Seconds later, download the picture, PDF or PowerPoint. No key needed
 ==4== Say "make it blue" or "title: ..." for a new version. ==3== For another picture or a video, press Fine-tune"""),
     ("01", "先认路", "Find your way", """
-==1== 左边点「图片视频」。==2== 上面选海报、图片、视频、配音或素材库
+==1== 左边点「图片视频」。==2== 上面选海报、图片、视频、短片、配音或素材库
 ==3== 写你要的字，==4== 右边马上看到海报，不花钱
 ==5== 满意了点「生成海报」。==6== 左下角随时切换中英文""", """
-==1== Click Media on the left. ==2== Choose Poster, Picture, Clip, Voice or Library
+==1== Click Media on the left. ==2== Choose Poster, Picture, Clip, Film, Voice or Library
 ==3== Type your words. ==4== The poster shows at once, at no cost
 ==5== Happy? Press Make the poster. ==6== Switch Chinese and English bottom left"""),
     ("02", "写字：一行一件事", "Your words: one thing per line", """

@@ -318,8 +318,8 @@ def s10(w):
     w.pg.locator("textarea").first.fill(FILM[w.lang])
     time.sleep(2)
     z = w.z
-    w.shot("10", [m(1, "#modes button:nth-child(4)", z("短片", "Film"), "circle", pad=-2), m(2, "textarea", z("一行一个镜头", "One line, one shot")), m(3, ".outp, aside:last-of-type", z("先看有哪些镜头", "See the shots first")), m(4, "select", z("配音、音乐可选", "Voice and music")),
-                  m(5, "button.accent", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 640))
+    w.shot("10", [m(1, "#modes button:nth-child(4)", z("短片", "Film"), "circle", pad=-2), m(2, "#brief", z("一行一个镜头", "One line, one shot")), m(3, ".nf-out", z("先看有哪些镜头", "See the shots first")), m(4, "#nfVoice", z("配音、音乐可选", "Voice and music")),
+                  m(5, "#makeBtn", z("生成短片，免费", "Make the film, free"), "circle", pad=0)], (X, 0, W - X, 640))
 
 
 def s08(w):
