@@ -18,6 +18,12 @@ def cases() -> dict:
     return json.loads((HERE / "cases.json").read_text("utf-8"))
 
 
+def papers(c: dict) -> list[Path]:
+    """The invented papers of a case: those of its example on the front page, or its own under files/."""
+    d = HERE / "files" / c["do"]["files"] if c["do"].get("files") else DEMOS / str(c["do"].get("demo")) / "files"
+    return sorted(f for f in d.glob("*") if f.is_file())
+
+
 def spec_of(c: dict) -> Path | None:
     """The finished pages of a case as data: the same file gives the same deck on every computer."""
     f = ROOT / c["do"]["spec"] if c["do"].get("spec") else DEMOS / str(c["do"].get("demo")) / "golden.json"
@@ -52,7 +58,7 @@ def pack() -> bytes:
         for n, c in enumerate(got["cases"], 1):
             d = f"{n:02d} {re.sub(r'[^\w\u4e00-\u9fff ().-]', ' ', c['zh']['title']).strip()}"
             put(f"{d}/怎么做 How.md", words(c, "zh") + "\n---\n\n" + words(c, "en"))
-            for f in sorted((DEMOS / str(c["do"].get("demo")) / "files").glob("*")):
+            for f in papers(c):
                 put(f"{d}/资料/{f.name}", f.read_bytes())
             if s := spec_of(c):
                 put(f"{d}/finished.json", s.read_bytes())

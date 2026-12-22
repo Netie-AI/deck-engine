@@ -470,27 +470,29 @@
    "id": "x-log",
    "part": "sheets",
    "do": {
-    "command": "python -m app_studio logbook fill --help"
+    "command": "logbook",
+    "files": "x-log"
    },
+   "pic": "log.jpg",
    "zh": {
     "title": "日报、周报写进自己的工作簿",
-    "use": "每天往同一本 Excel 里加行，格式不能变",
+    "use": "每天往同一本 Excel 里加行，格式不能变。这一个在命令行里做",
     "say": "",
     "steps": [
      "先学格式：python -m app_studio logbook learn 我的日报.xlsx",
-     "再填：python -m app_studio logbook fill 我的日报.xlsx 今天.json",
-     "检查：python -m app_studio logbook check 我的日报.xlsx；重复跑不会多出行"
+     "再填：python -m app_studio logbook fill 我的日报.xlsx 今天.json -o 新日报.xlsx；原来的文件不会被改",
+     "检查：python -m app_studio logbook check 新日报.xlsx；12 月的页签、颜色和目录自动加好，重复跑不会多出行"
     ],
     "then": []
    },
    "en": {
     "title": "Daily and weekly rows into your own workbook",
-    "use": "Adding rows to the same Excel every day without breaking its look",
+    "use": "Adding rows to the same Excel every day without breaking its look. This one runs on the command line",
     "say": "",
     "steps": [
-     "Learn the format: python -m app_studio logbook learn my-log.xlsx",
-     "Fill: python -m app_studio logbook fill my-log.xlsx today.json",
-     "Check: python -m app_studio logbook check my-log.xlsx; running twice adds nothing"
+     "Learn the format: python -m app_studio logbook learn 我的日报.xlsx",
+     "Fill: python -m app_studio logbook fill 我的日报.xlsx 今天.json -o 新日报.xlsx; your own file is not touched",
+     "Check: python -m app_studio logbook check 新日报.xlsx; the December tab, colours and contents are added, running twice adds nothing"
     ],
     "then": []
    }
@@ -510,11 +512,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "打开一张已确认的订单，按 [[发货并扣库存]]，库存自动扣",
      "再按 [[生成发票]]，发票和明细自动生成",
-     "按 [[打印或存 PDF]] 出一张 A4 单据；按错了可以撤销"
+     "按 [[打印或存 PDF]] 出一张 A4 单据；按错了可以撤销",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "A whole ERP",
@@ -524,11 +525,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Open a confirmed order, press [[Ship: take from stock]]: stock goes down",
      "Press [[Make the invoice]]: the invoice and its lines are written",
-     "Press [[Print or PDF]] for an A4 page; one undo takes a step back"
-    ],
-    "then": [
+     "Press [[Print or PDF]] for an A4 page; one undo takes a step back",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {
@@ -546,11 +546,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "打开一条线索，转成公司、联系人和商机",
      "在备注里打 @，连到任何一条记录，两边都看得到",
-     "按 Ctrl+K，一次搜完所有内容"
+     "按 Ctrl+K，一次搜完所有内容",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "A full CRM",
@@ -560,11 +559,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Open a lead and turn it into a company, a contact and a deal",
      "Type @ in a note to link any record; both sides show it",
-     "Press Ctrl+K to search everything at once"
-    ],
-    "then": [
+     "Press Ctrl+K to search everything at once",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {
@@ -582,11 +580,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "看 [[服务看板]]：每个服务的工单、超时和可用率",
      "把工单在看板上拖到下一列",
-     "从工单写一篇知识，下次直接搜到"
+     "从工单写一篇知识，下次直接搜到",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "Service desk with a board per service",
@@ -596,11 +593,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Look at the service dashboard: tickets, breaches and uptime of each",
      "Drag a ticket to the next column",
-     "Write an article from a ticket and find it next time"
-    ],
-    "then": [
+     "Write an article from a ticket and find it next time",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {
@@ -618,11 +614,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "拖动转视角，点机柜看里面的设备",
      "换颜色：按功率、按空闲 U 位",
-     "改机柜的位置数字，图马上跟着变"
+     "改机柜的位置数字，图马上跟着变",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "Data room in 3D",
@@ -632,11 +627,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Drag to turn, click a rack to see its devices",
      "Colour by power or by free units",
-     "Change a rack's position and the picture follows"
-    ],
-    "then": [
+     "Change a rack's position and the picture follows",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {
@@ -654,11 +648,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "打开一个零件，改长宽高",
      "图下面写着体积和重量",
-     "按 [[保存 STL]] 下载，交给切片软件"
+     "按 [[保存 STL]] 下载，交给切片软件",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "3D parts and printing",
@@ -668,11 +661,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "Open a part and change its size",
      "Volume and weight stand under the picture",
-     "Press [[Save STL]] and open the file in your slicer"
-    ],
-    "then": [
+     "Press [[Save STL]] and open the file in your slicer",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {
@@ -690,11 +682,10 @@
      "在首页打这句话，或在 [[应用]] 页的 [[现成应用]] 里按 [[带示例打开]]",
      "在看板上看每件设计到哪一步",
      "品牌颜色和字体放在一处",
-     "审稿意见连到每一稿"
+     "审稿意见连到每一稿",
+     "换成自己的数：按 [[下载 CSV 表]]，照列名填好再导入"
     ],
-    "then": [
-     "导入自己的表：先按 [[下载 CSV 表]]，照列名填好"
-    ]
+    "then": []
    },
    "en": {
     "title": "Design desk",
@@ -704,11 +695,10 @@
      "Type the line on the front page, or press [[Open with examples]] under [[Ready-made apps]] on the [[Apps]] page",
      "The board shows where each design stands",
      "Brand colours and type are kept in one place",
-     "Review notes are linked to each draft"
-    ],
-    "then": [
+     "Review notes are linked to each draft",
      "Your own rows: press [[Tables as CSV]], fill in the columns, import"
-    ]
+    ],
+    "then": []
    }
   },
   {

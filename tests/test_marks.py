@@ -124,3 +124,21 @@ def test_a_drawing_without_its_list_is_refused():
     assert any("drawn from 'steps'" in e and "found 'items'" in e for e in s(diagram="process", items=[{"label": "Survey"}]))
     assert s(diagram="process", steps=[{"label": "Survey"}, {"label": "Install"}]) == []
     assert all(s(diagram=k) for k in schema.NEEDS)
+
+
+def test_a_picture_is_not_read_as_words():
+    """'/XXX/' inside picture data is no placeholder; the same letters in the text are. A document may ask for its contents page."""
+    import base64
+
+    from deck_engine import engine
+    b = io.BytesIO()
+    Image.new("RGB", (60, 40), "#DDE3E8").save(b, "PNG")
+    raw = b.getvalue() + b"\0" * (-len(b.getvalue()) % 3) + base64.b64decode("/XXX/AAA")
+    uri = "data:image/png;base64," + base64.b64encode(raw).decode()
+    assert "/XXX/" in uri
+    s = {"kind": "doc", "meta": {"title": "Survey", "lang": "en"}, "style": {"pack": "memo"}, "toc": True,
+         "body": [{"type": "heading", "level": 1, "text": "Row B"}, {"type": "paragraph", "text": "All is well."}, {"type": "image", "src": uri, "licence": "own", "caption": "Row B"}]}
+    r = engine.render(s, formats=("pdf",))["report"]
+    assert r["fails"] == 0 and any("Contents" in t for p in r["page_text"] for t in p["text"])
+    s["body"][1]["text"] = "Load: XXX kW"
+    assert engine.render(s, formats=("pdf",))["report"]["fails"] == 1

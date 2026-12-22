@@ -416,7 +416,7 @@ async function playPage(part) {
         x.say ? h("div", { class: "sayit" }, h("pre", {}, x.say), h("button", { class: "btn sm", onclick: act(async () => { await navigator.clipboard.writeText(x.say); toast(L("复制好了", "Copied")); }) }, L("复制", "Copy"))) : null,
         h("ol", {}, x.steps.map((s) => h("li", {}, named(s)))),
         x.then.length ? h("p", { class: "small" }, L("接着说：", "Then say: "), x.then.map((t) => h("span", { class: "badge" }, t))) : null,
-        c.files.length ? h("p", { class: "small muted" }, L("资料：", "Papers: "), c.files.map((f, i) => [i ? L("、", ", ") : "", h("a", { href: `/api/work/demos/${c.do.demo}/${encodeURIComponent(f)}` }, f)])) : null,
+        c.files.length ? h("p", { class: "small muted" }, L("资料：", "Papers: "), c.files.map((f, i) => [i ? L("、", ", ") : "", h("a", { href: c.do.demo ? `/api/work/demos/${c.do.demo}/${encodeURIComponent(f)}` : `/api/work/playbook/${encodeURIComponent(f)}` }, f)])) : null,
         h("div", { class: "acts" }, c.do.demo || c.do.ready || c.do.open ? h("button", { class: "btn sm accent", onclick: act(() => open(c)) }, L("试一次", "Try it")) : null,
           c.finished ? h("button", { class: "btn sm" + (c.do.spec ? " accent" : ""), onclick: act(async () => { const r = await W(`/playbook/${c.id}/finished`, "POST"); go(`#/c/${r.pid}/${r.cid}`); }) }, L("看成品", "See it finished")) : null))); };
   const parts = B.parts.filter(([id]) => B.cases.some((c) => c.part === id)), on = parts.some(([id]) => id === part) ? part : "";

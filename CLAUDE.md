@@ -206,6 +206,15 @@ slides (the worst first when they do not all fit) with their repair lines and th
 what can be shared from it is a skill: structure only, no words, numbers or pictures
 (`learn.check_skill`). Originals, rebuilds and reports stay in the store or `out/`, never in the repo.
 
+## Playbook, marks and guides
+
+- `studio/work/playbook/cases.json` is the one source of the page `/#/play`, the guide and the pack. `[[name]]` is the exact word on a control;
+  tests/test_playbook.py looks each one up. A finished file is `demos/<id>/golden.json` or an `examples/*.json`; its figures are proved from the papers.
+- `deck_engine/marks.py`: `marks` on an image block (`{shape box|circle|arrow|bracket, at shares of the picture, label, text}`). Every mark has an
+  exact name or the spec is refused. `/annotate/` (`studio/annotate.py`) is the page for photos.
+- Guides: `docs/guide/studio_shots.py`, `media_shots.py` (marks by selector through `annotate.py`, names read from the page), then `play_pics.py`,
+  `playbook.py`, `media_guide.py`, `build.py`. Run them again after a change to a page, and look at the pictures: they find real faults.
+
 ## Lanes: template hub, intake, gates (docs/LANES.md is the contract)
 
 Security line for all three: company content stays on the laptop or the intranet; only structure,
@@ -305,6 +314,8 @@ user's files, and `runtime/static/` (vanilla JS screens and SVG charts). Kinds: 
 tracker, research, handbook, quiz; insights, crm and tracker have a checked template in `app_studio/kinds/<kind>/`
 (the moban: change it only by a reviewed commit, and it must keep scoring 100).
 - Prompt pack: `pack.py` (RULES, kind guides, per-column notes) + `spec.reference()` (FIELDS).
+- Ready-made apps: `app_studio/ready/` (docs/READY-APPS.md), one module per app through `_dsl.py`; every one scores 100 in both languages, with rows and
+  empty. After a change: tests/test_ready_apps.py, then `python -m app_studio ready --thumbs`. Dates count from today.
 - Build loop: `fullstack.py` (spec -> assemble -> govern -> repair rounds, best kept). No key:
   `floor.py`.
 - Governance: `spec.validate` (unknown fields warn), `stack.figures` (typed figures must be cells

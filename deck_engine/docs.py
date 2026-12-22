@@ -184,6 +184,8 @@ def style_css(name, sty, colors) -> str:
 
 def build_html(spec, base_dir=None, toc_pages=None):
     pack = load_pack((spec.get("style") or {}).get("pack", "memo"))
+    if spec.get("toc") is True and not pack.get("toc"):          # a long document in a look made for short ones may still ask for its contents page
+        pack = {**pack, "toc": True}
     meta = spec.get("meta", {})
     lang = meta.get("lang", "zh")
     S, C = pack["styles"], pack["colors"]
@@ -255,7 +257,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
                 k += 1
             elif b.get("type") == "heading":
                 tmp.next(b.get("level", 1))
-        parts.append(f'<section class="toc"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
+        parts.append(f'<section class="toc{" toc-long" if len(entries) > 40 else ""}"><div class="toc-h">{"目录" if lang == "zh" else "Contents"}</div>{"".join(entries)}</section>')
 
     hk = 0
     dead = dead_breaks(spec, pack)
@@ -472,7 +474,7 @@ def _doc_css(pack, meta):
         f".cr-band{{position:absolute;left:0;right:0;top:70mm;height:4mm;background:{C.get('accent2', C['accent'])}}}.cr-img{{position:absolute;left:0;top:74mm;width:100%;height:110mm;object-fit:cover}}"
         f".cr-org{{position:absolute;left:0;right:0;bottom:0;text-align:center;font:12pt 'Microsoft YaHei';line-height:1.8}}",
         f".toc{{break-after:page}}.toc-h{{font:700 22pt 'Microsoft YaHei';color:{C['accent']};margin:4mm 0 10mm 0;letter-spacing:6pt}}"
-        f".toc-e{{display:flex;align-items:baseline;gap:6pt;font-family:'Microsoft YaHei';font-size:10.5pt;line-height:2}}.toc-e i{{flex:1;border-bottom:1pt dotted {C['muted']}}}"
+        f".toc-e{{display:flex;align-items:baseline;gap:6pt;font-family:'Microsoft YaHei';font-size:10.5pt;line-height:2}}.toc-long .toc-e{{line-height:1.6}}.toc-e i{{flex:1;border-bottom:1pt dotted {C['muted']}}}"
         f".toc-l1{{font-weight:700;color:{C['accent']}}}.toc-l2{{padding-left:2em;color:{C['ink']}}}",
         f".badge-h{{display:flex;align-items:center;gap:8pt;text-indent:0}}.badge{{display:inline-flex;align-items:center;justify-content:center;min-width:20pt;height:20pt;border-radius:50%;"
         f"background:{C['accent']};color:#fff;font:700 9pt 'Segoe UI'}}.bt{{border:1pt solid {C['accent']};border-radius:10pt;padding:1pt 12pt}}",
@@ -814,7 +816,7 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
             issues.append({"rule": "source", "severity": "warn", "msg": f"body[{j}]: numbers without a source (add 'source' or meta.source)"})
-    text = json.dumps(spec, ensure_ascii=False)
+    text = re.sub(r"data:[\w/+.-]+;base64,[\w+/=]*", "", json.dumps(spec, ensure_ascii=False))       # the letters of a picture are not words: "/XXX/" stands in many
     for w in BANNED:
         if w.lower() in text.lower():
             issues.append({"rule": "banned_word", "severity": "warn", "msg": f"marketing word '{w}'"})

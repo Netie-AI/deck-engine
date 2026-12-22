@@ -260,10 +260,11 @@ def build(store, pool, render) -> APIRouter:
 
     @r.get("/api/work/playbook")
     def playbook():
+        from . import playbook as PB
         got, own = cases(), {d["id"]: d for d in demos()}
         for c in got["cases"]:
             d = own.get(c["do"].get("demo") or "")
-            c["files"] = d["files"] if d else []
+            c["files"] = d["files"] if d else [f.name for f in PB.papers(c)]
             c["finished"] = bool(d and d["finished"] or c["do"].get("spec"))
         return {**got, "guide": (PLAY / "guide.pdf").is_file()}
 
@@ -283,6 +284,9 @@ def build(store, pool, render) -> APIRouter:
         if name == "pack.zip":
             from . import playbook as PB
             return Response(PB.pack(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="Playbook-Pack.zip"'})
+        own = next((p for p in (PLAY / "files").glob("*/*") if p.name == name), None)
+        if own:
+            return FileResponse(own, filename=own.name)
         f = PLAY / name if name == "guide.pdf" else PLAY / "pics" / Path(name).name
         if not f.is_file():
             raise HTTPException(404, {"error": "没有这个文件"})

@@ -48,6 +48,9 @@ window.dsSay = [
 ["排表，核对每个数", "laying out the sheets, checking every figure"],
 ["排字，核对每个字", "setting the type, checking every word"],
 ["这一条已经不在了", "That one is gone already"],
+["这个例子没有成品", "This example has no finished file"],
+["这个示例没有成品", "This example has no finished file"],
+["图片不在示例里：", "The picture is not in the example: "],
 ["。数字没有变。", ". The figures did not change."],
 ["需要模型来写：", "A model is needed to write this: "],
 ["、(?=\\d)", ", "],
@@ -70,5 +73,6 @@ window.dsSay = [
 ["搭应用", "building the app"],
 ["做海报", "making the poster"],
 ["写文档", "writing"],
-["找图", "finding a picture"]
+["找图", "finding a picture"],
+["排版", "laying it out"]
 ];

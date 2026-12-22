@@ -200,3 +200,21 @@ def test_the_annotator_stops_on_a_mark_that_is_not_exact(marks, says, needs_brow
         assert any(says in x for x in r["missing"]), r
     else:
         assert not r["missing"] and any(w in ('"Make it" button', '"Message box" area') for w in words), (r, words)
+
+
+def test_the_commands_of_the_log_case_run_as_they_are_written(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    c = next(c for c in CASES if c["id"] == "x-log")
+    for f in PB.papers(c):
+        shutil.copy(f, tmp_path)
+    for lang in ("zh", "en"):
+        cmds = [re.search(r"python (-m app_studio logbook [^；;]+)", s)[1].split() for s in c[lang]["steps"]]
+        assert [x[3] for x in cmds] == ["learn", "fill", "check"]
+        for x in cmds:
+            r = subprocess.run([sys.executable, *x], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
+            assert r.returncode == 0, (x, r.stdout[-600:], r.stderr[-600:])
+    import openpyxl
+    wb = openpyxl.load_workbook(tmp_path / "新日报.xlsx")
+    assert "12月日报" in wb.sheetnames and wb["12月日报"]["C3"].value == "示例周会" and "12月日报" not in openpyxl.load_workbook(tmp_path / "我的日报.xlsx").sheetnames
