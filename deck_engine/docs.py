@@ -13,6 +13,17 @@ from .util import esc, image_ref, rich, plain, mix
 
 MM = 96 / 25.4
 CN = "零一二三四五六七八九十"
+FIG_ROOM_MM = 30      # the text block height a figure leaves for its caption and the heading kept with it
+
+
+def fig_scale(pack, w_px, h_px) -> float:
+    """How much a figure w_px wide and h_px tall shrinks so it fits one page with its caption.
+    Taller than that, Chrome slices it across two pages and Word pushes it past the page foot."""
+    top, _, bottom, _ = pack["page"]["margin_mm"]
+    room = (297 - top - bottom - FIG_ROOM_MM) * MM
+    return min(1.0, room / h_px) if h_px > 0 else 1.0
+
+
 KEEP_TABLE_ROWS = 12   # a table with at most this many body rows (total included) stays on one page
 # a longer table keeps its header with the first 3 body rows and its last 2 rows together
 
@@ -259,9 +270,11 @@ def build_html(spec, base_dir=None, toc_pages=None):
         elif t == "image":
             w = col_px * b.get("width", 1.0)
             h = w * b.get("ratio", 0.5625)
+            k = fig_scale(pack, w, h)
+            w, h = w * k, h * k
             src = _img_src(b, int(w * 2), int(h * 2), cst, base_dir)
             c = cap("fig", b.get("caption", ""))
-            figures.append({"i": bi, "kind": "image", "caption": c})
+            figures.append({"i": bi, "kind": "image", "caption": c, "scale": k})
             parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
                          f'<div class="caption">{esc(c)}</div>')
         elif t == "chart":
@@ -269,8 +282,9 @@ def build_html(spec, base_dir=None, toc_pages=None):
             h = w * b.get("ratio", 0.46)
             svg = charts.render(b, w, h, cst, chart_id=f"d{bi}")
             c = cap("fig", b.get("caption", ""))
-            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b})
-            parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px:.0f}px">{svg}</figure><div class="caption">{esc(c)}</div>')
+            k = fig_scale(pack, col_px, col_px * h / w)
+            figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b, "scale": k})
+            parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px * k:.0f}px;margin-left:auto;margin-right:auto">{svg}</figure><div class="caption">{esc(c)}</div>')
         elif t == "table":
             c = cap("tab", b.get("caption", ""))
             parts.append(f'<div class="caption tcap">{esc(c)}</div>' + _table_html(b, C))
@@ -672,6 +686,10 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
             if typed:
                 issues.append({"rule": "double_number", "severity": "fail",
                                "msg": f"body[{j}]: heading text starts with its own number '{typed}' and the pack numbers it too, so it prints '{lab.strip()} {plain(str(b.get('text', ''))).strip()}'"})
+        fig = next((f for f in info.get("figures", []) if f["i"] == j), None)
+        if fig and fig.get("scale", 1.0) < 1.0:
+            issues.append({"rule": "figure_height", "severity": "warn",
+                           "msg": f"body[{j}]: {t} is taller than a page holds with its caption; drawn at {fig['scale']:.0%} width (lower 'ratio')"})
         if t in ("image", "chart", "table") and not b.get("caption"):
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):

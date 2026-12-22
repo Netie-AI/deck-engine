@@ -209,6 +209,7 @@ RULES = [
     {"rule": "double_number", "severity": "fail (docs)", "fix": "Delete the number typed at the start of the heading text (一、, （一）, 第一章, 1., 2.1); the pack numbers headings itself. To keep a typed number, set \"number\": false on that heading."},
     {"rule": "blank_page", "severity": "fail (docs)", "fix": "A page of the document has nothing on it: remove the pagebreak block before it, or give the page its text."},
     {"rule": "page_break", "severity": "warn (docs)", "fix": "Remove the pagebreak block named in the line: the page starts there anyway."},
+    {"rule": "figure_height", "severity": "warn (docs)", "fix": "The figure is taller than a page with its caption, so it is drawn smaller: lower its \"ratio\"."},
     {"rule": "heading_skip", "severity": "warn (docs)", "fix": "Headings go one level at a time (1 then 2), never 1 then 3."},
     {"rule": "dense_fill", "severity": "fail (studio, dense and packed decks)", "fix": "Fill the body to the footer: add evidence blocks (KPI cards, a table, takeaway cards, a callout band) where the page stands empty."},
     {"rule": "dense_empty_quarter", "severity": "fail (studio, dense and packed decks)", "fix": "A quarter of the body is blank (the line says where): put a block there or widen a neighbour."},
