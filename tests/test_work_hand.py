@@ -177,3 +177,11 @@ def test_a_titled_strip_keeps_figures_off_their_labels_and_their_decimals(tmp_pa
         {"type": "bullets", "items": ["Cost follows volume"], "col": 1}]}
     rep = engine.render({"kind": "deck", "title": "T", "lang": "en", "style": {"pack": "huawei-red"}, "slides": [page]}, ("html",), tmp_path)["report"]
     assert "text_overlap" not in str(rep), rep
+
+
+def test_a_stack_of_one_series_shows_each_figure_once(tmp_path):
+    from deck_engine import engine
+    page = {"title": "Overtime rose", "blocks": [{"type": "chart", "chart": "stacked", "categories": ["Jun", "Nov"], "series": [{"name": "Hours", "values": [411, 605]}]}]}
+    html = engine.render({"kind": "deck", "title": "T", "lang": "en", "style": {"pack": "huawei-red"}, "slides": [page]}, ("html",), tmp_path)["files"]["deck.html"]
+    html = html.decode("utf-8") if isinstance(html, bytes) else html
+    assert html.count(">411<") == 1 and html.count(">605<") == 1

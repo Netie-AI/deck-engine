@@ -825,7 +825,7 @@ def _bars_core(spec, w, h, st, extra):
         anchors["total"] = tan
         main = "total"
     pre = []          # marks this core draws itself, for the native rebuild (stacked combo totals)
-    if stacked and labels_on and spec.get("totals", True):
+    if stacked and labels_on and spec.get("totals", True) and len(bar_series) > 1:      # one series is its own total: no figure twice
         for j in range(n):
             t = sum((series[i]["values"][j] or 0) for i in bar_series)
             if spec.get("unit") == "%" and abs(t - 100) <= 0.5:
