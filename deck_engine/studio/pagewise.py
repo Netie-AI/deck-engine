@@ -306,6 +306,14 @@ def arrange(blocks: list[dict], k: int) -> tuple[str, list[dict]]:
     heavy = visuals.form(main) in LONG | {"table", "heat", "decision", "org", "mindmap", "fishbone", "gantt", "versus", "arch"}
     w = (1.75, 1.5, 1.3)[k % 3] if heavy else (1.35, 1.1, 1.55)[k % 3]
     left = (k // 3 + k) % 2 == 0
+    tall = next((b for b in side if b["type"] == "table" and len(b.get("rows") or []) + bool(b.get("total")) >= 5), None)
+    if strip and len(side) == 2 and tall and all(b["type"] in ("chart", "diagram") for b in rest if b is not tall):
+        # under key figures a long table and a chart on top of each other cut the last rows off: a column each
+        line = [b for b in rest if b is not tall]
+        line.insert(0 if k % 3 == 1 else 2, tall)
+        for i, b in enumerate(line):
+            b["col"], b["col_weight"] = i, 1.2 if b is main else 1
+        return "panels", [*strip, *line]
     if len(side) == 3 and k % 3 != 2:           # two by two
         for b, c in zip(rest, (0, 1, 0, 1)):
             b["col"] = c
