@@ -33,5 +33,11 @@ def test_the_lock_is_given_back_after_an_error():
             raise ValueError
     except ValueError:
         pass
+
+    def take() -> bool:                             # taken and given back by the same thread: a lock kept here would hang every later test
+        got = pdfread.LOCK.acquire(timeout=2)
+        if got:
+            pdfread.LOCK.release()
+        return got
     with ThreadPoolExecutor(1) as ex:
-        assert ex.submit(pdfread.LOCK.acquire, True, 2).result()
+        assert ex.submit(take).result()
