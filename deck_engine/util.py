@@ -102,7 +102,8 @@ def fmt_num(v, decimals=None, unit="", sign=False) -> str:
         return ""          # never print nan or inf; schema and sources keep them out of specs
     if decimals is None:
         av = abs(v)
-        decimals = 0 if av >= 100 or float(v).is_integer() else (1 if av >= 1 else 2)
+        # 113.4 stays 113.4: a figure given with one decimal keeps it, so rows of 113.4 and 112.7 do not both read 113
+        decimals = 0 if float(v).is_integer() or av >= 1000 or (av >= 100 and abs(round(v, 1) - v) > 1e-9) else (1 if av >= 1 else 2)
     s = f"{v:,.{decimals}f}"
     if sign and v > 0:
         s = "+" + s

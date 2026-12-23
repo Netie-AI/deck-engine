@@ -28,9 +28,9 @@ LANGS = {"zh": "Simplified Chinese", "en": "English"}
 PAGE_KINDS = ("content", "statement", "section")
 MOST = 24
 COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "split"), ("stage-beam", "split"), ("sky-clouds", "split"), ("skyline", "split"))      # "": the CC0 photo; the rest is drawn by the engine
-# the red work-report family; the seed picks, a project keeps its look. A look is a pack with its own way to set the key message
+# the red work-report family: a new deck is Huawei red (owner, 23 Dec), "another look" goes on to the next, a project keeps its look. A look is a pack with its own way to set the key message
 # and the page ground: with one frame for all, decks of different subjects read as one template
-HOW = {"huawei-review": {"msg_style": "bar", "bg_tone": "white"}, "huawei-red": {"msg_style": "rail", "bg_tone": "white"},
+HOW = {"huawei-red": {"msg_style": "rail", "bg_tone": "white"}, "huawei-review": {"msg_style": "bar", "bg_tone": "white"},
        "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
 LOOKS = tuple(HOW)
 
@@ -47,6 +47,7 @@ RULES
   Two pages in a row never have the same main word. A deck of 8 pages or more uses at least 5 different main words. No figures in the papers is no problem: use process, roles, decision, structure, cause, versus, schedule.
 - "pics": pictures that prove or show the page's claim; a picture is used once.
 - PAGES
+- Papers that disagree: a note, a minute or a mail says it rose, fell, kept falling or was the best, and the table of figures shows otherwise. Check every such word against the table, month by month. The table counts: write what it shows, never repeat the wrong word on any page (cover and contents too), and say once, on the page about it, that the two differ and who should confirm.
 - Honest: a plan is a plan, an estimate is an estimate, what failed is said the way the papers say it.
 "meta": 2 to 4 cells for the cover (who, department, date), only what the facts say.
 "asks": at most 4 questions only the person can answer and the deck really needs, each with 2 to 4 likely answers.
@@ -62,6 +63,7 @@ THE PAGE
 - "takeaway": one sentence with what follows from the page.
 - "notes": what the speaker says, 2 to 4 sentences.
 - A fact marked [data] is drawn with all its figures: a chart when it has one or two columns of numbers, a table when it has more.
+- Words like rose, fell, N months in a row, highest or lowest must match the figures in the facts. Where a sentence of a paper says otherwise, the figures count, and the page says that the two differ.
 - Two figures alone are no chart: use tiles or versus.
 - Every block has "src": the facts it uses. Every figure on the page stands in those facts, written the same way. Do not calculate.
 - A picture is a block: {"type": "image", "pic": "P1", "caption": "", "src": ["H2"]}.
@@ -359,8 +361,17 @@ def _icons(b: dict) -> None:
         b["numbered"] = True
 
 
+def own_slide(pg: dict, source: str) -> dict:
+    """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
+    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or "",
+           "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
+    return {a: v for a, v in out.items() if v}
+
+
 def slide(pg: dict, k: int, source: str) -> dict:
     """The page as the engine takes it."""
+    if pg.get("own"):
+        return own_slide(pg, source)
     layout, bs = arrange(pg["blocks"], k)
     bs = [copy.deepcopy({a: v for a, v in b.items() if a not in ENGINE}) for b in bs]
     for b, w in zip(bs, _wide(bs, layout)):
@@ -620,7 +631,7 @@ def rewrite(pg: dict, words: str, ask, lang: str, facts: list[dict], lines: dict
 
 def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str) -> dict:
     zh = lang == "zh"
-    art, how = COVERS[seed // len(LOOKS) % len(COVERS)]
+    art, how = COVERS[seed % len(COVERS)]
     slides = [{"layout": "cover", "variant": {"cover": how}, **({"image": {"art": art, "hero": True}} if art else {}), "title": plan.get("title") or pages[0]["title"], "subtitle": plan.get("subtitle") or "", "meta": [{"label": str(m.get("label") or ""), "value": str(m.get("value") or "")} for m in plan.get("meta") or [] if isinstance(m, dict) and m.get("value")][:4]}]
     if len(pages) >= 8:
         names = list(dict.fromkeys(p["chapter"] for p in pages if p.get("chapter")))
@@ -628,25 +639,27 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[seed % len(LOOKS)], {}), "seed": seed, **(style or {})}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **(style or {})}, "slides": slides}
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:
     """Pages -> a spec that passes the engine's checks, or the best one found. No model unless `repair` is given."""
     pages = copy.deepcopy(pages)
     for p in pages:
+        if p.get("own"):
+            continue
         p["blocks"] = [{**n, "facts": b.get("facts")} for b in p["blocks"] if (n := drawable({k: v for k, v in b.items() if k != "facts"}))]
     pages = [p for p in pages if p["blocks"]]
     changed = []
     if vary:
-        boxed = []
-        for p in pages:
+        boxed, free = [], [p for p in pages if not p.get("own")]
+        for p in free:
             lay, bs = arrange(p["blocks"], p["k"])
             w = {json.dumps({a: v for a, v in b.items() if a not in ("col", "col_weight", "across", "weight")}, sort_keys=True, ensure_ascii=False, default=str): x for b, x in zip(bs, _wide(bs, lay))}
             boxed.append([(b, w.get(json.dumps(b, sort_keys=True, ensure_ascii=False, default=str), 1.8)) for b in p["blocks"]])
-        facts = [[b.get("facts") for b in p["blocks"]] for p in pages]
+        facts = [[b.get("facts") for b in p["blocks"]] for p in free]
         changed = visuals.vary(boxed, seed)
-        for p, fs in zip(pages, facts):
+        for p, fs in zip(free, facts):
             for b, f in zip(p["blocks"], fs):
                 b["facts"] = f
 
@@ -660,7 +673,7 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
     for turn in range(5 + rounds) if tries else ():
-        todo = [i for i, (_, w) in enumerate(best) if w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2]
+        todo = [i for i, (bp, w) in enumerate(best) if not bp.get("own") and (w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2)]
         if turn > 4 and not repair:
             break
         if not todo:
@@ -705,6 +718,6 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     boxes = []                                                      # where each block of each page stands, as shares of the slide
     for i, p in enumerate(pages):
         at = {b.get("j"): b["box"] for b in (rep.get("boxes") or {}).get(i + first, [])}
-        boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(order(p)) if j in at})
+        boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(range(len(p["blocks"])) if p.get("own") else order(p)) if j in at})
     return {"spec": spec, "pages": pages, "boxes": boxes, "first": first, "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]), "score": rep.get("score"), "fails": rep.get("fails"),
             "open": [f"第 {i + 1 + len(spec['slides']) - len(pages)} 页：{SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items() if _worth(x)[0]], "forms": forms, "varied": changed}}

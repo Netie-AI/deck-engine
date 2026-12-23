@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from .. import connectors, crunch, deck_like, pace, same, sheet_like
 from ... import engine
-from . import desk
+from . import desk, hand
 from . import memory as M
 
 JOBS: dict[str, dict] = {}
@@ -45,6 +45,16 @@ class Swap(BaseModel):
     page: int
     block: int | str
     form: str = Field(max_length=20)
+    chat: str = Field("", max_length=12)
+
+
+class Hand(BaseModel):
+    page: int = 0
+    do: str = Field("", max_length=10)
+    to: int = 0
+    sets: list[dict] = Field(default_factory=list, max_length=400)
+    rows: list[dict] = Field(default_factory=list, max_length=60)
+    pages: list[int] = Field(default_factory=list, max_length=80)
     chat: str = Field("", max_length=12)
 
 
@@ -201,6 +211,37 @@ def build(store, pool, render) -> APIRouter:
     def look(pid: str, rid: str, chat: str = ""):
         pdir(pid)
         return job(chat, desk.look, pid, chat or None, rid, render=render)
+
+    # ---- by hand, page by page
+    @r.get("/api/work/projects/{pid}/runs/{rid}/fields/{page}")
+    def fields(pid: str, rid: str, page: int):
+        return run(hand.fields, pid, rid, page)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/edit")
+    def edit(pid: str, rid: str, x: Hand):
+        pdir(pid)
+        try:
+            sets, rows = [{"at": list(s["at"]), "v": s["v"]} for s in x.sets], [{"at": list(s["at"]), "i": int(s["i"]), "do": str(s["do"])} for s in x.rows]
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(422, {"error": "改动的格式不对"}) from None
+        return job(x.chat, hand.edit, pid, x.chat or None, rid, x.page, sets, rows, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/page")
+    def page(pid: str, rid: str, x: Hand):
+        pdir(pid)
+        if x.do == "layout":
+            return job(x.chat, hand.relayout, pid, x.chat or None, rid, x.page, render=render)
+        return job(x.chat, hand.arrange, pid, x.chat or None, rid, x.page, x.do, x.to, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/design")
+    def design(pid: str, rid: str, x: Hand):
+        pdir(pid)
+        return job(x.chat, hand.redesign, pid, x.chat or None, rid, x.pages or None, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/undo")
+    def undo(pid: str, rid: str, chat: str = ""):
+        pdir(pid)
+        return run(hand.undo, pid, chat or None, rid)
 
     # ---- memory
     def shelf(project: str):

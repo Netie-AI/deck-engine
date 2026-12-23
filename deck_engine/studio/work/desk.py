@@ -554,7 +554,7 @@ def parts(store: Path, pid: str, rid: str) -> dict:
     rd, r = _run(store, pid, rid)
     g = _read(rd / "pages.json")
     if not g:
-        return {"pages": []}
+        return {"pages": [], "count": 0}
     if g.get("same"):
         by = {uid: q for n, p in enumerate(g["pages"]) for q, uid in deck_like.blocks_of(p, n)}
         got = {}
@@ -563,7 +563,7 @@ def parts(store: Path, pid: str, rid: str) -> dict:
             if b:
                 wide = x["at"][2] * 16 / max(.01, x["at"][3] * 9)
                 got.setdefault(x["slide"], []).append({"block": x["uid"], "at": x["at"], "form": visuals.form(b), "label": visuals.label(visuals.form(b), g["lang"]), "options": visuals.options(_bare(b), wide, g["lang"])})
-        return {"pages": [{"page": n, "title": "", "parts": got[n]} for n in sorted(got)], "same": True}
+        return {"pages": [{"page": n, "title": "", "parts": got[n]} for n in sorted(got)], "same": True, "count": len(g["pages"]) if r.get("previews") == len(g["pages"]) else 0}
     out = []
     for i, (p, box) in enumerate(zip(g["pages"], g["boxes"])):
         got = []
@@ -574,7 +574,7 @@ def parts(store: Path, pid: str, rid: str) -> dict:
             wide = at[2] * 16 / max(.01, at[3] * 9)
             got.append({"block": j, "at": at, "form": visuals.form(b), "label": visuals.label(visuals.form(b), g["lang"]), "options": visuals.options({k: v for k, v in b.items() if k != "facts"}, wide, g["lang"])})
         out.append({"page": i + 1 + g["first"], "title": p["title"], "parts": got})
-    return {"pages": out, "first": g["first"], "pack": g["style"].get("pack")}
+    return {"pages": out, "first": g["first"], "count": len(g["pages"]), "pack": g["style"].get("pack")}
 
 
 def _bare(b: dict) -> dict:
@@ -652,14 +652,9 @@ def _tell(store: Path, pid: str, cid: str | None, rid: str, text: str, **k) -> d
     return _say(store, pid, cid, role="desk", kind="run", run=rid, text=text, **k) if cid else {"run": rid, "text": text}
 
 
-def _swap_same(store, pid, cid, rid, r, g, page, uid, form, log, render) -> dict:
-    """The same in a deck made in the format of a sample: the file is built again from the approved answers, no model."""
-    t0, d = time.time(), _dir(store, "projects", pid)
-    b = next(q for n, p in enumerate(g["pages"]) for q, u in deck_like.blocks_of(p, n) if u == uid)
-    was, head = visuals.form(b), {k: b[k] for k in ("uid", "head") if k in b}
-    new = visuals.swap(_bare(b), form)
-    b.clear()
-    b.update(new, **head)
+def rebuild_same(store: Path, pid: str, rid: str, r: dict, g: dict, what: str, t0: float, log, render) -> str:
+    """A file in the format of a sample, built again from its changed pages. No model."""
+    d = _dir(store, "projects", pid)
     log("重新画这一页")
     have = {q["id"]: q for q in _read(d / "project.json")["pictures"]}
     pics = deck_like.pictures([(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for i in g["pictures"] if (q := have.get(i))])
@@ -669,10 +664,21 @@ def _swap_same(store, pid, cid, rid, r, g, page, uid, form, log, render) -> dict
     nd = _new_run(store, pid)
     (nd / "out.pptx").write_bytes(blob)
     _write(nd / "pages.json", {**g, "drawn": s.drawn})
-    what = f"第 {page} 页：{visuals.label(was, g['lang'])} 换成{visuals.label(form, g['lang'])}"
     shutil.copyfile(_dir(store, "projects", pid) / "runs" / rid / "record.md", nd / "record.md")
     _write(nd / "run.json", {**{k: v for k, v in r.items() if k != "id"}, "at": time.time(), "parent": rid, "what": what, "calls": 0, "previews": same._previews(nd, "pptx", blob), "seconds": round(time.time() - t0)})
-    return _tell(store, pid, cid, nd.name, what + "。数字没有变。")
+    return nd.name
+
+
+def _swap_same(store, pid, cid, rid, r, g, page, uid, form, log, render) -> dict:
+    """The same in a deck made in the format of a sample: the file is built again from the approved answers, no model."""
+    t0 = time.time()
+    b = next(q for n, p in enumerate(g["pages"]) for q, u in deck_like.blocks_of(p, n) if u == uid)
+    was, head = visuals.form(b), {k: b[k] for k in ("uid", "head") if k in b}
+    new = visuals.swap(_bare(b), form)
+    b.clear()
+    b.update(new, **head)
+    what = f"第 {page} 页：{visuals.label(was, g['lang'])} 换成{visuals.label(form, g['lang'])}"
+    return _tell(store, pid, cid, rebuild_same(store, pid, rid, r, g, what, t0, log, render), what + "。数字没有变。")
 
 
 def swap(store: Path, pid: str, cid: str | None, rid: str, page: int, block: str, form: str, log=lambda t: None, render=None) -> dict:
@@ -699,6 +705,10 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     seed = g["seed"] + 1
     pages = g["pages"]
     for i, p in enumerate(pages):
+        if g.get("own"):                                    # a finished example gives up its layouts; a page on a knowledge base design keeps it
+            p.pop("own", None)
+        if p.get("own"):
+            continue
         p["k"] += 1
         main = next((b for b in p["blocks"] if visuals.form(b) not in visuals.QUIET), None)
         if main:                                            # every second page also gets a sister form of its main visual
@@ -718,6 +728,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     rd, r = _run(store, pid, rid)
     g, t0, record = _read(rd / "pages.json"), time.time(), []
     g = None if g and g.get("same") else g
+    if g and re.search(r"(?:资料库|知识库|KB)\s*(?:里)?的?\s*(?:版式|模板|页|设计)|(?:kb|knowledge base) (?:page|design|layout|template)", text, re.I):
+        from . import hand
+        return hand.redesign(store, pid, cid, rid, [n for n in B.page_of(text)] or None, log, render)
     if g and re.search(r"换(?:个|一个|一)?(?:样子|风格|版式|一版|排版)|不一样的(?:样子|版)|another look|different (?:look|layout)", text, re.I) and not B.page_of(text):
         return look(store, pid, cid, rid, log, render)
     if r["kind"] == "poster":
@@ -792,7 +805,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         def half(i):
             rule = (f"This page was too full and becomes two. This is part {i + 1} of 2. " + (f"Keep only the {('first', 'second')[i]} half of its content." if one else f"Keep its blocks. The other page shows: {names[1 - i]}. Do not repeat that.")
                     + " Write a title of its own for what is here, room for larger parts, and add at most one block that supports it.")
-            return pagewise.rewrite({**old, "blocks": halves[i], "k": old["k"] + i}, rule, ask, g["lang"], facts, lines, pics)
+            return pagewise.rewrite({**{k: v for k, v in old.items() if k not in ("own", "std", "ref")}, "blocks": halves[i], "k": old["k"] + i}, rule, ask, g["lang"], facts, lines, pics)
         two = deck_like.together(half, [0, 1])
         pages[n - first:n - first + 1] = [p for p, _ in two]
         off += [x for _, o in two for x in o]
@@ -806,6 +819,10 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         def one(n):
             return n, pagewise.rewrite(pages[n - first], text, ask, g["lang"], facts, lines, pics)
         for n, (new, o) in deck_like.together(one, todo):
+            new.pop("std", None)                            # it holds the words from before
+            if new.get("own") and [b["type"] for b in new["blocks"]] != [b["type"] for b in pages[n - first]["blocks"]]:
+                for k in ("own", "std", "ref"):             # other blocks do not stand on the design it had
+                    new.pop(k, None)
             pages[n - first] = new
             off += o
     r["report"]["dropped"] = off[:20]
