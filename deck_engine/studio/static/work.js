@@ -286,8 +286,10 @@ async function viewer(pid, cid, r, n) {
   closeViewer();
   const live = r.ext === "pptx", parts = live ? await W(`/projects/${pid}/runs/${r.id}/parts`).catch(() => ({ pages: [] })) : { pages: [] };
   const list = h("div", { class: "vlist" }), main = h("div", { class: "vmain" }), sidebar = h("div", { class: "vside" }), total = r.previews;
-  let cur = n, sel = null;
-  const job = async (start) => {
+  let cur = n, sel = null, typing = false;
+  const first = parts.first || 0, last = parts.count ? first + parts.count : 0, mine = (p) => live && !!cid && p > first && p <= last, url = `/projects/${pid}/runs/${r.id}`;
+  const post = (path, body, at) => job(() => W(`${url}/${path}`, "POST", { chat: cid || "", page: cur, ...body }), at);
+  const job = async (start, at) => {
     sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在改", "Changing")));
     try {
       const { job: id } = await start();
@@ -298,23 +300,45 @@ async function viewer(pid, cid, r, n) {
         if (j.state === "failed") throw new Error(tell(j.error));
         const v = S.v = await W(`/projects/${pid}`), nr = v.runs.find((x) => x.id === j.result.run);
         if (location.hash.startsWith("#/c/")) await talk(pid, cid);
-        return viewer(pid, cid, nr, Math.min(cur, nr.previews));
+        return viewer(pid, cid, nr, Math.min(at || cur, nr.previews));
       }
     } catch (e) { fail(e); paint(); }
   };
   function paint() {
-    list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; sel = null; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}` }, h("img", { src: pageJpg(pid, r, i + 1), alt: "" }))));
+    list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; sel = null; typing = false; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}`, draggable: mine(i + 1) ? "true" : null, ondragstart: (e) => e.dataTransfer.setData("text/page", String(i + 1)), ondragover: (e) => { if (mine(i + 1)) { e.preventDefault(); e.currentTarget.classList.add("over"); } }, ondragleave: (e) => e.currentTarget.classList.remove("over"), ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); const from = Number(e.dataTransfer.getData("text/page")); if (from && from !== i + 1) post("page", { page: from, do: "move", to: i + 1 }, i + 1); } }, h("img", { src: pageJpg(pid, r, i + 1), alt: "", draggable: "false" }), h("span", { class: "no" }, i + 1))));
     const here = (parts.pages || []).find((p) => p.page === cur), stage = h("div", { class: "stage" }, r.ext === "mp4" ? h("video", { src: runUrl(pid, r.id, "file"), poster: pageJpg(pid, r, 1), controls: true, autoplay: true, muted: true, style: "max-width:100%;max-height:calc(100vh - 100px);display:block" }) : h("img", { src: pageJpg(pid, r, cur), alt: `${cur}` }));
-    for (const x of here ? here.parts : []) stage.append(h("button", { class: "spot" + (sel === x ? " on" : ""), style: `left:${x.at[0] * 100}%;top:${x.at[1] * 100}%;width:${x.at[2] * 100}%;height:${x.at[3] * 100}%`, "aria-label": x.label, onclick: () => { sel = x; paint(); } }, h("span", {}, x.label)));
+    for (const x of here && !typing ? here.parts : []) stage.append(h("button", { class: "spot" + (sel === x ? " on" : ""), style: `left:${x.at[0] * 100}%;top:${x.at[1] * 100}%;width:${x.at[2] * 100}%;height:${x.at[3] * 100}%`, "aria-label": x.label, onclick: () => { sel = x; paint(); } }, h("span", {}, x.label)));
     main.replaceChildren(stage);
+    if (typing && mine(cur)) return form();
+    const b = (zh, en, on, off, why) => h("button", { class: "btn sm", disabled: off ? "" : null, title: why || null, onclick: on }, L(zh, en));
+    const tools = mine(cur) ? h("div", {}, h("h3", {}, L(`第 ${cur} 页`, `Page ${cur}`)), h("div", { class: "tools" },
+      b("改字和数字", "Edit words and figures", () => { typing = true; sel = null; paint(); }),
+      parts.same ? null : b("换个排法", "New layout", () => post("page", { do: "layout" })),
+      parts.same ? null : b("用资料库版式", "Knowledge base design", () => post("design", { pages: [cur] }), false, L("内容不变，放到资料库的版式上；再点一次换下一种", "Same content on a page design from the knowledge base; click again for the next one")),
+      b("上移", "Move up", () => post("page", { do: "move", to: cur - 1 }, cur - 1), !mine(cur - 1)), b("下移", "Move down", () => post("page", { do: "move", to: cur + 1 }, cur + 1), !mine(cur + 1)),
+      b("复制", "Duplicate", () => post("page", { do: "copy" }, cur + 1)), b("删除", "Delete", () => post("page", { do: "drop" }, Math.max(1, cur - 1)), parts.count < 2))) : null;
     const ta = h("textarea", { class: "field", rows: 3, placeholder: r.kind === "poster" || r.kind === "film" ? next(r.kind) : L("例如：这页太空，加上时间；标题写短一点；换成对比", "e.g. too empty, add dates; shorter title; show it as a comparison") });
     const say = cid ? h("div", {}, h("h3", {}, r.kind === "poster" ? L("改这张海报", "Change this poster") : r.kind === "film" ? L("改这条短片", "Change this film") : L(`改第 ${cur} 页`, `Change page ${cur}`)), h("div", { style: "display:grid;gap:8px;margin-top:8px" }, ta, h("button", { class: "btn sm primary", onclick: () => { if (!ta.value.trim()) return ta.focus(); job(() => W(`/projects/${pid}/chats/${cid}/say`, "POST", { text: (r.kind === "poster" || r.kind === "film" ? "" : L(`第 ${cur} 页：`, `Page ${cur}: `)) + ta.value.trim() })); } }, r.kind === "poster" || r.kind === "film" ? L("改", "Change") : L("改这一页", "Change this page")))) : null;
     const pic = (o) => { const ph = h("div", { class: "ph2" }, o.now ? L("现在", "now") : "…"); const im = h("img", { alt: o.label }); im.onload = () => ph.replaceChildren(im); im.onerror = () => { ph.textContent = L("预览没画出来", "no preview"); }; im.src = `/api/work/projects/${pid}/runs/${r.id}/swap/${cur}/${sel.block}/${o.form}.jpg`; return ph; };
-    sidebar.replaceChildren(...[sel ? h("div", {}, h("h3", {}, L("换一种画法", "Show it another way")), h("p", { class: "small muted", style: "margin:4px 0 10px" }, L("数字和文字不变", "Figures and words stay the same")), h("div", { class: "forms2" }, sel.options.map((o) => h("button", { class: o.now ? "now" : null, onclick: () => { if (!o.now) job(() => W(`/projects/${pid}/runs/${r.id}/swap`, "POST", { page: cur, block: sel.block, form: o.form, chat: cid || "" })); } }, pic(o), h("b", {}, o.label))))) : live && here ? h("div", { class: "note" }, L("点页面上的图或表，可以换成同类的其他画法。", "Click a chart, diagram or table on the page to show it another way.")) : null, say,
+    sidebar.replaceChildren(...[sel ? h("div", {}, h("h3", {}, L("换一种画法", "Show it another way")), h("p", { class: "small muted", style: "margin:4px 0 10px" }, L("数字和文字不变", "Figures and words stay the same")), h("div", { class: "forms2" }, sel.options.map((o) => h("button", { class: o.now ? "now" : null, onclick: () => { if (!o.now) job(() => W(`/projects/${pid}/runs/${r.id}/swap`, "POST", { page: cur, block: sel.block, form: o.form, chat: cid || "" })); } }, pic(o), h("b", {}, o.label))))) : live && here ? h("div", { class: "note" }, L("点页面上的图或表，可以换成同类的其他画法。", "Click a chart, diagram or table on the page to show it another way.")) : null, tools, say,
       h("div", { class: "small muted" }, h("a", { href: runUrl(pid, r.id, "file") }, { pptx: L("下载后也能在 PowerPoint 里直接改", "The file can also be edited in PowerPoint") }[r.ext] || L("下载文件", "Download the file")))].filter(Boolean));
   }
-  const step = (d) => { cur = Math.max(1, Math.min(total, cur + d)); sel = null; paint(); };
-  const box = h("div", { class: "viewer", tabindex: -1, onkeydown: (e) => { if (/TEXTAREA|INPUT/.test(e.target.tagName)) return; if (["ArrowRight", "ArrowDown", "PageDown"].includes(e.key)) { e.preventDefault(); step(1); } if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); step(-1); } } }, h("div", { class: "head2" }, h("h1", {}, r.title || r.sample), h("span", { class: "sp" }), live && cid && r.how === "new" ? h("button", { class: "btn sm", onclick: () => job(() => W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST")) }, L("换个样子", "Another look")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download")), h("button", { class: "btn sm", onclick: closeViewer }, L("关闭", "Close"))), list, main, sidebar);
+  async function form() {
+    sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("打开这一页", "Opening the page")));
+    const at = cur; let f;
+    try { f = await W(`${url}/fields/${cur}`); } catch (e) { typing = false; fail(e); return paint(); }
+    if (at !== cur || !typing) return;
+    const inputs = [], put1 = (c, big) => { const i = big ? h("textarea", { class: "field", rows: Math.min(5, Math.ceil(String(c.v).length / 22)) }) : h("input", { class: "field", inputmode: c.num ? "decimal" : null }); i.value = c.v; inputs.push([c, i]); return i; };
+    const sets = () => inputs.filter(([c, i]) => i.value !== String(c.v)).map(([c, i]) => ({ at: c.at, v: i.value }));
+    const row = (g, i, what) => post("edit", { sets: sets(), rows: [{ at: g.list, i, do: what }] });
+    const grids = f.grids.map((g) => h("div", {}, h("h3", {}, g.title), h("div", { class: "gridbox" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, g.cols.map((c) => h("th", {}, c)), h("th", {}))), h("tbody", {}, g.rows.map((r2, i) => h("tr", {}, r2.map((c) => h("td", {}, c ? put1(c) : null)), h("td", {}, h("button", { class: "btn ghost sm", title: L("在下面加一行", "Add a row below"), "aria-label": L("加一行", "Add a row"), onclick: () => row(g, i, "add") }, "+"), h("button", { class: "btn ghost sm", title: L("删掉这一行", "Delete this row"), "aria-label": L("删一行", "Delete the row"), onclick: () => row(g, i, "drop") }, "-")))))))));
+    const lines = f.lines.map((c) => h("label", { class: "line" }, h("span", { class: "small muted" }, c.name), put1(c, !c.num && String(c.v).length > 24)));
+    const save = () => { const s = sets(); if (!s.length) return toast(L("还没有改动", "Nothing changed yet")); post("edit", { sets: s }); };
+    const bar = h("div", { class: "savebar" }, h("button", { class: "btn sm primary", onclick: save }, L("保存", "Save")), h("button", { class: "btn sm", onclick: () => { typing = false; paint(); } }, L("取消", "Cancel")));
+    sidebar.replaceChildren(h("div", {}, h("h3", {}, L(`第 ${cur} 页的字和数字`, `Words and figures of page ${cur}`)), h("p", { class: "small muted", style: "margin:4px 0 0" }, L("你填的数字直接上页面，图会跟着变", "What you type goes on the page as it is; charts follow"))), bar, ...grids, h("div", { class: "lines" }, lines));
+  }
+  const step = (d) => { if (typing) return; cur = Math.max(1, Math.min(total, cur + d)); sel = null; paint(); };
+  const box = h("div", { class: "viewer", tabindex: -1, onkeydown: (e) => { if (/TEXTAREA|INPUT/.test(e.target.tagName)) return; if (["ArrowRight", "ArrowDown", "PageDown"].includes(e.key)) { e.preventDefault(); step(1); } if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); step(-1); } } }, h("div", { class: "head2" }, h("h1", {}, r.title || r.sample), h("span", { class: "sp" }), live && cid && r.parent ? h("button", { class: "btn sm", onclick: async () => { try { const m = await W(`${url}/undo?chat=${cid}`, "POST"), v = S.v = await W(`/projects/${pid}`), up = v.runs.find((x) => x.id === m.run); if (location.hash.startsWith("#/c/")) await talk(pid, cid); viewer(pid, cid, up, Math.min(cur, up.previews)); } catch (e) { fail(e); } } }, L("撤销", "Undo")) : null, live && cid && r.how === "new" ? [h("button", { class: "btn sm", onclick: () => post("design", {}), title: L("每个内容页换一种版式，内容不变", "Every content page gets a design of its own; the content stays") }, L("全部用资料库版式", "Knowledge base designs")), h("button", { class: "btn sm", onclick: () => job(() => W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST")) }, L("换个样子", "Another look"))] : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download")), h("button", { class: "btn sm", onclick: closeViewer }, L("关闭", "Close"))), list, main, sidebar);
   document.body.append(box); paint(); box.focus();
 }
 

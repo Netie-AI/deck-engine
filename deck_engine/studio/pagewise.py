@@ -359,8 +359,17 @@ def _icons(b: dict) -> None:
         b["numbered"] = True
 
 
+def own_slide(pg: dict, source: str) -> dict:
+    """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
+    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or "",
+           "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
+    return {a: v for a, v in out.items() if v}
+
+
 def slide(pg: dict, k: int, source: str) -> dict:
     """The page as the engine takes it."""
+    if pg.get("own"):
+        return own_slide(pg, source)
     layout, bs = arrange(pg["blocks"], k)
     bs = [copy.deepcopy({a: v for a, v in b.items() if a not in ENGINE}) for b in bs]
     for b, w in zip(bs, _wide(bs, layout)):
@@ -635,18 +644,20 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     """Pages -> a spec that passes the engine's checks, or the best one found. No model unless `repair` is given."""
     pages = copy.deepcopy(pages)
     for p in pages:
+        if p.get("own"):
+            continue
         p["blocks"] = [{**n, "facts": b.get("facts")} for b in p["blocks"] if (n := drawable({k: v for k, v in b.items() if k != "facts"}))]
     pages = [p for p in pages if p["blocks"]]
     changed = []
     if vary:
-        boxed = []
-        for p in pages:
+        boxed, free = [], [p for p in pages if not p.get("own")]
+        for p in free:
             lay, bs = arrange(p["blocks"], p["k"])
             w = {json.dumps({a: v for a, v in b.items() if a not in ("col", "col_weight", "across", "weight")}, sort_keys=True, ensure_ascii=False, default=str): x for b, x in zip(bs, _wide(bs, lay))}
             boxed.append([(b, w.get(json.dumps(b, sort_keys=True, ensure_ascii=False, default=str), 1.8)) for b in p["blocks"]])
-        facts = [[b.get("facts") for b in p["blocks"]] for p in pages]
+        facts = [[b.get("facts") for b in p["blocks"]] for p in free]
         changed = visuals.vary(boxed, seed)
-        for p, fs in zip(pages, facts):
+        for p, fs in zip(free, facts):
             for b, f in zip(p["blocks"], fs):
                 b["facts"] = f
 
@@ -660,7 +671,7 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
     for turn in range(5 + rounds) if tries else ():
-        todo = [i for i, (_, w) in enumerate(best) if w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2]
+        todo = [i for i, (bp, w) in enumerate(best) if not bp.get("own") and (w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2)]
         if turn > 4 and not repair:
             break
         if not todo:
@@ -705,6 +716,6 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     boxes = []                                                      # where each block of each page stands, as shares of the slide
     for i, p in enumerate(pages):
         at = {b.get("j"): b["box"] for b in (rep.get("boxes") or {}).get(i + first, [])}
-        boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(order(p)) if j in at})
+        boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(range(len(p["blocks"])) if p.get("own") else order(p)) if j in at})
     return {"spec": spec, "pages": pages, "boxes": boxes, "first": first, "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]), "score": rep.get("score"), "fails": rep.get("fails"),
             "open": [f"第 {i + 1 + len(spec['slides']) - len(pages)} 页：{SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items() if _worth(x)[0]], "forms": forms, "varied": changed}}
