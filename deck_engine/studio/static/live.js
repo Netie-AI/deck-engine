@@ -66,7 +66,7 @@ window.dsLive = (() => {
     if (life !== c.said) { c.said = life; c.life.textContent = life; c.life.className = "lv-life " + bad; }
   }
   function card(j, o) {
-    let c = cards.get(j.id); if (!c) { c = build(j); cards.set(j.id, c); }
+    let c = cards.get(j.id); if (!c) { c = build(j); cards.set(j.id, c); if (running(j) && window.dsShell) window.dsShell.refresh(); }       // the side panel hears of it at once
     if (j !== c.j || !c.key) { c.j = j; c.got = Date.now(); }
     c.o = { ...c.o, ...(o || {}) }; c.n.classList.toggle("small", !!c.o.small);
     c.title.textContent = c.o.title || ""; c.title.hidden = !c.o.title; c.sub.textContent = c.o.sub || ""; c.sub.hidden = !c.o.sub;
