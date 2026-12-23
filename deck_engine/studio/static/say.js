@@ -12,6 +12,8 @@ window.dsSay = [
 ["照着样例做的文件，样子跟着样例走。可以点图形换画法，或者换一份样例", "This file follows its sample, so its look comes from there. Click a visual to change it, or pick another sample"],
 ["图片在「海报和视频」里做，点下面打开，你写的话已经带过去了。", "Pictures are made under Posters and video. Open it below; your words go along."],
 ["配音在「海报和视频」里做，点下面打开，你写的话已经带过去了。", "Voice is made under Posters and video. Open it below; your words go along."],
+["取短片工具 (\\d+) / (\\d+) MB", "getting the film tool, $1 of $2 MB"],
+["画第 (\\d+) / (\\d+) 帧", "drawing frame $1 of $2"],
 ["第 (\\d+) 页：(.+?) 换成(.+?)(?=。|$)", "Page $1: $2 is now $3"],
 ["想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。", "To change it, say: title: ..., make it blue, phone size, make it move."],
 ["要先连上模型才能回答问题。请在「连接」里填自己的 key。", "A model has to be connected before I can answer questions. Add your key under Connections."],
