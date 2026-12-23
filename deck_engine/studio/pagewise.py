@@ -47,6 +47,7 @@ RULES
   Two pages in a row never have the same main word. A deck of 8 pages or more uses at least 5 different main words. No figures in the papers is no problem: use process, roles, decision, structure, cause, versus, schedule.
 - "pics": pictures that prove or show the page's claim; a picture is used once.
 - PAGES
+- Papers that disagree: a note, a minute or a mail says it rose, fell, kept falling or was the best, and the table of figures shows otherwise. Check every such word against the table, month by month. The table counts: write what it shows, never repeat the wrong word on any page (cover and contents too), and say once, on the page about it, that the two differ and who should confirm.
 - Honest: a plan is a plan, an estimate is an estimate, what failed is said the way the papers say it.
 "meta": 2 to 4 cells for the cover (who, department, date), only what the facts say.
 "asks": at most 4 questions only the person can answer and the deck really needs, each with 2 to 4 likely answers.
@@ -62,6 +63,7 @@ THE PAGE
 - "takeaway": one sentence with what follows from the page.
 - "notes": what the speaker says, 2 to 4 sentences.
 - A fact marked [data] is drawn with all its figures: a chart when it has one or two columns of numbers, a table when it has more.
+- Words like rose, fell, N months in a row, highest or lowest must match the figures in the facts. Where a sentence of a paper says otherwise, the figures count, and the page says that the two differ.
 - Two figures alone are no chart: use tiles or versus.
 - Every block has "src": the facts it uses. Every figure on the page stands in those facts, written the same way. Do not calculate.
 - A picture is a block: {"type": "image", "pic": "P1", "caption": "", "src": ["H2"]}.

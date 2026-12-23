@@ -185,3 +185,8 @@ def test_a_stack_of_one_series_shows_each_figure_once(tmp_path):
     html = engine.render({"kind": "deck", "title": "T", "lang": "en", "style": {"pack": "huawei-red"}, "slides": [page]}, ("html",), tmp_path)["files"]["deck.html"]
     html = html.decode("utf-8") if isinstance(html, bytes) else html
     assert html.count(">411<") == 1 and html.count(">605<") == 1
+
+
+def test_the_writer_is_told_that_the_table_counts_when_a_note_says_otherwise():
+    from deck_engine.studio import pagewise
+    assert "The table counts" in pagewise.PLAN and "the figures count" in pagewise.WRITE
