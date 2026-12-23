@@ -633,7 +633,7 @@ def session(scale=1):
         if not IMAGE_POLICY["remote"]:  # API mode: the renderer never makes a network request
             ctx.route("**/*", lambda route: route.abort() if route.request.url.startswith(("http:", "https:", "ftp:", "ws:", "wss:", "file:")) else route.continue_())
         page = ctx.new_page()
-        page.set_default_timeout(int(os.environ.get("DECK_ENGINE_PAGE_TIMEOUT") or 30) * 1000)      # a loaded machine needs longer
+        page.set_default_timeout(int(os.environ.get("DECK_ENGINE_PAGE_TIMEOUT") or 120) * 1000)     # 30 s ended a finished deck on a loaded machine (23 Dec)
         try:
             yield page
         finally:

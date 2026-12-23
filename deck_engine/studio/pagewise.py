@@ -16,17 +16,23 @@ import base64
 import copy
 import io
 import json
+import logging
 import re
 
 from .. import engine, visuals
 from . import budget, deck_like
 
+LOG = logging.getLogger(__name__)
 SAID = {"min_font": "有字偏小", "overflow": "有字放不下", "offslide": "有内容出了页面", "contrast": "有字看不清", "shrunk": "字太多，缩小了", "title": "标题太长"}
 LANGS = {"zh": "Simplified Chinese", "en": "English"}
 PAGE_KINDS = ("content", "statement", "section")
 MOST = 24
 COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "split"), ("stage-beam", "split"), ("sky-clouds", "split"), ("skyline", "split"))      # "": the CC0 photo; the rest is drawn by the engine
-LOOKS = ("huawei-review", "huawei-red")       # the red work-report family; the seed picks, a project keeps its look
+# the red work-report family; the seed picks, a project keeps its look. A look is a pack with its own way to set the key message
+# and the page ground: with one frame for all, decks of different subjects read as one template
+HOW = {"huawei-review": {"msg_style": "bar", "bg_tone": "white"}, "huawei-red": {"msg_style": "rail", "bg_tone": "white"},
+       "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
+LOOKS = tuple(HOW)
 
 PLAN = """You plan a work presentation for busy managers of a large company. Dense pages, plain words, the conclusion first.
 Language of everything you write: LANG.
@@ -140,7 +146,16 @@ STATES = (("bad", re.compile("^高|^high|未|没|不|坏|过期|逾期|阻塞|�
 
 
 def tidy(b: dict, pics: dict) -> dict | None:
-    """A block a model wrote, put right where the meaning is clear. None when it cannot be drawn."""
+    """A block a model wrote, put right where the meaning is clear. None when it cannot be drawn: a broken block costs
+    itself, never the deck (one chart without its name ended an 8 minute run)."""
+    try:
+        return _tidy(b, pics)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        LOG.warning("block left out, its shape cannot be read: %s %s", b.get("type"), type(e).__name__)
+        return None
+
+
+def _tidy(b: dict, pics: dict) -> dict | None:
     b = _clean(copy.deepcopy(b))
     t = b.get("type")
     if t in visuals.FORMS or t in visuals.FIXED:                    # the form given as the type
@@ -162,6 +177,8 @@ def tidy(b: dict, pics: dict) -> dict | None:
             if k == "treemap":
                 return {"type": "diagram", "diagram": "treemap", "title": b.get("title", ""), "unit": b.get("unit", ""), "items": [{"label": c, "value": v} for c, v in zip(b.get("categories") or [], b.get("values") or [])], "facts": b["facts"]}
             b["chart"] = {"bar": "hbar", "pie": "donut"}[k]
+        elif k not in _charts():                    # no name or an unknown one: labels with one or more rows of values are columns
+            b["chart"] = "grouped" if len(b.get("series") or []) > 1 else "column"
         cats = b.get("categories") or []
         num = lambda v: visuals._num(v)                                # noqa: E731
         for s in [b, *[s for s in b.get("series") or [] if isinstance(s, dict)]]:
@@ -611,7 +628,7 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, "bg_tone": "white", "msg_style": "bar", "seed": seed, **(style or {})}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[seed % len(LOOKS)], {}), "seed": seed, **(style or {})}, "slides": slides}
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:
