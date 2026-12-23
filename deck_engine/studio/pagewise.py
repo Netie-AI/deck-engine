@@ -16,11 +16,13 @@ import base64
 import copy
 import io
 import json
+import logging
 import re
 
 from .. import engine, visuals
 from . import budget, deck_like
 
+LOG = logging.getLogger(__name__)
 SAID = {"min_font": "有字偏小", "overflow": "有字放不下", "offslide": "有内容出了页面", "contrast": "有字看不清", "shrunk": "字太多，缩小了", "title": "标题太长"}
 LANGS = {"zh": "Simplified Chinese", "en": "English"}
 PAGE_KINDS = ("content", "statement", "section")
@@ -140,7 +142,16 @@ STATES = (("bad", re.compile("^高|^high|未|没|不|坏|过期|逾期|阻塞|�
 
 
 def tidy(b: dict, pics: dict) -> dict | None:
-    """A block a model wrote, put right where the meaning is clear. None when it cannot be drawn."""
+    """A block a model wrote, put right where the meaning is clear. None when it cannot be drawn: a broken block costs
+    itself, never the deck (one chart without its name ended an 8 minute run)."""
+    try:
+        return _tidy(b, pics)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        LOG.warning("block left out, its shape cannot be read: %s %s", b.get("type"), type(e).__name__)
+        return None
+
+
+def _tidy(b: dict, pics: dict) -> dict | None:
     b = _clean(copy.deepcopy(b))
     t = b.get("type")
     if t in visuals.FORMS or t in visuals.FIXED:                    # the form given as the type
@@ -162,6 +173,8 @@ def tidy(b: dict, pics: dict) -> dict | None:
             if k == "treemap":
                 return {"type": "diagram", "diagram": "treemap", "title": b.get("title", ""), "unit": b.get("unit", ""), "items": [{"label": c, "value": v} for c, v in zip(b.get("categories") or [], b.get("values") or [])], "facts": b["facts"]}
             b["chart"] = {"bar": "hbar", "pie": "donut"}[k]
+        elif k not in _charts():                    # no name or an unknown one: labels with one or more rows of values are columns
+            b["chart"] = "grouped" if len(b.get("series") or []) > 1 else "column"
         cats = b.get("categories") or []
         num = lambda v: visuals._num(v)                                # noqa: E731
         for s in [b, *[s for s in b.get("series") or [] if isinstance(s, dict)]]:
