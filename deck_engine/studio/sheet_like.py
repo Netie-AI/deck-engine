@@ -11,6 +11,7 @@ import re
 
 import openpyxl
 from openpyxl.cell.cell import MergedCell
+from openpyxl.formula.translate import Translator
 from openpyxl.utils import get_column_letter as L
 
 from .deck_like import Proof, collect, together, width
@@ -27,6 +28,7 @@ RULES
 - First think what the sheet is FOR (an onboarding plan by process, a list of duties, a work instruction step by step, who does what) and build the same kind of sheet for the new subject.
 - "rows": one row per activity, step or topic, in a sensible order, as many as the facts carry (5 to 40). "c" has one value per column, in order. Long cells use lines "1) ...\\n2) ...", concrete: what, how, with which result. Not one word where the sample has a paragraph.
 - A column marked "grouped" holds the same value in neighbouring rows of one group: write it in every row, it is merged afterwards.
+- A column with "values" takes one of exactly those values. A column marked "formula" stays "": it calculates by itself.
 - Every column has its job: a person, department, system or document named in the facts goes into the column for it, not into the long text. The new subject's own name and role stand where he does the work.
 - A cell the facts say nothing about stays "". Never guess a name, date, system or number.
 - "form": the value for each form cell (address: value); "" when the facts do not know it.
@@ -58,9 +60,13 @@ class Sheet:
             if v:
                 rows[r[0].row] = v
         self.rows, nums = rows, sorted(rows)
+        self.values, self.formulas = {}, {}
         self.last = nums[-1] if nums else 0
         self.heads = []
+        skip = self._form_row(nums)
         for r in nums:
+            if r in skip:
+                continue
             v = rows[r]
             if self.heads:
                 if list(v.values()) == list(rows[self.heads[0]].values()):
@@ -94,6 +100,41 @@ class Sheet:
         self.data = [n for r, e in zip(self.heads, self.ends) for n in range(r + 1, e + 1) if n not in again]
         span = [m for m in ws.merged_cells.ranges if m.min_col == m.max_col and m.min_row in self.data]
         self.grouped = sorted({m.min_col for m in span if m.min_col in self.cols})
+        self._columns()
+
+    def _row_like_head(self, r: int) -> bool:
+        v, ws = self.rows[r], self.ws
+        cols = sorted(v)
+        return len(v) > 2 and cols[-1] - cols[0] == len(v) - 1 and all(len(t.split("\n")[0]) < 45 for t in v.values()) and len({_sign(ws.cell(r, c)) for c in v}) == 1
+
+    def _form_row(self, nums: list[int]) -> set[int]:
+        """Form lines (项目经理 | 黄示例 | 版本 | V3) that would pass for a header: plain, while a marked header with as many cells or more stands right under them."""
+        like = [r for r in nums[:14] if self._row_like_head(r)]
+        for i, r in enumerate(like[:4]):
+            c = min(self.rows[r])
+            if _sign(self.ws.cell(r, c)) != (False, None):
+                return set(like[:i])
+            if not any(_sign(self.ws.cell(q, min(self.rows[q]))) != (False, None) and len(self.rows[q]) >= len(self.rows[r]) for q in like[i + 1:i + 4]):
+                return set(like[:i])
+        return set()
+
+    def _columns(self) -> None:
+        """What a column does besides holding text: a colour per value (高 red, 低 green), or a formula that every row repeats."""
+        ws, seen = self.ws, [n for n in self.data if n in self.rows]
+        for c in self.cols:
+            by: dict[str, list] = {}
+            for n in seen:
+                v = self.rows[n].get(c, "")
+                if v:
+                    by.setdefault(v, []).append(n)
+            looks = {v: {_sign(ws.cell(n, c)) for n in ns} for v, ns in by.items()}
+            if 1 < len(by) <= 8 and all(len(v) <= 12 and not v.startswith("=") for v in by) and all(len(x) == 1 for x in looks.values()) and len({next(iter(x)) for x in looks.values()}) > 1 \
+                    and any(next(iter(x))[1] for x in looks.values()) and len(by) <= max(3, len(seen) * .67) \
+                    and any(_sign(ws.cell(n, c)) != _sign(ws.cell(n, q)) for n in seen for q in self.cols if q != c):
+                self.values[c] = {v: copy.copy(ws.cell(ns[0], c)._style) for v, ns in by.items()}
+            fs = [n for n in seen if self.rows[n].get(c, "").startswith("=")]
+            if not self.repeats and len(fs) * 2 >= max(1, len(seen)) and re.search(rf"[A-Z]{fs[0]}(?!\d)", str(ws.cell(fs[0], c).value)):
+                self.formulas[c] = (fs[0], str(ws.cell(fs[0], c).value))
 
     def form(self, i: int = 0) -> tuple[dict[str, tuple[str, str]], str]:
         """({value cell: (label, old value)}, title cell) of the rows over header i."""
@@ -115,7 +156,7 @@ class Sheet:
         rows = [n for n in self.data if n <= self.ends[0] and n in self.rows]
         pick = rows[:4] + rows[4::max(1, len(rows) // 5)][:4]
         return {"sheet": self.name, **({"title": ws[title].value} if title else {}), "form": {k: {"label": a, "was": b[:60]} for k, (a, b) in form.items()},
-                "columns": [{"name": self.rows[h].get(c, ""), **({"grouped": True} if c in self.grouped else {})} for c in self.cols], "sample_rows": [[self.rows[n].get(c, "")[:260] for c in self.cols] for n in pick], "rows_in_sample": len(self.data),
+                "columns": [{"name": self.rows[h].get(c, ""), **({"grouped": True} if c in self.grouped else {}), **({"values": list(self.values[c])} if c in self.values else {}), **({"formula": True} if c in self.formulas else {})} for c in self.cols], "sample_rows": [[self.rows[n].get(c, "")[:260] for c in self.cols] for n in pick], "rows_in_sample": len(self.data),
                 **({"repeats": True, "topics_in_sample": [next(iter(self.form(i)[0].values()), ("", ""))[1][:60] for i in range(len(self.heads))][:8]} if self.repeats else {})}
 
 
@@ -165,6 +206,7 @@ def fill(sh: Sheet, got: dict) -> int:
     grid = {(r, c): copy.copy(ws.cell(r, c)._style) for r in range(first, last + 1) for c in wide}
     text = {(r, c): ws.cell(r, c).value for r in range(first, last + 1) for c in wide if not isinstance(ws.cell(r, c), MergedCell)}
     high = {r: ws.row_dimensions[r].height for r in range(first, last + 1)}
+    needed = {r: _tall(ws, r, list(wide), {(r, m.min_col): m.max_col for m in ws.merged_cells.ranges if m.min_row == r}) for r in range(first, h0)}
     hue, merges = _colours(sh), [m for m in ws.merged_cells.ranges]
     flat = [(m.min_row, m.min_col, m.max_row, m.max_col) for m in merges if not (m.min_row in sh.data and m.min_col in sh.cols)]
     for m in merges:
@@ -194,7 +236,12 @@ def fill(sh: Sheet, got: dict) -> int:
                 grid[q, c] = grid[q, end]
         sh.cols = list(range(sh.cols[0], sh.cols[0] + len(names)))
         wide = range(1, max(ws.max_column, sh.cols[-1]) + 1)
-    at, hues = first, {}
+    at, hues, rules = first, {}, _rules(ws, sh)
+    plain = {}
+    for c in sh.values:                                         # the look of the column without a colour: a neighbour's
+        near = min((q for q in sh.cols if q not in sh.values), key=lambda q: abs(q - c), default=None)
+        if near is not None:
+            plain[c] = proto[near]
     form0, title = sh.form()
 
     def row(src: int, dst: int, cells: dict):
@@ -221,7 +268,8 @@ def fill(sh: Sheet, got: dict) -> int:
             row(r, at, cells)
             if any(cells.get(ws[k].column) for k in form0 if re.fullmatch(r"[A-Z]+" + str(r), k)):
                 spans = {(at, m.min_col): m.max_col for m in ws.merged_cells.ranges if m.min_row == at}
-                ws.row_dimensions[at].height = max(high[r] or 0, _tall(ws, at, list(wide), spans))
+                now = _tall(ws, at, list(wide), spans)
+                ws.row_dimensions[at].height = high[r] if now <= needed[r] else max(high[r] or 0, now)          # it grows only when the new words need more than the old ones did
             at += 1
         row(h0, at, {c: (names[c - sh.cols[0]] if c in sh.cols else None) if names else text.get((h0, c)) for c in wide})
         at += 1
@@ -239,6 +287,14 @@ def fill(sh: Sheet, got: dict) -> int:
                 k.alignment = al
                 if edge is not None:
                     k.border = copy.copy(edge)
+                if c in sh.values:                          # a value of the sample brings its colour; a new one stays plain
+                    k._style = copy.copy(sh.values[c].get(v) or plain.get(c) or k._style)
+                    al = copy.copy(k.alignment)
+                    al.wrap_text = True
+                    k.alignment = al
+                if c in sh.formulas:
+                    r0, fx = sh.formulas[c]
+                    k.value = Translator(fx, origin=f"{L(c)}{r0}").translate_formula(f"{L(c)}{at}")
                 if hue:
                     val = q["c"][hue[0] - sh.cols[0]]
                     k.fill = hue[1][hues.setdefault(val, len(hues)) % len(hue[1])]
@@ -260,12 +316,81 @@ def fill(sh: Sheet, got: dict) -> int:
         for r in sh.tails[0]:
             row(r, at, {c: v if (v := text.get((r, c))) and len(_s(v)) < 12 else None for c in wide})
             at += 1
-    ws.freeze_panes, ws.print_area = None, None
-    ws.auto_filter.ref = None
+    froze = ws.freeze_panes
+    keep = froze and not sh.repeats and int(re.sub(r"\D", "", str(froze)) or 1) <= h0 + 1
+    ws.print_area = None
+    if not keep:
+        ws.freeze_panes = None
+    if ws.auto_filter.ref:
+        ws.auto_filter.ref = f"{L(sh.cols[0])}{h0}:{L(sh.cols[-1])}{at - 1}" if not sh.repeats else None
+    if not sh.repeats:
+        _again(ws, rules, h0, at - 1)
+    if keep:
+        return n
     ws.sheet_view.topLeftCell = "A1"
     for s in ws.sheet_view.selection:
         s.activeCell = s.sqref = "A1"
     return n
+
+
+def _rules(ws, sh: Sheet) -> list:
+    """Colour rules and drop-down lists that stand on data rows: (kind, first column, last column, rule)."""
+    out, lo, hi = [], sh.data[0] if sh.data else 0, sh.data[-1] if sh.data else 0
+    for cf in ws.conditional_formatting:
+        for rng in cf.sqref.ranges:
+            if rng.max_row >= lo and rng.min_row <= hi:
+                out += [("cf", rng.min_row, rng.min_col, rng.max_col, rule) for rule in cf.rules]
+    for dv in ws.data_validations.dataValidation if ws.data_validations else []:
+        for rng in dv.sqref.ranges:
+            if rng.max_row >= lo and rng.min_row <= hi:
+                out.append(("dv", rng.min_row, rng.min_col, rng.max_col, dv))
+    return out
+
+
+def _again(ws, rules: list, h0: int, last: int) -> None:
+    """The same rules over the new rows, however many there are now."""
+    from openpyxl.formatting.formatting import ConditionalFormattingList
+    from openpyxl.worksheet.datavalidation import DataValidationList
+    if not rules:
+        return
+    ws.conditional_formatting, ws.data_validations = ConditionalFormattingList(), DataValidationList()
+    for kind, top, a, b, x in rules:
+        ref = f"{L(a)}{top}:{L(b)}{max(last, h0 + 1)}"
+        if kind == "cf":
+            ws.conditional_formatting.add(ref, copy.copy(x))
+        else:
+            y = copy.copy(x)
+            y.sqref = type(x.sqref)(ref)
+            ws.data_validations.append(y)
+
+
+def likeness(sample: bytes, out: bytes, names: list[str]) -> tuple[int, list[str]]:
+    """How much of the sample's look the new workbook has, 0 to 100, measured on the two files: header words, looks (font, size, bold, fill)
+    that carry the sample, column widths. The text that is missing is named."""
+    a, b = (openpyxl.load_workbook(io.BytesIO(x)) for x in (sample, out))
+    marks, miss = [], []
+
+    def look(c):
+        return (c.font.name, c.font.sz, *_sign(c))
+    for n in names:
+        if n not in a.sheetnames or n not in b.sheetnames:
+            continue
+        x, y = Sheet(a[n]), b[n]
+        have = {_s(c.value) for r in y.iter_rows() for c in r if c.value is not None}
+        head = [v for v in x.rows[x.heads[0]].values()] if x.ok else []
+        gone = [v for v in head if v not in have]
+        looks: dict = {}
+        for r in a[n].iter_rows():
+            for c in r:
+                if c.value is not None:
+                    looks[look(c)] = looks.get(look(c), 0) + 1
+        now = {look(c) for r in y.iter_rows() for c in r if c.value is not None}
+        lost = [k for k in looks if k not in now]
+        wide = [L(c) for c in (x.cols if x.ok else [])]
+        same = sum(abs((a[n].column_dimensions[c].width or 9) - (y.column_dimensions[c].width or 9)) < .6 for c in wide) / max(1, len(wide))
+        marks.append(40 * (1 - len(gone) / max(1, len(head))) + 45 * (1 - len(lost) / max(1, len(looks))) + 15 * same)
+        miss += [f"{n}: {v}" for v in gone[:6]]
+    return round(sum(marks) / max(1, len(marks))), miss
 
 
 def _count(sh: Sheet, got: dict) -> int:
@@ -300,7 +425,7 @@ def prove(sh: Sheet, got: dict, pr: Proof) -> tuple[dict, list[str]]:
     was = [sh.rows[r] for r in sh.data if r in sh.rows]
     if len(every) > 4 and n == len(sh.cols):        # a column the sample fills and the answer leaves empty
         for j, c in enumerate(sh.cols):
-            if c not in sh.grouped and sum(bool(w.get(c)) for w in was) > len(was) * .5 and sum(bool(r[j]) for r in every) < len(every) * .3:
+            if c not in sh.grouped and c not in sh.formulas and sum(bool(w.get(c)) for w in was) > len(was) * .5 and sum(bool(r[j]) for r in every) < len(every) * .3:
                 fix.append(f"{sh.name}: column \"{sh.rows[sh.heads[0]].get(c, '')[:40]}\" is almost empty: fill it wherever the facts name who, where or with which system it was done")
         for c in sh.grouped:
             if sum(bool(r[sh.cols.index(c)]) for r in every) < len(every) * .3:
@@ -380,4 +505,5 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
     heads = {v for s in sheets if s.ok for r in s.heads for v in s.rows[r].values()} | {a for s in sheets if s.ok for a, _ in s.form()[0].values()}
     left = sorted({v for s in sheets if s.ok for r in s.data for v in (s.rows.get(r) or {}).values() if len(v) > 5 and v in now and v not in heads and re.sub(r"\s", "", v) not in mat} | {b for s in sheets if s.ok for a, b in s.form()[0].values() if len(b) > 3 and b in now and b not in mat})
     empty = [f"{s.name}: {a}" for s in sheets if s.name in done and not s.repeats for k, (a, _) in s.form()[0].items() if wb[s.name][k].value is None]
-    return {"xlsx": out, "facts": facts, "report": {"ok": not left and not cut, "rows": done, "facts": len(facts), "left": left, "sheets_left_out": dropped, "form_empty": empty, "open": open_, "pictures_removed": pics, "cut": cut}}
+    alike, gone = likeness(blob, out, [n for n in done])
+    return {"xlsx": out, "facts": facts, "report": {"ok": not left and not cut and alike >= 70, "like": alike, "like_missing": gone, "rows": done, "facts": len(facts), "left": left, "sheets_left_out": dropped, "form_empty": empty, "open": open_, "pictures_removed": pics, "cut": cut}}

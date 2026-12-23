@@ -50,6 +50,7 @@ window.dsSay = [
 ["删掉了第 ([\\d、]+) 页。", "Removed: page $1."],
 ["改好了第 ([\\d、]+) 页。", "Changed: page $1."],
 ["这张卡片已经不在了，请重新说一遍", "That card is gone. Please say it again"],
+["，版式和样例 (\\d+)% 一致", ", look $1% like the sample"],
 ["写 PowerPoint 文件", "writing the PowerPoint file"],
 ["写一句要做什么，或者放一份资料", "Write one line about what you need, or add a paper"],
 ["这一行改不了，请重新打开这一页", "This row cannot be changed. Open the page again"],

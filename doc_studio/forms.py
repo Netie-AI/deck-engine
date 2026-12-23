@@ -143,7 +143,7 @@ def shape(form: str) -> dict:
 
 def outline(form: str, lang: str) -> str:
     f = FORMS[form]
-    rows = [f'- info: details of the head, one entry each when the material tells: {", ".join(x[_i(lang)] for x in f["info"])}']
+    rows = [f'- info: details of the head, one entry each when the material tells: {", ".join(x[_i(lang)] for x in f["info"])}.' + (f' {f["info"][-1][_i(lang)]}: the first and the last day this report covers, taken from the dated entries of the week.' if form == "weekly" else "")]
     for s in f["sections"]:
         cols = f' Columns: {", ".join(f"{k} = {c[_i(lang)]}" for k, c in s["cols"].items())}.' if s.get("cols") else ""
         extra = " v = the figure alone (126, 1.8), u = its unit, t = what it is, at most 10 characters." if s["kind"] == "nums" else ""

@@ -315,6 +315,8 @@ def _done(r: dict) -> str:
         return f"海报做好了，用了 {r['seconds']} 秒。" + ("每个字都和你写的核对过。" if R.get("ok") else "有几处要你看一下。") + ("没找到合适的照片，先用自带的图。放一张照片进来就会换上。" if R.get("drawn") else "") + ("想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。" if r["ext"] == "png" else "")
     if R.get("proved"):
         n += f"，{R['formulas']} 个活公式，{R['proved']} 个数和 SQL 对过"
+    if isinstance(R.get("like"), int):
+        n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
