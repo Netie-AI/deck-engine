@@ -312,7 +312,7 @@ def main() -> int:
         if tray_on:
             tray.follow()
             try:
-                tray.run(pace.now, stop, log, lambda: page(port), lambda: time.time() - pace.SEEN[0] < 6)
+                tray.run(pace.now, stop, log, lambda: page(port), lambda: time.time() - pace.SEEN[0] < 6, th.is_alive)
             except Exception as e:              # no icon is no reason to stop, but the person has to know that it runs
                 print(f"The icon could not be shown: {type(e).__name__}: {e}")
                 tray.ask(tray.T(f"Deck Studio runs at http://127.0.0.1:{port}/, but its icon next to the clock could not be shown.", f"Deck Studio 已经打开：http://127.0.0.1:{port}/，但时钟旁边的图标没能显示。"))

@@ -21,7 +21,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from deck_engine.studio import app as deck
-from deck_engine.studio import model
+from deck_engine.studio import model, pace
 
 from . import VERSION, film, getff, plan, plaza, poster, prompts, refer, tools, work
 
@@ -84,7 +84,7 @@ def launch(kind: str, iid: str, label: str, fn, *a, render: bool = True, **kw) -
             work.say(s, it, msg, "error")
         except work.MediaError:
             pass
-    POOL.submit(run)
+    POOL.submit(pace.heard(j, run))
     return {"job": j["id"], "item": iid}
 
 

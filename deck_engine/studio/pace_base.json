@@ -1,0 +1,250 @@
+{
+"cases:make": [
+{
+"steps": [
+[
+"整理图表和图片",
+0.6
+],
+[
+"排版，看每页放不放得下",
+1.6
+],
+[
+"画第 # / # 页",
+2.1
+],
+[
+"写 PowerPoint 第 # / # 页",
+16.1
+]
+],
+"total": 21.6
+},
+{
+"steps": [
+[
+"整理图表和图片",
+0.6
+],
+[
+"排版，看每页放不放得下",
+2.6
+],
+[
+"画第 # / # 页",
+3.1
+],
+[
+"写 PowerPoint 第 # / # 页",
+17.1
+]
+],
+"total": 22.1
+}
+],
+"chat:finished": [
+{
+"steps": [
+[
+"排版",
+0.0
+],
+[
+"写 Word 文件",
+2.2
+]
+],
+"total": 2.4
+},
+{
+"steps": [
+[
+"排版",
+0.0
+],
+[
+"排版，编页码",
+3.8
+],
+[
+"写 Word 文件",
+5.3
+]
+],
+"total": 5.5
+}
+],
+"chat:make app": [
+{
+"steps": [
+[
+"搭应用",
+0.4
+],
+[
+"打开第 # / # 个页面检查",
+2.4
+]
+],
+"total": 9.4
+},
+{
+"steps": [
+[
+"搭应用",
+0.7
+],
+[
+"打开第 # / # 个页面检查",
+1.7
+]
+],
+"total": 8.2
+}
+],
+"chat:make film": [
+{
+"steps": [
+[
+"出画面、声音和字幕，要几分钟",
+0.6
+],
+[
+"画第 # / # 帧",
+2.1
+]
+],
+"total": 25.1
+},
+{
+"steps": [
+[
+"出画面、声音和字幕，要几分钟",
+0.1
+],
+[
+"画第 # / # 帧",
+2.1
+]
+],
+"total": 25.6
+}
+],
+"chat:make poster": [
+{
+"steps": [
+[
+"找图",
+0.1
+],
+[
+"排字，核对每个字",
+0.6
+]
+],
+"total": 8.6
+},
+{
+"steps": [
+[
+"找图",
+0.1
+],
+[
+"排字，核对每个字",
+0.6
+]
+],
+"total": 7.6
+}
+],
+"chat:send": [
+{
+"steps": [
+[
+"看你要做什么",
+0.0
+]
+],
+"total": 0.3
+},
+{
+"steps": [
+[
+"看你要做什么",
+0.0
+]
+],
+"total": 0.6
+}
+],
+"workbook:build": [
+{
+"steps": [
+[
+"Lay out the pages and prove the SQL",
+0.0
+]
+],
+"total": 2.3
+},
+{
+"steps": [
+[
+"Lay out the pages and prove the SQL",
+0.0
+]
+],
+"total": 1.7
+}
+],
+"workbook:look": [
+{
+"steps": [
+[
+"Read the files into a database",
+0.0
+],
+[
+"Work out what each column is",
+0.4
+]
+],
+"total": 0.6
+},
+{
+"steps": [
+[
+"Read the files into a database",
+0.0
+],
+[
+"Work out what each column is",
+0.3
+]
+],
+"total": 0.6
+}
+],
+"workbook:rerun": [
+{
+"steps": [
+[
+"Read the files into a database",
+0.0
+]
+],
+"total": 1.9
+},
+{
+"steps": [
+[
+"Read the files into a database",
+0.0
+]
+],
+"total": 1.8
+}
+]
+}

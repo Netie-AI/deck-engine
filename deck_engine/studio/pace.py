@@ -4,7 +4,7 @@ One watcher samples the job tables of all lanes twice a second. It turns what a 
 steps, keeps how long every step took (<store>/pace.json, this computer's own runs only) and answers three questions:
 
 - which step now, and which steps are done;
-- how much is left. From the same step in past runs of the same kind, or from the count in the message itself: 3 of 8
+- how much is left. From the same step in past runs of the same kind (typical runs until this computer has its own), or from the count in the message itself: 3 of 8
   pages in 60 s says what 5 more take. With neither, `left` is None and the page says that the first run has no time yet;
 - is it alive. The seconds since the last sign of work, and the questions a model is answering right now.
 
@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 KEEP = 12                       # runs remembered of one kind
+BASE = Path(__file__).with_name("pace_base.json")       # typical runs, measured (python -m deck_engine.studio.pace base <store>), until this computer has its own
 COUNT = re.compile(r"(\d+)\s*(?:/|of|／)\s*(\d+)")
 WATCH: "Watch | None" = None
 
@@ -50,6 +51,14 @@ class History:
             self.runs = {k: v for k, v in d.items() if isinstance(v, list)}
         except (OSError, ValueError, AttributeError):
             self.runs = {}
+        try:
+            self.base = json.loads(BASE.read_text("utf-8"))
+        except (OSError, ValueError):
+            self.base = {}
+
+    def of(self, kind: str) -> list[dict]:
+        """The runs to judge by: this computer's own, else the typical ones (a kind is engine:what[:model])."""
+        return self.runs.get(kind) or self.base.get(":".join(kind.split(":")[:2]), [])
 
     def add(self, kind: str, total: float, steps: list) -> None:
         self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1)] for k, t in steps]}][-KEEP:]
@@ -64,7 +73,7 @@ class History:
     def left(self, kind: str, step: str, nth: int, spent: float) -> float | None:
         """Seconds from here to the end: the median of the past runs that were at this step, counted from its start."""
         past = []
-        for r in self.runs.get(kind, []):
+        for r in self.of(kind):
             at = [t for k, t in r["steps"] if k == step]
             if at:
                 start = at[min(nth, len(at) - 1)]
@@ -103,9 +112,9 @@ class Track:
             self.beat = now
 
     def estimate(self, hist: History, now: float) -> tuple[float | None, str]:
-        """(seconds left, how we know: runs | count | end: everything counted is done, the rest has no time yet | none)"""
+        """(seconds left, how we know: runs (of this computer; view() says typical when they are not) | count | end: everything counted is done, the rest has no time yet | none)"""
         if not self.steps:
-            totals = [r["total"] for r in hist.runs.get(self.kind, [])]
+            totals = [r["total"] for r in hist.of(self.kind)]
             return (max(1.0, statistics.median(totals) - (now - self.start)), "runs") if totals else (None, "none")
         k, at, say, first, first_at = self.steps[-1]
         nth = sum(s[0] == k for s in self.steps) - 1
@@ -116,13 +125,15 @@ class Track:
             here = max(0.0, each * (c[1] - c[0]) - (now - self.beat))
             if past is None:                                # what follows the last page is not known yet
                 return (here + each * .5, "count") if c[0] < c[1] else (None, "end")
-            own = [next((t for _, t in r["steps"] if t > s), r["total"]) - s for r in hist.runs.get(self.kind, []) for q, s in r["steps"] if q == k]
+            own = [next((t for _, t in r["steps"] if t > s), r["total"]) - s for r in hist.of(self.kind) for q, s in r["steps"] if q == k]
             after = max(0.0, hist.left(self.kind, k, nth, 0) - statistics.median(own))
             return here + after, "runs"
         return past, "runs" if past is not None else "none"
 
     def view(self, hist: History, now: float, asking: dict | None = None) -> dict:
         left, by = self.estimate(hist, now)
+        if by == "runs" and not hist.runs.get(self.kind):
+            by = "typical"
         spent = now - self.start
         if left is not None:
             ends = now + left
@@ -133,6 +144,31 @@ class Track:
                 "spent": round(spent, 1), "quiet": round(now - self.beat, 1), "count": count_of(self.steps[-1][2]) if self.steps else None,
                 "runs": len(hist.runs.get(self.kind, [])), "asking": asking,
                 "steps": [{"say": s[2], "secs": round((self.steps[i + 1][1] if i + 1 < len(self.steps) else now) - s[1], 1), "on": i + 1 == len(self.steps)} for i, s in enumerate(self.steps)][-14:]}
+
+
+# the check points of the engine (budget.py) in words: a talk says them in Chinese (work.js and cases-en.js know the English), a stage in English (zh.js)
+POINTS = ((" png", "画第 {i} / {n} 页", "drawing page {i} of {n}"), (" preview", "画第 {i} / {n} 页", "drawing page {i} of {n}"), (" pptx", "写 PowerPoint 第 {i} / {n} 页", "writing PowerPoint page {i} of {n}"),
+          (" open", "打开第 {i} / {n} 个页面检查", "opening screen {i} of {n}"), ("fit", "排版，看每页放不放得下", "laying out, does every page fit"), ("doc second pass", "排版，编页码", "laying out, page numbers"),
+          ("docx", "写 Word 文件", "writing the Word file"), ("pdf", "写 PDF", "writing the PDF"))
+
+
+def heard(j: dict, run):
+    """`run`, with the engine telling this job which page it is at."""
+    from .. import budget
+
+    def tell(where: str, i: int, n: int):
+        for end, zh, en in POINTS:
+            if where.endswith(end):
+                if "stages" not in j:
+                    j["say"] = zh.format(i=i, n=n)
+                elif s := next((s for s in j["stages"] if s["state"] == "running"), None):
+                    s["detail"] = en.format(i=i, n=n)
+                return
+
+    def go():
+        with budget.hearing(tell):
+            return run()
+    return go
 
 
 def _said(j: dict) -> str:
@@ -231,3 +267,20 @@ def add(j: dict) -> dict:
     if j["id"] not in WATCH.tracks:
         WATCH.sample()
     return {**j, "pace": WATCH.of(j["id"])}
+
+
+def make_base(store: Path) -> dict:
+    """The typical runs that ship with the program, taken from the measured ones of a store: the last two of every kind, without the model's name."""
+    out: dict[str, list] = {}
+    for kind, runs in History(Path(store) / "pace.json").runs.items():
+        out.setdefault(":".join(kind.split(":")[:2]), []).extend(runs[-2:])
+    BASE.write_text(json.dumps(out, ensure_ascii=False, indent=0, sort_keys=True) + "\n", "utf-8")
+    return out
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != "base":
+        raise SystemExit("python -m deck_engine.studio.pace base <store>")
+    for k, v in make_base(Path(sys.argv[2])).items():
+        print(k, [r["total"] for r in v])

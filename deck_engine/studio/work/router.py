@@ -96,7 +96,7 @@ def build(store, pool, render) -> APIRouter:
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"没有做成：{type(e).__name__}: {str(e)[:200]}")
-        pool.submit(work)
+        pool.submit(pace.heard(JOBS[jid], work))
         return {"job": jid}
 
     @r.get("/api/work")

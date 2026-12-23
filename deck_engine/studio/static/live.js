@@ -56,8 +56,8 @@ window.dsLive = (() => {
     if (!on) { c.fill.style.width = "100%"; c.pct.textContent = ""; c.left.textContent = ""; c.life.textContent = ""; return; }
     c.fill.style.width = t.pct == null ? "" : `${t.pct.toFixed(1)}%`; c.pct.textContent = t.pct == null ? "" : `${Math.floor(t.pct)}%`;
     if (t.pct == null) c.bar.removeAttribute("aria-valuenow"); else c.bar.setAttribute("aria-valuenow", String(Math.floor(t.pct)));
-    c.left.textContent = t.left != null ? leftText(t.left) : p && p.by === "end" ? L("finishing", "收尾中") : p && t.spent > 3 ? L("first time on this computer, the time is not known yet", "这台电脑第一次做，还估不出时间") : "";
-    c.left.title = p && p.by === "runs" ? L(`From ${p.runs} earlier runs on this computer`, `按这台电脑之前 ${p.runs} 次估的`) : p && p.by === "count" ? L("From the pace of the parts already done", "按已经做完的部分的速度估的") : "";
+    c.left.textContent = t.left != null ? (p.by === "typical" ? L(`usually about ${span(t.left)} more`, `一般还要 ${span(t.left)}`) : leftText(t.left)) : p && p.by === "end" ? L("finishing", "收尾中") : p && t.spent > 3 ? L("first time on this computer, the time is not known yet", "这台电脑第一次做，还估不出时间") : "";
+    c.left.title = p && p.by === "runs" ? L(`From ${p.runs} earlier runs on this computer`, `按这台电脑之前 ${p.runs} 次估的`) : p && p.by === "typical" ? L("A typical computer; from the second time on it is measured on this one", "按一般的电脑估的，第二次起按这台电脑算") : p && p.by === "count" ? L("From the pace of the parts already done", "按已经做完的部分的速度估的") : "";
     c.spent.textContent = `${Math.floor(t.spent / 60)}:${String(Math.floor(t.spent % 60)).padStart(2, "0")}`;
     let life = "", bad = "";
     if (t.on > 12 && !document.hidden) { bad = "bad"; life = L("Deck Studio is not answering. Is it still running? Look for its icon next to the clock.", "程序没有回应。它还开着吗？看看右下角时钟旁边的图标。"); }

@@ -185,8 +185,8 @@ def stay_awake(on: bool) -> None:
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
 
 
-def run(jobs, stop, log: Path, open_page, looking=lambda: False) -> None:
-    """The icon, until the person quits. Blocks; the server runs in its own thread."""
+def run(jobs, stop, log: Path, open_page, looking=lambda: False, alive=lambda: True) -> None:
+    """The icon, until the person quits or the server has stopped (a newer NetieDeck took over). Blocks; the server runs in its own thread."""
     import pystray
     M = pystray.MenuItem
 
@@ -207,6 +207,9 @@ def run(jobs, stop, log: Path, open_page, looking=lambda: False) -> None:
     def watch():
         was, turn, shown, awake = 0, 0, None, False
         while icon.visible or not shown:
+            if not alive():
+                icon.stop()
+                return
             now = jobs()
             pct = (now[0].get("pace") or {}).get("pct") if now else None
             key = (bool(now), None if pct is None else int(pct / 4), turn if now and pct is None else 0)

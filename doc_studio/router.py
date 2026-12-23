@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from deck_engine import engine
 from deck_engine.style import list_packs, load_pack
 from deck_engine.studio import app as deck
-from deck_engine.studio import build, jsonfix, model, notes, privacy
+from deck_engine.studio import build, jsonfix, model, notes, pace, privacy
 from deck_engine.studio import data as D
 
 from . import VERSION, compose, formats as F, like, panel, work
@@ -115,7 +115,7 @@ def _launch(j: dict, fn, *a) -> dict:
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
             traceback.print_exc()
             deck._fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
-    deck.POOL.submit(run)
+    deck.POOL.submit(pace.heard(j, run))
     return {"job": j["id"]}
 
 

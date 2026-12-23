@@ -23,7 +23,8 @@ def run(w, table, jid, says, secs, t0, engine="x", kind="make"):
 
 
 @pytest.fixture
-def w(tmp_path):
+def w(tmp_path, monkeypatch):
+    monkeypatch.setattr(pace, "BASE", tmp_path / "no-base.json")
     table = {}
     return pace.Watch(tmp_path, {"x": table}), table, tmp_path
 
@@ -102,3 +103,39 @@ def test_every_page_loads_the_card_and_no_page_draws_its_own():
     for p in pages:
         s = p.read_text("utf-8")
         assert s.index("/static/live.js") < s.index("/static/shell.js"), p
+
+
+def test_a_new_computer_starts_with_typical_times_and_then_uses_its_own(w, monkeypatch):
+    w, t, store = w
+    w.hist.base = {"x:make": [{"total": 20, "steps": [["reading", 0], ["writing", 5]]}]}
+    got = run(w, t, "a", ["reading", "writing"], [10, 30], 1000)
+    assert got[0][1]["by"] == "typical" and got[0][1]["left"] == 20
+    got = run(w, t, "b", ["reading", "writing"], [10, 30], 2000)
+    assert got[0][1]["by"] == "runs" and got[0][1]["left"] == 40
+
+
+def test_the_typical_times_that_ship_are_real_runs():
+    base = json.loads((pace.Path(pace.__file__).with_name("pace_base.json")).read_text("utf-8"))
+    assert len(base) >= 6
+    for kind, runs in base.items():
+        assert kind.count(":") <= 1 and "@" not in kind
+        for r in runs:
+            assert r["total"] >= max(at for _, at in r["steps"]) and r["steps"][0][1] <= r["total"], kind
+
+
+def test_the_engine_tells_every_job_which_page_it_is_at():
+    from deck_engine import budget
+    talk, stage = {"id": "a", "say": ""}, {"id": "b", "stages": [{"state": "running", "label": "Render", "detail": ""}]}
+    seen = []
+
+    def work(j):
+        for i in range(1, 3):
+            budget.check(f"slide {i} pptx", i, 2)
+            seen.append(pace._said(j))
+        budget.check("start")               # a point without words leaves what was said
+        seen.append(pace._said(j))
+    pace.heard(talk, lambda: work(talk))()
+    pace.heard(stage, lambda: work(stage))()
+    assert seen[1:3] == ["写 PowerPoint 第 2 / 2 页"] * 2 and seen[-1] == "Render: writing PowerPoint page 2 of 2"
+    budget.check("slide 9 pptx", 9, 9)      # outside a job nobody listens
+    assert talk["say"] == "写 PowerPoint 第 2 / 2 页"

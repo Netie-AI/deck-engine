@@ -446,7 +446,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")
-        pool.submit(work)
+        pool.submit(pace.heard(JOBS[jid], work))
         return {"job": jid}
 
     async def to_disk(request: Request, limit: int) -> Path:

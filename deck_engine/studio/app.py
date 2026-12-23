@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, provider, refs, restyle, templates, understand
+from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, pace, panel, photos, privacy, provider, refs, restyle, templates, understand
 from . import data as D
 from . import editor
 
@@ -288,7 +288,7 @@ def _launch(j: dict, fn, *a):
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
             traceback.print_exc()
             _fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
-    POOL.submit(run)
+    POOL.submit(pace.heard(j, run))
     return {"job": j["id"]}
 
 
@@ -1145,7 +1145,7 @@ def create_app() -> FastAPI:
         threading.Timer(8, lambda: getff.job(sys.modules[__name__])).start()
 
     # How far every job is and how long it still takes (pace.py): one watcher over the job tables of all lanes
-    from . import pace, same
+    from . import same
     from .cases import router as case_jobs
     from .work import router as talks
     pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "deck": JOBS})

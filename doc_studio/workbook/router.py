@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from deck_engine.studio import app as deck
+from deck_engine.studio import pace
 
 from . import demo, plan, resolve, store as S
 
@@ -83,7 +84,7 @@ def _job(kind: str, pid: str, fn) -> dict:
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
             traceback.print_exc()
             deck._fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
-    deck.POOL.submit(run)
+    deck.POOL.submit(pace.heard(j, run))
     return {"job": j["id"]}
 
 
