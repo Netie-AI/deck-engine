@@ -164,7 +164,7 @@ def part(w):
 
 
 def mark(w):
-    w.size(760)
+    w.size(960)
     w.at("/annotate/", ".drop")
     with w.pg.expect_file_chooser() as f:
         w.pg.click(".drop")
@@ -184,7 +184,8 @@ def mark(w):
     w.pg.evaluate("document.querySelector('.main').scrollTop = 0; document.activeElement.blur()")
     time.sleep(.5)
     w.shot("mark", [m(1, ".tools .btn:first-child", z("照片、截图、图纸", "photo, screenshot, drawing"), "circle", pad=0), m(2, "[data-shape=box]", z("四种形状，选一种", "four shapes, pick one"), "circle", pad=0), m(3, ".stage .in", z("在图上拖一下", "drag on it"), area=z("你的图", "Your picture")), m(4, "#mk0 input.name", z("照铭牌写，必填", "as on the plate, required"), area=z("名字", "Name")),
-                    m(5, "[data-get=pptx]", z("标注还能再改", "marks stay editable"), "circle", pad=0), m(6, "[data-get=png]", z("发消息用", "for a message"), "circle", pad=0)], (X, 0, 1200 - X, 760))
+                    m(5, "[data-get=pptx]", z("标注还能再改", "marks stay editable"), "circle", pad=0), m(6, "[data-get=png]", z("发消息用", "for a message"), "circle", pad=0)],
+           (X, 0, 1200 - X, 960), room={".tools": "84px 0 92px", "#mk0": "78px 0 10px"})
 
 
 def book(w):
@@ -223,6 +224,21 @@ def connect(w):
                        m(4, ".cards3 .tile", z("只读，不会改你的文件", "reads only, changes nothing"), name=z("本机文件夹", "Local folder"))], (X, 0, 1200 - X, 760))
 
 
+def wait(w):
+    """Work in progress: the same card on every page. The first run teaches the time, the second shows it."""
+    w.size(700)
+    w.finished("c-review")
+    r = w.api("/api/work/demos/c-review/finished")
+    w.pg.goto("about:blank")
+    w.pg.goto(f"{w.base}/#/c/{r['pid']}/{r['cid']}")
+    w.pg.wait_for_function("document.querySelectorAll('.lv-steps li').length >= 2 && document.querySelector('.lv-left').textContent")
+    # the card is held still for the picture: its own timer goes on behind it
+    w.pg.evaluate("() => { const a = document.querySelector('.lv'), b = a.cloneNode(true), css = document.createElement('style'); css.textContent = '.lv *, .lv *::after { animation-play-state: paused !important; transition: none !important }'; document.head.append(css); window.fetch = () => new Promise(() => {}); a.replaceWith(b); }")
+    z = w.z
+    w.shot("wait", [m(1, ".lv-bar", z("量出来的，不会倒退", "measured, never goes back"), area=z("进度条", "Progress bar"), pad=4), m(2, ".lv-left", z("按这台电脑之前几次算", "from earlier runs on this computer"), "circle", pad=0, area=z("剩余时间", "Time left")), m(3, ".lv-steps", z("做到哪一步，每步多久", "which step, and how long each took"), area=z("步骤", "Steps")),
+                    m(4, ".sh-act", z("在哪一页都看得到", "seen from every page"), "circle", pad=-2, area=z("正在做的事", "What runs"))], (0, 0, 1200, 700))
+
+
 def cases(w):
     w.size(620)
     w.at("/cases/", ".box .btn", 1.5)
@@ -230,7 +246,7 @@ def cases(w):
     w.shot("cases", [m(1, ".two .box:nth-child(1) .btn:nth-of-type(2)", z("放这个项目的资料", "then add the project's papers"), "circle", pad=0), m(2, ".two .box:nth-child(2) .btn", z("一份历史胶片加它的资料", "one past deck and its papers"), "circle", pad=0), m(3, "#klist", z("教过的都在这里", "the types it knows"), area=z("胶片类型", "Deck types"))], (0, 0, 1200, 620))
 
 
-SHOTS = {f.__name__: f for f in (home, play, plan, result, swap, apps, erp, room, part, mark, book, skills, connect, cases)}
+SHOTS = {f.__name__: f for f in (home, play, plan, result, swap, apps, erp, room, part, mark, book, skills, connect, wait, cases)}
 
 
 def main():

@@ -24,7 +24,7 @@ are not a way to film a brief: the story, the people and the slogan are fixed in
 
 | Part | Without it |
 |------|------------|
-| ffmpeg (MEDIA_FFMPEG or the PATH; not inside NetieDeck.exe) | storyboard, timeline and moving preview work; no MP4, no clips behind shots, no voice |
+| ffmpeg (MEDIA_FFMPEG, the PATH, or fetched once by `media_engine/getff.py`; not inside NetieDeck.exe) | storyboard, timeline and moving preview work; no MP4, no clips behind shots, no voice |
 | plaza key | captions and music, no voice. The free key is used first; a paid key only after a tick for that film |
 | Mixkit reachable | music and sounds are made by the program itself |
 | tesseract | the words in the finished film are not read back; the report says so |

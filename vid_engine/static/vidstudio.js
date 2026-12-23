@@ -41,7 +41,7 @@
   }
   const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
   /* the server speaks English; the lines a person meets most are put in Chinese here */
-  const ZH = [[/^write the film first.*/, "先写内容：一行一个镜头，第一行是标题"], [/^this line is too long for one screen, break it in two: /, "这一行一屏放不下，拆成两行："],
+  const ZH = [[/^Cut the words into shots$/, "把内容拆成镜头"], [/^Draw the film, sound, captions, checks$/, "出画面、声音、字幕，再检查"], [/^Render MP4 and run QC gate$/, "导出 MP4 并检查"], [/^write the film first.*/, "先写内容：一行一个镜头，第一行是标题"], [/^this line is too long for one screen, break it in two: /, "这一行一屏放不下，拆成两行："],
     [/^the words on screen are too long for one shot, shorten them: /, "画面上的字太长，缩短一点："], [/^this would run (\d+) seconds.*/, "会有 $1 秒长，一条片子最多 110 秒：删掉几行"],
     [/^(\d+) shots are too many.*/, "$1 个镜头太多了，拆成两条片子"], [/^ffmpeg is not on this computer.*/, "这台电脑没有 ffmpeg，不能导出 MP4。联网后会自动取来，也可以把 MEDIA_FFMPEG 设成它的路径"], [/^The film tool \(ffmpeg, 31 MB\).*/, "正在取短片工具（31 MB），一分钟后再试"], [/^getting the film tool, (\d+) of (\d+) MB$/, "取短片工具，$1 / $2 MB"], [/^frame (\d+) of (\d+)$/, "第 $1 / $2 帧"],
     [/^the clip is over 80 MB.*/, "片段超过 80 MB，先剪短"], [/^this file is not a video.*/, "这个文件不是视频，只是名字像"], [/^Nothing was changed\..*/, "没有改动。可以这样说：第 4 镜慢一点 / 音乐换温暖的 / 第 2 镜旁白改成：……"],

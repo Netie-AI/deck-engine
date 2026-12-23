@@ -96,11 +96,14 @@ class Track:
             self.steps.append([k, now, say, count_of(say), now])
             self.beat = now
         elif self.steps[-1][2] != say:
-            self.steps[-1][2] = say
+            s, c = self.steps[-1], count_of(say)
+            if c and (s[3] is None or s[3][1] != c[1] or c[0] < s[3][0]):       # the count starts later than the step, or starts again
+                s[3], s[4] = c, now
+            s[2] = say
             self.beat = now
 
     def estimate(self, hist: History, now: float) -> tuple[float | None, str]:
-        """(seconds left, how we know: runs | count | none)"""
+        """(seconds left, how we know: runs | count | end: everything counted is done, the rest has no time yet | none)"""
         if not self.steps:
             totals = [r["total"] for r in hist.runs.get(self.kind, [])]
             return (max(1.0, statistics.median(totals) - (now - self.start)), "runs") if totals else (None, "none")
@@ -111,8 +114,8 @@ class Track:
         if c and first and c[0] > first[0] and c[1] == first[1]:
             each = (self.beat - first_at) / (c[0] - first[0])
             here = max(0.0, each * (c[1] - c[0]) - (now - self.beat))
-            if past is None:
-                return here + each * .5, "count"            # what follows the last page is not known yet
+            if past is None:                                # what follows the last page is not known yet
+                return (here + each * .5, "count") if c[0] < c[1] else (None, "end")
             own = [next((t for _, t in r["steps"] if t > s), r["total"]) - s for r in hist.runs.get(self.kind, []) for q, s in r["steps"] if q == k]
             after = max(0.0, hist.left(self.kind, k, nth, 0) - statistics.median(own))
             return here + after, "runs"
@@ -126,7 +129,7 @@ class Track:
             self.ends = ends if self.ends is None else self.ends + (ends - self.ends) * .35
             left = max(1.0, self.ends - now)
             self.pct = max(self.pct, min(98.0, 100 * spent / (spent + left)))
-        return {"pct": round(self.pct, 1) if left is not None else None, "left": round(left) if left is not None else None, "by": by,
+        return {"pct": round(self.pct, 1) if left is not None or by == "end" else None, "left": round(left) if left is not None else None, "by": by,
                 "spent": round(spent, 1), "quiet": round(now - self.beat, 1), "count": count_of(self.steps[-1][2]) if self.steps else None,
                 "runs": len(hist.runs.get(self.kind, [])), "asking": asking,
                 "steps": [{"say": s[2], "secs": round((self.steps[i + 1][1] if i + 1 < len(self.steps) else now) - s[1], 1), "on": i + 1 == len(self.steps)} for i, s in enumerate(self.steps)][-14:]}

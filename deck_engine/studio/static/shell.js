@@ -80,7 +80,7 @@
       a.append(b); const s = j.error || j.now; if (s) a.append(el("small", "", s)); a.onclick = close; return a;
     }) : [el("small", "", L("What you make shows up here, from every page.", "在哪一页做的都会出现在这里。"))]));
   }
-  const one = (j) => { const t = far(j); return `${name(j)}${t.pct == null ? L(": working", "：正在做") : ` ${Math.floor(t.pct)}%`}${t.left == null ? "" : ` · ${window.dsLive.leftText(t.left)}`}`; };
+  const one = (j) => { const t = far(j); return `${name(j)}${t.pct == null ? L(": working", "：正在做") : ` ${Math.floor(t.pct)}%`}${t.left == null || t.left < 4 ? "" : ` · ${L(`${window.dsLive.span(t.left)} left`, `还要 ${window.dsLive.span(t.left)}`)}`}`; };
   function close() { pop?.remove(); pop = null; removeEventListener("pointerdown", away, true); }
   const away = (e) => { if (pop && !pop.contains(e.target) && !e.target.closest(".sh-row")) close(); };
   function openPop(what, from) {

@@ -29,7 +29,7 @@ from . import VERSION, api as core_api, compile as compile_mod, floor, footage, 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 STAGES = {
-    "build": [("write", "Director plan, footage & shot list"), ("render", "Render HyperFrames + VO + SFX + QC")],
+    "build": [("write", "Cut the words into shots"), ("render", "Draw the film, sound, captions, checks")],
     "render": [("render", "Render MP4 and run QC gate")],
     "panel": [("panel", "Creative & compliance panel review")],
 }

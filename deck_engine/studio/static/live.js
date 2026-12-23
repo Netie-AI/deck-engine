@@ -22,7 +22,7 @@ window.dsLive = (() => {
     const p = j.pace, on = (Date.now() - got) / 1000;
     if (!p) return { spent: Math.max(0, Date.now() / 1000 - (j.created || j.at || Date.now() / 1000)), left: null, pct: null, on };
     const left = p.left == null ? null : Math.max(0, p.left - on), spent = p.spent + on;
-    return { spent, left, pct: left == null ? null : Math.min(98, Math.max(p.pct, (100 * spent) / (spent + Math.max(left, 1)))), on };
+    return { spent, left, pct: left == null ? (p.by === "end" ? p.pct : null) : Math.min(98, Math.max(p.pct, (100 * spent) / (spent + Math.max(left, 1)))), on };
   }
   const leftText = (left) => (left == null ? "" : left < 4 ? L("a few seconds left", "还要几秒") : L(`about ${span(left)} left`, `大约还要 ${span(left)}`));
 
@@ -56,7 +56,7 @@ window.dsLive = (() => {
     if (!on) { c.fill.style.width = "100%"; c.pct.textContent = ""; c.left.textContent = ""; c.life.textContent = ""; return; }
     c.fill.style.width = t.pct == null ? "" : `${t.pct.toFixed(1)}%`; c.pct.textContent = t.pct == null ? "" : `${Math.floor(t.pct)}%`;
     if (t.pct == null) c.bar.removeAttribute("aria-valuenow"); else c.bar.setAttribute("aria-valuenow", String(Math.floor(t.pct)));
-    c.left.textContent = t.left != null ? leftText(t.left) : p && t.spent > 3 ? L("first time on this computer, the time is not known yet", "这台电脑第一次做，还估不出时间") : "";
+    c.left.textContent = t.left != null ? leftText(t.left) : p && p.by === "end" ? L("finishing", "收尾中") : p && t.spent > 3 ? L("first time on this computer, the time is not known yet", "这台电脑第一次做，还估不出时间") : "";
     c.left.title = p && p.by === "runs" ? L(`From ${p.runs} earlier runs on this computer`, `按这台电脑之前 ${p.runs} 次估的`) : p && p.by === "count" ? L("From the pace of the parts already done", "按已经做完的部分的速度估的") : "";
     c.spent.textContent = `${Math.floor(t.spent / 60)}:${String(Math.floor(t.spent % 60)).padStart(2, "0")}`;
     let life = "", bad = "";

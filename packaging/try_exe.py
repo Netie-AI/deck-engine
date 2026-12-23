@@ -88,6 +88,7 @@ def main(exe: str) -> int:
             assert j["status"] == "done", j
             assert list(store.glob("videos/*/versions/*/film.mp4")) or list(store.rglob("film.mp4")), "no MP4"
             known = [s for s in said if s[2] is not None]
+            assert known, f"film {turn} never said how long it takes: {said[::4]}"
             half = min(known, key=lambda s: abs(s[0] - took / 2))
             print(f"OK film {turn}: {took:.0f} s. Halfway it said {half[2]} s left, it was {took - half[0]:.0f} s ({half[3]}, {half[4]})")
 

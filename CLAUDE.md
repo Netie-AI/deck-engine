@@ -98,6 +98,14 @@ original. `python -m deck_engine.composition x.pptx` reads a deck's layers from 
 gradients, dashes, shadows, panel on panel), numbers only, never text. PPTX keeps what it measured:
 gradients with per-stop alpha, dashed and see-through borders, box-shadow as a native outer shadow.
 
+## Progress, the tray and ffmpeg
+
+- `studio/pace.py` watches every job table and answers how far, how long still, is it alive. A lane only has to say what it does through its
+  `log` or `stage` ("wrote 3 of 8 pages": the count gives the time). `static/live.js` draws the one card; a page never draws its own.
+- `packaging/tray.py` is the Windows icon; `netiedeck.py` starts the server in a thread and has no console: no `input()`, no black windows, `tray.ask` to say something.
+  `packaging/try_exe.py` runs the built exe in CI. `media_engine/getff.py` fetches ffmpeg (GPL, never inside the exe), pinned by sha256.
+- `/cases/` is written in Chinese; `static/cases-en.js` is its English. New text there needs a line in it (tests/test_cases_english.py).
+
 ## Deck Studio (the editor UI)
 
 `deck_engine/studio/index.html`, one static file served by the engine at `/studio` (`/` redirects).

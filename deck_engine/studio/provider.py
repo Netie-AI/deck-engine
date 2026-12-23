@@ -330,7 +330,7 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
         body = {"role": role, "messages": messages, "max_tokens": int(max_tokens),
                 "service_id": SERVICE_ID}
         trust_env = True
-    if schema and not (direct and which() == "shim"):     # the shim reads JSON from the reply (jsonfix), like a weak model
+    if schema and not (direct and "api.anthropic.com" in cfg["base"]):     # Claude's endpoint answers 400 to json_object: the JSON is read from the reply (jsonfix)
         body["response_format"] = ({"type": "json_object"} if direct else
                                    {"type": "json_schema", "json_schema": {"name": "studio", "schema": schema}})
     if tools and run_tool:

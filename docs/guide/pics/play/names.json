@@ -26,8 +26,8 @@
 "5": "直接做这个示例"
 },
 "cases-en": {
-"1": "DTRb 交付技术评审",
-"2": "开始教",
+"1": "DTRb technical review",
+"2": "Start teaching",
 "3": "Deck types"
 },
 "cases-zh": {
@@ -207,5 +207,17 @@
 "3": "换一种画法",
 "4": "这一页怎么改",
 "5": "改这一页"
+},
+"wait-en": {
+"1": "Progress bar",
+"2": "Time left",
+"3": "Steps",
+"4": "What runs"
+},
+"wait-zh": {
+"1": "进度条",
+"2": "剩余时间",
+"3": "步骤",
+"4": "正在做的事"
 }
 }
