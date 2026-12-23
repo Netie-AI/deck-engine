@@ -26,6 +26,7 @@
 .drop b{display:block;color:var(--ink);font-size:15px}
 .line{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
 .line:last-child{border-bottom:0}
+.opts .muted:has(.lv){flex-basis:100%}
 .line>select.in{width:320px;max-width:38vw;flex:none}
 .line .g{flex:1;min-width:0;overflow-wrap:anywhere}
 .tag{font-size:12px;line-height:20px;padding:0 8px;border-radius:10px;background:var(--sunk);color:var(--ink-2);white-space:nowrap}
@@ -283,7 +284,7 @@ function deckBox(id, d) {
   const vers = (R.versions || []).map((v) => ["用了最新版 " + v.new, v.changes.map((c) => (c.zh || c.id) + "：" + c.old + " 改成 " + c.new).join("；")]);
   const ex = (R.examples || []).map((x) => [x.name + "，" + x.score + " 分" + (x.used ? "，学了它的页面顺序" : ""), x.why]);
   const todo = [].concat((R.left || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "文件内部") + "还有旧项目的内容“" + x.what + "”", x.line]), (R.missing || []).map((x) => ["“" + x.zh + "”没有新内容", x.pages.length ? "在第 " + x.pages.join("、") + " 页，已标成待填" : ""]), (R.empty || []).map((x) => ["第 " + x.n + " 页的表是空的：" + x.page, "没有找到对应的资料"]),
-    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用" && !x.why.startsWith("这种胶片只放")).map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页" : "") + "：" + x.page, x.text]));
+    (R.pictures_kept || []).map((x) => ["第 " + x.n + " 页还是旧图片：" + x.page, "看一下要不要换"]), (R.gaps || []).length ? [["有 " + R.gaps.length + " 页缺资料", "页面上写了要什么、谁能给"]] : [], (R.fails || []).map((x) => ["排版没有通过检查", x]), (R.scan || []).map((x) => ["从扫描件认出来的，请核对", x]), ((R.pictures || {}).left || []).filter((x) => x.why !== "你选了不用" && !x.why.startsWith("这种胶片只放")).map((x) => ["有一张图没有放：" + x.text, x.why]), (R.check || []).map((x) => [(x.n ? "第 " + x.n + " 页：" : "") + x.page, x.text]));
   return h("div", { style: "border-top:1px solid var(--line);margin-top:16px;padding-top:14px" },
     h("div", { class: "head" }, h("b", { class: "g" }, d.file), h("span", { class: "sp" }), h("span", { class: "tag" }, d.slides + " 页"), R.pictures && R.pictures.used ? h("span", { class: "tag" }, "用了资料里 " + R.pictures.used + " 张图") : null, R.drafts ? h("span", { class: "tag warn" }, R.drafts + " 行是建议稿") : null, h("a", { class: "btn sm primary", style: "line-height:28px", href: base + "/file" }, "下载 PPT")),
     found.length ? h("details", { open: true }, h("summary", {}, "审资料时发现 " + found.length + " 个问题"), lines(found)) : null,

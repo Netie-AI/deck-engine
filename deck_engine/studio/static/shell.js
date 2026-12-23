@@ -54,8 +54,8 @@
   }
 
   /* ---------- what runs, on any page */
-  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, setup: () => "/media/" };
-  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], setup: ["Film tool", "短片工具"] };
+  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, setup: () => "/media/", cases: (j) => `/cases/#${j.kind === "learn" ? "t" : "p"}/${j.project}` };
+  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], setup: ["Film tool", "短片工具"], cases: ["Project deck", "项目胶片"] };
   const name = (j) => L(...(NAME[j.engine] || NAME.deck)), where = (j) => (WHERE[j.engine] || WHERE.deck)(j);
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };

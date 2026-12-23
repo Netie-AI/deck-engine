@@ -1906,6 +1906,8 @@ def create_app() -> FastAPI:
             pace.SEEN[0] = time.time()
         said = [{"id": j["id"], "engine": "chat", "kind": "chat", "label": talks.title(STORE, j), "project": j["project"], "chat": j["chat"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(talks.JOBS.values()) if j["chat"]]
+        said += [{"id": j["id"], "engine": "cases", "kind": j["does"], "label": "", "project": j["project"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(case_jobs.JOBS.values())]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
             rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],

@@ -84,7 +84,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
 
     def job(fn, *a, lock=False, **k) -> dict:
         jid = secrets.token_hex(6)
-        JOBS[jid] = {"id": jid, "state": "running", "say": "", "does": fn.__name__, "at": time.time()}
+        JOBS[jid] = {"id": jid, "state": "running", "say": "", "does": fn.__name__, "project": str(a[0]) if a else "", "at": time.time()}
         for old in sorted(JOBS, key=lambda j: JOBS[j]["at"])[:-40]:
             JOBS.pop(old, None)
 
