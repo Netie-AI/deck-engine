@@ -127,6 +127,7 @@ class Walk:
         """room: {selector: css margin}: a crowded page is moved apart while it is photographed, so that no label covers anything."""
         for sel, gap in (room or {}).items():
             self.pg.evaluate("([s, g]) => { document.querySelector(s).style.margin = g; }", [sel, gap])
+        self.pg.evaluate("document.querySelectorAll('.toast').forEach((x) => x.remove())")        # a message about something else that has just finished
         c = dict(zip(("x", "y", "width", "height"), clip))
         self.seen = self.still([x["on"] for x in marks])
         r = self.pg.evaluate(MARK_JS, {"marks": marks, "clip": c, "soft": soft, "zh": self.lang == "zh"})
