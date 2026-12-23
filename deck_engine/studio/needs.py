@@ -473,9 +473,9 @@ def _read_file(path: str) -> tuple[dict, list[dict]]:
             from . import notes
             f["text"] = notes._pptx(blob)[:200000]
         elif ext == ".pdf":
-            import pypdfium2 as pdfium
-            pdf = pdfium.PdfDocument(blob)
-            f["text"] = "\n".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))[:200000]
+            from .. import pdfread
+            with pdfread.open_pdf(blob) as pdf:
+                f["text"] = "\n".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))[:200000]
     except Exception:   # noqa: BLE001  (an unreadable file still counts by its name)
         pass
     return f, sets

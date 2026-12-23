@@ -315,6 +315,10 @@ def _done(r: dict) -> str:
         return f"海报做好了，用了 {r['seconds']} 秒。" + ("每个字都和你写的核对过。" if R.get("ok") else "有几处要你看一下。") + ("没找到合适的照片，先用自带的图。放一张照片进来就会换上。" if R.get("drawn") else "") + ("想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。" if r["ext"] == "png" else "")
     if R.get("proved"):
         n += f"，{R['formulas']} 个活公式，{R['proved']} 个数和 SQL 对过"
+    if isinstance(R.get("like"), int):
+        n += f"，版式和样例 {R['like']}% 一致"
+    if (R.get("kb") or {}).get("pages"):
+        n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
 
 
@@ -366,6 +370,8 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=2), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
+    if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
+        return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
     facts, lines = _facts(store, pid, log, record)
     p = _read(d / "project.json")
     if b["make"] == "deck":
@@ -376,12 +382,37 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
+        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
         return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
     if b["make"] == "sheet":
         from . import workbook
         r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], record, t0, log)
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
+
+
+def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
+    """The pages of a new deck on designs of the knowledge base, before anything is drawn. A page no design carries keeps its own layout,
+    and when something goes wrong the deck stays as it was written."""
+    from . import hand
+    try:
+        if not hand.kb_first(store):
+            return r
+        log("套用资料库版式")
+        pages = json.loads(json.dumps(r["pages"], default=str))
+        first = r["first"] + 1
+        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        if not done:
+            return r
+        out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0)
+        was, now = r["report"], out["report"]
+        if (now.get("fails") or 0) > (was.get("fails") or 0):
+            return r
+        out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}}
+        return {**r, **out}
+    except Exception as e:                      # the deck is written already: a design that fails costs the look, never the deck
+        log(f"资料库版式没用上：{type(e).__name__}: {str(e)[:120]}")
+        return r
 
 
 def _keep(store: Path, pid: str, ext: str, report: dict, meta: dict, request: str, record: list, t0: float, previews: int, rd: Path) -> str:
@@ -443,6 +474,59 @@ def _file(store, pid, ext, blob, report, meta, request, record, t0, log) -> str:
     (rd / f"out.{ext}").write_bytes(blob)
     log("画预览图")
     return _keep(store, pid, ext, report, meta, request, record, t0, same._previews(rd, ext, blob), rd)
+
+
+CHANGED = "What the person wants changed against the last version, the newest last:"
+
+
+def _form_of(b: dict) -> str:
+    from doc_studio import forms
+    return forms.kind_of(b.get("said") or b["request"], b.get("kind") or "")
+
+
+def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> str:
+    """周报, 会议纪要, 学习总结: a fixed form (doc_studio/forms.py). Word and the workbook with the mail table come from one record.
+    The head (name, team, supervisor) is remembered on this computer; the plan of the last weekly report of the project is checked off in the next."""
+    from doc_studio import forms
+    if not ready():
+        raise Err("需要模型来写：" + ai.ready()[1])
+    d, zh = _dir(store, "projects", pid), b["lang"] == "zh"
+    p = _read(d / "project.json")
+    files = [(n, f"[{'资料' if zh else 'file'}: {n}]\n{t}") for n, t in same._texts(d, p)]
+    olds = sorted((x for f in (d / "runs").glob("*/form.json") if (x := _read(f)) and x.get("form") == form and x.get("lang") == b["lang"]), key=lambda x: -x["at"])
+    last, wish, before = None, "", ""
+    if olds:
+        if CHANGED in want:
+            last, wish = olds[0]["record"], want.split(CHANGED)[-1].strip()
+        same_papers = olds[0]["key"] == same._key(p)
+        before = olds[0]["before"] if last or same_papers else "\n".join(" | ".join(str(x[k]) for k in ("t", "who", "when", "out") if x.get(k)) for x in olds[0]["record"].get("plan") or [])
+    if before and form == "weekly":
+        files.append(("plan", ("[上周周报里写的计划，本周逐条核对]" if zh else "[last week's plan as it stood in the last report: check it item by item]") + "\n" + before))
+    if known:
+        files.append(("known", ("[已知的人和称呼，只用来写对名字和表头，不是本次的内容]" if zh else "[known people and names: only for spelling and the head, not content]") + "\n" + known))
+    hf = store / "work" / "report-head.json"
+    keep = forms.FORMS[form].get("keep") or ()
+    heads = [[x["k"], x["v"]] for x in (olds[0]["record"]["info"] if olds else [])] + ((_read(hf, {}) or {}).get(b["lang"]) or [])        # this project's last report first
+    r = forms.write(form, files, want.split(CHANGED)[0], _ask(record), b["lang"], log, [x for x in heads if x[0] in keep], last, wish)
+    mine = [[x["k"], x["v"]] for x in r["record"]["info"] if x["k"] in keep and not M.SECRET.search(x["v"])]
+    if mine:
+        with FILES:                                         # another report may have ended meanwhile: read again, then write
+            now = _read(hf, {}) or {}
+            _write(hf, {**now, b["lang"]: mine + [x for x in now.get(b["lang"]) or [] if x[0] not in {y[0] for y in mine}]})
+    meta = {**meta, "title": forms.title(form, r["record"], b["lang"]), "skill": meta.get("skill") or {"weekly": "weekly-report", "minutes": "minutes"}.get(form, "")}
+    rep = {**r["report"], "asks": [x["ask"] for x in r["report"]["asks"]]}
+    if b["make"] == "sheet":
+        rid = _file(store, pid, "xlsx", r["xlsx"], rep, meta, b["request"], record, t0, log)
+    else:
+        rid = _doc_out(store, pid, r["spec"], rep, meta, b["request"], record, t0, log, render)
+    rd = d / "runs" / rid
+    (rd / "out.xlsx").write_bytes(r["xlsx"])
+    _write(rd / "form.json", {"form": form, "lang": b["lang"], "at": time.time(), "key": same._key(p), "before": before, "record": r["record"]})
+    if b["make"] != "sheet":
+        run = _read(rd / "run.json")
+        run["report"]["more"] = [{"name": "Excel（邮件表和清单）", "en": "Excel (mail table, lists)", "url": f"/api/same/projects/{pid}/runs/{rid}/table?download=1"}]
+        _write(rd / "run.json", run)
+    return rid
 
 
 def fmt_wants_sums(want: str) -> bool:
@@ -773,7 +857,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         b = r.get("brief") or {}
         b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages"), "said": b.get("said") or ""}
         wish = [*(r.get("wishes") or []), text]
-        rid2 = _make(store, pid, b, (r.get("told") or "") + "\nWhat the person wants changed against the last version, the newest last:\n" + "\n".join(f"- {w}" for w in wish), log, render)
+        rid2 = _make(store, pid, b, (r.get("told") or "") + f"\n{CHANGED}\n" + "\n".join(f"- {w}" for w in wish), log, render)
         f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"
         _write(f, {**_read(f), "parent": rid, "wishes": wish, "what": text[:80], "request": b["request"], "brief": r.get("brief"), "told": r.get("told", "")})
         return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))

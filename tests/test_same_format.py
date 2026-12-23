@@ -367,3 +367,60 @@ def test_paths_cannot_leave_the_store(client):
     p = client.post("/api/same/projects", json={"name": "x"}).json()["id"]
     assert client.get(f"/api/same/projects/{p}/runs/0123456789ab/..%2f..%2fproject.json").status_code == 404
     assert re.fullmatch(r"[0-9a-f]{12}", p)
+
+
+def _register():
+    """A team's register: title, form line, header, a level column with a colour per value, a formula column, a drop-down, frozen header."""
+    from openpyxl.styles import Border, Font, PatternFill, Side
+    from openpyxl.worksheet.datavalidation import DataValidation
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "台账"
+    ws.merge_cells("A1:F1")
+    ws["A1"] = "旧项目 风险台账"
+    ws["A1"].font = Font(size=16, bold=True)
+    box = Border(*(Side(style="thin"),) * 4)
+    for c, v in enumerate(["项目经理", "旧经理", "版本", "V3", "日期", "2025-03-04"], 1):
+        ws.cell(2, c, v).border = box
+    for c, v in enumerate(["编号", "风险", "等级", "开始", "天数", "责任人"], 1):
+        x = ws.cell(3, c, v)
+        x.font, x.fill, x.border = Font(bold=True), PatternFill("solid", fgColor="C6E0D9"), box
+    for r, (lv, col) in enumerate((("高", "F8CBAD"), ("中", "FFE699"), ("高", "F8CBAD"), ("低", "C6E0B4")), 4):
+        for c, v in enumerate([f"R-0{r}", f"旧项目的第 {r} 条风险说明文字", lv, 5, f"=D{r}*2", "旧经理"], 1):
+            ws.cell(r, c, v).border = box
+        ws.cell(r, 3).fill = PatternFill("solid", fgColor=col)
+    dv = DataValidation(type="list", formula1='"高,中,低"')
+    ws.add_data_validation(dv)
+    dv.add("C4:C7")
+    ws.freeze_panes = "A4"
+    ws.auto_filter.ref = "A3:F7"
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def test_a_register_keeps_its_header_colours_formulas_lists_and_says_how_alike_it_is():
+    from deck_engine.studio import sheet_like as X
+    facts = [{"id": "H1", "type": "info", "when": "", "text": "备件延期 王示例 工单积压", "src": ["L1"]}]
+    rows = [{"c": [f"Q-{n}", "备件延期", lv, "7", "", "王示例"], "src": ["H1"]} for n, lv in enumerate(["低", "高", "中", "未定", "高", "低"], 1)]
+    r = X.write(_register(), [("a", "备件延期 王示例 工单积压 需要换供应商 7 天之内")], "台账", lambda s, p, n: {"title": "新项目 风险台账", "blocks": [{"form": {"B2": "王示例"}, "rows": rows}]}, facts=facts)
+    ws = openpyxl.load_workbook(io.BytesIO(r["xlsx"])).active
+    assert [c.value for c in ws[3]] == ["编号", "风险", "等级", "开始", "天数", "责任人"] and ws["B2"].value == "王示例"
+    assert [ws.cell(n, 3).fill.fgColor.rgb[-6:] if ws.cell(n, 3).fill.fill_type else "" for n in range(4, 10)] == ["C6E0B4", "F8CBAD", "FFE699", "", "F8CBAD", "C6E0B4"]
+    assert [ws.cell(n, 5).value for n in (4, 9)] == ["=D4*2", "=D9*2"]
+    assert ws.freeze_panes == "A4" and ws.auto_filter.ref == "A3:F9" and str(ws.data_validations.dataValidation[0].sqref) == "C4:C9"
+    assert r["report"]["like"] == 100 and r["report"]["ok"]
+
+
+def test_the_likeness_can_fail():
+    from deck_engine.studio import sheet_like as X
+    wb = openpyxl.load_workbook(io.BytesIO(_register()))
+    ws = wb.active
+    ws.delete_rows(3)
+    for row in ws.iter_rows():
+        for c in row:
+            c.fill = openpyxl.styles.PatternFill()
+    b = io.BytesIO()
+    wb.save(b)
+    n, gone = X.likeness(_register(), b.getvalue(), ["台账"])
+    assert n < 60 and "台账: 等级" in gone

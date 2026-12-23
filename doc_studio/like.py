@@ -386,7 +386,7 @@ def skill(kind: str) -> str:
     return f.read_text("utf-8") if f.is_file() else "Write for a reader who was not there: the point first, then its reason or figure, one point per line, no filler."
 
 
-def harvest(lines: dict[str, str], ask, log=lambda t: None) -> list[dict]:
+def harvest(lines: dict[str, str], ask, log=lambda t: None, prompt: str = "") -> list[dict]:
     ids = list(lines)
     parts, cur, size = [], [], 0
     for i in ids:
@@ -400,7 +400,7 @@ def harvest(lines: dict[str, str], ask, log=lambda t: None) -> list[dict]:
     out, seen = [], set()
     for n, p in enumerate(parts, 1):
         log(f"reading part {n} of {len(parts)}")
-        for x in ask(HARVEST, "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []:
+        for x in ask(prompt or HARVEST, "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []:
             src = [s for s in (x.get("src") or []) if s in lines] if isinstance(x, dict) else []
             t = str(x.get("text") or "").strip() if src else ""
             if t and (key := (x.get("type"), src[0], re.sub(r"\W", "", t)[:24])) not in seen:
@@ -709,6 +709,33 @@ def unsaid(secs: list[dict], blob: bytes) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def likeness(sample: bytes, out: bytes) -> tuple[int, list[str]]:
+    """How much of the sample's look the new document has, 0 to 100, measured on the two files: the looks that carry it (paragraph style, bold,
+    size, colour, cell fill), the column names of its tables, the page."""
+    from docx import Document
+
+    def read(b):
+        d = Document(io.BytesIO(b))
+        looks: dict = {}
+        for p in d.element.body.iter(W + "p"):
+            if not words(p):
+                continue
+            ppr, r = p.find(W + "pPr"), next((x for x in p.iter(W + "r") if words(x) or x.find(W + "t") is not None), None)
+            rpr = r.find(W + "rPr") if r is not None else None
+            val = lambda e, t: (x.get(W + "val") if e is not None and (x := e.find(W + t)) is not None else "")       # noqa: E731
+            cell = next((a for a in p.iterancestors(W + "tc")), None)
+            shade = cell.find(f"{W}tcPr/{W}shd") if cell is not None else None
+            k = (val(ppr, "pStyle"), _on(rpr, "b"), val(rpr, "sz"), val(rpr, "color"), shade.get(W + "fill") if shade is not None else "", cell is not None)
+            looks[k] = looks.get(k, 0) + 1
+        s = d.sections[0]
+        heads = [c.text.strip() for t in d.tables if len(t.rows) > 1 and len(t.columns) > 2 for c in t.rows[0].cells if c.text.strip()]
+        return looks, heads, (s.page_width, s.page_height, s.left_margin, s.top_margin), " ".join(c.text.strip() for t in d.tables for r in t.rows for c in r.cells)
+    (a, ha, pa, _), (b, _, pb, every) = read(sample), read(out)
+    lost = [k for k in a if k not in b]
+    gone = [h for h in dict.fromkeys(ha) if h not in every]
+    return round(60 * (1 - len(lost) / max(1, len(a))) + 30 * (1 - len(gone) / max(1, len(set(ha)))) + 10 * (pa == pb)), gone[:6]
+
+
 def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: str = "minutes", lang: str = "zh", log=lambda t: None) -> dict:
     """{"docx", "report"}; ask(system, prompt, needed key) -> dict."""
     s = Sample(blob)
@@ -735,7 +762,8 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: st
     frame, pics = s.frame(), s.pictures
     out = build(s, secs)
     left, gone = leftovers(s, out, lines), unsaid(secs, out)
+    alike, missing = likeness(blob, out)
     asks = [{"ask": str(a.get("ask"))[:200], "who": str(a.get("who") or "")[:60]} for a in got.get("asks") or [] if isinstance(a, dict) and a.get("ask")][:6]
     told = {h["type"]: sum(x["type"] == h["type"] for x in items) for h in items}
-    return {"docx": out, "report": {"ok": not left and not lost and not gone and not cut, "sections": len(secs) - 1, "collected": told, "missed": [h["text"] for h in lost] + gone, "dropped": off, "confirm": gaps, "asks": asks,
+    return {"docx": out, "report": {"ok": not left and not lost and not gone and not cut, "like": alike, "like_missing": missing, "sections": len(secs) - 1, "collected": told, "missed": [h["text"] for h in lost] + gone, "dropped": off, "confirm": gaps, "asks": asks,
                                     "leftovers": left, "frame": frame, "pictures": pics, "cut": cut, "lines": len(lines)}}

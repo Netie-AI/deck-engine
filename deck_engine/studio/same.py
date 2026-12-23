@@ -394,13 +394,14 @@ def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
     """Pictures of the pages, when this computer has Office or LibreOffice. The file is complete without them."""
     try:
         pdf = formats.convert(f"x.{ext}", _drawable(blob) if ext == "pptx" and os.name != "nt" else blob, ".pdf")
-        import pypdfium2 as pdfium
-        doc = pdfium.PdfDocument(pdf)
-        for i in range(min(most, len(doc))):
-            w, h = doc[i].get_size()
-            im = doc[i].render(scale=min(1500 / w, 1900 / h)).to_pil().convert("RGB")
-            im.save(rd / f"p{i + 1:02d}.jpg", "JPEG", quality=82)
-        return min(most, len(doc))
+        from .. import pdfread
+        with pdfread.open_pdf(pdf) as doc:
+            n = min(most, len(doc))
+            for i in range(n):
+                w, h = doc[i].get_size()
+                im = doc[i].render(scale=min(1500 / w, 1900 / h)).to_pil().convert("RGB")
+                im.save(rd / f"p{i + 1:02d}.jpg", "JPEG", quality=82)
+        return n
     except Exception:
         return 0
 
@@ -535,7 +536,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def out(pid: str, rid: str, what: str):
         d = run(lambda s: _dir(s, "projects", pid)) / "runs" / rid
         meta = _read(d / "run.json") if ID.match(rid) else None
-        if not meta or not re.fullmatch(r"p\d\d\.jpg|record\.md|file", what):
+        if not meta or not re.fullmatch(r"p\d\d\.jpg|record\.md|file|table", what):
             raise HTTPException(404, {"error": "not found"})
         if what.endswith(".jpg"):
             if not (d / what).is_file():
@@ -546,6 +547,10 @@ def build(store, pool, render, static: Path) -> APIRouter:
             desk.pptx(d, render)
         p = _read(d.parent.parent / "project.json", {})
         stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") == "new" else f"{p.get('name')} {meta['sample']}").strip()[:80]
+        if what == "table":                                 # the workbook that belongs to a report: the mail table and the lists
+            if not (d / "out.xlsx").is_file():
+                raise HTTPException(404, {"error": "not found"})
+            return FileResponse(d / "out.xlsx", media_type=MIME["xlsx"], headers={"Content-Disposition": f"attachment; filename=\"file.xlsx\"; filename*=UTF-8''{quote(stem + '.xlsx')}"})
         name = f"{stem}.{meta['ext']}" if what == "file" else f"{stem} 过程记录.md"
         return FileResponse(d / (f"out.{meta['ext']}" if what == "file" else what), media_type=MIME[meta["ext"]] if what == "file" else "text/markdown; charset=utf-8",
                             headers={"Content-Disposition": f"attachment; filename=\"file.{meta['ext'] if what == 'file' else 'md'}\"; filename*=UTF-8''{quote(name)}"})

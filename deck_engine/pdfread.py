@@ -7,20 +7,50 @@ pypdfium2.
 from __future__ import annotations
 
 import ctypes
+import functools
 import io
 import math
 import statistics
+import threading
 from pathlib import Path
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
 
+# PDFium is one library with one state: two documents read in two threads at the same moment fail ("Failed to load page") or crash the process.
+LOCK = threading.RLock()
+
+
+def alone(fn):
+    """For a function that uses pypdfium2 itself: one at a time."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        with LOCK:
+            return fn(*a, **k)
+    return run
+
+
+class Pdf(pdfium.PdfDocument):
+    """In a with block nobody else touches PDFium."""
+
+    def __enter__(self):
+        LOCK.acquire()
+        return self
+
+    def __exit__(self, *_):
+        try:
+            self.close()
+        finally:
+            LOCK.release()
+
+
+@alone
 def open_pdf(src) -> pdfium.PdfDocument:
-    """A PDF from bytes or a path. Close it with .close() or use it in a with block."""
+    """A PDF from bytes or a path. Use it in a with block (then it is safe beside other threads) or close it with .close()."""
     if isinstance(src, (bytes, bytearray)):
-        return pdfium.PdfDocument(bytes(src))
-    return pdfium.PdfDocument(str(Path(src)))
+        return Pdf(bytes(src))
+    return Pdf(str(Path(src)))
 
 
 def page_text(page) -> str:

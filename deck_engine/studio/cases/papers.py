@@ -14,6 +14,8 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+from ... import pdfread
+
 HERE = Path(__file__).resolve().parent
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".heic", ".tif", ".tiff"}
 EXT = {".docx", ".xlsx", ".xlsm", ".csv", ".pptx", ".pdf", ".txt", ".md", ".html", ".htm", ".eml"} | PICTURES
@@ -154,6 +156,7 @@ def _pptx(blob: bytes, rows: list, pics: list):
         walk(s.shapes, n)
 
 
+@pdfread.alone
 def _pdf(blob: bytes, rows: list, pics: list):
     import pypdfium2 as pdfium
     d = pdfium.PdfDocument(blob)
@@ -338,12 +341,15 @@ def _grid_rows(im, loc: str, rows: list, t: int) -> int:
 
 
 def _scan_pdf(blob: bytes, rows: list, only: set[int] | None = None, most: int = 40) -> int:
-    import pypdfium2 as pdfium
     n = 0
-    for i, page in enumerate(pdfium.PdfDocument(blob)):
-        if i >= most or only is not None and i not in only:
+    with pdfread.open_pdf(blob) as d:
+        pages = len(d)
+    for i in range(min(pages, most)):
+        if only is not None and i not in only:
             continue
-        got = _ocr_rows(page.render(scale=2.2).to_pil(), f"page {i + 1}", rows, 80000 + i * 20)
+        with pdfread.open_pdf(blob) as d:                   # reading the letters takes long: others may use PDFium meanwhile
+            im = d[i].render(scale=2.2).to_pil().copy()
+        got = _ocr_rows(im, f"page {i + 1}", rows, 80000 + i * 20)
         if got < 0:
             return -1
         n += got
@@ -403,9 +409,9 @@ def read(name: str, blob: bytes) -> dict:
             _pptx(blob, rows, pics)
         elif ext == ".pdf":
             _pdf(blob, rows, pics)
-            import pypdfium2 as pdfium
             have = {r["loc"] for r in rows}
-            blank = {i for i in range(min(40, len(pdfium.PdfDocument(blob)))) if f"page {i + 1}" not in have}
+            with pdfread.open_pdf(blob) as d:
+                blank = {i for i in range(min(40, len(d))) if f"page {i + 1}" not in have}
             if blank:                       # pages without letters are scans
                 got = _scan_pdf(blob, rows, blank)
                 note = "ocr" if got > 0 else "" if rows and got == 0 else "scan"
