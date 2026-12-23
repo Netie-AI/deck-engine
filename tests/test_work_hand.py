@@ -154,3 +154,9 @@ def test_a_page_that_cannot_be_drawn_costs_a_try_and_not_the_job(deck, monkeypat
 def test_every_studio_has_designs_without_a_knowledge_base(tmp_path):
     got = hand.designs(tmp_path)
     assert len(got) > 60 and not any(t["moment"] in hand.FIXED for t in got)
+
+
+def test_a_tile_does_not_show_a_figure_nobody_gave():
+    page = lambda v: {"blocks": [{"type": "kpis", "items": [{"label": "Cost detail", "value": v}, {"label": "Cost", "value": "108.2"}]}]}      # noqa: E731
+    ok = K.Figures("Cost fell to 108.2\nThree sites, 4 open points")
+    assert hand._filler(page("0"), ok) == ["0 (Cost detail)"] and not hand._filler(page("4"), ok) and not hand._filler(page("TBC"), ok)

@@ -28,9 +28,9 @@ LANGS = {"zh": "Simplified Chinese", "en": "English"}
 PAGE_KINDS = ("content", "statement", "section")
 MOST = 24
 COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "split"), ("stage-beam", "split"), ("sky-clouds", "split"), ("skyline", "split"))      # "": the CC0 photo; the rest is drawn by the engine
-# the red work-report family; the seed picks, a project keeps its look. A look is a pack with its own way to set the key message
+# the red work-report family: a new deck is Huawei red (owner, 23 Dec), "another look" goes on to the next, a project keeps its look. A look is a pack with its own way to set the key message
 # and the page ground: with one frame for all, decks of different subjects read as one template
-HOW = {"huawei-review": {"msg_style": "bar", "bg_tone": "white"}, "huawei-red": {"msg_style": "rail", "bg_tone": "white"},
+HOW = {"huawei-red": {"msg_style": "rail", "bg_tone": "white"}, "huawei-review": {"msg_style": "bar", "bg_tone": "white"},
        "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
 LOOKS = tuple(HOW)
 
@@ -629,7 +629,7 @@ def rewrite(pg: dict, words: str, ask, lang: str, facts: list[dict], lines: dict
 
 def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str) -> dict:
     zh = lang == "zh"
-    art, how = COVERS[seed // len(LOOKS) % len(COVERS)]
+    art, how = COVERS[seed % len(COVERS)]
     slides = [{"layout": "cover", "variant": {"cover": how}, **({"image": {"art": art, "hero": True}} if art else {}), "title": plan.get("title") or pages[0]["title"], "subtitle": plan.get("subtitle") or "", "meta": [{"label": str(m.get("label") or ""), "value": str(m.get("value") or "")} for m in plan.get("meta") or [] if isinstance(m, dict) and m.get("value")][:4]}]
     if len(pages) >= 8:
         names = list(dict.fromkeys(p["chapter"] for p in pages if p.get("chapter")))
@@ -637,7 +637,7 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[seed % len(LOOKS)], {}), "seed": seed, **(style or {})}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **(style or {})}, "slides": slides}
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:

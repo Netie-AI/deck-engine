@@ -282,6 +282,17 @@ def _lines(p: dict) -> list[str]:
     return [x for x in out if x.strip()]
 
 
+def _filler(new: dict, ok) -> list[str]:
+    """Key figures nobody gave: a tile that shows 0 for "no data" to fill the place of a design. Small numbers count here."""
+    out = []
+    for b in K.walk_blocks(new):
+        for x in (b.get("items") or []) if b.get("type") in ("kpis", "cards", "big_number") else []:
+            m = re.fullmatch(r"\s*[-+]?(\d+(?:[.,]\d+)*)\s*%?\s*", str(x.get("value", ""))) if isinstance(x, dict) else None
+            if m and not any(abs(q - float(m[1].replace(",", ""))) < 1e-9 for q in ok.p) and not ok.ok(m[1] if float(m[1].replace(",", "")) > 12 else "99999999"):
+                out.append(f"{m[1]} ({str(x.get('label') or x.get('title') or '')[:20]})")
+    return out
+
+
 def _moment(p: dict) -> str:
     have = {visuals.form(b) for b in p["blocks"]}
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
@@ -301,7 +312,7 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
                           icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes), "slide")
                 new, issues = K.adapt(t, got)
-                bad, other = K.untraced(new, ok), K.foreign(new, lang)
+                bad, other = K.untraced(new, ok) + _filler(new, ok), K.foreign(new, lang)
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
                 hard += [f"wrong language: {'; '.join(other[:3])}"] if other else []
