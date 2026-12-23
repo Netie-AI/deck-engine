@@ -335,21 +335,16 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
     return None
 
 
-def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] | None = None, log=lambda t: None, render=None) -> dict:
-    """Pages put on designs of the knowledge base, all different; asked again, a page gets the next one."""
-    t0, record = time.time(), []
-    _, r, g, pages = _state(store, pid, rid)
-    if g.get("same"):
-        raise Err("照着样例做的文件，版式跟着样例走。要用资料库版式，请不带样例再做一份")
-    if not desk.ready():
-        raise Err("用资料库版式要用模型。没有模型时可以点「换个排法」")
-    first = g["first"] + 1
-    todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
+def kb_first(store: Path) -> bool:
+    """New decks stand on the company's own page designs when this computer has them (owner, 24 Dec 2026)."""
+    return os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0" and any(t.get("polished") for t in designs(store))
+
+
+def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log) -> tuple[list[int], int, list[int]]:
+    """Puts pages[i] for i in todo on designs of the knowledge base, all different, in place. (page numbers done, how many on company pages, page numbers kept)."""
     pool, shelf = designs(store), Shelf(Path(store) / "same" / "designs.json")
     if not pool:
         raise Err("资料库里还没有可用的版式")
-    known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
-    style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
     taken = {p.get("ref") for p in pages if p.get("ref")}
     plan, prev = [], []
     for i in todo:
@@ -361,12 +356,12 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
         taken |= {t["ref"] for t in order}
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
-    ask, n = desk._ask(record), [0]
+    n = [0]
 
     def one(x):
         i, base, order = x
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
-        got = _onto(base, i + first, len(pages) + g["first"], g["plan"].get("title") or "", order, [known[f] for f in sorted(ids) if f in known], g["lang"], style, ask, render, log)
+        got = _onto(base, i + first, len(pages) + first - 1, title, order, [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
         n[0] += 1
         log(f"写好 {n[0]} / {len(todo)} 页")
         return i, got, [t["ref"] for t in order]
@@ -382,8 +377,24 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
         else:
             pages[i]["tried"] = ((pages[i].get("tried") or []) + refs)[-30:]
             kept.append(i + first)
+    return done, kb, kept
+
+
+def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] | None = None, log=lambda t: None, render=None) -> dict:
+    """Pages put on designs of the knowledge base, all different; asked again, a page gets the next one."""
+    t0, record = time.time(), []
+    _, r, g, pages = _state(store, pid, rid)
+    if g.get("same"):
+        raise Err("照着样例做的文件，版式跟着样例走。要用资料库版式，请不带样例再做一份")
+    if not desk.ready():
+        raise Err("用资料库版式要用模型。没有模型时可以点「换个排法」")
+    first = g["first"] + 1
+    todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
+    known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
+    style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
+    done, kb, kept = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
     if not done:
         raise Err("这几页试了三种版式都放不好，保持原样。可以再点一次换别的版式")
     out = desk._again(store, pid, rid, pages, g, r, f"第 {'、'.join(map(str, done))} 页用了资料库版式", record, t0, log, render, tries=0, only=done)
-    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in pool) else "") + "。"
+    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
     return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done)

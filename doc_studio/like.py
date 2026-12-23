@@ -386,7 +386,7 @@ def skill(kind: str) -> str:
     return f.read_text("utf-8") if f.is_file() else "Write for a reader who was not there: the point first, then its reason or figure, one point per line, no filler."
 
 
-def harvest(lines: dict[str, str], ask, log=lambda t: None) -> list[dict]:
+def harvest(lines: dict[str, str], ask, log=lambda t: None, prompt: str = "") -> list[dict]:
     ids = list(lines)
     parts, cur, size = [], [], 0
     for i in ids:
@@ -400,7 +400,7 @@ def harvest(lines: dict[str, str], ask, log=lambda t: None) -> list[dict]:
     out, seen = [], set()
     for n, p in enumerate(parts, 1):
         log(f"reading part {n} of {len(parts)}")
-        for x in ask(HARVEST, "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []:
+        for x in ask(prompt or HARVEST, "\n".join(f"{i} {lines[i]}" for i in p), "items").get("items") or []:
             src = [s for s in (x.get("src") or []) if s in lines] if isinstance(x, dict) else []
             t = str(x.get("text") or "").strip() if src else ""
             if t and (key := (x.get("type"), src[0], re.sub(r"\W", "", t)[:24])) not in seen:

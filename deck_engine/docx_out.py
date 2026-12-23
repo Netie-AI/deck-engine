@@ -16,7 +16,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
-from .docs import Numberer, _cell_text, cjk_w, dead_breaks, header_text, issuer_pt, keeps_whole, signer_indents
+from .docs import Numberer, _cell_text, status_tone, cjk_w, dead_breaks, header_text, issuer_pt, keeps_whole, signer_indents
 from .util import plain
 
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
@@ -517,10 +517,10 @@ def build(spec, pack, info, fig_png, toc_pages=None):
             if fig:
                 para(st_cap, fig["caption"])
         elif t == "table":
-            cap = _caption_for(b, bi, body, lang)
-            pc = para(st_cap, cap)
-            pc.paragraph_format.keep_with_next = True
-            pc.paragraph_format.space_before = Pt(8)
+            if not b.get("plain"):
+                pc = para(st_cap, _caption_for(b, bi, body, lang))
+                pc.paragraph_format.keep_with_next = True
+                pc.paragraph_format.space_before = Pt(8)
             _table(doc, b, C, st_tab, content_mm)
         elif t == "callout":
             p = para(st_call)
@@ -570,7 +570,7 @@ def _page_break():
 
 
 def _caption_for(b, bi, body, lang):
-    n = sum(1 for x in body[: bi + 1] if x.get("type") == "table")
+    n = sum(1 for x in body[: bi + 1] if x.get("type") == "table" and not x.get("plain"))
     text = b.get("caption", "")
     if text and re.match(r"^(表|Table)\s*\d", text):
         return text
@@ -622,6 +622,7 @@ def _table(doc, b, C, st_tab, content_mm):
                                *[cjk_w(_cell_text(c, r.get(c["key"]))) + 1 for r in rows])) for c in cols]
     tw = sum(weights)
     for j, c in enumerate(cols):
+        t.columns[j].width = Mm(content_mm * weights[j] / tw)       # the grid too: LibreOffice and WPS read the widths there
         for cell in t.columns[j].cells:
             cell.width = Mm(content_mm * weights[j] / tw)
     ink, line = C["ink"], C["line"]
@@ -639,6 +640,9 @@ def _table(doc, b, C, st_tab, content_mm):
             if i == 0:
                 r = p.add_run(c.get("label", ""))
                 r.bold = True
+                if b.get("look") == "band":
+                    r.font.color.rgb = RGBColor(255, 255, 255)
+                    _tc_shade(cell, C.get("band", C["accent"]))
                 _tc_borders(cell, top=(ink, 1.5), bottom=(ink, 1))
                 continue
             v = rows[i - 1].get(c["key"])
@@ -648,6 +652,10 @@ def _table(doc, b, C, st_tab, content_mm):
                 r.font.color.rgb = RGBColor.from_string(hexc(C.get("accent2", "#2E7D32") if v >= 0 else C["accent"]))
             if b.get("total") and i == nrows - 1:
                 r.bold = True
+            if c.get("format") == "status" and (tone := status_tone(_cell_text(c, v))):
+                r.bold, p.alignment = True, ALIGN["center"]
+                r.font.color.rgb = RGBColor.from_string(tone[1])
+                _tc_shade(cell, "#" + tone[0])
             last = i == nrows - 1
             _tc_borders(cell, bottom=(ink, 1.5) if last else (line, 0.5))
     # repeat header row on page breaks; no row splits across pages; a short table stays whole

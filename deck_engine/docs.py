@@ -303,6 +303,9 @@ def build_html(spec, base_dir=None, toc_pages=None):
             figures.append({"i": bi, "kind": "chart", "caption": c, "spec": b, "scale": k, "native": native_spec(svg), "w": w, "h": h})
             parts.append(f'<figure class="fig chartfig" data-fig="{bi}" style="width:{col_px * k:.0f}px;margin-left:auto;margin-right:auto">{svg}</figure><div class="caption">{esc(c)}</div>')
         elif t == "table":
+            if b.get("plain"):                  # a form's table stands under its heading: no "Table 3"
+                parts.append(_table_html(b, C))
+                continue
             c = cap("tab", b.get("caption", ""))
             parts.append(f'<div class="caption tcap">{esc(c)}</div>' + _table_html(b, C))
         elif t == "callout":
@@ -373,7 +376,9 @@ def _cell_html(txt) -> str:
 
 def _table_html(b, C):
     cols = b.get("columns", [])
-    th = "".join(f'<th style="text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "center" if c.get("format") == "mark" else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
+    band, tot = b.get("look") == "band", sum(c.get("width") or 0 for c in cols)
+    wide = "".join(f'<col style="width:{c["width"] / tot:.1%}">' for c in cols) if band and all(c.get("width") for c in cols) else ""
+    th = "".join(f'<th style="{"background:" + C.get("band", C["accent"]) + ";color:#fff;" if band else ""}text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta") else "center" if c.get("format") == "mark" else "left")}">{esc(c.get("label", ""))}</th>' for c in cols)
     rows = []
     for r in b.get("rows", []) + ([b["total"]] if b.get("total") else []):
         tds = []
@@ -384,9 +389,19 @@ def _table_html(b, C):
             col = "font-weight:700" if c.get("format") == "mark" else ""
             if c.get("format") == "delta" and isinstance(v, (int, float)):
                 col = f"color:{C.get('accent2', '#2E7D32') if v >= 0 else C['accent']};font-weight:700"
+            if c.get("format") == "status" and (tone := status_tone(txt)):
+                col = f"background:#{tone[0]};color:#{tone[1]};font-weight:700;text-align:center"
             tds.append(f'<td style="text-align:{al};{col}">{_cell_html(txt)}</td>')
         rows.append("<tr>" + "".join(tds) + "</tr>")
-    return f'<table class="tbl{" keep" if keeps_whole(b) else ""}"><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    return f'<table class="tbl{" keep" if keeps_whole(b) else ""}"{' style="table-layout:fixed"' if wide else ""}>{"<colgroup>" + wide + "</colgroup>" if wide else ""}<thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+
+
+TONES = ((r"进行中|部分|待确认|in progress|to confirm|ongoing", "FFF1CC", "8A5A00"), (r"未通过|未开始|未完成|延期|逾期|not started|delayed|late|blocked", "FBE3E3", "9C1C1C"), (r"通过|已完成|完成|关闭|done|closed", "E2F2E4", "1E6B2E"))
+
+
+def status_tone(text: str) -> tuple[str, str] | None:
+    """(fill, ink) of a status word, the same three tones as in the workbooks."""
+    return next(((bg, fg) for rx, bg, fg in TONES if re.search(rx, str(text), re.I)), None)
 
 
 def _cell_text(c, v):
@@ -812,7 +827,7 @@ def review_doc(spec, info, pdf, used_fonts=None, wide=None) -> dict:
         if fig and fig.get("scale", 1.0) < 1.0:
             issues.append({"rule": "figure_height", "severity": "warn",
                            "msg": f"body[{j}]: {t} is taller than a page holds with its caption; drawn at {fig['scale']:.0%} width (lower 'ratio')"})
-        if t in ("image", "chart", "table") and not b.get("caption"):
+        if t in ("image", "chart", "table") and not b.get("caption") and not b.get("plain"):
             issues.append({"rule": "caption", "severity": "warn", "msg": f"body[{j}]: {t} has no caption"})
         if t in ("chart", "table", "kpis") and not (b.get("source") or spec.get("meta", {}).get("source")):
             issues.append({"rule": "source", "severity": "warn", "msg": f"body[{j}]: numbers without a source (add 'source' or meta.source)"})
