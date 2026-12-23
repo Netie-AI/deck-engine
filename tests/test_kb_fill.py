@@ -102,3 +102,8 @@ def test_contrast_reads_the_shape_under_the_words():
     assert _ground([photo, band, word], 2) == "#17171B"
     assert _ground([band, photo, word], 2) == ""                         # the photo covers the band
     assert _ground([photo, band, dict(word, y=.55)], 2) == ""            # half on the photo: not known
+
+
+def test_fixed_chinese_words_of_a_template_are_found_in_an_english_deck():
+    slide = {"layout": "canvas", "boxes": [{"text": "\u8b70\u7a0b", "font": "\u9ed1\u4f53"}, {"text": "Target"}]}
+    assert k.foreign(slide, "en") == ["\u8b70\u7a0b"] and k.foreign(slide, "zh") == []

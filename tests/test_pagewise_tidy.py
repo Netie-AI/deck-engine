@@ -36,3 +36,13 @@ def test_no_shape_of_a_block_ends_the_deck(bad):
             for b in ({**copy.deepcopy(good), k: bad}, {a: v for a, v in good.items() if a != k}):
                 got = pagewise.tidy(b, {})
                 assert got is None or isinstance(got, dict)
+
+
+def test_every_look_sets_its_page_frame_and_a_project_keeps_it():
+    pg = {"title": "Cost fell", "subtitle": "", "message": "It works", "takeaway": "", "notes": "", "chapter": "", "k": 1,
+          "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}, {"label": "b", "value": "2"}]}]}
+    style = lambda seed, st=None: pagewise.build_spec([copy.deepcopy(pg)], {"title": "t"}, "en", st, seed, "s")["style"]      # noqa: E731
+    frames = {(s["pack"], s["msg_style"], s["bg_tone"]) for s in (style(k) for k in range(8))}
+    assert len(frames) == len(pagewise.LOOKS) == 4 and len({f[1:] for f in frames}) == 4
+    a, b = style(1, {"pack": "hw-report"}), style(6, {"pack": "hw-report"})
+    assert all(a[k] == b[k] for k in ("pack", "msg_style", "bg_tone"))

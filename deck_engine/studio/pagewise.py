@@ -28,7 +28,11 @@ LANGS = {"zh": "Simplified Chinese", "en": "English"}
 PAGE_KINDS = ("content", "statement", "section")
 MOST = 24
 COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "split"), ("stage-beam", "split"), ("sky-clouds", "split"), ("skyline", "split"))      # "": the CC0 photo; the rest is drawn by the engine
-LOOKS = ("huawei-review", "huawei-red")       # the red work-report family; the seed picks, a project keeps its look
+# the red work-report family; the seed picks, a project keeps its look. A look is a pack with its own way to set the key message
+# and the page ground: with one frame for all, decks of different subjects read as one template
+HOW = {"huawei-review": {"msg_style": "bar", "bg_tone": "white"}, "huawei-red": {"msg_style": "rail", "bg_tone": "white"},
+       "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
+LOOKS = tuple(HOW)
 
 PLAN = """You plan a work presentation for busy managers of a large company. Dense pages, plain words, the conclusion first.
 Language of everything you write: LANG.
@@ -624,7 +628,7 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, "bg_tone": "white", "msg_style": "bar", "seed": seed, **(style or {})}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[seed % len(LOOKS)], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[seed % len(LOOKS)], {}), "seed": seed, **(style or {})}, "slides": slides}
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:

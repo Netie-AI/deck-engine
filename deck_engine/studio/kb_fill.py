@@ -1139,6 +1139,25 @@ def look_at(png: bytes, title: str, ask_for: str = "") -> dict:
         return {"score": None, "defects": [], "error": f"{type(e).__name__}: {str(e)[:120]}"}
 
 
+def foreign(slide, lang: str) -> list[str]:
+    """Chinese words on a slide of an English deck: fixed words of the template that no slot offers (an agenda headed in Chinese)."""
+    if lang == "zh":
+        return []
+    out: list[str] = []
+
+    def walk(o, k=""):
+        if isinstance(o, dict):
+            for a, v in o.items():
+                walk(v, a)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, k)
+        elif isinstance(o, str) and k not in ("src", "font", "ref", "id", "alt") and re.search(r"[\u3400-\u9fff]", o):
+            out.append(o.strip()[:24])
+    walk(slide)
+    return out
+
+
 def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, materials: str, ok: Figures, pics: Pictures, mask: Masker, kb: Path,
                ledger: Ledger, taken: set, see: bool, log, tries: Path | None = None) -> dict:
     """Up to 3 pages, up to 3 fills each; the best result is kept (fewest fails, then the look score)."""
@@ -1178,6 +1197,8 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
             bad = untraced(slide, ok)
             if bad:
                 issues.append(f"figures not in the materials: {', '.join(bad[:8])}")
+            if other := foreign(slide, brief.get("lang", "en")):
+                issues.append(f"wrong language, write it in English: {'; '.join(other[:4])}")
             try:
                 r = render_one(slide, kb, brief.get("lang", "en"), brief["style"])
             except Exception as e:
@@ -1188,7 +1209,7 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                 notes = "The last version is not a valid slide, fix every one of these and keep the rest:\n- " + "\n- ".join(why[:10])      # a wrong field is repaired, not a reason to drop the page
                 continue
             eye = look_at(r["png"], str(plan.get("title"))) if see else {"score": None, "defects": []}
-            hard = len(r["fails"]) + min(3, len(bad)) + sum(any(w in i for w in ("old words", "not given", "holes", "needs categories", "lost blocks", "too thin")) for i in issues)
+            hard = len(r["fails"]) + min(3, len(bad)) + sum(any(w in i for w in ("old words", "not given", "holes", "needs categories", "lost blocks", "too thin", "wrong language")) for i in issues)
             res = {"no": no, "ref": t["ref"], "moment": t["moment"], "wanted": plan.get("moment"), "slide": slide, "png": r["png"], "fails": r["fails"],
                    "issues": issues, "look": eye["score"], "defects": eye["defects"], "round": rnd + 1, "hard": hard, "t": t}
             if tries:       # every attempt stays on disk with its findings, so a bad deck can be read back
