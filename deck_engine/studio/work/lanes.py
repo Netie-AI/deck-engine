@@ -177,7 +177,7 @@ def change_poster(store: Path, rd: Path, r: dict, text: str, log, pic: bytes | N
 
 # ------------------------------------------------------------------ films: one line is one shot
 
-FILM_SAID = {"write": "分镜头", "render": "出画面、声音和字幕，要几分钟"}
+FILM_SAID = {"write": "分镜头", "render": "出画面、声音和字幕"}
 LOOKS = (("light", r"浅色|亮色|白底|light"), ("dark", r"深色|暗色|黑底|dark"), ("warm", r"暖色|温暖|warm"), ("bold", r"醒目|大胆|bold"))
 TUNES = (("none", r"(?:不要|去掉|没有)音乐|静音|no music"), ("warm-piano", r"钢琴|piano"), ("upbeat-pluck", r"欢快|轻快|upbeat"), ("clean-pulse", r"节奏|科技|pulse"), ("calm-ambient", r"安静|舒缓|calm"))
 SIZES = (("9:16", r"竖版|竖屏|手机|9\s*[:：]\s*16|vertical|phone"), ("4:5", r"4\s*[:：]\s*5|朋友圈"), ("16:9", r"横版|横屏|16\s*[:：]\s*9|wide"))
@@ -201,7 +201,11 @@ def film(rd: Path, script: str, log, pid: str = "", papers: str = "", aspect: st
     """A film of the person's own lines. Captions and free music; a voice is added on the film page, where its price stands."""
     from vid_engine import plain, router as F, spec as fs
     from .. import app as deck, model
-    stage = lambda k, s="", *a: log(FILM_SAID.get(k, "做短片")) if s == "running" else None          # noqa: E731
+
+    def stage(k, s="", detail="", *a):
+        n = re.search(r"(\d+) of (\d+)", str(detail))
+        if s == "running":
+            log(f"取短片工具 {n[1]} / {n[2]} MB" if n and "MB" in detail else f"画第 {n[1]} / {n[2]} 帧" if n else FILM_SAID.get(k, "做短片"))
     text = script.strip() + (f"\n\n{papers}" if write and papers else "")
     try:
         if not write:
@@ -212,7 +216,7 @@ def film(rd: Path, script: str, log, pid: str = "", papers: str = "", aspect: st
         raise Err(str(e)) from None
     vd = F._pdir(pid) / "versions" / vid
     if not (vd / "film.mp4").is_file():
-        raise Err("这台电脑没有 ffmpeg，出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里")
+        raise Err("这台电脑没有短片工具（ffmpeg），也没取到，所以出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里")
     shutil.copyfile(vd / "film.mp4", rd / "out.mp4")
     v = F._version_summary(pid, vid)
     from PIL import Image

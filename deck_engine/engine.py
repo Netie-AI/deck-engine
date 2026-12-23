@@ -97,7 +97,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         if need_empty_png:
             from . import aesthetic as AE
             for i in range(len(eff_spec["slides"])):
-                budget_check(f"slide {i + 1} png")
+                budget_check(f"slide {i + 1} png", i + 1, len(eff_spec["slides"]))
                 p = _png_1x(BR.slide_png(page, i))
                 pngs.append(p)
                 er = AE.empty_report(p)
@@ -177,6 +177,7 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         BR.load(page, doc)
         from . import fonts as FONTS
         info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
+        budget_check("fit")
         fits = BR.fit(page)
         report = critic.review(info, BR.measure(page), fits, eff_spec)
         report["style"] = info["style"]
@@ -188,8 +189,8 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
             report["live_talk"] = True
         report["boxes"] = boxes
         report["page_text"] = BR.page_text(page)
-        for i in want:
-            budget_check(f"slide {i + 1} preview")
+        for k, i in enumerate(want):
+            budget_check(f"slide {i + 1} preview", k + 1, len(want))
             images[i] = BR.slide_jpeg(page, i)
     return {"report": report, "images": images, "width": width}
 

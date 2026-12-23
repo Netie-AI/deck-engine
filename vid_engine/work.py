@@ -273,8 +273,8 @@ def write_own(brief: str, vdir: Path, stage=None, aspect: str | None = None, loo
         res = draft(spec, vdir, base_dir=vdir)
         stage("render", "done", "preview ready; no MP4, because ffmpeg is not on this computer")
     else:
-        stage("render", "running", "sound, frames and checks; a 20 second film takes a few minutes")
-        with voices.allow_paid(paid):
+        stage("render", "running", "sound, frames and checks")
+        with voices.allow_paid(paid), render_mod.telling(stage):
             res = render_mod.render(spec, vdir, strict=False, quality="draft", base_dir=vdir, allow_music_fetch=online)
         thumbs(res["spec"], vdir)
         stage("render", "done", f"score {res['report']['score']}, {res['report']['fails']} fail(s)")

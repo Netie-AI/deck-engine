@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from .. import engine, schema, sources, story
 from ..style import list_packs, load_pack
 from ..util import IMAGE_POLICY
-from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, panel, photos, privacy, provider, refs, restyle, templates, understand
+from . import autoconnect, build, connections, content, evidence, extract, formats, insight, kb, learn, library, model, needs, notes, ontology, pace, panel, photos, privacy, provider, refs, restyle, templates, understand
 from . import data as D
 from . import editor
 
@@ -288,7 +288,7 @@ def _launch(j: dict, fn, *a):
         except Exception as e:  # keep the app up; the trace goes to the console, not the browser
             traceback.print_exc()
             _fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
-    POOL.submit(run)
+    POOL.submit(pace.heard(j, run))
     return {"job": j["id"]}
 
 
@@ -1139,6 +1139,17 @@ def create_app() -> FastAPI:
     from .work.router import build as work_router
     app.include_router(work_router(lambda: STORE, POOL, RENDER))
 
+    # Films need ffmpeg: the exe fetches it once, after it has opened (media_engine/getff.py)
+    if os.environ.get("DECK_STUDIO_GET_FFMPEG") == "1":
+        from media_engine import getff
+        threading.Timer(8, lambda: getff.job(sys.modules[__name__])).start()
+
+    # How far every job is and how long it still takes (pace.py): one watcher over the job tables of all lanes
+    from . import same
+    from .cases import router as case_jobs
+    from .work import router as talks
+    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "deck": JOBS})
+
     from fastapi.responses import RedirectResponse
 
     @app.get("/claw", include_in_schema=False)
@@ -1889,18 +1900,22 @@ def create_app() -> FastAPI:
             raise HTTPException(422, {"error": str(e)[:300]})
 
     @app.get("/api/activity")
-    def activity():
+    def activity(seen: int = 0):
         """What is running or just finished, on every page: the small panel each of them shows (static/shell.js)."""
-        from .work import router as talks
+        if seen:
+            pace.SEEN[0] = time.time()
         said = [{"id": j["id"], "engine": "chat", "kind": "chat", "label": talks.title(STORE, j), "project": j["project"], "chat": j["chat"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(talks.JOBS.values()) if j["chat"]]
+        said += [{"id": j["id"], "engine": "cases", "kind": j["does"], "label": "", "project": j["project"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(case_jobs.JOBS.values())]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
             rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
                      "created": j["created"], "error": j.get("error"), "done": sum(s["state"] in ("done", "skipped") for s in j.get("stages") or []), "of": len(j.get("stages") or []),
                      "now": next((s["label"] + (": " + s["detail"] if s.get("detail") else "") for s in j.get("stages") or [] if s["state"] == "running"), "")}
                     for j in rows]
-        return [j for j in sorted([*said, *rows], key=lambda j: -j["created"]) if j["status"] == "running" or _now() - j["created"] < 3600][:12]
+        out = [j for j in sorted([*said, *rows], key=lambda j: -j["created"]) if j["status"] == "running" or _now() - j["created"] < 3600][:12]
+        return [{**j, "pace": pace.WATCH.of(j["id"])} if j["status"] == "running" and pace.WATCH else j for j in out]
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):
@@ -1908,7 +1923,8 @@ def create_app() -> FastAPI:
         if not j:
             raise HTTPException(404, {"error": "no such job"})
         with LOCK:
-            return copy.deepcopy(j)
+            j = copy.deepcopy(j)
+        return pace.add(j)
 
     @app.get("/api/decks/{did}")
     def deck(did: str):

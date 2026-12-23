@@ -14,7 +14,7 @@ from typing import Callable
 
 from fastapi import HTTPException
 
-from deck_engine.studio import notes
+from deck_engine.studio import notes, pace
 
 ID_RX = re.compile(r"^[a-z0-9]{6,32}$")
 
@@ -306,5 +306,5 @@ class StudioTabStore:
                 traceback.print_exc()
                 deck._fail(j, stage, f"unexpected error: {type(e).__name__}: {str(e)[:300]}")
 
-        deck.POOL.submit(run)
+        deck.POOL.submit(pace.heard(j, run))
         return {"job": j["id"]}

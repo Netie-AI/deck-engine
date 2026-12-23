@@ -1836,7 +1836,7 @@ def export(page, spec, info, st) -> tuple[bytes, list]:
     fallbacks = []
     allowed = set(info.get("_image_files") or ())
     for si, s in enumerate(spec["slides"]):
-        budget_check(f"slide {si + 1} pptx")
+        budget_check(f"slide {si + 1} pptx", si + 1, len(spec["slides"]))
         st_s = slide_style(st, si, s.get("layout", "auto"))
         items = BR.extract(page, si)
         slide = prs.slides.add_slide(blank)

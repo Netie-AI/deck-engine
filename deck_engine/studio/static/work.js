@@ -154,6 +154,8 @@ function home() {
   c.focusIn();
 }
 
+/** The card of the work in progress of a talk: the same element with every answer. */
+const liveCard = (j) => window.dsLive.card(j, { title: L("正在做", "Working on it"), tell });
 async function talk(pid, cid) {
   clearTimeout(S.poll);
   const v = S.v = await W(`/projects/${pid}/chats/${cid}`), ctx = { pid, cid };
@@ -162,8 +164,7 @@ async function talk(pid, cid) {
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
   for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), kept(m, pid, cid)));
-  const say = h("span", {}, L("开始", "Starting")), t0 = Date.now(), wait = h("div", { class: "busy", role: "status" }, h("i"), say);
-  if (v.busy) list.append(wait);
+  if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
   if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
   if (!v.chat.messages.length) list.append(h("div", { class: "empty" }, v.loose ? L("说一句要做什么。", "Say what you need.") : L(`这个对话在项目「${v.name}」里，会用项目的资料和记忆。`, `This chat is inside "${v.name}" and uses its papers and memory.`)));
@@ -178,7 +179,7 @@ async function talk(pid, cid) {
     if (location.hash !== `#/c/${pid}/${cid}`) return;
     try {
       const j = await W("/jobs/" + v.busy.id);
-      if (j.state === "running") { say.textContent = `${tell(j.say) || L("正在做", "Working")}  ${Math.round((Date.now() - t0) / 1000)} s`; S.poll = setTimeout(tick, 900); return; }
+      if (j.state === "running") { liveCard(j); S.poll = setTimeout(tick, 900); return; }
       S.failed = j.state === "failed" ? { cid, error: j.error } : null;
     } catch (e) { S.failed = { cid, error: e.message }; }
     await load(); await talk(pid, cid);
@@ -286,7 +287,21 @@ async function viewer(pid, cid, r, n) {
   const live = r.ext === "pptx", parts = live ? await W(`/projects/${pid}/runs/${r.id}/parts`).catch(() => ({ pages: [] })) : { pages: [] };
   const list = h("div", { class: "vlist" }), main = h("div", { class: "vmain" }), sidebar = h("div", { class: "vside" }), total = r.previews;
   let cur = n, sel = null;
-  const job = async (start) => { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在改", "Changing"))); try { const { job: id } = await start(); for (;;) { await new Promise((k) => setTimeout(k, 700)); const j = await W("/jobs/" + id); if (j.state === "running") { sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), tell(j.say) || L("正在改", "Changing"))); continue; } if (j.state === "failed") throw new Error(tell(j.error)); const v = S.v = await W(`/projects/${pid}`); const nr = v.runs.find((x) => x.id === j.result.run); if (location.hash.startsWith("#/c/")) await talk(pid, cid); return viewer(pid, cid, nr, Math.min(cur, nr.previews)); } } catch (e) { fail(e); paint(); } };
+  const job = async (start) => {
+    sidebar.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在改", "Changing")));
+    try {
+      const { job: id } = await start();
+      for (;;) {
+        await new Promise((k) => setTimeout(k, 700));
+        const j = await W("/jobs/" + id);
+        if (j.state === "running") { const n = liveCard(j); if (sidebar.firstChild !== n) sidebar.replaceChildren(n); continue; }
+        if (j.state === "failed") throw new Error(tell(j.error));
+        const v = S.v = await W(`/projects/${pid}`), nr = v.runs.find((x) => x.id === j.result.run);
+        if (location.hash.startsWith("#/c/")) await talk(pid, cid);
+        return viewer(pid, cid, nr, Math.min(cur, nr.previews));
+      }
+    } catch (e) { fail(e); paint(); }
+  };
   function paint() {
     list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; sel = null; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}` }, h("img", { src: pageJpg(pid, r, i + 1), alt: "" }))));
     const here = (parts.pages || []).find((p) => p.page === cur), stage = h("div", { class: "stage" }, r.ext === "mp4" ? h("video", { src: runUrl(pid, r.id, "file"), poster: pageJpg(pid, r, 1), controls: true, autoplay: true, muted: true, style: "max-width:100%;max-height:calc(100vh - 100px);display:block" }) : h("img", { src: pageJpg(pid, r, cur), alt: `${cur}` }));

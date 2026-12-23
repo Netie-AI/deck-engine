@@ -476,7 +476,7 @@ function watch(jid, kind) {
     try { j = await api(`/api/jobs/${jid}`); } catch (e) { return; }
     S.job = j;
     const box = $("#prog");
-    if (box && S.pid === pid) box.replaceWith(progress());
+    if (box && S.pid === pid) { const n = progress(); if (n !== box) box.replaceWith(n); }
     if (j.status === "running") return;
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
@@ -501,20 +501,13 @@ function watch(jid, kind) {
 
 function progress() {
   const j = S.job || { stages: [] };
-  const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const titles = { understand: "Reading your request and files", build: "Writing your document", revise: "Making the change", render: "Changing the look", panel: "The panel is reviewing" };
   const subs = { understand: keyOn() ? "One look at everything, then only the questions that change the document." : "Reading the files with rules.",
                  build: keyOn() ? "AI writes, the studio checks every figure and personal identifier, then lays out Word and PDF." : "Sorting your files into the sections, checking, laying out Word and PDF.",
                  revise: "AI rewrites; every figure is checked again.", render: "Same words, another look.",
                  panel: keyOn() ? "AI reads it as its readers would: a score, their questions, the fixes." : "Scoring with rules." };
-  return h("div", { class: "prog", id: "prog" },
-    h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
-      j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
-      h("span", { class: "elapsed" }, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`)),
-    h("div", { class: "small muted" }, j.status === "error" ? "Something stopped it. The message below says what." : subs[j.kind] || ""),
-    h("ol", { class: "stages" }, (j.stages || []).map((s) => h("li", { class: s.state },
-      h("span", { class: "ic" }), h("span", { class: "lb" }, s.label), h("span", { class: "ms" }, s.ms ? `${(s.ms / 1000).toFixed(1)} s` : ""),
-      s.detail ? h("span", { class: "dt" }, s.detail) : null))));
+  return window.dsLive.card(j, { title: j.status === "error" ? "Stopped" : titles[j.kind] || "Working",
+    sub: j.status === "error" ? "Something stopped it. The message below says what; fix it and try again." : subs[j.kind] || "" });
 }
 
 /* ---------------------------------------------------------------- the document */

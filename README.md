@@ -29,7 +29,7 @@ py -3.13 -m venv .venv
 The studio opens at `http://127.0.0.1:8795/`. Next time, double-click `studio.cmd`. It answers this computer only.
 
 It works with no model: rules lay out your data. To let a model write the storyline, open the model button at
-the bottom left and paste a key. Keys stay in `~/.deck-studio/.env` on your computer. Clips need ffmpeg
+the bottom left and paste a key. Keys stay in `~/.deck-studio/.env` on your computer. Films get ffmpeg by themselves the first time; clips need ffmpeg
 (`MEDIA_FFMPEG` or on PATH).
 
 ## What it looks like

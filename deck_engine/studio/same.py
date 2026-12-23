@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import crunch, deck_like, sheet_like
+from . import crunch, deck_like, pace, sheet_like
 from .cases import ai, assets, formats
 from .cases import papers as P
 
@@ -432,7 +432,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
 
     def job(fn, *a) -> dict:
         jid = secrets.token_hex(6)
-        JOBS[jid] = {"id": jid, "state": "running", "say": "", "at": time.time()}
+        JOBS[jid] = {"id": jid, "state": "running", "say": "", "does": fn.__name__, "at": time.time()}
         for old in sorted(JOBS, key=lambda j: JOBS[j]["at"])[:-40]:
             JOBS.pop(old, None)
 
@@ -446,7 +446,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")
-        pool.submit(work)
+        pool.submit(pace.heard(JOBS[jid], work))
         return {"job": jid}
 
     async def to_disk(request: Request, limit: int) -> Path:
@@ -475,7 +475,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def job_state(jid: str):
         if jid not in JOBS:
             raise HTTPException(404, {"error": "no such job"})
-        return JOBS[jid]
+        return pace.add(JOBS[jid])
 
     @r.post("/api/same/projects")
     def new(x: New):

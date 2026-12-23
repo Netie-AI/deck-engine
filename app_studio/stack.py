@@ -23,6 +23,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
+from deck_engine import budget
 from deck_engine.studio import privacy, trace
 
 from . import spec as SP
@@ -488,6 +489,7 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
         return [_issue("run", "fail", "the app did not start: " + page.locator(".fatal").inner_text()[:200])]
     spec = json.loads((site / "app.json").read_text(encoding="utf-8"))
     for si, s in enumerate(spec.get("screens") or []):
+        budget.check(f"screen {si + 1} open", si + 1, len(spec["screens"]))
         if not _open(page, s["id"], timeout_ms):
             out.append(_issue("run", "fail", f"screens[{si}] ({s.get('title')}): widgets still loading after {timeout_ms // 1000}s", f"screens[{si}]"))
         for e in page.evaluate("() => [...document.querySelectorAll('[data-state=error]')].map(w => w.id + ': ' + (w.querySelector('.w-error') || {}).textContent)"):
