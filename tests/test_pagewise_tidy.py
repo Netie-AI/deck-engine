@@ -47,3 +47,13 @@ def test_every_look_sets_its_page_frame_and_a_project_keeps_it():
     assert len(frames) == len(pagewise.LOOKS) == 4 and len({f[1:] for f in frames}) == 4
     a, b = style(1, {"pack": "hw-report"}), style(6, {"pack": "hw-report"})
     assert all(a[k] == b[k] for k in ("pack", "msg_style", "bg_tone"))
+
+
+def test_a_long_table_under_key_figures_gets_its_own_column():
+    chart = lambda t: {"type": "chart", "chart": "column", "title": t, "categories": ["Jun", "Nov"], "values": [411, 605]}      # noqa: E731
+    table = lambda n: {"type": "table", "columns": [{"key": "m", "label": "Month"}], "rows": [{"m": str(i)} for i in range(n)]}      # noqa: E731
+    tiles = {"type": "kpis", "items": [{"label": "Added", "value": "194"}]}
+    for k in range(6):
+        cols = [b["col"] for b in pagewise.arrange([chart("a"), chart("b"), table(6), tiles], k)[1] if b["type"] != "kpis"]
+        assert sorted(cols) == [0, 1, 2], (k, cols)
+    assert {b.get("col") for b in pagewise.arrange([chart("a"), chart("b"), table(3), tiles], 0)[1] if b["type"] != "kpis"} == {0, 1}
