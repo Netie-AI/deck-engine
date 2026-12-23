@@ -17,6 +17,8 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from ... import pdfread
+
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -465,6 +467,7 @@ def _xlsx(blob: bytes) -> list[dict]:
     return out
 
 
+@pdfread.alone
 def _pdf(blob: bytes) -> list[dict]:
     """Pictures in a PDF, and figures drawn with lines: the area over a line that says 图 2 or Figure 2 is cut out as it looks."""
     import pypdfium2 as pdfium

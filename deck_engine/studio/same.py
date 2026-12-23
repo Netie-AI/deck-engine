@@ -394,13 +394,14 @@ def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
     """Pictures of the pages, when this computer has Office or LibreOffice. The file is complete without them."""
     try:
         pdf = formats.convert(f"x.{ext}", _drawable(blob) if ext == "pptx" and os.name != "nt" else blob, ".pdf")
-        import pypdfium2 as pdfium
-        doc = pdfium.PdfDocument(pdf)
-        for i in range(min(most, len(doc))):
-            w, h = doc[i].get_size()
-            im = doc[i].render(scale=min(1500 / w, 1900 / h)).to_pil().convert("RGB")
-            im.save(rd / f"p{i + 1:02d}.jpg", "JPEG", quality=82)
-        return min(most, len(doc))
+        from .. import pdfread
+        with pdfread.open_pdf(pdf) as doc:
+            n = min(most, len(doc))
+            for i in range(n):
+                w, h = doc[i].get_size()
+                im = doc[i].render(scale=min(1500 / w, 1900 / h)).to_pil().convert("RGB")
+                im.save(rd / f"p{i + 1:02d}.jpg", "JPEG", quality=82)
+        return n
     except Exception:
         return 0
 

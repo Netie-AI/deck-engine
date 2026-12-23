@@ -287,6 +287,9 @@ def missed(form: str, items: list[dict], rec: dict) -> list[dict]:
     return out
 
 
+ADMIN = re.compile(r"工时|考勤|打卡|报销|请假|调休|重考|补考|第二次通过|timesheet|time sheet|travel claim|expense claim|annual leave|sick leave|retake|resit", re.I)
+
+
 def put_back(form: str, rec: dict, lost: list[dict], lines: dict, lang: str) -> list[dict]:
     """What the writer left out twice is set in as it was collected, proved like the rest."""
     by, out = {s["id"]: s for s in FORMS[form]["sections"]}, []
@@ -328,6 +331,8 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
         got = ask(system, material, "info")
         items = collect.result()
     rec, off = prove(form, got, lines, lang)
+    if form == "weekly":                                    # admin is left out on purpose: it is not "forgotten"
+        items = [h for h in items if not ADMIN.search(h["text"])]
     lost = [] if last else missed(form, items, rec)
     rounds = 0
     if off or lost:
@@ -339,7 +344,7 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
         lost2 = [] if last else missed(form, items, rec2)
         if len(lost2) * 2 + len(off2) <= len(lost) * 2 + len(off) and _size(rec2) >= _size(rec) * .7:
             got, rec, off, lost = more, rec2, off2, lost2
-    back = put_back(form, rec, lost, lines, lang)
+    back = put_back(form, rec, [h for h in lost if h["type"] != "done"], lines, lang)       # a promise is set in by code; work the writer left out twice is told to the person
     for k, v in head or []:
         if not any(x["k"] == k for x in rec["info"]):
             n = next((n for n, p in enumerate(f["info"]) if k in p), None)
@@ -349,9 +354,10 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
     empty = not any(rec.get(s["id"]) for s in f["sections"] if s["kind"] in ("rows", "blocks"))
     if empty:
         raise like.LikeError("nothing in the material fits this report" if lang != "zh" else "资料里没有找到能写进这份报告的内容，请再放一些记录")
-    left = [h["text"] for h in lost if h not in back]
+    left = [h["text"] for h in lost if h not in back and h["type"] != "done"]
+    skipped = [h["text"] for h in lost if h["type"] == "done"]
     return {"record": rec, "spec": spec(form, rec, lang), "xlsx": xlsx(form, rec, lang),
-            "report": {"ok": not left and not cut, "form": form, "rounds": rounds, "dropped": off, "put_back": [h["text"] for h in back], "missed": left, "confirm": gaps(form, rec, lang), "asks": [{"ask": a, "who": ""} for a in rec["asks"]],
+            "report": {"ok": not left and not cut, "form": form, "rounds": rounds, "dropped": off, "put_back": [h["text"] for h in back], "missed": left, "skipped": skipped, "confirm": gaps(form, rec, lang), "asks": [{"ask": a, "who": ""} for a in rec["asks"]],
                        "fixes": rec["fixes"], "cut": cut, "lines": len(lines), "counts": {s["id"]: len(rec.get(s["id"]) or []) for s in f["sections"]}}}
 
 

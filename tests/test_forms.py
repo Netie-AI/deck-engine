@@ -81,3 +81,12 @@ def test_which_form(text, skill, want):
 def test_an_empty_answer_is_an_error_not_an_empty_report():
     with pytest.raises(like.LikeError):
         F.write("minutes", [("a", TALK)], "", asker({"info": []}, []))
+
+
+def test_admin_is_left_out_of_a_weekly_and_forgotten_work_is_told():
+    got = {"info": [], "done": [{"h": "回归测试完成", "state": "已完成", "points": [{"t": "126 个用例跑完", "src": ["L1"]}]}], "plan": []}
+    items = [{"type": "done", "text": "补工时编码", "src": ["L3"]}, {"type": "done", "text": "给仓储组讲了自动化", "src": ["L6"]}, {"type": "plan", "text": "下周做压测", "who": "", "when": "", "src": ["L9"]}]
+    text = "回归测试 126 个用例跑完\n一\n补了工时编码\n二\n三\n给仓储组讲了自动化\n四\n五\n下周做压测"
+    r = F.write("weekly", [("日志", text)], "", asker(got, items))
+    assert "工时" not in str(r["record"]) and "工时" not in str(r["report"]["skipped"])
+    assert r["report"]["skipped"] == ["给仓储组讲了自动化"] and [x["t"] for x in r["record"]["plan"]] == ["下周做压测"] and r["report"]["ok"]
