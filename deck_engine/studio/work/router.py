@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import connectors, crunch, deck_like, same, sheet_like
+from .. import connectors, crunch, deck_like, pace, same, sheet_like
 from ... import engine
 from . import desk
 from . import memory as M
@@ -77,12 +77,12 @@ def build(store, pool, render) -> APIRouter:
     def pdir(pid: str):
         return run(lambda s: same._dir(s, "projects", pid))
 
-    def job(chat: str, fn, pid: str, *a, **k) -> dict:
+    def job(chat: str, fn, pid: str, *a, does: str = "", **k) -> dict:
         """One job per talk at a time; the page asks for its state, also after a reload."""
         if any(j["chat"] == chat and j["state"] == "running" for j in JOBS.values() if chat):
             raise HTTPException(409, {"error": "上一件事还在做，等它做完再说"})
         jid = secrets.token_hex(6)
-        JOBS[jid] = {"id": jid, "chat": chat, "project": pid, "state": "running", "say": "", "at": time.time()}
+        JOBS[jid] = {"id": jid, "chat": chat, "project": pid, "state": "running", "say": "", "does": does or fn.__name__, "at": time.time()}
         for old in sorted((j for j in JOBS.values() if j["state"] != "running"), key=lambda j: j["at"])[:-60]:
             JOBS.pop(old["id"], None)
 
@@ -107,7 +107,7 @@ def build(store, pool, render) -> APIRouter:
     def job_state(jid: str):
         if jid not in JOBS:
             raise HTTPException(404, {"error": "这件事的记录不在了，请刷新"})
-        return JOBS[jid]
+        return pace.add(JOBS[jid])
 
     # ---- projects and talks
     @r.post("/api/work/projects")
@@ -130,7 +130,7 @@ def build(store, pool, render) -> APIRouter:
     @r.get("/api/work/projects/{pid}/chats/{cid}")
     def see_chat(pid: str, cid: str):
         v = run(desk.view, pid, cid)
-        v["busy"] = next(({k: j[k] for k in ("id", "say")} for j in JOBS.values() if j["chat"] == cid and j["state"] == "running"), None)
+        v["busy"] = next((pace.add(j) for j in list(JOBS.values()) if j["chat"] == cid and j["state"] == "running"), None)
         return v
 
     @r.patch("/api/work/projects/{pid}/chats/{cid}")
@@ -177,7 +177,9 @@ def build(store, pool, render) -> APIRouter:
     @r.post("/api/work/projects/{pid}/chats/{cid}/go")
     def go(pid: str, cid: str, x: Go):
         pdir(pid)
-        return job(cid, desk.go, pid, cid, x.message, x.change, render=render)
+        plan = next((m for m in run(desk.view, pid, cid)["chat"]["messages"] if m["id"] == x.message), {})
+        make = str(x.change.get("make") or (plan.get("brief") or {}).get("make") or "")
+        return job(cid, desk.go, pid, cid, x.message, x.change, does="make " + make, render=render)
 
     @r.get("/api/work/projects/{pid}/runs/{rid}/parts")
     def parts(pid: str, rid: str):

@@ -92,7 +92,7 @@ function h(tag, a, ...kids) {
 async function api(path, method, body) {
   let r;
   try { r = await fetch("/api/cases" + path, { method: method || "GET", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw new Error("连不上本机的 NetieDeck，请看黑色窗口是不是关了"); }
+  catch (e) { throw new Error("连不上本机的 Deck Studio，看看右下角时钟旁边的图标还在不在"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || (j.detail && j.detail[0] && j.detail[0].msg) || "出错了（" + r.status + "）");
   return j;
@@ -104,7 +104,7 @@ async function job(start, say) {
   for (;;) {
     await new Promise((r) => setTimeout(r, 700));
     const j = await api("/jobs/" + id);
-    if (j.state === "running") { say(j.say || "正在做"); continue; }
+    if (j.state === "running") { say(window.dsLive.card(j, { title: "正在做", tell: window.dsEnglish })); continue; }
     if (j.state === "failed") throw new Error(j.error);
     return j.result;
   }
@@ -194,7 +194,7 @@ function drawProject(V) {
   if (V.files.length) {
     const qs = V.questions, open = V.checks.filter((c) => c.state === "fail");
     const check = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "2"), h("h2", {}, "核对"), h("span", { class: "sp" }),
-      V.ai.ready ? h("button", { class: "btn sm", id: "askai", onclick: async (e) => { const b = e.target; b.disabled = true; try { const r = await job(api("/projects/" + id + "/ask-model", "POST"), (s) => b.textContent = s); await project(id); alert("找了 " + r.asked + " 项，找到 " + r.found + " 项。每一项都带原文出处，请核对。"); } catch (x) { b.disabled = false; fail(x); } } }, "让 AI 再找一遍") : null));
+      V.ai.ready ? h("button", { class: "btn sm", id: "askai", onclick: async (e) => { const b = e.target; b.disabled = true; try { const r = await job(api("/projects/" + id + "/ask-model", "POST"), (n) => { if (b.nextSibling !== n) b.after(n); }); await project(id); alert("找了 " + r.asked + " 项，找到 " + r.found + " 项。每一项都带原文出处，请核对。"); } catch (x) { b.disabled = false; fail(x); } } }, "让 AI 再找一遍") : null));
     if (qs.length) check.append(h("p", { class: "muted" }, "先答这几个，其他的都已经读到了。"));
     for (const q of qs) {
       const f = byId[q.id], box = h("div", { class: "q" }, h("p", {}, h("b", {}, q.ask), h("br"), h("span", { class: "muted" }, q.why)));
@@ -222,7 +222,7 @@ function drawProject(V) {
     if (V.pictures.length) kids.push(pictureBox(V, set));
     let useAi = false;
     const say = h("span", { class: "muted", role: "status" });
-    const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi || V.kind.written }), (s) => say.textContent = s); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
+    const mk = async (style, b) => { const bs = [...make.querySelectorAll("button")]; bs.forEach((x) => x.disabled = true); try { await job(api("/projects/" + id + "/make", "POST", { style, ai: useAi || V.kind.written }), (n) => { if (say.firstChild !== n) say.replaceChildren(n); }); await project(id); } catch (e) { bs.forEach((x) => x.disabled = false); say.textContent = ""; fail(e); } };
     const make = h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "3"), h("h2", {}, "生成")),
       qs.length ? h("p", { class: "muted" }, "还有 " + qs.length + " 个问题没答。也可以先生成，缺的地方会写明。") : null,
       h("div", { class: "opts" }, V.kind.own_deck ? h("button", { class: "btn primary", onclick: () => mk("own") }, "用我们自己的模板") : null, h("button", { class: V.kind.own_deck ? "btn" : "btn primary", onclick: () => mk("new") }, "用新版式"), V.ai.ready && V.templates ? h("button", { class: "btn", onclick: () => mk("kb") }, "用公司模板，AI 来填（约 15 分钟）") : null, say),
@@ -305,7 +305,7 @@ async function lesson(id) {
   if (L.decks) {
     const decks = L.files.filter((x) => x.role === "deck");
     const b = h("button", { class: "btn primary" }, "开始学"), say = h("span", { class: "muted", role: "status" });
-    b.onclick = async () => { if (!f.zh.value.trim()) { f.zh.focus(); return; } b.disabled = true; try { const r = await job(api("/lessons/" + id + "/learn", "POST", { zh: f.zh.value.trim(), team: f.team.value.trim(), often: f.often.value, note: f.note.value.trim(), example: f.example.value }), (s) => say.textContent = s); go("#k/" + r.kind); } catch (e) { b.disabled = false; say.textContent = ""; fail(e); } };
+    b.onclick = async () => { if (!f.zh.value.trim()) { f.zh.focus(); return; } b.disabled = true; try { const r = await job(api("/lessons/" + id + "/learn", "POST", { zh: f.zh.value.trim(), team: f.team.value.trim(), often: f.often.value, note: f.note.value.trim(), example: f.example.value }), (n) => { if (say.firstChild !== n) say.replaceChildren(n); }); go("#k/" + r.kind); } catch (e) { b.disabled = false; say.textContent = ""; fail(e); } };
     kids.push(h("div", { class: "box" }, h("div", { class: "head" }, h("span", { class: "n" }, "2"), h("h2", {}, "回答五个问题")),
       L.guess.id ? h("p", { class: "muted" }, "看起来像“" + L.guess.zh + "”。不对就改名字。") : null, !L.papers ? h("p", { class: "tag warn", style: "display:inline-block" }, "还没有放当时的资料，它只能照着 PPT 本身学") : null,
       field("zh", "这类胶片叫什么？", "以后在列表里就用这个名字", h("input", { class: "in", value: L.name, maxlength: 60 })),
@@ -351,6 +351,7 @@ $("#pack").onchange = async (e) => { const f = e.target.files[0]; e.target.value
 function route() { const [a, b] = location.hash.slice(1).split("/"); page.parentElement.scrollTop = 0; (a === "p" ? project(b) : a === "t" ? lesson(b) : a === "k" ? kind(b) : start()).catch(fail); }
 window.onhashchange = route; route();
 </script>
+<script src="/static/live.js"></script>
 <script src="/static/shell.js"></script>
 </body>
 </html>

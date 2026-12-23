@@ -1,0 +1,230 @@
+"""How far a job is and how long it still takes, for every page and for the tray icon.
+
+One watcher samples the job tables of all lanes twice a second. It turns what a job says ("wrote 3 of 8 pages") into
+steps, keeps how long every step took (<store>/pace.json, this computer's own runs only) and answers three questions:
+
+- which step now, and which steps are done;
+- how much is left. From the same step in past runs of the same kind, or from the count in the message itself: 3 of 8
+  pages in 60 s says what 5 more take. With neither, `left` is None and the page says that the first run has no time yet;
+- is it alive. The seconds since the last sign of work, and the questions a model is answering right now.
+
+The bar never goes back and never reaches 100 before the job is done. Nothing here changes a job: a lane that forgets to
+say something still shows its time and its steps.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import statistics
+import threading
+import time
+from pathlib import Path
+
+KEEP = 12                       # runs remembered of one kind
+COUNT = re.compile(r"(\d+)\s*(?:/|of|／)\s*(\d+)")
+WATCH: "Watch | None" = None
+
+
+def key_of(say: str) -> str:
+    """The step a message belongs to: without its numbers, names and titles."""
+    s = re.split(r"[:：]", str(say), maxsplit=1)[0]
+    return re.sub(r"\s+", " ", re.sub(r"\d[\d,.]*", "#", s)).strip()[:60]
+
+
+def count_of(say: str) -> tuple[int, int] | None:
+    m = COUNT.search(str(say))
+    if not m:
+        return None
+    i, n = int(m[1]), int(m[2])
+    return (i, n) if 0 <= i <= n and 1 < n <= 5000 else None
+
+
+class History:
+    """{lane kind: [{"total": s, "steps": [[key, started at s], ...]}, ...]}, the newest last."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        try:
+            d = json.loads(path.read_text("utf-8"))
+            self.runs = {k: v for k, v in d.items() if isinstance(v, list)}
+        except (OSError, ValueError, AttributeError):
+            self.runs = {}
+
+    def add(self, kind: str, total: float, steps: list) -> None:
+        self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1)] for k, t in steps]}][-KEEP:]
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.runs, ensure_ascii=False), "utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass                # a full or locked disk costs the estimate, never the job
+
+    def left(self, kind: str, step: str, nth: int, spent: float) -> float | None:
+        """Seconds from here to the end: the median of the past runs that were at this step, counted from its start."""
+        past = []
+        for r in self.runs.get(kind, []):
+            at = [t for k, t in r["steps"] if k == step]
+            if at:
+                start = at[min(nth, len(at) - 1)]
+                ends = next((t for _, t in r["steps"] if t > start), r["total"])
+                past.append((r["total"] - start, ends - start))
+        if not past:
+            return None
+        rest, own = statistics.median(p[0] for p in past), statistics.median(p[1] for p in past)
+        after = max(0.0, rest - own)
+        # a step that takes longer than it used to: what comes after it is still ahead, and a little of itself
+        return after + (own - spent if spent < own * .9 else max(1.0, own * .1))
+
+
+class Track:
+    """One job as the watcher sees it."""
+
+    def __init__(self, kind: str, start: float):
+        self.kind, self.start = kind, start
+        self.steps: list[list] = []         # [key, started at, what it said last, first count, time of the first count]
+        self.beat = start
+        self.pct = 0.0
+        self.ends: float | None = None      # when it should be ready, smoothed
+
+    def see(self, say: str, now: float) -> None:
+        if not say:
+            return
+        k = key_of(say)
+        if not self.steps or self.steps[-1][0] != k:
+            self.steps.append([k, now, say, count_of(say), now])
+            self.beat = now
+        elif self.steps[-1][2] != say:
+            self.steps[-1][2] = say
+            self.beat = now
+
+    def estimate(self, hist: History, now: float) -> tuple[float | None, str]:
+        """(seconds left, how we know: runs | count | none)"""
+        if not self.steps:
+            totals = [r["total"] for r in hist.runs.get(self.kind, [])]
+            return (max(1.0, statistics.median(totals) - (now - self.start)), "runs") if totals else (None, "none")
+        k, at, say, first, first_at = self.steps[-1]
+        nth = sum(s[0] == k for s in self.steps) - 1
+        past = hist.left(self.kind, k, nth, now - at)
+        c = count_of(say)
+        if c and first and c[0] > first[0] and c[1] == first[1]:
+            each = (self.beat - first_at) / (c[0] - first[0])
+            here = max(0.0, each * (c[1] - c[0]) - (now - self.beat))
+            if past is None:
+                return here + each * .5, "count"            # what follows the last page is not known yet
+            own = [next((t for _, t in r["steps"] if t > s), r["total"]) - s for r in hist.runs.get(self.kind, []) for q, s in r["steps"] if q == k]
+            after = max(0.0, hist.left(self.kind, k, nth, 0) - statistics.median(own))
+            return here + after, "runs"
+        return past, "runs" if past is not None else "none"
+
+    def view(self, hist: History, now: float, asking: dict | None = None) -> dict:
+        left, by = self.estimate(hist, now)
+        spent = now - self.start
+        if left is not None:
+            ends = now + left
+            self.ends = ends if self.ends is None else self.ends + (ends - self.ends) * .35
+            left = max(1.0, self.ends - now)
+            self.pct = max(self.pct, min(98.0, 100 * spent / (spent + left)))
+        return {"pct": round(self.pct, 1) if left is not None else None, "left": round(left) if left is not None else None, "by": by,
+                "spent": round(spent, 1), "quiet": round(now - self.beat, 1), "count": count_of(self.steps[-1][2]) if self.steps else None,
+                "runs": len(hist.runs.get(self.kind, [])), "asking": asking,
+                "steps": [{"say": s[2], "secs": round((self.steps[i + 1][1] if i + 1 < len(self.steps) else now) - s[1], 1), "on": i + 1 == len(self.steps)} for i, s in enumerate(self.steps)][-14:]}
+
+
+def _said(j: dict) -> str:
+    """What a job says now: its own words, or the stage that runs."""
+    if "stages" not in j:
+        return str(j.get("say") or "")
+    s = next((s for s in j["stages"] if s["state"] == "running"), None)
+    return (s["label"] + (": " + s["detail"] if s.get("detail") else "")) if s else ""
+
+
+def running(j: dict) -> bool:
+    return (j.get("status") or j.get("state")) == "running"
+
+
+class Watch:
+    """tables: {engine: job table}. A table maps id to job and may change under us, so it is copied before it is read."""
+
+    def __init__(self, store: Path, tables: dict[str, dict]):
+        self.hist = History(Path(store) / "pace.json")
+        self.tables, self.tracks = tables, {}
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+
+    @staticmethod
+    def kind(engine: str, j: dict) -> str:
+        from . import provider
+        try:
+            who = (provider.direct_model() or provider.which()) if provider.available() else ""
+        except Exception:
+            who = ""
+        return ":".join(str(x) for x in (j.get("engine") or engine, j.get("kind") or j.get("does") or "", who) if x)       # a slow model has times of its own
+
+    def jobs(self):
+        for engine, table in self.tables.items():
+            for j in list(table.values()):
+                yield engine, j
+
+    def sample(self, now: float | None = None) -> int:
+        """Look at every job once. Returns how many run."""
+        now, n = now or time.time(), 0
+        with self.lock:
+            for engine, j in self.jobs():
+                t = self.tracks.get(j["id"])
+                if running(j):
+                    n += 1
+                    if t is None:
+                        t = self.tracks[j["id"]] = Track(self.kind(engine, j), j.get("at") or j.get("created") or now)
+                    t.see(_said(j), now)
+                elif t is not None:
+                    if (j.get("status") or j.get("state")) == "done" and t.steps:
+                        self.hist.add(t.kind, now - t.start, [(s[0], s[1] - t.start) for s in t.steps])
+                    del self.tracks[j["id"]]            # a failed run teaches nothing about how long a good one takes
+        return n
+
+    def of(self, jid: str) -> dict | None:
+        with self.lock:
+            t = self.tracks.get(jid)
+            if t is None:
+                return None
+            from . import provider
+            ask = provider.asking() if len(self.tracks) == 1 else None       # with two jobs we cannot say whose question it is
+            return t.view(self.hist, time.time(), ask)
+
+    def loop(self) -> None:
+        while not self.stop.wait(.5 if self.tracks else 1.0):
+            try:
+                self.sample()
+            except Exception as e:              # the watcher may never take the studio down, and never hides why it stopped
+                print(f"pace: {type(e).__name__}: {e}")
+
+
+SEEN = [0.0]                    # when a page that somebody looks at asked last: then no message pops up next to the clock
+
+
+def now() -> list[dict]:
+    """The running jobs with their pace, the oldest first. For the tray icon."""
+    if WATCH is None:
+        return []
+    rows = [(j.get("at") or j.get("created") or 0, j.get("engine") or engine, j["id"]) for engine, j in WATCH.jobs() if running(j)]
+    return [{"engine": e, "id": i, "pace": WATCH.of(i)} for _, e, i in sorted(rows)]
+
+
+def begin(store: Path, tables: dict[str, dict]) -> Watch:
+    global WATCH
+    if WATCH is not None:
+        WATCH.stop.set()
+    WATCH = Watch(store, tables)
+    threading.Thread(target=WATCH.loop, daemon=True, name="pace").start()
+    return WATCH
+
+
+def add(j: dict) -> dict:
+    """The job with its pace, for the page that shows it."""
+    if WATCH is None or not running(j):
+        return j
+    if j["id"] not in WATCH.tracks:
+        WATCH.sample()
+    return {**j, "pace": WATCH.of(j["id"])}

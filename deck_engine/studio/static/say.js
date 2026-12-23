@@ -5,7 +5,7 @@ window.dsSay = [
 ["没听懂要改哪里。可以这样说：标题改成「…」；时间改成周五 14:00；换成蓝色；手机尺寸；去掉副标题；做成会动的。也可以点「编辑」自己改", "I did not get what to change. Say it like this: title: ...; make it blue; phone size; make it move. Or press Fine-tune and change it by hand"],
 ["没听懂要改哪里。可以这样说：第 2 句改成「…」；加一句：…；删掉第 3 句；竖版；深色；换成钢琴。也可以点「细调」自己改", "I did not get what to change. Say it like this: line 2 to \"...\"; add a line: ...; delete line 3; vertical; dark; piano. Or press Fine-tune and change it by hand"],
 ["样例要用 PowerPoint（.pptx）、Excel（.xlsx）或 Word（.docx）。旧格式请先另存为新格式", "A sample has to be a PowerPoint (.pptx), Excel (.xlsx) or Word (.docx) file. Save an old format as the new one first"],
-["这台电脑没有 ffmpeg，出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里", "This computer has no ffmpeg, so no MP4 could be made. The shots and a moving preview are under Posters and video, Film"],
+["这台电脑没有短片工具（ffmpeg），也没取到，所以出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里", "This computer has no film tool (ffmpeg) and it could not be fetched, so no MP4 could be made. The shots and a moving preview are under Posters and video, Film"],
 ["改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」", "Changing the content needs a model. Without one, click a visual to change its form, or say \"delete page 5\" or \"another look\""],
 ["资料里没有找到和这个项目有关的内容：请在「写的是谁、什么事」里说清楚", "Nothing in the papers is about this project. Say who and what it is about"],
 ["想改就说：第 2 句改成「…」、加一句：…、竖版、深色、换成钢琴。", "To change it, say: line 2 to \"...\", add a line: ..., vertical, dark, piano."],

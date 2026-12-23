@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from .. import pace
 from . import ai, desk, share
 from . import papers as P
 
@@ -83,7 +84,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
 
     def job(fn, *a, lock=False, **k) -> dict:
         jid = secrets.token_hex(6)
-        JOBS[jid] = {"id": jid, "state": "running", "say": "", "at": time.time()}
+        JOBS[jid] = {"id": jid, "state": "running", "say": "", "does": fn.__name__, "at": time.time()}
         for old in sorted(JOBS, key=lambda j: JOBS[j]["at"])[:-40]:
             JOBS.pop(old, None)
 
@@ -125,7 +126,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def job_state(jid: str):
         if jid not in JOBS:
             raise HTTPException(404, {"error": "no such job"})
-        return JOBS[jid]
+        return pace.add(JOBS[jid])
 
     # ---- projects
     @r.post("/api/cases/projects")

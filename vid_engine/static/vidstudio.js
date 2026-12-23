@@ -43,7 +43,7 @@
   /* the server speaks English; the lines a person meets most are put in Chinese here */
   const ZH = [[/^write the film first.*/, "先写内容：一行一个镜头，第一行是标题"], [/^this line is too long for one screen, break it in two: /, "这一行一屏放不下，拆成两行："],
     [/^the words on screen are too long for one shot, shorten them: /, "画面上的字太长，缩短一点："], [/^this would run (\d+) seconds.*/, "会有 $1 秒长，一条片子最多 110 秒：删掉几行"],
-    [/^(\d+) shots are too many.*/, "$1 个镜头太多了，拆成两条片子"], [/^ffmpeg is not on this computer.*/, "这台电脑没有 ffmpeg，不能导出 MP4。装上 ffmpeg，或把 MEDIA_FFMPEG 设成它的路径"],
+    [/^(\d+) shots are too many.*/, "$1 个镜头太多了，拆成两条片子"], [/^ffmpeg is not on this computer.*/, "这台电脑没有 ffmpeg，不能导出 MP4。联网后会自动取来，也可以把 MEDIA_FFMPEG 设成它的路径"], [/^The film tool \(ffmpeg, 31 MB\).*/, "正在取短片工具（31 MB），一分钟后再试"], [/^getting the film tool, (\d+) of (\d+) MB$/, "取短片工具，$1 / $2 MB"], [/^frame (\d+) of (\d+)$/, "第 $1 / $2 帧"],
     [/^the clip is over 80 MB.*/, "片段超过 80 MB，先剪短"], [/^this file is not a video.*/, "这个文件不是视频，只是名字像"], [/^Nothing was changed\..*/, "没有改动。可以这样说：第 4 镜慢一点 / 音乐换温暖的 / 第 2 镜旁白改成：……"],
     [/^Slowed shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜放慢到 $2 秒"], [/^Tightened shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜缩短到 $2 秒"], [/^Set shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜改成 $2 秒"],
     [/^Swapped shot #(\d+) and shot #(\d+).*/, "第 $1 镜和第 $2 镜对调了"], [/^Updated shot #(\d+) VO line.*/, "第 $1 镜的旁白改好了"], [/^Swapped music.*/, "音乐换好了"], [/^Switched aspect ratio to (.*)\.$/, "尺寸改成 $1"],
@@ -213,7 +213,7 @@
     const made = S.version && S.version.has_mp4 && !S.dirty;
     b.className = "qc-badge " + (r.fails ? "fail" : made ? "pass" : "");
     b.textContent = r.fails ? L(`${r.fails} to fix`, `${r.fails} 处要改`) : S.dirty ? L("Changed, make the MP4 again", "有改动，重新导出 MP4") : !made ? L("Preview only", "只有预览") : n ? L(`Checked, ${n} not checked`, `已检查，${n} 项没查`) : L("Checked", "已检查");
-    const rb = $("renderBtn"); rb.disabled = !canMp4() || S.busy; rb.title = canMp4() ? "" : L("This computer has no ffmpeg", "这台电脑没有 ffmpeg");
+    const rb = $("renderBtn"); rb.disabled = !!S.busy; rb.title = canMp4() ? "" : L("The first film also gets the film tool, 31 MB", "第一次会先取短片工具，31 MB");
     $("downloadLink").classList.toggle("primary", !!made); rb.classList.toggle("primary", !made);
   }
   function player(src) {
@@ -240,13 +240,13 @@
     if (res.spec && !/^Nothing was changed/.test(res.edit_summary || "")) { pushUndo(); changed(res); }
   });
 
+  addEventListener("ds-job", async (e) => { if (e.detail.engine === "setup" && S.info) { S.info = await api("/api/video/info"); badge(); } });
   async function waitJob(jid) {
     window.dsShell.refresh(); $("jobBar").classList.remove("hide");
     try {
       for (;;) {
-        const j = await api(`/api/jobs/${jid}`), st = j.stages || [], now = st.find((x) => x.state === "running") || st[st.length - 1];
-        const s = Math.round(Date.now() / 1000 - j.created);
-        $("jobText").textContent = `${now && now.detail ? say(now.detail) : L("Working", "进行中")} · ${s} s`;
+        const j = await api(`/api/jobs/${jid}`), n = window.dsLive.card(j, { title: L("Making the film", "正在做短片"), tell: say });
+        if ($("jobBar").firstChild !== n) $("jobBar").replaceChildren(n);
         if (j.status === "done") return j.result;
         if (j.status === "error") throw new Error(j.error || L("It did not work", "没有成功"));
         await new Promise((r) => setTimeout(r, 900));
@@ -338,8 +338,7 @@
     d.showModal();
   });
   function clipButtons(i) {
-    const off = canMp4() ? null : L("This computer has no ffmpeg", "这台电脑没有 ffmpeg");
-    const b = (t, fn) => h("button", { type: "button", disabled: !!off, title: off, onclick: fn }, t);
+    const b = (t, fn) => h("button", { type: "button", onclick: fn }, t);
     return [b(L("Upload a clip", "上传片段"), () => { S.uploadShotIndex = i; $("clipUploadInput").click(); }), b(L("From Media", "从图片视频选"), () => fromMedia(i)), b(L("Stock clip", "素材库"), () => stock(i))];
   }
   function renderStorybook() {

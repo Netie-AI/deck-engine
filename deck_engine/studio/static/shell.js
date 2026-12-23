@@ -54,23 +54,33 @@
   }
 
   /* ---------- what runs, on any page */
-  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}` };
-  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"] };
+  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, setup: () => "/media/" };
+  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], setup: ["Film tool", "短片工具"] };
   const name = (j) => L(...(NAME[j.engine] || NAME.deck)), where = (j) => (WHERE[j.engine] || WHERE.deck)(j);
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
+  let got = 0, ready = "";
+  const far = (j) => window.dsLive.at(j, got);
+  /** The browser tab says how far the work is, also while the person reads something else. */
+  function tab(run) {
+    const bare = document.title.replace(/^(?:\d+% · |… · |✓ )+/, "");
+    const p = run.length ? far(run[0]).pct : null, t = (run.length ? (p == null ? "… · " : `${Math.floor(p)}% · `) : ready) + bare;
+    if (document.title !== t) document.title = t;
+  }
   function paint() {
-    if (!btn) return;
     const run = rows.filter((j) => j.status === "running");
+    tab(run);
+    if (!btn) return;
     btn.classList.toggle("busy", run.length > 0);
-    btn.lastChild.textContent = run.length > 1 ? L(`${run.length} running`, `${run.length} 件在做`) : run.length ? L(`${name(run[0])}: working`, `${name(run[0])}：正在做`) : L("Nothing running", "没有在做的事");
+    btn.lastChild.textContent = run.length > 1 ? L(`${run.length} running`, `${run.length} 件在做`) : run.length ? one(run[0]) : L("Nothing running", "没有在做的事");
     if (!pop || pop.dataset.what !== "jobs") return;
     pop.replaceChildren(el("h3", "", L("Last hour", "最近一小时")), ...(rows.length ? rows.map((j) => {
       const a = el("a"), b = el("b", "", `${name(j)}${j.label ? " · " + j.label : ""}`); a.href = where(j);
-      b.append(el("em", j.status === "error" ? "bad" : j.status === "done" ? "good" : "", j.status === "running" ? `${j.of ? `${j.done}/${j.of} · ` : ""}${since(j.created)}` : j.status === "error" ? L("failed", "没做成") : L("done", "做好了")));
+      b.append(el("em", j.status === "error" ? "bad" : j.status === "done" ? "good" : "", j.status === "running" ? (far(j).left == null ? `${j.of ? `${j.done}/${j.of} · ` : ""}${since(j.created)}` : `${Math.floor(far(j).pct)}% · ${window.dsLive.leftText(far(j).left)}`) : j.status === "error" ? L("failed", "没做成") : L("done", "做好了")));
       a.append(b); const s = j.error || j.now; if (s) a.append(el("small", "", s)); a.onclick = close; return a;
     }) : [el("small", "", L("What you make shows up here, from every page.", "在哪一页做的都会出现在这里。"))]));
   }
+  const one = (j) => { const t = far(j); return `${name(j)}${t.pct == null ? L(": working", "：正在做") : ` ${Math.floor(t.pct)}%`}${t.left == null ? "" : ` · ${window.dsLive.leftText(t.left)}`}`; };
   function close() { pop?.remove(); pop = null; removeEventListener("pointerdown", away, true); }
   const away = (e) => { if (pop && !pop.contains(e.target) && !e.target.closest(".sh-row")) close(); };
   function openPop(what, from) {
@@ -87,11 +97,11 @@
   }
   async function poll() {
     clearTimeout(timer);
-    if (!document.hidden) {
+    if (!document.hidden || rows.some((j) => j.status === "running")) {
       try {
-        const r = await fetch("/api/activity"); if (r.ok) rows = await r.json();
+        const r = await fetch("/api/activity" + (document.hidden ? "" : "?seen=1")); if (r.ok) { rows = await r.json(); got = Date.now(); }
         const now = new Map(rows.map((j) => [j.id, j.status]));
-        if (known) for (const j of rows) if (known.get(j.id) === "running" && j.status !== "running") done(j);
+        if (known) for (const j of rows) if (known.get(j.id) === "running" && j.status !== "running") { if (document.hidden) ready = "✓ "; dispatchEvent(new CustomEvent("ds-job", { detail: j })); done(j); }
         known = now; paint();
       } catch (e) { /* the studio is restarting: the next round finds it */ }
     }
@@ -147,6 +157,7 @@
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
   window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel };
   mount(); drawer(); poll(); askModel();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { ready = ""; poll(); } });
+  setInterval(() => { if (rows.some((j) => j.status === "running")) paint(); }, 1000);
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 })();

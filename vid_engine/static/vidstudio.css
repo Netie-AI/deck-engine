@@ -39,7 +39,7 @@
 .vid-top .btn { text-decoration: none; white-space: nowrap; }
 .qc-badge { font-size: 12.5px; line-height: 18px; font-weight: 500; padding: 3px 10px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); white-space: nowrap; flex: none; }
 .qc-badge.pass { background: var(--good-soft); color: var(--good); } .qc-badge.fail { background: var(--bad-soft); color: var(--bad); }
-.job-bar { position: absolute; left: 50%; top: 68px; transform: translateX(-50%); z-index: 20; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 20px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-lg); font-size: 13.5px; line-height: 20px; display: flex; align-items: center; gap: 10px; }
+.job-bar { position: absolute; left: 50%; top: 68px; transform: translateX(-50%); z-index: 20; max-width: calc(100% - 32px); width: 420px; } .job-bar .lv { box-shadow: var(--shadow-lg); }
 .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; flex: none; animation: vspin .8s linear infinite; }
 @keyframes vspin { to { transform: rotate(360deg); } }
 .vid-middle { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; }

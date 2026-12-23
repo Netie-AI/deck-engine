@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from deck_engine.studio import app as deck
 from deck_engine.studio import model
 
-from . import VERSION, film, plan, plaza, poster, prompts, refer, tools, work
+from . import VERSION, film, getff, plan, plaza, poster, prompts, refer, tools, work
 
 STATIC = Path(__file__).resolve().parent / "static"
 POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="media")
@@ -122,8 +122,15 @@ def info():
     eng, note = ocr.engine() if "engine" in ocr._ENGINE else (True, "not loaded yet")
     return {"version": VERSION, "model": model.info(deck._settings()), "plaza": plaza.ready(), "prices": plaza.prices(),
             "sizes": plan.SIZES, "layouts": plan.LAYOUTS, "palettes": plan.PALETTES, "uses": {k: {"layouts": v[1], "palette": v[2]} for k, v in plan.USES.items()},
-            "styles": list(prompts.STYLES), "video_sizes": plaza.VIDEO_SIZES, "voices": plaza.VOICES, "ffmpeg": bool(film.ffmpeg()),
+            "styles": list(prompts.STYLES), "video_sizes": plaza.VIDEO_SIZES, "voices": plaza.VOICES, "ffmpeg": bool(film.ffmpeg()), "ffmpeg_state": getff.STATE,
             "reader": {"on": bool(eng), "note": note}, "memory": work.memory(store()), "store": str(work.root(store()))}
+
+
+@router.post("/api/media/ffmpeg")
+def get_ffmpeg():
+    """Fetch ffmpeg now (it also comes by itself after NetieDeck.exe opens)."""
+    j = getff.job(deck)
+    return {"job": j["id"] if j else None, "ffmpeg": bool(film.ffmpeg())}
 
 
 # ---------------------------------------------------------------- live, nothing saved

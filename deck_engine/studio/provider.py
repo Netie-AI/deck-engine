@@ -590,7 +590,31 @@ def _arguments(raw) -> dict | None:
     return v if isinstance(v, dict) else None
 
 
+FLIGHT: dict[int, tuple[float, str]] = {}       # the questions a model is answering now: (asked at, model)
+TOOK: dict[str, list[float]] = {}               # seconds of the last answers, by model
+
+
+def asking() -> dict | None:
+    """Is a model answering right now, how many questions, for how long, and how long it took before. For the progress card."""
+    now = list(FLIGHT.values())
+    if not now:
+        return None
+    took = sorted(TOOK.get(now[0][1], []))
+    return {"n": len(now), "secs": round(time.time() - min(t for t, _ in now), 1), "usual": round(took[len(took) // 2], 1) if len(took) >= 3 else None}
+
+
 def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+    me, t0, who = object(), time.time(), str(body.get("model") or body.get("role") or "")
+    FLIGHT[id(me)] = (t0, who)
+    try:
+        data = _send(url, headers, body, trust_env)
+        TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
+        return data
+    finally:
+        FLIGHT.pop(id(me), None)
+
+
+def _send(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
     import httpx
     try:
         with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:

@@ -201,7 +201,11 @@ def film(rd: Path, script: str, log, pid: str = "", papers: str = "", aspect: st
     """A film of the person's own lines. Captions and free music; a voice is added on the film page, where its price stands."""
     from vid_engine import plain, router as F, spec as fs
     from .. import app as deck, model
-    stage = lambda k, s="", *a: log(FILM_SAID.get(k, "做短片")) if s == "running" else None          # noqa: E731
+
+    def stage(k, s="", detail="", *a):
+        n = re.search(r"(\d+) of (\d+)", str(detail))
+        if s == "running":
+            log(f"取短片工具 {n[1]} / {n[2]} MB" if n and "MB" in detail else f"画第 {n[1]} / {n[2]} 帧" if n else FILM_SAID.get(k, "做短片"))
     text = script.strip() + (f"\n\n{papers}" if write and papers else "")
     try:
         if not write:
@@ -212,7 +216,7 @@ def film(rd: Path, script: str, log, pid: str = "", papers: str = "", aspect: st
         raise Err(str(e)) from None
     vd = F._pdir(pid) / "versions" / vid
     if not (vd / "film.mp4").is_file():
-        raise Err("这台电脑没有 ffmpeg，出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里")
+        raise Err("这台电脑没有短片工具（ffmpeg），也没取到，所以出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里")
     shutil.copyfile(vd / "film.mp4", rd / "out.mp4")
     v = F._version_summary(pid, vid)
     from PIL import Image

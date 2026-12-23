@@ -459,7 +459,7 @@ function watch(jid, kind) {
     try { j = await api(`/api/jobs/${jid}`); } catch (e) { return; }
     S.job = j;
     const box = $("#prog");
-    if (box && S.pid === pid) box.replaceWith(progress());
+    if (box && S.pid === pid) { const n = progress(); if (n !== box) box.replaceWith(n); }
     if (j.status === "running") return;
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
@@ -484,7 +484,6 @@ function watch(jid, kind) {
 
 function progress() {
   const j = S.job || { stages: [] };
-  const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const titles = { understand: "Reading your request and files", build: "Building your app", revise: "Making the change", kind: "Changing the kind", panel: "The panel is reviewing" };
   const W = isCursor() ? "Cursor" : writer().label;
   const subs = { understand: isCursor() ? "A Cursor cloud agent looks at everything once, then asks only what changes the app. Agents take a minute or two to start."
@@ -493,14 +492,8 @@ function progress() {
                  revise: `${W} changes the app; it is checked and run again.`, kind: "Same data, another first screen.",
                  panel: isCursor() ? "A fresh Cursor agent reads it as its users would: a score, their questions, the fixes."
                    : keyOn() ? `${W} reads it as its users would: a score, their questions, the fixes.` : "Scoring with rules." };
-  return h("div", { class: "prog", id: "prog" },
-    h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
-      j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
-      h("span", { class: "elapsed" }, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`)),
-    h("div", { class: "small muted" }, j.status === "error" ? "Something stopped it. The message below says what." : subs[j.kind] || ""),
-    h("ol", { class: "stages" }, (j.stages || []).map((s) => h("li", { class: s.state },
-      h("span", { class: "ic" }), h("span", { class: "lb" }, s.label), h("span", { class: "ms" }, s.ms ? `${(s.ms / 1000).toFixed(1)} s` : ""),
-      s.detail ? h("span", { class: "dt" }, s.detail) : null))));
+  return window.dsLive.card(j, { title: j.status === "error" ? "Stopped" : titles[j.kind] || "Working",
+    sub: j.status === "error" ? "Something stopped it. The message below says what; fix it and try again." : subs[j.kind] || "" });
 }
 
 /* ---------------------------------------------------------------- the app */

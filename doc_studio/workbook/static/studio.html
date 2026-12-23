@@ -35,6 +35,7 @@ pre{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-3);margin:8px
 <section id="ex" hidden><h2 id="exh" style="font-size:18px;margin-bottom:10px"></h2><div class="exs" id="exl"></div></section>
 <input type="file" id="file" multiple accept=".xlsx,.xlsm,.csv,.tsv,.db,.sqlite,.sqlite3" hidden>
 </div></main></div>
+<script src="/static/live.js"></script>
 <script src="/static/shell.js"></script>
 <script>
 "use strict";
@@ -90,9 +91,10 @@ function result(r) {
   const t = el("table", "t"); r.checks.forEach((c) => { const tr = el("tr"); tr.append(el("td", c.ok ? "good" : "bad", c.ok ? L("match", "对") : L("off", "不对")), raw(el("td", "", c.name)), el("td", "", `${(+c.a).toLocaleString()} = ${(+c.b).toLocaleString()}`)); t.append(tr); }); b.append(t);
 }
 function job(j) {
-  $("jobc").hidden = false; const b = $("job"); b.replaceChildren();
-  j.stages.forEach((s) => { const p = el("p", "st"); p.append(el("i", s.state === "error" ? "bad" : s.state === "done" ? "good" : "muted", { done: "✓", error: "×", running: "…", pending: "·", skipped: "·" }[s.state]), el("span", s.state === "error" ? "bad" : "", (zh && LABEL[s.label]) || s.label), el("span", "muted", s.ms != null ? (s.ms / 1000).toFixed(1) + " s" : "")); if (s.detail) { p.append(el("span"), el("span", s.state === "error" ? "bad" : "muted", say(s.detail))); } b.append(p); });
-  if (j.status === "running" && j.log && j.log.length) b.append(el("pre", "", j.log.slice(-8).join("\n")));
+  $("jobc").hidden = false; const b = $("job"), n = window.dsLive.card(j, { title: j.status === "error" ? L("Stopped", "停下了") : L("Building the workbook", "正在做表格"), tell: (t) => (zh && LABEL[t]) || say(t) });
+  if (b.firstChild !== n) b.replaceChildren(n);
+  let log = b.children[1]; const lines = j.status === "running" && j.log && j.log.length ? j.log.slice(-8).join("\n") : "";
+  if (lines && !log) b.append(log = el("pre", "")); if (log) { log.hidden = !lines; log.textContent = lines; }
 }
 async function run(start) {
   if (busy) return; fail(); lock(true);
