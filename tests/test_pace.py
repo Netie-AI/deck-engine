@@ -120,7 +120,7 @@ def test_the_typical_times_that_ship_are_real_runs():
     for kind, runs in base.items():
         assert kind.count(":") <= 1 and "@" not in kind
         for r in runs:
-            assert r["total"] >= max(at for _, at in r["steps"]) and r["steps"][0][1] <= r["total"], kind
+            assert r["total"] >= max(x[1] for x in r["steps"]) and r["steps"][0][1] <= r["total"], kind
 
 
 def test_the_engine_tells_every_job_which_page_it_is_at():
@@ -139,3 +139,12 @@ def test_the_engine_tells_every_job_which_page_it_is_at():
     assert seen[1:3] == ["写 PowerPoint 第 2 / 2 页"] * 2 and seen[-1] == "Render: writing PowerPoint page 2 of 2"
     budget.check("slide 9 pptx", 9, 9)      # outside a job nobody listens
     assert talk["say"] == "写 PowerPoint 第 2 / 2 页"
+
+
+def test_the_time_after_the_last_count_is_not_forgotten(w):
+    """Frames, then sound and checks under the same step: halfway through the frames the tail is still ahead (Windows, 23 Dec 2026)."""
+    w, t, _ = w
+    says, secs = ["film: sound and frames", *[f"film: frame {i} of 100" for i in range(10, 101, 10)]], [2, *[1] * 9, 9]
+    run(w, t, "a", says, secs, 1000)
+    got = run(w, t, "b", says, secs, 2000)
+    assert max(abs(true - v["left"]) for true, v in got[6:]) <= 3, [(true, v["left"]) for true, v in got]

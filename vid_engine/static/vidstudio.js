@@ -47,7 +47,7 @@
     [/^the clip is over 80 MB.*/, "片段超过 80 MB，先剪短"], [/^this file is not a video.*/, "这个文件不是视频，只是名字像"], [/^Nothing was changed\..*/, "没有改动。可以这样说：第 4 镜慢一点 / 音乐换温暖的 / 第 2 镜旁白改成：……"],
     [/^Slowed shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜放慢到 $2 秒"], [/^Tightened shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜缩短到 $2 秒"], [/^Set shot #(\d+).*? to ([\d.]+)s.*/, "第 $1 镜改成 $2 秒"],
     [/^Swapped shot #(\d+) and shot #(\d+).*/, "第 $1 镜和第 $2 镜对调了"], [/^Updated shot #(\d+) VO line.*/, "第 $1 镜的旁白改好了"], [/^Swapped music.*/, "音乐换好了"], [/^Switched aspect ratio to (.*)\.$/, "尺寸改成 $1"],
-    [/^(\d+) shots$/, "$1 个镜头"], [/^sound, frames and checks.*/, "配乐、出帧、检查；20 秒的片子要几分钟"], [/^cutting your brief into shots$/, "正在把内容拆成镜头"],
+    [/^(\d+) shots$/, "$1 个镜头"], [/^sound, frames and checks.*/, "配乐、出帧、检查"], [/^cutting your brief into shots$/, "正在把内容拆成镜头"],
     [/^the film has captions and no voice: .*/, "片子有字幕，没有配音"], [/^no model is connected.*/, "没有连接模型，用的是你自己写的分行"]];
   function say(m) { m = String(m || ""); if (window.dsShell.lang() !== "zh") return m; for (const [rx, z] of ZH) if (rx.test(m)) return m.replace(rx, z); return m; }
 

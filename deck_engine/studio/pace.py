@@ -42,7 +42,7 @@ def count_of(say: str) -> tuple[int, int] | None:
 
 
 class History:
-    """{lane kind: [{"total": s, "steps": [[key, started at s], ...]}, ...]}, the newest last."""
+    """{lane kind: [{"total": s, "steps": [[key, started at s, last count reached at s or null], ...]}, ...]}, the newest last."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -61,7 +61,7 @@ class History:
         return self.runs.get(kind) or self.base.get(":".join(kind.split(":")[:2]), [])
 
     def add(self, kind: str, total: float, steps: list) -> None:
-        self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1)] for k, t in steps]}][-KEEP:]
+        self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1), None if c is None else round(c, 1)] for k, t, c in steps]}][-KEEP:]
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
@@ -74,15 +74,28 @@ class History:
         """Seconds from here to the end: the median of the past runs that were at this step, counted from its start."""
         past = []
         for r in self.of(kind):
-            at = [t for k, t in r["steps"] if k == step]
+            at = [i for i, s in enumerate(r["steps"]) if s[0] == step]
             if at:
-                start = at[min(nth, len(at) - 1)]
-                ends = next((t for _, t in r["steps"] if t > start), r["total"])
-                past.append((r["total"] - start, ends - start))
+                i = at[min(nth, len(at) - 1)]
+                start = r["steps"][i][1]
+                past.append((r["total"] - start, (r["steps"][i + 1][1] if i + 1 < len(r["steps"]) else r["total"]) - start))
         if not past:
             return None
         rest, own = statistics.median(p[0] for p in past), statistics.median(p[1] for p in past)
         after = max(0.0, rest - own)
+        return self.rest(after, own, spent)
+
+    def tail(self, kind: str, step: str, nth: int) -> float | None:
+        """Seconds from the last count of this step (page 8 of 8) to the end of the job: the work nobody counts."""
+        past = []
+        for r in self.of(kind):
+            at = [s for s in r["steps"] if s[0] == step]
+            if at and len(s := at[min(nth, len(at) - 1)]) > 2 and s[2] is not None:
+                past.append(r["total"] - s[2])
+        return statistics.median(past) if past else None
+
+    @staticmethod
+    def rest(after: float, own: float, spent: float) -> float:
         # a step that takes longer than it used to: what comes after it is still ahead, and a little of itself
         return after + (own - spent if spent < own * .9 else max(1.0, own * .1))
 
@@ -92,7 +105,7 @@ class Track:
 
     def __init__(self, kind: str, start: float):
         self.kind, self.start = kind, start
-        self.steps: list[list] = []         # [key, started at, what it said last, first count, time of the first count]
+        self.steps: list[list] = []         # [key, started at, what it said last, first count, time of the first count, time of the last one (8 of 8)]
         self.beat = start
         self.pct = 0.0
         self.ends: float | None = None      # when it should be ready, smoothed
@@ -102,12 +115,14 @@ class Track:
             return
         k = key_of(say)
         if not self.steps or self.steps[-1][0] != k:
-            self.steps.append([k, now, say, count_of(say), now])
+            self.steps.append([k, now, say, count_of(say), now, None])
             self.beat = now
         elif self.steps[-1][2] != say:
             s, c = self.steps[-1], count_of(say)
             if c and (s[3] is None or s[3][1] != c[1] or c[0] < s[3][0]):       # the count starts later than the step, or starts again
-                s[3], s[4] = c, now
+                s[3], s[4], s[5] = c, now, None
+            if c and c[0] == c[1]:
+                s[5] = now
             s[2] = say
             self.beat = now
 
@@ -116,7 +131,7 @@ class Track:
         if not self.steps:
             totals = [r["total"] for r in hist.of(self.kind)]
             return (max(1.0, statistics.median(totals) - (now - self.start)), "runs") if totals else (None, "none")
-        k, at, say, first, first_at = self.steps[-1]
+        k, at, say, first, first_at, done = self.steps[-1]
         nth = sum(s[0] == k for s in self.steps) - 1
         past = hist.left(self.kind, k, nth, now - at)
         c = count_of(say)
@@ -125,9 +140,10 @@ class Track:
             here = max(0.0, each * (c[1] - c[0]) - (now - self.beat))
             if past is None:                                # what follows the last page is not known yet
                 return (here + each * .5, "count") if c[0] < c[1] else (None, "end")
-            own = [next((t for _, t in r["steps"] if t > s), r["total"]) - s for r in hist.of(self.kind) for q, s in r["steps"] if q == k]
-            after = max(0.0, hist.left(self.kind, k, nth, 0) - statistics.median(own))
-            return here + after, "runs"
+            tail = hist.tail(self.kind, k, nth)
+            if done is not None:                            # counted to the end: only the tail is left
+                return (max(1.0, tail - (now - done)), "runs") if tail is not None else (past, "runs")
+            return here + (tail or 0.0), "runs"
         return past, "runs" if past is not None else "none"
 
     def view(self, hist: History, now: float, asking: dict | None = None) -> dict:
@@ -219,7 +235,7 @@ class Watch:
                     t.see(_said(j), now)
                 elif t is not None:
                     if (j.get("status") or j.get("state")) == "done" and t.steps:
-                        self.hist.add(t.kind, now - t.start, [(s[0], s[1] - t.start) for s in t.steps])
+                        self.hist.add(t.kind, now - t.start, [(s[0], s[1] - t.start, None if s[5] is None else s[5] - t.start) for s in t.steps])
                     del self.tracks[j["id"]]            # a failed run teaches nothing about how long a good one takes
         return n
 

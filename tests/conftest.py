@@ -74,9 +74,8 @@ def make_template(accent="0A7D4F", accent2="F2A900", font="Segoe UI", font_ea="D
     return b.getvalue()
 
 
-@pytest.fixture(autouse=True)
-def open_policies():
-    """Starting a server locks the engine down (no files, no remote pictures) for the whole process: each test begins as it found it."""
+def _as_found():
+    """Starting a server locks the engine down (no files, no remote pictures) for the whole process: what comes after begins as it was."""
     from deck_engine import sources
     from deck_engine.util import IMAGE_POLICY
     saved = dict(sources.POLICY), dict(IMAGE_POLICY)
@@ -84,6 +83,10 @@ def open_policies():
     for d, was in zip((sources.POLICY, IMAGE_POLICY), saved):
         d.clear()
         d.update(was)
+
+
+open_policies = pytest.fixture(autouse=True, name="open_policies")(_as_found)
+open_policies_of_a_file = pytest.fixture(autouse=True, scope="module", name="open_policies_of_a_file")(_as_found)       # a server that one test file starts once for all its tests
 
 
 _BROWSER = {}

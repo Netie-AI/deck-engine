@@ -177,7 +177,7 @@ def change_poster(store: Path, rd: Path, r: dict, text: str, log, pic: bytes | N
 
 # ------------------------------------------------------------------ films: one line is one shot
 
-FILM_SAID = {"write": "分镜头", "render": "出画面、声音和字幕，要几分钟"}
+FILM_SAID = {"write": "分镜头", "render": "出画面、声音和字幕"}
 LOOKS = (("light", r"浅色|亮色|白底|light"), ("dark", r"深色|暗色|黑底|dark"), ("warm", r"暖色|温暖|warm"), ("bold", r"醒目|大胆|bold"))
 TUNES = (("none", r"(?:不要|去掉|没有)音乐|静音|no music"), ("warm-piano", r"钢琴|piano"), ("upbeat-pluck", r"欢快|轻快|upbeat"), ("clean-pulse", r"节奏|科技|pulse"), ("calm-ambient", r"安静|舒缓|calm"))
 SIZES = (("9:16", r"竖版|竖屏|手机|9\s*[:：]\s*16|vertical|phone"), ("4:5", r"4\s*[:：]\s*5|朋友圈"), ("16:9", r"横版|横屏|16\s*[:：]\s*9|wide"))

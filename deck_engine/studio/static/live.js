@@ -4,7 +4,7 @@
    page once and call card() with every answer. */
 window.dsLive = (() => {
   "use strict";
-  const lang = () => (window.dsLang ? window.dsLang() : (navigator.language || "").toLowerCase().startsWith("en") ? "en" : "zh");
+  const lang = () => window.dsLang();             // one rule for every page: shell.js
   const L = (en, zh) => (lang() === "zh" ? zh : en);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/live.css"; document.head.append(css);
