@@ -6,6 +6,7 @@ import io
 import json
 import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def book(rows: list[dict], templates: Path) -> bytes:
     """The picture book: six designs a page, by what the page is for."""
     from PIL import Image, ImageDraw, ImageFont
     font = next((f for f in ("C:/Windows/Fonts/msyh.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc") if Path(f).is_file()), None)
-    F = lambda n: ImageFont.truetype(font, n) if font else ImageFont.load_default()          # noqa: E731
+    F = lru_cache(None)(lambda n: ImageFont.truetype(font, n) if font else ImageFont.load_default())
     pages, W, H = [], 1754, 1240
     by: dict[str, list] = {}
     for r in rows:
