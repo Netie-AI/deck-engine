@@ -46,6 +46,11 @@ async function boot() {
   addEventListener("resize", later(() => paintStage(), 120));
   await recent(); route();
 }
+/** Films need ffmpeg. It comes by itself in the background; this asks for it now. */
+async function getTool() {
+  try { const r = await api("/api/media/ffmpeg", { body: {} }); window.dsShell.refresh(); if (r.job) return toast(L("Getting the film tool, 31 MB. The bottom left shows how far it is.", "正在取短片工具，31 MB，左下角能看到进度。")); S.info = await api("/api/media/info"); draw(); toast(S.info.ffmpeg ? L("The film tool is ready", "短片工具好了") : L("There is no ready-made film tool for this computer", "这台电脑没有现成的短片工具"), !S.info.ffmpeg); } catch (e) { toast(say2(e.message), true); }
+}
+addEventListener("ds-job", async (e) => { if (e.detail.engine !== "setup" || !S.info) return; S.info = await api("/api/media/info"); draw(); });
 function chrome() {
   const m = S.it ? { poster: "poster", picture: "picture", clip: "clip", voice: "voice" }[S.it.kind] : S.mode;
   put($("#modes"), MODES.map(([k, en, z]) => h("button", { class: k === m ? "on" : "", role: "tab", "aria-selected": String(k === m), title: { clip: L("One shot, made by a model, billed per second", "一个镜头，由模型生成，按秒计费"), film: L("Several shots from your own lines, free", "多个镜头，用你自己的话来做，免费") }[k], onclick: () => { if (k === "film") { location.href = "/video/"; return; } location.hash = k === "poster" ? "#/" : `#/${k}`; } }, L(en, z))));
@@ -99,10 +104,10 @@ async function watch(id) {
   if (S.it) { S.it = await api(`/api/media/items/${S.it.id}`); if (S.it.spec) S.spec = structuredClone(S.it.spec); S.ver = null; S.live = !S.it.versions.length; S.dirty = false; }
   draw(); recent();
 }
-function paintJob() { const box = $("#job"); if (box) put(box, jobCard()); const g = $("#go"); if (g) g.disabled = true; }
+function paintJob() { const box = $("#job"); if (box) { const n = jobCard(); if (box.firstChild !== n || box.childNodes.length > 1) put(box, n); } const g = $("#go"); if (g) g.disabled = true; }
 function jobCard() {
   if (!S.job) return null;
-  return h("div", { class: "prog" }, h("ul", { class: "stages", style: "margin:0" }, S.job.stages.map((s) => h("li", { class: s.state }, h("span", { class: "ic" }), h("span", { class: "lb" }, zh() ? STAGE[s.label] || s.label : s.label), h("span", { class: "ms" }, s.ms ? `${(s.ms / 1000).toFixed(1)} s` : ""), s.detail ? h("span", { class: "dt" }, say2(s.detail)) : null))));
+  return window.dsLive.card(S.job, { title: L("Working on it", "正在做"), tell: (t) => (zh() ? STAGE[t] || say2(t) : say2(t)) });
 }
 const STAGE = { "Read the brief": "读需求", "Find or make the picture": "找图或生成图", "Set the words, judge, build the files": "排字、核对、出文件", "Make the pictures and judge them": "生成图片并打分", "Film the poster": "把海报做成视频", "Make the clip": "生成视频", "Set the words and judge": "加字并核对", "Read the lines": "朗读" };
 
@@ -304,7 +309,7 @@ function paintBelow() {
   const send = () => { if (say.value.trim()) act("change", { spec: strip(S.spec), say: say.value }); };
   say.onkeydown = (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) send(); };
   put(b, jb, !v && it.error ? h("div", { class: "note bad" }, say2(it.error)) : null, v ? [h("div", { class: "dl" }, v.files.map((f) => h("a", { class: "btn sm", href: fileUrl(v, f, true) }, ic("dl"), { png: "PNG", jpg: "JPG", pdf: "PDF", pptx: L("PowerPoint, editable", "PowerPoint 可编辑"), mp4: "MP4" }[f.split(".").pop()] || f)),
-    h("button", { class: "btn sm", disabled: !S.info.ffmpeg || !!S.job, title: S.info.ffmpeg ? L("Free, made on this computer, about 30 s", "免费，本机生成，约 30 秒") : L("Needs ffmpeg on this computer", "这台电脑要先装 ffmpeg"), onclick: () => act("motion", { seconds: 6 }) }, ic("play"), L("Make it move", "做成视频")), it.picked ? deckBtn(it.picked) : null),
+    h("button", { class: "btn sm", disabled: !!S.job, title: S.info.ffmpeg ? L("Free, made on this computer, about 30 s", "免费，本机生成，约 30 秒") : L("The first time it gets the film tool, 31 MB", "第一次会先取短片工具，31 MB"), onclick: () => (S.info.ffmpeg ? act("motion", { seconds: 6 }) : getTool()) }, ic("play"), L("Make it move", "做成视频")), it.picked ? deckBtn(it.picked) : null),
     h("div", { class: "say" }, say, h("button", { class: "btn", onclick: send, disabled: !!S.job }, L("Change", "改"))), checksBox(v.report)] : null, pics, logBox());
 }
 const act = (path, body) => start(`/api/media/items/${S.it.id}/${path}`, body);

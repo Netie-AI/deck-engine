@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- NetieDeck.exe has no window any more: an icon next to the clock (`packaging/tray.py`) shows how far the work is, says when it is ready, and
+  asks before it quits in the middle of a job. The computer does not fall asleep while something is made. A newer exe takes over from an older
+  one; starting with Windows can be ticked in its menu (off by default). A picture is shown while the file unpacks. What it prints is in
+  `~/.deck-studio/netiedeck.log`. `packaging/try_exe.py` uses the built program on a real Windows in CI.
+- One card for work in progress on every page (`static/live.js`, `studio/pace.py`): the step now, percent, time left, seconds of every step, and
+  the question a model is answering. The time comes from this computer's own earlier runs of the same kind and model, or from the count in the
+  message (3 of 8 pages, frame 120 of 480). With neither, it says that it does not know yet. The bar never goes back. The browser tab shows the percent.
+- Films get ffmpeg by themselves (`media_engine/getff.py`): 31 MB from the publisher's package, five mirrors, pinned by sha256, in
+  `~/.deck-studio/tools`. The first film waits for it instead of failing.
+- The project review page (`/cases/`) is in English too (`static/cases-en.js`). Prompts for WeKnow and the deck itself stay Chinese.
+- Guide pictures can be given room (`room=` in `docs/guide/annotate.py`): a label that would cover the page stops the run. The marking page is redrawn.
 - Ready-made apps (`app_studio/ready/`, docs/READY-APPS.md): ERP, CRM, service desk, projects, HR, expenses, assets, inspections, data room in
   3D, 3D parts, design desk, bookings, goals, contracts; Chinese and English, with invented rows or empty, no model. From the App page, the chat
   ("an ERP for orders and stock") or `python -m app_studio ready erp`. The app runtime (1.1) gained hand-over buttons in one transaction with one

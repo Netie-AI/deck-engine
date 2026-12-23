@@ -3,10 +3,13 @@
 - Binds 127.0.0.1 only (law 3). A second double-click opens the running studio instead of a second copy.
 - Uses the Chrome or Edge already on the computer to render; nothing is downloaded.
 - Models are set in the studio's Settings page (providers and keys), no env file to edit.
-- Close this window to stop the studio. Decks and settings stay in %USERPROFILE%\\.deck-studio.
+- On Windows it has no window: an icon next to the clock (tray.py) says how far the work is, and Quit in its menu stops it.
+  What it prints is in %USERPROFILE%\\.deck-studio\\netiedeck.log. Decks and settings stay in %USERPROFILE%\\.deck-studio.
+- Films need ffmpeg: it is fetched once in the background, 31 MB (media_engine/getff.py).
 
 NetieDeck.exe --merge D:\\back   owner: every give-back zip under that folder becomes one cases-pack for everyone
 NetieDeck.exe --selftest   start the app in memory, check its pages, render a 2-slide deck to PPTX, exit 0 when all good
+                           (what it says is in selftest.txt in the folder it was started from)
 """
 from __future__ import annotations
 
@@ -14,16 +17,43 @@ import argparse
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import webbrowser
 from pathlib import Path
 
-if not getattr(sys, "frozen", False):   # run from a checkout: python packaging/netiedeck.py
+FROZEN = getattr(sys, "frozen", False)
+if os.name == "nt" and FROZEN:
+    # No console of its own: without this every small program it starts (node, ffmpeg, powershell) would flash a black window.
+    # It stands before asyncio is imported, which makes its own class from this one.
+    class _Quiet(subprocess.Popen):
+        def __init__(self, *a, **k):
+            k["creationflags"] = k.get("creationflags", 0) | 0x08000000
+            super().__init__(*a, **k)
+    subprocess.Popen = _Quiet
+if not FROZEN:   # run from a checkout: python packaging/netiedeck.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 PORTS = range(8795, 8815)
+
+
+def _say_to(path: Path) -> None:
+    """Everything that is printed goes to a file: a program without a console has nowhere else to say it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.stat().st_size > 2_000_000:
+        path.replace(path.with_suffix(".old.log"))
+    sys.stdout = sys.stderr = open(path, "a", encoding="utf-8", buffering=1)
+
+
+def _splash_off() -> None:
+    try:
+        import pyi_splash
+        pyi_splash.close()
+    except Exception:           # not in this build
+        pass
 
 
 def _studio_at(port: int) -> bool:
@@ -200,45 +230,102 @@ def main() -> int:
     ap.add_argument("--port", type=int)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    tray_on = os.name == "nt" and FROZEN
+    store = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
     if a.selftest:
-        return selftest()
+        if tray_on:
+            Path("selftest.txt").unlink(missing_ok=True)
+            _say_to(Path("selftest.txt"))
+        try:
+            return selftest()
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            return 1
+        finally:
+            _splash_off()
     if a.merge:
+        _splash_off()
         from deck_engine.studio.cases import share
         return share.main(["merge", a.merge])
+    import tray
+    log = store / "netiedeck.log"
+    if tray_on:
+        _say_to(log)
+        print(time.strftime("---- %Y-%m-%d %H:%M:%S start"))
+    from deck_engine.studio import kb_pack
+    version = kb_pack.build_version()
+    page = lambda p: webbrowser.open(f"http://127.0.0.1:{p}/")          # noqa: E731
     for port in ([a.port] if a.port else PORTS):
         if _studio_at(port):
-            print(f"Deck Studio is already running: http://127.0.0.1:{port}/")
-            if not a.no_browser:
-                webbrowser.open(f"http://127.0.0.1:{port}/")
-            time.sleep(2)
-            return 0
+            what = tray.take_over(store, port, version if FROZEN else "dev")
+            if what == "old":
+                _splash_off()
+                tray.ask(tray.T("An older NetieDeck is still open. Close its black window first, then press OK.", "还开着一个旧版 NetieDeck。请先关掉它的黑色窗口，再点确定。"))
+                time.sleep(1)
+                what = "open" if _studio_at(port) else "start"
+            if what != "start":
+                print(f"Deck Studio is already running: http://127.0.0.1:{port}/")
+                _splash_off()
+                if what == "busy":
+                    tray.ask(tray.T("The older NetieDeck is still making something. Open this one again when it is done.", "旧版 NetieDeck 还在做东西。等它做完，再打开这个新版。"))
+                if not a.no_browser:
+                    page(port)
+                time.sleep(2)
+                return 0
         if _free(port):
             break
     else:
-        print("No free port between 8795 and 8814. Close another program and try again.")
-        input("Press Enter to close.")
+        _splash_off()
+        tray.ask(tray.T("No free port between 8795 and 8814. Close another program and try again.", "8795 到 8814 端口都被占用了。关掉别的程序再试。"))
         return 1
     _self_update()
-    if os.name == "nt":
-        os.system("title NetieDeck - Deck Studio (close this window to stop)")
-    print(f"NetieDeck: Deck Studio on http://127.0.0.1:{port}/")
-    print("Keep this window open while you work. Close it to stop the studio.")
-    print("First time: click the model button at the bottom left to add your model provider.")
+    os.environ.setdefault("DECK_STUDIO_GET_FFMPEG", "1" if FROZEN else "0")
+    print(f"NetieDeck {version}: Deck Studio on http://127.0.0.1:{port}/")
     if os.environ.get("DECK_STUDIO_KB_PACK_URL"):
         print(f"Shared templates: kept up to date from {os.environ['DECK_STUDIO_KB_PACK_URL']}")
     else:
         print("Shared templates: put kb-pack-*.zip next to this exe or in Downloads; it is imported on start.")
-    from deck_engine.studio import app as studio
+    from deck_engine.studio import app as studio, pace
     try:
         from deck_engine.studio.cases import share
-        share.install_once(studio.STORE, Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent)
+        share.install_once(studio.STORE, Path(sys.executable if FROZEN else __file__).resolve().parent)
     except Exception as e:      # a bad pack never stops the studio
         print(f"Deck type pack skipped: {type(e).__name__}: {e}")
     try:
-        studio.serve(port=port, open_browser=not a.no_browser)
+        import uvicorn
+        app = studio.create_app()
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+
+        def stop():
+            server.should_exit = True
+        tray.add_quit(app, tray.note(store, port, version), pace.now, stop)
+        th = threading.Thread(target=server.run, daemon=True, name="studio")
+        th.start()
+        while th.is_alive() and not server.started:
+            time.sleep(.1)
+        _splash_off()
+        if not server.started:
+            raise RuntimeError(f"port {port} could not be opened")
+        if not a.no_browser:
+            page(port)
+        if tray_on:
+            tray.follow()
+            try:
+                tray.run(pace.now, stop, log, lambda: page(port), lambda: time.time() - pace.SEEN[0] < 6, th.is_alive)
+            except Exception as e:              # no icon is no reason to stop, but the person has to know that it runs
+                print(f"The icon could not be shown: {type(e).__name__}: {e}")
+                tray.ask(tray.T(f"Deck Studio runs at http://127.0.0.1:{port}/, but its icon next to the clock could not be shown.", f"Deck Studio 已经打开：http://127.0.0.1:{port}/，但时钟旁边的图标没能显示。"))
+        else:
+            print("Press Ctrl+C to stop.")
+        while th.is_alive():
+            th.join(1)
+    except KeyboardInterrupt:
+        return 0
     except Exception as e:  # never vanish without a word
         print(f"Deck Studio stopped: {type(e).__name__}: {e}")
-        input("Press Enter to close.")
+        _splash_off()
+        tray.ask(tray.T(f"Deck Studio stopped: {e}\nThe log is {log}", f"Deck Studio 停下了：{e}\n日志在 {log}"))
         return 1
     return 0
 

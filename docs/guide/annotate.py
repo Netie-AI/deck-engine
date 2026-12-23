@@ -1,7 +1,7 @@
 """Marks for the guides: a box, a circle, a brace or a highlight round a control of the real page, an arrow from its label.
 Every label carries the number, the exact name of the control as it stands on the screen, and what to do there.
 The run stops when a mark finds nothing, when it has no name, when a typed name is not what the screen says, when two marks
-carry the same name, when it does not say what to do, or when labels lie on each other. tests/test_playbook.py proves each stop."""
+carry the same name, when it does not say what to do, when labels lie on each other, or (with room=) when a label covers a part of the page. tests/test_playbook.py proves each stop."""
 from __future__ import annotations
 
 import json
@@ -123,11 +123,15 @@ class Walk:
             time.sleep(.25)
         raise SystemExit("the page does not come to rest")
 
-    def shot(self, name, marks, clip=(0, 0, 1200, 840), soft=1.5):
+    def shot(self, name, marks, clip=(0, 0, 1200, 840), soft=1.5, room=None):
+        """room: {selector: css margin}: a crowded page is moved apart while it is photographed, so that no label covers anything."""
+        for sel, gap in (room or {}).items():
+            self.pg.evaluate("([s, g]) => { document.querySelector(s).style.margin = g; }", [sel, gap])
+        self.pg.evaluate("document.querySelectorAll('.toast').forEach((x) => x.remove())")        # a message about something else that has just finished
         c = dict(zip(("x", "y", "width", "height"), clip))
         self.seen = self.still([x["on"] for x in marks])
         r = self.pg.evaluate(MARK_JS, {"marks": marks, "clip": c, "soft": soft, "zh": self.lang == "zh"})
-        if r["missing"] or r["hit"]:
+        if r["missing"] or r["hit"] or (r["worst"] and room is not None):
             self.pg.screenshot(path=str(self.out / f"BAD-{name}-{self.lang}.png"))
             raise SystemExit(f"{name} {self.lang}: {r}")
         where = "(ss) => ss.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })"
@@ -137,6 +141,8 @@ class Walk:
         if self.pg.evaluate(where, sels) != before or before != self.seen:
             raise SystemExit(f"{name} {self.lang}: the page moved while it was photographed")
         self.pg.evaluate("document.querySelectorAll('#gmarks, .ghigh').forEach((x) => x.remove())")
+        for sel in room or {}:
+            self.pg.evaluate("(s) => { document.querySelector(s).style.margin = ''; }", sel)
         f = self.out / "names.json"                       # what each mark says, for the text beside the picture
         got = json.loads(f.read_text("utf-8")) if f.is_file() else {}
         got[f"{name}-{self.lang}"] = r["names"]

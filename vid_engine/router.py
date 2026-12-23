@@ -29,7 +29,7 @@ from . import VERSION, api as core_api, compile as compile_mod, floor, footage, 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 STAGES = {
-    "build": [("write", "Director plan, footage & shot list"), ("render", "Render HyperFrames + VO + SFX + QC")],
+    "build": [("write", "Cut the words into shots"), ("render", "Draw the film, sound, captions, checks")],
     "render": [("render", "Render MP4 and run QC gate")],
     "panel": [("panel", "Creative & compliance panel review")],
 }
@@ -236,7 +236,18 @@ def _do_build(stage, pid: str, override_slots: dict | None, aspect: str | None,
     return {"version": vid, "project": pid}
 
 
+def _get_tool(stage, key: str) -> None:
+    """The first film of a computer waits for ffmpeg (31 MB). When it cannot be had the shots and the preview are still made."""
+    if not tools.ffmpeg():
+        from media_engine import getff
+        try:
+            getff.fetch(lambda got, of: stage(key, "running", f"getting the film tool, {got >> 20} of {of >> 20} MB"))
+        except getff.GetError:
+            pass
+
+
 def _do_script(stage, pid: str, req: ScriptReq) -> dict:
+    _get_tool(stage, "write")
     vid = deck._new_id()
     vdir = _pdir(pid) / "versions" / vid
     online = (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth"
@@ -256,6 +267,7 @@ def _do_script(stage, pid: str, req: ScriptReq) -> dict:
 
 def _do_rerender(stage, pid: str, vid: str, next_spec: dict | None, aspect: str | None,
                  pack: str | None, quality: str, paid: bool = False) -> dict:
+    _get_tool(stage, "render")
     tools.ff()                              # no ffmpeg: say so before anything is copied
     _, old_dir = _find(vid)
     sp = json.loads(json.dumps(next_spec if isinstance(next_spec, dict) else deck._read(old_dir / "film.json")))
@@ -273,7 +285,7 @@ def _do_rerender(stage, pid: str, vid: str, next_spec: dict | None, aspect: str 
     base = vdir if (vdir / "clips").is_dir() else Path(deck.ASSETS)
     allow_net = (os.environ.get("VID_ENGINE_MUSIC") or "") != "synth"
     stage("render", "running", f"rendering {aspect or (sp.get('meta') or {}).get('aspect', '16:9')} MP4 + QC")
-    with deck.RENDER, voices.allow_paid(paid):
+    with deck.RENDER, voices.allow_paid(paid), render_mod.telling(stage):
         res = render_mod.render(
             sp, vdir, aspect=aspect, pack=pack, strict=False,
             quality=quality if quality in ("draft", "looks", "delivery") else "draft",
@@ -591,6 +603,9 @@ async def upload_shot_clip(vid: str, shot_index: int, request: Request, filename
 
 def _need_ffmpeg() -> None:
     if not tools.ffmpeg():
+        from media_engine import getff
+        if getff.job(deck):                         # it is on its way: about a minute, shown at the bottom left
+            raise HTTPException(409, {"error": "The film tool (ffmpeg, 31 MB) is being fetched. Try again in a minute"})
         raise HTTPException(422, {"error": tools.NO_FFMPEG})
 
 

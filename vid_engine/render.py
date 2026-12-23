@@ -6,6 +6,8 @@ when Node 22.19+ / HyperFrames is unavailable (for example in offline Python-onl
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import math
 import os
@@ -75,6 +77,19 @@ def lint_composition(comp_dir: Path) -> dict:
     return {"ran": True, "ok": proc.returncode == 0 and errs == 0, "errors": errs, "warnings": warns, "raw": raw.strip()}
 
 
+_FRAME: contextvars.ContextVar = contextvars.ContextVar("frame", default=None)
+
+
+@contextlib.contextmanager
+def telling(stage, key: str = "render"):
+    """Inside, the page hears every tenth frame: how far a film is and how long it still takes is measured, not guessed."""
+    t = _FRAME.set(lambda i, n: stage(key, "running", f"frame {i} of {n}") if i % 10 == 0 or i == n else None)
+    try:
+        yield
+    finally:
+        _FRAME.reset(t)
+
+
 def _render_via_hyperframes(hf_bin: str, comp_dir: Path, out_mp4: Path, fps: int,
                             width: int, height: int, quality: str = "draft") -> bool:
     """Render composition to raw silent MP4 via `hyperframes render`."""
@@ -124,6 +139,8 @@ def _render_via_playwright(preview_path: Path, out_mp4: Path, width: int, height
                 t = fi / float(fps)
                 page.evaluate(f"window.__vidSettle({t:.5f})")
                 page.screenshot(path=str(frames_dir / f"f{fi:05d}.jpg"), type="jpeg", quality=92)
+                if tell := _FRAME.get():
+                    tell(fi + 1, total_frames)
             browser.close()
 
         out_mp4.parent.mkdir(parents=True, exist_ok=True)

@@ -748,7 +748,7 @@ function watch(jid, kind) {
     try { j = await api(`/api/jobs/${jid}`); } catch (e) { return; }
     S.job = j;
     const box = $("#prog");
-    if (box && S.pid === pid) box.replaceWith(progress());
+    if (box && S.pid === pid) { const n = progress(); if (n !== box) box.replaceWith(n); }
     if (j.status === "running") return;
     clearInterval(S.poll);
     if (S.pid !== pid) { loadRecent(); return; }
@@ -786,7 +786,6 @@ const ETA = { outline: [8, 90], design: [15, 180], render: [10, 40], revise: [20
 
 function progress() {
   const j = S.job || { stages: [] };
-  const secs = Math.max(0, Math.round(Date.now() / 1000 - (j.created || Date.now() / 1000)));
   const m = S.info.model.available;
   const titles = { understand: "Reading your request and files", build: "Building your deck", render: "Re-rendering", revise: "Making the change", panel: "The panel is reviewing",
                    learn: "Rebuilding the reference deck", alts: "Laying this slide out on every layout", restyle: "Rebuilding this slide" };
@@ -796,14 +795,8 @@ function progress() {
                  panel: m ? "AI sits as a hard panel: reads every slide and your files, scores, and asks what they would ask." : "Scoring with rules.",
                  learn: "No model: every slide is read, rebuilt by deck-engine and compared with the original.",
                  alts: "Same words and figures on each layout, each one checked and scored.", restyle: "Words and figures stay; only the arrangement changes. Checks run again." };
-  return h("div", { class: "prog", id: "prog" },
-    h("div", { class: "prog-h" }, h("h3", {}, j.status === "error" ? "Stopped" : titles[j.kind] || "Working"),
-      j.status === "running" ? h("span", { class: "thinking" }, h("i"), h("i"), h("i")) : null,
-      h("span", { class: "elapsed" }, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`)),
-    h("div", { class: "small muted" }, j.status === "error" ? "Something stopped it. The message below says what; fix it and try again." : subs[j.kind] || ""),
-    h("ol", { class: "stages" }, (j.stages || []).map((s) => h("li", { class: s.state },
-      h("span", { class: "ic" }), h("span", { class: "lb" }, s.label), h("span", { class: "ms" }, s.ms ? `${(s.ms / 1000).toFixed(1)} s` : ""),
-      s.detail ? h("span", { class: "dt" }, s.detail) : null))));
+  return window.dsLive.card(j, { title: j.status === "error" ? "Stopped" : titles[j.kind] || "Working",
+    sub: j.status === "error" ? "Something stopped it. The message below says what; fix it and try again." : subs[j.kind] || "" });
 }
 
 /* ---------------------------------------------------------------- deck */

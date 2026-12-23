@@ -26,6 +26,9 @@ def ffmpeg() -> str | None:
     p = os.environ.get("MEDIA_FFMPEG") or shutil.which("ffmpeg")
     if p:
         return p
+    from . import getff
+    if p := getff.path():
+        return str(p)
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()

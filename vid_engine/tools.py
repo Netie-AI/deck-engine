@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-NO_FFMPEG = "ffmpeg is not on this computer, so no MP4 can be made. Set MEDIA_FFMPEG to its path, or put ffmpeg on the PATH"
+NO_FFMPEG = "ffmpeg is not on this computer, so no MP4 can be made. It is fetched by itself when this computer is online; or set MEDIA_FFMPEG to its path"
 
 
 class ToolError(ValueError):
@@ -152,8 +152,8 @@ def missing() -> list[dict]:
     mp4 = bool(ffmpeg())
     return [
         {"id": "mp4", "on": mp4,
-         "en": "MP4 files can be made" if mp4 else "No ffmpeg on this computer: storyboard, timeline and the moving preview work, MP4 files, uploaded clips and voice in the film do not. Install ffmpeg, or set MEDIA_FFMPEG to its path",
-         "zh": "可以导出 MP4" if mp4 else "这台电脑没有 ffmpeg：分镜、时间线和动态预览可用；导出 MP4、上传片段和配音不可用。装上 ffmpeg，或把 MEDIA_FFMPEG 设成它的路径"},
+         "en": "MP4 files can be made" if mp4 else "No ffmpeg on this computer: storyboard, timeline and the moving preview work, MP4 files, uploaded clips and voice in the film do not. It is fetched with the first film (31 MB)",
+         "zh": "可以导出 MP4" if mp4 else "这台电脑没有 ffmpeg：分镜、时间线和动态预览可用；导出 MP4、上传片段和配音不可用。第一次导出时会自动取来（31 MB）"},
         {"id": "voice", "on": bool(v["ready"]), "en": v["en"], "zh": v["zh"]},
         {"id": "reader", "on": bool(shutil.which("tesseract")),
          "en": "Finished films are read back letter by letter" if shutil.which("tesseract") else "No tesseract: the words in the finished film are not read back. Look at the frames yourself",
