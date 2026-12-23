@@ -293,6 +293,18 @@ def _filler(new: dict, ok) -> list[str]:
     return out
 
 
+def _uneven(new: dict) -> list[str]:
+    """Cards side by side of which some carry a small chart and others a hole."""
+    out = []
+    for b in K.walk_blocks(new):
+        it = [x for x in b.get("items") or [] if isinstance(x, dict)] if b.get("type") == "cards" else []
+        for k in ("chart", "spark", "mini"):
+            n = sum(bool(x.get(k)) for x in it)
+            if 1 < n < len(it):
+                out.append(f"only {n} of {len(it)} cards have a {k}: give every card its own from the materials, or none")
+    return out
+
+
 def _moment(p: dict) -> str:
     have = {visuals.form(b) for b in p["blocks"]}
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
@@ -315,6 +327,7 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 bad, other = K.untraced(new, ok) + _filler(new, ok), K.foreign(new, lang)
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
+                hard += _uneven(new)
                 hard += [f"wrong language: {'; '.join(other[:3])}"] if other else []
                 own = {k: v for k, v in new.items() if k not in ("title", "subtitle", "message", "blocks", "kicker", "source")}
                 q = {**p, **{k: str(new.get(k) or "") for k in ("title", "subtitle", "message")}, "takeaway": "", "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],

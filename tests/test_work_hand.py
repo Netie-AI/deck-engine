@@ -190,3 +190,8 @@ def test_a_stack_of_one_series_shows_each_figure_once(tmp_path):
 def test_the_writer_is_told_that_the_table_counts_when_a_note_says_otherwise():
     from deck_engine.studio import pagewise
     assert "The table counts" in pagewise.PLAN and "the figures count" in pagewise.WRITE
+
+
+def test_cards_with_a_hole_where_the_others_have_a_chart_go_back():
+    page = lambda n: {"blocks": [{"type": "cards", "items": [{"title": str(i), **({"chart": {"chart": "column"}} if i < n else {})} for i in range(4)]}]}      # noqa: E731
+    assert [bool(hand._uneven(page(n))) for n in range(5)] == [False, False, True, True, False]
