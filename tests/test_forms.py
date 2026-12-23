@@ -90,3 +90,32 @@ def test_admin_is_left_out_of_a_weekly_and_forgotten_work_is_told():
     r = F.write("weekly", [("日志", text)], "", asker(got, items))
     assert "工时" not in str(r["record"]) and "工时" not in str(r["report"]["skipped"])
     assert r["report"]["skipped"] == ["给仓储组讲了自动化"] and [x["t"] for x in r["record"]["plan"]] == ["下周做压测"] and r["report"]["ok"]
+
+
+def test_the_desk_remembers_the_head_and_the_plan_for_next_week(tmp_path, monkeypatch):
+    from deck_engine.studio import same
+    from deck_engine.studio.work import desk
+    seen = []
+    weeks = [{"info": [{"k": "人员", "v": "林示例"}], "done": [{"h": "回归测试完成", "state": "已完成", "points": [{"t": "126 个用例跑完", "src": ["L2"]}]}], "plan": [{"t": "做压测复测", "src": ["L3"]}]},
+             {"info": [], "done": [{"h": "压测达标", "state": "已完成", "points": [{"t": "响应 1.2 秒", "src": ["L2"]}]}], "review": [{"t": "做压测复测", "state": "已完成", "src": ["L2"]}]}]
+
+    def ask(system, prompt, _n, need):
+        seen.append(prompt)
+        return {"items": []} if need == "items" else weeks["1.2 秒" in prompt]
+    monkeypatch.setattr(desk, "ready", lambda: True)
+    monkeypatch.setattr(same.ai, "ready", lambda: (True, "x"))
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", ask)
+    monkeypatch.setattr(same, "_previews", lambda *a, **k: 0)
+    pid = same.new_project(tmp_path, "测试组", "")["id"]
+    b = {"make": "sheet", "kind": "weekly-report", "way": "new", "lang": "zh", "request": "写周报", "said": "写周报", "title": ""}
+    d = tmp_path / "same" / "projects" / pid
+    for text in ("林示例 回归测试 126 个用例跑完了\n下周做压测复测，约好机器", "压测复测 响应 1.2 秒，达到要求了，机器已经还掉"):
+        p = tmp_path / "log.md"
+        p.write_text(text, "utf-8")
+        for f in same._read(d / "project.json")["files"]:
+            same.drop_file(tmp_path, pid, f["id"])
+        same.add_file(tmp_path, pid, "log.md", p)
+        rid = desk._make(tmp_path, pid, b, "", lambda t: None, None)
+    rec = same._read(d / "runs" / rid / "form.json")["record"]
+    assert [x["v"] for x in rec["info"]] == ["林示例"] and rec["review"][0]["t"] == "做压测复测" and "做压测复测 | " in seen[-1]
+    assert (d / "runs" / rid / "out.xlsx").is_file()

@@ -505,12 +505,14 @@ def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> st
     if known:
         files.append(("known", ("[已知的人和称呼，只用来写对名字和表头，不是本次的内容]" if zh else "[known people and names: only for spelling and the head, not content]") + "\n" + known))
     hf = store / "work" / "report-head.json"
-    heads = _read(hf, {}) or {}
     keep = forms.FORMS[form].get("keep") or ()
-    r = forms.write(form, files, want.split(CHANGED)[0], _ask(record), b["lang"], log, [x for x in heads.get(b["lang"]) or [] if x[0] in keep], last, wish)
+    heads = [[x["k"], x["v"]] for x in (olds[0]["record"]["info"] if olds else [])] + ((_read(hf, {}) or {}).get(b["lang"]) or [])        # this project's last report first
+    r = forms.write(form, files, want.split(CHANGED)[0], _ask(record), b["lang"], log, [x for x in heads if x[0] in keep], last, wish)
     mine = [[x["k"], x["v"]] for x in r["record"]["info"] if x["k"] in keep and not M.SECRET.search(x["v"])]
     if mine:
-        _write(hf, {**heads, b["lang"]: mine + [x for x in heads.get(b["lang"]) or [] if x[0] not in {y[0] for y in mine}]})
+        with FILES:                                         # another report may have ended meanwhile: read again, then write
+            now = _read(hf, {}) or {}
+            _write(hf, {**now, b["lang"]: mine + [x for x in now.get(b["lang"]) or [] if x[0] not in {y[0] for y in mine}]})
     meta = {**meta, "title": forms.title(form, r["record"], b["lang"]), "skill": meta.get("skill") or {"weekly": "weekly-report", "minutes": "minutes"}.get(form, "")}
     rep = {**r["report"], "asks": [x["ask"] for x in r["report"]["asks"]]}
     if b["make"] == "sheet":
