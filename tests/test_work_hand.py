@@ -195,3 +195,8 @@ def test_the_writer_is_told_that_the_table_counts_when_a_note_says_otherwise():
 def test_cards_with_a_hole_where_the_others_have_a_chart_go_back():
     page = lambda n: {"blocks": [{"type": "cards", "items": [{"title": str(i), **({"chart": {"chart": "column"}} if i < n else {})} for i in range(4)]}]}      # noqa: E731
     assert [bool(hand._uneven(page(n))) for n in range(5)] == [False, False, True, True, False]
+
+
+def test_two_bars_that_only_fill_a_slot_go_back():
+    page = lambda n: {"blocks": [{"type": "chart", "chart": "hbar", "categories": list("abcd")[:n], "values": [3, 2, 1, 4][:n]}]}      # noqa: E731
+    assert hand._tiny(page(2), {"blocks": []}) and not hand._tiny(page(3), {"blocks": []}) and not hand._tiny(page(2), page(2))

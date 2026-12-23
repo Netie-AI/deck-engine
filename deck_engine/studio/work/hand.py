@@ -305,6 +305,14 @@ def _uneven(new: dict) -> list[str]:
     return out
 
 
+def _tiny(new: dict, base: dict) -> list[str]:
+    """A chart of one or two bars that the page did not have before: a slot of the design filled for its own sake."""
+    def small(p):
+        return [b for b in K.walk_blocks(p) if b.get("type") == "chart" and b.get("chart") in ("column", "hbar", "line", "area", "donut", "stacked") and len(b.get("categories") or []) in (1, 2)
+                and len(b.get("series") or [1]) < 2]
+    return [f"the chart \"{str(b.get('title') or '')[:30]}\" shows only {len(b['categories'])} figures, which is no chart: use a real series from the materials, or put key figures, points or a table there" for b in small(new)] if not small(base) else []
+
+
 def _moment(p: dict) -> str:
     have = {visuals.form(b) for b in p["blocks"]}
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
@@ -327,7 +335,7 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 bad, other = K.untraced(new, ok) + _filler(new, ok), K.foreign(new, lang)
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
-                hard += _uneven(new)
+                hard += _uneven(new) + _tiny(new, {"blocks": p["blocks"]})
                 hard += [f"wrong language: {'; '.join(other[:3])}"] if other else []
                 own = {k: v for k, v in new.items() if k not in ("title", "subtitle", "message", "blocks", "kicker", "source")}
                 q = {**p, **{k: str(new.get(k) or "") for k in ("title", "subtitle", "message")}, "takeaway": "", "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],
