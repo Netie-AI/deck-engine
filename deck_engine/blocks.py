@@ -1218,7 +1218,8 @@ def min_height(b, w, st) -> float:
             # a narrow column stacks the tiles: each needs padding, label, a 40px number and its foot
             foot_h = st.t["foot"] * 1.4 + 8 if any(isinstance(it, dict) and it.get("foot") for it in items) else 0
             return n * (34 + label_h + 10 + foot_h + 40 * 1.18) + st.gap * (n - 1)
-        return max(118 if st.density == "packed" else 150 if st.density == "dense" else 168, 34 + label_h + min(st.t["kpi"], 64) + 14)
+        head = PANEL_HEAD if b.get("title") else 0      # a titled strip needs its title line too, or the figures climb onto their labels
+        return head + max(118 if st.density == "packed" else 150 if st.density == "dense" else 168, 34 + label_h + min(st.t["kpi"], 64) + 14)
     if t == "callout":
         lines = est_lines(b.get("text", ""), st.t["body"], w - 200)
         return max(64, 28 + lines * st.t["body"] * 1.4)

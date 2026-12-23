@@ -928,9 +928,10 @@ class Figures:
         out = []
         for m in re.finditer(r"\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)*", t):
             parts = m[0].split(",")
-            if len(parts) > 1 and all(len(x) == 3 and "." not in x for x in parts[1:-1]) and re.fullmatch(r"\d{3}(\.\d+)?", parts[-1]) and len(parts[0]) <= 3:
+            one = len(parts) > 1 and all(len(x) == 3 and "." not in x for x in parts[1:-1]) and re.fullmatch(r"\d{3}(\.\d+)?", parts[-1]) and len(parts[0]) <= 3
+            if one:
                 out.append(float("".join(parts)))
-            if len(parts) != 2 or not out or out[-1] != float("".join(parts)):      # 182,195,201 may be a list of values too
+            if not one or len(parts) != 2:      # 4.39,18.6 is two values; 182,195,201 may be a list of values too
                 out += [float(x) for x in parts]
         return out
 

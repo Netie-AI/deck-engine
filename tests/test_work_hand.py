@@ -160,3 +160,20 @@ def test_a_tile_does_not_show_a_figure_nobody_gave():
     page = lambda v: {"blocks": [{"type": "kpis", "items": [{"label": "Cost detail", "value": v}, {"label": "Cost", "value": "108.2"}]}]}      # noqa: E731
     ok = K.Figures("Cost fell to 108.2\nThree sites, 4 open points")
     assert hand._filler(page("0"), ok) == ["0 (Cost detail)"] and not hand._filler(page("4"), ok) and not hand._filler(page("TBC"), ok)
+
+
+def test_two_values_with_only_a_comma_between_them_are_read():
+    assert K.Figures._nums("Score 7 of 9: 4.39,18.6") == [7.0, 9.0, 4.39, 18.6]
+    assert K.Figures._nums("12,576 and 182,195,201") == [12576.0, 182195201.0, 182.0, 195.0, 201.0]
+
+
+def test_a_titled_strip_keeps_figures_off_their_labels_and_their_decimals(tmp_path):
+    from deck_engine import engine
+    from deck_engine.util import fmt_num
+    assert [fmt_num(v) for v in (113.4, 113.3712, 12576, 1250.5, 37.0)] == ["113.4", "113", "12,576", "1,250", "37"]
+    page = {"layout": "panels", "title": "Two sites carry most of the work", "blocks": [
+        {"type": "kpis", "title": "Both sites", "items": [{"label": f"Site {k}", "value": "12,576", "unit": "jobs", "foot": "share 30%"} for k in range(4)]},
+        {"type": "chart", "chart": "column", "categories": ["A", "B"], "series": [{"name": "Cost", "values": [113.4, 112.7]}], "col": 0},
+        {"type": "bullets", "items": ["Cost follows volume"], "col": 1}]}
+    rep = engine.render({"kind": "deck", "title": "T", "lang": "en", "style": {"pack": "huawei-red"}, "slides": [page]}, ("html",), tmp_path)["report"]
+    assert "text_overlap" not in str(rep), rep
