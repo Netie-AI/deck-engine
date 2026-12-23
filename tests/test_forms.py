@@ -68,8 +68,11 @@ def test_weekly_keeps_the_head_checks_last_week_and_changes_only_what_is_asked()
     r = F.write("weekly", [("日志", log)], "写周报", asker(got, [], calls), head=[["人员", "林示例"], ["天气", "晴"]])
     assert [(x["k"], x["v"]) for x in r["record"]["info"]] == [("人员", "林示例"), ("报告周期", "12 月 14 日 - 12 月 18 日")]
     assert r["record"]["plan"][0]["when"] == "待确认" and r["record"]["plan"][0]["state"] == "未开始" and r["spec"]["meta"]["title"].startswith("工作与学习周报（12 月 14 日")
-    F.write("weekly", [("日志", log)], "", asker(got, [], calls), last=r["record"], wish="把第一条写短")
-    assert "把第一条写短" in calls[-1][1] and "last version" in calls[-1][1]
+    moved = {**got, "changes": ["plan"], "done": [{"h": "被改掉的标题", "state": "延期", "points": [{"t": "别的话", "src": ["L1"]}]}], "plan": [{"t": "先做压测", "src": ["L2"]}]}
+    new = F.write("weekly", [("日志", log)], "", asker(moved, [], calls), last=r["record"], wish="计划写短")
+    asked = next(p for need, p in calls if need == "changes")
+    assert "计划写短" in asked and "last version" in asked
+    assert new["record"]["done"] == r["record"]["done"] and new["record"]["info"] == r["record"]["info"] and [x["t"] for x in new["record"]["plan"]] == ["先做压测"]
 
 
 @pytest.mark.parametrize("text,skill,want", [("写个纪要", "", "minutes"), ("帮我写这周的周报", "", "weekly"), ("把周会录音整理成会议纪要", "", "minutes"), ("根据这些周报写一份转正自评报告", "", ""), ("用这几份纪要做一个方案", "", ""),

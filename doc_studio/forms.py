@@ -324,13 +324,16 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
         raise like.LikeError("add the material first: notes, a transcript, a log, last week's report")
     system, material = _system(form, lang), "Material:\n" + "\n".join(f"{i} {t}" for i, t in lines.items())
     if last and wish:
-        material += f"\n\nThe last version of the form:\n{json.dumps(last, ensure_ascii=False)}\n\nWhat has to change (keep everything else word for word):\n{wish}"
+        material += f"\n\nThe last version of the form:\n{json.dumps(last, ensure_ascii=False)}\n\nWhat has to change:\n{wish}\n\n" \
+                    f'Add "changes" to your answer: the ids of only those sections the wish is about ({", ".join(["title", "info", *(x["id"] for x in f["sections"])])}). Give these sections complete; leave the others empty, they are kept as they are.'
     log("读资料，写内容" if lang == "zh" else "reading and writing")
     with ThreadPoolExecutor(2) as ex:                       # two readers at once: one writes the form, one only collects
         collect = ex.submit(_harvest, form, lines, ask)
-        got = ask(system, material, "info")
+        got = ask(system, material, "changes" if last and wish else "info")
         items = collect.result()
     rec, off = prove(form, got, lines, lang)
+    if last and wish:                                       # code, not the model, keeps what nobody wanted changed
+        rec, off = _merge(form, last, rec, got.get("changes")), []
     if form == "weekly":                                    # admin is left out on purpose: it is not "forgotten"
         items = [h for h in items if not ADMIN.search(h["text"])]
     lost = [] if last else missed(form, items, rec)
@@ -359,6 +362,16 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
     return {"record": rec, "spec": spec(form, rec, lang), "xlsx": xlsx(form, rec, lang),
             "report": {"ok": not left and not cut, "form": form, "rounds": rounds, "dropped": off, "put_back": [h["text"] for h in back], "missed": left, "skipped": skipped, "confirm": gaps(form, rec, lang), "asks": [{"ask": a, "who": ""} for a in rec["asks"]],
                        "fixes": rec["fixes"], "cut": cut, "lines": len(lines), "counts": {s["id"]: len(rec.get(s["id"]) or []) for s in f["sections"]}}}
+
+
+def _merge(form: str, last: dict, new: dict, changes) -> dict:
+    """The last version with only the named sections taken from the new one."""
+    ids = {"title", "info", *(s["id"] for s in FORMS[form]["sections"])}
+    take = {str(c) for c in changes or [] if str(c) in ids}
+    if not take:                                            # nothing named: what came back filled counts
+        take = {k for k in ids if new.get(k)}
+    out = {**last, **{k: new.get(k) or ([] if k != "title" else last.get("title", "")) for k in take}}
+    return {**out, "asks": new.get("asks") or last.get("asks") or [], "fixes": last.get("fixes") or []}
 
 
 def _size(rec: dict) -> int:
