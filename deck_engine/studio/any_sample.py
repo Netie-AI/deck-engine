@@ -455,7 +455,7 @@ def _flow(pages: list[dict]) -> list[dict]:
             m = BULLET.match(t)
             y = {"b": "h" if level > 0 else "title" if level else "li" if m else "p", "level": level, "text": t[m.end():] if m else t, "size": size, "color": x["color"], "bold": x["bold"] and not (led := _lead(x)), "font": x["font"], "tabs": x.get("tabs"),
                  "align": "center" if mid else "right" if a > (L + Rt) / 2 and b > Rt - 6 else "left", "box": x["box"], "full": b > Rt - size * 2.2, "lead": led if x["bold"] else _lead(x)}
-            if prev and prev["b"] == y["b"] == "title" or prev and y["b"] == "p" and prev["b"] in ("p", "li") and prev["full"] and abs(prev["size"] - size) < .6 and prev["align"] == "left" and x["box"][1] - prev["box"][3] < size * (.75 if re.search(r"[。.：:；;!！?？]$", prev["text"]) else 1.5) and (prev["b"] == "li" or a <= L + size * .8) and prev["color"] == y["color"]:
+            if prev and prev["b"] == y["b"] == "title" or prev and y["b"] == "p" and prev["b"] in ("p", "li") and not x.get("tabs") and not prev["tabs"] and prev["full"] and abs(prev["size"] - size) < .6 and prev["align"] == "left" and x["box"][1] - prev["box"][3] < size * (.75 if re.search(r"[。.：:；;!！?？]$", prev["text"]) else 1.5) and (prev["b"] == "li" or a <= L + size * .8) and prev["color"] == y["color"]:
                 gap = "" if re.search(r"[\u3000-\u9fff，。、；：）》”]$", prev["text"]) or re.match(r"[\u3000-\u9fff，。]", y["text"]) else " "
                 prev.update(text=prev["text"] + gap + y["text"], full=y["full"], box=y["box"])
                 continue
@@ -957,7 +957,7 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
             R, C = len(rows), max(len(r) for r in rows)
             ints = lambda x, n: isinstance(x, list) and len(x) >= n and all(isinstance(v, int) for v in x[:n]) and 0 <= x[0] < R and 0 <= x[1] < C          # noqa: E731
             head = s.get("head") if isinstance(s.get("head"), int) and 0 <= s["head"] < R else 0
-            looks = {(i, c): {"bold": i <= head, "color": "222222", "size": 14 if i < head else 10.5} for i in range(R) for c in range(C)}
+            looks = {(i, c): {"bold": i <= head, "color": "222222", "size": 10.5} for i in range(R) for c in range(C)}
             for key, to in (("fills", "fill"), ("colors", "color")):
                 for x in s.get(key) or []:
                     if ints(x, 2) and len(x) > 2 and _hex(x[2]):
@@ -971,12 +971,14 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
                     area = {(i, j) for i in range(x[0], x[2] + 1) for j in range(x[1], x[3] + 1)}
                     if not area & taken:
                         taken |= area
+                        if x[0] < head and x[3] - x[1] >= C - 1:                # the title over the table
+                            looks[x[0], x[1]]["size"] = 14
                         merges.append(tuple(x[:4]))
             end = next((r for r in range(head + 1, R) if not any(c.strip() for c in rows[r])), R)
             if head + 1 < end:
                 for (i, c), v in looks.items():
                     if (i < head or i >= end) and not v.get("fill"):
-                        v.update(free=True, align="center" if any(m[0] == i and m[1] == c and m[3] - m[1] >= C - 1 for m in merges) else None)
+                        v.update(free=True, align="center" if i < head and any(m[0] == i and m[1] == c and m[3] - m[1] >= C - 1 for m in merges) else None)
             ws = [float(v) for v in s.get("widths") or [] if isinstance(v, (int, float))]
             out.append({"name": str(s.get("name") or name)[:31], "rows": rows, "head": head, "looks": looks, "merges": merges, "widths": [max(5, min(60, v)) for v in ws] if len(ws) == C else None})
     if not out:
@@ -1175,15 +1177,76 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
         if x:
             boxes.append({"x": _in(b[0] / W), "y": _in(b[1] / H), "w": _in((b[2] - b[0]) / W), "h": _in((b[3] - b[1]) / H), "chart": x})
     texts = _blocks(lines)
+    p["rooms"] = _rooms(ground, texts, W, H, 3 if p["digital"] else 9)
     top = max((q for q in texts if q["box"][1] < H * .4), key=lambda q: q["size"], default=None)
     for q in texts[:380]:
         a, b, c, d = q["box"]
         pad = q["size"] * .3
         mid = q["mid"] and not q["edge"] or "\n" not in q["text"] and abs((a + c) / 2 - W / 2) < 6
-        t = q["text"] if any(BULLET.match(x) or NUMBER.match(x) for x in q["text"].split("\n")[1:]) or max(map(len, q["text"].split("\n"))) < 16 else re.sub(r"\n", lambda m: "" if re.search(r"[\u3000-\u9fff]", q["text"][max(0, m.start() - 1)]) else " ", q["text"])
+        rows, t = q["text"].split("\n"), ""
+        far = max(map(len, rows))
+        for m, x in enumerate(rows):                    # a wrapped line goes on; a short line over it, a bullet and a number stand alone
+            on = m and len(rows[m - 1]) >= max(16, .75 * far) and not BULLET.match(x) and not NUMBER.match(x)
+            t += ("" if not m else "\n" if not on else "" if re.search(r"[\u3000-\u9fff]$", rows[m - 1]) else " ") + x
         boxes.append({"x": _in((a - pad) / W), "y": _in((b - pad / 2) / H), "w": min(1.0, (c - a + 2.4 * pad) / W), "h": min(1.0, (d - b + pad) / H), "text": t, "size": max(8, min(400, round(q["size"] * 1920 / W, 1))),
                       "bold": bool(q["bold"]), "color": q["color"], "align": "center" if mid else "left", "role": "title" if q is top else "body", "wrap": "\n" in q["text"]})
     return {"layout": "canvas", "title": (top or {"text": f"{n}"})["text"].replace("\n", " ")[:120], "original": True, "image": {"src": f"g{n}.png", "licence": "own", "fit": "fill"}, "boxes": boxes or [{"x": .05, "y": .05, "w": .5, "h": .1, "text": " ", "size": 24}]}, len(big) if charts else 0, seen
+
+
+def _rooms(ground: bytes, texts: list[dict], W: float, H: float, near: int) -> list[tuple]:
+    """The plain area each text stands in, read off the empty page: from the text outwards until something is drawn."""
+    import numpy as np
+    from PIL import Image
+    im = Image.open(io.BytesIO(ground)).convert("RGB")
+    im = im.resize((960, max(1, round(960 * im.height / im.width))))
+    a, k, out = np.asarray(im).astype(np.int16), 960 / W, []
+    for q in texts:
+        x0, y0, x1, y1 = (int(v * k) for v in q["box"])
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(a.shape[1], x1 + 1), min(a.shape[0], y1 + 1)
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            continue
+        tone = np.median(a[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+        same = np.abs(a - tone).max(axis=2) <= near
+        cols, rows = same[y0:y1].mean(axis=0) > .99, None
+        while x1 < a.shape[1] and cols[x1]:
+            x1 += 1
+        while x0 > 0 and cols[x0 - 1]:
+            x0 -= 1
+        rows = same[:, x0:x1].mean(axis=1) > .985
+        while y1 < a.shape[0] and rows[y1]:
+            y1 += 1
+        while y0 > 0 and rows[y0 - 1]:
+            y0 -= 1
+        room = (round((x0 + 2) / k, 1), round((y0 + 1) / k, 1), round((x1 - 2) / k, 1), round((y1 - 1) / k, 1), "#%02X%02X%02X" % tuple(int(v) for v in tone))
+        if .002 < (room[2] - room[0]) * (room[3] - room[1]) / (W * H) < .5 and not any(all(abs(u - v) < 6 for u, v in zip(room[:4], o[:4])) for o in out):
+            out.append(room)
+    return out[:80]
+
+
+def _hint(blob: bytes, pages: list[dict]) -> bytes:
+    """The plain areas as shapes nobody sees (1% of their own colour), right over the background: whoever fills the page knows how far a card goes."""
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.oxml.ns import qn
+    prs = Presentation(io.BytesIO(blob))
+    for sl, p in zip(prs.slides, pages):
+        kx, ky = prs.slide_width / p["size"][0], prs.slide_height / p["size"][1]
+        for x0, y0, x1, y1, tone in p.get("rooms") or []:
+            q = sl.shapes.add_shape(1, int(x0 * kx), int(y0 * ky), int((x1 - x0) * kx), int((y1 - y0) * ky))
+            q.name = "area"
+            q.fill.solid()
+            q.fill.fore_color.rgb = RGBColor.from_string(tone[1:])
+            q.fill._xPr.find(qn("a:solidFill"))[0].append(q._element.makeelement(qn("a:alpha"), {"val": "1000"}))
+            q.line.fill.background()
+            if (st := q._element.find(qn("p:style"))) is not None:
+                q._element.remove(st)
+            tree = sl.shapes._spTree
+            first = next((k for k, c in enumerate(tree) if c.tag == qn("p:pic")), 1)
+            tree.remove(q._element)
+            tree.insert(first + 1, q._element)
+    o = io.BytesIO()
+    prs.save(o)
+    return o.getvalue()
 
 
 def _in(v: float) -> float:
@@ -1243,6 +1306,7 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
             spec["meta"]["slide_size"] = {"w": 12192000, "h": round(12192000 * H / W)}
         try:
             out = engine.render(spec, formats=("pptx",), base_dir=base)["files"]["deck.pptx"]
+            out = _hint(out, pages)
         except Exception as e:
             raise AnyError(f"这份样例没能重做成胶片（{type(e).__name__}: {str(e)[:160]}）") from None
     how = ""
