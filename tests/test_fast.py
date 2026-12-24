@@ -319,6 +319,27 @@ def test_compose_shows_tiny_values_as_themselves_never_zero_or_exponent():
     assert _decimals([0.1 + 0.2]) == 1 and _decimals([0.004567], cap=6) == 6 and _decimals([12.3456], cap=6) == 4
 
 
+def test_a_small_figure_reads_as_itself_wherever_the_spec_names_no_places():
+    """The same rule as in compose for every other way to a page: a figure that is not 0 never reads 0 (law 8) unless the
+    spec asked for that many places. The native chart gets the same places as the page."""
+    from deck_engine import docs, pptx_out
+    from deck_engine.blocks import _fmt_cell
+    from deck_engine.style import resolve
+    from deck_engine.util import fmt_num
+    assert [fmt_num(v) for v in (0.0042, 0.004, 1e-7, -0.0001, 2.5e-9)] == ["0.0042", "0.004", "0.0000001", "-0.0001", "0.0000000025"]
+    assert [fmt_num(v) for v in (0, 0.0, 0.5, 0.05, 0.123, 7.25, 1234.5)] == ["0", "0", "0.50", "0.05", "0.12", "7.2", "1,234"]
+    assert fmt_num(0.0042, 1) == "0.0"                                       # the spec's own choice stands
+    assert fmt_num(0.1 + 0.2 - 0.3) == "0.00"                                # the rest of a sum is no figure
+    st = resolve({"pack": "consult", "density": "standard"})
+    for f, shown in (("num", "0.0004"), ("pct", "0.0004%"), ("delta", "+0.0004%"), ("bar", "0.0004"), ("heat", "0.0004")):
+        col = {"key": "v", "label": "V", "format": f}
+        assert f">{shown}<" in _fmt_cell(col, 0.0004, st, 1)[0], f
+        assert docs._cell_text(col, 0.0004) == shown
+    assert docs._cell_text({"key": "v", "format": "pct"}, 12.34) == "12.3%"
+    assert pptx_out._auto_dec({"series": [{"values": [0.0042, 0.0031]}]}) == 4
+    assert pptx_out._auto_dec({"series": [{"values": [0.42, 0.31]}]}) == 2
+
+
 def test_a_photo_file_in_the_pptx_is_listed_in_the_fallbacks():
     """Law 4: a picture placed from a file (assets/photos, a logo file) gets a pptx_fallbacks entry."""
     from pptx import Presentation

@@ -491,13 +491,13 @@ def _fmt_cell(col, v, st, colmax):
     if f == "num":
         return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', ""
     if f == "pct":
-        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals", 1), "%"))}</span>', ""
+        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), "%", usual=1))}</span>', ""
     if f == "heat":
         return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', "heatcell"
     if f == "delta":
         good = (v >= 0) if col.get("higher_is_better", True) else (v <= 0)
         cls = "pos" if good else "neg"
-        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals", 1), col.get("unit", "%"), sign=True))}</span>', ""
+        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", "%"), sign=True, usual=1))}</span>', ""
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
@@ -575,8 +575,8 @@ def _floor_widths(cols, rows, weights, w, fs, st):
     def text_of(c, v):
         f = c.get("format")
         if f in ("num", "pct", "delta", "heat", "bar") and isinstance(v, (int, float)):
-            return fmt_num(v, c.get("decimals", 1 if f in ("pct", "delta") else None),
-                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta")
+            return fmt_num(v, c.get("decimals"),
+                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta", usual=1 if f in ("pct", "delta") else None)
         return None
 
     def floors(px):

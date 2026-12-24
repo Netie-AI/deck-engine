@@ -7,6 +7,7 @@ import json
 import math
 import random
 import re
+from decimal import Decimal
 
 SLIDE_W, SLIDE_H = 1920, 1080
 EMU_PER_PX = 6350          # 12192000 EMU / 1920 px
@@ -93,17 +94,32 @@ def kicker_html(text, engine_wrote=False) -> str:
     return f'<span data-ordinal>{esc(m.group(1))}</span>{esc(text[m.end(1):])}'
 
 
-def fmt_num(v, decimals=None, unit="", sign=False) -> str:
+def places(v: float, cap: int = 2) -> int:
+    """Decimal places that show v: its own digits, at most `cap`, but two significant ones when it is under 1, however small
+    (up to 15: what is smaller is the rest of a sum, not a figure). Own digits come from 15 significant ones, so float noise is no digit."""
+    if v == int(v):
+        return 0
+    own = max(0, -Decimal(f"{v:.15g}").normalize().as_tuple().exponent)
+    need = max(cap, 1 - math.floor(math.log10(abs(v)))) if abs(v) < 1 else cap
+    return min(own, need, 15)
+
+
+def fmt_num(v, decimals=None, unit="", sign=False, usual=None) -> str:
+    """decimals: what the spec asks for. usual: the places of this format when it asks for none; a figure that is not 0
+    then still never reads as 0."""
     if v is None:
         return ""
     if isinstance(v, str):
         return v
     if isinstance(v, float) and not math.isfinite(v):
         return ""          # never print nan or inf; schema and sources keep them out of specs
+    av, auto = abs(v), decimals is None
+    decimals = usual if auto else decimals
     if decimals is None:
-        av = abs(v)
         # 113.4 stays 113.4: a figure given with one decimal keeps it, so rows of 113.4 and 112.7 do not both read 113
         decimals = 0 if float(v).is_integer() or av >= 1000 or (av >= 100 and abs(round(v, 1) - v) > 1e-9) else (1 if av >= 1 else 2)
+    if auto and 1e-12 < av < 1 and float(f"{av:.{decimals}f}") == 0:
+        decimals = places(v)
     s = f"{v:,.{decimals}f}"
     if sign and v > 0:
         s = "+" + s
