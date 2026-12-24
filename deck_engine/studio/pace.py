@@ -5,7 +5,8 @@ steps, keeps how long every step took (<store>/pace.json, this computer's own ru
 
 - which step now, and which steps are done;
 - how much is left. From the same step in past runs of the same kind (typical runs until this computer has its own), or from the count in the message itself: 3 of 8
-  pages in 60 s says what 5 more take. With neither, `left` is None and the page says that the first run has no time yet;
+  pages in 60 s says what 5 more take. The pace of the count is that of this run, without the moments the computer stood still, and
+  early in the count also that of past runs: a hiccup says nothing about the pages still to come. With neither, `left` is None and the page says that the first run has no time yet;
 - is it alive. The seconds since the last sign of work, and the questions a model is answering right now.
 
 The bar never goes back and never reaches 100 before the job is done. Nothing here changes a job: a lane that forgets to
@@ -42,7 +43,7 @@ def count_of(say: str) -> tuple[int, int] | None:
 
 
 class History:
-    """{lane kind: [{"total": s, "steps": [[key, started at s, last count reached at s or null], ...]}, ...]}, the newest last."""
+    """{lane kind: [{"total": s, "steps": [[key, started at s, last count reached at s or null, seconds for each counted one or null], ...]}, ...]}, the newest last."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -61,7 +62,7 @@ class History:
         return self.runs.get(kind) or self.base.get(":".join(kind.split(":")[:2]), [])
 
     def add(self, kind: str, total: float, steps: list) -> None:
-        self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1), None if c is None else round(c, 1)] for k, t, c in steps]}][-KEEP:]
+        self.runs[kind] = [*self.runs.get(kind, []), {"total": round(total, 1), "steps": [[k, round(t, 1), None if c is None else round(c, 1), None if e is None else round(e, 4)] for k, t, c, e in steps]}][-KEEP:]
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
@@ -94,10 +95,34 @@ class History:
                 past.append(r["total"] - s[2])
         return statistics.median(past) if past else None
 
+    def each(self, kind: str, step: str) -> float | None:
+        """Seconds for each counted page or frame of this step in past runs."""
+        past = [s[3] for r in self.of(kind) for s in r["steps"] if s[0] == step and len(s) > 3 and s[3] is not None]
+        return statistics.median(past) if past else None
+
     @staticmethod
     def rest(after: float, own: float, spent: float) -> float:
         # a step that takes longer than it used to: what comes after it is still ahead, and a little of itself
         return after + (own - spent if spent < own * .9 else max(1.0, own * .1))
+
+
+STILL = 3.0                     # a gap this many times the usual one is the computer standing still, not the pace of the work
+
+
+def pace_of(points: list[tuple[float, int]]) -> float | None:
+    """Seconds for each counted one, from (time, count) points. With enough gaps to know what is usual, a gap far over it counts as STILL times the usual."""
+    gaps = [(b[1] - a[1], b[0] - a[0]) for a, b in zip(points, points[1:])]
+    if not gaps:
+        return None
+    many = sum(n for n, _ in gaps)
+    if len(gaps) >= 5:
+        usual, seen = 0.0, 0
+        for n, secs in sorted(gaps, key=lambda g: g[1] / g[0]):          # the median, every counted one a vote
+            usual, seen = secs / n, seen + n
+            if seen >= many / 2:
+                break
+        gaps = [(n, min(secs, STILL * usual * n)) for n, secs in gaps]
+    return sum(secs for _, secs in gaps) / many
 
 
 class Track:
@@ -105,7 +130,7 @@ class Track:
 
     def __init__(self, kind: str, start: float):
         self.kind, self.start = kind, start
-        self.steps: list[list] = []         # [key, started at, what it said last, first count, time of the first count, time of the last one (8 of 8)]
+        self.steps: list[list] = []         # [key, started at, what it said last, counted out of, [(time, count), ...], time of the last one (8 of 8)]
         self.beat = start
         self.pct = 0.0
         self.ends: float | None = None      # when it should be ready, smoothed
@@ -115,28 +140,38 @@ class Track:
             return
         k = key_of(say)
         if not self.steps or self.steps[-1][0] != k:
-            self.steps.append([k, now, say, count_of(say), now, None])
+            self.steps.append([k, now, say, None, [], None])
+            self.count(now)
             self.beat = now
         elif self.steps[-1][2] != say:
-            s, c = self.steps[-1], count_of(say)
-            if c and (s[3] is None or s[3][1] != c[1] or c[0] < s[3][0]):       # the count starts later than the step, or starts again
-                s[3], s[4], s[5] = c, now, None
-            if c and c[0] == c[1]:
-                s[5] = now
-            s[2] = say
+            self.steps[-1][2] = say
+            self.count(now)
             self.beat = now
+
+    def count(self, now: float) -> None:
+        s = self.steps[-1]
+        if not (c := count_of(s[2])):
+            return
+        if s[3] != c[1] or c[0] < s[4][-1][1]:       # the count starts later than the step, or starts again
+            s[3], s[4], s[5] = c[1], [], None
+        if not s[4] or c[0] > s[4][-1][1]:
+            s[4].append((now, c[0]))
+        if c[0] == c[1]:
+            s[5] = now
 
     def estimate(self, hist: History, now: float) -> tuple[float | None, str]:
         """(seconds left, how we know: runs (of this computer; view() says typical when they are not) | count | end: everything counted is done, the rest has no time yet | none)"""
         if not self.steps:
             totals = [r["total"] for r in hist.of(self.kind)]
             return (max(1.0, statistics.median(totals) - (now - self.start)), "runs") if totals else (None, "none")
-        k, at, say, first, first_at, done = self.steps[-1]
+        k, at, say, _, points, done = self.steps[-1]
         nth = sum(s[0] == k for s in self.steps) - 1
         past = hist.left(self.kind, k, nth, now - at)
         c = count_of(say)
-        if c and first and c[0] > first[0] and c[1] == first[1]:
-            each = (self.beat - first_at) / (c[0] - first[0])
+        if c and len(points) > 1:
+            each, usual = pace_of(points), hist.each(self.kind, k)
+            if usual is not None:                           # the further the count, the more this run speaks for itself
+                each += (usual - each) * (1 - c[0] / c[1])
             here = max(0.0, each * (c[1] - c[0]) - (now - self.beat))
             if past is None:                                # what follows the last page is not known yet
                 return (here + each * .5, "count") if c[0] < c[1] else (None, "end")
@@ -235,7 +270,7 @@ class Watch:
                     t.see(_said(j), now)
                 elif t is not None:
                     if (j.get("status") or j.get("state")) == "done" and t.steps:
-                        self.hist.add(t.kind, now - t.start, [(s[0], s[1] - t.start, None if s[5] is None else s[5] - t.start) for s in t.steps])
+                        self.hist.add(t.kind, now - t.start, [(s[0], s[1] - t.start, None if s[5] is None else s[5] - t.start, pace_of(s[4])) for s in t.steps])
                     del self.tracks[j["id"]]            # a failed run teaches nothing about how long a good one takes
         return n
 
