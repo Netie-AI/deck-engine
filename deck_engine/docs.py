@@ -225,7 +225,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             f'<div class="cr-year">{esc(meta.get("year", ""))}</div>'
             f'<div class="cr-title">{rich(meta.get("title", ""))}</div>'
             f'<div class="cr-en">{esc(meta.get("en_title", ""))}</div>'
-            f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{src}">'
+            f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{esc(src)}">'
             f'<div class="cr-org">{esc(meta.get("org", ""))}<br>{esc(meta.get("date", ""))}</div></section>')
     elif cover == "memo":
         kick = " &middot; ".join(esc(str(v)) for v in (meta.get("org"), meta.get("date")) if v)   # no lone dot when either is missing
@@ -289,7 +289,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             src = _img_src(b, int(w * 2), int(h * 2), cst, base_dir)
             c = cap("fig", b.get("caption", ""))
             figures.append({"i": bi, "kind": "image", "caption": c, "scale": k})
-            parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
+            parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{esc(src)}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
                          f'<div class="caption">{esc(c)}</div>')
         elif t == "chart":
             w = 1000

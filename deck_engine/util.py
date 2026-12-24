@@ -220,18 +220,30 @@ def est_lines(text: str, px: float, width: float, bold=False) -> int:
 # The CLI trusts the spec author. The HTTP API flips this to confine=True, remote=False so a caller can only
 # use data: URIs or files inside the asset folder, and the headless browser never touches the network.
 IMAGE_POLICY = {"confine": False, "remote": True}
+DATA_IMAGE = re.compile(r"data:image/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})")
+WEB_IMAGE = re.compile(r"https?://[^\s\"'<>`\\]+")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"}
+
+
+def is_data_image(src) -> bool:
+    """A data: URI of a picture type, base64 from the first character to the last, and nothing else."""
+    m = DATA_IMAGE.fullmatch(src) if isinstance(src, str) else None
+    return m is not None and (m.end(1) - m.start(1)) % 4 == 0
 
 
 def image_ref(src: str, base_dir=None):
     """Resolve an image reference: returns the src string (data:/http) or a checked local Path."""
     from pathlib import Path
     src = str(src or "")
-    if src.startswith("data:image/"):
+    if src[:5].lower() == "data:":
+        if not is_data_image(src):
+            raise ValueError("image src: a data: URI has to be a base64 PNG, JPEG, GIF, WebP, BMP or SVG and nothing else")
         return src
     if src.startswith(("http://", "https://")):
         if not IMAGE_POLICY["remote"]:
             raise ValueError("remote image URLs are disabled on this server; send a data: URI or an asset file name")
+        if not WEB_IMAGE.fullmatch(src):
+            raise ValueError("image src: not a web address")
         return src
     p = Path(src)
     if not p.is_absolute() and base_dir:

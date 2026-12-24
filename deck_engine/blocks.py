@@ -216,6 +216,10 @@ def auto_scrim(img: dict, text_hex: str, st, ctx: dict, min_ratio: float = 4.8) 
 SMART_CROP = 0.30   # smart fit crops at most this share of a picture's long side
 
 
+FITS = ("cover", "contain", "fill", "none", "scale-down")
+FOCUS = re.compile(r"[a-z0-9.%+-]+(?: [a-z0-9.%+-]+){0,3}")         # 50% 30%, left top, right 10px center
+
+
 def natural_size(src: str) -> tuple[int, int] | None:
     """Pixel size of a raster data: URI, or None (art, SVG, remote, unreadable)."""
     if not src.startswith("data:image/") or src.startswith("data:image/svg"):
@@ -278,12 +282,13 @@ def img_tag(img: dict, w, h, st, ctx, cls="img") -> str:
     src, kind = image_src(img, w, h, st, ctx)
     gray = img.get("filter", st.photo_filter) == "grayscale" and kind == "file"
     fit, bw, bh, auto_focus = fit_plan(img, w, h, natural_of(img, ctx) if kind == "file" else None)
-    focus = img.get("focus") or auto_focus or "50% 50%"
+    fit = fit if fit in FITS else "cover"                       # both go into the style attribute
+    focus = next(f for f in (img.get("focus"), auto_focus, "50% 50%") if FOCUS.fullmatch(str(f or "")))
     path = img.get("src", "") if kind == "file" else ""
     if path and not path.startswith(("http", "data:")) and ctx.get("base_dir") and not Path(path).is_absolute():
         path = str(Path(ctx["base_dir"]) / path)
     tag = (f'<img class="{cls}" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="{1 if gray else 0}" '
-           f'src="{src}" style="width:{bw:.0f}px;height:{bh:.0f}px;object-fit:{fit};object-position:{focus};'
+           f'src="{esc(src)}" style="width:{bw:.0f}px;height:{bh:.0f}px;object-fit:{fit};object-position:{focus};'
            f'{"filter:grayscale(1);" if gray else ""}" alt="{esc(img.get("alt", ""))}">')
     if round(bw) < round(w) or round(bh) < round(h):   # smart fit shrank the box: centre it in the slot
         return (f'<div style="width:{w:.0f}px;height:{h:.0f}px;display:flex;align-items:center;'

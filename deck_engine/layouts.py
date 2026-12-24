@@ -83,7 +83,7 @@ def logo_box_w(st, max_wh) -> float:
 def logo_img(st, max_wh, cls="brand-logo", style="") -> str:
     from .brand import logo_box
     w, h = logo_box(st.logo, *max_wh)
-    return (f'<img class="{cls}" data-x="image" data-kind="logo" data-path="{st.logo["data_uri"]}" src="{st.logo["data_uri"]}" '
+    return (f'<img class="{cls}" data-x="image" data-kind="logo" data-path="{esc(st.logo["data_uri"])}" src="{esc(st.logo["data_uri"])}" '
             f'alt="{esc(st.brand.get("name", "logo"))}" style="width:{w:.0f}px;height:{h:.0f}px;{style}">')
 
 

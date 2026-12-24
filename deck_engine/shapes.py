@@ -312,20 +312,20 @@ def callout(w=300, h=120, r=18, tail="bl", color="#FFFFFF", stroke="#A83B33", te
 # 28 --------------------------------------------------------------- photo masks: circle crop w/ ring, wavy-bottom, sliced strips (clipPath around an <image>)
 def photo_circle(size=300, href="", ring=10, ring_color="#FFFFFF", shadow=True, fallback="#6FA2D8", uid="pc"):
     r = size / 2 - ring - 6; c = size / 2
-    img = ('<image href="%s" x="0" y="0" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%sc)"/>' % (href, size, size, uid)) if href else '<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % (n(c), n(c), n(r), fallback)
+    img = ('<image href="%s" x="0" y="0" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%sc)"/>' % (_html.escape(href), size, size, uid)) if href else '<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % (n(c), n(c), n(r), fallback)
     body = '<circle cx="%s" cy="%s" r="%s" fill="%s" %s/>' % (n(c), n(c), n(r + ring), ring_color, ('filter="url(#%ss)"' % uid) if shadow else "") + img
     return svg(size, size, body, '<clipPath id="%sc"><circle cx="%s" cy="%s" r="%s"/></clipPath>' % (uid, n(c), n(c), n(r)) + shadow_filter(uid + "s", 8, 16, .25))
 def photo_wavy(w=520, h=320, href="", amp=26, periods=1.2, fallback="#6FA2D8", uid="pw"):
     hp = w / (periods * 2); d = "M0 0 H%s V%s" % (w, h - amp * 2); x = w
     for i in range(int(periods * 2) + 2):
         x1 = x - hp; sg = 1 if i % 2 == 0 else -1; d += " C%s %s %s %s %s %s" % (n(x - hp * .36), n(h - amp * 2 + sg * amp * 1.33), n(x1 + hp * .36), n(h - amp * 2 + sg * amp * 1.33), n(x1), n(h - amp * 2)); x = x1
-    d += " V0 Z"; img = ('<image href="%s" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%s)"/>' % (href, w, h, uid)) if href else '<rect width="%s" height="%s" fill="%s" clip-path="url(#%s)"/>' % (w, h, fallback, uid)
+    d += " V0 Z"; img = ('<image href="%s" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%s)"/>' % (_html.escape(href), w, h, uid)) if href else '<rect width="%s" height="%s" fill="%s" clip-path="url(#%s)"/>' % (w, h, fallback, uid)
     return svg(w, h, img, '<clipPath id="%s"><path d="%s"/></clipPath>' % (uid, d))
 def photo_slices(w=640, h=320, k=4, skew=.10, gap=10, hrefs=(), fallbacks=("#4986C8", "#375787", "#6FA2D8", "#D7B977"), uid="ps"):
     sw = (w - gap * (k - 1)) / k; sk = h * skew; out = ""; defs = ""
     for i in range(k):
         x = i * (sw + gap); defs += '<clipPath id="%s%d"><polygon points="%s,0 %s,0 %s,%s %s,%s"/></clipPath>' % (uid, i, n(x + sk), n(x + sw + sk), n(x + sw), n(h), n(x), n(h))
-        out += ('<image href="%s" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%s%d)"/>' % (hrefs[i], w, h, uid, i)) if i < len(hrefs) else '<rect width="%s" height="%s" fill="%s" clip-path="url(#%s%d)"/>' % (w, h, fallbacks[i % len(fallbacks)], uid, i)
+        out += ('<image href="%s" width="%s" height="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#%s%d)"/>' % (_html.escape(hrefs[i]), w, h, uid, i)) if i < len(hrefs) else '<rect width="%s" height="%s" fill="%s" clip-path="url(#%s%d)"/>' % (w, h, fallbacks[i % len(fallbacks)], uid, i)
     return svg(w + sk, h, out, defs)
 
 # 29 --------------------------------------------------------------- mini charts: sparkline, bars, half-gauge, progress

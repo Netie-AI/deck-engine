@@ -401,7 +401,7 @@ function renderRail() {
     const title = String(s.title || s.layout || "").replace(/==|\*\*/g, "").replace(/\n/g, " ");
     html.push(`<button class="thumb${i === S.sel ? " on" : ""}" data-i="${i}" draggable="true" role="option" aria-selected="${i === S.sel}">
       <span class="n">${i + 1}</span>
-      <span class="img">${img ? `<img alt="" src="${img}">` : `<span class="ph">${esc(title).slice(0, 60)}</span>`}${isStale ? '<span class="stale">updating</span>' : ""}</span>
+      <span class="img">${img ? `<img alt="" src="${esc(img)}">` : `<span class="ph">${esc(title).slice(0, 60)}</span>`}${isStale ? '<span class="stale">updating</span>' : ""}</span>
       <span class="meta">${f ? `<span class="badge f">${f}</span>` : ""}${w ? `<span class="badge w">${w}</span>` : ""}<span class="t">${esc(s.layout || "auto")} · ${esc(title)}</span></span>
     </button>`);
   }
@@ -411,7 +411,7 @@ function renderRail() {
 
 function renderStage() {
   const fr = $("#frame"), i = S.sel, img = S.images[i];
-  fr.innerHTML = img ? `<img alt="Slide ${i + 1} preview" src="${img}">` :
+  fr.innerHTML = img ? `<img alt="Slide ${i + 1} preview" src="${esc(img)}">` :
     `<div class="ph">${slides().length ? "Rendering..." : "No slides. Add one from + Slide, open a sample or press Generate."}</div>`;
   const boxes = img && S.report && S.report.boxes && S.report.boxes[i];
   if (boxes && S.shotKey[i] === slideKey(i)) {    // only when the picture matches the content
@@ -826,9 +826,9 @@ function showDraft() {
   $("#brName").value = draft.name || ""; $("#brPlace").value = draft.logo_place || "top-right";
   for (const [k, id] of [["accent", "#brAccent"], ["accent2", "#brAccent2"]]) { $(id).value = draft[k] || ""; $(id + "C").value = HEXC.test(draft[k] || "") ? draft[k] : "#888888"; }
   $("#brFont").value = draft.font || ""; $("#brFontEa").value = draft.font_ea || "";
-  $("#brLogoBox").innerHTML = draft.logo ? `<img alt="logo" src="${draft.logo}">` : `<span class="hint">PNG or JPEG, up to 2 MB. Transparent PNG reads best.</span>`;
+  $("#brLogoBox").innerHTML = draft.logo ? `<img alt="logo" src="${esc(draft.logo)}">` : `<span class="hint">PNG or JPEG, up to 2 MB. Transparent PNG reads best.</span>`;
   const k = kits();
-  $("#brKits").innerHTML = k.length ? k.map((x, i) => `<div class="kit"><span class="swatch" style="background:${HEXC.test(x.accent || "") ? x.accent : "#ccc"}"></span>${x.logo ? `<img alt="" src="${x.logo}">` : ""}<b>${esc(x.name || "Unnamed")}</b><span class="grow"></span>
+  $("#brKits").innerHTML = k.length ? k.map((x, i) => `<div class="kit"><span class="swatch" style="background:${HEXC.test(x.accent || "") ? x.accent : "#ccc"}"></span>${x.logo ? `<img alt="" src="${esc(x.logo)}">` : ""}<b>${esc(x.name || "Unnamed")}</b><span class="grow"></span>
     <button class="btn sm" data-use="${i}">Use</button><button class="btn sm" data-drop="${i}">Delete</button></div>`).join("") : `<div class="hint">No saved brands yet.</div>`;
   $("#brKits").querySelectorAll("[data-use]").forEach(b => b.onclick = () => { draft = clone(k[+b.dataset.use]); showDraft(); });
   $("#brKits").querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { k.splice(+b.dataset.drop, 1); setKits(k); showDraft(); });
@@ -868,7 +868,7 @@ $("#brImportFile").onchange = async e => {
     Object.assign(draft, r.brand);
     if (!draft.name) draft.name = f.name.replace(/\.(pptx|potx)$/i, "");
     $("#brImportNote").textContent = `From ${f.name}: ${Object.keys(r.colors).length} theme colours, fonts ${[draft.font, draft.font_ea].filter(Boolean).join(" / ") || "none"}, ${r.logos.length} logo candidate${r.logos.length === 1 ? "" : "s"}.` + (r.notes.length ? " " + r.notes.join("; ") : "");
-    $("#brCands").innerHTML = r.logos.map((c, i) => `<button data-c="${i}" class="${i === 0 ? "on" : ""}" title="${esc(c.where)}${c.corner ? ", in a corner" : ""}"><img alt="" src="${c.logo}"></button>`).join("");
+    $("#brCands").innerHTML = r.logos.map((c, i) => `<button data-c="${i}" class="${i === 0 ? "on" : ""}" title="${esc(c.where)}${c.corner ? ", in a corner" : ""}"><img alt="" src="${esc(c.logo)}"></button>`).join("");
     $("#brCands").querySelectorAll("button").forEach(b => b.onclick = () => { draft.logo = r.logos[+b.dataset.c].logo; $("#brCands").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); showDraft(); });
     showDraft();
   } catch (x) { $("#brImportNote").textContent = "Could not read it: " + (x.data ? errLines(x).join("; ") : x.message); }

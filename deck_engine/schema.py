@@ -6,6 +6,7 @@ import re
 
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
 from .style import list_packs
+from .util import is_data_image
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc", "diagram")
 IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
@@ -202,6 +203,8 @@ def _image(img, p, marks=False):
         errs += MK.check(img["marks"], f"{p}.marks") if marks else [f"{p}.marks: only a picture block of its own can be marked (type 'image'), so the marks would be lost here"]
     if not img.get("src") and not img.get("art"):
         return [f"{p}: needs 'src' (file/URL) or 'art' (one of {art.KINDS})"]
+    if str(img.get("src") or "")[:5].lower() == "data:" and not is_data_image(img["src"]):
+        errs.append(f"{p}.src: a data: URI has to be a base64 PNG, JPEG, GIF, WebP, BMP or SVG and nothing else")
     if img.get("art") and img["art"] not in art.KINDS:
         errs.append(f"{p}.art: '{img['art']}' not in {art.KINDS}")
     ikind = img.get("kind")
