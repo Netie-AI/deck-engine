@@ -721,6 +721,27 @@ def _cell(v):
     return (x / 100 if m[3] else int(x) if not d else x), ("#,##0" if "," in m[1] else "0") + ("." + "0" * d if d else "") + ("%" if m[3] else "")
 
 
+TOTAL = re.compile(r"\W*(?:合\s*计|总\s*计|小\s*计|总\s*额|total|sub-?total|sum)\b\W*", re.I)
+
+
+def _formulas(rows: list[list], head: int) -> dict:
+    """A printed table shows results only. A column that is another times a third in every row, and a total under a column, calculate again."""
+    from openpyxl.utils import get_column_letter as L
+    num = lambda r, c: v if c < len(rows[r]) and isinstance(v := _cell(rows[r][c])[0], (int, float)) else None                 # noqa: E731
+    end = next((r for r in range(head + 1, len(rows)) if TOTAL.fullmatch(next((str(c).strip() for c in rows[r] if str(c).strip()), "")) or not any(str(c).strip() for c in rows[r])), len(rows))
+    body, C, out = range(head + 1, end), max(map(len, rows)), {}
+    if len(body) < 2:
+        return out
+    for c in range(C):
+        for a in range(c):
+            for b in range(a + 1, c):
+                if (body[0], c) not in out and all(None not in (x := num(r, a), y := num(r, b), z := num(r, c)) and z and abs(x * y - z) <= max(.011, abs(z) * 1e-6) for r in body) and len({num(r, a) for r in body} | {num(r, b) for r in body}) > 2:
+                    out.update({(r, c): f"={L(a + 1)}{r + 1}*{L(b + 1)}{r + 1}" for r in body})
+        if end < len(rows) and (t := num(end, c)) is not None and all(num(r, c) is not None for r in body) and abs(sum(num(r, c) for r in body) - t) <= .011 * len(body):
+            out[end, c] = f"=SUM({L(c + 1)}{body[0] + 1}:{L(c + 1)}{end})"
+    return out
+
+
 def _write_book(sheets: list[dict]) -> bytes:
     import openpyxl
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -732,9 +753,11 @@ def _write_book(sheets: list[dict]) -> bytes:
         ws = wb.create_sheet((re.sub(r"[\\/*?:\[\]]", " ", str(s.get("name") or "")).strip() or f"Sheet{k + 1}")[:31])
         rows, head = s["rows"], s["head"]
         C = max(len(r) for r in rows)
+        fx = _formulas(rows, head)
         for i, r in enumerate(rows):
             for c in range(C):
                 v, fmt = _cell(r[c]) if c < len(r) else ("", None)
+                v = fx.get((i, c), v)
                 q = ws.cell(i + 1, c + 1, v if v != "" else None)
                 look = (s.get("looks") or {}).get((i, c)) or {}
                 fill = look.get("fill") or ("D9E2F3" if i == head and not s.get("looks") else "")
@@ -949,6 +972,11 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
                     if not area & taken:
                         taken |= area
                         merges.append(tuple(x[:4]))
+            end = next((r for r in range(head + 1, R) if not any(c.strip() for c in rows[r])), R)
+            if head + 1 < end:
+                for (i, c), v in looks.items():
+                    if (i < head or i >= end) and not v.get("fill"):
+                        v.update(free=True, align="center" if any(m[0] == i and m[1] == c and m[3] - m[1] >= C - 1 for m in merges) else None)
             ws = [float(v) for v in s.get("widths") or [] if isinstance(v, (int, float))]
             out.append({"name": str(s.get("name") or name)[:31], "rows": rows, "head": head, "looks": looks, "merges": merges, "widths": [max(5, min(60, v)) for v in ws] if len(ws) == C else None})
     if not out:
@@ -963,13 +991,118 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
 
 # ------------------------------------------------------------------ PowerPoint
 
-CHART = """Look at the slide. JSON only: {"charts": <how many data charts: columns, bars, lines, pies>, "tables": <how many tables with rows and columns>}"""
+CHART = """Find every drawing on this slide whose SHAPE shows data: columns, bars, lines, areas, pies, rings, and small trend lines inside cards. Icons, arrows, timelines, tables, photos and process drawings are not such drawings. JSON only:
+{"charts": [{"box": [x0, y0, x1, y1], "kind": "column|stacked|hbar|line|area|donut|spark", "unit": "", "categories": ["label"], "series": [{"name": "", "color": "#RRGGBB", "values": [1.0]}]}]}
+"box" in fractions of the picture (0 to 1, from the top left): the plot with its axis labels, value labels and legend, without the heading over it. "spark" is a small trend line or bar without labels: its box only. Read values off the labels, else estimate them. Every series has one value per category. {"charts": []} when there is none."""
+
+
+def _drawn(page) -> list[dict]:
+    """Charts of a page found without a model: columns or bars that start on one line, and drawn curves. Boxes in points."""
+    import ctypes
+    raw, H = pdfread.raw, pdfread.page_size(page)[1]
+    W = pdfread.page_size(page)[0]
+    across, down, boxes = _rules(page)
+    tone, fills = dict(boxes), [f for f, _ in boxes if (f[2] - f[0]) * (f[3] - f[1]) < W * H * .2]
+    out, used = [], set()
+    for lo, hi, a, b, kind in ((3, 1, 0, 2, "column"), (0, 2, 1, 3, "hbar")):
+        groups: dict = {}
+        for f in fills:
+            groups.setdefault((round(f[lo] / 2), round((f[b] - f[a]) / 2)), []).append(f)
+        for g in groups.values():
+            size = [abs(f[lo] - f[hi]) for f in g]
+            g.sort(key=lambda f: f[a])
+            step = [q[a] - p[a] for p, q in zip(g, g[1:])]
+            if len(g) >= 3 and len({round(v / 3) for v in size}) >= 2 and not used & set(g) and max(step) - min(step) < max(3, .15 * max(step)) and min(step) > (g[0][b] - g[0][a]) * 1.02:        # evenly set and apart: houses in a drawing are not
+                used |= set(g)
+                out.append({"kind": kind, "box": [min(f[0] for f in g), min(f[1] for f in g), max(f[2] for f in g), max(f[3] for f in g)], "bars": g, "values": [round(abs(f[lo] - f[hi]) / max(size) * 100, 1) for f in g], "color": collections.Counter(tone[f] for f in g).most_common(1)[0][0]})
+                foot = [x for x in (across if kind == "column" else down) if abs(x[0] - g[0][lo]) < 3 and x[1] <= g[0][a] + 2 and x[2] >= g[-1][b] - 2]
+                if foot:                                # the axis goes with its bars
+                    out[-1]["axis"] = (min(x[1] for x in foot), max(x[2] for x in foot))
+    for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
+        n = raw.FPDFPath_CountSegments(o.raw)
+        if n < 5:
+            continue
+        x, y, pts = ctypes.c_float(), ctypes.c_float(), []
+        for k in range(min(n, 400)):
+            s = raw.FPDFPath_GetPathSegment(o.raw, k)
+            if raw.FPDFPathSegment_GetType(s) == raw.FPDF_SEGMENT_BEZIERTO:
+                break
+            raw.FPDFPathSegment_GetPoint(s, x, y)
+            pts.append((x.value, y.value))
+        box = _place(o, H)
+        if len(pts) == n and box[2] - box[0] > W * .03 and box[3] - box[1] > 3 and all(q[0] > p[0] for p, q in zip(pts[:n // 2], pts[1:n // 2])) and len({round(p[1], 1) for p in pts}) > 2:
+            out.append({"kind": "spark" if box[2] - box[0] < W * .2 else "line", "box": list(box), "values": [p[1] for p in pts]})
+    return out
+
+
+def _charts(p: dict, see) -> tuple[list[dict], bool]:
+    """(charts of a slide in points, was the page looked at by a model that can see)."""
+    W, H = p["size"]
+    found, seen = [dict(c) for c in p.get("drawn") or []], False
+    if see:
+        try:
+            for c in _json(see, CHART, [p["png"]], "charts")["charts"]:
+                b = [float(v) for v in c["box"]]
+                if len(b) != 4 or not (0 <= b[0] < b[2] <= 1.02 and 0 <= b[1] < b[3] <= 1.02) or (b[2] - b[0]) * (b[3] - b[1]) > .75:
+                    continue
+                c["box"] = [b[0] * W, b[1] * H, b[2] * W, b[3] * H]
+                for d in list(found):                    # what was measured lies inside what was seen: its edges are exact
+                    if _over(d["box"], c["box"]) > .3:
+                        c["box"] = [min(c["box"][0], d["box"][0]), min(c["box"][1], d["box"][1]), max(c["box"][2], d["box"][2]), max(c["box"][3], d["box"][3])]
+                        found.remove(d)
+                found.append(c)
+            seen = True
+        except (AnyError, TypeError, ValueError, KeyError):
+            pass
+    return found, seen
+
+
+def _over(a, b) -> float:
+    """The share of a that lies in b."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return w * h / max(1e-6, (a[2] - a[0]) * (a[3] - a[1])) if w > 0 and h > 0 else 0.0
+
+
+def _native(c: dict, lines: list[dict]) -> dict | None:
+    """A chart block from what was seen or measured; None for a drawing that is only taken off."""
+    kind = c.get("kind")
+    if kind in ("spark", None):
+        return None
+    cats, series = [str(x)[:30] for x in c.get("categories") or []], []
+    for x in c.get("series") or []:
+        v = [float(q) if isinstance(q, (int, float)) and not isinstance(q, bool) else None for q in (x.get("values") or [])] if isinstance(x, dict) else []
+        if cats and len(v) == len(cats) and any(q is not None for q in v):
+            series.append({"name": str(x.get("name") or "")[:30], "values": [q or 0 for q in v]})
+    if not series and c.get("bars"):                    # measured only: heights as shares, labels from the words at the foot of each bar
+        across = kind == "column"
+        said = [next((v for x in lines if isinstance(v := _cell(x["text"])[0], (int, float)) and x["box"][0] - 6 <= (f[0] + f[2]) / 2 <= x["box"][2] + 6 and -4 < f[1] - x["box"][3] < 24), None) for f in c["bars"]] if across else [None]
+        c["values"] = said if None not in said else c["values"]
+        cats = []
+        for n, f in enumerate(c["bars"], 1):
+            mid = (f[0] + f[2]) / 2 if across else (f[1] + f[3]) / 2
+            near = [x for x in lines if (x["box"][0] - 4 <= mid <= x["box"][2] + 4 and 0 <= x["box"][1] - f[3] < 30 if across else x["box"][1] - 4 <= mid <= x["box"][3] + 4 and 0 <= f[0] - x["box"][2] < 160)]
+            cats.append(near[0]["text"][:30] if near else str(n))
+        if sum(t == str(n) for n, t in enumerate(cats, 1)) > len(cats) / 2:             # bars without names are no chart anybody reads
+            return None
+        series = [{"name": "", "values": c["values"]}]
+    if not series and kind == "line" and c.get("values"):
+        v = c["values"][:24]
+        cats, series = [str(i) for i in range(1, len(v) + 1)], [{"name": "", "values": [round(q - min(v) + 1, 1) for q in v]}]
+    if not series or kind not in ("column", "stacked", "hbar", "line", "area", "donut") or len(cats) < 2:
+        return None
+    if kind == "donut":
+        series = series[:1]
+    tone = [_hex(x.get("color")) for x in c.get("series") or [] if isinstance(x, dict)] or [_hex(c.get("color"))]
+    for x, t in zip(series, tone):
+        if t:
+            x["color"] = t
+    return {"chart": kind, "panel": False, "categories": cats, "series": series, "unit": str(c.get("unit") or "")[:12], **({"look": {"gridlines": False, "labels": True, "legend": "none" if len(series) == 1 else "top", "gap": 60}} if kind != "donut" else {})}
 
 
 def _slide_of(page, lines: list[dict]) -> dict:
     """A page of a wide PDF: its picture, its lines, its photos, and the page without them as the background."""
     size, png = pdfread.page_size(page), pdfread.render_png(page, width=1920)
-    p = {"png": png, "size": size, "digital": sum(len(x["text"]) for x in lines) >= 12, "lines": lines, "photos": []}
+    p = {"png": png, "size": size, "digital": sum(len(x["text"]) for x in lines) >= 12, "lines": lines, "photos": [], "drawn": _drawn(page)}
     if not p["digital"]:
         return p
     raw, H = pdfread.raw, size[1]
@@ -1012,17 +1145,35 @@ def _blocks(lines: list[dict]) -> list[dict]:
     return out
 
 
-def _measured(p: dict, base: Path, n: int) -> dict:
-    """The slide as it stands on the page: every line a text box in its place, photos as pictures, the rest one background."""
+def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
+    """The slide as it stands on the page: every line a text box in its place, photos as pictures, charts native, the rest one background.
+    Old bars never stay behind new figures: a drawing of data is cut out of the background, rebuilt or not. (slide, charts, was it seen)"""
     W, H = p["size"]
     lines = p.get("lines") if p["digital"] else _ocr_lines(p["png"], W)
     ground = p.get("ground") or _wipe(p["png"], lines, W)
+    charts, seen = _charts(p, see)
+    charts = [c for c in charts if c.get("series") or c["kind"] == "spark" or not c.get("bars") or _native(dict(c), lines)]        # measured bars without names: a drawing, it stays
+    natives = []
+    for c in charts:
+        b = c["box"]
+        if c.get("bars") and not c.get("series"):       # its labels go with it
+            x = c.get("axis") or (b[0], b[2])
+            b = [min(b[0], x[0]) - 4, b[1] - 16, max(b[2], x[1]) + 4, b[3] + 24] if c["kind"] == "column" else [b[0] - 4, b[1] - 4, b[2] + 40, b[3] + 4]
+        c["box"] = [max(0, b[0]), max(0, b[1]), min(W, b[2]), min(H, b[3])]
+        natives.append((c["box"], _native(c, lines)))
+    if charts:
+        ground = _wipe(ground, [{"runs": [{"box": [c["box"][0] - 2, c["box"][1] - 2, c["box"][2] + 2, c["box"][3] + 2]} for c in charts]}], W)
+        big = [b for b, x in natives if x]
+        lines = [x for x in lines if not any(_over(x["box"], b) > .6 for b in big)]
     (base / f"g{n}.png").write_bytes(ground)
     boxes = []
     for i, q in enumerate(p.get("photos") or []):
         (base / f"g{n}-{i}.png").write_bytes(q["png"])
         a, b, c, d = q["box"]
         boxes.append({"x": a / W, "y": b / H, "w": (c - a) / W, "h": (d - b) / H, "image": {"src": f"g{n}-{i}.png", "licence": "own"}})
+    for b, x in natives:
+        if x:
+            boxes.append({"x": _in(b[0] / W), "y": _in(b[1] / H), "w": _in((b[2] - b[0]) / W), "h": _in((b[3] - b[1]) / H), "chart": x})
     texts = _blocks(lines)
     top = max((q for q in texts if q["box"][1] < H * .4), key=lambda q: q["size"], default=None)
     for q in texts[:380]:
@@ -1032,7 +1183,7 @@ def _measured(p: dict, base: Path, n: int) -> dict:
         t = q["text"] if any(BULLET.match(x) or NUMBER.match(x) for x in q["text"].split("\n")[1:]) or max(map(len, q["text"].split("\n"))) < 16 else re.sub(r"\n", lambda m: "" if re.search(r"[\u3000-\u9fff]", q["text"][max(0, m.start() - 1)]) else " ", q["text"])
         boxes.append({"x": _in((a - pad) / W), "y": _in((b - pad / 2) / H), "w": min(1.0, (c - a + 2.4 * pad) / W), "h": min(1.0, (d - b + pad) / H), "text": t, "size": max(8, min(400, round(q["size"] * 1920 / W, 1))),
                       "bold": bool(q["bold"]), "color": q["color"], "align": "center" if mid else "left", "role": "title" if q is top else "body", "wrap": "\n" in q["text"]})
-    return {"layout": "canvas", "title": (top or {"text": f"{n}"})["text"].replace("\n", " ")[:120], "original": True, "image": {"src": f"g{n}.png", "licence": "own", "fit": "fill"}, "boxes": boxes or [{"x": .05, "y": .05, "w": .5, "h": .1, "text": " ", "size": 24}]}
+    return {"layout": "canvas", "title": (top or {"text": f"{n}"})["text"].replace("\n", " ")[:120], "original": True, "image": {"src": f"g{n}.png", "licence": "own", "fit": "fill"}, "boxes": boxes or [{"x": .05, "y": .05, "w": .5, "h": .1, "text": " ", "size": 24}]}, len(big) if charts else 0, seen
 
 
 def _in(v: float) -> float:
@@ -1062,7 +1213,7 @@ def _wipe(png: bytes, lines: list[dict], W: float) -> bytes:
 
 
 def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
-    """Slides. A page with a chart or a table is rebuilt by the vision model, so both stay native; every other page is measured."""
+    """Slides: measured page by page. from_image takes over only for a picture on a computer without a text reader."""
     from .. import engine
     from .deck_like import together
     same = len({round(w / h, 2) for w, h in (p["size"] for p in pages)}) == 1
@@ -1074,24 +1225,20 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
         def one(i):
             p = pages[i]
             log(f"重做第 {i + 1} 页")
-            if see:
-                try:
-                    has = _json(see, CHART, [p["png"]], "charts")
-                    need = int(has.get("charts") or 0) + int(has.get("tables") or 0)
-                except (AnyError, TypeError, ValueError):
-                    need = 0
-                if need or not p["digital"]:
-                    got = _by_eye(p, base, i + 1, see, log)
-                    if got:
-                        drawn.append(i + 1)
-                        return got
-                if need:
-                    flat.append(i + 1)
-            return _measured(p, base, i + 1)
+            try:
+                got, charts, seen = _measured(p, base, i + 1, see)
+            except AnyError:
+                got = _by_eye(p, base, i + 1, see, log) if see else None
+                if not got:
+                    raise
+                return got
+            if charts:
+                drawn.append(i + 1)
+            if not seen and not p["digital"]:            # nobody could tell a chart from a picture here
+                flat.append(i + 1)
+            return got
         slides = together(one, list(range(len(pages))))
-        if not see and any(not p["digital"] for p in pages):
-            flat.append(0)
-        spec = {"kind": "deck", "meta": {"title": slides[0]["title"][:80] or "sample", "lang": "zh"}, "style": {"pack": "hw-report"}, "slides": slides}
+        spec = {"kind": "deck", "meta": {"title": slides[0]["title"][:80] or "sample", "lang": "zh"}, "style": {"pack": "consult"}, "slides": slides}
         if same and abs(W / H - 16 / 9) > .02:
             spec["meta"]["slide_size"] = {"w": 12192000, "h": round(12192000 * H / W)}
         try:
@@ -1100,9 +1247,9 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
             raise AnyError(f"这份样例没能重做成胶片（{type(e).__name__}: {str(e)[:160]}）") from None
     how = ""
     if drawn:
-        how += f"。第 {'、'.join(map(str, sorted(drawn)))} 页的图表和表格是看图重做的"
+        how += f"。第 {'、'.join(map(str, sorted(drawn)))} 页的图表重做成了能改数字的图表"
     if flat:
-        how += "。没有能看图的模型，图表和表格留在底图里，不会变，请检查" if flat == [0] else f"。第 {'、'.join(map(str, sorted(flat)))} 页的图表或表格没能重做，还在底图里，请检查"
+        how += "。没有能看图的模型，如果样例里有图表，它还留在底图里，请检查"
     return out, how
 
 

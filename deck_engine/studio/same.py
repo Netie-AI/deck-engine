@@ -384,6 +384,8 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     n = _previews(rd, ext, out)
     if s.get("note"):
         r["report"]["rebuilt"] = s["note"]
+        if "底图里" in s["note"]:                       # an old drawing may still stand behind new figures: that is never "checked"
+            r["report"]["ok"] = False
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
     _write(rd / "run.json", run)
     read = _read(d / "read.json", [])

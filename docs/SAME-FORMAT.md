@@ -67,7 +67,9 @@ A sample that is not .pptx, .xlsx or .docx is rebuilt as one first; the report s
 | PDF, when a workbook is wanted | workbook | ruled tables of a page and the lines round them on one set of columns |
 | picture, scan | what it shows | a vision model; without one RapidOCR finds words and places, but charts and tables stay in the background |
 
-Pages with a chart or a table go through `from_image.py` when a vision model is set up, so both stay native. At most 12 slides are learned.
+Old bars never stand behind new figures: a drawing of data is cut out of the background and comes back as a native chart, small trend lines are taken off.
+A model that can see finds every chart; without one, evenly set bars with names under them are measured from the PDF. A picture read without such a model
+is never reported as checked. A printed table calculates again when its columns and totals add up. At most 12 slides are learned.
 
 Any layout: `sheet_map.py` reads sheets that are not one clean list (several tables, totals and terms under a list, plain forms) and
 moves formulas, merges, charts and dropdowns along when a list grows. In Word (`doc_studio/like.py`) signature cells stay, note boxes are

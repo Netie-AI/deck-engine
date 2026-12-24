@@ -242,3 +242,65 @@ def test_private_addresses_are_refused():
     for u in ("https://127.0.0.1/x", "https://192.168.1.4/", "https://localhost/"):
         with pytest.raises(connectors.ConnectorError):
             look_up.page(u)
+
+
+def test_old_bars_never_stand_behind_new_figures():
+    """A chart of a PDF comes back as a native chart with its printed values; a drawing of houses stays a drawing."""
+    from pptx import Presentation
+    o = io.BytesIO()
+    c = canvas.Canvas(o, landscape((540, 960)))
+    c.setFont("Helvetica-Bold", 28)
+    c.drawString(40, 490, "Old sales by quarter")
+    c.setFont("Helvetica", 12)
+    for i, v in enumerate((40, 80, 120, 100)):
+        c.setFillColor(colors.HexColor("#1F4E79"))
+        c.rect(100 + 120 * i, 100, 60, v * 2, fill=1, stroke=0)
+        c.setFillColor(colors.black)
+        c.drawCentredString(130 + 120 * i, 104 + v * 2, str(v))
+        c.drawCentredString(130 + 120 * i, 84, f"Q{i + 1}")
+    for x, w, h in ((640, 40, 90), (684, 40, 160), (740, 40, 60), (800, 40, 130)):         # houses: uneven, no names
+        c.rect(x, 100, w, h, fill=1, stroke=0)
+    c.showPage()
+    c.save()
+    _, blob, note = A.native("sales.pdf", o.getvalue(), see=False)
+    s = Presentation(io.BytesIO(blob)).slides[0]
+    charts = [x.chart for x in s.shapes if x.has_chart]
+    assert len(charts) == 1 and "图表" in note
+    assert list(charts[0].plots[0].categories) == ["Q1", "Q2", "Q3", "Q4"] and list(charts[0].plots[0].series[0].values) == [40, 80, 120, 100]
+    back = next(x for x in s.shapes if x.shape_type == 13 and x.width > 11_000_000)
+    im = Image.open(io.BytesIO(back.image.blob)).convert("RGB")
+    k = im.width / 960
+    assert im.getpixel((int(130 * k), int(400 * k))) == (255, 255, 255) and im.getpixel((int(660 * k), int(400 * k))) != (255, 255, 255)
+
+
+def test_a_screenshot_without_a_model_is_never_called_checked(tmp_path, monkeypatch):
+    pytest.importorskip("rapidocr")
+    monkeypatch.setattr(A, "_see", lambda: None)
+    s = same.add_sample(tmp_path, "shot.png", wide_picture())
+    assert "底图里" in s["note"]
+
+
+def wide_picture() -> bytes:
+    from deck_engine import pdfread
+    with pdfread.open_pdf(wide()) as d:
+        return pdfread.render_png(d[0], width=1400)
+
+
+def test_a_printed_table_calculates_again():
+    rows = [["Item", "Qty", "Price", "Sum"], ["Old a", "2", "1,200.50", "2,401.00"], ["Old b", "3", "10", "30"], ["Total", "", "", "2,431.00"]]
+    assert A._formulas(rows, 0) == {(1, 3): "=B2*C2", (2, 3): "=B3*C3", (3, 3): "=SUM(D2:D3)"}
+    assert not A._formulas([["Item", "Qty", "Price", "Sum"], ["a", "2", "5", "11"], ["b", "3", "10", "30"]], 0)
+
+
+def test_signature_lines_stay():
+    from doc_studio import like
+    d = docx.Document()
+    d.add_heading("旧合同", 0)
+    d.add_heading("一、付款", 1)
+    d.add_paragraph("旧的付款条件写在这里。")
+    d.add_paragraph("甲方（盖章）：\t乙方（盖章）：")
+    d.add_paragraph("日期：\t日期：")
+    o = io.BytesIO()
+    d.save(o)
+    s = like.Sample(o.getvalue())
+    assert not any("盖章" in str(v.get("was")) or "日期" in str(v.get("was")) for v in s.slots.values())

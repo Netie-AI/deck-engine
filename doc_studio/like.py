@@ -32,6 +32,7 @@ OWNER = re.compile(r"责任|负责|跟进人|owner|who|assignee|in charge", re.I
 SERIAL = re.compile(r"^(序号|编号|no\.?|#|项次)$", re.I)
 KV = re.compile(r"^\s*([^:：\n]{1,16}?)\s*[:：]\s*(.*)$", re.S)
 NUM = [("cn", re.compile(rf"^([{CN}]{{1,3}})([、.．]\s*)")), ("par", re.compile(rf"^[（(]([{CN}]{{1,3}})[)）](\s*)")), ("dec", re.compile(r"^(\d{1,2})([、.．]\s*|\s+(?![年月日号点时分秒天周个台人次份套件家种页米吨美元万千百亿%~至到-]|(?:小时|项(?!目)|公|平方|[a-zA-Z]{1,4}\b)))(?!\d)"))]      # "12 月 29 号" is a date, not item 12
+SIGN = re.compile(r"\s*(?:[^:：\n。；，]{1,14}[:：][\s_＿]*){2,}|\s*[^:：\n。；，]{0,12}(?:签字|签名|签章|盖章|signature|signed by)[^:：\n]{0,8}[:：][\s_＿]*", re.I)
 GENERIC = re.compile(r"(会议|项目|工作|例会|周会|部门)*(纪要|记录|周报|月报|日报|报告|总结)|(meeting)?(minutes|notes)|(weekly|monthly)?report", re.I)
 MOST, PART = 160_000, 12_000
 
@@ -200,6 +201,10 @@ class Sample:
             else:
                 t = words(el)
                 if el.find(f"{W}pPr/{W}sectPr") is not None:
+                    flush()
+                    secs[-1]["units"].append({"u": "fixed", "el": el})
+                    continue
+                if SIGN.fullmatch(t):                                          # 甲方（盖章）：   乙方（盖章）： is signed by hand
                     flush()
                     secs[-1]["units"].append({"u": "fixed", "el": el})
                     continue
@@ -870,6 +875,8 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: st
     got = ask(system, base, "sections")
     free, pics = kind != "minutes", {f"P{n}": b for n, (_, b, _) in enumerate(photos, 1)}
     secs, off, gaps = prove(s, got, lines, lang, free, tuple(pics))
+    asked = set(number([], request)[0])                 # "write it in this format" is the job, not something the document has to say
+    items = [h for h in items if not h["src"] or not set(h["src"]) <= asked]
     lost = missed(items, secs)
     if off or lost:                                 # one more turn, and only the better answer is kept
         log(f"checking again: {len(lost)} left out, {len(off)} without proof")
