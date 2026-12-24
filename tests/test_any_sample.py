@@ -331,3 +331,12 @@ def test_a_diagram_gives_its_place_to_a_new_drawing():
     from pptx import Presentation
     last = next(x for x in Presentation(io.BytesIO(blob)).slides[0].shapes if x.has_text_frame and "edge" in x.text_frame.text)
     assert last.text_frame.paragraphs[0].alignment == 3 and last.left + last.width <= 12192000 * 1.01
+
+
+def test_a_narrow_place_gets_a_form_it_can_carry():
+    from deck_engine.studio.deck_like import suited
+    steps = {"type": "diagram", "diagram": "process", "title": "T", "steps": [{"label": f"第 {i} 级", "items": ["测一", "测二"]} for i in range(1, 5)]}
+    slim = suited(steps, 260, 12)
+    assert slim["type"] == "cards" and slim["cols"] == 1 and slim["items"][0] == {"title": "第 1 级", "text": "测一；测二"} and suited(steps, 800, 12) is steps
+    k = {"type": "kpis", "items": [{"label": "无伤亡", "value": "93", "unit": "%"}, {"label": "起火", "value": "1月16日", "unit": "", "foot": "2025 年"}, {"label": "人", "value": "0"}]}
+    assert suited(k, 330, 12)["items"][1] == {"title": "1月16日", "text": "起火，2025 年"} and suited(k, 900, 12) is k
