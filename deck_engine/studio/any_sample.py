@@ -994,7 +994,9 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
 # ------------------------------------------------------------------ PowerPoint
 
 CHART = """Find every drawing on this slide whose SHAPE shows data: columns, bars, lines, areas, pies, rings, and small trend lines inside cards. Icons, arrows, timelines, tables, photos and process drawings are not such drawings. JSON only:
-{"charts": [{"box": [x0, y0, x1, y1], "kind": "column|stacked|hbar|line|area|donut|spark", "unit": "", "categories": ["label"], "series": [{"name": "", "color": "#RRGGBB", "values": [1.0]}]}]}
+{"charts": [{"box": [x0, y0, x1, y1], "kind": "column|stacked|hbar|line|area|donut|spark", "unit": "", "categories": ["label"], "series": [{"name": "", "color": "#RRGGBB", "values": [1.0]}]}],
+"diagrams": [{"box": [x0, y0, x1, y1]}]}
+"diagrams": one entry for each drawing of a relation with labels on or beside it, whose number of parts is fixed by the drawing: a ring, a funnel, a pyramid, a Venn picture, a flow with arrows, a tree. Its box takes in all its labels. Cards, tiles, tables, lists and rows are no diagrams.
 "box" in fractions of the picture (0 to 1, from the top left): the plot with its axis labels, value labels and legend, without the heading over it. "spark" is a small trend line or bar without labels: its box only. Read values off the labels, else estimate them. Every series has one value per category. {"charts": []} when there is none."""
 
 
@@ -1043,11 +1045,14 @@ def _charts(p: dict, see) -> tuple[list[dict], bool]:
     found, seen = [dict(c) for c in p.get("drawn") or []], False
     if see:
         try:
-            for c in _json(see, CHART, [p["png"]], "charts")["charts"]:
+            got = _json(see, CHART, [p["png"]], "charts")
+            for c in [*got["charts"], *({"box": d["box"], "kind": "diagram"} for d in got.get("diagrams") or [] if isinstance(d, dict))]:
                 b = [float(v) for v in c["box"]]
                 if len(b) != 4 or not (0 <= b[0] < b[2] <= 1.02 and 0 <= b[1] < b[3] <= 1.02) or (b[2] - b[0]) * (b[3] - b[1]) > .75:
                     continue
                 c["box"] = [b[0] * W, b[1] * H, b[2] * W, b[3] * H]
+                if c.get("kind") == "diagram" and any(_over(c["box"], d["box"]) > .3 or _over(d["box"], c["box"]) > .3 for d in found):
+                    continue
                 for d in list(found):                    # what was measured lies inside what was seen: its edges are exact
                     if _over(d["box"], c["box"]) > .3:
                         c["box"] = [min(c["box"][0], d["box"][0]), min(c["box"][1], d["box"][1]), max(c["box"][2], d["box"][2]), max(c["box"][3], d["box"][3])]
@@ -1068,7 +1073,7 @@ def _over(a, b) -> float:
 def _native(c: dict, lines: list[dict]) -> dict | None:
     """A chart block from what was seen or measured; None for a drawing that is only taken off."""
     kind = c.get("kind")
-    if kind in ("spark", None):
+    if kind in ("spark", "diagram", None):
         return None
     cats, series = [str(x)[:30] for x in c.get("categories") or []], []
     for x in c.get("series") or []:
@@ -1163,13 +1168,23 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
             b = [min(b[0], x[0]) - 4, b[1] - 16, max(b[2], x[1]) + 4, b[3] + 24] if c["kind"] == "column" else [b[0] - 4, b[1] - 4, b[2] + 40, b[3] + 4]
         c["box"] = [max(0, b[0]), max(0, b[1]), min(W, b[2]), min(H, b[3])]
         natives.append((c["box"], _native(c, lines)))
+    cut = []
+    if any(c["kind"] == "diagram" for c in charts):     # a place for a drawing: the new matter gets its own, with as many parts as it has
+        from PIL import Image
+        full = Image.open(io.BytesIO(p["png"])).convert("RGB")
+        k = full.width / W
+        for c in charts:
+            if c["kind"] == "diagram":
+                b, o = c["box"], io.BytesIO()
+                full.crop((int(b[0] * k), int(b[1] * k), int(b[2] * k), int(b[3] * k))).save(o, "PNG")
+                cut.append({"png": o.getvalue(), "box": b})
     if charts:
         ground = _wipe(ground, [{"runs": [{"box": [c["box"][0] - 2, c["box"][1] - 2, c["box"][2] + 2, c["box"][3] + 2]} for c in charts]}], W)
-        big = [b for b, x in natives if x]
+        big = [b for b, x in natives if x] + [c["box"] for c in cut]
         lines = [x for x in lines if not any(_over(x["box"], b) > .6 for b in big)]
     (base / f"g{n}.png").write_bytes(ground)
     boxes = []
-    for i, q in enumerate(p.get("photos") or []):
+    for i, q in enumerate([*(q for q in p.get("photos") or [] if not any(_over(q["box"], c["box"]) > .6 for c in cut)), *cut]):
         (base / f"g{n}-{i}.png").write_bytes(q["png"])
         a, b, c, d = q["box"]
         boxes.append({"x": a / W, "y": b / H, "w": (c - a) / W, "h": (d - b) / H, "image": {"src": f"g{n}-{i}.png", "licence": "own"}})
@@ -1188,9 +1203,13 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
         for m, x in enumerate(rows):                    # a wrapped line goes on; a short line over it, a bullet and a number stand alone
             on = m and len(rows[m - 1]) >= max(16, .75 * far) and not BULLET.match(x) and not NUMBER.match(x)
             t += ("" if not m else "\n" if not on else "" if re.search(r"[\u3000-\u9fff]$", rows[m - 1]) else " ") + x
+        edge = not mid and "\n" not in t and c > W * .9 and a > W * .55         # it hangs on the right margin: a longer line grows to the left
+        if edge:
+            near = max((o["box"][2] for o in texts if o is not q and o["box"][2] <= a and min(d, o["box"][3]) - max(b, o["box"][1]) > 2), default=0)
+            a = max(near + q["size"], W * .5, a - (c - a) * 1.5)
         boxes.append({"x": _in((a - pad) / W), "y": _in((b - pad / 2) / H), "w": min(1.0, (c - a + 2.4 * pad) / W), "h": min(1.0, (d - b + pad) / H), "text": t, "size": max(8, min(400, round(q["size"] * 1920 / W, 1))),
-                      "bold": bool(q["bold"]), "color": q["color"], "align": "center" if mid else "left", "role": "title" if q is top else "body", "wrap": "\n" in q["text"]})
-    return {"layout": "canvas", "title": (top or {"text": f"{n}"})["text"].replace("\n", " ")[:120], "original": True, "image": {"src": f"g{n}.png", "licence": "own", "fit": "fill"}, "boxes": boxes or [{"x": .05, "y": .05, "w": .5, "h": .1, "text": " ", "size": 24}]}, len(big) if charts else 0, seen
+                      "bold": bool(q["bold"]), "color": q["color"], "align": "center" if mid else "right" if edge else "left", "role": "title" if q is top else "body", "wrap": "\n" in q["text"]})
+    return {"layout": "canvas", "title": (top or {"text": f"{n}"})["text"].replace("\n", " ")[:120], "original": True, "image": {"src": f"g{n}.png", "licence": "own", "fit": "fill"}, "boxes": boxes or [{"x": .05, "y": .05, "w": .5, "h": .1, "text": " ", "size": 24}]}, sum(bool(x) for _, x in natives), seen
 
 
 def _rooms(ground: bytes, texts: list[dict], W: float, H: float, near: int) -> list[tuple]:

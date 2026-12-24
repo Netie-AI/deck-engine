@@ -304,3 +304,30 @@ def test_signature_lines_stay():
     d.save(o)
     s = like.Sample(o.getvalue())
     assert not any("盖章" in str(v.get("was")) or "日期" in str(v.get("was")) for v in s.slots.values())
+
+
+def test_a_diagram_gives_its_place_to_a_new_drawing():
+    from deck_engine.studio import deck_like
+    o = io.BytesIO()
+    c = canvas.Canvas(o, landscape((540, 960)))
+    c.setFont("Helvetica-Bold", 28)
+    c.drawString(40, 490, "Old roles in one ring")
+    c.setFont("Helvetica", 12)
+    for x, y, t in ((600, 380, "Old role A"), (520, 220, "Old role B"), (680, 220, "Old role C")):
+        c.circle(x, y, 45, fill=0)
+        c.drawCentredString(x, y, t)
+    c.drawString(60, 300, "Old text beside it")
+    c.drawRightString(940, 20, "Old remark at the edge")
+    c.showPage()
+    c.save()
+
+    def see(prompt, pics, n=0):
+        return json.dumps({"charts": [], "diagrams": [{"box": [.48, .15, .78, .72]}, {"box": [5, 5, 9, 9]}, "junk"]})
+    _, blob, _ = A.native("ring.pdf", o.getvalue(), see=see)
+    s = deck_like.Sample(blob)
+    kinds = [x.kind for x in s.pages[0]["slots"]]
+    words = " ".join(t for x in s.slots.values() if x.kind == "text" for t in x.was)
+    assert "photo" in kinds and "Old role" not in words.replace("Old roles", "") and "beside it" in words
+    from pptx import Presentation
+    last = next(x for x in Presentation(io.BytesIO(blob)).slides[0].shapes if x.has_text_frame and "edge" in x.text_frame.text)
+    assert last.text_frame.paragraphs[0].alignment == 3 and last.left + last.width <= 12192000 * 1.01

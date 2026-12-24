@@ -367,7 +367,7 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
     if s["kind"] == "deck":
         if s.get("note") and Path(s["file"]).suffix.lower() in any_sample.LOOSE:
-            want += "\nThe drawings of this sample (rings, funnels, flows) are fixed pictures with text boxes over them. Use a page with such a drawing only when the new matter has as many parts as the drawing, and fill every text box on it."
+            want += "\nThe drawings of this sample (rings, funnels, flows) are fixed pictures with text boxes over them. When one is left on a page, use that page only when the new matter has as many parts as the drawing, and fill every text box on it."
         r = deck_like.write(blob, files, pics, want, ask, x.lang, x.extra, log, facts)
         out, ext = r["pptx"], "pptx"
     elif s["kind"] == "sheet":
