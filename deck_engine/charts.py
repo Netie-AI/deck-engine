@@ -53,6 +53,9 @@ def _labels(spec) -> list:
     return short_dates(cats, lang)
 # Point charts take "points": [{"label", "x", "y", "size"?}] instead of categories and values.
 POINT_KINDS = ("scatter", "bubble")
+# Kinds whose every figure (a share, a running total, a closed shape) is worked out from all the values: with one
+# missing they would show figures nobody gave, so they are refused. The other kinds leave the place empty.
+WHOLE_KINDS = ("waterfall", "donut", "stacked100", "pareto", "payback", "slope", "waffle", "radar")
 NUM = "var(--f-num)"
 BODY = "var(--f-body)"
 
@@ -139,6 +142,8 @@ def render(spec: dict, w: float, h: float, st, chart_id="") -> str:
         return (f'<div class="chart" data-x="chart" data-id="{esc(chart_id)}" data-chart="{attr_json(native)}" '
                 f'style="width:{w:.0f}px;height:{h:.0f}px">'
                 f'<svg width="{w:.0f}" height="{h:.0f}" viewBox="0 0 {w:.0f} {h:.0f}">{svg}</svg></div>')
+    if kind == "area" and any(v is None for s in spec["series"] for v in s["values"]):
+        spec["chart"] = kind = "line"          # PowerPoint fills an area down to zero where a value is missing
     if kind == "stacked100":
         spec = charts_more.stacked100(spec)
         kind = "stacked"
@@ -817,17 +822,18 @@ def _bars_core(spec, w, h, st, extra):
                               "point_colors": pcols if hl else None, "type": "column"})
         anchors[i] = an
     main = bar_series[0] if bar_series else None
+    whole = [j for j in range(n) if all(series[i]["values"][j] is not None for i in bar_series)]     # a stack with a missing part has no total
     if stacked:
         tan = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": gw, "pt": False}
-        for j in range(n):
-            t = sum((series[i]["values"][j] or 0) for i in bar_series)
+        for j in whole:
+            t = sum(series[i]["values"][j] for i in bar_series)
             tan["cx"][j], tan["top"][j], tan["ceil"][j], tan["val"][j] = left + band * j + band / 2, y(t), y(t), t
         anchors["total"] = tan
         main = "total"
     pre = []          # marks this core draws itself, for the native rebuild (stacked combo totals)
     if stacked and labels_on and spec.get("totals", True) and len(bar_series) > 1:      # one series is its own total: no figure twice
-        for j in range(n):
-            t = sum((series[i]["values"][j] or 0) for i in bar_series)
+        for j in whole:
+            t = sum(series[i]["values"][j] for i in bar_series)
             if spec.get("unit") == "%" and abs(t - 100) <= 0.5:
                 t = 100     # shares rounded one by one add up to 99.9 or 100.1; the whole is 100
             if _shows(vl, j, n, hl):
@@ -953,7 +959,8 @@ def _hbar_core(spec, w, h, st, extra):
     tgt = _target_of(spec)
     lab_w = min(max(text_width(c, px) for c in cats) + 18, w * 0.34) if cats else 0
     val_w = max(text_width(fmt_num(v, dec, unit, sign=spec.get("sign", False)), px) for v in vals) + 14
-    vmin, vmax = min(vals + [0]), max(vals + [0])
+    known = [v for v in vals if v is not None]
+    vmin, vmax = min(known + [0]), max(known + [0])
     if tgt:
         vmin, vmax = min(vmin, tgt["value"]), max(vmax, tgt["value"])
     span = (vmax - vmin) or 1
@@ -975,6 +982,11 @@ def _hbar_core(spec, w, h, st, extra):
     cys, ends, labs = [None] * n, [None] * n, [None] * n
     for j, (cat, v) in enumerate(zip(cats, vals)):
         cy = rowh * j + rowh / 2
+        cys[j] = cy
+        if v is None:         # the category keeps its row, with no bar and no figure
+            pcols.append(None)
+            out.append(_text(lab_w - 14, cy + px * 0.35, cat, px, st.c["muted"], "end", 400))
+            continue
         col = s.get("color") or st.series(0)
         if hl:            # highlight wins over the sign: negatives read from their direction and label
             col = st.c["accent"] if j in hl else _grey(st)
@@ -994,7 +1006,7 @@ def _hbar_core(spec, w, h, st, extra):
         ob.append((bx, cy - bh / 2, bx + max(bwid, 1), cy + bh / 2))
         lab = fmt_num(v, dec, unit, sign=spec.get("sign", False))
         end = bx + bwid if v >= 0 else bx
-        cys[j], ends[j], labs[j] = cy, end, end
+        ends[j], labs[j] = end, end
         if _shows(vl, j, n, hl):
             if v >= 0:
                 out.append(_text(bx + bwid + 8, cy + px * 0.35, lab, px, st.c["ink"], "start", 600, family=fam))
@@ -1105,7 +1117,9 @@ def _line_core(spec, w, h, st, extra):
         lo = min(lo, tgt["value"])
     ticks, _ = nice_ticks(lo, hi, 4)
     left = max(text_width(fmt_num(ticks[-1], dec), px) + 16, 34)
-    right = 16 + (max(text_width(fmt_num(s["values"][-1], dec) + unit, px + 1) for s in series) + 14 if end_labels else 0)
+    known = [[j for j, v in enumerate(s["values"]) if v is not None] for s in series]
+    ends = [s["values"][k[-1]] for s, k in zip(series, known)]          # the last value there is
+    right = 16 + (max(text_width(fmt_num(v, dec) + unit, px + 1) for v in ends) + 14 if end_labels else 0)
     if extra and extra["right"]:
         right += extra["right"]   # a delta pill beside the last point
     slot = max((text_width(str(c), px) for c in cats), default=40) + 16   # a label and its gap
@@ -1154,8 +1168,8 @@ def _line_core(spec, w, h, st, extra):
         lx, ly = pts[-1]
         out.append(f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="5.5" fill="{colors[i]}"/>')
         if end_labels:
-            out.append(_text(lx + 12, ly + px * 0.4, fmt_num(s["values"][-1], dec) + unit, px + 1, colors[i], "start", 700, family=fam))
-            txt.append(_lab_rect(lx + 12, ly + px * 0.4, fmt_num(s["values"][-1], dec) + unit, px + 1, pol, "start"))
+            out.append(_text(lx + 12, ly + px * 0.4, fmt_num(ends[i], dec) + unit, px + 1, colors[i], "start", 700, family=fam))
+            txt.append(_lab_rect(lx + 12, ly + px * 0.4, fmt_num(ends[i], dec) + unit, px + 1, pol, "start"))
             ob.append(txt[-1])
         ob += _samples(pts)
         an = {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}
@@ -1163,7 +1177,7 @@ def _line_core(spec, w, h, st, extra):
             if v is None:
                 continue
             an["cx"][j], an["top"][j], an["ceil"][j], an["val"][j] = X(j), Y(v) - 4, Y(v) - 7, v
-            if vl in ("all", "highlight") and _shows(vl, j, n, hl) and not (j == n - 1 and end_labels):
+            if vl in ("all", "highlight") and _shows(vl, j, n, hl) and not (j == known[i][-1] and end_labels):
                 lab = fmt_num(v, dec) + unit
                 out.append(_text(X(j), Y(v) - 12, lab, px, colors[i], weight=600, family=fam))
                 lr = _lab_rect(X(j), Y(v) - 12, lab, px, pol)
@@ -1175,7 +1189,7 @@ def _line_core(spec, w, h, st, extra):
     first = series[0]["values"] if series else []
     paper = st.c["paper"] if not st.dark else st.c["card"]
     for j in sorted(hl):
-        if j >= len(first) or first[j] is None or (j == n - 1 and end_labels):
+        if j >= len(first) or first[j] is None or (j == known[0][-1] and end_labels):
             continue
         hx, hy = X(j), Y(first[j])
         out.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="8" fill="{st.c["accent"]}" stroke="{paper}" stroke-width="2.5"/>')

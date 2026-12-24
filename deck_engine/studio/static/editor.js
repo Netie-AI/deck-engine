@@ -902,7 +902,7 @@ function slideShow(from = 0, presenter = false) {
     d.title = say("Presenter view");
     d.body.innerHTML = "";
     d.body.style.cssText = "margin:0;font-family:Inter,Segoe UI,sans-serif;background:#1f1c18;color:#f6f4ef;display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px;height:100vh;box-sizing:border-box";
-    const im = (src) => (src ? `<img src="${location.origin}${src}" style="width:100%;border-radius:6px;background:#fff">` : `<div style="aspect-ratio:16/9;background:#333;border-radius:6px"></div>`);
+    const im = (src) => (src ? `<img src="${location.origin}${encodeURI(src)}" style="width:100%;border-radius:6px;background:#fff">` : `<div style="aspect-ratio:16/9;background:#333;border-radius:6px"></div>`);
     d.body.innerHTML = `<div>${im(pngOf(k))}<div style="margin-top:12px;font-size:20px;line-height:1.5;white-space:pre-wrap">${(s.notes || say("No notes on this slide.")).replace(/</g, "&lt;")}</div></div>`
       + `<div><div style="font-size:13px;opacity:.7">${say("Next")}</div>${nx ? im(pngOf(k + 1)) : `<div>${say("End of the deck")}</div>`}<div id="clk" style="font-size:44px;margin-top:16px;font-variant-numeric:tabular-nums"></div>`
       + `<div style="opacity:.7">${say(`Slide ${k + 1} of ${ED.spec.slides.length}${(steps(s.animations).length - step) > 0 ? `, ${steps(s.animations).length - step} click(s) left` : ""}`)}</div></div>`;

@@ -6,6 +6,7 @@ import re
 
 from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
 from .style import list_packs
+from .util import is_data_image
 
 DOC_BLOCKS = ("heading", "paragraph", "bullets", "image", "table", "chart", "callout", "kpis", "quote", "pagebreak", "toc", "diagram")
 IMAGE_KINDS = ("photo", "screenshot", "art", "ai")
@@ -123,6 +124,7 @@ def validate(spec: dict) -> list[str]:
         body = spec.get("body", [])
         if not isinstance(body, list):
             return errs + ["body: must be a list of blocks"]
+        errs += _doc_cover(spec.get("cover"))
         for j, b in enumerate(body):
             if not isinstance(b, dict):
                 errs.append(f"body[{j}]: must be an object with a type")
@@ -142,6 +144,9 @@ def validate(spec: dict) -> list[str]:
         errs.append(f"slides: {len(spec['slides'])} slides, the limit is {MAX_SLIDES}")
     if len(spec.get("body") or []) > MAX_BLOCKS:
         errs.append(f"body: {len(spec['body'])} blocks, the limit is {MAX_BLOCKS}")
+    lang = (spec.get("meta") or {}).get("lang")
+    if lang not in (None, "") and not (isinstance(lang, str) and LANG.match(lang)):
+        errs.append(f"meta.lang: a language code (zh, en, zh-CN), not {str(lang)[:40]!r}")
     logo = (spec.get("meta") or {}).get("logo")
     if logo is not None:
         errs += _image(logo, "meta.logo") if isinstance(logo, dict) and logo.get("src") else ["meta.logo: {src (asset file or data: URI), licence (own, client)}"]
@@ -180,6 +185,15 @@ def _colors(obj, path, errs):
             _colors(v, f"{path}[{i}]", errs)
 
 
+def _doc_cover(cover) -> list[str]:
+    """The picture on a report's cover: {image: {art, seed, palette} or {src, licence}}, or none (the pack's own)."""
+    if not cover:
+        return []
+    if not isinstance(cover, dict):
+        return ["cover: must be an object {image}"]
+    return _image(cover["image"], "cover.image") if cover.get("image") else []
+
+
 def _image(img, p, marks=False):
     if not isinstance(img, dict):
         return [f"{p}: must be an object"]
@@ -189,6 +203,8 @@ def _image(img, p, marks=False):
         errs += MK.check(img["marks"], f"{p}.marks") if marks else [f"{p}.marks: only a picture block of its own can be marked (type 'image'), so the marks would be lost here"]
     if not img.get("src") and not img.get("art"):
         return [f"{p}: needs 'src' (file/URL) or 'art' (one of {art.KINDS})"]
+    if str(img.get("src") or "")[:5].lower() == "data:" and not is_data_image(img["src"]):
+        errs.append(f"{p}.src: a data: URI has to be a base64 PNG, JPEG, GIF, WebP, BMP or SVG and nothing else")
     if img.get("art") and img["art"] not in art.KINDS:
         errs.append(f"{p}.art: '{img['art']}' not in {art.KINDS}")
     ikind = img.get("kind")
@@ -348,7 +364,7 @@ def _chart(b, p):
         return _points(b, p, bubble=k == "bubble")
     from . import charts_more
     if k in charts_more.NEW_KINDS:
-        return charts_more.check(b, p)
+        return charts_more.check(b, p) or _gaps(b, p)
     cats = b.get("categories", [])
     series = b.get("series") or ([{"values": b["values"]}] if "values" in b else [])
     if not series:
@@ -370,7 +386,20 @@ def _chart(b, p):
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
         elif not any(_num(a) and _num(b) for a, b in zip(series[0].get("values", []), series[1].get("values", []))):
             errs.append(f"{p}.series: a dumbbell needs at least one category with both values")
-    return errs
+    return errs or _gaps(b, p)
+
+
+def _gaps(b, p) -> list[str]:
+    """A null value is an empty place in the chart; not in a kind that works its figures out from all of them, and not a whole series."""
+    cats, k = b.get("categories") or [], b["chart"]
+    for si, s in enumerate(b.get("series") or [{"values": b.get("values") or []}]):
+        vals = s.get("values") or []
+        if vals and all(v is None for v in vals):
+            return [f"{p}.series[{si}]: no numbers to draw"]
+        if k in charts.WHOLE_KINDS and None in vals:
+            return [f"{p}.series[{si}]: '{cats[vals.index(None)]}' has no value and a {k} is worked out from all of them; "
+                    "give the figure, leave the category out, or use a column chart"]
+    return []
 
 
 def _num(v) -> bool:
@@ -486,6 +515,7 @@ def _table(b, p) -> list[str]:
 # class and style attributes, and the PPTX builder reads the HTML back, so they are plain words only.
 TOKEN_KEYS = ("style", "tone", "align", "panel", "frame", "icon_tone", "surface")
 TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
+LANG = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}\Z")
 
 
 def _tokens(o, p: str, errs: list) -> None:

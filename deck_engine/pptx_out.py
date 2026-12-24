@@ -31,7 +31,7 @@ from . import browser as BR
 from . import motion
 from .budget import check as budget_check
 from .style import slide_style
-from .util import EMU_PER_PX, mix, on_color
+from .util import EMU_PER_PX, mix, on_color, places
 
 PORTABLE = {
     "Bodoni FLF": "Georgia", "Didot": "Georgia", "Inter": "Inter", "Helvetica Neue": "Arial",
@@ -949,6 +949,8 @@ def _chart(slide, it, st):
             ch.value_axis.major_gridlines.format.line.width = Pt(0.5)
         if ch.value_axis.visible:
             ch.value_axis.tick_labels.font.name = st.office_font("num")[0]
+    if kind in ("line", "combo") and any(v is None for sp in series for v in sp["values"]):
+        ch._chartSpace.find(".//" + qn("c:dispBlanksAs")).set("val", "span")     # the line goes on to the next point, as the browser draws it
     if kind == "combo":
         _make_combo(ch, series, st, spec)
     if kind == "dumbbell":
@@ -1522,12 +1524,12 @@ def _mark_text(slide, m, P, kx, ky, st):
 def _auto_dec(spec):
     """Decimals for native labels and axes. With none given, the SVG prints each value on its own
     (util.fmt_num: whole numbers bare); one format has to cover the series, so take the most any
-    value needs: 0 when all are whole or 100+, else 1, or 2 for fractions under 1."""
+    value needs: 0 when all are whole or 100+, else 1, or 2 for fractions under 1 (more when it would read 0)."""
     dec = spec.get("decimals")
     if dec is not None:
         return dec
     vals = [v for s_ in spec.get("series", []) for v in s_.get("values", []) if isinstance(v, (int, float)) and not isinstance(v, bool)]
-    need = [0 if float(v).is_integer() or abs(v) >= 100 else (1 if abs(v) >= 1 else 2) for v in vals]
+    need = [0 if float(v).is_integer() or abs(v) >= 100 else (1 if abs(v) >= 1 else 2 if abs(v) >= .01 else places(v)) for v in vals]
     return max(need or [0])
 
 

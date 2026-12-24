@@ -145,8 +145,9 @@ class Numberer:
 
 
 def css_str(t) -> str:
-    """Text safe inside a CSS content:"..." string (a raw newline would break every rule after it)."""
-    return " ".join(str(t or "").split("\n")).replace("\\", "\\\\").replace('"', '\\"')
+    """Text safe inside a CSS "..." string in the page's <style> element: CSS ends a string at any newline
+    (\\n, \\r, \\f), and HTML ends the element at a tag whatever the CSS says, so < is written as its CSS code."""
+    return re.sub(r"[\n\r\f]", " ", str(t or "")).replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3c ")
 
 
 SANS_CJK = {"Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "DengXian"}
@@ -224,7 +225,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             f'<div class="cr-year">{esc(meta.get("year", ""))}</div>'
             f'<div class="cr-title">{rich(meta.get("title", ""))}</div>'
             f'<div class="cr-en">{esc(meta.get("en_title", ""))}</div>'
-            f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{src}">'
+            f'<div class="cr-band"></div><img class="cr-img" data-fig="cover" src="{esc(src)}">'
             f'<div class="cr-org">{esc(meta.get("org", ""))}<br>{esc(meta.get("date", ""))}</div></section>')
     elif cover == "memo":
         kick = " &middot; ".join(esc(str(v)) for v in (meta.get("org"), meta.get("date")) if v)   # no lone dot when either is missing
@@ -288,7 +289,7 @@ def build_html(spec, base_dir=None, toc_pages=None):
             src = _img_src(b, int(w * 2), int(h * 2), cst, base_dir)
             c = cap("fig", b.get("caption", ""))
             figures.append({"i": bi, "kind": "image", "caption": c, "scale": k})
-            parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{src}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
+            parts.append(f'<figure class="fig" data-fig="{bi}"><img src="{esc(src)}" style="width:{w:.0f}px;height:{h:.0f}px;object-fit:cover"></figure>'
                          f'<div class="caption">{esc(c)}</div>')
         elif t == "chart":
             w = 1000
@@ -412,9 +413,9 @@ def _cell_text(c, v):
     if f in ("num", "bar", "heat"):
         return fmt_num(v, c.get("decimals"), c.get("unit", ""))
     if f == "pct":
-        return fmt_num(v, c.get("decimals", 1), "%")
+        return fmt_num(v, c.get("decimals"), "%", usual=1)
     if f == "delta":
-        return fmt_num(v, c.get("decimals", 1), c.get("unit", "%"), sign=True)
+        return fmt_num(v, c.get("decimals"), c.get("unit", "%"), sign=True, usual=1)
     if f == "spark":
         return ""
     return plain(v)

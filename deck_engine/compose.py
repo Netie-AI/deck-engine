@@ -25,12 +25,12 @@ from __future__ import annotations
 
 import math
 import re
-from decimal import Decimal
 from typing import Any
 
 from . import charts as C
 from . import iconpick
 from . import story as STORY
+from .util import places
 
 CJK = re.compile(r"[㐀-鿿]")
 TYPE_MAP = {"bar": "column", "column": "column", "hbar": "hbar", "line": "line", "area": "area", "pie": "donut",
@@ -79,15 +79,12 @@ def _decimals(values: list[float], cap: int = 2) -> int:
     reads as 0 (0.004567 shows 0.0046, 1e-07 shows 0.0000001). A figure on a slide is a figure the
     rows say. Own digits come from 15 significant digits, so float noise (0.1 + 0.2) is not a digit
     and a value under 1e-6 is not cut to 0 the way a fixed 6-place format cuts it."""
-    best = 0
-    for v in values:
-        if v != int(v):
-            own = max(0, -Decimal(f"{v:.15g}").normalize().as_tuple().exponent)
-            need = cap
-            if 0 < abs(v) < 1:
-                need = max(cap, -math.floor(math.log10(abs(v))) + 1)  # two significant digits
-            best = max(best, min(own, need, 15))
-    return best
+    return max((places(v, cap) for v in values), default=0)
+
+
+def gap(row: dict, x: str | None, col: str) -> str:
+    """'North' has no cost."""
+    return f"'{row.get(x, '')}' has no {col}"
 
 
 def _columns(rows: list[dict]) -> tuple[list[str], list[str]]:
@@ -192,10 +189,13 @@ def chart_block(ch: dict, notes: list[str], labels: dict | None = None) -> dict 
     series = [s for s in (ch.get("series") or []) if s in numeric and s != x] or [k for k in numeric if k != x][:3]
     if not series:
         return None
-    rows = [r for r in rows if all(_num(r.get(s)) is not None for s in series)]
+    given_rows, rows = rows, [r for r in rows if all(_num(r.get(s)) is not None for s in series)]
+    notes += [f"chart '{ch.get('label', '')}': {gap(r, x, s)}, left out" for r in given_rows for s in series if _num(r.get(s)) is None][:12]
     if not rows:
         return None
     kind = TYPE_MAP.get(str(ch.get("type") or "").lower(), "column")
+    if len(rows) < len(given_rows) and kind in C.WHOLE_KINDS:       # shares or a running total without one part would be figures the rows do not say
+        kind = "hbar" if kind == "donut" else "column"
     if kind == "donut" and (len(series) > 1 or len(rows) > 5 or any((_num(r[series[0]]) or 0) < 0 for r in rows)):
         kind = "hbar"
     if kind in ("column", "stacked") and len(rows) > MAX_COLUMN_CATS:

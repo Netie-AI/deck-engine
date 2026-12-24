@@ -216,6 +216,10 @@ def auto_scrim(img: dict, text_hex: str, st, ctx: dict, min_ratio: float = 4.8) 
 SMART_CROP = 0.30   # smart fit crops at most this share of a picture's long side
 
 
+FITS = ("cover", "contain", "fill", "none", "scale-down")
+FOCUS = re.compile(r"[a-z0-9.%+-]+(?: [a-z0-9.%+-]+){0,3}")         # 50% 30%, left top, right 10px center
+
+
 def natural_size(src: str) -> tuple[int, int] | None:
     """Pixel size of a raster data: URI, or None (art, SVG, remote, unreadable)."""
     if not src.startswith("data:image/") or src.startswith("data:image/svg"):
@@ -278,12 +282,13 @@ def img_tag(img: dict, w, h, st, ctx, cls="img") -> str:
     src, kind = image_src(img, w, h, st, ctx)
     gray = img.get("filter", st.photo_filter) == "grayscale" and kind == "file"
     fit, bw, bh, auto_focus = fit_plan(img, w, h, natural_of(img, ctx) if kind == "file" else None)
-    focus = img.get("focus") or auto_focus or "50% 50%"
+    fit = fit if fit in FITS else "cover"                       # both go into the style attribute
+    focus = next(f for f in (img.get("focus"), auto_focus, "50% 50%") if FOCUS.fullmatch(str(f or "")))
     path = img.get("src", "") if kind == "file" else ""
     if path and not path.startswith(("http", "data:")) and ctx.get("base_dir") and not Path(path).is_absolute():
         path = str(Path(ctx["base_dir"]) / path)
     tag = (f'<img class="{cls}" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="{1 if gray else 0}" '
-           f'src="{src}" style="width:{bw:.0f}px;height:{bh:.0f}px;object-fit:{fit};object-position:{focus};'
+           f'src="{esc(src)}" style="width:{bw:.0f}px;height:{bh:.0f}px;object-fit:{fit};object-position:{focus};'
            f'{"filter:grayscale(1);" if gray else ""}" alt="{esc(img.get("alt", ""))}">')
     if round(bw) < round(w) or round(bh) < round(h):   # smart fit shrank the box: centre it in the slot
         return (f'<div style="width:{w:.0f}px;height:{h:.0f}px;display:flex;align-items:center;'
@@ -491,13 +496,13 @@ def _fmt_cell(col, v, st, colmax):
     if f == "num":
         return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', ""
     if f == "pct":
-        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals", 1), "%"))}</span>', ""
+        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), "%", usual=1))}</span>', ""
     if f == "heat":
         return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', "heatcell"
     if f == "delta":
         good = (v >= 0) if col.get("higher_is_better", True) else (v <= 0)
         cls = "pos" if good else "neg"
-        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals", 1), col.get("unit", "%"), sign=True))}</span>', ""
+        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", "%"), sign=True, usual=1))}</span>', ""
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
@@ -575,8 +580,8 @@ def _floor_widths(cols, rows, weights, w, fs, st):
     def text_of(c, v):
         f = c.get("format")
         if f in ("num", "pct", "delta", "heat", "bar") and isinstance(v, (int, float)):
-            return fmt_num(v, c.get("decimals", 1 if f in ("pct", "delta") else None),
-                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta")
+            return fmt_num(v, c.get("decimals"),
+                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta", usual=1 if f in ("pct", "delta") else None)
         return None
 
     def floors(px):

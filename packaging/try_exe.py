@@ -91,7 +91,7 @@ def main(exe: str) -> int:
             assert known, f"film {turn} never said how long it takes: {said[::4]}"
             half = min(known, key=lambda s: abs(s[0] - took / 2))
             print(f"OK film {turn}: {took:.0f} s. Halfway it said {half[2]} s left, it was {took - half[0]:.0f} s ({half[3]}, {half[4]})")
-            assert turn == 1 or abs(half[2] - (took - half[0])) <= max(4, took * .25), "the time left is a guess, not a measure"
+            assert turn == 1 or abs(half[2] - (took - half[0])) <= max(4, took * .25), f"the time left is a guess, not a measure (after s, %, left s, by, count): {said}"
 
         t0 = time.time()
         again = subprocess.run([exe, "--no-browser"], env=env, timeout=120)

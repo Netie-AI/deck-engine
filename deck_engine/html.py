@@ -722,7 +722,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         path = lg["src"] if not str(lg["src"]).startswith("data:") else ""
         if path and base_dir and not Path(path).is_absolute():
             path = str(Path(base_dir) / path)
-        meta["_logo_html"] = (f'<img class="ft-logo" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="0" src="{src}" '
+        meta["_logo_html"] = (f'<img class="ft-logo" data-x="image" data-kind="{kind}" data-path="{esc(path)}" data-gray="0" src="{esc(src)}" '
                               f'style="height:{lh}px;width:auto;object-fit:contain" alt="{esc(lg.get("alt", "logo"))}">')
     parts, info = [], []
     in_tab: dict[int, int] = {}

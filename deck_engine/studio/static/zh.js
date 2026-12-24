@@ -645,6 +645,7 @@ const T = {
   "Spec JSON": "JSON 定义",
   "PowerPoint text, charts and tables are native and editable.": "PPT 里的文字、图和表都能直接编辑。",
   "Data used": "用到的数据",
+  "Empty cells are left out of the charts": "空单元格没有画进图里",
   "generated artwork (SVG) placed as a picture": "背景图",
   "picture from the spec placed as a picture": "图片",
   "picture file from the spec placed as a picture": "图片文件",

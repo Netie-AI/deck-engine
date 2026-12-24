@@ -49,7 +49,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
 - Data (both kinds, when the spec has `data`): `sources.resolve` fetches each dataset (rows, file,
   dms), runs its transform (derive, filter, group_by, agg, derive_after, select, sort, top), binds
   chart/table/kpis blocks and `{{name.field}}` text, drops `data`, and the report gets `data`
-  (origin, table, Space scope, rows read of total, transform). Leftover `{{...}}` fails governance.
+  (origin, table, Space scope, rows read of total, transform, `missing`: empty cells a chart left out; never drawn as 0, and
+  `charts.WHOLE_KINDS`, whose figures need all values, are refused). Leftover `{{...}}` fails governance.
 - Deck: spec -> `schema.validate` -> `html.build` (absolute boxes on 1920x1080, charts as SVG with
   `data-chart` JSON) -> Chrome via Playwright: fit (shrink to 0.76, grow to 1.3 where marked),
   measure -> `critic.review` (+ `story.check`) -> PNG, PPTX (`pptx_out` rebuilds every marked

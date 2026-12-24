@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from . import compose
+from . import charts, compose
 
 ADAPTERS = {
     "rows": "inline rows: {from: rows, rows: [{...}]}",
@@ -469,7 +469,15 @@ def _need(rows, col, path, errs, numeric=False):
         errs.append(f"{path}: column '{col}' has no numbers")
 
 
-def _bind_chart(b: dict, rows: list[dict], path: str, errs: list) -> dict:
+MAX_GAPS = 20        # lines per dataset in the report
+
+
+def _bind_chart(b: dict, rows: list[dict], path: str, errs: list, gone: list) -> dict:
+    """gone gets a line per missing cell: it is left out of the chart, never drawn as 0 (law 8)."""
+    def lost(r, col, x, i):
+        who = compose.gap(r, x, col) if x else f"row {i + 1} has no {col}"
+        gone.append(f"{path}: {who}, so the {b.get('chart')} chart leaves it out")
+
     out = {k: v for k, v in b.items() if k not in ("data", "x", "y", "label", "size", "names")}
     names = b.get("names") or {}
     if not rows:
@@ -484,13 +492,15 @@ def _bind_chart(b: dict, rows: list[dict], path: str, errs: list) -> dict:
         if errs:
             return out
         pts = []
-        for r in rows:
-            x, y = compose._num(r.get(b["x"])), compose._num(r.get(b["y"]))
-            if x is None or y is None:
+        for i, r in enumerate(rows):
+            holes = [c for c in dict.fromkeys(b[k] for k in ("x", "y", "size") if b.get(k)) if compose._num(r.get(c)) is None]
+            if holes:
+                lost(r, holes[0], b.get("label"), i)
                 continue
+            x, y = compose._num(r[b["x"]]), compose._num(r[b["y"]])
             pt = {"label": str(r.get(b.get("label"), "") if b.get("label") else ""), "x": x, "y": y}
             if b.get("size"):
-                pt["size"] = compose._num(r.get(b["size"])) or 0
+                pt["size"] = compose._num(r[b["size"]])
             pts.append(pt)
         out["points"] = pts[:40]
         out.setdefault("x_label", names.get(b["x"]) or compose.label(b["x"]))
@@ -508,8 +518,16 @@ def _bind_chart(b: dict, rows: list[dict], path: str, errs: list) -> dict:
     if errs:
         return out
     out["categories"] = [str(r.get(x, "")) for r in rows]
-    vals = [[compose._num(r.get(y)) or 0 for r in rows] for y in ys]
-    flat = [v for vs in vals for v in vs]
+    vals = [[compose._num(r.get(y)) for r in rows] for y in ys]
+    flat = [v for vs in vals for v in vs if v is not None]
+    for i, r in enumerate(rows):
+        for y in ys:
+            if compose._num(r.get(y)) is not None:
+                continue
+            if b.get("chart") in charts.WHOLE_KINDS:
+                errs.append(f"{path}.y: {compose.gap(r, x, y)} and a {b['chart']} is worked out from all its values; filter the row out or use a column chart")
+            else:
+                lost(r, y, x, i)
     out.pop("values", None)
     if len(ys) == 1 and b.get("chart") != "combo":
         out["values"] = vals[0]
@@ -560,7 +578,7 @@ def _bind_table(b: dict, rows: list[dict], path: str, errs: list, lang: str, set
     return out
 
 
-def _bind_kpis(b: dict, rows: list[dict], path: str, errs: list, sets: dict) -> dict:
+def _bind_kpis(b: dict, rows: list[dict], path: str, errs: list, sets: dict, gaps: dict) -> dict:
     out = {k: v for k, v in b.items() if k not in ("data", "row", "names")}
     if not rows:
         errs.append(f"{path}.data: dataset '{b['data']}' has no rows")
@@ -590,7 +608,10 @@ def _bind_kpis(b: dict, rows: list[dict], path: str, errs: list, sets: dict) -> 
                 errs.append(f"{path}.items[{k}].spark.data: no dataset '{src}'")
             else:
                 _need(sets[src], sp.get("field"), f"{path}.items[{k}].spark.field", errs, numeric=True)
-                it["spark"] = [compose._num(x.get(sp.get("field"))) or 0 for x in sets[src]]
+                nums = [compose._num(x.get(sp.get("field"))) for x in sets[src]]
+                gaps.setdefault(src, []).extend(f"{path}.items[{k}]: row {i + 1} has no {sp.get('field')}, so the small line leaves it out"
+                                                for i, v in enumerate(nums) if v is None)
+                it["spark"] = [v for v in nums if v is not None]
         items.append(it)
     out["items"] = items
     return out
@@ -636,11 +657,11 @@ def _text(s: str, sets: dict, path: str, errs: list) -> str:
     return REF.sub(sub, s)
 
 
-def _walk(obj: Any, sets: dict, path: str, errs: list, lang: str) -> Any:
+def _walk(obj: Any, sets: dict, path: str, errs: list, lang: str, gaps: dict) -> Any:
     if isinstance(obj, str):
         return _text(obj, sets, path, errs) if "{{" in obj else obj
     if isinstance(obj, list):
-        return [_walk(v, sets, f"{path}[{i}]", errs, lang) for i, v in enumerate(obj)]
+        return [_walk(v, sets, f"{path}[{i}]", errs, lang, gaps) for i, v in enumerate(obj)]
     if not isinstance(obj, dict):
         return obj
     b = obj
@@ -651,12 +672,12 @@ def _walk(obj: Any, sets: dict, path: str, errs: list, lang: str) -> Any:
             return b
         rows = sets[name]
         if b["type"] == "chart":
-            b = _bind_chart(b, rows, path, errs)
+            b = _bind_chart(b, rows, path, errs, gaps.setdefault(name, []))
         elif b["type"] == "table":
             b = _bind_table(b, rows, path, errs, lang, sets)
         else:
-            b = _bind_kpis(b, rows, path, errs, sets)
-    return {k: (_walk(v, sets, f"{path}.{k}" if path else str(k), errs, lang) if k not in ("src",) else v)
+            b = _bind_kpis(b, rows, path, errs, sets, gaps)
+    return {k: (_walk(v, sets, f"{path}.{k}" if path else str(k), errs, lang, gaps) if k not in ("src",) else v)
             for k, v in b.items()}
 
 
@@ -679,11 +700,15 @@ def resolve(spec: dict, base_dir=None) -> tuple[dict, list[dict]]:
     out.pop("data", None)
     lang = "zh" if (out.get("meta") or {}).get("lang") == "zh" else "en"
     errs: list[str] = []
+    gaps: dict[str, list[str]] = {}          # dataset -> the cells a chart had to leave out
     for key in ("meta", "slides", "body"):
         if key in out:
-            out[key] = _walk(out[key], sets, key, errs, lang)
+            out[key] = _walk(out[key], sets, key, errs, lang, gaps)
     if errs:
         raise DataError(errs)
+    for rec in prov:
+        if lost := gaps.get(rec["name"]):
+            rec["missing"] = lost[:MAX_GAPS] + ([f"and {len(lost) - MAX_GAPS} more"] if len(lost) > MAX_GAPS else [])
     return out, prov
 
 

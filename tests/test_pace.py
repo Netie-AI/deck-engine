@@ -148,3 +148,35 @@ def test_the_time_after_the_last_count_is_not_forgotten(w):
     run(w, t, "a", says, secs, 1000)
     got = run(w, t, "b", says, secs, 2000)
     assert max(abs(true - v["left"]) for true, v in got[6:]) <= 3, [(true, v["left"]) for true, v in got]
+
+
+FRAMES = [f"film: frame {i} of 240" for i in range(10, 241, 10)]
+
+
+@pytest.mark.parametrize("second", [[1] + [.5] * 5 + [6.5] + [.5] * 17 + [4.5], [1] + [1.0] * 10 + [.5] * 13 + [4.5]], ids=["it stood still once", "it was slow at first"])
+def test_a_bad_moment_of_the_computer_is_not_taken_for_its_pace(w, second):
+    """The runner of 24 Dec 2026: 100 of 245 frames at half time after a slow start, 17 s said, 11 s true. The limit is that of packaging/try_exe.py."""
+    w, t, _ = w
+    says = ["film: sound", *FRAMES]
+    run(w, t, "a", says, [1, *[.5] * 23, 4.5], 1000)
+    got = run(w, t, "b", says, second, 2000)
+    took = got[0][0]
+    true, v = min(got, key=lambda g: abs(g[0] - took / 2))
+    assert v["by"] == "runs" and abs(v["left"] - true) <= max(4, took * .25), (true, v["left"])
+
+
+def test_a_run_that_stays_slow_is_believed(w):
+    w, t, _ = w
+    says = ["film: sound", *FRAMES]
+    run(w, t, "a", says, [2, *[.5] * 23, 5.5], 1000)
+    got = run(w, t, "b", says, [2, *[1.5] * 23, 6], 2000)
+    took = got[0][0]
+    for true, v in got:
+        if true <= took / 2:
+            assert abs(v["left"] - true) <= max(4, took * .25), (true, v["left"])
+
+
+def test_pages_that_differ_a_lot_are_all_counted(w):
+    w, t, _ = w
+    got = run(w, t, "a", [f"wrote {i} of 5 pages" for i in range(1, 6)], [4, 12, 4, 12, 4], 1000)
+    assert [v["left"] for true, v in got if v["count"] == (3, 5)][-1] >= 14       # 8 s a page, not 4

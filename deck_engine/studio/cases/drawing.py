@@ -259,8 +259,9 @@ def svg(els, box, slide=None) -> str:
         if el.tag == p("pic"):
             blip = next(el.iter(a("blip")), None)
             rel = slide.part.rels.get(blip.get(f"{{{RNS}}}embed")) if slide is not None and blip is not None else None
-            if rel is not None and re.search(r"png|jpe?g|gif", rel.target_part.content_type):
-                out.append(f'<image x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" preserveAspectRatio="none" href="data:{rel.target_part.content_type};base64,{base64.b64encode(rel.target_part.blob).decode()}"/>')
+            mime = re.search(r"png|jpe?g|gif", rel.target_part.content_type) if rel is not None else None
+            if mime:
+                out.append(f'<image x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" preserveAspectRatio="none" href="data:image/{mime[0]};base64,{base64.b64encode(rel.target_part.blob).decode()}"/>')
             continue
         if el.tag == p("cxnSp") or "onnector" in kind or kind == "line":
             x1, x2 = (x + w, x) if xf.get("flipH") == "1" else (x, x + w)

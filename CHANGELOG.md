@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A missing cell is never drawn as 0 in a chart: the place stays empty (browser, PowerPoint, Word) and the report names it (`data[].missing`).
+  Waterfall, donut, 100% stack, pareto, payback, slope, waffle and radar need every value and are refused with a message (#50).
+- A figure under 0.005 with no decimals named reads as itself, not as 0.00 (#13). Doc text fields are escaped for the place they land in, and
+  `meta.lang` and `cover.image` are checked (#23). A picture given as a `data:` URI has to be a complete base64 PNG, JPEG, GIF, WebP, BMP or SVG.
+- The time left of a job is not thrown off when the computer stands still or is slow for a moment.
 - NetieDeck.exe has no window any more: an icon next to the clock (`packaging/tray.py`) shows how far the work is, says when it is ready, and
   asks before it quits in the middle of a job. The computer does not fall asleep while something is made. A newer exe takes over from an older
   one; starting with Windows can be ticked in its menu (off by default). A picture is shown while the file unpacks. What it prints is in

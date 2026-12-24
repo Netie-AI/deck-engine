@@ -9,6 +9,8 @@ import copy
 import re
 from pathlib import Path
 
+from deck_engine.util import is_data_image
+
 from . import presets, structures, style
 
 ID_RX = re.compile(r"^[A-Za-z0-9_-]{1,40}$")      # a scene id becomes a file name
@@ -190,8 +192,8 @@ def normalise(raw: dict) -> dict:
 def _safe_asset_path(p: str) -> bool:
     if not p:
         return True
-    if p.startswith("data:image/"):
-        return True
+    if p.startswith("data:"):
+        return is_data_image(p)
     if "://" in p or p.startswith(("/", "\\")) or ".." in Path(p).parts:
         return False
     return bool(SAFE_REL_RX.match(p))
