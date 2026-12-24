@@ -7,18 +7,26 @@ import json
 import re
 from pathlib import Path
 
-from .. import skillbook
+from .. import any_sample, look_up, skillbook
 
 MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "poster": "海报", "film": "短片"}
 EXT = {".pptx": "deck", ".docx": "doc", ".xlsx": "sheet"}
+
+
+def kind(f: dict) -> str:
+    """What a file is when it serves as the format: by its ending, or (PDF, picture) by the shape of its first page."""
+    return EXT.get(Path(f["name"]).suffix.lower()) or f.get("looks") or any_sample.kind_of(f["name"]) or ""
+
+
 FILM = r"(?:短片|短视频|小视频|宣传片|视频(?!会议|号|通话|监控))(?!的?(?:海报|脚本|文案))|\b(?:film|video|reel)\b(?! (?:call|conference|meeting|wall))"
 WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote"), ("film", FILM), ("deck", "宣传"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
          ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|脚本|文案|讲稿|发言稿|minutes|report|memo|letter|邮件"))
 ENDS = (("sheet", r"(?<!图|代)表"), *WORDS)            # a Chinese request names its product last: "视频会议系统方案报告" is a report
 MEDIA = (("picture", r"图片|照片|插图|插画|配图|(?:画|生成|做|来)(?:一)?[张幅]图(?!表)|\b(?:draw|picture|photo|illustration)\b"), ("voice", r"配音|朗读|读出来|语音|voice.?over|read (?:this|it) (?:aloud|out)"))
-SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style)|like (?:this|the attached)|template", re.I)
+SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|克隆|复刻|复制(?:这个|这份|它的)?(?:格式|版式|样子)|借(?:用)?(?:这个|这份)?(?:的)?(?:格式|版式)|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style|layout|look)|(?:look )?like (?:this|the attached)|clone|replicate|copy (?:this|the|its) (?:format|layout|style|look)|in (?:this|the same) (?:format|layout|style)|template", re.I)
 LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
 FORMAT_NAME = re.compile(r"样例|模板|示例|范例|参考|格式|template|sample|example|format", re.I)
+THIS = re.compile(r"(?:照着?|按照?|仿照|复制|克隆|复刻|套用?|借用?)(?:这|此|附件|上面|它)|(?:这个|这份|这张|附件)(?:的)?(?:格式|版式|样子|模板)|same (?:format|layout|style|look) as|like (?:this|the attached)|(?:clone|replicate|copy) (?:this|the)|in (?:this|the same) (?:format|layout|style)", re.I)
 PAGE = re.compile(r"第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[页張张]|page\s*(\d{1,2})|p(\d{1,2})\b", re.I)
 CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|change|remove|delete|shorter|replace|make it", re.I)
 ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
@@ -71,10 +79,17 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         make, skill = "app", None
     office = [f for f in files if EXT.get(Path(f["name"]).suffix.lower())]
     sample = next((f for f in office if FORMAT_NAME.search(f["name"])), None)
+    web = look_up.wants(t)
     if same and not sample and not last:
-        sample = next((f for f in office if EXT[Path(f["name"]).suffix.lower()] == make), None) or next((f for k in ((".pptx", ".xlsx", ".docx") if not make else ()) for f in office if f["name"].lower().endswith(k) and (len(files) > 1 or here)), None)
+        rest = [f for f in files if f not in office and any_sample.kind_of(f["name"]) is not None]            # any other file can be the format as well
+        sample = next((f for f in rest if FORMAT_NAME.search(f["name"])), None) or next((f for f in office if kind(f) == make), None) \
+            or next((f for k in ((".pptx", ".xlsx", ".docx") if not make else ()) for f in office if f["name"].lower().endswith(k) and (len(files) > 1 or here or web)), None)
+        if not sample and rest and (len(files) > 1 or here or web or len(files) == 1 and THIS.search(t)):
+            sample = next((f for f in rest if kind(f) == make), None) or next((f for e in (".pdf", *sorted(any_sample.PICTURE)) for f in rest if f["name"].lower().endswith(e)), None) or rest[0]
+        if not sample and len(files) == 1 and office and THIS.search(t):            # one file and "in the format of this": the words are the content
+            sample = office[0]
     if sample and not named:
-        make = EXT[Path(sample["name"]).suffix.lower()]
+        make = kind(sample) or make
     if last and not sample:
         made = next((r for r in runs if not named or r.get("kind") == make), None)
         make = make or (made or {}).get("kind")
@@ -92,7 +107,7 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         near = score[0][1] if score and score[0][0] >= 2 else None
     return {"make": make or "deck", "sure": bool(make), "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": [], **({"ready": rid} if rid else {})}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
@@ -122,9 +137,9 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         if got.get("lang") in ("zh", "en") and not re.search(r"[\u3400-\u9fff]", text):
             b["lang"] = got["lang"]
         if b["way"] == "new" and got.get("way") == "same" and SAME.search(text):
-            f = next((f for f in files if f["name"] == got.get("sample") and EXT.get(Path(f["name"]).suffix.lower())), None)
+            f = next((f for f in files if f["name"] == got.get("sample") and any_sample.kind_of(f["name"]) is not None), None)
             if f:
-                b.update(way="same", sample=f["id"], make=EXT[Path(f["name"]).suffix.lower()])
+                b.update(way="same", sample=f["id"], make=b["make"] if b["sure"] and Path(f["name"]).suffix.lower() not in EXT else kind(f) or b["make"])
         if not here and any(p["id"] == got.get("project") for p in projects):
             b.update(project=got["project"], why=str(got.get("why") or "")[:40], wants_project=True)
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]

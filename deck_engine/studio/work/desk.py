@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import deck_like, pagewise, same, skillbook
+from .. import any_sample, deck_like, look_up, pagewise, same, skillbook
 from ... import engine, visuals
 from ..cases import ai
 from . import brief as B
@@ -179,7 +179,7 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
     for f in p["files"]:
         if ids is None or f["id"] in ids:
             t = d / "files" / f"{f['id']}.txt"
-            out.append({"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else ""})
+            out.append({"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else "", "looks": _looks(d, f)})
     return out
 
 
@@ -269,7 +269,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web")}}
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -277,15 +277,52 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not p.get("about") and (b.get("about") or b.get("request")):
         change_project(store, pid, about=(b.get("about") or b["request"])[:600])
     p = _read(d / "project.json")
+    said = _typed(c, b)
+    net = None
+    if b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")) and (b.get("web") or look_up.links(said)):
+        net = look_up.gather(store, pid, said, bool(b.get("web")) and (look_up.wants(said) or not look_up.links(said)), b["lang"], _ask([]) if ready() else None, log)
+        p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
-        raise Err("还没有资料。把周报、纪要、方案、表格或照片拖进来，再点开始")
+        if len(_matter(said)) < 12 or b["way"] != "same":
+            raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
+        _own_words(store, pid, said)                        # a form or a letter is often filled from one sentence
+        p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
     rid = _make(store, pid, b, told, log, render)
     r = _read(d / "runs" / rid / "run.json")
+    if net:
+        r["report"]["web"] = net
+        _write(d / "runs" / rid / "run.json", r)
     out = _say(store, pid, cid, role="desk", kind="run", run=rid, text=_done(r))
     _learned(store, pid, cid, out["id"], [x.get("text") or "" for x in c["messages"] if x["role"] == "me"] + ([f"Answers to questions:\n{told}"] if told else []))
     return out
+
+
+def _typed(c: dict, b: dict) -> str:
+    """What the person typed for this file, word for word: the message, and the answers on the card. The rewritten request is not it."""
+    return "\n".join([str(b.get("said") or ""), *(str(a["a"]) for a in b.get("answers") or [] if isinstance(a, dict) and a.get("a"))]).strip()
+
+
+def _matter(said: str) -> str:
+    """The words without "in the format of this": is there anything to write about?"""
+    return re.sub(r"\s+", "", B.THIS.sub("", B.SAME.sub("", re.sub(r"请|麻烦|帮我|给我|[做写弄](?:一?[份个张])?|please|make|write|create|me|an?\b|one", "", said, flags=re.I))))
+
+
+def _own_words(store: Path, pid: str, said: str) -> None:
+    f = store / "same" / (secrets.token_hex(8) + ".tmp")
+    f.write_text(f"今天是 {time.strftime('%Y-%m-%d')}。\n{said}", "utf-8")
+    try:
+        same.add_file(store, pid, "你写的话.txt", f)
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def _looks(d: Path, f: dict) -> str:
+    if Path(f["name"]).suffix.lower() not in any_sample.LOOSE:
+        return ""
+    q = next((x for x in (d / "files").glob(f"{f['id']}.*") if x.suffix.lower() == Path(f["name"]).suffix.lower()), None)
+    return any_sample.looks(f["name"], q) if q else ""
 
 
 def _learned(store, pid, cid, mid, said) -> None:
@@ -359,9 +396,9 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         if b.get("sample"):
             f = next(f for f in p["files"] if f["id"] == b["sample"])
             blob = next(x for x in (d / "files").glob(f"{f['id']}.*") if x.suffix.lower() == Path(f["name"]).suffix.lower()).read_bytes()
-            sid = next((s["id"] for s in same.samples(store) if s.get("sha") == f["sha"]), None)
+            sid = next((s["id"] for s in same.samples(store) if s.get("sha") == f["sha"] and s["kind"] == b["make"] or s.get("sha") == f["sha"] and Path(f["name"]).suffix.lower() in same.KIND), None)
             if not sid:
-                sid = same.add_sample(store, f["name"], blob)["id"]
+                sid = same.add_sample(store, f["name"], blob, b["make"] if Path(f["name"]).suffix.lower() not in same.KIND else "", log)["id"]
                 sf = store / "same" / "samples" / sid / "sample.json"
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:

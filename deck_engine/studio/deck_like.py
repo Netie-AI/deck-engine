@@ -839,12 +839,35 @@ def _font(r, size, bold, col):
 WHITE = RGBColor(255, 255, 255)
 
 
+def suited(b: dict, w: float, base: float, h: float = 0) -> dict:
+    """The same content in a form this width can carry: steps side by side with one character a line, or a date set as a giant figure,
+    become cards under each other. Nothing is added or left out."""
+    kind = b.get("diagram") if b.get("type") == "diagram" else b.get("type")
+    it = b.get("steps") if kind == "process" else b.get("items") if kind in ("timeline", "kpis") else None
+    if not isinstance(it, list) or len(it) < 2 or not all(isinstance(x, dict) for x in it):
+        return b
+    col = w / len(it)
+    said = lambda v: "；".join(str(q.get("text") or q.get("label") or "") if isinstance(q, dict) else str(q) for q in v if q) if isinstance(v, list) else str(v or "")          # noqa: E731
+    if kind == "kpis":
+        if all(width(f"{x.get('value', '')}", base * 2.6) + width(str(x.get("unit") or ""), base) < col - base * 2.5 for x in it):
+            return b
+        cards = [{"title": f"{x.get('value', '')}{x.get('unit') or ''}", "text": "，".join(t for t in (said(x.get(k)) for k in ("label", "foot", "delta", "note")) if t)} for x in it]
+    else:
+        if col >= base * 7.5 and h <= w * .9:                    # a tall place left half empty is no better
+            return b
+        cards = [{"title": " ".join(t for t in (said(x.get(k)) for k in ("when", "date", "time", "label", "title")) if t), "text": "；".join(t for t in (said(x.get(k)) for k in ("text", "items", "desc", "body", "note")) if t)} for x in it]
+    if not all(c["title"] for c in cards):
+        return b
+    return {**{k: v for k, v in b.items() if k in ("uid", "head", "title", "src")}, "type": "cards", "cols": 1 if w < base * 34 else 2, "items": [{k: v for k, v in c.items() if v} for c in cards]}
+
+
 def draw(sl, rect, b: dict, ink: Ink, head: str = "") -> None:
     """Queues a block for this box; graft.put draws them all at once when the pages are made."""
     x, y, w, h = rect
     if ink.poster:
         _rect(sl, x, y, w, h, WHITE, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
         x, y, w, h = x + 10, y + 10, w - 20, h - 20
+    b = suited(b, w, ink.base, h)
     uid, b = b.get("uid"), {**{k: v for k, v in b.items() if k not in ("uid", "head")}, "title": head or b.get("title") or ""}
     if b["type"] == "table":
         b["grow"] = True

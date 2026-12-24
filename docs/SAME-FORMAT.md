@@ -13,7 +13,7 @@ Three things that people mix up are kept apart:
 | Thing | What it gives | How long it lives |
 |---|---|---|
 | Papers of a project | the content: reports, minutes, CVs, photos, tables of any size | read once into numbered facts, used by every file made afterwards |
-| A sample | the format: a finished .pptx, .xlsx or .docx, whoever made it | shared by all projects; remembers earlier requests and the rules the person added |
+| A sample | the format: any finished file, whoever made it (Office, WPS, PDF, picture, scan, web page, text, CSV) | shared by all projects; remembers earlier requests and the rules the person added |
 | The request | the job: for whom, how long, what to stress | one run |
 
 A paper is never a format and a sample is never content. That is why one project can make a probation deck, a promotion
@@ -53,6 +53,38 @@ Every run keeps `record.md`: files, request, every prompt and answer, seconds, t
 - "Always" rules per sample: the person writes one line after seeing a result; it goes into every later prompt for that sample.
 - The last five requests for a sample come back as the first draft of the next one.
 - Facts are kept per project, so the third file from the same papers is as well informed as the first.
+
+## Any file as the format (`any_sample.py`)
+
+A sample that is not .pptx, .xlsx or .docx is rebuilt as one first; the report says so (`rebuilt`).
+
+| Given | Becomes | How |
+|---|---|---|
+| old Office, WPS, ODF, macro files, templates | its new twin | `cases/formats.py` |
+| CSV, text, Markdown, web page | workbook, or Word with real headings | by rules |
+| upright PDF | Word | lines, sizes, colours, ruled tables, note boxes, running head and page number measured from the page |
+| wide PDF | slides | every line a text box in its place, photos as pictures, the rest one background |
+| PDF, when a workbook is wanted | workbook | ruled tables of a page and the lines round them on one set of columns |
+| picture, scan | what it shows | a vision model; without one RapidOCR finds words and places, but charts and tables stay in the background |
+
+Old bars never stand behind new figures: a drawing of data is cut out of the background and comes back as a native chart, small trend lines are taken off.
+A model that can see finds every chart; without one, evenly set bars with names under them are measured from the PDF. A picture read without such a model
+is never reported as checked. Rings, funnels and flows give their place to a new native drawing with as many parts as the new matter has. A printed table calculates again when its columns and totals add up. At most 12 slides are learned.
+
+Any layout: `sheet_map.py` reads sheets that are not one clean list (several tables, totals and terms under a list, plain forms) and
+moves formulas, merges, charts and dropdowns along when a list grows. In Word (`doc_studio/like.py`) signature cells stay, note boxes are
+content, a table of contents is rebuilt, pictures of the project take the place of the old ones. Standard wording (a clause, a greeting) may stay
+word for word and is listed (`kept`); in files other than minutes a sentence without a figure and without a source may stand and is listed (`loose`).
+
+## New content from links and the internet (`look_up.py`)
+
+- A link in the typed words is always read. The switch on the plan card adds a search; it is on by itself when the words ask for it.
+- Only what the person typed leaves the computer, without mail addresses and long numbers: never a paper, a file name or the rewritten request.
+- Order: the model's own search when the provider has one (`web_research.can_search`), else `DECK_STUDIO_SEARCH_URL` (a SearXNG address with
+  `{q}`), else a free feed and Wikipedia. A result that does not speak about the query is thrown away: free feeds often answer programs with rubbish.
+- Pages become papers with address and date, their figures are proved like any other, and the report lists them (`web`). Nothing found is said.
+- Without any paper the typed words are the content ("fill this form: ...").
+- Live test with invented data: `python -m battletest.clone_any OUT`.
 
 ## Safety
 

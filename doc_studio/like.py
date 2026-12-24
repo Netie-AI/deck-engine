@@ -32,6 +32,7 @@ OWNER = re.compile(r"责任|负责|跟进人|owner|who|assignee|in charge", re.I
 SERIAL = re.compile(r"^(序号|编号|no\.?|#|项次)$", re.I)
 KV = re.compile(r"^\s*([^:：\n]{1,16}?)\s*[:：]\s*(.*)$", re.S)
 NUM = [("cn", re.compile(rf"^([{CN}]{{1,3}})([、.．]\s*)")), ("par", re.compile(rf"^[（(]([{CN}]{{1,3}})[)）](\s*)")), ("dec", re.compile(r"^(\d{1,2})([、.．]\s*|\s+(?![年月日号点时分秒天周个台人次份套件家种页米吨美元万千百亿%~至到-]|(?:小时|项(?!目)|公|平方|[a-zA-Z]{1,4}\b)))(?!\d)"))]      # "12 月 29 号" is a date, not item 12
+SIGN = re.compile(r"\s*(?:[^:：\n。；，]{1,14}[:：][\s_＿]*){2,}|\s*[^:：\n。；，]{0,12}(?:签字|签名|签章|盖章|signature|signed by)[^:：\n]{0,8}[:：][\s_＿]*", re.I)
 GENERIC = re.compile(r"(会议|项目|工作|例会|周会|部门)*(纪要|记录|周报|月报|日报|报告|总结)|(meeting)?(minutes|notes)|(weekly|monthly)?report", re.I)
 MOST, PART = 160_000, 12_000
 
@@ -158,6 +159,15 @@ class Sample:
                 up.insert(at, c)
                 at += 1
             up.remove(x)
+        for x in list(self.doc.element.body.iter(W + "sdt")):                       # a content control is only a frame round its words
+            box, up = x.find(W + "sdtContent"), x.getparent()
+            if box is not None and up is not None:
+                at = up.index(x)
+                for c in list(box):
+                    up.insert(at, c)
+                    at += 1
+            if up is not None:
+                up.remove(x)
         self.st = Styles(self.doc)
         self.slots: dict[str, dict] = {}
         self.pictures = 0
@@ -194,9 +204,22 @@ class Sample:
                     flush()
                     secs[-1]["units"].append({"u": "fixed", "el": el})
                     continue
+                if SIGN.fullmatch(t):                                          # 甲方（盖章）：   乙方（盖章）： is signed by hand
+                    flush()
+                    secs[-1]["units"].append({"u": "fixed", "el": el})
+                    continue
+                if t and self.st.named(el, r"^(?:toc|目录) ?\d$"):
+                    flush()
+                    secs[-1]["units"].append({"u": "toc", "el": el})
+                    continue
                 if not t:
                     if next(el.iter(W + "drawing", W + "pict", W + "object"), None) is not None:
+                        flush()
+                        if not titled and _tall_cm(el) < 3.2:                  # a logo over the title is part of the format
+                            secs[-1]["units"].append({"u": "fixed", "el": el})
+                            continue
                         self.pictures += 1
+                        secs[-1]["units"].append({"u": "picture", "el": el, "slot": self._slot("picture", label=secs[-1]["heading"])})
                     elif run:
                         run.append(el)
                     else:
@@ -262,7 +285,7 @@ class Sample:
                     parts.append({"r": "cell", "tr": rows[i], "at": 0, "keep": tr[0][:m.start(2)], "slot": self._slot("value", label=m[1].strip(), was=m[2])})
                     i += 1
                     continue
-                head = tr[0] and len(tr[0]) <= 24 and (strong[i][0] or LABEL.fullmatch(tr[0].strip("：: ")) or _number(tr[0])[0] == "cn") and "\n" not in tr[0]
+                head = tr[0] and len(tr[0]) <= 24 and not re.search(r"[。；;!！]|[:：]\s*\S", tr[0]) and (strong[i][0] or LABEL.fullmatch(tr[0].strip("：: ")) or _number(tr[0])[0] == "cn") and "\n" not in tr[0]
                 parts.append({"r": "fixed", "tr": rows[i]} if head or not tr[0] else {"r": "cell", "tr": rows[i], "at": 0, "slot": self._cell(cells[i][0], self._above(parts, text, i))})
                 i += 1
                 continue
@@ -274,6 +297,10 @@ class Sample:
                 parts.append({"r": "fixed", "tr": rows[i]})
                 parts.append({"r": "grid", "trs": rows[i + 1:j], "slot": self._slot("grid", cols=cols, was=[r for r in text[i + 1:j] if any(r)][:3], rows=j - i - 1)})
                 i = j
+                continue
+            if all(not t or re.search(r"[:：]\s*$", t) for t in tr) and any(tr):            # 甲方（盖章）： | 乙方（盖章）： is signed by hand
+                parts.append({"r": "fixed", "tr": rows[i]})
+                i += 1
                 continue
             for a in range(0, n - 1, 2):            # label, value, label, value
                 parts.append({"r": "cell", "tr": rows[i], "at": a + 1, "slot": self._cell(cells[i][a + 1], tr[a])})
@@ -317,9 +344,11 @@ class Sample:
                     d = {"id": x["id"], "kind": x["kind"], **({"label": x["label"]} if x.get("label") else {})}
                     if x["kind"] == "text":
                         d["looks"] = {k: ("**" + v["lead"] + "** ..." if v["lead"] else "") + v["example"][len(v["lead"]):40] for k, v in x["looks"].items()}
-                        d["lines"] = len(x["was"])
+                        d["old_lines"] = [t[:220] for t in x["was"][:40]]
                     elif x["kind"] == "grid":
-                        d.update(cols=x["cols"], rows=x["rows"])
+                        d.update(cols=x["cols"], rows=x["rows"], old_rows=x["was"][:2])
+                    elif x["kind"] == "value" and x.get("was"):
+                        d["old"] = str(x["was"])[:60]
                     slots.append(d)
             out.append({"id": s["id"], "level": s["level"], "heading": s["heading"], "slots": slots})
         return out
@@ -331,7 +360,14 @@ class Sample:
             for part in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer):
                 if not part.is_linked_to_previous:
                     got += [words(p) for p in part._element.iter(W + "p") if words(p)]
+        for x in self.doc.element.body.iter(W + "txbxContent"):         # a floating box is part of the page, not of the text
+            got += [words(p) for p in x.iter(W + "p") if words(p)]
         return list(dict.fromkeys(got))
+
+
+def _tall_cm(el) -> float:
+    e = next((x for x in el.iter() if x.tag.endswith("}extent")), None)
+    return int(e.get("cy")) / 360000 if e is not None else 9.0
 
 
 def learn(blob: bytes, name: str = "") -> dict:
@@ -376,6 +412,8 @@ Return the sections in order. "like" names the sample section a section is built
 - value: {"v": "text", "src": ["L2"]}. Nothing in the material: {"v": ""}.
 - text: a list of {"look": "look1", "text": "...", "src": ["L4", "L9"]}. Choose the look whose example fits. A look that opens with a **lead-in** wants "**lead-in：** rest". Do not type bullets or list numbers that the look already has.
 - grid: a list of {"c": ["one value per column"], "src": ["L7"]}. Leave the number column empty.
+- picture: {"p": "P2"} takes a picture of the list under Pictures that belongs in that section; {} when none does.
+"old", "old_lines" and "old_rows" show how the sample is worded: length, tone, order. They belong to the OLD matter, their facts never go into the new one. Standard wording that is true for the new matter exactly as it stands (a clause, a greeting, a safety rule, a request to sign) is taken over by its number, counted from 0: {"look": "look1", "same": 3}. When a name, figure or date in it changes, write the line anew.
 Every text and row names the lines it rests on. Every figure stands in those lines. Unknown owner or date: CONFIRM.
 "asks": at most 6 short questions the material leaves open and a reader would ask, with who can answer.
 JSON only: {"sections": [{"like": "s0", "heading": "", "slots": {"v1": {"v": "", "src": []}, "t2": [], "g3": []}}], "asks": [{"ask": "", "who": ""}]}"""
@@ -422,8 +460,9 @@ def unproved(text: str, src: list[str], lines: dict[str, str], loose: bool = Fal
     return "、".join(sorted(f for f in _figs(text) - held if not (f.isdigit() and int(f) <= 12)))
 
 
-def prove(s: Sample, got: dict, lines: dict[str, str], lang: str) -> tuple[list[dict], list[dict], list[str]]:
-    """(sections that may be built, what was taken off, what is still to confirm)."""
+def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = False, pics: tuple = ()) -> tuple[list[dict], list[dict], list[str]]:
+    """(sections that may be built, what was taken off, what is still to confirm). free: a line without a figure and without a source may stand
+    (a letter, a guide); it is marked, and the person is told."""
     ok, off, gaps = [], [], []
     secs = {x["id"]: x for x in s.sections}
     flat, sure = re.sub(r"\s", "", " ".join(lines.values())).lower(), CONFIRM[lang]
@@ -449,14 +488,25 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str) -> tuple[list[
                 keep = []
                 for y in v if isinstance(v, list) else []:
                     y = y if isinstance(y, dict) else {"text": y}
+                    if isinstance(y.get("same"), int) and not isinstance(y["same"], bool) and 0 <= y["same"] < len(slot["was"]):
+                        t = slot["was"][y["same"]]
+                        look = next((k for k, w in slot["looks"].items() if w["example"] == t[:80]), y.get("look") if y.get("look") in slot["looks"] else next(iter(slot["looks"])))
+                        lead = slot["looks"][look]["lead"]
+                        keep.append({"look": look, "text": f"**{lead}**{t[len(lead):]}" if lead and t.startswith(lead) else t, "src": [], "same": True})
+                        continue
                     t, src = str(y.get("text") or "").strip(), [i for i in y.get("src") or [] if i in lines]
                     lead_only = len(t) <= 24 and not _figs(t) and re.fullmatch(r"\*\*.+\*\*|[^。；;，,]+", t)      # a sub-heading claims nothing
-                    bad = "" if not t else "no line of the material named" if not src and not lead_only else unproved(t, src, lines)
+                    loose = free and not src and not _figs(t) and len(t) <= 160
+                    bad = "" if not t else "no line of the material named" if not src and not lead_only and not loose else unproved(t, src, lines)
                     if bad:
                         off.append({"text": t, "why": bad if bad.startswith("no line") else f"{bad} is not in the lines it names"})
                     elif t:
-                        keep.append({"look": y.get("look") if y.get("look") in slot["looks"] else next(iter(slot["looks"])), "text": t, "src": src})
+                        keep.append({"look": y.get("look") if y.get("look") in slot["looks"] else next(iter(slot["looks"])), "text": t, "src": src, **({"loose": True} if loose and not lead_only else {})})
                 slots[sid] = keep
+            elif slot["kind"] == "picture":
+                p = v.get("p") if isinstance(v, dict) else v
+                if p in pics:
+                    slots[sid] = {"p": p}
             else:
                 keep = []
                 for y in v if isinstance(v, list) else []:
@@ -624,9 +674,9 @@ def _fill_table(u: dict, vals: dict, st: Styles):
     return tbl
 
 
-def build(s: Sample, secs: list[dict]) -> bytes:
+def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> bytes:
     st, body = s.st, s.doc.element.body
-    by, new, count = {x["id"]: x for x in s.sections}, [], {}
+    by, new, count, heads, toc = {x["id"]: x for x in s.sections}, [], {}, [], []
     for x in secs:
         old = by[x["like"]]
         if old["head"] is not None:
@@ -640,10 +690,18 @@ def build(s: Sample, secs: list[dict]) -> bytes:
             count[old["level"]] = count.get(old["level"], 0) + 1
             _put(h, (_count(kind, count[old["level"]], m[2]) if kind else "") + t, st)
             new.append(h)
+            heads.append((old["level"], words(h)))
         for u in old["units"]:
             v = x["slots"].get(u["slot"]["id"]) if u.get("slot") else None
             if u["u"] == "fixed":
                 new.append(copy.deepcopy(u["el"]))
+            elif u["u"] == "toc":
+                toc.append(u["el"])
+                if len(toc) == 1:
+                    new.append(TOC)
+            elif u["u"] == "picture":
+                if v and (pics or {}).get(v["p"]):
+                    new.append(_picture(s.doc, u["el"], pics[v["p"]]))
             elif u["u"] == "table":
                 new.append(_fill_table(u, x["slots"], st))
             elif u["u"] == "text":
@@ -653,6 +711,9 @@ def build(s: Sample, secs: list[dict]) -> bytes:
                 m = re.match(r"^\s*[^:：\n]{1,16}?\s*[:：]\s*", words(p)) if u["u"] == "kv" else None
                 _put(p, v if isinstance(v, str) else "", st, keep=m[0] if m else "")
                 new.append(p)
+    if toc:
+        at = new.index(TOC)
+        new[at:at + 1] = _contents(s.doc, toc, heads, st)
     end = body.find(W + "sectPr")
     for x in [x for x in body if x is not end]:
         body.remove(x)
@@ -673,15 +734,78 @@ def build(s: Sample, secs: list[dict]) -> bytes:
     return b.getvalue()
 
 
-def leftovers(s: Sample, blob: bytes, lines: dict[str, str]) -> list[str]:
+TOC = object()
+
+
+def _contents(doc, old: list, heads: list[tuple[int, str]], st: Styles) -> list:
+    """The table of contents with the new headings, as a live field: Word sets the page numbers when the file is opened."""
+    level = lambda p: next((int(m[1]) for s in st.chain((p.find(f"{W}pPr/{W}pStyle")).get(W + "val")) if s.find(W + "name") is not None and (m := re.search(r"(\d)$", s.find(W + "name").get(W + "val")))), 1)      # noqa: E731
+    proto: dict[int, object] = {}
+    for p in old:
+        proto.setdefault(level(p), p)
+    out = []
+    for lv, t in heads:
+        if lv <= max(proto):
+            p = copy.deepcopy(proto.get(lv) if proto.get(lv) is not None else proto[min(proto)])
+            _put(p, t, st)
+            out.append(p)
+    if not out:
+        return []
+
+    def mark(kind, text=""):
+        r = etree.Element(W + "r")
+        if kind == "instr":
+            e = etree.SubElement(r, W + "instrText")
+            e.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            e.text = text
+        else:
+            etree.SubElement(r, W + "fldChar").set(W + "fldCharType", kind)
+        return r
+    at = 1 if out[0].find(W + "pPr") is not None else 0
+    for e in (mark("separate"), mark("instr", f' TOC \\o "1-{max(proto)}" \\h \\z \\u '), mark("begin")):
+        out[0].insert(at, e)
+    out[-1].append(mark("end"))
+    if doc.settings.element.find(W + "updateFields") is None:
+        e = etree.Element(W + "updateFields")
+        e.set(W + "val", "true")
+        doc.settings.element.append(e)
+    return out
+
+
+def _picture(doc, el, blob: bytes):
+    """The new picture in the frame of the old one: same width, its own height."""
+    from PIL import Image
+    p = copy.deepcopy(el)
+    rid, _ = doc.part.get_or_add_image(io.BytesIO(blob))
+    w, h = Image.open(io.BytesIO(blob)).size
+    for b in p.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}blip"):
+        b.set("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed", rid)
+    for e in p.iter():
+        if e.tag.endswith("}extent") or e.tag.endswith("}ext") and e.get("cx"):
+            cx = int(e.get("cx"))
+            cy = int(cx * h / w)
+            if cy > 7_200_000:                          # no picture is higher than 20 cm
+                cx, cy = int(cx * 7_200_000 / cy), 7_200_000
+            e.set("cx", str(cx))
+            e.set("cy", str(cy))
+        if e.tag.endswith("}srcRect"):
+            for k in list(e.attrib):
+                del e.attrib[k]
+        if e.tag.endswith("}docPr"):
+            for k in ("descr", "title"):
+                e.attrib.pop(k, None)
+    return p
+
+
+def leftovers(s: Sample, blob: bytes, lines: dict[str, str], kept: tuple = ()) -> list[str]:
     """Sentences of the sample's content that still stand in the result and are not in the material."""
     from docx import Document
     now = re.sub(r"\s", "", words(Document(io.BytesIO(blob)).element.body))
     flat = re.sub(r"\s", "", " ".join(lines.values()))
     out = []
     for x in s.slots.values():
-        was = [x["was"]] if x["kind"] == "value" else x["was"] if x["kind"] == "text" else [c for r in x["was"] for c in r]
-        out += [t for t in was if len(re.sub(r"\s", "", t)) >= 8 and re.sub(r"\s", "", t) in now and re.sub(r"\s", "", t) not in flat]
+        was = [] if x["kind"] == "picture" else [x["was"]] if x["kind"] == "value" else x["was"] if x["kind"] == "text" else [c for r in x["was"] for c in r]
+        out += [t for t in was if len(re.sub(r"\s", "", t)) >= 8 and re.sub(r"\s", "", t) in now and re.sub(r"\s", "", t) not in flat and t not in kept]
     return list(dict.fromkeys(out))
 
 
@@ -695,7 +819,7 @@ def unsaid(secs: list[dict], blob: bytes) -> list[str]:
             yield v
         elif isinstance(v, dict):
             for k, y in v.items():
-                if k not in ("look", "src"):
+                if k not in ("look", "src", "same", "loose", "p"):
                     yield from said(y)
         elif isinstance(v, list):
             for y in v:
@@ -736,34 +860,39 @@ def likeness(sample: bytes, out: bytes) -> tuple[int, list[str]]:
     return round(60 * (1 - len(lost) / max(1, len(a))) + 30 * (1 - len(gone) / max(1, len(set(ha)))) + 10 * (pa == pb)), gone[:6]
 
 
-def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: str = "minutes", lang: str = "zh", log=lambda t: None) -> dict:
+def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: str = "minutes", lang: str = "zh", log=lambda t: None, photos: list[tuple[str, bytes, str]] = ()) -> dict:
     """{"docx", "report"}; ask(system, prompt, needed key) -> dict."""
     s = Sample(blob)
     lines, cut = number(files, request)
-    if sum(map(len, lines.values())) < 20:
+    if sum(map(len, lines.values())) < 8:
         raise LikeError("add the material first: a recording's transcript, notes, a chat, last week's actions")
     items = harvest(lines, ask, log)
     system = WRITE.replace("LANG", "Simplified Chinese" if lang == "zh" else "English").replace("CONFIRM", CONFIRM[lang]).replace("RULES", skill(kind) + "\nTHE FORMAT")
     base = (f"Outline of the sample:\n{json.dumps(s.outline(), ensure_ascii=False)}\n\nCollected:\n"
             + "\n".join(f"{h['id']} [{h['type']}] {h['text']}" + (f" | who: {h['who']}" if h["who"] else "") + (f" | when: {h['when']}" if h["when"] else "") + f" | {', '.join(h['src'])}" for h in items)
-            + "\n\nMaterial:\n" + "\n".join(f"{i} {t}" for i, t in lines.items()))
+            + ("\n\nPictures:\n" + "\n".join(f"P{n} {about or name}" for n, (name, _, about) in enumerate(photos, 1)) if photos and s.pictures else "") + "\n\nMaterial:\n" + "\n".join(f"{i} {t}" for i, t in lines.items()))
     log("writing")
     got = ask(system, base, "sections")
-    secs, off, gaps = prove(s, got, lines, lang)
+    free, pics = kind != "minutes", {f"P{n}": b for n, (_, b, _) in enumerate(photos, 1)}
+    secs, off, gaps = prove(s, got, lines, lang, free, tuple(pics))
+    asked = set(number([], request)[0])                 # "write it in this format" is the job, not something the document has to say
+    items = [h for h in items if not h["src"] or not set(h["src"]) <= asked]
     lost = missed(items, secs)
     if off or lost:                                 # one more turn, and only the better answer is kept
         log(f"checking again: {len(lost)} left out, {len(off)} without proof")
         more = ask(system, base + "\n\nYour last answer:\n" + json.dumps(got, ensure_ascii=False) + "\n\nReturn it again, complete, with these put right.\n"
                    + "\n".join([f"- left out: {h['text']} ({', '.join(h['src'])})" for h in lost] + [f"- not proved: {x['text'][:160]} ({x['why']})" for x in off]), "sections")
-        secs2, off2, gaps2 = prove(s, more, lines, lang)
+        secs2, off2, gaps2 = prove(s, more, lines, lang, free, tuple(pics))
         lost2 = missed(items, secs2)
         if len(lost2) * 2 + len(off2) < len(lost) * 2 + len(off):
             got, secs, off, gaps, lost = more, secs2, off2, gaps2, lost2
-    frame, pics = s.frame(), s.pictures
-    out = build(s, secs)
-    left, gone = leftovers(s, out, lines), unsaid(secs, out)
+    said = [y for x in secs for v in x["slots"].values() if isinstance(v, list) for y in v if isinstance(y, dict)]
+    kept, loose = [y["text"].replace("**", "") for y in said if y.get("same")], [y["text"].replace("**", "") for y in said if y.get("loose")]
+    frame, holes = s.frame(), s.pictures - sum(isinstance(v, dict) and "p" in v for x in secs for v in x["slots"].values())
+    out = build(s, secs, pics)
+    left, gone = leftovers(s, out, lines, tuple(kept)), unsaid(secs, out)
     alike, missing = likeness(blob, out)
     asks = [{"ask": str(a.get("ask"))[:200], "who": str(a.get("who") or "")[:60]} for a in got.get("asks") or [] if isinstance(a, dict) and a.get("ask")][:6]
     told = {h["type"]: sum(x["type"] == h["type"] for x in items) for h in items}
     return {"docx": out, "report": {"ok": not left and not lost and not gone and not cut, "like": alike, "like_missing": missing, "sections": len(secs) - 1, "collected": told, "missed": [h["text"] for h in lost] + gone, "dropped": off, "confirm": gaps, "asks": asks,
-                                    "leftovers": left, "frame": frame, "pictures": pics, "cut": cut, "lines": len(lines)}}
+                                    "leftovers": left, "frame": frame, "pictures": holes, "kept": kept, "loose": loose, "cut": cut, "lines": len(lines)}}
