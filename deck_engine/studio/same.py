@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import crunch, deck_like, pace, sheet_like
+from . import any_sample, crunch, deck_like, pace, sheet_like
 from .cases import ai, assets, formats
 from .cases import papers as P
 
@@ -230,10 +230,25 @@ def change(store: Path, pid: str, x: Change) -> dict:
     return view(store, pid)
 
 
-def add_sample(store: Path, name: str, blob: bytes) -> dict:
-    kind = KIND.get(Path(name).suffix.lower())
-    if not kind:
-        raise SameError("样例要用 PowerPoint（.pptx）、Excel（.xlsx）或 Word（.docx）。旧格式请先另存为新格式")
+def mark(store: Path, pid: str, ids: list[str], **more) -> None:
+    """Where a paper came from: the address of a page and the day it was read."""
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json", {})
+    for f in p["files"]:
+        if f["id"] in ids:
+            f.update(more)
+    _write(d / "project.json", p)
+
+
+def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t: None) -> dict:
+    """Any file. What is not .pptx, .xlsx or .docx is rebuilt as one first (any_sample); `note` says so."""
+    given, note = name, ""
+    if Path(name).suffix.lower() not in KIND:
+        try:
+            name, blob, note = any_sample.native(name, blob, want, log)
+        except any_sample.AnyError as e:
+            raise SameError(str(e)) from None
+    kind = KIND[Path(name).suffix.lower()]
     if kind == "deck":
         got = deck_like.learn(blob, name)
         say = f"{got['pages']} 页，{got['counts']['texts']} 处文字，{got['counts']['tables']} 张表，{got['counts']['charts']} 张图表，{got['counts']['photos']} 张图片"
@@ -244,9 +259,9 @@ def add_sample(store: Path, name: str, blob: bytes) -> dict:
         except Exception:
             raise SameError("这个 Excel 打不开。如果有密码，请先去掉") from None
         s = [sheet_like.Sheet(ws) for ws in wb.worksheets if ws.sheet_state == "visible"]
-        if not any(x.ok for x in s):
-            raise SameError("没有找到带表头的表格")
-        say = f"{len(s)} 个表：" + "、".join(f"{x.name}（{len(x.cols)} 列）" if x.ok else f"{x.name}（没有表头，会去掉）" for x in s)
+        if not any(x.rows for x in s):
+            raise SameError("这个 Excel 是空的")
+        say = f"{len(s)} 个表：" + "、".join(f"{x.name}（{len(x.cols)} 列）" if x.ok else f"{x.name}（填写表）" if x.rows else f"{x.name}（空的，会去掉）" for x in s)
         got = {"name": Path(name).stem[:80]}
     else:
         from doc_studio import like
@@ -254,7 +269,7 @@ def add_sample(store: Path, name: str, blob: bytes) -> dict:
         say = f"{got['counts']['sections']} 节，{got['counts']['fields']} 个填写项，{got['counts']['tables']} 张表"
     d = _new(store, "samples")
     (d / f"sample{Path(name).suffix.lower()}").write_bytes(blob)
-    m = {"name": got.get("name") or Path(name).stem, "file": name, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None}
+    m = {"name": got.get("name") or Path(name).stem, "file": given, "note": note, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None}
     _write(d / "sample.json", m)
     return {**m, "id": d.name}
 
@@ -346,9 +361,11 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     p = _read(d / "project.json", {})
     files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
     want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
-    if s["kind"] == "deck":
+    mine = pics = []
+    if s["kind"] != "sheet":
         mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
         pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
+    if s["kind"] == "deck":
         r = deck_like.write(blob, files, pics, want, ask, x.lang, x.extra, log, facts)
         out, ext = r["pptx"], "pptx"
     elif s["kind"] == "sheet":
@@ -356,7 +373,7 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         out, ext = r["xlsx"], "xlsx"
     else:
         from doc_studio import like
-        r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log)
+        r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log, photos=pics)
         out, ext = r["docx"], "docx"
     rd = d / "runs" / secrets.token_hex(6)
     rd.mkdir(parents=True)
@@ -365,6 +382,8 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang, "pictures": [q["id"] for q in mine]})
     log("画预览图")
     n = _previews(rd, ext, out)
+    if s.get("note"):
+        r["report"]["rebuilt"] = s["note"]
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
     _write(rd / "run.json", run)
     read = _read(d / "read.json", [])
@@ -409,7 +428,7 @@ def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
 def _record(p: dict, s: dict, x: Make, run: dict, calls: list) -> str:
     """The whole run on paper: what went in, what was asked, what came back, what was checked."""
     rep = run["report"]
-    out = [f"# 过程记录：{p['name']}", "", f"- 样例：{s['file']}（{s['say']}）", f"- 要求：{x.request}", f"- 写的是：{p.get('about') or p['name']}",
+    out = [f"# 过程记录：{p['name']}", "", f"- 样例：{s['file']}（{s['say']}）{s.get('note') or ''}", f"- 要求：{x.request}", f"- 写的是：{p.get('about') or p['name']}",
            f"- 资料：{'；'.join(f['name'] for f in p['files'])}", f"- 图片：{'；'.join(q['about'] for q in p['pictures'] if q['use']) or '没有'}",
            f"- 用时 {run['seconds']} 秒，问了模型 {run['calls']} 次（下面还包括读资料时的提问，那几次只做一遍）", "", "## 检查结果", "", "```json", json.dumps(rep, ensure_ascii=False, indent=1), "```", ""]
     for i, c in enumerate(calls, 1):

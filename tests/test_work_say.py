@@ -8,7 +8,7 @@ STUDIO = Path(__file__).parents[1] / "deck_engine" / "studio"
 SRC = (STUDIO / "static" / "say.js").read_text(encoding="utf-8")
 SAY = json.loads("[" + SRC.split("window.dsSay = [", 1)[1].rsplit("];", 1)[0] + "]")
 CJK = re.compile(r"[\u3400-\u9fff]")
-SPEAKS = {"log", "Err", "SameError", "ValueError", "HTTPException", "_say", "_tell", "update"}      # the calls whose words reach a person
+SPEAKS = {"log", "Err", "SameError", "AnyError", "ValueError", "HTTPException", "_say", "_tell", "update"}      # the calls whose words reach a person
 
 
 def tell(t: str) -> str:
@@ -42,7 +42,7 @@ def _flat(n) -> list[str]:
 
 def spoken() -> dict[str, str]:
     got = {}
-    for f in [*sorted((STUDIO / "work").glob("*.py")), STUDIO / "same.py"]:
+    for f in [*sorted((STUDIO / "work").glob("*.py")), STUDIO / "same.py", STUDIO / "any_sample.py", STUDIO / "look_up.py"]:
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in SPEAKS:
                 args = [*n.args, *(k.value for k in n.keywords if k.arg in ("text", "error"))]

@@ -364,7 +364,7 @@ def _again(ws, rules: list, h0: int, last: int) -> None:
             ws.data_validations.append(y)
 
 
-def likeness(sample: bytes, out: bytes, names: list[str]) -> tuple[int, list[str]]:
+def likeness(sample: bytes, out: bytes, names: list[str], maps: dict | None = None) -> tuple[int, list[str]]:
     """How much of the sample's look the new workbook has, 0 to 100, measured on the two files: header words, looks (font, size, bold, fill)
     that carry the sample, column widths. The text that is missing is named."""
     a, b = (openpyxl.load_workbook(io.BytesIO(x)) for x in (sample, out))
@@ -377,7 +377,7 @@ def likeness(sample: bytes, out: bytes, names: list[str]) -> tuple[int, list[str
             continue
         x, y = Sheet(a[n]), b[n]
         have = {_s(c.value) for r in y.iter_rows() for c in r if c.value is not None}
-        head = [v for v in x.rows[x.heads[0]].values()] if x.ok else []
+        head = [t for l in maps[n].lists for t in l["names"] if t] if n in (maps or {}) else [v for v in x.rows[x.heads[0]].values()] if x.ok else []
         gone = [v for v in head if v not in have]
         looks: dict = {}
         for r in a[n].iter_rows():
@@ -447,7 +447,7 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
     except Exception:
         raise SheetLikeError("this is not an Excel file (.xlsx). Save an old .xls as .xlsx first") from None
     lines, cut = number(files, "")
-    if sum(map(len, lines.values())) < 20:
+    if sum(map(len, lines.values())) < 8:
         raise SheetLikeError("add your own papers first: reports, notes, a CV")
     facts = facts or collect(lines, request, ask, log)
     if not facts:
@@ -457,9 +457,17 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
     system = SHEET.replace("LANG", "Simplified Chinese, with the English beside it where the sample has both" if lang == "zh" else "English")
     sheets = [Sheet(ws) for ws in wb.worksheets if ws.sheet_state == "visible"]
     names = " / ".join(s.name for s in sheets)
+    from . import sheet_map
+    maps = {s.name: m for s in sheets if not (m := sheet_map.Map(s.ws)).simple() and (m.lists or m.cells)}
+    kept: list[str] = []
     done, dropped, open_, pics = {}, [], [], sum(len(ws._images) for ws in wb.worksheets)
 
     def first(sh):
+        if sh.name in maps:
+            base = sheet_map.base(maps[sh.name], request, names, told)
+            got = ask(sheet_map.system(lang), base, "cells")
+            log(f"wrote sheet {sh.name}")
+            return base, got
         if not sh.ok:
             return None, None
         base = f"Request: {request}\nSheets of the workbook: {names}\n\nThis sheet:\n{json.dumps(sh.outline(), ensure_ascii=False)}\n\nFacts:\n{told}"
@@ -467,6 +475,24 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
         log(f"wrote sheet {sh.name}")
         return base, got
     for sh, (base, got) in zip(sheets, together(first, sheets)):
+        if sh.name in maps:
+            m = maps[sh.name]
+            if got.get("drop") and not got.get("cells") and not got.get("lists"):
+                dropped.append(f"{sh.name}: {str(got['drop'])[:160]}")
+                continue
+            val, fix, stay = m.prove(got, pr)
+            if fix:
+                log(f"sheet {sh.name}: {len(fix)} thing(s) to put right")
+                mark = len(pr.off)
+                again = ask(sheet_map.system(lang), base + "\n\nYour last answer:\n" + json.dumps(got, ensure_ascii=False) + "\n\nReturn it again, complete, with these put right:\n" + "\n".join(f"- {f}" for f in fix[:30]), "cells")
+                val2, fix2, stay2 = m.prove(again, pr)
+                if len(fix2) <= len(fix):
+                    val, fix, stay = val2, fix2, stay2
+                del pr.off[mark:]
+            open_ += fix
+            kept += stay
+            done[sh.name] = m.fill(val)
+            continue
         if not sh.ok:
             dropped.append(f"{sh.name}: no table found on this sheet")
             continue
@@ -502,8 +528,12 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, lang: st
     out = b.getvalue()
     now = {_s(c.value) for ws in openpyxl.load_workbook(io.BytesIO(out)).worksheets for r in ws.iter_rows() for c in r if c.value is not None}
     mat = re.sub(r"\s", "", " ".join(lines.values()))
+    sheets = [s for s in sheets if s.name not in maps]
     heads = {v for s in sheets if s.ok for r in s.heads for v in s.rows[r].values()} | {a for s in sheets if s.ok for a, _ in s.form()[0].values()}
     left = sorted({v for s in sheets if s.ok for r in s.data for v in (s.rows.get(r) or {}).values() if len(v) > 5 and v in now and v not in heads and re.sub(r"\s", "", v) not in mat} | {b for s in sheets if s.ok for a, b in s.form()[0].values() if len(b) > 3 and b in now and b not in mat})
     empty = [f"{s.name}: {a}" for s in sheets if s.name in done and not s.repeats for k, (a, _) in s.form()[0].items() if wb[s.name][k].value is None]
-    alike, gone = likeness(blob, out, [n for n in done])
-    return {"xlsx": out, "facts": facts, "report": {"ok": not left and not cut and alike >= 70, "like": alike, "like_missing": gone, "rows": done, "facts": len(facts), "left": left, "sheets_left_out": dropped, "form_empty": empty, "open": open_, "pictures_removed": pics, "cut": cut}}
+    stays = " ".join(kept)
+    left += sorted({t for n, m in maps.items() if n in done for t in [*m.cells.values(), *(m.rows.get(r, {}).get(c, "") for l in m.lists for r in range(l["a"], l["b"] + 1) for c in l["cols"])]
+                    if len(t) > 5 and t in now and not m._label(t) and t[:80] not in stays and re.sub(r"\s", "", t) not in mat and not t.startswith("=")})
+    alike, gone = likeness(blob, out, [n for n in done], maps)
+    return {"xlsx": out, "facts": facts, "report": {"ok": not left and not cut and alike >= 70, "like": alike, "like_missing": gone, "kept": kept, "rows": done, "facts": len(facts), "left": left, "sheets_left_out": dropped, "form_empty": empty, "open": open_, "pictures_removed": pics, "cut": cut}}

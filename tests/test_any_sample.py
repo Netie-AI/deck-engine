@@ -1,0 +1,242 @@
+"""Any file can be the format, and its new content can come from the words typed, a link or the internet. All data is invented."""
+import io
+import json
+
+import docx
+import openpyxl
+import pytest
+from PIL import Image, ImageDraw
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.pdfgen import canvas
+
+from battletest import odd_samples
+from deck_engine.studio import any_sample as A
+from deck_engine.studio import connectors, look_up, same, sheet_like, sheet_map
+from deck_engine.studio.work import brief as B
+
+
+def upright() -> bytes:
+    o = io.BytesIO()
+    c = canvas.Canvas(o, A4)
+    for page in (1, 2):
+        c.setFont("Helvetica", 8)
+        c.drawString(72, 810, "Example Works, weekly note")
+        c.drawCentredString(297, 30, f"{page}")
+        if page == 1:
+            c.setFont("Helvetica-Bold", 22)
+            c.setFillColor(colors.HexColor("#1F4E79"))
+            c.drawCentredString(297, 760, "Old pump report")
+        c.setFillColor(colors.HexColor("#1F4E79"))
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(72, 710, f"{page}. Old heading {page}")
+        c.setFillColor(colors.black)
+        c.setFont("Helvetica", 11)
+        c.drawString(72, 685, "The old pump ran for a long time and nobody wrote down when it was last opened for")
+        c.drawString(72, 671, "cleaning.")
+        c.drawString(72, 650, "\u2022 Old point one")
+        c.drawString(72, 634, "\u2022 Old point two")
+        xs, ys = [72, 200, 320, 520], [600, 580, 560, 540]
+        c.setFillColor(colors.HexColor("#D9E2F3"))
+        c.rect(72, 580, 448, 20, fill=1, stroke=0)
+        c.setFillColor(colors.black)
+        for x in xs:
+            c.line(x, 540, x, 600)
+        for y in ys:
+            c.line(72, y, 520, y)
+        for r, row in enumerate((("Part", "Count", "State"), ("Old valve", "3", "worn"), ("Old seal", "12", "fine"))):
+            for x, t in zip(xs, row):
+                c.setFont("Helvetica-Bold" if not r else "Helvetica", 10)
+                c.drawString(x + 5, 586 - 20 * r, t)
+        c.showPage()
+    c.save()
+    return o.getvalue()
+
+
+def wide() -> bytes:
+    o = io.BytesIO()
+    c = canvas.Canvas(o, landscape((540, 960)))
+    c.setFillColor(colors.HexColor("#003366"))
+    c.rect(0, 470, 960, 70, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 30)
+    c.drawString(40, 490, "Old plan for the old site")
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica", 16)
+    c.drawString(40, 400, "Old first step is done")
+    c.drawString(520, 400, "Old second step waits")
+    c.showPage()
+    c.save()
+    return o.getvalue()
+
+
+def test_an_upright_pdf_becomes_a_word_file_with_its_structure():
+    name, blob, note = A.native("note.pdf", upright(), see=False)
+    d = docx.Document(io.BytesIO(blob))
+    got = [(p.style.name, p.text) for p in d.paragraphs if p.text]
+    assert name == "note.docx" and "PDF" in note
+    assert ("Title", "Old pump report") in got and ("Heading 1", "1. Old heading 1") in got and ("Heading 1", "2. Old heading 2") in got
+    assert any(t.endswith("opened for cleaning.") for _, t in got)                    # a wrapped line is one paragraph
+    assert sum(s == "List Bullet" for s, _ in got) == 4 and not any("weekly note" in t for _, t in got)
+    assert "weekly note" in d.sections[0].header.paragraphs[0].text and "PAGE" in d.sections[0].footer._element.xml
+    t = d.tables[0]
+    assert [c.text for c in t.rows[1].cells] == ["Old valve", "3", "worn"] and "D9E2F3" in t.rows[0].cells[0]._tc.xml
+
+
+def test_the_table_of_a_pdf_becomes_a_workbook_when_that_is_wanted():
+    name, blob, _ = A.native("note.pdf", upright(), "sheet", see=False)
+    ws = openpyxl.load_workbook(io.BytesIO(blob)).worksheets[0]
+    rows = [[c for c in r if c is not None] for r in ws.iter_rows(values_only=True)]
+    assert name == "note.xlsx" and ["Part", "Count", "State"] in rows and ["Old seal", 12, "fine"] in rows
+
+
+def test_a_wide_pdf_becomes_editable_slides():
+    from deck_engine.studio import deck_like
+    name, blob, _ = A.native("plan.pdf", wide(), see=False)
+    s = deck_like.Sample(blob)
+    words = " ".join(t for x in s.slots.values() for t in x.was if isinstance(t, str))
+    assert name == "plan.pptx" and "Old plan for the old site" in words and "second step waits" in words
+    assert abs(s.W / s.H - 960 / 540) < .02
+
+
+@pytest.mark.parametrize("name,blob,ext,word", [
+    ("list.csv", "Name,Amount\nOld A,1200\nOld B,15%\n".encode(), ".xlsx", "Old A"),
+    ("note.md", "# Old title\n\n## Old part\n\nOld text here.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n".encode(), ".docx", "Old part"),
+    ("page.html", b"<html><body><h1>Old title</h1><h2>Old part</h2><p>Old text.</p><script>bad()</script></body></html>", ".docx", "Old part"),
+    ("plain.txt", "旧标题\n一、旧的一节\n旧的正文在这里，写得长一点才算正文。\n".encode("gb18030"), ".docx", "旧的一节")])
+def test_text_files_become_native_files(name, blob, ext, word):
+    n, b, note = A.native(name, blob, see=False)
+    assert n.endswith(ext) and note
+    kind = same.KIND[ext]
+    if kind == "sheet":
+        ws = openpyxl.load_workbook(io.BytesIO(b)).worksheets[0]
+        assert word in [c.value for r in ws for c in r] and ws["B2"].value == 1200 and ws["B3"].number_format == "0%"
+    else:
+        d = docx.Document(io.BytesIO(b))
+        assert any(word in p.text and p.style.name.startswith("Heading") for p in d.paragraphs) and "bad()" not in " ".join(p.text for p in d.paragraphs)
+
+
+def picture(size=(900, 1200)) -> bytes:
+    im = Image.new("RGB", size, "white")
+    ImageDraw.Draw(im).text((60, 60), "OLD FORM", fill="black")
+    o = io.BytesIO()
+    im.save(o, "PNG")
+    return o.getvalue()
+
+
+def test_a_screenshot_is_read_by_the_vision_model():
+    def see(prompt, pics, n=0):
+        if "Which kind" in prompt:
+            return '{"is": "table"}'
+        return json.dumps({"sheets": [{"name": "旧表", "rows": [["旧标题", ""], ["项目", "数量"], ["旧件", "3"]], "head": 1, "merges": [[0, 0, 0, 1], [0, 0, 9, 9]], "fills": [[1, 0, "#1F3864"], [1, 1, "javascript"]], "colors": [], "bold": [], "widths": [20, 10]}]})
+    n, b, _ = A.native("shot.png", picture(), see=see)
+    ws = openpyxl.load_workbook(io.BytesIO(b)).worksheets[0]
+    assert n == "shot.xlsx" and ws["B3"].value == 3 and str(ws.merged_cells) == "A1:B1" and ws["A2"].fill.fgColor.rgb.endswith("1F3864")
+
+    def page(prompt, pics, n=0):
+        return '{"is": "page"}' if "Which kind" in prompt else json.dumps({"blocks": [{"b": "title", "text": "旧通知", "rel": 2, "align": "center", "color": "#C00000"}, {"b": "h", "level": 1, "text": "一、旧事"}, {"b": "p", "text": "旧的正文。"}, {"b": "table", "rows": [["姓名", "旧人"], ["部门", "旧部"]], "head": 0}, "junk", {"b": "p", "rel": "x"}]})
+    n, b, _ = A.native("shot.png", picture(), see=page)
+    d = docx.Document(io.BytesIO(b))
+    assert n == "shot.docx" and d.paragraphs[0].style.name == "Title" and d.tables[0].cell(0, 1).text == "旧人"
+
+
+def test_what_cannot_be_a_format_says_so():
+    with pytest.raises(A.AnyError):
+        A.native("x.pdf", b"%PDF-1.4 broken", see=False)
+    with pytest.raises(A.AnyError, match="模型"):
+        A.native("x.png", picture(), "sheet", see=False)
+    assert A.kind_of("a.zip") is None and A.kind_of("a.wps") == "doc" and A.kind_of("a.pdf") == ""
+
+
+def test_a_sample_from_any_file_is_kept_with_a_note(tmp_path):
+    s = same.add_sample(tmp_path, "note.pdf", upright())
+    assert s["kind"] == "doc" and s["file"] == "note.pdf" and "PDF" in s["note"]
+    with pytest.raises(same.SameError):
+        same.add_sample(tmp_path, "x.dwg", b"AC1032 something")
+
+
+# ------------------------------------------------------------------ odd workbooks
+
+def test_a_quotation_grows_and_its_formulas_follow():
+    ws = openpyxl.load_workbook(io.BytesIO(odd_samples.ALL["quotation.xlsx"]())).worksheets[0]
+    m = sheet_map.Map(ws)
+    assert not m.simple() and len(m.lists) == 1 and m.lists[0]["b"] - m.lists[0]["a"] == 2
+
+
+def test_a_plain_form_is_a_format_too():
+    blob = odd_samples.ALL["form_only.xlsx"]()
+
+    def ask(system, prompt, need):
+        return {"cells": {"B2": {"v": "新人", "src": ["H1"]}, "D2": {"v": "新部门", "src": ["H1"]}, "B3": {"v": "投影仪", "src": ["H2"]}}, "lists": {}}
+    r = sheet_like.write(blob, [("a.txt", "新人在新部门\n借投影仪")], "写一份申请", ask, "zh", facts=[{"id": "H1", "type": "info", "text": "新人在新部门", "when": "", "src": ["L1"]}, {"id": "H2", "type": "info", "text": "借投影仪", "when": "", "src": ["L2"]}])
+    ws = openpyxl.load_workbook(io.BytesIO(r["xlsx"])).worksheets[0]
+    words = " ".join(str(c.value) for q in ws for c in q if c.value)
+    assert ws["B2"].value == "新人" and ws["A2"].value == "申请人" and "旧" not in words
+
+
+# ------------------------------------------------------------------ which file is the format
+
+def files(*names, looks=""):
+    return [{"id": str(i), "name": n, "head": "x", "looks": looks} for i, n in enumerate(names)]
+
+
+@pytest.mark.parametrize("text,names,looks,want,make", [
+    ("照着这个 PDF 的格式，用周报的内容写一份", ("旧报告.pdf", "周报.docx"), "doc", None, None),
+    ("照着这张图的样子做一份胶片", ("shot.png",), "deck", "0", "deck"),
+    ("clone this into a new report about pumps", ("old.pdf",), "doc", "0", "doc"),
+    ("照着这个做一份表格", ("旧表.csv", "资料.txt"), "", "0", "sheet"),
+    ("把这些资料做成胶片", ("a.pdf", "b.png"), "doc", "", "deck")])
+def test_the_format_file_is_found(tmp_path, text, names, looks, want, make):
+    b = B.rules(text, files(*names, looks=looks), [], tmp_path)
+    if want is None:                    # an Office file and a PDF: which one is the format is the model's reading, or the person's click
+        assert b["way"] == "same"
+    else:
+        assert b["sample"] == want and b["make"] == make
+
+
+# ------------------------------------------------------------------ links and the internet
+
+HTML = "<html><head><title>Pump care &amp; repair</title></head><body><nav>menu</nav><h1>Pump care</h1><p>A pump seal lasts 8000 hours in clean water, says the invented maker of this test page.</p>" + "<p>Clean the pump filter every 30 days and write it down in the book of the pump house.</p>" * 3 + "</body></html>"
+RSS = '<?xml version="1.0"?><rss><channel><item><title>Pump care</title><link>https://pumps.example.org/care</link><description>about pumps</description></item><item><title>Plain</title><link>http://plain.example.org/</link><description>x</description></item></channel></rss>'
+
+
+def net(seen):
+    def get(url, cap=0):
+        seen.append(url)
+        if "bing.com" in url:
+            return url, "text/xml", RSS.encode()
+        if "down" in url:
+            raise connectors.ConnectorError("对方返回 404")
+        return url, "text/html; charset=utf-8", HTML.encode()
+    return get
+
+
+def test_only_typed_words_are_searched_and_every_page_is_named(tmp_path):
+    pid = same.new_project(tmp_path, "泵", "")["id"]
+    f = tmp_path / "secret"
+    f.write_text("机密客户 Falcon 的合同金额 880 万", "utf-8")
+    same.add_file(tmp_path, pid, "合同.txt", f)
+    seen: list = []
+    r = look_up.gather(tmp_path, pid, "上网查 pump seal care, mail me at a@b.co or 6591234567", True, "en", None, get=net(seen))
+    from urllib.parse import unquote
+    sent = unquote(" ".join(seen))
+    assert "Falcon" not in sent and "880" not in sent and "a@b.co" not in sent and "6591234567" not in sent and "pump seal care" in sent
+    assert [p["url"] for p in r["pages"]] == ["https://pumps.example.org/care"] and not any(u.startswith("http://") for u in seen)
+    v = same.view(tmp_path, pid)
+    page = next(x for x in v["files"] if x.get("url"))
+    assert page["url"] == "https://pumps.example.org/care" and page["at"]
+    text = (tmp_path / "same" / "projects" / pid / "files" / f"{page['id']}.txt").read_text("utf-8")
+    assert "8000 hours" in text and "menu" not in text and "https://pumps.example.org/care" in text
+
+
+def test_a_link_is_read_and_a_dead_one_is_reported(tmp_path):
+    pid = same.new_project(tmp_path, "泵", "")["id"]
+    seen: list = []
+    r = look_up.gather(tmp_path, pid, "照着这个写，内容看 https://pumps.example.org/care。还有 https://down.example.org/x", False, "zh", None, get=net(seen))
+    assert len(r["pages"]) == 1 and len(r["failed"]) == 1 and "404" in r["failed"][0] and not any("bing" in u for u in seen)
+
+
+def test_private_addresses_are_refused():
+    for u in ("https://127.0.0.1/x", "https://192.168.1.4/", "https://localhost/"):
+        with pytest.raises(connectors.ConnectorError):
+            look_up.page(u)
