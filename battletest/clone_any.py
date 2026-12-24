@@ -117,8 +117,7 @@ def one(name: str, out: Path) -> dict:
             f = store / "up"
             f.write_bytes(x)
             same.add_file(store, pid, n, f)
-        cid = desk.new_chat(store, pid)
-        cid = cid["id"] if isinstance(cid, dict) else cid
+        cid = desk.new_chat(store, pid)["cid"]
         ids = [f["id"] for f in same.view(store, pid)["files"]]
         m = desk.send(store, pid, cid, typed, ids, log.append)
         plan = m["brief"]
