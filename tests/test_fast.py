@@ -405,6 +405,100 @@ def test_no_spec_string_leaves_its_html_attribute():
     assert leaks == [], leaks
 
 
+def _page_shape(doc):
+    """What a page is made of, words left out: the names of its tags, attributes and comments, the values of the
+    attributes that style or name things, and the CSS with its quoted strings emptied."""
+    import re
+    from html.parser import HTMLParser
+    names, css = [], []
+
+    class P(HTMLParser):
+        inside = None
+
+        def handle_starttag(self, tag, attrs):
+            names.extend([tag, *(k for k, _ in attrs), *(str(v) for k, v in attrs if k in ("style", "class", "id", "lang"))])
+            self.inside = tag
+
+        def handle_endtag(self, tag):
+            names.append("/" + tag)
+            self.inside = None
+
+        def handle_comment(self, data):
+            names.append("comment zqx")
+
+        def handle_data(self, data):
+            if self.inside == "style":
+                css.append(re.sub(r'"(?:\\[^\n\r\f]|[^"\\\n\r\f])*"', '""', data))
+    P().feed(doc)
+    return names, css
+
+
+DOC_META = {"lang": "en", "year": "2031", "title": "Title (fictional)", "short_title": "Short", "en_title": "English", "org": "Example Co",
+            "date": "1 May 2031", "subtitle": "Sub", "issuer": "Issuer", "doc_no": "No. 1", "to": "All sites", "signer": "Signer",
+            "sign_date": "2 May 2031", "source": "fictional"}
+
+
+def test_every_doc_string_stays_in_its_own_context():
+    """Fuzz: every string field path of the shipped docs, and every meta field in every doc pack, gets text that would close
+    the place it is written to (an element, an attribute, a CSS string, the style element). A spec that validates builds the
+    same page as plain text does, and builds without an error."""
+    import copy
+    from conftest import ROOT
+    from deck_engine import docs
+    from deck_engine.style import list_packs
+    texts = ['zqx"> <zqx zqx="1">', "zqx'} body{color:red} </style><zqx>", 'zqx\\', 'zqx\\"}b{', "zqx\rb{}", "zqx\fb{}", "zqx\nb{}", "zqx;}<!--", "&quot;zqx"]
+    specs = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((ROOT / "examples").glob("doc-*.json"))]
+    assert len(specs) >= 3
+    base = {"kind": "doc", "meta": DOC_META, "cover": {"image": {"art": "mountains", "seed": "s"}},
+            "body": [{"type": "heading", "level": 1, "text": "One"}, {"type": "paragraph", "text": "Two"}]}
+    packs = [p["name"] for p in list_packs() if p["kind"] == "doc"]
+    specs += [{**copy.deepcopy(base), "style": {"pack": p}} for p in packs]
+    wrong, tried, seen = [], 0, set()
+    for d in specs:
+        pack = (d.get("style") or {}).get("pack", "memo")
+        for path in _string_paths(d):
+            pattern = (pack,) + tuple(k for k in path if not isinstance(k, int))
+            if path[0] == "kind" or pattern in seen:
+                continue
+            seen.add(pattern)
+
+            def built(text):
+                s = copy.deepcopy(d)
+                o = s
+                for k in path[:-1]:
+                    o = o[k]
+                o[path[-1]] = text
+                return None if schema.validate(s) else docs.build_html(s, base_dir=str(ROOT / "examples"))[0]
+            for text in texts:
+                try:
+                    plain, doc = built("zqx"), built(text)
+                except Exception as e:
+                    wrong.append(f"{'.'.join(map(str, pattern))}: {type(e).__name__}")
+                    break
+                if doc is None:
+                    continue
+                tried += 1
+                names, css = _page_shape(doc)
+                if any("zqx" in n for n in names) or names[-1] != "/html" or css != _page_shape(plain)[1]:
+                    wrong.append(f"{'.'.join(map(str, pattern))}: {text!r}")
+                    break
+    assert tried > 300
+    assert wrong == [], wrong
+
+
+def test_doc_fields_that_name_a_token_are_known_values():
+    """meta.lang and the cover picture name something: an unknown one is a spec error, not a page or a crash."""
+    def doc(**kw):
+        return {"kind": "doc", "meta": {"title": "T", **kw.pop("meta", {})}, "style": {"pack": "report-blue"}, "body": [], **kw}
+    for ok in (doc(), doc(meta={"lang": "zh"}), doc(meta={"lang": "zh-CN"}), doc(meta={"lang": "en"}), doc(cover={"image": {"art": "rays"}}), doc(cover={})):
+        assert schema.validate(ok) == [], ok
+    for bad, where in ((doc(meta={"lang": 'en" x="1'}), "meta.lang"), (doc(meta={"lang": 5}), "meta.lang"), (doc(cover={"image": {"art": "nope"}}), "cover.image.art"),
+                       (doc(cover={"image": {"art": ["rays"]}}), "cover.image.art"), (doc(cover={"image": {"seed": "1"}}), "cover.image"),
+                       (doc(cover={"image": "rays"}), "cover.image"), (doc(cover="rays"), "cover")):
+        errs = schema.validate(bad)
+        assert errs and errs[0].startswith(where), (bad, errs)
+
+
 def test_pptx_places_only_picture_files_the_build_accepted(monkeypatch):
     """A file path read back from the page that the build did not accept is never opened (#62)."""
     import io

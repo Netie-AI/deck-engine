@@ -145,8 +145,9 @@ class Numberer:
 
 
 def css_str(t) -> str:
-    """Text safe inside a CSS content:"..." string (a raw newline would break every rule after it)."""
-    return " ".join(str(t or "").split("\n")).replace("\\", "\\\\").replace('"', '\\"')
+    """Text safe inside a CSS "..." string in the page's <style> element: CSS ends a string at any newline
+    (\\n, \\r, \\f), and HTML ends the element at a tag whatever the CSS says, so < is written as its CSS code."""
+    return re.sub(r"[\n\r\f]", " ", str(t or "")).replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3c ")
 
 
 SANS_CJK = {"Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "DengXian"}
