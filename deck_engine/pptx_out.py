@@ -949,6 +949,8 @@ def _chart(slide, it, st):
             ch.value_axis.major_gridlines.format.line.width = Pt(0.5)
         if ch.value_axis.visible:
             ch.value_axis.tick_labels.font.name = st.office_font("num")[0]
+    if kind in ("line", "combo") and any(v is None for sp in series for v in sp["values"]):
+        ch._chartSpace.find(".//" + qn("c:dispBlanksAs")).set("val", "span")     # the line goes on to the next point, as the browser draws it
     if kind == "combo":
         _make_combo(ch, series, st, spec)
     if kind == "dumbbell":

@@ -361,7 +361,7 @@ def _chart(b, p):
         return _points(b, p, bubble=k == "bubble")
     from . import charts_more
     if k in charts_more.NEW_KINDS:
-        return charts_more.check(b, p)
+        return charts_more.check(b, p) or _gaps(b, p)
     cats = b.get("categories", [])
     series = b.get("series") or ([{"values": b["values"]}] if "values" in b else [])
     if not series:
@@ -383,7 +383,20 @@ def _chart(b, p):
             errs.append(f"{p}.series: a dumbbell needs exactly 2 series (before, after), got {len(series)}")
         elif not any(_num(a) and _num(b) for a, b in zip(series[0].get("values", []), series[1].get("values", []))):
             errs.append(f"{p}.series: a dumbbell needs at least one category with both values")
-    return errs
+    return errs or _gaps(b, p)
+
+
+def _gaps(b, p) -> list[str]:
+    """A null value is an empty place in the chart; not in a kind that works its figures out from all of them, and not a whole series."""
+    cats, k = b.get("categories") or [], b["chart"]
+    for si, s in enumerate(b.get("series") or [{"values": b.get("values") or []}]):
+        vals = s.get("values") or []
+        if vals and all(v is None for v in vals):
+            return [f"{p}.series[{si}]: no numbers to draw"]
+        if k in charts.WHOLE_KINDS and None in vals:
+            return [f"{p}.series[{si}]: '{cats[vals.index(None)]}' has no value and a {k} is worked out from all of them; "
+                    "give the figure, leave the category out, or use a column chart"]
+    return []
 
 
 def _num(v) -> bool:

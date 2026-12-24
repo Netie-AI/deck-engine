@@ -180,7 +180,7 @@ def tornado(spec, w, h, st):
     unit = spec.get("unit", "")
     lab_w = min(max((text_width(c, px) for c in cats), default=0) + 24, w * 0.3)
     head = px * 2.2
-    vmax = max([abs(v or 0) for v in left["values"] + right["values"]] + [1])
+    vmax = max([abs(v) for v in left["values"] + right["values"] if v is not None] + [1])
     val_w = text_width(fmt_num(vmax, dec, unit), px) + 12
     half = (w - lab_w) / 2 - val_w
     cx_l, cx_r = (w - lab_w) / 2, (w + lab_w) / 2
@@ -193,14 +193,18 @@ def tornado(spec, w, h, st):
         bh = min(row * 0.6, 30)
         yb = y + (row - bh) / 2
         out.append(_text(w / 2, y + row / 2 + px * 0.35, c, px, st.c["ink"], "middle", 600))
-        lv, rv = left["values"][j] or 0, right["values"][j] or 0
-        lw, rw = abs(lv) / vmax * half, abs(rv) / vmax * half
-        out.append(f'<rect x="{cx_l - lw:.1f}" y="{yb:.1f}" width="{lw:.1f}" height="{bh:.1f}" rx="2" fill="{cl}"/>')
-        out.append(f'<rect x="{cx_r:.1f}" y="{yb:.1f}" width="{rw:.1f}" height="{bh:.1f}" rx="2" fill="{cr}"/>')
-        out.append(_text(cx_l - lw - 6, yb + bh / 2 + px * 0.35, fmt_num(lv, dec, unit), px, st.c["ink"], "end", 700, "var(--f-num)"))
-        out.append(_text(cx_r + rw + 6, yb + bh / 2 + px * 0.35, fmt_num(rv, dec, unit), px, st.c["ink"], "start", 700, "var(--f-num)"))
-    native = {"series": [{"name": left.get("name", ""), "values": [-(v or 0) for v in left["values"]], "color": cl},
-                         {"name": right.get("name", ""), "values": [v or 0 for v in right["values"]], "color": cr}]}
+        lv, rv = left["values"][j], right["values"][j]          # a missing one has no bar and no figure
+        lw, rw = abs(lv or 0) / vmax * half, abs(rv or 0) / vmax * half
+        if lv is not None:
+            out.append(f'<rect x="{cx_l - lw:.1f}" y="{yb:.1f}" width="{lw:.1f}" height="{bh:.1f}" rx="2" fill="{cl}"/>')
+        if rv is not None:
+            out.append(f'<rect x="{cx_r:.1f}" y="{yb:.1f}" width="{rw:.1f}" height="{bh:.1f}" rx="2" fill="{cr}"/>')
+        if lv is not None:
+            out.append(_text(cx_l - lw - 6, yb + bh / 2 + px * 0.35, fmt_num(lv, dec, unit), px, st.c["ink"], "end", 700, "var(--f-num)"))
+        if rv is not None:
+            out.append(_text(cx_r + rw + 6, yb + bh / 2 + px * 0.35, fmt_num(rv, dec, unit), px, st.c["ink"], "start", 700, "var(--f-num)"))
+    native = {"series": [{"name": left.get("name", ""), "values": [None if v is None else -v for v in left["values"]], "color": cl},
+                         {"name": right.get("name", ""), "values": list(right["values"]), "color": cr}]}
     return "".join(out), native
 
 

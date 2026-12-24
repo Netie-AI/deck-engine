@@ -90,6 +90,11 @@ def _decimals(values: list[float], cap: int = 2) -> int:
     return best
 
 
+def gap(row: dict, x: str | None, col: str) -> str:
+    """'North' has no cost."""
+    return f"'{row.get(x, '')}' has no {col}"
+
+
 def _columns(rows: list[dict]) -> tuple[list[str], list[str]]:
     keys: list[str] = []
     for r in rows:
@@ -192,10 +197,13 @@ def chart_block(ch: dict, notes: list[str], labels: dict | None = None) -> dict 
     series = [s for s in (ch.get("series") or []) if s in numeric and s != x] or [k for k in numeric if k != x][:3]
     if not series:
         return None
-    rows = [r for r in rows if all(_num(r.get(s)) is not None for s in series)]
+    given_rows, rows = rows, [r for r in rows if all(_num(r.get(s)) is not None for s in series)]
+    notes += [f"chart '{ch.get('label', '')}': {gap(r, x, s)}, left out" for r in given_rows for s in series if _num(r.get(s)) is None][:12]
     if not rows:
         return None
     kind = TYPE_MAP.get(str(ch.get("type") or "").lower(), "column")
+    if len(rows) < len(given_rows) and kind in C.WHOLE_KINDS:       # shares or a running total without one part would be figures the rows do not say
+        kind = "hbar" if kind == "donut" else "column"
     if kind == "donut" and (len(series) > 1 or len(rows) > 5 or any((_num(r[series[0]]) or 0) < 0 for r in rows)):
         kind = "hbar"
     if kind in ("column", "stacked") and len(rows) > MAX_COLUMN_CATS:
