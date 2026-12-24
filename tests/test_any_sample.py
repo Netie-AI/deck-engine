@@ -197,12 +197,14 @@ def test_the_format_file_is_found(tmp_path, text, names, looks, want, make):
 # ------------------------------------------------------------------ links and the internet
 
 HTML = "<html><head><title>Pump care &amp; repair</title></head><body><nav>menu</nav><h1>Pump care</h1><p>A pump seal lasts 8000 hours in clean water, says the invented maker of this test page.</p>" + "<p>Clean the pump filter every 30 days and write it down in the book of the pump house.</p>" * 3 + "</body></html>"
-RSS = '<?xml version="1.0"?><rss><channel><item><title>Pump care</title><link>https://pumps.example.org/care</link><description>about pumps</description></item><item><title>Plain</title><link>http://plain.example.org/</link><description>x</description></item></channel></rss>'
+RSS = '<?xml version="1.0"?><rss><channel><item><title>Pump care</title><link>https://pumps.example.org/care</link><description>how long a pump seal lasts</description></item><item><title>Plain</title><link>http://plain.example.org/</link><description>pump seal care</description></item><item><title>Fund prices</title><link>https://fund.example.org/</link><description>money</description></item></channel></rss>'
 
 
 def net(seen):
     def get(url, cap=0):
         seen.append(url)
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
         if "bing.com" in url:
             return url, "text/xml", RSS.encode()
         if "down" in url:
@@ -221,7 +223,7 @@ def test_only_typed_words_are_searched_and_every_page_is_named(tmp_path):
     from urllib.parse import unquote
     sent = unquote(" ".join(seen))
     assert "Falcon" not in sent and "880" not in sent and "a@b.co" not in sent and "6591234567" not in sent and "pump seal care" in sent
-    assert [p["url"] for p in r["pages"]] == ["https://pumps.example.org/care"] and not any(u.startswith("http://") for u in seen)
+    assert [p["url"] for p in r["pages"]] == ["https://pumps.example.org/care"] and not any(u.startswith("http://") or "fund" in u for u in seen)
     v = same.view(tmp_path, pid)
     page = next(x for x in v["files"] if x.get("url"))
     assert page["url"] == "https://pumps.example.org/care" and page["at"]

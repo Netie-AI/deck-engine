@@ -6,6 +6,9 @@ hold words of a paper). Pages are read through connectors.fetch_public: public h
 A page is a paper like any other: its figures count only with the line they stand in, and the report lists every address."""
 from __future__ import annotations
 
+import html
+import json
+import os
 import re
 import tempfile
 import time
@@ -13,11 +16,15 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import httpx
+
 from . import connectors
 
 LINK = re.compile(r"https://[^\s<>\"'，。；、）)】》]+", re.I)
 WANT = re.compile(r"上网|网上|互联网|网络上|联网|查一下|查查|查找|搜一下|搜索|搜搜|最新(?:的)?(?:消息|资料|数据|信息|新闻|政策|行情|价格)|\b(?:internet|online|web ?search|google|look (?:it |this )?up|search (?:for|the)|latest (?:news|data|figures|information|prices?))\b", re.I)
-FEEDS = ("https://www.bing.com/search?format=rss&q=", "https://cn.bing.com/search?format=rss&q=")
+FEED = "https://www.bing.com/search?format=rss&q={q}"
+WIKI = "https://LANG.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch={q}"
+STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 
 ASK = """Somebody wants a file made and needs facts from the internet for it. From their words alone write 1 to 4 short search queries that find the content (the matter itself, never the file format or the layout). Use the language in which good sources are likely; mix two languages when that helps. Leave out names of private persons, phone numbers, and account or order numbers.
@@ -52,21 +59,48 @@ def queries(said: str, ask=None) -> list[str]:
     return [re.sub(r"\s+", " ", t).strip(" ，,。.")[:80]] if t.strip(" ，,。.") else []
 
 
+def _words(q: str) -> set[str]:
+    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?", q)} - STOP | {r[i:i + 2] for r in re.findall(r"[\u3400-\u9fff]{2,}", q) for i in range(len(r) - 1)}
+
+
+def fits(text: str, q: str, share: float = .4) -> bool:
+    """Does a page speak about the query? A free feed often answers a program with pages about something else."""
+    w, t = _words(q), text.lower()
+    hit = sum(x in t for x in w)
+    return bool(w) and hit >= max(min(2, len(w)), share * len(w))
+
+
 def search(q: str, get=connectors.fetch_public) -> list[dict]:
-    """[{title, url, about}] from a search feed that needs no key."""
-    last = None
-    for f in FEEDS:
+    """[{title, url, about}] that fit the query: from the search service the owner set up (DECK_STUDIO_SEARCH_URL, SearXNG's JSON form,
+    with {q} in it), else from a free feed and Wikipedia. Neither free source needs a key."""
+    own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
+    lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
+    last, out = None, []
+    for u in ([own] if "{q}" in own else [FEED, WIKI.replace("LANG", lang)]):
         try:
-            _, _, blob = get(f + quote(q), 3_000_000)
-            root = ET.fromstring(blob)
-            out = [{"title": (i.findtext("title") or "").strip(), "url": (i.findtext("link") or "").strip(), "about": re.sub(r"<[^>]+>", "", i.findtext("description") or "").strip()} for i in root.iter("item")]
-            if out:
-                return [x for x in out if x["url"].startswith("https://")]
-        except (connectors.ConnectorError, ET.ParseError, OSError) as e:
+            blob = _mine(u.replace("{q}", quote(q))) if u == own else get(u.replace("{q}", quote(q)), 3_000_000)[2]
+            if blob.lstrip()[:1] == b"<":
+                got = [{"title": (i.findtext("title") or "").strip(), "url": (i.findtext("link") or "").strip(), "about": i.findtext("description") or ""} for i in ET.fromstring(blob).iter("item")]
+            else:
+                o = json.loads(blob)
+                got = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "about": str(x.get("content") or "")} for x in o.get("results") or [] if isinstance(x, dict)] \
+                    or [{"title": x["title"], "url": f"https://{lang}.wikipedia.org/wiki/{quote(x['title'].replace(' ', '_'))}", "about": x.get("snippet") or ""} for x in (o.get("query") or {}).get("search") or []]
+            for x in got:
+                x["about"] = html.unescape(re.sub(r"<[^>]+>", "", x["about"])).strip()
+                if x["url"].startswith("https://") and (u == own or fits(x["title"] + " " + x["about"], q, .34)):
+                    out.append(x)
+        except (connectors.ConnectorError, ET.ParseError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as e:
             last = e
-    if last:
+    if not out and last:
         raise connectors.ConnectorError(str(last)[:160])
-    return []
+    return out
+
+
+def _mine(url: str) -> bytes:
+    """The owner's own search service may stand in the intranet: only its address from the settings is called, nothing it links to."""
+    r = httpx.get(url, timeout=20, follow_redirects=False)
+    r.raise_for_status()
+    return r.content[:3_000_000]
 
 
 def page(url: str, get=connectors.fetch_public) -> tuple[str, bytes]:
@@ -80,7 +114,6 @@ def page(url: str, get=connectors.fetch_public) -> tuple[str, bytes]:
     except LookupError:
         t = blob.decode("utf-8", "replace")
     title = re.search(r"<title[^>]*>(.*?)</title>", t, re.I | re.S)
-    import html
     name = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", title[1]))).strip() if title else urlsplit(final).netloc
     text = connectors.html_to_md(t)
     lines = [x for x in text.split("\n") if len(x.strip(" |-#")) > 1]
@@ -158,7 +191,7 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")
-    words = {w.lower() for q in out["queries"] for w in re.findall(r"[A-Za-z]{3,}|\d{4}", q)} | {r[i:i + 2] for q in out["queries"] for r in re.findall(r"[\u3400-\u9fff]{2,}", q) for i in range(len(r) - 1)}
+    words = {w for q in out["queries"] for w in _words(q)}
     # one page of each query in turn, and no site twice in a row of luck
     by_q: dict[str, list] = {}
     for x in found.values():
@@ -172,7 +205,7 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         try:
             name, blob = page(x["url"], get)
             text = _best(blob.decode("utf-8", "replace"), words) if name.endswith(".md") else None
-            if text is not None and (len(text) < 200 or not any(w in text.lower() for w in words)):
+            if text is not None and (len(text) < 200 or not fits(text, x["q"])):
                 continue
             n += keep(name, _stamp(name, blob if text is None else text.encode(), x["url"], day), x["url"])
         except (connectors.ConnectorError, OSError):
@@ -180,7 +213,7 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
                 name = connectors._safe_name(x["title"][:70], "result") + ".md"
                 n += keep(name, _stamp(name, x["about"].encode(), x["url"], day), x["url"])
     if not n and not out["failed"]:
-        out["failed"].append("上网查了，没有找到合适的内容")
+        out["failed"].append("上网查了，没有找到合适的内容。把网址贴在要求里，就会直接读那几页")
     return out
 
 

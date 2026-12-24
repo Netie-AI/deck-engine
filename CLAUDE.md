@@ -270,8 +270,8 @@ The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/te
 
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
-`studio/same.py`, used by the front page: a project holds the papers, a sample (.pptx, .xlsx, .docx) holds the format, one request says who it is
-for. `deck_like.py` (slides), `sheet_like.py` (workbooks), `doc_studio/like.py` (Word), `crunch.py` (big tables to SQLite, SELECT only).
+`studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is
+for. Any file can be the sample (`any_sample.py` rebuilds it as Office first); links and internet search bring content (`look_up.py`: only typed words leave). `deck_like.py` (slides), `sheet_like.py` (workbooks), `doc_studio/like.py` (Word), `crunch.py` (big tables to SQLite, SELECT only).
 Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
 Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.
 Independent questions go out side by side (DECK_STUDIO_PARALLEL, 3). Samples and papers are never committed.
