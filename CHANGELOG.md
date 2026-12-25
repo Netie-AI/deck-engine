@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The editor page `/studio` has the one Netie look: green instead of red, Inter from this server, no capitals, and a dark version when the
+  system is dark. The tile at its top left opens the other Netie apps when `DECK_SUITE_FILE` names their list. On a phone the tile stands
+  first and stays while the tools slide past it.
 - A missing cell is never drawn as 0 in a chart: the place stays empty (browser, PowerPoint, Word) and the report names it (`data[].missing`).
   Waterfall, donut, 100% stack, pareto, payback, slope, waffle and radar need every value and are refused with a message (#50).
 - A figure under 0.005 with no decimals named reads as itself, not as 0.00 (#13). Doc text fields are escaped for the place they land in, and
