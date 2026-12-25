@@ -11,6 +11,7 @@
     POST /brand/extract {pptx (base64)}                                           -> brand (colours, fonts, logo candidates) read from a .pptx/.potx
     GET  /studio                                                                  -> Deck Studio, the editor UI (static, talks to this API only)
     GET  /studio/samples, /studio/samples/{name}                                  -> example specs the editor can open
+    GET  /studio/suite.json                                                       -> the other Netie apps, for the menu at the top left (DECK_SUITE_FILE)
     GET  /health
 
 Data binding (sources.py): a spec's `data` names datasets (inline rows, or a DMS warehouse table under a
@@ -39,7 +40,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import art, blocks, charts, compose, diagrams, engine, icons, layouts, presets, schema, skills, sources, story
+from . import art, blocks, charts, compose, diagrams, engine, icons, layouts, presets, schema, skills, sources, story, suite_list
 from .budget import RenderTimeout, budget
 from .style import list_packs
 from .util import IMAGE_POLICY, plain
@@ -49,6 +50,7 @@ SAMPLES = {p.stem: p for p in [Path(__file__).resolve().parent / "exemplars.json
                                *sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.json"))]}
 ASSETS = os.environ.get("DECK_ENGINE_ASSETS") or str(Path(__file__).resolve().parent.parent / "assets")
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("DECK_ENGINE_WORKERS", "2")))
+SUITE = suite_list.Health()   # which of the other Netie apps answer, asked at most once a minute
 MIME = {"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "pdf": "application/pdf", "html": "text/html; charset=utf-8", "png": "image/png", "zip": "application/zip"}
@@ -260,6 +262,24 @@ def create_app() -> FastAPI:
     @app.get("/studio")
     def studio():
         return FileResponse(STUDIO / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/studio/netie-bar.js", include_in_schema=False)
+    def netie_bar():
+        return FileResponse(STUDIO / "netie-bar" / "netie-bar.js", media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/studio/inter.woff2", include_in_schema=False)
+    def letters():
+        return FileResponse(STUDIO.parent / "assets" / "fonts" / "Inter-var.woff2", media_type="font/woff2", headers={"Cache-Control": "public, max-age=604800"})
+
+    @app.get("/studio/suite.json")
+    def suite():
+        """The other Netie apps of this install, for the menu behind the tile at the top left. DECK_SUITE_FILE names the one list (contract:
+        docs/SUITE.md of Netie Crew); suite_list.py lets clean apps through and nothing else, and asks on private networks only who answers.
+        There is no sign-in here, so everybody who can open the page sees every app of that file: give it a file of its own when that is too much."""
+        named = os.environ.get("DECK_SUITE_FILE", "").strip()
+        apps = suite_list.read(named).apps if named else ()
+        up = SUITE.look([a for a in apps if a.id != "deck"], here=next((a for a in apps if a.id == "deck"), None))
+        return {"here": "deck", "apps": suite_list.public(apps, up, here="deck")}
 
     @app.get("/studio/samples")
     def samples():
