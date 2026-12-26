@@ -514,7 +514,7 @@ def look(files, prompt: str = "", *, ask="auto", lang: str = "", sets=None, root
     run = Run("workbook", {"s": stamp(files, prompt, sets), "lang": lang, "model": bool(ask)}, root=Path(root) if root else None, log=log)
     db = run.dir / "data.db"
     tables = run.step("read", lambda: store.load(files, db, sets), fresh=not db.is_file())
-    con = resolve.connect(db)
+    con = resolve.connect(db, today=today)
     try:
         onto = run.step("ontology", lambda: O.draft(con, tables))
         u = {**understand(prompt, onto, lang), **({"today": today} if today else {})}
@@ -553,7 +553,7 @@ def build(seen: dict, out, answers: dict | None = None, *, ask="auto", name: str
     out.mkdir(parents=True, exist_ok=True)
     u, db = settle(seen["understanding"], answers, seen["questions"]), Path(seen["db"])
     run = Run("workbook-build", {"seen": Path(seen["run"]).name, "u": u, "model": bool(ask)}, root=Path(seen["run"]).parent.parent, log=log)
-    con = resolve.connect(db)
+    con = resolve.connect(db, today=u.get("today"))
     try:
         fl = floor(u, seen["ontology"], con)
     finally:
