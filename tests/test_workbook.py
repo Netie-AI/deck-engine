@@ -2,6 +2,7 @@
 here by hand, a scripted model with repair rounds, a rerun on new files, and the HTTP flow. Fictional data, no network, no key."""
 import collections
 import csv
+import datetime as dt
 import json
 import time
 from pathlib import Path
@@ -316,6 +317,14 @@ def test_every_example_gives_the_figures_it_gave_before(tmp_path):
     import zipfile
     names = zipfile.ZipFile(pack).namelist()
     assert sum(n.endswith(".xlsx") and "/成品/" in n for n in names) == len(done) and "演示包/先看我.txt" in names
+
+
+def test_an_example_is_the_same_next_year(tmp_path, monkeypatch):
+    """The day comes with an example. The SQL of the layout asked the clock of the computer, so on 1 January one tile went on to December."""
+    from types import SimpleNamespace
+    from doc_studio.workbook import demo
+    monkeypatch.setattr(resolve, "dt", SimpleNamespace(date=SimpleNamespace(today=lambda: dt.date(2027, 1, 1))))
+    assert demo.one(demo.example("need-ask"), tmp_path / "x", check=False)["moved"] == []
 
 
 def test_what_was_planted_in_the_example_files_is_found(tmp_path):
