@@ -117,6 +117,12 @@ Edit loop: every change goes to `POST /preview`, which builds, fits and governs 
 shoots JPEGs only of slides whose content changed (selected slide first). A big deck loads in two
 passes: 12 slides, then the rest. Generate: from data through `/compose` (no model), or paste a
 spec a model wrote from the `/skills` prompt. The engine still calls no model (law 3).
+The tile at the top left is the menu of the other Netie apps. `DECK_SUITE_FILE` names their list (`suite.json`, written by
+Netie Crew's page "Netie apps"; contract `docs/SUITE.md` there) and `GET /studio/suite.json` gives what is clean in it. Unset, or
+with fewer than two apps, the tile and "Deck Studio" stand there. There is no sign-in here, so everybody who can open the page
+sees every app of that file. `studio/netie-bar/` and `deck_engine/suite_list.py` are Netie Crew's own files: never edit a copy.
+The page has the one Netie look, light and dark as the system says. Colours, sizes and weights come only from the tokens at its
+top; a slide keeps its own colours. `tests/test_app_switcher.py` holds all of this.
 
 ## Brand
 
