@@ -353,3 +353,12 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
 2. Look at `out/<name>/contact.png`. Numbers are not enough; read the slides.
 3. PPTX: export through PowerPoint and compare with the Chrome PNGs. DOCX: export through Word to
    PDF and compare page counts and layout with the engine PDF.
+
+## Bugs: log it, then fix the cause (founder, 2026-12-27; Netie `DR-0005`)
+
+- A bug outside your task is one line in `BUGS.md` with its cause, then you carry on.
+- Three open lines with one cause, or a cause that came back: one ticket and one fix at the root, with a test that
+  fails without the fix.
+- Fix at once instead: a bug in your own change, one that blocks you, lost data, or a wrong figure a customer sees.
+- Security holes, keys and customer data never go in the file. Tell the founder.
+- Say "pre-existing" only after running the old code and seeing it fail there.
