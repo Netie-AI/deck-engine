@@ -18,7 +18,7 @@ from .check import check
 from .plan import LOOK_PAGE, plan
 from .render import CatalogError, render
 from .html import build as build_html
-from .source import from_sources
+from .source import example_from, from_sources
 
 
 def _load(path: str) -> dict:
@@ -77,6 +77,8 @@ def main(argv=None) -> int:
     k = sub.add_parser("compose")
     k.add_argument("--data", action="append", default=[], help="JSON table {columns, rows} or a catalog-shaped file")
     k.add_argument("--prompt", default="Product catalog")
+    k.add_argument("--example", action="store_true",
+                   help="mark the catalog as fictional example data")
     k.add_argument("-o", "--out", default="out/catalog")
     k.add_argument("files", nargs="*", help="notes files")
     sub.add_parser("looks")
@@ -101,7 +103,8 @@ def main(argv=None) -> int:
         for path in a.files:
             notes.append(_file(path))
         try:
-            data = from_sources(a.prompt, notes, sets, example=True)
+            data = from_sources(a.prompt, notes, sets,
+                                example=example_from(a.prompt, notes, "", a.example))
         except ValueError as e:
             print(e, file=sys.stderr)
             return 2

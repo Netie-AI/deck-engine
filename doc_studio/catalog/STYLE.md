@@ -45,6 +45,6 @@ the reference catalogs.
 
 See `check.py`: leftover `{{...}}`, every product in contents and on a product page, contents
 page numbers, untraced figures, missing specs drawn as missing, table type at least 7 pt,
-clipped cells, overflow, large empty regions on content pages, page size of the PDF, page
+clipped cells, overflow, large empty regions on content pages (warning), page size of the PDF, page
 numbers on inner pages. Reference catalog names are refused only in the repo's own examples
 and templates (`tests/test_catalog.py`), never in a customer's catalog.

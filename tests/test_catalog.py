@@ -437,6 +437,74 @@ def test_revising_a_catalog_stays_a_catalog(monkeypatch):
     assert not res["spec"].get("body")
 
 
+def test_cli_compose_does_not_stamp_real_tables_as_example(tmp_path, monkeypatch):
+    from doc_studio.catalog import __main__ as M
+
+    captured = {}
+
+    def fake_render(data, out_dir=None, **kw):
+        captured["data"] = data
+        return {"report": {"ok": True, "score": 100, "fails": 0, "warns": 0, "pages": 1,
+                           "look": "family", "issues": []}}
+
+    monkeypatch.setattr(M, "render", fake_render)
+    table = tmp_path / "cups.json"
+    table.write_text(json.dumps({"columns": ["id", "name"], "rows": [{"id": "1", "name": "Cup"}]}),
+                     encoding="utf-8")
+    out = str(tmp_path / "o")
+    assert M.main(["compose", "--prompt", "Product catalog", "--data", str(table), "-o", out]) == 0
+    assert captured["data"].get("example") is not True
+    assert M.main(["compose", "--example", "--prompt", "Product catalog",
+                   "--data", str(table), "-o", out]) == 0
+    assert captured["data"].get("example") is True
+
+
+def test_cover_image_src_goes_through_safe_src():
+    data = copy.deepcopy(EX_N)
+    data["cover"] = {"image": {"src": "file:///tmp/secret.png", "licence": "own"}}
+    html = H.build(data, plan(data))
+    assert "file:" not in html.lower()
+    assert "secret.png" not in html
+    data["products"][0]["image"] = {"src": "https://evil.example/x.png", "licence": "own"}
+    html = H.build(data, plan(data))
+    assert "evil.example" not in html
+    assert "https://" not in html
+
+
+def test_csv_filename_is_not_a_category_and_spec_keeps_source_text():
+    from deck_engine.studio import data as D
+
+    raw = "id,name,wattage\nNL-01,Halo Desk,24.50\n"
+    made = D.parse("tableware.csv", raw.encode(), set())
+    assert made[0]["rows"][0]["wattage"] == 24.5
+    assert made[0]["texts"][0]["wattage"] == "24.50"
+    notes = [("n.md", "Company: Northline Lamps")]
+    for look in ("family", "spread", "lineup"):
+        data = from_sources("Product catalog", notes, made, look=look)
+        assert data["products"][0]["name"] == "Halo Desk"
+        assert not data["products"][0].get("category")
+        watt = next(s["value"] for s in data["products"][0]["specs"] if s["item"] == "wattage")
+        assert watt == "24.50"
+        html = H.build(data, plan(data))
+        if look != "lineup":
+            assert "24.50" in html
+        assert "tableware.csv" not in html
+        low = html.lower()
+        assert ">tableware<" not in low
+
+
+def test_a_real_category_column_is_shown():
+    from deck_engine.studio import data as D
+
+    raw = "id,name,category,wattage\nNL-01,Halo Desk,Lighting,24.50\n"
+    made = D.parse("tableware.csv", raw.encode(), set())
+    data = from_sources("Product catalog", [("n.md", "Company: Northline Lamps")], made, look="lineup")
+    assert data["products"][0]["category"] == "Lighting"
+    html = H.build(data, plan(data))
+    assert "Lighting" in html
+    assert "tableware.csv" not in html
+
+
 def test_examples_render_and_pass_checks(tmp_path, needs_browser):
     """Chrome PDF of both example catalogs. Fails on CI if Chrome is missing."""
     reports = {}

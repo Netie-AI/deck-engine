@@ -120,6 +120,14 @@ def _thumbs(data, cats, accent, paper, n=8) -> str:
     return f'<div class="thumbs">{cards}</div>' if cards else ""
 
 
+def _cat_label(name) -> str:
+    """Do not print the generic 'products' bucket or an empty category."""
+    s = str(name or "").strip()
+    if not s or s.lower() == "products":
+        return ""
+    return s
+
+
 def _safe_src(src) -> str | None:
     """Only a data: image the user (or generated art) already supplied. No file paths or URLs."""
     s = str(src or "").strip()
@@ -170,8 +178,9 @@ def _cover(data, pg, planned, by_id, cats, lab):
     img = cover.get("image") or {"art": default_art, "licence": "CC0", "seed": "cover"}
     pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.45),
            "glow": mix(accent, "#ffffff", 0.3), "line": mix(ink, paper, 0.5)}
-    if img.get("src"):
-        hero, lic = img["src"], img.get("licence") or "own"
+    hero = _safe_src(img.get("src"))
+    if hero:
+        lic = img.get("licence") or "own"
     else:
         hero, lic = art.data_uri(img.get("art") or default_art, 1600, 1100, pal, img.get("seed") or "cover"), img.get("licence") or "CC0"
     kicker = cover.get("kicker") or lab["cover_kicker"]
@@ -408,7 +417,7 @@ def _spread(data, pg, planned, by_id, cats, lab):
         f"{_header(data, pg, lab)}"
         f'<div class="spread-grid">'
         f'<div class="spread-left">'
-        f'<div class="kicker">{esc(p.get("series") or p.get("category") or "")}</div>'
+        f'<div class="kicker">{esc(p.get("series") or _cat_label(p.get("category")))}</div>'
         f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
         f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
         f'<div class="hero">{_shot(p, accent, paper, 900, 560)}</div>'
@@ -440,11 +449,13 @@ def _grid(data, pg, planned, by_id, cats, lab):
         if not p:
             continue
         bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:4])
-        pill = esc(p.get("series") or (cat or {}).get("name") or "")
+        pill = p.get("series") or _cat_label((cat or {}).get("name"))
+        pill_h = (f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{esc(pill)}</div>'
+                  if pill else "")
         cards.append(
             f'<article class="gcard" data-id="{esc(pid)}">'
             f'<div class="gshot">{_shot(p, accent, paper, 320, 200)}</div>'
-            f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{pill}</div>'
+            f"{pill_h}"
             f'<h3 class="prod-name">{esc(p["name"])}</h3>'
             f'<p class="use">{esc(p.get("use") or "")}</p>'
             f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
@@ -452,7 +463,7 @@ def _grid(data, pg, planned, by_id, cats, lab):
         )
     return (
         f"{_header(data, pg, lab)}"
-        f'<h1 class="pg-title">{esc((cat or {}).get("name") or lab["lineup"])}</h1>'
+        f'<h1 class="pg-title">{esc(_cat_label((cat or {}).get("name")) or lab["lineup"])}</h1>'
         f'<div class="ggrid">{"".join(cards)}</div>'
         f"{_footer(data, pg, planned, lab)}"
     )

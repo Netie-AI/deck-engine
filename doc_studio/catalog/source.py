@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 from .plan import product_id
 from .schema import FORMS, LOOKS, validate
@@ -83,12 +84,19 @@ def example_from(prompt: str = "", files=None, answers: str = "", flag: bool = F
     return bool(EXAMPLE_MARK.search(blob))
 
 
-def _row_dict(row, cols: list[str]) -> dict:
+def _row_dict(row, cols: list[str], text: dict | None = None) -> dict:
     if isinstance(row, dict):
-        return {str(k): row.get(k) for k in cols} if cols else {str(k): v for k, v in row.items()}
-    if isinstance(row, (list, tuple)):
-        return {cols[i]: row[i] if i < len(row) else "" for i in range(len(cols))}
-    return {}
+        d = {str(k): row.get(k) for k in cols} if cols else {str(k): v for k, v in row.items()}
+    elif isinstance(row, (list, tuple)):
+        d = {cols[i]: row[i] if i < len(row) else "" for i in range(len(cols))}
+    else:
+        d = {}
+    if isinstance(text, dict):
+        for k in cols or text:
+            src = text.get(k)
+            if src not in (None, ""):
+                d[k] = src
+    return d
 
 
 def _cell(v) -> str:
@@ -124,6 +132,44 @@ def _look_of(prompt: str, answers: str, products: list[dict]) -> str:
     return "family"
 
 
+FILE_EXT = re.compile(r"\.(csv|xlsx|xlsm|tsv|json|txt)$", re.I)
+
+
+def _is_file_name(ds: dict, s: str) -> bool:
+    """True when s is the upload's filename or its stem, not a product category."""
+    t = (s or "").strip()
+    if not t:
+        return True
+    if FILE_EXT.search(t):
+        return True
+    f = str(ds.get("file") or "")
+    if not f:
+        return False
+    stem = Path(f).stem.lower()
+    t_norm = re.sub(r"[^a-z0-9]+", "", t.lower())
+    f_norm = re.sub(r"[^a-z0-9]+", "", stem)
+    if t_norm and t_norm == f_norm:
+        return True
+    if t.lower() == f.lower() or t.lower().startswith(f.lower() + " /") or t.lower().startswith(f.lower() + "/"):
+        return True
+    return False
+
+
+def _table_group(ds: dict) -> str:
+    """A real grouping name: a category column's table is not this; a sheet title can be.
+
+    The upload filename (tableware.csv, tableware.xlsx / Sheet1) is never a category.
+    """
+    sheet = str(ds.get("sheet") or "").strip()
+    if sheet and sheet.lower() not in ("sheet1", "sheet", "data"):
+        return sheet
+    for cand in (ds.get("label"), ds.get("about")):
+        s = str(cand or "").strip()
+        if s and not _is_file_name(ds, s):
+            return s
+    return ""
+
+
 def _spec(item, unit, value, group="") -> dict:
     sp = {"item": item, "unit": unit or "", "value": value if value not in (None, "") else ""}
     if group:
@@ -140,10 +186,12 @@ def _from_wide(ds: dict) -> list[dict]:
     form_h, use_h = _pick(cols, FORM_H), _pick(cols, USE_H)
     id_h = _pick(cols, ID_H)
     skip = {name_h, series_h, cat_h, form_h, use_h, id_h}
-    group = ds.get("label") or ds.get("name") or ""
+    group = _table_group(ds)
     out = []
-    for row in ds.get("rows") or []:
-        d = _row_dict(row, cols)
+    rows = ds.get("rows") or []
+    texts = ds.get("texts") or []
+    for i, row in enumerate(rows):
+        d = _row_dict(row, cols, texts[i] if i < len(texts) else None)
         name = _cell(d.get(name_h))
         if not name:
             continue
@@ -153,11 +201,12 @@ def _from_wide(ds: dict) -> list[dict]:
                 continue
             item = re.sub(r"[_-]+", " ", h).strip()
             specs.append(_spec(item, "", _cell(d.get(h)), group=group))
+        cat = _cell(d.get(cat_h)) if cat_h else group
         p = {
             "id": _cell(d.get(id_h)) or _slug(name),
             "name": name,
             "series": _cell(d.get(series_h)) if series_h else "",
-            "category": _cell(d.get(cat_h)) if cat_h else (ds.get("label") or "products"),
+            "category": cat,
             "use": _cell(d.get(use_h)) if use_h else "",
             "specs": specs,
         }
@@ -183,9 +232,12 @@ def _from_long(ds: dict) -> list[dict]:
         return []
     unit_h, value_h = _pick(cols, UNIT_H), _pick(cols, VALUE_H)
     series_h, cat_h = _pick(cols, SERIES_H), _pick(cols, CAT_H)
+    group = _table_group(ds)
     by, order = {}, []
-    for row in ds.get("rows") or []:
-        d = _row_dict(row, cols)
+    rows = ds.get("rows") or []
+    texts = ds.get("texts") or []
+    for i, row in enumerate(rows):
+        d = _row_dict(row, cols, texts[i] if i < len(texts) else None)
         name = _cell(d.get(name_h))
         item = _cell(d.get(item_h))
         if not name or not item:
@@ -194,13 +246,13 @@ def _from_long(ds: dict) -> list[dict]:
             by[name] = {
                 "id": _slug(name), "name": name,
                 "series": _cell(d.get(series_h)) if series_h else "",
-                "category": _cell(d.get(cat_h)) if cat_h else (ds.get("label") or "products"),
+                "category": _cell(d.get(cat_h)) if cat_h else group,
                 "specs": [],
             }
             order.append(name)
         unit = _cell(d.get(unit_h)) if unit_h else ""
         val = _cell(d.get(value_h)) if value_h else ""
-        by[name]["specs"].append(_spec(item, unit, val))
+        by[name]["specs"].append(_spec(item, unit, val, group=group))
     return [by[n] for n in order]
 
 
