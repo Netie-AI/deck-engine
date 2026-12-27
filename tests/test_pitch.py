@@ -7,7 +7,7 @@ import pytest
 
 from conftest import ROOT, load
 from deck_engine import compose, pitch, schema, story
-from deck_engine.studio import formats
+from deck_engine.studio import build, formats
 
 EXAMPLES = ("pitch-yc-ten.json", "pitch-traction-first.json", "pitch-problem-circle.json", "pitch-demo-day.json")
 TEMPLATE_IDS = ("yc-ten", "traction-first", "problem-circle", "demo-day")
@@ -550,3 +550,158 @@ def test_unseen_pitch_spec_strings_and_figures_survive_in_html():
     assert "screenshot" not in doc or "ZX-" in doc
     assert 'kind="screenshot"' not in doc and "frame:browser" not in doc
     assert "The job" not in doc and "What it is" not in doc
+
+
+def _mini_pitch(tid: str, beat: str, blocks: list, title: str = "A slide with figure 3") -> dict:
+    return {
+        "kind": "deck", "story": f"pitch-{tid}", "auto_icons": False,
+        "meta": {"title": "Mini pitch", "lang": "en", "source": "Fictional example."},
+        "style": {"pack": "consult", "density": "airy"},
+        "slides": [
+            {"beat": "purpose", "layout": "hero_image", "title": "Cover",
+             "image": {"art": "mesh", "kind": "art"},
+             "facts": [{"icon": "box", "label": "Who", "text": "A shop"}]},
+            {"beat": beat, "layout": "auto", "title": title, "blocks": blocks},
+            {"beat": "ask", "layout": "closing", "title": "We are raising ==1m== to grow",
+             "items": [{"title": "Hire"}]},
+        ],
+    }
+
+
+COMPOSE_BLOCKS = (
+    {"type": "kpis", "items": [{"label": "TAM", "value": "8800"}]},
+    {"type": "chart", "chart": "column", "title": "ZX-CHART",
+     "categories": ["ZX-CAT-A", "ZX-CAT-B"], "values": [17, 31]},
+    {"type": "table", "columns": [{"key": "c", "label": "ZX-COL"}, {"key": "n", "label": "N"}],
+     "rows": [{"c": "ZX-ROW", "n": 42}]},
+    {"type": "bullets", "items": [{"text": "ZX-BULLET 9"}]},
+    {"type": "callout", "label": "So what", "text": "ZX-CALL 5"},
+    {"type": "text", "text": ["ZX-TEXT 6"]},
+)
+
+
+def test_statement_refuses_kpis_blocks_and_keeps_the_figures():
+    spec = _mini_pitch("yc-ten", "market", [COMPOSE_BLOCKS[0]], title="The market holds 8800 plants")
+    assert pitch.compatible(spec["slides"][1], "statement") is False
+    out = pitch.prepare(spec)
+    mkt = next(s for s in out["slides"] if s.get("beat") == "market")
+    assert mkt.get("layout") != "statement"
+    assert mkt.get("layout") == "kpi_icons"
+    assert mkt["blocks"][0]["type"] == "kpis"
+    from deck_engine import html as H
+    doc, _ = H.build(out)
+    assert "8800" in doc
+
+
+def test_every_template_draws_every_compose_block_type():
+    from deck_engine import html as H
+    for tid in TEMPLATE_IDS:
+        for blk in COMPOSE_BLOCKS:
+            spec = _mini_pitch(tid, "market", [copy.deepcopy(blk)], title="Market proof 3")
+            assert schema.validate(spec) == [], (tid, blk["type"])
+            out = pitch.prepare(spec)
+            mkt = next(s for s in out["slides"] if s.get("beat") == "market")
+            assert mkt.get("layout") != "statement", (tid, blk["type"], mkt.get("layout"))
+            assert any(isinstance(b, dict) and b.get("type") == blk["type"] for b in (mkt.get("blocks") or [])), (
+                tid, blk["type"], mkt.get("blocks"))
+            doc, _ = H.build(out)
+            for s in pitch.slide_bits({"blocks": [blk]}):
+                assert pitch._in_html(s, doc), (tid, blk["type"], s)
+
+
+PITCH_COMPOSE_EV = {
+    "kind": "deck", "title": "Clamp Pitch (fictional)", "org": "Northline (fictional)",
+    "source": "Fictional example data", "story": "pitch-yc-ten", "lang": "en",
+    "sections": [
+        {"title": "The problem of unnamed watts", "body": "The bill names a building, not a line.",
+         "rows": [{"pain": "Unnamed watts", "detail": "Nobody owns the spike."},
+                  {"pain": "Late pages", "detail": "The owner hears after the shift."}]},
+        {"title": "A clamp per line we fix", "body": "Live the same day with a name on every watt."},
+        {"title": "How it works as a product", "body": "Three steps to a named watt.",
+         "rows": [{"step": "Clamp", "text": "Fit on a running line.", "minutes": 28},
+                  {"step": "Name", "text": "Map owner and shift.", "minutes": 1},
+                  {"step": "Act", "text": "Page the owner on a spike.", "minutes": 60}]},
+        {"title": "The market of 8800 plants", "body": "First 80 plants on one coast.",
+         "rows": [{"tam": 8800, "sam": 1400, "som": 80}]},
+        {"title": "How we make money", "body": "Kit then software.",
+         "rows": [{"step": "Kit", "text": "Meters paid up front.", "price": 190},
+                  {"step": "Software", "text": "A monthly fee per line.", "price": 40}]},
+        {"title": "Traction grew 31 percent", "body": "84 plants live this half.",
+         "charts": [{"label": "Plants live", "type": "bar", "x": "m", "series": ["n"],
+                     "rows": [{"m": "Jan", "n": 12}, {"m": "Jun", "n": 84}]}]},
+        {"title": "Why us versus clipboards", "body": "Built for the line, not the building.",
+         "rows": [{"aspect": "When", "clipboards": "Night", "us": "Live"},
+                  {"aspect": "Proof", "clipboards": "None", "us": "Photo"},
+                  {"aspect": "Who", "clipboards": "Closer", "us": "Owner"}]},
+        {"title": "The team who ships", "body": "Plant people.",
+         "rows": [{"name": "Ada Chen", "role": "CEO", "did": "Ran a plant for eight years"},
+                  {"name": "Ben Cole", "role": "Metering", "did": "Shipped the clamp"}]},
+        {"title": "Financial plan to 1.2m", "body": "The 18-month plan.",
+         "charts": [{"label": "ARR", "type": "line", "x": "when", "series": ["arr"],
+                     "rows": [{"when": "Now", "arr": 0.03}, {"when": "M18", "arr": 1.2}]}]},
+    ],
+    "asks": ["Raise 1.8m to reach 400 plants"],
+}
+
+
+def test_compose_named_pitch_keeps_figures_and_per_beat_shapes(tmp_path):
+    """Compose is the no-model stand-in: per-beat exhibits from evidence, every figure kept."""
+    from deck_engine import engine, html as H
+    spec, notes = compose.compose(PITCH_COMPOSE_EV)
+    assert schema.validate(spec) == []
+    assert spec.get("story") == "pitch-yc-ten" and pitch.of_spec(spec) == "yc-ten"
+    by = {s.get("beat"): s for s in spec["slides"]}
+    prod = by["product"]["blocks"][0]
+    assert prod.get("diagram") == "process"
+    assert {st["label"] for st in prod["steps"]} == {"Clamp", "Name", "Act"}
+    model_b = by["model"]["blocks"][0]
+    assert model_b.get("diagram") == "process"
+    team = by["team"]["blocks"][0]
+    assert team.get("type") == "cards" and team.get("cols") == 1
+    assert {it["title"] for it in team["items"]} == {"Ada Chen", "Ben Cole"}
+    assert all("tag" not in it for it in team["items"])
+    comp = by["competition"]["blocks"][0]
+    assert comp.get("diagram") == "versus" and "better" not in json.dumps(comp)
+    mkt = by["market"]
+    assert mkt.get("layout") != "statement"
+    assert any(b.get("type") == "kpis" for b in mkt.get("blocks") or [])
+    doc, _ = H.build(spec)
+    figures = ["28", "60", "190", "40", "8800", "1400", "80", "12", "84", "31", "1.2", "1.8"]
+    missing = [f for f in figures if not pitch._in_html(f, doc)]
+    assert missing == [], missing
+    for s in ("Fit on a running line.", "Ada Chen", "Ran a plant for eight years", "Live", "Photo"):
+        assert s in doc, s
+    res = engine.render(spec, formats=("png", "html"), out_dir=str(tmp_path / "pitch-compose"))
+    fails = [(s["i"] + 1, x["msg"]) for s in res["report"]["slides"]
+             for x in s["issues"] if x["severity"] == "fail"]
+    assert fails == [], fails
+    art = Path("/opt/cursor/artifacts")
+    if art.is_dir() and "contact.png" in res["files"]:
+        (art / "pitch-compose-contact.png").write_bytes(res["files"]["contact.png"])
+
+
+def test_compose_spec_carries_a_chosen_pitch_template():
+    from deck_engine.studio import data as D
+    csv = b"plant,meters\nLine A,12\nLine B,31\n"
+    ds = D.parse("plants.csv", csv, set())[0]
+    spec, _ = build._compose_spec(
+        {"brief": "Pitch the clamp (fictional)", "story": "pitch-yc-ten", "format": "pitch",
+         "source": "Fictional example.", "lang": "en", "pack": "consult"},
+        [ds], None)
+    assert spec.get("story") == "pitch-yc-ten"
+    assert pitch.of_spec(spec) == "yc-ten"
+    spec2, _ = build._compose_spec(
+        {"brief": "A review (fictional)", "format": "review", "lang": "en", "pack": "consult",
+         "source": "Fictional example."},
+        [ds], None)
+    assert pitch.of_spec(spec2) is None
+
+
+def test_demo_day_process_items_do_not_repeat_step_text():
+    spec = load("pitch-demo-day.json")
+    prod = next(s for s in spec["slides"] if s.get("beat") == "product")
+    steps = prod["blocks"][0]["steps"]
+    for st in steps:
+        text = st.get("text") or ""
+        for it in st.get("items") or []:
+            assert it.strip() not in text, (st.get("label"), it, text)

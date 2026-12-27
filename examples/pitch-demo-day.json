@@ -75,13 +75,13 @@
       "blocks": [
         {"type": "diagram", "diagram": "process", "steps": [
           {"label": "Pull the orders", "icon": "document",
-           "text": "The shop sheet lands at 5:30. Stops, windows, stem type.",
+           "text": "The shop sheet lands at 5:30.",
            "items": ["Stops, windows, stem type"]},
           {"label": "Build the run", "icon": "route",
-           "text": "Cold-first, wedding-first. One route per van.",
+           "text": "One route per van.",
            "items": ["Cold-first, not shortest"]},
           {"label": "Drive it", "icon": "phone",
-           "text": "The driver sees the next door. The shop sees the van.",
+           "text": "The driver sees the next door.",
            "items": ["The shop sees the van"]}
         ]},
         {"type": "callout", "label": "Dawn", "text": "The sheet lands at 5:30. The run is on the phone by 6."}

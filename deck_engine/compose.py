@@ -23,6 +23,7 @@ become the closing slide's items instead of a slide of their own.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 from typing import Any
@@ -275,7 +276,142 @@ def kpi_block(rows: list[dict], labels: dict | None = None) -> dict | None:
     return {"type": "kpis", "items": items}
 
 
-def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -> dict:
+def _cell_str(v: Any) -> str:
+    n = _num(v)
+    if n is None:
+        return "" if v in (None, "") else str(v)
+    d = _decimals([n], cap=6)
+    if d == 0 and n == int(n):
+        return f"{int(n):,}"
+    return f"{n:,.{d}f}"
+
+
+def _carries_rows(new, rows: list[dict]) -> bool:
+    blob = json.dumps(new, ensure_ascii=False)
+    for r in rows:
+        for v in r.values():
+            if v in (None, ""):
+                continue
+            s = _cell_str(v) if _num(v) is not None else str(v)
+            if s and s not in blob:
+                return False
+    return True
+
+
+_STEP_NAME = {"step", "stage", "label", "name", "title", "phase"}
+_STEP_TEXT = {"text", "detail", "body", "desc", "description", "about", "what"}
+_NAME_KEYS = {"name", "who", "person", "founder", "member", "people"}
+_ROLE_KEYS = {"role", "title", "job", "seat"}
+
+
+def _rows_as_process(rows: list[dict], labels: dict | None) -> dict | None:
+    """2-6 named steps with every cell kept as label, text, figure or item."""
+    if not 2 <= len(rows) <= 6:
+        return None
+    keys, numeric = _columns(rows)
+    str_keys = [k for k in keys if k not in numeric]
+    if not str_keys:
+        return None
+    name_k = next((k for k in str_keys if k.lower() in _STEP_NAME), str_keys[0])
+    text_k = next((k for k in str_keys if k != name_k and k.lower() in _STEP_TEXT), None)
+    extra = [k for k in str_keys if k not in (name_k, text_k)]
+    steps = []
+    for r in rows:
+        title = str(r.get(name_k) or "").strip()
+        if not title:
+            return None
+        step: dict[str, Any] = {"label": title}
+        if text_k and r.get(text_k) not in (None, ""):
+            step["text"] = str(r[text_k])
+        items = [str(r[k]) for k in extra if r.get(k) not in (None, "")]
+        nums = [(k, r[k]) for k in numeric if r.get(k) not in (None, "")]
+        if len(nums) == 1:
+            k, v = nums[0]
+            step["figure"] = _cell_str(v)
+            step["figure_label"] = label(k, labels)
+        else:
+            for k, v in nums:
+                items.append(f"{label(k, labels)} {_cell_str(v)}")
+        if items:
+            step["items"] = items
+        steps.append(step)
+    out = {"type": "diagram", "diagram": "process", "steps": steps}
+    return out if _carries_rows(out, rows) else None
+
+
+def _rows_as_people(rows: list[dict], labels: dict | None) -> dict | None:
+    """2-8 person rows: name, role, other strings as points, figures as value+label. No invented tags."""
+    if not 2 <= len(rows) <= 8:
+        return None
+    keys, numeric = _columns(rows)
+    str_keys = [k for k in keys if k not in numeric]
+    if not str_keys:
+        return None
+    name_k = next((k for k in str_keys if k.lower() in _NAME_KEYS), str_keys[0])
+    role_k = next((k for k in str_keys if k != name_k and k.lower() in _ROLE_KEYS), None)
+    extra = [k for k in str_keys if k not in (name_k, role_k)]
+    items = []
+    for r in rows:
+        title = str(r.get(name_k) or "").strip()
+        if not title:
+            return None
+        it: dict[str, Any] = {"title": title, "icon": "user-check"}
+        if role_k and r.get(role_k) not in (None, ""):
+            it["text"] = str(r[role_k])
+        pts = [str(r[k]) for k in extra if r.get(k) not in (None, "")]
+        nums = [(k, r[k]) for k in numeric if r.get(k) not in (None, "")]
+        if len(nums) == 1:
+            k, v = nums[0]
+            it["value"] = _cell_str(v)
+            it["label"] = label(k, labels)
+        else:
+            for k, v in nums:
+                pts.append(f"{label(k, labels)} {_cell_str(v)}")
+        if pts:
+            it["points"] = pts
+        items.append(it)
+    out = {"type": "cards", "cols": 1, "items": items}
+    return out if _carries_rows(out, rows) else None
+
+
+def _rows_as_versus(rows: list[dict], labels: dict | None) -> dict | None:
+    """3-8 aspect rows and exactly two side columns. Never invents a winner or row labels."""
+    if not 3 <= len(rows) <= 8:
+        return None
+    keys, _numeric = _columns(rows)
+    if len(keys) != 3:
+        return None
+    lab, left_k, right_k = keys
+    vs_rows = []
+    for r in rows:
+        name = str(r.get(lab) or "").strip()
+        if not name:
+            return None
+        vs_rows.append({
+            "label": name,
+            "left": _cell_str(r[left_k]) if r.get(left_k) not in (None, "") else "",
+            "right": _cell_str(r[right_k]) if r.get(right_k) not in (None, "") else "",
+        })
+    out = {"type": "diagram", "diagram": "versus",
+           "left": {"title": label(left_k, labels)},
+           "right": {"title": label(right_k, labels)},
+           "rows": vs_rows}
+    return out if _carries_rows(out, rows) else None
+
+
+def _pitch_exhibit(beat: str, rows: list[dict], labels: dict | None) -> dict | None:
+    """Per-beat exhibit from evidence rows, only when every cell survives."""
+    if beat in ("product", "model"):
+        return _rows_as_process(rows, labels)
+    if beat == "team":
+        return _rows_as_people(rows, labels)
+    if beat in ("competition", "solution"):
+        return _rows_as_versus(rows, labels)
+    return None
+
+
+def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int,
+                   beat: str | None = None, pitch: bool = False) -> dict:
     title = str(sec.get("title") or "")
     body = str(sec.get("body") or "")
     labels = ev.get("labels") if isinstance(ev.get("labels"), dict) else None
@@ -285,15 +421,18 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
         if b:
             blocks.append(b)
     rows = [r for r in sec.get("rows") or [] if isinstance(r, dict)]
-    kpis = kpi_block(rows, labels)
-    if kpis:
+    exhibit = _pitch_exhibit(beat, rows, labels) if pitch and beat else None
+    kpis = None if exhibit else kpi_block(rows, labels)
+    if exhibit:
+        blocks.insert(0, exhibit)
+    elif kpis:
         blocks.insert(0, kpis)
     elif rows and len(blocks) < 2:
         t = table_block(rows, "", words, notes, labels)
         if t:
             blocks.append(t)
     tiles = [k for k in sec.get("kpis") or [] if isinstance(k, dict) and k.get("label") and k.get("value") not in (None, "")]
-    if tiles and not kpis:   # the caller's KPI strip: figures it computed from the same rows
+    if tiles and not kpis and not exhibit:   # the caller's KPI strip: figures it computed from the same rows
         blocks.insert(0, {"type": "kpis", "items": tiles[:5]})
     said = _sentences(body)
     charts_n = sum(1 for b in blocks if b["type"] == "chart")
@@ -308,7 +447,10 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
             blocks.append({"type": "callout", "label": "So what" if words is WORDS["en"] else "解读", "text": ("" if words is WORDS["zh"] else " ").join(said[:2])})
         elif len(said) <= 5:
             # a few short lines and no exhibit: numbered rows, not four lines lost in a page-size panel
-            return {"layout": "closing", "auto_kicker": True, "title": title, "items": [{"title": x} for x in said]}
+            early = {"layout": "closing", "auto_kicker": True, "title": title, "items": [{"title": x} for x in said]}
+            if beat:
+                early["beat"] = beat
+            return early
         else:
             blocks.append({"type": "text", "text": said})
     if not blocks:
@@ -323,8 +465,21 @@ def _section_slide(sec: dict, ev: dict, words: dict, notes: list[str], n: int) -
         for b in blocks:
             if b.get("type") in ("chart", "kpis", "table"):
                 b["result_id"] = rid
-    if any(b["type"] in ("chart", "kpis", "table") for b in blocks):
+    if exhibit or any(b["type"] in ("chart", "kpis", "table") for b in blocks):
         slide["source"] = str(sec.get("source") or ev.get("source") or "")
+    if beat:
+        slide["beat"] = beat
+    if pitch and beat and exhibit:
+        tid = PITCH.resolve(ev.get("pitch") or ev.get("story"))
+        want = PITCH.layout_of(beat, tid)
+        if PITCH.compatible(slide, want):
+            slide["layout"] = want
+        elif exhibit.get("diagram") == "process":
+            slide["layout"] = "process_icons"
+        elif exhibit.get("type") == "cards":
+            slide["layout"] = "stack"
+        elif exhibit.get("diagram") == "versus":
+            slide["layout"] = "framework"
     return slide
 
 
@@ -456,8 +611,11 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
     if len(rest) >= 5 and story_mode != "classic-pitch":
         slides.append({"layout": "agenda", "title": words["agenda"],
                        "items": [str(s.get("title") or "") for s in rest[:8]]})
+    total_guess = 2 + len(rest)
     for n, sec in enumerate(rest, 1):
-        slides.append(_section_slide(sec, ev, words, notes, n))
+        beat = STORY._infer_beat({"title": str(sec.get("title") or ""), "layout": "auto"},
+                                 n, total_guess, "classic-pitch") if story_mode == "classic-pitch" else None
+        slides.append(_section_slide(sec, ev, words, notes, n, beat=beat, pitch=bool(pitch_tpl)))
     closing: dict[str, Any] = {"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
                                "items": [{"title": a} for a in asks[:5]]}
     if story_mode == "classic-pitch":

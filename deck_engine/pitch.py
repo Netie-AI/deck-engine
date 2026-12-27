@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 from .util import plain
 
@@ -199,17 +200,30 @@ def _types(slide: dict) -> set[str]:
     return {b.get("type") for b in (slide.get("blocks") or []) if isinstance(b, dict)}
 
 
+def _has_blocks(slide: dict) -> bool:
+    return any(isinstance(b, dict) for b in (slide.get("blocks") or []))
+
+
 def compatible(slide: dict, layout: str) -> bool:
-    """True when this slide's blocks can fill the named layout without looking empty."""
-    if layout in ("cover", "hero_image"):
-        return slide.get("layout") in ("cover", "hero_image", None, "auto") and not slide.get("blocks")
-    if layout in ("closing", "stack", "split"):
-        return True
-    if layout == "statement":
-        return bool(slide.get("big") or slide.get("facts") or "kpis" in _types(slide) or "big_number" in _types(slide))
-    if layout == "spotlight":
-        return bool(slide.get("image") or "image" in _types(slide) or "image_cards" in _types(slide))
+    """True when this layout draws every block and field the slide carries.
+
+    Full-bleed layouts (statement, cover, closing, ...) never place `blocks`.
+    statement is only big or facts and no blocks; kpis go to kpi_icons.
+    """
     kinds = _types(slide)
+    blocks = _has_blocks(slide)
+    if layout in _FULL:
+        if blocks:
+            return False
+        if layout == "statement":
+            return bool(slide.get("big") or slide.get("facts"))
+        if layout in ("cover", "hero_image"):
+            return True
+        if layout == "closing":
+            return True
+        return not blocks
+    if layout == "spotlight":
+        return bool(slide.get("image") or "image" in kinds or "image_cards" in kinds or blocks)
     if layout == "icon_grid":
         return "cards" in kinds or "bullets" in kinds
     if layout == "process_icons":
@@ -223,7 +237,9 @@ def compatible(slide: dict, layout: str) -> bool:
     if layout == "columns":
         return "cards" in kinds or "bullets" in kinds
     if layout in ("exhibits", "dashboard"):
-        return "chart" in kinds or "table" in kinds or "kpis" in kinds
+        return "chart" in kinds or "table" in kinds or "kpis" in kinds or "diagram" in kinds
+    if layout in ("stack", "split"):
+        return blocks
     return True
 
 
@@ -238,17 +254,38 @@ def pick_layout(slide: dict, want: str | None, force: bool = False) -> str:
         return "exhibits"
     if "chart" in kinds:
         return "chart_callout"
-    if "kpis" in kinds or slide.get("kpis") or slide.get("big"):
-        return "kpi_icons" if "kpis" in kinds or slide.get("kpis") else "statement"
+    if "kpis" in kinds or slide.get("kpis"):
+        return "kpi_icons"
+    if slide.get("big") or slide.get("facts"):
+        return "statement" if not kinds else "stack"
     if any(b.get("diagram") == "process" for b in (slide.get("blocks") or []) if isinstance(b, dict)):
         return "process_icons"
     if "diagram" in kinds:
         return "framework"
     if slide.get("image") or "image" in kinds:
         return "spotlight"
-    if "cards" in kinds:
+    if kinds:
         return "stack"
     return cur
+
+
+def _fold_full_fields(slide: dict) -> None:
+    """Move statement-only fields into blocks so a content layout still draws them."""
+    if (slide.get("layout") or "auto") in _FULL:
+        return
+    blocks = [b for b in (slide.get("blocks") or []) if isinstance(b, dict)]
+    big = slide.get("big")
+    if isinstance(big, dict) and (big.get("value") not in (None, "") or big.get("label")):
+        if not any(b.get("type") == "big_number" for b in blocks):
+            blocks.insert(0, {"type": "big_number", **{k: v for k, v in big.items()}})
+        slide.pop("big", None)
+    facts = slide.get("facts")
+    if facts and not any(b.get("type") == "kpis" for b in blocks):
+        items = [({"label": f} if isinstance(f, str) else dict(f)) for f in facts]
+        blocks.insert(0, {"type": "kpis", "items": items})
+        slide.pop("facts", None)
+    if blocks:
+        slide["blocks"] = blocks
 
 
 _ALT = {
@@ -287,6 +324,8 @@ def apply_layouts(slides: list[dict], tid: str | None) -> None:
             continue
         if cur in (None, "", "auto"):
             s["layout"] = pick_layout(s, want)
+            if s["layout"] not in _FULL:
+                _fold_full_fields(s)
 
 
 def apply_story(slides: list[dict], tid: str | None) -> None:
@@ -475,9 +514,10 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
 
     if beat == "market":
         kb = next((b for b in blocks if b.get("type") == "kpis"), None)
-        n = len([it for it in (kb.get("items") or []) if isinstance(it, dict)]) if kb else 0
-        if kb and n >= 4 and not slide.get("big"):
-            kb["cols"] = 2
+        if kb:
+            n = len([it for it in (kb.get("items") or []) if isinstance(it, dict)])
+            if n >= 4 and not kb.get("cols"):
+                kb["cols"] = 2
             slide["layout"] = "kpi_icons"
         return
 
@@ -523,7 +563,83 @@ def prepare(spec: dict) -> dict:
     checkable = {k: v for k, v in out.items() if not str(k).startswith("_")}
     if SCH.validate(checkable):
         return spec
+    _restore_lost_slides(spec, out)
     return out
+
+
+_BIT_SKIP = {
+    "icon", "tone", "style", "type", "chart", "diagram", "tint", "src", "licence",
+    "frame", "kind", "generator", "prompt_note", "art", "beat", "layout", "cols",
+    "highlight", "good", "morph", "result_id", "auto_kicker", "data", "connect",
+    "numbered", "icon_size", "icon_tile", "panel", "cards", "weight", "fill",
+}
+
+
+def slide_bits(slide: dict) -> list[str]:
+    """Author strings and figures a layout must still draw."""
+    out: list[str] = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if str(k).startswith("_") or k in _BIT_SKIP:
+                    continue
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v)
+        elif isinstance(o, bool) or o is None:
+            return
+        elif isinstance(o, (int, float)):
+            s = str(int(o)) if float(o) == int(o) else str(o)
+            if s:
+                out.append(s)
+        elif isinstance(o, str):
+            s = o.replace("==", "").strip()
+            if s and (re.search(r"\d", s) or len(s) >= 2):
+                out.append(s)
+
+    walk(slide)
+    return out
+
+
+def _in_html(s: str, html: str) -> bool:
+    if s in html:
+        return True
+    if all(p in html for p in s.split() if p):
+        return True
+    if re.fullmatch(r"[\d,.]+", s) and s.replace(",", "") in html.replace(",", ""):
+        return True
+    return False
+
+
+def _restore_lost_slides(orig: dict, out: dict) -> None:
+    """If a rewrite dropped an original string or figure from the HTML, keep the original slide."""
+    from . import html as H
+    probe = copy.deepcopy(out)
+    probe["auto_icons"] = False
+    try:
+        doc, _ = H.build(probe)
+    except Exception:
+        return
+    parts = re.findall(r"<section\b[^>]*>.*?</section>", doc, re.S | re.I)
+    slides = out.get("slides") or []
+    orig_slides = orig.get("slides") or []
+    if len(parts) != len(slides) or len(orig_slides) != len(slides):
+        return
+    for i, (a, b, html) in enumerate(zip(orig_slides, slides, parts)):
+        missing = [s for s in slide_bits(a) if not _in_html(s, html)]
+        if not missing:
+            continue
+        restored = copy.deepcopy(a)
+        restored["beat"] = b.get("beat")
+        if _is_open(a):
+            if restored.get("layout") not in _FULL:
+                _fold_full_fields(restored)
+            restored["layout"] = pick_layout(restored, None)
+            if restored["layout"] not in _FULL:
+                _fold_full_fields(restored)
+        slides[i] = restored
 
 
 def scale_type(st) -> None:
