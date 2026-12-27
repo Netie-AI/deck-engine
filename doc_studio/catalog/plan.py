@@ -19,6 +19,62 @@ LOOK_PAGE = {
     "lineup": ("A3", "landscape"),
 }
 SPEC_ON_FAMILY = 12   # more rows than this and the comparison table moves to its own page
+SPEC_ROWS = 22        # more spec rows than this and the table continues on the next page
+MIN_TOC_COL_MM = 72   # a contents column needs this width so a name + PAGE nn wrap inside it
+TOC_ROW_MM = 22       # one contents entry (shot + wrapping name)
+MIN_GRID_COL_MM = 80
+GRID_ROW_MM = 72
+FAMILY_MODEL_MM = 52
+SPEC_COL_MM = 22
+SPEC_ITEM_UNIT_MM = 55
+
+
+def chunked(xs, n):
+    n = max(1, int(n))
+    return [xs[i:i + n] for i in range(0, len(xs), n)] if xs else []
+
+
+def toc_capacity(size_mm, look, host=False):
+    """How many contents columns and entries fit on this paper.
+
+    host=True is leftover space on a theme/profile page (copy already occupies the top).
+    """
+    w, h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x, pad_y = (20, 20) if wide else (24, 24)
+    inner_w = max(MIN_TOC_COL_MM, w - pad_x)
+    inner_h = h - pad_y - 22  # header + footer
+    if host:
+        inner_h -= 110 if look == "lineup" else 92
+        inner_h -= 12  # "Contents" heading on a host page
+    else:
+        inner_h -= 16  # page title
+    cols = max(1, min(3, int(inner_w // MIN_TOC_COL_MM)))
+    rows = max(1, int(max(inner_h, TOC_ROW_MM) // TOC_ROW_MM))
+    return cols, max(1, cols * rows)
+
+
+def grid_capacity(size_mm, look):
+    w, h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x, pad_y = (20, 20) if wide else (24, 24)
+    inner_w = max(MIN_GRID_COL_MM, w - pad_x)
+    inner_h = h - pad_y - 22 - 16
+    cols = max(1, min(3, int(inner_w // MIN_GRID_COL_MM)))
+    rows = max(1, int(max(inner_h, GRID_ROW_MM) // GRID_ROW_MM))
+    return cols, cols * rows
+
+
+def family_capacity(size_mm):
+    _w, h = size_mm
+    inner_h = h - 24 - 22
+    return max(2, min(4, int(max(inner_h - 40, FAMILY_MODEL_MM) // FAMILY_MODEL_MM)))
+
+
+def spec_model_capacity(size_mm):
+    w, _h = size_mm
+    inner_w = max(SPEC_ITEM_UNIT_MM + SPEC_COL_MM, w - 24)
+    return max(2, min(8, int((inner_w - SPEC_ITEM_UNIT_MM) // SPEC_COL_MM)))
 
 
 def labels(lang: str) -> dict[str, str]:
@@ -123,6 +179,32 @@ def spec_union(models: list[dict]) -> list[dict]:
     return rows
 
 
+def _add_spec_pages(add, series, models, size_mm):
+    """Comparison tables: chunk product columns to the page width and rows to the page height."""
+    scap = spec_model_capacity(size_mm)
+    for schunk in chunked(models, scap):
+        srows = spec_union(schunk)
+        ids = [product_id(p) for p in schunk]
+        for rchunk in chunked(srows, SPEC_ROWS):
+            add("spec", series=series, products=ids, rows=rchunk)
+
+
+def _place_contents(pages, entries, size_mm, look):
+    """Put every product on contents. Attach to theme/profile only when the leftover
+    space holds all of them; otherwise dedicated contents pages, paginated."""
+    if not entries:
+        return
+    cols, host_cap = toc_capacity(size_mm, look, host=True)
+    page_cols, page_cap = toc_capacity(size_mm, look, host=False)
+    host = next((p for p in pages if p["type"] in ("theme", "profile")), None)
+    if host and len(entries) <= host_cap:
+        host["entries"] = entries
+        host["toc_cols"] = cols
+        return
+    for i, chunk in enumerate(chunked(entries, page_cap)):
+        pages.insert(1 + i, {"type": "contents", "entries": chunk, "toc_cols": page_cols})
+
+
 def plan(data: dict) -> dict:
     """{look, size_mm, labels, pages, contents, products}. pages[*].n is 1-based."""
     look = data.get("look") or "family"
@@ -130,10 +212,11 @@ def plan(data: dict) -> dict:
         look = "family"
     lab = labels(data.get("lang") or "en")
     w, h = page_mm(data)
+    size_mm = (w, h)
     pages = []
 
     def add(kind, **extra):
-        pages.append({"n": len(pages) + 1, "type": kind, **extra})
+        pages.append({"type": kind, **extra})
 
     add("cover", title=data.get("title"))
     if look == "brochure":
@@ -148,10 +231,12 @@ def plan(data: dict) -> dict:
         company = data.get("company") or {}
         if company.get("profile") or company.get("facts") or company.get("stats") or company.get("certs"):
             add("profile")
+        gcols, gcap = grid_capacity(size_mm, look)
         for cat in categories(data):
             ps = [p for p in products(data) if str(p.get("category") or "products") == cat["id"]]
-            if ps:
-                add("grid", category=cat["id"], products=[product_id(p) for p in ps])
+            for chunk in chunked(ps, gcap):
+                add("grid", category=cat["id"], products=[product_id(p) for p in chunk],
+                    grid_cols=gcols)
     elif look == "spread":
         company = data.get("company") or {}
         if company.get("profile") or company.get("facts") or company.get("stats"):
@@ -162,21 +247,19 @@ def plan(data: dict) -> dict:
         company = data.get("company") or {}
         if company.get("benefits") or company.get("profile"):
             add("theme")
+        fcap = family_capacity(size_mm)
         for series, models in series_groups(data):
-            rows = spec_union(models)
-            ids = [product_id(p) for p in models]
-            if len(rows) > SPEC_ON_FAMILY:
-                add("family", series=series, products=ids, rows=[], table_on="next")
-                add("spec", series=series, products=ids, rows=rows)
-            else:
-                add("family", series=series, products=ids, rows=rows)
+            for mchunk in chunked(models, fcap):
+                ids = [product_id(p) for p in mchunk]
+                rows = spec_union(mchunk)
+                if len(rows) > SPEC_ON_FAMILY:
+                    add("family", series=series, products=ids, rows=[], table_on="next")
+                    _add_spec_pages(add, series, mchunk, size_mm)
+                else:
+                    add("family", series=series, products=ids, rows=rows)
     extras = sorted({x for p in products(data) for x in (p.get("optional") or []) if x})
     add("back", items=extras)
 
-    where = {}
-    for pg in pages:
-        for pid in pg.get("products") or []:
-            where.setdefault(pid, pg["n"])
     entries = []
     for p in products(data):
         pid = product_id(p)
@@ -185,34 +268,25 @@ def plan(data: dict) -> dict:
             "name": p["name"],
             "series": str(p.get("series") or ""),
             "desc": str(p.get("use") or p.get("tagline") or ""),
-            "page": where.get(pid),
+            "page": None,
             "tags": ([str(p["series"])] if p.get("series") else []) + [
                 f'{f.get("value")} {f.get("label")}' for f in (p.get("facts") or [])[:2]
                 if isinstance(f, dict) and f.get("value")
             ],
         })
-    attached = False
+    _place_contents(pages, entries, size_mm, look)
+    for i, pg in enumerate(pages, 1):
+        pg["n"] = i
+    where = {}
     for pg in pages:
-        if pg["type"] in ("theme", "profile") and not attached:
-            pg["entries"] = entries
-            attached = True
-        if pg["type"] == "contents":
-            pg["entries"] = entries
-            attached = True
-    if not attached:
-        pages.insert(1, {"n": 0, "type": "contents", "entries": entries})
-        for i, pg in enumerate(pages, 1):
-            pg["n"] = i
-        # product page numbers shifted by one
-        where = {pid: n + 1 for pid, n in where.items()}
-        for e in entries:
-            if e["page"]:
-                e["page"] = where.get(e["id"], e["page"])
-        pages[1]["entries"] = entries
+        for pid in pg.get("products") or []:
+            where.setdefault(pid, pg["n"])
+    for e in entries:
+        e["page"] = where.get(e["id"])
 
     return {
         "look": look,
-        "size_mm": (w, h),
+        "size_mm": size_mm,
         "labels": lab,
         "pages": pages,
         "contents": entries,

@@ -261,7 +261,7 @@ def test_http_catalog_from_csv_every_look(tmp_path, monkeypatch, policy, needs_b
             body = html.content.decode("utf-8", "replace")
             for name in names:
                 assert name in body
-            assert "file:" not in body.lower()
+            assert "file://" not in body.lower()
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)

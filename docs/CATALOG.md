@@ -14,8 +14,10 @@ cannot invent a figure. Empty cells stay empty and print as missing.
 ## What it promises
 
 1. Specs come only from the input. An empty cell prints as `missing` (or `缺`), never a guess.
-2. Every product appears once in the contents and on a product page. Contents page numbers are
-   known at plan time (one HTML page is one PDF page) and are checked against the PDF.
+2. Every product appears once in the contents and on a product page. Contents names wrap in
+   their column; column count comes from the leftover width; contents paginate or move to their
+   own page when they do not fit. Page numbers are known at plan time (one HTML page is one PDF
+   page) and are checked against the PDF.
 3. Tables stay native HTML tables. Table text is at least 7 pt. Clipped cells and overflow fail.
 4. Every figure left on a page traces to the input. Large empty regions on content pages warn.
 

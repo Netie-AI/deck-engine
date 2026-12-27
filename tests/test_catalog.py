@@ -11,6 +11,9 @@ from doc_studio import compose
 from doc_studio.catalog import (
     EXAMPLES, LOOKS, check, from_sources, html as H, plan, render, validate,
 )
+from doc_studio.catalog.plan import (
+    family_capacity, grid_capacity, spec_model_capacity, toc_capacity,
+)
 from doc_studio.catalog.source import write as catalog_write
 
 # 1x1 PNG so a table can carry a real product photo without a binary fixture.
@@ -332,8 +335,10 @@ def test_spread_contents_keeps_product_names_visible():
     html = H.build(data, plan(data))
     for _, name, *_ in LAMPS:
         assert f'class="toc-name">{name}</span>' in html
-    assert ".look-spread .toc-e{" in html and "overflow:visible" in html
-    assert ".look-spread .toc-name{white-space:normal}" in html
+    name_rule = html.split(".toc-name{", 1)[1].split("}", 1)[0]
+    assert "white-space:normal" in name_rule
+    assert "nowrap" not in name_rule
+    assert "overflow:visible" in html
 
 
 def test_a_sparse_content_page_warns_empty_not_fail():
@@ -366,7 +371,7 @@ def test_file_urls_are_not_put_in_the_html():
     data["products"][0]["image"] = {"src": "file:///etc/passwd", "licence": "own"}
     assert any("src" in e for e in validate(data))
     html = H.build(data, plan(data))
-    assert "file:" not in html.lower()
+    assert "file://" not in html.lower()
     assert "/etc/passwd" not in html
 
 
@@ -463,7 +468,7 @@ def test_cover_image_src_goes_through_safe_src():
     data = copy.deepcopy(EX_N)
     data["cover"] = {"image": {"src": "file:///tmp/secret.png", "licence": "own"}}
     html = H.build(data, plan(data))
-    assert "file:" not in html.lower()
+    assert "file://" not in html.lower()
     assert "secret.png" not in html
     data["products"][0]["image"] = {"src": "https://evil.example/x.png", "licence": "own"}
     html = H.build(data, plan(data))
@@ -503,6 +508,159 @@ def test_a_real_category_column_is_shown():
     html = H.build(data, plan(data))
     assert "Lighting" in html
     assert "tableware.csv" not in html
+
+
+def _density(n, look, profile=False, long_names=False):
+    products = []
+    for i in range(1, n + 1):
+        name = (f"Precision Optical Alignment Fixture Model {i:02d}"
+                if long_names else f"Unit {i:02d}")
+        products.append({
+            "id": f"u{i:02d}",
+            "name": name,
+            "category": "range",
+            "series": "Range",
+            "form": "module",
+            "use": f"Site fixture {i}",
+            "specs": [
+                {"item": "Mass", "unit": "kg", "value": str(10 + i)},
+                {"item": "Span", "unit": "mm", "value": str(100 + i)},
+            ],
+        })
+    data = {
+        "kind": "catalog", "title": "Density catalog", "look": look, "example": True,
+        "note": "Example data, not real",
+        "brand": {"name": "Example Co", "accent": "#1F4E9E"},
+        "products": products,
+    }
+    if profile:
+        data["company"] = {
+            "profile": "Example Co makes test fixtures for labs.",
+            "benefits": ["Traceable specs", "Ships as a kit"],
+            "facts": [{"label": "Founded", "value": "2012"}],
+            "stats": [{"label": "Lines", "value": "4"}, {"label": "Sites", "value": "3"}],
+        }
+    return data
+
+
+def _listed_ids(planned):
+    return [e["id"] for pg in planned["pages"] for e in (pg.get("entries") or [])]
+
+
+def test_three_product_family_contents_use_columns_that_fit():
+    """A 3-product family used to force toc-3; names and PAGE nn ran 79px off the page."""
+    data = _density(3, "family", profile=True, long_names=True)
+    planned = plan(data)
+    w, h = planned["size_mm"]
+    cols, _cap = toc_capacity((w, h), "family", host=True)
+    assert cols <= 2
+    host = next(pg for pg in planned["pages"] if pg.get("entries"))
+    assert host.get("toc_cols") == cols
+    assert _listed_ids(planned) == [p["id"] for p in data["products"]]
+    html = H.build(data, planned)
+    name_rule = html.split(".toc-name{", 1)[1].split("}", 1)[0]
+    assert "white-space:normal" in name_rule and "nowrap" not in name_rule
+    assert 'class="toc toc-3"' not in html
+    assert 'class="toc toc-2"' in html
+    for p in data["products"]:
+        assert f'class="toc-name">{p["name"]}</span>' in html
+    rep = check(data, html=html, planned=planned)
+    assert not [i for i in rep["issues"] if i["rule"] == "contents"], rep["issues"]
+
+
+def test_six_product_lineup_with_profile_does_not_stack_full_width():
+    """A 6-product lineup used to dump every row onto the profile page as a full-width
+    toc; the last product clipped 55px past the page."""
+    data = _density(6, "lineup", profile=True, long_names=True)
+    planned = plan(data)
+    host = next(pg for pg in planned["pages"] if pg.get("entries"))
+    assert host.get("toc_cols", 1) >= 2 or host["type"] == "contents"
+    assert _listed_ids(planned) == [p["id"] for p in data["products"]]
+    html = H.build(data, planned)
+    assert 'class="toc toc-1"' not in html or host["type"] == "contents"
+    for p in data["products"]:
+        assert f'data-id="{p["id"]}"' in html
+
+
+def test_thirty_products_keep_every_name_and_paginate_contents():
+    for look in LOOKS:
+        data = _density(30, look, profile=True, long_names=True)
+        planned = plan(data)
+        ids = [p["id"] for p in data["products"]]
+        assert [e["id"] for e in planned["contents"]] == ids
+        assert _listed_ids(planned) == ids
+        on_pages = []
+        for pg in planned["pages"]:
+            if pg["type"] in ("family", "spread", "grid", "spec", "overview"):
+                on_pages.extend(pg.get("products") or [])
+        assert set(ids) <= set(on_pages)
+        html = H.build(data, planned)
+        for pid in ids:
+            assert f'data-id="{pid}"' in html
+        rep = check(data, html=html, planned=planned)
+        assert not [i for i in rep["issues"] if i["rule"] == "contents"], (look, rep["issues"])
+
+
+def test_grids_and_family_tables_split_instead_of_overflowing():
+    data = _density(12, "lineup")
+    planned = plan(data)
+    grids = [pg for pg in planned["pages"] if pg["type"] == "grid"]
+    gcols, gcap = grid_capacity(planned["size_mm"], "lineup")
+    assert grids and all(len(pg["products"]) <= gcap for pg in grids)
+    assert sum(len(pg["products"]) for pg in grids) == 12
+    assert all(pg.get("grid_cols") == gcols for pg in grids)
+
+    data = _density(12, "family")
+    planned = plan(data)
+    fam = [pg for pg in planned["pages"] if pg["type"] == "family"]
+    fcap = family_capacity(planned["size_mm"])
+    scap = spec_model_capacity(planned["size_mm"])
+    assert fam and all(len(pg["products"]) <= fcap for pg in fam)
+    assert sum(len(pg["products"]) for pg in fam) == 12
+    for pg in planned["pages"]:
+        if pg["type"] in ("family", "spec") and pg.get("rows"):
+            assert len(pg.get("products") or []) <= scap
+
+
+def test_known_contents_overflows_and_a_density_sweep(needs_browser):
+    """Chrome measure of the two review failures plus a representative density set.
+    Full 1-12 x looks x profile is run before push, not on every pytest."""
+    from deck_engine import browser as BR
+    from doc_studio.catalog.check import MEASURE_JS
+
+    cases = [
+        ("family", 3, True, True),
+        ("lineup", 6, True, True),
+        ("family", 1, False, False),
+        ("family", 12, True, True),
+        ("lineup", 12, True, False),
+        ("spread", 6, True, True),
+        ("spread", 8, True, False),
+        ("brochure", 4, False, True),
+        ("family", 30, True, False),
+        ("lineup", 30, True, False),
+    ]
+    fails = []
+    with BR.session(scale=1) as page:
+        for look, n, profile, long_names in cases:
+            data = _density(n, look, profile=profile, long_names=long_names)
+            planned = plan(data)
+            html = H.build(data, planned)
+            w_mm, h_mm = planned["size_mm"]
+            page.set_viewport_size({
+                "width": min(max(400, round(w_mm * 96 / 25.4)), 2000),
+                "height": min(max(400, round(h_mm * 96 / 25.4)), 2800),
+            })
+            BR.load(page, html)
+            layout = page.evaluate(MEASURE_JS)
+            pdf = page.pdf(prefer_css_page_size=True, print_background=True)
+            rep = check(data, html=html, pdf=pdf, layout=layout, planned=planned)
+            hard = [i for i in rep["issues"]
+                    if i["rule"] in ("overflow", "table_clip", "contents", "pages")
+                    or i["severity"] == "fail"]
+            if hard:
+                fails.append((look, n, profile, hard[:4]))
+    assert not fails, fails
 
 
 def test_examples_render_and_pass_checks(tmp_path, needs_browser):

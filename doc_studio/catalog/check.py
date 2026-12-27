@@ -117,20 +117,21 @@ def check_pdf(data: dict, pdf: bytes, planned: dict) -> list[dict]:
         if pg["n"] > len(texts):
             continue
         body = texts[pg["n"] - 1]
-        if pg.get("entries") or pg["type"] == "contents":
-            for e in planned["contents"]:
+        listed = pg.get("entries")
+        if listed is not None:
+            for e in listed:
                 if e["name"] not in body and e["name"].replace(" ", "") not in re.sub(r"\s+", "", body):
                     issues.append({"rule": "contents", "severity": "fail",
                                    "msg": f"contents page does not show {e['name']}"})
-                mark = f"{e['page']:02d}"
-                if mark not in body and str(e["page"]) not in body:
+                mark = f"{e['page']:02d}" if e.get("page") else ""
+                if mark and mark not in body and str(e["page"]) not in body:
                     issues.append({"rule": "contents", "severity": "fail",
                                    "msg": f"contents page does not show page {e['page']} for {e['name']}"})
+        body_c = re.sub(r"\s+", "", body)
         for pid in pg.get("products") or []:
             name = (by_id.get(pid) or {}).get("name") or pid
-            if pg["type"] in ("family", "spread", "grid", "overview", "spec") and name not in body:
-                # cover lists products only as art; skip. Product pages must name them.
-                if pg["type"] != "cover" and name not in body:
+            if pg["type"] in ("family", "spread", "grid", "overview", "spec"):
+                if name not in body and name.replace(" ", "") not in body_c:
                     issues.append({"rule": "product_page", "severity": "fail",
                                    "msg": f"page {pg['n']} ({pg['type']}) does not show {name}"})
         # inner pages carry a page number

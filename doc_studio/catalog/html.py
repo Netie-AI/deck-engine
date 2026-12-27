@@ -259,8 +259,7 @@ def _toc(data, pg, by_id, cats, lab) -> str:
         )
     if not rows:
         return ""
-    n = len(rows)
-    cols = 3 if n == 3 else (2 if n >= 4 else 1)
+    cols = max(1, min(3, int(pg.get("toc_cols") or 1)))
     title = f'<h2 class="sec-title">{esc(lab["contents"])}</h2>' if pg["type"] != "contents" else ""
     return f'{title}<div class="toc toc-{cols}">{"".join(rows)}</div>'
 
@@ -448,7 +447,7 @@ def _grid(data, pg, planned, by_id, cats, lab):
         p = by_id.get(pid)
         if not p:
             continue
-        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:4])
+        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:2])
         pill = p.get("series") or _cat_label((cat or {}).get("name"))
         pill_h = (f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{esc(pill)}</div>'
                   if pill else "")
@@ -464,7 +463,7 @@ def _grid(data, pg, planned, by_id, cats, lab):
     return (
         f"{_header(data, pg, lab)}"
         f'<h1 class="pg-title">{esc(_cat_label((cat or {}).get("name")) or lab["lineup"])}</h1>'
-        f'<div class="ggrid">{"".join(cards)}</div>'
+        f'<div class="ggrid" style="grid-template-columns:repeat({max(1, int(pg.get("grid_cols") or 3))},minmax(0,1fr))">{"".join(cards)}</div>'
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -581,7 +580,7 @@ def _back(data, pg, planned, by_id, cats, lab):
         f'<div class="panel">{_list_block(lab["optional"], pg.get("items") or [])}</div>'
         f"</div>"
         f"{example}"
-        f"{_thumbs(data, cats, accent, brand.get('paper') or '#FFFFFF')}"
+        f"{_thumbs(data, cats, accent, brand.get('paper') or '#FFFFFF', n=6 if planned['look'] == 'spread' else 8)}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -618,7 +617,7 @@ html,body{{margin:0;background:#fff}}
 .wave{{position:absolute;left:{bleed_x};right:{bleed_x};bottom:-2mm;width:{wave_w};height:10mm;pointer-events:none}}
 .pg-title{{font-size:{'22pt' if spread else '20pt'};line-height:1.15;margin:0 0 3mm 0;color:{ink};font-weight:600}}
 .sec-title{{font-size:13pt;font-weight:600;margin:0 0 2mm 0;color:var(--page-accent,{accent})}}
-.prod-name{{font-size:12pt;font-weight:700;margin:1mm 0}}
+.prod-name{{font-size:12pt;font-weight:700;margin:1mm 0;overflow-wrap:anywhere;word-break:break-word;min-width:0}}
 .lede,.body,.use{{font-size:10pt;color:{ink};margin:0 0 3mm 0}}
 .cap,.toc-desc{{font-size:8pt;color:{muted}}}
 .h-small{{font-size:9pt;font-weight:700;margin:2mm 0 1mm 0;color:{accent}}}
@@ -631,7 +630,7 @@ html,body{{margin:0;background:#fff}}
 .cover-chips{{display:grid;grid-template-columns:1fr 1fr;gap:2.5mm;margin-top:auto;padding-top:4mm}}
 .cover-chip{{background:{soft};border-radius:1.5mm;padding:1.5mm;font-size:8pt}}
 .cover-chip img{{width:100%;height:22mm;object-fit:cover;display:block;border-radius:1mm}}
-.cover-chip span{{display:block;margin-top:1mm;font-weight:600}}
+.cover-chip span{{display:block;margin-top:1mm;font-weight:600;overflow-wrap:anywhere;word-break:break-word}}
 .back-band{{margin:{back_m};height:42mm;overflow:hidden}}
 .look-spread .back-band,.look-lineup .back-band{{height:36mm}}
 .back-band img{{width:100%;height:100%;object-fit:cover;display:block}}
@@ -644,32 +643,29 @@ html,body{{margin:0;background:#fff}}
 .thumb{{flex:1;min-width:0}}
 .thumb-pic img,.shot{{width:100%;height:auto;display:block;object-fit:contain}}
 .thumb-pic{{background:{soft};border-radius:2mm;padding:2mm}}
-.toc{{display:flex;flex-direction:column;gap:3mm;flex:1;min-height:0;margin-top:3mm}}
-.look-family .toc-2,.look-family .toc-3{{display:grid;gap:2mm;align-content:stretch}}
-.look-family .toc-2{{grid-template-columns:1fr 1fr}}
-.look-family .toc-3{{grid-template-columns:1fr 1fr 1fr}}
-.look-family .toc-e{{min-height:0}}
-.look-family .toc-shot{{width:18mm}}
-.look-spread .toc{{display:grid;gap:3mm;align-content:start}}
-.look-spread .toc-1{{grid-template-columns:1fr}}
-.look-spread .toc-2,.look-spread .toc-3{{grid-template-columns:1fr 1fr}}
-.look-spread .toc-e{{min-height:0;flex-direction:row;align-items:center;padding:2.5mm 3mm;overflow:visible}}
-.look-spread .toc-shot{{width:22mm;flex:none}}
-.look-spread .toc-shot img{{height:16mm;object-fit:cover}}
-.look-spread .toc-name{{white-space:normal}}
-.look-spread .toc-desc{{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
-.toc-e{{display:flex;align-items:center;gap:3mm;background:{soft};padding:2.5mm 3mm;border-radius:2mm}}
-.toc-shot{{width:28mm;flex:none}}
-.toc-shot img{{width:100%;height:auto;display:block}}
+.toc{{display:grid;gap:2mm;align-content:start;flex:1;min-height:0;min-width:0;margin-top:3mm}}
+.toc-1{{grid-template-columns:1fr}}
+.toc-2{{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.toc-3{{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}}
+.t-profile:has(.toc) .profile-grid,.t-theme:has(.toc) .benefits,.t-theme:has(.toc) .feat-list,.t-theme:has(.toc) .stats{{flex:none}}
+.toc-e{{display:flex;align-items:center;gap:2mm;background:{soft};padding:2mm 2.5mm;border-radius:2mm;
+  min-width:0;min-height:0;overflow:visible}}
+.toc-shot{{width:16mm;flex:none}}
+.toc-shot img{{width:100%;height:12mm;object-fit:cover;display:block}}
 .toc-main{{flex:1;min-width:0}}
-.toc-row{{display:flex;align-items:baseline;gap:2mm;font-size:10.5pt}}
-.toc-name{{font-weight:700;white-space:nowrap}}
-.leaders{{flex:1;border-bottom:1pt dotted {muted};min-width:8mm}}
-.toc-pg{{font-weight:700;color:{accent};white-space:nowrap}}
+.toc-row{{display:flex;align-items:flex-start;gap:2mm;font-size:10pt;min-width:0}}
+.toc-name{{font-weight:700;flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}}
+.leaders{{flex:1 1 0;border-bottom:1pt dotted {muted};min-width:3mm;margin-top:0.6em}}
+.toc-pg{{font-weight:700;color:{accent};white-space:nowrap;flex:none}}
+.toc-desc{{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+.toc-2 .toc-desc,.toc-3 .toc-desc{{-webkit-line-clamp:1}}
+.look-spread .toc-e{{padding:2.5mm 3mm}}
+.look-spread .toc-shot{{width:18mm}}
+.look-spread .toc-shot img{{height:14mm}}
 .tags{{margin-top:1mm}}
 .tag{{font-size:7.5pt;font-style:normal;background:{paper};padding:0 1.5mm;margin-right:1mm;border-radius:1mm}}
 .callout-inline{{display:inline-block;font-size:8pt;padding:.4mm 1.6mm;border-radius:3mm;margin-left:2mm;vertical-align:middle}}
-.profile-grid{{display:grid;grid-template-columns:1.2fr .8fr;gap:6mm;flex:1;align-content:start}}
+.profile-grid{{display:grid;grid-template-columns:1.2fr .8fr;gap:6mm;flex:1;align-content:start;min-height:0}}
 .kv{{width:100%;border-collapse:collapse;font-size:9.5pt}}
 .kv th{{text-align:left;padding:1.6mm 2mm;color:{muted};font-weight:600;width:42%}}
 .kv td{{padding:1.6mm 2mm;border-bottom:0.4pt solid {mix(muted, paper, 0.6)}}}
@@ -693,7 +689,9 @@ html,body{{margin:0;background:#fff}}
 .models:has(.model:nth-child(3)) .model-shot img{{max-height:36mm}}
 .models:has(.model:nth-child(3)) .model{{flex:1;padding:2mm}}
 .model-meta{{flex:1;min-width:0}}
-.namebar{{font-size:12pt;font-style:italic;font-weight:700;padding:1.5mm 3mm;border-radius:1mm}}
+.namebar{{font-size:12pt;font-style:italic;font-weight:700;padding:1.5mm 3mm;border-radius:1mm;
+  overflow-wrap:anywhere;word-break:break-word;min-width:0}}
+.models:has(.model:nth-child(4)) .model-shot img{{max-height:28mm}}
 .facts{{display:flex;flex-wrap:wrap;gap:2mm;margin:2mm 0}}
 .fact b{{color:var(--page-accent,{accent})}}
 .feats{{display:flex;gap:1.5mm;margin:1mm 0}}
@@ -707,9 +705,10 @@ html,body{{margin:0;background:#fff}}
 .t-back .thumb-pic{{flex:1;min-height:24mm;padding:0;overflow:hidden}}
 .t-back .thumb-pic img{{width:100%;height:100%;max-height:42mm;object-fit:cover;display:block;object-position:center}}
 .t-back .cap{{flex:none}}
-.look-spread .t-back .thumbs{{flex:none}}
-.look-spread .t-back .thumb-pic{{height:28mm;flex:none}}
-.look-spread .t-back .thumb-pic img{{height:28mm;max-height:28mm}}
+.look-spread .t-back .thumbs{{flex:none;max-height:40mm}}
+.look-spread .t-back .thumb-pic{{height:18mm;flex:none}}
+.look-spread .t-back .thumb-pic img{{height:18mm;max-height:18mm}}
+.t-back .lede{{overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}}
 .spec-label{{display:inline-block;font-size:8pt;font-weight:700;padding:1mm 3mm;border-radius:1mm 1mm 0 0}}
 .spec-tbl{{width:100%;border-collapse:collapse;table-layout:fixed;font-size:{TABLE_PT}pt;line-height:1.25}}
 .spec-tbl th,.spec-tbl td{{padding:1.1mm 1.6mm;border-bottom:0.35pt solid {mix(muted, paper, 0.55)};
@@ -731,8 +730,11 @@ html,body{{margin:0;background:#fff}}
 .facts-row .fact-tile{{flex:1}}
 .bl{{margin:1mm 0 2mm 1.1em;padding:0;font-size:9.5pt}}
 .bl.two{{columns:2;column-gap:4mm}}
-.ggrid{{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;flex:1;align-content:start}}
-.gcard{{background:{paper};border:0.4pt solid {mix(muted, paper, 0.5)};border-radius:2mm;padding:3mm;min-width:0}}
+.ggrid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;flex:1;align-content:start;min-height:0}}
+.gcard{{background:{paper};border:0.4pt solid {mix(muted, paper, 0.5)};border-radius:2mm;padding:2.5mm;min-width:0;overflow:visible}}
+.gshot img,.gshot svg{{width:100%;height:36mm;object-fit:cover;display:block}}
+.gcard .use{{margin:0 0 1mm 0;font-size:9pt}}
+.gcard .bl{{margin:0 0 0 1.1em;font-size:8.5pt}}
 .gshot{{background:{soft};border-radius:1.5mm;margin-bottom:2mm;padding:2mm}}
 .pill{{display:inline-block;font-size:7.5pt;padding:.6mm 2mm;border-radius:3mm;margin-bottom:1mm}}
 .feat{{position:relative}}
