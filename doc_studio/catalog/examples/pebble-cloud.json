@@ -52,6 +52,10 @@
       "series": "Ledger",
       "category": "ops",
       "form": "app",
+      "image": {"art": "ui-dms", "licence": "CC0", "seed": "ledger"},
+      "views": [
+        {"art": "topology", "licence": "CC0", "seed": "ledger-flow"}
+      ],
       "tagline": "Books and approvals in one place",
       "use": "Finance ops teams who need a named owner on every approval.",
       "features": ["lock", "users", "database", "check"],
@@ -85,6 +89,10 @@
       "series": "Pulse",
       "category": "status",
       "form": "module",
+      "image": {"art": "topology", "licence": "CC0", "seed": "pulse"},
+      "views": [
+        {"art": "ui-agents", "licence": "CC0", "seed": "pulse-board"}
+      ],
       "tagline": "Status, alerts and a public page",
       "use": "On-call teams who want one status page and one alert route.",
       "features": ["bell", "bolt", "globe", "clock"],
@@ -118,6 +126,10 @@
       "series": "Atlas",
       "category": "directory",
       "form": "module",
+      "image": {"art": "ui-agents", "licence": "CC0", "seed": "atlas"},
+      "views": [
+        {"art": "ui-dms", "licence": "CC0", "seed": "atlas-dir"}
+      ],
       "tagline": "A catalog of the team's own services",
       "use": "Platform teams who keep a live directory of services, owners and SLOs.",
       "features": ["search", "users", "map", "book"],

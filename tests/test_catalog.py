@@ -7,7 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from doc_studio.catalog import EXAMPLES, LOOKS, check, html as H, plan, render, validate
+from doc_studio import compose
+from doc_studio.catalog import (
+    EXAMPLES, LOOKS, check, from_sources, html as H, plan, render, validate,
+)
+from doc_studio.catalog.source import write as catalog_write
+
+# 1x1 PNG so a table can carry a real product photo without a binary fixture.
+TINY_PNG = ("data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 
 EX_N = json.loads((EXAMPLES / "northline-instruments.json").read_text(encoding="utf-8"))
 EX_P = json.loads((EXAMPLES / "pebble-cloud.json").read_text(encoding="utf-8"))
@@ -71,12 +79,27 @@ def test_contents_lists_every_product_once_with_a_page_number():
     assert not [i for i in rep["issues"] if i["rule"] == "contents"], rep["issues"]
 
 
-def test_reference_catalog_names_are_refused():
-    data = copy.deepcopy(EX_P)
-    data["products"][0]["name"] = "Cincom clone"
-    html = H.build(data, plan(data))
-    rep = check(data, html=html)
-    assert any(i["rule"] == "leak" for i in rep["issues"])
+# Names from the four reference catalogs. Layout was learned; these must not appear in the
+# repo's own examples or templates (law 2). A customer's catalog that mentions a vendor is fine.
+REF_NAMES = (
+    "takamaz", "cincom", "citizen machinery", "dalian machine", "dmtg",
+    "yamamoto engineering", "t-eco", "t-support", "lfv technology",
+    "gsl-15", "xw-60", "xt-6", "sy-8",
+)
+
+
+def test_repo_examples_and_templates_do_not_name_reference_catalogs():
+    root = Path(__file__).resolve().parent.parent
+    blob = []
+    for p in [
+        *(root / "doc_studio" / "catalog").rglob("*"),
+        root / "docs" / "CATALOG.md",
+    ]:
+        if p.is_file() and p.suffix in {".py", ".json", ".md"}:
+            blob.append(p.read_text(encoding="utf-8", errors="ignore"))
+    text = "\n".join(blob).lower()
+    for w in REF_NAMES:
+        assert w not in text, w
 
 
 def test_lineup_defaults_to_a3_landscape():
@@ -111,6 +134,114 @@ def test_html_check_of_both_examples_passes():
         html = H.build(data, planned)
         rep = check(data, html=html, planned=planned)
         assert rep["ok"], rep["issues"]
+
+
+def _product_table():
+    return {
+        "name": "products",
+        "label": "Meters",
+        "columns": ["id", "name", "series", "category", "channels", "probe_ports"],
+        "rows": [
+            {"id": "trace-2", "name": "Trace-2", "series": "Trace", "category": "meters",
+             "channels": "2", "probe_ports": "2"},
+            {"id": "trace-4", "name": "Trace-4", "series": "Trace", "category": "meters",
+             "channels": "4", "probe_ports": ""},
+        ],
+    }
+
+
+def test_tables_map_to_a_catalog_and_empty_cells_stay_empty():
+    notes = [("about.md", "Company: Northline Instruments Ltd\nEmail: hello@northline.example\n"
+              "Example data, not real.")]
+    data = from_sources("Northline catalog", notes, [_product_table()], lang="en", example=True)
+    assert validate(data) == [], validate(data)
+    by = {p["id"]: p for p in data["products"]}
+    ports = {s["item"]: s["value"] for s in by["trace-4"]["specs"]}
+    assert ports["probe ports"] == ""
+    ports2 = {s["item"]: s["value"] for s in by["trace-2"]["specs"]}
+    assert ports2["probe ports"] == "2"
+    html = H.build(data, plan(data))
+    assert "missing" in html and "99991" not in html
+
+
+def test_a_stand_in_model_cannot_invent_a_spec(monkeypatch):
+    from deck_engine.studio import model
+
+    floor = from_sources("catalog", [("n.md", "Company: Example Co\nExample data, not real.")],
+                         [_product_table()], lang="en", example=True)
+    invented = copy.deepcopy(floor)
+    for p in invented["products"]:
+        if p["id"] == "trace-4":
+            for s in p["specs"]:
+                if s["item"] == "probe ports":
+                    s["value"] = "8"
+
+    def ask(system, user, **kw):
+        return json.dumps(invented), {"model": "stand-in"}
+
+    monkeypatch.setattr(model, "available", lambda: True)
+    monkeypatch.setattr(model, "ask", ask)
+    o = {"prompt": "Product catalog (example, not real)", "format": "catalog", "lang": "en",
+         "pack": "memo", "title": "", "answers": "", "sets": [_product_table()], "private": [],
+         "files": [("n.md", "Company: Example Co\nExample data, not real.")],
+         "tables": json.dumps(_product_table()), "files_text": "Company: Example Co",
+         "free": "example", "roles": {"write": {"model": "stand-in", "effort": "low"}}}
+    res = catalog_write(o)
+    spec = res["spec"]
+    t4 = next(p for p in spec["products"] if p["id"] == "trace-4")
+    ports = next(s for s in t4["specs"] if s["item"] == "probe ports")
+    assert ports["value"] in (None, "")
+
+
+def test_compose_maps_tables_the_same_way():
+    spec = compose.compose("catalog", "en", "Northline catalog (example, not real)",
+                           [("about.md", "Company: Example Co\nExample data, not real.")],
+                           [_product_table()], [])
+    assert spec["kind"] == "catalog"
+    assert next(s["value"] for p in spec["products"] if p["id"] == "trace-4"
+                for s in p["specs"] if s["item"] == "probe ports") == ""
+
+
+def test_a_customer_catalog_may_name_a_vendor():
+    data = copy.deepcopy(EX_P)
+    data["products"][0]["use"] = "Works next to a Cincom cell on the same floor."
+    html = H.build(data, plan(data))
+    rep = check(data, html=html, planned=plan(data))
+    assert not [i for i in rep["issues"] if i["rule"] == "leak"]
+
+
+def test_a_sparse_content_page_fails_empty():
+    rep = check(EX_P, layout=[{"rule": "empty", "n": 2, "type": "profile", "ink": 0.10}])
+    assert any(i["rule"] == "empty" and i["severity"] == "fail" for i in rep["issues"])
+
+
+def test_product_photos_from_the_table_are_used_and_not_repeated():
+    ds = {
+        "name": "apps", "columns": ["id", "name", "seats", "image"],
+        "rows": [{"id": "ledger", "name": "Ledger", "seats": "10", "image": TINY_PNG}],
+    }
+    notes = [("about.md", "Company: Example Co\nExample data, not real.")]
+    data = from_sources("Software catalog", notes, [ds], lang="en", example=True)
+    assert data["products"][0]["image"]["src"].startswith("data:image/png")
+    html = H.build(data, plan(data))
+    assert TINY_PNG in html
+    # one product, one photo: no second copy invented as a thumbnail strip of the same src
+    assert html.count(TINY_PNG) <= 4   # cover chip + toc + spread hero is enough; not a fake 3-up of the same icon
+
+
+def test_named_screenshots_attach_as_views_not_as_repeats():
+    notes = [
+        ("about.md", "Company: Example Co\nExample data, not real."),
+        ("ledger.png", TINY_PNG),
+        ("ledger-board.png", TINY_PNG.replace("mP8z8BQ", "mNkYGBg")),
+    ]
+    ds = {"name": "apps", "columns": ["id", "name", "seats"],
+          "rows": [{"id": "ledger", "name": "Ledger", "seats": "10"}]}
+    data = from_sources("Software catalog", notes, [ds], lang="en", example=True)
+    p = data["products"][0]
+    assert (p.get("image") or {}).get("src", "").startswith("data:image")
+    views = p.get("views") or []
+    assert views and views[0]["src"] != p["image"]["src"]
 
 
 def test_examples_render_and_pass_checks(tmp_path, needs_browser):

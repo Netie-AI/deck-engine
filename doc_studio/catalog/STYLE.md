@@ -6,7 +6,8 @@ or in examples. Every example uses fictional companies, fictional products and g
 
 ## Page types
 
-- cover: brand mark, catalog title, edition, one hero (procedural art).
+- cover: brand mark, catalog title, edition, a full-bleed hero (a photo from the
+  input, or generated art as the fallback) and product chips.
 - theme / intro: headline, short profile, benefit points with icons, product thumbnails.
 - contents: each product once, dotted leader, page number known before render.
 - company profile: facts table and stat tiles.
@@ -33,12 +34,17 @@ column per model on the page. Group labels become full-width header rows.
 
 ## Images
 
-Every image names a `licence` (`CC0`, `Pexels`, `own`, `ai`). Examples use procedural art
-(`deck_engine/art.py`) and generated silhouettes (`draw.py`). No third-party mark, photo or
-product drawing from the reference catalogs.
+Every image names a `licence` (`CC0`, `Pexels`, `own`, `ai`). A product photo or screenshot
+the caller gave (`image.src`, a table column, or an uploaded file named after the product)
+is used as-is. Extra views are only pictures the product actually has; one image is never
+repeated as fake thumbnails. Examples fall back to procedural art (`deck_engine/art.py`)
+and generated silhouettes (`draw.py`). No third-party mark, photo or product drawing from
+the reference catalogs.
 
 ## Checks
 
-See `check.py`: leak of reference names, leftover `{{...}}`, every product in contents and on a
-product page, contents page numbers, untraced figures, missing specs drawn as missing, table
-type at least 7 pt, clipped cells, overflow, page size of the PDF, page numbers on inner pages.
+See `check.py`: leftover `{{...}}`, every product in contents and on a product page, contents
+page numbers, untraced figures, missing specs drawn as missing, table type at least 7 pt,
+clipped cells, overflow, large empty regions on content pages, page size of the PDF, page
+numbers on inner pages. Reference catalog names are refused only in the repo's own examples
+and templates (`tests/test_catalog.py`), never in a customer's catalog.

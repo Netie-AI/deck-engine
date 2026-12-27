@@ -143,7 +143,6 @@ def plan(data: dict) -> dict:
         add("spec", products=[product_id(p) for p in models], rows=spec_union(models))
     elif look == "lineup":
         add("profile")
-        add("contents", entries=[])
         for cat in categories(data):
             ps = [p for p in products(data) if str(p.get("category") or "products") == cat["id"]]
             if ps:
@@ -152,14 +151,12 @@ def plan(data: dict) -> dict:
         company = data.get("company") or {}
         if company.get("profile") or company.get("facts") or company.get("stats"):
             add("profile")
-        add("contents", entries=[])
         for p in products(data):
             add("spread", products=[product_id(p)], rows=spec_union([p]))
     else:  # family
         company = data.get("company") or {}
         if company.get("benefits") or company.get("profile"):
             add("theme")
-        add("contents", entries=[])
         for series, models in series_groups(data):
             rows = spec_union(models)
             ids = [product_id(p) for p in models]
@@ -189,9 +186,24 @@ def plan(data: dict) -> dict:
                 if isinstance(f, dict) and f.get("value")
             ],
         })
+    attached = False
     for pg in pages:
+        if pg["type"] in ("theme", "profile") and not attached:
+            pg["entries"] = entries
+            attached = True
         if pg["type"] == "contents":
             pg["entries"] = entries
+            attached = True
+    if not attached:
+        pages.insert(1, {"n": 0, "type": "contents", "entries": entries})
+        for i, pg in enumerate(pages, 1):
+            pg["n"] = i
+        # product page numbers shifted by one
+        where = {pid: n + 1 for pid, n in where.items()}
+        for e in entries:
+            if e["page"]:
+                e["page"] = where.get(e["id"], e["page"])
+        pages[1]["entries"] = entries
 
     return {
         "look": look,

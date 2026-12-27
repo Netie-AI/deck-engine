@@ -306,6 +306,9 @@ def compose(fmt: str, lang: str, prompt: str, files: list[tuple[str, str]], sets
             private: list[dict], pack: str | None = None, answers: str = "") -> dict:
     """The document spec from rules. `files` are (name, text); identifiers in `private` are removed."""
     fmt = fmt if fmt in F.FORMATS else "learning"
+    if fmt == "catalog":
+        from doc_studio.catalog.source import from_sources
+        return from_sources(prompt or "", files or [], sets or [], lang=lang, answers=answers or "")
     zh = lang == "zh"
     clean = [(n, _unmask(t, private)) for n, t in files]
     for ds in sets:

@@ -41,6 +41,7 @@ def test_formats_are_complete_in_both_languages():
         assert F.outline_text(k, "zh") and F.outline_text(k, "en")
     assert F.guess("my weekly report for week 6") == "weekly" and F.guess("会议纪要") == "minutes"
     assert F.guess("训练营学习总结") == "learning" and F.guess("probation self-review") == "probation"
+    assert F.guess("product catalog from the SKU table") == "catalog"
 
 
 def test_weekly_notes_are_sorted_into_the_weekly_sections():

@@ -4,7 +4,12 @@ Code: `doc_studio/catalog/`. Tests: `tests/test_catalog.py`. Examples:
 `doc_studio/catalog/examples/` (fictional data, labelled as examples).
 
 Structured company and product data in, a print-quality catalog PDF out. Looks and page sizes
-are generic: instruments, software, or any other product list. No model is called.
+are generic: instruments, software, or any other product list.
+
+A catalog is a Doc Studio format. With no model key, tables and notes map into the catalog
+schema (`from_sources`). With a key, the same studio model (OpenVault over HTTP, or a direct
+provider) writes prose and look; spec values are then written back from the tables so a model
+cannot invent a figure. Empty cells stay empty and print as missing.
 
 ## What it promises
 
@@ -12,7 +17,7 @@ are generic: instruments, software, or any other product list. No model is calle
 2. Every product appears once in the contents and on a product page. Contents page numbers are
    known at plan time (one HTML page is one PDF page) and are checked against the PDF.
 3. Tables stay native HTML tables. Table text is at least 7 pt. Clipped cells and overflow fail.
-4. Every figure left on a page traces to the input. Reference catalog names are refused.
+4. Every figure left on a page traces to the input. Large empty regions on content pages fail.
 
 Not promised: that the caller's specs are the right specs. The harness prints what it was given.
 
@@ -34,6 +39,7 @@ python -m doc_studio.catalog looks
 python -m doc_studio.catalog check  doc_studio/catalog/examples/northline-instruments.json
 python -m doc_studio.catalog render doc_studio/catalog/examples/northline-instruments.json -o out/northline
 python -m doc_studio.catalog demo -o out/catalog
+python -m doc_studio.catalog compose --data products.json notes.md -o out/from-files
 ```
 
 `demo` renders every example and writes `catalog.pdf`, page PNGs, `contact.png` and `report.json`.

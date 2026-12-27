@@ -227,6 +227,13 @@ QUESTIONS = {
         (("Who reads it?", "谁会看？"), (["The person who decides", "People who work by it", "The customer"], ["做决定的人", "照着做的人", "客户"]), False, 0),
         (("How long?", "篇幅？"), (["Short (1-2 pages)", "Standard (3-5 pages)"], ["精简（1-2 页）", "标准（3-5 页）"]), False, 0),
     ],
+    "catalog": [
+        (("Which look?", "哪种版式？"),
+         (["Family: series pages with a comparison table", "Spread: one product per landscape page", "Lineup: a grid of cards"],
+          ["系列对照（竖版）", "一页一款（横版）", "产品一览（网格）"]), False, 0),
+        (("Who is it for?", "给谁看？"),
+         (["Customers and distributors", "Internal review"], ["客户与渠道", "内部评审"]), False, 0),
+    ],
 }
 
 
@@ -381,6 +388,9 @@ def write(o: dict, stage=None, progress=None) -> dict:
     """The document: model write plus repair rounds, or the rules composer. Returns
     {spec, gaps, usage, rounds, untraced, leaks, notes}."""
     stage = stage or (lambda *a, **k: None)
+    if o.get("format") == "catalog":
+        from doc_studio.catalog.source import write as catalog_write
+        return catalog_write(o, stage=stage, progress=progress)
     if not model.available():
         stage("write", "running", "no model key: laying out your files by rules")
         spec = compose.compose(o["format"], o["lang"], o.get("prompt") or "", o["files"], o["sets"], o["private"],

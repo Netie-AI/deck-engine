@@ -3,7 +3,8 @@
    python -m doc_studio.catalog demo -o out/catalog
    python -m doc_studio.catalog looks
 
-Structured company and product data in, a print catalog PDF out. No model.
+Structured company and product data in, a print catalog PDF out. compose maps tables
+and notes into the schema (the Doc Studio no-key path).
 """
 from __future__ import annotations
 
@@ -17,10 +18,22 @@ from .check import check
 from .plan import LOOK_PAGE, plan
 from .render import CatalogError, render
 from .html import build as build_html
+from .source import from_sources
 
 
 def _load(path: str) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _file(path: str) -> tuple[str, str]:
+    p = Path(path)
+    ext = p.suffix.lower()
+    if ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        import base64
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                ".webp": "image/webp", ".gif": "image/gif"}[ext]
+        return p.name, "data:" + mime + ";base64," + base64.b64encode(p.read_bytes()).decode()
+    return p.name, p.read_text(encoding="utf-8")
 
 
 def _summary(rep: dict) -> str:
@@ -61,6 +74,11 @@ def main(argv=None) -> int:
     d = sub.add_parser("demo")
     d.add_argument("-o", "--out", default="out/catalog")
     d.add_argument("--strict", action="store_true")
+    k = sub.add_parser("compose")
+    k.add_argument("--data", action="append", default=[], help="JSON table {columns, rows} or a catalog-shaped file")
+    k.add_argument("--prompt", default="Product catalog")
+    k.add_argument("-o", "--out", default="out/catalog")
+    k.add_argument("files", nargs="*", help="notes files")
     sub.add_parser("looks")
     a = ap.parse_args(argv)
     if a.cmd == "looks":
@@ -71,6 +89,26 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "demo":
         return _demo(Path(a.out), a.strict)
+    if a.cmd == "compose":
+        sets, notes = [], []
+        for path in a.data:
+            obj = _load(path)
+            if obj.get("kind") == "catalog":
+                res = render(obj, out_dir=a.out)
+                print(_summary(res["report"]))
+                return 0 if res["report"]["ok"] else 1
+            sets.append(obj if obj.get("rows") is not None else obj)
+        for path in a.files:
+            notes.append(_file(path))
+        try:
+            data = from_sources(a.prompt, notes, sets, example=True)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        res = render(data, out_dir=a.out)
+        print(_summary(res["report"]))
+        print("wrote", a.out)
+        return 0 if res["report"]["ok"] else 1
     data = _load(a.file)
     if a.cmd == "check":
         errs = validate(data)

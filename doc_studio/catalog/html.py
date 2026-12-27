@@ -119,19 +119,34 @@ def _thumbs(data, cats, accent, paper, n=8) -> str:
     return f'<div class="thumbs">{cards}</div>' if cards else ""
 
 
-def _shot(p: dict, accent: str, paper: str, w=640, h=420) -> str:
-    img = p.get("image") or {}
-    if img.get("art"):
+def _shot(p: dict, accent: str, paper: str, w=640, h=420, img=None) -> str:
+    img = img if img is not None else (p.get("image") or {})
+    if img.get("src"):
+        src = img["src"]
+    elif img.get("art"):
         pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.4),
                "glow": mix(accent, "#ffffff", 0.35), "line": mix(accent, paper, 0.4)}
         pal.update(img.get("palette") or {})
         src = art.data_uri(img["art"], w, h, pal, img.get("seed") or product_id(p))
-    elif img.get("src"):
-        src = img["src"]
     else:
         src = draw.silhouette(p.get("form") or "device", accent, paper, product_id(p), w, h)
     lic = esc(img.get("licence") or "CC0")
     return f'<img class="shot" src="{esc(src)}" alt="{esc(p.get("name") or "")}" data-licence="{lic}">'
+
+
+def _views(p: dict, accent: str, paper: str) -> str:
+    """Extra pictures the product actually has. Never repeats the hero as fake thumbnails."""
+    hero = p.get("image") or {}
+    hero_key = (hero.get("src") or "") + "|" + (hero.get("art") or "") + "|" + str(hero.get("seed") or "")
+    cards = []
+    for v in p.get("views") or []:
+        if not isinstance(v, dict) or not (v.get("src") or v.get("art")):
+            continue
+        key = (v.get("src") or "") + "|" + (v.get("art") or "") + "|" + str(v.get("seed") or "")
+        if key == hero_key:
+            continue
+        cards.append(f'<div class="detail">{_shot(p, accent, paper, 280, 180, img=v)}</div>')
+    return f'<div class="details">{"".join(cards)}</div>' if cards else ""
 
 
 def _cover(data, pg, planned, by_id, cats, lab):
@@ -139,26 +154,35 @@ def _cover(data, pg, planned, by_id, cats, lab):
     name = brand.get("name") or ""
     accent, paper, ink = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF", brand.get("ink") or "#1A1A1C"
     cover = data.get("cover") or {}
-    img = cover.get("image") or {"art": "mesh" if planned["look"] in ("spread", "brochure") else "facade",
-                                 "licence": "CC0", "seed": "cover"}
+    default_art = "ui-agents" if planned["look"] in ("spread", "brochure") else "horizon"
+    img = cover.get("image") or {"art": default_art, "licence": "CC0", "seed": "cover"}
     pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.45),
            "glow": mix(accent, "#ffffff", 0.3), "line": mix(ink, paper, 0.5)}
-    hero = art.data_uri(img.get("art") or "mesh", 1600, 900, pal, img.get("seed") or "cover") if img.get("art") else img.get("src", "")
+    if img.get("src"):
+        hero, lic = img["src"], img.get("licence") or "own"
+    else:
+        hero, lic = art.data_uri(img.get("art") or default_art, 1600, 1100, pal, img.get("seed") or "cover"), img.get("licence") or "CC0"
     kicker = cover.get("kicker") or lab["cover_kicker"]
     sub = cover.get("subtitle") or data.get("subtitle") or ""
     ed = data.get("edition") or ""
     mark = draw.wordmark(name, accent, ink)
     example = f'<div class="example-tag">{esc(lab["example"])}</div>' if data.get("example") else ""
+    lineup = "".join(
+        f'<div class="cover-chip">{_shot(p, (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent, paper, 240, 160)}'
+        f'<span>{esc(p["name"])}</span></div>'
+        for p in products(data)[:6]
+    )
     return (
-        f'<div class="cover-grid">'
-        f'<div class="cover-top">'
+        f'<div class="cover-split">'
+        f'<div class="cover-copy">'
         f'<img class="mark" src="{esc(mark)}" alt="{esc(name)}">{example}'
         f'<div class="kicker">{esc(kicker)}</div>'
         f'<h1 class="pg-title">{esc(data.get("title") or "")}</h1>'
         f'{f"<p class=lede>{esc(sub)}</p>" if sub else ""}'
         f'{f"<div class=edition>{esc(ed)}</div>" if ed else ""}'
+        f'<div class="cover-chips">{lineup}</div>'
         f"</div>"
-        f'<div class="cover-hero"><img src="{esc(hero)}" alt="" data-licence="{esc(img.get("licence") or "CC0")}"></div>'
+        f'<div class="cover-hero"><img src="{esc(hero)}" alt="" data-licence="{esc(lic)}"></div>'
         f"</div>"
         f"{_footer(data, pg, planned, lab)}"
     )
@@ -186,14 +210,14 @@ def _theme(data, pg, planned, by_id, cats, lab):
         f'<h1 class="pg-title">{esc(company.get("headline") or lab["theme"])}</h1>'
         f'<p class="lede">{esc(company.get("profile") or "")}</p>'
         f'{f"<ul class=benefits>{points}</ul>" if points else ""}'
-        f"{_thumbs(data, cats, accent, paper)}"
         f'{f"<div class=feat-list>{"".join(feats)}</div>" if feats else ""}'
         f"{_stats(company)}"
+        f"{_toc(data, pg, by_id, cats, lab)}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
 
-def _contents(data, pg, planned, by_id, cats, lab):
+def _toc(data, pg, by_id, cats, lab) -> str:
     brand = data.get("brand") or {}
     paper = brand.get("paper") or "#FFFFFF"
     accent = brand.get("accent") or "#1F5FBF"
@@ -206,16 +230,25 @@ def _contents(data, pg, planned, by_id, cats, lab):
         desc = f'<div class="toc-desc">{esc(e["desc"])}</div>' if e.get("desc") else ""
         rows.append(
             f'<div class="toc-e" data-id="{esc(e["id"])}" data-to="{n}">'
-            f'<div class="toc-shot">{_shot(p, acc, paper, 200, 130)}</div>'
+            f'<div class="toc-shot">{_shot(p, acc, paper, 240, 150)}</div>'
             f'<div class="toc-main">'
             f'<div class="toc-row"><span class="toc-name">{esc(e["name"])}</span>'
             f'<i class="leaders"></i><span class="toc-pg">{lab["page"]} {int(n):02d}</span></div>'
             f"{desc}{f'<div class=tags>{tags}</div>' if tags else ''}</div></div>"
         )
+    if not rows:
+        return ""
+    n = len(rows)
+    cols = 3 if n == 3 else (2 if n >= 4 else 1)
+    title = f'<h2 class="sec-title">{esc(lab["contents"])}</h2>' if pg["type"] != "contents" else ""
+    return f'{title}<div class="toc toc-{cols}">{"".join(rows)}</div>'
+
+
+def _contents(data, pg, planned, by_id, cats, lab):
     return (
         f"{_header(data, pg, lab)}"
         f'<h1 class="pg-title">{esc(lab["contents"])}</h1>'
-        f'<div class="toc toc-{min(3, max(1, len(rows)))}">{"".join(rows)}</div>'
+        f"{_toc(data, pg, by_id, cats, lab)}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -239,8 +272,8 @@ def _profile(data, pg, planned, by_id, cats, lab):
         f'{f"<table class=kv>{fact_rows}</table>" if fact_rows else ""}'
         f"{_stats(company)}"
         f"</div>"
-        f"{_thumbs(data, cats, accent, paper)}"
         f'{f"<div class=certs>{cert_h}</div>" if cert_h else ""}'
+        f"{_toc(data, pg, by_id, cats, lab)}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -359,9 +392,6 @@ def _spread(data, pg, planned, by_id, cats, lab):
     bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:6])
     std = _list_block(lab["standard"], p.get("standard") or [])
     opt = _list_block(lab["optional"], p.get("optional") or [])
-    details = "".join(
-        f'<div class="detail">{_shot(p, accent, paper, 200, 130)}</div>' for _ in range(min(3, 1 + len(p.get("facts") or [])))
-    )
     return (
         f"{_header(data, pg, lab)}"
         f'<div class="spread-grid">'
@@ -370,7 +400,7 @@ def _spread(data, pg, planned, by_id, cats, lab):
         f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
         f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
         f'<div class="hero">{_shot(p, accent, paper, 900, 560)}</div>'
-        f'<div class="details">{details}</div>'
+        f"{_views(p, accent, paper)}"
         f'{f"<div class=facts-row>{facts}</div>" if facts else ""}'
         f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
         f"</div>"
@@ -505,7 +535,11 @@ def _back(data, pg, planned, by_id, cats, lab):
     certs = company.get("certs") or []
     cert_h = "".join(f'<span class="cert">{esc(x)}</span>' for x in certs)
     example = f'<p class="example-tag">{esc(lab["example"])}</p>' if data.get("example") else ""
+    pal = {"paper": brand.get("paper") or "#FFFFFF", "accent": accent,
+           "deep": mix(accent, "#111418", 0.4), "glow": mix(accent, "#ffffff", 0.3), "line": mix(ink, "#fff", 0.5)}
+    band = art.data_uri("horizon" if planned["look"] == "spread" else "aisles", 1600, 420, pal, "back")
     return (
+        f'<div class="back-band"><img src="{esc(band)}" alt="" data-licence="CC0"></div>'
         f"{_header(data, pg, lab)}"
         f'<img class="mark" src="{esc(draw.wordmark(name, accent, ink))}" alt="{esc(name)}">'
         f'<h1 class="pg-title">{esc(name)}</h1>'
@@ -517,8 +551,8 @@ def _back(data, pg, planned, by_id, cats, lab):
         f'{f"<div class=certs>{cert_h}</div>" if cert_h else ""}</div>'
         f'<div class="panel">{_list_block(lab["optional"], pg.get("items") or [])}</div>'
         f"</div>"
-        f"{_thumbs(data, cats, accent, brand.get('paper') or '#FFFFFF')}"
         f"{example}"
+        f"{_thumbs(data, cats, accent, brand.get('paper') or '#FFFFFF')}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -542,12 +576,13 @@ html,body{{margin:0;background:#fff}}
 .page{{width:{w}mm;height:{h}mm;background:{paper};color:{ink};padding:{pad};
   position:relative;overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.page.cover{{padding-bottom:12mm}}
 .page:last-of-type,.page:last-child{{break-after:auto;page-break-after:auto}}
 .sr-only{{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}}
 .run{{display:flex;justify-content:space-between;font-size:8pt;color:{muted};border-bottom:0.4pt solid {mix(muted, paper, 0.5)};
   padding-bottom:2mm;margin-bottom:4mm;letter-spacing:.04em;text-transform:uppercase}}
 .foot{{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;padding-top:3mm;
-  font-size:8pt;color:{muted};position:relative;min-height:8mm}}
+  font-size:8pt;color:{muted};position:relative;min-height:8mm;flex:none;background:{paper};z-index:1}}
 .pno{{font-weight:700;color:{paper};background:var(--page-accent,{accent});border-radius:3mm;
   min-width:10mm;text-align:center;padding:1mm 2.5mm;font-size:9pt}}
 .foot-total{{display:none}}
@@ -560,9 +595,18 @@ html,body{{margin:0;background:#fff}}
 .h-small{{font-size:9pt;font-weight:700;margin:2mm 0 1mm 0;color:{accent}}}
 .kicker{{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:{accent};font-weight:700;margin-bottom:2mm}}
 .example-tag{{display:inline-block;font-size:8pt;color:{muted};border:0.4pt solid {muted};padding:1mm 2mm;margin:2mm 0}}
-.cover-grid{{display:grid;grid-template-rows:auto 1fr;flex:1;min-height:0;gap:4mm}}
-.cover-hero{{min-height:0;overflow:hidden;border-radius:2mm}}
+.cover-split{{display:grid;grid-template-columns:42% 1fr;flex:1;min-height:0;height:100%;margin:-10mm -12mm 0 -12mm}}
+.look-spread .cover-split{{margin:-8mm -10mm 0 -10mm}}
+.cover-copy{{padding:14mm 12mm 10mm 12mm;display:flex;flex-direction:column;min-width:0;min-height:0;background:{paper}}}
+.cover-hero{{min-height:0;height:100%;overflow:hidden}}
 .cover-hero img{{width:100%;height:100%;object-fit:cover;display:block}}
+.cover-chips{{display:grid;grid-template-columns:1fr 1fr;gap:2.5mm;margin-top:auto;padding-top:4mm}}
+.cover-chip{{background:{soft};border-radius:1.5mm;padding:1.5mm;font-size:8pt}}
+.cover-chip img{{width:100%;height:22mm;object-fit:cover;display:block;border-radius:1mm}}
+.cover-chip span{{display:block;margin-top:1mm;font-weight:600}}
+.back-band{{margin:-10mm -12mm 4mm -12mm;height:42mm;overflow:hidden}}
+.look-spread .back-band{{margin:-8mm -10mm 4mm -10mm;height:36mm}}
+.back-band img{{width:100%;height:100%;object-fit:cover;display:block}}
 .mark{{height:12mm;max-width:100%;width:auto;display:block;margin-bottom:4mm;object-fit:contain;object-position:left}}
 .edition{{margin-top:3mm;font-size:11pt;color:{muted}}}
 .benefits{{list-style:none;margin:0 0 4mm 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:2mm 6mm}}
@@ -572,12 +616,20 @@ html,body{{margin:0;background:#fff}}
 .thumb{{flex:1;min-width:0}}
 .thumb-pic img,.shot{{width:100%;height:auto;display:block;object-fit:contain}}
 .thumb-pic{{background:{soft};border-radius:2mm;padding:2mm}}
-.toc{{display:flex;flex-direction:column;gap:3mm;flex:1}}
-.look-family .toc-e{{flex:1}}
-.look-spread .toc{{display:grid;gap:4mm;align-content:start}}
+.toc{{display:flex;flex-direction:column;gap:3mm;flex:1;min-height:0;margin-top:3mm}}
+.look-family .toc-2,.look-family .toc-3{{display:grid;gap:2mm;align-content:stretch}}
+.look-family .toc-2{{grid-template-columns:1fr 1fr}}
+.look-family .toc-3{{grid-template-columns:1fr 1fr 1fr}}
+.look-family .toc-e{{min-height:0}}
+.look-family .toc-shot{{width:18mm}}
+.look-spread .toc{{display:grid;gap:4mm;align-content:stretch;grid-auto-rows:1fr}}
 .look-spread .toc-1,.look-spread .toc-2{{grid-template-columns:1fr 1fr}}
 .look-spread .toc-3{{grid-template-columns:1fr 1fr 1fr}}
-.look-spread .toc-e{{min-height:42mm;align-items:flex-start}}
+.look-spread .toc-e{{min-height:0;flex-direction:column;align-items:stretch;padding:3mm}}
+.look-spread .toc-shot{{width:100%}}
+.look-spread .toc-shot img{{height:34mm;object-fit:cover}}
+.look-spread .toc-desc{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.look-spread .toc-e{{overflow:hidden}}
 .toc-e{{display:flex;align-items:center;gap:3mm;background:{soft};padding:2.5mm 3mm;border-radius:2mm}}
 .toc-shot{{width:28mm;flex:none}}
 .toc-shot img{{width:100%;height:auto;display:block}}
@@ -593,7 +645,7 @@ html,body{{margin:0;background:#fff}}
 .kv{{width:100%;border-collapse:collapse;font-size:9.5pt}}
 .kv th{{text-align:left;padding:1.6mm 2mm;color:{muted};font-weight:600;width:42%}}
 .kv td{{padding:1.6mm 2mm;border-bottom:0.4pt solid {mix(muted, paper, 0.6)}}}
-.stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin-top:auto}}
+.stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin-top:3mm;flex:none}}
 .profile-grid .stats{{grid-template-columns:1fr 1fr;margin-top:0;height:100%;align-content:stretch}}
 .stat,.fact-tile{{background:{soft};padding:3mm;border-radius:2mm}}
 .profile-grid .stat{{display:flex;flex-direction:column;justify-content:center;min-height:22mm}}
@@ -605,13 +657,13 @@ html,body{{margin:0;background:#fff}}
 .rail{{padding:5mm 4mm;border-radius:0 2mm 2mm 0;margin-left:-12mm;padding-left:12mm;display:flex;flex-direction:column;justify-content:center}}
 .rail-line{{font-size:8.5pt;opacity:.85;margin-bottom:3mm}}
 .rail-n{{font-size:28pt;font-weight:200;opacity:.35;margin-top:4mm}}
-.models{{display:flex;flex-direction:column;gap:3mm;flex:1;min-height:0;justify-content:space-evenly}}
-.model{{display:flex;gap:4mm;align-items:center;min-height:0;flex:1}}
+.models{{display:flex;flex-direction:column;gap:4mm;flex:1;min-height:0;justify-content:space-between}}
+.model{{display:flex;gap:4mm;align-items:center;min-height:0;flex:1;background:{soft};border-radius:2mm;padding:3mm}}
 .model:nth-child(even){{flex-direction:row-reverse}}
-.model-shot{{width:42%;flex:none}}
-.model-shot img{{max-height:48mm;width:100%;object-fit:contain}}
-.models:has(.model:nth-child(3)) .model-shot img{{max-height:34mm}}
-.models:has(.model:nth-child(3)) .model{{flex:none}}
+.model-shot{{width:42%;flex:none;align-self:stretch}}
+.model-shot img{{width:100%;height:100%;max-height:52mm;object-fit:cover;border-radius:1.5mm;background:{paper}}}
+.models:has(.model:nth-child(3)) .model-shot img{{max-height:36mm}}
+.models:has(.model:nth-child(3)) .model{{flex:1;padding:2mm}}
 .model-meta{{flex:1;min-width:0}}
 .namebar{{font-size:12pt;font-style:italic;font-weight:700;padding:1.5mm 3mm;border-radius:1mm}}
 .facts{{display:flex;flex-wrap:wrap;gap:2mm;margin:2mm 0}}
@@ -620,7 +672,16 @@ html,body{{margin:0;background:#fff}}
 .spec-wrap{{margin-top:3mm;flex:none}}
 .feat-list{{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin-top:4mm}}
 .feat{{border-top:0.6pt solid {mix(accent, paper, 0.5)};padding-top:2.5mm}}
-.back-grid{{display:grid;grid-template-columns:1fr 1fr;gap:8mm;align-items:start}}
+.back-grid{{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start;flex:none}}
+.t-back .thumbs{{display:grid;grid-template-columns:repeat(3,1fr);flex:1;align-content:stretch;gap:3mm;min-height:0;margin-top:3mm}}
+.t-back .example-tag{{flex:none;margin:2mm 0}}
+.t-back .thumb{{display:flex;flex-direction:column;min-width:0;min-height:0}}
+.t-back .thumb-pic{{flex:1;min-height:24mm;padding:0;overflow:hidden}}
+.t-back .thumb-pic img{{width:100%;height:100%;max-height:42mm;object-fit:cover;display:block;object-position:center}}
+.t-back .cap{{flex:none}}
+.look-spread .t-back .thumbs{{flex:none}}
+.look-spread .t-back .thumb-pic{{height:28mm;flex:none}}
+.look-spread .t-back .thumb-pic img{{height:28mm;max-height:28mm}}
 .spec-label{{display:inline-block;font-size:8pt;font-weight:700;padding:1mm 3mm;border-radius:1mm 1mm 0 0}}
 .spec-tbl{{width:100%;border-collapse:collapse;table-layout:fixed;font-size:{TABLE_PT}pt;line-height:1.25}}
 .spec-tbl th,.spec-tbl td{{padding:1.1mm 1.6mm;border-bottom:0.35pt solid {mix(muted, paper, 0.55)};
@@ -632,10 +693,12 @@ html,body{{margin:0;background:#fff}}
 .spec-tbl .num{{text-align:right;font-variant-numeric:tabular-nums}}
 .spec-tbl .missing{{text-align:center;color:{muted};font-style:italic}}
 .spread-grid{{display:grid;grid-template-columns:1.05fr .95fr;gap:6mm;flex:1;min-height:0}}
-.spread-left,.spread-right{{min-width:0;display:flex;flex-direction:column}}
-.hero img{{width:100%;height:auto;max-height:58mm;object-fit:contain;background:{soft};border-radius:2mm}}
-.details{{display:flex;gap:2mm;margin:2mm 0}}
-.detail{{flex:1;background:{soft};border-radius:1.5mm;padding:1mm}}
+.spread-left,.spread-right{{min-width:0;display:flex;flex-direction:column;min-height:0}}
+.spread-right .spec-wrap{{flex:1}}
+.hero img{{width:100%;height:auto;max-height:48mm;object-fit:cover;background:{soft};border-radius:2mm}}
+.details{{display:flex;gap:2mm;margin:1.5mm 0;flex:none}}
+.detail{{flex:1;background:{soft};border-radius:1.5mm;padding:1mm;min-width:0}}
+.detail img{{height:22mm;width:100%;object-fit:cover;display:block}}
 .facts-row{{display:flex;gap:2mm;margin:2mm 0}}
 .facts-row .fact-tile{{flex:1}}
 .bl{{margin:1mm 0 2mm 1.1em;padding:0;font-size:9.5pt}}

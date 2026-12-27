@@ -69,6 +69,8 @@ def validate(data) -> list[str]:
         if p.get("form") not in (None, *FORMS):
             err.append(f"{pre}.form: one of {FORMS}")
         err += _image(p.get("image"), f"{pre}.image")
+        for j, v in enumerate(p.get("views") or []):
+            err += _image(v, f"{pre}.views[{j}]")
         for j, sp in enumerate(p.get("specs") or []):
             if not isinstance(sp, dict) or not str(sp.get("item") or "").strip():
                 err.append(f"{pre}.specs[{j}].item: a non-empty string")

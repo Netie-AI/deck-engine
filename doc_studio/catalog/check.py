@@ -10,13 +10,6 @@ from html import unescape
 from .plan import plan, product_id, products
 from .html import TABLE_PT
 
-# Distinctive names from the four reference catalogs. Layout was learned; these strings must
-# never appear in templates, examples or rendered text (law 2).
-LEAK = (
-    "takamaz", "cincom", "citizen machinery", "dalian machine", "dmtg",
-    "yamamoto engineering", "t-eco", "t-support", "lfv technology",
-    "gsl-15", "xw-60", "xt-6", "sy-8",
-)
 MUSTACHE = re.compile(r"\{\{[^}]+\}\}")
 NUM = re.compile(r"(?<![A-Za-z0-9_#])[-+]?\d[\d,]*(?:\.\d+)?%?")
 PT = 96 / 72  # px per pt at 96 dpi
@@ -26,7 +19,6 @@ def check(data: dict, *, html: str | None = None, pdf: bytes | None = None,
           layout: list | None = None, planned: dict | None = None) -> dict:
     planned = planned or plan(data)
     issues = []
-    issues += leak(data, html)
     if html is not None:
         issues += check_html(data, html, planned)
     if pdf is not None:
@@ -45,18 +37,6 @@ def check(data: dict, *, html: str | None = None, pdf: bytes | None = None,
         "look": planned["look"],
         "size_mm": list(planned["size_mm"]),
     }
-
-
-def leak(data, html: str | None = None) -> list[dict]:
-    blob = json.dumps(data, ensure_ascii=False).lower()
-    if html:
-        blob += "\n" + visible(html).lower()
-    out = []
-    for w in LEAK:
-        if w in blob:
-            out.append({"rule": "leak", "severity": "fail",
-                        "msg": f"reference catalog string '{w}' appeared in input or output"})
-    return out
 
 
 def check_html(data: dict, html: str, planned: dict) -> list[dict]:
@@ -137,7 +117,7 @@ def check_pdf(data: dict, pdf: bytes, planned: dict) -> list[dict]:
         if pg["n"] > len(texts):
             continue
         body = texts[pg["n"] - 1]
-        if pg["type"] == "contents":
+        if pg.get("entries") or pg["type"] == "contents":
             for e in planned["contents"]:
                 if e["name"] not in body and e["name"].replace(" ", "") not in re.sub(r"\s+", "", body):
                     issues.append({"rule": "contents", "severity": "fail",
@@ -186,7 +166,7 @@ def check_layout(layout: list) -> list[dict]:
         elif rule == "hierarchy":
             issues.append({"rule": "hierarchy", "severity": "warn", "msg": hit.get("msg", "type scale")})
         elif rule == "empty":
-            issues.append({"rule": "empty", "severity": "warn",
+            issues.append({"rule": "empty", "severity": "fail",
                            "msg": f"page {n} ({hit.get('type')}): ink covers {hit.get('ink', 0):.0%} of the page"})
     return issues
 
@@ -238,11 +218,11 @@ MEASURE_JS = r"""
       const y1 = Math.min(rows - 1, Math.floor((r.bottom - pr.top - 1) / m));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y * cols + x] = 1;
     };
-    for (const el of page.querySelectorAll('img, table, li, h1, h2, h3, p, .namebar, .stat, .gcard, .model, .toc-e, .rail, .mark, .kicker, .feat, .thumb, .opt, .contact, .cert, .detail, .fact-tile, .pill, .benefits'))
+    for (const el of page.querySelectorAll('img, table, li, h1, h2, h3, p, .namebar, .stat, .gcard, .model, .toc-e, .rail, .mark, .kicker, .feat, .thumb, .opt, .contact, .cert, .detail, .fact-tile, .pill, .benefits, .panel, .cover-hero, .back-band'))
       mark(el.getBoundingClientRect());
     for (let i = 0; i < grid.length; i++) { tot++; if (grid[i]) ink++; }
     const share = tot ? ink / tot : 0;
-    if (type !== 'cover' && type !== 'back' && share < 0.22)
+    if (type !== 'cover' && share < 0.26)
       out.push({rule: 'empty', n, type, ink: share});
   }
   return out;

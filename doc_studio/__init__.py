@@ -5,8 +5,9 @@ Ascend Model Plaza with ASCEND_API_KEY, DeepSeek, Qwen, a custom endpoint) reads
 asks a few questions, the document is written to a doc spec and rendered by the engine's document path
 (docs.build_html, Chrome PDF, docx_out.build), changes are asked for in words, and a review panel scores
 it. Without a model key the files are laid out by rules (compose.py). Formats: learning summary report,
-weekly report, meeting minutes, probation self-review; Chinese or English. Product catalogs are a
-separate no-model harness (`doc_studio/catalog/`) from structured company and product data.
+weekly report, meeting minutes, probation self-review, product catalog; Chinese or English.
+Product catalogs (`doc_studio/catalog/`) map tables and notes into print pages: no-key by rules,
+or the studio model when a key is set. Specs stay cells from the source.
 
 Only the studio apps (deck_engine/studio/, doc_studio/, app_studio/) call a model; nothing in the engine
 imports this package.

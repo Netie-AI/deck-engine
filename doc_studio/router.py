@@ -138,11 +138,32 @@ def _opts(pid: str, p: dict) -> dict:
     private = work.private_all(sets, metas)
     ans = work.answers_text(und, answers)
     grids = "\n".join(compose.grid_text(ds) for ds in work.grid_sets(sets))
+    pics = _pictures(root, metas) if st["format"] == "catalog" else []
     return {"prompt": req.get("prompt") or "", "format": st["format"], "lang": st["lang"], "pack": st["pack"],
             "title": st["title"], "answers": ans, "sets": sets, "private": private, "files": work.files_raw(root, metas),
+            "pictures": pics,
             "tables": work.tables_text(sets, private), "files_text": notes.for_prompt(root, metas, cap_chars=60_000),
             "free": "\n".join([req.get("prompt") or "", ans, notes.all_text(root, metas), grids]),
             "roles": model.info(deck._settings())["roles"]}
+
+
+def _pictures(root, metas: list[dict]) -> list[tuple[str, str]]:
+    """Uploaded photos as data: URIs so the catalog can place them. Name matches a product id."""
+    import base64
+    out = []
+    for m in metas:
+        for p in notes.images(root, m):
+            try:
+                b = p.read_bytes()
+            except OSError:
+                continue
+            mime = "image/jpeg"
+            if b[:8] == b"\x89PNG":
+                mime = "image/png"
+            elif b[:4] == b"RIFF":
+                mime = "image/webp"
+            out.append((m.get("name") or p.name, "data:" + mime + ";base64," + base64.b64encode(b).decode()))
+    return out
 
 
 def _do_understand(stage, pid: str):
@@ -175,9 +196,20 @@ def _render(stage, pid: str, spec: dict, extra: dict) -> dict:
     vid = deck._new_id()
     out = store() / pid / "versions" / vid
     stage("render", "running")
-    with deck.RENDER:
-        res = engine.render(spec, formats=("html", "pdf", "docx", "png"), out_dir=out, base_dir=deck.ASSETS)
-    rep = res["report"]
+    if spec.get("kind") == "catalog":
+        from doc_studio.catalog import render as catalog_render
+        with deck.RENDER:
+            got = catalog_render(spec, out_dir=out, formats=("pdf", "png", "html"))
+        files = got["files"]
+        if "catalog.pdf" in files:
+            (out / "doc.pdf").write_bytes(files["catalog.pdf"])
+        if "catalog.html" in files:
+            (out / "doc.html").write_bytes(files["catalog.html"])
+        rep = got["report"]
+    else:
+        with deck.RENDER:
+            res = engine.render(spec, formats=("html", "pdf", "docx", "png"), out_dir=out, base_dir=deck.ASSETS)
+        rep = res["report"]
     stage("render", "done", f"{rep.get('pages')} page(s)")
     stage("files", "running")
     for u in extra.get("untraced") or []:
@@ -199,7 +231,7 @@ def _render(stage, pid: str, spec: dict, extra: dict) -> dict:
     deck._write(out / "meta.json", meta)
     p.setdefault("versions", []).append(vid)
     p["current"] = vid
-    p["title"] = (spec.get("meta") or {}).get("title") or p.get("title") or ""
+    p["title"] = spec.get("title") or (spec.get("meta") or {}).get("title") or p.get("title") or ""
     _save(pid, p)
     stage("files", "done", f"score {rep['score']}, {rep['fails']} fail(s)")
     return {"version": vid}
