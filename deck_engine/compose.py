@@ -29,6 +29,7 @@ from typing import Any
 
 from . import charts as C
 from . import iconpick
+from . import pitch as PITCH
 from . import story as STORY
 from .util import places
 
@@ -387,16 +388,26 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         meta["require_result_id"] = True
     if kind == "doc":
         return _doc(ev, sections, meta, words, notes), notes
-    pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
-    style: dict[str, Any] = {"pack": pack, "density": "dense" if pack == "huawei-red" else "standard"}
+    story_mode = STORY.resolve_story(ev.get("story")) if ev.get("story") else "pyramid"
+    pitch_tpl = PITCH.resolve(ev.get("pitch") or ev.get("story"))
+    tpl = PITCH.get(pitch_tpl) or {}
+    if story_mode == "classic-pitch" and not ev.get("pack"):
+        pack = tpl.get("pack") or "cinematic-blue"
+        density = tpl.get("density") or "airy"
+    else:
+        pack = ev.get("pack") or ("huawei-red" if lang == "zh" else "consult")
+        density = "dense" if pack == "huawei-red" else "standard"
+    style: dict[str, Any] = {"pack": pack, "density": density}
     if ev.get("preset"):
         style["preset"] = str(ev["preset"])
     if ev.get("seed") is not None:
         style["seed"] = ev["seed"]
-    story_mode = STORY.resolve_story(ev.get("story")) if ev.get("story") else "pyramid"
-    slides: list[dict] = [{"layout": "cover", "kicker": meta["org"] or str(ev.get("audience") or ""),
-                           "title": meta["title"], "subtitle": str(ev.get("subtitle") or ""),
-                           "image": {"art": _cover_art(ev, sections), "hero": True}}]
+    cover: dict[str, Any] = {"layout": "cover", "kicker": meta["org"] or str(ev.get("audience") or ""),
+                             "title": meta["title"], "subtitle": str(ev.get("subtitle") or ""),
+                             "image": {"art": _cover_art(ev, sections), "hero": True}}
+    if story_mode == "classic-pitch":
+        cover["beat"] = "purpose"
+    slides: list[dict] = [cover]
     # Answer first in pyramid mode; in strategic-narrative or classic-pitch, keep narrative change/problem before proof.
     head = None
     if story_mode == "pyramid":
@@ -442,17 +453,29 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
                 if b.get("type") in ("chart", "kpis", "table"):
                     b["result_id"] = hid
         slides.append(summary)
-    if len(rest) >= 5:
+    if len(rest) >= 5 and story_mode != "classic-pitch":
         slides.append({"layout": "agenda", "title": words["agenda"],
                        "items": [str(s.get("title") or "") for s in rest[:8]]})
     for n, sec in enumerate(rest, 1):
         slides.append(_section_slide(sec, ev, words, notes, n))
-    slides.append({"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
-                   "items": [{"title": a} for a in asks[:5]]})
+    closing: dict[str, Any] = {"layout": "closing", "title": words["closing"], "subtitle": str(ev.get("audience") or ""),
+                               "items": [{"title": a} for a in asks[:5]]}
+    if story_mode == "classic-pitch":
+        closing["beat"] = "ask"
+    slides.append(closing)
+    if story_mode == "classic-pitch":
+        total = len(slides)
+        for i, s in enumerate(slides):
+            if not s.get("beat"):
+                s["beat"] = STORY._infer_beat(s, i, total, "classic-pitch")
+        PITCH.apply_layouts(slides, pitch_tpl)
+        notes.append("classic-pitch: layouts follow the pitch template beats; no agenda page")
     _add_matched_icons(slides)
     out_spec: dict[str, Any] = {"kind": "deck", "auto_icons": True, "meta": meta, "style": style, "slides": slides}
     if ev.get("story"):
-        out_spec["story"] = story_mode
+        out_spec["story"] = str(ev["story"]).strip()
+    if pitch_tpl:
+        out_spec["pitch"] = pitch_tpl
     return out_spec, notes
 
 

@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from . import art, blocks, charts, diagrams, icons, layouts, presets, schema, story
+from . import art, blocks, charts, diagrams, icons, layouts, pitch, presets, schema, story
 from .style import list_packs
 
 DIRECTOR = Path(__file__).with_name("director.md")
@@ -45,7 +45,7 @@ def house() -> dict | None:
 
 # Field reference. Only fields the renderer reads. Kept short: it goes into every prompt.
 DECK_FIELDS = {
-    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"; auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe", title_align "left"|"center" (centred titles; the pack default when absent)}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
+    "spec": 'kind "deck"; story "pyramid"|"strategic-narrative"|"classic-pitch"|"pitch-yc-ten"|"pitch-traction-first"|"pitch-problem-circle"|"pitch-demo-day"; pitch (optional template id when story is already classic-pitch); auto_icons (bool); live_talk (bool, only for live-talk decks without visuals); meta {title, org, date, lang "zh"|"en", source}; style {preset, pack, seed, density "airy"|"standard"|"dense"|"packed", icon_set "house"|"lucide", icon_style "soft"|"badge"|"bare", visual_qc "warn"|"strict"|"off", transition "morph"|"fade"|"push"|"wipe", title_align "left"|"center" (centred titles; the pack default when absent)}; slides [...]. style.brand (logo, colours, fonts) belongs to the user: keep it when you edit a spec, never invent one',
     "presets": "style.preset picks the full visual family (consulting-light, dark-minimal-photo, mixed-slate, light-executive-insight, dark-tech-neon, consulting-red, minimal-light, editorial-data, bento-grid, zukai-diagram, launch-event, swiss-grid; plus variants keynote-minimal, keynote-light, bento-dark, launch-orange, data-journalism, editorial-magazine, glassmorphism, zen-image, takahashi)",
     "layout_presets": "hero_image (cover/section hero with image/art + 2-4 icon facts), icon_grid (3-6 large-icon cards), kpi_icons (icon KPI strip or 2x2/2x3 grid + quote/exhibit), process_icons (3-6 connected icon steps), chart_callout (highlighted message bar chart + 2-3 icon insight cards), photo_kpi_overlay (full-bleed image + auto contrast scrim + translucent glass KPI cards), bento (asymmetric Bento tile grid)",
     "panels": "layout 'panels': each block takes col 0|1|2 (its panel); col_weight on a panel's first block sets the panel width; "
@@ -220,6 +220,15 @@ RULES = [
     {"rule": "narrative_opening", "severity": "warn", "fix": "In strategic-narrative, open with the shift in the buyer's world before naming product features."},
     {"rule": "narrative_evidence", "severity": "deck warn", "fix": "In strategic-narrative, include an evidence slide with real figures or a labelled product demo."},
     {"rule": "pitch_traction", "severity": "deck warn", "fix": "In classic-pitch, include a results or traction slide with concrete figures."},
+    {"rule": "pitch_length", "severity": "deck warn", "fix": "Keep the main pitch near 10 slides (15 at most). Move detail to an appendix after the ask."},
+    {"rule": "pitch_ask_last", "severity": "deck warn", "fix": "Put the ask on the last slide before any appendix."},
+    {"rule": "pitch_appendix", "severity": "warn", "fix": "Appendix slides go after the ask, never before it."},
+    {"rule": "pitch_beats", "severity": "deck warn", "fix": "Cover every beat the named pitch template requires (see catalog.pitch_templates)."},
+    {"rule": "pitch_open", "severity": "deck warn", "fix": "A traction-first pitch puts a concrete figure on the cover or the next slide."},
+    {"rule": "pitch_circle", "severity": "deck warn", "fix": "A problem-circle pitch brings a word from the problem title back onto the ask."},
+    {"rule": "pitch_one_idea", "severity": "warn", "fix": "One idea per slide: cut the title to 14 English words or 34 Chinese characters."},
+    {"rule": "pitch_plain", "severity": "warn", "fix": "Every content slide needs a visual: icon, chart, diagram, image or KPI tile."},
+    {"rule": "pitch_words", "severity": "warn", "fix": "Cut body text. A live pitch slide should stay near 40 words; this template warns above its cap."},
     {"rule": "answer_first", "severity": "warn", "fix": "The first content slide states the answer (the main finding with its number), then the support follows."},
     {"rule": "signpost", "severity": "deck warn", "fix": "Decks over 6 slides need signposts: an agenda slide or section slides between chapters (an answer-first summary does not count)."},
     {"rule": "repeat_claim", "severity": "deck warn", "fix": "Two titles make the same claim. Merge them or sharpen one."},
@@ -291,7 +300,8 @@ EXAMPLE_DOC = {
 def catalog() -> dict:
     return {"packs": list_packs(), "presets": presets.list_presets(),
             "layouts": {"content": list(layouts.CONTENT), "full": list(layouts.FULL), "presets": list(layouts.LAYOUT_PRESETS)},
-            "story_structures": story.list_stories(), "icon_sets": list(icons.ICON_SETS),
+            "story_structures": story.list_stories(), "pitch_templates": pitch.list_templates(),
+            "icon_sets": list(icons.ICON_SETS),
             "blocks": list(blocks.TYPES), "doc_blocks": list(schema.DOC_BLOCKS), "charts": list(charts.KINDS),
             "diagrams": list(diagrams.KINDS), "art": list(art.KINDS), "icons": list(icons.NAMES)}
 

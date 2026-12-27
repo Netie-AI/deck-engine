@@ -1,0 +1,153 @@
+{
+  "kind": "deck",
+  "story": "pitch-traction-first",
+  "auto_icons": true,
+  "meta": {
+    "title": "Northline Sensors: 38% month on month",
+    "org": "Northline Sensors (fictional)",
+    "date": "December 2026",
+    "label": "Example data, not real",
+    "lang": "en",
+    "source": "Fictional example. Northline Sensors is not a real company."
+  },
+  "style": {"pack": "netie-dark", "density": "airy", "seed": 3, "icon_set": "lucide"},
+  "slides": [
+    {
+      "beat": "purpose",
+      "layout": "hero_image",
+      "kicker": "Northline Sensors  ·  seed",
+      "title": "Clamp-on meters plants can trust",
+      "subtitle": "Energy at the machine, not the building. Fictional company, example deck.",
+      "image": {"art": "mesh", "hero": true},
+      "facts": [
+        {"icon": "bolt", "label": "What", "text": "A clamp-on meter per line, live in a day"},
+        {"icon": "factory", "label": "Who", "text": "Mid-size plants, 8 to 40 lines"},
+        {"icon": "trend-up", "label": "Now", "text": "38% month on month, 126 meters live"}
+      ]
+    },
+    {
+      "beat": "traction",
+      "layout": "statement",
+      "kicker": "Traction",
+      "title": "==38%== month on month, six months running",
+      "text": "Meters billed. Example data, not real.",
+      "source": "Fictional example: billed meters, July to December.",
+      "big": {"value": "38", "unit": "%", "label": "month-on-month growth, billed meters"},
+      "facts": [
+        {"icon": "chip", "value": "126", "label": "Meters live", "text": "Across 11 plants"},
+        {"icon": "building", "value": "11", "label": "Plants", "text": "None churned in six months"},
+        {"icon": "coin", "value": "74", "unit": "k", "label": "ARR", "text": "Software plus meter rental"}
+      ]
+    },
+    {
+      "beat": "market",
+      "layout": "kpi_icons",
+      "kicker": "The market",
+      "title": "Mid-size plants still read the main incomer",
+      "source": "Fictional example market sizes.",
+      "blocks": [
+        {"type": "kpis", "items": [
+          {"icon": "factory", "label": "Plants in reach", "value": "9,400", "foot": "8 to 40 lines, first two regions"},
+          {"icon": "bolt", "label": "TAM", "value": "2.1", "unit": "bn", "foot": "Meters plus software, all plants"},
+          {"icon": "target", "label": "SOM this raise", "value": "18", "unit": "m", "foot": "80 plants, 24 months"},
+          {"icon": "trend-up", "label": "Energy cost share", "value": "11", "unit": "%", "foot": "of COGS at a typical plant"}
+        ]}
+      ]
+    },
+    {
+      "beat": "problem",
+      "layout": "icon_grid",
+      "kicker": "The problem",
+      "title": "The bill is a building. The waste is a line.",
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "building", "title": "One meter for the site",
+           "text": "Finance sees a monthly total. The line that burns it is unnamed.",
+           "points": ["No owner for a spike"]},
+          {"icon": "clock", "title": "A study, then a wait",
+           "text": "An energy audit every two years. The line has moved on.",
+           "points": ["A PDF, not a feed"]},
+          {"icon": "alert", "title": "Guesswork at 2am",
+           "text": "A night shift kills a pump or lets it run. Nobody can prove which.",
+           "points": ["Overtime on the wrong asset"],
+           "highlight": true}
+        ]},
+        {"type": "callout", "label": "Why it matters", "text": "The waste sits on a named line. The bill still names a building."}
+      ]
+    },
+    {
+      "beat": "solution",
+      "layout": "columns",
+      "kicker": "The solution",
+      "title": "A clamp per line, a name on every watt",
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "chip", "title": "Clamp on, no cutover",
+           "text": "Fits a running line. Live the same day.",
+           "points": ["No electrician downtime", "One tablet for the floor"]},
+          {"icon": "dashboard", "title": "A name, not a total",
+           "text": "Each line has an owner and a live watt figure.",
+           "points": ["Spike in under a minute", "Shift report without a spreadsheet"]},
+          {"icon": "check-circle", "title": "A number the plant keeps",
+           "text": "The feed is theirs. We do not sit on the data.",
+           "points": ["Export every night", "Audit pack on Friday"]}
+        ]},
+        {"type": "callout", "label": "So what", "text": "A clamp per line, a name on every watt, live the same day."}
+      ]
+    },
+    {
+      "beat": "product",
+      "layout": "process_icons",
+      "kicker": "How it works",
+      "title": "Three steps from a cold line to a named watt",
+      "blocks": [
+        {"type": "cards", "connect": "arrow", "numbered": true, "items": [
+          {"icon": "box", "num": "01", "title": "Clamp",
+           "text": "Fit one meter per line. Thirty minutes, no cutover."},
+          {"icon": "wifi", "num": "02", "title": "Name",
+           "text": "Map the line, the owner and the shift on the tablet."},
+          {"icon": "bell", "num": "03", "title": "Act",
+           "text": "A spike pages the owner. Friday gets the audit pack."}
+        ]},
+        {"type": "callout", "label": "Fit time", "text": "Mean fit is 28 minutes. No electrician cutover."}
+      ]
+    },
+    {
+      "beat": "team",
+      "layout": "icon_grid",
+      "kicker": "The team",
+      "title": "Plant engineers who shipped meters, not slides",
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "user-check", "title": "Elena Voss",
+           "text": "CEO. Ran energy for a 12-plant foods group.",
+           "points": ["Nine years on the floor", "Owns the first 80 plants"]},
+          {"icon": "chip", "title": "Kenji Mori",
+           "text": "CTO. Designed the clamp and the 30-minute fit.",
+           "points": ["Edge, not a cloud meter", "Mean fit time 28 minutes"]},
+          {"icon": "headset", "title": "Asha Reddy",
+           "text": "Head of plants. 11 live sites, zero churn.",
+           "points": ["On site in week one", "Writes the Friday pack"]}
+        ]},
+        {"type": "callout", "label": "Who sells", "text": "Plant people, not a slide deck. Eleven live sites, none churned."}
+      ]
+    },
+    {
+      "beat": "ask",
+      "layout": "closing",
+      "kicker": "The ask",
+      "title": "We are raising ==2.4m== to reach 80 plants",
+      "subtitle": "Seed. Fictional example, not a real raise.",
+      "kpis": [
+        {"value": "2.4", "unit": "m", "label": "Seed ask"},
+        {"value": "80", "label": "Plants at month 24"},
+        {"value": "38", "unit": "%", "label": "MoM, last six months"}
+      ],
+      "items": [
+        {"icon": "chip", "title": "1.1m meters in stock", "text": "Hardware for the next 70 plants.", "owner": "CTO", "date": "M1-M12"},
+        {"icon": "users", "title": "0.8m plant team", "text": "Six fitters, two coaches.", "owner": "Plants", "date": "M1"},
+        {"icon": "map", "title": "0.5m second region", "text": "A lead and a parts store.", "owner": "CEO", "date": "M6"}
+      ]
+    }
+  ]
+}
