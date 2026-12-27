@@ -120,6 +120,12 @@ def _has(spec: dict, rx: re.Pattern, keys: tuple[str, ...]) -> bool:
 def rules(spec: dict, report: dict, fmt: str) -> dict:
     """A rough read with no model: which sections the format needs are there, and whether they hold figures,
     dates and owners. Scores 1 to 5 per criterion; the score weights them evenly and takes off for fails."""
+    if spec.get("kind") == "catalog":
+        fails = int(report.get("fails") or 0)
+        score = max(0, 100 - 25 * fails)
+        return {"score": score, "verdict": "pass" if fails == 0 else "not yet",
+                "summary": f"Catalog checks: {fails} fail(s).", "criteria": [],
+                "questions": [], "fixes": [], "by": "rules"}
     zh = (spec.get("meta") or {}).get("lang") == "zh"
     secs = sections(spec)
     have = {s["title"] for s in secs}
