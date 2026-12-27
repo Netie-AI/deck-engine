@@ -1,0 +1,190 @@
+{
+  "kind": "catalog",
+  "example": true,
+  "note": "Example data, not real. Fictional company and products for layout tests.",
+  "title": "Northline Instruments 2026",
+  "subtitle": "Meters and loggers for lab and field work",
+  "edition": "2026",
+  "lang": "en",
+  "look": "family",
+  "page": {"size": "A4", "orient": "portrait"},
+  "brand": {
+    "name": "Northline Instruments Ltd",
+    "accent": "#1A7A78",
+    "accent2": "#C45A12",
+    "ink": "#1A1A1C",
+    "paper": "#FFFFFF"
+  },
+  "cover": {
+    "kicker": "Product catalog",
+    "subtitle": "Meters, probes and loggers. Example data, not real.",
+    "image": {"art": "mesh", "licence": "CC0", "seed": "northline-cover"}
+  },
+  "company": {
+    "headline": "Measure once, keep the figure",
+    "profile": "Northline Instruments Ltd is a fictional maker of lab and field meters used in this example catalog. Nothing here is a real product, price or customer.",
+    "benefits": [
+      {"icon": "gauge", "text": "Every reading names its probe and its range"},
+      {"icon": "lock", "text": "Logs stay on the meter until you export them"},
+      {"icon": "bolt", "text": "Field packs run a full shift on one charge"},
+      {"icon": "users", "text": "Same files open in the lab software and the meter"}
+    ],
+    "features": [
+      {"title": "Traceable logs", "text": "Each stored reading keeps the probe id, the range in use and the time. The figure on a report is the cell the meter wrote.", "callout": "100%"},
+      {"title": "Field shift", "text": "The Range pack is rated for 14 hours at 20 C with the wireless radio off. Cold weather shortens that; the spec table says so."}
+    ],
+    "facts": [
+      {"label": "Founded (example)", "value": "2014"},
+      {"label": "Staff (example)", "value": "86"},
+      {"label": "Service sites", "value": "4"}
+    ],
+    "stats": [
+      {"label": "Series in this catalog", "value": "2"},
+      {"label": "Models", "value": "5"},
+      {"label": "Max channels", "value": "16"},
+      {"label": "Log hours (Range-L)", "value": "14"}
+    ],
+    "contacts": [
+      {"label": "Post", "value": "18 Harbour Cut, Example City EC1 4NL"},
+      {"label": "Email", "value": "hello@northline.example"},
+      {"label": "Phone", "value": "+44 20 7946 0018"}
+    ],
+    "certs": ["ISO 9001 (example)", "ISO 17025 lab (example)"]
+  },
+  "categories": [
+    {"id": "meters", "name": "Lab meters", "accent": "#1A7A78", "intro": "Bench meters with probe ports."},
+    {"id": "loggers", "name": "Field loggers", "accent": "#2E7D4F", "intro": "Battery loggers for site work."}
+  ],
+  "products": [
+    {
+      "id": "trace-2",
+      "name": "Trace-2",
+      "series": "Trace",
+      "category": "meters",
+      "form": "device",
+      "tagline": "Two-channel bench meter",
+      "use": "Lab bench work with two probes at once.",
+      "features": ["gauge", "lock", "database"],
+      "facts": [
+        {"label": "channels", "value": "2"},
+        {"label": "range", "value": "20 V"}
+      ],
+      "specs": [
+        {"group": "Input", "item": "Channels", "unit": "", "value": "2"},
+        {"group": "Input", "item": "Probe ports", "unit": "", "value": "2"},
+        {"group": "Input", "item": "DC range", "unit": "V", "value": "20"},
+        {"group": "Input", "item": "Resolution", "unit": "mV", "value": "0.01"},
+        {"group": "Logging", "item": "Memory", "unit": "readings", "value": "50000"},
+        {"group": "Logging", "item": "Sample rate", "unit": "Hz", "value": "10"},
+        {"group": "Power", "item": "Supply", "unit": "V", "value": "24"},
+        {"group": "Power", "item": "Mass", "unit": "kg", "value": "1.4"}
+      ],
+      "standard": ["USB cable", "Bench stand"],
+      "optional": ["Probe kit A", "Rack ears"]
+    },
+    {
+      "id": "trace-4",
+      "name": "Trace-4",
+      "series": "Trace",
+      "category": "meters",
+      "form": "device",
+      "tagline": "Four-channel bench meter",
+      "use": "Lab benches that run four probes on one meter.",
+      "features": ["gauge", "lock", "database", "chart-line"],
+      "facts": [
+        {"label": "channels", "value": "4"},
+        {"label": "range", "value": "20 V"}
+      ],
+      "specs": [
+        {"group": "Input", "item": "Channels", "unit": "", "value": "4"},
+        {"group": "Input", "item": "Probe ports", "unit": "", "value": ""},
+        {"group": "Input", "item": "DC range", "unit": "V", "value": "20"},
+        {"group": "Input", "item": "Resolution", "unit": "mV", "value": "0.01"},
+        {"group": "Logging", "item": "Memory", "unit": "readings", "value": "200000"},
+        {"group": "Logging", "item": "Sample rate", "unit": "Hz", "value": "20"},
+        {"group": "Power", "item": "Supply", "unit": "V", "value": "24"},
+        {"group": "Power", "item": "Mass", "unit": "kg", "value": "1.8"}
+      ],
+      "standard": ["USB cable", "Bench stand"],
+      "optional": ["Probe kit A", "Probe kit B", "Rack ears"]
+    },
+    {
+      "id": "range-s",
+      "name": "Range-S",
+      "series": "Range",
+      "category": "loggers",
+      "form": "pack",
+      "tagline": "Site logger, one channel",
+      "use": "One sensor on a short site visit.",
+      "features": ["bolt", "lock"],
+      "facts": [
+        {"label": "channels", "value": "1"},
+        {"label": "shift", "value": "8 h"}
+      ],
+      "specs": [
+        {"group": "Input", "item": "Channels", "unit": "", "value": "1"},
+        {"group": "Input", "item": "DC range", "unit": "V", "value": "10"},
+        {"group": "Logging", "item": "Memory", "unit": "readings", "value": "20000"},
+        {"group": "Logging", "item": "Sample rate", "unit": "Hz", "value": "1"},
+        {"group": "Power", "item": "Battery", "unit": "h", "value": "8"},
+        {"group": "Power", "item": "Mass", "unit": "kg", "value": "0.4"},
+        {"group": "Environment", "item": "Ingress", "unit": "", "value": "IP54"},
+        {"group": "Environment", "item": "Operating", "unit": "C", "value": "-10 to 45"}
+      ],
+      "standard": ["Carry strap", "USB-C cable"],
+      "optional": ["Solar sleeve"]
+    },
+    {
+      "id": "range-m",
+      "name": "Range-M",
+      "series": "Range",
+      "category": "loggers",
+      "form": "pack",
+      "tagline": "Site logger, four channels",
+      "use": "A small site with four sensors.",
+      "features": ["bolt", "lock", "database"],
+      "facts": [
+        {"label": "channels", "value": "4"},
+        {"label": "shift", "value": "12 h"}
+      ],
+      "specs": [
+        {"group": "Input", "item": "Channels", "unit": "", "value": "4"},
+        {"group": "Input", "item": "DC range", "unit": "V", "value": "10"},
+        {"group": "Logging", "item": "Memory", "unit": "readings", "value": "80000"},
+        {"group": "Logging", "item": "Sample rate", "unit": "Hz", "value": "2"},
+        {"group": "Power", "item": "Battery", "unit": "h", "value": "12"},
+        {"group": "Power", "item": "Mass", "unit": "kg", "value": "0.7"},
+        {"group": "Environment", "item": "Ingress", "unit": "", "value": "IP65"},
+        {"group": "Environment", "item": "Operating", "unit": "C", "value": "-20 to 50"}
+      ],
+      "standard": ["Carry strap", "USB-C cable"],
+      "optional": ["Solar sleeve", "Spare pack"]
+    },
+    {
+      "id": "range-l",
+      "name": "Range-L",
+      "series": "Range",
+      "category": "loggers",
+      "form": "station",
+      "tagline": "Site logger, sixteen channels",
+      "use": "A longer job with many sensors and a 14 hour shift.",
+      "features": ["bolt", "lock", "database", "wifi"],
+      "facts": [
+        {"label": "channels", "value": "16"},
+        {"label": "shift", "value": "14 h"}
+      ],
+      "specs": [
+        {"group": "Input", "item": "Channels", "unit": "", "value": "16"},
+        {"group": "Input", "item": "DC range", "unit": "V", "value": "10"},
+        {"group": "Logging", "item": "Memory", "unit": "readings", "value": "400000"},
+        {"group": "Logging", "item": "Sample rate", "unit": "Hz", "value": "5"},
+        {"group": "Power", "item": "Battery", "unit": "h", "value": "14"},
+        {"group": "Power", "item": "Mass", "unit": "kg", "value": "1.1"},
+        {"group": "Environment", "item": "Ingress", "unit": "", "value": "IP65"},
+        {"group": "Environment", "item": "Operating", "unit": "C", "value": "-20 to 50"}
+      ],
+      "standard": ["Carry strap", "USB-C cable", "Mast clamp"],
+      "optional": ["Solar sleeve", "Spare pack", "Radio kit"]
+    }
+  ]
+}

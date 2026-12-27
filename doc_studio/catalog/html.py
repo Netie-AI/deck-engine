@@ -1,0 +1,659 @@
+"""Catalog pages as HTML. One .page per CSS page; Chrome prints them at the catalog's paper size."""
+from __future__ import annotations
+
+import re
+
+from deck_engine import art, icons
+from deck_engine.util import esc, mix, on_color, plain
+
+from . import draw
+from .plan import categories, plan, product_id, products
+
+MISSING = None  # filled from labels at build
+TABLE_PT = 7.5
+
+
+def _cell_html(txt) -> str:
+    """Same wrap as deck_engine.docs._cell_html: long tokens get <wbr> so a table stays in the page."""
+    def soft(m):
+        t = m.group(0)
+        cut = re.sub(r"(?<=[/_\-.?&=@:])(?=\w)", "\x00", t)
+        return "\x00".join("\x00".join(re.findall(r".{1,16}", p)) for p in cut.split("\x00"))
+    return esc(re.sub(r"[\x21-\x7e]{25,}", soft, str(txt or "").replace("\x00", ""))).replace("\x00", "<wbr>")
+
+
+def build(data: dict, planned: dict | None = None) -> str:
+    planned = planned or plan(data)
+    lab = planned["labels"]
+    global MISSING
+    MISSING = lab["missing"]
+    w, h = planned["size_mm"]
+    look = planned["look"]
+    brand = data.get("brand") or {}
+    ink = brand.get("ink") or "#1A1A1C"
+    paper = brand.get("paper") or "#FFFFFF"
+    accent = brand.get("accent") or "#1F5FBF"
+    accent2 = brand.get("accent2") or mix(accent, "#111418", 0.25)
+    muted = brand.get("muted") or mix(ink, paper, 0.45)
+    soft = mix(paper, accent, 0.08)
+    by_id = {product_id(p): p for p in products(data)}
+    cats = {c["id"]: c for c in categories(data)}
+    parts = [p_html(data, pg, planned, by_id, cats, lab, look) for pg in planned["pages"]]
+    css = _css(w, h, ink, paper, accent, accent2, muted, soft, look)
+    title = plain(data.get("title") or "Catalog")
+    lang = data.get("lang") or "en"
+    return (
+        f'<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8">'
+        f"<title>{esc(title)}</title><style>{css}</style></head>"
+        f'<body class="cat look-{esc(look)}" data-look="{esc(look)}">'
+        f"{''.join(parts)}</body></html>"
+    )
+
+
+def p_html(data, pg, planned, by_id, cats, lab, look) -> str:
+    fn = {
+        "cover": _cover, "theme": _theme, "contents": _contents, "profile": _profile,
+        "family": _family, "spread": _spread, "grid": _grid, "feature": _feature,
+        "spec": _spec_page, "options": _options, "overview": _overview, "back": _back,
+    }[pg["type"]]
+    inner = fn(data, pg, planned, by_id, cats, lab)
+    acc = _page_accent(data, pg, by_id, cats)
+    cover = " cover" if pg["type"] in ("cover", "back") else ""
+    return (
+        f'<section class="page t-{esc(pg["type"])}{cover}" data-n="{pg["n"]}" data-type="{esc(pg["type"])}" '
+        f'data-accent="{acc}" style="--page-accent:{acc}">'
+        f"{inner}</section>"
+    )
+
+
+def _page_accent(data, pg, by_id, cats) -> str:
+    brand = (data.get("brand") or {}).get("accent") or "#1F5FBF"
+    if pg.get("category") and pg["category"] in cats and cats[pg["category"]].get("accent"):
+        return cats[pg["category"]]["accent"]
+    for pid in pg.get("products") or []:
+        p = by_id.get(pid)
+        if not p:
+            continue
+        cid = str(p.get("category") or "")
+        if cid in cats and cats[cid].get("accent"):
+            return cats[cid]["accent"]
+    return brand
+
+
+def _header(data, pg, lab, inner=True) -> str:
+    if pg["type"] in ("cover",):
+        return ""
+    brand = (data.get("brand") or {}).get("name") or ""
+    title = data.get("title") or ""
+    return (
+        f'<header class="run">'
+        f'<span class="run-brand">{esc(brand)}</span>'
+        f'<span class="run-title">{esc(title)}</span>'
+        f"</header>"
+    )
+
+
+def _footer(data, pg, planned, lab) -> str:
+    n, total = pg["n"], len(planned["pages"])
+    brand = (data.get("brand") or {}).get("name") or ""
+    ed = data.get("edition") or ""
+    wave = '<svg class="wave bleed" viewBox="0 0 210 24" preserveAspectRatio="none" aria-hidden="true">'
+    wave += '<path d="M0 14 Q 40 0 80 12 T 160 10 T 210 16 V24 H0z" fill="var(--page-accent)" opacity=".18"/>'
+    wave += "</svg>"
+    return (
+        f'<footer class="foot">'
+        f"{wave if planned['look'] == 'family' and pg['type'] not in ('cover',) else ''}"
+        f'<span class="foot-meta">{esc(brand)}{" · " + esc(ed) if ed else ""}</span>'
+        f'<span class="pno" data-page="{n}">{n:02d}</span>'
+        f'<span class="foot-total">{n}/{total}</span>'
+        f"</footer>"
+    )
+
+
+def _thumbs(data, cats, accent, paper, n=8) -> str:
+    cards = "".join(
+        f'<div class="thumb"><div class="thumb-pic">{_shot(p, (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent, paper, 280, 180)}</div>'
+        f'<div class="cap">{esc(p["name"])}</div></div>'
+        for p in products(data)[:n]
+    )
+    return f'<div class="thumbs">{cards}</div>' if cards else ""
+
+
+def _shot(p: dict, accent: str, paper: str, w=640, h=420) -> str:
+    img = p.get("image") or {}
+    if img.get("art"):
+        pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.4),
+               "glow": mix(accent, "#ffffff", 0.35), "line": mix(accent, paper, 0.4)}
+        pal.update(img.get("palette") or {})
+        src = art.data_uri(img["art"], w, h, pal, img.get("seed") or product_id(p))
+    elif img.get("src"):
+        src = img["src"]
+    else:
+        src = draw.silhouette(p.get("form") or "device", accent, paper, product_id(p), w, h)
+    lic = esc(img.get("licence") or "CC0")
+    return f'<img class="shot" src="{esc(src)}" alt="{esc(p.get("name") or "")}" data-licence="{lic}">'
+
+
+def _cover(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    name = brand.get("name") or ""
+    accent, paper, ink = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF", brand.get("ink") or "#1A1A1C"
+    cover = data.get("cover") or {}
+    img = cover.get("image") or {"art": "mesh" if planned["look"] in ("spread", "brochure") else "facade",
+                                 "licence": "CC0", "seed": "cover"}
+    pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.45),
+           "glow": mix(accent, "#ffffff", 0.3), "line": mix(ink, paper, 0.5)}
+    hero = art.data_uri(img.get("art") or "mesh", 1600, 900, pal, img.get("seed") or "cover") if img.get("art") else img.get("src", "")
+    kicker = cover.get("kicker") or lab["cover_kicker"]
+    sub = cover.get("subtitle") or data.get("subtitle") or ""
+    ed = data.get("edition") or ""
+    mark = draw.wordmark(name, accent, ink)
+    example = f'<div class="example-tag">{esc(lab["example"])}</div>' if data.get("example") else ""
+    return (
+        f'<div class="cover-grid">'
+        f'<div class="cover-top">'
+        f'<img class="mark" src="{esc(mark)}" alt="{esc(name)}">{example}'
+        f'<div class="kicker">{esc(kicker)}</div>'
+        f'<h1 class="pg-title">{esc(data.get("title") or "")}</h1>'
+        f'{f"<p class=lede>{esc(sub)}</p>" if sub else ""}'
+        f'{f"<div class=edition>{esc(ed)}</div>" if ed else ""}'
+        f"</div>"
+        f'<div class="cover-hero"><img src="{esc(hero)}" alt="" data-licence="{esc(img.get("licence") or "CC0")}"></div>'
+        f"</div>"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _theme(data, pg, planned, by_id, cats, lab):
+    company = data.get("company") or {}
+    brand = data.get("brand") or {}
+    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
+    benefits = company.get("benefits") or []
+    points = "".join(
+        f'<li>{icons.svg(b.get("icon") or "check", 18, accent) if isinstance(b, dict) else icons.svg("check", 18, accent)}'
+        f'<span>{esc(b["text"] if isinstance(b, dict) else b)}</span></li>'
+        for b in benefits[:6]
+    )
+    feats = []
+    for f in (company.get("features") or [])[:4]:
+        if not isinstance(f, dict):
+            continue
+        call = f'<span class="callout-inline" style="background:{accent};color:{on_color(accent)}">{esc(f.get("callout"))}</span>' if f.get("callout") else ""
+        feats.append(f'<section class="feat"><h2 class="sec-title">{esc(f.get("title") or "")}{call}</h2>'
+                     f'<p class="body">{esc(f.get("text") or "")}</p></section>')
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(company.get("headline") or lab["theme"])}</h1>'
+        f'<p class="lede">{esc(company.get("profile") or "")}</p>'
+        f'{f"<ul class=benefits>{points}</ul>" if points else ""}'
+        f"{_thumbs(data, cats, accent, paper)}"
+        f'{f"<div class=feat-list>{"".join(feats)}</div>" if feats else ""}'
+        f"{_stats(company)}"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _contents(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    paper = brand.get("paper") or "#FFFFFF"
+    accent = brand.get("accent") or "#1F5FBF"
+    rows = []
+    for e in pg.get("entries") or []:
+        p = by_id.get(e["id"]) or {"name": e["name"]}
+        acc = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent
+        tags = "".join(f'<i class="tag">{esc(t)}</i>' for t in e.get("tags") or [])
+        n = e.get("page") or ""
+        desc = f'<div class="toc-desc">{esc(e["desc"])}</div>' if e.get("desc") else ""
+        rows.append(
+            f'<div class="toc-e" data-id="{esc(e["id"])}" data-to="{n}">'
+            f'<div class="toc-shot">{_shot(p, acc, paper, 200, 130)}</div>'
+            f'<div class="toc-main">'
+            f'<div class="toc-row"><span class="toc-name">{esc(e["name"])}</span>'
+            f'<i class="leaders"></i><span class="toc-pg">{lab["page"]} {int(n):02d}</span></div>'
+            f"{desc}{f'<div class=tags>{tags}</div>' if tags else ''}</div></div>"
+        )
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(lab["contents"])}</h1>'
+        f'<div class="toc toc-{min(3, max(1, len(rows)))}">{"".join(rows)}</div>'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _profile(data, pg, planned, by_id, cats, lab):
+    company = data.get("company") or {}
+    facts = company.get("facts") or []
+    fact_rows = "".join(
+        f'<tr><th>{esc(f.get("label") if isinstance(f, dict) else f)}</th>'
+        f'<td>{esc(f.get("value") if isinstance(f, dict) else "")}</td></tr>'
+        for f in facts
+    )
+    brand = data.get("brand") or {}
+    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
+    cert_h = "".join(f'<span class="cert">{esc(x)}</span>' for x in (company.get("certs") or []))
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(lab["profile"])}</h1>'
+        f'<p class="lede">{esc(company.get("profile") or "")}</p>'
+        f'<div class="profile-grid">'
+        f'{f"<table class=kv>{fact_rows}</table>" if fact_rows else ""}'
+        f"{_stats(company)}"
+        f"</div>"
+        f"{_thumbs(data, cats, accent, paper)}"
+        f'{f"<div class=certs>{cert_h}</div>" if cert_h else ""}'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _stats(company: dict) -> str:
+    tiles = "".join(
+        f'<div class="stat"><div class="stat-v">{esc(s.get("value") if isinstance(s, dict) else s)}</div>'
+        f'<div class="stat-l">{esc(s.get("label") if isinstance(s, dict) else "")}</div></div>'
+        for s in (company.get("stats") or [])[:8]
+    )
+    return f'<div class="stats">{tiles}</div>' if tiles else ""
+
+
+def _models(data, ids, by_id, cats, accent, paper, lab, zigzag=True):
+    out = []
+    for i, pid in enumerate(ids):
+        p = by_id.get(pid)
+        if not p:
+            continue
+        acc = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent
+        facts = "".join(
+            f'<span class="fact"><b>{esc(f.get("value"))}</b> {esc(f.get("label"))}</span>'
+            for f in (p.get("facts") or [])[:4] if isinstance(f, dict)
+        )
+        icos = "".join(icons.svg(n, 16, on_color(acc)) for n in (p.get("features") or [])[:5] if icons.has(n))
+        bar_ink = on_color(acc)
+        out.append(
+            f'<article class="model" data-id="{esc(pid)}">'
+            f'<div class="model-shot">{_shot(p, acc, paper)}</div>'
+            f'<div class="model-meta">'
+            f'<div class="namebar" style="background:{acc};color:{bar_ink}">{esc(p["name"])}</div>'
+            f'{f"<div class=facts>{facts}</div>" if facts else ""}'
+            f'{f"<div class=feats>{icos}</div>" if icos else ""}'
+            f'{f"<p class=use>{esc(p.get("use") or "")}</p>" if p.get("use") else ""}'
+            f"</div></article>"
+        )
+    return f'<div class="models">{"".join(out)}</div>'
+
+
+def _spec_table(rows, models, lab, accent) -> str:
+    if not rows:
+        return ""
+    ink = on_color(accent)
+    heads = f'<th>{esc(lab["item"])}</th><th>{esc(lab["unit"])}</th>' + "".join(
+        f'<th>{esc(m["name"])}</th>' for m in models
+    )
+    body, last_g = [], None
+    n = 2 + len(models)
+    for row in rows:
+        g = row.get("group") or ""
+        if g and g != last_g:
+            body.append(f'<tr class="group"><td colspan="{n}">{esc(g)}</td></tr>')
+            last_g = g
+        cells = [f'<td>{_cell_html(row["item"])}</td>', f'<td>{_cell_html(row["unit"])}</td>']
+        for m in models:
+            pid = product_id(m)
+            val = row["values"].get(pid)
+            if val is None or val == "":
+                cells.append(f'<td class="missing">{esc(lab["missing"])}</td>')
+            else:
+                cls = "num" if _looks_num(val) else ""
+                cells.append(f'<td class="{cls}">{_cell_html(val)}</td>')
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    return (
+        f'<div class="spec-wrap"><div class="spec-label" style="background:{accent};color:{ink}">{esc(lab["specs"])}</div>'
+        f'<table class="tbl spec-tbl"><thead><tr style="background:{accent};color:{ink}">{heads}</tr></thead>'
+        f'<tbody>{"".join(body)}</tbody></table></div>'
+    )
+
+
+def _looks_num(v) -> bool:
+    s = str(v).strip().replace(",", "")
+    if s.endswith("%"):
+        s = s[:-1]
+    try:
+        float(s)
+        return True
+    except ValueError:
+        return False
+
+
+def _family(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    accent, paper = _page_accent(data, pg, by_id, cats), brand.get("paper") or "#FFFFFF"
+    models = [by_id[i] for i in pg.get("products") or [] if i in by_id]
+    series = pg.get("series") or (models[0].get("series") if models else "")
+    line = (models[0].get("tagline") if models else "") or ""
+    ink_on = on_color(accent)
+    rail = (
+        f'<aside class="rail" style="background:{accent};color:{ink_on}">'
+        f'<div class="rail-line">{esc(line)}</div>'
+        f'<h2 class="sec-title" style="color:{ink_on}">{esc(series)}</h2>'
+        f'<div class="rail-n">{len(models)}</div>'
+        f"</aside>"
+    )
+    table = _spec_table(pg.get("rows") or [], models, lab, accent)
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<div class="family-grid">{rail}<div class="main">'
+        f"{_models(data, pg.get("products") or [], by_id, cats, accent, paper, lab)}"
+        f"{table}</div></div>"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _spread(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    paper = brand.get("paper") or "#FFFFFF"
+    pid = (pg.get("products") or [None])[0]
+    p = by_id.get(pid) or {}
+    accent = _page_accent(data, pg, by_id, cats)
+    facts = "".join(
+        f'<div class="fact-tile"><div class="stat-v">{esc(f.get("value"))}</div><div class="stat-l">{esc(f.get("label"))}</div></div>'
+        for f in (p.get("facts") or [])[:4] if isinstance(f, dict)
+    )
+    bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:6])
+    std = _list_block(lab["standard"], p.get("standard") or [])
+    opt = _list_block(lab["optional"], p.get("optional") or [])
+    details = "".join(
+        f'<div class="detail">{_shot(p, accent, paper, 200, 130)}</div>' for _ in range(min(3, 1 + len(p.get("facts") or [])))
+    )
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<div class="spread-grid">'
+        f'<div class="spread-left">'
+        f'<div class="kicker">{esc(p.get("series") or p.get("category") or "")}</div>'
+        f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
+        f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
+        f'<div class="hero">{_shot(p, accent, paper, 900, 560)}</div>'
+        f'<div class="details">{details}</div>'
+        f'{f"<div class=facts-row>{facts}</div>" if facts else ""}'
+        f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+        f"</div>"
+        f'<div class="spread-right">{_spec_table(pg.get("rows") or [], [p], lab, accent)}{std}{opt}</div>'
+        f"</div>"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _list_block(title, items) -> str:
+    if not items:
+        return ""
+    lis = "".join(f"<li>{esc(x)}</li>" for x in items[:12])
+    return f'<div class="acc-block"><h3 class="h-small">{esc(title)}</h3><ul class="bl two">{lis}</ul></div>'
+
+
+def _grid(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    paper = brand.get("paper") or "#FFFFFF"
+    accent = _page_accent(data, pg, by_id, cats)
+    cat = next((c for c in categories(data) if c["id"] == pg.get("category")), None)
+    cards = []
+    for pid in pg.get("products") or []:
+        p = by_id.get(pid)
+        if not p:
+            continue
+        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:4])
+        pill = esc(p.get("series") or (cat or {}).get("name") or "")
+        cards.append(
+            f'<article class="gcard" data-id="{esc(pid)}">'
+            f'<div class="gshot">{_shot(p, accent, paper, 320, 200)}</div>'
+            f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{pill}</div>'
+            f'<h3 class="prod-name">{esc(p["name"])}</h3>'
+            f'<p class="use">{esc(p.get("use") or "")}</p>'
+            f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+            f"</article>"
+        )
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc((cat or {}).get("name") or lab["lineup"])}</h1>'
+        f'<div class="ggrid">{"".join(cards)}</div>'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _feature(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    accent = brand.get("accent") or "#1F5FBF"
+    feats = (data.get("company") or {}).get("features") or []
+    blocks = []
+    for f in feats[:6]:
+        if not isinstance(f, dict):
+            continue
+        call = f.get("callout")
+        call_h = (
+            f'<div class="callout-num" style="background:{accent};color:{on_color(accent)}">{esc(call)}</div>'
+            if call else ""
+        )
+        blocks.append(
+            f'<section class="feat">'
+            f'<h2 class="sec-title">{esc(f.get("title") or "")}</h2>'
+            f'<p class="body">{esc(f.get("text") or "")}</p>{call_h}</section>'
+        )
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(lab["features"])}</h1>'
+        f'<div class="feat-list">{"".join(blocks)}</div>'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _spec_page(data, pg, planned, by_id, cats, lab):
+    models = [by_id[i] for i in pg.get("products") or [] if i in by_id]
+    accent = _page_accent(data, pg, by_id, cats)
+    name = pg.get("series") or (models[0]["name"] if models else lab["specs"])
+    std, opt = [], []
+    for m in models:
+        std.extend(m.get("standard") or [])
+        opt.extend(m.get("optional") or [])
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(name)} · {esc(lab["specs"])}</h1>'
+        f"{_spec_table(pg.get("rows") or [], models, lab, accent)}"
+        f'<div class="acc-row">{_list_block(lab["standard"], list(dict.fromkeys(std)))}'
+        f"{_list_block(lab["optional"], list(dict.fromkeys(opt)))}</div>"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _options(data, pg, planned, by_id, cats, lab):
+    brand = data.get("brand") or {}
+    accent = brand.get("accent") or "#1F5FBF"
+    items = pg.get("items") or []
+    cards = "".join(
+        f'<div class="opt">{icons.svg("box", 22, accent)}<span>{esc(x)}</span></div>'
+        for x in items[:12]
+    )
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(lab["optional"])}</h1>'
+        f'<div class="opt-grid">{cards}</div>'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _overview(data, pg, planned, by_id, cats, lab):
+    p = next((by_id[i] for i in pg.get("products") or [] if i in by_id), {})
+    brand = data.get("brand") or {}
+    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
+    bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:8])
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
+        f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
+        f'<div class="hero">{_shot(p, accent, paper, 1100, 480)}</div>'
+        f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _back(data, pg, planned, by_id, cats, lab):
+    company = data.get("company") or {}
+    brand = data.get("brand") or {}
+    name = brand.get("name") or ""
+    accent, ink = brand.get("accent") or "#1F5FBF", brand.get("ink") or "#1A1A1C"
+    contacts = company.get("contacts") or []
+    lines = "".join(
+        f'<div class="contact"><b>{esc(c.get("label") if isinstance(c, dict) else "")}</b> '
+        f'{esc(c.get("value") if isinstance(c, dict) else c)}</div>'
+        for c in contacts
+    )
+    certs = company.get("certs") or []
+    cert_h = "".join(f'<span class="cert">{esc(x)}</span>' for x in certs)
+    example = f'<p class="example-tag">{esc(lab["example"])}</p>' if data.get("example") else ""
+    return (
+        f"{_header(data, pg, lab)}"
+        f'<img class="mark" src="{esc(draw.wordmark(name, accent, ink))}" alt="{esc(name)}">'
+        f'<h1 class="pg-title">{esc(name)}</h1>'
+        f'<p class="lede">{esc(company.get("profile") or "")}</p>'
+        f'<div class="back-grid">'
+        f'<div class="panel"><h2 class="sec-title">{esc(lab["contact"])}</h2>'
+        f'<div class="contacts">{lines}</div>'
+        f'<div class="qr"><img src="{esc(draw.qr_placeholder(accent))}" alt="QR"></div>'
+        f'{f"<div class=certs>{cert_h}</div>" if cert_h else ""}</div>'
+        f'<div class="panel">{_list_block(lab["optional"], pg.get("items") or [])}</div>'
+        f"</div>"
+        f"{_thumbs(data, cats, accent, brand.get('paper') or '#FFFFFF')}"
+        f"{example}"
+        f"{_footer(data, pg, planned, lab)}"
+    )
+
+
+def _css(w, h, ink, paper, accent, accent2, muted, soft, look) -> str:
+    # 7.5pt table text is ~10px; the check refuses anything under 7pt (9.3px).
+    family = look == "family"
+    spread = look == "spread"
+    lineup = look == "lineup"
+    pad = "10mm 12mm 14mm 12mm"
+    if spread:
+        pad = "8mm 10mm 12mm 10mm"
+    if lineup:
+        pad = "8mm 10mm 12mm 10mm"
+    return f"""
+@page{{size:{w}mm {h}mm;margin:0}}
+html,body{{margin:0;background:#fff}}
+*{{box-sizing:border-box}}
+.cat{{color:{ink};font-family:"Segoe UI","Noto Sans","Noto Sans CJK SC","Noto Sans SC",sans-serif;
+  font-size:10pt;line-height:1.35}}
+.page{{width:{w}mm;height:{h}mm;background:{paper};color:{ink};padding:{pad};
+  position:relative;overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.page:last-of-type,.page:last-child{{break-after:auto;page-break-after:auto}}
+.sr-only{{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}}
+.run{{display:flex;justify-content:space-between;font-size:8pt;color:{muted};border-bottom:0.4pt solid {mix(muted, paper, 0.5)};
+  padding-bottom:2mm;margin-bottom:4mm;letter-spacing:.04em;text-transform:uppercase}}
+.foot{{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;padding-top:3mm;
+  font-size:8pt;color:{muted};position:relative;min-height:8mm}}
+.pno{{font-weight:700;color:{paper};background:var(--page-accent,{accent});border-radius:3mm;
+  min-width:10mm;text-align:center;padding:1mm 2.5mm;font-size:9pt}}
+.foot-total{{display:none}}
+.wave{{position:absolute;left:-12mm;right:-12mm;bottom:-2mm;width:calc(100% + 24mm);height:10mm;pointer-events:none}}
+.pg-title{{font-size:{'22pt' if spread else '20pt'};line-height:1.15;margin:0 0 3mm 0;color:{ink};font-weight:600}}
+.sec-title{{font-size:13pt;font-weight:600;margin:0 0 2mm 0;color:var(--page-accent,{accent})}}
+.prod-name{{font-size:12pt;font-weight:700;margin:1mm 0}}
+.lede,.body,.use{{font-size:10pt;color:{ink};margin:0 0 3mm 0}}
+.cap,.toc-desc{{font-size:8pt;color:{muted}}}
+.h-small{{font-size:9pt;font-weight:700;margin:2mm 0 1mm 0;color:{accent}}}
+.kicker{{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:{accent};font-weight:700;margin-bottom:2mm}}
+.example-tag{{display:inline-block;font-size:8pt;color:{muted};border:0.4pt solid {muted};padding:1mm 2mm;margin:2mm 0}}
+.cover-grid{{display:grid;grid-template-rows:auto 1fr;flex:1;min-height:0;gap:4mm}}
+.cover-hero{{min-height:0;overflow:hidden;border-radius:2mm}}
+.cover-hero img{{width:100%;height:100%;object-fit:cover;display:block}}
+.mark{{height:12mm;max-width:100%;width:auto;display:block;margin-bottom:4mm;object-fit:contain;object-position:left}}
+.edition{{margin-top:3mm;font-size:11pt;color:{muted}}}
+.benefits{{list-style:none;margin:0 0 4mm 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:2mm 6mm}}
+.benefits li{{display:flex;gap:2mm;align-items:flex-start;background:{soft};padding:2.5mm 3mm;border-radius:1.5mm}}
+.benefits svg{{flex:none;margin-top:1pt}}
+.thumbs{{display:flex;gap:3mm;margin-top:2mm;flex:none}}
+.thumb{{flex:1;min-width:0}}
+.thumb-pic img,.shot{{width:100%;height:auto;display:block;object-fit:contain}}
+.thumb-pic{{background:{soft};border-radius:2mm;padding:2mm}}
+.toc{{display:flex;flex-direction:column;gap:3mm;flex:1}}
+.look-family .toc-e{{flex:1}}
+.look-spread .toc{{display:grid;gap:4mm;align-content:start}}
+.look-spread .toc-1,.look-spread .toc-2{{grid-template-columns:1fr 1fr}}
+.look-spread .toc-3{{grid-template-columns:1fr 1fr 1fr}}
+.look-spread .toc-e{{min-height:42mm;align-items:flex-start}}
+.toc-e{{display:flex;align-items:center;gap:3mm;background:{soft};padding:2.5mm 3mm;border-radius:2mm}}
+.toc-shot{{width:28mm;flex:none}}
+.toc-shot img{{width:100%;height:auto;display:block}}
+.toc-main{{flex:1;min-width:0}}
+.toc-row{{display:flex;align-items:baseline;gap:2mm;font-size:10.5pt}}
+.toc-name{{font-weight:700;white-space:nowrap}}
+.leaders{{flex:1;border-bottom:1pt dotted {muted};min-width:8mm}}
+.toc-pg{{font-weight:700;color:{accent};white-space:nowrap}}
+.tags{{margin-top:1mm}}
+.tag{{font-size:7.5pt;font-style:normal;background:{paper};padding:0 1.5mm;margin-right:1mm;border-radius:1mm}}
+.callout-inline{{display:inline-block;font-size:8pt;padding:.4mm 1.6mm;border-radius:3mm;margin-left:2mm;vertical-align:middle}}
+.profile-grid{{display:grid;grid-template-columns:1.2fr .8fr;gap:6mm;flex:1;align-content:start}}
+.kv{{width:100%;border-collapse:collapse;font-size:9.5pt}}
+.kv th{{text-align:left;padding:1.6mm 2mm;color:{muted};font-weight:600;width:42%}}
+.kv td{{padding:1.6mm 2mm;border-bottom:0.4pt solid {mix(muted, paper, 0.6)}}}
+.stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin-top:auto}}
+.profile-grid .stats{{grid-template-columns:1fr 1fr;margin-top:0;height:100%;align-content:stretch}}
+.stat,.fact-tile{{background:{soft};padding:3mm;border-radius:2mm}}
+.profile-grid .stat{{display:flex;flex-direction:column;justify-content:center;min-height:22mm}}
+.panel{{background:{soft};padding:4mm;border-radius:2mm}}
+.stat-v{{font-size:16pt;font-weight:700;color:{accent}}}
+.stat-l{{font-size:8pt;color:{muted}}}
+.family-grid{{display:grid;grid-template-columns:18% 1fr;gap:5mm;flex:1;min-height:0}}
+.family-grid .main{{display:flex;flex-direction:column;min-height:0;height:100%}}
+.rail{{padding:5mm 4mm;border-radius:0 2mm 2mm 0;margin-left:-12mm;padding-left:12mm;display:flex;flex-direction:column;justify-content:center}}
+.rail-line{{font-size:8.5pt;opacity:.85;margin-bottom:3mm}}
+.rail-n{{font-size:28pt;font-weight:200;opacity:.35;margin-top:4mm}}
+.models{{display:flex;flex-direction:column;gap:3mm;flex:1;min-height:0;justify-content:space-evenly}}
+.model{{display:flex;gap:4mm;align-items:center;min-height:0;flex:1}}
+.model:nth-child(even){{flex-direction:row-reverse}}
+.model-shot{{width:42%;flex:none}}
+.model-shot img{{max-height:48mm;width:100%;object-fit:contain}}
+.models:has(.model:nth-child(3)) .model-shot img{{max-height:34mm}}
+.models:has(.model:nth-child(3)) .model{{flex:none}}
+.model-meta{{flex:1;min-width:0}}
+.namebar{{font-size:12pt;font-style:italic;font-weight:700;padding:1.5mm 3mm;border-radius:1mm}}
+.facts{{display:flex;flex-wrap:wrap;gap:2mm;margin:2mm 0}}
+.fact b{{color:var(--page-accent,{accent})}}
+.feats{{display:flex;gap:1.5mm;margin:1mm 0}}
+.spec-wrap{{margin-top:3mm;flex:none}}
+.feat-list{{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin-top:4mm}}
+.feat{{border-top:0.6pt solid {mix(accent, paper, 0.5)};padding-top:2.5mm}}
+.back-grid{{display:grid;grid-template-columns:1fr 1fr;gap:8mm;align-items:start}}
+.spec-label{{display:inline-block;font-size:8pt;font-weight:700;padding:1mm 3mm;border-radius:1mm 1mm 0 0}}
+.spec-tbl{{width:100%;border-collapse:collapse;table-layout:fixed;font-size:{TABLE_PT}pt;line-height:1.25}}
+.spec-tbl th,.spec-tbl td{{padding:1.1mm 1.6mm;border-bottom:0.35pt solid {mix(muted, paper, 0.55)};
+  overflow-wrap:anywhere;word-break:break-word}}
+.spec-tbl th{{font-weight:700;text-align:center}}
+.spec-tbl td:first-child,.spec-tbl th:first-child{{text-align:left}}
+.spec-tbl tr:nth-child(even) td{{background:{soft}}}
+.spec-tbl .group td{{background:{mix(accent, paper, 0.18)};font-weight:700;text-align:left}}
+.spec-tbl .num{{text-align:right;font-variant-numeric:tabular-nums}}
+.spec-tbl .missing{{text-align:center;color:{muted};font-style:italic}}
+.spread-grid{{display:grid;grid-template-columns:1.05fr .95fr;gap:6mm;flex:1;min-height:0}}
+.spread-left,.spread-right{{min-width:0;display:flex;flex-direction:column}}
+.hero img{{width:100%;height:auto;max-height:58mm;object-fit:contain;background:{soft};border-radius:2mm}}
+.details{{display:flex;gap:2mm;margin:2mm 0}}
+.detail{{flex:1;background:{soft};border-radius:1.5mm;padding:1mm}}
+.facts-row{{display:flex;gap:2mm;margin:2mm 0}}
+.facts-row .fact-tile{{flex:1}}
+.bl{{margin:1mm 0 2mm 1.1em;padding:0;font-size:9.5pt}}
+.bl.two{{columns:2;column-gap:4mm}}
+.ggrid{{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;flex:1;align-content:start}}
+.gcard{{background:{paper};border:0.4pt solid {mix(muted, paper, 0.5)};border-radius:2mm;padding:3mm;min-width:0}}
+.gshot{{background:{soft};border-radius:1.5mm;margin-bottom:2mm;padding:2mm}}
+.pill{{display:inline-block;font-size:7.5pt;padding:.6mm 2mm;border-radius:3mm;margin-bottom:1mm}}
+.feat{{position:relative}}
+.callout-num{{position:absolute;right:0;top:3mm;width:16mm;height:16mm;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:11pt;font-weight:700}}
+.opt-grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}}
+.opt{{display:flex;gap:2mm;align-items:center;background:{soft};padding:3mm;border-radius:2mm}}
+.acc-row{{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:3mm}}
+.contacts{{font-size:10pt;margin:2mm 0 4mm 0}}
+.contact{{margin:1mm 0}}
+.certs{{display:flex;gap:2mm;flex-wrap:wrap;margin:3mm 0}}
+.cert{{border:0.5pt solid {accent};color:{accent};padding:1mm 2.5mm;font-size:8pt;border-radius:1mm}}
+.qr{{margin:3mm 0}}
+.qr img{{width:18mm;height:18mm}}
+""".replace("\n", "")

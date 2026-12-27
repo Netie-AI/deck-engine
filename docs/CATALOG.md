@@ -1,0 +1,58 @@
+# Product catalog harness
+
+Code: `doc_studio/catalog/`. Tests: `tests/test_catalog.py`. Examples:
+`doc_studio/catalog/examples/` (fictional data, labelled as examples).
+
+Structured company and product data in, a print-quality catalog PDF out. Looks and page sizes
+are generic: instruments, software, or any other product list. No model is called.
+
+## What it promises
+
+1. Specs come only from the input. An empty cell prints as `missing` (or `缺`), never a guess.
+2. Every product appears once in the contents and on a product page. Contents page numbers are
+   known at plan time (one HTML page is one PDF page) and are checked against the PDF.
+3. Tables stay native HTML tables. Table text is at least 7 pt. Clipped cells and overflow fail.
+4. Every figure left on a page traces to the input. Reference catalog names are refused.
+
+Not promised: that the caller's specs are the right specs. The harness prints what it was given.
+
+## Looks and paper
+
+| Look | Default paper | Page skeleton |
+|---|---|---|
+| family | A4 portrait | rail + model blocks + comparison table |
+| spread | A4 landscape | hero left, spec table right |
+| lineup | A3 landscape | category grid of product cards |
+| brochure | A4 portrait | one product, overview, features, full spec |
+
+`page.size` (`A4` or `A3`) and `page.orient` (`portrait` or `landscape`) override the default.
+
+## Commands
+
+```
+python -m doc_studio.catalog looks
+python -m doc_studio.catalog check  doc_studio/catalog/examples/northline-instruments.json
+python -m doc_studio.catalog render doc_studio/catalog/examples/northline-instruments.json -o out/northline
+python -m doc_studio.catalog demo -o out/catalog
+```
+
+`demo` renders every example and writes `catalog.pdf`, page PNGs, `contact.png` and `report.json`.
+
+## Input
+
+A JSON object `kind: catalog` with `title`, `brand`, `products`, and optional `company`,
+`categories`, `cover`, `look`, `page`, `lang`, `edition`. Products carry `name`, `series`,
+`category`, `form` (silhouette), `facts`, `features` (house icon names), `specs` (item, unit,
+value, group), `standard`, `optional`. Images need a `licence`. Examples set `example: true`
+and a note that the data is not real.
+
+Rendering reuses the document path's Chrome session (`deck_engine.browser`), PDF reader
+(`pdfread`) and contact sheet (`engine.contact_sheet`). It does not go through the flowing Word
+doc spec: catalog pages are designed pages, not a memo.
+
+## Examples
+
+| File | Look | Paper | What it is |
+|---|---|---|---|
+| northline-instruments.json | family | A4 portrait | Fictional meters and loggers. Trace-4 leaves Probe ports empty so the table shows missing. |
+| pebble-cloud.json | spread | A4 landscape | Fictional operations software. Atlas leaves Sandboxes empty. |

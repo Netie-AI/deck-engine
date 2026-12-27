@@ -1,0 +1,149 @@
+{
+  "kind": "catalog",
+  "example": true,
+  "note": "Example data, not real. Fictional software products for layout tests.",
+  "title": "Pebble Cloud product catalog",
+  "subtitle": "Operations software for mid-size teams",
+  "edition": "2026.2",
+  "lang": "en",
+  "look": "spread",
+  "page": {"size": "A4", "orient": "landscape"},
+  "brand": {
+    "name": "Pebble Cloud Ltd",
+    "accent": "#1F4E9E",
+    "accent2": "#0E7A6B",
+    "ink": "#12151A",
+    "paper": "#FFFFFF"
+  },
+  "cover": {
+    "kicker": "Software catalog",
+    "subtitle": "Ledger, Pulse and Atlas. Example data, not real.",
+    "image": {"art": "ui-agents", "licence": "CC0", "seed": "pebble-cover"}
+  },
+  "company": {
+    "profile": "Pebble Cloud Ltd is a fictional software company used in this example catalog. The products, seats, prices and customers are invented. A real catalog would bind these figures from the company's own tables.",
+    "facts": [
+      {"label": "First release (example)", "value": "2019"},
+      {"label": "Regions offered", "value": "3"},
+      {"label": "Status page SLO", "value": "99.9%"}
+    ],
+    "stats": [
+      {"label": "Products in this catalog", "value": "3"},
+      {"label": "Max seats (Ledger)", "value": "500"},
+      {"label": "API calls / day (Pulse)", "value": "200000"},
+      {"label": "Connectors (Atlas)", "value": "28"}
+    ],
+    "contacts": [
+      {"label": "Web", "value": "https://pebble.example"},
+      {"label": "Email", "value": "sales@pebble.example"},
+      {"label": "Support", "value": "help@pebble.example"}
+    ],
+    "certs": ["SOC 2 type I (example)", "ISO 27001 (example)"]
+  },
+  "categories": [
+    {"id": "ops", "name": "Operations", "accent": "#1F4E9E"},
+    {"id": "status", "name": "Status", "accent": "#0E7A6B"},
+    {"id": "directory", "name": "Directory", "accent": "#5E50A8"}
+  ],
+  "products": [
+    {
+      "id": "ledger",
+      "name": "Pebble Ledger",
+      "series": "Ledger",
+      "category": "ops",
+      "form": "app",
+      "tagline": "Books and approvals in one place",
+      "use": "Finance ops teams who need a named owner on every approval.",
+      "features": ["lock", "users", "database", "check"],
+      "facts": [
+        {"label": "seats", "value": "500"},
+        {"label": "retention", "value": "7 years"}
+      ],
+      "bullets": [
+        "Each posting names the person who approved it",
+        "Close a period only when every line has a source",
+        "Export is the same table the screen shows"
+      ],
+      "specs": [
+        {"group": "Capacity", "item": "Seats", "unit": "users", "value": "500"},
+        {"group": "Capacity", "item": "Entities", "unit": "", "value": "12"},
+        {"group": "Capacity", "item": "API calls", "unit": "/day", "value": "50000"},
+        {"group": "Data", "item": "Retention", "unit": "years", "value": "7"},
+        {"group": "Data", "item": "Storage", "unit": "GB", "value": "200"},
+        {"group": "Data", "item": "Audit log", "unit": "years", "value": "7"},
+        {"group": "Run", "item": "Regions", "unit": "", "value": "3"},
+        {"group": "Run", "item": "SLO", "unit": "%", "value": "99.9"},
+        {"group": "Run", "item": "SSO", "unit": "", "value": "yes"},
+        {"group": "Run", "item": "Sandboxes", "unit": "", "value": "2"}
+      ],
+      "standard": ["Period close", "Approval trail", "CSV export"],
+      "optional": ["Payroll connector", "Card feed"]
+    },
+    {
+      "id": "pulse",
+      "name": "Pebble Pulse",
+      "series": "Pulse",
+      "category": "status",
+      "form": "module",
+      "tagline": "Status, alerts and a public page",
+      "use": "On-call teams who want one status page and one alert route.",
+      "features": ["bell", "bolt", "globe", "clock"],
+      "facts": [
+        {"label": "API / day", "value": "200000"},
+        {"label": "SLO", "value": "99.95%"}
+      ],
+      "bullets": [
+        "An alert names the check that fired, not a generic down",
+        "The public page and the internal board share the same incidents",
+        "Quiet hours are a setting, not a hope"
+      ],
+      "specs": [
+        {"group": "Capacity", "item": "Seats", "unit": "users", "value": "200"},
+        {"group": "Capacity", "item": "Checks", "unit": "", "value": "400"},
+        {"group": "Capacity", "item": "API calls", "unit": "/day", "value": "200000"},
+        {"group": "Data", "item": "Retention", "unit": "days", "value": "90"},
+        {"group": "Data", "item": "Storage", "unit": "GB", "value": "40"},
+        {"group": "Data", "item": "Audit log", "unit": "years", "value": "1"},
+        {"group": "Run", "item": "Regions", "unit": "", "value": "3"},
+        {"group": "Run", "item": "SLO", "unit": "%", "value": "99.95"},
+        {"group": "Run", "item": "SSO", "unit": "", "value": "yes"},
+        {"group": "Run", "item": "Sandboxes", "unit": "", "value": "1"}
+      ],
+      "standard": ["Status page", "Email alerts", "On-call rota"],
+      "optional": ["SMS alerts", "Webhook signing"]
+    },
+    {
+      "id": "atlas",
+      "name": "Pebble Atlas",
+      "series": "Atlas",
+      "category": "directory",
+      "form": "module",
+      "tagline": "A catalog of the team's own services",
+      "use": "Platform teams who keep a live directory of services, owners and SLOs.",
+      "features": ["search", "users", "map", "book"],
+      "facts": [
+        {"label": "connectors", "value": "28"},
+        {"label": "services", "value": "250"}
+      ],
+      "bullets": [
+        "A service row names its owner, its SLO and its repo",
+        "A missing owner is shown as missing, not guessed",
+        "Search is the same list the API returns"
+      ],
+      "specs": [
+        {"group": "Capacity", "item": "Seats", "unit": "users", "value": "300"},
+        {"group": "Capacity", "item": "Services", "unit": "", "value": "250"},
+        {"group": "Capacity", "item": "API calls", "unit": "/day", "value": "80000"},
+        {"group": "Data", "item": "Retention", "unit": "days", "value": "365"},
+        {"group": "Data", "item": "Storage", "unit": "GB", "value": "80"},
+        {"group": "Data", "item": "Audit log", "unit": "years", "value": "2"},
+        {"group": "Run", "item": "Regions", "unit": "", "value": "3"},
+        {"group": "Run", "item": "SLO", "unit": "%", "value": "99.9"},
+        {"group": "Run", "item": "SSO", "unit": "", "value": "yes"},
+        {"group": "Run", "item": "Sandboxes", "unit": "", "value": ""}
+      ],
+      "standard": ["Service directory", "Owner field", "SLO field"],
+      "optional": ["Scorecards", "Dependency map"]
+    }
+  ]
+}
