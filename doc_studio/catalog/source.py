@@ -9,12 +9,14 @@ import json
 import re
 
 from .plan import product_id
-from .schema import LOOKS, validate
+from .schema import FORMS, LOOKS, validate
 
-NAME_H = re.compile(r"^(id|sku|name|product|model|型号|产品|名称)$", re.I)
+NAME_H = re.compile(r"^(name|product|model|产品|名称)$", re.I)
+ID_H = re.compile(r"^(id|sku|型号)$", re.I)
 SERIES_H = re.compile(r"^(series|family|line|系列)$", re.I)
 CAT_H = re.compile(r"^(category|group|class|类别|分类)$", re.I)
-FORM_H = re.compile(r"^(form|kind|type|形态)$", re.I)
+FORM_H = re.compile(r"^(form|形态)$", re.I)
+EXAMPLE_MARK = re.compile(r"example data|not real|示例数据|非真实|虚构", re.I)
 ITEM_H = re.compile(r"^(item|spec|parameter|param|规格|项目|参数)$", re.I)
 UNIT_H = re.compile(r"^(unit|单位)$", re.I)
 VALUE_H = re.compile(r"^(value|val|amount|规格值|数值)$", re.I)
@@ -54,13 +56,31 @@ SCHEMA_W = {
 }
 
 
+def _col_key(c) -> str:
+    """Studio datasets store columns as {key, type, ...} dicts from D.parse, not strings."""
+    if isinstance(c, dict):
+        return str(c.get("key") or c.get("name") or c.get("label") or "").strip()
+    return str(c).strip()
+
+
 def _cols(ds: dict) -> list[str]:
     if ds.get("columns"):
-        return [str(c) for c in ds["columns"]]
+        return [k for k in (_col_key(c) for c in ds["columns"]) if k]
     rows = ds.get("rows") or []
     if rows and isinstance(rows[0], dict):
-        return list(rows[0].keys())
+        return [str(k) for k in rows[0].keys()]
     return []
+
+
+def example_from(prompt: str = "", files=None, answers: str = "", flag: bool = False) -> bool:
+    """Fictional only when the caller says so, or the notes/prompt use the disclaimer phrase.
+
+    A product or company whose name happens to contain 'example' is not an example catalog.
+    """
+    if flag:
+        return True
+    blob = "\n".join([prompt or "", answers or ""] + [t for _, t in (files or [])])
+    return bool(EXAMPLE_MARK.search(blob))
 
 
 def _row_dict(row, cols: list[str]) -> dict:
@@ -113,13 +133,14 @@ def _spec(item, unit, value, group="") -> dict:
 
 def _from_wide(ds: dict) -> list[dict]:
     cols = _cols(ds)
-    name_h = _pick(cols, NAME_H) or (cols[0] if cols else None)
+    name_h = _pick(cols, NAME_H) or _pick(cols, ID_H) or (cols[0] if cols else None)
     if not name_h:
         return []
     series_h, cat_h = _pick(cols, SERIES_H), _pick(cols, CAT_H)
     form_h, use_h = _pick(cols, FORM_H), _pick(cols, USE_H)
-    id_h = next((c for c in cols if c.lower() in ("id", "sku", "型号")), None)
+    id_h = _pick(cols, ID_H)
     skip = {name_h, series_h, cat_h, form_h, use_h, id_h}
+    group = ds.get("label") or ds.get("name") or ""
     out = []
     for row in ds.get("rows") or []:
         d = _row_dict(row, cols)
@@ -131,7 +152,7 @@ def _from_wide(ds: dict) -> list[dict]:
             if h in skip or not h or SKIP_H.match(h):
                 continue
             item = re.sub(r"[_-]+", " ", h).strip()
-            specs.append(_spec(item, "", _cell(d.get(h)), group=ds.get("label") or ds.get("name") or ""))
+            specs.append(_spec(item, "", _cell(d.get(h)), group=group))
         p = {
             "id": _cell(d.get(id_h)) or _slug(name),
             "name": name,
@@ -142,7 +163,11 @@ def _from_wide(ds: dict) -> list[dict]:
         }
         form = _cell(d.get(form_h)) if form_h else ""
         if form:
-            p["form"] = form
+            fl = form.lower()
+            if fl in FORMS:
+                p["form"] = fl
+            else:
+                p["specs"].insert(0, _spec(re.sub(r"[_-]+", " ", form_h).strip() or "form", "", form, group=group))
         img_h = _pick(cols, IMG_H)
         img = _cell(d.get(img_h)) if img_h else ""
         if DATA_IMG.match(img.replace("\n", "")):
@@ -153,7 +178,7 @@ def _from_wide(ds: dict) -> list[dict]:
 
 def _from_long(ds: dict) -> list[dict]:
     cols = _cols(ds)
-    name_h, item_h = _pick(cols, NAME_H), _pick(cols, ITEM_H)
+    name_h, item_h = _pick(cols, NAME_H) or _pick(cols, ID_H), _pick(cols, ITEM_H)
     if not name_h or not item_h:
         return []
     unit_h, value_h = _pick(cols, UNIT_H), _pick(cols, VALUE_H)
@@ -251,7 +276,7 @@ def from_sources(prompt: str, files: list[tuple[str, str]], sets: list[dict],
         "company": {k: v for k, v in company.items() if v},
         "products": products,
     }
-    if example or re.search(r"example|not real|示例|虚构", json.dumps(data, ensure_ascii=False), re.I):
+    if example_from(prompt, files, answers, example):
         data["example"] = True
         data["note"] = "Example data, not real" if data["lang"] == "en" else "示例数据，非真实产品"
     _attach_pictures(data, files or [])
@@ -403,10 +428,10 @@ def write(o: dict, stage=None, progress=None) -> dict:
     from deck_engine.studio import jsonfix, model, provider
 
     stage = stage or (lambda *a, **k: None)
-    example = bool(re.search(r"example|not real|示例|虚构", (o.get("prompt") or "") + (o.get("free") or ""), re.I))
+    files = list(o.get("files") or []) + list(o.get("pictures") or [])
+    example = bool(o.get("example")) or example_from(o.get("prompt") or "", files, o.get("answers") or "")
     stage("write", "running", "no model key: mapping tables into a catalog" if not model.available()
           else "writing a catalog spec")
-    files = list(o.get("files") or []) + list(o.get("pictures") or [])
     floor = from_sources(o.get("prompt") or "", files, o.get("sets") or [],
                          lang=o.get("lang") or "en", answers=o.get("answers") or "", example=example)
     usage: list = []
@@ -434,4 +459,46 @@ def write(o: dict, stage=None, progress=None) -> dict:
         raise build.BuildError("the catalog does not validate: " + "; ".join(errs[:4]))
     stage("check", "done", "specs from the tables, empty cells left empty")
     return {"spec": spec, "gaps": gaps, "usage": usage, "rounds": 0, "untraced": [], "leaks": [],
+            "placeholder": False}
+
+
+def revise(o: dict, spec: dict, instruction: str, stage=None, progress=None) -> dict:
+    """Keep a catalog a catalog. Specs stay table cells; the model may change prose."""
+    from deck_engine.studio import jsonfix, model, provider, build as B
+
+    stage = stage or (lambda *a, **k: None)
+    if not model.available():
+        from doc_studio.work import NEEDS_A_MODEL
+        raise B.BuildError("changes in words " + NEEDS_A_MODEL)
+    files = list(o.get("files") or []) + list(o.get("pictures") or [])
+    look = spec.get("look") if isinstance(spec, dict) else None
+    try:
+        floor = from_sources(o.get("prompt") or "", files, o.get("sets") or [],
+                             lang=o.get("lang") or (spec.get("lang") if isinstance(spec, dict) else None) or "en",
+                             look=look, answers=o.get("answers") or "",
+                             example=bool(isinstance(spec, dict) and spec.get("example")))
+    except ValueError:
+        floor = spec if isinstance(spec, dict) and spec.get("kind") == "catalog" else spec
+    role = (o.get("roles") or {}).get("write") or {"model": "write", "effort": "high"}
+    user = (f"## Request\n{o.get('prompt') or '(read the tables)'}\n\n"
+            f"{o.get('answers') or ''}\n\n{o.get('tables') or ''}\n\n"
+            f"## Current catalog spec\n{json.dumps(spec, ensure_ascii=False)}\n\n"
+            f"## Change requested\n{instruction.strip()}\n\n"
+            "Reply with the catalog JSON, kind catalog. Spec values must match the tables.")
+    stage("write", "running", "revising the catalog spec")
+    text, u = model.ask(SYSTEM_W, user, model=role["model"], effort=role["effort"], max_tokens=16000,
+                        progress=progress, schema=SCHEMA_W if provider.is_direct() else None)
+    raw = jsonfix.json_from(text)
+    gaps = [str(g)[:200] for g in (raw.pop("studio_gaps", None) or [])][:8]
+    new = merge_model(floor, raw)
+    stage("write", "done", f"{len(new.get('products') or [])} product(s)")
+    stage("check", "running")
+    errs = validate(new)
+    if errs:
+        new = floor
+        errs = validate(new)
+    if errs:
+        raise B.BuildError("the catalog does not validate: " + "; ".join(errs[:4]))
+    stage("check", "done", "specs from the tables, empty cells left empty")
+    return {"spec": new, "gaps": gaps, "usage": [u], "rounds": 0, "untraced": [], "leaks": [],
             "placeholder": False}

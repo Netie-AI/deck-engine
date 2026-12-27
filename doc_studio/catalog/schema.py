@@ -66,8 +66,6 @@ def validate(data) -> list[str]:
             err.append(f"{pre}.id: duplicate '{pid}'")
         else:
             ids.append(pid)
-        if p.get("form") not in (None, *FORMS):
-            err.append(f"{pre}.form: one of {FORMS}")
         err += _image(p.get("image"), f"{pre}.image")
         for j, v in enumerate(p.get("views") or []):
             err += _image(v, f"{pre}.views[{j}]")
@@ -116,4 +114,9 @@ def _image(img, path: str) -> list[str]:
         return [f"{path}: art or src, not both"]
     if lic == "ai" and not img.get("generator"):
         return [f"{path}: licence ai needs generator"]
+    src = img.get("src")
+    if src not in (None, ""):
+        s = str(src).strip()
+        if not s.startswith("data:image/"):
+            return [f"{path}.src: a data: URI from the input, not a file path or URL"]
     return []

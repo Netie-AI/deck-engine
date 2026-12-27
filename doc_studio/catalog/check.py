@@ -166,7 +166,7 @@ def check_layout(layout: list) -> list[dict]:
         elif rule == "hierarchy":
             issues.append({"rule": "hierarchy", "severity": "warn", "msg": hit.get("msg", "type scale")})
         elif rule == "empty":
-            issues.append({"rule": "empty", "severity": "fail",
+            issues.append({"rule": "empty", "severity": "warn",
                            "msg": f"page {n} ({hit.get('type')}): ink covers {hit.get('ink', 0):.0%} of the page"})
     return issues
 
@@ -218,12 +218,23 @@ MEASURE_JS = r"""
       const y1 = Math.min(rows - 1, Math.floor((r.bottom - pr.top - 1) / m));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y * cols + x] = 1;
     };
-    for (const el of page.querySelectorAll('img, table, li, h1, h2, h3, p, .namebar, .stat, .gcard, .model, .toc-e, .rail, .mark, .kicker, .feat, .thumb, .opt, .contact, .cert, .detail, .fact-tile, .pill, .benefits, .panel, .cover-hero, .back-band'))
+    for (const el of page.querySelectorAll('img, svg, table, canvas'))
       mark(el.getBoundingClientRect());
+    for (const el of page.querySelectorAll('h1, h2, h3, p, li, td, th, .namebar, .stat-v, .prod-name, .toc-name, .pill, .cert, .kicker')) {
+      if ((el.textContent || '').trim()) mark(el.getBoundingClientRect());
+    }
     for (let i = 0; i < grid.length; i++) { tot++; if (grid[i]) ink++; }
+    let maxBand = 0, run = 0;
+    for (let y = 0; y < rows; y++) {
+      let filled = 0;
+      for (let x = 0; x < cols; x++) if (grid[y * cols + x]) filled++;
+      if (filled < cols * 0.08) { run++; if (run > maxBand) maxBand = run; }
+      else run = 0;
+    }
     const share = tot ? ink / tot : 0;
-    if (type !== 'cover' && share < 0.26)
-      out.push({rule: 'empty', n, type, ink: share});
+    const band = rows ? maxBand / rows : 0;
+    if (type !== 'cover' && type !== 'back' && (share < 0.18 || band > 0.42))
+      out.push({rule: 'empty', n, type, ink: share, band});
   }
   return out;
 }

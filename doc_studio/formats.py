@@ -200,16 +200,16 @@ def outline_text(fmt: str, lang: str) -> str:
 
 
 def guess(text: str) -> str:
-    """The closest format to a request or a file name."""
+    """The closest format to a request or a file name. Existing formats keep winning."""
     t = (text or "").lower()
-    if any(w in t for w in ("catalog", "catalogue", "产品目录", "产品手册", "产品样本", "brochure", "lineup")):
-        return "catalog"
     if any(w in t for w in ("周报", "weekly", "week report", "this week", "本周", "下周")):
         return "weekly"
     if any(w in t for w in ("纪要", "minutes", "meeting", "会议")):
         return "minutes"
     if any(w in t for w in ("转正", "试用期", "probation", "self-review", "self review", "述职", "答辩")):
         return "probation"
+    if any(w in t for w in ("catalog", "catalogue", "产品目录", "产品手册", "产品样本")):
+        return "catalog"
     return "learning"
 
 

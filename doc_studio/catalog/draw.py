@@ -54,6 +54,23 @@ def qr_placeholder(accent: str, size=72) -> str:
     return data_uri(svg)
 
 
+def placeholder(name: str, accent: str, paper: str, w=640, h=420) -> str:
+    """A neutral card with initials. Not a product silhouette, so it cannot mismatch the goods."""
+    letters = initials(name)
+    soft = mix(paper, accent, 0.10)
+    ink = mix(accent, "#111418", 0.25)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
+        f'<rect width="{w}" height="{h}" fill="{soft}"/>'
+        f'<rect x="{w * 0.22:.0f}" y="{h * 0.24:.0f}" width="{w * 0.56:.0f}" height="{h * 0.52:.0f}" '
+        f'rx="18" fill="none" stroke="{accent}" stroke-width="3" stroke-dasharray="10 8"/>'
+        f'<text x="{w / 2:.0f}" y="{h * 0.54:.0f}" text-anchor="middle" dominant-baseline="middle" '
+        f'fill="{ink}" font-size="{max(28, int(h * 0.16))}" font-family="Segoe UI, Noto Sans, sans-serif" '
+        f'font-weight="700">{_esc(letters)}</text></svg>'
+    )
+    return data_uri(svg)
+
+
 def silhouette(form: str, accent: str, paper: str, seed: str, w=640, h=420) -> str:
     """A product stand-in on a pale ground, cut-out look with a soft shadow."""
     r = random.Random(f"{form}:{seed}")

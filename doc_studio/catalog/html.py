@@ -8,6 +8,7 @@ from deck_engine.util import esc, mix, on_color, plain
 
 from . import draw
 from .plan import categories, plan, product_id, products
+from .schema import FORMS
 
 MISSING = None  # filled from labels at build
 TABLE_PT = 7.5
@@ -119,17 +120,28 @@ def _thumbs(data, cats, accent, paper, n=8) -> str:
     return f'<div class="thumbs">{cards}</div>' if cards else ""
 
 
+def _safe_src(src) -> str | None:
+    """Only a data: image the user (or generated art) already supplied. No file paths or URLs."""
+    s = str(src or "").strip()
+    if s.startswith("data:image/") and "file:" not in s.lower():
+        return s
+    return None
+
+
 def _shot(p: dict, accent: str, paper: str, w=640, h=420, img=None) -> str:
     img = img if img is not None else (p.get("image") or {})
-    if img.get("src"):
-        src = img["src"]
+    src = _safe_src(img.get("src"))
+    if src:
+        pass
     elif img.get("art"):
         pal = {"paper": paper, "accent": accent, "deep": mix(accent, "#111418", 0.4),
                "glow": mix(accent, "#ffffff", 0.35), "line": mix(accent, paper, 0.4)}
         pal.update(img.get("palette") or {})
         src = art.data_uri(img["art"], w, h, pal, img.get("seed") or product_id(p))
+    elif (p.get("form") or "") in FORMS:
+        src = draw.silhouette(p.get("form"), accent, paper, product_id(p), w, h)
     else:
-        src = draw.silhouette(p.get("form") or "device", accent, paper, product_id(p), w, h)
+        src = draw.placeholder(p.get("name") or "", accent, paper, w, h)
     lic = esc(img.get("licence") or "CC0")
     return f'<img class="shot" src="{esc(src)}" alt="{esc(p.get("name") or "")}" data-licence="{lic}">'
 
@@ -507,16 +519,22 @@ def _options(data, pg, planned, by_id, cats, lab):
 
 
 def _overview(data, pg, planned, by_id, cats, lab):
-    p = next((by_id[i] for i in pg.get("products") or [] if i in by_id), {})
+    models = [by_id[i] for i in pg.get("products") or [] if i in by_id]
     brand = data.get("brand") or {}
-    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
-    bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:8])
+    paper = brand.get("paper") or "#FFFFFF"
+    chunks = []
+    for p in models:
+        accent = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or brand.get("accent") or "#1F5FBF"
+        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:8])
+        chunks.append(
+            f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
+            f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
+            f'<div class="hero">{_shot(p, accent, paper, 1100, 480)}</div>'
+            f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+        )
     return (
         f"{_header(data, pg, lab)}"
-        f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
-        f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
-        f'<div class="hero">{_shot(p, accent, paper, 1100, 480)}</div>'
-        f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+        f"{''.join(chunks)}"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -559,14 +577,14 @@ def _back(data, pg, planned, by_id, cats, lab):
 
 def _css(w, h, ink, paper, accent, accent2, muted, soft, look) -> str:
     # 7.5pt table text is ~10px; the check refuses anything under 7pt (9.3px).
-    family = look == "family"
     spread = look == "spread"
     lineup = look == "lineup"
-    pad = "10mm 12mm 14mm 12mm"
-    if spread:
-        pad = "8mm 10mm 12mm 10mm"
-    if lineup:
-        pad = "8mm 10mm 12mm 10mm"
+    px, py, pb = (10, 8, 12) if (spread or lineup) else (12, 10, 14)
+    pad = f"{py}mm {px}mm {pb}mm {px}mm"
+    bleed_x = f"-{px}mm"
+    cover_m = f"-{py}mm -{px}mm 0 -{px}mm"
+    back_m = f"-{py}mm -{px}mm 4mm -{px}mm"
+    wave_w = f"calc(100% + {2 * px}mm)"
     return f"""
 @page{{size:{w}mm {h}mm;margin:0}}
 html,body{{margin:0;background:#fff}}
@@ -586,7 +604,7 @@ html,body{{margin:0;background:#fff}}
 .pno{{font-weight:700;color:{paper};background:var(--page-accent,{accent});border-radius:3mm;
   min-width:10mm;text-align:center;padding:1mm 2.5mm;font-size:9pt}}
 .foot-total{{display:none}}
-.wave{{position:absolute;left:-12mm;right:-12mm;bottom:-2mm;width:calc(100% + 24mm);height:10mm;pointer-events:none}}
+.wave{{position:absolute;left:{bleed_x};right:{bleed_x};bottom:-2mm;width:{wave_w};height:10mm;pointer-events:none}}
 .pg-title{{font-size:{'22pt' if spread else '20pt'};line-height:1.15;margin:0 0 3mm 0;color:{ink};font-weight:600}}
 .sec-title{{font-size:13pt;font-weight:600;margin:0 0 2mm 0;color:var(--page-accent,{accent})}}
 .prod-name{{font-size:12pt;font-weight:700;margin:1mm 0}}
@@ -595,8 +613,7 @@ html,body{{margin:0;background:#fff}}
 .h-small{{font-size:9pt;font-weight:700;margin:2mm 0 1mm 0;color:{accent}}}
 .kicker{{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:{accent};font-weight:700;margin-bottom:2mm}}
 .example-tag{{display:inline-block;font-size:8pt;color:{muted};border:0.4pt solid {muted};padding:1mm 2mm;margin:2mm 0}}
-.cover-split{{display:grid;grid-template-columns:42% 1fr;flex:1;min-height:0;height:100%;margin:-10mm -12mm 0 -12mm}}
-.look-spread .cover-split{{margin:-8mm -10mm 0 -10mm}}
+.cover-split{{display:grid;grid-template-columns:42% 1fr;flex:1;min-height:0;height:100%;margin:{cover_m}}}
 .cover-copy{{padding:14mm 12mm 10mm 12mm;display:flex;flex-direction:column;min-width:0;min-height:0;background:{paper}}}
 .cover-hero{{min-height:0;height:100%;overflow:hidden}}
 .cover-hero img{{width:100%;height:100%;object-fit:cover;display:block}}
@@ -604,8 +621,8 @@ html,body{{margin:0;background:#fff}}
 .cover-chip{{background:{soft};border-radius:1.5mm;padding:1.5mm;font-size:8pt}}
 .cover-chip img{{width:100%;height:22mm;object-fit:cover;display:block;border-radius:1mm}}
 .cover-chip span{{display:block;margin-top:1mm;font-weight:600}}
-.back-band{{margin:-10mm -12mm 4mm -12mm;height:42mm;overflow:hidden}}
-.look-spread .back-band{{margin:-8mm -10mm 4mm -10mm;height:36mm}}
+.back-band{{margin:{back_m};height:42mm;overflow:hidden}}
+.look-spread .back-band,.look-lineup .back-band{{height:36mm}}
 .back-band img{{width:100%;height:100%;object-fit:cover;display:block}}
 .mark{{height:12mm;max-width:100%;width:auto;display:block;margin-bottom:4mm;object-fit:contain;object-position:left}}
 .edition{{margin-top:3mm;font-size:11pt;color:{muted}}}
@@ -622,14 +639,14 @@ html,body{{margin:0;background:#fff}}
 .look-family .toc-3{{grid-template-columns:1fr 1fr 1fr}}
 .look-family .toc-e{{min-height:0}}
 .look-family .toc-shot{{width:18mm}}
-.look-spread .toc{{display:grid;gap:4mm;align-content:stretch;grid-auto-rows:1fr}}
-.look-spread .toc-1,.look-spread .toc-2{{grid-template-columns:1fr 1fr}}
-.look-spread .toc-3{{grid-template-columns:1fr 1fr 1fr}}
-.look-spread .toc-e{{min-height:0;flex-direction:column;align-items:stretch;padding:3mm}}
-.look-spread .toc-shot{{width:100%}}
-.look-spread .toc-shot img{{height:34mm;object-fit:cover}}
-.look-spread .toc-desc{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-.look-spread .toc-e{{overflow:hidden}}
+.look-spread .toc{{display:grid;gap:3mm;align-content:start}}
+.look-spread .toc-1{{grid-template-columns:1fr}}
+.look-spread .toc-2,.look-spread .toc-3{{grid-template-columns:1fr 1fr}}
+.look-spread .toc-e{{min-height:0;flex-direction:row;align-items:center;padding:2.5mm 3mm;overflow:visible}}
+.look-spread .toc-shot{{width:22mm;flex:none}}
+.look-spread .toc-shot img{{height:16mm;object-fit:cover}}
+.look-spread .toc-name{{white-space:normal}}
+.look-spread .toc-desc{{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
 .toc-e{{display:flex;align-items:center;gap:3mm;background:{soft};padding:2.5mm 3mm;border-radius:2mm}}
 .toc-shot{{width:28mm;flex:none}}
 .toc-shot img{{width:100%;height:auto;display:block}}

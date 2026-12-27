@@ -137,12 +137,17 @@ def plan(data: dict) -> dict:
 
     add("cover", title=data.get("title"))
     if look == "brochure":
-        models = products(data)
-        add("overview", products=[product_id(p) for p in models])
-        add("feature", products=[product_id(p) for p in models])
-        add("spec", products=[product_id(p) for p in models], rows=spec_union(models))
+        feats = (data.get("company") or {}).get("features") or []
+        for p in products(data):
+            pid = product_id(p)
+            add("overview", products=[pid])
+            add("spec", products=[pid], rows=spec_union([p]))
+        if feats:
+            add("feature", products=[product_id(p) for p in products(data)])
     elif look == "lineup":
-        add("profile")
+        company = data.get("company") or {}
+        if company.get("profile") or company.get("facts") or company.get("stats") or company.get("certs"):
+            add("profile")
         for cat in categories(data):
             ps = [p for p in products(data) if str(p.get("category") or "products") == cat["id"]]
             if ps:

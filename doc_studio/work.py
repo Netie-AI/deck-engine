@@ -229,8 +229,9 @@ QUESTIONS = {
     ],
     "catalog": [
         (("Which look?", "哪种版式？"),
-         (["Family: series pages with a comparison table", "Spread: one product per landscape page", "Lineup: a grid of cards"],
-          ["系列对照（竖版）", "一页一款（横版）", "产品一览（网格）"]), False, 0),
+         (["Family: series pages with a comparison table", "Spread: one product per landscape page",
+           "Lineup: a grid of cards", "Brochure: one portrait page per product"],
+          ["系列对照（竖版）", "一页一款（横版）", "产品一览（网格）", "手册：一页一款（竖版）"]), False, 0),
         (("Who is it for?", "给谁看？"),
          (["Customers and distributors", "Internal review"], ["客户与渠道", "内部评审"]), False, 0),
     ],
@@ -407,6 +408,9 @@ def write(o: dict, stage=None, progress=None) -> dict:
 
 def revise(o: dict, spec: dict, instruction: str, stage=None, progress=None) -> dict:
     stage = stage or (lambda *a, **k: None)
+    if spec.get("kind") == "catalog" or o.get("format") == "catalog":
+        from doc_studio.catalog.source import revise as catalog_revise
+        return catalog_revise(o, spec, instruction, stage=stage, progress=progress)
     if not model.available():
         raise build.BuildError("changes in words " + NEEDS_A_MODEL)
     stage("write", "running", f"{who(o['roles']['write'])} is making the change")
