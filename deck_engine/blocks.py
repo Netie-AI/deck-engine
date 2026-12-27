@@ -677,11 +677,16 @@ def _table(b, w, h, st, ctx):
     plan = _table_plan(cols, rows, w, h, st) if b.get("grow") and cols and rows and not b.get("total") else None
     total = b.get("total")
     n = len(rows) + (1 if total else 0)
-    head_h = 44
+    head_h = 56 if b.get("fill") else 44
     # 1px cell borders add a pixel per row; rows are fixed heights, so text shrinking can not win it back
-    row_h = max(26, min(ROW_MAX, (h - head_h - 3 - n) / max(n, 1)))   # spare height is shared out, to 2.2x a normal row
-    fs = st.t["body"] if row_h >= 46 else (st.t["small"] if row_h >= 34 else max(14, st.t["foot"]))
+    cap = h if b.get("fill") else ROW_MAX
+    row_h = max(26, min(cap, (h - head_h - 3 - n) / max(n, 1)))   # spare height is shared out, to 2.2x a normal row
+    fs = st.t["h3"] if b.get("fill") and row_h >= 80 else (st.t["body"] if row_h >= 46 else (st.t["small"] if row_h >= 34 else max(14, st.t["foot"])))
     hl = set(b.get("highlight_rows", []))
+    hcols = set()
+    for x in b.get("highlight_cols") or []:
+        if isinstance(x, int):
+            hcols.add(x if x >= 0 else len(cols) + x)
     weights = [c.get("width", 1) for c in cols]
     if cols and not any("width" in c for c in cols):
         # an equal share that would wrap a short label (2026年11月, a name) gives way: each column gets what
@@ -698,22 +703,27 @@ def _table(b, w, h, st, ctx):
     colmax = {c["key"]: max((abs(r.get(c["key"]) or 0) for r in rows if isinstance(r.get(c["key"]), (int, float))), default=1) for c in cols}
     heat = {c["key"]: _heat_range(c, rows) for c in cols if c.get("format") == "heat"}
     hs = f"font-size:{max(16, fs * .8):.0f}px;" if plan else ""
-    th = "".join(f'<th style="{hs}width:{wt / tw * 100:.2f}%;text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "center" if c.get("format") == "mark" else "left")}">{esc(c.get("label", ""))}</th>'
-                 for c, wt in zip(cols, weights))
+    th = "".join(
+        f'<th style="{hs}width:{wt / tw * 100:.2f}%;text-align:{c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "center" if c.get("format") == "mark" else "left")}'
+        f'{";background:var(--accent-soft)" if ci in hcols else ""}">{esc(c.get("label", ""))}</th>'
+        for ci, (c, wt) in enumerate(zip(cols, weights)))
     body = []
     for i, r in enumerate(rows + ([total] if total else [])):
         is_total = total is not None and i == len(rows)
         cls = "tr-total" if is_total else ("tr-hl" if i in hl else "")
         tds = []
-        for c in cols:
+        for ci, c in enumerate(cols):
             inner, ccls = _fmt_cell(c, r.get(c["key"]), st, colmax[c["key"]])
             al = c.get("align", "right" if c.get("format") in ("num", "pct", "delta", "heat") else "center" if c.get("format") == "mark" else "left")
             tint = _heat_style(c, r.get(c["key"]), heat.get(c["key"]), st) if not is_total else ""
             if c.get("format") == "mark" and row_h >= 64:          # tall rows carry larger chips
                 tint += ";font-size:1.3em"
+            if ci in hcols and not is_total:
+                tint += ";background:var(--accent-soft);font-weight:600"
             tds.append(f'<td class="{ccls}" style="text-align:{al}{tint}">{inner}</td>')
         body.append(f'<tr class="{cls}" style="height:{plan[2][i] if plan and not is_total else row_h:.0f}px">{"".join(tds)}</tr>')
-    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
+    hstyle = f"height:{h:.0f}px;" if b.get("fill") else ""
+    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}" data-x="table" style="width:{w:.0f}px;{hstyle}font-size:calc({fs}px*var(--fit,1))">'
             f'<thead><tr style="height:{head_h}px">{th}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
@@ -976,7 +986,7 @@ ARROW = ('<svg data-x="pic" class="ico cd-arrow" width="{w:.0f}" height="{h:.0f}
          'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="{d}"/></svg>')
 
 
-def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
+def _card(it, i, x, y, cw, ch, style, b, st, ctx, wide=False) -> str:
     """One card: marker (icon or number), title, figure, a mini chart, body, sub-points, tags, foot."""
     if isinstance(it, str):
         it = {"title": it}
@@ -1069,6 +1079,10 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
     else:
         y_style = ""
     body = f'{head if style != "band" else ""}{fig}{chart}{text}{pts}<div class="cd-end">{tags}{foot}</div>'
+    if wide:
+        cls += " cd-wide"
+        body = (f'<div class="cd-wide-main">{head if style != "band" else ""}{fig}{chart}{text}</div>'
+                f'<div class="cd-wide-side">{pts}<div class="cd-end">{tags}{foot}</div></div>')
     return (f'<div class="{cls}" data-x="box" style="{y_style}left:{x:.0f}px;top:{y:.0f}px;width:{cw:.0f}px;height:{ch:.0f}px">'
             f'{band}{banner_el}<div class="cd-in" data-fit data-grow="1.45">{body}</div></div>')
 
@@ -1139,10 +1153,11 @@ def _cards(b, w, h, st, ctx):
     else:
         cols, nrows, cw, ch = card_grid(n, w, h, st, b.get("cols"))
         gx = gap
+    wide = bool(getattr(st, "pitch_tpl", None) and cols == 1 and cw >= 880 and not connect)
     for i, it in enumerate(items):
         r, c = divmod(i, cols)
         x, y = c * (cw + gx), r * (ch + gap)
-        out.append(_card(it, i, x, y, cw, ch, style, b, st, ctx))
+        out.append(_card(it, i, x, y, cw, ch, style, b, st, ctx, wide=wide))
         if connect and c < cols - 1 and i < len(items) - 1:
             out.append(_arrow(x + cw, y, gx, ch, st, connect))
     return f'<div class="cds" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

@@ -189,10 +189,10 @@ def _step_scale(steps, sw, head_h, room, pad, st):
     def need(s, g):
         px, sm = st.t["body"] * g, st.t["small"] * g
         hh = st.t["kpi"] * 0.6 * g + 14 + (52 if s.get("icon") else 0)
+        if s.get("text"):
+            hh += est_lines(plain(str(s["text"])), px, tw) * px * 1.45
         if s.get("items"):
             hh += sum(est_lines(plain(str(t)), px, tw - 14) * px * 1.4 + 6 for t in s["items"])
-        elif s.get("text"):
-            hh += est_lines(plain(str(s["text"])), px, tw) * px * 1.45
         if s.get("figure") not in (None, ""):
             hh += 22 + fv * 1.05 + est_lines(plain(str(s.get("figure_label") or "")), sm, tw) * sm * 1.45
         return hh
@@ -209,7 +209,10 @@ def _process(spec, w, h, st):
     head_h = min(64, h * 0.22)
     if head_h < 42:                     # a low band: the arrows get room for their words when the lists below leave it
         fs = st.t["body"]
-        need = max([sum(est_lines(str(x), fs, sw - 40) for x in s.get("items") or [s.get("text") or ""]) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
+        def _step_bits(s):
+            bits = ([s["text"]] if s.get("text") else []) + list(s.get("items") or [])
+            return bits or [""]
+        need = max([sum(est_lines(str(x), fs, sw - 40) for x in _step_bits(s)) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
         head_h = max(head_h, min(42, h - 14 - need))
     # Short steps in a tall panel: rather than a thin row over an empty panel, each step is a card from
     # the chevron to the panel bottom, numbered, its items at body size. Chevrons grow with the room.
@@ -243,10 +246,10 @@ def _process(spec, w, h, st):
                         bg=pcols[i] if i < len(pcols) else None))
         size = f' style="font-size:calc({max(14, round(st.t["body"] * g))}px*var(--fit,1))"' if cards else ""
         body = ""
+        if s.get("text"):
+            body += f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
         if s.get("items"):
-            body = '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
-        elif s.get("text"):
-            body = f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
+            body += '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
         if s.get("icon"):
             if getattr(st, "preset", None) and h >= 220:
                 from . import blocks as B
