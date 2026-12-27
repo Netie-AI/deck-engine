@@ -196,19 +196,34 @@ def layout_of(beat: str, tid: str | None = None) -> str:
 _FULL = {"cover", "hero_image", "section", "statement", "agenda", "closing", "quote"}
 
 
+def _block_list(slide: dict) -> list[dict]:
+    return [b for b in (slide.get("blocks") or []) if isinstance(b, dict)]
+
+
 def _types(slide: dict) -> set[str]:
-    return {b.get("type") for b in (slide.get("blocks") or []) if isinstance(b, dict)}
+    return {b.get("type") for b in _block_list(slide)}
 
 
 def _has_blocks(slide: dict) -> bool:
-    return any(isinstance(b, dict) for b in (slide.get("blocks") or []))
+    return bool(_block_list(slide))
+
+
+def _n_type(slide: dict, kind: str) -> int:
+    return sum(1 for b in _block_list(slide) if b.get("type") == kind)
+
+
+def _core(slide: dict) -> list[dict]:
+    """Blocks still to place after a layout peels callouts to the takeaway band."""
+    return [b for b in _block_list(slide) if b.get("type") != "callout"]
 
 
 def compatible(slide: dict, layout: str) -> bool:
     """True when this layout draws every block and field the slide carries.
 
     Full-bleed layouts (statement, cover, closing, ...) never place `blocks`.
-    statement is only big or facts and no blocks; kpis go to kpi_icons.
+    statement is only big or facts and no blocks; kpis go to kpi_icons (one strip).
+    split peels callouts then splits the rest: callout-only slides take stack.
+    Layouts that keep only the first kpis strip refuse a second kpis block.
     """
     kinds = _types(slide)
     blocks = _has_blocks(slide)
@@ -227,8 +242,10 @@ def compatible(slide: dict, layout: str) -> bool:
     if layout == "icon_grid":
         return "cards" in kinds or "bullets" in kinds
     if layout == "process_icons":
-        return "cards" in kinds or any(b.get("diagram") == "process" for b in (slide.get("blocks") or []) if isinstance(b, dict))
+        return "cards" in kinds or any(b.get("diagram") == "process" for b in _block_list(slide))
     if layout == "kpi_icons":
+        if _n_type(slide, "kpis") > 1:
+            return False
         return "kpis" in kinds or bool(slide.get("kpis"))
     if layout == "chart_callout":
         return "chart" in kinds
@@ -237,8 +254,12 @@ def compatible(slide: dict, layout: str) -> bool:
     if layout == "columns":
         return "cards" in kinds or "bullets" in kinds
     if layout in ("exhibits", "dashboard"):
+        if layout == "dashboard" and _n_type(slide, "kpis") > 1:
+            return False
         return "chart" in kinds or "table" in kinds or "kpis" in kinds or "diagram" in kinds
-    if layout in ("stack", "split"):
+    if layout == "split":
+        return bool(_core(slide))
+    if layout == "stack":
         return blocks
     return True
 
@@ -255,6 +276,8 @@ def pick_layout(slide: dict, want: str | None, force: bool = False) -> str:
     if "chart" in kinds:
         return "chart_callout"
     if "kpis" in kinds or slide.get("kpis"):
+        if _n_type(slide, "kpis") > 1:
+            return "stack"
         return "kpi_icons"
     if slide.get("big") or slide.get("facts"):
         return "statement" if not kinds else "stack"
@@ -513,15 +536,16 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
         return
 
     if beat == "market":
-        kb = next((b for b in blocks if b.get("type") == "kpis"), None)
-        if kb:
-            n = len([it for it in (kb.get("items") or []) if isinstance(it, dict)])
-            if n >= 4 and not kb.get("cols"):
-                kb["cols"] = 2
-            slide["layout"] = "kpi_icons"
+        kbs = [b for b in blocks if b.get("type") == "kpis"]
+        if len(kbs) == 1:
+            n = len([it for it in (kbs[0].get("items") or []) if isinstance(it, dict)])
+            if n >= 4 and not kbs[0].get("cols"):
+                kbs[0]["cols"] = 2
+            if compatible(slide, "kpi_icons"):
+                slide["layout"] = "kpi_icons"
         return
 
-    if beat == "financials" and "chart" in kinds:
+    if beat == "financials" and "chart" in kinds and compatible(slide, "dashboard"):
         slide["layout"] = "dashboard"
         return
 
@@ -613,33 +637,37 @@ def _in_html(s: str, html: str) -> bool:
     return False
 
 
+def _put_back(orig_slides: list, slides: list, i: int | None = None) -> None:
+    """Restore the exact original slide. Do not re-assign a layout."""
+    if i is None:
+        for j, a in enumerate(orig_slides):
+            if j < len(slides):
+                slides[j] = copy.deepcopy(a)
+        return
+    if 0 <= i < len(orig_slides) and i < len(slides):
+        slides[i] = copy.deepcopy(orig_slides[i])
+
+
 def _restore_lost_slides(orig: dict, out: dict) -> None:
-    """If a rewrite dropped an original string or figure from the HTML, keep the original slide."""
+    """If a rewrite cannot build, or dropped a string or figure, keep the original slide as-is."""
     from . import html as H
     probe = copy.deepcopy(out)
     probe["auto_icons"] = False
+    slides = out.get("slides") or []
+    orig_slides = orig.get("slides") or []
     try:
         doc, _ = H.build(probe)
     except Exception:
+        _put_back(orig_slides, slides)
         return
     parts = re.findall(r"<section\b[^>]*>.*?</section>", doc, re.S | re.I)
-    slides = out.get("slides") or []
-    orig_slides = orig.get("slides") or []
     if len(parts) != len(slides) or len(orig_slides) != len(slides):
+        _put_back(orig_slides, slides)
         return
-    for i, (a, b, html) in enumerate(zip(orig_slides, slides, parts)):
+    for i, (a, html) in enumerate(zip(orig_slides, parts)):
         missing = [s for s in slide_bits(a) if not _in_html(s, html)]
-        if not missing:
-            continue
-        restored = copy.deepcopy(a)
-        restored["beat"] = b.get("beat")
-        if _is_open(a):
-            if restored.get("layout") not in _FULL:
-                _fold_full_fields(restored)
-            restored["layout"] = pick_layout(restored, None)
-            if restored["layout"] not in _FULL:
-                _fold_full_fields(restored)
-        slides[i] = restored
+        if missing:
+            _put_back(orig_slides, slides, i)
 
 
 def scale_type(st) -> None:

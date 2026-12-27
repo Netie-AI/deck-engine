@@ -577,7 +577,41 @@ COMPOSE_BLOCKS = (
     {"type": "bullets", "items": [{"text": "ZX-BULLET 9"}]},
     {"type": "callout", "label": "So what", "text": "ZX-CALL 5"},
     {"type": "text", "text": ["ZX-TEXT 6"]},
+    {"type": "cards", "items": [{"icon": "box", "title": "ZX-CARD", "text": "ZX-CARD-TEXT 8"}]},
+    {"type": "diagram", "diagram": "process",
+     "steps": [{"label": "ZX-STEP-A", "text": "ZX-STEP-A-TEXT 4"},
+               {"label": "ZX-STEP-B", "text": "ZX-STEP-B-TEXT 5"}]},
 )
+
+
+def _block_with_mark(proto: dict, mark: str, value: str = "77") -> dict:
+    b = copy.deepcopy(proto)
+    t = b.get("type")
+    if t == "kpis":
+        b["items"] = [{"label": mark, "value": value}]
+    elif t == "chart":
+        b["title"] = mark
+        b["categories"] = [mark + "-A", mark + "-B"]
+    elif t == "table":
+        b["columns"] = [{"key": "c", "label": mark}, {"key": "n", "label": "N"}]
+        b["rows"] = [{"c": mark + "-ROW", "n": int(value)}]
+    elif t == "bullets":
+        b["items"] = [{"text": mark}]
+    elif t == "callout":
+        b["label"] = "So what"
+        b["text"] = mark
+    elif t == "text":
+        b["text"] = [mark]
+    elif t == "cards":
+        b["items"] = [{"icon": "box", "title": mark, "text": mark + "-TEXT"}]
+    elif t == "diagram":
+        b["steps"] = [{"label": mark + "-A", "text": mark + "-A-TEXT"},
+                      {"label": mark + "-B", "text": mark + "-B-TEXT"}]
+    return b
+
+
+def _marks_of(blocks: list) -> list[str]:
+    return pitch.slide_bits({"blocks": blocks})
 
 
 def test_statement_refuses_kpis_blocks_and_keeps_the_figures():
@@ -594,19 +628,39 @@ def test_statement_refuses_kpis_blocks_and_keeps_the_figures():
 
 
 def test_every_template_draws_every_compose_block_type():
+    """Every beat of every template, each compose block type, callout-only, and duplicates.
+
+    Render here is HTML place (the ValueError site). A named layout must not drop markers.
+    """
     from deck_engine import html as H
+    callout = {"type": "callout", "label": "So what", "text": "ZX-CALL 5"}
     for tid in TEMPLATE_IDS:
-        for blk in COMPOSE_BLOCKS:
-            spec = _mini_pitch(tid, "market", [copy.deepcopy(blk)], title="Market proof 3")
-            assert schema.validate(spec) == [], (tid, blk["type"])
-            out = pitch.prepare(spec)
-            mkt = next(s for s in out["slides"] if s.get("beat") == "market")
-            assert mkt.get("layout") != "statement", (tid, blk["type"], mkt.get("layout"))
-            assert any(isinstance(b, dict) and b.get("type") == blk["type"] for b in (mkt.get("blocks") or [])), (
-                tid, blk["type"], mkt.get("blocks"))
-            doc, _ = H.build(out)
-            for s in pitch.slide_bits({"blocks": [blk]}):
-                assert pitch._in_html(s, doc), (tid, blk["type"], s)
+        beats = [b["beat"] for b in pitch.get(tid)["beats"]]
+        for beat in beats:
+            cases = []
+            mark = f"ZX-CO-{tid}-{beat}"
+            cases.append([_block_with_mark(callout, mark)])
+            for proto in COMPOSE_BLOCKS:
+                kind = proto["type"]
+                one = f"ZX-{kind[:3]}-{tid}-{beat}-1"
+                cases.append([_block_with_mark(proto, one, "71")])
+                a, b = f"ZX-{kind[:3]}-{tid}-{beat}-A", f"ZX-{kind[:3]}-{tid}-{beat}-B"
+                cases.append([_block_with_mark(proto, a, "72"), _block_with_mark(proto, b, "73")])
+            for blocks in cases:
+                spec = _mini_pitch(tid, beat, copy.deepcopy(blocks), title=f"{beat} proof 3")
+                assert schema.validate(spec) == [], (tid, beat, [b.get("type") for b in blocks])
+                out = pitch.prepare(spec)
+                target = next(s for s in out["slides"] if s.get("beat") == beat and s.get("layout") not in ("hero_image", "cover"))
+                if beat not in ("purpose", "ask"):
+                    assert target.get("layout") != "statement" or not target.get("blocks"), (tid, beat, target.get("layout"))
+                n_kpis = sum(1 for b in blocks if b.get("type") == "kpis")
+                if n_kpis > 1:
+                    assert target.get("layout") != "kpi_icons", (tid, beat, target.get("layout"))
+                if all(b.get("type") == "callout" for b in blocks) and len(blocks) == 1:
+                    assert target.get("layout") != "split", (tid, beat, target.get("layout"))
+                doc, _ = H.build(out)
+                for s in _marks_of(blocks):
+                    assert pitch._in_html(s, doc), (tid, beat, target.get("layout"), s)
 
 
 PITCH_COMPOSE_EV = {
@@ -705,3 +759,93 @@ def test_demo_day_process_items_do_not_repeat_step_text():
         text = st.get("text") or ""
         for it in st.get("items") or []:
             assert it.strip() not in text, (st.get("label"), it, text)
+
+
+def test_callout_only_solution_gets_stack_and_renders():
+    from deck_engine import engine, html as H
+    spec = _mini_pitch("yc-ten", "solution",
+                       [{"type": "callout", "label": "So what", "text": "ZX-ONLY-CALL 5"}],
+                       title="A camera on the bay")
+    assert pitch.compatible(spec["slides"][1], "split") is False
+    assert pitch.compatible(spec["slides"][1], "stack") is True
+    out = pitch.prepare(spec)
+    sol = next(s for s in out["slides"] if s.get("beat") == "solution")
+    assert sol.get("layout") == "stack"
+    named = copy.deepcopy(spec)
+    named["slides"][1]["layout"] = "split"
+    doc, _ = H.build(named)
+    assert "ZX-ONLY-CALL 5" in doc
+    res = engine.render(out, formats=("html",), out_dir=None)
+    assert res["report"] is not None
+    assert "ZX-ONLY-CALL 5" in res["files"]["deck.html"].decode("utf-8")
+
+
+def test_two_kpis_refuse_kpi_icons_and_both_strips_survive():
+    from deck_engine import html as H
+    blocks = [
+        {"type": "kpis", "items": [{"label": "ZX-KPI-ONE", "value": "71"}]},
+        {"type": "kpis", "items": [{"label": "ZX-KPI-TWO", "value": "73"}]},
+    ]
+    spec = _mini_pitch("traction-first", "market", blocks, title="The market holds 71 plants")
+    assert pitch.compatible(spec["slides"][1], "kpi_icons") is False
+    out = pitch.prepare(spec)
+    mkt = next(s for s in out["slides"] if s.get("beat") == "market")
+    assert mkt.get("layout") != "kpi_icons"
+    assert sum(1 for b in mkt.get("blocks") or [] if b.get("type") == "kpis") == 2
+    doc, _ = H.build(out)
+    assert "ZX-KPI-ONE" in doc and "ZX-KPI-TWO" in doc
+    assert "71" in doc and "73" in doc
+
+
+def test_restore_lost_slides_keeps_original_and_does_not_reassign(monkeypatch):
+    orig = _mini_pitch("yc-ten", "market",
+                       [{"type": "kpis", "items": [{"label": "ZX-KEEP", "value": "88"}]}],
+                       title="The market holds 88 plants")
+    lost = copy.deepcopy(orig)
+    lost["slides"][1]["layout"] = "statement"
+    pitch._restore_lost_slides(orig, lost)
+    mkt = lost["slides"][1]
+    assert mkt.get("layout") == "auto"
+    assert mkt["blocks"][0]["type"] == "kpis"
+    assert mkt["blocks"][0]["items"][0]["value"] == "88"
+
+    crashed = copy.deepcopy(orig)
+    crashed["slides"][1]["layout"] = "split"
+
+    def boom(*_a, **_k):
+        raise ValueError("split empty remainder")
+
+    monkeypatch.setattr("deck_engine.html.build", boom)
+    pitch._restore_lost_slides(orig, crashed)
+    assert crashed["slides"][1] == orig["slides"][1]
+    assert crashed["slides"][1].get("layout") == "auto"
+
+
+def test_compose_pitch_merges_text_only_last_section_into_the_ask():
+    ev = {
+        "kind": "deck", "title": "Clamp Pitch (fictional)", "org": "Northline (fictional)",
+        "source": "Fictional example data", "story": "pitch-demo-day", "lang": "en",
+        "sections": [
+            {"title": "The problem of unnamed watts", "body": "The bill names a building, not a line.",
+             "rows": [{"pain": "Unnamed watts", "detail": "Nobody owns the spike."}]},
+            {"title": "A clamp per line we fix", "body": "Live the same day with a name on every watt.",
+             "rows": [{"fix": "Clamp", "detail": "Name on every watt."}]},
+            {"title": "Traction grew 12 percent", "body": "Twelve plants live.",
+             "rows": [{"plants": 12}]},
+            {"title": "The team who ships", "body": "Plant people.",
+             "rows": [{"name": "Ada Chen", "role": "CEO"}, {"name": "Ben Cole", "role": "Metering"}]},
+            {"title": "What remains to say", "body": "Keep the night shift named. Visit every plant."},
+        ],
+        "asks": ["Raise 1.8m to reach 400 plants"],
+    }
+    spec, _ = compose.compose(ev)
+    assert schema.validate(spec) == []
+    closings = [s for s in spec["slides"] if s.get("layout") == "closing"]
+    assert len(closings) == 1
+    last = spec["slides"][-1]
+    assert last.get("beat") == "ask"
+    blob = json.dumps(spec)
+    assert "Keep the night shift named" in blob
+    assert "Visit every plant" in blob
+    assert "Raise 1.8m to reach 400 plants" in blob
+    assert "What remains to say" in blob

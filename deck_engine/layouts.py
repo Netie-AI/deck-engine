@@ -323,6 +323,7 @@ def L_dashboard(s, box, st):
         out.append((x, y, w, kh, k[0]))
         y += kh + st.gap
         h -= kh + st.gap
+        rest = k[1:] + rest
     if not rest:
         return out
     main, side = rest[0], rest[1:]
@@ -483,6 +484,8 @@ def L_grid(s, box, st):
 
 def L_split(s, box, st):
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out   # peeled callout already in out; nothing left to split
     if len(bl) == 1:
         return out + [(*box, bl[0])]
     wts = [b.get("weight") for b in bl[:2]]
@@ -592,6 +595,8 @@ def _as_cards_block(bl: list[dict], icon_size: int = 56, connect: str | None = N
 def L_icon_grid(s, box, st):
     """3 to 6 cards in a balanced grid, each carrying a large icon tile/badge, title and concise copy."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     x, y, w, h = box
     kpis = [b for b in bl if b["type"] == "kpis"]
     if kpis and len(bl) > 1:
@@ -620,6 +625,7 @@ def L_kpi_icons(s, box, st):
     rest = [b for b in bl if b not in k_blocks]
     if not k_blocks:
         return out + vstack(bl, box, st)
+    rest = k_blocks[1:] + rest
     kb = dict(k_blocks[0], icon_tile=b_tile if (b_tile := k_blocks[0].get("icon_tile")) is not None else True, _j=k_blocks[0].get("_j"))
     if st.card != "none" and "style" not in kb:
         kb["style"] = "card"
@@ -652,6 +658,8 @@ def L_kpi_icons(s, box, st):
 def L_process_icons(s, box, st):
     """3 to 6 connected process steps (chevrons or arrow-joined icon cards), plus optional support below."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     x, y, w, h = box
     diag = next((b for b in bl if b["type"] == "diagram" and b.get("diagram") == "process"), None)
     if diag is not None:
@@ -680,6 +688,8 @@ def L_process_icons(s, box, st):
 def L_chart_callout(s, box, st):
     """One highlighted message chart paired with 2 to 3 icon insight cards on the side."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     chart = next((b for b in bl if b["type"] == "chart"), bl[0])
     if chart["type"] == "chart" and "highlight" not in chart and isinstance(chart.get("values"), list) and len(chart["values"]) >= 2:
         vals = [v if isinstance(v, (int, float)) else float("-inf") for v in chart["values"]]

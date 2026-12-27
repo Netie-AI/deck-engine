@@ -522,6 +522,53 @@ def _add_matched_icons(slides: list[dict]) -> None:
                             used.add(ico)
 
 
+def _item_title(it) -> str:
+    if isinstance(it, dict):
+        return str(it.get("title") or it.get("text") or "").strip()
+    return str(it).strip()
+
+
+def _merge_trailing_closings(slides: list[dict]) -> None:
+    """A text-only last section becomes a closing; asks add another. Keep one, lose no text."""
+    while (len(slides) >= 2
+           and slides[-2].get("layout") == "closing"
+           and slides[-1].get("layout") == "closing"):
+        a, b = slides[-2], slides[-1]
+        items: list = []
+        seen: set[str] = set()
+
+        def add(it) -> None:
+            title = _item_title(it)
+            row = it if isinstance(it, dict) else {"title": str(it)}
+            key = title or json.dumps(row, ensure_ascii=False, sort_keys=True)
+            if key in seen:
+                return
+            seen.add(key)
+            items.append(row)
+
+        at = str(a.get("title") or "").strip()
+        bt = str(b.get("title") or "").strip()
+        for it in a.get("items") or []:
+            add(it)
+        extra_bits = " ".join(str(a.get(k) or "") for k in ("subtitle", "message", "text")).strip()
+        if at and at != bt and at not in seen:
+            row: dict[str, Any] = {"title": at}
+            if extra_bits:
+                row["text"] = extra_bits
+            add(row)
+        elif extra_bits and extra_bits not in seen:
+            add({"title": extra_bits})
+        for it in b.get("items") or []:
+            add(it)
+        merged = dict(b)
+        merged["items"] = items
+        merged["beat"] = "ask"
+        for k in ("subtitle", "kpis", "points", "text", "message"):
+            if a.get(k) and not b.get(k):
+                merged[k] = a[k]
+        slides[-2:] = [merged]
+
+
 def compose(ev: dict) -> tuple[dict, list[str]]:
     """Return (spec, notes). Notes say what was cut or changed, so the caller can show it."""
     if not isinstance(ev, dict):
@@ -622,6 +669,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         closing["beat"] = "ask"
     slides.append(closing)
     if story_mode == "classic-pitch":
+        _merge_trailing_closings(slides)
         total = len(slides)
         for i, s in enumerate(slides):
             if not s.get("beat"):
