@@ -14,6 +14,40 @@ IMAGE_LICENCE = ("CC0", "Pexels", "own", "ai")
 LANGS = ("en", "zh")
 
 
+def product_field_tokens(p: dict, *, category_name: str | None = None) -> list[tuple[str, str]]:
+    """(field, token) for every provided product value that must appear on that product's pages."""
+    out = []
+
+    def add(field, val):
+        s = str(val if val is not None else "").strip()
+        if s:
+            out.append((field, s))
+
+    add("name", p.get("name"))
+    add("series", p.get("series"))
+    add("tagline", p.get("tagline"))
+    add("use", p.get("use"))
+    cat = str(p.get("category") or "").strip()
+    if cat and cat.lower() != "products":
+        add("category", category_name or cat)
+    for f in p.get("facts") or []:
+        if isinstance(f, dict):
+            add("facts", f.get("value"))
+            add("facts", f.get("label"))
+    for sp in p.get("specs") or []:
+        if isinstance(sp, dict):
+            add("specs", sp.get("item"))
+            if sp.get("value") not in (None, ""):
+                add("specs", sp.get("value"))
+            add("specs", sp.get("unit"))
+    for key in ("standard", "optional", "bullets"):
+        for x in p.get(key) or []:
+            add(key, x)
+    for n in p.get("features") or []:
+        add("features", n)
+    return out
+
+
 def validate(data) -> list[str]:
     """'path: problem' lines, same shape as deck_engine.schema.validate."""
     if not isinstance(data, dict):

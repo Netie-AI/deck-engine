@@ -685,7 +685,8 @@ def test_known_contents_overflows_and_a_density_sweep(needs_browser):
         ("brochure", 12, dict(long_names=True)),
         ("family", 30, dict(profile=True, long_names=True)),
     ]
-    hard_rules = ("overflow", "table_clip", "contents", "pages", "toc_clip", "toc_footer")
+    hard_rules = ("overflow", "table_clip", "contents", "pages", "toc_clip", "toc_footer",
+                  "coverage")
     fails = []
     with BR.session(scale=1) as page:
         for look, n, kw in cases:
@@ -709,6 +710,80 @@ def test_known_contents_overflows_and_a_density_sweep(needs_browser):
             want = [p["id"] for p in data["products"]]
             if listed != want:
                 fails.append((look, n, kw, f"listed {listed} want {want}"))
+    assert not fails, fails
+
+
+def _full_product(i=1):
+    return {
+        "id": f"full-{i}",
+        "name": f"Full Field Lamp {i}",
+        "series": "Halo",
+        "category": "lighting",
+        "form": "device",
+        "tagline": "A complete desk lamp",
+        "use": "Desk work after dusk",
+        "features": ["bolt", "lock"],
+        "facts": [{"label": "wattage", "value": "12 W"}],
+        "bullets": ["Named owner on the stand"],
+        "specs": [{"item": "Power", "unit": "W", "value": "12"}],
+        "standard": ["Shade"],
+        "optional": ["Dimmer"],
+    }
+
+
+def _full_catalog(look):
+    return {
+        "kind": "catalog", "title": "Full field catalog", "look": look, "example": True,
+        "note": "Example data, not real",
+        "brand": {"name": "Example Co", "accent": "#1F4E9E"},
+        "categories": [{"id": "lighting", "name": "Lighting"}],
+        "products": [_full_product(1), _full_product(2)],
+        "company": {"profile": "Example Co makes lamps."},
+    }
+
+
+def test_every_product_field_is_on_every_look():
+    """A product that fills every copy field is not silently dropped on any look."""
+    for look in LOOKS:
+        data = _full_catalog(look)
+        assert validate(data) == [], validate(data)
+        planned = plan(data)
+        html = H.build(data, planned)
+        rep = check(data, html=html, planned=planned)
+        cov = [i for i in rep["issues"] if i["rule"] == "coverage"]
+        assert not cov, (look, cov)
+        for p in data["products"]:
+            assert p["tagline"] in html
+            assert p["use"] in html
+            assert p["series"] in html
+            assert p["facts"][0]["value"] in html
+            assert p["standard"][0] in html
+            assert p["optional"][0] in html
+            assert 'data-feature="bolt"' in html
+
+
+def test_every_look_full_fields_do_not_overflow(needs_browser):
+    from deck_engine import browser as BR
+    from doc_studio.catalog.check import MEASURE_JS
+
+    fails = []
+    with BR.session(scale=1) as page:
+        for look in LOOKS:
+            data = _full_catalog(look)
+            planned = plan(data)
+            html = H.build(data, planned)
+            w_mm, h_mm = planned["size_mm"]
+            page.set_viewport_size({
+                "width": min(max(400, round(w_mm * 96 / 25.4)), 2000),
+                "height": min(max(400, round(h_mm * 96 / 25.4)), 2800),
+            })
+            BR.load(page, html)
+            layout = page.evaluate(MEASURE_JS)
+            pdf = page.pdf(prefer_css_page_size=True, print_background=True)
+            rep = check(data, html=html, pdf=pdf, layout=layout, planned=planned)
+            hard = [i for i in rep["issues"] if i["severity"] == "fail"]
+            if hard:
+                fails.append((look, hard[:6]))
     assert not fails, fails
 
 

@@ -22,6 +22,9 @@ cannot invent a figure. Empty cells stay empty and print as missing.
    one PDF page) and are checked against the PDF.
 3. Tables stay native HTML tables. Table text is at least 7 pt. Clipped cells and overflow fail.
 4. Every figure left on a page traces to the input. Large empty regions on content pages warn.
+5. Every provided product field (name, series, tagline, use, category, facts, features,
+   specs, standard, optional, bullets) appears on that product's pages. id, form and pictures
+   are identity or art, not copy.
 
 Not promised: that the caller's specs are the right specs. The harness prints what it was given.
 

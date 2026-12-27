@@ -304,6 +304,71 @@ def _stats(company: dict) -> str:
     return f'<div class="stats">{tiles}</div>' if tiles else ""
 
 
+def _facts_span(p) -> str:
+    bits = []
+    for f in (p.get("facts") or [])[:4]:
+        if isinstance(f, dict) and (f.get("value") not in (None, "") or f.get("label")):
+            bits.append(f'<span class="fact"><b>{esc(f.get("value"))}</b> {esc(f.get("label"))}</span>')
+    return f'<div class="facts">{"".join(bits)}</div>' if bits else ""
+
+
+def _facts_tiles(p) -> str:
+    bits = []
+    for f in (p.get("facts") or [])[:4]:
+        if isinstance(f, dict) and (f.get("value") not in (None, "") or f.get("label")):
+            bits.append(
+                f'<div class="fact-tile"><div class="stat-v">{esc(f.get("value"))}</div>'
+                f'<div class="stat-l">{esc(f.get("label"))}</div></div>'
+            )
+    return f'<div class="facts-row">{"".join(bits)}</div>' if bits else ""
+
+
+def _feat_row(p, accent) -> str:
+    bits = []
+    for n in (p.get("features") or [])[:5]:
+        if not n:
+            continue
+        ico = icons.svg(n, 16, on_color(accent)) if icons.has(n) else f'<span>{esc(n)}</span>'
+        bits.append(f'<span class="feat-ico" data-feature="{esc(n)}" title="{esc(n)}">{ico}</span>')
+    return f'<div class="feats">{"".join(bits)}</div>' if bits else ""
+
+
+def _tagline_use(p) -> str:
+    tag, use = str(p.get("tagline") or "").strip(), str(p.get("use") or "").strip()
+    parts = []
+    if tag:
+        parts.append(f'<p class="tagline">{esc(tag)}</p>')
+    if use:
+        parts.append(f'<p class="use">{esc(use)}</p>')
+    return "".join(parts)
+
+
+def _series_kicker(p, cats) -> str:
+    series = str(p.get("series") or "").strip()
+    if series:
+        return f'<div class="kicker">{esc(series)}</div>'
+    cat = cats.get(str(p.get("category") or ""), {}) or {}
+    lab = _cat_label(cat.get("name") or p.get("category"))
+    return f'<div class="kicker">{esc(lab)}</div>' if lab else ""
+
+
+def _pills(p, cats, accent) -> str:
+    series = str(p.get("series") or "").strip()
+    cat = cats.get(str(p.get("category") or ""), {}) or {}
+    cat_lab = _cat_label(cat.get("name") or p.get("category"))
+    bits = []
+    if series:
+        bits.append(f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{esc(series)}</div>')
+    if cat_lab and cat_lab != series:
+        bits.append(f'<div class="pill pill-cat">{esc(cat_lab)}</div>')
+    return "".join(bits)
+
+
+def _bullets(p, n=6) -> str:
+    lis = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:n])
+    return f'<ul class="bl">{lis}</ul>' if lis else ""
+
+
 def _models(data, ids, by_id, cats, accent, paper, lab, zigzag=True):
     out = []
     for i, pid in enumerate(ids):
@@ -311,20 +376,17 @@ def _models(data, ids, by_id, cats, accent, paper, lab, zigzag=True):
         if not p:
             continue
         acc = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent
-        facts = "".join(
-            f'<span class="fact"><b>{esc(f.get("value"))}</b> {esc(f.get("label"))}</span>'
-            for f in (p.get("facts") or [])[:4] if isinstance(f, dict)
-        )
-        icos = "".join(icons.svg(n, 16, on_color(acc)) for n in (p.get("features") or [])[:5] if icons.has(n))
         bar_ink = on_color(acc)
         out.append(
             f'<article class="model" data-id="{esc(pid)}">'
             f'<div class="model-shot">{_shot(p, acc, paper)}</div>'
             f'<div class="model-meta">'
+            f"{_pills(p, cats, acc)}"
             f'<div class="namebar" style="background:{acc};color:{bar_ink}">{esc(p["name"])}</div>'
-            f'{f"<div class=facts>{facts}</div>" if facts else ""}'
-            f'{f"<div class=feats>{icos}</div>" if icos else ""}'
-            f'{f"<p class=use>{esc(p.get("use") or "")}</p>" if p.get("use") else ""}'
+            f"{_tagline_use(p)}"
+            f"{_facts_span(p)}"
+            f"{_feat_row(p, acc)}"
+            f"{_bullets(p, 3)}"
             f"</div></article>"
         )
     return f'<div class="models">{"".join(out)}</div>'
@@ -387,11 +449,20 @@ def _family(data, pg, planned, by_id, cats, lab):
         f"</aside>"
     )
     table = _spec_table(pg.get("rows") or [], models, lab, accent)
+    std, opt = [], []
+    for m in models:
+        std.extend(m.get("standard") or [])
+        opt.extend(m.get("optional") or [])
+    lists = (
+        f'<div class="acc-row">{_list_block(lab["standard"], list(dict.fromkeys(std)))}'
+        f"{_list_block(lab["optional"], list(dict.fromkeys(opt)))}</div>"
+        if std or opt else ""
+    )
     return (
         f"{_header(data, pg, lab)}"
         f'<div class="family-grid">{rail}<div class="main">'
         f"{_models(data, pg.get("products") or [], by_id, cats, accent, paper, lab)}"
-        f"{table}</div></div>"
+        f"{table}{lists}</div></div>"
         f"{_footer(data, pg, planned, lab)}"
     )
 
@@ -402,24 +473,21 @@ def _spread(data, pg, planned, by_id, cats, lab):
     pid = (pg.get("products") or [None])[0]
     p = by_id.get(pid) or {}
     accent = _page_accent(data, pg, by_id, cats)
-    facts = "".join(
-        f'<div class="fact-tile"><div class="stat-v">{esc(f.get("value"))}</div><div class="stat-l">{esc(f.get("label"))}</div></div>'
-        for f in (p.get("facts") or [])[:4] if isinstance(f, dict)
-    )
-    bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:6])
     std = _list_block(lab["standard"], p.get("standard") or [])
     opt = _list_block(lab["optional"], p.get("optional") or [])
     return (
         f"{_header(data, pg, lab)}"
         f'<div class="spread-grid">'
         f'<div class="spread-left">'
-        f'<div class="kicker">{esc(p.get("series") or _cat_label(p.get("category")))}</div>'
+        f"{_series_kicker(p, cats)}"
+        f"{_pills(p, cats, accent)}"
         f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
-        f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
+        f"{_tagline_use(p)}"
         f'<div class="hero">{_shot(p, accent, paper, 900, 560)}</div>'
         f"{_views(p, accent, paper)}"
-        f'{f"<div class=facts-row>{facts}</div>" if facts else ""}'
-        f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+        f"{_facts_tiles(p)}"
+        f"{_feat_row(p, accent)}"
+        f"{_bullets(p, 6)}"
         f"</div>"
         f'<div class="spread-right">{_spec_table(pg.get("rows") or [], [p], lab, accent)}{std}{opt}</div>'
         f"</div>"
@@ -444,17 +512,16 @@ def _grid(data, pg, planned, by_id, cats, lab):
         p = by_id.get(pid)
         if not p:
             continue
-        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:2])
-        pill = p.get("series") or _cat_label((cat or {}).get("name"))
-        pill_h = (f'<div class="pill" style="background:{accent};color:{on_color(accent)}">{esc(pill)}</div>'
-                  if pill else "")
+        acc = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent
         cards.append(
             f'<article class="gcard" data-id="{esc(pid)}">'
-            f'<div class="gshot">{_shot(p, accent, paper, 320, 200)}</div>'
-            f"{pill_h}"
+            f'<div class="gshot">{_shot(p, acc, paper, 320, 200)}</div>'
+            f"{_pills(p, cats, acc)}"
             f'<h3 class="prod-name">{esc(p["name"])}</h3>'
-            f'<p class="use">{esc(p.get("use") or "")}</p>'
-            f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+            f"{_tagline_use(p)}"
+            f"{_facts_span(p)}"
+            f"{_feat_row(p, acc)}"
+            f"{_bullets(p, 2)}"
             f"</article>"
         )
     return (
@@ -494,14 +561,18 @@ def _feature(data, pg, planned, by_id, cats, lab):
 def _spec_page(data, pg, planned, by_id, cats, lab):
     models = [by_id[i] for i in pg.get("products") or [] if i in by_id]
     accent = _page_accent(data, pg, by_id, cats)
-    name = pg.get("series") or (models[0]["name"] if models else lab["specs"])
+    series = pg.get("series") or (models[0].get("series") if models else "")
+    name = (models[0]["name"] if models else lab["specs"])
+    title = f"{series} · {name}" if series else name
     std, opt = [], []
+    facts = "".join(_facts_span(m) for m in models)
     for m in models:
         std.extend(m.get("standard") or [])
         opt.extend(m.get("optional") or [])
     return (
         f"{_header(data, pg, lab)}"
-        f'<h1 class="pg-title">{esc(name)} · {esc(lab["specs"])}</h1>'
+        f'<h1 class="pg-title">{esc(title)} · {esc(lab["specs"])}</h1>'
+        f"{facts}"
         f"{_spec_table(pg.get("rows") or [], models, lab, accent)}"
         f'<div class="acc-row">{_list_block(lab["standard"], list(dict.fromkeys(std)))}'
         f"{_list_block(lab["optional"], list(dict.fromkeys(opt)))}</div>"
@@ -532,12 +603,16 @@ def _overview(data, pg, planned, by_id, cats, lab):
     chunks = []
     for p in models:
         accent = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or brand.get("accent") or "#1F5FBF"
-        bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:8])
         chunks.append(
+            f"{_series_kicker(p, cats)}"
+            f"{_pills(p, cats, accent)}"
             f'<h1 class="pg-title">{_cell_html(p.get("name") or "")}</h1>'
-            f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
+            f"{_tagline_use(p)}"
+            f"{_facts_tiles(p)}"
             f'<div class="hero">{_shot(p, accent, paper, 1100, 480)}</div>'
-            f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
+            f"{_views(p, accent, paper)}"
+            f"{_feat_row(p, accent)}"
+            f"{_bullets(p, 8)}"
         )
     return (
         f"{_header(data, pg, lab)}"
@@ -616,7 +691,8 @@ html,body{{margin:0;background:#fff}}
   overflow-wrap:anywhere;word-break:break-word;min-width:0}}
 .sec-title{{font-size:13pt;font-weight:600;margin:0 0 2mm 0;color:var(--page-accent,{accent})}}
 .prod-name{{font-size:12pt;font-weight:700;margin:1mm 0;overflow-wrap:anywhere;word-break:break-word;min-width:0}}
-.lede,.body,.use{{font-size:10pt;color:{ink};margin:0 0 3mm 0}}
+.lede,.body,.use,.tagline{{font-size:10pt;color:{ink};margin:0 0 3mm 0}}
+.tagline{{color:{muted}}}
 .cap,.toc-desc{{font-size:8pt;color:{muted}}}
 .h-small{{font-size:9pt;font-weight:700;margin:2mm 0 1mm 0;color:{accent}}}
 .kicker{{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:{accent};font-weight:700;margin-bottom:2mm}}
@@ -729,8 +805,11 @@ html,body{{margin:0;background:#fff}}
 .ggrid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;flex:1;align-content:start;min-height:0}}
 .gcard{{background:{paper};border:0.4pt solid {mix(muted, paper, 0.5)};border-radius:2mm;padding:2.5mm;min-width:0;overflow:visible}}
 .gshot img,.gshot svg{{width:100%;height:36mm;object-fit:cover;display:block}}
-.gcard .use{{margin:0 0 1mm 0;font-size:9pt}}
+.gcard .use,.gcard .tagline{{margin:0 0 1mm 0;font-size:9pt}}
+.gcard .facts{{font-size:8pt;margin:1mm 0;gap:1.5mm}}
+.gcard .feats{{margin:1mm 0}}
 .gcard .bl{{margin:0 0 0 1.1em;font-size:8.5pt}}
+.pill-cat{{background:{soft};color:{ink};margin-left:1mm}}
 .gshot{{background:{soft};border-radius:1.5mm;margin-bottom:2mm;padding:2mm}}
 .pill{{display:inline-block;font-size:7.5pt;padding:.6mm 2mm;border-radius:3mm;margin-bottom:1mm}}
 .feat{{position:relative}}

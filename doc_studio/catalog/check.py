@@ -7,8 +7,9 @@ import json
 import re
 from html import unescape
 
-from .plan import plan, product_id, products
+from .plan import categories, plan, product_id, products
 from .html import TABLE_PT
+from .schema import product_field_tokens
 
 MUSTACHE = re.compile(r"\{\{[^}]+\}\}")
 NUM = re.compile(r"(?<![A-Za-z0-9_#])[-+]?\d[\d,]*(?:\.\d+)?%?")
@@ -90,6 +91,38 @@ def check_html(data: dict, html: str, planned: dict) -> list[dict]:
         if "example" not in blob and "示例" not in blob and "fictional" not in blob:
             issues.append({"rule": "example", "severity": "fail",
                            "msg": "example catalog does not say it is example / fictional data"})
+    issues += check_coverage(data, html, planned)
+    return issues
+
+
+PAGE_HTML = re.compile(
+    r'<section class="page\b[^>]*data-n="(\d+)"[^>]*>([\s\S]*?)</section>', re.I)
+PRODUCT_PAGES = ("family", "spread", "grid", "spec", "overview")
+
+
+def check_coverage(data: dict, html: str, planned: dict) -> list[dict]:
+    """Every provided product field must appear on that product's pages."""
+    issues = []
+    by_n = {int(n): body for n, body in PAGE_HTML.findall(html or "")}
+    cats = {c["id"]: c for c in categories(data)}
+    for p in products(data):
+        pid = product_id(p)
+        blob = []
+        for pg in planned["pages"]:
+            if pg["type"] in PRODUCT_PAGES and pid in (pg.get("products") or []):
+                blob.append(by_n.get(pg["n"]) or "")
+        hay = unescape(" ".join(blob))
+        vis = visible(hay)
+        cat = cats.get(str(p.get("category") or ""), {})
+        cat_name = cat.get("name") if cat else None
+        for field, tok in product_field_tokens(p, category_name=cat_name):
+            if field == "features":
+                ok = f'data-feature="{tok}"' in hay or tok in vis
+            else:
+                ok = tok in vis or tok in hay
+            if not ok:
+                issues.append({"rule": "coverage", "severity": "fail",
+                               "msg": f"{p.get('name') or pid}: {field} '{tok}' is not on the product pages"})
     return issues
 
 

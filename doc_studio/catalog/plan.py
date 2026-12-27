@@ -178,10 +178,85 @@ def grid_capacity(size_mm, look):
     return cols, cols * rows
 
 
+def grid_card_h_mm(p, col_w_mm):
+    """Lineup card height from the fields that card actually draws."""
+    inner = max(24, col_w_mm - 8)
+    h = 36 + 10
+    if p.get("series") or p.get("category"):
+        h += 6
+    h += text_h_mm(p.get("name") or "", inner, pt=12)
+    if p.get("tagline"):
+        h += text_h_mm(p["tagline"], inner, pt=9)
+    if p.get("use"):
+        h += text_h_mm(p["use"], inner, pt=9)
+    if p.get("facts"):
+        h += 8
+    if p.get("features"):
+        h += 7
+    h += 5 * min(2, len(p.get("bullets") or []))
+    return h + 4
+
+
+def pack_grid(ps, size_mm, look):
+    """Row-major grid chunks; card height includes facts, tagline and bullets."""
+    cols, _cap = grid_capacity(size_mm, look)
+    w, h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x, pad_y = (20, 20) if wide else (24, 24)
+    inner_h = h - pad_y - 22 - 16
+    col_w = max(40, (w - pad_x - TOC_GAP_MM * max(0, cols - 1)) / cols)
+    chunks, cur, used = [], [], 0.0
+    i = 0
+    while i < len(ps):
+        row = ps[i:i + cols]
+        rh = max(grid_card_h_mm(p, col_w) for p in row) + TOC_GAP_MM
+        if cur and used + rh > inner_h:
+            chunks.append(cur)
+            cur, used = [], 0.0
+        cur.extend(row)
+        used += rh
+        i += len(row)
+    if cur:
+        chunks.append(cur)
+    return cols, chunks
+
+
 def family_capacity(size_mm):
     _w, h = size_mm
     inner_h = h - 24 - 22
     return max(2, min(4, int(max(inner_h - 40, FAMILY_MODEL_MM) // FAMILY_MODEL_MM)))
+
+
+def family_model_h_mm(p):
+    h = FAMILY_MODEL_MM
+    if p.get("tagline"):
+        h += 8
+    if p.get("use"):
+        h += 8
+    if p.get("facts"):
+        h += 8
+    if p.get("bullets"):
+        h += 10
+    if p.get("features"):
+        h += 6
+    return h
+
+
+def pack_family(models, size_mm):
+    cap = family_capacity(size_mm)
+    _w, h = size_mm
+    inner_h = h - 24 - 22 - 50
+    chunks, cur, used = [], [], 0.0
+    for p in models:
+        mh = family_model_h_mm(p)
+        if cur and (used + mh > inner_h or len(cur) >= cap):
+            chunks.append(cur)
+            cur, used = [], 0.0
+        cur.append(p)
+        used += mh
+    if cur:
+        chunks.append(cur)
+    return chunks
 
 
 def spec_model_capacity(size_mm):
@@ -298,6 +373,12 @@ def _add_spec_pages(add, series, models, size_mm):
     for schunk in chunked(models, scap):
         srows = spec_union(schunk)
         ids = [product_id(p) for p in schunk]
+        has_lists = any((p.get("standard") or p.get("optional")) for p in schunk)
+        if not srows and not has_lists:
+            continue
+        if not srows:
+            add("spec", series=series, products=ids, rows=[])
+            continue
         for rchunk in chunked(srows, SPEC_ROWS):
             add("spec", series=series, products=ids, rows=rchunk)
 
@@ -348,12 +429,13 @@ def plan(data: dict) -> dict:
         company = data.get("company") or {}
         if company.get("profile") or company.get("facts") or company.get("stats") or company.get("certs"):
             add("profile")
-        gcols, gcap = grid_capacity(size_mm, look)
         for cat in categories(data):
             ps = [p for p in products(data) if str(p.get("category") or "products") == cat["id"]]
-            for chunk in chunked(ps, gcap):
+            gcols, chunks = pack_grid(ps, size_mm, look)
+            for chunk in chunks:
                 add("grid", category=cat["id"], products=[product_id(p) for p in chunk],
                     grid_cols=gcols)
+                _add_spec_pages(add, cat.get("name") or cat["id"], chunk, size_mm)
     elif look == "spread":
         company = data.get("company") or {}
         if company.get("profile") or company.get("facts") or company.get("stats"):
@@ -364,9 +446,8 @@ def plan(data: dict) -> dict:
         company = data.get("company") or {}
         if company.get("benefits") or company.get("profile"):
             add("theme")
-        fcap = family_capacity(size_mm)
         for series, models in series_groups(data):
-            for mchunk in chunked(models, fcap):
+            for mchunk in pack_family(models, size_mm):
                 ids = [product_id(p) for p in mchunk]
                 rows = spec_union(mchunk)
                 if len(rows) > SPEC_ON_FAMILY:
