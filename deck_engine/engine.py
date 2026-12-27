@@ -83,6 +83,12 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     doc, info = H.build(spec, base_dir=base_dir)
     st = info.pop("_style")
     eff_spec = info.pop("_adapted_spec", spec)
+    from . import pitch as PITCH
+    if PITCH.of_spec(spec) or PITCH.of_spec(eff_spec):
+        checkable = {k: v for k, v in eff_spec.items() if not str(k).startswith("_")}
+        post = schema.validate(checkable)
+        if post:
+            raise SpecError(post)
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
     need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))

@@ -468,10 +468,7 @@ def compose(ev: dict) -> tuple[dict, list[str]]:
         for i, s in enumerate(slides):
             if not s.get("beat"):
                 s["beat"] = STORY._infer_beat(s, i, total, "classic-pitch")
-        PITCH.apply_layouts(slides, pitch_tpl)
-        for s in slides:
-            PITCH._fill_beat(s, s.get("beat"))
-        PITCH._dedupe(slides)
+        PITCH.apply_story(slides, pitch_tpl)
         notes.append("classic-pitch: layouts follow the pitch template beats; no agenda page")
     _add_matched_icons(slides)
     out_spec: dict[str, Any] = {"kind": "deck", "auto_icons": True, "meta": meta, "style": style, "slides": slides}

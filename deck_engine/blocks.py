@@ -986,7 +986,7 @@ ARROW = ('<svg data-x="pic" class="ico cd-arrow" width="{w:.0f}" height="{h:.0f}
          'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="{d}"/></svg>')
 
 
-def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
+def _card(it, i, x, y, cw, ch, style, b, st, ctx, wide=False) -> str:
     """One card: marker (icon or number), title, figure, a mini chart, body, sub-points, tags, foot."""
     if isinstance(it, str):
         it = {"title": it}
@@ -1079,6 +1079,10 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
     else:
         y_style = ""
     body = f'{head if style != "band" else ""}{fig}{chart}{text}{pts}<div class="cd-end">{tags}{foot}</div>'
+    if wide:
+        cls += " cd-wide"
+        body = (f'<div class="cd-wide-main">{head if style != "band" else ""}{fig}{chart}{text}</div>'
+                f'<div class="cd-wide-side">{pts}<div class="cd-end">{tags}{foot}</div></div>')
     return (f'<div class="{cls}" data-x="box" style="{y_style}left:{x:.0f}px;top:{y:.0f}px;width:{cw:.0f}px;height:{ch:.0f}px">'
             f'{band}{banner_el}<div class="cd-in" data-fit data-grow="1.45">{body}</div></div>')
 
@@ -1149,10 +1153,11 @@ def _cards(b, w, h, st, ctx):
     else:
         cols, nrows, cw, ch = card_grid(n, w, h, st, b.get("cols"))
         gx = gap
+    wide = bool(getattr(st, "pitch_tpl", None) and cols == 1 and cw >= 880 and not connect)
     for i, it in enumerate(items):
         r, c = divmod(i, cols)
         x, y = c * (cw + gx), r * (ch + gap)
-        out.append(_card(it, i, x, y, cw, ch, style, b, st, ctx))
+        out.append(_card(it, i, x, y, cw, ch, style, b, st, ctx, wide=wide))
         if connect and c < cols - 1 and i < len(items) - 1:
             out.append(_arrow(x + cw, y, gx, ch, st, connect))
     return f'<div class="cds" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'

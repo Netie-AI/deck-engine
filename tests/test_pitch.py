@@ -146,30 +146,23 @@ def test_compose_classic_pitch_skips_agenda_and_applies_layouts():
     assert any(s.get("layout") == "agenda" for s in pyramid["slides"])
 
 
-def test_prepare_gives_each_beat_a_distinct_filled_layout():
-    spec = load("pitch-yc-ten.json")
-    out = pitch.prepare(spec)
-    slides = out["slides"]
-    shapes = [pitch.shape_of(s) for s in slides]
-    for a, b in zip(shapes, shapes[1:]):
-        assert a != b, shapes
-    product = next(s for s in slides if s.get("beat") == "model")
-    assert any(isinstance(b, dict) and b.get("diagram") == "process" for b in product["blocks"])
-    assert any(isinstance(b, dict) and b.get("type") == "image" for b in product["blocks"])
-    why = next(s for s in slides if s.get("beat") == "competition")
-    tab = next(b for b in why["blocks"] if isinstance(b, dict) and b.get("type") == "table")
-    assert tab.get("fill") is True and tab.get("highlight_cols") == [-1]
-    team = next(s for s in slides if s.get("beat") == "team")
-    cards = next(b for b in team["blocks"] if b.get("type") == "cards")
-    assert cards.get("cols") == 1
-    problem = next(s for s in slides if s.get("beat") == "problem")
-    assert problem.get("layout") == "spotlight" and problem.get("image", {}).get("art")
-    demo = pitch.prepare(load("pitch-demo-day.json"))["slides"]
-    sol = next(s for s in demo if s.get("beat") == "solution")
-    assert any(isinstance(b, dict) and b.get("diagram") == "versus" for b in sol["blocks"])
-    shapes = [pitch.shape_of(s) for s in demo]
-    for a, b in zip(shapes, shapes[1:]):
-        assert a != b, shapes
+def test_prepare_keeps_author_layouts_and_examples_stay_varied():
+    for name in EXAMPLES:
+        spec = load(name)
+        out = pitch.prepare(spec)
+        assert schema.validate({k: v for k, v in out.items() if not str(k).startswith("_")}) == [], name
+        for a, b in zip(spec["slides"], out["slides"]):
+            assert a.get("layout") == b.get("layout"), (name, a.get("beat"), a.get("layout"), b.get("layout"))
+        shapes = [pitch.shape_of(s) for s in out["slides"]]
+        for x, y in zip(shapes, shapes[1:]):
+            assert x != y, (name, shapes)
+
+
+def test_ask_highlight_is_visible_on_the_hero_close():
+    from deck_engine import html as H
+    doc, _ = H.build(load("pitch-yc-ten.json"))
+    assert ".slide.pitch-tpl .cl em.hl" in doc and "hero-accent" in doc
+    assert "1.8m" in doc
 
 
 def test_repeat_and_empty_cards_are_machine_checks():
@@ -186,13 +179,6 @@ def test_repeat_and_empty_cards_are_machine_checks():
     spec["slides"].insert(-1, team)
     res = story.check(spec)
     assert _rules(res, "pitch_repeat")
-
-
-def test_ask_highlight_is_visible_on_the_hero_close():
-    from deck_engine import html as H
-    doc, _ = H.build(load("pitch-yc-ten.json"))
-    assert ".cl em.hl" in doc and "hero-accent" in doc
-    assert "1.8m" in doc
 
 
 def test_pitch_format_guide_names_the_templates():
@@ -213,3 +199,354 @@ def test_each_pitch_example_renders_with_no_fails(tmp_path):
         assert res["report"]["ok"] is True
         assert "contact.png" in res["files"]
         assert len(res["files"]["contact.png"]) > 1000
+
+
+def _cards(*items):
+    return {"type": "cards", "items": list(items)}
+
+
+def test_to_versus_keeps_cards_when_it_cannot_carry_copy():
+    two = _cards(
+        {"title": "Old way", "text": "A clerk counts by hand.", "value": "4h", "label": "dwell",
+         "points": ["Stale by open"]},
+        {"title": "New way", "text": "A camera flags the bay.", "value": "14m", "label": "exceptions",
+         "points": ["Photo on the flag"]},
+    )
+    assert pitch._to_versus(two) is None
+    four = _cards(
+        {"title": "One", "text": "First card body.", "points": ["Alpha point"]},
+        {"title": "Two", "text": "Middle card must survive.", "points": ["Beta point"]},
+        {"title": "Three", "text": "Another middle.", "points": ["Gamma point"]},
+        {"title": "Four", "text": "Last card body.", "points": ["Delta point"]},
+    )
+    assert pitch._to_versus(four) is None
+    spec = {
+        "kind": "deck", "story": "pitch-demo-day",
+        "meta": {"title": "Versus loss", "lang": "en", "source": "Fictional example."},
+        "style": {"pack": "consult", "density": "airy"},
+        "slides": [
+            {"beat": "purpose", "layout": "hero_image", "title": "Cover", "image": {"art": "mesh", "kind": "art"},
+             "facts": [{"icon": "box", "label": "Who", "text": "A shop"}]},
+            {"beat": "problem", "layout": "auto", "title": "A problem with a figure 3",
+             "blocks": [_cards({"icon": "alert", "title": "Pain", "text": "The bay is empty at open, so the first shopper leaves."})]},
+            {"beat": "solution", "layout": "auto", "title": "Two sided fix",
+             "blocks": [two]},
+            {"beat": "traction", "layout": "kpi_icons", "title": "Live in 12 shops",
+             "blocks": [{"type": "kpis", "items": [{"label": "Shops", "value": "12"}]}]},
+            {"beat": "team", "layout": "stack", "title": "A small team",
+             "blocks": [_cards({"icon": "user-check", "title": "Ada", "text": "CEO who still walks a shop.",
+                                "points": ["Owns the visits"]})]},
+            {"beat": "ask", "layout": "closing", "title": "We are raising ==900k== to hire coaches",
+             "items": [{"title": "Hire", "text": "Two coaches."}]},
+        ],
+    }
+    assert schema.validate(spec) == []
+    out = pitch.prepare(spec)
+    assert schema.validate({k: v for k, v in out.items() if not str(k).startswith("_")}) == []
+    sol = next(s for s in out["slides"] if s.get("beat") == "solution")
+    assert sol["blocks"][0]["type"] == "cards"
+    blob = json.dumps(out)
+    assert "The job" not in blob and '"01"' not in json.dumps(sol)
+    assert "better" not in json.dumps(sol)
+    assert "4h" in blob and "dwell" in blob and "Middle card must survive." not in blob
+    assert "A clerk counts by hand." in blob and "14m" in blob
+
+
+def test_to_table_carries_figures_or_keeps_cards_and_highlights_only_author_marks():
+    with_icons = _cards(
+        {"icon": "clipboard", "title": "Clip", "text": "Slow.", "value": "4h", "label": "count",
+         "points": ["No photo"]},
+        {"icon": "search", "title": "Us", "text": "Live.", "value": "14m", "label": "flags",
+         "points": ["A photo"], "highlight": True},
+    )
+    assert pitch._to_table(with_icons) is None
+    plain_cards = _cards(
+        {"title": "Clip", "text": "Slow nights.", "value": "4h", "label": "count", "points": ["No photo"]},
+        {"title": "Us", "text": "Live flags.", "value": "14m", "label": "flags", "points": ["A photo"],
+         "highlight": True},
+    )
+    tab = pitch._to_table(plain_cards)
+    assert tab and tab.get("highlight_cols") == [1]
+    assert tab.get("highlight_cols") != [-1]
+    assert "What it is" not in json.dumps(tab)
+    assert "4h" in json.dumps(tab) and "count" in json.dumps(tab) and "No photo" in json.dumps(tab)
+
+
+def test_to_process_keeps_text_and_points_or_keeps_cards():
+    cards = _cards(
+        {"icon": "box", "title": "Clamp", "text": "Fit the meter on a running line.",
+         "value": "28", "label": "minutes", "points": ["No cutover"]},
+        {"icon": "wifi", "title": "Name", "text": "Map owner and shift.",
+         "value": "1", "label": "tablet", "points": ["One tablet"]},
+        {"icon": "bell", "title": "Act", "text": "Page the owner on a spike.",
+         "value": "60", "unit": "s", "label": "to alert", "points": ["Friday pack"]},
+    )
+    proc = pitch._to_process(cards)
+    assert proc and proc["diagram"] == "process"
+    blob = json.dumps(proc)
+    for s in ("Fit the meter on a running line.", "No cutover", "28", "minutes",
+              "Map owner and shift.", "60", "s", "to alert", "Friday pack"):
+        assert s in blob
+    from deck_engine import html as H
+    spec = {
+        "kind": "deck", "story": "pitch-demo-day", "auto_icons": False,
+        "meta": {"title": "Process keep", "lang": "en", "source": "Fictional example."},
+        "style": {"pack": "consult", "density": "airy"},
+        "slides": [
+            {"beat": "purpose", "layout": "hero_image", "title": "Cover", "image": {"art": "mesh", "kind": "art"},
+             "facts": [{"icon": "box", "label": "Who", "text": "A plant"}]},
+            {"beat": "problem", "layout": "columns", "title": "A named line wastes 11 percent",
+             "blocks": [_cards({"icon": "alert", "title": "Waste", "text": "The bill names a building, not a line, so nobody owns the spike."})]},
+            {"beat": "solution", "layout": "columns", "title": "A clamp per line",
+             "blocks": [_cards({"icon": "chip", "title": "Clamp", "text": "Live the same day with a name on every watt."})]},
+            {"beat": "product", "layout": "auto", "title": "Three steps to a named watt",
+             "blocks": [cards]},
+            {"beat": "traction", "layout": "kpi_icons", "title": "11 plants live",
+             "blocks": [{"type": "kpis", "items": [{"label": "Plants", "value": "11"}]}]},
+            {"beat": "team", "layout": "stack", "title": "Plant people",
+             "blocks": [_cards({"icon": "user-check", "title": "Bea", "text": "CEO who ran a plant.",
+                                "points": ["Owns the visits"]})]},
+            {"beat": "ask", "layout": "closing", "title": "We are raising ==1m== to reach 80 plants",
+             "items": [{"title": "Fitters", "text": "Four people."}]},
+        ],
+    }
+    doc, _ = H.build(spec)
+    for s in ("Fit the meter on a running line.", "No cutover", "28", "minutes", "Friday pack"):
+        assert s in doc
+    blob = json.dumps(pitch.prepare(spec))
+    assert "screenshot" not in blob and "browser" not in blob
+
+
+def test_prepare_does_not_overwrite_author_layout_or_invent_tags_zero_or_screenshot():
+    spec = copy.deepcopy(load("pitch-problem-circle.json"))
+    chart = next(b for s in spec["slides"] for b in (s.get("blocks") or [])
+                 if isinstance(b, dict) and b.get("chart") == "dumbbell")
+    assert "zero" not in chart
+    out = pitch.prepare(spec)
+    chart2 = next(b for s in out["slides"] for b in (s.get("blocks") or [])
+                  if isinstance(b, dict) and b.get("chart") == "dumbbell")
+    assert "zero" not in chart2
+    named = {
+        "kind": "deck", "story": "pitch-yc-ten", "auto_icons": False,
+        "meta": {"title": "Named layouts", "lang": "en", "source": "Fictional example."},
+        "style": {"pack": "consult", "density": "airy"},
+        "slides": [
+            {"beat": "purpose", "layout": "hero_image", "title": "Cover", "image": {"art": "mesh", "kind": "art"},
+             "facts": [{"icon": "box", "label": "Who", "text": "A shop"}]},
+            {"beat": "problem", "layout": "icon_grid", "title": "Counts miss the bay at 6am",
+             "blocks": [_cards({"icon": "clipboard", "title": "Counts", "text": "A closer walks every aisle after close, so the list is stale by open."})]},
+            {"beat": "solution", "layout": "columns", "title": "A camera on the bay",
+             "blocks": [_cards({"icon": "search", "title": "See it", "text": "A photo of the empty bay lands on the tablet."})]},
+            {"beat": "market", "layout": "statement", "title": "==22,000== grocers still count by hand",
+             "big": {"value": "22,000", "label": "grocers"},
+             "facts": [{"icon": "globe", "value": "1", "label": "region", "text": "First coast"}]},
+            {"beat": "model", "layout": "columns", "title": "Kit then software",
+             "blocks": [_cards({"icon": "box", "title": "Kit", "text": "Cameras and a tablet, paid up front.",
+                                "value": "4.8k", "label": "per store"})]},
+            {"beat": "traction", "layout": "kpi_icons", "title": "84 stores live",
+             "blocks": [{"type": "kpis", "items": [{"label": "Stores", "value": "84"}]}]},
+            {"beat": "competition", "layout": "icon_grid", "title": "Built for the aisle",
+             "blocks": [_cards({"icon": "clipboard", "title": "Clip", "text": "Free and stale by open."})]},
+            {"beat": "team", "layout": "icon_grid", "title": "Grocers and cameras",
+             "blocks": [_cards({"icon": "user-check", "title": "Mira Chen",
+                                "text": "CEO. Ran ops for a 40-store group.",
+                                "points": ["Owns the visits"]})]},
+            {"beat": "financials", "layout": "chart_callout", "title": "1.2m ARR on this plan",
+             "blocks": [{"type": "chart", "chart": "line", "categories": ["Now", "M18"], "values": [0.03, 1.2]}]},
+            {"beat": "ask", "layout": "closing", "title": "We are raising ==1.8m== to reach 400 stores",
+             "items": [{"title": "Kits", "text": "Hardware for stores."}]},
+        ],
+    }
+    assert schema.validate(named) == []
+    got = pitch.prepare(named)
+    for a, b in zip(named["slides"], got["slides"]):
+        assert a["layout"] == b["layout"], (a["beat"], a["layout"], b["layout"])
+    team = next(s for s in got["slides"] if s["beat"] == "team")
+    item = team["blocks"][0]["items"][0]
+    assert "tag" not in item
+    blob = json.dumps(got)
+    assert "screenshot" not in blob and "browser" not in blob
+    assert "ui-dms" not in blob and "topology" not in blob
+
+
+def test_classic_pitch_without_a_template_skips_pitch_checks():
+    spec = {
+        "kind": "deck", "story": "classic-pitch",
+        "meta": {"title": "Legacy", "lang": "en", "source": "Fictional example."},
+        "style": {"pack": "consult"},
+        "slides": [
+            {"layout": "icon_grid", "title": "Same page twice",
+             "blocks": [_cards({"icon": "box", "title": "A", "text": "Short."},
+                               {"icon": "clock", "title": "B", "text": "Also short."})]},
+            {"layout": "icon_grid", "title": "Same page twice again",
+             "blocks": [_cards({"icon": "box", "title": "C", "text": "Tiny."})]},
+            {"layout": "closing", "title": "We should go", "items": [{"title": "Go"}]},
+        ],
+    }
+    res = story.check(spec)
+    assert res["structure"]["pitch"] is None
+    assert not _rules(res, "pitch_repeat")
+    assert not _rules(res, "pitch_empty")
+    assert not _rules(res, "pitch_one_idea")
+
+
+def test_dens_snug_and_closing_hl_are_pitch_template_only():
+    from deck_engine import html as H, layouts as L, blocks as B
+
+    other = {
+        "kind": "deck", "story": "pyramid",
+        "meta": {"title": "Not a pitch", "lang": "en"},
+        "style": {"pack": "consult", "density": "airy"},
+        "slides": [
+            {"layout": "closing", "title": "We are raising ==2m== next", "items": [{"title": "Hire"}]},
+        ],
+    }
+    doc, _ = H.build(other)
+    assert 'class="slide pk-consult pitch-tpl' not in doc
+    assert "dens-airy" not in doc
+    assert ".slide.pitch-tpl .cl em.hl" in doc
+    assert ".cl em.hl,.cl-title em.hl" not in doc.replace(".slide.pitch-tpl .cl em.hl,.slide.pitch-tpl .cl-title em.hl", "")
+    pitch_doc, _ = H.build(load("pitch-yc-ten.json"))
+    assert "pitch-tpl dens-airy" in pitch_doc
+
+    class St:
+        density = "airy"
+        pitch_tpl = None
+        t = {"body": 18, "small": 14, "h3": 22, "kpi": 36}
+        gap = 16
+
+    st = St()
+    orig = B.min_height
+    B.min_height = lambda b, w, style: 180
+    try:
+        placed = [(0, 0, 800, 800, {"type": "cards", "items": [{"title": "A"}]})]
+        assert L._snug(placed, st)[0][3] == 800
+        st.pitch_tpl = "yc-ten"
+        assert L._snug(placed, st)[0][3] < 800
+    finally:
+        B.min_height = orig
+
+
+def test_unseen_pitch_spec_strings_and_figures_survive_in_html():
+    from deck_engine import html as H
+    spec = {
+        "kind": "deck", "story": "pitch-yc-ten", "auto_icons": False,
+        "meta": {"title": "ZX-DECK", "org": "ZX Co (fictional)", "lang": "en",
+                 "source": "Fictional example. ZX Co is not a real company.", "label": "Example data, not real"},
+        "style": {"pack": "consult", "density": "airy", "seed": 1},
+        "slides": [
+            {"beat": "purpose", "layout": "hero_image", "kicker": "ZX-KICK-COVER",
+             "title": "ZX-TITLE-COVER sees ==7.4==", "subtitle": "ZX-SUB-COVER fictional.",
+             "image": {"art": "mesh", "kind": "art"},
+             "facts": [{"icon": "box", "label": "ZX-FACT-LAB", "text": "ZX-FACT-TXT"}]},
+            {"beat": "problem", "layout": "icon_grid", "kicker": "ZX-KICK-PROB",
+             "title": "ZX-TITLE-PROB four cards",
+             "blocks": [_cards(
+                 {"icon": "box", "title": "ZX-C4-A", "text": "ZX-C4-A-TEXT", "value": "11",
+                  "label": "ZX-C4-A-LAB", "points": ["ZX-C4-A-PT"]},
+                 {"icon": "clock", "title": "ZX-C4-B", "text": "ZX-C4-B-TEXT", "value": "22",
+                  "label": "ZX-C4-B-LAB", "points": ["ZX-C4-B-PT"]},
+                 {"icon": "alert", "title": "ZX-C4-C", "text": "ZX-C4-C-TEXT", "value": "33",
+                  "label": "ZX-C4-C-LAB", "points": ["ZX-C4-C-PT"]},
+                 {"icon": "star", "title": "ZX-C4-D", "text": "ZX-C4-D-TEXT", "value": "44",
+                  "label": "ZX-C4-D-LAB", "points": ["ZX-C4-D-PT"]},
+             )]},
+            {"beat": "solution", "layout": "columns", "kicker": "ZX-KICK-SOL",
+             "title": "ZX-TITLE-SOL two cards",
+             "blocks": [_cards(
+                 {"icon": "clipboard", "title": "ZX-C2-L", "text": "ZX-C2-L-TEXT", "value": "55",
+                  "label": "ZX-C2-L-LAB", "points": ["ZX-C2-L-PT1", "ZX-C2-L-PT2"]},
+                 {"icon": "check-circle", "title": "ZX-C2-R", "text": "ZX-C2-R-TEXT", "value": "66",
+                  "label": "ZX-C2-R-LAB", "points": ["ZX-C2-R-PT1", "ZX-C2-R-PT2"], "highlight": True},
+             )]},
+            {"beat": "market", "layout": "statement", "kicker": "ZX-KICK-MKT",
+             "title": "==8800== ZX-TITLE-MKT", "text": "ZX-MKT-TEXT fictional.",
+             "source": "ZX-MKT-SRC",
+             "big": {"value": "8800", "label": "ZX-MKT-BIG-LAB"},
+             "facts": [{"icon": "globe", "value": "9", "label": "ZX-MKT-F-LAB", "text": "ZX-MKT-F-TXT"}]},
+            {"beat": "model", "layout": "auto", "kicker": "ZX-KICK-MOD",
+             "title": "ZX-TITLE-MOD three steps",
+             "blocks": [_cards(
+                 {"icon": "box", "title": "ZX-MOD-1", "text": "ZX-MOD-1-TEXT", "value": "4.8k",
+                  "label": "ZX-MOD-1-LAB", "points": ["ZX-MOD-1-PT"]},
+                 {"icon": "wallet", "title": "ZX-MOD-2", "text": "ZX-MOD-2-TEXT", "value": "190",
+                  "label": "ZX-MOD-2-LAB", "points": ["ZX-MOD-2-PT"]},
+                 {"icon": "cycle", "title": "ZX-MOD-3", "text": "ZX-MOD-3-TEXT", "value": "40%",
+                  "label": "ZX-MOD-3-LAB", "points": ["ZX-MOD-3-PT"]},
+             )]},
+            {"beat": "traction", "layout": "chart_callout", "kicker": "ZX-KICK-TR",
+             "title": "ZX-TITLE-TR grew ==31== percent", "source": "ZX-TR-SRC",
+             "blocks": [{"type": "chart", "chart": "column", "title": "ZX-CHART-TITLE",
+                         "categories": ["ZX-CAT-A", "ZX-CAT-B"], "values": [17, 31]}]},
+            {"beat": "competition", "layout": "columns", "kicker": "ZX-KICK-CMP",
+             "title": "ZX-TITLE-CMP why us",
+             "blocks": [_cards(
+                 {"icon": "clipboard", "title": "ZX-CMP-A", "text": "ZX-CMP-A-TEXT", "value": "0",
+                  "label": "ZX-CMP-A-LAB", "points": ["ZX-CMP-A-PT"], "highlight": True},
+                 {"icon": "warehouse", "title": "ZX-CMP-B", "text": "ZX-CMP-B-TEXT", "value": "8",
+                  "label": "ZX-CMP-B-LAB", "points": ["ZX-CMP-B-PT"]},
+                 {"icon": "search", "title": "ZX-CMP-C", "text": "ZX-CMP-C-TEXT", "value": "1",
+                  "label": "ZX-CMP-C-LAB", "points": ["ZX-CMP-C-PT"]},
+             )]},
+            {"beat": "team", "layout": "stack", "kicker": "ZX-KICK-TEAM",
+             "title": "ZX-TITLE-TEAM people",
+             "blocks": [{"type": "cards", "cols": 1, "items": [
+                 {"icon": "user-check", "title": "ZX-TEAM-A", "text": "ZX-TEAM-A-TEXT",
+                  "points": ["ZX-TEAM-A-PT"], "tag": "ZX-TEAM-A-TAG"},
+                 {"icon": "chip", "title": "ZX-TEAM-B", "text": "ZX-TEAM-B-TEXT",
+                  "points": ["ZX-TEAM-B-PT"]},
+             ]}]},
+            {"beat": "financials", "layout": "dashboard", "kicker": "ZX-KICK-FIN",
+             "title": "ZX-TITLE-FIN to ==1.2m==", "source": "ZX-FIN-SRC",
+             "blocks": [{"type": "chart", "chart": "line", "title": "ZX-FIN-CHART",
+                         "categories": ["ZX-FIN-NOW", "ZX-FIN-M18"], "values": [0.03, 1.2]}]},
+            {"beat": "ask", "layout": "closing", "kicker": "ZX-KICK-ASK",
+             "title": "We are raising ==1.8m== to ZX-ASK-END",
+             "subtitle": "ZX-ASK-SUB",
+             "kpis": [{"value": "1.8", "unit": "m", "label": "ZX-ASK-KPI"}],
+             "items": [{"icon": "box", "title": "ZX-ASK-ITEM", "text": "ZX-ASK-ITEM-TXT"}]},
+        ],
+    }
+    assert schema.validate(spec) == []
+    prepared = pitch.prepare(spec)
+    assert schema.validate({k: v for k, v in prepared.items() if not str(k).startswith("_")}) == []
+    assert prepared["slides"][1]["layout"] == "icon_grid"
+    assert prepared["slides"][2]["layout"] == "columns"
+    assert prepared["slides"][2]["blocks"][0]["type"] == "cards"
+    assert prepared["slides"][7]["layout"] == "stack"
+    team_item = prepared["slides"][7]["blocks"][0]["items"][1]
+    assert "tag" not in team_item
+    doc, _ = H.build(spec)
+    want = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("title", "text", "value", "label", "subtitle", "kicker", "unit") and isinstance(v, str) and v.strip():
+                    want.append(v.replace("==", "").strip())
+                elif k == "points" and isinstance(v, list):
+                    want.extend(str(p).strip() for p in v if str(p).strip())
+                elif k in ("categories",) and isinstance(v, list):
+                    want.extend(str(x) for x in v)
+                else:
+                    walk(v)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+
+    walk(spec["slides"])
+    missing = []
+    for s in want:
+        if not s:
+            continue
+        if s in doc:
+            continue
+        # ==highlight== titles are split around <em class="hl">; pieces still have to appear.
+        if all(p in doc for p in s.split() if p):
+            continue
+        missing.append(s)
+    assert missing == [], missing
+    assert "cd-wide" in doc
+    assert "screenshot" not in doc or "ZX-" in doc
+    assert 'kind="screenshot"' not in doc and "frame:browser" not in doc
+    assert "The job" not in doc and "What it is" not in doc

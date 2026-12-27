@@ -56,9 +56,10 @@
     },
     {
       "beat": "problem",
-      "layout": "icon_grid",
+      "layout": "spotlight",
       "kicker": "The problem",
       "title": "The bill is a building. The waste is a line.",
+      "image": {"art": "mesh", "kind": "art"},
       "blocks": [
         {"type": "cards", "items": [
           {"icon": "building", "title": "One meter for the site",
@@ -101,24 +102,27 @@
       "kicker": "How it works",
       "title": "Three steps from a cold line to a named watt",
       "blocks": [
-        {"type": "cards", "connect": "arrow", "numbered": true, "items": [
-          {"icon": "box", "num": "01", "title": "Clamp",
-           "text": "Fit one meter per line. Thirty minutes, no cutover."},
-          {"icon": "wifi", "num": "02", "title": "Name",
-           "text": "Map the line, the owner and the shift on the tablet."},
-          {"icon": "bell", "num": "03", "title": "Act",
-           "text": "A spike pages the owner. Friday gets the audit pack."}
+        {"type": "diagram", "diagram": "process", "steps": [
+          {"label": "Clamp", "icon": "box",
+           "text": "Fit one meter per line. Thirty minutes, no cutover.",
+           "items": ["No electrician downtime"]},
+          {"label": "Name", "icon": "wifi",
+           "text": "Map the line, the owner and the shift on the tablet.",
+           "items": ["One tablet for the floor"]},
+          {"label": "Act", "icon": "bell",
+           "text": "A spike pages the owner. Friday gets the audit pack.",
+           "items": ["Friday gets the audit pack"]}
         ]},
         {"type": "callout", "label": "Fit time", "text": "Mean fit is 28 minutes. No electrician cutover."}
       ]
     },
     {
       "beat": "team",
-      "layout": "icon_grid",
+      "layout": "stack",
       "kicker": "The team",
       "title": "Plant engineers who shipped meters, not slides",
       "blocks": [
-        {"type": "cards", "items": [
+        {"type": "cards", "cols": 1, "items": [
           {"icon": "user-check", "title": "Elena Voss",
            "text": "CEO. Ran energy for a 12-plant foods group.",
            "points": ["Nine years on the floor", "Owns the first 80 plants"]},

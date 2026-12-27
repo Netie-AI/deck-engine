@@ -114,6 +114,7 @@ class Style:
     chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
     variety: bool = False                        # a deck made new (style.variety): the page shapes older specs did not have
     title_align: str = "left"                    # left | center (style.title_align, else the pack's)
+    pitch_tpl: str | None = None                 # named pitch template id; None for every other deck
 
     @property
     def dark(self) -> bool:

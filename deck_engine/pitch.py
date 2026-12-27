@@ -10,6 +10,7 @@ Examples in `examples/pitch-*.json` are fictional companies and figures, labelle
 from __future__ import annotations
 
 import copy
+import json
 
 from .util import plain
 
@@ -34,12 +35,9 @@ DEFAULT_LAYOUTS = {
     "appendix": "exhibits",
 }
 
-# Procedural art for beats that need a picture. Generated, CC0, no third-party marks.
+# Abstract filler art when a spotlight beat has no picture. Never a screenshot or browser chrome.
 ART = {
     "problem": "mesh",
-    "product": "ui-dms",
-    "model": "topology",
-    "solution": "rays",
 }
 
 TEMPLATES: dict[str, dict] = {
@@ -253,7 +251,6 @@ def pick_layout(slide: dict, want: str | None, force: bool = False) -> str:
     return cur
 
 
-_GENERIC = {"auto", "icon_grid", "columns", "grid"}
 _ALT = {
     "icon_grid": "stack", "columns": "split", "process_icons": "framework",
     "kpi_icons": "chart_callout", "spotlight": "split", "stack": "split",
@@ -262,8 +259,24 @@ _ALT = {
 }
 
 
+def _is_open(slide: dict) -> bool:
+    return (slide.get("layout") or "auto") in ("", "auto")
+
+
+def _mark_open(slides: list) -> None:
+    for s in slides:
+        if isinstance(s, dict):
+            s["_pitch_open"] = _is_open(s)
+
+
+def _clear_open(slides: list) -> None:
+    for s in slides:
+        if isinstance(s, dict):
+            s.pop("_pitch_open", None)
+
+
 def apply_layouts(slides: list[dict], tid: str | None) -> None:
-    """Set layout (when still auto or a generic 3-card name) for a composed or drafted pitch."""
+    """Set layout only when the author left it missing or auto."""
     for s in slides:
         if not isinstance(s, dict):
             continue
@@ -272,70 +285,127 @@ def apply_layouts(slides: list[dict], tid: str | None) -> None:
         cur = s.get("layout") or "auto"
         if cur in _FULL and cur != "statement":
             continue
-        if tid and cur in _GENERIC:
-            s["layout"] = pick_layout(s, want, force=True)
-        elif cur in (None, "auto"):
+        if cur in (None, "", "auto"):
             s["layout"] = pick_layout(s, want)
+
+
+def apply_story(slides: list[dict], tid: str | None) -> None:
+    """Compose helper: fill auto slides, leave author layouts and copy alone."""
+    _mark_open(slides)
+    apply_layouts(slides, tid)
+    for s in slides:
+        if isinstance(s, dict):
+            _fill_beat(s, s.get("beat"))
+    _dedupe(slides)
+    _clear_open(slides)
 
 
 def _card_items(block: dict) -> list[dict]:
     return [it for it in (block.get("items") or []) if isinstance(it, dict)]
 
 
-def _to_process(cards: dict) -> dict:
+def _bits(it: dict) -> list[str]:
+    out = []
+    for k in ("title", "text", "value", "label", "unit", "icon"):
+        v = it.get(k)
+        if v not in (None, ""):
+            out.append(str(v))
+    for p in it.get("points") or []:
+        if p not in (None, ""):
+            out.append(str(p))
+    return out
+
+
+def _carries(new, items: list[dict]) -> bool:
+    blob = json.dumps(new, ensure_ascii=False)
+    return all(s in blob for it in items for s in _bits(it))
+
+
+def _to_process(cards: dict) -> dict | None:
+    """Cards -> process only when every title, text, point, value, label and icon survives."""
+    items = _card_items(cards)
+    if not 2 <= len(items) <= 6:
+        return None
+    if any(it.get(k) for it in items for k in ("tags", "chart", "highlight", "foot", "before")):
+        return None
     steps = []
-    for it in _card_items(cards):
-        step = {"label": it.get("title") or "", "icon": it.get("icon"), "text": it.get("text") or ""}
-        if it.get("value") not in (None, ""):
-            step["figure"] = it["value"]
-            if it.get("label"):
-                step["figure_label"] = it["label"]
+    for it in items:
+        title = it.get("title") or ""
+        if not str(title).strip():
+            return None
+        step: dict = {"label": title}
+        if it.get("icon"):
+            step["icon"] = it["icon"]
+        if it.get("text"):
+            step["text"] = it["text"]
         if it.get("points"):
             step["items"] = list(it["points"])
+        if it.get("value") not in (None, ""):
+            step["figure"] = it["value"]
+            lab = " ".join(x for x in (str(it["unit"]) if it.get("unit") else "", it.get("label") or "") if x).strip()
+            if lab:
+                step["figure_label"] = lab
+        elif it.get("label") or it.get("unit"):
+            return None
         steps.append(step)
-    return {"type": "diagram", "diagram": "process", "cards": False, "steps": steps}
+    out = {"type": "diagram", "diagram": "process", "steps": steps}
+    return out if _carries(out, items) else None
 
 
 def _to_versus(cards: dict) -> dict | None:
+    """Versus needs 3-8 named aspect rows. Generic cards have none, so this never invents labels or a winner."""
     items = _card_items(cards)
-    if len(items) < 2:
+    if len(items) != 2:
         return None
-    left, right = items[0], items[-1]
-    lp, rp = list(left.get("points") or []), list(right.get("points") or [])
+    left, right = items
     rows = []
-    mids = items[1:-1]
-    # Skip the duplicate "The job" row when points plus extra cards already fill the matrix.
-    if (left.get("text") or right.get("text")) and max(len(lp), len(rp)) + len(mids) < 3:
-        rows.append({"label": "The job", "left": left.get("text") or "", "right": right.get("text") or "",
-                     "better": "right"})
-    for i in range(max(len(lp), len(rp))):
-        rows.append({"label": f"{i + 1:02d}",
-                     "left": lp[i] if i < len(lp) else "",
-                     "right": rp[i] if i < len(rp) else "",
-                     "better": "right"})
-    for mid in items[1:-1]:
-        rows.append({"label": "Also", "left": mid.get("title") or "",
-                     "right": mid.get("text") or "", "better": "right"})
-    return {"type": "diagram", "diagram": "versus",
-            "left": {"title": left.get("title") or "Today", "sub": left.get("text") or ""},
-            "right": {"title": right.get("title") or "Us", "sub": right.get("text") or ""},
-            "rows": rows[:6]}
+    for it in (left, right):
+        for p in it.get("points") or []:
+            if isinstance(p, dict) and str(p.get("label") or "").strip():
+                rows.append({"label": p["label"], "left": p.get("left") or p.get("text") or "",
+                             "right": p.get("right") or ""})
+    if not 3 <= len(rows) <= 8:
+        return None
+    out = {"type": "diagram", "diagram": "versus",
+           "left": {"title": left.get("title") or ""},
+           "right": {"title": right.get("title") or ""},
+           "rows": rows}
+    if not (out["left"]["title"] and out["right"]["title"]):
+        return None
+    return out if _carries(out, items) else None
 
 
 def _to_table(cards: dict) -> dict | None:
+    """Table only when titles, text, points, values and labels all survive. No invented row names. Highlight only author marks."""
     items = _card_items(cards)
-    if len(items) < 2:
+    if not 2 <= len(items) <= 6:
         return None
-    cols = [{"key": "aspect", "label": " "}] + [
-        {"key": f"c{i}", "label": it.get("title") or f"{i + 1}"} for i, it in enumerate(items)]
-    rows = [{"aspect": "What it is", **{f"c{i}": it.get("text") or "" for i, it in enumerate(items)}}]
+    if any(it.get(k) for it in items for k in ("icon", "tags", "chart", "foot", "before")):
+        return None
+    cols = [{"key": f"c{i}", "label": it.get("title") or ""} for i, it in enumerate(items)]
+    if any(not c["label"] for c in cols):
+        return None
+    rows: list[dict] = []
+    if any(it.get("text") for it in items):
+        rows.append({f"c{i}": it.get("text") or "" for i, it in enumerate(items)})
+    if any(it.get("value") not in (None, "") for it in items):
+        rows.append({f"c{i}": " ".join(x for x in (
+            str(it["value"]) if it.get("value") not in (None, "") else "",
+            str(it["unit"]) if it.get("unit") else "",
+            it.get("label") or "") if x) for i, it in enumerate(items)})
+    elif any(it.get("label") or it.get("unit") for it in items):
+        return None
     npts = max((len(it.get("points") or []) for it in items), default=0)
     for j in range(npts):
-        rows.append({"aspect": f"{j + 1:02d}",
-                     **{f"c{i}": (it.get("points") or [""])[j] if j < len(it.get("points") or []) else ""
-                        for i, it in enumerate(items)}})
-    return {"type": "table", "columns": cols, "rows": rows, "fill": True,
-            "highlight_cols": [-1]}
+        rows.append({f"c{i}": ((it.get("points") or [])[j] if j < len(it.get("points") or []) else "")
+                     for i, it in enumerate(items)})
+    if not rows:
+        return None
+    tab: dict = {"type": "table", "columns": cols, "rows": rows}
+    hl = [i for i, it in enumerate(items) if it.get("highlight")]
+    if hl:
+        tab["highlight_cols"] = hl
+    return tab if _carries(tab, items) else None
 
 
 def _replace_cards(slide: dict, new) -> None:
@@ -353,8 +423,10 @@ def _replace_cards(slide: dict, new) -> None:
 
 
 def _fill_beat(slide: dict, beat: str | None) -> None:
-    """Turn a generic 3-card row into the visual that beat should have. Idempotent."""
-    if not beat or slide.get("layout") in ("cover", "hero_image", "closing", "quote"):
+    """Fill an auto slide. Author-named layouts and copy stay put."""
+    if not beat or not slide.get("_pitch_open"):
+        return
+    if slide.get("layout") in ("cover", "hero_image", "closing", "quote"):
         return
     if slide.get("layout") == "statement" and beat in ("solution", "traction", "market", "purpose"):
         return
@@ -365,29 +437,22 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
     has_versus = any(b.get("diagram") == "versus" for b in blocks)
 
     if beat == "problem":
-        if cards:
-            cards["cols"] = 1
         if not slide.get("image") and "image" not in kinds:
-            slide["image"] = {"art": ART["problem"], "hero": True}
+            slide["image"] = {"art": ART["problem"], "kind": "art"}
         slide["layout"] = "spotlight"
         return
 
     if beat == "solution" and cards and not has_versus and slide.get("layout") != "statement":
-        items = _card_items(cards)
-        if len(items) >= 2:
-            vs = _to_versus(cards)
-            if vs:
-                _replace_cards(slide, vs)
-                slide["layout"] = "framework"
-                return
+        vs = _to_versus(cards)
+        if vs:
+            _replace_cards(slide, vs)
+            slide["layout"] = "framework"
         return
 
     if beat in ("product", "model") and cards and not has_process:
-        extra = []
-        if "image" not in kinds and not slide.get("image"):
-            extra.append({"type": "image", "art": ART.get(beat, "ui-dms"), "frame": "browser",
-                          "kind": "screenshot"})
-        _replace_cards(slide, [_to_process(cards)] + extra)
+        proc = _to_process(cards)
+        if proc:
+            _replace_cards(slide, proc)
         slide["layout"] = "process_icons"
         return
 
@@ -400,35 +465,12 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
 
     if beat == "team" and cards:
         cards["cols"] = 1
-        cards.setdefault("style", "soft")
-        for it in cards.get("items") or []:
-            if isinstance(it, dict) and it.get("text") and not it.get("tag"):
-                head = str(it["text"]).split(".")[0].strip()
-                if 2 <= len(head) <= 28:
-                    it["tag"] = head
         slide["layout"] = "stack"
         return
 
     if beat == "traction":
-        for b in blocks:
-            if b.get("type") == "chart" and b.get("chart") == "dumbbell" and b.get("zero") is None:
-                b["zero"] = True
         if "chart" in kinds:
             slide["layout"] = "chart_callout"
-            return
-        kb = next((b for b in blocks if b.get("type") == "kpis"), None)
-        items = [it for it in (kb.get("items") or []) if isinstance(it, dict)] if kb else []
-        if kb and items and not slide.get("big"):
-            shown = plain(slide.get("title") or "")
-            first = next((it for it in items if str(it.get("value") or "") and str(it.get("value")) in shown), items[0])
-            slide["big"] = {"value": first.get("value") or "", "unit": first.get("unit") or "",
-                            "label": first.get("label") or ""}
-            rest = [it for it in items if it is not first] or items
-            slide["facts"] = [{"icon": it.get("icon"), "value": it.get("value"), "unit": it.get("unit") or "",
-                               "label": it.get("label") or "",
-                               "text": it.get("foot") or it.get("delta") or ""} for it in rest]
-            slide["blocks"] = [b for b in blocks if b.get("type") != "kpis"]
-            slide["layout"] = "statement"
         return
 
     if beat == "market":
@@ -436,7 +478,6 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
         n = len([it for it in (kb.get("items") or []) if isinstance(it, dict)]) if kb else 0
         if kb and n >= 4 and not slide.get("big"):
             kb["cols"] = 2
-            kb.setdefault("style", "card")
             slide["layout"] = "kpi_icons"
         return
 
@@ -446,12 +487,13 @@ def _fill_beat(slide: dict, beat: str | None) -> None:
 
 
 def _dedupe(slides: list[dict]) -> None:
+    """Swap consecutive same layouts only on slides the author left auto."""
     prev = None
     for s in slides:
         if not isinstance(s, dict):
             continue
         lay = s.get("layout")
-        if prev and lay == prev and lay not in ("cover", "hero_image", "closing"):
+        if s.get("_pitch_open") and prev and lay == prev and lay not in ("cover", "hero_image", "closing"):
             alt = _ALT.get(lay)
             if alt and compatible(s, alt):
                 s["layout"] = alt
@@ -460,7 +502,7 @@ def _dedupe(slides: list[dict]) -> None:
 
 
 def prepare(spec: dict) -> dict:
-    """Copy a pitch spec and give each beat a filled, distinct layout. Idempotent."""
+    """Copy a named pitch spec. Rewrite only auto slides, and only when copy survives. Idempotent."""
     if not isinstance(spec, dict) or spec.get("_pitch_prepared"):
         return spec
     tid = of_spec(spec)
@@ -469,16 +511,18 @@ def prepare(spec: dict) -> dict:
     out = copy.deepcopy(spec)
     slides = out.get("slides") or []
     from . import story as ST
+    from . import schema as SCH
     n = len(slides)
     for i, s in enumerate(slides):
         if not isinstance(s, dict):
             continue
         if not s.get("beat"):
             s["beat"] = ST._infer_beat(s, i, n, "classic-pitch")
-        _fill_beat(s, s.get("beat"))
-    apply_layouts(slides, tid)
-    _dedupe(slides)
+    apply_story(slides, tid)
     out["_pitch_prepared"] = True
+    checkable = {k: v for k, v in out.items() if not str(k).startswith("_")}
+    if SCH.validate(checkable):
+        return spec
     return out
 
 
@@ -593,8 +637,13 @@ def _has_visual(slide: dict) -> bool:
 
 
 def check(spec: dict, slides: list, beats: list[dict], per: dict, deck: list) -> None:
-    """Append pitch-quality warns onto story.check's per-slide and deck lists."""
+    """Append pitch-quality warns onto story.check's per-slide and deck lists.
+
+    Named pitch templates only. Untemplated classic-pitch keeps its existing score.
+    """
     tid = of_spec(spec)
+    if not tid:
+        return
     tpl = get(tid)
     n = len(slides)
     if n == 0:
@@ -606,9 +655,6 @@ def check(spec: dict, slides: list, beats: list[dict], per: dict, deck: list) ->
     if main_n > cap:
         deck.append({"rule": "pitch_length", "severity": "warn",
                      "msg": f"pitch story is {main_n} slides before any appendix; keep the main deck at {cap} or fewer"})
-    elif not tid and main_n > 15:
-        deck.append({"rule": "pitch_length", "severity": "warn",
-                     "msg": f"{main_n} slides before any appendix; a pitch stays near 10, and detail goes after the ask"})
 
     # ask is last before appendix
     if main_idx:

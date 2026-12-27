@@ -27,9 +27,10 @@
     },
     {
       "beat": "problem",
-      "layout": "icon_grid",
+      "layout": "spotlight",
       "kicker": "The problem",
       "title": "Night counts still miss empty shelves",
+      "image": {"art": "mesh", "kind": "art"},
       "blocks": [
         {"type": "cards", "items": [
           {"icon": "clipboard", "title": "Clipboard counts",
@@ -109,41 +110,40 @@
           {"icon": "trend-down", "label": "Stockouts", "value": "31", "unit": "%", "delta": "fewer vs baseline", "good": false},
           {"icon": "clock", "label": "Count time", "value": "14", "unit": "min", "foot": "was about four hours"},
           {"icon": "coin", "label": "MRR", "value": "2.1", "unit": "k"}
-        ]},
-        {"type": "chart", "chart": "column", "title": "Live stores by month",
-         "categories": ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-         "values": [22, 31, 44, 58, 71, 84], "highlight": [5],
-         "takeaway": "84 live stores in December"}
+        ]}
       ]
     },
     {
       "beat": "competition",
-      "layout": "icon_grid",
+      "layout": "exhibits",
       "kicker": "Why us",
       "title": "Built for the aisle, not the warehouse",
       "blocks": [
-        {"type": "cards", "items": [
-          {"icon": "clipboard", "title": "Clipboard",
-           "text": "Free, slow, and stale by open.",
-           "points": ["No photo of the gap", "No score the owner can see"]},
-          {"icon": "warehouse", "title": "Generic WMS",
-           "text": "Knows the back room. Blind on the bay.",
-           "points": ["Months to go live", "Priced for chains"]},
-          {"icon": "search", "title": "Harbor Ledger",
-           "text": "Sees the bay. Live the same week.",
-           "points": ["Photo on every flag", "Priced for one store"],
-           "highlight": true}
-        ]},
+        {"type": "table", "fill": true, "highlight_cols": [3],
+         "columns": [
+           {"key": "aspect", "label": "On the bay"},
+           {"key": "clip", "label": "Clipboard"},
+           {"key": "wms", "label": "Generic WMS"},
+           {"key": "us", "label": "Harbor Ledger"}
+         ],
+         "rows": [
+           {"aspect": "What the shopper sees", "clip": "Free, slow, and stale by open.",
+            "wms": "Knows the back room. Blind on the bay.", "us": "Sees the bay. Live the same week."},
+           {"aspect": "Photo of the gap", "clip": "No photo of the gap",
+            "wms": "Months to go live", "us": "Photo on every flag"},
+           {"aspect": "Who it is for", "clip": "No score the owner can see",
+            "wms": "Priced for chains", "us": "Priced for one store"}
+         ]},
         {"type": "callout", "label": "Why us", "text": "A warehouse suite cannot see the bay. A clipboard cannot photograph it."}
       ]
     },
     {
       "beat": "team",
-      "layout": "icon_grid",
+      "layout": "stack",
       "kicker": "The team",
       "title": "Grocers, cameras and a tablet, twelve years in",
       "blocks": [
-        {"type": "cards", "items": [
+        {"type": "cards", "cols": 1, "items": [
           {"icon": "user-check", "title": "Mira Chen",
            "text": "CEO. Ran ops for a 40-store independent group.",
            "points": ["12 years in grocery ops", "Owns the store visits"]},
@@ -159,7 +159,7 @@
     },
     {
       "beat": "financials",
-      "layout": "chart_callout",
+      "layout": "dashboard",
       "kicker": "The plan",
       "title": "18 months to ==1.2m== ARR on this plan",
       "source": "Fictional example plan. Not a forecast of a real company.",

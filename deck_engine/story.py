@@ -329,7 +329,8 @@ def check(spec: dict) -> dict:
         if len(slides) >= 5 and not any(_has_proof(s) for s in slides):
             deck.append({"rule": "pitch_traction", "severity": "warn",
                          "msg": "classic-pitch needs a results or traction slide with concrete figures"})
-        PITCH.check(spec, slides, beats, per, deck)
+        if PITCH.of_spec(spec):
+            PITCH.check(spec, slides, beats, per, deck)
     if len(slides) > 10 and not any(s.get("layout") in ("section", "agenda") for s in slides):
         deck.append({"rule": "signpost", "severity": "warn", "msg": f"{len(slides)} slides and no agenda or section slides; add signposts"})
     titles = [plain(s.get("title", "")).strip().lower() for s in slides if s.get("title")]

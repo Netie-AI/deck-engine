@@ -27,9 +27,10 @@
     },
     {
       "beat": "problem",
-      "layout": "icon_grid",
+      "layout": "spotlight",
       "kicker": "The problem",
       "title": "A florist route is not a parcel route",
+      "image": {"art": "mesh", "kind": "art"},
       "blocks": [
         {"type": "cards", "items": [
           {"icon": "clock", "title": "The 9am window",
@@ -72,13 +73,16 @@
       "kicker": "How it works",
       "title": "Orders in at dawn, a route on the phone",
       "blocks": [
-        {"type": "cards", "connect": "arrow", "numbered": true, "items": [
-          {"icon": "document", "num": "01", "title": "Pull the orders",
-           "text": "The shop sheet lands at 5:30. Stops, windows, stem type."},
-          {"icon": "route", "num": "02", "title": "Build the run",
-           "text": "Cold-first, wedding-first. One route per van."},
-          {"icon": "phone", "num": "03", "title": "Drive it",
-           "text": "The driver sees the next door. The shop sees the van."}
+        {"type": "diagram", "diagram": "process", "steps": [
+          {"label": "Pull the orders", "icon": "document",
+           "text": "The shop sheet lands at 5:30. Stops, windows, stem type.",
+           "items": ["Stops, windows, stem type"]},
+          {"label": "Build the run", "icon": "route",
+           "text": "Cold-first, wedding-first. One route per van.",
+           "items": ["Cold-first, not shortest"]},
+          {"label": "Drive it", "icon": "phone",
+           "text": "The driver sees the next door. The shop sees the van.",
+           "items": ["The shop sees the van"]}
         ]},
         {"type": "callout", "label": "Dawn", "text": "The sheet lands at 5:30. The run is on the phone by 6."}
       ]
@@ -100,11 +104,11 @@
     },
     {
       "beat": "team",
-      "layout": "icon_grid",
+      "layout": "stack",
       "kicker": "The team",
       "title": "A florist, a router, a driver coach",
       "blocks": [
-        {"type": "cards", "items": [
+        {"type": "cards", "cols": 1, "items": [
           {"icon": "user-check", "title": "Jonas Hale",
            "text": "CEO. Ran a 6-van florist for eight years.",
            "points": ["Still walks a shop on Fridays", "Owns the first 80 shops"]},

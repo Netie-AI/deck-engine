@@ -27,9 +27,10 @@
     },
     {
       "beat": "problem",
-      "layout": "icon_grid",
+      "layout": "spotlight",
       "kicker": "The problem",
       "title": "The clinic drowns in paper before noon",
+      "image": {"art": "mesh", "kind": "art"},
       "blocks": [
         {"type": "cards", "items": [
           {"icon": "document", "title": "A stack on every desk",
@@ -66,13 +67,16 @@
       "kicker": "How it works",
       "title": "Three steps, then the next door can open",
       "blocks": [
-        {"type": "cards", "connect": "arrow", "numbered": true, "items": [
-          {"icon": "user", "num": "01", "title": "Open the room",
-           "text": "The tablet shows yesterday's plan and the drugs in use."},
-          {"icon": "document", "num": "02", "title": "Write once",
-           "text": "The note is a few fields, not a blank page. Sign in the room."},
-          {"icon": "check-circle", "num": "03", "title": "File before the next",
-           "text": "Coding starts as the door opens. No evening pile."}
+        {"type": "diagram", "diagram": "process", "steps": [
+          {"label": "Open the room", "icon": "user",
+           "text": "The tablet shows yesterday's plan and the drugs in use.",
+           "items": ["Yesterday's plan on the first screen"]},
+          {"label": "Write once", "icon": "document",
+           "text": "The note is a few fields, not a blank page. Sign in the room.",
+           "items": ["Fields, not a blank page"]},
+          {"label": "File before the next", "icon": "check-circle",
+           "text": "Coding starts as the door opens. No evening pile.",
+           "items": ["No evening pile"]}
         ]},
         {"type": "callout", "label": "The rule", "text": "A note that is done when the next door opens, not at 7pm."}
       ]
@@ -98,11 +102,11 @@
     },
     {
       "beat": "team",
-      "layout": "icon_grid",
+      "layout": "stack",
       "kicker": "The team",
       "title": "A clinic lead, a notes product, a fitter",
       "blocks": [
-        {"type": "cards", "items": [
+        {"type": "cards", "cols": 1, "items": [
           {"icon": "user-check", "title": "Dr. Leah Okonkwo",
            "text": "CEO. Ran a 9-room outpatient clinic for six years.",
            "points": ["Still sees patients one morning a week", "Owns the clinic visits"]},
