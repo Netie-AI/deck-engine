@@ -510,11 +510,24 @@ def test_a_real_category_column_is_shown():
     assert "tableware.csv" not in html
 
 
-def _density(n, look, profile=False, long_names=False):
+STONE = "Hand-thrown stoneware serving platter with ash glaze, 42 cm, kiln"
+LONG_PROFILE = (
+    "Example Co is a fictional studio that records every firing, clay body and glaze lot "
+    "for the pieces in this catalog. The notes name the kiln, the clay, the ash glaze and "
+    "the ware size so a buyer can match a plate to a firing. Nothing here is a real product, "
+    "price or customer. " * 6
+)
+
+
+def _density(n, look, profile=False, long_names=False, long_profile=False, cjk=False):
     products = []
     for i in range(1, n + 1):
-        name = (f"Precision Optical Alignment Fixture Model {i:02d}"
-                if long_names else f"Unit {i:02d}")
+        if cjk:
+            name = f"手作灰釉盛盘 {i:02d} 号窑"
+        elif long_names:
+            name = f"{STONE} {i:02d}"
+        else:
+            name = f"Unit {i:02d}"
         products.append({
             "id": f"u{i:02d}",
             "name": name,
@@ -533,9 +546,9 @@ def _density(n, look, profile=False, long_names=False):
         "brand": {"name": "Example Co", "accent": "#1F4E9E"},
         "products": products,
     }
-    if profile:
+    if profile or long_profile:
         data["company"] = {
-            "profile": "Example Co makes test fixtures for labs.",
+            "profile": LONG_PROFILE if long_profile else "Example Co makes test fixtures for labs.",
             "benefits": ["Traceable specs", "Ships as a kit"],
             "facts": [{"label": "Founded", "value": "2012"}],
             "stats": [{"label": "Lines", "value": "4"}, {"label": "Sites", "value": "3"}],
@@ -622,28 +635,61 @@ def test_grids_and_family_tables_split_instead_of_overflowing():
             assert len(pg.get("products") or []) <= scap
 
 
+def test_contents_rows_are_name_and_page_only():
+    """Use and tags belong on the product page, not the contents card."""
+    data = _density(3, "family", profile=True, long_names=True)
+    planned = plan(data)
+    html = H.build(data, planned)
+    assert 'class="toc-desc"' not in html
+    assert 'class="tag"' not in html
+    for p in data["products"]:
+        assert f'data-id="{p["id"]}"' in html
+        assert p["name"] in html
+        assert p["use"] in html
+    assert "min-height:0" not in html.split(".toc-e{", 1)[1].split("}", 1)[0]
+
+
+def test_wrapped_names_paginate_contents_by_height():
+    from doc_studio.catalog.plan import pack_toc, toc_area_h_mm, toc_cols
+
+    data = _density(13, "family", profile=True, long_names=True, long_profile=True)
+    planned = plan(data)
+    ids = [p["id"] for p in data["products"]]
+    assert _listed_ids(planned) == ids
+    host = next(pg for pg in planned["pages"] if pg.get("entries"))
+    leftover = toc_area_h_mm(planned["size_mm"], "family", host=True, data=data)
+    packed = pack_toc(planned["contents"], planned["size_mm"], "family", leftover, toc_cols(planned["size_mm"], "family"))
+    if len(packed) > 1:
+        assert host["type"] == "contents"
+    html = H.build(data, planned)
+    for p in data["products"]:
+        assert p["name"] in html
+
+
 def test_known_contents_overflows_and_a_density_sweep(needs_browser):
-    """Chrome measure of the two review failures plus a representative density set.
-    Full 1-12 x looks x profile is run before push, not on every pytest."""
+    """Chrome measure of the review failures plus a representative density set.
+    Full look x 3,6,9,12,13,21,30 with long names is run before push."""
     from deck_engine import browser as BR
     from doc_studio.catalog.check import MEASURE_JS
 
     cases = [
-        ("family", 3, True, True),
-        ("lineup", 6, True, True),
-        ("family", 1, False, False),
-        ("family", 12, True, True),
-        ("lineup", 12, True, False),
-        ("spread", 6, True, True),
-        ("spread", 8, True, False),
-        ("brochure", 4, False, True),
-        ("family", 30, True, False),
-        ("lineup", 30, True, False),
+        ("family", 3, dict(profile=True, long_names=True)),
+        ("lineup", 6, dict(profile=True, long_names=True)),
+        ("family", 12, dict(profile=True, long_names=True)),
+        ("family", 13, dict(profile=True, long_names=True, long_profile=True)),
+        ("brochure", 21, dict(long_names=True)),
+        ("spread", 6, dict(profile=True, long_names=True, long_profile=True)),
+        ("family", 6, dict(profile=True, cjk=True)),
+        ("lineup", 12, dict(profile=True, long_names=True)),
+        ("spread", 9, dict(profile=True, cjk=True)),
+        ("brochure", 12, dict(long_names=True)),
+        ("family", 30, dict(profile=True, long_names=True)),
     ]
+    hard_rules = ("overflow", "table_clip", "contents", "pages", "toc_clip", "toc_footer")
     fails = []
     with BR.session(scale=1) as page:
-        for look, n, profile, long_names in cases:
-            data = _density(n, look, profile=profile, long_names=long_names)
+        for look, n, kw in cases:
+            data = _density(n, look, **kw)
             planned = plan(data)
             html = H.build(data, planned)
             w_mm, h_mm = planned["size_mm"]
@@ -656,10 +702,13 @@ def test_known_contents_overflows_and_a_density_sweep(needs_browser):
             pdf = page.pdf(prefer_css_page_size=True, print_background=True)
             rep = check(data, html=html, pdf=pdf, layout=layout, planned=planned)
             hard = [i for i in rep["issues"]
-                    if i["rule"] in ("overflow", "table_clip", "contents", "pages")
-                    or i["severity"] == "fail"]
+                    if i["rule"] in hard_rules or i["severity"] == "fail"]
             if hard:
-                fails.append((look, n, profile, hard[:4]))
+                fails.append((look, n, kw, hard[:4]))
+            listed = _listed_ids(planned)
+            want = [p["id"] for p in data["products"]]
+            if listed != want:
+                fails.append((look, n, kw, f"listed {listed} want {want}"))
     assert not fails, fails
 
 

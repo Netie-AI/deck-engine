@@ -246,16 +246,13 @@ def _toc(data, pg, by_id, cats, lab) -> str:
     for e in pg.get("entries") or []:
         p = by_id.get(e["id"]) or {"name": e["name"]}
         acc = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or accent
-        tags = "".join(f'<i class="tag">{esc(t)}</i>' for t in e.get("tags") or [])
         n = e.get("page") or ""
-        desc = f'<div class="toc-desc">{esc(e["desc"])}</div>' if e.get("desc") else ""
         rows.append(
             f'<div class="toc-e" data-id="{esc(e["id"])}" data-to="{n}">'
             f'<div class="toc-shot">{_shot(p, acc, paper, 240, 150)}</div>'
             f'<div class="toc-main">'
-            f'<div class="toc-row"><span class="toc-name">{esc(e["name"])}</span>'
-            f'<i class="leaders"></i><span class="toc-pg">{lab["page"]} {int(n):02d}</span></div>'
-            f"{desc}{f'<div class=tags>{tags}</div>' if tags else ''}</div></div>"
+            f'<div class="toc-row"><span class="toc-name">{_cell_html(e["name"])}</span>'
+            f'<span class="toc-pg">{lab["page"]} {int(n):02d}</span></div></div></div>'
         )
     if not rows:
         return ""
@@ -537,7 +534,7 @@ def _overview(data, pg, planned, by_id, cats, lab):
         accent = (cats.get(str(p.get("category") or ""), {}) or {}).get("accent") or brand.get("accent") or "#1F5FBF"
         bullets = "".join(f"<li>{esc(b)}</li>" for b in (p.get("bullets") or [])[:8])
         chunks.append(
-            f'<h1 class="pg-title">{esc(p.get("name") or "")}</h1>'
+            f'<h1 class="pg-title">{_cell_html(p.get("name") or "")}</h1>'
             f'<p class="lede">{esc(p.get("use") or p.get("tagline") or "")}</p>'
             f'<div class="hero">{_shot(p, accent, paper, 1100, 480)}</div>'
             f'{f"<ul class=bl>{bullets}</ul>" if bullets else ""}'
@@ -615,7 +612,8 @@ html,body{{margin:0;background:#fff}}
   min-width:10mm;text-align:center;padding:1mm 2.5mm;font-size:9pt}}
 .foot-total{{display:none}}
 .wave{{position:absolute;left:{bleed_x};right:{bleed_x};bottom:-2mm;width:{wave_w};height:10mm;pointer-events:none}}
-.pg-title{{font-size:{'22pt' if spread else '20pt'};line-height:1.15;margin:0 0 3mm 0;color:{ink};font-weight:600}}
+.pg-title{{font-size:{'22pt' if spread else '20pt'};line-height:1.15;margin:0 0 3mm 0;color:{ink};font-weight:600;
+  overflow-wrap:anywhere;word-break:break-word;min-width:0}}
 .sec-title{{font-size:13pt;font-weight:600;margin:0 0 2mm 0;color:var(--page-accent,{accent})}}
 .prod-name{{font-size:12pt;font-weight:700;margin:1mm 0;overflow-wrap:anywhere;word-break:break-word;min-width:0}}
 .lede,.body,.use{{font-size:10pt;color:{ink};margin:0 0 3mm 0}}
@@ -643,25 +641,23 @@ html,body{{margin:0;background:#fff}}
 .thumb{{flex:1;min-width:0}}
 .thumb-pic img,.shot{{width:100%;height:auto;display:block;object-fit:contain}}
 .thumb-pic{{background:{soft};border-radius:2mm;padding:2mm}}
-.toc{{display:grid;gap:2mm;align-content:start;flex:1;min-height:0;min-width:0;margin-top:3mm}}
+.toc{{display:grid;gap:2mm;align-content:start;align-items:start;flex:none;min-width:0;margin-top:3mm;
+  grid-auto-rows:min-content}}
 .toc-1{{grid-template-columns:1fr}}
 .toc-2{{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .toc-3{{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}}
 .t-profile:has(.toc) .profile-grid,.t-theme:has(.toc) .benefits,.t-theme:has(.toc) .feat-list,.t-theme:has(.toc) .stats{{flex:none}}
-.toc-e{{display:flex;align-items:center;gap:2mm;background:{soft};padding:2mm 2.5mm;border-radius:2mm;
-  min-width:0;min-height:0;overflow:visible}}
+.toc-e{{display:flex;align-items:flex-start;gap:2mm;background:{soft};padding:2mm 2.5mm;border-radius:2mm;
+  min-width:0;min-height:min-content;height:auto;overflow:visible;flex-shrink:0}}
 .toc-shot{{width:16mm;flex:none}}
 .toc-shot img{{width:100%;height:12mm;object-fit:cover;display:block}}
-.toc-main{{flex:1;min-width:0}}
+.toc-main{{flex:1;min-width:0;min-height:min-content}}
 .toc-row{{display:flex;align-items:flex-start;gap:2mm;font-size:10pt;min-width:0}}
 .toc-name{{font-weight:700;flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}}
-.leaders{{flex:1 1 0;border-bottom:1pt dotted {muted};min-width:3mm;margin-top:0.6em}}
 .toc-pg{{font-weight:700;color:{accent};white-space:nowrap;flex:none}}
-.toc-desc{{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
-.toc-2 .toc-desc,.toc-3 .toc-desc{{-webkit-line-clamp:1}}
 .look-spread .toc-e{{padding:2.5mm 3mm}}
-.look-spread .toc-shot{{width:18mm}}
-.look-spread .toc-shot img{{height:14mm}}
+.look-spread .toc-shot{{width:16mm}}
+.look-spread .toc-shot img{{height:12mm}}
 .tags{{margin-top:1mm}}
 .tag{{font-size:7.5pt;font-style:normal;background:{paper};padding:0 1.5mm;margin-right:1mm;border-radius:1mm}}
 .callout-inline{{display:inline-block;font-size:8pt;padding:.4mm 1.6mm;border-radius:3mm;margin-left:2mm;vertical-align:middle}}

@@ -169,6 +169,13 @@ def check_layout(layout: list) -> list[dict]:
         elif rule == "empty":
             issues.append({"rule": "empty", "severity": "warn",
                            "msg": f"page {n} ({hit.get('type')}): ink covers {hit.get('ink', 0):.0%} of the page"})
+        elif rule == "toc_clip":
+            issues.append({"rule": "toc_clip", "severity": "fail",
+                           "msg": f"page {n}: contents card clips \"{hit.get('text', '')}\""})
+        elif rule == "toc_footer":
+            issues.append({"rule": "toc_footer", "severity": "fail",
+                           "msg": f"page {n}: contents overlaps the footer by {hit.get('dy', 0):.0f}px "
+                                  f"(\"{hit.get('text', '')}\")"})
     return issues
 
 
@@ -192,6 +199,28 @@ MEASURE_JS = r"""
         out.push({rule: 'overflow', n, dx, dy, el: (el.className || el.tagName).toString().slice(0, 40),
                   text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)});
         break;
+      }
+    }
+    const foot = page.querySelector('.foot');
+    const fr = foot ? foot.getBoundingClientRect() : null;
+    for (const card of page.querySelectorAll('.toc-e')) {
+      const cr = card.getBoundingClientRect();
+      const clipTxt = (el) => (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 48);
+      if (card.scrollHeight > card.clientHeight + 2 || card.scrollWidth > card.clientWidth + 2) {
+        out.push({rule: 'toc_clip', n, text: clipTxt(card)});
+      }
+      for (const el of card.querySelectorAll('.toc-name, .toc-pg, .toc-row, .toc-main')) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) continue;
+        const dx = Math.max(0, r.right - (cr.right + 1), cr.left - 1 - r.left);
+        const dy = Math.max(0, r.bottom - (cr.bottom + 1), cr.top - 1 - r.top);
+        if (dx > 2 || dy > 2) {
+          out.push({rule: 'toc_clip', n, dx, dy, text: clipTxt(el)});
+          break;
+        }
+      }
+      if (fr && cr.bottom > fr.top + 1) {
+        out.push({rule: 'toc_footer', n, dy: cr.bottom - fr.top, text: clipTxt(card)});
       }
     }
     for (const c of page.querySelectorAll('td, th')) {

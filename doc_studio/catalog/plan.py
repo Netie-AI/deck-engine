@@ -21,7 +21,10 @@ LOOK_PAGE = {
 SPEC_ON_FAMILY = 12   # more rows than this and the comparison table moves to its own page
 SPEC_ROWS = 22        # more spec rows than this and the table continues on the next page
 MIN_TOC_COL_MM = 72   # a contents column needs this width so a name + PAGE nn wrap inside it
-TOC_ROW_MM = 22       # one contents entry (shot + wrapping name)
+TOC_SHOT_MM = 16
+TOC_PAGE_MM = 16      # "PAGE 12" nowrap
+TOC_PAD_MM = 5        # card padding + fudge
+TOC_GAP_MM = 2
 MIN_GRID_COL_MM = 80
 GRID_ROW_MM = 72
 FAMILY_MODEL_MM = 52
@@ -34,23 +37,133 @@ def chunked(xs, n):
     return [xs[i:i + n] for i in range(0, len(xs), n)] if xs else []
 
 
-def toc_capacity(size_mm, look, host=False):
-    """How many contents columns and entries fit on this paper.
+def _ch_mm(ch, pt=10):
+    """Advance width of one character at `pt`. CJK/kana/hangul/fullwidth count as 1em."""
+    em = pt * 25.4 / 72.0
+    o = ord(ch)
+    if ch in "\n\r":
+        return 0
+    if (0x1100 <= o <= 0x11FF or 0x2E80 <= o <= 0xA4CF or 0xAC00 <= o <= 0xD7AF
+            or 0xF900 <= o <= 0xFAFF or 0xFE10 <= o <= 0xFE1F or 0xFE30 <= o <= 0xFE4F
+            or 0xFF00 <= o <= 0xFF60 or 0xFFE0 <= o <= 0xFFE6):
+        return em
+    if ch == " ":
+        return em * 0.33
+    return em * 0.56
 
-    host=True is leftover space on a theme/profile page (copy already occupies the top).
-    """
+
+def text_h_mm(text, width_mm, pt=10, leading=1.3):
+    """Wrapped height of `text` in a column `width_mm` wide. Over-estimate is safer."""
+    line = pt * leading * 25.4 / 72.0
+    s = str(text or "")
+    if width_mm <= 1 or not s:
+        return line
+    lines, cur = 1, 0.0
+    for ch in s:
+        w = _ch_mm(ch, pt)
+        if ch == "\n" or cur + w > width_mm:
+            lines += 1
+            cur = 0.0 if ch in " \n" else w
+        else:
+            cur += w
+    return lines * line
+
+
+def toc_cols(size_mm, look):
+    w, _h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x = 20 if wide else 24
+    inner_w = max(MIN_TOC_COL_MM, w - pad_x)
+    return max(1, min(3, int(inner_w // MIN_TOC_COL_MM)))
+
+
+def toc_col_w_mm(size_mm, look, cols):
+    w, _h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x = 20 if wide else 24
+    inner_w = max(MIN_TOC_COL_MM, w - pad_x)
+    return max(MIN_TOC_COL_MM, (inner_w - TOC_GAP_MM * max(0, cols - 1)) / max(1, cols))
+
+
+def toc_entry_h_mm(name, col_w_mm):
+    """One compact contents row: shot + wrapping name + PAGE nn."""
+    name_w = max(20, col_w_mm - TOC_SHOT_MM - TOC_GAP_MM - TOC_PAGE_MM - TOC_PAD_MM)
+    name_h = text_h_mm(name, name_w, pt=10, leading=1.3)
+    return max(12, name_h) + TOC_PAD_MM
+
+
+def toc_host_reserve_mm(data, look, size_mm):
+    """Theme/profile copy above contents. Over-estimate so a long profile does not steal the list."""
+    company = (data or {}).get("company") or {}
+    w, _h = size_mm
+    wide = look in ("spread", "lineup")
+    pad_x = 20 if wide else 24
+    inner_w = max(40, w - pad_x)
+    used = 14  # page title
+    used += text_h_mm(company.get("profile") or "", inner_w, pt=10) + 4
+    if look in ("spread", "lineup"):
+        facts = company.get("facts") or []
+        fh = 6.5 * min(10, len(facts)) if facts else 0
+        sh = 28 if company.get("stats") else 0
+        used += max(fh, sh)
+        if company.get("certs"):
+            used += 10
+    else:
+        bens = company.get("benefits") or []
+        if bens:
+            used += 14 * ((min(6, len(bens)) + 1) // 2)
+        feats = company.get("features") or []
+        if feats:
+            used += 18 * ((min(4, len(feats)) + 1) // 2)
+        if company.get("stats"):
+            used += 22
+    return used + 14  # Contents heading + margin
+
+
+def toc_area_h_mm(size_mm, look, host=False, data=None):
     w, h = size_mm
     wide = look in ("spread", "lineup")
-    pad_x, pad_y = (20, 20) if wide else (24, 24)
-    inner_w = max(MIN_TOC_COL_MM, w - pad_x)
-    inner_h = h - pad_y - 22  # header + footer
+    pad_y = 20 if wide else 24
+    inner_h = h - pad_y - 22
     if host:
-        inner_h -= 110 if look == "lineup" else 92
-        inner_h -= 12  # "Contents" heading on a host page
+        inner_h -= toc_host_reserve_mm(data, look, size_mm)
     else:
-        inner_h -= 16  # page title
-    cols = max(1, min(3, int(inner_w // MIN_TOC_COL_MM)))
-    rows = max(1, int(max(inner_h, TOC_ROW_MM) // TOC_ROW_MM))
+        inner_h -= 16
+    return max(18, inner_h)
+
+
+def pack_toc(entries, size_mm, look, inner_h=None, cols=None):
+    """Row-major chunks of contents entries that fit in `inner_h` mm."""
+    cols = cols or toc_cols(size_mm, look)
+    inner_h = toc_area_h_mm(size_mm, look) if inner_h is None else inner_h
+    col_w = toc_col_w_mm(size_mm, look, cols)
+    chunks, cur, used = [], [], 0.0
+    i = 0
+    while i < len(entries):
+        row = entries[i:i + cols]
+        rh = max(toc_entry_h_mm(e.get("name") or "", col_w) for e in row) + TOC_GAP_MM
+        if cur and used + rh > inner_h:
+            chunks.append(cur)
+            cur, used = [], 0.0
+        cur.extend(row)
+        used += rh
+        i += len(row)
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def toc_capacity(size_mm, look, host=False, data=None):
+    """How many contents columns and a short-name count fit on this paper.
+
+    host=True is leftover space on a theme/profile page. Real catalogs pack with
+    pack_toc from wrapped name height; this count is a short-name floor.
+    """
+    cols = toc_cols(size_mm, look)
+    inner_h = toc_area_h_mm(size_mm, look, host=host, data=data)
+    col_w = toc_col_w_mm(size_mm, look, cols)
+    row_h = toc_entry_h_mm("Unit 01", col_w) + TOC_GAP_MM
+    rows = max(1, int(inner_h // max(row_h, 1)))
     return cols, max(1, cols * rows)
 
 
@@ -189,20 +302,24 @@ def _add_spec_pages(add, series, models, size_mm):
             add("spec", series=series, products=ids, rows=rchunk)
 
 
-def _place_contents(pages, entries, size_mm, look):
-    """Put every product on contents. Attach to theme/profile only when the leftover
-    space holds all of them; otherwise dedicated contents pages, paginated."""
+def _place_contents(pages, entries, size_mm, look, data=None):
+    """Put every product on contents. Attach to theme/profile only when leftover
+    height holds every wrapped name; otherwise dedicated pages, packed by height."""
     if not entries:
         return
-    cols, host_cap = toc_capacity(size_mm, look, host=True)
-    page_cols, page_cap = toc_capacity(size_mm, look, host=False)
+    cols = toc_cols(size_mm, look)
     host = next((p for p in pages if p["type"] in ("theme", "profile")), None)
-    if host and len(entries) <= host_cap:
-        host["entries"] = entries
-        host["toc_cols"] = cols
-        return
-    for i, chunk in enumerate(chunked(entries, page_cap)):
-        pages.insert(1 + i, {"type": "contents", "entries": chunk, "toc_cols": page_cols})
+    if host:
+        leftover = toc_area_h_mm(size_mm, look, host=True, data=data)
+        packed = pack_toc(entries, size_mm, look, leftover, cols)
+        if len(packed) == 1:
+            host["entries"] = packed[0]
+            host["toc_cols"] = cols
+            return
+    page_h = toc_area_h_mm(size_mm, look, host=False)
+    packed = pack_toc(entries, size_mm, look, page_h, cols)
+    for i, chunk in enumerate(packed):
+        pages.insert(1 + i, {"type": "contents", "entries": chunk, "toc_cols": cols})
 
 
 def plan(data: dict) -> dict:
@@ -263,18 +380,9 @@ def plan(data: dict) -> dict:
     entries = []
     for p in products(data):
         pid = product_id(p)
-        entries.append({
-            "id": pid,
-            "name": p["name"],
-            "series": str(p.get("series") or ""),
-            "desc": str(p.get("use") or p.get("tagline") or ""),
-            "page": None,
-            "tags": ([str(p["series"])] if p.get("series") else []) + [
-                f'{f.get("value")} {f.get("label")}' for f in (p.get("facts") or [])[:2]
-                if isinstance(f, dict) and f.get("value")
-            ],
-        })
-    _place_contents(pages, entries, size_mm, look)
+        # Compact row: name + page. Use and tags live on the product page.
+        entries.append({"id": pid, "name": p["name"], "page": None})
+    _place_contents(pages, entries, size_mm, look, data)
     for i, pg in enumerate(pages, 1):
         pg["n"] = i
     where = {}
