@@ -849,3 +849,39 @@ def test_compose_pitch_merges_text_only_last_section_into_the_ask():
     assert "Visit every plant" in blob
     assert "Raise 1.8m to reach 400 plants" in blob
     assert "What remains to say" in blob
+
+
+def test_compose_overfull_closings_keep_every_ask_in_page_text():
+    asks = [
+        "Hire four fitters this half",
+        "Stock 80 plants by June",
+        "Raise 1.8m to reach 400 plants",
+    ]
+    ev = {
+        "kind": "deck", "title": "Clamp Pitch (fictional)", "org": "Northline (fictional)",
+        "source": "Fictional example data", "story": "pitch-demo-day", "lang": "en",
+        "sections": [
+            {"title": "The problem of unnamed watts", "body": "The bill names a building, not a line.",
+             "rows": [{"pain": "Unnamed watts", "detail": "Nobody owns the spike."}]},
+            {"title": "A clamp per line we fix", "body": "Live the same day with a name on every watt.",
+             "rows": [{"fix": "Clamp", "detail": "Name on every watt."}]},
+            {"title": "Traction grew 12 percent", "body": "Twelve plants live.",
+             "rows": [{"plants": 12}]},
+            {"title": "The team who ships", "body": "Plant people.",
+             "rows": [{"name": "Ada Chen", "role": "CEO"}, {"name": "Ben Cole", "role": "Metering"}]},
+            {"title": "What remains to say",
+             "body": "Keep the night shift named. Visit every plant. Name the bay at open. Page the owner on a spike."},
+        ],
+        "asks": asks,
+    }
+    spec, _ = compose.compose(ev)
+    assert schema.validate(spec) == []
+    closings = [s for s in spec["slides"] if s.get("layout") == "closing"]
+    assert len(closings) == 2
+    last = spec["slides"][-1]
+    assert last.get("layout") == "closing" and last.get("beat") == "ask"
+    from deck_engine import engine
+    pages = engine.render(spec, formats=("html",))["report"]["page_text"]
+    shown = " ".join(t for p in pages for t in (p.get("text") or []))
+    for a in asks:
+        assert a in shown, a

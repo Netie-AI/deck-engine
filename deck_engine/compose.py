@@ -528,8 +528,21 @@ def _item_title(it) -> str:
     return str(it).strip()
 
 
+# Closing draws at most 6 action rows (layouts._closing_actions).
+_CLOSING_ITEMS = 6
+_TRAIL_PUNCT = " \t.;:;。；！？!?，,"
+
+
+def _item_key(it) -> str:
+    """Dedupe key: case-fold and drop trailing punctuation."""
+    return _item_title(it).strip().lower().rstrip(_TRAIL_PUNCT)
+
+
 def _merge_trailing_closings(slides: list[dict]) -> None:
-    """A text-only last section becomes a closing; asks add another. Keep one, lose no text."""
+    """A text-only last section becomes a closing; asks add another. Keep one, lose no text.
+
+    Merge only when the combined items fit the closing cap; otherwise leave the two slides.
+    """
     while (len(slides) >= 2
            and slides[-2].get("layout") == "closing"
            and slides[-1].get("layout") == "closing"):
@@ -538,9 +551,8 @@ def _merge_trailing_closings(slides: list[dict]) -> None:
         seen: set[str] = set()
 
         def add(it) -> None:
-            title = _item_title(it)
             row = it if isinstance(it, dict) else {"title": str(it)}
-            key = title or json.dumps(row, ensure_ascii=False, sort_keys=True)
+            key = _item_key(row) or json.dumps(row, ensure_ascii=False, sort_keys=True)
             if key in seen:
                 return
             seen.add(key)
@@ -551,15 +563,17 @@ def _merge_trailing_closings(slides: list[dict]) -> None:
         for it in a.get("items") or []:
             add(it)
         extra_bits = " ".join(str(a.get(k) or "") for k in ("subtitle", "message", "text")).strip()
-        if at and at != bt and at not in seen:
+        if at and _item_key(at) != _item_key(bt) and _item_key(at) not in seen:
             row: dict[str, Any] = {"title": at}
             if extra_bits:
                 row["text"] = extra_bits
             add(row)
-        elif extra_bits and extra_bits not in seen:
+        elif extra_bits and _item_key(extra_bits) not in seen:
             add({"title": extra_bits})
         for it in b.get("items") or []:
             add(it)
+        if len(items) > _CLOSING_ITEMS:
+            return
         merged = dict(b)
         merged["items"] = items
         merged["beat"] = "ask"
