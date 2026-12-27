@@ -9,6 +9,7 @@ from . import blocks as B
 from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
+from . import pitch as PITCH
 from . import presets as PR
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
 from .util import esc, kicker_html, rich, mix, contrast, hex_rgb, luminance, on_color, page_size, SLIDE_W, SLIDE_H
@@ -21,6 +22,7 @@ body{font-family:var(--f-body);color:var(--ink);-webkit-font-smoothing:antialias
   font-size:var(--t-body);line-height:1.4;font-kerning:normal}
 .abs{position:absolute}
 em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--accent)))}
+.cl em.hl,.cl-title em.hl,.cl-sub em.hl{color:var(--hero-accent)}
 .pk-pitch-light em.hl{color:#1E3557}
 .pk-pitch-light .on-dark em.hl{color:#FFFFFF}
 .pk-huawei-dense em.hl{color:#8F2F28}
@@ -698,7 +700,11 @@ def join_html(cx, cy, d, st) -> str:
 
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
+    if PITCH.of_spec(spec):
+        spec = PITCH.prepare(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
+    if PITCH.of_spec(spec):
+        PITCH.scale_type(st)
     if str((spec.get("meta") or {}).get("lang") or "").lower().startswith("zh"):
         sans_cjk(st)        # Chinese titles and body in a sans face, unless the pack is a serif look
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
@@ -801,7 +807,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         info.append(record)
         s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""
         look = st.pack.get("look")  # a pack built on another pack's look also gets that pack's CSS (hw-vivid on hw-report)
-        parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
+        parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""} dens-{st.density}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
     declared = list(st.pack.get("declared_faces") or ())
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'

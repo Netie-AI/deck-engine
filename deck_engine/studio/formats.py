@@ -63,11 +63,13 @@ FORMATS: dict[str, dict] = {
             "`pitch-yc-ten` (ten slides: intro, problem, solution, market, model, traction, competition, team, financials, ask), "
             "`pitch-traction-first` (open with the strongest figure), `pitch-problem-circle` (name the pain, bring it back on the ask), "
             "`pitch-demo-day` (7 to 8 slides for a live room). "
-            "Layouts per beat: cover or hero_image with a one-line pitch and 2 or 3 icon facts; problem as icon_grid; "
-            "solution as columns or a versus diagram; product as process_icons (numbered steps); market as statement with TAM/SAM/SOM; "
-            "model as process_icons; traction as kpi_icons or chart_callout with the key point highlighted; "
-            "competition as a versus or three-column cards; team as person cards with role and one credential; "
-            "financials as chart_callout; ask as closing with amount, use of funds and the next milestone. "
+            "Layouts per beat: cover or hero_image with a one-line pitch and 2 or 3 icon facts; problem as spotlight "
+            "(one visual plus stacked cards); solution as a versus diagram; "
+            "product as a process diagram with a framed product visual; market as statement with TAM/SAM/SOM; "
+            "model as a process flow; traction as a growth chart plus KPIs; "
+            "competition as a comparison table; team as stacked person rows (role tag, one credential); "
+            "financials as a plan chart; ask as closing with amount, use of funds and the next milestone. "
+            "Two neighbours never share the same page shape. "
             "Appendix only after the ask. An emailed read-ahead may use more facts on each slide; a live deck stays visual. "
             "End on the ask with the amount or decision."),
         "preview": [

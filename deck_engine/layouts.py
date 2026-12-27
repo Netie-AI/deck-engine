@@ -839,6 +839,10 @@ def _snug(placed, st):
             if need > 0 and h > need * SNUG:
                 nh = max(need, h * 0.5)
                 y, h = y + (h - nh) / 2, nh
+        elif st.density == "airy" and t == "cards" and not b.get("rows"):
+            need = B.min_height(b, w, st)
+            if need > 0 and h > need * SNUG:
+                h = min(h, need * 1.35)
         out.append((x, y, w, h, b))
     return out
 

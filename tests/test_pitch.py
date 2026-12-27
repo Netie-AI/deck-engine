@@ -146,6 +146,55 @@ def test_compose_classic_pitch_skips_agenda_and_applies_layouts():
     assert any(s.get("layout") == "agenda" for s in pyramid["slides"])
 
 
+def test_prepare_gives_each_beat_a_distinct_filled_layout():
+    spec = load("pitch-yc-ten.json")
+    out = pitch.prepare(spec)
+    slides = out["slides"]
+    shapes = [pitch.shape_of(s) for s in slides]
+    for a, b in zip(shapes, shapes[1:]):
+        assert a != b, shapes
+    product = next(s for s in slides if s.get("beat") == "model")
+    assert any(isinstance(b, dict) and b.get("diagram") == "process" for b in product["blocks"])
+    assert any(isinstance(b, dict) and b.get("type") == "image" for b in product["blocks"])
+    why = next(s for s in slides if s.get("beat") == "competition")
+    tab = next(b for b in why["blocks"] if isinstance(b, dict) and b.get("type") == "table")
+    assert tab.get("fill") is True and tab.get("highlight_cols") == [-1]
+    team = next(s for s in slides if s.get("beat") == "team")
+    cards = next(b for b in team["blocks"] if b.get("type") == "cards")
+    assert cards.get("cols") == 1
+    problem = next(s for s in slides if s.get("beat") == "problem")
+    assert problem.get("layout") == "spotlight" and problem.get("image", {}).get("art")
+    demo = pitch.prepare(load("pitch-demo-day.json"))["slides"]
+    sol = next(s for s in demo if s.get("beat") == "solution")
+    assert any(isinstance(b, dict) and b.get("diagram") == "versus" for b in sol["blocks"])
+    shapes = [pitch.shape_of(s) for s in demo]
+    for a, b in zip(shapes, shapes[1:]):
+        assert a != b, shapes
+
+
+def test_repeat_and_empty_cards_are_machine_checks():
+    spec = copy.deepcopy(load("pitch-demo-day.json"))
+    spec["slides"][1]["blocks"][0]["items"] = [
+        {"icon": "clock", "title": "A", "text": "Short."},
+        {"icon": "map", "title": "B", "text": "Also short."},
+        {"icon": "alert", "title": "C", "text": "Tiny."},
+    ]
+    res = story.check(spec)
+    assert _rules(res, "pitch_empty")
+    spec = copy.deepcopy(load("pitch-demo-day.json"))
+    team = copy.deepcopy(spec["slides"][-2])
+    spec["slides"].insert(-1, team)
+    res = story.check(spec)
+    assert _rules(res, "pitch_repeat")
+
+
+def test_ask_highlight_is_visible_on_the_hero_close():
+    from deck_engine import html as H
+    doc, _ = H.build(load("pitch-yc-ten.json"))
+    assert ".cl em.hl" in doc and "hero-accent" in doc
+    assert "1.8m" in doc
+
+
 def test_pitch_format_guide_names_the_templates():
     g = formats.guide_text("pitch")
     for tid in ("pitch-yc-ten", "pitch-traction-first", "pitch-problem-circle", "pitch-demo-day"):

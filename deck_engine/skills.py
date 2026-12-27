@@ -229,6 +229,8 @@ RULES = [
     {"rule": "pitch_one_idea", "severity": "warn", "fix": "One idea per slide: cut the title to 14 English words or 34 Chinese characters."},
     {"rule": "pitch_plain", "severity": "warn", "fix": "Every content slide needs a visual: icon, chart, diagram, image or KPI tile."},
     {"rule": "pitch_words", "severity": "warn", "fix": "Cut body text. A live pitch slide should stay near 40 words; this template warns above its cap."},
+    {"rule": "pitch_repeat", "severity": "warn", "fix": "Two neighbouring slides use the same page shape. Give this beat a different layout (statement, process, versus, chart, person rows, ask)."},
+    {"rule": "pitch_empty", "severity": "warn", "fix": "A card is mostly empty: add a figure, 2-4 points or tags, or size the card to its content so it is not stretched over a blank column."},
     {"rule": "answer_first", "severity": "warn", "fix": "The first content slide states the answer (the main finding with its number), then the support follows."},
     {"rule": "signpost", "severity": "deck warn", "fix": "Decks over 6 slides need signposts: an agenda slide or section slides between chapters (an answer-first summary does not count)."},
     {"rule": "repeat_claim", "severity": "deck warn", "fix": "Two titles make the same claim. Merge them or sharpen one."},
