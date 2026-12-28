@@ -218,6 +218,13 @@ def test_chrome_year_when_sample_name_has_no_year():
     assert like._swap_chrome("2025", "BLUEWATER POOL", "Bluewater Pool Review 2026") == "2026"
 
 
+def test_chrome_prefers_title_year_over_body_meeting_date():
+    extra = "Key figures. The AGM is on 18 February 2027."
+    got = like._swap_chrome("Annual Report 2025", "Old Mill", "Annual Report 2026", extra)
+    assert "Annual Report 2026" in got and "2027" not in got
+    assert like._swap_chrome("2025", "Old Mill", "Annual Report 2026", extra) == "2026"
+
+
 def test_body_section_numbers_start_at_one():
     r = write(said("minutes_headed.json"))
     d = Document(io.BytesIO(r["docx"]))

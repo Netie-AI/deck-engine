@@ -387,6 +387,39 @@ def _pic_role(el, cover: bool = False) -> str:
     return "content"
 
 
+def _new_year(title: str, extra: str = "") -> str:
+    """The new report year: title first, then a heading / report-period phrase, then body.
+
+    Meeting and AGM dates in the body (18 February 2027) are not the report year when
+    the title already names one.
+    """
+    year = r"\b(?:19|20)\d{2}\b"
+    t = re.findall(year, title or "")
+    if t:
+        return t[-1]
+    extra = extra or ""
+    meet = re.compile(
+        r"(?i)(?:\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+        r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+        r"|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+        r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},?)"
+        r"\s+((?:19|20)\d{2})"
+        r"|(?:agm|annual general|board meeting|shareholder|股东大会|董事会)[^\n.]{0,40}((?:19|20)\d{2})"
+    )
+    masked = meet.sub(" ", extra)
+    period = re.findall(
+        r"(?i)(?:annual report|year ended|year ending|fiscal(?: year)?|\bfy\b|报告|年度|年报)\D{0,16}((?:19|20)\d{2})",
+        masked,
+    )
+    if period:
+        return period[-1]
+    rest = re.findall(year, masked)
+    if rest:
+        return rest[-1]
+    body = re.findall(year, extra)
+    return body[-1] if body else ""
+
+
 def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
     """Replace sample names, and the sample's own report year, case-insensitive.
 
@@ -399,10 +432,9 @@ def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
     year = r"\b(?:19|20)\d{2}\b"
     if was and title and was.lower() != title.lower():
         out = re.sub(re.escape(was), title, out, flags=re.I)
-    new_y = re.findall(year, " ".join((title, extra)))
-    if not new_y:
+    ny = _new_year(title, extra)
+    if not ny:
         return out
-    ny = new_y[-1]
     old_y = re.findall(year, was or "")
     hold = re.compile(r"(?i)((?:founded|base|compared with|versus|vs\.?|since|until)\s+)((?:19|20)\d{2})")
     marks = []

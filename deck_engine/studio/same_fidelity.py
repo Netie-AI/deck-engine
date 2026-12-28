@@ -214,7 +214,7 @@ def _proved_n(payload: dict) -> tuple:
 
     Sentence-only rows count as one cell, not a filled table.
     """
-    tables = charts = 0
+    tables = charts = series = 0
     for p in (payload or {}).get("pages") or []:
         slots = p.get("slots") if isinstance(p.get("slots"), dict) else {}
         for v in slots.values():
@@ -228,7 +228,18 @@ def _proved_n(payload: dict) -> tuple:
                 ch = v.get("chart") if isinstance(v.get("chart"), dict) else v
                 if isinstance(ch, dict) and (ch.get("series") or ch.get("values")):
                     charts += 1
-    return (tables, charts)
+                    series += len(ch.get("series") or []) or (1 if ch.get("values") else 0)
+    return (tables, charts, series)
+
+
+def _keep_round(best, sc, proved, series_n, old_sc, old_p, old_series) -> bool:
+    """Keep this round unless it is a worse look, or a lower score that lost chart series."""
+    if best is None:
+        return True
+    if old_series >= 2 and series_n < old_series and sc is not None and old_sc >= 0 and sc < old_sc:
+        return False
+    worse_look = sc is not None and old_sc >= 0 and (old_sc - sc) >= 8
+    return (proved > old_p and not worse_look) or (proved == old_p and sc is not None and sc > old_sc)
 
 
 def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Callable | None = None,
@@ -256,8 +267,8 @@ def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Calla
         proved = _proved_n(payload if isinstance(payload, dict) else {})
         old_p = _proved_n(best.get("payload") if best and isinstance(best.get("payload"), dict) else (best or {}))
         old_sc = (best["fidelity"].get("score") or -1) if best else -1
-        worse_look = sc is not None and old_sc >= 0 and (old_sc - sc) >= 8
-        if best is None or (proved > old_p and not worse_look) or (proved == old_p and sc is not None and sc > old_sc):
+        series_n, old_series = proved[2], old_p[2]
+        if _keep_round(best, sc, proved, series_n, old_sc, old_p, old_series):
             best = {**got, "fidelity": fid, "round": rnd}
         if sc is not None and sc >= target and proved >= old_p:
             break
@@ -400,6 +411,47 @@ def _chart_colours(ch: dict) -> list[str]:
     return [str(s.get("color") or "") for s in (ch.get("series") or []) if isinstance(s, dict)]
 
 
+def _luma(h: str) -> float:
+    h = h.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def _as_hex(h: str) -> str:
+    h = (h or "").strip()
+    if re.fullmatch(r"#[0-9A-Fa-f]{6}", h):
+        return h
+    if re.fullmatch(r"[0-9A-Fa-f]{6}", h):
+        return "#" + h
+    return ""
+
+
+def _fill_apart(a: str, b: str) -> bool:
+    """True when the rebuild fill is missing or not the sample header's colour."""
+    a, b = (a or "").strip(), (b or "").strip()
+    if not a:
+        return False
+    if not b:
+        return True
+    if a.lower() == b.lower():
+        return False
+    ha, hb = _as_hex(a), _as_hex(b)
+    if ha and hb:
+        if _hex_dist(ha, hb) > 40:
+            return True
+        return (_luma(ha) < 128) != (_luma(hb) < 128)
+    return True
+
+
+def _series_count(ch: dict) -> int:
+    if ch.get("n"):
+        return int(ch["n"])
+    cols = _chart_colours(ch)
+    if cols:
+        return len(cols)
+    return len(ch.get("series") or [])
+
+
 def style_faults(sample: dict, render: dict) -> list[str]:
     """Fail when two series share a colour, a header lost its fill, or table type shrank more than 15%."""
     out = []
@@ -408,10 +460,14 @@ def style_faults(sample: dict, render: dict) -> list[str]:
         if len(cols) >= 2 and len(set(cols)) < len(cols):
             out.append("shared_series_colour")
             break
+    for a, b in zip(sample.get("charts") or [], render.get("charts") or []):
+        if _series_count(a) >= 2 and _series_count(b) < 2:
+            out.append("series_collapse")
+            break
     for a, b in zip(sample.get("tables") or [], render.get("tables") or []):
         had = [x for x in (a.get("header_fill") or []) if x]
         now = [x for x in (b.get("header_fill") or []) if x]
-        if had and not now:
+        if had and (not now or any(_fill_apart(h, n) for h, n in zip(had, now + [""] * len(had)))):
             out.append("header_fill")
             break
     for a, b in zip(sample.get("tables") or [], render.get("tables") or []):
@@ -473,7 +529,7 @@ def look_of(blob: bytes) -> dict:
                 except Exception:
                     cols = []
                 if cols:
-                    charts.append({"colours": cols})
+                    charts.append({"colours": cols, "n": len(cols)})
             if getattr(sh, "has_table", False) and sh.has_table:
                 t = sh.table
                 fills = [cell_fill(c) for c in t.rows[0].cells]

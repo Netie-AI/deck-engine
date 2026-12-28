@@ -1273,6 +1273,13 @@ def test_style_faults_flag_shared_colour_lost_header_fill_and_shrunk_type():
     assert "shared_series_colour" in F.layout_faults({}, {"charts": [{"series": [{"color": "#A"}, {"color": "#A"}]}]})
 
 
+def test_header_fill_fails_when_dark_header_becomes_light_body_fill():
+    sa = {"tables": [{"header_fill": ["#1F4D3A"], "sizes": [14]}]}
+    body = {"tables": [{"header_fill": ["#F1F5EC"], "sizes": [14]}]}
+    assert "header_fill" in F.style_faults(sa, body)
+    assert "header_fill" in F.layout_faults(sa, body)
+
+
 def test_product_derive_is_gated_on_the_request():
     facts = [{"id": "H1", "text": "24 crates of 38600 each plus 10 20 30 40 more", "when": "", "src": ["L1"]}]
     def ask(_s, _p, _n):
@@ -1307,6 +1314,25 @@ def test_chart_keeps_model_series_when_values_are_in_the_facts():
                             "series": [{"name": "Market Square", "values": [7800, 8100, 8900]}], "src": ["H1"]}}}
     val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
     assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [7800, 8100, 8900]
+
+
+def test_multi_series_chart_does_not_collapse_to_one():
+    names = ["North", "South", "East"]
+    chart = _chart_slot(["Jan", "Feb", "Mar"], [{"name": n} for n in names])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "Q1 totals 60, 63, 66 across the three sites", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["Jan", "Feb", "Mar"],
+                            "series": [{"name": "Total", "values": [60, 63, 66]}], "src": ["H1"]}}}
+    val, fix = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert any("3 series" in f or "combined series" in f for f in fix)
+    assert len(val["slots"]["c3"]["chart"]["series"]) == 1
+    sa = {"charts": [{"series": [{"name": n, "values": [1, 2]} for n in names]}]}
+    rb = {"charts": [{"series": [{"name": "Total", "values": [60, 63, 66]}]}]}
+    assert "series_collapse" in F.style_faults(sa, rb)
+    three, one = (10, 1, 3), (80, 1, 1)
+    assert F._keep_round({}, 76.3, three, 3, -1, (0, 0, 0), 0)
+    assert not F._keep_round({"x": 1}, 73.2, one, 1, 76.3, three, 3)
 
 
 def test_chart_does_not_fill_from_a_label_lookup():
@@ -1548,6 +1574,28 @@ def test_repair_loop_does_not_prefer_worse_fidelity_for_sentence_rows():
     got = F.repair_loop([sample], write, see=None, rounds=2, target=85)
     rows = got["payload"]["pages"][0]["slots"]["g"]
     assert any("160000" in str(r.get("c")) for r in rows)
+
+
+def test_repair_loop_does_not_prefer_lower_score_that_lost_chart_series():
+    sample = slide_png()
+    worse = _png(lambda d, im: d.rectangle([0, 0, *im.size], fill=(200, 200, 200)))
+    n = {"n": 0}
+    three = {"pages": [{"slots": {"c": {"chart": {"labels": ["a", "b"], "series": [
+        {"name": "N", "values": [1, 2]}, {"name": "S", "values": [3, 4]}, {"name": "E", "values": [5, 6]}]}}}}]}
+    one = {"pages": [{"slots": {
+        "c": {"chart": {"labels": ["Q1"], "series": [{"name": "T", "values": [9]}]}},
+        "g": [{"like": 1, "c": ["a", "1"]}, {"like": 1, "c": ["b", "2"]}, {"like": 1, "c": ["c", "3"]}],
+    }}]}
+
+    def write(_notes):
+        n["n"] += 1
+        if n["n"] == 1:
+            return {"pngs": [sample], "payload": three, "out": b"x", "n": 1}
+        return {"pngs": [worse], "payload": one, "out": b"x", "n": 1}
+
+    got = F.repair_loop([sample], write, see=None, rounds=2, target=85)
+    ser = got["payload"]["pages"][0]["slots"]["c"]["chart"]["series"]
+    assert len(ser) == 3
 
 
 def test_kpi_cards_drop_values_that_are_not_figures():

@@ -1400,6 +1400,9 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             else:
                 ser = _chart_from_table(pr, src, lab, sample_names or model_names)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
+            want = len(x.looks.get("series") or [])
+            if want >= 2 and len(ser) < 2:
+                fix.append(f"{x.id}: keep the sample's {want} series, not one combined series")
             if not ser or not lab or any(len(q.get("values") or []) != len(lab) for q in ser):
                 fix.append(f"{x.id}: needs labels and series with one value per label")
                 vals[x.id] = {"drop": True}
@@ -1916,6 +1919,10 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
     proto = [copy.deepcopy(r._tr) for r in t.rows]
     if rows and _names_row(rows[0], x):
         rows = [{**rows[0], "like": 0}, *rows[1:]]
+    body = [i for i in range(1, len(proto))] or ([0] if proto else [])
+    if body and len(rows) > len(proto):
+        head = 1 if rows and int(rows[0].get("like") or 0) == 0 else 0
+        rows = [{**r, "like": body[(i - head) % len(body)]} if i >= len(proto) else r for i, r in enumerate(rows)]
     size = None
     if table_height(x, rows) > x.room:
         size = next((z for z in (11, 10.5, 10, 9.5, 9, 8.5) if table_height(x, rows, z) <= x.room), 8.5)
