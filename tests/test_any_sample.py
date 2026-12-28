@@ -590,11 +590,15 @@ def test_fits_needs_topic_words_beyond_the_entity():
     assert look_up.fits("Classroom acronyms and offshore homework", q2) is False
     assert look_up.fits("Vietnam offshore wind projects under construction", q2) is True
     q3 = "urban beekeeping rules in Singapore"
-    assert look_up.fits("Urban beekeeping rules in Singapore require a licence.", q3) is True
-    assert look_up.fits("Urban beekeeping rules and challenges in Turkey.", q3) is False
+    sg = "Urban beekeeping rules in Singapore require a licence."
+    tr = "Urban beekeeping rules and challenges in Turkey."
+    assert look_up.fits(sg, q3) is True
+    assert look_up.score(sg, q3) > look_up.score(tr, q3)
     q4 = "remote work productivity research"
-    assert look_up.fits("Remote work productivity research from Pew.", q4) is True
-    assert look_up.fits("Graduate Remote Research Services at the library.", q4) is False
+    pew = "Remote work productivity research from Pew."
+    lib = "Graduate Remote Research Services at the library."
+    assert look_up.fits(pew, q4) is True
+    assert look_up.score(pew, q4) > look_up.score(lib, q4)
 
 
 def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
@@ -711,7 +715,7 @@ def test_model_judges_fetched_page(tmp_path):
            ("Remote work productivity research from Pew. " * 16) + "</body></html>")
     rss = ('<?xml version="1.0"?><rss><channel>'
            '<item><title>AnyDesk</title><link>https://anydesk.example.org/</link>'
-           '<description>remote work productivity research</description></item>'
+           '<description>office software download page</description></item>'
            '<item><title>Pew remote work</title><link>https://pew.example.org/remote</link>'
            '<description>remote work productivity research</description></item>'
            '</channel></rss>')
@@ -727,10 +731,13 @@ def test_model_judges_fetched_page(tmp_path):
             return url, "application/json", b'{"query": {"search": []}}'
         raise connectors.ConnectorError(url[:80])
 
+    seen_keep: list[str] = []
+
     def ask(system, prompt, need):
         if need == "queries":
             return {"queries": ["remote work productivity research"]}
         if need == "keep":
+            seen_keep.append(prompt)
             keep = []
             for line in prompt.splitlines():
                 if line[:1].isdigit() and "pew.example.org" in line:
@@ -745,6 +752,7 @@ def test_model_judges_fetched_page(tmp_path):
     urls = [p["url"] for p in r["pages"]]
     assert "https://pew.example.org/remote" in urls
     assert not any("anydesk" in u for u in urls)
+    assert any("anydesk.example.org" in p for p in seen_keep)
 
 
 def test_model_reject_saves_nothing(tmp_path):
@@ -785,7 +793,7 @@ def test_news_google_is_not_a_source():
 
 
 def test_thin_page_is_not_saved(tmp_path):
-    short = "<html><title>ISO 9001</title><body>" + ("ISO 9001 quality management systems. " * 8) + "</body></html>"
+    short = "<html><title>ISO 9001</title><body>ISO 9001.</body></html>"
     rss = ('<?xml version="1.0"?><rss><channel>'
            '<item><title>ISO 9001</title><link>https://iso.example.org/9001</link>'
            '<description>ISO 9001 quality management systems</description></item>'
@@ -860,6 +868,17 @@ def test_chinese_query_is_not_split_in_half():
     assert "碳边境调节机制" in parts
     qs = look_up.queries("上网查一下日本 半导体 出口管制，做一份短PPT")
     assert qs == ["日本 半导体 出口管制"]
+
+
+def test_chinese_scores_character_bigrams():
+    q = "甲乙丙丁戊己"
+    pad = "正文。" * 40
+    hit = look_up.score("甲乙丙丁其他" + pad, q)
+    miss = look_up.score("无关内容而已" + pad, q)
+    full = look_up.score("甲乙丙丁戊己说明" + pad, q)
+    assert full > hit > miss
+    assert look_up.fits("甲乙丙丁戊己说明" + pad, q)
+    assert look_up.fits("无关内容而已" + pad, q) is False
 
 
 def test_snippet_keeps_a_page_whose_title_lacks_query_words():

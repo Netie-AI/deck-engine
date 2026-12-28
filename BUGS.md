@@ -8,3 +8,4 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | news-google-stub | Google News RSS links stayed on news.google.com and saved nothing (11 byte pages) | look_up.search, look_up.is_source
 - 2026-12-28 | fixed | cjk-half-split | Chinese runs of 6+ chars were cut in half; queries and fits used the halves | look_up._parts, look_up.queries
 - 2026-12-28 | fixed | judge-fallback | a failed or empty model judge still kept the page | look_up.gather, look_up._judge
+- 2026-12-28 | fixed | search-recall | no-model all-or-nothing fits dropped on-topic pages; a model never saw hits that failed the word check | look_up.score, look_up.gather

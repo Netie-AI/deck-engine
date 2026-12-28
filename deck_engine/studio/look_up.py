@@ -79,7 +79,8 @@ WARN_DROP = {
 }
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
-BUDGET, ASK_SEC, MIN_TEXT, WORKERS = 45.0, 12.0, 400, 6
+BUDGET, FIND_SEC, ASK_SEC, WORKERS, NEED_PAGES = 45.0, 12.0, 12.0, 6, 8
+FLOOR, PLACE_BONUS, LEN_BONUS, LEN_REF = 0.5, 0.2, 0.15, 600
 
 ASK = """Somebody wants a file made and needs facts from the internet for it.
 Name the subject they want facts about, not the instruction to search and not the file to make.
@@ -139,7 +140,7 @@ def queries(said: str, ask=None, get=None) -> list[str]:
     got = []
     if ask:
         try:
-            raw = _call_ask(ask, ASK, f"Their words:\n{t}", "queries").get("queries") or []
+            raw = _call_ask(ask, ASK, f"Their words:\n{t}", "queries", sec=8.0).get("queries") or []
             for q in raw:
                 s = _topic(str(q)) or _safe(str(q))[:120]
                 if s and s not in got:
@@ -181,25 +182,48 @@ def _words(q: str) -> set[str]:
     return set(_parts(q))
 
 
-def fits(text: str, q: str, share: float = .4) -> bool:
-    """Subject words plus any named place. A country name alone is not enough."""
+def _terms(q: str) -> list[str]:
+    """English words plus adjacent pairs; Chinese as character bigrams so unspaced text still scores."""
+    parts, out, seen = _parts(q), [], set()
+    skip = {p.lower() for p in _places(q)}
+
+    def add(x: str) -> None:
+        s = (x or "").strip()
+        if s and s.lower() not in seen:
+            seen.add(s.lower())
+            out.append(s)
+
+    for p in parts:
+        if p.lower() in skip:
+            continue
+        if re.search(r"[\u3400-\u9fff]", p) and len(p) >= 2:
+            for i in range(len(p) - 1):
+                add(p[i:i + 2])
+        else:
+            add(p.lower())
+    for i in range(len(parts) - 1):
+        a, b = parts[i], parts[i + 1]
+        if a.lower() in skip or b.lower() in skip:
+            continue
+        if not re.search(r"[\u3400-\u9fff]", a + b):
+            add(f"{a.lower()} {b.lower()}")
+    return out
+
+
+def score(text: str, q: str) -> float:
+    """Share of subject terms, a bonus if a named place appears, and a little for real text length."""
     t = (text or "").lower()
+    terms = _terms(q)
+    subj = (sum(1 for x in terms if x.lower() in t) / len(terms)) if terms else 0.0
     places = _places(q)
-    if places and not all(p.lower() in t for p in places):
-        return False
-    skip = {p.lower() for p in places}
-    parts = [p for p in _parts(q) if p.lower() not in skip]
-    if not parts:
-        return bool(places)
-    hit = [p for p in parts if p.lower() in t]
-    need = 1 if len(parts) == 1 else max(min(2, len(parts)), int(share * len(parts) + 0.999))
-    if len(hit) < need:
-        return False
-    if len(parts) >= 2:
-        pairs = [(parts[i], parts[i + 1]) for i in range(len(parts) - 1)]
-        if not any(f"{a} {b}".lower() in t or f"{a}{b}".lower() in t for a, b in pairs):
-            return False
-    return True
+    bonus = PLACE_BONUS if places and all(p.lower() in t for p in places) else 0.0
+    length = LEN_BONUS * min(1.0, len((text or "").strip()) / LEN_REF)
+    return subj + bonus + length
+
+
+def fits(text: str, q: str, share: float = .4) -> bool:
+    """True when score() is at least FLOOR. share is ignored (kept for callers)."""
+    return score(text, q) >= FLOOR
 
 
 def _off_code(title: str, q: str) -> bool:
@@ -306,10 +330,10 @@ def _maybe_fetch(x: dict, q: str) -> bool:
     """Keep a hit long enough to read the page, even when the title is a short name."""
     if not is_source(x.get("url") or "") or _off_code(x.get("title") or "", q):
         return False
-    if fits(_blob(x), q, .34) or fits(x.get("about") or "", q, .25):
+    if score(_blob(x), q) >= FLOOR * 0.5:
         return True
-    u = (x.get("url") or "").lower()
-    return any(w in u for w in _words(q) if len(w) >= 4)
+    blob = _blob(x).lower() + " " + (x.get("url") or "").lower()
+    return any(w.lower() in blob for w in _terms(q) if len(w) >= 2)
 
 
 def dsh_web_registered(overlay: str | None = None) -> bool:
@@ -336,7 +360,7 @@ def _left(deadline: float) -> float:
     return max(0.0, deadline - time.monotonic())
 
 
-def _call_ask(ask, system: str, prompt: str, need: str) -> dict:
+def _call_ask(ask, system: str, prompt: str, need: str, sec: float | None = None) -> dict:
     """One short model call. A stall does not block the 45 s search budget."""
     box: list = []
     err: list = []
@@ -349,7 +373,7 @@ def _call_ask(ask, system: str, prompt: str, need: str) -> dict:
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
-    t.join(ASK_SEC)
+    t.join(ASK_SEC if sec is None else sec)
     if t.is_alive() or err or not box:
         raise TimeoutError("ask")
     got = box[0]
@@ -711,17 +735,19 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
     return []
 
 
-def _rank(rows: list[dict], q: str) -> list[dict]:
-    """Hits that can be fetched. The model ranks after the pages are read, not here."""
+def _rank(rows: list[dict], q: str, loose: bool = False) -> list[dict]:
+    """Hits that can be fetched. loose keeps every source URL; the model ranks after the pages are read."""
     rows = [x for x in rows if is_source(x.get("url") or "") and not _off_code(x.get("title") or "", q)]
-    fitted = [x for x in rows if relevant(x, q)]
-    if not fitted:
-        fitted = [x for x in rows if _maybe_fetch(x, q)]
-    fitted.sort(key=lambda x: (not _wiki(x.get("url") or ""),
-                               not _paper(x.get("url") or ""),
-                               q.lower() in (x.get("title") or "").lower(),
-                               sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
-    return fitted
+    if not loose:
+        fitted = [x for x in rows if relevant(x, q)]
+        if not fitted:
+            fitted = [x for x in rows if _maybe_fetch(x, q)]
+        rows = fitted
+    rows.sort(key=lambda x: (not _wiki(x.get("url") or ""),
+                             not _paper(x.get("url") or ""),
+                             q.lower() in (x.get("title") or "").lower(),
+                             sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
+    return rows
 
 
 def _judge(fetched: list, said: str, ask) -> list[int]:
@@ -740,9 +766,9 @@ def _judge(fetched: list, said: str, ask) -> list[int]:
 
 
 def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: str | None = None,
-           ask=None, native=None, deadline: float | None = None):
-    """[{title, url, about}] that fit the query. Catalogs are fetched in parallel under a 45 s budget.
-    Google News is not a source. Extra sources run only on the real fetcher."""
+           ask=None, native=None, deadline: float | None = None, loose: bool = False):
+    """[{title, url, about}] that fit the query. Catalogs are fetched in parallel under the find window.
+    Google News is not a source. Extra sources run only on the real fetcher. loose skips the word check."""
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     wiki_lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
     deadline = deadline if deadline is not None else time.monotonic() + BUDGET
@@ -762,7 +788,7 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
             x = {**x, "url": _https(x.get("url") or ""),
                  "about": html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()}
             u = x["url"]
-            ok = fetch or relevant(x, q) or _maybe_fetch(x, q)
+            ok = fetch or loose or relevant(x, q) or _maybe_fetch(x, q)
             if is_source(u) and u not in seen and not _off_code(x.get("title") or "", q) and ok:
                 seen.add(u)
                 out.append(x)
@@ -851,8 +877,8 @@ def _synthetic(text: str) -> bool:
     return bool(SYN.search(t)) and len(t) < 400
 
 
-def _pool_pages(get, rows: list[dict], words: set[str], deadline: float) -> list:
-    """Readable pages under the remaining budget, in the same order as rows."""
+def _pool_pages(get, rows: list[dict], words: set[str], deadline: float, stop: int = NEED_PAGES) -> list:
+    """Readable pages under the fetch window. Stops once `stop` pages are in."""
     if not rows or _left(deadline) <= 0:
         return []
     by_url: dict[str, tuple] = {}
@@ -863,15 +889,18 @@ def _pool_pages(get, rows: list[dict], words: set[str], deadline: float) -> list
         text = _best(raw, words) if name.endswith(".md") else raw
         return x, name, blob, text
 
-    ex = cf.ThreadPoolExecutor(max_workers=min(WORKERS, len(rows)))
+    n = min(len(rows), max(stop * 2, stop))
+    ex = cf.ThreadPoolExecutor(max_workers=min(WORKERS, n))
     try:
-        futs = [ex.submit(one, x) for x in rows]
+        futs = [ex.submit(one, x) for x in rows[:n]]
         try:
             for fut in cf.as_completed(futs, timeout=_left(deadline)):
                 try:
                     item = fut.result()
                     if not _synthetic(item[3]):
                         by_url[item[0]["url"]] = item
+                        if len(by_url) >= stop:
+                            break
                 except (connectors.ConnectorError, OSError, UnicodeError):
                     pass
         except TimeoutError:
@@ -925,29 +954,33 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
             out["failed"].append(f"{u}：{e}")
     if not find:
         return out
-    deadline = time.monotonic() + BUDGET
+    start = time.monotonic()
+    deadline = start + BUDGET
+    find_end = start + FIND_SEC
+    fetch_end = deadline - (ASK_SEC if ask else 0)
     found: dict[str, dict] = {}
     qs = queries(said, ask)
     ui = _ui_lang(lang, qs[0] if qs else said)
     for q in qs:
-        if _left(deadline) < 5:
+        if _left(find_end) <= 0:
             break
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            hits, _warn = search(q, get, report=True, lang=lang, ask=None, deadline=deadline)
-            for x in _rank(hits, q)[:8]:
+            hits, _warn = search(q, get, report=True, lang=lang, ask=None,
+                                 deadline=find_end, loose=bool(ask))
+            for x in _rank(hits, q, loose=bool(ask))[:8]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")
     found = {u: x for u, x in found.items()
              if is_source(u) and not _off_code(x.get("title") or "", x["q"])}
-    words = {w for q in out["queries"] for w in _words(q)}
+    words = {w for q in out["queries"] for w in _words(q)} | {w for q in out["queries"] for w in _terms(q)}
     by_q: dict[str, list] = {}
     for x in found.values():
         by_q.setdefault(x["q"], []).append(x)
     turn = [x for row in zip(*(v + [None] * (5 - len(v)) for v in by_q.values())) for x in row if x] if by_q else []
-    fetched = _pool_pages(get, turn[:8], words, deadline)
+    fetched = _pool_pages(get, turn, words, fetch_end, stop=NEED_PAGES)
     if ask and fetched:
         idx = _judge(fetched, said, ask)
         if not idx:
@@ -958,7 +991,8 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
     elif ask:
         chosen = []
     else:
-        chosen = [(x, n, b, t) for x, n, b, t in fetched if fits(t, x["q"]) and len(t) >= MIN_TEXT]
+        ranked = sorted(fetched, key=lambda it: score(it[3], it[0]["q"]), reverse=True)
+        chosen = [it for it in ranked if score(it[3], it[0]["q"]) >= FLOOR]
     n, hosts = 0, set()
     for x, name, blob, text in chosen:
         if n >= MAX_PAGES:
