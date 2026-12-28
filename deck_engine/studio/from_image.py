@@ -289,12 +289,18 @@ def governance(report: dict) -> list[str]:
 
 def score(img: Path, png: bytes) -> dict:
     """learn.compare of a page and a render at the same shape: the page is fitted (padded, never stretched) to the
-    render's aspect, which is the page's own when the rebuild keeps the deck's slide size."""
+    render's aspect, which is the page's own when the rebuild keeps the deck's slide size. pixels: 100 minus the
+    share of pixels that differ (the gate uses this, not the coarse layout/palette score)."""
     from PIL import Image
     from .. import learn as L
-    from .kb_canvas import fit_aspect
+    from .kb_canvas import fit_aspect, pixel_mismatch
     r = Image.open(io.BytesIO(png))
-    return L.compare(L.measure(fit_aspect(Image.open(img), r.size[1] / r.size[0])), L.measure(r))
+    out = L.compare(L.measure(fit_aspect(Image.open(img), r.size[1] / r.size[0])), L.measure(r))
+    try:
+        out["pixels"] = round(100 * (1 - pixel_mismatch(img, r)), 1)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 # ------------------------------------------------------------------ the loop
@@ -400,6 +406,7 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
                   files={k: Path(str(out) + k).name for k in (".pptx", ".json", ".png", ".report.json")})
     Path(str(out) + ".report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     report["spec"] = spec
+    report["engine_report"] = best["report"]
     return report
 
 
