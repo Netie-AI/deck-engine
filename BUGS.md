@@ -20,7 +20,7 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | kb-fit-min-critic | Canvas fit_min 0.9 never reached the critic's 0.85 shrink floor, so overflow was silent | critic.py fits, layouts overflow:hidden
 - 2026-12-28 | fixed | kb-overlay-dropped | Alpha/gradient wash was skipped so the raw photo was lifted and the page went dark | learn._overlay, kb_canvas._washed
 - 2026-12-28 | fixed | kb-gate-few-px | Critic overflow of a few pixels rejected pages that matched the source | kb_canvas.gate OVERFLOW_SKIP
-- 2026-12-28 | fixed | kb-contrast-1 | Transparent slide bg was read as black, so dark text reported contrast 1.00 | browser bgOf, kb_canvas CONTRAST_UNKNOWN
+- 2026-12-28 | fixed | kb-contrast-1 | Transparent slide bg was read as black, so dark text reported contrast 1.00 | browser.py bgOf
 - 2026-12-28 | fixed | kb-stub-white | Mostly-white source pages skipped the picture gate | kb_canvas._stub_picture
 - 2026-12-28 | fixed | kb-lo-timeout | LibreOffice gave up at 100 s on a heavy chunk, so page pictures were missing | kb_extract.lo_timeout
 

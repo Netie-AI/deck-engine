@@ -201,9 +201,11 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                 el["rotate"] = rot
             if ctx:
                 el.update(fill=_fill(sh, ctx), **_outline(sh, ctx))
+                if _overlay(sh):
+                    el["overlay"] = True
         else:
             fill = _fill(sh, ctx) if ctx else _fill(sh)
-            wash = _overlay(sh)
+            wash = bool(ctx) and _overlay(sh)
             if not fill and not wash:
                 continue
             el.update(kind="shape", fill=fill, text="", **(_outline(sh, ctx) if ctx else {}))

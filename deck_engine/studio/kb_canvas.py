@@ -220,15 +220,16 @@ class Pictures:
         Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(dest, quality=90)
         return dest
 
-    def crop(self, f, dest: Path, pad: int = 3) -> Path | None:
-        if self.page is None:
+    def crop(self, f, dest: Path, pad: int = 3, from_blank: bool = False) -> Path | None:
+        arr = self.blank if from_blank else self.page
+        if arr is None:
             return None
-        x0, y0, x1, y1 = self.px(f, self.page)
+        x0, y0, x1, y1 = self.px(f, arr)
         if x1 - x0 < 4 or y1 - y0 < 4:
             return None
         dest.parent.mkdir(parents=True, exist_ok=True)
-        h, w = self.page.shape[:2]
-        Image.fromarray(self.page[max(0, y0 - pad):min(h, y1 + pad), max(0, x0 - pad):min(w, x1 + pad)].astype(np.uint8)).save(dest)
+        h, w = arr.shape[:2]
+        Image.fromarray(arr[max(0, y0 - pad):min(h, y1 + pad), max(0, x0 - pad):min(w, x1 + pad)].astype(np.uint8)).save(dest)
         return dest
 
 
@@ -265,8 +266,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     title = sl.get("title") or ""
     done_groups = set()
     outside = 0
-    overlays = [e for e in els if e.get("overlay")]
-    for e in els:
+    for i, e in enumerate(els):
         bx = e["box"]
         if bx[0] >= W or bx[1] >= page_h or bx[0] + bx[2] <= 0 or bx[1] + bx[3] <= 0:
             outside += 1          # wholly off the page (frac would clamp it back onto the edge)
@@ -336,15 +336,16 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "picture":      # every picture, small icons too, at its place
-            if _washed(bx, overlays):
+            above = [x for x in els[i + 1:] if x.get("overlay")]
+            if _washed(bx, above):
                 if art:
                     continue          # photo + wash stay in the background art
                 k += 1
-                c = pics.crop(f, out / f"picture-{k}.png") if pics.page is not None else None
+                c = pics.crop(f, out / f"picture-{k}.png", from_blank=True)
                 if c:
                     boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(),
                                                       "licence": "own", "fit": "fill"}, "role": "picture"})
-                continue              # never the raw blob: that drops the wash and the page goes dark
+                continue              # never the raw blob (drops the wash) or the page (bakes words)
             if e.get("fill_rect"):    # the picture sits inset in its frame
                 l_, t_, r_, b_ = e["fill_rect"]
                 f = [f[0] + f[2] * l_, f[1] + f[3] * t_, f[2] * (1 - l_ - r_), f[3] * (1 - t_ - b_)]
@@ -696,7 +697,6 @@ def _label(bx: dict) -> str:
 GATE_RULES = ("overflow", "shrunk", "contrast", "off_slide")
 PIXEL_FAIL = 0.55          # share of pixels that differ: a shifted or wrong page, not a sketch vs a chart
 OVERFLOW_SKIP = 32         # a few pixels of wrap is not a failed rebuild
-CONTRAST_UNKNOWN = 1.15    # critic 1.00: transparent slide treated as black, same as the ink
 
 
 def pixel_mismatch(page, render) -> float:
@@ -767,8 +767,6 @@ def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None
                     continue
                 if iss["rule"] == "shrunk" and _issue_fit(iss.get("msg")) >= 0.85:
                     continue          # canvas originals stop at 0.9; leftover of a few px is not a failed rebuild
-                if iss["rule"] == "contrast" and _issue_ratio(iss.get("msg")) < CONTRAST_UNKNOWN:
-                    continue
                 reasons.append(f"{iss['rule']}: {str(iss.get('msg') or '')[:160]}")
     texts = [b for b in boxes if b.get("text")]
     for i, a in enumerate(texts):
@@ -809,8 +807,7 @@ def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None
             if not col or not all(isinstance(b.get(k), (int, float)) for k in "xywh"):
                 continue
             fill = _render_ground(render, b, col)
-            cr = contrast(col, fill) if fill else 9
-            if fill and cr < 2.5 and cr >= CONTRAST_UNKNOWN:
+            if fill and contrast(col, fill) < 2.5:
                 reasons.append(f"contrast {col} on {fill}")
                 break
     seen, out = set(), []
@@ -829,11 +826,6 @@ def _issue_px(msg) -> int:
 def _issue_fit(msg) -> float:
     m = re.search(r"shrunk to (\d+)%", str(msg or ""))
     return int(m.group(1)) / 100 if m else 0.0
-
-
-def _issue_ratio(msg) -> float:
-    m = re.search(r"contrast\s+(\d+(?:\.\d+)?)", str(msg or ""), re.I)
-    return float(m.group(1)) if m else 9.0
 
 
 def _stub_picture(page) -> bool:

@@ -24,6 +24,17 @@ def _save(prs, path: Path) -> Path:
     return path
 
 
+def _alpha_fill(sh, rgb="FFFFFF", alpha="40000"):
+    spPr = sh._element.spPr
+    for child in list(spPr):
+        if child.tag.endswith("}solidFill") or child.tag.endswith("}gradFill"):
+            spPr.remove(child)
+    sf = etree.SubElement(spPr, qn("a:solidFill"))
+    sc = etree.SubElement(sf, qn("a:srgbClr"))
+    sc.set("val", rgb)
+    etree.SubElement(sc, qn("a:alpha")).set("val", alpha)
+
+
 def test_map_pdf_dests_skips_hidden_slides(tmp_path):
     a, b, c = tmp_path / "p1.jpg", tmp_path / "p2.jpg", tmp_path / "p3.jpg"
     assert kb_extract.map_pdf_dests([a, b, c], [True, False, False]) == [b, c]
@@ -301,21 +312,14 @@ def test_glyph_paint_keeps_coloured_bars(tmp_path):
 
 def test_alpha_overlay_keeps_the_picture_in_the_art(tmp_path):
     """A see-through wash on a photo must not lift the raw blob (that page went dark)."""
+    from pptx.enum.shapes import MSO_SHAPE
     prs = Presentation()
     s = prs.slides.add_slide(prs.slide_layouts[6])
     pic = tmp_path / "dark.png"
     Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
     s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
-    from pptx.enum.shapes import MSO_SHAPE
     wash = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.3), Inches(7.5))
-    spPr = wash._element.spPr
-    for child in list(spPr):
-        if child.tag.endswith("}solidFill") or child.tag.endswith("}gradFill"):
-            spPr.remove(child)
-    sf = etree.SubElement(spPr, qn("a:solidFill"))
-    sc = etree.SubElement(sf, qn("a:srgbClr"))
-    sc.set("val", "FFFFFF")
-    etree.SubElement(sc, qn("a:alpha")).set("val", "40000")
+    _alpha_fill(wash)
     src = _save(prs, tmp_path / "wash.pptx")
     sl = learn.read_pptx(src, page=True)["slides"][0]
     assert any(e.get("overlay") for e in sl["elements"] if e["kind"] == "shape")
@@ -326,7 +330,96 @@ def test_alpha_overlay_keeps_the_picture_in_the_art(tmp_path):
     assert not any(b.get("role") == "picture" for b in spec["boxes"]), spec["boxes"]
 
 
-def test_gate_ignores_few_px_overflow_and_contrast_1(tmp_path):
+def test_overlay_below_picture_is_not_a_wash(tmp_path):
+    from pptx.enum.shapes import MSO_SHAPE
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    wash = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    _alpha_fill(wash)
+    pic = tmp_path / "dark.png"
+    Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
+    s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    sl = learn.read_pptx(_save(prs, tmp_path / "under.pptx"), page=True)["slides"][0]
+    blank = tmp_path / "blank.jpg"
+    Image.new("RGB", (1280, 720), (20, 20, 20)).save(blank)
+    spec, _ = kb_canvas.slide(sl, None, blank, tmp_path / "o", tmp_path)
+    assert any(b.get("role") == "picture" for b in spec["boxes"])
+
+
+def test_text_with_alpha_fill_is_an_overlay(tmp_path):
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    pic = tmp_path / "dark.png"
+    Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
+    s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    tb = s.shapes.add_textbox(Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    r = tb.text_frame.paragraphs[0].add_run()
+    r.text, r.font.size = "Fictional agenda", Pt(18)
+    _alpha_fill(tb)
+    sl = learn.read_pptx(_save(prs, tmp_path / "txtwash.pptx"), page=True)["slides"][0]
+    texts = [e for e in sl["elements"] if e["kind"] == "text"]
+    assert texts and texts[0].get("overlay")
+    blank = tmp_path / "blank.jpg"
+    Image.new("RGB", (1280, 720), (160, 160, 160)).save(blank)
+    spec, _ = kb_canvas.slide(sl, None, blank, tmp_path / "o", tmp_path)
+    assert not any(b.get("role") == "picture" for b in spec["boxes"])
+
+
+def test_overlay_not_recorded_without_ctx(tmp_path):
+    from pptx.enum.shapes import MSO_SHAPE
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    pic = tmp_path / "dark.png"
+    Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
+    s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    wash = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    _alpha_fill(wash)
+    _save(prs, tmp_path / "noct.pptx")
+    from pptx import Presentation as P
+    slide = P(str(tmp_path / "noct.pptx")).slides[0]
+    k = 1920 / int(prs.slide_width)
+    els = []
+    learn._walk(slide.shapes, (k, 0, k, 0), els, k * 914400 / 72)
+    assert not any(e.get("overlay") for e in els)
+    assert not any(e["kind"] == "shape" and not e.get("fill") for e in els)
+
+
+def test_washed_crop_uses_blank_not_page_words(tmp_path):
+    page, blank = tmp_path / "p.jpg", tmp_path / "b.jpg"
+    im = Image.new("RGB", (1280, 720), (160, 160, 160))
+    ImageDraw.Draw(im).rectangle([80, 80, 600, 160], fill=(255, 255, 255))
+    im.save(page, quality=95)
+    Image.new("RGB", (1280, 720), (160, 160, 160)).save(blank, quality=95)
+    pics = kb_canvas.Pictures(page, blank)
+    dest = tmp_path / "crop.png"
+    assert pics.crop([0.05, 0.1, 0.4, 0.15], dest, from_blank=True)
+    r, g, b = Image.open(dest).convert("RGB").getpixel((20, 20))
+    assert r < 200 and g < 200          # blank: no white glyphs
+    dest2 = tmp_path / "from-page.png"
+    pics.crop([0.05, 0.1, 0.4, 0.15], dest2)
+    r2, g2, b2 = Image.open(dest2).convert("RGB").getpixel((20, 20))
+    assert r2 > 230                     # page still has the words
+
+
+def test_no_art_does_not_bake_page_words_into_a_washed_picture(tmp_path):
+    from pptx.enum.shapes import MSO_SHAPE
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    pic = tmp_path / "dark.png"
+    Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
+    s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    wash = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    _alpha_fill(wash)
+    sl = learn.read_pptx(_save(prs, tmp_path / "noart.pptx"), page=True)["slides"][0]
+    page = tmp_path / "p.jpg"
+    im = Image.new("RGB", (1280, 720), (160, 160, 160))
+    ImageDraw.Draw(im).rectangle([100, 100, 700, 180], fill=(255, 255, 255))
+    im.save(page)
+    spec, _ = kb_canvas.slide(sl, page, None, tmp_path / "o", tmp_path)
+    assert not any(b.get("role") == "picture" for b in spec["boxes"])
+
+
+def test_gate_ignores_few_px_overflow(tmp_path):
     page = tmp_path / "p.jpg"
     im = Image.new("RGB", (1280, 720), (250, 250, 248))
     d = ImageDraw.Draw(im)
@@ -342,7 +435,6 @@ def test_gate_ignores_few_px_overflow_and_contrast_1(tmp_path):
     report = {"slides": [{"issues": [
         {"rule": "overflow", "severity": "fail", "msg": "title overflows by 8px"},
         {"rule": "shrunk", "severity": "fail", "msg": "text in title shrunk to 90% and still overflows"},
-        {"rule": "contrast", "severity": "fail", "msg": 'contrast 1.00 on "Fictional title"'},
     ]}]}
     assert kb_canvas.gate(page, render, boxes, report) == []
     report2 = {"slides": [{"issues": [
@@ -353,6 +445,10 @@ def test_gate_ignores_few_px_overflow_and_contrast_1(tmp_path):
         {"rule": "shrunk", "severity": "fail", "msg": "text in title shrunk to 70% and still overflows"},
     ]}]}
     assert any("shrunk" in w for w in kb_canvas.gate(page, render, boxes, report3))
+    report4 = {"slides": [{"issues": [
+        {"rule": "contrast", "severity": "fail", "msg": 'contrast 1.00 on "Fictional title"'},
+    ]}]}
+    assert any("contrast" in w for w in kb_canvas.gate(page, render, boxes, report4))
 
 
 def test_mostly_white_page_is_not_a_stub(tmp_path):
