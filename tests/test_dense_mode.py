@@ -553,6 +553,8 @@ def test_internal_line_ids_are_not_printed():
     assert "L16" not in g("see L16", 40)
     assert "L17" not in g("依据L17", 40)
     assert "L1" in D.drop_ids("L1 cache", {"L1", "L16"}, notes)
+    assert "L3" in D.drop_ids("moved from L3 cache", {"L3"}, "the L3 cache is fast")
+    assert "from L3" in D.drop_ids("moved from L3 cache", {"L3"}, "the L3 cache is fast")
     assert "L1" in D.LINE_ID.sub("", "L1 cache")
     assert "依据L17" not in D.LINE_ID.sub("", "招聘周期 依据L17")
 
@@ -689,6 +691,21 @@ def test_split_line_keeps_thousands_and_leading_dates():
     assert "补充" in mb
     o, d = D._own_date("7 月：补充库存周转，负责人：药库")
     assert "药库" in o and "7" in d
+    assert D._split_line("Meet at 10:30 to review", "en")[0] != "Meet at 10"
+    assert "10:30" in D._split_line("Meet at 10:30 to review", "en")[0]
+    o2, d2 = D._own_date("7 月：北城补充 5 名全科医生，责任人：人力资源部。")
+    assert o2 == "人力资源部"
+    assert "。" not in o2
+    o3, d3 = D._own_date("Q1：华北返程拼货平台上线，责任人：华北区域总经理，2027 年 3 月 31 日。")
+    assert "总经理" in o3 and "。" not in o3
+    assert "2027" in d3 and "31" in d3
+    assert d3.strip(" 。") != "Q1"
+    item, detail, _, _ = D._plan_parts("7 月：北城补充 5 名全科医生，责任人：人力资源部。", "zh")
+    assert "责任人" not in item and "责任人" not in detail
+    assert "人力资源部" not in item
+    item2, detail2, _, dt = D._plan_parts("Q1：华北返程拼货平台上线，责任人：华北区域总经理，2027 年 3 月 31 日。", "zh")
+    assert "责任人" not in item2 and "2027" not in item2
+    assert "2027" in dt
 
 
 def test_a_card_shows_current_when_the_writer_gives_the_change():
@@ -704,13 +721,15 @@ def test_a_card_shows_current_when_the_writer_gives_the_change():
     p["_mids"], p["_allow"], p["_text"] = ["M1"], {"M1", "M9"}, D.sec_text(inv, s)
     p["_g"] = D.Guard(p["_text"] + " 94.2 4.7 3.2 19", ["94.2", "4.7", "3.2", "89.5", "19"])
     wr = {"title": "Wait fell to 8 minutes, not a relabel", "cards": [
-        {"title": "On time", "value": "4.7", "text": "on time rose 4.7pt", "points": ["now 94.2"], "icon": "clock"},
+        {"title": "On time", "value": "4.7", "text": "on time rose 4.7pt", "points": ["now 94.2"],
+         "foot": "the 2025 baseline was 89.5", "icon": "clock"},
         {"title": "Off page", "m": "M9", "text": "later 3.2", "points": ["3.2"], "icon": "flag"},
     ]}
     sl = D.assemble(p, wr, inv, {}, M, "en", 0)
     cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
     on = next(c for c in cards if "On time" in (c.get("title") or ""))
     assert "94.2" in str(on.get("value"))
+    assert on.get("foot") and "4.7" in str(on.get("foot"))
     assert sl["title"] == "Wait fell to 8 minutes, not a relabel"
     assert not hasattr(D, "_fit_count")
     assert not any(c.get("label") == other["label"] for c in cards)
@@ -746,3 +765,4 @@ More notes about ushers 9 and the second till 6.
     pages = D.plan_fix(got, inv, ex, 12, "en")
     hosts = [p for p in pages if any(l in p["lines"] for l in nxt["lines"])]
     assert any(set(nxt["lines"]) <= set(p["lines"]) for p in hosts)
+    assert not any(not p["lines"] and not p.get("exhibits") for p in pages)

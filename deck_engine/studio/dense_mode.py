@@ -96,21 +96,28 @@ def drop_ids(s: str, ids=(), notes: str = "") -> str:
     """Strip a line id that exists in this deck and is not in the source notes, plus a fixed lead-in."""
     ids = set(ids or ())
     def sub(m):
-        if m[1]:
-            return ""
         if m[2] in ids and not re.search(rf"(?<![A-Za-z0-9]){re.escape(m[2])}(?![A-Za-z0-9])", notes or ""):
             return ""
         return m[0]
     return _ID_TOKEN.sub(sub, str(s or ""))
 
 
+_OWN_KW = r"owner|负责人|责任人"
+_DATE_KW = r"due|截止日期|完成时间|期限"
+_DATE = r"\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?|\d{1,2}\s*月|[A-Za-z]+\s+\d{4}"
+_CUT_KW = rf"{_OWN_KW}|{_DATE_KW}"
+
+
 def _own_date(ln: str) -> tuple[str, str]:
-    o = re.search(r"(?:owner|负责人|责任人)\s*[:：]\s*([^,，;；]+)", ln, re.I)
-    d = re.search(r"(?:due|截止日期|完成时间|期限)\s*[:：]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}\s*月|[A-Za-z]+\s+\d{4})", ln, re.I)
+    o = re.search(rf"(?:{_OWN_KW})\s*[:：]\s*([^,，;；。]+)", ln, re.I)
+    owner = re.sub(r"[\s。.;；,，:：]+$", "", (o[1] if o else "").strip())
+    d = re.search(rf"(?:{_DATE_KW})\s*[:：]?\s*({_DATE})", ln, re.I)
     if not d:
-        lead = re.match(r"^\s*(?:[-*•]\s*)?(Q[1-4]|H[12]|\d{1,2}\s*月)\s*[:：]", ln, re.I)
-        d = lead
-    return (o[1].strip() if o else ""), (d[1].strip() if d else "")
+        tail = ln[o.end():] if o else ""
+        d = re.search(rf"(?:^|[,，;；]\s*)({_DATE})", tail, re.I)
+    if not d:
+        d = re.match(r"^\s*(?:[-*•]\s*)?(Q[1-4]|H[12]|\d{1,2}\s*月)\s*[:：]", ln, re.I)
+    return owner, (d[1].strip() if d else "")
 
 
 def clip_label(s: str, n: int) -> str:
@@ -1137,6 +1144,8 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
         for p in pages:
             if p is not dest:
                 p["lines"] = [l for l in p["lines"] if l not in acts]
+    pages[:] = [p for p in pages if p["lines"] or p.get("exhibits")
+                or (p["secs"] and not any(s in q["secs"] for q in pages if q is not p for s in p["secs"]))]
     # exhibits: unique, every table shown
     taken = set()
     for p in pages:
@@ -1373,7 +1382,7 @@ def kpi_item(m: dict, x: dict, g: Guard, lang: str, used: set, text: str = "") -
 
 
 def _split_line(ln: str, lang: str) -> tuple[str, str]:
-    m = re.match(r"^((?:Q[1-4]|H[12]|\d{1,2}\s*月)|.{1,24}?)\s*[:：]\s*(.+)$", ln, re.I)
+    m = re.match(r"^((?:Q[1-4]|H[12]|\d{1,2}\s*月)|.{1,24}?)\s*(?:(?<!\d)[:：]|[:：](?!\d))\s*(.+)$", ln, re.I)
     if m:
         return m[1].strip(), m[2].strip()
     parts = re.split(r"[，；;]|,(?!\d{3})", ln, maxsplit=1)
@@ -1412,7 +1421,7 @@ def _plan_parts(ln: str, lang: str) -> tuple[str, str, str, str]:
     o, d = _own_date(ln)
     lead = re.match(r"^\s*(?:[-*•]\s*)?((?:Q[1-4]|H[12]|\d{1,2}\s*月))\s*[:：]\s*(.+)$", ln, re.I)
     rest = lead[2] if lead else ln
-    rest = re.split(r"[,，]\s*(?:owner|负责人|due|截止日期)", rest, maxsplit=1, flags=re.I)[0].strip()
+    rest = re.split(rf"[,，;；]?\s*(?:{_CUT_KW})", rest, maxsplit=1, flags=re.I)[0].strip(" ，,;；。")
     if lead:
         return rest, rest, o, d or lead[1].strip()
     h, body = _split_line(rest, lang)
@@ -1520,7 +1529,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             if own:
                 c["points"] = own[:3]
         ft = g(x.get("foot"), C("card_foot") + 4)
-        if ft and grounded(ft, p["_text"]):
+        if not c.get("foot") and ft and grounded(ft, p["_text"]):
             c["foot"] = ft
         if x.get("tone") in ("warn", "bad"):
             c["tone"] = x["tone"]
