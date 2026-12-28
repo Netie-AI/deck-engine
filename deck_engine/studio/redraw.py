@@ -26,8 +26,9 @@ Language of the words: the language of the notes.
  "kicker": "what this is and the year", "metric": "name of the ONE measure", "unit": "% or its unit", "series": [["period", number]],
  "pair_names": ["before", "after"], "pairs": [{"name": "at most 6 characters", "a": number before, "b": number after, "unit": ""}],
  "drivers": [{"title": "at most 6 characters", "value": "a figure with its unit, at most 5 characters", "text": "why it matters, at most 28 characters"}],
+ "points": [{"title": "at most 6 characters", "value": "a figure with its unit, at most 7 characters, or \"\"", "text": "at most 22 characters"}],
  "ask": "the decision wanted, at most 20 characters", "source": "where the figures come from", "who": "team", "date": "", "name": "at most 10 characters", "masthead": "a newspaper name of 4 characters"}
-"series": 4 to 10 periods of the same measure, numbers only. "pairs": 2 to 4 measures at the same two moments. "drivers": 3 reasons the notes give. A plan is not a result: never say a planned step caused a past change.
+"series": 4 to 10 periods of the same measure, numbers only. "pairs": 2 to 4 measures at the same two moments. "drivers": 3 reasons the notes give. "points": 2 to 4 facts that support the claim, the strongest first; always give these, also when there are no figures. A plan is not a result: never say a planned step caused a past change.
 JSON only.
 
 NOTES
@@ -73,6 +74,10 @@ def prove(got: dict, sets: dict, notes: str) -> tuple[dict, list[str]]:
         c["drivers"].remove(d)
     for d in c["drivers"]:
         d.setdefault("text", "")
+    c["points"] = [{"title": str(p["title"]), "value": str(p.get("value") or ""), "text": str(p.get("text") or "")} for p in c.get("points") or [] if isinstance(p, dict) and p.get("title")]
+    for p in [p for p in c["points"] if not held(f"{p['title']} {p['value']} {p['text']}")]:
+        out.append(f"points: {p['title']}, {p['value']} is not in the notes")
+        c["points"].remove(p)
     for k in ("claim", "human", "ask"):
         if c.get(k) and not held(str(c[k])):
             out.append(f"{k}: a figure is not in the notes: {c[k]}")

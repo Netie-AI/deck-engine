@@ -11,7 +11,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from .. import bloom, formbank, from_image, provider, redraw
+from .. import bloom, formbank, from_image, provider, redraw, taste as eye
 from .brief import LOOKS
 
 TASTE = "taste.json"
@@ -287,7 +287,8 @@ def packed(r: dict, title: str, lang: str, seed: int) -> dict:
     slides = [p["slide"] for p in picks if p.get("slide")]
     if not slides:
         return {**r, "spec": None}
-    pack = ((picks[0].get("spec") or {}).get("style") or {}).get("pack") or "huawei-red"
+    lead = next((p for p in picks if p.get("kind") == "form"), picks[0])          # a form needs its own pack, a free page brings its own colours
+    pack = ((lead.get("spec") or {}).get("style") or {}).get("pack") or "huawei-red"
     spec = {"meta": {"title": title[:80] or "页", "lang": "zh" if lang in ("zh", "Simplified Chinese") else "en"},
             "style": {"pack": pack, "seed": seed}, "slides": slides}
     pages = [{"title": (p.get("zh") or s.get("title") or "")[:80], "subtitle": "", "message": "", "takeaway": "",
@@ -298,6 +299,16 @@ def packed(r: dict, title: str, lang: str, seed: int) -> dict:
             "front": {"picks": slim, "how": r.get("how")},
             "report": {"ok": True, "pages": len(slides), "picks": slim, "asks": r.get("asks") or [],
                        "read": r.get("read") or [], "how": r.get("how"), "dropped": r.get("dropped") or []}}
+
+
+def best_of(picks: list[dict], n: int, log=lambda t: None) -> list[dict]:
+    """More pages are drawn than shown: each in the largest type that fits, the broken and the dull ones go (studio/taste.py)."""
+    log(f"画了 {len(picks)} 页，挑最好的 {n} 页")
+    good = eye.choose([p for p in picks if p.get("spec")], n)
+    if not good:
+        log("没有一页通过审美检查，先给原样的几页")
+        return picks[:n]
+    return [{**p, "slide": p["spec"]["slides"][0]} for p in good]
 
 
 def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, log=lambda t: None) -> dict | None:
@@ -325,15 +336,22 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
             log(f"版式库没用上：{type(e).__name__}: {str(e)[:80]}")
             r = {"picks": []}
         if r["picks"]:
+            try:                        # a short text looks better on a page made for few words than on a form made for many
+                more = from_notes(notes, sets, ask, 6, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
+                r = {**r, "picks": [*r["picks"], *more["picks"]], "asks": more["asks"], "dropped": more["dropped"]}
+            except Exception as e:
+                log(f"没有加上多种页面：{type(e).__name__}: {str(e)[:80]}")
+            r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
     if many or len(re.sub(r"\s+", "", notes)) >= 12:
         log("一句话多种页面")
         try:
-            r = from_notes(notes, sets, ask, 4, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
+            r = from_notes(notes, sets, ask, 8, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
         except Exception as e:
             log(f"多种页面没用上：{type(e).__name__}: {str(e)[:80]}")
             return None
         if r["picks"]:
+            r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
     return None
 

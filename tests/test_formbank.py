@@ -31,7 +31,7 @@ def test_a_learned_form_holds_no_word_and_no_figure_of_the_page():
     said = {t for t in strings(DECK["slides"]) if any("\u4e00" <= c <= "\u9fff" for c in t)}
     figures = {t for t in re.findall(r"\d+\.\d+", " ".join(strings(DECK["slides"])))}
     kept = " ".join(strings([f["slide"] for f in forms]))
-    assert not [t for t in said if t in kept]
+    assert not [t for t in said if t in kept and t not in F.COMMON]
     assert not [x for x in figures if re.search(rf"(?<![\d.]){re.escape(x)}(?![\d.])", kept) and set(x) - set("8.")]
 
 
@@ -261,26 +261,14 @@ def test_a_note_over_a_table_goes_and_the_panel_under_it_stays():
     assert note not in out and panel in out
 
 
-def test_local_learn_keeps_original_wording_and_still_drops_unknown_fields():
-    """The laptop bank keeps 某客户 so slot patterns can be learned; house still masks; runs/link still go."""
-    s = placed()
-    s["boxes"][1]["paras"][0]["runs"] = [{"t": "某客户", "px": 20}]
-    s["boxes"][1]["link"] = "某客户的地址"
-    local, _ = F.learn({"slides": [s]}, vary=False, mask_text=False)
-    dump = json.dumps(local[0]["slide"], ensure_ascii=False)
-    assert local and "某客户" in dump and "73.6" in dump
-    assert "runs" not in dump and "link" not in dump
-    house, _ = F.learn({"slides": [copy.deepcopy(s)]}, vary=False, mask_text=True)
-    hid = json.dumps(house[0]["slide"], ensure_ascii=False)
-    assert "某客户" not in hid and "73.6" not in hid and "字" in hid
-
-
 def test_remember_does_not_refuse_original_wording(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     s = placed()
     monkeypatch.setattr(F, "gate", lambda forms, bank, **k: bank.extend(forms) or __import__("collections").Counter())
-    n, why = F.remember({"meta": {"title": "t"}, "style": {"pack": "hw-report"}, "slides": [s]}, tmp_path / "forms.json")
+    n, why = F.remember({"meta": {"title": "t"}, "style": {"pack": "hw-report"}, "slides": [s]})
     kept = (tmp_path / "forms.json").read_text("utf-8")
-    assert n >= 1 and "某客户" in kept
+    assert n >= 1 and "某客户" in kept                                    # beside the form, for the person to recognise the page
+    assert "某客户" not in json.dumps([f["slide"] for f in json.loads(kept)], ensure_ascii=False)
     assert "words left" not in " ".join(why) and "leaks" not in " ".join(why)
 
 
@@ -296,3 +284,28 @@ def test_contents_pages_stamps_and_edge_bands_are_not_learned(tmp_path):
     p.save(str(tmp_path / "b.pptx"))
     spec, why = F.standing(tmp_path / "b.pptx")
     assert why == {"a contents page": 1} and not [b for b in spec["slides"][1]["boxes"] if b.get("role") == "picture"]
+
+
+def test_old_words_reach_neither_the_prompt_nor_the_new_page(tmp_path, monkeypatch):
+    """A bank saved with the wording kept: the old customer's name was in the prompt, and stood on the new page when the
+    writer gave no table."""
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    (f,), _ = F.learn({"slides": [placed()]}, keep_words=True)
+    assert "某客户" in json.dumps(f["was"], ensure_ascii=False) and "某客户" not in json.dumps(f["slide"], ensure_ascii=False)
+    old = {**{k: v for k, v in f.items() if k != "was"}, "slide": f["was"]}
+    asked = []
+    s, left = F.write(old, "北园站 | 1981", lambda a, b: asked.append(b) or {"text": {"t0": "北园站工单1981单"}}, rounds=0)
+    for t in (asked[0], json.dumps(s, ensure_ascii=False)):
+        assert not [w for w in ("某客户", "73.6", "站点", "417") if w in t]
+    assert "字字" not in json.dumps(s, ensure_ascii=False) and not [b for b in s["boxes"] if b.get("table")]
+    F.save([old], F.home())
+    assert "某客户" not in json.dumps([x["slide"] for x in F.load(F.home())], ensure_ascii=False)
+    F.save([f], tmp_path / "share.json")
+    assert "某客户" not in (tmp_path / "share.json").read_text("utf-8")
+
+
+def test_headings_every_report_uses_stay():
+    s = placed()
+    s["boxes"][1].update(text="业务痛点", paras=[{"t": "业务痛点"}])
+    f = F.learn({"slides": [s]})[0][0]
+    assert f["slide"]["boxes"][1]["text"] == "业务痛点" and F.words("业务痛点很多") == "字" * 6

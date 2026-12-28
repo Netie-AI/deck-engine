@@ -241,9 +241,10 @@ def _canvas(s, p):
         if not isinstance(bx, dict):
             errs.append(f"{q}: must be an object")
             continue
+        spill = .6 if bx.get("shape") and not (bx.get("text") or bx.get("paras")) else .05      # a shape without words may run off the sheet: a circle cut by the edge
         for key in ("x", "y", "w", "h"):
             v = bx.get(key)
-            if not _num(v) or not -0.05 <= float(v) <= 1.05:
+            if not _num(v) or not -spill <= float(v) <= 1 + spill:
                 errs.append(f"{q}.{key}: a fraction of the slide, 0 to 1")
         if bx.get("image"):
             errs += _image(bx["image"], f"{q}.image")
