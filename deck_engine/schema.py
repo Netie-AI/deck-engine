@@ -472,6 +472,9 @@ def _block(b, p):
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
     if t == "diagram" and b.get("diagram") == "tree":
         return _tree(b, p)
+    if t == "diagram" and b.get("diagram") == "panorama":
+        from . import panorama
+        return panorama.check(b, p)
     if t == "diagram" and b["diagram"] in NEEDS and not any(isinstance(b.get(k), list) and b[k] for k in NEEDS[b["diagram"]]):
         there = [k for k, v in b.items() if isinstance(v, list) and v]        # drawn anyway it would be one empty arrow with nothing to say so
         return [f"{p}: a {b['diagram']} is drawn from '{NEEDS[b['diagram']][0]}' and that list is empty" + (f"; found '{there[0]}'" if there else "")]

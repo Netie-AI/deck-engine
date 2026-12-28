@@ -1313,7 +1313,8 @@ def F_canvas(s, st, ctx):
         out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, PH, st, ctx)}</div>')
     for k, bx in enumerate(s.get("boxes") or []):
         x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * PH
-        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * PH)
+        thin = 1.0 if bx.get("shape") and "text" not in bx and not bx.get("paras") else 8.0   # a hairline is a shape: 8px made it a bar
+        w, h = max(thin, float(bx.get("w", 0.2)) * SLIDE_W), max(thin, float(bx.get("h", 0.1)) * PH)
         pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
         tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
         if bx.get("backing"):  # a quiet card under a chart or text that sits on busy art (native shape in PPTX)

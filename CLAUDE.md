@@ -118,6 +118,16 @@ shoots JPEGs only of slides whose content changed (selected slide first). A big 
 passes: 12 slides, then the rest. Generate: from data through `/compose` (no model), or paste a
 spec a model wrote from the `/skills` prompt. The engine still calls no model (law 3).
 
+## Panorama and bloom
+
+- `panorama.py`: diagram `panorama`, the one-page dense architecture sheet (figures per area, layers, systems). All spacing is whole units
+  of `U` (8px, half units inside a chip), peers share one size, one type size per role, never under 14px; a page too full is refused, not squeezed.
+- `studio/bloom.py`: one message as many different pages (`python -m deck_engine.studio.bloom labels|pick|make|learn`). Each page has a label:
+  what it says, mood, occasions, the facts it needs. Order of rule: the data must fit, then the occasion, then the seed draws, tilted by what this
+  person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
+- `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
+  is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
+
 ## Brand
 
 `style.brand = {name, logo, logo_place top-right|footer|none, accent, accent2, font, font_ea}` sits on

@@ -2058,5 +2058,6 @@
     }
    ]
   }
- }
+ },
+ "panorama": {"type": "diagram", "diagram": "panorama", "bands": [{"label": "作业活动\n&\n角色", "kind": "cells", "cols": [{"head": "交付", "hot": true, "cells": [{"value": "120", "unit": "个", "text": "作业活动"}, {"value": "18", "unit": "个", "text": "作业角色"}]}, {"head": "维护", "cells": [{"value": "64", "unit": "个", "text": "作业活动"}, {"value": "9", "unit": "个", "text": "作业角色"}]}, {"head": "采购", "cells": [{"value": "32", "unit": "个", "text": "作业活动"}, {"value": "5", "unit": "个", "text": "作业角色"}]}, {"head": "财经", "cells": [{"value": "28", "unit": "个", "text": "作业活动"}, {"value": "4", "unit": "个", "text": "作业角色"}]}, {"head": "质量", "cells": [{"value": "21", "unit": "个", "text": "作业活动"}, {"value": "3", "unit": "个", "text": "作业角色"}]}]}, {"label": "业务流程", "kind": "lanes", "caption": "统一入口", "roles": [{"title": "一线工程师", "text": "（==业务经验==）"}, {"title": "算法工程师", "text": "（==把经验变成能力==）"}], "lanes": [{"head": "作业层（==怎么做==）", "sub": "（识别场景，梳理步骤）", "tone": "blue", "items": ["勘测", "规划", "安装", "验收"]}, {"head": "领域层（==守边界==）", "sub": "（规则和检查）", "items": ["网络", "机房", "计算", "通用"]}, {"head": "模型层（==给能力==）", "sub": "（基础模型）", "tone": "plain", "items": ["文本模型", "视觉模型"]}]}, {"label": "数据底座", "kind": "zones", "zones": [{"side": "内部", "more": true, "cols": [{"head": "合同", "items": ["合同库", "报价库"]}, {"head": "交付", "items": ["工单", "计划"]}, {"head": "财务", "items": ["", "结算"]}]}, {"side": "客户", "cols": [{"head": "运维 + 商务", "items": [["告警", "订单"], ["资产", "账单"]]}, {"head": "软件", "items": ["版本库"]}]}]}]}
 }
