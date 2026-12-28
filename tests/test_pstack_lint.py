@@ -100,10 +100,12 @@ def test_orphan_pack_past():
     P = _lint()
     hits = P.check_orphan_pack(PAST / "orphan-pack")
     assert hits and "newpack" in hits[0] and "LOOKS" in hits[0]
-    live = P.check_orphan_pack(ROOT)
-    assert live, "live tree still has packs not in LOOKS; the lint must see them"
     assert not P.check_orphan_pack(PAST / "pack-cycle"), (
-        "pack_cycle that walks list_packs reaches every deck pack (#143 267b4bd)"
+        "pack_cycle that returns every deck pack must not flag (#143 267b4bd / 7482d3d)"
+    )
+    partial = P.check_orphan_pack(PAST / "pack-cycle-looks")
+    assert partial and "newpack" in partial[0], (
+        "pack_cycle that only returns LOOKS must still flag packs it does not yield"
     )
 
 

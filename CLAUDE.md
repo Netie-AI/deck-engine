@@ -372,8 +372,8 @@ and `scripts/ruff-baseline.json` and can only shrink. Do not rewrite the front p
 | Rule | What enforces it |
 |---|---|
 | BUGS.md line form, and a `[fixed:]` guard that exists | `scripts/bug_log.py check` |
-| New deck pack not reachable from LOOKS or `pack_cycle`/`pack_of` | `pstack_lint.check_orphan_pack` |
-| New built-in skill whose `skillbook.questions(..., "en")` is Chinese | `pstack_lint.check_zh_only_skill` |
+| New deck pack not in LOOKS and not returned by `pack_cycle()` | `pstack_lint.check_orphan_pack` |
+| New built-in skill whose English questions (`questions(..., "en")` or `## Questions`) are Chinese | `pstack_lint.check_zh_only_skill` |
 | `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` (d0c02a9 mcp.py) |
 | `preview()` skips `craft_doms` (front page never runs craft) | `pstack_lint.check_preview_skips_craft` |
 | Static JS does not parse | `tests/test_static_js.py::test_every_static_js_file_parses` (`node --check` on every `static/*.js`) |

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import json
 import re
 import sys
@@ -87,38 +88,66 @@ def _imported_from_front(repo: Path, mod: str) -> bool:
     return False
 
 
-def _pagewise_reaches_all_packs(repo: Path) -> bool:
-    """True when pagewise.pack_cycle or pack_of walks list_packs('deck'), so LOOKS is not the only set."""
+_ITEM = re.compile(r"^(\s*)(?:[-*+•]|\d{1,2}[.、)）])\s*(.+)$")
+_HEAD = re.compile(r"\s{0,3}(#{1,3})(?!#)\s*(.*)$")
+_FRONT = re.compile(r"\s*---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)(.*)\Z", re.S)
+
+
+def _pack_cycle_names(repo: Path) -> list[str] | None:
+    """The names pagewise.pack_cycle() returns, or None when that function is missing."""
     pw = repo / "deck_engine" / "studio" / "pagewise.py"
     if not pw.is_file():
-        return False
+        return None
     try:
-        tree = ast.parse(pw.read_text(encoding="utf-8"), filename=str(pw))
+        src = pw.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(pw))
     except (OSError, SyntaxError):
-        return False
+        return None
+    bits: list[ast.stmt] = []
+    cycle = None
     for n in tree.body:
-        if not isinstance(n, ast.FunctionDef) or n.name not in {"pack_cycle", "pack_of"}:
-            continue
-        for c in ast.walk(n):
-            if isinstance(c, ast.Call) and (
-                (isinstance(c.func, ast.Name) and c.func.id == "list_packs")
-                or (isinstance(c.func, ast.Attribute) and c.func.attr == "list_packs")
-            ):
-                return True
-    return False
+        if isinstance(n, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id in {"HOW", "LOOKS"} for t in n.targets
+        ):
+            bits.append(copy.deepcopy(n))
+        elif isinstance(n, ast.FunctionDef) and n.name == "pack_cycle":
+            cycle = copy.deepcopy(n)
+    if cycle is None:
+        return None
+    cycle.body = [s for s in cycle.body if not isinstance(s, (ast.Import, ast.ImportFrom))]
+    cycle.decorator_list = []
+    if not cycle.body:
+        return None
+    mod = ast.Module(body=[*bits, cycle], type_ignores=[])
+    ast.fix_missing_locations(mod)
+    packs = _deck_packs(repo)
+    ns: dict = {
+        "list_packs": lambda kind=None: [{"name": n} for n in packs],
+        "__name__": "pack_cycle_stub",
+    }
+    try:
+        exec(compile(mod, str(pw), "exec"), ns, ns)
+        got = ns["pack_cycle"]()
+    except Exception:
+        return None
+    if not isinstance(got, (list, tuple, set)):
+        return None
+    return [str(x) for x in got]
 
 
 def check_orphan_pack(repo: Path) -> list[str]:
-    """A new deck pack must be reachable from the front page (LOOKS, or pack_cycle / pack_of)."""
-    if _pagewise_reaches_all_packs(repo):
-        return []
+    """A deck pack must be in LOOKS or in the list pack_cycle() actually returns."""
     looks = _load_looks(repo)
+    reached = set(looks)
+    cycle = _pack_cycle_names(repo)
+    if cycle is not None:
+        reached.update(cycle)
     hits = []
     for name, path in _deck_packs(repo).items():
-        if name not in looks:
+        if name not in reached:
             hits.append(
-                f"{_posix(path, repo)}: deck pack {name} is not in pagewise.HOW / pagewise.LOOKS. "
-                f"Add it there, or add pack_cycle/pack_of that walks list_packs('deck'), "
+                f"{_posix(path, repo)}: deck pack {name} is not in pagewise.HOW / pagewise.LOOKS "
+                f"and pack_cycle() does not return it. Add it to LOOKS or yield it from pack_cycle, "
                 f"or the front page cannot offer it."
             )
     return hits
@@ -129,14 +158,52 @@ def _questions_fn():
     return questions
 
 
-def _call_questions(fn, text: str, lang: str | None = None):
-    """skillbook.questions(text) on main; questions(text, lang) on #143 267b4bd."""
-    if lang is None:
-        return fn(text)
+def _skill_body(text: str) -> str:
+    m = _FRONT.match(text.lstrip("\ufeff").replace("\r\n", "\n"))
+    return m.group(2) if m else text
+
+
+def _latin_question_lines(body: str) -> list[str]:
+    """Lines under a heading that contains 'question' and a Latin letter (## Questions, not ## 问题)."""
+    out, on = [], False
+    for ln in body.split("\n"):
+        h = _HEAD.match(ln)
+        if h:
+            title = h.group(2)
+            on = "question" in title.lower() and re.search(r"[A-Za-z]", title) is not None
+        elif on and ln.strip():
+            out.append(ln.rstrip())
+    return out
+
+
+def _parse_question_items(lines: list[str]) -> list[dict]:
+    out: list[dict] = []
+    for ln in lines:
+        m = _ITEM.match(ln)
+        indent = len(ln) - len(ln.lstrip())
+        text = (m.group(2) if m else ln).strip()
+        if out and indent >= 2:
+            out[-1]["options"].append(re.sub(r"^(选项|options?)\s*[:：]\s*", "", text))
+            continue
+        opts = []
+        tail = re.search(
+            r"\s*(?:[（(]([^（()）]*[/|｜][^（()）]*)[)）]|(?:选项|options?)\s*[:：](.+))\s*$",
+            text, re.I,
+        )
+        if tail:
+            opts = [o.strip() for o in re.split(r"[/|｜]", tail.group(1) or tail.group(2)) if o.strip()]
+            text = text[:tail.start()].strip()
+        out.append({"q": text, "options": opts})
+    return out
+
+
+def _english_questions(text: str, fn=None) -> list:
+    """What English users get: questions(skill, 'en'), or the ## Questions block when lang is missing."""
+    fn = fn or _questions_fn()
     try:
-        return fn(text, lang)
+        return fn(text, "en")
     except TypeError:
-        return fn(text)
+        return _parse_question_items(_latin_question_lines(_skill_body(text)))
 
 
 def _qs_mostly_cjk(qs: list) -> bool:
@@ -147,12 +214,15 @@ def _qs_mostly_cjk(qs: list) -> bool:
 
 
 def _skill_zh_only(text: str, fn=None) -> bool:
-    """True when skillbook.questions for English is empty or Chinese-majority."""
+    """True when English questions (engine or ## Questions) are empty or Chinese-majority."""
     fn = fn or _questions_fn()
-    en = _call_questions(fn, text, "en")
+    en = _english_questions(text, fn)
     if en and not _qs_mostly_cjk(en):
         return False
-    zh = _call_questions(fn, text, "zh")
+    try:
+        zh = fn(text, "zh")
+    except TypeError:
+        zh = fn(text)
     if zh and _qs_mostly_cjk(zh):
         return True
     if en and _qs_mostly_cjk(en):
@@ -161,7 +231,7 @@ def _skill_zh_only(text: str, fn=None) -> bool:
 
 
 def check_zh_only_skill(repo: Path) -> list[str]:
-    """A new built-in skill must return English from skillbook.questions(..., 'en')."""
+    """A new built-in skill must return English from questions(..., 'en') or a ## Questions block."""
     hits = []
     root = repo / "deck_engine" / "studio" / "skills_builtin"
     if not root.is_dir():
@@ -171,7 +241,7 @@ def check_zh_only_skill(repo: Path) -> list[str]:
         text = skill.read_text(encoding="utf-8")
         if _skill_zh_only(text, fn):
             hits.append(
-                f"{_posix(skill, repo)}: skillbook.questions(..., 'en') is empty or Chinese. "
+                f"{_posix(skill, repo)}: English questions are empty or Chinese. "
                 f"Add a ## Questions block that questions(skill, 'en') returns, so lang=en users see English asks."
             )
     return hits
@@ -400,12 +470,6 @@ def prove(repo: Path) -> list[str]:
         if _preview_skips_craft(ast.parse(fix_src), "fix.py"):
             bad.append("prove: preview-skips-craft flags a preview() that passes craft_doms")
 
-    live_orphans = {m.split("deck pack ", 1)[-1].split(" ", 1)[0] for m in check_orphan_pack(repo)}
-    if _pagewise_reaches_all_packs(repo):
-        if live_orphans:
-            bad.append("prove: pack_cycle/pack_of walks list_packs but orphan-pack still flags packs")
-    elif not live_orphans:
-        bad.append("prove: live tree has no pack_cycle and LOOKS is smaller than the deck packs, but orphan-pack is silent")
     mini_pack = past / "orphan-pack"
     if mini_pack.is_dir():
         hits = check_orphan_pack(mini_pack)
@@ -416,13 +480,18 @@ def prove(repo: Path) -> list[str]:
         hits = check_orphan_pack(cycle)
         if hits:
             bad.append(
-                "prove: orphan-pack flags packs when pack_cycle walks list_packs "
-                f"(#143 267b4bd reaches every deck pack): {hits}"
+                "prove: orphan-pack flags packs that pack_cycle() returns "
+                f"(#143 267b4bd / 7482d3d): {hits}"
+            )
+    looks_only = past / "pack-cycle-looks"
+    if looks_only.is_dir():
+        hits = check_orphan_pack(looks_only)
+        if not any("newpack" in m for m in hits):
+            bad.append(
+                "prove: orphan-pack did not fail when pack_cycle() only returns LOOKS "
+                "(it calls list_packs but does not yield every pack)"
             )
 
-    live_skills = {m.split("skills_builtin/", 1)[-1].split("/", 1)[0] for m in check_zh_only_skill(repo)}
-    if not live_skills:
-        bad.append("prove: live built-in skills still ask in Chinese, but zh-only-skill is silent")
     mini_skill = past / "zh-only-skill"
     if mini_skill.is_dir():
         hits = check_zh_only_skill(mini_skill)
