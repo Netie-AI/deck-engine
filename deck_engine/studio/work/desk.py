@@ -35,14 +35,16 @@ JSON only: {"answer": "", "src": ["H3"]}"""
 
 
 def _ask(record: list):
-    """JSON asker. One model call, no tool loop. Research/workspace run once in _workspace_notes."""
+    """JSON asker. One model call, no tool loop. Research/workspace run once in _workspace_notes.
+    Search/judge needs a short answer; the deck writer still gets a long one."""
     def ask(system: str, prompt: str, need: str) -> dict:
         ok, why = ai.ready()
         if not ok:
             raise Err(f"需要模型来写：{why}")
         from .. import kb_fill
         t = time.time()
-        got = kb_fill.ask(system, prompt, 32000, need)
+        n = 800 if need in ("queries", "keep", "urls", "ok") else 32000
+        got = kb_fill.ask(system, prompt, n, need)
         record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
         return got
     return ask

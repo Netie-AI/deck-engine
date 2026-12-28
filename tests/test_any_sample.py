@@ -196,7 +196,7 @@ def test_the_format_file_is_found(tmp_path, text, names, looks, want, make):
 
 # ------------------------------------------------------------------ links and the internet
 
-HTML = "<html><head><title>Pump care &amp; repair</title></head><body><nav>menu</nav><h1>Pump care</h1><p>A pump seal lasts 8000 hours in clean water, says the invented maker of this test page.</p>" + "<p>Clean the pump filter every 30 days and write it down in the book of the pump house.</p>" * 3 + "</body></html>"
+HTML = "<html><head><title>Pump care &amp; repair</title></head><body><nav>menu</nav><h1>Pump care</h1><p>A pump seal lasts 8000 hours in clean water, says the invented maker of this test page.</p>" + "<p>Clean the pump filter every 30 days and write it down in the book of the pump house.</p>" * 5 + "</body></html>"
 RSS = '<?xml version="1.0"?><rss><channel><item><title>Pump care</title><link>https://pumps.example.org/care</link><description>how long a pump seal lasts</description></item><item><title>Plain</title><link>http://plain.example.org/</link><description>pump seal care</description></item><item><title>Fund prices</title><link>https://fund.example.org/</link><description>money</description></item></channel></rss>'
 
 
@@ -279,7 +279,8 @@ def test_explicit_search_uses_every_source(monkeypatch):
     assert "bing.com" in joined and "wikipedia.org" in joined
     assert "duckduckgo" in joined and "wikidata.org" in joined
     assert "openalex.org" in joined and "crossref.org" in joined
-    assert "gdeltproject.org" in joined and "news.google.com" in joined
+    assert "gdeltproject.org" in joined
+    assert "news.google.com" not in joined
 
 
 def test_wikidata_http_urls_are_https(monkeypatch):
@@ -418,11 +419,7 @@ def test_rank_keeps_model_picks():
         {"title": "Pump seal care hours", "url": "https://pumps.example.org/care", "about": "pump seal lasts 8000 hours"},
     ]
 
-    def ask(system, prompt, need):
-        assert need == "keep"
-        return {"keep": [1]}
-
-    got = look_up._rank(rows, "pump seal care", ask)
+    got = look_up._rank(rows, "pump seal care")
     assert got[0]["url"] == "https://pumps.example.org/care"
 
 
@@ -592,6 +589,12 @@ def test_fits_needs_topic_words_beyond_the_entity():
     q2 = "offshore wind projects in Vietnam"
     assert look_up.fits("Classroom acronyms and offshore homework", q2) is False
     assert look_up.fits("Vietnam offshore wind projects under construction", q2) is True
+    q3 = "urban beekeeping rules in Singapore"
+    assert look_up.fits("Urban beekeeping rules in Singapore require a licence.", q3) is True
+    assert look_up.fits("Urban beekeeping rules and challenges in Turkey.", q3) is False
+    q4 = "remote work productivity research"
+    assert look_up.fits("Remote work productivity research from Pew.", q4) is True
+    assert look_up.fits("Graduate Remote Research Services at the library.", q4) is False
 
 
 def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
@@ -725,12 +728,14 @@ def test_model_judges_fetched_page(tmp_path):
         raise connectors.ConnectorError(url[:80])
 
     def ask(system, prompt, need):
-        if need == "ok":
-            return {"ok": "AnyDesk" not in prompt}
         if need == "queries":
             return {"queries": ["remote work productivity research"]}
         if need == "keep":
-            return {"keep": [0, 1]}
+            keep = []
+            for line in prompt.splitlines():
+                if line[:1].isdigit() and "pew.example.org" in line:
+                    keep.append(int(line.split(".", 1)[0]))
+            return {"keep": keep}
         return {"urls": []}
 
     pid = same.new_project(tmp_path, "remote", "")["id"]
@@ -740,6 +745,65 @@ def test_model_judges_fetched_page(tmp_path):
     urls = [p["url"] for p in r["pages"]]
     assert "https://pew.example.org/remote" in urls
     assert not any("anydesk" in u for u in urls)
+
+
+def test_model_reject_saves_nothing(tmp_path):
+    pew = ("<html><title>Pew remote work</title><body>" +
+           ("Remote work productivity research from Pew. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Pew remote work</title><link>https://pew.example.org/remote</link>'
+           '<description>remote work productivity research</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "pew.example.org" in url:
+            return url, "text/html; charset=utf-8", pew.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    def ask(system, prompt, need):
+        if need == "queries":
+            return {"queries": ["remote work productivity research"]}
+        if need == "keep":
+            return {"keep": []}
+        return {"urls": []}
+
+    pid = same.new_project(tmp_path, "drop", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for remote work productivity research and make a report",
+                       True, "en", ask, get=get)
+    assert r["pages"] == []
+    assert any("kept none" in x or "都不合适" in x for x in r["failed"])
+
+
+def test_news_google_is_not_a_source():
+    assert not look_up.is_source("https://news.google.com/rss/articles/abc")
+    assert look_up.is_source("https://www.iso.org/iso-9001-quality-management.html")
+
+
+def test_thin_page_is_not_saved(tmp_path):
+    short = "<html><title>ISO 9001</title><body>" + ("ISO 9001 quality management systems. " * 8) + "</body></html>"
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>ISO 9001</title><link>https://iso.example.org/9001</link>'
+           '<description>ISO 9001 quality management systems</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "iso.example.org" in url:
+            return url, "text/html; charset=utf-8", short.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "thin", "")["id"]
+    r = look_up.gather(tmp_path, pid, "Search the web for ISO 9001 and make a short deck",
+                       True, "en", None, get=get)
+    assert r["pages"] == []
 
 
 def test_429_is_http_status_not_a_number_in_text():
@@ -789,13 +853,13 @@ def test_openalex_and_crossref_are_hits():
     assert look_up._parse_hits(gd.encode(), "en")[0]["url"].endswith("/rice")
 
 
-def test_chinese_topic_adds_english_query(monkeypatch):
-    monkeypatch.setattr(look_up, "_wiki_en_title", lambda tok, get: {
-        "日本": "Japan", "半导体": "Semiconductor", "出口管制": "Export control",
-    }.get(tok, ""))
-    qs = look_up.queries("上网查一下日本 半导体 出口管制，做一份短PPT", get=lambda *a, **k: b"")
-    assert qs[0] == "日本 半导体 出口管制"
-    assert "Japan" in qs[1] and "Semiconductor" in qs[1] and "Export control" in qs[1]
+def test_chinese_query_is_not_split_in_half():
+    q = "欧盟 碳边境调节机制 对中国出口的影响"
+    parts = look_up._parts(q)
+    assert "对中国出" not in parts and "口的影响" not in parts
+    assert "碳边境调节机制" in parts
+    qs = look_up.queries("上网查一下日本 半导体 出口管制，做一份短PPT")
+    assert qs == ["日本 半导体 出口管制"]
 
 
 def test_snippet_keeps_a_page_whose_title_lacks_query_words():
@@ -803,7 +867,7 @@ def test_snippet_keeps_a_page_whose_title_lacks_query_words():
            "about": "Climate change effects on rice yields in monsoon Asia"}
     assert look_up.relevant(row, "climate change effects on rice yields")
     assert look_up._maybe_fetch(row, "climate change effects on rice yields")
-    got = look_up._rank([row], "climate change effects on rice yields", None)
+    got = look_up._rank([row], "climate change effects on rice yields")
     assert got and got[0]["url"].endswith("/Rice")
 
 

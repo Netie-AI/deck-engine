@@ -3,3 +3,8 @@
 One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-0005-log-bugs-then-fix-the-cause.md`.
 Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
+
+- 2026-12-28 | fixed | search-timeout | search ran 29-378 s; model calls used 32k tokens and a 900 s provider timeout | look_up.gather, desk._ask
+- 2026-12-28 | fixed | news-google-stub | Google News RSS links stayed on news.google.com and saved nothing (11 byte pages) | look_up.search, look_up.is_source
+- 2026-12-28 | fixed | cjk-half-split | Chinese runs of 6+ chars were cut in half; queries and fits used the halves | look_up._parts, look_up.queries
+- 2026-12-28 | fixed | judge-fallback | a failed or empty model judge still kept the page | look_up.gather, look_up._judge

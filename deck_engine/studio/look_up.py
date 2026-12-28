@@ -6,11 +6,13 @@ hold words of a paper). Pages are read through connectors.fetch_public: public h
 A page is a paper like any other: its figures count only with the line they stand in, and the report lists every address."""
 from __future__ import annotations
 
+import concurrent.futures as cf
 import html
 import json
 import os
 import re
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -44,18 +46,16 @@ WIKIDATA = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=js
 PARSE = ("https://LANG.wikipedia.org/w/api.php?action=parse&page={page}"
          "&prop=externallinks&redirects=1&format=json")
 ENTITY = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids={id}&props=claims&format=json"
-LANGLINKS = ("https://LANG.wikipedia.org/w/api.php?action=query&prop=langlinks"
-             "&lllang=en&lllimit=1&format=json&titles={page}")
 OPENALEX = "https://api.openalex.org/works?search={q}&per_page=8"
 CROSSREF = "https://api.crossref.org/works?query={q}&rows=8"
 GDELT = "https://api.gdeltproject.org/api/v2/doc/doc?query={q}&mode=ArtList&format=json&maxrecords=8"
-NEWS = "https://news.google.com/rss/search?q={q}&hl=HL&gl=GL&ceid=CEID"
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEEPSEEK_MSG = "https://api.deepseek.com/anthropic/v1/messages"
 SYN = re.compile(r"official or external reference|proposed official site|Wikidata official website for", re.I)
 CHALLENGE = re.compile(r"bots use duckduckgo|enable javascript|access denied|captcha|unusual traffic", re.I)
 WIKI_HOST = re.compile(r"(?:^|\.)(?:wikipedia|wikimedia|wikidata)\.org$", re.I)
 DDG_HOST = re.compile(r"(?:^|\.)duckduckgo\.com$", re.I)
+NEWS_HOST = re.compile(r"(?:^|\.)news\.google\.com$", re.I)
 PAPER_HOST = re.compile(
     r"(?:^|\.)(?:doi\.org|dx\.doi\.org|springer\.com|wiley\.com|sciencedirect\.com|"
     r"jstor\.org|nih\.gov|pubmed\.ncbi\.nlm\.nih\.gov|google\.com|googleapis\.com|"
@@ -73,8 +73,13 @@ WARN_NONE = {
     "zh": "上网查了，没有找到合适的内容。把网址贴在要求里，就会直接读那几页",
     "en": "No relevant pages were found. Paste URLs into the request.",
 }
+WARN_DROP = {
+    "zh": "模型认为这些网页都不合适，没有保存。",
+    "en": "The model kept none of the pages, so nothing was saved.",
+}
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
+BUDGET, ASK_SEC, MIN_TEXT, WORKERS = 45.0, 12.0, 400, 6
 
 ASK = """Somebody wants a file made and needs facts from the internet for it.
 Name the subject they want facts about, not the instruction to search and not the file to make.
@@ -82,15 +87,15 @@ Name the subject they want facts about, not the instruction to search and not th
 Write 1 to 4 short search queries for that subject. Give the same topic in English and in Chinese when both help.
 Leave out names of private persons, phone numbers, and account or order numbers.
 JSON only: {"queries": [""]}"""
-RANK = """These are web search hits for one query. Keep the rows that are about the query; drop off-topic or empty ones.
-JSON only: {"keep": [0]}  (0-based indexes, at least one if any row fits)"""
+RANK = """Rank fetched pages for a deck about the query. Keep only pages about the query, not a homonym and not only the country.
+Prefer a full article or official page over a DOI abstract or a library guide.
+JSON only: {"keep": [0]}  empty keep means save nothing."""
 OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
 Not Wikipedia, not a search engine, not a news article, not a paper paywall.
 JSON only: {"urls": ["https://..."]}"""
-PAGE = """Is this page a source for the query? Yes only if it discusses the topic, not merely the country, a homonym, or a shared word.
-JSON only: {"ok": true}"""
 CACHE_TTL = 600.0
 _CACHE: dict[str, tuple[float, bytes]] = {}
+_CACHE_LOCK = threading.Lock()
 _wait = time.sleep
 
 
@@ -123,19 +128,18 @@ def _topic(said: str) -> str:
     stripped = re.sub(r"\s+", " ", stripped).strip(" ，,。.")
     codes = CODE.findall(stripped) or CODE.findall(t)
     leftover = re.sub(r"\s+", " ", CODE.sub(" ", stripped)).strip(" ，,。.")
-    if codes and len(_words(leftover)) <= 1:
+    if codes and not _words(leftover):
         return re.sub(r"\s+", " ", codes[0]).strip()
     return stripped[:80]
 
 
 def queries(said: str, ask=None, get=None) -> list[str]:
-    """1 to 4 search queries for the topic of the request. Model when available, else the topic itself.
-    A Chinese topic also gets its English Wikipedia labels so English catalogs can match."""
+    """1 to 4 search queries. Model when ready; otherwise the original topic, unsplit."""
     t = _safe(said)[:1500]
     got = []
     if ask:
         try:
-            raw = ask(ASK, f"Their words:\n{t}", "queries").get("queries") or []
+            raw = _call_ask(ask, ASK, f"Their words:\n{t}", "queries").get("queries") or []
             for q in raw:
                 s = _topic(str(q)) or _safe(str(q))[:120]
                 if s and s not in got:
@@ -146,32 +150,31 @@ def queries(said: str, ask=None, get=None) -> list[str]:
         t = _topic(said)
         if t:
             got.append(t)
-    if got and get is not None and re.search(r"[\u3400-\u9fff]", got[0]):
-        en = _english_form(got[0], get)
-        if en and en.lower() not in {x.lower() for x in got}:
-            got.append(en)
     return got[:4]
 
 
 def _parts(q: str) -> list[str]:
-    """Topic pieces. A long CJK run splits so a country name is not the whole query."""
+    """Topic pieces as written. cjk-half-split: a Chinese run stays whole."""
     out, seen = [], set()
     for tok in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?|[\u3400-\u9fff]{2,}", q or ""):
-        if re.match(r"[A-Za-z]", tok):
-            w = tok.lower()
-            if w in STOP:
-                continue
-            chunks = [w]
-        elif len(tok) >= 6:
-            mid = max(2, len(tok) // 2)
-            chunks = [tok[:mid], tok[mid:]]
-        else:
-            chunks = [tok]
-        for p in chunks:
-            if p and p not in seen:
-                seen.add(p)
-                out.append(p)
+        w = tok.lower() if re.match(r"[A-Za-z]", tok) else tok
+        if w in STOP:
+            continue
+        if w not in seen:
+            seen.add(w)
+            out.append(w)
     return out
+
+
+def _places(q: str) -> list[str]:
+    """Named places in the query: 'in/at X', or the first short CJK token when others follow."""
+    found = []
+    for m in re.finditer(r"\b(?:in|at)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*)", q or ""):
+        found.append(m.group(1))
+    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
+    if len(cjk) >= 2 and 2 <= len(cjk[0]) <= 4:
+        found.append(cjk[0])
+    return list(dict.fromkeys(found))
 
 
 def _words(q: str) -> set[str]:
@@ -179,22 +182,24 @@ def _words(q: str) -> set[str]:
 
 
 def fits(text: str, q: str, share: float = .4) -> bool:
-    """Does a page speak about the query? Matching only the longest piece (often a country) is not enough."""
-    parts = _parts(q)
-    if not parts:
-        return False
+    """Subject words plus any named place. A country name alone is not enough."""
     t = (text or "").lower()
+    places = _places(q)
+    if places and not all(p.lower() in t for p in places):
+        return False
+    skip = {p.lower() for p in places}
+    parts = [p for p in _parts(q) if p.lower() not in skip]
+    if not parts:
+        return bool(places)
     hit = [p for p in parts if p.lower() in t]
-    if not hit:
+    need = 1 if len(parts) == 1 else max(min(2, len(parts)), int(share * len(parts) + 0.999))
+    if len(hit) < need:
         return False
-    if len(parts) == 1:
-        return True
-    longest = max(parts, key=len)
-    rest = [p for p in parts if p != longest]
-    if rest and not any(p.lower() in t for p in rest):
-        return False
-    need = max(min(2, len(parts)), int(share * len(parts) + 0.999))
-    return len(hit) >= need
+    if len(parts) >= 2:
+        pairs = [(parts[i], parts[i + 1]) for i in range(len(parts) - 1)]
+        if not any(f"{a} {b}".lower() in t or f"{a}{b}".lower() in t for a, b in pairs):
+            return False
+    return True
 
 
 def _off_code(title: str, q: str) -> bool:
@@ -219,9 +224,10 @@ def _ddg_host(url: str) -> bool:
 
 
 def is_source(url: str) -> bool:
-    """A page that can be a source: https, not a DuckDuckGo instant-answer link."""
+    """A page that can be a source: https, not a DuckDuckGo or Google News stub."""
     u = _https(url or "")
-    return u.startswith("https://") and not _ddg_host(u)
+    host = (urlsplit(u).hostname or "").lower()
+    return u.startswith("https://") and not _ddg_host(u) and not bool(NEWS_HOST.search(host))
 
 
 def _env_off() -> bool:
@@ -252,15 +258,16 @@ def _is_429(e: BaseException) -> bool:
 def _cached_get(get, url: str, cap: int = 3_000_000) -> bytes:
     """GET with a short cache (real fetcher only) and 429 backoff. One rate limit must not drop the whole search."""
     key = (id(get), url)
-    now = time.monotonic()
-    hit = _CACHE.get(key)
-    if hit and now - hit[0] < CACHE_TTL:
-        return hit[1]
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < CACHE_TTL:
+            return hit[1]
     last: BaseException | None = None
     for i in range(3):
         try:
             blob = get(url, cap)[2]
-            _CACHE[key] = (time.monotonic(), blob)
+            with _CACHE_LOCK:
+                _CACHE[key] = (time.monotonic(), blob)
             return blob
         except (connectors.ConnectorError, httpx.HTTPError, OSError) as e:
             last = e
@@ -325,48 +332,60 @@ def _qid(url: str) -> str:
     return (m.group(1) or m.group(2)) if m else ""
 
 
-def _wiki_en_title(token: str, get) -> str:
-    """English Wikipedia title for a Chinese token, via search + langlinks. No extra key."""
-    wiki = WIKI.replace("LANG", "zh").replace("{q}", quote(token))
+def _left(deadline: float) -> float:
+    return max(0.0, deadline - time.monotonic())
+
+
+def _call_ask(ask, system: str, prompt: str, need: str) -> dict:
+    """One short model call. A stall does not block the 45 s search budget."""
+    box: list = []
+    err: list = []
+
+    def run() -> None:
+        try:
+            box.append(ask(system, prompt, need))
+        except Exception as e:
+            err.append(e)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(ASK_SEC)
+    if t.is_alive() or err or not box:
+        raise TimeoutError("ask")
+    got = box[0]
+    return got if isinstance(got, dict) else {}
+
+
+def _pool_get(get, urls: list[str], deadline: float) -> dict[str, bytes]:
+    urls = [u for u in urls if u]
+    if not urls or _left(deadline) <= 0:
+        return {}
+    got: dict[str, bytes] = {}
+
+    def one(u: str):
+        return u, _cached_get(get, u)
+
+    ex = cf.ThreadPoolExecutor(max_workers=min(WORKERS, len(urls)))
     try:
-        blob = _cached_get(get, wiki)
-        rows = (json.loads(blob).get("query") or {}).get("search") or []
-        title = str((rows[0] or {}).get("title") or "") if rows else ""
-    except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
-        return ""
-    if not title:
-        return ""
-    url = LANGLINKS.replace("LANG", "zh").replace("{page}", quote(title))
-    try:
-        blob = _cached_get(get, url)
-        pages = (json.loads(blob).get("query") or {}).get("pages") or {}
-        for p in pages.values() if isinstance(pages, dict) else []:
-            for ll in p.get("langlinks") or []:
-                en = str((ll or {}).get("title") or (ll or {}).get("*") or "")
-                if en:
-                    return en
-    except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
-        return ""
-    return ""
+        futs = [ex.submit(one, u) for u in urls]
+        try:
+            for fut in cf.as_completed(futs, timeout=_left(deadline)):
+                try:
+                    u, blob = fut.result()
+                    got[u] = blob
+                except (connectors.ConnectorError, OSError, httpx.HTTPError, ValueError, TypeError):
+                    pass
+        except TimeoutError:
+            pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return got
 
 
-def _english_form(q: str, get) -> str:
-    """English labels for a Chinese topic, token by token. Used so OpenAlex/Crossref can match."""
-    labels = []
-    for tok in re.findall(r"[\u3400-\u9fff]{2,}", q or ""):
-        chunks = [tok[:len(tok) // 2], tok[len(tok) // 2:]] if len(tok) >= 6 else [tok]
-        for ch in chunks:
-            en = _wiki_en_title(ch, get)
-            if en:
-                labels.append(en)
-    latin = " ".join(re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", q or ""))
-    text = " ".join(dict.fromkeys(labels + ([latin] if latin else [])))
-    return text.strip() if labels else ""
-
-
-def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
+def _wiki_official(q: str, get, lang: str, rows: list[dict], deadline: float | None = None) -> list[dict]:
     """Official website (Wikidata P856) and Wikipedia external refs of matching entries.
     Does not write the query into about. Drops refs that only mention the entity name."""
+    deadline = deadline if deadline is not None else time.monotonic() + BUDGET
     titles, qids, out, seen = [], [], [], set()
     for x in rows:
         u = x.get("url") or ""
@@ -379,6 +398,8 @@ def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
             if t and t not in titles:
                 titles.append(t)
     for title in titles[:4]:
+        if _left(deadline) <= 0:
+            break
         wd = WIKIDATA.replace("LANG", lang).replace("{q}", quote(title))
         try:
             blob = _cached_get(get, wd)
@@ -389,6 +410,8 @@ def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
         except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
             pass
     for title in titles[:4]:
+        if _left(deadline) <= 0:
+            break
         url = PARSE.replace("LANG", lang).replace("{page}", quote(title))
         try:
             blob = _cached_get(get, url)
@@ -404,6 +427,8 @@ def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
             out.append({"title": str(host), "url": u,
                         "about": f"{title} official site ({host})"})
     for qid in qids[:4]:
+        if _left(deadline) <= 0:
+            break
         url = ENTITY.replace("{id}", quote(qid))
         try:
             blob = _cached_get(get, url)
@@ -565,7 +590,7 @@ def _model_sites(q: str, ask) -> list[str]:
     if not ask:
         return []
     try:
-        raw = ask(OFFICIAL, f"Subject:\n{q}", "urls").get("urls") or []
+        raw = _call_ask(ask, OFFICIAL, f"Subject:\n{q}", "urls").get("urls") or []
     except Exception:
         return []
     out = []
@@ -686,48 +711,48 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
     return []
 
 
-def _rank(rows: list[dict], q: str, ask) -> list[dict]:
-    """Keep hits about the query. Off-topic rows never become sources. Model picks among the ones that fit."""
+def _rank(rows: list[dict], q: str) -> list[dict]:
+    """Hits that can be fetched. The model ranks after the pages are read, not here."""
     rows = [x for x in rows if is_source(x.get("url") or "") and not _off_code(x.get("title") or "", q)]
     fitted = [x for x in rows if relevant(x, q)]
     if not fitted:
         fitted = [x for x in rows if _maybe_fetch(x, q)]
-    if not ask or len(fitted) < 2:
-        fitted.sort(key=lambda x: (not _wiki(x.get("url") or ""),
-                                   q.lower() in (x.get("title") or "").lower(),
-                                   sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
-        return fitted
+    fitted.sort(key=lambda x: (not _wiki(x.get("url") or ""),
+                               not _paper(x.get("url") or ""),
+                               q.lower() in (x.get("title") or "").lower(),
+                               sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
+    return fitted
+
+
+def _judge(fetched: list, said: str, ask) -> list[int]:
+    """One batched rank. Empty keep, or a failed call, means save nothing."""
+    if not fetched or not ask:
+        return list(range(len(fetched)))
+    listed = "\n".join(
+        f"{i}. {x.get('title') or ''} | {x.get('url') or ''} | {text[:400]}"
+        for i, (x, _n, _b, text) in enumerate(fetched))
     try:
-        listed = "\n".join(f"{i}. {x.get('title') or ''} | {(x.get('about') or '')[:140]} | {x.get('url') or ''}"
-                           for i, x in enumerate(fitted))
-        got = ask(RANK, f"Query: {q}\n\nResults:\n{listed}", "keep")
-        keep = [int(i) for i in (got.get("keep") or []) if str(i).isdigit() and 0 <= int(i) < len(fitted)]
-        picked = [fitted[i] for i in dict.fromkeys(keep)]
-        return picked or fitted
+        got = _call_ask(ask, RANK, f"Query:\n{said}\n\nPages:\n{listed}", "keep")
+        keep = [int(i) for i in (got.get("keep") or []) if str(i).isdigit() and 0 <= int(i) < len(fetched)]
+        return list(dict.fromkeys(keep))
     except Exception:
-        return fitted
+        return []
 
 
 def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: str | None = None,
-           ask=None, native=None):
-    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS (with mkt),
-    Wikipedia, DuckDuckGo, Wikidata, then Wikipedia/Wikidata official refs. Reuses DeepSeek native
-    web_search (the DSH plugin) or Gemini grounding when that key is already in this process.
-    Extra sources run only on the real fetcher so tests that inject `get` stay isolated.
-    report=True -> (hits, warn). warn is in `lang` when engines were blocked or junk and only
-    wiki-family remains. A 429 is retried and cached; it does not fail the whole search."""
+           ask=None, native=None, deadline: float | None = None):
+    """[{title, url, about}] that fit the query. Catalogs are fetched in parallel under a 45 s budget.
+    Google News is not a source. Extra sources run only on the real fetcher."""
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     wiki_lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
+    deadline = deadline if deadline is not None else time.monotonic() + BUDGET
     last, out, seen = None, [], set()
     blocked = junk = got_any = False
-    skip_ddg = skip_wiki = False
     extra = get is connectors.fetch_public and "{q}" not in own
     urls = [own] if "{q}" in own else [_bing_url(q), WIKI.replace("LANG", wiki_lang).replace("{q}", quote(q))]
     if extra:
-        hl, gl, ce = ("zh-CN", "CN", "CN:zh-Hans") if wiki_lang == "zh" else ("en-US", "US", "US:en")
         urls += [OPENALEX.replace("{q}", quote(q)), CROSSREF.replace("{q}", quote(q)),
-                 GDELT.replace("{q}", quote(q)),
-                 NEWS.replace("{q}", quote(q)).replace("HL", hl).replace("GL", gl).replace("CEID", ce)]
+                 GDELT.replace("{q}", quote(q))]
         urls += [u.replace("{q}", quote(q)).replace("LANG", wiki_lang)
                  for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
 
@@ -747,39 +772,46 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
     if extra or native is not None:
         add(backed_hits(q, native=native))
 
+    resolved = []
     for u in urls:
-        if skip_ddg and "duckduckgo" in u:
+        if not u:
             continue
-        if skip_wiki and "wikipedia.org" in u:
+        resolved.append(u.replace("{q}", quote(q)) if "{q}" in u else u)
+    own_url = own.replace("{q}", quote(q)) if own and "{q}" in own else ""
+    catalog = [u for u in resolved if u != own_url]
+    blobs = _pool_get(get, catalog, deadline)
+    if own_url and _left(deadline) > 0:
+        try:
+            blobs[own_url] = _mine(own_url)
+        except (connectors.ConnectorError, OSError, httpx.HTTPError) as e:
+            last = e
+    for u in resolved:
+        blob = blobs.get(u)
+        if blob is None:
+            if any(s in u for s in ("bing.com", "duckduckgo", "wikipedia")):
+                blocked = True
             continue
         try:
-            if u == own:
-                blob = _mine(u.replace("{q}", quote(q)))
-            else:
-                blob = _cached_get(get, u if "://" in u and "{q}" not in u else u.replace("{q}", quote(q)))
             if _challenge(blob):
                 blocked = True
-                if "duckduckgo" in u:
-                    skip_ddg = True
                 continue
             rows = _parse_hits(blob, wiki_lang)
             got_any = True
-            kept = add(rows, fetch=(u == own))
+            kept = add(rows, fetch=(u == own_url))
             raw_web = [r for r in rows if is_source(_as_https(r.get("url") or ""))
                        and not _wiki(_https(r.get("url") or ""))]
             if raw_web and not kept:
                 junk = True
-        except (connectors.ConnectorError, ET.ParseError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as e:
+        except (ET.ParseError, ValueError, KeyError, TypeError) as e:
             last = e
-            if _is_429(e) and "wikipedia.org" in u:
-                skip_wiki = True
-            elif not _is_429(e) and any(s in u for s in ("bing.com", "duckduckgo", "wikipedia")):
+            if any(s in u for s in ("bing.com", "duckduckgo", "wikipedia")):
                 blocked = True
-    if extra:
-        add(_wiki_official(q, get, wiki_lang, out), fetch=True)
-        for href in _model_sites(q, ask):
-            add([{"title": urlsplit(href).hostname or href, "url": href,
-                  "about": "proposed official site"}], fetch=True)
+    if extra and _left(deadline) > 3:
+        add(_wiki_official(q, get, wiki_lang, out, deadline), fetch=True)
+        if ask and _left(deadline) > ASK_SEC:
+            for href in _model_sites(q, ask):
+                add([{"title": urlsplit(href).hostname or href, "url": href,
+                      "about": "proposed official site"}], fetch=True)
     if not out and last and not _is_429(last) and not got_any:
         raise connectors.ConnectorError(str(last)[:160])
     wiki_only = bool(out) and all(_wiki(x["url"]) for x in out)
@@ -819,20 +851,34 @@ def _synthetic(text: str) -> bool:
     return bool(SYN.search(t)) and len(t) < 400
 
 
-def _page_ok(text: str, q: str, ask) -> bool:
-    """Same fits() check, then the model when one is passed."""
-    if not fits(text, q):
-        return False
-    if not ask:
-        return True
+def _pool_pages(get, rows: list[dict], words: set[str], deadline: float) -> list:
+    """Readable pages under the remaining budget, in the same order as rows."""
+    if not rows or _left(deadline) <= 0:
+        return []
+    by_url: dict[str, tuple] = {}
+
+    def one(x):
+        name, blob = page(x["url"], get)
+        raw = blob.decode("utf-8", "replace")
+        text = _best(raw, words) if name.endswith(".md") else raw
+        return x, name, blob, text
+
+    ex = cf.ThreadPoolExecutor(max_workers=min(WORKERS, len(rows)))
     try:
-        got = ask(PAGE, f"Query:\n{q}\n\nPage:\n{text[:1500]}", "ok")
-        v = got.get("ok") if isinstance(got, dict) else got
-        if v is False or str(v).lower() in ("false", "0", "no"):
-            return False
-        return True
-    except Exception:
-        return True
+        futs = [ex.submit(one, x) for x in rows]
+        try:
+            for fut in cf.as_completed(futs, timeout=_left(deadline)):
+                try:
+                    item = fut.result()
+                    if not _synthetic(item[3]):
+                        by_url[item[0]["url"]] = item
+                except (connectors.ConnectorError, OSError, UnicodeError):
+                    pass
+        except TimeoutError:
+            pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return [by_url[x["url"]] for x in rows if x["url"] in by_url]
 
 
 def _best(text: str, words: set[str]) -> str:
@@ -879,80 +925,51 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
             out["failed"].append(f"{u}：{e}")
     if not find:
         return out
-    from . import web_research as W
-    if W.can_search()[0] and get is connectors.fetch_public:
-        log("模型上网查")
-        try:
-            r = W.research(_safe(said), lang, 12)
-            by: dict = {}
-            for f in r["facts"]:
-                by.setdefault((f["source_url"], f["source_title"]), []).append(f["claim"] + (f"（{f['as_of']}）" if f["as_of"] and f["as_of"] not in f["claim"] else ""))
-            for t in r["tables"]:
-                by.setdefault((t["source_url"], t["name"]), []).extend([" | ".join(t["columns"]), *(" | ".join(map(str, q)) for q in t["rows"])])
-            for (url, title), lines in by.items():
-                name = connectors._safe_name(title[:70], urlsplit(url).netloc) + ".md"
-                keep(name, _stamp(name, "\n".join(lines).encode(), url, day), url)
-            if r["facts"] or r["tables"]:
-                out["queries"].append(_safe(said)[:200])
-                return out
-        except Exception as e:                          # the plain search is still there
-            log(f"模型没查成：{str(e)[:100]}")
+    deadline = time.monotonic() + BUDGET
     found: dict[str, dict] = {}
-    qs = queries(said, ask, get=get)
+    qs = queries(said, ask)
     ui = _ui_lang(lang, qs[0] if qs else said)
-    if find and get is connectors.fetch_public:
-        from . import web_facts as WF
-        ok, _ = WF.allow_web()
-        if ok:
-            sess = WF.Session()
-            for q in qs[:2]:
-                log(f"上网查：{q}")
-                text, err = sess.run("web_search", {"query": q})
-                if err:
-                    out["failed"].append(f"上网查「{q}」没查成：{text[:120]}")
-                    continue
-                for h in sess.hits:
-                    row = {"title": h.get("title") or "", "url": h["url"],
-                           "about": h.get("snippet") or "", "q": q}
-                    if is_source(h["url"]) and (relevant(row, q) or _maybe_fetch(row, q)):
-                        found.setdefault(h["url"], row)
     for q in qs:
+        if _left(deadline) < 5:
+            break
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            hits, _warn = search(q, get, report=True, lang=lang, ask=ask)
-            ranked = _rank(hits, q, ask)
-            for x in ranked[:8]:
+            hits, _warn = search(q, get, report=True, lang=lang, ask=None, deadline=deadline)
+            for x in _rank(hits, q)[:8]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")
     found = {u: x for u, x in found.items()
              if is_source(u) and not _off_code(x.get("title") or "", x["q"])}
     words = {w for q in out["queries"] for w in _words(q)}
-    # one page of each query in turn, and no site twice in a row of luck
     by_q: dict[str, list] = {}
     for x in found.values():
         by_q.setdefault(x["q"], []).append(x)
     turn = [x for row in zip(*(v + [None] * (5 - len(v)) for v in by_q.values())) for x in row if x] if by_q else []
+    fetched = _pool_pages(get, turn[:8], words, deadline)
+    if ask and fetched:
+        idx = _judge(fetched, said, ask)
+        if not idx:
+            out["failed"] = [w for w in out["failed"] if w not in WARN_WIKI.values() and w not in WARN_NONE.values()]
+            out["failed"].append(WARN_DROP[ui])
+            return out
+        chosen = [fetched[i] for i in idx]
+    elif ask:
+        chosen = []
+    else:
+        chosen = [(x, n, b, t) for x, n, b, t in fetched if fits(t, x["q"]) and len(t) >= MIN_TEXT]
     n, hosts = 0, set()
-    for x in turn:
+    for x, name, blob, text in chosen:
         if n >= MAX_PAGES:
             break
         host = (urlsplit(x["url"]).hostname or "").lower()
         if host in hosts:
             continue
         log(f"读网页 {urlsplit(x['url']).netloc}")
-        try:
-            name, blob = page(x["url"], get)
-            raw = blob.decode("utf-8", "replace")
-            text = _best(raw, words) if name.endswith(".md") else raw
-            if _synthetic(text) or not _page_ok(text, x["q"], ask):
-                continue
-            if keep(name, _stamp(name, text.encode() if name.endswith(".md") else blob, x["url"], day), x["url"]):
-                hosts.add(host)
-                n += 1
-        except (connectors.ConnectorError, OSError):
-            continue
+        if keep(name, _stamp(name, text.encode() if name.endswith(".md") else blob, x["url"], day), x["url"]):
+            hosts.add(host)
+            n += 1
     out["failed"] = [w for w in out["failed"] if w not in WARN_WIKI.values() and w not in WARN_NONE.values()]
     if not out["pages"]:
         out["failed"].append(WARN_NONE[ui])
