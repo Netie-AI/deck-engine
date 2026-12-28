@@ -480,12 +480,13 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         except Exception:
             extra = ""
         guide = "\n".join(x for x in (_guide(store, b.get("kind") or "", b.get("lang") or "zh"), extra) if x)
-        r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like)
+        until = t0 + pagewise.time_budget()
+        r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like, until=until)
         r["_judge"] = "judge" in sk_steps and not like
         r["_ask"] = _ask(record)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
-        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, until) if not like else r
         alts = r.pop("alts", None) or []
         for a in alts:
             a["_judge"] = r.get("_judge")
@@ -513,11 +514,14 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
 
 
-def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
+def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render, until: float | None = None) -> dict:
     """New decks stand on KB / house designs. Model canvas stays as an alternative if dress misses."""
     from . import hand
     try:
         if not hand.kb_first(store):
+            return r
+        if until is not None and time.time() >= until:
+            log("资料库版式到时间了，先保存已有稿" if lang == "zh" else "house design hit the time budget; saving the placed deck")
             return r
         pages = json.loads(json.dumps(r["pages"], default=str))
         todo = list(range(len(pages)))
@@ -525,10 +529,10 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
             return r
         log("套用资料库版式")
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, todo, first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        done, kb, kept = hand.dress(pages, todo, first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log, until)
         if not done:
             return r
-        out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0)
+        out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0, until)
         was, now = r["report"], out["report"]
         if (now.get("fails") or 0) > (was.get("fails") or 0):
             return r
@@ -577,7 +581,7 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
     tongue = pagewise.LANGS.get(how.get("lang") or "zh", "English")
     j = judge.review(pages, content, log, ask=ask, tongue=tongue, source=how.get("source") or "",
                      seed=how.get("seed") or 0, style=how.get("style"))
-    r.setdefault("report", {})["judge"] = {k: j[k] for k in ("ran", "redesign") if k in j}
+    r.setdefault("report", {})["judge"] = {k: j[k] for k in ("ran", "redesign", "skip") if k in j}
     r["report"]["judge"]["pages"] = [{"i": x["i"], "score": x.get("score"), "why": x.get("why"), "skip": x.get("skip")}
                                      for x in j.get("pages") or []]
     if not j.get("redesign"):

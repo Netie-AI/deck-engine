@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import copy
+import time
 from pathlib import Path
+
+import pytest
 
 from deck_engine.studio import craft, deck_like, kb_fill as K, lessons, library, pagewise as P, photos, skillbook
 from deck_engine.studio.work import desk, hand
@@ -120,6 +123,10 @@ def test_proof_keeps_ferry_figures_and_dates():
     assert "480,000" in NOTES and "21 October 2026" in NOTES
     for invented in ("999,000", "77", "3.5 million", "1,234"):
         assert not pr.ok(invented, ["H1"], "fake"), invented
+    assert not pr.ok("4 July 2026", ["H1"], "unknown date")
+    assert not pr.ok("2,026", ["H1"], "comma year")
+    assert pr.ok("Approve the gearbox replacement by 21 October 2026", ["H1"], "prose")
+    assert pr.ok("Engine tuning cut fuel costs", ["H1"], "title")
     pg = {"title": "Approve Option A for 480,000 by 21 October 2026",
           "blocks": [{"type": "cards", "src": ["H1"], "items": [
               {"title": "Cost", "text": "480,000"},
@@ -354,3 +361,116 @@ def test_dress_stops_early_when_no_house_design_fits(tmp_path, monkeypatch):
     done, kb, kept = hand.dress(pages, [0, 1, 2, 3], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None, lambda t: None)
     assert done == [] and n[0] <= 2
     assert len(kept) >= 2
+
+
+def test_time_budget_default_is_bounded():
+    assert 30 <= P.time_budget() <= 600
+
+
+def test_finish_saves_when_preview_hits_the_budget(monkeypatch):
+    pg = {"title": "Volume", "k": 1, "blocks": [{"type": "kpis", "items": [{"label": "Pax", "value": "184,000"}]}]}
+    n = [0]
+
+    def boom(spec, until=None):
+        n[0] += 1
+        raise TimeoutError("time budget")
+
+    monkeypatch.setattr(P, "_preview", boom)
+    out = P.finish([pg], {"title": "t"}, "en", {"pack": "swiss-grid"}, 1, "src",
+                   lambda t: None, None, 2, False, 5, time.time() + 30)
+    assert n[0] == 1
+    assert out["spec"]["slides"] and out["pages"]
+    assert out["report"].get("timed_out")
+
+
+def test_any_canvas_keeps_a_mixed_design():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"}]
+    right = [{"i": 0, "x": 0.55, "y": 0.3, "w": 0.4, "h": 0.5, "form": "cards"}]
+    main = [_pg(left), _pg(left, "B")]
+    mixed = [_pg(right), {"title": "B", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}], "k": 1}]
+    assert P.any_canvas(mixed) and not P.canvas_alt(mixed)
+    kept = P.ensure_variety([main, mixed])
+    assert craft.distinct(kept[1], main)
+
+
+def test_write_keeps_partial_canvas_alternatives(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "3")
+    monkeypatch.setenv("DECK_STUDIO_DESIGN_TRIES", "3")
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    facts = [
+        {"id": "H1", "type": "info", "text": "Passengers carried in Q3: 184,000, up from 160,000", "when": "", "src": ["L1"]},
+        {"id": "H2", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L1"]},
+    ]
+    seen = []
+
+    def ask(system, prompt, need):
+        if need == "pages":
+            return {"title": "Q3", "pages": [
+                {"title": "Volume", "point": "184000", "facts": ["H1"], "shows": ["kpi"], "pics": []},
+                {"title": "Revenue", "point": "2760000", "facts": ["H2"], "shows": ["kpi"], "pics": []}]}
+        if need == "blocks":
+            title = "Revenue" if "Revenue" in prompt else "Volume"
+            val = "2.76 million" if title == "Revenue" else "184,000"
+            src = ["H2"] if title == "Revenue" else ["H1"]
+            return {"title": title, "blocks": [{"type": "kpis", "src": src, "items": [{"label": "n", "value": val}]}]}
+        if need == "concepts":
+            return {"concepts": [{"name": "Rail", "idea": "left rail"}, {"name": "Band", "idea": "dark band"},
+                                 {"name": "Strip", "idea": "kpi strip"}]}
+        return {}
+
+    def compose(pg, *a, **k):
+        v = k.get("variant", 0)
+        pg = copy.deepcopy(pg)
+        if v == 2 and "Revenue" in str(pg.get("title") or ""):
+            return pg
+        x = 0.05 + v * 0.22
+        pg["own"] = {"layout": "canvas", "boxes": [
+            {"role": "title", "x": x, "y": 0.08, "w": 0.4, "h": 0.1, "size": 36},
+            {"i": 0, "x": x, "y": 0.3, "w": 0.4, "h": 0.5, "form": "kpis"}]}
+        return pg
+
+    def finish(pages, *a, **k):
+        seen.append(pages)
+        return {"spec": {"style": {"pack": "swiss-grid"}, "slides": [{"title": p.get("title")} for p in pages]},
+                "pages": pages, "boxes": [], "first": 1,
+                "report": {"ok": True, "pages": len(pages), "score": 80, "fails": 0, "open": [],
+                           "slides": [{"i": 0, "issues": []}], "deck_issues": []}}
+
+    monkeypatch.setattr(P, "compose", compose)
+    monkeypatch.setattr(P, "finish", finish)
+    out = P.write([("ferry-notes.md", NOTES)], [], "a Q3 review", ask, "en", facts, pages=2,
+                  style={"pack": "swiss-grid"}, seed=1, design=True)
+    assert len(seen) >= 2
+    assert 1 + len(out.get("alts") or []) >= 2
+
+
+def test_dress_stops_on_time_budget(tmp_path, monkeypatch):
+    pages = [{"title": f"p{i}", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+              "facts": []} for i in range(3)]
+    n = [0]
+    tpl = {"ref": "h1", "moment": "kpi_dashboard", "polished": False, "native": {}, "bg": "", "item": ""}
+    monkeypatch.setattr(hand, "designs", lambda store: [tpl])
+    monkeypatch.setattr(hand, "_onto", lambda *a, **k: n.__setitem__(0, n[0] + 1) or None)
+    monkeypatch.setattr(K, "rank", lambda *a, **k: [tpl])
+    done, kb, kept = hand.dress(pages, [0, 1, 2], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None,
+                                lambda t: None, until=time.time() - 1)
+    assert n[0] == 0 and done == [] and len(kept) == 3
+
+
+def test_photos_search_from_public_network():
+    import socket
+    try:
+        ip = socket.getaddrinfo("commons.wikimedia.org", 443)[0][4][0]
+    except OSError:
+        pytest.skip("DNS offline")
+    if str(ip).startswith("198.18."):
+        pytest.skip("DNS sinkhole 198.18; live photo search was stub-tested")
+    try:
+        hits = photos.search("passenger ferry harbour", 3)
+    except photos.PhotoError as e:
+        pytest.skip(str(e)[:80])
+    if not hits:
+        pytest.skip("no openly licensed ferry photo from this network")
+    assert hits[0]["full"].startswith("https://")
+    assert hits[0].get("licence")

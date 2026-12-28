@@ -676,16 +676,24 @@ def _date_keys(s: str) -> set[tuple[int, int, int]]:
     return {x for x in out if x[1]}
 
 
+def _undated(s: str) -> str:
+    """Drop calendar dates so their day and year are not treated as free figures."""
+    rest = s
+    for m in _DATE.finditer(s):
+        rest = rest.replace(m.group(0), " ")
+    return rest
+
+
 class Proof:
     def __init__(self, facts: list[dict], lines: dict[str, str], lang: str):
         self.facts = {f["id"]: f for f in facts}
         self.lines, self.sure = lines, CONFIRM[lang]
-        self.raw = {f["id"]: _figs(f["text"] + " " + f["when"], True) | _figs(" ".join(lines[i] for i in f["src"]), True) for f in facts}
-        self.held = {fid: nums | _diffs(nums) for fid, nums in self.raw.items()}
-        self.all = set().union(*self.raw.values()) if self.raw else set()
-        self.all |= _figs(" ".join(lines.values()), True)
         self.blob = " ".join(f["text"] + " " + f.get("when", "") for f in facts) + " " + " ".join(lines.values())
         self.when = _date_keys(self.blob)
+        self.raw = {f["id"]: _figs(_undated(f["text"] + " " + f["when"]), True) | _figs(_undated(" ".join(lines[i] for i in f["src"])), True) for f in facts}
+        self.held = {fid: nums | _diffs(nums) for fid, nums in self.raw.items()}
+        self.all = set().union(*self.raw.values()) if self.raw else set()
+        self.all |= _figs(_undated(" ".join(lines.values())), True)
         self.off: list[dict] = []
 
     def _known(self, shown: str, have: set[str]) -> bool:
@@ -709,21 +717,24 @@ class Proof:
         t = _plain(str(text)).strip()
         if not t or t == self.sure:
             return bool(t)
-        dated = bool(_date_keys(t) & self.when)
-        rest = t
-        for m in _DATE.finditer(t):
-            rest = rest.replace(m.group(0), " ")
+        shown_dates = _date_keys(t)
+        if shown_dates - self.when:
+            self.off.append({"where": where, "text": t[:160], "why": "date not in the source"})
+            return False
+        for m in re.finditer(r"\b\d{1,3},\d{3}\b", t):
+            n = int(m[0].replace(",", ""))
+            if _year(float(n)) and m[0] not in self.blob:
+                self.off.append({"where": where, "text": t[:160], "why": "invented"})
+                return False
+        rest = _undated(t)
         f = _figs(rest)
         have = (set().union(*(self.held[i] for i in src)) if src else set()) | self.all
         bad = {x for x in f if not self._known(x, have)}
         bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
-        elif not src and not dated and len(t) > 24 and not f:
-            self.off.append({"where": where, "text": t[:160], "why": "names no fact"})
-        else:
-            return True
-        return False
+            return False
+        return True
 
 
 def _block(b, src, pr: Proof, where: str) -> dict | None:

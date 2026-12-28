@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import copy
 import os
+import time
 
 from . import jsonfix, provider
 
@@ -36,7 +37,8 @@ def score(blob: bytes) -> dict:
         text, usage = provider.see_at(tgt, PROMPT, [_jpeg(blob)], max_tokens=400)
         got = jsonfix.json_from(text)
     except Exception as e:          # noqa: BLE001  (a miss skips this page; the rest of the deck still runs)
-        return {"score": None, "why": f"{type(e).__name__}: {str(e)[:120]}", "weak": [], "skip": True}
+        return {"score": None, "why": f"{type(e).__name__}: {str(e)[:120]}", "weak": [], "skip": True,
+                "status": getattr(e, "status", None)}
     n = got.get("score")
     try:
         n = int(n)
@@ -54,12 +56,25 @@ def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None, ask=N
         return {"ran": False, "pages": [], "redesign": []}
     log("看图检查版面")
     from . import pagewise
-    rows, redo = [], []
+    rows, redo, rate = [], [], False
+    wait = float(os.environ.get("DECK_STUDIO_JUDGE_BACKOFF") or 2)
+
+    def limited(one: dict) -> bool:
+        return bool(one.get("skip") and (one.get("status") == 429 or "429" in str(one.get("why") or "")))
+
     for i, pg in enumerate(pages):
         blob = shots.get(i)
         if not blob:
             continue
+        if rate:
+            rows.append({"i": i, "score": None, "why": "skipped: vision rate limit (429)", "weak": [], "skip": True})
+            continue
         one = score(blob)
+        if limited(one):
+            time.sleep(max(0.0, wait))
+            one = score(blob)
+            if limited(one):
+                rate = True
         rows.append({"i": i, **one})
         if one.get("skip"):
             continue
@@ -81,4 +96,5 @@ def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None, ask=N
         pages[i]["_judge_old"] = one["score"]
         pages[i]["_judge_why"] = why
         log(f"第 {i + 1} 页重排")
-    return {"ran": True, "pages": rows, "redesign": [i for i, _ in redo]}
+    ran = bool(rows) and not all(r.get("skip") for r in rows)
+    return {"ran": ran, "pages": rows, "redesign": [i for i, _ in redo], "skip": "429" if rate else None}

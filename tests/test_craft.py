@@ -202,3 +202,5 @@ def test_canvas_alt_rejects_an_arrange_fallback():
     assert P.canvas_alt(canvas)
     assert not P.canvas_alt(arrange)
     assert not P.canvas_alt(canvas + arrange)
+    assert P.any_canvas(canvas + arrange)
+    assert not P.any_canvas(arrange)

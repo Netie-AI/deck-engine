@@ -101,6 +101,24 @@ def test_another_look_drops_canvas_own(tmp_path, monkeypatch):
     assert seen and "own" not in seen[0][0]
 
 
+def test_judge_429_backoff_and_report_skipped(monkeypatch):
+    monkeypatch.setattr(judge, "available", lambda: True)
+    n = [0]
+
+    def score(blob):
+        n[0] += 1
+        return {"score": None, "why": "ProviderError: the vision is rate limiting this key (429)",
+                "weak": [], "skip": True, "status": 429}
+
+    monkeypatch.setattr(judge, "score", score)
+    monkeypatch.setattr("deck_engine.studio.judge.time.sleep", lambda s: None)
+    pg = {"title": "t", "blocks": [{"type": "kpis"}], "own": {"layout": "canvas", "boxes": [{}]}, "k": 0}
+    r = judge.review([copy.deepcopy(pg), copy.deepcopy(pg)], {0: b"a", 1: b"b"})
+    assert r["ran"] is False and r.get("skip") == "429"
+    assert n[0] == 2
+    assert r["pages"][1]["skip"] and "429" in r["pages"][1]["why"]
+
+
 def test_score_skip_on_bad_json(monkeypatch):
     monkeypatch.setattr(provider, "vision_target", lambda: {"name": "ascend", "base": "http://127.0.0.1:9", "vision": "qwen3.8-27b", "cap": 100, "proxy": False, "key_name": None})
 

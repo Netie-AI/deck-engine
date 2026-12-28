@@ -296,15 +296,84 @@ def _lines(p: dict) -> list[str]:
     return [x for x in out if x.strip()]
 
 
+def _series(b: dict) -> list[dict]:
+    if b.get("series"):
+        return [s for s in b["series"] if isinstance(s, dict)]
+    if b.get("values") is not None:
+        return [{"name": str(b.get("title") or ""), "values": b["values"]}]
+    return []
+
+
 def _filler(new: dict, ok) -> list[str]:
-    """Key figures nobody gave: a tile that shows 0 for "no data" to fill the place of a design. Small numbers count here."""
+    """Key figures nobody gave: a tile or bar that shows 0 for "no data" to fill the place of a design."""
     out = []
     for b in K.walk_blocks(new):
         for x in (b.get("items") or []) if b.get("type") in ("kpis", "cards", "big_number") else []:
             m = re.fullmatch(r"\s*[-+]?(\d+(?:[.,]\d+)*)\s*%?\s*", str(x.get("value", ""))) if isinstance(x, dict) else None
             if m and not any(abs(q - float(m[1].replace(",", ""))) < 1e-9 for q in ok.p) and not ok.ok(m[1] if float(m[1].replace(",", "")) > 12 else "99999999"):
                 out.append(f"{m[1]} ({str(x.get('label') or x.get('title') or '')[:20]})")
+        if b.get("type") == "chart":
+            cats = list(b.get("categories") or [])
+            for s in _series(b):
+                for cat, v in zip(cats, s.get("values") or []):
+                    if v in (0, 0.0) and not any(abs(q) < 1e-9 for q in ok.p):
+                        out.append(f"0 ({str(cat)[:20]})")
     return out
+
+
+def _mix(new: dict) -> list[str]:
+    """Counts and percentages on one axis, or a donut of figures that are not parts of a whole."""
+    out = []
+    for b in K.walk_blocks(new):
+        if b.get("type") != "chart":
+            continue
+        series = _series(b)
+        names = [str(s.get("name") or "") for s in series] + [str(c) for c in (b.get("categories") or [])]
+        blob = " ".join(names) + " " + str(b.get("unit") or "")
+        pct = bool(re.search(r"%|\bpct\b|percent", blob, re.I))
+        count = bool(re.search(r"return|count|volume|trip|vessel|headcount|passenger", blob, re.I))
+        if pct and count:
+            out.append("chart mixes counts and percentages on one axis")
+        if b.get("chart") == "donut":
+            vals = [float(v) for s in series for v in (s.get("values") or []) if isinstance(v, (int, float))]
+            if vals and abs(sum(vals) - 100) > 8 and abs(sum(vals) - 1) > 0.08:
+                out.append("donut is not parts of a whole")
+    return out
+
+
+def _lists(new: dict) -> list[str]:
+    """A table cell that is a raw Python list dumped as text."""
+    out = []
+    for b in K.walk_blocks(new):
+        if b.get("type") != "table":
+            continue
+        for row in b.get("rows") or []:
+            cells = row.values() if isinstance(row, dict) else (row if isinstance(row, list) else [row])
+            for c in cells:
+                if isinstance(c, (list, tuple)) or re.match(r"\s*\[.+, .+\]\s*$", str(c)):
+                    out.append("table cell is a raw list")
+    return out
+
+
+def _money(new: dict, materials: str) -> list[str]:
+    blob = json.dumps(new, ensure_ascii=False)
+    if re.search(r"\$|USD|US\$", blob) and not re.search(r"\$|USD|US\$", materials or ""):
+        return ["invented $ currency"]
+    return []
+
+
+def _keep(old: dict, new: dict) -> list[str]:
+    """A house page still states this page's figures and next steps, not a different story."""
+    old_n = set(K.Figures("\n".join(_lines(old))).p)
+    new_n = set(K.Figures("\n".join(_lines(new))).p)
+    if old_n and new_n and not (old_n & new_n):
+        return ["the house page dropped this page's figures"]
+    old_txt = " ".join(_lines(old))
+    new_txt = " ".join(_lines(new))
+    if re.search(r"\b(by \d{1,2}\s|next step|approve |sign off|open a |launch )", old_txt, re.I) and not re.search(
+            r"\b(by \d{1,2}\s|next|approve |sign |open |launch )", new_txt, re.I):
+        return ["the house page dropped the next steps"]
+    return []
 
 
 def _uneven(new: dict) -> list[str]:
@@ -332,7 +401,7 @@ def _moment(p: dict) -> str:
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
 
 
-def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log) -> tuple[dict, dict] | None:
+def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log, until: float | None = None) -> tuple[dict, dict] | None:
     """The content of a page on the first design that carries it without a fault."""
     from ... import icons
     body = _lines(p)
@@ -350,9 +419,10 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
                 hard += _uneven(new) + _tiny(new, {"blocks": p["blocks"]})
+                hard += _mix(new) + _lists(new) + _money(new, "\n".join(body + facts)) + _keep(p, new)
                 hard += [f"wrong language: {'; '.join(other[:3])}"] if other else []
-                own = {k: v for k, v in new.items() if k not in ("title", "subtitle", "message", "blocks", "kicker", "source")}
-                q = {**p, **{k: str(new.get(k) or "") for k in ("title", "subtitle", "message")}, "takeaway": "", "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],
+                own = {k: v for k, v in new.items() if k not in ("title", "subtitle", "message", "takeaway", "blocks", "kicker", "source")}
+                q = {**p, **{k: str(new.get(k) or p.get(k) or "") for k in ("title", "subtitle", "message", "takeaway")}, "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],
                      "std": p.get("std") or {k: copy.deepcopy(p[k]) for k in ("title", "subtitle", "message", "takeaway", "blocks")}}
                 if any(b.get("type") == "image" for b in K.walk_blocks(new)):
                     hard.append("lost blocks: leave out pictures")
@@ -362,6 +432,8 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                     n, bad = craft.score(pagewise.bind_boxes(q, ""))
                     if any(x in craft.FAIL for x in bad):
                         hard.append(f"craft {n}: {', '.join(bad)}")
+                if not hard and until is not None and until - time.time() < 20:
+                    return q, t
                 if not hard:
                     with render or contextlib.nullcontext():
                         st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
@@ -383,7 +455,7 @@ def kb_first(store: Path) -> bool:
     return os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0" and bool(designs(store))
 
 
-def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log) -> tuple[list[int], int, list[int]]:
+def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log, until: float | None = None) -> tuple[list[int], int, list[int]]:
     """Puts pages[i] for i in todo on designs of the knowledge base, all different, in place. (page numbers done, how many on company pages, page numbers kept)."""
     pool, shelf = designs(store), Shelf(Path(store) / "same" / "designs.json")
     if not pool:
@@ -401,6 +473,11 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
         plan.append((i, base, order))
     wrote, done, kb, kept, miss = 0, [], 0, [], 0
     for step, (i, base, order) in enumerate(plan):
+        if until is not None and time.time() >= until:
+            for j, *_ in plan[step:]:
+                kept.append(j + first)
+            log("资料库版式到时间了，先保存已有页" if lang == "zh" else "house design hit the time budget; saving the best so far")
+            break
         if miss >= 2 and not done:
             for j, _, order in plan[step:]:
                 refs = [t["ref"] for t in order]
@@ -410,7 +487,7 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             break
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
         got = _onto(base, i + first, len(pages) + first - 1, title, order,
-                    [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
+                    [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log, until)
         wrote += 1
         log(f"写好 {wrote} / {len(todo)} 页" if lang == "zh" else f"wrote {wrote} of {len(todo)} pages")
         refs = [t["ref"] for t in order]

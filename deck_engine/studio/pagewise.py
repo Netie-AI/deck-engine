@@ -21,6 +21,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from pathlib import Path
 
 from .. import engine, visuals
@@ -737,6 +739,14 @@ def design_tries() -> int:
         return n_designs()
 
 
+def time_budget() -> float:
+    """Seconds for placement plus house-design (DECK_STUDIO_TIME, default 180, 30-600). Always save what fitted."""
+    try:
+        return max(30.0, min(600.0, float(os.environ.get("DECK_STUDIO_TIME") or 180)))
+    except ValueError:
+        return 180.0
+
+
 def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None, rounds: int = 2, retries: int = 1) -> dict:
     """Ask the model to design this page on a canvas. On a miss, the page is unchanged (arrange later)."""
     from pathlib import Path
@@ -839,6 +849,11 @@ def canvas_alt(pages: list[dict]) -> bool:
                                and (p.get("own") or {}).get("boxes") for p in pages)
 
 
+def any_canvas(pages: list[dict]) -> bool:
+    """True when at least one page is a model canvas. Mixed canvas/arrange is still a designed alternative."""
+    return any((p.get("own") or {}).get("layout") == "canvas" and (p.get("own") or {}).get("boxes") for p in pages or [])
+
+
 def ensure_variety(designed: list[list[dict]]) -> list[list[dict]]:
     """Keep model-designed alternatives. Reflow onto a split only when one copies the main."""
     from . import craft
@@ -847,7 +862,7 @@ def ensure_variety(designed: list[list[dict]]) -> list[list[dict]]:
     main = designed[0]
     out = [main]
     for v, pages in enumerate(designed[1:], 1):
-        if canvas_alt(pages) and craft.distinct(pages, main):
+        if any_canvas(pages) and craft.distinct(pages, main):
             out.append(pages)
         else:
             out.append([split_page(copy.deepcopy(p), v) for p in pages])
@@ -947,7 +962,7 @@ def _budgets(i: int, spec: dict, report: dict, lang: str) -> list[str]:
 
 
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
-          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, design: bool | None = None) -> dict:
+          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, design: bool | None = None, until: float | None = None) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
@@ -1066,6 +1081,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
 
         def one_job(job):
             v, i, pg = job
+            if until is not None and time.time() >= until:
+                return v, i, pg
             q = copy.deepcopy(pg)
             q.pop("own", None)
             q["k"] = int(q.get("k") or 0) + v * 11
@@ -1084,16 +1101,27 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         designed = [made]
     kept = []
     for v, pages in enumerate(designed):
-        if not like and design and not canvas_alt(pages):
+        if until is not None and time.time() >= until:
+            break
+        if not like and design and not any_canvas(pages):
             continue
         knob = KNOBS[v % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}
         st = {**look, **knob, "seed": seed + v * 17}
-        kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
+        n_tries = 0 if like else (1 if until is not None else 5)
+        if until is not None and until - time.time() < 40:
+            n_tries = 0
+        got = finish(pages, plan, lang, st, seed + v * 17, src, log, mend,
+                     1 if until is not None else rounds, vary=not like, tries=n_tries, until=until)
+        kept.append({**got, "plan": plan})
+        if (got.get("report") or {}).get("timed_out"):
+            break
         if len(kept) >= cap:
             break
     if not kept:
         st = {**look, **(KNOBS[0] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed}
-        kept.append({**finish(made, plan, lang, st, seed, src, log, mend, rounds, vary=not like), "plan": plan})
+        kept.append({**finish(made, plan, lang, st, seed, src, log, mend,
+                              1 if until is not None else rounds, vary=not like,
+                              tries=0, until=until), "plan": plan})
     out, alts = pick_designs(kept)
     seen = set()
     out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12], designs=1 + len(alts))
@@ -1235,7 +1263,32 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
                       "visual_qc": "warn", "craft": "pitch", **(style or {})}, "slides": slides}
 
 
-def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:
+def _preview(spec: dict, until: float | None = None) -> dict:
+    """engine.preview, stopped when the time budget is gone so the best deck so far can still be saved."""
+    if until is None:
+        return engine.preview(spec, shots=[])
+    left = until - time.time()
+    if left <= 1:
+        raise TimeoutError("time budget")
+    box: dict = {}
+
+    def run():
+        try:
+            box["p"] = engine.preview(spec, shots=[])
+        except Exception as e:          # noqa: BLE001  (the caller decides; timeout must not wait on Chrome)
+            box["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(left)
+    if t.is_alive():
+        raise TimeoutError("time budget")
+    if "e" in box:
+        raise box["e"]
+    return box["p"]
+
+
+def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5, until: float | None = None) -> dict:
     """Pages -> a spec that passes the engine's checks, or the best one found. No model unless `repair` is given."""
     pages = copy.deepcopy(pages)
     for p in pages:
@@ -1259,15 +1312,30 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     def look(ps):
         spec = build_spec(ps, plan, lang, style, seed, source)
         first = len(spec["slides"]) - len(ps)
-        rep = engine.preview(spec, shots=[])["report"]
+        try:
+            got = _preview(spec, until)
+        except TimeoutError:
+            log("排版检查超时，先保存已有结果" if lang == "zh" else "layout check ran out of time; saving the best so far")
+            return spec, {"ok": False, "pages": len(spec["slides"]), "score": 0, "fails": 0,
+                          "open": ["preview timed out"], "slides": [], "deck_issues": [],
+                          "boxes": {}, "timed_out": True}, {}
+        rep = got["report"]
         return spec, rep, {i - first: x for i, x in _bad(rep).items() if i >= first}
     log("排版、检查" if lang == "zh" else "laying out and checking")
     spec, rep, bad = look(pages)
+    timed = bool(rep.get("timed_out"))
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
     all_canvas = bool(pages) and all(p.get("own") for p in pages)
+    extra = 0 if timed or not tries else tries
+    if extra and not any(_worth(x)[0] for x in bad.values()):
+        extra = 0
+    if extra and until is not None and until - time.time() < 15:
+        extra = 0
     start = 5 if all_canvas and repair else 0
-    for turn in range(start, 5 + rounds) if tries else ():
+    for turn in range(start, 5 + rounds) if extra else ():
+        if until is not None and time.time() >= until:
+            break
         fail_i = [i for i, (bp, w) in enumerate(best) if w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2]
         layout_i = [i for i in fail_i if not best[i][0].get("own")]
         canvas_i = [i for i in fail_i if best[i][0].get("own")]
@@ -1318,13 +1386,17 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
             spec, rep, bad = look(cand)
         except engine.SpecError:
             continue
+        if rep.get("timed_out"):
+            break
         for i in todo:
             w = _worth(bad.get(i))
             if w < best[i][1]:
                 best[i], _last[i] = (copy.deepcopy(cand[i]), w), bad.get(i, [])
-    if [w for _, w in best] != now or [p for p, _ in best] != pages:
-        pages = [p for p, _ in best]
-        spec, rep, bad = look(pages)
+    if (not timed) and ([w for _, w in best] != now or [p for p, _ in best] != pages):
+        if until is None or time.time() + 8 < until:
+            pages = [p for p, _ in best]
+            spec, rep, bad = look(pages)
+            timed = bool(rep.get("timed_out"))
     forms, first = [[visuals.form(b) for b in p["blocks"]] for p in pages], len(spec["slides"]) - len(pages)
     boxes = []
     for i, p in enumerate(pages):
@@ -1335,4 +1407,4 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
             "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]),
                        "score": rep.get("score"), "fails": rep.get("fails"), "open": open_,
                        "slides": rep.get("slides"), "deck_issues": rep.get("deck_issues") or [],
-                       "forms": forms, "varied": changed}}
+                       "forms": forms, "varied": changed, "timed_out": timed}}
