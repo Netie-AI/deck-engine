@@ -259,13 +259,32 @@ LOCK = threading.Lock()
 USE = collections.Counter()
 
 
+# A write page: each slot is an array or an object, never a string that hides a list.
+_SLOT_PAGE = {
+    "type": "object",
+    "required": ["slots"],
+    "additionalProperties": True,
+    "properties": {
+        "slots": {
+            "type": "object",
+            "additionalProperties": {
+                "oneOf": [{"type": "array"}, {"type": "object"}],
+            },
+        },
+        "add": {"type": "array"},
+        "notes": {"type": "string"},
+    },
+}
+
+
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None) -> dict:
     """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
     one, and that is a broken answer, not a short one."""
     last = None
+    schema = _SLOT_PAGE if need == "slots" else None
     for _ in range(3):
         try:
-            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens)
+            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens, schema=schema)
             with LOCK:
                 USE["calls"] += 1
                 USE["in"] += int(u.get("input_tokens") or 0)
@@ -965,7 +984,8 @@ class Figures:
 def _strings(o):
     if isinstance(o, dict):
         for k, v in o.items():
-            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes"):
+            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes",
+                         "paras", "cols", "borders", "fit_min", "line", "line_w", "radius", "opacity"):      # paras repeats the text with its line spacing
                 yield from _strings(v)
     elif isinstance(o, list):
         for v in o:

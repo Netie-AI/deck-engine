@@ -30,7 +30,7 @@ def panel_style(b: dict, st) -> str:
         return "bare"
     if b["type"] in ("kpis", "callout", "image", "image_cards", "big_number", "quote", "spacer", "cards"):
         return "bare"
-    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch", "delta"):
+    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch", "delta", "panorama"):
         return "bare"
     return b.get("panel") or st.card
 
@@ -713,7 +713,8 @@ def _table(b, w, h, st, ctx):
                 tint += ";font-size:1.3em"
             tds.append(f'<td class="{ccls}" style="text-align:{al}{tint}">{inner}</td>')
         body.append(f'<tr class="{cls}" style="height:{plan[2][i] if plan and not is_total else row_h:.0f}px">{"".join(tds)}</tr>')
-    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
+    house = " tbl-house" if st.c.get("table_header") else ""
+    return (f'<table class="tbl tbl-{b.get("style", "lines")}{" tbl-grown" if plan else ""}{house}" data-x="table" style="width:{w:.0f}px;font-size:calc({fs}px*var(--fit,1))">'
             f'<thead><tr style="height:{head_h}px">{th}</tr></thead><tbody>{"".join(body)}</tbody></table>')
 
 
@@ -1259,6 +1260,9 @@ def min_height(b, w, st) -> float:
     if t == "diagram" and b.get("diagram") == "arch":
         from . import arch
         return arch.need(b, w, st) + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "panorama":
+        from . import panorama
+        return panorama.need(b, w) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "layers":
         return 62 * len(b.get("layers", [])) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "delta":

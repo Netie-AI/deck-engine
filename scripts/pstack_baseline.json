@@ -1,0 +1,43 @@
+{
+  "orphan-pack": [
+    "bento-grid",
+    "cinematic-blue",
+    "cn-dashboard",
+    "consult",
+    "consulting-light",
+    "dark-minimal-photo",
+    "dark-ops",
+    "editorial",
+    "editorial-data",
+    "huawei-dense",
+    "light-executive-insight",
+    "minimal-light",
+    "mixed-slate",
+    "netie-dark",
+    "pitch-light",
+    "research",
+    "swiss-grid",
+    "zukai-diagram"
+  ],
+  "zh-only-skill": [
+    "data-analysis",
+    "design-brief",
+    "dtrb",
+    "minutes",
+    "newcomer-promo",
+    "part-3d",
+    "probation",
+    "project-review",
+    "site-survey",
+    "solution-proposal",
+    "training-deck",
+    "weekly-report"
+  ],
+  "preview-skips-craft": [
+    "deck_engine/engine.py"
+  ],
+  "photos-not-front": false,
+  "lessons-not-front": true,
+  "library-not-front": true,
+  "variation-not-front": true
+}

@@ -93,7 +93,7 @@ font layout title content section page cover agenda end thanks question question
 
 def deny_terms(kb: Path, extra: Path | None = None, allow: Path | None = None) -> set[str]:
     """Words that must never appear in a pack: every name the owner's files and folders carry (people, customers,
-    projects: 转正答辩 余建宏, DBS, 鲲鹏950 ...), plus the masking terms file. Generic words are kept out of the list
+    projects: 年度总结 张三, 示例银行, 示例芯片 ...), plus the masking terms file. Generic words are kept out of the list
     so the gate does not drop everything."""
     common = {"Program", "Files", "claude", "worktrees", "engine", "Engine", "Deck", "deck-engine", "assets", "Library",
               "function", "charts", "tables", "diagrams", "infographics", "text", "picture", "covers", "agendas", "dividers",

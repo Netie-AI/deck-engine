@@ -124,7 +124,7 @@ MEASURE_JS = r"""
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
       const c = parse(cs.backgroundColor);
       if (c && c.a > 0.5) return c;
-      if (e.classList && e.classList.contains('slide')) return c;
+      if (e.classList && e.classList.contains('slide')) return (c && c.a > 0.5) ? c : null;
       // something painted behind (image, svg) -> unknown
       e = e.parentElement;
     }
@@ -740,12 +740,17 @@ def element_png(page, i, pic_id) -> bytes:
       if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = 'hidden'; }
       el.scrollIntoView({block: 'center'});
       const r = el.getBoundingClientRect(), sr = slide.getBoundingClientRect();
+      const vw = window.innerWidth, vh = window.innerHeight;
+      let x, y, w, h;
       if (el.dataset.bleed) {
         const x0 = Math.max(sr.left, r.left), y0 = Math.max(sr.top, r.top);
         const x1 = Math.min(sr.right, r.right), y1 = Math.min(sr.bottom, r.bottom);
-        return {x: Math.max(0, x0), y: Math.max(0, y0), w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0)};
+        x = Math.max(0, x0); y = Math.max(0, y0); w = Math.max(1, x1 - x0); h = Math.max(1, y1 - y0);
+      } else {
+        x = Math.max(0, r.left); y = Math.max(0, r.top); w = Math.max(1, r.width); h = Math.max(1, r.height);
       }
-      return {x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.max(1, r.width), h: Math.max(1, r.height)};
+      w = Math.max(1, Math.min(w, vw - x)); h = Math.max(1, Math.min(h, vh - y));
+      return {x, y, w, h};
     }"""
     js_off = """([sel]) => {
       const el = document.querySelector(sel); const slide = el.closest('.slide') || el.parentElement;
@@ -754,8 +759,12 @@ def element_png(page, i, pic_id) -> bytes:
       if (el.dataset.picBg) { for (const c of el.children) c.style.visibility = ''; }
     }"""
     r = page.evaluate(js_on, [sel])
+    clip = {"x": r["x"], "y": r["y"], "width": max(r["w"], 1), "height": max(r["h"], 1)}
     try:
-        png = page.screenshot(clip={"x": r["x"], "y": r["y"], "width": max(r["w"], 1), "height": max(r["h"], 1)}, omit_background=True, type="png")
+        try:
+            png = page.screenshot(clip=clip, omit_background=True, type="png")
+        except Exception:  # noqa: BLE001  (Chrome 159: a clip on a just-timed-out GPU can fail once)
+            png = page.screenshot(clip=clip, omit_background=True, type="png")
     finally:
         page.evaluate(js_off, [sel])
     return png

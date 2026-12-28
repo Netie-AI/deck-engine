@@ -21,7 +21,7 @@ from pathlib import Path
 from . import papers as P
 from . import teach
 
-KEYS = ("id", "zh", "en", "version", "status", "base", "team", "often", "note", "detect", "roles", "fields", "tables", "lists", "pairs", "pages", "checks", "template", "as_base", "seen")
+KEYS = ("id", "zh", "en", "version", "status", "base", "team", "often", "note", "detect", "roles", "fields", "tables", "lists", "pairs", "pages", "checks", "template", "as_base", "seen", "sources", "ideas", "topic", "class", "style", "origin")
 MAX = 400_000_000
 
 

@@ -27,7 +27,7 @@ class PaperError(ValueError):
 
 
 @lru_cache(maxsize=16)
-def _kind(path: str, stamp: float) -> dict:
+def _kind(path: str, stamp: float, size: int = 0) -> dict:
     return json.loads(Path(path).read_text("utf-8"))
 
 
@@ -37,7 +37,8 @@ def kinds(store: Path | None = None) -> list[dict]:
     for d in (HERE / "kinds", (store / "cases" / "kinds") if store else None):
         for f in sorted(d.glob("*.json")) + sorted(d.glob("*/kind.json")) if d and d.is_dir() else []:
             try:
-                k = _kind(str(f), f.stat().st_mtime)
+                st = f.stat()
+                k = _kind(str(f), st.st_mtime, st.st_size)
             except ValueError:
                 continue
             if k.get("id") and (k["id"] not in out or str(k.get("version")) >= str(out[k["id"]].get("version"))):

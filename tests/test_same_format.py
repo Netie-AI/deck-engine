@@ -93,7 +93,7 @@ def model(**over):
             elif k == "table":
                 out[x["id"]] = [{"like": 0, "keep": True}, {"like": 1, "c": ["第 3 周", "完成 14 个用例", "发现 5 个缺陷"], "src": ["H2"]}]
             elif k == "chart":
-                out[x["id"]] = {"labels": ["之前", "11 月"], "series": [{"name": "通过率", "values": [81.5, 96.2]}], "title": "用例通过率（%）", "src": ["H3"]} if not second else {"labels": ["用例", "缺陷"], "series": [{"name": "个数", "values": [14, 5]}], "src": ["H2"]}
+                out[x["id"]] = {"labels": ["11 月", "升到"], "series": [{"name": "通过率", "values": [81.5, 96.2]}], "title": "用例通过率（%）", "src": ["H3"]} if not second else {"labels": ["用例", "缺陷"], "series": [{"name": "个数", "values": [14, 5]}], "src": ["H2"]}
             elif k == "wall":
                 out[x["id"]] = {"items": [{"pic": "P1"} if not second else {"need": "验收现场"}, {"draw": {"type": "numbers", "items": [{"n": "14 个", "t": "第 3 周用例"}, {"n": "5 个", "t": "缺陷"}]}, "src": ["H2"]}]}
             else:
@@ -118,8 +118,8 @@ def words(blob):
     return "\n".join(out)
 
 
-def make(ask, blob=None, pics=True):
-    return deck_like.write(blob or sample(), PAPERS, [("站点.jpg", photo("orange"), "站点照片")] if pics else [], "优秀员工宣传", ask)
+def make(ask, blob=None, pics=True, extra=0):
+    return deck_like.write(blob or sample(), PAPERS, [("站点.jpg", photo("orange"), "站点照片")] if pics else [], "优秀员工宣传", ask, extra=extra)
 
 
 # ------------------------------------------------------------------ slides
@@ -135,7 +135,7 @@ def test_the_sample_is_read_as_slots():
 
 
 def test_a_new_deck_in_the_old_format():
-    r = make(model())
+    r = make(model(), extra=1)
     t, rep = words(r["pptx"]), r["report"]
     assert rep["ok"] and rep["pages"] == 4 and not rep["left"] and not rep["lost"]
     for old in ("黄旧例", "旧例仓储部", "搬迁", "730", "叉车", "一月", "310"):
@@ -145,7 +145,7 @@ def test_a_new_deck_in_the_old_format():
     assert rep["photos_needed"] == ["page 3: 验收现场"] and rep["asks"] == ["一张本人照片"]
     prs = Presentation(io.BytesIO(r["pptx"]))
     charts = [[tuple(x.chart.plots[0].categories) for x in s.shapes if getattr(x, "has_chart", False) and x.has_chart] for s in prs.slides]
-    assert charts == [[], [("之前", "11 月")], [("用例", "缺陷")], []]             # two pages from one sample page have a chart each
+    assert charts == [[], [("11 月", "升到")], [("用例", "缺陷")], []]             # two pages from one sample page have a chart each
     assert [next(x.text_frame.text for x in s.shapes if x.has_text_frame and x.text_frame.text in "1234") for s in list(prs.slides)[1:3]] == ["2", "3"]
     parts = [n for n in __import__("zipfile").ZipFile(io.BytesIO(r["pptx"])).namelist()]
     assert sum(n.startswith("ppt/slides/slide") for n in parts) == 4 and not any("notesMaster" in n and "xx" in n for n in parts)
@@ -187,6 +187,25 @@ def test_what_does_not_fit_goes_on_a_page_of_its_own():
 def test_not_a_deck():
     with pytest.raises(deck_like.DeckLikeError):
         deck_like.learn(b"PK nothing", "x.pptx")
+
+
+def test_stub_write_keeps_chart_table_rows_and_page_count():
+    ask = model(plan={"story": "from hire to test", "asks": [], "pages": [
+        {"like": 1, "title": "林示例", "facts": ["H1"], "pics": []},
+        {"like": 5, "title": "ghost", "facts": ["H2"], "pics": []},
+        {"like": 6, "title": "ghost2", "facts": ["H3"], "pics": []},
+        {"like": 3, "title": "谢谢大家", "facts": [], "pics": []},
+    ]}, table=[{"c": [["第 3 周", "完成 14 个用例", "发现 5 个缺陷"]], "src": ["H2"]}],
+              chart={"labels": ["11 月", "升到"], "series": [{"name": "通过率", "values": [81.5, 96.2]}], "src": ["H3"]})
+    r = make(ask)
+    t, rep = words(r["pptx"]), r["report"]
+    assert rep["pages"] == 3
+    assert any("like 5" in x or "like 6" in x for x in rep.get("like_bad") or [])
+    assert "14" in t and "5" in t
+    assert "81.5" in t or "96.2" in t
+    prs = Presentation(io.BytesIO(r["pptx"]))
+    charts = [1 for s in prs.slides for x in s.shapes if getattr(x, "has_chart", False) and x.has_chart]
+    assert charts, "chart page of the sample must be planned and filled"
 
 
 # ------------------------------------------------------------------ workbooks

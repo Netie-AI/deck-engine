@@ -18,6 +18,7 @@ the page picture: the page minus its blank is exactly the words.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -197,8 +198,9 @@ class Pictures:
             px = px[d >= np.percentile(d, 60)]
         return _hex(np.median(px, 0)) if len(px) else _hex(np.median(part[m], 0)) if far.size else None
 
-    def clean(self, areas: list[list[float]], dest: Path) -> Path | None:
-        """The blank with every area painted in the colour around it (charts, tables, pictures put back as boxes)."""
+    def clean(self, areas: list[list[float]], dest: Path, glyphs: list[list[float]] | None = None) -> Path | None:
+        """The blank with every area painted in the colour around it (charts, tables, pictures put back as boxes).
+        glyphs: leftover words only (white text on a coloured bar: keep the bar, paint the strokes)."""
         if self.blank is None:
             return None
         a = self.blank.copy()
@@ -206,19 +208,28 @@ class Pictures:
             x0, y0, x1, y1 = self.px(f, a)
             pad = 6
             a[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad] = self.ring(f, self.blank, pad + 4)
+        for f in glyphs or []:
+            x0, y0, x1, y1 = self.px(f, a)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            region = a[y0:y1, x0:x1]
+            fill = np.median(region.reshape(-1, 3), 0) if region.size else self.ring(f, self.blank)
+            ink = np.abs(region - fill).sum(-1) > INK
+            region[ink] = fill
         dest.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(dest, quality=90)
         return dest
 
-    def crop(self, f, dest: Path, pad: int = 3) -> Path | None:
-        if self.page is None:
+    def crop(self, f, dest: Path, pad: int = 3, from_blank: bool = False) -> Path | None:
+        arr = self.blank if from_blank else self.page
+        if arr is None:
             return None
-        x0, y0, x1, y1 = self.px(f, self.page)
+        x0, y0, x1, y1 = self.px(f, arr)
         if x1 - x0 < 4 or y1 - y0 < 4:
             return None
         dest.parent.mkdir(parents=True, exist_ok=True)
-        h, w = self.page.shape[:2]
-        Image.fromarray(self.page[max(0, y0 - pad):min(h, y1 + pad), max(0, x0 - pad):min(w, x1 + pad)].astype(np.uint8)).save(dest)
+        h, w = arr.shape[:2]
+        Image.fromarray(arr[max(0, y0 - pad):min(h, y1 + pad), max(0, x0 - pad):min(w, x1 + pad)].astype(np.uint8)).save(dest)
         return dest
 
 
@@ -251,11 +262,11 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     cut_groups = set()
     if not art:      # no art behind the words: a group or a connector comes from the page picture as one piece
         cut_groups = {g for g, es in groups.items() if not any(e["kind"] in ("chart", "table") for e in es)}
-    boxes, paint, k = [], [], 0
+    boxes, paint, glyphs, k = [], [], [], 0
     title = sl.get("title") or ""
     done_groups = set()
     outside = 0
-    for e in els:
+    for i, e in enumerate(els):
         bx = e["box"]
         if bx[0] >= W or bx[1] >= page_h or bx[0] + bx[2] <= 0 or bx[1] + bx[3] <= 0:
             outside += 1          # wholly off the page (frac would clamp it back onto the edge)
@@ -325,6 +336,18 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "picture":      # every picture, small icons too, at its place
+            above = [x for x in els[i + 1:] if x.get("overlay")]
+            washed = _washed(bx, above)
+            if washed and art:
+                continue          # photo + wash stay in the background art
+            if washed:
+                k += 1
+                c = pics.crop(f, out / f"picture-{k}.png", from_blank=True)
+                if c:
+                    boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(),
+                                                      "licence": "own", "fit": "fill"}, "role": "picture"})
+                    continue
+                # no blank art: keep the raw picture. Never crop the page (that bakes words).
             if e.get("fill_rect"):    # the picture sits inset in its frame
                 l_, t_, r_, b_ = e["fill_rect"]
                 f = [f[0] + f[2] * l_, f[1] + f[3] * t_, f[2] * (1 - l_ - r_), f[3] * (1 - t_ - b_)]
@@ -335,7 +358,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
                 src = picture(e)
             if src is None and e.get("blob"):
                 src = _save_blob(e, out, base)
-            if src is None and not art:
+            if src is None and not art and not washed:
                 k += 1
                 c = pics.crop(f, out / f"picture-{k}.png")
                 src = c.relative_to(base).as_posix() if c else None
@@ -346,24 +369,30 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             continue
         if kind == "text":
             tb = _xywh(f) | _text(e, f, pics, title, body_font)
+            if e.get("rotate"):
+                tb["rotate"] = e["rotate"]
+            if e.get("vert"):
+                tb["vert"] = e["vert"]
             under = e.get("fill") if e.get("geom") in SHAPES else None
-            if tb.get("color") and under and contrast(tb["color"], under) < 3:
-                seen_fill = pics.cell_fill(f)
-                seen_col = pics.cell_text(f, seen_fill) if seen_fill else None
-                notes.append(f"low contrast: text {tb['color']} on {under} ({contrast(tb['color'], under):.1f}:1)"
+            seen_fill = pics.cell_fill(f)
+            ground = under or seen_fill
+            if tb.get("color") and ground and contrast(tb["color"], ground) < 3:
+                seen_col = pics.cell_text(f, seen_fill or ground)
+                notes.append(f"low contrast: text {tb['color']} on {ground} ({contrast(tb['color'], ground):.1f}:1)"
                              + (f"; page colours used ({seen_col} on {seen_fill})" if seen_col else ""))
-                if seen_col and seen_fill:
+                if seen_col and (seen_fill or under):
                     tb["color"] = seen_col
-                    for bx in reversed(boxes):
-                        if bx.get("shape") and _xywh(f) == {k: bx[k] for k in "xywh"}:
-                            bx["shape"]["fill"] = seen_fill
-                            break
+                    if seen_fill:
+                        for bx in reversed(boxes):
+                            if bx.get("shape") and _xywh(f) == {k: bx[k] for k in "xywh"}:
+                                bx["shape"]["fill"] = seen_fill
+                                break
             boxes.append(tb)
             if art and not pics.lifted(f):
-                paint.append(f)
+                glyphs.append(f)
     bgf = None
     if art:
-        bgf = pics.clean(paint, out / "background.jpg")
+        bgf = pics.clean(paint, out / "background.jpg", glyphs=glyphs)
     elif pics.bg().upper() not in ("#FFFFFF", "#FEFEFE", "#FDFDFD"):
         out.mkdir(parents=True, exist_ok=True)
         bgf = out / "background.png"
@@ -440,10 +469,11 @@ def _roman(n: int) -> str:
     return out
 
 
-def _paras(paras: list[dict], size_px: float = 24.0) -> list[dict] | None:
+def _paras(paras: list[dict], size_px: float = 24.0, force: bool = False) -> list[dict] | None:
     """Paragraphs with their bullets, levels and spacing (space before and after in px, line spacing as a multiple of
-    single or in px); a soft line break stays inside its paragraph. None when no paragraph has a bullet or spacing."""
-    if not any(p.get("bullet") or p.get("spacing") for p in paras):
+    single or in px); a soft line break stays inside its paragraph. None when no paragraph has a bullet, spacing,
+    or (when force) its own size, colour, alignment or runs."""
+    if not force and not any(p.get("bullet") or p.get("spacing") for p in paras):
         return None
     out, count = [], {}
     for p in paras:
@@ -475,6 +505,14 @@ def _paras(paras: list[dict], size_px: float = 24.0) -> list[dict] | None:
             d["num"] = b["num"]
             d["bullet"] = AUTONUM.get(b["num"], "{n}.").format(n=n, a=chr(96 + min(n, 26)), A=chr(64 + min(n, 26)),
                                                                r=_roman(n), R=_roman(n).upper())
+        if p.get("px") and abs(float(p["px"]) - size_px) > 0.5:
+            d["size"] = round(float(p["px"]), 1)
+        if p.get("color"):
+            d["color"] = p["color"]
+        if p.get("align"):
+            d["align"] = p["align"]
+        if p.get("runs"):
+            d["runs"] = [{"t": r["t"], **{k: r[k] for k in ("px", "color", "bold") if r.get(k) is not None}} for r in p["runs"]]
         out.append(d)
     return out
 
@@ -514,7 +552,8 @@ def _text(e: dict, f, pics: Pictures, title: str, body_font: str | None = None) 
     seen = pics.text_style(f, len(paras))
     pxs = [p["px"] for p in paras if p.get("px")]
     size = max(pxs) if pxs else seen.get("size") or max(12.0, min(96.0, e["box"][3] / max(1, len(paras)) * 0.6))
-    box = {"text": "\n".join(p["text"] for p in paras), "size": round(min(400.0, max(8.0, size)), 1), "wrap": True,
+    wrap = False if e.get("wrap") is False else True
+    box = {"text": "\n".join(p["text"] for p in paras), "size": round(min(400.0, max(8.0, size)), 1), "wrap": wrap,
            "align": paras[0].get("align") or seen.get("align") or "left",
            "valign": e.get("anchor") or seen.get("valign") or "top"}
     if all(p.get("bold") for p in paras):
@@ -522,7 +561,11 @@ def _text(e: dict, f, pics: Pictures, title: str, body_font: str | None = None) 
     colour = next((p["color"] for p in paras if p.get("color")), None) or seen.get("color")
     if colour:
         box["color"] = colour
-    bp = _paras(paras, box["size"])
+    mixed = (len({p.get("px") for p in paras if p.get("px")}) > 1
+             or len({p.get("color") for p in paras if p.get("color")}) > 1
+             or len({p.get("align") for p in paras if p.get("align")}) > 1
+             or any(p.get("runs") for p in paras))
+    bp = _paras(paras, box["size"], force=mixed)
     if bp:
         box["paras"] = bp
     if e.get("fill") and e.get("geom") not in SHAPES:
@@ -539,7 +582,12 @@ def _table(grid: dict, f, pics: Pictures, body_font: str | None) -> dict:
     """A styled table box: each cell's own fill, text colour, size, weight, font and borders. What the table
     style gives (not written in the cell) is read off the page: the fill from the blank, the text colour from
     the words; the header row is bold when the style has one."""
-    cols, heights = grid["cols"], grid["heights"]
+    cols, heights = grid["cols"], list(grid["heights"])
+    if heights and all(h <= 0 for h in heights):
+        heights = [1.0] * len(heights)
+    elif any(h <= 0 for h in heights):
+        avg = sum(h for h in heights if h > 0) / max(1, sum(1 for h in heights if h > 0))
+        heights = [h if h > 0 else avg for h in heights]
     cw, ch = sum(cols) or 1.0, sum(heights) or 1.0
     rows, y = [], 0.0
     for i, (cells, rh) in enumerate(zip(grid["cells"], heights)):
@@ -645,3 +693,169 @@ def _label(bx: dict) -> str:
         return "picture"
     t = str(bx.get("text", "")).replace("\n", " ")
     return f'text "{t[:24]}"'
+
+
+# ------------------------------------------------------------------ rebuild gate: a failing page is rejected, never done
+GATE_RULES = ("overflow", "shrunk", "contrast", "off_slide")
+PIXEL_FAIL = 0.55          # share of pixels that differ: a shifted or wrong page, not a sketch vs a chart
+OVERFLOW_SKIP = 32         # a few pixels of wrap is not a failed rebuild
+
+
+def pixel_mismatch(page, render) -> float:
+    """Share of pixels whose RGB differs by more than INK, both fitted to the render's shape."""
+    rim = render if isinstance(render, Image.Image) else Image.open(render)
+    aspect = rim.size[1] / rim.size[0]
+    a, b = _norm(page, aspect), _norm(rim, aspect)
+    return float((np.abs(a - b).sum(-1) > INK).mean())
+
+
+def _washed(box, overlays: list) -> bool:
+    """True when a see-through shape covers this picture (leave both in the art, or crop the page as shown)."""
+    area = box[2] * box[3]
+    if area <= 0:
+        return False
+    for o in overlays:
+        b = o.get("box") or []
+        if len(b) != 4:
+            continue
+        ix = max(0.0, min(box[0] + box[2], b[0] + b[2]) - max(box[0], b[0]))
+        iy = max(0.0, min(box[1] + box[3], b[1] + b[3]) - max(box[1], b[1]))
+        if ix * iy / area > 0.25:
+            return True
+    return False
+
+
+def _box_iou(a: dict, b: dict) -> float:
+    ax, ay, aw, ah = a["x"], a["y"], a["w"], a["h"]
+    bx, by, bw, bh = b["x"], b["y"], b["w"], b["h"]
+    return _iou([ax, ay, ax + aw, ay + ah], [bx, by, bx + bw, by + bh])
+
+
+def leftover_text(pics: Pictures, boxes: list[dict], cleaned: Path | None) -> bool:
+    """True when the cleaned background still holds glyph ink inside a text box (unlifted placeholder)."""
+    if pics.page is None:
+        return False
+    src = np.asarray(fit_aspect(Image.open(cleaned), pics.page.shape[0] / pics.page.shape[1]), dtype=np.int16) \
+        if cleaned and Path(cleaned).is_file() else pics.blank
+    if src is None:
+        return False
+    for bx in boxes:
+        if not bx.get("text") or not all(isinstance(bx.get(k), (int, float)) for k in "xywh"):
+            continue
+        f = [bx["x"], bx["y"], bx["w"], bx["h"]]
+        x0, y0, x1, y1 = pics.px(f, src)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        part = src[y0:y1, x0:x1]
+        fill = np.median(part.reshape(-1, 3), 0) if part.size else np.array([255, 255, 255])
+        if (np.abs(part - fill).sum(-1) > INK).mean() > 0.12:
+            return True
+    return False
+
+
+def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None,
+         cleaned: Path | None = None) -> list[str]:
+    """Why a rebuild must not be marked done. Empty: the page passed."""
+    reasons = []
+    boxes = [b for b in (boxes or []) if isinstance(b, dict)]
+    have_page = page is not None and Path(page).is_file()
+    stub = have_page and _stub_picture(page)
+    if not stub:
+        for s in (report or {}).get("slides") or []:
+            for iss in s.get("issues") or []:
+                if iss.get("severity") != "fail" or iss.get("rule") not in GATE_RULES:
+                    continue
+                if iss["rule"] == "overflow" and _issue_px(iss.get("msg")) <= OVERFLOW_SKIP:
+                    continue
+                if iss["rule"] == "shrunk" and _issue_fit(iss.get("msg")) >= 0.85:
+                    continue          # canvas originals stop at 0.9; leftover of a few px is not a failed rebuild
+                reasons.append(f"{iss['rule']}: {str(iss.get('msg') or '')[:160]}")
+    texts = [b for b in boxes if b.get("text")]
+    for i, a in enumerate(texts):
+        if not all(isinstance(a.get(k), (int, float)) for k in "xywh"):
+            continue
+        for b in texts[i + 1:]:
+            if all(isinstance(b.get(k), (int, float)) for k in "xywh") and _box_iou(a, b) > 0.35:
+                reasons.append("overlapping text")
+                break
+        else:
+            continue
+        break
+    for b in boxes:
+        t = b.get("table")
+        if not isinstance(t, dict):
+            continue
+        rows = t.get("rows") or []
+        if any(isinstance(r, dict) and float(r.get("h") or 0) <= 0 for r in rows):
+            reasons.append("table row height 0")
+            break
+        cells = [c.get("t", "") for r in rows if isinstance(r, dict) for c in (r.get("cells") or [])]
+        if cells and not any(str(c).strip() for c in cells):
+            reasons.append("table fit: empty cells")
+    if have_page and not stub:
+        pics = Pictures(page, blank)
+        if leftover_text(pics, boxes, cleaned):
+            reasons.append("leftover background text")
+        try:
+            if render is not None:
+                diff = pixel_mismatch(page, render)
+                if diff > PIXEL_FAIL:
+                    reasons.append(f"rebuild differs from source picture ({diff:.0%} of pixels)")
+        except Exception:  # noqa: BLE001
+            pass
+    if render is not None:
+        for b in texts:
+            col = b.get("color")
+            if not col or not all(isinstance(b.get(k), (int, float)) for k in "xywh"):
+                continue
+            fill = _render_ground(render, b, col)
+            if fill and contrast(col, fill) < 2.5:
+                reasons.append(f"contrast {col} on {fill}")
+                break
+    seen, out = set(), []
+    for r in reasons:
+        if r not in seen:
+            seen.add(r)
+            out.append(r)
+    return out
+
+
+def _issue_px(msg) -> int:
+    m = re.search(r"(\d+)\s*px", str(msg or ""))
+    return int(m.group(1)) if m else OVERFLOW_SKIP + 1
+
+
+def _issue_fit(msg) -> float:
+    m = re.search(r"shrunk to (\d+)%", str(msg or ""))
+    return int(m.group(1)) / 100 if m else 0.0
+
+
+def _stub_picture(page) -> bool:
+    """A generated stand-in: tiny, or a handful of flat colours. A real white slide still has type and JPEG noise."""
+    im = Image.open(page).convert("RGB")
+    if min(im.size) < 64:
+        return True
+    small = im.resize((48, 48))
+    n = len(small.getcolors(48 * 48) or list(range(65)))
+    return n <= 3
+
+
+def _render_ground(render, bx: dict, color: str) -> str | None:
+    """The colour behind the glyphs on the rebuild: pixels in the box that are not the text colour."""
+    a = _norm(render)
+    h, w = a.shape[:2]
+    x0, y0 = max(0, int(bx["x"] * w)), max(0, int(bx["y"] * h))
+    x1, y1 = min(w, int(round((bx["x"] + bx["w"]) * w))), min(h, int(round((bx["y"] + bx["h"]) * h)))
+    part = a[y0:y1, x0:x1]
+    if part.size < 30:
+        return None
+    px = part.reshape(-1, 3)
+    ref = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)])
+    d = np.abs(px - ref).sum(-1)
+    far = px[d >= np.percentile(d, 40)]
+    if len(far) < 8:
+        return None
+    med = np.median(far, 0)
+    if np.abs(med - ref).sum() < INK:
+        return None
+    return _hex(med)

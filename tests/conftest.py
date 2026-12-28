@@ -89,6 +89,17 @@ open_policies = pytest.fixture(autouse=True, name="open_policies")(_as_found)
 open_policies_of_a_file = pytest.fixture(autouse=True, scope="module", name="open_policies_of_a_file")(_as_found)       # a server that one test file starts once for all its tests
 
 
+@pytest.fixture(autouse=True)
+def _no_real_private_style(monkeypatch, tmp_path):
+    """Tests never read a house-style profile from this computer. A test that needs one writes a synthetic file."""
+    monkeypatch.setenv("DECK_ENGINE_PRIVATE_STYLE", str(tmp_path / "no-private-style-profile"))
+    try:
+        from deck_engine.studio import private_style as PS
+        PS.clear_cache()
+    except Exception:
+        pass
+
+
 _BROWSER = {}
 
 

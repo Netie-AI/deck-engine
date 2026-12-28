@@ -8,7 +8,7 @@ import math
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
 KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap",
-         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap", "tree")
+         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap", "tree", "panorama")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -18,6 +18,9 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind == "arch":                      # layered architecture: its own module, boxes only (no SVG)
         from . import arch
         return arch.render(spec, w, h, st)
+    if kind == "panorama":                  # the one-page dense architecture sheet: figures, layers and systems on one grid
+        from . import panorama
+        return panorama.render(spec, w, h, st)
     if kind in ("delta", "stairs", "hub"):  # before/after circles, maturity staircase, scenario hub
         from . import frames
         return frames.render(spec, w, h, st)

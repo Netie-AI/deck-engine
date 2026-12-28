@@ -74,6 +74,7 @@ def _free(port: int) -> bool:
 
 
 def selftest() -> int:
+    print("selftest start", flush=True)
     os.environ.setdefault("DECK_STUDIO_PREWARM", "0")
     store = Path(tempfile.mkdtemp(prefix="netiedeck-selftest-"))
     os.environ["DECK_STUDIO_STORE"] = str(store)
@@ -233,14 +234,23 @@ def main() -> int:
     tray_on = os.name == "nt" and FROZEN
     store = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
     if a.selftest:
+        p = Path("selftest.txt")
+        p.write_text("selftest start\n", encoding="utf-8")
         if tray_on:
-            Path("selftest.txt").unlink(missing_ok=True)
-            _say_to(Path("selftest.txt"))
+            _say_to(p)
+        print("selftest start", flush=True)
         try:
             return selftest()
         except BaseException:
             import traceback
-            traceback.print_exc()
+            msg = traceback.format_exc()
+            print(msg, flush=True)
+            try:
+                p = Path("selftest.txt")
+                was = p.read_text("utf-8") if p.is_file() else ""
+                p.write_text(was + msg, encoding="utf-8")
+            except Exception:
+                pass
             return 1
         finally:
             _splash_off()

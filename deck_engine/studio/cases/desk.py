@@ -48,6 +48,9 @@ def _write(p: Path, o) -> None:
     t = p.with_suffix(p.suffix + ".tmp")
     t.write_text(json.dumps(o, ensure_ascii=False, indent=1, default=str), "utf-8")
     t.replace(p)
+    if p.name == "kind.json":
+        from . import papers as P
+        P._kind.cache_clear()
 
 
 def safe(name: str) -> str:
@@ -64,8 +67,10 @@ def kinds(store: Path) -> list[dict]:
     for k in P.kinds(store):
         t = k.get("template")
         out.append({"id": k["id"], "zh": k["zh"], "team": k.get("team") or "", "often": k.get("often") or "", "learned": bool(t), "status": k.get("status"), "version": k.get("version"),
-                    "pages": len([p for p in t["pages"] if p["kind"] == "page"]) if t else len(k["pages"]), "own_deck": bool(t) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(),
-                    "asks": [x["zh"] for x in k["fields"] if x.get("must")][:30], "papers": [r["zh"] for i, r in k["roles"].items() if i in papers_of(k)]})
+                    "pages": len([p for p in t["pages"] if p["kind"] == "page"]) if t else len(k.get("pages") or []), "own_deck": bool(t) and (_root(store) / "kinds" / k["id"] / "template.pptx").is_file(),
+                    "asks": [x["zh"] for x in k["fields"] if x.get("must")][:30], "papers": [r["zh"] for i, r in k["roles"].items() if i in papers_of(k)],
+                    "class": k.get("class") or "type", "topic": k.get("topic") or "", "origin": k.get("origin") or "",
+                    "en": k.get("en") or k["zh"]})
     return out
 
 

@@ -134,6 +134,8 @@ b{font-weight:700}
 .tbl{border-collapse:collapse;table-layout:fixed;color:var(--ink)}
 .tbl th{font-size:calc(var(--t-foot) * var(--fit,1));font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;
   border-bottom:2px solid var(--ink);padding:0 10px;vertical-align:bottom;padding-bottom:8px}
+.tbl.tbl-house th{background:var(--table-header);color:var(--table-header-ink,#FFFFFF);text-transform:none;letter-spacing:0;
+  border-bottom:none;text-align:center;vertical-align:middle;padding-bottom:0}
 .tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden}
 .tbl td:first-child,.tbl th:first-child{padding-left:4px}
 .tbl tr.tr-hl td{background:var(--accent-soft)}

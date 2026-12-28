@@ -271,7 +271,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
                                       f"put it beside the table instead of under it, cut table rows or the chart's note, or drop a block"})
         # fit shrink
         for f in fits:
-            if f["slide"] == i and f["fit"] < 0.85:
+            if f["slide"] == i and (f["fit"] < 0.85 or not f.get("ok", True)):
                 issues.append({"rule": "shrunk", "severity": "warn" if f["ok"] else "fail",
                                "msg": f"text in {f.get('where') or f['cls'].split(' ')[0]} shrunk to {f['fit']:.0%}" + ("" if f["ok"] else " and still overflows")})
         # words

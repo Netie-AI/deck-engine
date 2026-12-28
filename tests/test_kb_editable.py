@@ -7,6 +7,8 @@ import os
 import shutil
 import sqlite3
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -771,6 +773,18 @@ def fake_cli(tmp: Path, monkeypatch) -> Path:
     f = b / "claude"
     f.write_text(FAKE)
     f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":          # PATHEXT does not run a no-extension file; avoid cmd.exe's 8191-char cap
+        (b / "claude.cmd").write_text(f'@echo off\r\n"{sys.executable}" "{f}" %*\r\n', encoding="ascii")
+
+        def fake_claude(prompt, model, timeout=900):
+            env = {**os.environ, "FAKE_LOG": str(tmp / "prompts.log")}
+            r = subprocess.run([sys.executable, str(f), "-p", prompt, "--model", model],
+                               capture_output=True, text=True, env=env, timeout=timeout)
+            out = json.loads(r.stdout or "{}")
+            if out.get("is_error") or "result" not in out:
+                raise RuntimeError((out.get("result") or r.stderr or "no result")[:300])
+            return out["result"]
+        monkeypatch.setattr("deck_engine.studio.kb_cards.claude", fake_claude)
     monkeypatch.setenv("PATH", f"{b}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_LOG", str(tmp / "prompts.log"))
     return tmp / "prompts.log"

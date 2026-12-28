@@ -179,6 +179,8 @@ def edit(store: Path, pid: str, cid: str | None, rid: str, page: int, sets: list
                 still.setdefault(f, set()).add(i + 1 + g.get("first", 0))
     left = "；".join(f"{f} 还写在第 {'、'.join(map(str, sorted(on)))} 页" for f, on in sorted(still.items())[:4])
     text = f"改好了第 {page} 页。" + (f"请看一下：{left}，要不要一起改？" if left else "")
+    from . import front as FR
+    FR.touch(g, page, 0.5)
     return desk._tell(store, pid, cid, out, text, pages=[page])
 
 
@@ -199,6 +201,8 @@ def arrange(store: Path, pid: str, cid: str | None, rid: str, page: int, do: str
     elif do == "drop":
         if len(pages) < 2:
             raise Err("只剩这一页了，不能删")
+        from . import front as FR
+        FR.touch(g, page, 1)
         pages.pop(n)
         what = f"删掉第 {page} 页"
     else:

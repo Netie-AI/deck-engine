@@ -118,6 +118,22 @@ shoots JPEGs only of slides whose content changed (selected slide first). A big 
 passes: 12 slides, then the rest. Generate: from data through `/compose` (no model), or paste a
 spec a model wrote from the `/skills` prompt. The engine still calls no model (law 3).
 
+## Panorama and bloom
+
+- `panorama.py`: diagram `panorama`, the one-page dense architecture sheet (figures per area, layers, systems). All spacing is whole units
+  of `U` (8px, half units inside a chip), peers share one size, one type size per role, never under 14px; a page too full is refused, not squeezed.
+- `studio/bloom.py`: one message as many different pages (`python -m deck_engine.studio.bloom labels|pick|make|learn`). Each page has a label:
+  what it says, mood, occasions, the facts it needs. Order of rule: the data must fit, then the occasion, then the seed draws, tilted by what this
+  person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
+- `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
+  is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
+- `studio/formbank.py`: every good page becomes a form by itself (`python -m deck_engine.studio.formbank learn deck.json|deck.pptx`, `merge`, `count`).
+  Words are masked before anything is saved, each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
+  a seed, `write` fills with any model. `deck_engine/forms.json` is generated from the fictional examples (`learn ... --bank deck_engine/forms.json`), never
+  by hand; a person's own forms are `forms.json` in the store. A PPTX page keeps every box in place, without its pictures and without bars or colours drawn from old figures.
+- `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and
+  `picture` (a dense page to an editable panorama; every figure read is listed for a person to check). Any model. Not on the front page yet.
+
 ## Brand
 
 `style.brand = {name, logo, logo_place top-right|footer|none, accent, accent2, font, font_ea}` sits on
@@ -362,3 +378,22 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
 - Fix at once instead: a bug in your own change, one that blocks you, lost data, or a wrong figure a customer sees.
 - Security holes, keys and customer data never go in the file. Tell the founder.
 - Say "pre-existing" only after running the old code and seeing it fail there.
+
+## Rule to check (pstack: architecture, then types, then lint that names the fix, then a test)
+
+A rule with no check is a repeat waiting to happen. `python scripts/bug_log.py check` and
+`python scripts/pstack_lint.py check` run in CI. Existing hits are in `scripts/pstack_baseline.json`
+and `scripts/ruff-baseline.json` and can only shrink. Do not rewrite the front page in a lint PR.
+
+| Rule | What enforces it |
+|---|---|
+| BUGS.md line form, and a `[fixed:]` guard that exists | `scripts/bug_log.py check` |
+| New deck pack not in LOOKS and not returned by `pack_cycle()` | `pstack_lint.check_orphan_pack` |
+| New built-in skill whose English questions (`questions(..., "en")` or `## Questions`) are Chinese | `pstack_lint.check_zh_only_skill` |
+| `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` (d0c02a9 mcp.py) |
+| `preview()` skips `craft_doms` (front page never runs craft) | `pstack_lint.check_preview_skips_craft` |
+| Static JS does not parse | `tests/test_static_js.py::test_every_static_js_file_parses` (`node --check` on every `static/*.js`) |
+| New ruff findings, or a stale baseline row | `scripts/ruff_gate.py` (baseline can only shrink; gone rows fail) |
+| A failure is shown as a failure | same `ok-on-failure` check; `critic.review` sets `ok` from `fails == 0` |
+| Front-page orphans (photos, lessons, library, variation) | `pstack_baseline.json` flags; they can only become reachable, never more off |
+| Matching non-wiki search hit must be kept | `tests/test_look_up_search.py` (live Wikipedia-only feed is still open) |
