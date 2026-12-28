@@ -229,8 +229,7 @@ class Deck:
             spec = {"kind": "deck", "meta": {"title": (slide["title"] or "")[:120], "lang": self.deck["lang"]},
                     "style": dict(self.style), "slides": [sl]}
             sw, sh = self.deck["size"]
-            if (sw, sh) != (12192000, 6858000):          # the editable copy keeps the deck's own slide size
-                spec["meta"]["slide_size"] = {"w": int(sw), "h": int(sh)}
+            spec["meta"]["slide_size"] = {"w": int(sw), "h": int(sh)}
             return spec, slide, notes
         arche = learn.archetype(slide, n - 1, len(slides))
 
@@ -295,7 +294,7 @@ def render_check(spec: dict, bundle: Path) -> dict:
     rep = res["report"]
     return {"pptx": res["files"]["deck.pptx"], "png": res["files"]["slides/01.png"], "charts": charts, "tables": tables,
             "pictures": pics, "points": points, "fails": int(rep.get("fails") or 0),
-            "fallbacks": rep.get("pptx_fallbacks") or []}
+            "fallbacks": rep.get("pptx_fallbacks") or [], "report": rep}
 
 
 def _shapes(shapes):
@@ -338,13 +337,22 @@ def do_pptx(bundle: Path, r: dict, deck: Deck, render: bool, layout: str = "canv
             notes.append(f"PPTX has {chk['charts']} native chart(s) and {chk['tables']} table(s) of {c['charts']} and {c['tables']}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(chk["pptx"])
-        row.update(status="done", fails=chk["fails"], fidelity=fidelity(jpg, chk["png"]),
-                   pptx=dest.relative_to(bundle).as_posix())
+        sl0 = spec["slides"][0]
+        from PIL import Image
+        from . import kb_canvas
+        png_im = Image.open(io.BytesIO(chk["png"]))
+        pos = None
         if layout == "canvas" and jpg and jpg.is_file():
-            from PIL import Image
-            from . import kb_canvas
-            row["positions"] = kb_canvas.positions(jpg, Image.open(io.BytesIO(chk["png"])),
-                                                   spec["slides"][0].get("boxes") or [])["score"]
+            pos = kb_canvas.positions(jpg, png_im, sl0.get("boxes") or [])["score"]
+        cleaned = bundle / sl0["image"]["src"] if isinstance(sl0.get("image"), dict) and sl0["image"].get("src") else None
+        why = kb_canvas.gate(jpg, png_im, sl0.get("boxes") or [], chk.get("report"), blank, cleaned)
+        status = "rejected" if why else "done"
+        if why:
+            notes = list(notes) + [f"rejected: {r}" for r in why]
+        row.update(status=status, fails=chk["fails"], fidelity=fidelity(jpg, chk["png"]),
+                   pptx=dest.relative_to(bundle).as_posix(), error="; ".join(why) if why else None)
+        if pos is not None:
+            row["positions"] = pos
     return row
 
 
@@ -362,9 +370,19 @@ def do_image(bundle: Path, r: dict, ask, rounds: int, layout: str = "canvas") ->
             im["src"] = f.resolve().relative_to(bundle.resolve()).as_posix()
     c = count(spec["slides"][0])
     notes = [n for x in rep["rounds"] for n in x.get("notes") or []] + [f"best of {len(rep['rounds'])} round(s): {rep['best_round']}"]
+    from PIL import Image
+    from . import kb_canvas
+    png_path = dest.with_suffix(".png")
+    png_im = Image.open(png_path) if png_path.is_file() else None
+    why = kb_canvas.gate(jpg, png_im, spec["slides"][0].get("boxes") or [],
+                         rep.get("engine_report"), None, None) if png_im else []
+    status = "rejected" if why else "done"
+    if why:
+        notes = notes + [f"rejected: {r}" for r in why]
     return {"source": "image", "spec": spec, **c, "words": None, "estimated": 1 if c["charts"] or c["tables"] else 0,
-            "notes": notes, "status": "done", "error": None, "fails": rep["fails"], "fidelity": rep["score"],
-            "pptx": dest.relative_to(bundle).as_posix(), "layout": layout, "positions": rep.get("positions")}
+            "notes": notes, "status": status, "error": "; ".join(why) if why else None, "fails": rep["fails"],
+            "fidelity": rep["score"], "pptx": dest.relative_to(bundle).as_posix(), "layout": layout,
+            "positions": rep.get("positions")}
 
 
 def image_runner(images: str, model: str):

@@ -1355,13 +1355,18 @@ def F_canvas(s, st, ctx):
             fmin = f' data-fit-min="{float(bx["fit_min"]):.2f}"' if bx.get("fit_min") else ""
             text = str(bx.get("text", "")).replace("\x0b", "\n")
             if bx.get("paras"):
-                body = _canvas_paras(bx["paras"])
+                body = _canvas_paras(bx["paras"], size, color)
             elif bx.get("bullets"):   # editor shorthand: one bullet per line, each its own native paragraph
-                body = _canvas_paras([{"t": ln, "bullet": "\u2022"} for ln in text.split("\n") if ln.strip()])
+                body = _canvas_paras([{"t": ln, "bullet": "\u2022"} for ln in text.split("\n") if ln.strip()], size, color)
             else:
                 body = rich(text)
-            out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};display:flex;align-items:{valign};'
-                       f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
+            rot = ""
+            if _isnum(bx.get("rotate")) and abs(float(bx["rotate"])) >= 1:
+                rot = f";transform:rotate({float(bx['rotate']):.1f}deg);transform-origin:center center"
+            if bx.get("vert") in ("vert", "eaVert", "vert270"):
+                extra += "writing-mode:vertical-rl;"
+            out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};overflow:hidden;display:flex;align-items:{valign};'
+                       f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}{rot}">'
                        f'<div data-x="text"{under}{ground} style="font-size:calc({size:.1f}px*var(--fit,1));line-height:{line:g};color:{color};font-weight:{weight};'
                        f'text-align:{align};white-space:{wrap};width:100%;{extra}">{body}</div></div>')
     out.append("</div>")
@@ -1380,6 +1385,17 @@ BOX_SHAPES = ("rect", "round", "ellipse")
 
 def _isnum(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _row_shares(rows: list) -> list[float]:
+    """Row height shares. A stored 0 is missing, not a full share of 1 (that collapsed the real rows)."""
+    vals = [float(r["h"]) if isinstance(r, dict) and _isnum(r.get("h")) else None for r in rows]
+    if not vals:
+        return []
+    if all(v is None or v <= 0 for v in vals):
+        return [1.0] * len(vals)
+    avg = sum(v for v in vals if v and v > 0) / max(1, sum(1 for v in vals if v and v > 0))
+    return [v if v and v > 0 else avg for v in vals]
 
 
 def _box_face(bx: dict, w: float, h: float) -> str:
@@ -1404,9 +1420,27 @@ def _box_face(bx: dict, w: float, h: float) -> str:
     return ";".join(css)
 
 
-def _canvas_paras(paras: list) -> str:
+def _canvas_run_html(p: dict, size: float, color: str) -> str:
+    """A paragraph's text: per-run size, colour and weight when the original mixed them in one box."""
+    if p.get("runs"):
+        parts = []
+        for r in p["runs"]:
+            st = []
+            if r.get("px") and abs(float(r["px"]) - size) > 0.5:
+                st.append(f"font-size:calc({float(r['px']):.1f}px*var(--fit,1))")
+            if r.get("color") and r["color"] != color:
+                st.append(f"color:{r['color']}")
+            if r.get("bold"):
+                st.append("font-weight:700")
+            inner = rich(str(r.get("t", "")).replace(chr(11), chr(10)))
+            parts.append(f'<span style="{";".join(st)}">{inner}</span>' if st else inner)
+        return "".join(parts)
+    return rich(str(p.get("t", "")).replace(chr(11), chr(10)))
+
+
+def _canvas_paras(paras: list, size: float = 24.0, color: str = "") -> str:
     """Paragraphs of a canvas text box with their bullets (drawn by CSS, written natively in the PPTX) and levels; a
-    soft line break (\\n) stays inside its paragraph."""
+    soft line break (\\n) stays inside its paragraph. A paragraph may keep its own size, colour and alignment."""
     out = []
     for p in paras:
         lvl = max(0, min(8, int(p.get("level") or 0)))
@@ -1433,7 +1467,13 @@ def _canvas_paras(paras: list) -> str:
         if p.get("bullet_size"):
             css += f";--bu-s:{float(p['bullet_size']):.3f}"
             attrs += f' data-bus="{float(p["bullet_size"]):.3f}"'
-        out.append(f'<div class="cvs-p"{attrs} style="{css}">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
+        if p.get("size") and abs(float(p["size"]) - size) > 0.5:
+            css += f";font-size:calc({float(p['size']):.1f}px*var(--fit,1))"
+        if p.get("color") and p["color"] != color:
+            css += f";color:{p['color']}"
+        if p.get("align") in ("left", "center", "right"):
+            css += f";text-align:{p['align']}"
+        out.append(f'<div class="cvs-p"{attrs} style="{css}">{_canvas_run_html(p, size, color)}</div>')
     return "".join(out)
 
 
@@ -1474,10 +1514,11 @@ def _canvas_table(t: dict, w: float, h: float, st) -> str:
     tot = sum(cols) or 1.0
     colgroup = "".join(f'<col style="width:{c / tot * w:.1f}px">' for c in cols)
     rows = t.get("rows") or []
-    htot = sum(float(r.get("h") or 1) for r in rows) or 1.0
+    shares = _row_shares(rows)
+    htot = sum(shares) or 1.0
     body = []
-    for r in rows:
-        rh = float(r.get("h") or 1) / htot * h
+    for r, share in zip(rows, shares):
+        rh = share / htot * h
         tds = []
         for c in r.get("cells") or []:
             if c.get("spanned"):
