@@ -125,10 +125,15 @@ spec a model wrote from the `/skills` prompt. The engine still calls no model (l
 - `studio/bloom.py`: one message as many different pages (`python -m deck_engine.studio.bloom labels|pick|make|learn`). Each page has a label:
   what it says, mood, occasions, the facts it needs. Order of rule: the data must fit, then the occasion, then the seed draws, tilted by what this
   person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
+- `studio/layers.py`: eight of bloom's pages with depth, for few words: a picture or one colour fills the sheet, things stand in front of and behind each
+  other, three of them need only a sentence. A canvas box with role `art` and type of 200px or more is a backdrop: text may stand on it.
+- `studio/taste.py`: is the page dull? `judge` measures type size, how much of the sheet speaks, one thing seen first, holes; `settle` sets a slide in the
+  largest type that fits (`text_scale` on the slide); `choose` draws more pages than it shows and keeps the best that look different. A page the founder calls
+  slop goes into `tests/probes/taste/` and must be faulted before the fix is written.
 - `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
   is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
 - `studio/formbank.py`: every good page becomes a form by itself (`python -m deck_engine.studio.formbank learn deck.json|deck.pptx`, `merge`, `count`).
-  Words are masked before anything is saved, each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
+  The part that is filled is always masked (a person's own bank keeps the page beside it as `was`, never sent, never shared), each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
   a seed, `write` fills with any model. `deck_engine/forms.json` is generated from the fictional examples (`learn ... --bank deck_engine/forms.json`), never
   by hand; a person's own forms are `forms.json` in the store. A PPTX page keeps every box in place, without its pictures and without bars or colours drawn from old figures.
 - `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and

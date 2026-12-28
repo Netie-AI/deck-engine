@@ -36,6 +36,8 @@ ASK = {
     "share": ("这个指标是不是百分比（0 到 100）？", "Is this measure a share, 0 to 100?"),
     "moved": ("第一期和最后一期一样，要讲的是哪一段变化？", "The first and the last period are the same: which stretch is the story?"),
     "ask": ("你希望对方做什么决定？", "What decision do you want?"),
+    "points": ("支持这句话的 2 到 4 个事实是什么？有数就带上数", "Which 2 to 4 facts support this? Give the figure where there is one"),
+    "figure": ("这句话里最重要的那个数是多少？", "What is the one figure that matters most here?"),
 }
 PAGES: dict[str, dict] = {}
 
@@ -80,7 +82,7 @@ def missing(p: dict, c: dict) -> list[str]:
     s = c.get("series") or []
     held = {"series": 4 <= len(s) <= 10 and all(isinstance(v, (int, float)) and v >= 0 for _, v in s) and max((v for _, v in s), default=0) > 0,
             "pairs": len(c.get("pairs") or []) >= 2, "drivers": len(c.get("drivers") or []) >= 3,
-            "moved": len(s) > 1 and s[0][1] != s[-1][1], "verse": 0 < len(re.sub(r"\s", "", c.get("verse") or "")) <= 14, "ask": bool(c.get("ask")),
+            "points": len(layers.cells(c)) >= 2, "figure": bool(layers.star(c)), "moved": len(s) > 1 and s[0][1] != s[-1][1], "verse": 0 < len(re.sub(r"\s", "", c.get("verse") or "")) <= 14, "ask": bool(c.get("ask")),
             "share": c.get("unit") == "%" and bool(s) and 0 <= s[-1][1] <= 100 and float(s[-1][1]).is_integer()}
     return [n for n in p["needs"] if not held[n]]
 
@@ -176,7 +178,7 @@ def head(t: str, size: float, w: float) -> str:
     from ..util import text_width
     if text_width(t, size, True) <= w:
         return t
-    cuts = [m.end() for m in re.finditer(r"[，、：；,:;]\s*", t) if text_width(t[:m.end()], size, True) <= w and text_width(t[m.end():], size, True) <= w]
+    cuts = [m.end() for m in re.finditer(r"[，、：；]\s*|[,:;](?!\d)\s*", t) if text_width(t[:m.end()], size, True) <= w and text_width(t[m.end():], size, True) <= w]
     if not cuts:
         return t
     k = min(cuts, key=lambda i: abs(i - len(t) / 2))
@@ -518,6 +520,8 @@ def main(argv=None) -> int:
         return 1 if rep["fails"] else 0
     return 0
 
+
+from . import layers  # noqa: E402  the pages with depth register themselves in PAGES
 
 if __name__ == "__main__":
     sys.exit(main())

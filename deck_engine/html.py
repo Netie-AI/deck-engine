@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from . import archetypes as ARCH
@@ -747,6 +748,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                "page_h": page_h}
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
+        louder = ""
+        if isinstance(s.get("text_scale"), (int, float)) and 1 < s["text_scale"] <= 1.6:      # studio/taste.py: a page with little on it speaks louder
+            k = float(s["text_scale"])
+            st_s = replace(st_s, t={n: round(v * (1 + (k - 1) * .4 if n in ("title", "cover", "big") else k)) for n, v in st_s.t.items()})
+            louder = "".join(f"--t-{n}:{v}px;" for n, v in st_s.t.items())
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
         if layout in ARCH.RENDERERS:
             inner = ARCH.render_slide(layout, s, st_s, ctx, i)
@@ -799,7 +805,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                                      "msg": f"layout '{record['layout']}' draws no arrow between blocks; use a layout with panels, or drop links"}]
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
-        s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""
+        s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}{louder}"' if st_s is not st else ""
         look = st.pack.get("look")  # a pack built on another pack's look also gets that pack's CSS (hw-vivid on hw-report)
         parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
     declared = list(st.pack.get("declared_faces") or ())

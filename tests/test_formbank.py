@@ -31,7 +31,7 @@ def test_a_learned_form_holds_no_word_and_no_figure_of_the_page():
     said = {t for t in strings(DECK["slides"]) if any("\u4e00" <= c <= "\u9fff" for c in t)}
     figures = {t for t in re.findall(r"\d+\.\d+", " ".join(strings(DECK["slides"])))}
     kept = " ".join(strings([f["slide"] for f in forms]))
-    assert not [t for t in said if t in kept]
+    assert not [t for t in said if t in kept and t not in F.COMMON]
     assert not [x for x in figures if re.search(rf"(?<![\d.]){re.escape(x)}(?![\d.])", kept) and set(x) - set("8.")]
 
 
@@ -273,3 +273,28 @@ def test_contents_pages_stamps_and_edge_bands_are_not_learned(tmp_path):
     p.save(str(tmp_path / "b.pptx"))
     spec, why = F.standing(tmp_path / "b.pptx")
     assert why == {"a contents page": 1} and not [b for b in spec["slides"][1]["boxes"] if b.get("role") == "picture"]
+
+
+def test_old_words_reach_neither_the_prompt_nor_the_new_page(tmp_path, monkeypatch):
+    """A bank saved with the wording kept: the old customer's name was in the prompt, and stood on the new page when the
+    writer gave no table."""
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    (f,), _ = F.learn({"slides": [placed()]}, keep_words=True)
+    assert "某客户" in json.dumps(f["was"], ensure_ascii=False) and "某客户" not in json.dumps(f["slide"], ensure_ascii=False)
+    old = {**{k: v for k, v in f.items() if k != "was"}, "slide": f["was"]}
+    asked = []
+    s, left = F.write(old, "北园站 | 1981", lambda a, b: asked.append(b) or {"text": {"t0": "北园站工单1981单"}}, rounds=0)
+    for t in (asked[0], json.dumps(s, ensure_ascii=False)):
+        assert not [w for w in ("某客户", "73.6", "站点", "417") if w in t]
+    assert "字字" not in json.dumps(s, ensure_ascii=False) and not [b for b in s["boxes"] if b.get("table")]
+    F.save([old], F.home())
+    assert "某客户" not in json.dumps([x["slide"] for x in F.load(F.home())], ensure_ascii=False)
+    F.save([f], tmp_path / "share.json")
+    assert "某客户" not in (tmp_path / "share.json").read_text("utf-8")
+
+
+def test_headings_every_report_uses_stay():
+    s = placed()
+    s["boxes"][1].update(text="业务痛点", paras=[{"t": "业务痛点"}])
+    f = F.learn({"slides": [s]})[0][0]
+    assert f["slide"]["boxes"][1]["text"] == "业务痛点" and F.words("业务痛点很多") == "字" * 6

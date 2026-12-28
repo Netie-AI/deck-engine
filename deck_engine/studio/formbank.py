@@ -52,8 +52,15 @@ class FormError(ValueError):
 
 # ---------------------------------------------------------------- a page -> a form that says nothing
 
+# headings every work report uses. They say what a box is for and nothing about whose page it was, so they stay.
+COMMON = set("""价值 方案 数据底座 业务痛点 业务流 业务逻辑 业务逻辑设计 输出 输入 核心观点 结论 目标 现状 问题 原因 对策 措施 计划 进展 风险 下一步 责任人 完成时间 时间 状态 背景 总结
+序号 类别 说明 备注 指标 单位 合计 同比 环比 实际 完成率 AS-IS TO-BE KPI SLA No. Item Owner Status Date Total Target Actual Risk Action Notes""".split())
+
+
 def words(t: str) -> str:
-    """Same length, same line breaks, same marks; no word and no figure left."""
+    """Same length, same line breaks, same marks; no word and no figure left but the headings in COMMON."""
+    if t.strip(" :：①②③④⑤⑥") in COMMON:
+        return t
     return "".join("字" if is_cjk(c) else "8" if c.isdigit() else "x" if c != "_" and re.match(r"\w", c) else c for c in t)
 
 
@@ -117,7 +124,7 @@ def leaks(form: dict, page: dict) -> list[str]:
                 yield from strings(x, k)
         elif isinstance(o, str):
             yield o
-    return [t for t in strings(form) if re.sub(r"[字8xX\W_]", "", t)]
+    return [t for t in strings(form) if re.sub(r"[字8xX\W_]", "", t) and t.strip(" :：①②③④⑤⑥") not in COMMON]
 
 
 # ---------------------------------------------------------------- a PowerPoint page: every box stays where it stands
@@ -467,8 +474,11 @@ def variants(s: dict, two: int = 8) -> list[tuple[str, dict]]:
     return out + [(f"{k}, turned", t) for k, v in out if (t := turned(v))]
 
 
-def learn(spec: dict, origin: str = "own", vary: bool = True) -> tuple[list[dict], Counter]:
-    """Every content page of a finished deck -> forms, not gated yet, and why the other pages were left out."""
+def learn(spec: dict, origin: str = "own", vary: bool = True, keep_words: bool = False) -> tuple[list[dict], Counter]:
+    """Every content page of a finished deck -> forms, not gated yet, and why the other pages were left out.
+    keep_words: the page as it was goes along as `was`, so a person sees which page a form came from. `slide`, the part that is
+    filled, picked and sent to a model, is masked either way: a customer's name left in it reached the prompt, and stood on
+    the new page whenever the writer left a box out."""
     out, why = [], Counter()
     style = {k: v for k, v in (spec.get("style") or {}).items() if k in STYLE}
     def add(f, s, no, how, zh, en, kind, need):
@@ -478,7 +488,7 @@ def learn(spec: dict, origin: str = "own", vary: bool = True) -> tuple[list[dict
             why["not valid once masked"] += 1
         else:
             fid = hashlib.sha1(json.dumps([f, style], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
-            out.append({"id": fid, "parent": f"{origin}:{no + 1}", "how": how, "zh": zh, "en": en, "kinds": kind, "needs": need, "style": style, "slide": f})
+            out.append({"id": fid, "parent": f"{origin}:{no + 1}", "how": how, "zh": zh, "en": en, "kinds": kind, "needs": need, "style": style, "slide": f, **({"was": s} if keep_words else {})})
     for no, page in enumerate(spec.get("slides") or []):
         if page.get("layout") == "canvas" and page.get("original"):
             need, kind, zh, en = parts(page)
@@ -570,6 +580,14 @@ def home() -> Path:
     return Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio") / "forms.json"
 
 
+def clean(f: dict) -> dict:
+    """A form with words in it (a bank saved on 28 Dec 2026 kept them) -> the same form masked, the page beside it as `was`."""
+    s = f["slide"]
+    if not leaks(s, {}):
+        return f
+    return {**f, "slide": mask_boxes(s) if s.get("layout") == "canvas" else mask(s), "was": f.get("was") or s}
+
+
 def load(*files: Path) -> list[dict]:
     """The house forms and this person's own, the own ones first."""
     out, seen = [], set()
@@ -577,11 +595,13 @@ def load(*files: Path) -> list[dict]:
         for f in json.loads(p.read_text("utf-8")) if p.is_file() else []:
             if f["id"] not in seen:
                 seen.add(f["id"])
-                out.append(f)
+                out.append(clean(f))
     return out
 
 
 def save(bank: list[dict], p: Path) -> None:
+    if p.resolve() != home().resolve():                   # only this person's own bank, on this computer, may say what a page said
+        bank = [{k: v for k, v in f.items() if k != "was"} for f in bank]
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text("[\n" + ",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":")) for f in bank) + "\n]\n", "utf-8")
@@ -593,7 +613,7 @@ def remember(spec: dict, p: Path | None = None, origin: str = "own") -> tuple[in
     p = p or home()
     bank = load(p)
     was = len(bank)
-    forms, why = learn(spec, origin)
+    forms, why = learn(spec, origin, keep_words=True)
     why += gate(forms, bank, look_at=load(HOUSE))
     save(bank, p)
     return len(bank) - was, why
@@ -703,6 +723,12 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) ->
         if not bad:
             break
     s, bad = best
+    for b in s["boxes"]:                                 # what the writer left out holds only masks: an empty cell, and no table of nothing but masks
+        for r in (b.get("table") or {}).get("rows", []):
+            for c in r["cells"]:
+                if c.get("t") and re.fullmatch(r"[字8x\W_]+", str(c["t"])) and re.search(r"字|xx", str(c["t"])):
+                    c["t"] = ""
+    s["boxes"] = [b for b in s["boxes"] if not b.get("table") or any(c.get("t") for r in b["table"]["rows"] for c in r["cells"])]
     for b in s["boxes"]:                                 # a picture somebody found, else the frame that says which one belongs there
         pic = find(b["text"], b["w"] * 16 / max(.01, b["h"] * 9)) if find and b.get("role") == "picture" else None
         if pic and pic.get("src") and pic.get("licence"):
@@ -722,6 +748,7 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) ->
 
 def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None) -> tuple[dict, list[str]]:
     """find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
+    f = clean(f)
     if f["slide"].get("layout") == "canvas":
         return write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
     return authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
@@ -767,7 +794,7 @@ def main(argv=None) -> int:
             p = Path(x)
             try:
                 left = Counter()
-                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if to.resolve() == HOUSE else hashlib.sha1(p.read_bytes()).hexdigest()[:8])
+                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if to.resolve() == HOUSE else hashlib.sha1(p.read_bytes()).hexdigest()[:8], keep_words=to.resolve() == home().resolve())
             except (FormError, ValueError, OSError) as e:
                 print(f"{p.name}: not learned, {str(e)[:160]}", file=sys.stderr)
                 continue
