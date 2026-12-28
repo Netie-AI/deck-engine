@@ -54,3 +54,7 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | goal-marked-met | a once-only target equal to the value was treated as a met result | dense_mode.metrics_from
 - 2026-12-28 | fixed | plan-cut-owners | plan pages dropped actions and missed owners that differed in case | dense_mode.assemble
 - 2026-12-28 | fixed | line-id-cjk | \\b missed L17 next to CJK; thousands join broke a 5-col CSV | dense_mode.read
+- 2026-12-28 | fixed | fit-count-garble | _fit_count turned 19个百分点 into 1three个百分点 | dense_mode.assemble
+- 2026-12-28 | fixed | writer-target-zero | a writer target of 0 replaced the code's 25-minute target | dense_mode.bind_writer_fields
+- 2026-12-28 | fixed | line-id-eats-words | LINE_ID ate any preceding word, including L1 cache | dense_mode.drop_ids
+- 2026-12-28 | fixed | plan-split-dates | a plan section split across pages and dropped due 30 April 2027 | dense_mode.plan_fix

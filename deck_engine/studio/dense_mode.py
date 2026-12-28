@@ -88,7 +88,29 @@ def _len(s) -> int:
 
 
 HANG = re.compile(r"(?:^|[\s(\-])(at|to|from|of|the|a|an|and|or|for|with|while|than|by|as|in|on|vs|per|next|into|onto)\s*$", re.I)
-LINE_ID = re.compile(r"(?<![A-Za-z0-9])(?:[\u4e00-\u9fff]+|[A-Za-z]+[\s:]*)?L\d+(?![A-Za-z0-9])")
+LINE_ID = re.compile(r"(?<![A-Za-z0-9])(?:依据|来源|见|see|from)\s*L\d+(?![A-Za-z0-9])", re.I)
+_ID_TOKEN = re.compile(r"(?<![A-Za-z0-9])((?:依据|来源|见|see|from)\s*)?(L\d+)(?![A-Za-z0-9])", re.I)
+
+
+def drop_ids(s: str, ids=(), notes: str = "") -> str:
+    """Strip a line id that exists in this deck and is not in the source notes, plus a fixed lead-in."""
+    ids = set(ids or ())
+    def sub(m):
+        if m[1]:
+            return ""
+        if m[2] in ids and not re.search(rf"(?<![A-Za-z0-9]){re.escape(m[2])}(?![A-Za-z0-9])", notes or ""):
+            return ""
+        return m[0]
+    return _ID_TOKEN.sub(sub, str(s or ""))
+
+
+def _own_date(ln: str) -> tuple[str, str]:
+    o = re.search(r"(?:owner|负责人|责任人)\s*[:：]\s*([^,，;；]+)", ln, re.I)
+    d = re.search(r"(?:due|截止日期|完成时间|期限)\s*[:：]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}\s*月|[A-Za-z]+\s+\d{4})", ln, re.I)
+    if not d:
+        lead = re.match(r"^\s*(?:[-*•]\s*)?(Q[1-4]|H[12]|\d{1,2}\s*月)\s*[:：]", ln, re.I)
+        d = lead
+    return (o[1].strip() if o else ""), (d[1].strip() if d else "")
 
 
 def clip_label(s: str, n: int) -> str:
@@ -836,7 +858,7 @@ def assign_recipes(pages: list, inv: dict, ms: list, seed: int) -> list:
 
 
 def bind_writer_fields(block: dict, writer: dict) -> dict:
-    """Keep code-built figures. Take highlight, delta, notes, target, tones only when they point at the data."""
+    """Keep code-built figures. Take highlight and notes; never replace the code's target or axis."""
     w = writer if isinstance(writer, dict) else {}
     if block.get("type") == "chart":
         vals = block.get("values")
@@ -854,20 +876,10 @@ def bind_writer_fields(block: dict, writer: dict) -> dict:
         one = not block.get("series") or len([s for s in (block.get("series") or []) if isinstance(s, dict)]) <= 1
         if timed and one and isinstance(w.get("delta"), dict) and all(isinstance(w["delta"].get(e), int) and 0 <= w["delta"][e] < n for e in ("from", "to")):
             block["delta"] = {"from": w["delta"]["from"], "to": w["delta"]["to"]}
-        nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
-        if isinstance(w.get("y_min"), (int, float)) and not isinstance(w.get("y_min"), bool) and nums and 0 < w["y_min"] <= min(nums):
-            block["y_min"] = w["y_min"]
-        if isinstance(w.get("y_max"), (int, float)) and not isinstance(w.get("y_max"), bool) and nums and w["y_max"] >= max(nums):
-            block["y_max"] = w["y_max"]
         if isinstance(w.get("notes"), list):
             notes = [x for x in w["notes"] if isinstance(x, dict) and isinstance(x.get("at"), int) and 0 <= x["at"] < n and str(x.get("text") or "").strip()]
             if notes:
                 block["notes"] = notes[:4]
-        tg = w.get("target")
-        if isinstance(tg, dict) and isinstance(tg.get("value"), (int, float)) and not isinstance(tg.get("value"), bool):
-            have = block.get("target") or any(isinstance(v, (int, float)) and abs(v - tg["value"]) < 1e-9 for v in vals)
-            if have:
-                block["target"] = {"value": tg["value"], "label": str(tg.get("label") or "")[:32]}
     if block.get("type") == "table":
         tones = w.get("tones") if isinstance(w.get("tones"), dict) else {}
         clean = {str(k): v for k, v in tones.items() if v in TONES}
@@ -1096,9 +1108,11 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
         i = min(range(len(pages) - 1), key=lambda i: wt(pages[i]) + wt(pages[i + 1]))
         a, b = pages[i], pages.pop(i + 1)
         a["secs"] = list(dict.fromkeys(a["secs"] + b["secs"])); a["lines"] += b["lines"]; a["exhibits"] += b["exhibits"]
+    def owned(lines):
+        return [l for l in lines if _own_date(inv["lines"].get(l, ""))[0]]
     # too few: split a rich page
     while len(pages) < n:
-        cand = [p for p in pages if len(p["lines"]) >= 8 and not p.get("split") and sum(len(inv["lines"][l]) for l in p["lines"]) > 300]
+        cand = [p for p in pages if len(p["lines"]) >= 8 and not p.get("split") and sum(len(inv["lines"][l]) for l in p["lines"]) > 300 and len(owned(p["lines"])) < 3]
         if not cand:
             break
         p = max(cand, key=wt)
@@ -1111,6 +1125,18 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
             q = {**copy.deepcopy(p), "lines": p["lines"][h:], "exhibits": [], "split": True, "title": ""}
             p["lines"], p["split"] = p["lines"][:h], True
         pages.insert(pages.index(p) + 1, q)
+    for s in body:
+        acts = owned(secs[s]["lines"])
+        if len(acts) < 3:
+            continue
+        dest = next((p for p in pages if any(l in p["lines"] for l in acts) or s in p["secs"]), None)
+        if not dest:
+            continue
+        dest["secs"] = list(dict.fromkeys(dest["secs"] + [s]))
+        dest["lines"] = list(dict.fromkeys([l for l in dest["lines"] if l not in acts] + acts))
+        for p in pages:
+            if p is not dest:
+                p["lines"] = [l for l in p["lines"] if l not in acts]
     # exhibits: unique, every table shown
     taken = set()
     for p in pages:
@@ -1219,7 +1245,7 @@ RULES
 - kpis: 4 or 5 M ids of this page, each with a foot (its basis, period or target; never the value again) and an icon. Do not type the kpi value; the engine fills it.
 - cards: CARDS cards. Each card is about one line of the notes: give its "line" (L id). Each: title, "m" (an M id) or "value" (a figure from the notes with unit), label (what the value measures), text, 2-3 points, foot (owner, date or basis, may be empty), icon, tone ("" or warn or bad).
 - notes: 3 reading notes for the exhibits, each a short title and a text that adds a fact the exhibit does not show.
-- exhibits: for each E id, a takeaway that states what its numbers show. You may also set highlight (0-based positions), delta {"from","to"} as column positions, notes [{"at","text"}], target {"value","label"}, and y_min / y_max only from listed figures. Never type chart or table cells; the engine fills them. Never leave y_min at 0.
+- exhibits: for each E id, a takeaway that states what its numbers show. You may also set highlight (0-based positions) and notes [{"at","text"}]. Never type chart or table cells; the engine fills them.
 - A status column may have tones {the word in the cell: "good"|"warn"|"bad"|"neutral"}.
 - steps: STEPS
 - rows: ROWS
@@ -1227,22 +1253,23 @@ RULES
 - icons: pick a different fitting one for each item from: ICONS
 The structure of finished dense pages, words removed, for the feel of the density:
 SHOTS
-JSON only: {"title": "", "subtitle": "", "message": "", "source": "", "kpis": [{"m": "M1", "label": "", "foot": "", "icon": ""}], "exhibits": [{"e": "E1", "title": "", "takeaway": "", "highlight": [], "delta": {"from": 0, "to": 1}, "notes": [{"at": 0, "text": ""}], "target": {"value": 0, "label": ""}, "y_min": 0, "y_max": 0}], "cards": [{"line": "L1", "title": "", "m": "", "value": "", "label": "", "text": "", "points": [""], "foot": "", "icon": "", "tone": ""}], "notes": [{"title": "", "text": "", "icon": ""}], "steps": [{"label": "", "items": [""], "icon": ""}], "rows": [{"item": "", "detail": "", "owner": "", "date": ""}], "takeaway": "", "lead": ""}"""
+JSON only: {"title": "", "subtitle": "", "message": "", "source": "", "kpis": [{"m": "M1", "label": "", "foot": "", "icon": ""}], "exhibits": [{"e": "E1", "title": "", "takeaway": "", "highlight": [], "notes": [{"at": 0, "text": ""}]}], "cards": [{"line": "L1", "title": "", "m": "", "value": "", "label": "", "text": "", "points": [""], "foot": "", "icon": "", "tone": ""}], "notes": [{"title": "", "text": "", "icon": ""}], "steps": [{"label": "", "items": [""], "icon": ""}], "rows": [{"item": "", "detail": "", "owner": "", "date": ""}], "takeaway": "", "lead": ""}"""
 
 
 class Guard:
-    def __init__(self, text: str, extra: list[str]):
+    def __init__(self, text: str, extra: list[str], ids=(), notes: str = ""):
         self.f = K.Figures(text)
         for x in extra:
             self.f.p.update(K.Figures._nums(x))
         self.dropped: list[str] = []
+        self.ids, self.notes = ids, notes
 
     def ok(self, s) -> bool:
         return not K.untraced({"t": str(s)}, self.f)
 
     def __call__(self, s, limit: int, alt: str = "") -> str:
         s = re.sub(r"\s+", " ", str(s or "")).strip() if not isinstance(s, (dict, list)) else ""
-        s = LINE_ID.sub("", s).strip(" ·,;:")
+        s = drop_ids(s, self.ids, self.notes).strip(" ·,;:")
         if not s:
             return alt
         if not self.ok(s):
@@ -1346,11 +1373,16 @@ def kpi_item(m: dict, x: dict, g: Guard, lang: str, used: set, text: str = "") -
 
 
 def _split_line(ln: str, lang: str) -> tuple[str, str]:
-    m = re.match(r"^(.{2,24}?)[:：]\s*(.+)$", ln)
+    m = re.match(r"^((?:Q[1-4]|H[12]|\d{1,2}\s*月)|.{1,24}?)\s*[:：]\s*(.+)$", ln, re.I)
     if m:
         return m[1].strip(), m[2].strip()
-    parts = re.split(r"[，,；;]", ln, maxsplit=1)
-    return (parts[0][:14 if lang == "zh" else 30], ln)
+    parts = re.split(r"[，；;]|,(?!\d{3})", ln, maxsplit=1)
+    head = parts[0].strip()
+    n = 14 if lang == "zh" else 30
+    if len(head) > n:
+        sp = head.rfind(" ", 0, n)
+        head = head[:sp] if sp >= 8 else (head[:n] if lang == "zh" else head)
+    return head, ln
 
 
 def grounded(s: str, text: str) -> bool:
@@ -1369,36 +1401,22 @@ def grounded(s: str, text: str) -> bool:
     return sum(q in flat for q in grams) >= 0.6 * len(grams)
 
 
-def _own_date(ln: str) -> tuple[str, str]:
-    o = re.search(r"(?:owner|负责人|责任人)\s*[:：]\s*([^,，;；.]+)", ln, re.I)
-    d = re.search(r"(?:due|截止日期|完成时间|期限)\s*[:：]?\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|[A-Za-z]+ \d{4})", ln, re.I)
-    return (o[1].strip() if o else ""), (d[1].strip() if d else "")
-
-
 def _no_meta(s: str) -> str:
     if not s:
         return s
-    keep = [p for p in re.split(r"(?<=[。；;.!?])", s) if p.strip() and not re.search(r"\bthe notes\b|these notes|本页要点|原文(显示|未|没有)", p, re.I)]
+    keep = [p for p in re.split(r"(?<=[。；;!?？！])|(?<=[^\d.]\.)(?=\s|$)", s) if p.strip() and not re.search(r"\bthe notes\b|these notes|本页要点|原文(显示|未|没有)", p, re.I)]
     return "".join(keep).strip()
 
 
-_COUNT_W = (("ten", 10), ("nine", 9), ("eight", 8), ("seven", 7), ("six", 6), ("five", 5), ("four", 4), ("three", 3), ("two", 2),
-            ("十", 10), ("九", 9), ("八", 8), ("七", 7), ("六", 6), ("五", 5), ("四", 4), ("三", 3), ("两", 2), ("二", 2))
-
-
-def _fit_count(title: str, n: int) -> str:
-    """A title that states a count must match the number of items shown."""
-    if n < 2 or not title:
-        return title
-    unit = r"项|个|条|actions?|items?|risks?|problems?"
-    m = re.search(rf"([2-9]|ten|nine|eight|seven|six|five|four|three|two|十|九|八|七|六|五|四|三|两|二)\s*({unit})", title, re.I)
-    if not m:
-        return title
-    got = int(m[1]) if m[1].isdigit() else next((v for w, v in _COUNT_W if w == m[1].lower()), None)
-    if got == n:
-        return title
-    word = next((w for w, v in _COUNT_W if v == n and w.isascii() == m[1].isascii()), str(n))
-    return title[:m.start()] + word + title[m.start() + len(m[1]):]
+def _plan_parts(ln: str, lang: str) -> tuple[str, str, str, str]:
+    o, d = _own_date(ln)
+    lead = re.match(r"^\s*(?:[-*•]\s*)?((?:Q[1-4]|H[12]|\d{1,2}\s*月))\s*[:：]\s*(.+)$", ln, re.I)
+    rest = lead[2] if lead else ln
+    rest = re.split(r"[,，]\s*(?:owner|负责人|due|截止日期)", rest, maxsplit=1, flags=re.I)[0].strip()
+    if lead:
+        return rest, rest, o, d or lead[1].strip()
+    h, body = _split_line(rest, lang)
+    return h, body, o, d
 
 
 def clauses_of(ln: str) -> list[str]:
@@ -1414,7 +1432,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     L = lambda k: [x for x in (a.get(k) or []) if isinstance(x, dict)] if isinstance(a.get(k), list) else []
     mids = p["_mids"]
     src_lines = [inv["lines"][l] for l in p["lines"]]
-    title = LINE_ID.sub("", g(a.get("title"), C("title") + 80, g(p["title"], C("title") + 80, secs[p["secs"][0]]["head"] or w["metric"]))).strip()
+    title = drop_ids(g(a.get("title"), C("title") + 80, g(p["title"], C("title") + 80, secs[p["secs"][0]]["head"] or w["metric"])), inv.get("lines") or {}, all_text(inv) if inv.get("lines") else "").strip()
     sub = g(a.get("subtitle"), C("subtitle"), secs[p["secs"][0]]["head"])
     msg = g(a.get("message"), C("message"))
     source = clip(f"{inv['title'] or w['source']} · {secs[p['secs'][0]]['head']}".strip(" ·"), 60 if lang == "zh" else 120)
@@ -1450,32 +1468,46 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         exs.append(b)
     # cards
     used, cards, usedm = set(), [], set()
-    allow = p["_allow"] | set(mids)
+    pool = set(mids) if p.get("form") != "overview" else (p["_allow"] | set(mids))
     ncard = 8 if (p.get("form") in ("plan", "ask") or p.get("recipe") == "plan") else 4
+    def _chg(m, v):
+        if m.get("diff") is not None and _on(abs(m["diff"]), v) and not _on(m["value"], v):
+            return True
+        return bool(m.get("delta") and any(_on(float(n.replace(",", "").lstrip("+-")), v) for n in re.findall(NUM, m["delta"])) and not _on(m["value"], v))
     for x in L("cards")[:ncard]:
         t = _no_meta(g(x.get("title"), C("card_title") + 3))
         if not t:
             continue
         c = {"title": t}
-        m = M.get(x.get("m")) if x.get("m") in allow else None
+        m = M.get(x.get("m")) if x.get("m") in pool else None
         if m and m["id"] in usedm:
             m = None
+        role = "now"
         if m:
             usedm.add(m["id"])
-            c["value"], c["label"] = show(m), clip_label(g(x.get("label"), C("card_label"), m["label"]) or m["label"], C("card_label") + 8)
-            c["label"] = m["label"]
         else:
             v = g(x.get("value"), 12 if lang == "zh" else 16)
             if v and re.search(r"\d", v):
-                hit = next((M[k] for k in mids if k not in usedm and M[k].get("base") is not None and _on(M[k]["base"], v) and not _on(M[k]["value"], v)), None)
-                if hit:
-                    usedm.add(hit["id"])
-                    c["value"], c["label"] = show(hit), hit["label"]
+                m = next((M[k] for k in mids if k not in usedm and k in pool and _on(M[k]["value"], v)), None)
+                if not m:
+                    m = next((M[k] for k in mids if k not in usedm and k in pool and M[k].get("base") is not None and _on(M[k]["base"], v)), None)
+                    role = "base" if m else role
+                if not m:
+                    m = next((M[k] for k in mids if k not in usedm and k in pool and _chg(M[k], v)), None)
+                    role = "chg" if m else role
+                if m:
+                    usedm.add(m["id"])
                 else:
                     c["value"] = v
                     lb = g(x.get("label"), C("card_label"))
                     if lb:
                         c["label"] = clip_label(lb, C("card_label") + 8)
+        if m:
+            c["value"], c["label"] = show(m), m["label"]
+            if role in ("base", "chg") and m.get("delta"):
+                c["foot"] = m["delta"]
+            elif role == "base" and m.get("base") is not None:
+                c["foot"] = f"{m['base_label'] or w['base']} {show(m, 'base')}"
         tx = _no_meta(g(x.get("text"), C("card_text")))
         if tx:
             c["text"] = tx
@@ -1549,35 +1581,39 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         used = set()
         steps = [{"label": clip(h, 8 if lang == "zh" else 16), "icon": icon_for(next((s["icon"] for s in steps if s["label"] in h or h in s["label"]), None), h, b, used),
                   "items": [clip(q, 16 if lang == "zh" else 34) for q in clauses_of(b)[:4]]} for _, h, b in labeled]
-    # rows written from prose
+    # rows: when three or more lines carry an owner, one code-built row per action line
     rows = []
     text_l = p["_text"].lower()
-    for x in L("rows")[:8]:
-        r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
-             "o": g(x.get("owner"), 10 if lang == "zh" else 20), "t": g(x.get("date"), 12 if lang == "zh" else 16)}
-        if r["o"] and r["o"].lower() not in text_l:
-            r["o"] = ""
-        if r["t"] and r["t"].lower() not in text_l:
-            r["t"] = ""
-        src = next((inv["lines"][l] for l in p["lines"] if r["i"] and r["i"].lower() in inv["lines"][l].lower()), "")
-        if src:
-            o, d = _own_date(src)
-            if not r["o"] and o:
-                r["o"] = o
-            if not r["t"] and d:
-                r["t"] = d
-        if r["i"] and r["d"]:
-            rows.append(r)
-    if (p.get("form") in ("plan", "ask") or p.get("recipe") == "plan") and len(rows) < len(p["lines"]):
-        have = {r["i"] for r in rows}
-        for l in p["lines"]:
+    owned = [l for l in p["lines"] if _own_date(inv["lines"][l])[0]]
+    if len(owned) >= 3:
+        for l in owned:
             ln = inv["lines"][l]
-            if any((r["i"] or "").lower() in ln.lower() for r in rows):
-                continue
-            h, body = _split_line(re.split(r"[,，]\s*(?:owner|负责人|due|截止日期)", ln, maxsplit=1, flags=re.I)[0], lang)
-            o, d = _own_date(ln)
-            rows.append({"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 26 if lang == "zh" else 56), "o": o, "t": d})
-            have.add(h)
+            item, detail, o, d = _plan_parts(ln, lang)
+            wr = next((x for x in L("rows") if str(x.get("item") or "") and str(x.get("item")).lower() in ln.lower()), None)
+            if wr:
+                wi, wd = g(wr.get("item"), 14 if lang == "zh" else 28), g(wr.get("detail"), 26 if lang == "zh" else 56)
+                if wi and wi.lower() in ln.lower():
+                    item = wi
+                if wd:
+                    detail = wd
+            rows.append({"i": clip(item, 14 if lang == "zh" else 28), "d": clip(detail, 26 if lang == "zh" else 56), "o": o, "t": d})
+    else:
+        for x in L("rows")[:8]:
+            r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
+                 "o": g(x.get("owner"), 10 if lang == "zh" else 20), "t": g(x.get("date"), 12 if lang == "zh" else 16)}
+            if r["o"] and r["o"].lower() not in text_l:
+                r["o"] = ""
+            if r["t"] and r["t"].lower() not in text_l:
+                r["t"] = ""
+            src = next((inv["lines"][l] for l in p["lines"] if r["i"] and r["i"].lower() in inv["lines"][l].lower()), "")
+            if src:
+                o, d = _own_date(src)
+                if not r["o"] and o:
+                    r["o"] = o
+                if not r["t"] and d:
+                    r["t"] = d
+            if r["i"] and r["d"]:
+                rows.append(r)
     rtab = None
     if len(rows) >= 3:
         cols = [{"key": "i", "label": w["item"], "width": 1.2}, {"key": "d", "label": w["detail"], "width": 2.2}]
@@ -1702,12 +1738,6 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         if not call["text"]:
             bl = [b for b in bl if b is not call]
             call = None
-    n_show = max(
-        [len(b.get("items") or []) for b in bl if b.get("type") == "cards"] +
-        [len(b.get("rows") or []) for b in bl if b.get("type") == "table"] +
-        [len(b.get("items") or []) for b in bl if b.get("type") == "bullets"] + [0]
-    )
-    title = _fit_count(title, n_show)
     s = {"layout": layout, "tab": tab, "title": title, "subtitle": sub, "message": msg, "source": source, "blocks": bl}
     s = {k: v for k, v in s.items() if v not in ("", None)}
     return densify(s, p, inv, lang, w)
@@ -1744,7 +1774,7 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
         allow |= {m for m in M if m.startswith("M")}
     p["_mids"], p["_allow"], p["_text"] = mids, allow, text
     extra = [told(M[m], lang) for m in allow] + [json.dumps(ex[e]["block"], ensure_ascii=False) for e in p["exhibits"]]
-    p["_g"] = Guard(text + "\n" + "\n".join(inv["lines"][M[m]["line"]] for m in allow if M[m]["line"] in inv["lines"]), extra)
+    p["_g"] = Guard(text + "\n" + "\n".join(inv["lines"][M[m]["line"]] for m in allow if M[m]["line"] in inv["lines"]), extra, ids=set(inv["lines"]), notes=all_text(inv))
     tongue = "Simplified Chinese" if lang == "zh" else "English"
     ncards = 4 if p["form"] in ("plan", "issues") else 3
     sysm = WRITE.replace("LANG", tongue).replace("CARDS", str(ncards)).replace("ICONS", ", ".join(ICON_MENU))
@@ -1795,7 +1825,7 @@ JSON only: {"kicker": "", "title": "", "subtitle": "", "items": [{"title": "", "
 def closing(p: dict, inv: dict, lang: str, ask, whole: str) -> dict:
     secs = {s["id"]: s for s in inv["secs"]}
     text = "\n".join([secs[s]["head"] for s in p["secs"]] + [inv["tables"][t]["text"] for s in p["secs"] for t in secs[s]["tables"]] + [inv["lines"][l] for l in p["lines"]])
-    g = Guard(text + "\n" + "\n".join(inv["lines"].values()), [])
+    g = Guard(text + "\n" + "\n".join(inv["lines"].values()), [], ids=set(inv["lines"]), notes=all_text(inv))
     p["_g"] = g
     try:
         a = ask(CLOSE.replace("LANG", "Simplified Chinese" if lang == "zh" else "English"), f"Deck: {whole}\nNotes:\n{text}", "items")
@@ -1982,7 +2012,7 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
         return s
     slides = deck_like.together(one, list(enumerate(todo)))
     alltext = "\n".join(t for _, t in files)
-    g = Guard(alltext, [told(m, lang) for m in ms])
+    g = Guard(alltext, [told(m, lang) for m in ms], ids=set(inv["lines"]), notes=all_text(inv))
     meta = [{"label": g(m.get("label"), 8 if lang == "zh" else 16), "value": g(m.get("value"), 14 if lang == "zh" else 28)} for m in plan.get("meta") or [] if isinstance(m, dict)]
     meta = [m for m in meta if m["label"] and m["value"]][:3]
     cover = {"layout": "cover", "kicker": g(plan.get("kicker"), 16 if lang == "zh" else 32), "title": g(plan.get("title"), 30 if lang == "zh" else 64, inv["title"] or slides[0]["title"]),

@@ -352,8 +352,11 @@ def test_front_page_has_a_dense_option():
 
 def test_writer_is_told_the_dense_budget_and_writer_fields():
     assert "497 to 711" in D.WRITE
-    for field in ("icon", "delta", "highlight", "target", "notes", "tones", "y_min", "y_max"):
+    for field in ("icon", "highlight", "notes", "tones"):
         assert field in D.WRITE
+    example = D.WRITE.split("JSON only", 1)[-1]
+    for field in ("delta", "target", "y_min", "y_max"):
+        assert field not in example
     assert "only when the notes state that cause" in D.WRITE
 
 
@@ -376,11 +379,12 @@ def test_an_unproved_figure_is_taken_out_and_a_wrong_chart_goes_whole():
 
 
 def test_a_zero_y_min_is_not_bound_on_a_chart():
-    b = {"type": "chart", "categories": ["a", "b"], "values": [93.6, 90.3]}
-    D.bind_writer_fields(b, {"y_min": 0})
-    assert "y_min" not in b
+    b = {"type": "chart", "categories": ["a", "b"], "values": [93.6, 90.3],
+         "target": {"value": 25, "label": "目标 25分钟"}}
+    D.bind_writer_fields(b, {"y_min": 0, "y_max": 100, "target": {"value": 0, "label": "Target 0分钟"}})
+    assert "y_min" not in b and b["target"]["value"] == 25
     D.bind_writer_fields(b, {"y_min": 88})
-    assert b["y_min"] == 88
+    assert "y_min" not in b
 
 
 def test_densify_does_not_restate_leftover_notes_as_bullets():
@@ -544,10 +548,12 @@ def test_cut_drops_the_whole_kpi_card_row_or_callout():
 
 
 def test_internal_line_ids_are_not_printed():
-    g = D.Guard("wait 8 minutes, 2025 14", ["8", "14"])
-    assert "L16" not in g("basis L16 from the notes", 40)
-    assert g("basis L16 from the notes", 40)
+    notes = "wait 8 minutes, 2025 14, L1 cache"
+    g = D.Guard(notes, ["8", "14"], ids={"L1", "L16", "L17"}, notes=notes)
+    assert "L16" not in g("see L16", 40)
     assert "L17" not in g("依据L17", 40)
+    assert "L1" in D.drop_ids("L1 cache", {"L1", "L16"}, notes)
+    assert "L1" in D.LINE_ID.sub("", "L1 cache")
     assert "依据L17" not in D.LINE_ID.sub("", "招聘周期 依据L17")
 
 
@@ -636,7 +642,7 @@ def test_plan_rows_take_owner_from_the_line_and_keep_every_item():
     text = """# Mill 2026 (fictional example data, not real)
 
 ## Next
-- Controllers on kiln 2, owner: engineering lead, due 2027-03-01.
+- Controllers on kiln 2, owner: engineering lead, due 30 April 2027.
 - Night hiring, owner: people desk, due 2027-01-15.
 - Carton guards, owner: packing lead, due 2027-02-01.
 - Clay stock, owner: supply, due 2026-12-20.
@@ -650,15 +656,17 @@ def test_plan_rows_take_owner_from_the_line_and_keep_every_item():
     a = {"title": "Four actions", "rows": [
         {"item": "Controllers on kiln 2", "detail": "fit new controllers", "owner": "Engineering Lead", "date": ""},
         {"item": "Night hiring", "detail": "hire for nights"},
+        {"item": "Tickets sold 66,000", "detail": "not an action"},
     ]}
     sl = D.assemble(p, a, inv, {}, {}, "en", 0)
     tabs = [b for b in sl.get("blocks") or [] if b.get("type") == "table"]
-    cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
-    n = (len(tabs[0]["rows"]) if tabs else 0) or len(cards)
-    assert n >= 4
+    assert tabs and len(tabs[0]["rows"]) == 4
     blob = json.dumps(sl, ensure_ascii=False).lower()
     assert "engineering lead" in blob
-    assert str(n) in sl["title"] or {2: "two", 3: "three", 4: "four", 5: "five"}.get(n, "") in sl["title"].lower()
+    assert "66,000" not in blob and "66000" not in blob.replace(",", "")
+    assert any(c.get("key") == "t" for c in tabs[0]["columns"])
+    assert sl["title"] == "Four actions"
+    assert "april" in blob
 
 
 def test_clip_prefers_a_chinese_full_stop():
@@ -667,3 +675,74 @@ def test_clip_prefers_a_chinese_full_stop():
     assert "、" not in out[-1:]
     assert out == s or out.endswith("。") or out.endswith("；")
     assert "the notes" not in D._no_meta("the notes give no other cause for its gains.")
+    assert "8.5" in D._no_meta("Wait fell to 8.5 minutes after the change.")
+
+
+def test_split_line_keeps_thousands_and_leading_dates():
+    h, body = D._split_line("Tickets sold 66,000 this season", "en")
+    assert "66,000" in h or "66,000" in body
+    assert h != "Tickets sold 66"
+    qh, qb = D._split_line("Q1: train staff, owner: hr", "en")
+    assert qh.lower() == "q1"
+    mh, mb = D._split_line("7 月：补充库存周转，负责人：药库", "zh")
+    assert "7" in mh and "月" in mh
+    assert "补充" in mb
+    o, d = D._own_date("7 月：补充库存周转，负责人：药库")
+    assert "药库" in o and "7" in d
+
+
+def test_a_card_shows_current_when_the_writer_gives_the_change():
+    inv = _inv(EN, "en.md")
+    s = inv["secs"][0]
+    m = D.metric("on time", 94.2, "%", base=89.5, base_label="2025", line=s["lines"][0], d=1)
+    m["id"] = "M1"
+    other = D.metric("later section", 3.2, "%", line="L99", d=1)
+    other["id"] = "M9"
+    M = {"M1": m, "M9": other}
+    p = {"chapter": "x", "title": s["head"] or "R", "secs": [s["id"]], "lines": list(s["lines"]),
+         "exhibits": [], "form": "evidence", "recipe": None}
+    p["_mids"], p["_allow"], p["_text"] = ["M1"], {"M1", "M9"}, D.sec_text(inv, s)
+    p["_g"] = D.Guard(p["_text"] + " 94.2 4.7 3.2 19", ["94.2", "4.7", "3.2", "89.5", "19"])
+    wr = {"title": "Wait fell to 8 minutes, not a relabel", "cards": [
+        {"title": "On time", "value": "4.7", "text": "on time rose 4.7pt", "points": ["now 94.2"], "icon": "clock"},
+        {"title": "Off page", "m": "M9", "text": "later 3.2", "points": ["3.2"], "icon": "flag"},
+    ]}
+    sl = D.assemble(p, wr, inv, {}, M, "en", 0)
+    cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
+    on = next(c for c in cards if "On time" in (c.get("title") or ""))
+    assert "94.2" in str(on.get("value"))
+    assert sl["title"] == "Wait fell to 8 minutes, not a relabel"
+    assert not hasattr(D, "_fit_count")
+    assert not any(c.get("label") == other["label"] for c in cards)
+
+
+def test_plan_fix_keeps_a_section_of_actions_on_one_page():
+    text = """# Hall 2026 (fictional example data, not real)
+
+Calls 120.
+
+## Next
+- Booking site, owner: box office, due 30 April 2027.
+- Second bar, owner: cafe lead, due 30 September 2027.
+- Step-free ramp, owner: buildings trustee, due 31 July 2027.
+- Heating, owner: facilities lead, due 31 October 2027.
+
+## Other
+More notes about seats 81 percent and ushers 12.
+More notes about the cafe 4.1 and the members 27.
+More notes about occupancy 88 and the gap of 4.
+More notes about complaints 19 and heat 31.
+More notes about access 7 and the website 2.
+More notes about ushers 9 and the second till 6.
+"""
+    inv = _inv(text)
+    ms = _ms(inv)
+    ex = _ex(inv, ms, "en")
+    nxt = next(s for s in inv["secs"] if s["head"] == "Next")
+    got = {"pages": [
+        {"chapter": "a", "title": "Two", "secs": [nxt["id"]], "lines": nxt["lines"][:2], "exhibits": [], "form": "plan"},
+        {"chapter": "a", "title": "Two more", "secs": [nxt["id"]], "lines": nxt["lines"][2:], "exhibits": [], "form": "plan"},
+    ]}
+    pages = D.plan_fix(got, inv, ex, 12, "en")
+    hosts = [p for p in pages if any(l in p["lines"] for l in nxt["lines"])]
+    assert any(set(nxt["lines"]) <= set(p["lines"]) for p in hosts)
