@@ -4,6 +4,9 @@ One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-
 Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
 
+- 2026-12-28 | fixed | sankey-gantt-dropped | _chart_values looked for items/links so every sankey (flows) and gantt (start/end) was dropped | pagewise._chart_values
+- 2026-12-28 | fixed | half-year-scrubbed | _public blanked real labels H1 H2 H100 as if they were fact ids | pagewise._public / _hide_ids
+- 2026-12-28 | fixed | fact-card-title-repeat | page_from_facts with no colon used the start of the body as the card title | pagewise._card_item
 - 2026-12-28 | fixed | empty-chart-to-table | a chart whose series had no values was swapped into an empty table after tidy | pagewise._tidy / drawable
 - 2026-12-28 | fixed | fact-id-on-slide | cards used H40 and "系统按 ... 算出" on the page | pagewise.slide / page_from_facts
 - 2026-12-28 | fixed | preview-abort-on-llm-deadline | leftover model time of 0 skipped Chrome, so layout check and slide JPEGs were placeholders | pagewise.safe_preview

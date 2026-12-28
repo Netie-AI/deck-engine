@@ -978,8 +978,10 @@ def test_empty_chart_series_are_dropped_not_turned_into_a_table():
 
 def test_slides_hide_fact_ids_and_system_sum_notes():
     pg = {"title": "H40", "k": 1, "chapter": "",
+          "_hide": ("H40", "H44"),
           "blocks": [{"type": "cards", "items": [
               {"title": "H44", "text": "客户数 1,260（系统按 (428-371)/428*100 算出）"},
+              {"title": "H1", "text": "H2 load, part H100"},
               {"title": "Next", "text": "Open a gate (worked out: 24*38600)"}]}]}
     spec = P.slide(pg, 1, "Source: the papers")
     blob = json.dumps(spec, ensure_ascii=False)
@@ -987,6 +989,31 @@ def test_slides_hide_fact_ids_and_system_sum_notes():
     assert "系统按" not in blob and "worked out:" not in blob
     assert "1,260" in blob
     assert "Open a gate" in blob
+    assert "H1" in blob and "H2" in blob and "H100" in blob
+
+
+def test_public_keeps_half_year_and_part_labels():
+    same = "H1"
+    assert P._public(same) is same
+    assert P._public("H2") == "H2"
+    assert P._public("H100") == "H100"
+    papers = "H1 and H2 shipments, part H100"
+    hide = P._hide_ids([{"id": "H1"}, {"id": "H2"}, {"id": "H40"}, {"id": "H100"}], papers)
+    assert set(hide) == {"H40"}
+    assert P._public("H1", hide) == "H1"
+    assert P._public("H40", hide) == ""
+    assert P._public("H40: next gate", hide) == "next gate"
+    leftover = "Loans rose 8.7%"
+    assert P._public(leftover, hide) is leftover
+
+
+def test_every_visual_sample_chart_has_values():
+    samples = json.loads((Path(__file__).resolve().parents[1] / "deck_engine" / "visual_samples.json")
+                         .read_text(encoding="utf-8"))
+    charts = {k: b for k, b in samples.items() if isinstance(b, dict) and b.get("type") == "chart"}
+    assert "sankey" in charts and "gantt" in charts
+    missing = [k for k, b in charts.items() if not P._chart_values(b)]
+    assert missing == []
 
 
 def test_page_from_facts_does_not_use_a_fact_id_as_a_title():
@@ -996,11 +1023,15 @@ def test_page_from_facts_does_not_use_a_fact_id_as_a_title():
     pr = deck_like.Proof(facts, {"L1": "返程 428 去程 371 利用率 13.3%"}, "zh")
     p = {"title": "利用率", "point": "", "facts": ["H40"], "chapter": "", "shows": ["points"]}
     got = P.page_from_facts(p, facts, pr, 0)
-    titles = [x.get("title") for b in got["blocks"] for x in (b.get("items") or [])]
-    texts = " ".join(str(x.get("text") or "") for b in got["blocks"] for x in (b.get("items") or []))
+    cards = [x for b in got["blocks"] for x in (b.get("items") or [])]
+    titles = [x.get("title") for x in cards]
+    texts = " ".join(str(x.get("text") or "") for x in cards)
     assert "H40" not in titles
     assert "系统按" not in texts
     assert "13.3" in texts
+    body = next(str(x.get("text") or "") for x in cards if "13.3" in str(x.get("text") or ""))
+    lab = next((x.get("title") or "") for x in cards if "13.3" in str(x.get("text") or ""))
+    assert not lab or not body.startswith(lab)
 
 
 def test_safe_preview_draws_when_the_deadline_has_passed(monkeypatch):

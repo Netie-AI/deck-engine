@@ -588,10 +588,8 @@ def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> d
         if len(b.get("categories") or []) >= 2 and (b.get("values") or b.get("series")):
             blocks.append(b)
             used.add(f["id"])
-    items = [{"title": (str(f.get("when") or "").strip()[:24]
-                        or _public(str(f.get("text") or "")).split("\uff1a")[0].split(":")[0].strip()[:24]),
-              "text": _public(str(f.get("text") or ""))[:180]}
-             for f in mine if f["id"] not in used]
+    hide = _hide_ids(mine, "\n".join(pr.lines.values()))
+    items = [_card_item(f, hide) for f in mine if f["id"] not in used]
     if len(items) < 2:
         extra = str(p.get("point") or p.get("title") or (mine[0]["text"] if mine else "") or "Overview")
         while len(items) < 2:
@@ -599,7 +597,7 @@ def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> d
     blocks.append({"type": "cards", "src": [f["id"] for f in mine if f["id"] not in used], "items": items[:8]})
     title = str(p.get("title") or (mine[0]["text"][:60] if mine else "") or "Overview")
     got = {"title": title, "subtitle": "", "message": str(p.get("point") or ""), "takeaway": "", "notes": "",
-           "blocks": blocks}
+           "blocks": blocks, "_hide": hide}
     fill_deltas(got)
     prove(got, pr, f"page {i + 1}", True)
     if not str(got.get("title") or "").strip():
@@ -934,26 +932,74 @@ def ground(pages: list[dict], facts: list[dict], ask, log=lambda t: None) -> Non
 
 STATES = (("bad", re.compile("^高|^high|未|没|不|坏|过期|逾期|阻塞|取消|延|晚|open|late|block|overdue|not ", re.I)), ("warn", re.compile("中|^medium|待|计划|部分|进行|pending|progress|plan", re.I)), ("good", re.compile("^低|^low|完成|已|正常|通过|关闭|done|closed|ok|pass|ready", re.I)))
 _CALC_NOTE = re.compile(r"（系统按[^）]*算出）|\s*\(worked out:\s*[^)]*\)")
-_FACT_ID = re.compile(r"^H\d{1,3}$")
-_FACT_LEAD = re.compile(r"^H\d{1,3}\s*[:：]\s*")
+_SHOWN = frozenset({"title", "subtitle", "message", "takeaway", "notes", "kicker", "text", "label",
+                    "caption", "name", "head", "alt", "credit"})
 
 
-def _public(s) -> str:
-    """Words a slide may show: no fact id (H40) and no system sum note."""
+def _hide_ids(facts, papers: str) -> tuple:
+    """Fact ids that are not words in the source papers (so H1 as a half-year stays)."""
+    blob = papers or ""
+    out = []
+    for f in facts or []:
+        hid = str(f.get("id") or "")
+        if not (hid.startswith("H") and hid[1:].isdigit()):
+            continue
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(hid)}(?![A-Za-z0-9])", blob):
+            continue
+        out.append(hid)
+    return tuple(out)
+
+
+def _public(s, hide=()):
+    """Drop this deck's unused fact ids and system sum notes. Other strings stay as they are."""
     if not isinstance(s, str):
         return s
     t = _CALC_NOTE.sub("", s)
-    t = _FACT_LEAD.sub("", t).strip()
-    return "" if _FACT_ID.match(t) else t
+    if hide:
+        raw = t.strip()
+        if raw in hide:
+            return ""
+        for hid in sorted(hide, key=len, reverse=True):
+            t2 = re.sub(rf"^{re.escape(hid)}\s*[:：]\s*", "", t)
+            if t2 != t:
+                t = t2
+                break
+    if t == s:
+        return s
+    return t.strip()
 
 
-def _scrub_shown(obj):
+def _card_item(f: dict, hide=()) -> dict:
+    """A card: a short label that is not the start of the body, or an empty title."""
+    raw = _public(str(f.get("text") or ""), hide)
+    when = str(f.get("when") or "").strip()[:24]
+    if "：" in raw:
+        lab, rest = raw.split("：", 1)
+    elif ":" in raw:
+        lab, rest = raw.split(":", 1)
+    else:
+        lab, rest = "", raw
+    lab, rest = lab.strip()[:24], rest.strip()[:180]
+    title = when or lab
+    body = rest or raw[:180]
+    if title and body.startswith(title):
+        title = ""
+    return {"title": title, "text": body}
+
+
+def _scrub_shown(obj, hide=()):
     if isinstance(obj, dict):
-        return {k: (v if k in ("facts", "src", "id", "ref") else _scrub_shown(v)) for k, v in obj.items()}
+        out = {}
+        for k, v in obj.items():
+            if k in ("facts", "src", "id", "ref", "_hide"):
+                out[k] = v
+            elif k in _SHOWN and isinstance(v, str):
+                out[k] = _public(v, hide)
+            else:
+                out[k] = _scrub_shown(v, hide)
+        return out
     if isinstance(obj, list):
-        return [_scrub_shown(x) for x in obj]
-    if isinstance(obj, str):
-        return _public(obj)
+        return [_scrub_shown(x, hide) for x in obj]
     return obj
 
 
@@ -963,8 +1009,11 @@ def _chart_values(b: dict) -> bool:
         return False
     if b.get("chart") in ("scatter", "bubble"):
         return any(isinstance(p, dict) and p.get("x") is not None for p in b.get("points") or [])
-    if b.get("chart") in ("gantt", "sankey"):
-        return bool(b.get("items") or b.get("links") or b.get("categories"))
+    if b.get("chart") == "sankey":
+        return any(isinstance(f, dict) and f.get("value") is not None and f.get("value") != ""
+                   for f in b.get("flows") or [])
+    if b.get("chart") == "gantt":
+        return any(v is not None and v != "" for v in list(b.get("start") or []) + list(b.get("end") or []))
     vals = list(b.get("values") or [])
     for s in b.get("series") or []:
         if isinstance(s, dict):
@@ -1808,21 +1857,23 @@ def ensure_variety(designed: list[list[dict]]) -> list[list[dict]]:
 
 def own_slide(pg: dict, source: str) -> dict:
     """A page that keeps the layout it was given (a design of the knowledge base, or a model canvas)."""
+    hide = pg.get("_hide") or ()
     own = pg["own"]
     if own.get("layout") == "canvas" and own.get("boxes"):
         boxes = bind_boxes(pg, source)
         out = {"layout": "canvas", "boxes": boxes, "kicker": pg.get("chapter") or "", "title": pg.get("title") or "",
                "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "source": source, "notes": pg.get("notes") or ""}
-        return {a: v for a, v in _scrub_shown(out).items() if v}
+        return {a: v for a, v in _scrub_shown(out, hide).items() if v}
     out = {"kicker": pg.get("chapter") or "", **own, **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or ""}
     out["blocks"] = [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]
-    return {a: v for a, v in _scrub_shown(out).items() if v}
+    return {a: v for a, v in _scrub_shown(out, hide).items() if v}
 
 
 def slide(pg: dict, k: int, source: str) -> dict:
     """The page as the engine takes it."""
     if pg.get("own"):
         return own_slide(pg, source)
+    hide = pg.get("_hide") or ()
     layout, bs = arrange(pg["blocks"], k)
     bs = [copy.deepcopy({a: v for a, v in b.items() if a not in ENGINE}) for b in bs]
     for b, w in zip(bs, _wide(bs, layout)):
@@ -1839,7 +1890,7 @@ def slide(pg: dict, k: int, source: str) -> dict:
         if not bs[-1]["label"]:
             bs[-1].pop("label")
     out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": source, "notes": pg.get("notes") or ""}
-    return {a: v for a, v in _scrub_shown(out).items() if v}
+    return {a: v for a, v in _scrub_shown(out, hide).items() if v}
 
 
 # ------------------------------------------------------------------ checking
@@ -2110,6 +2161,9 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     if design is None:
         design = os.environ.get("DECK_STUDIO_DESIGN", "1") != "0"
     src = _source(files, lang, facts)
+    hide = _hide_ids(facts, "\n".join(lines.values()))
+    for p in made:
+        p["_hide"] = hide
 
     def mend(pg, wrong):
         if (pg.get("own") or {}).get("layout") == "canvas":
