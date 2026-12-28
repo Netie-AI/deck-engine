@@ -97,7 +97,7 @@ def test_only_plain_sums_of_known_figures(expr, known, want):
 def test_a_sum_names_how_it_was_made_and_a_made_up_figure_is_dropped():
     facts = [{"id": "H1", "type": "info", "text": "24 台，单价 38,600 元，预算 100 万元，2027 年 3 月 1 日到场，质保 3 年", "when": "", "src": ["L1"]}]
     ask = lambda s, p, n: {"items": [{"text": "设备总价 {x} 元", "expr": "24*38600", "decimals": 0, "src": ["H1"]}, {"text": "折后 {x} 元", "expr": "24*30000", "src": ["H1"]}, {"text": "比 77 便宜 {x}", "expr": "24*3", "src": ["H1"]}]}       # noqa: E731
-    got = deck_like.derive(facts, "比价", ask)
+    got = deck_like.derive(facts, "算出总价", ask)
     assert [g["type"] for g in got] == ["sum"] and "926,400" in got[0]["text"] and "24*38600" in got[0]["text"]
     assert deck_like.Proof(facts + got, {"L1": facts[0]["text"]}, "zh").ok("总价 926,400 元", ["H2"], "x")
 

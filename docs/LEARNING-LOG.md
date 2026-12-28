@@ -4,6 +4,43 @@ What each round learned from reference decks, what changed in the engine, and wh
 Reference material stays private: studies live outside the repo; only patterns, measurements and
 fictional examples come in (law 2). Newest round first.
 
+## Same-mode REVIEW_145g (Dec 2026): flag, do not rewrite
+
+Live retest of 1b8889e kept 4 pages, charts and KPI slots, and filled Word tables, then
+failed on silent number edits and chart dump.
+
+What failed:
+- `_fix_table_totals` rewrote a stated total to the row sum (73,500 -> 59,000, and
+  unrelated 300 -> 6010). A disagreeing total must stay and be flagged.
+- Chart fill dumped leftover fact numbers under the sample's category labels (91, 84, 3
+  under April/May/June; 22, 22 for three cats).
+- KPI detection treated any large or short slot that mentioned a figure as a value slot,
+  so a label lost its words.
+- A header-only sample table stayed empty while a second table was added.
+- Chrome replaced every year on the header line, including Founded 1998. Section numbers
+  incremented unnumbered front matter, so the body started at 2.
+- A short data row left the sample's leftover cell ("0" instead of cost-neutral).
+- Document packs without `type` raised KeyError. `derive` emitted `*` products the
+  request did not ask for.
+
+What changed:
+- Totals are not rewritten. `report.totals_off` lists a stated total that is not a cell,
+  a difference, or the row sum.
+- A chart is filled only when each category label has one proved value; otherwise it is
+  dropped and `ok` is false. Visible bars are checked after the PPTX is built.
+- A KPI slot is one that held the big figure (large type, few leftover letters). A label
+  slot keeps its words and is not filled from src.
+- An added table is folded into an empty sample table. Header-only, with or without a
+  keep flag, fails `ok`.
+- Chrome years swap only when they appear in the sample title. Section numbers start at
+  the first sample heading that already carried a number.
+- Every open table cell is written, so a short row clears leftover sample text.
+- Document packs get default `type` and colour tokens. `*` in `derive` is skipped unless
+  the subject asks for a derived figure.
+
+Open: the model still has to cite `src` and put one value per chart label. Stub tests
+cover the cases above.
+
 ## Same-mode REVIEW_145f (Dec 2026): planner, rows, fact-fill
 
 Live same-mode (fictional inputs) lost pages, charts, KPI values and table rows. Causes were

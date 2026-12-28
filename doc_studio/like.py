@@ -388,18 +388,17 @@ def _pic_role(el, cover: bool = False) -> str:
 
 
 def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
-    """Replace sample names and years in chrome, case-insensitive."""
+    """Replace sample names, and years that belong to the sample title, case-insensitive."""
     out = text or ""
+    year = r"\b(?:19|20)\d{2}\b"
+    may = set(re.findall(year, was or ""))
     if was and title and was.lower() != title.lower():
         out = re.sub(re.escape(was), title, out, flags=re.I)
-    year = r"\b(?:19|20)\d{2}\b"
-    old_y = set(re.findall(year, out)) | set(re.findall(year, was or ""))
     new_y = re.findall(year, " ".join((title, extra)))
-    if old_y and new_y:
+    if may and new_y:
         ny = new_y[-1]
-        fresh = set(new_y)
-        for y in old_y:
-            if y not in fresh:
+        for y in may:
+            if y != ny:
                 out = re.sub(rf"\b{y}\b", ny, out)
     return out
 
@@ -757,11 +756,11 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
             t = t[mm.end():] if k else t
             for lv in [lv for lv in count if lv > old["level"]]:
                 count.pop(lv)
-            if x["like"] == "s0":
+            if not kind:
                 _put(h, t, st)
             else:
                 count[old["level"]] = count.get(old["level"], 0) + 1
-                _put(h, (_count(kind, count[old["level"]], m[2]) if kind else "") + t, st)
+                _put(h, _count(kind, count[old["level"]], m[2]) + t, st)
             new.append(h)
             heads.append((old["level"], words(h)))
         for u in old["units"]:

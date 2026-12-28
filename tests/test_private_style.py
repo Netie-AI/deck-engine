@@ -268,3 +268,9 @@ def test_repo_clean_flags_a_profile_inside_the_repo(tmp_path):
     assert hits and any("schema" in h for h in hits), hits
     from conftest import ROOT
     assert private_assets.check_repo_clean(ROOT) == []
+
+
+def test_document_packs_resolve_without_type_key():
+    for name in ("gov-official", "memo", "report-blue"):
+        st = resolve({"pack": name, "seed": 1})
+        assert st.t["title"] >= 14 and st.c["ink"] and st.c["paper"]

@@ -3,3 +3,13 @@
 One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-0005-log-bugs-then-fix-the-cause.md`.
 Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
+
+- 2026-12-28 | fixed | silent-total-rewrite | a stated table total was replaced with the row sum | deck_engine/studio/deck_like.py `_fix_table_totals` now identity; `_table_total_flags` reports
+- 2026-12-28 | fixed | chart-dump-under-labels | leftover fact numbers were plotted on the sample's category labels | `_series_for_labels` requires one value per label or the chart is dropped
+- 2026-12-28 | fixed | kpi-label-as-value | a caption that mentioned a figure was filled with a bare number | `_kpi_slot` is the sample's big-figure box only
+- 2026-12-28 | fixed | header-only-plus-add | a sample table stayed a header while a second table was added | fold `add` type=table into the empty sample table; header-only fails ok
+- 2026-12-28 | fixed | chrome-year-rewrite | Founded 1998 and other years not in the sample title were rewritten | `_swap_chrome` swaps years that stand in `was` only
+- 2026-12-28 | fixed | section-count-from-s0 | unnumbered front matter incremented the body to 2..N | count only headings whose sample heading already had a number
+- 2026-12-28 | fixed | leftover-sample-cell | a short data row left the sample cell "0" | `_fill_table` writes every open cell, including empty
+- 2026-12-28 | fixed | doc-pack-type-key | gov-official / memo / report-blue raised KeyError: type | `style.resolve` defaults type and colours
+- 2026-12-28 | fixed | unasked-product-derive | `*` products were emitted when the request did not ask | `derive` skips `*` unless the subject matches deriv/calculat/算出/推算

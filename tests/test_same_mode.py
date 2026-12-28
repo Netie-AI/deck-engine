@@ -969,11 +969,28 @@ def test_kind_guide_page_list_is_stripped_and_out_of_range_like_is_reported():
     assert [p["like"] for p in todo] == [1, 2]
 
 
-def test_table_totals_come_from_the_rows():
+def test_table_totals_are_flagged_not_rewritten():
     lines = {"L1": "North 24,000 18,000", "L2": "South 17,000 12,000", "L3": "West 18,000 9,000"}
     facts = [{"id": "H1", "type": "result", "text": "July total 73,500 across the three routes", "when": "", "src": ["L1", "L2", "L3"]}]
     got = DL._fix_table_totals(facts, lines)
-    assert "59,000" in got[0]["text"] and "73,500" not in got[0]["text"]
+    assert got[0]["text"] == facts[0]["text"] and "73,500" in got[0]["text"]
+    flags = DL._table_total_flags(facts, lines)
+    assert flags and "73,500" in flags[0] and "H1" in flags[0]
+
+
+def test_correct_table_total_is_not_flagged():
+    lines = {"L1": "North 24,000 18,000", "L2": "South 17,000 12,000", "L3": "West 18,000 9,000"}
+    facts = [{"id": "H1", "type": "result", "text": "July total 59,000 across the three routes", "when": "", "src": ["L1", "L2", "L3"]}]
+    assert DL._table_total_flags(facts, lines) == []
+    assert "59,000" in DL._fix_table_totals(facts, lines)[0]["text"]
+
+
+def test_existing_total_row_is_not_rewritten():
+    lines = {"L1": "North 24,000", "L2": "South 17,000", "L3": "Total 41,000"}
+    facts = [{"id": "H1", "type": "result", "text": "Total 41,000 across the routes", "when": "", "src": ["L1", "L2", "L3"]}]
+    got = DL._fix_table_totals(facts, lines)
+    assert "41,000" in got[0]["text"]
+    assert DL._table_total_flags(facts, lines) == []
 
 
 def test_kpi_placeholder_and_period_are_dropped_chart_fills_from_src():
@@ -985,7 +1002,7 @@ def test_kpi_placeholder_and_period_are_dropped_chart_fills_from_src():
     chart = DL.Slot("c3", "chart", None, (40, 140, 500, 280),
                     looks={"plain": True, "labels": ["Apr", "May", "Jun"], "type": "column"}, was=[], order=[])
     page = {"n": 2, "title": "t1", "slots": [title, kpi, chart]}
-    facts = [{"id": "H1", "text": "North mill packed 7800 then 8100 then 8900 crates", "when": "", "src": ["L1"]}]
+    facts = [{"id": "H1", "text": "April 7800 May 8100 June 8900 crates", "when": "", "src": ["L1"]}]
     pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
     got = {"slots": {
         "t1": [{"look": "a", "text": "Crates rose at the mill", "src": ["H1"]}],
@@ -1007,5 +1024,109 @@ def test_kpi_placeholder_and_period_are_dropped_chart_fills_from_src():
     assert val2["slots"]["c3"] == {"drop": True}
 
 
+def test_chart_drops_when_labels_are_not_a_series():
+    chart = DL.Slot("c3", "chart", None, (40, 140, 500, 280),
+                    looks={"plain": True, "labels": ["Apr", "May", "Jun"], "type": "column"}, was=[], order=[])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "on-time 91 then 84 and 3 weeks late", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["Apr", "May", "Jun"], "series": [{"name": "x", "values": [91, 84, 3]}], "src": ["H1"]}}}
+    class S:
+        W, H = 960, 540
+    val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"] == {"drop": True}
+
+
+def test_kpi_label_keeps_words():
+    lab = DL.Slot("t3", "text", None, (40, 200, 300, 40, 300),
+                  was=["Crate growth this quarter"], order=["a"], cap=80, room=40,
+                  looks={"a": {"size": 16, "air": (1, 0, 0)}})
+    kpi = DL.Slot("t2", "text", None, (40, 80, 120, 40, 120),
+                  was=["96,000"], order=["a"], cap=20, room=40,
+                  looks={"a": {"size": 28, "air": (1, 0, 0)}})
+    page = {"n": 2, "title": None, "slots": [lab, kpi]}
+    facts = [{"id": "H1", "text": "Crate growth this quarter reached 7800", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    class S:
+        W, H = 960, 540
+    got = {"slots": {
+        "t3": [{"look": "a", "text": "Crate growth this quarter", "src": ["H1"]}],
+        "t2": [{"look": "a", "text": "---", "src": ["H1"]}],
+    }}
+    val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["t3"][0]["text"] == "Crate growth this quarter"
+    assert "7800" in val["slots"]["t2"][0]["text"]
+    blank = {"slots": {"t3": [{"look": "a", "text": "---", "src": ["H1"]}], "t2": [{"look": "a", "text": "7800", "src": ["H1"]}]}}
+    val2, _ = DL.prove(S(), page, blank, pr, {}, False, {"facts": ["H1"]})
+    assert val2["slots"]["t3"] == {"drop": True}
+
+
 def test_header_only_table_sets_ok_false():
     assert DL.rows_of([["Approve the pump", "Lee"], ["Hire two", "Board"]])[0]["c"][0] == "Approve the pump"
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Item", "Who"], "open": [True, True]},
+                       {"c": ["Hire", "Board"], "open": [True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    page = {"n": 2, "title": None, "slots": [tbl]}
+    facts = [{"id": "H1", "text": "Hire two | Board", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    class S:
+        W, H = 960, 540
+    keep = {"slots": {"g1": [{"like": 0, "keep": True}]}}
+    val, _ = DL.prove(S(), page, keep, pr, {}, False, {"facts": []})
+    assert DL._header_only(tbl, val["slots"]["g1"]) or val["slots"]["g1"] == {"drop": True}
+    no_keep = {"slots": {"g1": []}}
+    val2, _ = DL.prove(S(), page, no_keep, pr, {}, False, {"facts": []})
+    assert val2["slots"]["g1"] == {"drop": True} or DL._header_only(tbl, val2["slots"]["g1"])
+
+
+def test_add_table_fills_empty_sample_table():
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Item", "Who"], "open": [True, True]},
+                       {"c": ["Hire", "Board"], "open": [True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    page = {"n": 2, "title": None, "slots": [tbl]}
+    facts = [{"id": "H1", "text": "Hire two | Board", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    class S:
+        W, H = 960, 540
+    got = {"slots": {"g1": [{"like": 0, "keep": True}]},
+           "add": [{"type": "table", "columns": [{"key": "a"}, {"key": "b"}],
+                    "rows": [{"a": "Hire two", "b": "Board"}]}]}
+    val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": []})
+    rows = val["slots"]["g1"]
+    assert isinstance(rows, list)
+    assert any(not r.get("keep") and "Hire two" in " ".join(str(c) for c in r.get("c") or []) for r in rows)
+    assert not any(b.get("type") == "table" for b in val.get("add") or [])
+
+
+def test_short_table_row_clears_leftover_sample_cell():
+    from pptx import Presentation
+    from pptx.util import Pt
+    prs = Presentation()
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    t = sl.shapes.add_table(2, 3, Pt(40), Pt(40), Pt(400), Pt(80)).table
+    for c, v in enumerate(("A", "B", "C")):
+        t.cell(0, c).text = v
+    t.cell(1, 0).text, t.cell(1, 1).text, t.cell(1, 2).text = "East", "y", "0"
+    shape = sl.shapes[-1]
+    x = DL.Slot("g1", "table", shape, (40, 40, 400, 80),
+                was=[{"c": ["A", "B", "C"], "open": [True, True, True]},
+                     {"c": ["East", "y", "0"], "open": [True, True, True]}],
+                looks={0: 12, 1: 12}, room=200)
+    DL._fill_table(shape, x, [{"like": 0, "keep": True}, {"like": 1, "c": ["East", "cost-neutral", ""]}])
+    assert "cost-neutral" in t.cell(1, 1).text
+    assert t.cell(1, 2).text.strip() != "0"
+
+
+def test_product_derive_is_gated_on_the_request():
+    facts = [{"id": "H1", "text": "24 crates of 38600 each plus 10 20 30 40 more", "when": "", "src": ["L1"]}]
+    def ask(_s, _p, _n):
+        return {"items": [{"text": "stock is {x}", "expr": "24*38600", "decimals": 0, "src": ["H1"]}]}
+    assert DL.derive(facts, "Q2 review", ask) == []
+    got = DL.derive(facts, "derived stock for the board", ask)
+    assert got and "worked out" in got[0]["text"]
+    def ask_sum(_s, _p, _n):
+        return {"items": [{"text": "sum is {x}", "expr": "10+20+30", "decimals": 0, "src": ["H1"]}]}
+    plus = DL.derive(facts, "Q2 review", ask_sum)
+    assert plus and "60" in plus[0]["text"]

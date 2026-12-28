@@ -241,9 +241,19 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     if density not in DENSITY:
         density = "standard"
     d = DENSITY[density]
-    c = dict(pack["colors"])
+    c = dict(pack.get("colors") or {})
     if active_p and active_p.get("colors"):
         c.update(active_p["colors"])
+    for k, v in (
+        ("paper", "#FFFFFF"), ("ink", "#111111"), ("muted", "#666666"),
+        ("neutral", "#888888"), ("accent", "#111111"), ("accent2", "#666666"),
+        ("good", "#1F7A4D"), ("bad", "#C8102E"), ("warn", "#D98E04"),
+        ("card", "#FFFFFF"), ("line", "#DDDDDD"), ("accent_soft", "#EEEEEE"),
+        ("card_line", "#E4E6EA"),
+    ):
+        c.setdefault(k, v)
+    if not c.get("series"):
+        c["series"] = [c["accent"]]
     # Page shape choices (see VARIETY): a pack lists what it allows, the seed picks, the spec's style wins.
     # A pack that lists nothing keeps the old page, so only the packs that opted in change.
     def choose(key: str, allowed: list | None = None):
@@ -276,6 +286,10 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     fonts = dict(pack.get("fonts") or {})
     if active_p and active_p.get("fonts"):
         fonts.update(active_p["fonts"])
+    if not fonts.get("body"):
+        fonts["body"] = ["Arial", "Microsoft YaHei"]
+    if not fonts.get("display"):
+        fonts["display"] = list(fonts["body"])
     brand = s.get("brand") if isinstance(s.get("brand"), dict) else {}
     if brand:
         from . import brand as BRAND
@@ -283,11 +297,13 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         if alternate:
             BRAND.recolor(alternate, {}, brand)
         fonts = BRAND.apply_fonts(fonts, brand)
-    base_type = dict(pack["type"])
+    base_type = dict(pack.get("type") or {})
+    for k, v in (("title", 22), ("subtitle", 16), ("h3", 16), ("body", 14), ("small", 12), ("foot", 14), ("kpi", 22), ("big", 40)):
+        base_type.setdefault(k, v)
     if active_p and active_p.get("type_overrides"):
         base_type.update(active_p["type_overrides"])
     t = {k: round(v * d["k"]) for k, v in base_type.items()}
-    t["foot"] = max(t["foot"], 14)
+    t["foot"] = max(t.get("foot", 14), 14)
     title_style = s.get("title_style") or (active_p.get("title_style") if active_p and active_p.get("title_style") else None) or rng.pick("title_style", pack.get("title_styles", ["plain"]))
     card = s.get("card") or (active_p.get("card") if active_p and active_p.get("card") else None) or rng.pick("card", pack.get("cards", ["filled"]))
     margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or round(pack.get("margin", 72) * margin_scale))

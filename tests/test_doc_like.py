@@ -191,9 +191,13 @@ def test_a_line_that_starts_with_a_date_keeps_it():
 
 
 def test_chrome_replaces_names_and_years_without_regard_to_case():
-    got = like._swap_chrome("OLD MILL | Annual Report 2025", "Old Mill", "New Works Review 2026")
+    got = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998", "Old Mill", "New Works Review 2026")
     assert "Old Mill" not in got and "OLD MILL" not in got
-    assert "New Works Review 2026" in got and "2025" not in got
+    assert "New Works Review 2026" in got
+    assert "2025" in got and "1998" in got
+    titled = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998",
+                               "Old Mill Annual Report 2025", "New Works Review 2026")
+    assert "2025" not in titled and "1998" in titled and "2026" in titled
 
 
 def test_body_section_numbers_start_at_one():
@@ -202,6 +206,40 @@ def test_body_section_numbers_start_at_one():
     heads = [p.text for p in d.paragraphs if p.text.startswith(("一、", "二、", "三、", "四、"))]
     assert heads and heads[0].startswith("一、")
     assert not any(p.text.startswith("五、") for p in d.paragraphs)
+
+
+def test_section_count_starts_at_the_first_numbered_heading():
+    d = Document()
+    d.add_heading("Annual Report 2025", 0)
+    d.add_paragraph("Founded 1998. The mill at North bank.")
+    d.add_heading("1. Key figures", 1)
+    d.add_paragraph("North mill packed 100 crates in June.")
+    d.add_heading("2. Notes", 1)
+    d.add_paragraph("Board meets in June.")
+    blob = io.BytesIO()
+    d.save(blob)
+    s = like.Sample(blob.getvalue())
+    numbered = [x for x in s.sections if like._number(x["heading"])[0]]
+    assert numbered, [x["heading"] for x in s.sections]
+    secs = []
+    for x in s.sections:
+        slots = {}
+        for u in x["units"]:
+            sl = u.get("slot")
+            if not sl:
+                continue
+            if sl["kind"] in ("text",):
+                look = next(iter(sl.get("looks") or {"look1": 0}))
+                slots[sl["id"]] = [{"look": look, "text": "North mill packed 100 crates in June.", "src": ["L1"]}]
+            elif sl["kind"] == "value":
+                slots[sl["id"]] = "100"
+            else:
+                slots[sl["id"]] = []
+        secs.append({"like": x["id"], "heading": x["heading"], "slots": slots})
+    out = like.build(s, secs)
+    t = text(out)
+    assert "1. Key figures" in t and "2. Notes" in t
+    assert not t.strip().startswith("2.")
 
 
 def test_grid_accepts_a_list_of_lists_and_empty_grid_fails_ok():
