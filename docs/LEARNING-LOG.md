@@ -4,6 +4,42 @@ What each round learned from reference decks, what changed in the engine, and wh
 Reference material stays private: studies live outside the repo; only patterns, measurements and
 fictional examples come in (law 2). Newest round first.
 
+## Same-mode REVIEW_145f (Dec 2026): planner, rows, fact-fill
+
+Live same-mode (fictional inputs) lost pages, charts, KPI values and table rows. Causes were
+structural, not missing word lists.
+
+What failed:
+- The planner treated a kind-guide 1..N list as sample pages and dropped out-of-range likes silently.
+  Chart and actions pages of a 4-page sample never got a slot. The same sample page was reused.
+- Table builders required `{c: [...]}` objects. A list of lists wrote a header only (decks) or
+  nothing (Word).
+- Chart series that failed proof were dropped, leaving an empty panel. KPI slots were not tagged,
+  so a placeholder or a period token was printed as the value.
+- Collect trusted a model-written table total that was not the sum of the rows.
+- `report.ok` stayed true when a chart/table page was missing or a page was empty apart from its title.
+- Document chrome replacement was case-sensitive; section numbers counted the unnumbered front matter.
+- Private-style colour checks walked the whole profile (notes like "red" rejected it). Font strings
+  overwrote pack body lists. Packs without `fonts` raised. Creativity sat after the guide, so the
+  prompt cap dropped it. Same-mode reports had no `report_flags`.
+
+What changed:
+- Planner: like is 1..N of the sample only; kind-guide page inventories are stripped; out-of-range
+  likes are reported; chart/table roles with matching facts are added; a second use of a page spends
+  the extra budget.
+- `rows_of` is the one row shape for decks and documents. A header-only table is dropped and fails ok.
+- The engine fills chart series and KPI figures from cited fact ids. Explicit drop stays drop. A
+  chart or KPI with no proved data is removed.
+- Table totals are the sum of source rows.
+- `report.ok` is false on missing roles, empty pages, header-only tables, or out-of-range likes.
+- Chrome names and years swap case-insensitively. Body section numbers start at 1.
+- Colours are validated only in `engine_mapping.pack_overrides.colors` as `#RRGGBB`. Font overrides
+  map onto pack keys. Creativity is inserted before the guide. Same-mode reports get `report_flags`.
+  The sample look still wins.
+
+Open: live model still has to cite `src`. The stub-model test covers charts, KPI values, table rows
+and page count without a live model.
+
 ## Round 3 (Dec 2026): dense report pages, human wording, morph
 
 Inputs studied (privately, notes kept outside the repo):

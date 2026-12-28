@@ -405,8 +405,12 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         if house:
             want += "\n" + house
         r, out, ext, n, fid = _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd)
+        from . import private_style as PS
+        PS.apply_report(r["report"])
     elif s["kind"] == "sheet":
         r = sheet_like.write(blob, files, want, ask, x.lang, log, facts)
+        from . import private_style as PS
+        PS.apply_report(r["report"])
         out, ext = r["xlsx"], "xlsx"
         (rd / f"out.{ext}").write_bytes(out)
         log("画预览图")
@@ -420,6 +424,8 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         if house:
             want += "\n" + house
         r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log, photos=pics)
+        from . import private_style as PS
+        PS.apply_report(r["report"])
         out, ext = r["docx"], "docx"
         (rd / f"out.{ext}").write_bytes(out)
         log("画预览图")

@@ -284,11 +284,13 @@ def _guide(store: Path, kind: str) -> str:
         body = skillbook.get(store, kind)["body"][:6000] if kind else ""
     except Exception:
         body = ""
+    from ..deck_like import _strip_page_inventory
+    body = _strip_page_inventory(body)
     from .. import private_style as PS
     docs = {"weekly-report", "weekly", "minutes", "probation", "learning", "report", "memo"}
     form = "doc" if (kind or "") in docs else "deck"
     extra = PS.prompt_text(PS.load(), form, "en")
-    return "\n\n".join(x for x in (body, extra) if x)
+    return "\n\n".join(x for x in (extra, body) if x)
 
 
 def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: None, render=None) -> dict:

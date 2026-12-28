@@ -92,8 +92,9 @@ def _set_warn(msg: str) -> None:
 
 
 def _bad_colour(obj: Any) -> bool:
+    """True when a pack_overrides colour is not #RRGGBB. Notes outside overrides are ignored."""
     if isinstance(obj, str):
-        return obj.startswith("#") and not HEX.match(obj)
+        return not HEX.match(obj)
     if isinstance(obj, dict):
         return any(_bad_colour(v) for v in obj.values())
     if isinstance(obj, list):
@@ -128,7 +129,7 @@ def _build_guide(sections: dict, kind: str) -> str:
             return ""
         blob = json.dumps(doc, ensure_ascii=False, separators=(",", ":")) if isinstance(doc, (dict, list)) else str(doc)
         return f"{HEAD}\n\n## documents profile\n{blob}"
-    parts = [HEAD]
+    parts = [HEAD, CREATIVITY]
     for k in SECTIONS:
         if k == "creativity":
             continue
@@ -137,7 +138,6 @@ def _build_guide(sections: dict, kind: str) -> str:
             continue
         blob = json.dumps(v, ensure_ascii=False, separators=(",", ":")) if isinstance(v, (dict, list)) else str(v)
         parts.append(f"## {k.replace('_', ' ')}\n{blob}")
-    parts.append(CREATIVITY)
     return _cap(parts)
 
 
@@ -162,7 +162,7 @@ def _from_md(text: str, kind: str) -> str:
     if not parts or HEAD not in parts[0]:
         parts = [HEAD] + parts
     if "Fixed (must follow)" not in body:
-        parts.append(CREATIVITY)
+        parts.insert(1, CREATIVITY)
     return _cap(parts)
 
 
@@ -205,13 +205,14 @@ def load() -> PrivateStyle | None:
         _set_warn("private_style: unknown schema")
         _CACHE[key] = (None, _WARN)
         return None
-    if _bad_colour(data):
+    mapping = data.get("engine_mapping") if isinstance(data.get("engine_mapping"), dict) else {}
+    ov_raw = mapping.get("pack_overrides") if isinstance(mapping.get("pack_overrides"), dict) else {}
+    if isinstance(ov_raw.get("colors"), (dict, list)) and _bad_colour(ov_raw["colors"]):
         _set_warn("private_style: bad colour")
         _CACHE[key] = (None, _WARN)
         return None
     data = {k: data[k] for k in TOP if k in data}
-    mapping = data.get("engine_mapping") if isinstance(data.get("engine_mapping"), dict) else {}
-    ov = _clean_overrides(mapping.get("pack_overrides"))
+    ov = _clean_overrides(ov_raw)
     sections = {k: data[k] for k in SECTIONS if k in data}
     guide = ""
     if mp and mp.is_file():
@@ -242,7 +243,7 @@ def pack_overrides(ps: PrivateStyle | None) -> dict:
     if "colors" in ov and isinstance(ov["colors"], dict):
         out["colors"] = dict(ov["colors"])
     if "fonts" in ov and isinstance(ov["fonts"], dict):
-        out["fonts"] = dict(ov["fonts"])
+        out["fonts"] = _fonts_onto_pack(ov["fonts"], {})
     if "type_px" in ov and isinstance(ov["type_px"], dict):
         out["type"] = dict(ov["type_px"])
     elif "type" in ov and isinstance(ov["type"], dict):
@@ -272,10 +273,49 @@ def _deep_merge(dst: dict, src: dict) -> dict:
     return out
 
 
+def _fonts_onto_pack(ov: dict, pack_fonts: dict) -> dict:
+    """Map profile fonts onto pack keys (display, body list, office_latin)."""
+    out = dict(pack_fonts or {})
+
+    def as_list(v) -> list[str]:
+        if isinstance(v, str) and v.strip():
+            return [v.strip()]
+        if isinstance(v, list):
+            return [str(x) for x in v if x]
+        return []
+
+    for key in ("display", "body", "num"):
+        lst = as_list(ov.get(key))
+        if lst:
+            out[key] = lst
+    for key in ("office_latin", "office_ea"):
+        v = ov.get(key)
+        if isinstance(v, str) and v.strip():
+            out[key] = v.strip()
+        elif isinstance(v, list) and v:
+            out[key] = str(v[0])
+    return out
+
+
 def apply_pack(pack: dict, ps: PrivateStyle | None) -> dict:
     """Deep-merge pack_overrides into a loaded pack. Caller copies if the pack is shared."""
     ov = pack_overrides(ps)
-    return _deep_merge(pack, ov) if ov else pack
+    if not ov:
+        return pack
+    fonts = ov.pop("fonts", None)
+    out = _deep_merge(pack, ov)
+    if fonts:
+        out["fonts"] = _fonts_onto_pack(fonts if isinstance(fonts, dict) else {}, pack.get("fonts"))
+    return out
+
+
+def apply_report(report: dict | None) -> dict:
+    """Stamp private_style / do_not_publish onto a same-mode or render report."""
+    report = report or {}
+    ps = load()
+    if ps:
+        report.update(report_flags(ps))
+    return report
 
 
 def prompt_text(ps: PrivateStyle | None, kind: str, lang: str, sample_wins: bool = False) -> str:

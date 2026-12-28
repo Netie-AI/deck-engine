@@ -7,7 +7,7 @@ cut      code: every slide becomes slots. text (its looks, the room it has), tab
          it). What repeats on most slides (logo, background, page frame) is left alone.
 collect  the papers become numbered lines; the model collects facts from every part of them, each with its lines. A spreadsheet of
          300 rows is read to the end.
-plan     the model gives every sample page a job for the new subject: use it, use it twice, leave it out, or add a page.
+plan     the model gives every sample page a job for the new subject: use it once, leave it out, or add a page.
 write    page by page: words for the text slots, rows for the tables, and for every photo slot one of: a picture of the person, a
          drawing from their facts (chart, flow, cards, table: native, editable), a marked frame that says which photo belongs there.
 prove    code: a figure must stand in the facts it names. What does not fit its room or is not proved goes back once.
@@ -36,6 +36,7 @@ from pptx.util import Pt
 
 from .. import visuals
 from .cases.teach import _clean_package, _drop_dead_parts, _gone, _no_links
+from .rows import rows_of
 
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -457,7 +458,7 @@ PLAN = """You plan a new presentation that uses the pages of a sample deck. The 
 Language: LANG.
 You get the request, the pages of the sample, the collected facts (H1, H2 ...) and the pictures the person has (P1, P2 ...).
 RULES
-- Keep the order and the purpose of the sample's pages where the new subject has something for them. A page may be used twice, never more, or left out when the facts have nothing for it; what is too much for its pages is cut to the strongest. A form of the company (instructions, empty tables) keeps every page and its headings.
+- Keep the order and the purpose of the sample's pages where the new subject has something for them. "like" is a sample page number 1..N only. Each sample page is used at most once, or left out when the facts have nothing for it. Do not invent page numbers of your own. A form of the company (instructions, empty tables) keeps every page and its headings.
 - Stay within the sample's page count. "new": true is a page the sample does not have; at most EXTRA of them, and only when the request asks for more pages. Merge overflow onto an existing page instead of adding one.
 - A last page that only says thank you stays as it is: give it "facts": []. Every other page needs facts, or it is left out.
 - One message per page: "point" is a full sentence with the strongest figure. No fact on two pages, except the one line summary.
@@ -475,7 +476,7 @@ You get the page's job, its slots, the facts it may use (H1 ...) and the picture
 - text: a JSON array of {"look": "a", "text": "", "src": ["H1"]} objects, never a string, never a string that contains that array. "was" shows the sample's lines with their look in brackets: choose the look by its role (heading, bullet, body). "**x**" makes x bold, as in the sample. Do not type bullets that the look has. Use the room the sample gives; do not pad. A slot marked "instructions" tells you what the form wants: answer it, never repeat it.
   {"keep": true} only for a short general heading that is still true for the new subject word by word. Never keep a title or sentence that names the sample's own subject. {"drop": true} when the new page needs no such text.
   A figure keeps the words the facts give it. A year or season alone is not a KPI figure.
-- table: a list of {"like": 2, "c": ["", ...], "src": ["H4"]}: "like" is the row of the sample whose form it takes; null in c where the sample shows null. Header rows: {"like": 0, "keep": true}. Leave the sample's data rows out, repeat an empty row as often as needed, up to fits_rows.
+- table: a list of {"like": 2, "c": ["", ...], "src": ["H4"]}: "like" is the row of the sample whose form it takes; null in c where the sample shows null. Header rows: {"like": 0, "keep": true}. Cite the facts; the engine fills cells from those facts. Do not leave a header with no data rows.
   Only what the facts say goes into a cell. A cell that somebody else fills in (review, comment, signature) and a value nobody asks about (hours) stay "". Do not print CONFIRM, "Not in the papers" or "Not specified" on the page; list those gaps in asks. Header rows: rewrite the sample's header words into LANG.
 - chart: {"labels": ["Jan", ...], "series": [{"name": "", "values": [0]}], "title": "what and in which unit", "src": ["H3"]}: new numbers for the same kind of chart, one value per label, every value in the facts. A chart marked "redraw" cannot take new numbers: {"draw": BLOCK, "src": []} instead. {"drop": true} when the facts have no such numbers. The text beside a chart says what the new numbers show.
   Dropping a chart or a large photo leaves an empty panel on the page: give a drawing instead whenever the facts have one.
@@ -534,7 +535,7 @@ def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: 
             if t and (key := (src[0], re.sub(r"\W", "", t)[:20])) not in seen:
                 seen.add(key)
                 out.append({"id": f"H{len(out) + 1}", "type": x.get("type") if x.get("type") in KINDS else "info", "text": t, "when": str(x.get("when") or ""), "src": src})
-    return out
+    return _fix_table_totals(out, lines)
 
 
 SUMS = """You check whether readers of a document miss figures that the papers do not state but that follow from them: a total, a price with tax, a difference, a share, a rate, how much is short. Subject: SUBJECT
@@ -595,6 +596,7 @@ MONEY = re.compile(
 )
 _FILLER = re.compile(
     r"^(not in the papers|to be confirmed|not specified|n/?a|"
+    r"---+|\.{2,}|"
     r"待确认|未注明|资料未提及|暂无)$",
     re.I,
 )
@@ -658,6 +660,209 @@ def _pct_close(computed: float, v: float) -> bool:
 
 def _is_filler(t: str) -> bool:
     return bool(_FILLER.fullmatch(_plain(t).strip()))
+
+
+def _shown_nums(text: str) -> list[tuple[str, str]]:
+    """(as written, raw) non-year numbers in the order they appear."""
+    out = []
+    for m in re.finditer(
+        r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)(?:\s*(k|m|bn|thousand|million)\b|\s*(万|亿))?",
+        str(text), re.I,
+    ):
+        raw = m[1].replace(",", "").lstrip("0") or "0"
+        if _yearish(raw) and not m[2] and not m[3]:
+            continue
+        out.append((m[0].strip(), raw))
+    return out
+
+
+def _fix_table_totals(facts: list[dict], lines: dict[str, str]) -> list[dict]:
+    """A table total is the sum of its source rows, not a model-written figure."""
+    items = list(lines.items())
+    i = 0
+    while i < len(items):
+        nums = [float(r) for _, r in _shown_nums(items[i][1])]
+        if len(nums) < 2:
+            i += 1
+            continue
+        block, ids = [nums], [items[i][0]]
+        j = i + 1
+        while j < len(items):
+            n2 = [float(r) for _, r in _shown_nums(items[j][1])]
+            if len(n2) != len(nums):
+                break
+            block.append(n2)
+            ids.append(items[j][0])
+            j += 1
+        if len(block) >= 2:
+            body = block
+            prev = [sum(row[c] for row in block[:-1]) for c in range(len(nums))]
+            if len(block) >= 3 and all(abs(block[-1][c] - prev[c]) <= 0.51 or abs(block[-1][c]) < 1e-9 for c in range(len(nums))):
+                body, sums = block[:-1], prev
+            else:
+                sums = [sum(row[c] for row in body) for c in range(len(nums))]
+            cells = {round(v, 6) for row in body for v in row}
+            for f in facts:
+                if not set(f.get("src") or []) & set(ids):
+                    continue
+                text = f["text"]
+                for shown, raw in _shown_nums(text):
+                    try:
+                        v = float(raw)
+                    except ValueError:
+                        continue
+                    if round(v, 6) in cells:
+                        continue
+                    hit = min(sums, key=lambda s: abs(s - v)) if sums else None
+                    if hit is None or abs(hit - v) <= 0.51:
+                        continue
+                    repl = f"{hit:,.0f}" if abs(hit - round(hit)) < 1e-9 and abs(hit) >= 1000 else f"{hit:.12g}"
+                    f["text"] = text.replace(shown, repl, 1)
+                    text = f["text"]
+        i = j if j > i + 1 else i + 1
+    return facts
+
+
+def _strip_page_inventory(text: str) -> str:
+    """Drop a run of numbered short lines so a kind guide cannot add its own 1..N."""
+    out, run = [], []
+
+    def flush():
+        if len(run) < 3:
+            out.extend(run)
+        run.clear()
+
+    for ln in str(text or "").splitlines():
+        if re.match(r"^\s*\d{1,2}[\.、)\]:]\s+\S", ln) and len(ln.strip()) <= 80:
+            run.append(ln)
+        else:
+            flush()
+            out.append(ln)
+    flush()
+    return "\n".join(out)
+
+
+def _page_role(page: dict) -> str:
+    kinds = [x.kind for x in page.get("slots") or []]
+    if "chart" in kinds:
+        return "chart"
+    if "table" in kinds:
+        return "table"
+    return "cover" if page.get("n") == 1 else "page"
+
+
+def _series_facts(facts: list[dict]) -> list[dict]:
+    return [f for f in facts if sum(1 for x in _figs(f["text"]) if not _yearish(x)) >= 2]
+
+
+def _row_facts(facts: list[dict]) -> list[dict]:
+    return [f for f in facts if f.get("type") in ("plan", "open", "work", "result") or len(f.get("src") or []) > 1]
+
+
+def _take_plan(plan: dict, s, facts: list[dict], extra: int, pages: int | None) -> tuple[list, list]:
+    """Sample pages 1..N once. A second use or a new page spends extra. Out-of-range likes are reported."""
+    n = len(s.pages)
+    bad, kept, extras, seen = [], [], [], set()
+    spare = extra
+    for p in plan.get("pages") or []:
+        if not isinstance(p, dict):
+            continue
+        if p.get("new"):
+            extras.append(p)
+            continue
+        like = p.get("like")
+        if not isinstance(like, int) or like < 1 or like > n:
+            bad.append(like)
+            continue
+        if like in seen:
+            if spare <= 0:
+                continue
+            spare -= 1
+            kept.append(p)
+            continue
+        seen.add(like)
+        kept.append(p)
+    for i, page in enumerate(s.pages, 1):
+        if i in seen:
+            continue
+        role = _page_role(page)
+        hit = _series_facts(facts) if role == "chart" else _row_facts(facts) if role == "table" else []
+        if hit:
+            kept.append({"like": i, "new": False, "title": "", "point": "", "facts": [f["id"] for f in hit][:12], "pics": []})
+            seen.add(i)
+    kept.sort(key=lambda p: (p["like"], 0))
+    cap = pages if pages else n + extra
+    todo = kept + extras[: max(0, spare)]
+    return todo[: max(1, cap)], bad
+
+
+def _kpi_slot(x: Slot) -> bool:
+    if x.kind != "text" or not x.was:
+        return False
+    blob = " ".join(x.was)
+    if not {f for f in _figs(blob) if not _yearish(f)}:
+        return False
+    size = max((v.get("size") or 0) for v in (x.looks or {}).values()) if x.looks else 0
+    return size >= 18 or len(_plain(blob)) <= 18
+
+
+def _fat_pairs(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Prefer measures over short period indexes when both appear in the same fact."""
+    fat = []
+    for s, r in pairs:
+        try:
+            v = float(r)
+        except ValueError:
+            continue
+        if abs(v) >= 100 or "." in s.replace(",", ""):
+            fat.append((s, r))
+    return fat or list(pairs)
+
+
+def _figure_from_src(pr: "Proof", src: list[str]) -> str:
+    for i in src or []:
+        if i not in pr.facts:
+            continue
+        shown = [(s, r) for s, r in _shown_nums(pr.facts[i]["text"]) if not _yearish(r)]
+        shown = _fat_pairs(shown)
+        if shown:
+            return shown[0][0]
+    return ""
+
+
+def _chart_from_src(pr: "Proof", src: list[str], labels: list[str]) -> list[dict]:
+    nums: list[float] = []
+    for i in src or []:
+        if i not in pr.facts:
+            continue
+        blob = pr.facts[i]["text"] + " " + " ".join(pr.lines.get(s, "") for s in pr.facts[i]["src"])
+        pairs = _fat_pairs([(s, r) for s, r in _shown_nums(blob) if not _yearish(r)])
+        for _, raw in pairs:
+            try:
+                nums.append(float(raw))
+            except ValueError:
+                pass
+    n = len(labels) if labels else 0
+    if n and len(nums) >= n:
+        return [{"name": "", "values": nums[:n]}]
+    if len(nums) >= 2:
+        return [{"name": "", "values": nums}]
+    return []
+
+
+def _rows_from_src(pr: "Proof", src: list[str], x: Slot) -> list[dict]:
+    n_cols = len(x.was[0]["c"]) if x.was else 0
+    proto = next((i for i, r in enumerate(x.was) if i and any(r.get("c") or [])), 1 if len(x.was) > 1 else 0)
+    out = []
+    for i in src or []:
+        if i not in pr.facts:
+            continue
+        t = pr.facts[i]["text"]
+        parts = [p.strip() for p in re.split(r"\s*[|]\s*|\t", t) if p.strip()] or [t]
+        c = (parts + [""] * n_cols)[:n_cols] if n_cols else parts
+        if any(c) and pr.ok(" ".join(str(q) for q in c if q), [i], "table"):
+            out.append({"like": proto if proto < len(x.was) else 0, "c": c})
+    return out
 
 
 def _keep_ok(x: Slot, page: dict | None = None) -> bool:
@@ -740,6 +945,9 @@ class Proof:
             self.off.append({"where": where, "text": t[:160], "why": f"{extra} is not in the facts it names"})
             return False
         f = {x for x in _figs(t) if not _yearish(x)}
+        if re.search(r"kpi|value", where, re.I) and re.fullmatch(r"[A-Za-z]{1,4}\s*\d{1,2}", t):
+            self.off.append({"where": where, "text": t[:160], "why": "a figure is needed here"})
+            return False
         if re.search(r"kpi|value", where, re.I) and not f:
             self.off.append({"where": where, "text": t[:160], "why": "a figure is needed here"})
             return False
@@ -842,18 +1050,9 @@ def _items(v) -> list[dict]:
 
 
 def _table_items(v) -> list[dict]:
-    """Table rows. A single object whose c holds a list of rows is unpacked."""
-    out = []
-    for y in _items(v):
-        c = y.get("c") if isinstance(y, dict) else None
-        if isinstance(c, list) and c and all(isinstance(r, list) for r in c):
-            like = y.get("like")
-            for i, row in enumerate(c):
-                out.append({**{k: q for k, q in y.items() if k != "c"}, "c": row,
-                            "like": like if isinstance(like, int) else i})
-        else:
-            out.append(y)
-    return out
+    """Table rows. Lists of lists, row objects and nested c are the same shape."""
+    got = rows_of(v)
+    return got if got else [y for y in _items(v) if isinstance(y, dict)]
 
 
 def _shape(got: dict) -> dict:
@@ -883,6 +1082,8 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             vals[x.id] = {"drop": True}
         elif x.kind == "text":
             it = _items(v)
+            kpi = _kpi_slot(x)
+            where = at + (" kpi" if kpi else "")
             if it and it[0].get("keep"):
                 if _keep_ok(x, page) and not x.guide:
                     vals[x.id] = {"keep": True}
@@ -893,7 +1094,18 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 vals[x.id] = {"drop": True}
                 continue
             n0 = len(pr.off)
-            good = [{"look": y.get("look") if y.get("look") in x.looks else x.order[0], "text": str(y.get("text") or "").strip()} for y in it if pr.ok(y.get("text") or "", y.get("src"), at)]
+            good = []
+            for y in it:
+                t = str(y.get("text") or "").strip()
+                src = y.get("src")
+                if kpi and (not t or _is_filler(t) or not pr.ok(t, src, where)):
+                    t = _figure_from_src(pr, src)
+                if t and not _is_filler(t) and pr.ok(t, src, where):
+                    good.append({"look": y.get("look") if y.get("look") in x.looks else x.order[0], "text": t})
+            if kpi and not good:
+                t = _figure_from_src(pr, (job or {}).get("facts") or [])
+                if t and pr.ok(t, (job or {}).get("facts") or [], where):
+                    good.append({"look": x.order[0], "text": t})
             good = [y for y in good if not _is_filler(y.get("text") or "")]
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             used = fits(x, good)
@@ -904,34 +1116,48 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             vals[x.id] = good or {"drop": True}
         elif x.kind == "table":
             rows, n0 = [], len(pr.off)
+            srcs = []
             for y in _table_items(v):
                 k = y.get("like")
                 k = k if isinstance(k, int) and 0 <= k < len(x.was) else None
+                if (k is None or (k == 0 and y.get("c") and not y.get("keep"))) and y.get("c"):
+                    k = next((i for i, r in enumerate(x.was) if i and any(r.get("c") or [])), 1 if len(x.was) > 1 else 0)
+                    k = k if k < len(x.was) else None
                 if k is None:
                     continue
-                if y.get("keep") or k == 0:
-                    rows.append({"like": k, "keep": True} if y.get("keep") else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]})
+                srcs.extend(y.get("src") or [])
+                if y.get("keep") or (k == 0 and not y.get("c")):
+                    rows.append({"like": k, "keep": True} if y.get("keep") or k == 0 else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]})
                     continue
                 c = [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]
                 c = [t if not t or pr.ok(t, y.get("src"), at) else "" for t in c]
                 if any(c):
                     rows.append({"like": k, "c": c})
+            if not any(not r.get("keep") and any(str(c or "").strip() for c in r.get("c") or []) for r in rows):
+                rows = [r for r in rows if r.get("keep")] + _rows_from_src(pr, srcs or (job or {}).get("facts") or [], x)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             over = table_height(x, rows) / max(1, x.room)
             if over > 1.02:
                 fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room: shorter cells or fewer rows")
-            vals[x.id] = rows or {"drop": True}
-        elif x.kind == "chart" and isinstance(v, dict) and isinstance(v.get("series"), list) and x.looks["plain"]:
+            data = [r for r in rows if not r.get("keep") and any(str(c or "").strip() for c in r.get("c") or [])]
+            vals[x.id] = rows if data else {"drop": True}
+            if rows and not data:
+                fix.append(f"{x.id}: table has no data rows")
+        elif x.kind == "chart" and isinstance(v, dict) and x.looks.get("plain") and not v.get("drop"):
             lab, ser, n0 = [str(q)[:24] for q in v.get("labels") or []][:40], [], len(pr.off)
-            for q in v["series"][:8]:
-                val = [y if isinstance(y, (int, float)) and pr.ok(_num(y), v.get("src"), at) else None for y in ((q or {}).get("values") or [])[:len(lab)]] if isinstance(q, dict) else []
+            src = v.get("src") or (job or {}).get("facts") or []
+            for q in (v.get("series") or [])[:8]:
+                val = [y if isinstance(y, (int, float)) and pr.ok(_num(y), src, at) else None for y in ((q or {}).get("values") or [])[:len(lab)]] if isinstance(q, dict) else []
                 if len(val) == len(lab) and sum(y is not None for y in val) > 1:
                     ser.append({"name": str(q.get("name") or "")[:30], "values": val})
+            if not ser:
+                lab = lab or [str(q)[:24] for q in (x.looks.get("labels") or [])][:40]
+                ser = _chart_from_src(pr, src, lab)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             if not ser:
                 fix.append(f"{x.id}: needs labels and series with one value per label")
             t = str(v.get("title") or "")[:60]
-            vals[x.id] = {"chart": {"labels": lab, "series": ser, "title": t if t and pr.ok(t, v.get("src"), at) else ""}} if ser else {"drop": True}
+            vals[x.id] = {"chart": {"labels": lab, "series": ser, "title": t if t and pr.ok(t, src, at) else ""}} if ser else {"drop": True}
         else:
             v = v if isinstance(v, dict) else {"items": v} if isinstance(v, list) else {}
             many = [q for q in (v.get("items") if isinstance(v.get("items"), list) else [v]) if isinstance(q, dict)]
@@ -1769,24 +1995,11 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     told = "\n".join(f"{f['id']} [{f['type']}] {f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in facts)
     shown = "\n".join(f"{k} {p['name']} ({p['size']}): {p['about']}" for k, p in pics.items()) or "none"
     log("planning the pages")
-    sample = [{"page": p["n"], "title": " ".join(s.slots[p["title"]].was) if p["title"] else "", "texts": [t[:70] for x in p["slots"] if x.kind == "text" and x.id != p["title"] for t in x.was][:14],
-               "tables": sum(x.kind == "table" for x in p["slots"]), "photos": sum(x.kind in ("photo", "wall") for x in p["slots"])} for p in s.pages]
-    plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {request}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
-    todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("like"), int) and 1 <= p["like"] <= len(s.pages)]
-    seen: dict[int, int] = {}
-    kept, extras = [], []
-    for p in todo:
-        if p.get("new"):
-            extras.append(p)
-            continue
-        n = seen.get(p["like"], 0)
-        if n >= 2:
-            continue
-        seen[p["like"]] = n + 1
-        kept.append(p)
-    todo = kept + extras[:extra]
-    if pages:
-        todo = todo[: max(1, pages)]
+    sample = [{"page": p["n"], "role": _page_role(p), "title": " ".join(s.slots[p["title"]].was) if p["title"] else "", "texts": [t[:70] for x in p["slots"] if x.kind == "text" and x.id != p["title"] for t in x.was][:14],
+               "charts": sum(x.kind == "chart" for x in p["slots"]), "tables": sum(x.kind == "table" for x in p["slots"]), "photos": sum(x.kind in ("photo", "wall") for x in p["slots"])} for p in s.pages]
+    want = _strip_page_inventory(request)
+    plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {want}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
+    todo, like_bad = _take_plan(plan, s, facts, extra, pages)
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
     system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang]).replace("FORMS\n", "\n".join(f"  {visuals.SHAPES[f]}" for f in FORMS) + "\n")
@@ -1869,7 +2082,23 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     header_only = [f"page {n}: table has only its header" for n, p in enumerate(pages, 1)
                    if any(isinstance(v, list) and v and all(r.get("keep") or not any(str(c or "").strip() for c in r.get("c") or []) for r in v)
                           and any(r.get("keep") for r in v) for v in (p.get("slots") or {}).values())]
+    used_like = {p["like"] for p in pages}
+    missing = []
+    for sp in s.pages:
+        role = _page_role(sp)
+        if role not in ("chart", "table"):
+            continue
+        if sp["n"] not in used_like:
+            if (role == "chart" and _series_facts(facts)) or (role == "table" and _row_facts(facts)):
+                missing.append(f"page {sp['n']}: {role} missing")
+            continue
+        pg = next(p for p in pages if p["like"] == sp["n"])
+        for x in sp["slots"]:
+            if x.kind in ("chart", "table") and _slot_empty(x, (pg.get("slots") or {}).get(x.id)):
+                missing.append(f"page {sp['n']}: {x.kind} empty")
+    empty = emptied + thin + header_only + missing
+    like_out = [f"like {v} is not a sample page" for v in like_bad]
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,
-            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not emptied and not thin and not header_only, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
-                       "empty": emptied + thin + header_only,
+            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not empty and not like_out, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+                       "empty": empty, "like_bad": like_out,
                        "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [*s.no_fit, *(f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or [])], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}

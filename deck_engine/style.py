@@ -130,7 +130,7 @@ class Style:
         return s[i % len(s)]
 
     def font_css(self, role: str) -> str:
-        stack = self.fonts.get(role) or self.fonts["body"]
+        stack = self.fonts.get(role) or self.fonts.get("body") or ["Arial"]
         generic = "serif" if role == "display" and any(
             f in ("Georgia", "Bodoni FLF", "Didot", "STZhongsong", "SimSun", "Times New Roman",
                   "Liberation Serif", "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC",
@@ -273,7 +273,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     hero = dict(pack.get("hero", {}))
     if active_p and active_p.get("hero"):
         hero.update(active_p["hero"])
-    fonts = dict(pack["fonts"])
+    fonts = dict(pack.get("fonts") or {})
     if active_p and active_p.get("fonts"):
         fonts.update(active_p["fonts"])
     brand = s.get("brand") if isinstance(s.get("brand"), dict) else {}

@@ -953,3 +953,59 @@ def test_vision_failure_keeps_the_error_and_style_loads_from_store(tmp_path):
 def test_pages_setting_is_on_make():
     m = same.Make(sample="a" * 12, request="a mill review", extra=0, pages=6)
     assert m.pages == 6 and m.extra == 0
+
+
+def test_kind_guide_page_list_is_stripped_and_out_of_range_like_is_reported():
+    guide = "How this kind of file is made here:\n1. Cover\n2. Results with a chart\n3. Actions table\n4. Closing\n5. Extra\n6. Extra\nThen a rule that stays."
+    stripped = DL._strip_page_inventory(guide)
+    assert "1. Cover" not in stripped and "Then a rule that stays." in stripped
+    s = type("S", (), {"pages": [{"n": 1, "slots": []}, {"n": 2, "slots": []}]})()
+    facts = [{"id": "H1", "type": "result", "text": "10 then 20 then 30 crates", "src": ["L1"]}]
+    todo, bad = DL._take_plan({"pages": [
+        {"like": 1, "facts": ["H1"]}, {"like": 5, "facts": ["H1"]}, {"like": 6, "facts": ["H1"]},
+        {"like": 2, "facts": ["H1"]}, {"like": 2, "facts": ["H1"]},
+    ]}, s, facts, extra=0, pages=None)
+    assert bad == [5, 6]
+    assert [p["like"] for p in todo] == [1, 2]
+
+
+def test_table_totals_come_from_the_rows():
+    lines = {"L1": "North 24,000 18,000", "L2": "South 17,000 12,000", "L3": "West 18,000 9,000"}
+    facts = [{"id": "H1", "type": "result", "text": "July total 73,500 across the three routes", "when": "", "src": ["L1", "L2", "L3"]}]
+    got = DL._fix_table_totals(facts, lines)
+    assert "59,000" in got[0]["text"] and "73,500" not in got[0]["text"]
+
+
+def test_kpi_placeholder_and_period_are_dropped_chart_fills_from_src():
+    kpi = DL.Slot("t2", "text", None, (40, 80, 120, 40, 120),
+                  was=["96,000"], order=["a"], cap=20, room=40,
+                  looks={"a": {"size": 28, "air": (1, 0, 0)}})
+    title = DL.Slot("t1", "text", None, (40, 20, 400, 40, 400), was=["Old title"], order=["a"], cap=80,
+                    room=40, looks={"a": {"size": 18, "air": (1, 0, 0)}})
+    chart = DL.Slot("c3", "chart", None, (40, 140, 500, 280),
+                    looks={"plain": True, "labels": ["Apr", "May", "Jun"], "type": "column"}, was=[], order=[])
+    page = {"n": 2, "title": "t1", "slots": [title, kpi, chart]}
+    facts = [{"id": "H1", "text": "North mill packed 7800 then 8100 then 8900 crates", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {
+        "t1": [{"look": "a", "text": "Crates rose at the mill", "src": ["H1"]}],
+        "t2": [{"look": "a", "text": "---", "src": ["H1"]}],
+        "c3": {"labels": ["Apr", "May", "Jun"], "series": [{"name": "x", "values": [1, 2, 3]}], "src": ["H1"]},
+    }}
+    class S:
+        W, H = 960, 540
+    val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["t2"][0]["text"] != "---"
+    assert "7800" in val["slots"]["t2"][0]["text"]
+    ser = val["slots"]["c3"]["chart"]["series"][0]["values"]
+    assert ser[:3] == [7800.0, 8100.0, 8900.0]
+    q2 = {"slots": {"t1": [{"look": "a", "text": "Crates rose", "src": ["H1"]}],
+                    "t2": [{"look": "a", "text": "Q2", "src": ["H1"]}],
+                    "c3": {"drop": True}}}
+    val2, _ = DL.prove(S(), page, q2, pr, {}, False, {"facts": ["H1"]})
+    assert val2["slots"]["t2"][0]["text"] != "Q2"
+    assert val2["slots"]["c3"] == {"drop": True}
+
+
+def test_header_only_table_sets_ok_false():
+    assert DL.rows_of([["Approve the pump", "Lee"], ["Hire two", "Board"]])[0]["c"][0] == "Approve the pump"

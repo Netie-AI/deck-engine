@@ -190,6 +190,32 @@ def test_a_line_that_starts_with_a_date_keeps_it():
     assert r["report"]["missed"] == []
 
 
+def test_chrome_replaces_names_and_years_without_regard_to_case():
+    got = like._swap_chrome("OLD MILL | Annual Report 2025", "Old Mill", "New Works Review 2026")
+    assert "Old Mill" not in got and "OLD MILL" not in got
+    assert "New Works Review 2026" in got and "2025" not in got
+
+
+def test_body_section_numbers_start_at_one():
+    r = write(said("minutes_headed.json"))
+    d = Document(io.BytesIO(r["docx"]))
+    heads = [p.text for p in d.paragraphs if p.text.startswith(("一、", "二、", "三、", "四、"))]
+    assert heads and heads[0].startswith("一、")
+    assert not any(p.text.startswith("五、") for p in d.paragraphs)
+
+
+def test_grid_accepts_a_list_of_lists_and_empty_grid_fails_ok():
+    a = said("minutes_headed.json")
+    a["sections"][-1]["slots"]["g10"] = [
+        ["", "询问分包春节前能否出6个人，并回复周示例", "孙示例", "本周五之前", "待办"],
+    ]
+    r = write(a)
+    assert "询问分包春节前能否出6个人" in text(r["docx"])
+    a["sections"][-1]["slots"]["g10"] = []
+    r2 = write(a)
+    assert not r2["report"]["ok"]
+
+
 def test_words_lost_while_building_are_reported(monkeypatch):
     whole = like._put
     monkeypatch.setattr(like, "_put", lambda p, t, st, keep="": whole(p, t.replace("DN65", "DN"), st, keep))

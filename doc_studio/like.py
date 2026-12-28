@@ -22,6 +22,8 @@ from pathlib import Path
 
 from lxml import etree
 
+from deck_engine.studio.rows import rows_of
+
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 CN = "一二三四五六七八九十"
 CONFIRM = {"zh": "待确认", "en": "to be confirmed"}
@@ -385,10 +387,27 @@ def _pic_role(el, cover: bool = False) -> str:
     return "content"
 
 
-def _paint_chrome(s: Sample, title: str) -> None:
+def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
+    """Replace sample names and years in chrome, case-insensitive."""
+    out = text or ""
+    if was and title and was.lower() != title.lower():
+        out = re.sub(re.escape(was), title, out, flags=re.I)
+    year = r"\b(?:19|20)\d{2}\b"
+    old_y = set(re.findall(year, out)) | set(re.findall(year, was or ""))
+    new_y = re.findall(year, " ".join((title, extra)))
+    if old_y and new_y:
+        ny = new_y[-1]
+        fresh = set(new_y)
+        for y in old_y:
+            if y not in fresh:
+                out = re.sub(rf"\b{y}\b", ny, out)
+    return out
+
+
+def _paint_chrome(s: Sample, title: str, extra: str = "") -> None:
     """Replace the sample's own title in headers and footers; other chrome stays."""
     was = next((str(x.get("was") or "") for x in s.slots.values() if x.get("title")), "")
-    if not was or not title or was == title:
+    if not title and not extra:
         return
     for sec in s.doc.sections:
         for part in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer):
@@ -396,8 +415,9 @@ def _paint_chrome(s: Sample, title: str) -> None:
                 continue
             for p in part._element.iter(W + "p"):
                 t = words(p)
-                if was in t:
-                    _put(p, t.replace(was, title), s.st)
+                n = _swap_chrome(t, was, title, extra)
+                if n != t:
+                    _put(p, n, s.st)
 
 
 def learn(blob: bytes, name: str = "") -> dict:
@@ -541,12 +561,14 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = F
                     slots[sid] = {"p": p}
             else:
                 keep = []
-                for y in v if isinstance(v, list) else []:
+                for y in rows_of(v):
                     src = [i for i in (y.get("src") or []) if i in lines] if isinstance(y, dict) else []
                     c = [str(t if t is not None else "").strip() for t in (y.get("c") or [])] if isinstance(y, dict) else []
                     if not any(c):
                         continue
                     c = (c + [""] * len(slot["cols"]))[:len(slot["cols"])]
+                    if not src:
+                        src = [i for i, t in lines.items() if any(cell and cell in t for cell in c)]
                     if not src:
                         off.append({"text": " | ".join(c), "why": "no line of the material named"})
                         continue
@@ -663,13 +685,22 @@ def _set_cell(tc, text: str, st: Styles, label: str = "") -> None:
     _put(keep, text, st, keep=label)
 
 
-def _fill_table(u: dict, vals: dict, st: Styles):
+def _fill_table(u: dict, vals: dict, st: Styles, was: str = "", title: str = "", extra: str = ""):
     """The parts point into the sample's own table: they are found again in the copy by position."""
     tbl = copy.deepcopy(u["el"])
     at = {id(a): b for a, b in zip([r for r in u["el"] if r.tag == W + "tr"], [r for r in tbl if r.tag == W + "tr"])}
     for part in u["parts"]:
         slot = part.get("slot")
-        if part["r"] == "cell":
+        if part["r"] == "fixed":
+            tr = at.get(id(part["tr"]))
+            if tr is None:
+                continue
+            for tc in [c for c in tr if c.tag == W + "tc"]:
+                t = words(tc)
+                n = _swap_chrome(t, was, title, extra)
+                if n != t:
+                    _set_cell(tc, n, st)
+        elif part["r"] == "cell":
             tc = [c for c in at[id(part["tr"])] if c.tag == W + "tc"][part["at"]]
             v = vals.get(slot["id"])
             if slot["kind"] == "value":
@@ -688,13 +719,14 @@ def _fill_table(u: dict, vals: dict, st: Styles):
             model = max(trs, key=lambda r: sum(bool(words(c)) for c in r))
             proto = [copy.deepcopy(x) for x in (model, trs[1] if len(trs) > 1 else model)]
             serial = next((n for n, c in enumerate(slot["cols"]) if SERIAL.match(c)), None)
-            rows = vals.get(slot["id"]) or []
+            rows = rows_of(vals.get(slot["id"]))
             where = list(tbl).index(trs[0])
             for x in trs:
                 tbl.remove(x)
-            for n, row in enumerate(rows or [{"c": [""] * len(slot["cols"])}]):
+            for n, row in enumerate(rows):
                 tr = copy.deepcopy(proto[0])
                 band = proto[n % 2]                 # striped rows stay striped
+                cells = list(row.get("c") or [])
                 for c, (tc, src) in enumerate(zip([c for c in tr if c.tag == W + "tc"], [c for c in band if c.tag == W + "tc"])):
                     pr, bp = tc.find(W + "tcPr"), src.find(W + "tcPr")
                     if pr is not None:
@@ -703,7 +735,8 @@ def _fill_table(u: dict, vals: dict, st: Styles):
                         if bp is not None and bp.find(W + "shd") is not None:
                             nxt = next((i for i, e in enumerate(pr) if e.tag in (W + "noWrap", W + "tcMar", W + "textDirection", W + "tcFitText", W + "vAlign", W + "hideMark")), len(pr))
                             pr.insert(nxt, copy.deepcopy(bp.find(W + "shd")))
-                    _set_cell(tc, str(n + 1) if c == serial and rows else row["c"][c], st)
+                    val = str(n + 1) if c == serial and rows else (cells[c] if c < len(cells) else "")
+                    _set_cell(tc, val, st)
                 tbl.insert(where + n, tr)
     return tbl
 
@@ -711,6 +744,9 @@ def _fill_table(u: dict, vals: dict, st: Styles):
 def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> bytes:
     st, body = s.st, s.doc.element.body
     by, new, count, heads, toc = {x["id"]: x for x in s.sections}, [], {}, [], []
+    title = next((v for x in secs for sid, v in x["slots"].items() if s.slots[sid].get("title") and isinstance(v, str)), "")
+    was = next((str(x.get("was") or "") for x in s.slots.values() if x.get("title")), "")
+    extra = " ".join(str(v) for x in secs for v in x["slots"].values() if isinstance(v, str))
     for x in secs:
         old = by[x["like"]]
         if old["head"] is not None:
@@ -721,8 +757,11 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
             t = t[mm.end():] if k else t
             for lv in [lv for lv in count if lv > old["level"]]:
                 count.pop(lv)
-            count[old["level"]] = count.get(old["level"], 0) + 1
-            _put(h, (_count(kind, count[old["level"]], m[2]) if kind else "") + t, st)
+            if x["like"] == "s0":
+                _put(h, t, st)
+            else:
+                count[old["level"]] = count.get(old["level"], 0) + 1
+                _put(h, (_count(kind, count[old["level"]], m[2]) if kind else "") + t, st)
             new.append(h)
             heads.append((old["level"], words(h)))
         for u in old["units"]:
@@ -737,7 +776,7 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
                 if v and (pics or {}).get(v["p"]):
                     new.append(_picture(s.doc, u["el"], pics[v["p"]]))
             elif u["u"] == "table":
-                new.append(_fill_table(u, x["slots"], st))
+                new.append(_fill_table(u, x["slots"], st, was, title, extra))
             elif u["u"] == "text":
                 new += _paras(u["slot"], v or [], st)
             else:
@@ -755,8 +794,7 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
         new.append(etree.Element(W + "p"))
     for x in new:
         end.addprevious(x) if end is not None else body.append(x)
-    title = next((v for x in secs for sid, v in x["slots"].items() if s.slots[sid].get("title") and isinstance(v, str)), "")
-    _paint_chrome(s, title)
+    _paint_chrome(s, title, extra)
     cp = s.doc.core_properties
     cp.title, cp.author, cp.last_modified_by, cp.comments, cp.keywords, cp.subject = title, "", "", "", "", ""
     part = s.doc.part
@@ -929,5 +967,6 @@ def write(blob: bytes, files: list[tuple[str, str]], request: str, ask, kind: st
     alike, missing = likeness(blob, out)
     asks = [{"ask": str(a.get("ask"))[:200], "who": str(a.get("who") or "")[:60]} for a in got.get("asks") or [] if isinstance(a, dict) and a.get("ask")][:6]
     told = {h["type"]: sum(x["type"] == h["type"] for x in items) for h in items}
-    return {"docx": out, "report": {"ok": not left and not lost and not gone and not cut, "like": alike, "like_missing": missing, "sections": len(secs) - 1, "collected": told, "missed": [h["text"] for h in lost] + gone, "dropped": off, "confirm": gaps, "asks": asks,
+    empty_grid = [sid for x in secs for sid, v in x["slots"].items() if s.slots[sid]["kind"] == "grid" and not v]
+    return {"docx": out, "report": {"ok": not left and not lost and not gone and not cut and not empty_grid, "like": alike, "like_missing": missing, "sections": len(secs) - 1, "collected": told, "missed": [h["text"] for h in lost] + gone + empty_grid, "dropped": off, "confirm": gaps, "asks": asks,
                                     "leftovers": left, "frame": frame, "pictures": holes, "kept": kept, "loose": loose, "cut": cut, "lines": len(lines)}}

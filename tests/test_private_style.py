@@ -115,6 +115,20 @@ def test_synthetic_profile_maps_and_explicit_choices_win(monkeypatch, tmp_path):
     assert st_pack.c["accent"] == red["colors"]["accent"]
     st_acc = resolve({"seed": 1, "accent": "#00AA00"})
     assert st_acc.c["accent"].lower() == "#00aa00"
+    data = _syn()
+    data["engine_mapping"]["pack_overrides"]["fonts"] = {
+        "display": "Georgia", "body": "Calibri", "office_latin": "Georgia",
+    }
+    _put(d, data)
+    PS.clear_cache()
+    st_f = resolve({"seed": 1, "margin_scale": 1.0})
+    assert st_f.fonts["display"][0] == "Georgia"
+    assert st_f.fonts["body"][0] == "Calibri"
+    assert st_f.fonts.get("office_latin") == "Georgia"
+    bare = {"colors": {"accent": "#111111"}, "type": {"title": 20, "foot": 14}}
+    mapped = PS.apply_pack(bare, PS.load())
+    assert mapped["fonts"]["display"][0] == "Georgia"
+    assert mapped["fonts"]["body"][0] == "Calibri"
 
 
 def test_invalid_json_schema_colour_and_size_are_ignored(monkeypatch, tmp_path):
@@ -132,6 +146,16 @@ def test_invalid_json_schema_colour_and_size_are_ignored(monkeypatch, tmp_path):
     data = json.loads((d / "private_style.json").read_text(encoding="utf-8"))
     data["engine_mapping"]["pack_overrides"]["colors"]["accent"] = "#12"
     (d / "private_style.json").write_text(json.dumps(data), encoding="utf-8")
+    PS.clear_cache()
+    assert PS.load() is None and "colour" in PS.warning()
+    note = _syn()
+    note["palette"] = {"paper": "warm cream", "accent": ACCENT}
+    _put(d, note)
+    PS.clear_cache()
+    assert PS.load() is not None
+    red = _syn()
+    red["engine_mapping"]["pack_overrides"]["colors"]["accent"] = "red"
+    _put(d, red)
     PS.clear_cache()
     assert PS.load() is None and "colour" in PS.warning()
     (d / "private_style.json").write_bytes(b"{" + b"a" * (PS.JSON_MAX + 8) + b"}")
@@ -211,6 +235,8 @@ def test_same_mode_sample_wins_and_gaps_named(monkeypatch, tmp_path):
     assert HEAD in h
     h2 = pagewise._house("en", like={"pages": [1]})
     assert "follow the sample" in h2.lower()
+    assert PS.apply_report({}).get("private_style") is True
+    assert PS.apply_report({}).get("do_not_publish") is True
 
 
 def test_prompt_cap_truncates_at_section_boundary(monkeypatch, tmp_path):
@@ -224,6 +250,7 @@ def test_prompt_cap_truncates_at_section_boundary(monkeypatch, tmp_path):
     t = PS.prompt_text(ps, "deck", "en")
     assert len(t) <= PS.PROMPT_CAP
     assert t.startswith((HEAD, "#")) or HEAD in t[:80]
+    assert "Fixed (must follow)" in t
     assert not t.endswith("x") or t.count("## Block") < 20
 
 
