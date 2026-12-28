@@ -388,10 +388,12 @@ def _pic_role(el, cover: bool = False) -> str:
 
 
 def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
-    """Replace sample names, and nearby report years in chrome, case-insensitive.
+    """Replace sample names, and the sample's own report year, case-insensitive.
 
-    Years within 3 of the new title/content year move (header 2025 -> 2026). Distant
-    years such as Founded 1998 stay.
+    The report year is the one in the sample title (`was`). Distant years such as
+    Founded 1998, and nearby years that are not that report year (Base 2024,
+    Compared with 2025), stay. A cell that is only a year still moves when the
+    new title or heading names a year.
     """
     out = text or ""
     year = r"\b(?:19|20)\d{2}\b"
@@ -401,11 +403,25 @@ def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
     if not new_y:
         return out
     ny = new_y[-1]
-    ni = int(ny)
-    for y in set(re.findall(year, " ".join((was or "", out)))):
-        if y != ny and abs(int(y) - ni) <= 3:
-            out = re.sub(rf"\b{y}\b", ny, out)
-    return out
+    old_y = re.findall(year, was or "")
+    report = old_y[-1] if old_y else (out.strip() if re.fullmatch(year, (out or "").strip()) else "")
+    if not report or report == ny:
+        return out
+    hold = re.compile(r"(?i)((?:founded|base|compared with|versus|vs\.?|since|until)\s+)((?:19|20)\d{2})")
+    marks = []
+
+    def hide(m):
+        marks.append(m.group())
+        return f"\x00{len(marks) - 1}\x00"
+
+    tmp = hold.sub(hide, out)
+    if old_y:
+        tmp = re.sub(rf"\b{re.escape(report)}\b", ny, tmp)
+    elif re.fullmatch(year, out.strip()) and abs(int(out.strip()) - int(ny)) <= 3:
+        tmp = ny
+    for i, s in enumerate(marks):
+        tmp = tmp.replace(f"\x00{i}\x00", s)
+    return tmp
 
 
 def _paint_chrome(s: Sample, title: str, extra: str = "") -> None:

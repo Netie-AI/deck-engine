@@ -6,6 +6,7 @@ gaps for a repair round. Without one the visual *model* check is skipped; this s
 from __future__ import annotations
 
 import io
+import re
 from typing import Callable
 
 from PIL import Image
@@ -209,7 +210,10 @@ def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
 
 
 def _proved_n(payload: dict) -> tuple:
-    """Filled table rows and charts in a write payload. Higher is a better proved deck."""
+    """Filled table cells and charts in a write payload. Higher is a better proved deck.
+
+    Sentence-only rows count as one cell, not a filled table.
+    """
     tables = charts = 0
     for p in (payload or {}).get("pages") or []:
         slots = p.get("slots") if isinstance(p.get("slots"), dict) else {}
@@ -217,7 +221,8 @@ def _proved_n(payload: dict) -> tuple:
             if isinstance(v, list):
                 tables += sum(
                     1 for r in v if isinstance(r, dict) and not r.get("keep")
-                    and any(str(c or "").strip() for c in (r.get("c") if isinstance(r.get("c"), list) else []))
+                    for c in (r.get("c") if isinstance(r.get("c"), list) else [])
+                    if str(c or "").strip()
                 )
             elif isinstance(v, dict):
                 ch = v.get("chart") if isinstance(v.get("chart"), dict) else v
@@ -251,7 +256,8 @@ def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Calla
         proved = _proved_n(payload if isinstance(payload, dict) else {})
         old_p = _proved_n(best.get("payload") if best and isinstance(best.get("payload"), dict) else (best or {}))
         old_sc = (best["fidelity"].get("score") or -1) if best else -1
-        if best is None or proved > old_p or (proved == old_p and sc is not None and sc > old_sc):
+        worse_look = sc is not None and old_sc >= 0 and (old_sc - sc) >= 8
+        if best is None or (proved > old_p and not worse_look) or (proved == old_p and sc is not None and sc > old_sc):
             best = {**got, "fidelity": fid, "round": rnd}
         if sc is not None and sc >= target and proved >= old_p:
             break
@@ -395,13 +401,18 @@ def _geom_diff(a: dict, b: dict) -> list[str]:
     return out
 
 
+def _fold_title(s: str) -> str:
+    """Letters and digits only, so case and punctuation do not hide a title that is on the page."""
+    return " ".join(re.findall(r"[a-z0-9\u3400-\u9fff]+", (s or "").lower()))
+
+
 def _title_on_page(t: dict, rt: list, sw: float, sh: float, rw: float, rh: float) -> bool:
     """True when the rebuild still has this title: the words, or a box on the same share of the page.
 
     OCR often splits a heading into small boxes that never cover 12% of the sample title band.
     """
-    want = " ".join(str(t.get("text") or "").lower().split())
-    blob = " ".join(str(r.get("text") or "").lower() for r in rt)
+    want = _fold_title(str(t.get("text") or ""))
+    blob = _fold_title(" ".join(str(r.get("text") or "") for r in rt))
     if want and want in blob:
         return True
     parts = [p for p in want.split() if len(p) > 2]

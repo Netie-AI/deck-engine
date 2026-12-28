@@ -73,6 +73,14 @@ def _plain(t: str) -> str:
     return re.sub(r"\*\*", "", t)
 
 
+HOW = re.compile(r"\s*（系统按 .+? 算出）\s*|\s*\(worked out: .+?\)\s*")
+
+
+def _slide_text(t: str) -> str:
+    """Drop the internal how-it-was-worked-out note; it must not appear on a slide."""
+    return HOW.sub(" ", t or "").strip()
+
+
 # ------------------------------------------------------------------ cutting
 
 @dataclass
@@ -879,6 +887,20 @@ def _as_float(n) -> float | None:
         return None
 
 
+def _period_raws(text: str) -> set[str]:
+    """Month, week, day and quarter indexes written next to their unit, not measures."""
+    out = set()
+    for m in re.finditer(r"(?:第\s*)?(\d{1,2})\s*(?:个月|月|周|星期|日|号|天|季)", str(text)):
+        out.add(str(int(m[1])))
+    for m in re.finditer(r"\bQ([1-4])\b", str(text), re.I):
+        out.add(m[1])
+    for m in re.finditer(r"\b(?:week|wk)\s*(\d{1,2})\b", str(text), re.I):
+        out.add(str(int(m[1])))
+    for m in re.finditer(r"\b(\d{1,2})\s+(?:weeks?|months?|days?)\b", str(text), re.I):
+        out.add(str(int(m[1])))
+    return out
+
+
 def _num_seqs(pr: Proof, src: list) -> list[list[float]]:
     """Number sequences from cited facts: one list per table row or prose line, in order."""
     out = []
@@ -889,9 +911,11 @@ def _num_seqs(pr: Proof, src: list) -> list[list[float]]:
             if nums:
                 out.append(nums)
                 continue
+        skip = _period_raws(t)
         nums = []
         for _s, raw in _shown_nums(t):
-            if _yearish(raw):
+            fig = raw.lstrip("0") or "0"
+            if _yearish(raw) or fig in skip:
                 continue
             try:
                 nums.append(float(raw))
@@ -902,18 +926,75 @@ def _num_seqs(pr: Proof, src: list) -> list[list[float]]:
     return out
 
 
-def _seq_match(got: list[float], seq: list[float]) -> bool:
-    return len(got) == len(seq) and all(abs(a - b) < 1e-6 for a, b in zip(got, seq))
+def _seq_match(got: list[float], seq: list[float], *, whole: bool = False) -> bool:
+    """True when got equals seq, or (unless whole) is an in-order subsequence. No reuse."""
+    if not got or not seq or (whole and len(got) != len(seq)):
+        return False
+    if len(got) == len(seq) and all(abs(a - b) < 1e-6 for a, b in zip(got, seq)):
+        return True
+    if whole:
+        return False
+    i = 0
+    for x in seq:
+        if i < len(got) and abs(got[i] - x) < 1e-6:
+            i += 1
+    return i == len(got)
+
+
+def _col_seqs(pr: Proof, src: list) -> list[list[float]]:
+    """One list per numeric column across cited pipe/tab rows. Needs two or more rows."""
+    rows, seen = [], set()
+    for t in _cited_texts(pr, src):
+        if t in seen:
+            continue
+        seen.add(t)
+        cells = _split_row(t)
+        if not cells:
+            continue
+        nums = _row_nums(cells)
+        if nums:
+            rows.append(nums)
+    if len(rows) < 2:
+        return []
+    n = min(len(r) for r in rows)
+    return [[r[i] for r in rows] for i in range(n)]
+
+
+def _per_fact_nums(pr: Proof, src: list) -> list[float]:
+    """First non-year number of each cited fact, in cite order."""
+    out = []
+    for i in src or []:
+        if i not in pr.facts:
+            continue
+        blob = pr.facts[i]["text"]
+        for s in pr.facts[i].get("src") or []:
+            if s in pr.lines and pr.lines[s] != pr.facts[i]["text"]:
+                blob += " " + pr.lines[s]
+        skip = _period_raws(blob)
+        for _s, raw in _shown_nums(blob):
+            fig = raw.lstrip("0") or "0"
+            if _yearish(raw) or fig in skip:
+                continue
+            try:
+                out.append(float(raw))
+            except ValueError:
+                continue
+            break
+    return out
 
 
 def _series_held(pr: Proof, src: list, series: list) -> bool:
-    """True when each series is the number sequence of a cited fact, in that order.
+    """True when each series is held by one cited source sequence, in that order.
 
-    A bag of the same numbers in another month is not enough (8100/8900/8900 is not
+    Held: the whole list of one cited fact, an in-order subsequence of one fact, one
+    column across cited table rows, or one value per cited fact. Mixed or repeated
+    values that no single source sequence holds are not enough (8100/8900/8900 is not
     Market Square's 7800/8100/8900).
     """
     seqs = _num_seqs(pr, src)
-    if not seqs or not series:
+    cols = _col_seqs(pr, src)
+    per = _per_fact_nums(pr, src)
+    if not series:
         return False
     for s in series:
         if not isinstance(s, dict):
@@ -921,8 +1002,13 @@ def _series_held(pr: Proof, src: list, series: list) -> bool:
         vals = [_as_float(n) for n in (s.get("values") or [])]
         if len(vals) < 2 or any(v is None for v in vals):
             return False
-        if not any(_seq_match(vals, seq) for seq in seqs):
-            return False
+        if any(_seq_match(vals, seq) for seq in seqs):
+            continue
+        if any(_seq_match(vals, col, whole=True) for col in cols):
+            continue
+        if _seq_match(vals, per, whole=True):
+            continue
+        return False
     return True
 
 
@@ -1247,7 +1333,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             n0 = len(pr.off)
             good = []
             for y in it:
-                t = str(y.get("text") or "").strip()
+                t = _slide_text(str(y.get("text") or "").strip())
                 src = y.get("src")
                 if kpi and (not t or _is_filler(t) or not pr.ok(t, src, where)):
                     t = _figure_from_src(pr, src)
@@ -1286,7 +1372,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 if y.get("keep") or (k == 0 and not raw_c):
                     rows.append({"like": k, "keep": True} if y.get("keep") or k == 0 else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]})
                     continue
-                c = [None if not o else str(t if t is not None else "").strip() for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]
+                c = [None if not o else _slide_text(str(t if t is not None else "").strip()) for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]
                 c = [t if not t or pr.ok(t, y.get("src"), at) else "" for t in c]
                 if any(c):
                     rows.append({"like": k, "c": c})
@@ -1318,7 +1404,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 fix.append(f"{x.id}: needs labels and series with one value per label")
                 vals[x.id] = {"drop": True}
             else:
-                t = str(v.get("title") or "")[:60]
+                t = _slide_text(str(v.get("title") or ""))[:60]
                 vals[x.id] = {"chart": {"labels": lab, "series": ser, "title": t if t and pr.ok(t, src, at) else ""}}
         else:
             v = v if isinstance(v, dict) else {"items": v} if isinstance(v, list) else {}
@@ -1467,7 +1553,8 @@ def _proved_score(x: Slot, v) -> int:
     if v is None or v == {"drop": True} or v == []:
         return 0
     if x.kind == "table" and isinstance(v, list):
-        return sum(1 for r in v if not r.get("keep") and any(str(c or "").strip() for c in _cells(r.get("c"))))
+        return sum(1 for r in v if not r.get("keep")
+                   for c in _cells(r.get("c")) if str(c or "").strip())
     if x.kind == "chart":
         ch = v.get("chart") if isinstance(v, dict) else None
         if not isinstance(ch, dict):

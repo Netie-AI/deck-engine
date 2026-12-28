@@ -730,6 +730,19 @@ def test_fidelity_flags_empty_title_region_and_overlap():
     assert "missing_title" not in F.layout_faults(sa, split)
 
 
+def test_title_match_ignores_case_and_punctuation():
+    sa = {"texts": [{"text": "North Creamery peaked in May", "box": [40, 30, 700, 80], "size": 28}],
+          "size": [960, 540]}
+    rb = {"texts": [{"text": "north creamery peaked in may.", "box": [40, 400, 700, 430], "size": 16}],
+          "size": [960, 540]}
+    assert "missing_title" not in F.layout_faults(sa, rb)
+    sa2 = {"texts": [{"text": "Three proposals for members", "box": [40, 30, 700, 80], "size": 28}],
+           "size": [960, 540]}
+    rb2 = {"texts": [{"text": "THREE PROPOSALS FOR MEMBERS!", "box": [20, 20, 400, 50], "size": 18}],
+           "size": [960, 540]}
+    assert "missing_title" not in F.layout_faults(sa2, rb2)
+
+
 def test_quality_no_text_even_when_ocr_is_none():
     band = _png(lambda d, im: d.rectangle([0, 0, im.size[0], 90], fill=(180, 30, 40)))
     q = F.quality(band, struct={"texts": [], "ocr": "none", "charts": [], "tables": [],
@@ -1082,6 +1095,26 @@ def test_kpi_label_keeps_words():
     assert val2["slots"]["t3"] == {"drop": True}
 
 
+def test_derive_note_does_not_reach_a_slide():
+    lab = DL.Slot("t3", "text", None, (40, 200, 400, 40, 400),
+                  was=["Crate growth this quarter"], order=["a"], cap=80, room=40,
+                  looks={"a": {"size": 16, "air": (1, 0, 0)}})
+    page = {"n": 2, "title": None, "slots": [lab]}
+    facts = [{"id": "H1", "text": "Crate growth this quarter reached 7800", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"t3": [{"look": "a",
+                             "text": "Crate growth this quarter reached 7800 (worked out: 24*38600)",
+                             "src": ["H1"]}]}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    shown = val["slots"]["t3"][0]["text"]
+    assert "worked out" not in shown and "24*38600" not in shown and "7800" in shown
+    zh = {"slots": {"t3": [{"look": "a",
+                            "text": "本季增长 7800（系统按 24*38600 算出）", "src": ["H1"]}]}}
+    val2, _ = DL.prove(_S(), page, zh, pr, {}, False, {"facts": ["H1"]})
+    shown2 = val2["slots"]["t3"][0]["text"]
+    assert "系统按" not in shown2 and "算出" not in shown2 and "7800" in shown2
+
+
 def test_header_only_table_sets_ok_false():
     assert DL.rows_of([["Approve the pump", "Lee"], ["Hire two", "Board"]])[0]["c"][0] == "Approve the pump"
     tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
@@ -1286,6 +1319,63 @@ def test_keyed_table_rows_map_by_column_and_do_not_split_characters():
     assert ["Q", "3"] != [str(c) for c in body[0]["c"][:2]]
 
 
+def test_unmatched_keyed_rows_keep_arrival_order():
+    """Sample header names that are not the row keys must not blank the cells."""
+    got = DL.rows_of({"站点": "甲", "数量": 417}, cols=["日期", "事项", "结果"])
+    assert got[0]["c"] == ["甲", 417]
+    letters = DL.rows_of({"like": 1, "b": "Ops", "a": "Extend"}, cols=["日期", "事项", "结果"])
+    assert letters[0]["c"] == ["Extend", "Ops"]
+    wrapped = DL.rows_of({"table": {"rows": [["甲", 417], ["乙", 523]]}}, cols=["日期", "事项", "结果"])
+    assert [r["c"] for r in wrapped] == [["甲", 417], ["乙", 523]]
+    assert DL.rows_of({"like": 1, "c": "Q3 2026", "src": ["H1"]})[0]["c"] == ["Q3 2026"]
+
+
+def test_chart_series_from_a_table_column_and_across_facts():
+    """A series can be one column of cited table rows, or one number from each cited fact."""
+    chart = _chart_slot(["Market Square", "Riverside", "Station Road"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [
+        {"id": "H1", "text": "Market Square | 7800 | 8100 | 8900", "when": "", "src": ["L1"]},
+        {"id": "H2", "text": "Riverside | 5600 | 5900 | 6400", "when": "", "src": ["L2"]},
+        {"id": "H3", "text": "Station Road | 4900 | 5200 | 5500", "when": "", "src": ["L3"]},
+    ]
+    lines = {f"L{i}": f["text"] for i, f in enumerate(facts, 1)}
+    pr = DL.Proof(facts, lines, "en")
+    got = {"slots": {"c3": {"labels": ["Market Square", "Riverside", "Station Road"],
+                            "series": [{"name": "January", "values": [7800, 5600, 4900]}],
+                            "src": ["H1", "H2", "H3"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1", "H2", "H3"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [7800, 5600, 4900]
+    two = [
+        {"id": "H1", "text": "完成 14 个用例", "when": "", "src": ["L1"]},
+        {"id": "H2", "text": "发现 5 个缺陷", "when": "", "src": ["L2"]},
+    ]
+    pr2 = DL.Proof(two, {"L1": two[0]["text"], "L2": two[1]["text"]}, "zh")
+    page2 = {"n": 2, "title": None, "slots": [_chart_slot(["用例", "缺陷"])]}
+    got2 = {"slots": {"c3": {"labels": ["用例", "缺陷"],
+                             "series": [{"name": "个数", "values": [14, 5]}], "src": ["H1", "H2"]}}}
+    val2, _ = DL.prove(_S(), page2, got2, pr2, {}, False, {"facts": ["H1", "H2"]})
+    assert val2["slots"]["c3"]["chart"]["series"][0]["values"][:2] == [14, 5]
+
+
+def test_period_numbers_are_skipped_so_a_subsequence_holds():
+    """'11 月' and '第 3 周' are dates, not chart values."""
+    rate = [{"id": "H1", "text": "11 月通过率从 81.5% 升到 96.2%", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(rate, {"L1": rate[0]["text"]}, "zh")
+    got = {"slots": {"c3": {"labels": ["11 月", "升到"], "series": [{"name": "通过率", "values": [81.5, 96.2]}],
+                            "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), {"n": 2, "title": None, "slots": [_chart_slot(["11 月", "升到"])]},
+                      got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:2] == [81.5, 96.2]
+    week = [{"id": "H1", "text": "第 3 周完成 14 个用例，发现 5 个缺陷", "when": "", "src": ["L1"]}]
+    pr2 = DL.Proof(week, {"L1": week[0]["text"]}, "zh")
+    got2 = {"slots": {"c3": {"labels": ["用例", "缺陷"], "series": [{"name": "个数", "values": [14, 5]}],
+                             "src": ["H1"]}}}
+    val2, _ = DL.prove(_S(), {"n": 2, "title": None, "slots": [_chart_slot(["用例", "缺陷"])]},
+                       got2, pr2, {}, False, {"facts": ["H1"]})
+    assert val2["slots"]["c3"]["chart"]["series"][0]["values"][:2] == [14, 5]
+
+
 def test_fragment_table_rows_are_flagged():
     tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
                   was=[{"c": ["Action", "Who", "When", "Cost"], "open": [True, True, True, True]},
@@ -1329,6 +1419,31 @@ def test_repair_loop_keeps_proved_table_over_a_prettier_header():
         if n["n"] == 1:
             return {"pngs": [worse], "payload": filled, "out": b"x", "n": 1}
         return {"pngs": [sample], "payload": empty, "out": b"x", "n": 1}
+
+    got = F.repair_loop([sample], write, see=None, rounds=2, target=85)
+    rows = got["payload"]["pages"][0]["slots"]["g"]
+    assert any("160000" in str(r.get("c")) for r in rows)
+
+
+def test_repair_loop_does_not_prefer_worse_fidelity_for_sentence_rows():
+    """Round 3 with more sentence-only rows at 69 must not beat round 2 at 80 with a filled table."""
+    sample = slide_png()
+    worse = _png(lambda d, im: d.rectangle([0, 0, *im.size], fill=(200, 200, 200)))
+    n = {"n": 0}
+    filled = {"pages": [{"slots": {"g": [{"like": 0, "keep": True}, {"like": 1, "c": ["tanker", "160000"]}]}}]}
+    wordy = {"pages": [{"slots": {"g": [
+        {"like": 0, "keep": True},
+        {"like": 1, "c": ["the tanker made the run"]},
+        {"like": 2, "c": ["another sentence about cost"]},
+        {"like": 3, "c": ["a third sentence on timing"]},
+        {"like": 4, "c": ["a fourth sentence of padding"]},
+    ]}}]}
+
+    def write(_notes):
+        n["n"] += 1
+        if n["n"] == 1:
+            return {"pngs": [sample], "payload": filled, "out": b"x", "n": 1}
+        return {"pngs": [worse], "payload": wordy, "out": b"x", "n": 1}
 
     got = F.repair_loop([sample], write, see=None, rounds=2, target=85)
     rows = got["payload"]["pages"][0]["slots"]["g"]

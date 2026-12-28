@@ -194,12 +194,19 @@ def test_chrome_replaces_names_and_years_without_regard_to_case():
     got = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998", "Old Mill", "New Works Review 2026")
     assert "Old Mill" not in got and "OLD MILL" not in got
     assert "New Works Review 2026" in got
-    assert "2025" not in got and "1998" in got and "2026" in got
+    assert "1998" in got and "2026" in got
     titled = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998",
                                "Old Mill Annual Report 2025", "New Works Review 2026")
     assert "2025" not in titled and "1998" in titled and "2026" in titled
     col = like._swap_chrome("2025", "Lantern Theatre", "Lantern Theatre", extra="Actions for 2026")
     assert col == "2026"
+
+
+def test_chrome_moves_only_the_sample_report_year():
+    got = like._swap_chrome("Base 2024 | Compared with 2025 | Annual Report 2025",
+                            "Old Mill Annual Report 2025", "New Works Review 2026")
+    assert "Base 2024" in got and "Compared with 2025" in got
+    assert "Annual Report 2026" in got and "Founded" not in got
 
 
 def test_body_section_numbers_start_at_one():

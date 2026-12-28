@@ -11,13 +11,17 @@ META = ("like", "src", "keep", "type")
 
 
 def rows_of(raw: Any, cols: list | None = None) -> list[dict]:
-    """Normalise every accepted row shape. Unknown values become []. Keyed rows map by
-    the column list, then by a, b, c... not by the order the keys arrived."""
+    """Normalise every accepted row shape. Unknown values become []. Keyed rows reorder
+    by the column list or by a, b, c when the keys match those; otherwise arrival order.
+    A value is never blanked because a header name was missing. A string c is one cell."""
     if raw is None or raw is False:
         return []
     if isinstance(raw, dict):
         if isinstance(raw.get("rows"), list):
             return rows_of(raw["rows"], cols)
+        inner = _unwrap(raw)
+        if inner is not None:
+            return rows_of(inner, cols)
         c = raw.get("c")
         meta = {k: raw[k] for k in ("like", "src", "keep") if k in raw}
         if isinstance(c, list) and c and all(isinstance(r, list) for r in c):
@@ -30,6 +34,8 @@ def rows_of(raw: Any, cols: list | None = None) -> list[dict]:
             return out
         if isinstance(c, list):
             return [{**raw}]
+        if isinstance(c, str) and not [k for k in raw if k not in META and k not in ("rows", "c")]:
+            return [{**meta, "c": [c]}]
         cells = _keyed_cells(raw, cols)
         if cells is not None:
             return [{**meta, "c": cells}]
@@ -49,25 +55,40 @@ def rows_of(raw: Any, cols: list | None = None) -> list[dict]:
     return []
 
 
+def _unwrap(raw: dict):
+    """A single wrapper key whose value holds rows or c, e.g. {table: {rows: ...}}."""
+    extra = [k for k in raw if k not in META and k not in ("rows", "c")]
+    if raw.get("c") is not None or raw.get("rows") is not None or len(extra) != 1:
+        return None
+    inner = raw[extra[0]]
+    if isinstance(inner, list):
+        return inner
+    if isinstance(inner, dict) and (inner.get("rows") is not None or inner.get("c") is not None
+                                    or isinstance(inner.get("table"), dict)):
+        return {**{k: raw[k] for k in ("like", "src", "keep") if k in raw}, **inner}
+    return None
+
+
 def _keyed_cells(raw: dict, cols: list | None) -> list | None:
-    keys = [k for k in raw if k not in META and k not in ("rows", "c")]
+    keys = [k for k in raw if k not in META and k not in ("rows",)]
+    if isinstance(raw.get("c"), list):
+        keys = [k for k in keys if k != "c"]
     if not keys:
         return None
-    letters = [k for k in keys if isinstance(k, str) and len(k) == 1 and k.isalpha()]
     names = [str(c) for c in (cols or [])]
-    n = len(names) if names else (max((ord(k.lower()) - 97 for k in letters), default=-1) + 1)
-    if n <= 0:
-        return [raw[k] for k in keys]
-    cells = []
-    for i in range(n):
-        letter = chr(97 + i)
-        name = names[i] if i < len(names) else None
-        if name is not None and name in raw:
-            cells.append(raw[name])
-        elif letter in raw:
-            cells.append(raw[letter])
-        elif letter.upper() in raw:
-            cells.append(raw[letter.upper()])
-        else:
-            cells.append("")
-    return cells
+    if names and all(n in raw for n in names):
+        return [raw[n] for n in names]
+    letters = [k for k in keys if isinstance(k, str) and len(k) == 1 and k.isalpha()]
+    if letters and len(letters) == len(keys):
+        n = max(ord(k.lower()) - 97 for k in letters) + 1
+        cells = []
+        for i in range(n):
+            letter = chr(97 + i)
+            if letter in raw:
+                cells.append(raw[letter])
+            elif letter.upper() in raw:
+                cells.append(raw[letter.upper()])
+            else:
+                return [raw[k] for k in keys]
+        return cells
+    return [raw[k] for k in keys]
