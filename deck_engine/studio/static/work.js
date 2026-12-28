@@ -274,7 +274,7 @@ function plan(v, cid, m) {
   const whole = () => b.make === "app" && b.ready && !samples.length;        // a ready-made app brings its own tables: no papers, no model
   // "this month's staffing, for the boss": the figures are in the team's own papers. The web cannot know them, so it does not start on the web alone.
   const ownFigures = () => { const t = `${b.said || ""} ${b.request || ""}`; return b.way !== "same" && !/\d/.test(t) && /这个月|本月|上个?月|这周|本周|上周|(this|last) (week|month)/i.test(t) && /分析|报告|周报|月报|日报|汇报|report|analysis|review/i.test(t); };
-  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && ownFigures() ? true : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20) && (b.said || b.request || "").replace(/\s/g, "").length < 12; };
+  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && ownFigures() ? true : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20) && !b.looks; };
   const paintMake = () => {
     const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;

@@ -70,7 +70,12 @@ def _text(ask):
         try:
             r = ask(prompt)
         except TypeError:
-            r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "claim")
+            try:
+                r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "claim")
+            except RuntimeError:
+                r = ask("Copy figures from the notes into JSON. JSON only.", prompt, None)
+        if isinstance(r, dict) and not str(r.get("claim") or "").strip():
+            r = {**r, "claim": redraw.claim_of(prompt)}
         return json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else (r or "")
     return go
 
@@ -311,6 +316,15 @@ def best_of(picks: list[dict], n: int, log=lambda t: None) -> list[dict]:
     return [{**p, "slide": p["spec"]["slides"][0]} for p in good]
 
 
+WRITTEN = {".md", ".txt", ".doc", ".docx", ".pdf", ".ppt", ".pptx", ".html", ".htm", ".eml", ".rtf"}      # papers with sentences; tables and pictures have their own way
+
+
+def story(p: dict, b: dict) -> bool:
+    """Does the request need a deck? Written papers do, and so does a number of pages. A table, or one line, is one message."""
+    own = [f for f in p.get("files") or [] if f.get("role") != "sample" and f.get("name") != "你写的话.txt"]
+    return (b.get("pages") or 0) > 1 or any(Path(f.get("name") or "").suffix.lower() in WRITTEN for f in own)
+
+
 def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, log=lambda t: None) -> dict | None:
     """Four thumbs when a form, a one-line bloom, or a screenshot fits; None falls back to pagewise."""
     said = str(b.get("said") or "")
@@ -324,6 +338,8 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
     if imgs and (only_pic or short or re.search(r"截图|screenshot", want, re.I)):
         log("截图变可编辑")
         return packed(from_shot(imgs[0], from_image.see_runner(), log), b.get("title") or want[:40], b.get("lang") or "zh", seed)
+    if not many and story(p, b):       # a report, minutes or a plan was put in: that is a deck of pages, not one page four ways
+        return None
     sets = sets_from(facts, notes, d, p)
     got = got_from(sets, notes)
     if not many and sets and formbank.pick(bank(), got, 1, seed):

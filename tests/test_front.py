@@ -132,6 +132,33 @@ def test_qualitative_one_line_many_pages_survives_planner_rewrite(tmp_path, monk
     assert len({p["id"] for p in r["report"]["picks"]}) == 4
 
 
+def test_written_papers_become_a_deck_and_not_one_page_four_ways(tmp_path):
+    """29 Dec 2026: "make me a ppt" with a weekly report came back as four versions of one page."""
+    def ask(*_a):
+        raise AssertionError("no model is asked for four looks here")
+    facts = [{"id": "H1", "text": NOTES}]
+    for files, brief in (([{"name": "周报.md"}], {}), ([{"name": "plan.pdf"}, {"name": "a.csv"}], {}), ([{"name": "a.csv"}], {"pages": 6})):
+        assert front.try_deck(tmp_path, {"files": files}, facts, "帮我弄个ppt", ask, {"lang": "zh", **brief}, 1) is None
+    assert not front.story({"files": [{"name": "你写的话.txt"}, {"name": "a.csv"}, {"name": "s.pptx", "role": "sample"}]}, {})
+
+
+def test_notes_without_claim_still_make_four_looks(tmp_path, monkeypatch):
+    """A model that returns only source still yields four looks: claim is taken from the request sentence."""
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    raw = "一句话多种页面：做一个介绍虚构的青禾社区图书馆，让每户都有一张借书卡。"
+    notes = raw + "\n笔记：一句话多种页面探索，无数据"
+
+    def ask(system, prompt, need):
+        if need is not None and need not in {"source"}:
+            raise RuntimeError(f"the model gave no usable JSON: no '{need}' in the answer")
+        return {"source": "笔记：一句话多种页面探索，无数据"}
+
+    r = front.from_notes(notes, None, ask, n=4, seed=2)
+    assert r["how"] == "bloom" and len(r["picks"]) == 4
+    assert len({p["id"] for p in r["picks"]}) == 4
+    assert "图书馆" in (r["content"].get("claim") or "")
+
+
 def test_one_line_many_pages_request_is_a_deck_and_returns_picks(tmp_path, monkeypatch):
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
     b = B.rules("一句话多种页面：做一个介绍", [], [], tmp_path)
