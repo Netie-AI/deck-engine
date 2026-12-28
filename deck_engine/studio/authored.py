@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -45,7 +46,7 @@ POINTS = {"highlight", "highlight_rows", "active", "delta", "notes", "target", "
 SYSTEM = """You fill in one finished page of a work presentation. The design is fixed; you give the words and figures.
 Language: LANG. Plain words, result first, no slogans, no long dashes.
 You get the page as JSON. "<=24" means a text of at most 24 characters (a Chinese character counts 1, a Latin letter or digit half). 0 means a number.
-- Return the same JSON with every box filled from the facts. Keep keys and nesting. A list may be shorter than shown, never longer.
+- Return the same JSON with every box filled from the facts. Keep keys and nesting. A list may be shorter than shown, never longer. A table row is a list in the order of the columns.
 - Every figure stands in the facts or is a plain sum, share or difference of them. No figure for a box: leave the box out. Never invent one.
 - "title" is a full sentence with the result; put ==marks== round the one figure that matters.
 - "icon": one of the names listed. "highlight": positions in the list, from 0. "delta" {"from","to"}: positions of two columns. "notes": [{"at", "text"}]. "target": {"value", "label"}, only a target the facts state.
@@ -85,6 +86,10 @@ def peers(t: list) -> list:
 
 def blank(o, key: str = ""):
     """The form as the writer sees it."""
+    if isinstance(o, dict) and o.get("type") == "table":       # a row is a list in the order of the columns: no hidden keys to guess
+        return {**{k: blank(v, k) if k not in DESIGN else v for k, v in o.items() if k not in ("rows", "columns")},
+                "columns": [{k: v if k in DESIGN or k == "tones" else blank(v, k) for k, v in c.items() if k != "key"} for c in o["columns"]],
+                "rows": [[blank(r.get(c["key"]), "") for c in o["columns"]] for r in o["rows"]]}
     if isinstance(o, dict):
         return {k: v if k in DESIGN and k != "good" else blank(v, k) for k, v in o.items() if k not in ("tab", "key")}
     if isinstance(o, list):
@@ -114,8 +119,13 @@ def _table(t: dict, g: dict, path: str, bad: list) -> dict | None:
             out["columns"][-1]["tones"] = tones
     out["rows"] = []
     for r in rows:
-        cells = r if isinstance(r, list) else [r.get(c.get("key", f"c{i}"), r.get(c["label"])) for i, c in enumerate(cols)]
+        cells = r if isinstance(r, list) else [r.get(c.get("key") or t["columns"][i]["key"], r.get(c["label"], r.get(f"c{i}"))) for i, c in enumerate(cols)]
         out["rows"].append({f"c{i}": v for i, v in enumerate(cells[:len(cols)]) if v is not None})
+    if sum(1 for r in out["rows"] if len(r) > 1) < len(out["rows"]):
+        bad.append(f"{path}: a table row came back empty; give each row as a list in the order of the columns")
+        out["rows"] = [r for r in out["rows"] if len(r) > 1]
+        if not out["rows"]:
+            return None
     for i, c in enumerate(out["columns"]):      # a number format over words would draw nothing
         if c.get("format") in ("num", "pct", "delta", "bar", "heat") and any(not isinstance(r.get(f"c{i}"), (int, float, type(None))) for r in out["rows"]):
             c.pop("format")
@@ -156,6 +166,11 @@ def fill(t, g, path: str = "", bad: list | None = None, key: str = ""):
                 bad.append(f"{path}: a chart needs as many values as categories, at least 2")
                 return None
             n = len(vals)
+            nums = [v for v in vals if isinstance(v, (int, float))]
+            if "y_min" in out and not (isinstance(out["y_min"], (int, float)) and nums and 0 < out["y_min"] <= min(nums)):
+                out.pop("y_min")                # a 0 left from the form draws 90 to 94 as a flat line; the engine picks the scale
+            if "y_max" in out and not (isinstance(out["y_max"], (int, float)) and nums and out["y_max"] >= max(nums)):
+                out.pop("y_max")
             hl = out.get("highlight")
             if hl is not None:
                 out["highlight"] = [i for i in hl if isinstance(i, int) and 0 <= i < n] if isinstance(hl, list) else []
@@ -207,6 +222,44 @@ def check(name: str, got: dict, sets: dict | None = None, brief: str = "") -> tu
     return s, bad
 
 
+def cut(slide: dict, faults: list[str]) -> list[str]:
+    """Take out every box whose figure was not proved, so none is ever shown. -> what was taken out. A title is never cut:
+    a page whose title is not proved stays a page with a fault."""
+    gone = []
+    for f in faults:
+        path, _, why = f.partition(": ")
+        if not why.endswith("is not in the data") or path in ("title", ""):
+            continue
+        steps = [int(x) if x.isdigit() else x for x in re.findall(r"[^.\[\]]+", path)]
+        at = slide
+        try:
+            for k, x in enumerate(steps[:-1]):
+                at = at[x]
+                if isinstance(at, dict) and at.get("type") == "chart" and steps[k + 1] in ("values", "series"):
+                    at["_cut"] = True                # one wrong point and the whole chart is wrong
+                    break
+            else:
+                at[steps[-1]] = None if isinstance(at, list) else ""
+        except (KeyError, IndexError, TypeError):
+            continue
+        gone.append(f"taken out, not in the data: {path} {why.split(' ')[0]}")
+
+    def tidy(o):
+        if isinstance(o, list):
+            return [y for y in (tidy(x) for x in o) if y not in (None, "", {}, [])]
+        if isinstance(o, dict):
+            if o.get("_cut"):
+                return None
+            return {k: y for k, y in ((k, tidy(v)) for k, v in o.items()) if y not in (None, "")}
+        return o
+    if gone:
+        slide["blocks"] = tidy(slide.get("blocks") or [])
+        for k in ("subtitle", "message"):
+            if slide.get(k) == "":
+                slide.pop(k)
+    return gone
+
+
 def write(name: str, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2) -> tuple[dict, list[str]]:
     """Ask, fill, send back what is wrong; the round with the fewest faults is kept, and what is still wrong is returned."""
     system = SYSTEM.replace("LANG", lang) + "\nIcons: " + ", ".join(sorted(ICONS))
@@ -220,7 +273,8 @@ def write(name: str, facts: str, ask, sets: dict | None = None, brief: str = "",
         now = check(name, got, sets, brief)
         if len(now[1]) < len(best[1]):
             best = now
-    return best
+    gone = cut(best[0], best[1])
+    return best[0], [b for b in best[1] if not (b.endswith("is not in the data") and not b.startswith("title:"))] + gone
 
 
 def deck(slides: list[dict], meta: dict, seed: int = 0) -> dict:

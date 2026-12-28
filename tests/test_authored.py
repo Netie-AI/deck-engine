@@ -42,6 +42,34 @@ def test_a_filled_form_is_valid_and_keeps_no_word_of_the_sample(name):
     walk(A.form(name))
     text = json.dumps(s, ensure_ascii=False)
     assert words and not [w for w in words if w in text]
+    for b in s["blocks"]:                      # a table with empty rows once passed every check here
+        if b["type"] == "table":
+            assert b["rows"] and all(len(r) == len(b["columns"]) for r in b["rows"])
+
+
+def test_table_rows_written_with_the_forms_old_keys_still_land():
+    got = answer("scorecard")
+    keys = [c["key"] for c in A.form("scorecard")["blocks"][0]["columns"]]
+    got["blocks"][0]["rows"] = [dict(zip(keys, r)) for r in got["blocks"][0]["rows"]]
+    s, bad = A.check("scorecard", got)
+    assert bad == [] and all(len(r) == 7 for r in s["blocks"][0]["rows"])
+
+
+def test_an_empty_table_is_a_fault_and_is_not_drawn():
+    got = answer("scorecard")
+    got["blocks"][0]["rows"] = [{"nope": "x"}] * 3
+    s, bad = A.check("scorecard", got)
+    assert any("row came back empty" in b for b in bad) and not [b for b in s["blocks"] if b["type"] == "table"]
+
+
+def test_a_figure_nobody_can_prove_is_taken_out_not_shown():
+    got = answer("trend")
+    got["blocks"][0]["items"][0]["value"] = "777.7"
+    got["blocks"][1]["categories"], got["blocks"][1]["values"] = ["a", "b"], [92.1, 888.8]
+    s, left = A.write("trend", "facts", lambda *_: got, sets={"m": [{"k": "a", "v": 92.1}, {"k": "b", "v": 94.4}]}, rounds=1)
+    text = json.dumps(s, ensure_ascii=False)
+    assert "777.7" not in text and "888.8" not in text
+    assert sum("taken out" in x for x in left) == 2 and sum(b["type"] == "chart" for b in s["blocks"]) == 1
 
 
 def test_an_empty_answer_shows_nothing_instead_of_the_sample():
@@ -86,3 +114,12 @@ def test_charts_with_uneven_lists_are_dropped_not_drawn():
     got["blocks"][1]["values"] = [1]
     s, bad = A.check("trend", got)
     assert any("as many values as categories" in b for b in bad) and sum(b["type"] == "chart" for b in s["blocks"]) == 1
+
+
+def test_a_zero_left_in_the_axis_does_not_flatten_the_line():
+    got = answer("trend")
+    line = got["blocks"][1]
+    line["categories"], line["values"], line["y_min"] = ["9月", "10月"], [93.6, 90.3], 0
+    assert "y_min" not in A.check("trend", got)[0]["blocks"][1]
+    line["y_min"] = 88
+    assert A.check("trend", got)[0]["blocks"][1]["y_min"] == 88

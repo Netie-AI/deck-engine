@@ -1,4 +1,4 @@
-"""Panorama ("全景图"): the one-page dense architecture sheet of solution and delivery reviews.
+"""Panorama ("全景图"): a whole operation on one dense page.
 
 Solid name blocks run down the left; beside each, a panel holds one of three things:
 
@@ -7,12 +7,12 @@ Solid name blocks run down the left; beside each, a panel holds one of three thi
     zones   groups side by side (ours, the customer's), each with columns of outlined chips
 
     {"type": "diagram", "diagram": "panorama", "bands": [
-      {"label": "Activities\\n&\\nroles", "kind": "cells", "cols": [
-          {"head": "Delivery", "hot": true, "cells": [{"value": "310", "unit": "", "text": "activities"}]}]},
-      {"label": "Flow", "kind": "lanes", "caption": "One entry point", "roles": [{"title": "Engineer", "text": "==know-how=="}],
-          "lanes": [{"head": "Skill (==rider==)", "sub": "what to do", "items": ["Plan", "Run"], "tone": "blue"}]},
-      {"label": "Data", "kind": "zones", "zones": [{"side": "Own", "more": true, "cols": [
-          {"head": "Contract", "items": ["CRM"]}, {"head": "Sales + finance", "items": [["ERP", "Bills"]]}]}]}]}
+      {"label": "Services", "kind": "lanes", "caption": "", "roles": [{"title": "Librarian", "text": "==knows readers=="}],
+          "lanes": [{"head": "In person", "sub": "done on the spot", "items": ["Join", "Borrow"], "tone": "blue"}]},
+      {"label": "Branches", "kind": "cells", "cols": [
+          {"head": "Main", "hot": true, "cells": [{"value": "182", "unit": "k", "text": "books"}]}]},
+      {"label": "Systems", "kind": "zones", "zones": [{"side": "Own", "more": true, "cols": [
+          {"head": "Books", "items": ["Catalogue"]}, {"head": "Post + pay", "items": [["Delivery", "Deposits"]]}]}]}]}
 
 The arithmetic is the point. Every padding comes from one unit U and every gap is a whole number of units; peers share
 one size; one type size per role over the whole page, the largest at which every text of that role fits its box and
