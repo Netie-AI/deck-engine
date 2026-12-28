@@ -1207,6 +1207,72 @@ def test_short_table_row_clears_leftover_sample_cell():
     assert t.cell(1, 2).text.strip() != "0"
 
 
+def _pptx_bytes(prs):
+    b = io.BytesIO()
+    prs.save(b)
+    return b.getvalue()
+
+
+def test_extra_chart_series_get_distinct_theme_colours():
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Pt
+    prs = Presentation()
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    d = CategoryChartData()
+    d.categories = ["A", "B"]
+    d.add_series("One", (1, 2))
+    sh = sl.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Pt(40), Pt(40), Pt(400), Pt(260), d)
+    s0 = sh.chart.plots[0].series[0]
+    s0.format.fill.solid()
+    s0.format.fill.fore_color.rgb = RGBColor(0x5B, 0x9B, 0xD5)
+    DL._fill_chart(sh, {"labels": ["A", "B"], "series": [
+        {"name": "One", "values": [1, 2]},
+        {"name": "Two", "values": [3, 4]}]}, (40, 40, 400, 260), False)
+    cols = [DL._series_hex(s) for s in sh.chart.plots[0].series]
+    assert len(cols) == 2 and all(cols) and cols[0] != cols[1]
+    assert "shared_series_colour" not in F.style_faults({}, {"charts": [{"colours": cols}]})
+    assert "shared_series_colour" in F.layout_faults({}, {"charts": [{"colours": [cols[0], cols[0]]}]})
+
+
+def test_header_row_keeps_sample_fill_and_size():
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+    prs = Presentation()
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    t = sl.shapes.add_table(2, 2, Pt(40), Pt(40), Pt(400), Pt(90)).table
+    t.cell(0, 0).text, t.cell(0, 1).text = "Site", "Crates"
+    t.cell(1, 0).text, t.cell(1, 1).text = "East", "12"
+    for c in range(2):
+        t.cell(0, c).fill.solid()
+        t.cell(0, c).fill.fore_color.rgb = RGBColor(0x1F, 0x4E, 0x79)
+        t.cell(0, c).text_frame.paragraphs[0].runs[0].font.size = Pt(14)
+        t.cell(1, c).text_frame.paragraphs[0].runs[0].font.size = Pt(11)
+    shape = sl.shapes[-1]
+    x = DL.Slot("g1", "table", shape, (40, 40, 400, 90),
+                was=[{"c": ["Site", "Crates"], "open": [True, True]},
+                     {"c": ["East", "12"], "open": [True, True]}],
+                looks={0: 14, 1: 11}, room=400)
+    DL._fill_table(shape, x, [{"like": 1, "c": ["Site", "Crates"]}, {"like": 1, "c": ["North", "18"]}])
+    assert str(t.cell(0, 0).fill.fore_color.rgb).upper() == "1F4E79"
+    assert t.cell(0, 0).text_frame.paragraphs[0].runs[0].font.size.pt == 14
+    assert t.cell(1, 0).text_frame.paragraphs[0].runs[0].font.size.pt == 11
+    look = F.look_of(_pptx_bytes(prs))
+    assert look["tables"] and look["tables"][0]["header_fill"][0]
+
+
+def test_style_faults_flag_shared_colour_lost_header_fill_and_shrunk_type():
+    sa = {"tables": [{"header_fill": ["#1F4E79"], "sizes": [14, 14]}]}
+    assert "shared_series_colour" in F.style_faults({}, {"charts": [{"colours": ["#5B9BD5", "#5B9BD5"]}]})
+    assert "header_fill" in F.style_faults(sa, {"tables": [{"header_fill": ["", ""], "sizes": [14, 14]}]})
+    assert "table_type" in F.style_faults(sa, {"tables": [{"header_fill": ["#1F4E79"], "sizes": [11, 11]}]})
+    assert not F.style_faults(sa, {"tables": [{"header_fill": ["#1F4E79"], "sizes": [14, 13]}]})
+    assert "shared_series_colour" in F.layout_faults({}, {"charts": [{"series": [{"color": "#A"}, {"color": "#A"}]}]})
+
+
 def test_product_derive_is_gated_on_the_request():
     facts = [{"id": "H1", "text": "24 crates of 38600 each plus 10 20 30 40 more", "when": "", "src": ["L1"]}]
     def ask(_s, _p, _n):

@@ -570,6 +570,9 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
     if not loop.get("ok"):
         raise SameError(loop.get("fidelity", {}).get("why") or "胶片没有做出来")
     r, out, n, fid = loop["payload"], loop["out"], loop["n"], loop["fidelity"]
+    native = F.style_faults(F.look_of(blob), F.look_of(out))
+    if native:
+        fid = {**fid, "ok": False, "layout": list(fid.get("layout") or []) + [{"n": 0, "fails": native}]}
     r["report"]["fidelity"] = fid
     r["report"]["fidelity_rounds"] = loop.get("history")
     r["report"]["fidelity_round"] = loop.get("round")

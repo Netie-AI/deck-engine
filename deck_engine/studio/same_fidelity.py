@@ -391,7 +391,95 @@ def layout_faults(sample: dict, render: dict) -> list[str]:
                 break
         if "overlap" in out:
             break
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(out + style_faults(sample, render)))
+
+
+def _chart_colours(ch: dict) -> list[str]:
+    if ch.get("colours"):
+        return [str(c) for c in ch["colours"]]
+    return [str(s.get("color") or "") for s in (ch.get("series") or []) if isinstance(s, dict)]
+
+
+def style_faults(sample: dict, render: dict) -> list[str]:
+    """Fail when two series share a colour, a header lost its fill, or table type shrank more than 15%."""
+    out = []
+    for ch in render.get("charts") or []:
+        cols = [c.lower() for c in _chart_colours(ch) if c]
+        if len(cols) >= 2 and len(set(cols)) < len(cols):
+            out.append("shared_series_colour")
+            break
+    for a, b in zip(sample.get("tables") or [], render.get("tables") or []):
+        had = [x for x in (a.get("header_fill") or []) if x]
+        now = [x for x in (b.get("header_fill") or []) if x]
+        if had and not now:
+            out.append("header_fill")
+            break
+    for a, b in zip(sample.get("tables") or [], render.get("tables") or []):
+        ss = [float(x) for x in (a.get("sizes") or []) if x]
+        rs = [float(x) for x in (b.get("sizes") or []) if x]
+        if ss and rs and min(rs) < min(ss) * 0.85:
+            out.append("table_type")
+            break
+    return out
+
+
+def look_of(blob: bytes) -> dict:
+    """Native chart colours, header fills and table sizes from a PPTX."""
+    from pptx import Presentation
+    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+    prs = Presentation(io.BytesIO(blob))
+    charts, tables = [], []
+    a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    c_ns = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+
+    def series_hex(s) -> str:
+        sp = s._element.find(c_ns + "spPr")
+        if sp is None:
+            return ""
+        rgb = sp.find(f".//{a_ns}srgbClr")
+        return ("#" + rgb.get("val").upper()) if rgb is not None and rgb.get("val") else ""
+
+    def cell_fill(c) -> str:
+        try:
+            f = c.fill
+            if f.type is None:
+                return ""
+            if f.type != MSO_FILL.SOLID:
+                return "filled"
+            cf = f.fore_color
+            if cf.type == MSO_COLOR_TYPE.RGB:
+                return "#" + str(cf.rgb).upper()
+            if cf.type == MSO_COLOR_TYPE.SCHEME:
+                return "scheme:" + str(cf.theme_color)
+            return "filled"
+        except Exception:
+            return ""
+
+    def cell_size(c) -> float:
+        try:
+            for p in c.text_frame.paragraphs:
+                for r in p.runs:
+                    if r.font.size:
+                        return float(r.font.size.pt)
+        except Exception:
+            return 0.0
+        return 0.0
+
+    for sl in prs.slides:
+        for sh in sl.shapes:
+            if getattr(sh, "has_chart", False) and sh.has_chart:
+                try:
+                    cols = [series_hex(s) for s in sh.chart.plots[0].series]
+                except Exception:
+                    cols = []
+                if cols:
+                    charts.append({"colours": cols})
+            if getattr(sh, "has_table", False) and sh.has_table:
+                t = sh.table
+                fills = [cell_fill(c) for c in t.rows[0].cells]
+                sizes = [sz for r in t.rows for c in r.cells if (sz := cell_size(c))]
+                tables.append({"header_fill": fills, "sizes": sizes})
+    return {"charts": charts, "tables": tables}
 
 
 def _geom_diff(a: dict, b: dict) -> list[str]:

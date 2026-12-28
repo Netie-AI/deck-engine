@@ -1358,7 +1358,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             for y in _table_items(v, cols):
                 k = y.get("like")
                 k = k if isinstance(k, int) and 0 <= k < len(x.was) else None
-                if (k is None or (k == 0 and y.get("c") and not y.get("keep"))) and y.get("c"):
+                if k is None and y.get("c"):
                     k = next((i for i, r in enumerate(x.was) if i and any(r.get("c") or [])), 1 if len(x.was) > 1 else 0)
                     k = k if k < len(x.was) else None
                 if k is None:
@@ -1603,7 +1603,7 @@ def table_height(x: Slot, rows: list[dict], size: float | None = None) -> float:
     t, tot = x.shape.table, 0.0
     ws = [c.width / EMU for c in t.columns]
     for r in rows:
-        z = size or min(12, max(9, x.looks.get(r["like"], 12)))
+        z = size if size is not None else float(x.looks.get(r["like"], 12) or 12)
         cs = x.was[r["like"]]["c"] if r.get("keep") else r["c"]
         tall = 0.0
         for i, c in enumerate(cs):
@@ -1896,10 +1896,26 @@ def _heat(t, rows: list[dict], proto: list) -> None:
                     c.fill.fore_color.rgb = RGBColor.from_string(pal[round((v - min(val)) / (max(val) - min(val)) * (len(pal) - 1))])
 
 
+def _names_row(r: dict, x: Slot) -> bool:
+    """True when this row is column names, so it must take the sample's header (row 0)."""
+    cs = list(r.get("c") or [])
+    if r.get("keep") and int(r.get("like") or 0) == 0:
+        return True
+    if not cs or not x.was:
+        return False
+    fig = re.compile(r"^\s*[+-]?[\d,]+(?:\.\d+)?\s*%?\s*$")
+    nums = sum(1 for c in cs if fig.match(str(c or "")))
+    head = x.was[0].get("c") or []
+    head_n = sum(1 for c in head if fig.match(str(c or "")))
+    return nums * 2 <= len(cs) and head_n * 2 <= max(1, len(head))
+
+
 def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
     """Rows of the sample copied and filled. Returns the height the table takes."""
     t = shape.table
     proto = [copy.deepcopy(r._tr) for r in t.rows]
+    if rows and _names_row(rows[0], x):
+        rows = [{**rows[0], "like": 0}, *rows[1:]]
     size = None
     if table_height(x, rows) > x.room:
         size = next((z for z in (11, 10.5, 10, 9.5, 9, 8.5) if table_height(x, rows, z) <= x.room), 8.5)
@@ -1912,7 +1928,7 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
     loose = min(spare / max(1, sum(not r.get("keep") for r in rows)), 16)
     for i, r in enumerate(rows):
         row = t.rows[i]
-        base = size or min(12, max(9, x.looks.get(r["like"], 12)))
+        base = size if size is not None else float(x.looks.get(r["like"], 12) or 12)
         one = [r]
         row.height = Pt(max(18, table_height(x, one, base)) + (0 if r.get("keep") else loose))
         if r.get("keep"):
@@ -2024,10 +2040,56 @@ def _chart_part(old):
     return ChartPart.load(PackURI(str(old.package.next_partname("/ppt/charts/chart%d.xml"))), old.content_type, old.package, etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
 
 
+ACCENTS = ["5B9BD5", "ED7D31", "A9D08E", "FFC000", "4472C4", "70AD47"]
+
+
+def _theme_accents(shape) -> list[str]:
+    """accent1..6 from the slide theme, else the Office defaults."""
+    try:
+        master = shape.part.slide_layout.slide_master
+        theme = next(r.target_part for r in master.part.rels.values() if r.reltype.endswith("/theme"))
+        named = {m[0]: m[1].upper() for m in re.findall(r"<a:(accent\d)>\s*<a:srgbClr val=\"(\w{6})\"", theme.blob.decode("utf-8", "ignore"), re.I)}
+        out = [named[k] for k in sorted(named, key=lambda x: int(re.sub(r"\D", "", x) or 0))]
+        if out:
+            return out
+    except Exception:
+        pass
+    return list(ACCENTS)
+
+
+def _series_hex(s) -> str:
+    sp = s._element.find(C + "spPr")
+    if sp is None:
+        return ""
+    rgb = sp.find(f".//{A}srgbClr")
+    return (rgb.get("val") or "").upper() if rgb is not None else ""
+
+
+def _paint_series(s, hex6: str) -> None:
+    """Give this series its own solid colour, including the line of a line chart."""
+    val = hex6.lstrip("#").upper()
+    el = s._element
+    sp = el.find(C + "spPr")
+    if sp is None:
+        sp = etree.SubElement(el, C + "spPr")
+    for tag in (A + "solidFill", A + "gradFill", A + "noFill", A + "pattFill"):
+        for e in list(sp.findall(tag)):
+            sp.remove(e)
+    fill = etree.SubElement(sp, A + "solidFill")
+    etree.SubElement(fill, A + "srgbClr").set("val", val)
+    ln = sp.find(A + "ln")
+    if ln is not None:
+        for e in list(ln.findall(A + "solidFill")):
+            ln.remove(e)
+        lf = etree.SubElement(ln, A + "solidFill")
+        etree.SubElement(lf, A + "srgbClr").set("val", val)
+
+
 def _fill_chart(shape, v: dict, rect: tuple, poster: bool) -> None:
     """New numbers in the chart of the sample: its type, colours and fonts stay, whatever was set for the old numbers goes."""
     from pptx.chart.data import CategoryChartData
     c, cs = shape.chart, shape.chart._chartSpace
+    n_old = len(list(c.plots[0].series)) if c.plots else 0
     pts = [p for p in cs.iter(C + "dPt")]
     tint = [etree.tostring(p.find(C + "spPr")) for p in pts if p.find(C + "spPr") is not None]
     first = next(iter(c.plots[0].series), None)
@@ -2060,6 +2122,14 @@ def _fill_chart(shape, v: dict, rect: tuple, poster: bool) -> None:
         d.add_series(q["name"], q["values"])
     c.replace_data(d)
     ser = list(c.plots[0].series)
+    if len(ser) > n_old:
+        pal, used = _theme_accents(shape), {h for h in (_series_hex(s) for s in ser[:n_old]) if h}
+        at = n_old
+        for s in ser[n_old:]:
+            pick = next((p for p in pal[at:] + pal[:at] if p not in used), pal[at % len(pal)])
+            _paint_series(s, pick)
+            used.add(pick)
+            at += 1
     if by and colour.get("mark") is not None and len(ser) == 1:
         val = [x if x is not None else 0 for x in ser[0].values]
         at = val.index(max(val)) if by == "max" else val.index(min(val)) if by == "min" else len(val) - 1
