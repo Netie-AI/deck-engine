@@ -13,12 +13,15 @@ from __future__ import annotations
 import copy
 import json
 import os
+import random
 import re
 import statistics
 import time
 from pathlib import Path
 
 from .. import engine, iconpick, icons, schema
+from ..blocks import TONES
+from ..util import is_cjk, plain
 from . import deck_like, kb_fill as K
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +47,39 @@ T = {
     "en": dict(before="Before", after="After", target="Target", base="Baseline", now="Current", change="Change", metric="Metric", status="Status",
                met="Met", missed="Missed", diff="Gap", conclusion="Takeaway", contents="Contents", decide="Next steps", source="Source",
                share="Share", value="Value", item="Item", detail="Detail", owner="Owner", date="When", scorecard="Scorecard", vs="Comparison"),
+}
+
+# 11 authored page forms from examples/hw-iron-triangle.json (slide number, what it is for, the facts it needs).
+SAMPLE = ROOT / "examples" / "hw-iron-triangle.json"
+PAGE_CHARS = (497, 711)
+TASTE_FILE = "dense-taste.json"
+MEMORY = 40
+FORMS = {
+    "summary": (2, "one page of results: 3 to 5 key figures, what worked, what is still short, the ask", "3 to 5 metrics with a current and a comparison value"),
+    "causes": (3, "a ranking of causes: which kinds are the bulk, and how each happened", "counts or shares for each cause"),
+    "roles": (4, "three groups around one matter, who owns what", "three named groups with a count and a duty"),
+    "flow": (5, "an end-to-end flow plus four levers", "each step's owner, output and time"),
+    "rhythm": (6, "a meeting calendar and a closed-loop rate over time", "a list of events and a series of at least 4 periods"),
+    "scorecard": (7, "a metric matrix with targets and actuals", "each metric's target and actual"),
+    "trend": (9, "two series side by side, when it changed and why", "two metrics of 4 or more periods each"),
+    "case": (10, "one case: background, three steps, result", "one subject with a process and a result"),
+    "versus": (11, "two sides compared on the same measures", "the same measures on both sides"),
+    "problems": (12, "three problems, each with a figure, a cause and a next step", "three problems each with a figure"),
+    "plan": (13, "next-period targets and four actions", "target values, four actions, owners and dates when the notes give them"),
+}
+NEEDS = {
+    "summary": {"kpis": 3}, "causes": {"ranking": 1}, "roles": {"groups": 3}, "flow": {"steps": 3},
+    "rhythm": {"series": 1, "events": 3}, "scorecard": {"targets": 3}, "trend": {"series2": 1},
+    "case": {"narrative": 1}, "versus": {"compare": 1}, "problems": {"issues": 3}, "plan": {"actions": 3},
+}
+FORM_RECIPE = {
+    "overview": "summary", "evidence": None, "trend": "trend", "compare": "versus",
+    "process": "flow", "case": "case", "issues": "problems", "plan": "plan", "ask": "plan",
+}
+RECIPE_FORM = {
+    "summary": "overview", "causes": "evidence", "roles": "evidence", "flow": "process",
+    "rhythm": "evidence", "scorecard": "evidence", "trend": "trend", "case": "case",
+    "versus": "compare", "problems": "issues", "plan": "plan",
 }
 
 # ------------------------------------------------------------------ measured patterns
@@ -125,9 +161,17 @@ def fewshot(kinds: set[str], n: int = 2) -> str:
     return "\n".join(json.dumps(s["slide"], ensure_ascii=False)[:2600] for s in sk[:n])
 
 
+DENSE_FLOOR = {
+    "title": 36, "subtitle": 52, "message": 80, "card_title": 16, "card_label": 16,
+    "card_text": 80, "card_point": 40, "card_foot": 24, "note": 48, "callout": 60,
+    "chart_takeaway": 40, "chart_title": 18, "kpi_label": 12, "kpi_foot": 22,
+}
+
+
 def cap(k: str, lang: str, dflt: int = 30) -> int:
     b = patterns()["budget"].get(k)
     v = b[2] if b else dflt
+    v = max(v, DENSE_FLOOR.get(k, 0))
     return v if lang == "zh" else int(v * 2.2)
 
 
@@ -341,7 +385,7 @@ def metrics_code(inv: dict) -> list[dict]:
     for lid, ln in inv["lines"].items():
         for m in re.finditer(rf"([\u4e00-\u9fffA-Za-z ]{{2,16}}?)\s*(?:从|由|from)\s*({NUM}){U}\s*(?:降到|降至|升到|升至|提高到|提升到|到|至|to)\s*({NUM}){U}", ln):
             got.append({"line": lid, "label": m[1].strip()[-8:], "value": m[4], "unit": m[5] or m[3] or "", "base": m[2], "better": "down" if re.search("降|fell|drop", m[0]) else "up"})
-        for part in re.split(r"[；;]", ln):
+        for part in re.split(r"[；;，。]|,(?!\d{3})", ln):
             m = re.match(rf"\s*([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z /]{{1,20}}?)\s*[:：]?\s*({NUM}){U}", part)
             if not m or re.search(r"从|由|from", m[1]):
                 continue
@@ -548,6 +592,285 @@ def exhibits(inv: dict, ms: list[dict], lang: str) -> dict:
     return ex
 
 
+# ------------------------------------------------------------------ recipes (authored forms; code fills every figure)
+
+
+def glyph_size(t) -> float:
+    return sum(1.0 if is_cjk(ch) else 0.5 for ch in plain(t))
+
+
+def room(t: str) -> int:
+    """Length a box takes: what the authored page put there, plus a little."""
+    return max(6, round(glyph_size(t) * 1.15 + 1))
+
+
+def recipe_slide(name: str) -> dict:
+    slides = json.loads(SAMPLE.read_text("utf-8"))["slides"]
+    return copy.deepcopy(slides[FORMS[name][0] - 1])
+
+
+def recipe_caps(name: str) -> dict:
+    s = recipe_slide(name)
+    out = {k: room(s[k]) for k in ("title", "subtitle", "message") if isinstance(s.get(k), str) and s[k]}
+    for b in s.get("blocks") or []:
+        if b.get("type") == "callout" and b.get("text"):
+            out["callout"] = room(b["text"])
+        if b.get("type") == "chart" and b.get("takeaway"):
+            out["chart_takeaway"] = room(b["takeaway"])
+    return out
+
+
+def is_temporal(t: dict) -> bool:
+    cats = [r[0] for r in t["rows"]]
+    return sum(bool(TIME.search(str(c))) for c in cats) >= max(2, len(cats) - 1)
+
+
+def numeric_n(t: dict) -> int:
+    return sum(1 for c in range(1, len(t["cols"])) if _colinfo(t, c))
+
+
+def is_compare(t: dict) -> bool:
+    return (not is_temporal(t)) and (numeric_n(t) >= 2 or (len(t["cols"]) == 3 and numeric_n(t) >= 1))
+
+
+def colon_or_num(ln: str) -> bool:
+    return bool(re.match(r"^.{2,24}?[:：]\s*.+$", ln) or re.match(r"^\d{1,2}[.、)）]", ln))
+
+
+def held(inv: dict, p: dict, ms: list) -> dict:
+    """Which generic facts a page's notes can fill. No domain words."""
+    secs = {s["id"]: s for s in inv["secs"]}
+    lines = [inv["lines"][l] for l in p["lines"] if l in inv["lines"]]
+    tables = [inv["tables"][t] for s in p["secs"] if s in secs for t in secs[s]["tables"]]
+    mine = [m for m in ms if m.get("line") in p["lines"]]
+    n_series = sum(1 for t in tables if is_temporal(t) and len(t["rows"]) >= 4)
+    n_series2 = sum(1 for t in tables if is_temporal(t) and len(t["rows"]) >= 4 and numeric_n(t) >= 2)
+    ranking = sum(1 for t in tables if not is_temporal(t) and numeric_n(t) >= 1)
+    compare = sum(1 for t in tables if is_compare(t))
+    steps = sum(1 for ln in lines if colon_or_num(ln))
+    events = sum(1 for ln in lines if TIME.search(ln)) + sum(1 for t in tables for r in t["rows"] if TIME.search(str(r[0])))
+    groups = len(mine) if len(mine) >= 3 else max((len(t["rows"]) for t in tables if not is_temporal(t)), default=0)
+    narrative = 1 if len(lines) >= 3 and ranking == 0 and n_series == 0 else 0
+    issues = len(lines) if (ranking == 0 and steps < 3) or p.get("form") == "issues" else 0
+    actions = sum(1 for ln in lines if re.search(r"责任人|负责人|owner|due|deadline|(19|20)\d{2}|Q[1-4]|\d{1,2}\s*月", ln, re.I))
+    if p.get("form") in ("plan", "ask"):
+        actions = max(actions, len(lines))
+    if p.get("form") == "issues":
+        issues = max(issues, len(lines))
+    return {
+        "kpis": len(mine), "ranking": ranking, "groups": groups, "steps": steps, "series": n_series,
+        "series2": n_series2, "events": events, "targets": sum(1 for m in mine if m.get("target") is not None),
+        "narrative": narrative, "compare": compare, "issues": issues, "actions": actions,
+    }
+
+
+def missing_needs(name: str, got: dict) -> list[str]:
+    return [k for k, n in NEEDS[name].items() if got.get(k, 0) < n]
+
+
+def fits(name: str, got: dict) -> bool:
+    return name in NEEDS and not missing_needs(name, got)
+
+
+def learn(taste: dict, name: str, changed: float) -> dict:
+    """Add one use to {any: {recipe: [kept, changed]}}. Page names and two numbers only."""
+    if name not in FORMS:
+        raise ValueError(f"no recipe called {name}")
+    if not 0 <= changed <= 1:
+        raise ValueError("changed: 0 (left alone) to 1 (replaced)")
+    row = taste.setdefault("any", {}).setdefault(name, [0.0, 0.0])
+    fade = min(1.0, (MEMORY - 1) / max(sum(row), 1e-9))
+    row[:] = [round(row[0] * fade + 1 - changed, 4), round(row[1] * fade + changed, 4)]
+    return taste
+
+
+def pick_recipe(p: dict, inv: dict, ms: list, recent: list[str], seed: int, taste: dict | None = None) -> str | None:
+    """A recipe is offered only when the notes can fill it. Taste tilts the draw; it never lets in a hole."""
+    got = held(inv, p, ms)
+    ok = [n for n in FORMS if fits(n, got)]
+    hinted = FORM_RECIPE.get(p.get("form"))
+    if hinted and hinted in ok:
+        return hinted
+    if not ok:
+        return None
+    rng = random.Random(f"dense:{seed}:{p.get('title')}")
+    held_t = (taste or {}).get("any", {})
+    draw = {n: rng.betavariate(1 + held_t.get(n, (0, 0))[0], 1 + held_t.get(n, (0, 0))[1]) for n in ok}
+    ok.sort(key=lambda n: (n in recent, -draw[n]))
+    return ok[0]
+
+
+def assign_recipes(pages: list, inv: dict, ms: list, seed: int, taste: dict | None = None) -> list:
+    recent: list[str] = []
+    for i, p in enumerate(pages):
+        name = pick_recipe(p, inv, ms, recent, seed + i, taste)
+        p["recipe"] = name
+        if name:
+            p["form"] = RECIPE_FORM.get(name, p.get("form") or "evidence")
+            recent.append(name)
+            recent = recent[-4:]
+    return pages
+
+
+def load_taste() -> dict:
+    try:
+        from . import harness
+        p = harness.store() / TASTE_FILE
+        return json.loads(p.read_text("utf-8")) if p.is_file() else {}
+    except Exception:
+        return {}
+
+
+def bind_writer_fields(block: dict, writer: dict) -> dict:
+    """Keep code-built figures. Take highlight, delta, notes, target, tones only when they point at the data."""
+    w = writer if isinstance(writer, dict) else {}
+    if block.get("type") == "chart":
+        vals = block.get("values")
+        if not isinstance(vals, list):
+            ser = block.get("series") or []
+            vals = (ser[0].get("values") if ser and isinstance(ser[0], dict) else []) or []
+        n = len(vals)
+        hl = w.get("highlight")
+        if isinstance(hl, list):
+            hl = [i for i in hl if isinstance(i, int) and 0 <= i < n]
+            if hl:
+                block["highlight"] = hl
+        if isinstance(w.get("delta"), dict) and all(isinstance(w["delta"].get(e), int) and 0 <= w["delta"][e] < n for e in ("from", "to")):
+            block["delta"] = {"from": w["delta"]["from"], "to": w["delta"]["to"]}
+        if isinstance(w.get("notes"), list):
+            notes = [x for x in w["notes"] if isinstance(x, dict) and isinstance(x.get("at"), int) and 0 <= x["at"] < n and str(x.get("text") or "").strip()]
+            if notes:
+                block["notes"] = notes[:4]
+        tg = w.get("target")
+        if isinstance(tg, dict) and isinstance(tg.get("value"), (int, float)) and not isinstance(tg.get("value"), bool):
+            have = block.get("target") or any(isinstance(v, (int, float)) and abs(v - tg["value"]) < 1e-9 for v in vals)
+            if have:
+                block["target"] = {"value": tg["value"], "label": str(tg.get("label") or "")[:32]}
+    if block.get("type") == "table":
+        tones = w.get("tones") if isinstance(w.get("tones"), dict) else {}
+        clean = {str(k): v for k, v in tones.items() if v in TONES}
+        if clean:
+            for c in block.get("columns") or []:
+                if c.get("format") == "status":
+                    c["tones"] = clean
+        hl = w.get("highlight_rows")
+        if isinstance(hl, list):
+            block["highlight_rows"] = [i for i in hl if isinstance(i, int) and 0 <= i < len(block.get("rows") or [])]
+    return block
+
+
+def keep_label(title: str, ms: list) -> str:
+    """A title that cites a figure keeps that measure's own label from the notes."""
+    for m in ms:
+        if not m.get("label") or m.get("value") is None:
+            continue
+        if _on(m["value"], title) and m["label"] not in title:
+            fig = re.escape(fmt(m["value"], m["d"]))
+            u = re.escape(m["unit"]) if m.get("unit") else ""
+            repl, n = re.subn(rf"(==)?{fig}(==)?\s*{u}", lambda mm: f"{m['label']} {mm.group(0)}", title, count=1)
+            title = repl if n else f"{m['label']} {title}"
+            break
+    return title
+
+
+def box_faults(sl: dict, recipe: str | None, lang: str) -> list[str]:
+    caps = recipe_caps(recipe) if recipe and recipe in FORMS else {}
+    bad = []
+    for k in ("title", "subtitle", "message"):
+        t = sl.get(k) or ""
+        if not t:
+            if k == "title":
+                bad.append("title: missing")
+            continue
+        lim = caps.get(k) or cap(k, lang)
+        if glyph_size(t) > lim * 1.2:
+            bad.append(f"{k}: {glyph_size(t):g} characters, room for {lim}")
+    if not sl.get("title"):
+        bad.append("title: missing")
+    return list(dict.fromkeys(bad))
+
+
+def page_chars(s: dict) -> float:
+    """Visible text and figures on a content page (CJK 1, Latin 0.5)."""
+    skip = {"layout", "tab", "col", "col_weight", "style", "format", "icon", "chart", "diagram", "type",
+            "tone", "good", "key", "align", "connect", "value_labels", "panel", "width", "cols", "weight"}
+
+    def walk(o):
+        if isinstance(o, dict):
+            return sum(walk(v) for k, v in o.items() if k not in skip)
+        if isinstance(o, list):
+            return sum(walk(x) for x in o)
+        if isinstance(o, str):
+            return glyph_size(o)
+        if isinstance(o, (int, float)) and not isinstance(o, bool):
+            return glyph_size(str(o))
+        return 0
+
+    return walk({k: s[k] for k in ("title", "subtitle", "message", "source", "blocks", "items") if k in s})
+
+
+def densify(sl: dict, p: dict, inv: dict, lang: str, w: dict) -> dict:
+    """Bring a content page up to the authored character floor by restating the notes, never invented text."""
+    secs = {s["id"]: s for s in inv["secs"]}
+    head = (secs.get(p["secs"][0]) or {}).get("head") or ""
+    if (sl.get("title") or "") in ("Overview", "概述", w["metric"]):
+        sl["title"] = head or sl.get("title") or w["metric"]
+    lines = [inv["lines"][l] for l in p["lines"] if l in inv["lines"]]
+    restated = list(lines)
+    for sid in p["secs"]:
+        for t in (secs.get(sid) or {}).get("tables") or []:
+            tb = inv["tables"][t]
+            for r in tb["rows"]:
+                restated.append("，".join(f"{tb['cols'][c]} {r[c]}" for c in range(len(r))))
+    stub = ("The notes of this page.", "本页要点。", "Overview")
+    if glyph_size(sl.get("message") or "") < 40 or (sl.get("message") or "") in stub:
+        sl["message"] = clip(" ".join(restated or lines or [head]), cap("message", lang) + 12)
+    if glyph_size(sl.get("subtitle") or "") < 20 and head:
+        sl["subtitle"] = clip(head, cap("subtitle", lang))
+    need = PAGE_CHARS[0] - page_chars(sl)
+    if need <= 0:
+        return sl
+    have = []
+    for b in sl.get("blocks") or []:
+        if b.get("type") == "bullets":
+            have.extend(str(x) if not isinstance(x, dict) else str(x.get("text") or x.get("title") or "") for x in (b.get("items") or []))
+    items, acc = [], 0.0
+    for ln in restated:
+        if acc >= need:
+            break
+        if ln in have or ln in items:
+            continue
+        items.append(ln)
+        acc += glyph_size(ln)
+    if acc < need:
+        for ln in lines:
+            for q in clauses_of(ln):
+                if acc >= need:
+                    break
+                if q in items or q in have or len(q) < 6:
+                    continue
+                items.append(q)
+                acc += glyph_size(q)
+    extra = None
+    if items:
+        extra = {"type": "bullets", "items": items[:10]}
+        sl.setdefault("blocks", [])
+        if sl["blocks"] and sl["blocks"][-1].get("type") == "callout":
+            sl["blocks"].insert(-1, extra)
+        else:
+            sl["blocks"].append(extra)
+    if glyph_size(sl.get("message") or "") < 40 and items:
+        sl["message"] = clip(items[0], cap("message", lang) + 12)
+    if not any(b.get("type") == "callout" for b in sl.get("blocks") or []) and (lines or restated):
+        sl.setdefault("blocks", []).append({"type": "callout", "label": w["conclusion"], "tone": "soft",
+                                            "text": clip((lines or restated)[-1], cap("callout", lang))})
+    while extra and extra["items"] and page_chars(sl) > PAGE_CHARS[1]:
+        extra["items"].pop()
+        if not extra["items"]:
+            sl["blocks"] = [b for b in sl["blocks"] if b is not extra]
+    return sl
+
+
 # ------------------------------------------------------------------ plan
 
 PLAN = """You plan a dense management deck. Language: LANG.
@@ -715,22 +1038,26 @@ The engine has already built the charts and tables from the notes. You choose wh
 RULES
 - Use only what the notes of this page say. Every number you write stands in the notes or in the computed figures listed. Do not calculate new numbers.
 - Restate the notes; do not add advice, causes, plans, tools or praise the notes do not contain. Keep the year and subject the notes give.
-- Every card and note carries at least one figure from the notes. Do not repeat a figure already used in the kpis.
+- Do not rename a measure: copy the label the notes use for each figure.
+- Every card and note carries at least one figure from the notes. Do not repeat a figure already used in the kpis. Do not repeat the same sentence on two cards.
 - No filler words such as 显著提升, 助力, 行业领先, 全面, 赋能.
 - Say a target is met or missed only as the computed figures say.
+- Owner and date only when the notes name them.
+- A content page holds 497 to 711 characters of visible text and figures (one Chinese character counts 1, a Latin letter or digit half).
 - Fill every slot. Lengths in characters: title AIM_title, subtitle AIM_subtitle, message AIM_message, card title AIM_card_title, card label AIM_card_label, card text AIM_card_text, card point AIM_card_point, note AIM_note, takeaway AIM_callout, chart takeaway AIM_chart_takeaway.
 - title: one claim with a figure; wrap the key figure in ==...==. subtitle: scope, period or basis. message: why it matters, one sentence.
-- kpis: 4 or 5 M ids of this page, each with a foot (its basis, period or target; never the value again) and an icon.
+- kpis: 4 or 5 M ids of this page, each with a foot (its basis, period or target; never the value again) and an icon. Do not type the kpi value; the engine fills it.
 - cards: CARDS cards. Each card is about one line of the notes: give its "line" (L id). Each: title, "m" (an M id) or "value" (a figure from the notes with unit), label (what the value measures), text, 2-3 points, foot (owner, date or basis, may be empty), icon, tone ("" or warn or bad).
 - notes: 3 reading notes for the exhibits, each a short title and a text that adds a fact the exhibit does not show.
-- exhibits: for each E id, a takeaway that states what its numbers show.
+- exhibits: for each E id, a takeaway that states what its numbers show. You may also set highlight (0-based positions), delta {"from","to"} as column positions, notes [{"at","text"}], and target {"value","label"} only from listed figures. Never type chart or table cells; the engine fills them.
+- A status column may have tones {the word in the cell: "good"|"warn"|"bad"|"neutral"}.
 - steps: STEPS
 - rows: ROWS
 - takeaway: one sentence with a figure that sums up this page.
 - icons: pick a different fitting one for each item from: ICONS
 The structure of finished dense pages, words removed, for the feel of the density:
 SHOTS
-JSON only: {"title": "", "subtitle": "", "message": "", "source": "", "kpis": [{"m": "M1", "label": "", "foot": "", "icon": ""}], "exhibits": [{"e": "E1", "title": "", "takeaway": ""}], "cards": [{"line": "L1", "title": "", "m": "", "value": "", "label": "", "text": "", "points": [""], "foot": "", "icon": "", "tone": ""}], "notes": [{"title": "", "text": "", "icon": ""}], "steps": [{"label": "", "items": [""], "icon": ""}], "rows": [{"item": "", "detail": "", "owner": "", "date": ""}], "takeaway": "", "lead": ""}"""
+JSON only: {"title": "", "subtitle": "", "message": "", "source": "", "kpis": [{"m": "M1", "label": "", "foot": "", "icon": ""}], "exhibits": [{"e": "E1", "title": "", "takeaway": "", "highlight": [], "delta": {"from": 0, "to": 1}, "notes": [{"at": 0, "text": ""}], "target": {"value": 0, "label": ""}}], "cards": [{"line": "L1", "title": "", "m": "", "value": "", "label": "", "text": "", "points": [""], "foot": "", "icon": "", "tone": ""}], "notes": [{"title": "", "text": "", "icon": ""}], "steps": [{"label": "", "items": [""], "icon": ""}], "rows": [{"item": "", "detail": "", "owner": "", "date": ""}], "takeaway": "", "lead": ""}"""
 
 
 class Guard:
@@ -758,12 +1085,19 @@ class Guard:
 
 
 def clip(s: str, n: int) -> str:
+    """Cut on a clause mark. Never tear a sentence in the middle."""
     s = s.replace("==", "").replace("**", "")
     if len(s) <= n:
         return s
     cut = s[:n]
-    k = max(cut.rfind(c) for c in "，,；;。、 ")
-    return (cut[:k] if k > n * 0.55 else cut).rstrip("，,；;、 ")
+    marks = "，,；;。、.!?？！ "
+    k = max((cut.rfind(c) for c in marks), default=-1)
+    if k > n * 0.4:
+        return cut[:k].rstrip("，,；;、 ")
+    extra = re.search(r"[，,；;。、.!?？！]", s[n:])
+    if extra and n + extra.start() <= int(n * 1.6):
+        return s[:n + extra.start()].rstrip("，,；;、 ")
+    return s
 
 
 def icon_for(want, title, text, used: set) -> str:
@@ -804,7 +1138,7 @@ def _split_line(ln: str, lang: str) -> tuple[str, str]:
     m = re.match(r"^(.{2,24}?)[:：]\s*(.+)$", ln)
     if m:
         return m[1].strip(), m[2].strip()
-    parts = re.split(r"[，,；;]", ln, 1)
+    parts = re.split(r"[，,；;]", ln, maxsplit=1)
     return (parts[0][:14 if lang == "zh" else 30], ln)
 
 
@@ -832,6 +1166,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     mids = p["_mids"]
     src_lines = [inv["lines"][l] for l in p["lines"]]
     title = g(a.get("title"), C("title"), g(p["title"], C("title"), secs[p["secs"][0]]["head"] or w["metric"]))
+    title = keep_label(title, [M[k] for k in mids if k in M])
     if _len(title) > C("title") + 2:
         title = clip(title, C("title"))
     sub = g(a.get("subtitle"), C("subtitle"), secs[p["secs"][0]]["head"])
@@ -843,12 +1178,12 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         mid = x.get("m")
         if mid in M and mid not in seen and (mid in mids or p["form"] == "overview" and mid in p["_allow"]):
             seen.add(mid); kpis.append(kpi_item(M[mid], x, g, lang, used, p["_text"]))
-    if len(kpis) < 3:
+    if len(kpis) < 4:
         for mid in mids:
-            if len(kpis) >= 4:
+            if len(kpis) >= 5:
                 break
             if mid not in seen:
-                seen.add(mid); kpis.append(kpi_item(M[mid], {}, g, lang, used))
+                seen.add(mid); kpis.append(kpi_item(M[mid], {}, g, lang, used, p["_text"]))
     kpis = kpis[:5]
     # exhibits
     said = {x.get("e"): x for x in L("exhibits")}
@@ -861,10 +1196,14 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             tk = g(x.get("takeaway"), C("chart_takeaway"))
             if tk:
                 b["takeaway"] = tk
+        bind_writer_fields(b, x)
+        if b["type"] == "chart" and not (b.get("values") or b.get("series")):
+            continue
+        if b["type"] == "table" and not b.get("rows"):
+            continue
         exs.append(b)
     # cards
     used, cards, usedm = set(), [], set()
-    strip_on = len(kpis) >= 3
     for x in L("cards")[:4]:
         t = g(x.get("title"), C("card_title") + 3)
         if not t:
@@ -903,6 +1242,9 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             usedm.add(m["id"])
             c["label"] = m["label"]
         c["icon"] = icon_for(x.get("icon"), t, tx + " ".join(pts), used)
+        key = (c.get("text") or "") + "|" + "|".join(c.get("points") or [])
+        if key.strip("|") and any((q.get("text") or "") + "|" + "|".join(q.get("points") or []) == key for q in cards):
+            continue
         cards.append(c)
     if len(cards) < 2:
         cards, used = [], set()
@@ -920,6 +1262,20 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             for ln in pool[:3]:
                 h, body = _split_line(ln, lang)
                 cards.append({"title": clip(h, C("card_title") + 3), "text": clip(body, C("card_text") + 10), "icon": icon_for(None, h, body, used)})
+    if len(cards) < 3:
+        seen_t = {(c.get("text") or "") + "|" + "|".join(c.get("points") or []) for c in cards}
+        for ln in src_lines:
+            for q in clauses_of(ln):
+                if len(cards) >= 4:
+                    break
+                key = q + "|"
+                if key in seen_t or len(q) < 8:
+                    continue
+                if any(q == (c.get("text") or "") or q in (c.get("points") or []) for c in cards):
+                    continue
+                h = clip(q, C("card_title") + 3)
+                cards.append({"title": h, "text": clip(q, C("card_text")), "icon": icon_for(None, h, q, used)})
+                seen_t.add(key)
     for c in cards:
         lid = c.pop("_l", None)
         if not lid:
@@ -972,6 +1328,10 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     for x in L("rows")[:8]:
         r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
              "o": g(x.get("owner"), 10 if lang == "zh" else 20), "t": g(x.get("date"), 12 if lang == "zh" else 16)}
+        if r["o"] and r["o"] not in p["_text"]:
+            r["o"] = ""
+        if r["t"] and r["t"] not in p["_text"]:
+            r["t"] = ""
         if r["i"] and r["d"]:
             rows.append(r)
     rtab = None
@@ -987,7 +1347,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     call = {"type": "callout", "label": w["conclusion"], "tone": "soft", "text": tk} if tk else None
 
     form = p["form"]
-    strip = {"type": "kpis", "style": "card", "items": kpis} if len(kpis) >= 3 else None
+    strip = {"type": "kpis", "style": "card", "items": kpis} if len(kpis) >= 2 else None
     if strip and all(k in M and M[k].get("fixed") for k in seen):
         strip = None
     charts = [b for b in exs if b["type"] == "chart"]
@@ -1003,27 +1363,6 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         tabs = [rtab]
 
     def side(cs, n=3, alt=True):
-        thin = alt and sum(len(c.get("text", "")) + sum(len(q) for q in c.get("points") or []) for c in cs[:n]) < (60 if lang == "zh" else 130) * min(n, len(cs))
-        if thin:
-            ev, u2 = [], set()
-            for k in mids:
-                m = M[k]
-                if m.get("fixed") or m["line"] not in inv["lines"] or len(ev) >= 4:
-                    continue
-                ln = inv["lines"][m["line"]]
-                ev.append({"icon": icon_for(None, m["label"], ln, u2), "title": clip(m["label"], 10 if lang == "zh" else 20),
-                           "text": (f"{m['base_label'] or w['base']} {show(m, 'base')} · {m['delta']}" if m["base"] is not None else clip(next((q for q in clauses_of(ln) if _on(m["value"], q)), ln), 24 if lang == "zh" else 50)),
-                           "value": show(m), "tone": "accent"})
-            if len(ev) < 3:
-                for t in [t for s in p["secs"] for t in secs[s]["tables"]]:
-                    tb = inv["tables"][t]
-                    for r in tb["rows"][:4]:
-                        if len(ev) >= 4:
-                            break
-                        ev.append({"icon": icon_for(None, r[0], "", u2), "title": clip(r[0], 10 if lang == "zh" else 20),
-                                   "text": " · ".join(f"{tb['cols'][c]} {r[c]}" for c in range(2, min(4, len(r)))) or tb["cols"][1], "value": r[1], "tone": "accent"})
-            if len(ev) >= 3:
-                return {"type": "events", "title": w["value"] if not src_lines else clip(re.split(r"[:：]", secs[p["secs"][0]]["head"])[-1].strip() or w["value"], 14 if lang == "zh" else 30), "items": ev}
         out = []
         for c in cs[:n]:
             c = copy.deepcopy(c)
@@ -1082,18 +1421,6 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         else:
             bl = ([strip] if strip else []) + [at(charts[0], 0, 1.15)] + ([at(nb(notes), 0)] if notes else []) + [at(side(cards), 1)]
     elif src_lines and len(cards) >= 2:
-        ev = []
-        used = set()
-        for k in mids:
-            if k in seen and strip:
-                continue
-            m = M[k]
-            ev.append({"icon": icon_for(None, m["label"], inv["lines"].get(m["line"], ""), used), "title": clip(m["label"], 8 if lang == "zh" else 18),
-                       "text": clip(inv["lines"].get(m["line"], ""), 22 if lang == "zh" else 48), "value": show(m), "tone": "accent"})
-        right = {"type": "events", "title": clip(re.split(r"[:：]", secs[p["secs"][0]]["head"])[-1].strip() or w["value"], 14 if lang == "zh" else 30), "items": ev[:4]} if len(ev) >= 2 else (nb(notes) if notes else None)
-        cs = row(cards[:3]); cs["numbered"] = True; cs["connect"] = "chevron"
-        for c in cs["items"]:
-            c.pop("icon", None)
         layout, bl = "auto", ([strip] if strip else []) + [row(cards[:3])]
     else:
         layout = "auto"
@@ -1108,7 +1435,8 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         alt = g(p["title"], C("title"))
         title = alt if alt and all(_on(float(n.replace(",", "").lstrip("+-")), body) or 1900 <= float(n.replace(",", "").lstrip("+-")) <= 2100 for n in re.findall(NUM, alt)) else re.sub(r"==", "", title)
     s = {"layout": layout, "tab": tab, "title": title, "subtitle": sub, "message": msg, "source": source, "blocks": bl}
-    return {k: v for k, v in s.items() if v not in ("", None)}
+    s = {k: v for k, v in s.items() if v not in ("", None)}
+    return densify(s, p, inv, lang, w)
 
 
 def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str, tab: int) -> dict:
@@ -1154,11 +1482,17 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
     kinds = {ex[e]["kind"] for e in p["exhibits"]} | {"kpis", "cards"}
     sysm = sysm.replace("SHOTS", fewshot(kinds))
     own = [told(M[m], lang) + (f" (at {M[m]['at']})" if M[m].get("at") else "") for m in mids]
-    other = [told(M[m], lang) for m in sorted(allow - set(mids), key=lambda x: int(x[1:]))][:24]
+    other = [told(M[m], lang) for m in sorted(allow - set(mids), key=lambda x: (x[0], int(re.search(r"\d+", x)[0]) if re.search(r"\d+", x) else 0))][:24]
     exh = "\n".join(f"{e}: {ex[e]['about']} :: {json.dumps({k: v for k, v in ex[e]['block'].items() if k in ('categories', 'values', 'series', 'unit', 'rows')}, ensure_ascii=False)[:700]}" for e in p["exhibits"]) or "none"
-    prompt = (f"Deck: {whole}\nThis page ({p['form']}, chapter {p['chapter']}): {p['title']}\n\nNotes of this page:\n{text}\n\n"
-              f"Computed figures of this page:\n" + ("\n".join(own) or "none") + (f"\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
-              f"\n\nExhibits on this page:\n{exh}")
+    recipe = p.get("recipe") or ""
+    if recipe and recipe in FORMS:
+        prompt = (f"Deck: {whole}\nThis page (recipe {recipe}: {FORMS[recipe][1]}, chapter {p['chapter']}): {p['title']}\n\nNotes of this page:\n{text}\n\n"
+                  f"Computed figures of this page:\n" + ("\n".join(own) or "none") + (f"\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
+                  f"\n\nExhibits on this page (engine-built; do not type their cells):\n{exh}")
+    else:
+        prompt = (f"Deck: {whole}\nThis page ({p['form']}, chapter {p['chapter']}): {p['title']}\n\nNotes of this page:\n{text}\n\n"
+                  f"Computed figures of this page:\n" + ("\n".join(own) or "none") + (f"\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
+                  f"\n\nExhibits on this page:\n{exh}")
     a = {}
     for k in range(2):
         try:
@@ -1166,7 +1500,18 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
             break
         except Exception:
             time.sleep(3 * (k + 1))
-    return assemble(p, a, inv, ex, M, lang, tab)
+    sl = assemble(p, a, inv, ex, M, lang, tab)
+    bad = box_faults(sl, recipe, lang)
+    if bad:
+        retry = prompt + (f"\n\nYour page:\n{json.dumps(a, ensure_ascii=False)[:4000]}\n\nWrong, change only this:\n- " + "\n- ".join(bad[:12]))
+        try:
+            a2 = ask(sysm, retry, "title") or a
+            sl2 = assemble(p, a2, inv, ex, M, lang, tab)
+            if len(box_faults(sl2, recipe, lang)) <= len(bad):
+                sl = sl2
+        except Exception:
+            pass
+    return sl
 
 
 # ------------------------------------------------------------------ frame
@@ -1192,6 +1537,10 @@ def closing(p: dict, inv: dict, lang: str, ask, whole: str) -> dict:
         if not isinstance(x, dict):
             continue
         it = {"title": g(x.get("title"), int(22 * f)), "text": g(x.get("text"), int(30 * f)), "owner": g(x.get("owner"), int(10 * f)), "date": g(x.get("date"), int(12 * f))}
+        if it["owner"] and it["owner"] not in text:
+            it["owner"] = ""
+        if it["date"] and it["date"] not in text:
+            it["date"] = ""
         if it["title"]:
             items.append({k: v for k, v in it.items() if v})
     if len(items) < 2:
@@ -1342,7 +1691,7 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
     except Exception as e:
         log(f"planning: {type(e).__name__}")
         plan = {}
-    todo = plan_fix(plan, inv, ex, n, lang)
+    todo = assign_recipes(plan_fix(plan, inv, ex, n, lang), inv, ms, seed, load_taste())
     chapters = list(dict.fromkeys(p["chapter"] for p in todo))
     if len(chapters) > 6:
         k = -(-len(todo) // 5)
@@ -1396,4 +1745,5 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
             "report": {"ok": fails == 0, "pages": len(spec["slides"]), "score": rep.get("score"), "fails": fails, "open": [], "slides": rep.get("slides"),
                        "deck_issues": rep.get("deck_issues") or [], "forms": [[b.get("chart") or b.get("diagram") or b["type"] for b in s.get("blocks") or []] for s in spec["slides"]],
                        "dropped": dropped, "dense_mode": {"sections": len(inv["secs"]), "tables": len(inv["tables"]), "metrics": len(ms), "exhibits": len(ex),
-                                                          "tables_shown": len({ex[e].get("table") for p in todo for e in p["exhibits"] if ex[e].get("table")})}}}
+                                                          "tables_shown": len({ex[e].get("table") for p in todo for e in p["exhibits"] if ex[e].get("table")}),
+                                                          "recipes": [p.get("recipe") for p in todo]}}}

@@ -251,18 +251,19 @@ function plan(v, cid, m) {
   const whole = () => b.make === "app" && b.ready && !samples.length;        // a ready-made app brings its own tables: no papers, no model
   const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20); };
   const paintMake = () => {
-    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; webRow.style.display = o ? "none" : "contents"; if (ask) ask.hidden = p || f;
+    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; webRow.style.display = o ? "none" : "contents"; denseRow.style.display = b.make === "deck" ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;
     if (p || f) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
     paintStart(); };
   const web = pills([["", L("不上网", "Off")], ["1", L("上网查", "Search the web")]], () => (b.web ? "1" : ""), (k) => { b.web = !!k; paintStart(); });
   const webRow = h("div", { style: "display:contents" }, h("span", {}, L("上网", "Internet")), h("div", { class: "choice2" }, web, h("span", { class: "muted small" }, L("只发出你打的字，文件内容不会发出去。查到的网页会列出来", "Only the words you typed are sent, never your files. Every page used is listed"))));
   const sizeRow = h("div", { style: "display:contents" }, h("span", {}, L("尺寸", "Size")), size);
+  const denseRow = h("div", { style: "display:contents" }, h("span", {}, L("排法", "Layout")), pills([["", L("普通", "Usual")], ["1", L("密排", "Dense")]], () => (b.dense ? "1" : ""), (k) => { b.dense = k === "1"; }));
   paintMake();
   return h("div", { class: "plan" }, h("p", { class: "lead2" }, b.about || b.request),
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
-      sizeRow, paperRow, webRow), own, shots, words,
+      denseRow, sizeRow, paperRow, webRow), own, shots, words,
     b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${b.kind_name}"`)) : null, ask, join,
     h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { extra.hidden = !extra.hidden; reqBox.hidden = extra.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox, extra);
 }

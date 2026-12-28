@@ -26,3 +26,14 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | dense-review-thin | a dense review left pages thin, without icons, charts or an agenda | pagewise.want_dense
 - 2026-12-28 | fixed | layout-check-timeout | a 14-page layout check never finished so failures were not repaired | pagewise.layout_reserve
 - 2026-12-28 | fixed | source-filename | the source line was the uploaded file name | pagewise._source
+- 2026-12-28 | fixed | icons-all-or-nothing | _icons dropped every icon in a list when one item had no match | pagewise._icons
+- 2026-12-28 | fixed | canvas-icons-skipped | own_slide returned before _icons so canvas pages had no icons | pagewise.own_slide
+- 2026-12-28 | fixed | shapes-no-icon | SHAPES for tiles, cards, bullets and process never offered icon | visuals.SHAPES
+- 2026-12-28 | fixed | dense-budget-thin | dense writer was told 250-450 chars and never offered icon, delta, highlight, target or chart notes | dense_mode.WRITE
+- 2026-12-28 | fixed | dense-clip-mid-sentence | clip tore a sentence when no punctuation sat in the window | dense_mode.clip
+- 2026-12-28 | fixed | dense-repeat-cards | cards on one page repeated the same lines | dense_mode.assemble
+- 2026-12-28 | fixed | dense-invent-owner | owner and date columns appeared when the notes did not name them | dense_mode.assemble
+- 2026-12-28 | fixed | dense-relabel-metric | a title renamed a measure (a contract as revenue) | dense_mode.keep_label
+- 2026-12-28 | fixed | dense-recipe-without-data | a named page form was used when the notes could not fill it | dense_mode.pick_recipe
+- 2026-12-28 | fixed | authored-empty-table | blank() dropped column keys so every table rendered empty | not copied; exhibits fill cells
+- 2026-12-28 | fixed | dense-thousands-split | splitting on ASCII comma tore 8,600 so 合同额 never became a metric | dense_mode.metrics_code
