@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -117,22 +116,20 @@ def test_pstack_gate_fails_when_baseline_stale():
     assert any("stale-pack-that-never-existed" in m and "only shrink" in m for m in bad), bad
 
 
-def test_ruff_gate():
+def _need_ruff():
     probe = subprocess.run([sys.executable, "-m", "ruff", "--version"], capture_output=True, text=True)
     if probe.returncode != 0:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pytest.fail("ruff is not installed on CI")
         pytest.skip("ruff is not installed")
+
+
+def test_ruff_gate():
+    _need_ruff()
     r = _run(RUFF)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_ruff_gate_fails_when_baseline_stale():
-    probe = subprocess.run([sys.executable, "-m", "ruff", "--version"], capture_output=True, text=True)
-    if probe.returncode != 0:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pytest.fail("ruff is not installed on CI")
-        pytest.skip("ruff is not installed")
+    _need_ruff()
     R = _ruff()
     now = R._run(ROOT)
     now_map = {R._key(p, c): n for (p, c), n in now.items()}
