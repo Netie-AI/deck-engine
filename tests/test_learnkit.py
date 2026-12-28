@@ -173,7 +173,8 @@ def test_glossary_and_criteria_reach_the_prompt(tmp_path):
     (knowledge.root(tmp_path) / "standards").mkdir(parents=True)
     (knowledge.root(tmp_path) / "standards" / "deck.md").write_text(
         "A right deck: one claim per page, native charts, a source line on figures.\n", "utf-8")
-    text = knowledge.prompt_text(tmp_path, "delivery-review", "accelerator cluster", "deck")
+    text = knowledge.prompt_text(tmp_path, "delivery-review", "accelerator cluster", "deck",
+                                 request="capacity review of smart compute and unit-x on the accelerator cluster")
     assert "smart compute" in text and "AI compute" in text
     assert "unconfirmed" in text  # unit-x
     assert "source document" in text and "one claim per page" in text
@@ -271,7 +272,7 @@ def test_export_import_roundtrip_and_refuses_escape(tmp_path):
 def test_after_brief_adds_source_question_and_glossary(tmp_path):
     knowledge.add_term(tmp_path, "smart compute", "fictional", confirmed=True)
     b = {"make": "deck", "lang": "en", "title": "capacity", "kind": "delivery-review",
-         "request": "capacity review of Unit-Z cluster",
+         "request": "capacity review of Unit-Z cluster using smart compute",
          "figures": [{"title": "North plant Q3", "source": ""}],
          "questions": [{"q": "Who is this for?", "options": ["lead"]}]}
     LK.after_brief(tmp_path, b, None)
@@ -671,7 +672,7 @@ def test_pack_drops_dotdot_src_and_sqlite_uri(isolated):
     db.close()
     assert n == 1
     LK.note_feedback(isolated, [{"ref": "c1"}], "edit", parent="p", child="c")
-    assert feedback.weights(isolated)["c1"] > 0
+    assert feedback.weights(isolated)["c1"] < 0
 
 
 def test_studio_starts_without_loading_variation(tmp_path, monkeypatch):
@@ -690,3 +691,213 @@ def test_studio_starts_without_loading_variation(tmp_path, monkeypatch):
     assert c.get("/api/work/learnkit").json()["cards"] == 0
     loaded = [m for m in sys.modules if m == "deck_engine.variation" or m.startswith("deck_engine.variation.")]
     assert loaded == []
+
+
+def _native(ref, title="Capacity north held"):
+    return {"layout": "auto", "title": title, "moment": "kpi_dashboard", "bg": "", "item": ref,
+            "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}
+
+
+def _dress(tmp_path, monkeypatch, pages, natives, seed=1):
+    monkeypatch.setattr(hand, "designs", lambda store: [
+        {"ref": r, "moment": "kpi_dashboard", "native": natives[r], "polished": True,
+         "bg": "", "item": r,
+         "slots": {"text": [{}] * 3, "table": [], "chart": ["chart"], "pic": []},
+         "titles": natives[r].get("title") or r}
+        for r in natives])
+    monkeypatch.setattr(hand.engine, "preview",
+                        lambda spec, shots=[]: {"report": {"ok": True, "fails": 0, "slides": [{"i": 0, "issues": []}]}})
+    seen = []
+
+    def ask(_sys, prompt, _need):
+        seen.append(prompt)
+        p0 = pages[0]
+        return {"slide": {"layout": "auto", "title": p0["title"],
+                          "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}}
+
+    hand.dress(pages, list(range(len(pages))), 1, "Capacity", "en", {"pack": "consult", "seed": seed}, {},
+               tmp_path, ask, None, lambda t: None)
+    return seen
+
+
+def test_dress_reads_shows_list_and_varies_among_fits(tmp_path, monkeypatch):
+    natives = {}
+    for i in range(12):
+        ref = f"c{i}"
+        natives[ref] = _native(ref)
+        catalog.save(tmp_path, _card(ref, "chart", "capacity", score=80, original=f"orig {ref}"))
+    picks = []
+    for seed in range(24):
+        pages = [{"layout": "auto", "title": "Capacity north held", "subtitle": "", "message": "",
+                  "takeaway": "", "shows": ["trend"], "k": 0,
+                  "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2"],
+                              "series": [{"name": "n", "values": [1, 2]}]}]}]
+        _dress(tmp_path, monkeypatch, pages, natives, seed=seed)
+        picks.append(pages[0]["ref"])
+    assert set(picks) <= set(natives)
+    assert len(set(picks)) > 3
+    assert catalog.role_of_page({"shows": ["trend"]}) == "chart"
+
+
+def test_pick_n_stays_inside_original_fit_gate(tmp_path, monkeypatch):
+    natives = {"t1": _native("t1")}
+    catalog.save(tmp_path, _card("t1", "chart", "Capacity north held", score=90))
+    for i in range(12):
+        natives[f"w{i}"] = _native(f"w{i}", "wedding banquet seating")
+        catalog.save(tmp_path, _card(f"w{i}", "chart", "wedding banquet seating", score=80))
+    natives["bad"] = _native("bad")
+    catalog.save(tmp_path, _card("bad", "chart", "Capacity north held", usable=False, score=99))
+    cards = catalog.load(tmp_path)
+    got = catalog.pick_n(cards, topic="Capacity north held", role="chart", seed=3, n=3)
+    refs = [c["ref"] for c in got]
+    assert refs == ["t1"]
+    assert "bad" not in refs
+    pages = [{"layout": "auto", "title": "Capacity north held", "subtitle": "", "message": "",
+              "takeaway": "", "shows": ["trend"], "k": 0,
+              "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2"],
+                          "series": [{"name": "n", "values": [1, 2]}]}]}]
+    _dress(tmp_path, monkeypatch, pages, natives, seed=3)
+    assert pages[0]["ref"] == "t1"
+
+
+def test_replace_lowers_weight_on_list_shows_dress(tmp_path, monkeypatch):
+    natives = {"f1": _native("f1"), "f2": _native("f2")}
+    catalog.save(tmp_path, _card("f1", "chart", "capacity", score=80))
+    catalog.save(tmp_path, _card("f2", "chart", "capacity", score=80))
+    for _ in range(10):
+        feedback.record(tmp_path, "f1", "replace")
+    LK.note_change(tmp_path, [{"ref": "f1"}, {"ref": "f2"}], {"ref": "f1"}, "edit")
+    w = feedback.weights(tmp_path)
+    assert w["f1"] < 0 and w["f2"] > 0
+    picks = []
+    for seed in range(40):
+        pages = [{"layout": "auto", "title": "Capacity north held", "subtitle": "", "message": "",
+                  "takeaway": "", "shows": ["trend"], "k": 0,
+                  "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2"],
+                              "series": [{"name": "n", "values": [1, 2]}]}]}]
+        _dress(tmp_path, monkeypatch, pages, natives, seed=seed)
+        picks.append(pages[0]["ref"])
+    assert picks.count("f2") > picks.count("f1")
+    assert set(picks) <= {"f1", "f2"}
+
+
+def test_adapt_flags_copied_originals_and_reads_catalog_slots():
+    native = {"layout": "auto", "title": ORIGINAL,
+              "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}
+    t = {"native": native, "slots": [{"id": "s0", "role": "title", "original": ORIGINAL,
+                                     "pattern_confirmed": False}]}
+    _, issues = K.adapt(t, {"slide": {"layout": "auto", "title": "West plant holds at ==8.1==",
+                                      "blocks": [{"type": "bullets", "items": [ORIGINAL, "two", "three"]}]}})
+    assert any("old words" in x for x in issues)
+    polished = {"native": native,
+                "slots": {"text": [{}] * 3, "table": [], "chart": ["chart"], "pic": []},
+                "titles": ORIGINAL,
+                "catalog_slots": [{"id": "s0", "role": "title", "original": ORIGINAL, "hint": "rewrite"}]}
+    ctx = K.slot_context(polished)
+    assert ORIGINAL in ctx and "context only" in ctx
+
+
+def test_after_brief_asks_sources_from_plan_and_papers(tmp_path):
+    knowledge.add_term(tmp_path, "smart compute", "fictional", confirmed=True)
+    b = {"make": "deck", "lang": "en", "title": "capacity", "kind": "delivery-review",
+         "request": "capacity review of Unit-Z: Table 2 and North plant Q3 are 12.4 units",
+         "questions": [{"q": "Who is this for?", "options": ["lead"]}]}
+    d = tmp_path / "project"
+    (d / "files").mkdir(parents=True)
+    (d / "files" / "ops.txt").write_text("Figure 3: West plant Q2 was 8.1 units. No source named.\n", "utf-8")
+    LK.after_brief(tmp_path, b, d)
+    qs = " ".join(q["q"] for q in b["questions"])
+    assert "North plant Q3" in qs or "Table 2" in qs or "Figure 3" in qs
+
+
+def test_guide_budget_keeps_criteria_when_glossary_is_long(tmp_path):
+    for i in range(70):
+        knowledge.add_term(tmp_path, f"filler-term-{i:02d}", "noise word " * 20, confirmed=True)
+    knowledge.add_term(tmp_path, "smart compute", "AI training (fictional)", confirmed=True)
+    d = knowledge.root(tmp_path) / "criteria"
+    d.mkdir(parents=True)
+    (d / "delivery-review.md").write_text(
+        "---\nproject_type: delivery-review\napplies_when: accelerator\n---\n"
+        "Figures must name a source document.\n", "utf-8")
+    (d / "wedding.md").write_text(
+        "---\nproject_type: wedding\n---\nSeating charts ignore sources.\n", "utf-8")
+    (knowledge.root(tmp_path) / "standards").mkdir(parents=True)
+    (knowledge.root(tmp_path) / "standards" / "deck.md").write_text(
+        "A right deck: one claim per page, native charts, a source line on figures.\n", "utf-8")
+    text = LK.guide(tmp_path, "delivery-review", "deck",
+                    "capacity review of smart compute")
+    assert "source document" in text
+    assert "one claim per page" in text
+    assert "smart compute" in text
+    assert "filler-term-00" not in text
+    assert "Seating charts" not in text
+    assert len(text) <= 2000
+
+
+def test_ingest_ocr_image_and_docx_outline_unique_ids(tmp_path):
+    from docx import Document
+    doc = Document()
+    doc.add_heading("West plant holds", 0)
+    doc.add_paragraph("Q3 capacity was 8.1 units (fictional).")
+    buf = io.BytesIO()
+    doc.save(buf)
+    docx = ingest.ingest(tmp_path, "ref.docx", blob=buf.getvalue(), mode="reference", topic="capacity")
+    blob = json.dumps(catalog.load(tmp_path), ensure_ascii=False)
+    assert "West plant" in blob
+    png = io.BytesIO()
+    Image.new("RGB", (640, 160), "white").save(png, "PNG")
+    img = ingest.ingest(tmp_path, "ref.png", blob=png.getvalue(), mode="reference")
+    assert docx["id"] != img["id"]
+    assert "docx" in docx["id"] and "png" in img["id"]
+    try:
+        from intake import ocr
+        eng, _ = ocr.engine()
+    except Exception:
+        eng = None
+    if eng is not None:
+        from PIL import ImageDraw
+        im = Image.new("RGB", (900, 200), "white")
+        ImageDraw.Draw(im).text((30, 70), "North plant Q3", fill="black")
+        ocr_buf = io.BytesIO()
+        im.save(ocr_buf, "PNG")
+        ocr_got = ingest.ingest(tmp_path, "scan.png", blob=ocr_buf.getvalue(), mode="reference")
+        words = json.dumps(catalog.load(tmp_path), ensure_ascii=False)
+        if "North" in words or "plant" in words or "Q3" in words:
+            assert ocr_got["pages"] == 1
+
+
+def test_dense_gap_and_pad_change_html_render():
+    from deck_engine import html as H
+
+    def spec(gap, pad):
+        items = [{"title": f"C{i}", "text": "a card body", "pad": pad} for i in range(12)]
+        return {"kind": "deck", "meta": {"title": "t", "lang": "en"}, "style": {"pack": "consult"},
+                "slides": [{"layout": "auto", "title": "Twelve chips", "source": SRC,
+                            "blocks": [{"type": "cards", "gap": gap, "cols": 6, "items": items}]}]}
+
+    tight, _ = LK.after_layout(spec(16, 8), {}, 1)
+    wide, _ = LK.after_layout(spec(40, 30), {}, 1)
+    assert tight["slides"][0]["blocks"][0]["gap"] == 16
+    assert wide["slides"][0]["blocks"][0]["gap"] == 40
+    a, _ = H.build(tight)
+    b, _ = H.build(wide)
+    assert a != b
+    assert "padding:8px" in a and "padding:30px" in b
+
+
+def test_english_poster_title_is_not_broken_n():
+    brief = "make an illustrated poster for the spring flower show"
+    title = lanes.poster_title(brief)
+    assert not title.lower().startswith("n ")
+    assert "n the spring" not in title.lower()
+    assert "spring" in title.lower() or "flower" in title.lower()
+    from media_engine import plan
+    got = plan.by_rules(brief)["text"]["title"]
+    assert not got.lower().startswith("n ")
+    assert "illustrated" not in got.lower()
+
+
+def test_exe_workflow_prints_selftest_when_exe_fails():
+    yml = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "netiedeck.yml").read_text("utf-8")
+    assert "|| true" in yml
+    assert "cat selftest.txt" in yml

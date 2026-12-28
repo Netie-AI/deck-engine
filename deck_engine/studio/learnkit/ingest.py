@@ -6,6 +6,7 @@ run can reuse it. Originals stay in the store, never the repo.
 """
 from __future__ import annotations
 
+import io
 import json
 import re
 from pathlib import Path
@@ -18,8 +19,10 @@ KIND = {".pptx": "deck", ".pdf": "pdf", ".png": "image", ".jpg": "image", ".jpeg
 
 
 def _safe_name(name: str) -> str:
-    stem = Path(name).stem
-    return re.sub(r"[^\w.\-\u4e00-\u9fff]+", "-", stem).strip("-")[:60] or "upload"
+    p = Path(name)
+    stem = re.sub(r"[^\w.\-\u4e00-\u9fff]+", "-", p.stem).strip("-")[:50] or "upload"
+    suf = re.sub(r"[^a-z0-9]+", "", p.suffix.lower())[:8]
+    return f"{stem}-{suf}" if suf else stem
 
 
 def ingest(store: Path, filename: str, blob: bytes | None = None, *,
@@ -34,7 +37,7 @@ def ingest(store: Path, filename: str, blob: bytes | None = None, *,
     elif extracted is None and blob and kind == "pdf":
         extracted = _from_pdf(store, filename, blob)
     elif extracted is None and blob and kind == "image":
-        extracted = _from_image(filename)
+        extracted = _from_image(filename, blob)
         _dump(store, filename, blob)
     elif extracted is None and blob and kind == "doc":
         extracted = _from_docx(filename, blob)
@@ -109,10 +112,38 @@ def _from_pdf(store: Path, filename: str, blob: bytes) -> dict:
     return {"slides": slides, "lang": "en", "ref_id": _safe_name(filename)}
 
 
-def _from_image(filename: str) -> dict:
-    return {"slides": [{"n": 1, "title": Path(filename).stem, "elements": [
-        {"kind": "image", "box": [0, 0, 1920, 1080], "text": "", "role": "picture"}],
-        "archetype": "photo-split"}], "lang": "en", "ref_id": _safe_name(filename)}
+def _paper_text(filename: str, blob: bytes) -> tuple[list[str], str]:
+    """Reuse cases.papers (OCR on pictures, rows on Word). Short OCR still counts."""
+    from ..cases.papers import PICTURES, read as read_paper
+    got = read_paper(filename, blob)
+    lines = [" ".join(r.get("cells") or []) for r in (got.get("rows") or []) if r.get("cells")]
+    lines = [ln.strip() for ln in lines if ln.strip()]
+    if lines:
+        return lines, got.get("note") or ""
+    if Path(filename).suffix.lower() in PICTURES:
+        from PIL import Image, ImageOps
+        from ..cases import papers as P
+        extra: list = []
+        try:
+            n = P._ocr_rows(ImageOps.exif_transpose(Image.open(io.BytesIO(blob))), "图片", extra, 1)
+        except Exception:
+            n = 0
+        if n and n > 0:
+            lines = [" ".join(r.get("cells") or []) for r in extra if r.get("cells")]
+            return [ln.strip() for ln in lines if ln.strip()], "ocr"
+    return [], got.get("note") or ""
+
+
+def _from_image(filename: str, blob: bytes | None = None) -> dict:
+    text, note = _paper_text(filename, blob) if blob else ([], "")
+    title = (text[0] if text else Path(filename).stem)[:120]
+    body = " ".join(text)[:8000]
+    elements = [{"kind": "image", "box": [0, 0, 1920, 1080], "text": "", "role": "picture"}]
+    if body:
+        elements.append({"kind": "text", "box": [80, 80, 1760, 120], "text": body, "size": 18})
+    return {"slides": [{"n": 1, "title": title, "elements": elements,
+                        "archetype": "photo-split" if not body else "text"}],
+            "lang": "en", "ref_id": _safe_name(filename), "note": note}
 
 
 def _from_docx(filename: str, blob: bytes) -> dict:
@@ -120,18 +151,37 @@ def _from_docx(filename: str, blob: bytes) -> dict:
     try:
         from doc_studio import like
         got = like.learn(blob, filename)
-        for i, sec in enumerate((got.get("sections") or got.get("blocks") or [])[:24], 1):
+        outline = got.get("outline") or []
+        heading = ""
+        for i, sec in enumerate(outline[:24], 1):
             if not isinstance(sec, dict):
                 continue
-            text = str(sec.get("title") or sec.get("text") or sec.get("name") or "")
+            heading = str(sec.get("heading") or "")
+            bits = [heading]
+            for sl in sec.get("slots") or []:
+                if isinstance(sl, dict):
+                    bits.extend(str(x) for x in (sl.get("old_lines") or [])[:4])
+                    if sl.get("old"):
+                        bits.append(str(sl["old"]))
+            text = " ".join(b for b in bits if b).strip()
             if not text:
                 continue
-            slides.append({"n": i, "title": text[:120], "elements": [
-                {"kind": "text", "box": [80, 80, 1600, 80], "text": text, "size": 20}],
+            slides.append({"n": i, "title": (heading or text)[:120], "elements": [
+                {"kind": "text", "box": [80, 80, 1600, 80], "text": text[:800], "size": 20}],
                 "archetype": "text"})
-        title = got.get("name") or title
+        title = got.get("name") or heading or title
     except Exception:
-        pass
+        slides = []
+    if not slides:
+        try:
+            lines, _ = _paper_text(filename, blob)
+        except Exception:
+            lines = []
+        for i, ln in enumerate(lines[:24], 1):
+            slides.append({"n": i, "title": ln[:120], "elements": [
+                {"kind": "text", "box": [80, 80, 1600, 80], "text": ln[:800], "size": 20}],
+                "archetype": "text"})
+        title = (lines[0] if lines else title)
     if not slides:
         slides = [{"n": 1, "title": title, "elements": [
             {"kind": "text", "box": [80, 80, 1600, 80], "text": title, "size": 22}]}]

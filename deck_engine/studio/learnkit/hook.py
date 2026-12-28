@@ -20,20 +20,21 @@ def after_brief(store: Path, brief: dict, pdir: Path | None) -> dict:
         brief["memory"] = [{"q": m["question"], "a": m["answer"], "source": m.get("source") or ""} for m in recalled]
     qs = list(brief.get("questions") or [])
     have = {str(q.get("q") or "").strip().lower() for q in qs if isinstance(q, dict)}
-    for q in knowledge.source_questions(brief, recalled) + knowledge.term_questions(store, brief):
+    for q in knowledge.source_questions(brief, recalled, pdir) + knowledge.term_questions(store, brief):
         if str(q.get("q") or "").strip().lower() not in have:
             qs.append(q)
             have.add(str(q.get("q") or "").strip().lower())
     brief["questions"] = qs[:5]
-    extra = knowledge.prompt_text(store, pt, topic, brief.get("make") or "deck")
+    extra = knowledge.prompt_text(store, pt, topic, brief.get("make") or "deck",
+                                  request=str(brief.get("request") or topic), budget=4000)
     if extra:
         brief["knowledge"] = extra[:4000]
     return brief
 
 
-def guide(store: Path, kind: str = "", make: str = "deck") -> str:
+def guide(store: Path, kind: str = "", make: str = "deck", request: str = "") -> str:
     mk = "doc" if make in ("doc", "sheet") else ("app" if make == "app" else "deck")
-    return knowledge.prompt_text(store, kind, kind, mk)[:2000]
+    return knowledge.prompt_text(store, kind, request or kind, mk, request=request or kind, budget=2000)
 
 
 def after_answers(store: Path, brief: dict) -> None:
@@ -58,7 +59,7 @@ def after_kb_first(store: Path, result: dict, seed: int, lang: str) -> dict:
         cards = catalog.load(store)
         pages = result.get("pages") or []
         wants = [{"topic": p.get("title") or p.get("chapter") or "",
-                  "role": catalog.role_of(str(p.get("shows") or p.get("k") or ""))}
+                  "role": catalog.role_of_page(p)}
                  for p in pages]
         picked = catalog.pick_pages(cards, wants, seed) if cards else []
         result.setdefault("report", {})
@@ -116,6 +117,15 @@ def note_feedback(store: Path | None, pages, action: str, parent: str = "", chil
         feedback.note_pages(store, pages, action, parent=parent, child=child)
     except Exception:
         pass
+
+
+def note_change(store: Path | None, pages, changed, action: str, parent: str = "", child: str = "") -> None:
+    """changed pages go down; other pages of this run that kept their design go up."""
+    changed = changed if isinstance(changed, list) else [changed]
+    note_feedback(store, changed, action, parent=parent, child=child)
+    refs = {p.get("ref") for p in changed if isinstance(p, dict)}
+    others = [p for p in (pages or []) if isinstance(p, dict) and p.get("ref") and p.get("ref") not in refs]
+    note_feedback(store, others, "keep", parent=parent, child=child)
 
 
 def restore_design(out: dict, old: dict) -> dict:

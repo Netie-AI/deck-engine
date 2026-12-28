@@ -172,7 +172,7 @@ def edit(store: Path, pid: str, cid: str | None, rid: str, page: int, sets: list
     say = "；".join(f"{str(a)[:24]} 改成{str(b)[:24]}" for a, b in was[:3] if a != b) or "改了行"
     out = _rebuild(store, pid, rid, pages, g, r, f"手工改第 {page} 页：{say}"[:120], t0, log, render, [page])
     from ..learnkit import hook as LK
-    LK.note_feedback(store, [p], "edit", parent=rid, child=out)
+    LK.note_change(store, pages, p, "edit", parent=rid, child=out)
     old = {f for a, _ in was for f in FIGURE.findall(str(a)) if len(re.sub(r"\D", "", f)) > 1} - {f for _, b in was for f in FIGURE.findall(str(b))}
     still = {}
     for i, q in enumerate(pages):
@@ -398,7 +398,7 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
         base = {**p, **(p.get("std") or {})}
         seen = set(p.get("tried") or [])
         avail = [t for t in pool if t["ref"] not in taken | seen]
-        role = C.role_of(str(base.get("shows") or (visuals.form(base["blocks"][0]) if base.get("blocks") else "") or "other"))
+        role = C.role_of_page(base)
         linked = [c for c in cards if c.get("ref") in {t["ref"] for t in avail}]
         order = []
         if linked:
@@ -407,7 +407,12 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             for c in picked:
                 t = by_ref.get(c["ref"])
                 if t:
-                    order.append({**t, "slots": c.get("slots") or t.get("slots")})
+                    cs = c.get("slots")
+                    slots = cs if isinstance(cs, list) and cs else t.get("slots")
+                    extra = {**t, "slots": slots, "ref": c["ref"]}
+                    if isinstance(slots, dict) and isinstance(cs, list):
+                        extra["catalog_slots"] = cs
+                    order.append(extra)
         if not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
             order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
@@ -457,6 +462,8 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     out = desk._again(store, pid, rid, pages, g, r, f"第 {'、'.join(map(str, done))} 页用了资料库版式", record, t0, log, render, tries=0, only=done)
     from ..learnkit import hook as LK
     LK.note_feedback(store, old_pages, "replace", parent=rid, child=out)
-    LK.note_feedback(store, [pages[i] for i in todo if (i + first) in done], "keep", parent=rid, child=out)
+    skipped = set(todo)
+    LK.note_feedback(store, [pages[i] for i in range(len(pages)) if i not in skipped], "keep",
+                     parent=rid, child=out)
     say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
     return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done)

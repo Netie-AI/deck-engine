@@ -90,7 +90,11 @@ STYLE_BIT = re.compile(
     r"(?:colour|color)ful(?:\s+illustration(?:\s+style)?)?|vibrant",
     re.I,
 )
-ASK = re.compile(r"^(?:一张|一份|一幅|(?:请|麻烦)?(?:帮我|给我|我要|我想要?)?(?:做|写|生成|设计|出|来|弄)(?:一)?(?:张|个|份|幅)?)|(?:please\s+)?(?:make|create|design|generate|i (?:need|want))\s+(?:me\s+)?(?:a|an)?\s*", re.I)
+ASK = re.compile(
+    r"^(?:一张|一份|一幅|(?:请|麻烦)?(?:帮我|给我|我要|我想要?)?(?:做|写|生成|设计|出|来|弄)(?:一)?(?:张|个|份|幅)?)"
+    r"|(?:please\s+)?(?:make|create|design|generate|i (?:need|want))\s+(?:me\s+)?(?:an|a)?\s*",
+    re.I,
+)
 POSTER = re.compile(r"(?:的)?(?:会动的?|动态的?)?(?:宣传|活动|培训|课程)?(?:海报|图片|长图|头图|贺卡|卡片)$|\b(?:(?:moving|animated)\s+)?(?:poster|flyer|banner|card|picture|image)\b\s*(?:for|about|on|:)?\s*", re.I)
 SIZE_WORD = re.compile(r"\s*(?:a4|\u624b\u673a\u957f\u56fe|\u957f\u56fe|\u7ad6\u7248|\u6a2a\u7248|\u65b9\u56fe|\u5934\u56fe|9\s*[:\uff1a]\s*16|16\s*[:\uff1a]\s*9)\s*", re.I)
 FIGURE = re.compile(r"(\d[\d,.]*\s*(?:%|％|亿元?|万元?|倍|天|小时|分钟|人|家|台|套|个|million|billion|k\b|x\b|days?|hours?)?)", re.I)
@@ -214,6 +218,7 @@ def by_rules(brief: str, want: dict | None = None) -> dict:
                         t["kicker"] = lead
                     continue
                 c = POSTER.sub("", SIZE_WORD.sub("", ASK.sub("", p))).strip(" \uff0c,\uff1a:\u7684")
+                c = re.sub(r"^n\s+", "", c)  # leftover of (?:a|an)? matching the 'a' of 'an'
                 c = re.sub(r"^(?:\u5173\u4e8e|for|about|the)\s*(?![a-z])", "", c, flags=re.I).strip() if lang == "zh" else re.sub(r"^(?:(?:for|about|the)\s+)+", "", c, flags=re.I)
                 c = drop_style(c)
                 if style_only(p) or STYLE_BIT.search(p) and not c:

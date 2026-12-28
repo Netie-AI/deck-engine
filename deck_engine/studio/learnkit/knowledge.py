@@ -88,8 +88,17 @@ def find_term(store: Path | None, word: str) -> dict | None:
     return None
 
 
-def prompt_glossary(store: Path | None = None, limit: int = 40) -> str:
-    rows = glossary(store)[:limit]
+def prompt_glossary(store: Path | None = None, limit: int = 40, request: str = "") -> str:
+    rows = glossary(store)
+    hay = (request or "").lower()
+    if hay:
+        hit = []
+        for g in rows:
+            names = [g.get("term") or ""] + list(g.get("aliases") or [])
+            if any(n and n.lower() in hay for n in names if n):
+                hit.append(g)
+        rows = hit
+    rows = rows[:limit]
     if not rows:
         return ""
     lines = ["## Glossary (use these words; aliases mean the same thing)"]
@@ -113,7 +122,7 @@ def _front(text: str) -> tuple[dict, str]:
 
 
 def criteria(store: Path | None, project_type: str = "", product: str = "") -> str:
-    """Review criteria whose front matter matches project_type or product/topic keywords."""
+    """Review criteria whose front matter matches project_type. Typed files are not dumped for empty kind."""
     d = root(store) / "criteria"
     if not d.is_dir():
         return ""
@@ -122,7 +131,11 @@ def criteria(store: Path | None, project_type: str = "", product: str = "") -> s
     for f in sorted(d.glob("*.md")):
         meta, body = _front(f.read_text("utf-8", errors="replace"))
         keys = {w.lower() for w in WORD.findall(" ".join(str(meta.get(k) or "") for k in ("project_type", "applies_when")))}
-        if not want or (meta.get("project_type", "").lower() == (project_type or "").lower()) or (keys & want):
+        pt = (meta.get("project_type") or "").lower()
+        if want:
+            if pt == (project_type or "").lower() or (keys & want):
+                hits.append(body.strip())
+        elif not pt:
             hits.append(body.strip())
     return "\n\n".join(hits[:4])
 
@@ -132,11 +145,25 @@ def standards(store: Path | None, kind: str = "deck") -> str:
     return f.read_text("utf-8", errors="replace").strip() if f.is_file() else ""
 
 
-def guides(store: Path | None = None) -> list[tuple[str, str]]:
+def guides(store: Path | None = None, project_type: str = "", kind: str = "") -> list[tuple[str, str]]:
     d = root(store) / "guides"
     if not d.is_dir():
         return []
-    return [(f.stem, f.read_text("utf-8", errors="replace").strip()) for f in sorted(d.glob("*.md"))]
+    want = {w.lower() for w in WORD.findall(f"{project_type} {kind}")}
+    out = []
+    for f in sorted(d.glob("*.md")):
+        raw = f.read_text("utf-8", errors="replace")
+        meta, body = _front(raw)
+        keys = {w.lower() for w in WORD.findall(f.stem + " " + " ".join(str(meta.get(k) or "") for k in ("project_type", "applies_when", "kind")))}
+        pt = (meta.get("project_type") or "").lower()
+        if want:
+            if pt and pt != (project_type or "").lower() and not (keys & want):
+                continue
+        elif pt:
+            continue
+        if body.strip():
+            out.append((f.stem, body.strip()))
+    return out
 
 
 def memory_path(store: Path | None = None) -> Path:
@@ -206,21 +233,49 @@ def lookup(store: Path | None, term: str, *, web: bool = False) -> dict:
             "ask": f"What does '{term}' mean in this project?"}
 
 
-def prompt_text(store: Path | None, project_type: str = "", product: str = "", kind: str = "deck") -> str:
+def prompt_text(store: Path | None, project_type: str = "", product: str = "", kind: str = "deck",
+                request: str = "", budget: int = 0) -> str:
+    """Each section keeps its own share of the budget so criteria and standards always arrive."""
     k = {"doc": "doc", "sheet": "doc", "app": "app", "poster": "deck"}.get(kind, kind or "deck")
     if k not in ("deck", "doc", "app"):
         k = "deck"
-    parts = [prompt_glossary(store), criteria(store, project_type, product),
-             standards(store, k) or standards(store, "deck")]
-    for name, body in guides(store)[:4]:
-        if body:
-            parts.append(f"## Guide: {name}\n{body[:1200]}")
+    hay = request or f"{project_type} {product}"
+    gloss = prompt_glossary(store, request=hay)
+    crit = criteria(store, project_type, product)
+    std = standards(store, k) or standards(store, "deck")
+    gds = "\n\n".join(f"## Guide: {name}\n{body[:1200]}" for name, body in guides(store, project_type, k)[:4] if body)
     mem = recall(store, project_type, product)
+    remembered = ""
     if mem:
-        parts.append("## Remembered for this kind of work\n" + "\n".join(
+        remembered = "## Remembered for this kind of work\n" + "\n".join(
             f"- {m['question']}: {m['answer']}" + (f" (source: {m['source']})" if m.get("source") else "")
-            for m in mem[:12]))
-    return "\n\n".join(p for p in parts if p).strip()
+            for m in mem[:12])
+    chunks = [
+        (gloss, 0.22),
+        (crit, 0.30),
+        (std, 0.25),
+        (gds, 0.16),
+        (remembered, 0.07),
+    ]
+    cap = int(budget) if budget else 0
+    if cap <= 0:
+        return "\n\n".join(p for p, _ in chunks if p).strip()
+    parts = []
+    for text, share in chunks:
+        if not text:
+            continue
+        n = max(120, int(cap * share))
+        parts.append(text.strip()[:n])
+    return "\n\n".join(parts).strip()
+
+
+FIG_LABEL = re.compile(
+    r"(?:Figure|Fig\.|Table|Chart|Exhibit|图|表)\s*[\dA-Z.]+(?:\s*[:：.\-]\s*[^\n,;]{2,48})?",
+    re.I,
+)
+NAMED_FIG = re.compile(
+    r"\b((?:[A-Z][A-Za-z]+(?:\s+[A-Z][a-z]+){0,3})\s+(?:Q[1-4]|FY\d{2,4}|20\d{2})(?:[^\n]{0,24}\d[\d.,]*\s*%?)?)",
+)
 
 
 def _named_gaps(brief: dict) -> list[str]:
@@ -237,14 +292,48 @@ def _named_gaps(brief: dict) -> list[str]:
     return names[:8]
 
 
+def harvest_names(brief: dict, pdir: Path | None = None) -> list[str]:
+    """Unsourced figures and tables from the brief, plan pages, and project papers."""
+    names = list(_named_gaps(brief))
+    seen = {n.lower() for n in names}
+    blob = " ".join(str(brief.get(k) or "") for k in ("request", "said", "about", "title", "need"))
+    for p in list(brief.get("plan") or []) + list(brief.get("pages") or []):
+        if not isinstance(p, dict):
+            continue
+        blob += " " + " ".join(str(p.get(k) or "") for k in ("title", "claim", "message", "subtitle"))
+        for f in (p.get("facts") or [])[:12]:
+            blob += " " + (f if isinstance(f, str) else json.dumps(f, ensure_ascii=False)[:160])
+    if pdir:
+        files = Path(pdir) / "files"
+        if files.is_dir():
+            for f in list(files.glob("*.txt"))[:16]:
+                try:
+                    blob += " " + f.read_text("utf-8", errors="replace")[:3000]
+                except OSError:
+                    pass
+    ranked = []
+    for m in FIG_LABEL.findall(blob or ""):
+        n = re.sub(r"\s+", " ", m).strip()[:80]
+        if n and n.lower() not in seen:
+            ranked.append(n)
+            seen.add(n.lower())
+    for m in NAMED_FIG.findall(blob or ""):
+        n = re.sub(r"\s+", " ", m).strip()[:80]
+        if n and n.lower() not in seen and n.lower() not in STOP:
+            ranked.append(n)
+            seen.add(n.lower())
+    return (names + ranked)[:5]
+
+
 def is_source_answer(question: str) -> bool:
     return bool(SOURCE_Q.search(question or ""))
 
 
-def source_questions(brief: dict, recalled: list[dict] | None = None) -> list[dict]:
-    """Ask only for named figures/columns that lack a source. Reuse a remembered answer when topics overlap."""
+def source_questions(brief: dict, recalled: list[dict] | None = None,
+                     pdir: Path | None = None) -> list[dict]:
+    """Ask for the most important unsourced figures on the front page. Reuse memory when topics overlap."""
     recalled = recalled or []
-    names = _named_gaps(brief)
+    names = harvest_names(brief, pdir)
     if not names:
         return []
     by_q = {(m.get("question") or "").strip().lower(): m for m in recalled}

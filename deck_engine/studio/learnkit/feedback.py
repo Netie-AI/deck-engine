@@ -1,8 +1,8 @@
 """Local keep/edit/replace/undo on parent and child runs.
 
 Weight is the keep-vs-change *rate* for a design, not a running sum, so a few
-popular pages cannot lock the catalog. Edit (typed words, same layout) is a
-weak keep. Replace, swap, redesign and undo count as changes.
+popular pages cannot lock the catalog. Edit, swap, redesign and undo lower the
+weight. Keep raises it, only when the person left that page unchanged.
 """
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ from pathlib import Path
 from .catalog import pack_dir
 
 KEEP = {"keep"}
-EDIT = {"edit"}
-CHANGE = {"replace", "undo"}
+CHANGE = {"replace", "undo", "edit"}
 CAP = 1.0
 
 
@@ -23,7 +22,7 @@ def path(store: Path | None) -> Path:
 
 
 def record(store: Path | None, ref: str, action: str, *, parent: str = "", child: str = "") -> None:
-    if not ref or action not in (KEEP | EDIT | CHANGE):
+    if not ref or action not in (KEEP | CHANGE):
         return
     row = {"ref": str(ref)[:120], "action": action, "parent": str(parent or "")[:24],
            "child": str(child or "")[:24], "at": int(time.time())}
@@ -39,7 +38,6 @@ def weights(store: Path | None) -> dict[str, float]:
     if not f.is_file():
         return {}
     keep: dict[str, int] = {}
-    edit: dict[str, int] = {}
     change: dict[str, int] = {}
     for line in f.read_text("utf-8").splitlines():
         line = line.strip()
@@ -54,17 +52,15 @@ def weights(store: Path | None) -> dict[str, float]:
             continue
         if act in KEEP:
             keep[ref] = keep.get(ref, 0) + 1
-        elif act in EDIT:
-            edit[ref] = edit.get(ref, 0) + 1
         elif act in CHANGE:
             change[ref] = change.get(ref, 0) + 1
     out = {}
-    for ref in set(keep) | set(edit) | set(change):
-        k, e, c = keep.get(ref, 0), edit.get(ref, 0), change.get(ref, 0)
-        n = k + e + c
+    for ref in set(keep) | set(change):
+        k, c = keep.get(ref, 0), change.get(ref, 0)
+        n = k + c
         if not n:
             continue
-        out[ref] = max(-CAP, min(CAP, (k + 0.3 * e - c) / n))
+        out[ref] = max(-CAP, min(CAP, (k - c) / n))
     return out
 
 

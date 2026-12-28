@@ -584,12 +584,37 @@ Rules
 JSON only: {{"slide": {{...the whole slide...}}}}"""
 
 
+def _native_slots(t: dict) -> list[dict]:
+    """When polished slots are a count dict, originals live on the native slide."""
+    n = t.get("native") if isinstance(t.get("native"), dict) else {}
+    out, seen = [], set()
+    title = str(n.get("title") or t.get("titles") or t.get("title") or "").strip()
+    if title:
+        out.append({"id": "title", "role": "title", "original": title, "hint": "rewrite for this user"})
+        seen.add(title)
+    for i, s in enumerate(list(_strings(n))[:10]):
+        s = str(s or "").strip()
+        if s and s not in seen and len(s) > 8:
+            out.append({"id": f"b{i}", "role": "body", "original": s, "hint": "rewrite for this user"})
+            seen.add(s)
+    return out
+
+
+def slot_list(t: dict) -> list[dict]:
+    """Catalog card slots when present; else native strings. Count-dict polished slots are not a list."""
+    slots = t.get("slots")
+    if isinstance(slots, list):
+        return [s for s in slots if isinstance(s, dict)]
+    extra = t.get("catalog_slots")
+    if isinstance(extra, list) and extra:
+        return [s for s in extra if isinstance(s, dict)]
+    return _native_slots(t)
+
+
 def slot_context(t: dict) -> str:
     """Originals and confirmed-pattern hints as context only. Not words to copy."""
     lines = []
-    for s in t.get("slots") or []:
-        if not isinstance(s, dict):
-            continue
+    for s in slot_list(t):
         orig = str(s.get("original") or "").strip()
         if not orig and not s.get("hint"):
             continue
@@ -605,8 +630,8 @@ def slot_context(t: dict) -> str:
 def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
     """The engine page with new content, and what is still wrong: blocks lost, too thin, old words left.
 
-    Slot originals are context. Leftover copies of a confirmed pattern on the output are a fail.
-    Page chrome (slide image and logo boxes) is kept.
+    Slot originals are context. A copy of original wording on a new user's output is a fail,
+    confirmed or not, unless keep_original. Page chrome (slide image and logo boxes) is kept.
     """
     new = got.get("slide")
     if not isinstance(new, dict) or not new.get("title"):
@@ -627,8 +652,8 @@ def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
         new = restore_chrome(new, old)
     except Exception:
         pass
-    must_go = [str(s.get("original") or "").strip() for s in (t.get("slots") or [])
-               if isinstance(s, dict) and s.get("pattern_confirmed") and not s.get("keep_original")
+    must_go = [str(s.get("original") or "").strip() for s in slot_list(t)
+               if isinstance(s, dict) and not s.get("keep_original")
                and len(str(s.get("original") or "").strip()) > 8]
     if must_go:
         news = "\n".join(_strings(new))

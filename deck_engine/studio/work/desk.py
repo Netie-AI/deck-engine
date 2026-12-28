@@ -257,13 +257,13 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
 
 
-def _guide(store: Path, kind: str, make: str = "deck") -> str:
+def _guide(store: Path, kind: str, make: str = "deck", request: str = "") -> str:
     try:
         text = skillbook.get(store, kind)["body"][:6000] if kind else ""
     except Exception:
         text = ""
     from ..learnkit import hook as LK
-    extra = LK.guide(store, kind, make)
+    extra = LK.guide(store, kind, make, request)
     return (text + ("\n\n" + extra if extra else ""))[:8000]
 
 
@@ -410,7 +410,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:
             sid = b["sample_lib"]
-        guide = _guide(store, b.get("kind"), b.get("make") or "deck")
+        guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "")
         run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=2), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
@@ -423,7 +423,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
         look = (like or {}).get("style") or p.get("look")
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck"), b.get("pages"), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or ""), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
@@ -593,7 +593,7 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
         files = [*files, ("系统算出的数" if b["lang"] == "zh" else "Worked out by the system", "\n".join(sums))]
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
     fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
-    guide = _guide(store, b.get("kind"), "doc")
+    guide = _guide(store, b.get("kind"), "doc", b.get("request") or "")
     o = {"prompt": want + (f"\nRemembered:\n{known}" if known else "") + (f"\n{guide}" if guide else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
     res = work.write(o, stage=lambda k, s="", t="", *a: log(str(t) or "写文档"))
     for x in res["spec"]["body"]:                  # "1. " typed into a bullet shows two marks
@@ -649,7 +649,7 @@ def _app(store, pid, b, want, meta, log) -> str:
                 q["notes"].append(notes.add(AR._nroot(aid), f["name"], blob)["id"])
         except Exception as e:
             log(f"{f['name']}：{str(e)[:80]}")
-    guide = _guide(store, b.get("kind"), "app")
+    guide = _guide(store, b.get("kind"), "app", b.get("request") or "")
     q["request"] = {"prompt": want + (f"\n{guide}" if guide else ""), "lang": b["lang"], "kind": None}
     AR._save(aid, q)
     AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
@@ -827,7 +827,7 @@ def swap(store: Path, pid: str, cid: str | None, rid: str, page: int, block: str
     what = f"第 {page} 页：{visuals.label(visuals.form(old), g['lang'])} 换成{visuals.label(form, g['lang'])}"
     out = _again(store, pid, rid, pages, g, r, what, [], t0, log, render, tries=0, only=[page])
     from ..learnkit import hook as LK
-    LK.note_feedback(store, [p], "replace", parent=rid, child=out)
+    LK.note_change(store, pages, p, "replace", parent=rid, child=out)
     return _tell(store, pid, cid, out, what + "。数字没有变。")
 
 

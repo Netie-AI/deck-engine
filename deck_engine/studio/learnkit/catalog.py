@@ -27,6 +27,17 @@ ROLE_OF = {
     "delta": "comparison", "cards": "other", "text": "other", "hub": "other",
     "stairs": "other", "photo-split": "other", "statement": "other",
 }
+# pagewise.shows is a list of visuals.FAMILIES (main first). str(["trend"]) is not a role.
+SHOW_ROLE = {
+    "trend": "chart", "compare": "chart", "share": "chart", "change": "chart",
+    "target": "chart", "figures": "kpi", "detail": "table", "table": "table",
+    "structure": "architecture", "relation": "matrix", "process": "flow",
+    "decision": "flow", "schedule": "timeline", "versus": "comparison",
+    "points": "other", "roles": "other", "cause": "other",
+    "line": "chart", "column": "chart", "area": "chart", "hbar": "chart",
+    "stacked": "chart", "donut": "chart", "grouped": "chart", "radar": "chart",
+    "kpis": "kpi",
+}
 SLOT_ROLES = ("title", "kpi", "label", "body", "table", "chart", "image", "logo", "chrome")
 TOP = 8
 LATIN = re.compile(r"[a-z0-9]{2,}")
@@ -82,7 +93,33 @@ def role_ok(card: dict, role: str) -> bool:
 
 def role_of(word: str) -> str:
     a = kb_label.canon(word) or (word or "").strip().lower().replace("_", "-")
-    return ROLE_OF.get(a, a if a in ROLES else "other")
+    return SHOW_ROLE.get(a) or ROLE_OF.get(a, a if a in ROLES else "other")
+
+
+def role_of_page(page: dict | None) -> str:
+    """Role from a real page: shows is a list (main family first), never str(list)."""
+    page = page or {}
+    shows = page.get("shows")
+    if isinstance(shows, (list, tuple)):
+        first = next((str(s).strip() for s in shows if str(s).strip()), "")
+    else:
+        first = str(shows or "").strip()
+    if first.startswith("[") and first.endswith("]"):
+        first = ""
+    if first:
+        r = role_of(first)
+        if r != "other" or first.lower() in SHOW_ROLE:
+            return r
+    blocks = page.get("blocks") or []
+    if blocks and isinstance(blocks[0], dict):
+        form = str(blocks[0].get("type") or blocks[0].get("chart") or "")
+        try:
+            from ... import visuals
+            form = visuals.form(blocks[0]) or form
+        except Exception:
+            pass
+        return role_of(form)
+    return "other"
 
 
 def _read(f: Path) -> list[dict]:
@@ -308,16 +345,23 @@ def pick(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
 
 def pick_n(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
            used: set | None = None, n: int = 3, weights: dict | None = None) -> list[dict]:
-    """Up to n equally fitting designs, rotated. None is unusable."""
-    out, taken = [], set(used or ())
-    for i in range(max(1, n)):
-        got = pick(cards, topic=topic, role=role, seed=int(seed) + i * 17, used=taken, weights=weights)
-        if not got:
+    """Up to n from the original fit gate. Never re-score leftovers; never usable=false."""
+    taken = set(used or ())
+    pool = [c for c in _fitting(cards, topic, role, taken, weights) if c.get("usable", True)]
+    out = []
+    for i in range(max(1, int(n))):
+        left = [c for c in pool
+                if c.get("ref") not in taken
+                and (c.get("layout_fp") or c.get("ref")) not in taken]
+        if not left:
             break
+        rng = random.Random((int(seed) + i * 17) & 0xFFFFFFFF)
+        wmap = weights or {}
+        ww = [1.0 + TILT * max(-1.0, min(1.0, float(wmap.get(c.get("ref") or "", 0.0)))) for c in left]
+        got = rng.choices(left, weights=ww, k=1)[0]
         out.append(got)
         taken.add(got["ref"])
-        if got.get("layout_fp"):
-            taken.add(got["layout_fp"])
+        taken.add(got.get("layout_fp") or got["ref"])
     return out
 
 
