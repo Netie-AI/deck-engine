@@ -7,6 +7,7 @@ A page is a paper like any other: its figures count only with the line they stan
 from __future__ import annotations
 
 import concurrent.futures as cf
+import contextvars
 import html
 import json
 import os
@@ -20,7 +21,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import connectors
+from . import connectors, places
 
 LINK = re.compile(r"https://[^\s<>\"'，。；、）)】》]+", re.I)
 WANT = re.compile(
@@ -82,14 +83,14 @@ WARN_DROP = {
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 BUDGET, FIND_SEC, ASK_SEC, WORKERS, NEED_PAGES = 45.0, 12.0, 12.0, 6, 8
-FLOOR, PLACE_BONUS, LEN_BONUS, LEN_REF = 0.5, 0.2, 0.15, 600
+FLOOR, PLACE_BONUS, LEN_BONUS, LEN_REF, WIN = 0.5, 0.2, 0.15, 600, 1200
 
 ASK = """Somebody wants a file made and needs facts from the internet for it.
 Name the subject they want facts about, not the instruction to search and not the file to make.
 "Search the web for ISO 9001 and make a short deck" -> queries about ISO 9001, never "the web" or "a short deck".
 Write 1 to 4 short search queries for that subject. Give the same topic in English and in Chinese when both help.
 Leave out names of private persons, phone numbers, and account or order numbers.
-JSON only: {"queries": [""]}"""
+JSON only: {"queries": [""], "places": [""]}"""
 RANK = """Keep pages about the query for a deck. Drop homonyms and country-only pages. Prefer a full article.
 JSON only: {"keep": [0]}  empty keep means save nothing."""
 OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
@@ -99,6 +100,7 @@ CACHE_TTL = 600.0
 _CACHE: dict[str, tuple[float, bytes]] = {}
 _CACHE_LOCK = threading.Lock()
 _wait = time.sleep
+_extra_places: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("places", default=())
 
 
 def links(said: str) -> list[str]:
@@ -139,15 +141,19 @@ def queries(said: str, ask=None, get=None) -> list[str]:
     """1 to 4 search queries. Model when ready; otherwise the original topic, unsplit."""
     t = _safe(said)[:1500]
     got = []
+    extra: list[str] = []
     if ask:
         try:
-            raw = _call_ask(ask, ASK, f"Their words:\n{t}", "queries", sec=8.0).get("queries") or []
+            blob = _call_ask(ask, ASK, f"Their words:\n{t}", "queries", sec=8.0)
+            raw = blob.get("queries") or []
+            extra = [str(p).strip() for p in (blob.get("places") or []) if str(p).strip()]
             for q in raw:
                 s = _topic(str(q)) or _safe(str(q))[:120]
                 if s and s not in got:
                     got.append(s[:120])
         except Exception:                               # no answer: the topic of the words
             pass
+    _extra_places.set(tuple(extra))
     if not got:
         t = _topic(said)
         if t:
@@ -169,52 +175,79 @@ def _parts(q: str) -> list[str]:
 
 
 def _places(q: str) -> list[str]:
-    """Named places: 'in/at X', a leading short CJK token, or a 2-4 char prefix of an unspaced run."""
-    found = []
-    for m in re.finditer(r"\b(?:in|at)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*)", q or ""):
-        found.append(m.group(1))
-    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
-    if len(cjk) >= 2 and 2 <= len(cjk[0]) <= 4:
-        found.append(cjk[0])
-    elif len(cjk) == 1 and len(cjk[0]) >= 8:
-        run = cjk[0]
-        for n in (4, 3, 2):
-            if len(run) - n >= 4:
-                found.append(run[:n])
-                break
-    return list(dict.fromkeys(found))
+    """Known place names in the query, plus any the model named. No first-token heuristic."""
+    found = list(_extra_places.get())
+    found.extend(places.in_query(q or ""))
+    out, seen = [], set()
+    for p in found:
+        k = (p or "").lower()
+        if k and k not in seen:
+            seen.add(k)
+            out.append(p)
+    return out
 
 
 def _words(q: str) -> set[str]:
     return set(_parts(q))
 
 
+def _more_queries(q: str) -> list[str]:
+    """Same topic, other catalog strings: space after a known place, English alias, long subject token."""
+    out = []
+    named = _places(q)
+    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
+    if len(cjk) == 1:
+        run = cjk[0]
+        for p in named:
+            if run.startswith(p) and len(run) > len(p):
+                rest = run[len(p):]
+                out.append(p + " " + rest)
+                for f in places.forms(p):
+                    if re.match(r"[A-Za-z]", f):
+                        out.append(f + " " + rest)
+                        break
+                if len(rest) >= 4:
+                    out.append(rest)
+                break
+    for tok in _parts(q):
+        if tok.lower() in {p.lower() for p in named}:
+            continue
+        if re.search(r"[\u3400-\u9fff]", tok) and len(tok) >= 4:
+            out.append(tok)
+    seen, uniq = set(), []
+    for x in out:
+        if x and x != q and x not in seen:
+            seen.add(x)
+            uniq.append(x)
+    return uniq[:3]
+
+
 def _terms(q: str) -> list[str]:
-    """English words plus adjacent pairs; Chinese as character bigrams of the subject, not the place."""
+    """English words plus adjacent pairs; Chinese as tokens and character bigrams. Spaces do not split a match."""
     parts, out, seen = _parts(q), [], set()
-    places = _places(q)
-    skip = {p.lower() for p in places}
+    skip = {p.lower() for p in _places(q)}
 
     def add(x: str) -> None:
         s = (x or "").strip()
-        if s and s.lower() not in seen:
+        if s and s.lower() not in seen and s.lower() not in skip:
             seen.add(s.lower())
             out.append(s)
-
-    def strip_place(part: str) -> str:
-        for p in places:
-            if part.startswith(p) and len(part) > len(p):
-                return part[len(p):]
-        return part
 
     for p in parts:
         if p.lower() in skip:
             continue
         if re.search(r"[\u3400-\u9fff]", p) and len(p) >= 2:
-            rest = strip_place(p)
+            rest = p
+            for pl in _places(q):
+                if rest.startswith(pl) and len(rest) > len(pl):
+                    rest = rest[len(pl):]
+                    break
             if len(rest) >= 2:
-                for i in range(len(rest) - 1):
-                    add(rest[i:i + 2])
+                if len(rest) == 2:
+                    add(rest)
+                else:
+                    for i in range(len(rest) - 1):
+                        add(rest[i:i + 2])
         else:
             add(p.lower())
     for i in range(len(parts) - 1):
@@ -226,52 +259,62 @@ def _terms(q: str) -> list[str]:
     return out
 
 
-def _cjk_rest(q: str) -> str:
-    """Subject characters after the longest leading place prefix."""
-    places = _places(q)
-    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
-    if not cjk:
-        return ""
-    run = "".join(cjk)
-    for p in places:
-        if run.startswith(p) and len(run) > len(p):
-            return run[len(p):]
-    return run if not places else ""
+def _hit(term: str, t: str, compact: str) -> bool:
+    s = (term or "").lower()
+    return s in t or s in compact or s.replace(" ", "") in compact
+
+
+def _keys(q: str) -> list[str]:
+    """Short Chinese subject words that must all appear together (not scattered on a long page)."""
+    skip = {p.lower() for p in _places(q)}
+    out = []
+    for p in _parts(q):
+        if p.lower() in skip or not re.search(r"[\u3400-\u9fff]", p):
+            continue
+        rest = p
+        for pl in _places(q):
+            if rest.startswith(pl) and len(rest) > len(pl):
+                rest = rest[len(pl):]
+                break
+        if 2 <= len(rest) <= 4:
+            out.append(rest)
+    return out
+
+
+def _hits_in(chunk: str, q: str, terms: list[str], forms: list[str], keys: list[str]) -> int:
+    t = (chunk or "").lower()
+    compact = re.sub(r"\s+", "", t)
+    if forms and not any(_hit(f, t, compact) for f in forms):
+        return 0
+    if keys and not all(_hit(k, t, compact) for k in keys):
+        return 0
+    return sum(1 for x in terms if _hit(x, t, compact))
 
 
 def score(text: str, q: str) -> float:
-    """Subject-term share, a place bonus, and a little for length. Named place is required. One word is not enough."""
-    t = (text or "").lower()
-    places = _places(q)
-    if places and not any(p.lower() in t for p in places):
-        return 0.0
+    """Subject-term share, a place bonus, and a little for length. Known place is required. Most terms must hit in one window."""
+    named = _places(q)
+    forms = [f for p in named for f in places.forms(p)] if named else []
     terms = _terms(q)
     if not terms:
         return 0.0
-    hits = [x for x in terms if x.lower() in t]
-    if len(terms) >= 2 and len(hits) < 2:
-        return 0.0
-    rest = _cjk_rest(q)
-    if rest:
-        contig = 0
-        raw = text or ""
-        for n in range(len(rest), 1, -1):
-            if any(rest[i:i + n] in raw for i in range(len(rest) - n + 1)):
-                contig = n
-                break
-        if contig < min(4, len(rest)):
-            return 0.0
-        subj = 0.6 * (len(hits) / len(terms)) + 0.4 * (contig / len(rest))
+    keys = _keys(q)
+    raw = text or ""
+    if len(raw) <= WIN:
+        hits = _hits_in(raw, q, terms, forms, keys)
     else:
-        pairs = [x for x in terms if " " in x]
-        if pairs and not any(p in t for p in pairs):
-            return 0.0
-        singles = [x for x in terms if " " not in x]
-        if len(singles) >= 3 and sum(s in t for s in singles) < 3:
-            return 0.0
-        subj = len(hits) / len(terms)
-    bonus = PLACE_BONUS if places else 0.0
-    length = LEN_BONUS * min(1.0, len((text or "").strip()) / LEN_REF)
+        hits, step = 0, WIN // 2
+        for i in range(0, len(raw), step):
+            hits = max(hits, _hits_in(raw[i:i + WIN], q, terms, forms, keys))
+            if hits == len(terms) or i + WIN >= len(raw):
+                break
+    if hits * 2 <= len(terms) and len(terms) >= 2:
+        return 0.0
+    if hits == 0:
+        return 0.0
+    subj = hits / len(terms)
+    bonus = PLACE_BONUS if named else 0.0
+    length = LEN_BONUS * min(1.0, len(raw.strip()) / LEN_REF)
     return subj + bonus + length
 
 
@@ -812,13 +855,17 @@ def _by_score(fetched: list) -> list:
     return [it for it in ranked if score(it[3], it[0]["q"]) >= FLOOR]
 
 
+def _excerpt(text: str, n: int = 280) -> str:
+    return re.sub(r"\s+", " ", (text or "")).strip()[:n]
+
+
 def _judge(fetched: list, said: str, ask) -> list[int] | None:
     """Batched rank. Empty keep is a reject. Timeout or error is None (caller falls back to score)."""
     if not fetched or not ask:
         return list(range(len(fetched)))
     listed = "\n".join(
-        f"{i}. {(x.get('title') or '')[:60]} {x.get('url') or ''}"
-        for i, (x, _n, _b, _t) in enumerate(fetched))
+        f"{i}. {(x.get('title') or '')[:60]} {x.get('url') or ''}\n{_excerpt(text)}"
+        for i, (x, _n, _b, text) in enumerate(fetched))
     try:
         got = _call_ask(ask, RANK, f"Query:\n{_safe(said)[:200]}\n\n{listed}", "keep")
         if not isinstance(got, dict) or "keep" not in got:
@@ -839,12 +886,21 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
     last, out, seen = None, [], set()
     blocked = junk = got_any = False
     extra = get is connectors.fetch_public and "{q}" not in own
-    urls = [own] if "{q}" in own else [_bing_url(q), WIKI.replace("LANG", wiki_lang).replace("{q}", quote(q))]
-    if extra:
-        urls += [u.replace("{q}", quote(q)).replace("LANG", wiki_lang)
-                 for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
-        urls += [OPENALEX.replace("{q}", quote(q)), CROSSREF.replace("{q}", quote(q)),
-                 GDELT.replace("{q}", quote(q))]
+    variants = [q] + (_more_queries(q) if extra else [])
+    urls = []
+    seen_u: set[str] = set()
+    for qq in variants[:3]:
+        chunk = [own] if "{q}" in own else [_bing_url(qq),
+                                            WIKI.replace("LANG", wiki_lang).replace("{q}", quote(qq))]
+        if extra:
+            chunk += [u.replace("{q}", quote(qq)).replace("LANG", wiki_lang)
+                      for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
+            chunk += [OPENALEX.replace("{q}", quote(qq)), CROSSREF.replace("{q}", quote(qq)),
+                      GDELT.replace("{q}", quote(qq))]
+        for u in chunk:
+            if u and u not in seen_u:
+                seen_u.add(u)
+                urls.append(u)
 
     def add(rows: list[dict], *, fetch: bool = False) -> int:
         n = 0
@@ -950,8 +1006,7 @@ def _pool_pages(get, rows: list[dict], words: set[str], deadline: float, stop: i
     def one(x):
         name, blob = page(x["url"], get)
         raw = blob.decode("utf-8", "replace")
-        text = _best(raw, words) if name.endswith(".md") else raw
-        return x, name, blob, text
+        return x, name, blob, raw
 
     n = min(len(rows), max(stop * 2, stop))
     ex = cf.ThreadPoolExecutor(max_workers=min(WORKERS, n))
@@ -1027,6 +1082,7 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
     find_end = start + FIND_SEC
     fetch_end = deadline - (ASK_SEC if ask else 0)
     found: dict[str, dict] = {}
+    _extra_places.set(())
     qs = queries(said, ask)
     ui = _ui_lang(lang, qs[0] if qs else said)
     for q in qs:
@@ -1071,7 +1127,8 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         if host in hosts:
             continue
         log(f"读网页 {urlsplit(x['url']).netloc}")
-        if keep(name, _stamp(name, text.encode() if name.endswith(".md") else blob, x["url"], day), x["url"]):
+        saved = _best(text, words) if name.endswith(".md") else text
+        if keep(name, _stamp(name, saved.encode() if name.endswith(".md") else blob, x["url"], day), x["url"]):
             hosts.add(host)
             n += 1
     out["failed"] = [w for w in out["failed"] if w not in WARN_WIKI.values() and w not in WARN_NONE.values()]

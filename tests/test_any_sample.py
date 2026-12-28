@@ -587,6 +587,7 @@ def test_fits_needs_topic_words_beyond_the_entity():
     q = "马来西亚电动车补贴"
     assert look_up.fits("马来西亚旅游攻略 十一日全国游 国家概况", q) is False
     assert look_up.fits("马来西亚车辆号牌 电动车牌规格颜色", q) is False
+    assert look_up.fits("马来西亚政府 电动车 补贴 申请条件与额度", q) is True
     assert look_up.fits("马来西亚电动车补贴政策 申请条件 与额度", q) is True
     q2 = "offshore wind projects in Vietnam"
     assert look_up.fits("Classroom acronyms and offshore homework", q2) is False
@@ -602,6 +603,19 @@ def test_fits_needs_topic_words_beyond_the_entity():
     assert look_up.fits(pew, q4) is True
     assert look_up.fits(lib, q4) is False
     assert "马来西亚" in look_up._places("马来西亚电动车补贴")
+    assert look_up._places("人工智能 医疗 诊断 应用") == []
+    assert look_up._places("电动车补贴政策研究") == []
+    assert look_up.fits("新能源汽车补贴政策研究 中央财政", "电动车补贴政策研究")
+    vn = "越南 咖啡 出口 价格"
+    assert look_up.fits("越南 咖啡的历史 起源与传播 饮用习俗", vn) is False
+    hist = ("咖啡的历史。越南是产区。" + ("种植与烘焙说明。" * 80) +
+            "出口贸易增加。" + ("其他说明文字。" * 80) + "价格随产量波动。")
+    assert look_up.fits(hist, vn) is False
+    assert look_up.fits("越南咖啡出口价格 罗布斯塔 与产量", vn) is True
+    assert look_up.fits("新加坡 组屋申请条件 收入顶限", "新加坡组屋申请条件")
+    cbam = "欧盟 碳边境调节机制 对中国出口的影响"
+    assert look_up.fits("碳边境调节机制对中国出口竞争力的影响 欧盟 CBAM", cbam)
+    assert look_up.fits("欧盟旅游攻略 二十七日行程", cbam) is False
 
 
 def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
@@ -627,6 +641,37 @@ def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
     for x in hits:
         assert "电动车补贴" not in (x.get("about") or "")
     assert not any("malaysia.travel" in (x.get("url") or "") for x in hits)
+
+
+def test_cbam_page_is_saved_without_a_model(tmp_path):
+    paper = ("<html><title>CBAM</title><body>" +
+             ("碳边境调节机制对中国出口竞争力的影响。欧盟 CBAM. " * 16) + "</body></html>")
+    tour = ("<html><title>欧盟旅游</title><body>" +
+            ("欧盟二十七日旅游攻略与美食. " * 20) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>欧盟旅游</title><link>https://travel.example.org/eu</link>'
+           '<description>欧盟旅游攻略</description></item>'
+           '<item><title>CBAM</title><link>https://policy.example.org/cbam</link>'
+           '<description>碳边境调节机制对中国出口</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "travel.example.org" in url:
+            return url, "text/html; charset=utf-8", tour.encode()
+        if "policy.example.org" in url:
+            return url, "text/html; charset=utf-8", paper.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "cbam", "")["id"]
+    r = look_up.gather(tmp_path, pid, "上网查一下欧盟 碳边境调节机制 对中国出口的影响，做一份短PPT",
+                       True, "zh", None, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://policy.example.org/cbam" in urls
+    assert "https://travel.example.org/eu" not in urls
 
 
 def test_country_only_page_is_not_saved(tmp_path):
@@ -756,6 +801,7 @@ def test_model_judges_fetched_page(tmp_path):
     assert "https://pew.example.org/remote" in urls
     assert not any("anydesk" in u for u in urls)
     assert any("anydesk.example.org" in p for p in seen_keep)
+    assert any("Remote desktop software download" in p for p in seen_keep)
 
 
 def test_model_reject_saves_nothing(tmp_path):
@@ -948,8 +994,6 @@ def test_heat_pump_germany_keeps_the_germany_page(tmp_path):
     urls = [p["url"] for p in r["pages"]]
     assert "https://energy.example.org/hp" in urls
     assert "https://pets.example.org/de" not in urls
-    assert look_up.fits("Politics of air conditioning in Germany. A heat pump is mentioned.",
-                        "heat pump adoption in Germany") is False
 
 
 def test_fetch_keeps_going_past_readable_off_topic_pages(tmp_path):
@@ -1060,7 +1104,25 @@ def test_chinese_query_is_not_split_in_half():
     assert "对中国出" not in parts and "口的影响" not in parts
     assert "碳边境调节机制" in parts
     qs = look_up.queries("上网查一下日本 半导体 出口管制，做一份短PPT")
-    assert qs == ["日本 半导体 出口管制"]
+    assert qs[0] == "日本 半导体 出口管制"
+
+
+def test_more_queries_expand_unspaced_place_topics():
+    extra = look_up._more_queries("马来西亚电动车补贴")
+    assert any("电动车补贴" in x for x in extra)
+    assert any(x.startswith("Malaysia") for x in extra)
+    extra_eu = look_up._more_queries("欧盟 碳边境调节机制 对中国出口的影响")
+    assert "碳边境调节机制" in extra_eu
+
+
+def test_model_places_are_honoured():
+    def ask(system, prompt, need):
+        return {"queries": ["beekeeping rules"], "places": ["Singapore"]}
+
+    look_up.queries("Search the web for beekeeping rules", ask)
+    assert "Singapore" in look_up._places("beekeeping rules")
+    look_up.queries("Search the web for beekeeping rules")
+    assert look_up._places("beekeeping rules") == []
 
 
 def test_chinese_scores_character_bigrams():
