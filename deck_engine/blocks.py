@@ -30,7 +30,7 @@ def panel_style(b: dict, st) -> str:
         return "bare"
     if b["type"] in ("kpis", "callout", "image", "image_cards", "big_number", "quote", "spacer", "cards"):
         return "bare"
-    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch", "delta"):
+    if b["type"] == "diagram" and b.get("diagram") in ("house", "matrix", "layers", "arch", "delta", "panorama"):
         return "bare"
     return b.get("panel") or st.card
 
@@ -1259,6 +1259,9 @@ def min_height(b, w, st) -> float:
     if t == "diagram" and b.get("diagram") == "arch":
         from . import arch
         return arch.need(b, w, st) + (PANEL_HEAD if b.get("title") else 0)
+    if t == "diagram" and b.get("diagram") == "panorama":
+        from . import panorama
+        return panorama.need(b, w) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "layers":
         return 62 * len(b.get("layers", [])) + (PANEL_HEAD if b.get("title") else 0)
     if t == "diagram" and b.get("diagram") == "delta":

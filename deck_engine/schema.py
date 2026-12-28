@@ -241,9 +241,10 @@ def _canvas(s, p):
         if not isinstance(bx, dict):
             errs.append(f"{q}: must be an object")
             continue
+        spill = .6 if bx.get("shape") and not (bx.get("text") or bx.get("paras")) else .05      # a shape without words may run off the sheet: a circle cut by the edge
         for key in ("x", "y", "w", "h"):
             v = bx.get(key)
-            if not _num(v) or not -0.05 <= float(v) <= 1.05:
+            if not _num(v) or not -spill <= float(v) <= 1 + spill:
                 errs.append(f"{q}.{key}: a fraction of the slide, 0 to 1")
         if bx.get("image"):
             errs += _image(bx["image"], f"{q}.image")
@@ -472,6 +473,9 @@ def _block(b, p):
         return [f"{p}.diagram: '{b.get('diagram')}' not in {diagrams.KINDS}"]
     if t == "diagram" and b.get("diagram") == "tree":
         return _tree(b, p)
+    if t == "diagram" and b.get("diagram") == "panorama":
+        from . import panorama
+        return panorama.check(b, p)
     if t == "diagram" and b["diagram"] in NEEDS and not any(isinstance(b.get(k), list) and b[k] for k in NEEDS[b["diagram"]]):
         there = [k for k, v in b.items() if isinstance(v, list) and v]        # drawn anyway it would be one empty arrow with nothing to say so
         return [f"{p}: a {b['diagram']} is drawn from '{NEEDS[b['diagram']][0]}' and that list is empty" + (f"; found '{there[0]}'" if there else "")]
