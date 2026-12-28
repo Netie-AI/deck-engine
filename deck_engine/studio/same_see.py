@@ -33,8 +33,8 @@ def page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | N
         regs = _merge_regs(regs, [{"box": list(b), "fill": c, "kind": "panel"} for b, c in fills])
     texts = list(lines) if lines else ocr_lines(png, W)
     tabs = tables(segs, W, H, texts)
-    bars = bar_groups(arr, W, H) or bar_groups_from_fills(fills or [], W, H)
-    charts = charts_of(bars, segs, texts, arr, W, H)
+    bars = bar_groups_from_fills(fills or [], W, H) if fills else bar_groups(arr, W, H)
+    charts = charts_of(bars, segs, texts, arr if not fills else None, W, H, tabs)
     regs = [r for r in regs if not any(_over(r["box"], c["box"]) > 0.4 for c in charts)]
     pics = pictures(arr, W, H, tabs, charts, regs)
     if photos:
@@ -51,20 +51,37 @@ def page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | N
 
 
 def of_pdf_page(page_obj) -> dict:
-    """A PDF page: vector words and rules first, the raster for the rest."""
+    """A PDF page: vector words, fills and rules. Palette still comes from a raster of the page."""
     from .. import pdfread
     from . import any_sample as A
     W, H = pdfread.page_size(page_obj)
     png = pdfread.render_png(page_obj, width=1600)
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    arr = np.asarray(im)
     texts = A._pdf_lines(page_obj)
     across, down, fills = A._rules(page_obj)
     segs = [{"box": [a[1], a[0], a[2], a[0]], "kind": "h"} for a in across] + [{"box": [d[0], d[1], d[0], d[2]], "kind": "v"} for d in down]
     photos = A._pictures(page_obj, (W, H))
-    got = page(png, (W, H), lines=texts, fills=fills, photos=photos)
-    if segs:
-        got["lines"] = segs[:80]
-        got["tables"] = tables(segs, W, H, texts)[:8] or got["tables"]
-    return got
+    pal = palette(arr)
+    regs = regions(arr, W, H)
+    if fills:
+        regs = _merge_regs(regs, [{"box": list(b), "fill": c, "kind": "panel"} for b, c in fills])
+    tabs = tables(segs, W, H, texts)
+    bars = bar_groups_from_fills(fills or [], W, H)
+    charts = charts_of(bars, segs, texts, None, W, H, tabs)
+    regs = [r for r in regs if not any(_over(r["box"], c["box"]) > 0.4 for c in charts)]
+    pics = pictures(arr, W, H, tabs, charts, regs)
+    if photos:
+        pics = _merge_pics(pics, photos, W, H)
+    conn = connectors(segs, regs, None, W, H)
+    align = alignment(texts, regs, W, H)
+    return {
+        "size": [round(W, 2), round(H, 2)], "px": list(im.size),
+        "ocr": "pdf",
+        "texts": [_tbox(t) for t in texts], "regions": regs[:40], "palette": pal, "lines": segs[:80],
+        "tables": tabs[:8], "charts": charts[:8], "pictures": pics[:20], "align": align,
+        "connectors": conn,
+    }
 
 
 def prompt_of(s: dict) -> str:
@@ -86,19 +103,23 @@ def prompt_of(s: dict) -> str:
         b = r["box"]
         out.append(f"REGION [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] fill={r.get('fill')} {r.get('kind')}")
     for c in (s.get("charts") or []):
+        if float(c.get("confidence") or 0) < 0.8:
+            continue
         b = c["box"]
-        out.append(f"CHART {c.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cats={c.get('categories')} series={c.get('series')}")
+        out.append(f"CHART {c.get('kind')} conf={c.get('confidence')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cats={c.get('categories')} series={c.get('series')}")
     for t in (s.get("tables") or []):
         b = t["box"]
         cells = t.get("cells") or []
         shown = " | ".join(" / ".join(str(c) for c in row) for row in cells[:6])
-        out.append(f"TABLE {t.get('rows')}x{t.get('cols')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cells={shown[:200]}")
+        out.append(f"TABLE {t.get('rows')}x{t.get('cols')} conf={t.get('confidence', 1)} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cells={shown[:200]}")
     for p in (s.get("pictures") or [])[:12]:
         b = p["box"]
         out.append(f"PICTURE {p.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
     for c in (s.get("connectors") or [])[:20]:
+        if float(c.get("confidence") or 1) < 0.8:
+            continue
         b = c["box"]
-        out.append(f"CONNECTOR {c.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
+        out.append(f"CONNECTOR {c.get('kind')} conf={c.get('confidence', 1)} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
     return "\n".join(out)
 
 
@@ -133,7 +154,9 @@ def to_boxes(s: dict) -> list[dict]:
 
 
 def native_chart(c: dict) -> dict | None:
-    """Engine chart block from a local finding. Waterfall and combo included. Keeps panel, unit and look."""
+    """Engine chart block from printed labels and values. None when the numbers were guessed."""
+    if not c.get("printed") and float(c.get("confidence") or 0) < 0.8:
+        return None
     kind = c.get("kind")
     cats = [str(x)[:30] for x in c.get("categories") or []]
     series = []
@@ -179,7 +202,7 @@ def chart_from_crop(png: bytes) -> dict | None:
     if not bars:
         return None
     texts = ocr_lines(png, W)
-    charts = charts_of(bars, strokes(arr, W, H), texts, arr, W, H)
+    charts = charts_of(bars, strokes(arr, W, H), texts, arr, W, H, [])
     return charts[0] if charts else None
 
 
@@ -404,57 +427,111 @@ def _group_rects(rects: list[dict], W: float, H: float) -> list[dict]:
 
 
 def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], arr: np.ndarray | None,
-              W: float, H: float) -> list[dict]:
+              W: float, H: float, tabs: list | None = None) -> list[dict]:
+    """Emit a chart only when every bar has a unique printed number and a real label."""
     out = []
+    tabs = tabs or []
     for g in groups:
         bars = g["bars"]
         kind = g["kind"]
-        cats = _labels(bars, texts, kind)
-        if sum(c == str(i) for i, c in enumerate(cats, 1)) > len(cats) / 2:
-            cats = [chr(65 + i) for i in range(len(bars))]
-        color = collections.Counter(r.get("fill") or "#1F4E79" for r in bars).most_common(1)[0][0]
-        values = _bar_values(bars, texts, kind)
-        series = [{"name": "", "values": values, "color": color}]
         box = list(g["box"])
-        line_vals = _combo_line(arr, bars, W, H) if arr is not None and kind == "column" else None
-        if line_vals and len(line_vals) == len(bars):
-            kind = "combo"
-            series = [series[0], {"name": "line", "values": line_vals, "type": "line", "color": "#E09B2D"}]
-            box[1] = max(0.0, box[1] - 0.22 * H)
-        if kind == "waterfall":
-            series[0]["values"] = _waterfall_values(bars, texts)
-            totals = [i for i, r in enumerate(bars) if _is_total(r, bars)]
-            g_totals = totals if len(totals) >= 2 else [0, len(bars) - 1]
-            out.append({"kind": kind, "box": box, "categories": cats, "series": series, "bars": bars, "totals": g_totals})
+        if any(_over(box, t["box"]) > 0.25 or _over(t["box"], box) > 0.25 for t in tabs):
             continue
-        out.append({"kind": kind, "box": box, "categories": cats, "series": series, "bars": bars})
+        printed = _printed_values(bars, texts, kind)
+        cats = _printed_labels(bars, texts, kind)
+        if printed is None or cats is None:
+            continue
+        if kind == "waterfall" and not _hanging(bars):
+            continue
+        color = collections.Counter(r.get("fill") or "#1F4E79" for r in bars).most_common(1)[0][0]
+        series = [{"name": "", "values": printed, "color": color}]
+        row = {"kind": kind, "box": box, "categories": cats, "series": series, "bars": bars,
+               "printed": True, "confidence": 1.0}
+        if kind == "waterfall":
+            series[0]["values"] = _signed_waterfall(bars, printed)
+            totals = [i for i, r in enumerate(bars) if _is_total(r, bars)]
+            row["totals"] = totals if len(totals) >= 2 else [0, len(bars) - 1]
+        out.append(row)
     return out
 
 
-def _bar_values(bars: list[dict], texts: list[dict], kind: str) -> list[float]:
-    """Printed numbers on or above a bar win; else height in page units."""
-    out = []
+def _printed_values(bars: list[dict], texts: list[dict], kind: str) -> list[float] | None:
+    """One unused printed number per bar, sitting outside the fill. None if any bar is missing one."""
+    used: set[int] = set()
+    out: list[float] = []
     for r in bars:
         b = r["box"]
-        mid = (b[0] + b[2]) / 2 if kind != "hbar" else (b[1] + b[3]) / 2
-        hit = []
-        for t in texts or []:
+        hits = []
+        for i, t in enumerate(texts or []):
+            if i in used:
+                continue
             found = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(t.get("text") or ""))]
-            if not found:
+            if len(found) != 1:
                 continue
             tb = t["box"]
             tmid = (tb[0] + tb[2]) / 2
             if kind == "hbar":
-                if abs((tb[1] + tb[3]) / 2 - mid) < 20 and abs(tmid - b[2]) < 80:
-                    hit.extend(found)
+                mid = (b[1] + b[3]) / 2
+                if abs((tb[1] + tb[3]) / 2 - mid) < 18 and 0 <= tb[0] - b[2] < 90:
+                    hits.append((i, found[0]))
             else:
-                if abs(tmid - mid) <= max(24, (b[2] - b[0]) * 0.9) and tb[3] <= b[1] + 18:
-                    hit.extend(found)
-        if hit:
-            out.append(hit[0])
+                mid = (b[0] + b[2]) / 2
+                if abs(tmid - mid) <= max(12, (b[2] - b[0]) * 0.55) and tb[3] <= b[1] + 4 and tb[1] >= b[1] - 56:
+                    hits.append((i, found[0]))
+        if len(hits) != 1:
+            return None
+        used.add(hits[0][0])
+        out.append(hits[0][1])
+    return out or None
+
+
+def _printed_labels(bars: list[dict], texts: list[dict], kind: str) -> list[str] | None:
+    """Category words under (or beside) each bar. None if a bar has no real label."""
+    out = []
+    for i, r in enumerate(bars):
+        b = r["box"]
+        mid = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        if kind == "hbar":
+            near = [t for t in texts or [] if not NUM.match(str(t.get("text") or "").strip().rstrip("%"))
+                    and t["box"][1] - 4 <= mid[1] <= t["box"][3] + 4 and 0 <= b[0] - t["box"][2] < 160]
         else:
-            out.append(round((b[3] - b[1]) if kind != "hbar" else (b[2] - b[0]), 1))
+            near = [t for t in texts or [] if not NUM.match(str(t.get("text") or "").strip().rstrip("%"))
+                    and t["box"][0] - 8 <= mid[0] <= t["box"][2] + 8 and 0 <= t["box"][1] - b[3] < 48]
+        if not near:
+            return None
+        lab = str(near[0].get("text") or "")[:30]
+        if lab in (str(i + 1), chr(65 + i)):
+            return None
+        out.append(lab)
     return out
+
+
+def _hanging(bars: list[dict]) -> bool:
+    bottoms = [r["box"][3] for r in bars]
+    return max(bottoms) - min(bottoms) >= 8
+
+
+def _signed_waterfall(bars: list[dict], printed: list[float]) -> list[float]:
+    out = [printed[0]]
+    for i in range(1, len(printed) - 1):
+        mag = abs(printed[i])
+        fill = (bars[i].get("fill") or "").upper()
+        sign = 1
+        if fill.startswith("#") and len(fill) == 7:
+            r, g, b = int(fill[1:3], 16), int(fill[3:5], 16), int(fill[5:7], 16)
+            if r > g + 20 and r > b + 20:
+                sign = -1
+        elif abs(bars[i]["box"][1] - bars[i - 1]["box"][1]) < 6:
+            sign = -1
+        out.append(round(sign * mag, 1))
+    if len(printed) > 1:
+        out.append(printed[-1])
+    return out
+
+
+def _bar_values(bars: list[dict], texts: list[dict], kind: str) -> list[float] | None:
+    """Printed numbers only. None when a bar has no unique printed figure."""
+    return _printed_values(bars, texts, kind)
 
 
 def _waterfall_values(bars: list[dict], texts: list[dict] | None = None) -> list[float]:
@@ -593,35 +670,28 @@ def alignment(texts: list[dict], regs: list[dict], W: float, H: float) -> dict:
 
 
 def connectors(segs: list[dict], regs: list[dict], arr: np.ndarray | None, W: float, H: float) -> list[dict]:
-    """Short strokes that join two regions: arrows and process links. Also inferred from ink in the gap."""
+    """Side-by-side cards with a gap and ink between them. Stacked header/body splits are not links."""
     out = []
-    for s in segs:
-        b = s["box"]
-        length = math.hypot(b[2] - b[0], b[3] - b[1])
-        if length < 12 or length > 0.45 * max(W, H):
-            continue
-        ends = [(b[0], b[1]), (b[2], b[3])]
-        hit = []
-        for r in regs:
-            rb = r["box"]
-            for p in ends:
-                if rb[0] - 10 <= p[0] <= rb[2] + 10 and rb[1] - 10 <= p[1] <= rb[3] + 10:
-                    hit.append(tuple(rb))
-        if len(set(hit)) >= 2:
-            out.append({"box": b, "kind": "arrow" if s["kind"] not in ("h", "v") else "link"})
-    cards = sorted([r for r in regs if r.get("kind") in ("card", "panel")], key=lambda r: r["box"][0])
+    cards = [r for r in regs if r.get("kind") in ("card", "panel") and (r["box"][3] - r["box"][1]) > 0.12 * H]
+    cards = sorted(cards, key=lambda r: r["box"][0])
     for left, right in zip(cards, cards[1:]):
         gap = right["box"][0] - left["box"][2]
         if not (6 < gap < 0.22 * W):
             continue
-        my = (min(left["box"][3], right["box"][3]) + max(left["box"][1], right["box"][1])) / 2
+        h1 = left["box"][3] - left["box"][1]
+        h2 = right["box"][3] - right["box"][1]
+        y0 = max(left["box"][1], right["box"][1])
+        y1 = min(left["box"][3], right["box"][3])
+        if y1 - y0 < 0.5 * min(h1, h2):
+            continue
+        my = (y0 + y1) / 2
         box = [left["box"][2], my - 4, right["box"][0], my + 4]
         if arr is not None and not _gap_ink(arr, box, W, H):
             continue
         if any(_over(box, c["box"]) > 0.5 for c in out):
             continue
-        out.append({"box": box, "kind": "link"})
-    return out[:30]
+        out.append({"box": box, "kind": "link", "confidence": 1.0})
+    return out[:12]
 
 
 def ocr_lines(png: bytes, width: float) -> list[dict]:

@@ -2,7 +2,7 @@
    No framework, no build. Projects hold papers, memory, talks and results; a talk outside a project has a shelf of its own. */
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
-const S = { home: null, v: null, lang: window.dsShell.lang(), draft: { text: "", make: "", files: [] }, poll: null, open: {} };
+const S = { home: null, v: null, lang: window.dsShell.lang(), draft: { text: "", make: "", files: [], kind: "" }, poll: null, open: {} };
 addEventListener("ds-lang", (e) => { S.lang = e.detail; route(); });
 const L = (zh, en) => (S.lang === "en" ? en : zh);
 // What the server says while it works, in the language of the page: [pattern, Chinese, English]
@@ -121,8 +121,8 @@ function composer(ctx, big) {
     try {
       await chain;
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []) });
-      S.draft = { text: "", make: "", files: [] };
+      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      S.draft = { text: "", make: "", files: [], kind: "" };
       await load();
       if (location.hash === `#/c/${c.pid}/${c.cid}`) await talk(c.pid, c.cid); else go(`#/c/${c.pid}/${c.cid}`);
     } catch (e) { btn.disabled = false; fail(e); }

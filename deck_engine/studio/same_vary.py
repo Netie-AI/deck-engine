@@ -16,7 +16,7 @@ N = 3
 
 
 def specs(struct: dict, n: int = N, ask: Callable | None = None, content: dict | None = None) -> list[dict]:
-    """n canvas slides designed from this sample. Empty when the designer returns nothing."""
+    """n canvas slides designed from this sample. Raises DesignError when the model fails."""
     return D.design(struct, content, n, ask)
 
 

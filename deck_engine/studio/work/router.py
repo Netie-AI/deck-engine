@@ -34,6 +34,7 @@ class Name(BaseModel):
 class Say(BaseModel):
     text: str = Field("", max_length=6000)
     files: list[str] = Field(default_factory=list, max_length=60)
+    kind: str = Field("", max_length=80)
 
 
 class Go(BaseModel):
@@ -182,7 +183,7 @@ def build(store, pool, render) -> APIRouter:
         pdir(pid)
         if not x.text.strip() and not x.files:
             raise HTTPException(422, {"error": "写一句要做什么，或者放一份资料"})
-        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render)
+        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render, kind=x.kind)
 
     @r.post("/api/work/projects/{pid}/chats/{cid}/go")
     def go(pid: str, cid: str, x: Go):

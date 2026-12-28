@@ -185,7 +185,7 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
     return out
 
 
-def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambda t: None, render=None) -> dict:
+def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambda t: None, render=None, kind: str = "") -> dict:
     """What the person typed. Answers with the messages that follow."""
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
@@ -208,14 +208,27 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
     from .. import same_learn as SL
-    picked = SL.match_text(store, text)
-    if picked:
-        ap = SL.apply_pick(store, picked["id"])
-        if ap.get("class") == "style":
-            b["look"] = ap.get("look") or b.get("look") or {}
-        else:
-            b["kind"] = ap["id"]
-            b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
+    picked_id = (kind or "").strip()
+    if picked_id:
+        try:
+            ap = SL.apply_pick(store, picked_id)
+        except Exception:
+            ap = None
+        if ap:
+            if ap.get("class") == "style":
+                b["look"] = ap.get("look") or b.get("look") or {}
+            else:
+                b["kind"] = ap["id"]
+                b["kind_name"] = ap.get("zh") or b.get("kind_name") or ""
+    else:
+        picked = SL.match_text(store, text)
+        if picked:
+            ap = SL.apply_pick(store, picked["id"])
+            if ap.get("class") == "style":
+                b["look"] = ap.get("look") or b.get("look") or {}
+            else:
+                b["kind"] = ap["id"]
+                b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]))
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731

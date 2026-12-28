@@ -1151,34 +1151,40 @@ def _native(c: dict, lines: list[dict]) -> dict | None:
             if x.get("type") == "line":
                 row["type"] = "line"
             series.append(row)
-    if not series and c.get("bars"):                    # measured only: heights as shares, labels from the words at the foot of each bar
+    if not series and c.get("bars"):
         across = kind in ("column", "waterfall", "combo")
         bars = c["bars"]
         def _box(f):
             return f["box"] if isinstance(f, dict) and "box" in f else f
-        said = [next((v for x in lines if isinstance(v := _cell(x["text"])[0], (int, float)) and x["box"][0] - 6 <= (_box(f)[0] + _box(f)[2]) / 2 <= x["box"][2] + 6 and -4 < _box(f)[1] - x["box"][3] < 24), None) for f in bars] if across else [None]
-        c["values"] = said if None not in said else c.get("values") or []
+        said = [next((v for x in lines if isinstance(v := _cell(x["text"])[0], (int, float))
+                      and x["box"][0] - 6 <= (_box(f)[0] + _box(f)[2]) / 2 <= x["box"][2] + 6
+                      and x["box"][3] <= _box(f)[1] + 4), None) for f in bars] if across else [None]
+        if not said or None in said:
+            return None
         cats = []
         for n, f in enumerate(bars, 1):
             b = _box(f)
             mid = (b[0] + b[2]) / 2 if across else (b[1] + b[3]) / 2
-            near = [x for x in lines if (x["box"][0] - 4 <= mid <= x["box"][2] + 4 and 0 <= x["box"][1] - b[3] < 30 if across else x["box"][1] - 4 <= mid <= x["box"][3] + 4 and 0 <= b[0] - x["box"][2] < 160)]
-            cats.append(near[0]["text"][:30] if near else str(n))
-        unnamed = sum(t == str(n) for n, t in enumerate(cats, 1)) > len(cats) / 2
-        if unnamed and kind not in ("waterfall", "combo"):
-            return None
+            near = [x for x in lines if not re.match(r"^-?\d", str(x.get("text") or ""))
+                    and (x["box"][0] - 4 <= mid <= x["box"][2] + 4 and 0 <= x["box"][1] - b[3] < 30 if across
+                         else x["box"][1] - 4 <= mid <= x["box"][3] + 4 and 0 <= b[0] - x["box"][2] < 160)]
+            if not near:
+                return None
+            cats.append(near[0]["text"][:30])
+        unnamed = sum(t == str(n) or t == chr(64 + n) for n, t in enumerate(cats, 1)) > len(cats) / 2
         if unnamed:
-            cats = [chr(65 + i) for i in range(len(bars))]
-        vals = c.get("values") or [round((_box(f)[3] - _box(f)[1]), 1) for f in bars]
-        series = [{"name": "", "values": vals}]
-    if not series and kind == "line" and c.get("values"):
+            return None
+        series = [{"name": "", "values": said}]
+        c = {**c, "printed": True, "confidence": 1.0}
+    if not series and kind == "line" and c.get("printed") and c.get("values"):
         v = c["values"][:24]
-        cats, series = [str(i) for i in range(1, len(v) + 1)], [{"name": "", "values": [round(q - min(v) + 1, 1) for q in v]}]
+        cats, series = [str(i) for i in range(1, len(v) + 1)], [{"name": "", "values": list(v)}]
     tone = [_hex(x.get("color")) for x in c.get("series") or [] if isinstance(x, dict)] or [_hex(c.get("color"))]
     for x, t in zip(series, tone):
         if t:
             x["color"] = t
-    return V.native_chart({**c, "kind": kind, "categories": cats, "series": series})
+    return V.native_chart({**c, "kind": kind, "categories": cats, "series": series,
+                          "printed": bool(c.get("printed")), "confidence": float(c.get("confidence") or (1.0 if c.get("printed") else 0))})
 
 
 def _slide_of(page, lines: list[dict]) -> dict:
@@ -1424,14 +1430,15 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
                 return got
             if charts:
                 drawn.append(i + 1)
-            local_charts = (p.get("local") or {}).get("charts") or []
-            if not seen and not p.get("digital"):
-                if local_charts and not charts:
-                    leftover.append(i + 1)
-                else:
-                    flat.append(i + 1)
-            elif not seen and local_charts and not charts:
+            local = p.get("local") or {}
+            local_charts = local.get("charts") or []
+            big_pic = any(q.get("kind") == "photo" for q in (local.get("pictures") or []))
+            from . import same_see as V
+            barish = bool(V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1]))
+            if not seen and not charts and (local_charts or big_pic or barish):
                 leftover.append(i + 1)
+            elif not seen and not p.get("digital"):
+                flat.append(i + 1)
             return got
         slides = together(one, list(range(len(pages))))
         spec = {"kind": "deck", "meta": {"title": slides[0]["title"][:80] or "sample", "lang": "zh"}, "style": {"pack": "consult"}, "slides": slides}

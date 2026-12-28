@@ -38,7 +38,7 @@ def score(sample_png: bytes, render_png: bytes, sample: dict | None = None, rend
 
 
 def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | None = None) -> dict:
-    """Reject blank, overlapping, overflowing and unreadable pages. Not a match to the sample."""
+    """Reject blank, no-text, overlapping, overflowing, clipped-title and unreadable pages."""
     fails = []
     slide = None
     if spec:
@@ -62,10 +62,31 @@ def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | N
             fails.append("blank")
         if pal and len(pal) >= 2 and _hex_dist(pal[0]["hex"], pal[-1]["hex"]) < 22 and std < 10 and "blank" not in fails:
             fails.append("unreadable")
+        words = [t for t in texts if str(t.get("text") or "").strip()]
+        box_words = [b for b in boxes if str(b.get("text") or "").strip()]
+        if (struct or {}).get("ocr") != "none" and not words and not box_words and not charts and not (struct or {}).get("tables"):
+            fails.append("no_text")
+        for i, a in enumerate(words):
+            ab = a.get("box") or [0, 0, 0, 0]
+            for b in words[i + 1:]:
+                bb = b.get("box") or [0, 0, 0, 0]
+                if S._over(ab, bb) > 0.35:
+                    fails.append("overlap")
+                    break
+            if "overlap" in fails:
+                break
+        if words:
+            top = max(words, key=lambda t: float(t.get("size") or 0))
+            tb = top.get("box") or [0, 0, 0, 0]
+            if tb[2] > W * 0.99 or tb[0] < -2:
+                fails.append("clipped")
     elif struct:
         pal = struct.get("palette") or []
         if len(pal) < 2:
             fails.append("blank")
+        words = [t for t in (struct.get("texts") or []) if str(t.get("text") or "").strip()]
+        if not words and not struct.get("charts") and not struct.get("tables"):
+            fails.append("no_text")
     if boxes:
         for i, b in enumerate(boxes):
             x, y, w, h = float(b.get("x") or 0), float(b.get("y") or 0), float(b.get("w") or 0), float(b.get("h") or 0)
@@ -75,7 +96,10 @@ def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | N
             if b.get("text") and (w * 1920) > 8 and (h * 1080) < 12:
                 fails.append("unreadable")
                 break
-        if "overflow" not in fails:
+            if str(b.get("text") or "").strip() and (b.get("role") == "title" or i == 0) and x + w > 0.98:
+                fails.append("clipped")
+                break
+        if "overflow" not in fails and "overlap" not in fails:
             for i, a in enumerate(boxes):
                 if not any(k in a for k in ("text", "chart", "table", "shape", "image", "block")):
                     continue

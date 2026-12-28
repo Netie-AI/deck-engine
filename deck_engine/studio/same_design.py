@@ -12,11 +12,15 @@ from typing import Callable
 from . import same_see as S
 
 
+class DesignError(ValueError):
+    pass
+
+
 def design(sample: dict, content: dict | None = None, n: int = 3, ask: Callable | None = None) -> list[dict]:
-    """n distinct canvas slides. Empty when there is no model or it returns nothing usable."""
+    """n distinct canvas slides. Raises DesignError when the model is missing or fails."""
     n = max(1, min(8, int(n)))
     if ask is None:
-        return []
+        raise DesignError("no model")
     body = S.prompt_of(sample) if sample else ""
     extra = ""
     if content:
@@ -33,20 +37,24 @@ def design(sample: dict, content: dict | None = None, n: int = 3, ask: Callable 
         from . import jsonfix
         raw = ask(prompt) if _nargs(ask) == 1 else ask(prompt, [])
         obj = jsonfix.json_from(raw if isinstance(raw, str) else json.dumps(raw))
-        slides = obj.get("slides") if isinstance(obj, dict) else obj
-        out = []
-        for s in slides or []:
-            if not isinstance(s, dict):
-                continue
-            boxes = s.get("boxes")
-            if not isinstance(boxes, list) or not boxes:
-                continue
-            s.setdefault("layout", "canvas")
-            s["pack"] = s.pop("style_pack", None) or (s.get("style") or {}).get("pack") or "consult"
-            out.append(s)
-        return out[:n]
-    except Exception:
-        return []
+    except DesignError:
+        raise
+    except Exception as e:
+        raise DesignError(str(e)[:200]) from e
+    slides = obj.get("slides") if isinstance(obj, dict) else obj
+    out = []
+    for s in slides or []:
+        if not isinstance(s, dict):
+            continue
+        boxes = s.get("boxes")
+        if not isinstance(boxes, list) or not boxes:
+            continue
+        s.setdefault("layout", "canvas")
+        s["pack"] = s.pop("style_pack", None) or (s.get("style") or {}).get("pack") or "consult"
+        out.append(s)
+    if not out:
+        raise DesignError("model returned no usable slides")
+    return out[:n]
 
 
 def _nargs(fn) -> int:

@@ -116,18 +116,16 @@ FIRM = re.compile(r"(?i)\b(corp|ltd|inc|llc|gmbh|company|customer|huawei|jpmorga
 def topic_of(text: str) -> str:
     """A slug from the words of the job or the page titles. Never from an uploaded file name."""
     text = FIRM.sub(" ", text or "")
-    words = [w for w in SLUG.findall(re.sub(r"[\u3400-\u9fff]+", lambda m: " " + m[0] + " ", text.lower()))
-             if w not in STOP and len(w) >= 2 and not FIRM.search(w)]
-    cjk = re.findall(r"[\u3400-\u9fff]{2,8}", text)
-    parts = (cjk[:2] and [_pinyin_slug(c) for c in cjk[:2]] or words[:3] or ["topic"])
+    words = [w for w in SLUG.findall(text.lower()) if w not in STOP and len(w) >= 2 and not FIRM.search(w)]
+    parts = words[:3] or ["topic"]
     slug = re.sub(r"[^a-z0-9]+", "-", "-".join(parts)).strip("-")[:40]
     return slug or "topic"
 
 
 def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -> dict:
-    """Topic, readable name, per-page ideas and documents to fetch, from the content. Not the file name."""
+    """Topic, readable name, per-page ideas and documents to fetch. Uses the LLM when `ask` is given."""
     titles = _page_titles(struct, pages)
-    blob = " ".join(titles) or (request or "")
+    blob = " ".join(x for x in [request, *titles] if x)
     got = {}
     if ask is not None:
         try:
@@ -142,16 +140,17 @@ def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -
             got = jsonfix.json_from(raw if isinstance(raw, str) else json.dumps(raw))
         except Exception:
             got = {}
-    topic = topic_of(str(got.get("topic") or blob or "deck"))
-    zh = _clean_label(got.get("zh") or (titles[0] if titles else "学会的类型"))
+    topic = topic_of(str(got.get("topic") or request or blob or "deck"))
+    zh = _clean_label(got.get("zh") or (titles[0] if titles else request or "学会的类型"))
     en = _clean_label(got.get("en") or zh)
     ideas = []
     raw_ideas = got.get("ideas") if isinstance(got.get("ideas"), list) else []
     for i, title in enumerate(titles or ["封面"], 1):
         row = raw_ideas[i - 1] if i - 1 < len(raw_ideas) and isinstance(raw_ideas[i - 1], dict) else {}
+        tell = row.get("tell") or (f"{title}. {request}" if request else title)
         ideas.append({"id": f"p{i}", "zh": _clean_label(row.get("zh") or title)[:40],
                       "en": _clean_label(row.get("en") or title)[:40],
-                      "tell": _clean_label(row.get("tell") or title)[:80]})
+                      "tell": _clean_label(tell)[:80]})
     sources = []
     raw_src = got.get("sources") if isinstance(got.get("sources"), list) else []
     if raw_src:
@@ -162,15 +161,16 @@ def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -
                                        _clean_label(s.get("en") or s.get("zh") or ""),
                                        _clean_label(s.get("ask") or s.get("zh") or "")))
     if not sources:
-        sources = [_source_row(x["id"], x["zh"], x["en"],
-                               f"Please provide the report, minutes or table that covers: {x['zh']}") for x in ideas]
+        ask_line = (f"Please provide the reports, minutes or tables named in: {request}"
+                    if request else "Please provide the report, minutes or table this type needs")
+        sources = [_source_row("s1", "资料", "papers", ask_line[:120])]
     return {"topic": topic, "zh": zh[:40], "en": en[:40], "ideas": ideas, "sources": sources, "titles": titles}
 
 
 def match_text(store: Path, text: str) -> dict | None:
-    """The learned type or style named in the person's words (按「…」)."""
-    m = re.search(r"[按用][「\"“](.+?)[」\"”]", text or "")
-    want = (m.group(1) if m else "").strip()
+    """The learned type or style named in the person's words (按「…」 or Using \"…\")."""
+    m = re.search(r"(?:[按用][「\"“]|Using\s+[\"“'])(.+?)[」\"”']", text or "")
+    want = (m.group(1) if m else "").strip().rstrip(",")
     if not want:
         return None
     for k in kinds(store):
@@ -231,7 +231,8 @@ def save_style(store: Path, sample: dict, struct: list[dict], topic: str, derive
         pal.extend(s.get("palette") or [])
     hexes = [p["hex"] for p in pal[:8]]
     accent = _accent(hexes)
-    tag = _look_name(accent)
+    bg = hexes[0] if hexes else "#FFFFFF"
+    tag = _look_name(accent, bg)
     kid = _new_id(store, f"style-{_slug(tag) or 'look'}")
     existing = next((x for x in _store_kinds(store) if x.get("class") == "style" and x.get("style", {}).get("palette") == hexes[:5]), None)
     k = skeleton(kid, tag[:40], "visual style learned from a sample", topic, "style")
@@ -422,15 +423,7 @@ def _new_id(store: Path, want: str) -> str:
 
 def _slug(t: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
-    if s:
-        return s[:32]
-    cjk = "".join(re.findall(r"[\u3400-\u9fff]", t))[:8]
-    return _pinyin_slug(cjk) if cjk else ""
-
-
-def _pinyin_slug(t: str) -> str:
-    """Keep CJK as a short hex tag so the id stays [a-z0-9-]."""
-    return "t" + t.encode("utf-8").hex()[:10]
+    return s[:32] if s else ""
 
 
 def _card(k: dict) -> dict:
@@ -496,30 +489,51 @@ def _name_leaks(k: dict) -> list[str]:
 
 
 def _accent(hexes: list[str]) -> str:
-    def lum(h):
-        h = h.lstrip("#")
+    def rgb(h):
+        h = (h or "").lstrip("#")
         try:
-            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
         except ValueError:
-            return 255
+            return 31, 78, 121
+
+    def chroma(h):
+        r, g, b = rgb(h)
+        return max(r, g, b) - min(r, g, b)
+
+    rest = hexes[1:] or hexes
+    return max(rest, key=chroma) if rest else "#1F4E79"
+
+
+def _look_name(accent: str, bg: str = "") -> str:
+    def rgb(h):
+        h = (h or "").lstrip("#")
+        try:
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        except ValueError:
+            return 31, 78, 121
+
+    def lum(h):
+        r, g, b = rgb(h)
         return (r * 299 + g * 587 + b * 114) / 1000
-    dark = [h for h in hexes if lum(h) < 180]
-    return (dark[0] if dark else (hexes[1] if len(hexes) > 1 else hexes[0] if hexes else "#1F4E79"))
 
+    def hue(h):
+        r, g, b = rgb(h)
+        if r > 160 and g > 80 and g < r - 20 and b < 90:
+            return "橙色"
+        if r > g + 20 and r > b + 20:
+            return "红色"
+        if r > 80 and b > 80 and abs(r - b) < 90 and g < min(r, b) - 10:
+            return "紫色"
+        if b > r + 10 and b >= g:
+            return "蓝色"
+        if g > r + 15 and g > b:
+            return "绿色"
+        if lum(h) < 50:
+            return "深色"
+        return "灰色"
 
-def _look_name(hex_: str) -> str:
-    h = (hex_ or "1F4E79").lstrip("#")
-    try:
-        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-    except ValueError:
-        return "学会的样子"
-    if r > g + 20 and r > b + 20:
-        return "红色条带样子"
-    if b > r + 10 and b >= g:
-        return "深蓝条带样子"
-    if g > r + 15 and g > b:
-        return "绿色条带样子"
-    return "深色条带样子"
+    ground = "深色底" if lum(bg) < 80 else ("米色底" if lum(bg) < 210 else "浅底")
+    return f"{ground}{hue(accent)}样子"
 
 
 def _has_skill(store: Path, slug: str) -> bool:

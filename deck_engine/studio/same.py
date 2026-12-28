@@ -512,8 +512,6 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
         if notes:
             extra += "\nRepair the last rebuild. Differences still visible:\n- " + "\n- ".join(notes[:12])
         r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts)
-        (rd / "out.pptx").write_bytes(r["pptx"])
-        log("画预览图")
         n = _previews(rd, "pptx", r["pptx"])
         return {"pngs": _render_pngs(rd, n), "payload": r, "out": r["pptx"], "n": n}
 
@@ -522,6 +520,7 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
         r, out, n = got["payload"], got["out"], got["n"]
         fid = F.skipped("no sample page picture to compare")
         r["report"]["fidelity"] = fid
+        (rd / "out.pptx").write_bytes(out)
         _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang})
         return r, out, "pptx", n, fid
     loop = F.repair_loop(sample_pngs, write_and_render, see, rounds=rounds, budget=budget)
@@ -530,6 +529,9 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
     r, out, n, fid = loop["payload"], loop["out"], loop["n"], loop["fidelity"]
     r["report"]["fidelity"] = fid
     r["report"]["fidelity_rounds"] = loop.get("history")
+    r["report"]["fidelity_round"] = loop.get("round")
+    log("画预览图")
+    n = _write_best(rd, out, n)
     _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang})
     return r, out, "pptx", n, fid
 
@@ -544,7 +546,7 @@ def _fidelity_of(sd: Path, rd: Path, n: int, s: dict) -> dict:
     return F.compare_pages(sample_pngs, renders, any_sample._see(), int(os.environ.get("DECK_SAME_VISION_BUDGET", "12")))
 
 
-def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: None, render=None) -> dict:
+def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: None, render=None, content: dict | None = None) -> dict:
     """Several distinct looks from one sample. Exact-same stays the faithful option. Designed by the model, engine-rendered."""
     from . import same_see as V
     from . import same_vary as Y
@@ -564,7 +566,13 @@ def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: 
     if render is None:
         from .. import engine
         render = lambda spec: engine.render(spec, formats=("png", "pptx"))
-    rows = Y.make(struct, n, ask, render)
+    content = content if content is not None else {"request": (s.get("requests") or [""])[0],
+                                                   "note": "Keep the new job's words and figures. Do not copy the sample's old sentences."}
+    from . import same_design as D
+    try:
+        rows = Y.make(struct, n, ask, render, content)
+    except D.DesignError as e:
+        raise SameError(f"模型没做成几种样子：{e}") from None
     if not rows:
         raise SameError("几种样子都没有通过观感检查")
     out = d / "vary"
@@ -589,14 +597,23 @@ def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: 
 
 
 def pick_vary(store: Path, sid: str, i: int) -> dict:
-    """Keep one passing variation as the chosen download."""
-    d = _dir(store, "samples", sid) / "vary"
-    rec = _read(d / "vary.json", {})
+    """Keep one passing variation as the chosen download, and make it the sample the next deck follows."""
+    d = _dir(store, "samples", sid)
+    v = d / "vary"
+    rec = _read(v / "vary.json", {})
     row = next((x for x in rec.get("items") or [] if x.get("i") == i and x.get("ok")), None)
-    if not row or not (d / f"{i:02d}.pptx").is_file():
+    pptx = v / f"{i:02d}.pptx"
+    if not row or not pptx.is_file():
         raise SameError("没有这个样子，或它没有通过观感检查")
     rec["picked"] = i
-    _write(d / "vary.json", rec)
+    rec["applied"] = True
+    _write(v / "vary.json", rec)
+    (d / "sample.pptx").write_bytes(pptx.read_bytes())
+    m = _read(d / "sample.json", {})
+    m["kind"] = "deck"
+    m["picked_vary"] = i
+    m["say"] = (m.get("say") or "") + f"。已改用样子 {i}"
+    _write(d / "sample.json", m)
     return rec
 
 
@@ -613,6 +630,14 @@ def _drawable(blob: bytes) -> bytes:
                 d = t.encode("utf-8")
             o.writestr(n, d)
     return out.getvalue()
+
+
+def _write_best(rd: Path, out: bytes, n: int) -> int:
+    """The better repair round is the file and the previews the person gets, not the last round."""
+    for f in rd.glob("p*.jpg"):
+        f.unlink()
+    (rd / "out.pptx").write_bytes(out)
+    return _previews(rd, "pptx", out) or n
 
 
 def _previews(rd: Path, ext: str, blob: bytes, most: int = 40) -> int:
