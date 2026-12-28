@@ -27,7 +27,3 @@ def test_every_static_js_file_parses():
         if r.returncode:
             bad.append(f"{p.relative_to(ROOT).as_posix()}: {(r.stderr or r.stdout).strip()}")
     assert not bad, "static JS failed to parse:\n" + "\n".join(bad)
-
-
-def test_static_js_parses():
-    test_every_static_js_file_parses()

@@ -28,7 +28,7 @@ No security holes, keys, customer data or private hosts here.
 - [fixed: scripts/pstack_lint.py::check_orphan_pack] 2026-12-28 scripts/pstack_lint.py | orphan-growth | a new deck pack not in pagewise.LOOKS fails CI
 - [fixed: scripts/pstack_lint.py::check_zh_only_skill] 2026-12-28 scripts/pstack_lint.py | skill-lang | a new built-in skill that is Chinese-only fails CI
 - [fixed: tests/test_pstack_lint.py::test_ok_on_failure_past] 2026-12-28 scripts/lint_past/ok_on_failure.py | ok-on-failure | returning ok true with a fails count is a success label on a junk deck (d0c02a9 mcp.py)
-- [fixed: tests/test_static_js.py::test_static_js_parses] 2026-12-28 deck_engine/studio/static/work.js | broken-js | static JS that does not parse, so the front page does not load
+- [fixed: tests/test_static_js.py::test_every_static_js_file_parses] 2026-12-28 deck_engine/studio/static/work.js | broken-js | static JS that does not parse, so the front page does not load
 - [fixed: tests/test_pstack_lint.py::test_preview_skips_craft_on_engine] 2026-12-28 scripts/pstack_lint.py | craft-copy | a new preview() that skips craft_doms fails CI; engine.preview itself stays open as craft-skip
 - [fixed: scripts/bug_log.py] 2026-12-28 BUGS.md | bug-log | a BUGS.md line that is not the canonical form, or a fixed guard that does not exist
 - [fixed: scripts/ruff_gate.py] 2026-12-28 ruff.toml | ruff-growth | new ruff findings fail; a gone row or a lower count fails until the baseline shrinks

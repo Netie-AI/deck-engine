@@ -90,7 +90,10 @@ def test_preview_skips_craft_on_engine():
 def test_zh_only_skill_past():
     P = _lint()
     hits = P.check_zh_only_skill(PAST / "zh-only-skill")
-    assert hits and "Chinese only" in hits[0]
+    assert hits and "questions" in hits[0]
+    assert not P.check_zh_only_skill(PAST / "zh-en-skill"), (
+        "267b4bd ## Questions must not be flagged"
+    )
 
 
 def test_orphan_pack_past():
@@ -99,6 +102,9 @@ def test_orphan_pack_past():
     assert hits and "newpack" in hits[0] and "LOOKS" in hits[0]
     live = P.check_orphan_pack(ROOT)
     assert live, "live tree still has packs not in LOOKS; the lint must see them"
+    assert not P.check_orphan_pack(PAST / "pack-cycle"), (
+        "pack_cycle that walks list_packs reaches every deck pack (#143 267b4bd)"
+    )
 
 
 def test_pstack_gate_fails_when_baseline_stale():

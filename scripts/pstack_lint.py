@@ -85,49 +85,92 @@ def _imported_from_front(repo: Path, mod: str) -> bool:
     return False
 
 
+def _pagewise_reaches_all_packs(repo: Path) -> bool:
+    """True when pagewise.pack_cycle or pack_of walks list_packs('deck'), so LOOKS is not the only set."""
+    pw = repo / "deck_engine" / "studio" / "pagewise.py"
+    if not pw.is_file():
+        return False
+    try:
+        tree = ast.parse(pw.read_text(encoding="utf-8"), filename=str(pw))
+    except (OSError, SyntaxError):
+        return False
+    for n in tree.body:
+        if not isinstance(n, ast.FunctionDef) or n.name not in {"pack_cycle", "pack_of"}:
+            continue
+        for c in ast.walk(n):
+            if isinstance(c, ast.Call) and (
+                (isinstance(c.func, ast.Name) and c.func.id == "list_packs")
+                or (isinstance(c.func, ast.Attribute) and c.func.attr == "list_packs")
+            ):
+                return True
+    return False
+
+
 def check_orphan_pack(repo: Path) -> list[str]:
-    """A new deck pack must be in pagewise.HOW so the front page can use it."""
+    """A new deck pack must be reachable from the front page (LOOKS, or pack_cycle / pack_of)."""
+    if _pagewise_reaches_all_packs(repo):
+        return []
     looks = _load_looks(repo)
     hits = []
     for name, path in _deck_packs(repo).items():
         if name not in looks:
             hits.append(
                 f"{_posix(path, repo)}: deck pack {name} is not in pagewise.HOW / pagewise.LOOKS. "
-                f"Add it there, or the front page cannot offer it (another look only cycles LOOKS)."
+                f"Add it there, or add pack_cycle/pack_of that walks list_packs('deck'), "
+                f"or the front page cannot offer it."
             )
     return hits
 
 
-def _skill_zh_only(text: str) -> bool:
-    """True when the skill's questions are Chinese-majority and have no English asks block."""
-    if re.search(r"(?im)^##\s*(english questions|questions \(en\)|asks \(en\))", text):
+def _questions_fn():
+    from deck_engine.studio.skillbook import questions
+    return questions
+
+
+def _call_questions(fn, text: str, lang: str | None = None):
+    """skillbook.questions(text) on main; questions(text, lang) on #143 267b4bd."""
+    if lang is None:
+        return fn(text)
+    try:
+        return fn(text, lang)
+    except TypeError:
+        return fn(text)
+
+
+def _qs_mostly_cjk(qs: list) -> bool:
+    if not qs:
         return False
-    body = text
-    m = re.search(r"(?im)^##\s*(问题|questions)\s*$", text)
-    if m:
-        nxt = re.search(r"(?m)^##\s+", text[m.end():])
-        body = text[m.end(): m.end() + (nxt.start() if nxt else len(text))]
-    qs = [ln for ln in body.splitlines() if ln.strip().startswith("- ") and ("?" in ln or "？" in ln or CJK.search(ln))]
-    if not qs:
-        qs = [ln for ln in body.splitlines() if ln.strip().startswith("- ")]
-    if not qs:
-        return bool(CJK.search(text)) and not re.search(r"[A-Za-z]{8,}", text)
-    cjk_n = sum(1 for ln in qs if len(CJK.findall(ln)) >= max(2, len(re.findall(r"[A-Za-z]+", ln))))
-    return cjk_n >= max(1, int(0.7 * len(qs)))
+    n = sum(1 for q in qs if isinstance(q, dict) and CJK.search(str(q.get("q") or "")))
+    return n >= max(1, int(0.7 * len(qs)))
+
+
+def _skill_zh_only(text: str, fn=None) -> bool:
+    """True when skillbook.questions for English is empty or Chinese-majority."""
+    fn = fn or _questions_fn()
+    en = _call_questions(fn, text, "en")
+    if en and not _qs_mostly_cjk(en):
+        return False
+    zh = _call_questions(fn, text, "zh")
+    if zh and _qs_mostly_cjk(zh):
+        return True
+    if en and _qs_mostly_cjk(en):
+        return True
+    return not en
 
 
 def check_zh_only_skill(repo: Path) -> list[str]:
-    """A new built-in skill must have English questions, or an English user gets Chinese asks."""
+    """A new built-in skill must return English from skillbook.questions(..., 'en')."""
     hits = []
     root = repo / "deck_engine" / "studio" / "skills_builtin"
     if not root.is_dir():
         return hits
+    fn = _questions_fn()
     for skill in sorted(root.glob("*/SKILL.md")):
         text = skill.read_text(encoding="utf-8")
-        if _skill_zh_only(text):
+        if _skill_zh_only(text, fn):
             hits.append(
-                f"{_posix(skill, repo)}: skill questions are Chinese only. "
-                f"Add an English ## Questions (or ## English questions) block so lang=en users see English asks."
+                f"{_posix(skill, repo)}: skillbook.questions(..., 'en') is empty or Chinese. "
+                f"Add a ## Questions block that questions(skill, 'en') returns, so lang=en users see English asks."
             )
     return hits
 
@@ -220,17 +263,17 @@ def _py_files(repo: Path, under: str = "") -> list[Path]:
 
 def live_sets(repo: Path) -> dict:
     """The sets the baseline stores: names and paths, not full messages."""
-    looks = _load_looks(repo)
-    packs = [n for n in _deck_packs(repo) if n not in looks]
-    skills = []
-    root = repo / "deck_engine" / "studio" / "skills_builtin"
-    if root.is_dir():
-        for skill in sorted(root.glob("*/SKILL.md")):
-            if _skill_zh_only(skill.read_text(encoding="utf-8")):
-                skills.append(skill.parent.name)
+    packs = sorted({
+        m.split("deck pack ", 1)[-1].split(" ", 1)[0]
+        for m in check_orphan_pack(repo)
+    })
+    skills = sorted({
+        m.split("skills_builtin/", 1)[-1].split("/", 1)[0]
+        for m in check_zh_only_skill(repo)
+    })
     preview = sorted({m.split(":", 1)[0] for m in check_preview_skips_craft(repo)})
     return {
-        "orphan-pack": sorted(packs),
+        "orphan-pack": packs,
         "zh-only-skill": skills,
         "preview-skips-craft": preview,
         "photos-not-front": not _imported_from_front(repo, "photos"),
@@ -355,36 +398,42 @@ def prove(repo: Path) -> list[str]:
         if _preview_skips_craft(ast.parse(fix_src), "fix.py"):
             bad.append("prove: preview-skips-craft flags a preview() that passes craft_doms")
 
-    live_orphans = [n for n in _deck_packs(repo) if n not in _load_looks(repo)]
-    hit_orphans = {m.split("deck pack ", 1)[-1].split(" ", 1)[0] for m in check_orphan_pack(repo)}
-    if set(live_orphans) != hit_orphans:
-        bad.append(
-            "prove: check_orphan_pack does not match the live packs missing from LOOKS. "
-            f"live={sorted(live_orphans)} hits={sorted(hit_orphans)}"
-        )
+    live_orphans = {m.split("deck pack ", 1)[-1].split(" ", 1)[0] for m in check_orphan_pack(repo)}
+    if _pagewise_reaches_all_packs(repo):
+        if live_orphans:
+            bad.append("prove: pack_cycle/pack_of walks list_packs but orphan-pack still flags packs")
+    elif not live_orphans:
+        bad.append("prove: live tree has no pack_cycle and LOOKS is smaller than the deck packs, but orphan-pack is silent")
     mini_pack = past / "orphan-pack"
     if mini_pack.is_dir():
         hits = check_orphan_pack(mini_pack)
         if not any("newpack" in m for m in hits):
             bad.append("prove: orphan-pack did not fail on scripts/lint_past/orphan-pack (newpack)")
+    cycle = past / "pack-cycle"
+    if cycle.is_dir():
+        hits = check_orphan_pack(cycle)
+        if hits:
+            bad.append(
+                "prove: orphan-pack flags packs when pack_cycle walks list_packs "
+                f"(#143 267b4bd reaches every deck pack): {hits}"
+            )
 
-    live_skills = []
-    skills_root = repo / "deck_engine" / "studio" / "skills_builtin"
-    if skills_root.is_dir():
-        for skill in sorted(skills_root.glob("*/SKILL.md")):
-            if _skill_zh_only(skill.read_text(encoding="utf-8")):
-                live_skills.append(skill.parent.name)
-    hit_skills = {m.split("skills_builtin/", 1)[-1].split("/", 1)[0] for m in check_zh_only_skill(repo)}
-    if set(live_skills) != hit_skills:
-        bad.append(
-            "prove: check_zh_only_skill does not match the live Chinese-only skills. "
-            f"live={live_skills} hits={sorted(hit_skills)}"
-        )
+    live_skills = {m.split("skills_builtin/", 1)[-1].split("/", 1)[0] for m in check_zh_only_skill(repo)}
+    if not live_skills:
+        bad.append("prove: live built-in skills still ask in Chinese, but zh-only-skill is silent")
     mini_skill = past / "zh-only-skill"
     if mini_skill.is_dir():
         hits = check_zh_only_skill(mini_skill)
         if not hits:
-            bad.append("prove: zh-only-skill did not fail on scripts/lint_past/zh-only-skill")
+            bad.append("prove: zh-only-skill did not fail on scripts/lint_past/zh-only-skill (e80ba7a shape)")
+    en_skill = past / "zh-en-skill"
+    if en_skill.is_dir():
+        hits = check_zh_only_skill(en_skill)
+        if hits:
+            bad.append(
+                "prove: zh-only-skill flags a skill with ## Questions that questions(..., 'en') returns "
+                f"(#143 267b4bd shape): {hits}"
+            )
 
     return bad
 
