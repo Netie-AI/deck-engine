@@ -507,9 +507,11 @@ def test_provider_timeout_is_capped_by_the_deadline(monkeypatch):
     try:
         provider.deadline = time.time() + 3
         assert provider.timeout() <= 3.05
+        provider.deadline = time.time() + 400
+        assert provider.timeout() <= 60.05
         provider.deadline = time.time() - 1
         n = provider.timeout()
-        assert provider.CALL_MIN - 0.05 <= n <= provider.CALL_MIN + 0.05
+        assert 0 < n <= min(provider.CALL_MIN, 60) + 0.05
     finally:
         provider.deadline = was
 

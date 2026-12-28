@@ -81,6 +81,7 @@ NAMES = ("openvault",) + tuple(DIRECT) + OFFLINE
 MOCK_DIR_ENV, MOCK_RECORD_ENV = "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD"
 MOCK_LABELS = ("SIMULATED", "VERIFIED-claude-cli", "VERIFIED-api")
 TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
+CALL_TIMEOUT_ENV = "DECK_STUDIO_CALL_TIMEOUT"
 CHAIN_BUDGET_ENV = "DECK_STUDIO_CHAIN_BUDGET"
 
 
@@ -146,7 +147,8 @@ CALL_MIN = 20.0                 # a late step still gets this many seconds; neve
 
 def timeout() -> float:
     """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900).
-    When `deadline` is set, the call uses the time left. Past the deadline it still
+    When `deadline` is set, each call is also capped by DECK_STUDIO_CALL_TIMEOUT
+    (default 60) so one slow call cannot stall the rest. Past the deadline it still
     gets CALL_MIN so planning can finish instead of raising with nothing saved."""
     try:
         base = max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
@@ -154,10 +156,14 @@ def timeout() -> float:
         raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
     if deadline is None:
         return base
+    try:
+        cap = max(8.0, float(os.environ.get(CALL_TIMEOUT_ENV) or 60))
+    except ValueError:
+        cap = 60.0
     left = deadline - time.time()
     if left <= 0.05:
-        return min(base, CALL_MIN)
-    return max(0.2, min(base, left))
+        return min(base, CALL_MIN, cap)
+    return max(0.2, min(base, cap, left))
 
 
 def chain_budget() -> float | None:

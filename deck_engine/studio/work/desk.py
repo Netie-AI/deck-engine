@@ -494,7 +494,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
             except Exception as e:          # noqa: BLE001  (a budget error must still leave a deck)
                 log(f"design: {type(e).__name__}: {str(e)[:120]}")
                 if not (r and r.get("spec") and r.get("pages")):
-                    raise
+                    r = pagewise.write(same._texts(d, p), [], want, lambda *a, **k: {}, b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design=False, until=until_place)
             r["_judge"] = "judge" in sk_steps and not like
             r["_ask"] = _ask(record)
             if not look:

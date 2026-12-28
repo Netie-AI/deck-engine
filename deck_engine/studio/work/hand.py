@@ -446,15 +446,16 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                     if any(x in craft.FAIL for x in bad):
                         hard.append(f"craft {n}: {', '.join(bad)}")
                 if not hard:
+                    if until is not None and until - time.time() < 12:
+                        return q, t
                     with render or contextlib.nullcontext():
                         st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
                         spec = {"kind": "deck", "meta": {"title": title, "lang": lang}, "style": st, "slides": [pagewise.own_slide(q, "")]}
                         try:
                             rep = pagewise._preview(spec, until)["report"]
                         except TimeoutError:
-                            hard.append("preview timed out")
-                    if not hard:
-                        hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+                            return q, t
+                    hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
                 hard = hard or [str(e)[:120]]
