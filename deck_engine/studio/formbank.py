@@ -303,7 +303,7 @@ def mask_boxes(s: dict) -> dict:
         if b.get("text"):
             was = [q for q in b.get("paras") or [] if str(q.get("t") or "").strip()]
             t = cut_to([words(str(q["t"]).replace("\n", " ")) for q in was] or words(b["text"]).split("\n"), float(b.get("size") or 24), b["w"], b["h"])
-            b["text"], b["wrap"] = "\n".join(t), True              # new words are longer or shorter: they turn at the edge of the box
+            b["text"], b["wrap"], b["fit_min"] = "\n".join(t), True, .72      # new words turn at the edge of the box and may shrink as far as kb_fill lets a filled one
             if was:
                 b["paras"] = [{**{k: v for k, v in q.items() if k in KEEP["para"]}, "t": x} for q, x in zip(was, t)]
         if b.get("table"):
@@ -512,7 +512,8 @@ def judge(report: dict, bound: dict, density: str) -> list[list[str]]:
 
 def near(a: dict, b: dict) -> bool:
     if "canvas" in (a["slide"].get("layout"), b["slide"].get("layout")):           # pages of one template differ in a line or a colour, and count once
-        return look.slide_distance(a["sig"], b["sig"]) < .15
+        data = [sorted(k for k in f["kinds"] if k != "boxes") for f in (a, b)]
+        return look.slide_distance(a["sig"], b["sig"]) < (.13 if data[0] == data[1] else OTHER_KINDS)
     return look.slide_distance(a["sig"], b["sig"]) < (SAME_KINDS if sorted(a["kinds"]) == sorted(b["kinds"]) else OTHER_KINDS)
 
 
