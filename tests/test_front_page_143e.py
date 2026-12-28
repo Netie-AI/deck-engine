@@ -729,6 +729,9 @@ def test_parse_data_only_emits_unambiguous_tables():
     assert pairs.get("values") == [31, 47]
     sent = P.parse_data("In 2025 Central loans reached 312000 versus 287000")
     assert not sent
+    prefixed = P.parse_data("Complaints: | Type | Q1 | Q2 |\n| --- | --- | --- |\n| Late | 120 | 40 |\n| Damage | 90 | 55 |")
+    assert prefixed and prefixed.get("categories") == ["Late", "Damage"]
+    assert [s["name"] for s in prefixed["series"]] == ["Q1", "Q2"]
 
 
 def test_drop_one_series_point_keeps_the_category_for_the_rest():
@@ -914,6 +917,13 @@ def test_fill_deltas_uses_baseline_and_keeps_pt_vs_percent():
         {"label": "rev", "value": "38.6", "unit": "亿元", "delta": "+9%", "foot": "30.4亿元"},
         {"label": "sat", "value": "4.8", "unit": "out of 5", "delta": "+9%", "foot": "4.6 out of 5"},
         {"label": "otd", "value": "91.2", "unit": "%", "delta": "+9%", "foot": "target 93%"},
+        {"label": "rev2", "value": "12.8", "unit": "亿元", "delta": "+99pt",
+         "foot": "同比+15.3%，较11.1亿元"},
+        {"label": "otd2", "value": "94.2", "unit": "%", "delta": "+93.4pt",
+         "foot": "未达标差0.8pt"},
+        {"label": "cost", "value": "386", "unit": "元", "delta": "-26pt", "foot": "412元"},
+        {"label": "mix", "value": "12.8", "unit": "亿元", "delta": "+1.7pt",
+         "foot": "差0.8pt"},
     ]}]}
     P.fill_deltas(pg)
     d = [x.get("delta") for x in pg["blocks"][0]["items"]]
@@ -922,6 +932,73 @@ def test_fill_deltas_uses_baseline_and_keeps_pt_vs_percent():
     assert d[2].startswith("+") and "亿元" in d[2]
     assert d[3].startswith("+") and " " in d[3] and "out of 5" in d[3]
     assert not d[4]
+    assert d[5].startswith("+") and "亿元" in d[5] and "pt" not in d[5]
+    assert not d[6]
+    assert "元" in d[7] and d[7].startswith("-") and "pt" not in d[7]
+    assert not d[8]
+
+
+def test_parse_data_ignores_text_before_the_first_pipe():
+    got = P.parse_data("Complaints: | Type | Q1 | Q2 |\n| --- | --- | --- |\n| Late | 120 | 40 |\n| Damage | 90 | 55 |")
+    assert got and got.get("categories") == ["Late", "Damage"]
+    names = [s["name"] for s in got["series"]]
+    assert names == ["Q1", "Q2"]
+    assert got["series"][0]["values"] == [120, 90]
+    assert got["series"][1]["values"] == [40, 55]
+
+
+def test_tidy_drops_a_table_with_no_values():
+    empty = P.tidy({"type": "table",
+                    "columns": [{"key": "a", "label": "Q1"}, {"key": "b", "label": "Q2"},
+                                {"key": "c", "label": "Q3"}, {"key": "d", "label": "Q4"}],
+                    "rows": [{"a": "On-time", "b": None, "c": None, "d": None},
+                             {"a": "Cost", "b": "", "c": None, "d": None}]}, {})
+    assert empty is None
+    blank = P.tidy({"type": "table",
+                    "columns": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
+                    "rows": [{"a": None, "b": None}, {"a": "", "b": ""}]}, {})
+    assert blank is None
+    ok = P.tidy({"type": "table",
+                 "columns": [{"key": "a", "label": "Q"}, {"key": "b", "label": "N"}],
+                 "rows": [{"a": "Q1", "b": 88.9}, {"a": "Q2", "b": 89.2}]}, {})
+    assert ok and ok["rows"][0]["b"] == 88.9
+
+
+def test_safe_preview_draws_when_the_deadline_has_passed(monkeypatch):
+    from deck_engine import engine
+    n = [0]
+
+    def preview(s, shots=None, width=960):
+        n[0] += 1
+        return {"images": {0: b"\xff\xd8\xff\xd9"}, "report": {"ok": True, "fails": 0, "slides": []}}
+
+    monkeypatch.setattr(engine, "preview", preview)
+    spec = {"kind": "deck", "style": {"pack": "swiss-grid"}, "slides": [
+        {"layout": "stack", "title": "A", "blocks": [
+            {"type": "kpis", "items": [{"label": "a", "value": "1"}, {"label": "b", "value": "2"}]}]}]}
+    got = P.safe_preview(spec, shots=[0], until=time.time() - 1)
+    assert n[0] == 1
+    assert got["images"][0]
+
+
+def test_finish_checks_layout_after_the_deadline(monkeypatch):
+    from deck_engine import engine
+    n = [0]
+
+    def preview(s, shots=None, width=960):
+        n[0] += 1
+        return {"images": {}, "report": {"ok": True, "fails": 0, "score": 80, "slides": [],
+                                         "deck_issues": [], "boxes": {}}}
+
+    monkeypatch.setattr(engine, "preview", preview)
+    pg = {"title": "Volume", "k": 1,
+          "blocks": [{"type": "kpis", "items": [{"label": "Pax", "value": "184,000"},
+                                                {"label": "Rev", "value": "2"}]}]}
+    out = P.finish([pg], {"title": "t"}, "en", {"pack": "swiss-grid"}, 1, "src",
+                   lambda t: None, None, 0, False, 0, time.time() - 1)
+    assert n[0] >= 1
+    assert not out["report"].get("timed_out")
+    assert out["report"].get("score") == 80
 
 
 def test_ground_rejects_a_false_target_met_claim():

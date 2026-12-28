@@ -21,7 +21,6 @@ import json
 import logging
 import os
 import re
-import threading
 import time
 from pathlib import Path
 
@@ -410,7 +409,10 @@ def _md_table(text: str) -> dict | None:
     lines = [ln.strip() for ln in str(text or "").splitlines() if "|" in ln]
     if len(lines) < 3:
         return None
-    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in lines]
+    rows = []
+    for ln in lines:
+        i = ln.find("|")
+        rows.append([c.strip() for c in ln[i:].strip().strip("|").split("|")])
     head, sep, data = rows[0], rows[1], rows[2:]
     if len(head) < 2 or not data:
         return None
@@ -485,10 +487,13 @@ def fill_chart(b: dict, parsed: dict) -> dict:
 
 def fill_table(b: dict, parsed: dict) -> dict:
     if parsed.get("rows") and parsed.get("columns"):
-        b["columns"], b["rows"] = parsed["columns"], parsed["rows"]
+        rows = parsed["rows"]
+        if not any(str(v or "").strip() for r in rows for v in (r.values() if isinstance(r, dict) else r)):
+            return b
+        b["columns"], b["rows"] = parsed["columns"], rows
         return b
     cats, vals = parsed.get("categories") or [], parsed.get("values") or []
-    if cats and vals and not isinstance(vals[0], list):
+    if cats and vals and not isinstance(vals[0], list) and any(v is not None and str(v).strip() for v in vals):
         b["columns"] = [{"key": "a", "label": parsed.get("title") or ""}, {"key": "b", "label": "", "format": "num"}]
         b["rows"] = [{"a": c, "b": v} for c, v in zip(cats, vals)]
     return b
@@ -681,8 +686,101 @@ def _delta_text(cur, base, pct_unit: bool, unit: str = "") -> str:
     return n + "%"
 
 
+def _unit_kind(u: str) -> str:
+    s = str(u or "").strip().lower().replace("％", "%")
+    if s in ("%", "pct", "percent"):
+        return "%"
+    if s in ("pt", "pp"):
+        return "pt"
+    return s
+
+
+def _item_unit(x: dict) -> str:
+    u = str(x.get("unit") or "").strip()
+    if u:
+        return u
+    if "%" in str(x.get("value") or ""):
+        return "%"
+    return ""
+
+
+def _skip_delta_num(blob: str, start: int, val, raw: str) -> bool:
+    before = blob[max(0, start - 12):start]
+    if re.search(r"(?:目标|target|指标|差|缺口|gap|short(?:age)?)\s*[:=]?\s*$", before, re.I):
+        return True
+    try:
+        if deck_like._year(float(val)) and "," not in raw and "%" not in raw:
+            return True
+    except (TypeError, ValueError):
+        pass
+    return False
+
+
+def _unit_after(blob: str, end: int, want: str = "") -> str:
+    rest = blob[end:]
+    if want:
+        m = re.match(r"\s*" + re.escape(want), rest, re.I)
+        if m:
+            return want
+        if _unit_kind(want) == "%" and re.match(r"\s*%", rest):
+            return "%"
+    m = re.match(r"\s*([%a-zA-Z\u3400-\u9fff]{1,8}(?:\s+of\s+\d+)?)", rest)
+    return (m.group(1).strip() if m else "")
+
+
+def _stated_deltas(blob: str, want: str) -> list[str]:
+    """Signed deltas written in the notes, not a gap after 差/target."""
+    out = []
+    for m in re.finditer(r"([+\-＋－])\s*(" + _NUM.pattern + r")", blob):
+        v = visuals._num(m.group(2))
+        if v is None or _skip_delta_num(blob, m.start(), v, m.group(2)):
+            continue
+        u = _unit_after(blob, m.end(), want)
+        if want and u and _unit_kind(u) not in (_unit_kind(want), "%"):
+            continue
+        sign = "-" if m.group(1) in "-－" else "+"
+        n = f"{v:.0f}" if abs(v - round(v)) < 0.05 else f"{v:.1f}"
+        if _unit_kind(u or want) == "%":
+            out.append(f"{sign}{n}%")
+        else:
+            d = _delta_text(v if sign == "+" else -v, 0, False, u or want)
+            out.append(d if d else f"{sign}{n}{u}")
+    return out
+
+
+def _baselines(blob: str, want: str, cur) -> list[tuple]:
+    """Numbers in the notes that share the item's unit. A pt gap is never a baseline."""
+    found = []
+    for m in _NUM.finditer(blob):
+        v = visuals._num(m.group())
+        if v is None or _skip_delta_num(blob, m.start(), v, m.group()):
+            continue
+        if cur is not None and abs(v - cur) < 1e-9:
+            continue
+        u = _unit_after(blob, m.end(), want)
+        kind = _unit_kind(u)
+        if kind == "pt":
+            continue
+        if want:
+            if not kind:
+                if _unit_kind(want) == "%" and "%" in m.group():
+                    u = "%"
+                else:
+                    continue
+            elif kind != _unit_kind(want):
+                continue
+        elif not kind:
+            continue
+        found.append((v, u or want))
+    if not want:
+        kinds = {_unit_kind(u) for _, u in found if u}
+        if len(kinds) != 1:
+            return []
+    return found
+
+
 def fill_deltas(pg: dict) -> None:
-    """Overwrite model deltas from the cited current value and a baseline in foot/note."""
+    """A delta only when the notes state it, or current and baseline share a unit. Else none."""
     for b in pg.get("blocks") or []:
         if not isinstance(b, dict):
             continue
@@ -691,31 +789,19 @@ def fill_deltas(pg: dict) -> None:
                 continue
             cur = visuals._num(x.get("value"))
             blob = " ".join(str(x.get(k) or "") for k in ("foot", "note", "text"))
-            nums, saw_target = [], False
-            for m in _NUM.finditer(blob):
-                v = visuals._num(m.group())
-                if v is None:
+            unit = _item_unit(x)
+            bases = _baselines(blob, unit, cur) if blob else []
+            if len(bases) == 1 and cur is not None:
+                base, bu = bases[0]
+                d = _delta_text(cur, base, _unit_kind(unit or bu) == "%", unit or bu)
+                if d:
+                    x["delta"] = d
                     continue
-                before = blob[max(0, m.start() - 10):m.start()]
-                if re.search(r"(?:目标|target|指标)\s*[:=]?\s*$", before, re.I):
-                    saw_target = True
-                    continue
-                try:
-                    if deck_like._year(float(v)) and "," not in m.group() and "%" not in m.group():
-                        continue
-                except (TypeError, ValueError):
-                    pass
-                nums.append(v)
-            if not nums:
-                if saw_target:
-                    x.pop("delta", None)
+            stated = _stated_deltas(blob, unit) if blob else []
+            if len(stated) == 1:
+                x["delta"] = stated[0]
                 continue
-            base = nums[0]
-            unit = str(x.get("unit") or "")
-            pct = unit.strip() in ("%", "pt", "pct") or "%" in str(x.get("value") or "") or "%" in blob
-            d = _delta_text(cur, base, pct, unit)
-            if d:
-                x["delta"] = d
+            x.pop("delta", None)
 
 
 def _target_off(claim: str, cited: str) -> bool:
@@ -937,7 +1023,13 @@ def _tidy(b: dict, pics: dict) -> dict | None:
                 else:
                     c.pop("format")
         rows = [{k: ("" if v is None else v) if not isinstance(v, (list, dict)) else "；".join(map(str, v)) for k, v in r.items()} for r in rows]
-        return {**{k: v for k, v in b.items() if k in ("title", "takeaway", "facts")}, "type": "table", "columns": cols, "rows": rows} if len(cols) > 1 and rows else None
+        if len(cols) < 2 or not rows:
+            return None
+        keys = [c["key"] for c in cols]
+        body = keys[1:] if len(keys) > 1 else keys
+        if not any(str(r.get(k) or "").strip() for r in rows for k in body):
+            return None
+        return {**{k: v for k, v in b.items() if k in ("title", "takeaway", "facts")}, "type": "table", "columns": cols, "rows": rows}
     if t in ("cards", "kpis"):
         for x in b.get("items") or []:              # 1684365 reads as 1,684,365; a year or a number without a unit stays
             if isinstance(x, dict) and x.get("unit") and re.fullmatch(r"\d{5,}(\.\d+)?", str(x.get("value") or "").strip()):
@@ -1107,31 +1199,14 @@ def salvage_spec(spec: dict, err) -> bool:
 
 
 def safe_preview(spec: dict, shots=None, width: int = 960, until: float | None = None) -> dict:
-    """engine.preview after normalising invalid blocks; one bad block is dropped and the rest is retried."""
+    """engine.preview after normalising invalid blocks; one bad block is dropped and the rest is retried.
+
+    `until` is the model-call deadline. It does not abort Chrome: leftover LLM time of 0 is why
+    5-slide runs saved 4-byte placeholders. Draw anyway; salvage still retries a bad block."""
     spec = normalise_spec(spec)
     last = None
     for _ in range(8):
         try:
-            if until is not None:
-                left = until - time.time()
-                if left <= 1:
-                    raise TimeoutError("time budget")
-                box: dict = {}
-
-                def run():
-                    try:
-                        box["p"] = engine.preview(spec, shots, width)
-                    except Exception as e:          # noqa: BLE001
-                        box["e"] = e
-
-                t = threading.Thread(target=run, daemon=True)
-                t.start()
-                t.join(left)
-                if t.is_alive():
-                    raise TimeoutError("time budget")
-                if "e" in box:
-                    raise box["e"]
-                return box["p"]
             return engine.preview(spec, shots, width)
         except TimeoutError:
             raise
@@ -1806,9 +1881,11 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         n = f"Write {need} content pages." if need else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
     from . import provider
     was_cap = provider.call_cap
+    hold = layout_reserve(need or 8)
     try:
         if until is not None:
-            provider.call_cap = max(60.0, until - time.time())
+            provider.deadline = until - hold
+            provider.call_cap = max(60.0, (until - hold) - time.time())
         plan = ask(PLAN.replace("LANG", tongue).replace("FAMILIES", visuals.families_told()).replace("PAGES", n), f"Request: {request}{about}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages") or {}
     except Exception as e:          # noqa: BLE001  (a budget miss still yields a deck from the facts)
         log(f"planning: {type(e).__name__}: {e}")
@@ -1839,6 +1916,19 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     whole, had = " / ".join(f"{i}. {p['title']}" for i, p in enumerate(todo, 1)), {f["id"]: f for f in facts}
     done = [0]
     spare = [f for f in facts if not any(f["id"] in (p.get("facts") or []) for p in todo)]
+    hold = layout_reserve(len(todo) or 8)
+    if until is not None:
+        provider.deadline = until - hold
+
+    def _from_facts(i, p, mine):
+        got = page_from_facts(p, mine, pr, i)
+        blocks = [x for x in (tidy(b, pics) for b in got.get("blocks") or [] if isinstance(b, dict)) if x][:5]
+        done[0] += 1
+        log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
+        return {"title": str(got.get("title") or p.get("title") or "Overview"), "subtitle": "",
+                "message": str(got.get("message") or ""), "blocks": blocks or got.get("blocks") or [],
+                "takeaway": str(got.get("takeaway") or ""), "notes": "", "chapter": str(p.get("chapter") or ""),
+                "facts": [f["id"] for f in mine], "k": seed + i, "planned": str(p.get("title") or "")}
 
     def one(job):
         i, p = job
@@ -1847,18 +1937,13 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             mine = [f for f in facts if not any(f["id"] in (q.get("facts") or []) for q in todo)][:6]
         if not mine:
             return None
+        if until is not None and time.time() >= until - hold:
+            return _from_facts(i, p, mine)
         try:
             return _one_page(i, p, mine)
         except Exception as e:          # noqa: BLE001  (a broken page is filled from its facts)
             log(f"page {i + 1}: {type(e).__name__}: {str(e)[:80]}")
-            got = page_from_facts(p, mine, pr, i)
-            blocks = [x for x in (tidy(b, pics) for b in got.get("blocks") or [] if isinstance(b, dict)) if x][:5]
-            done[0] += 1
-            log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
-            return {"title": str(got.get("title") or p.get("title") or "Overview"), "subtitle": "",
-                    "message": str(got.get("message") or ""), "blocks": blocks or got.get("blocks") or [],
-                    "takeaway": str(got.get("takeaway") or ""), "notes": "", "chapter": str(p.get("chapter") or ""),
-                    "facts": [f["id"] for f in mine], "k": seed + i, "planned": str(p.get("title") or "")}
+            return _from_facts(i, p, mine)
 
     def _one_page(i, p, mine):
         avoid = [visuals.PER_FAMILY[main[i - 1]][0]] if i and main[i - 1] in visuals.PER_FAMILY else []
@@ -1908,7 +1993,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             blocks = blocks[:5]
             for b in blocks:
                 _icons(b)
-        if not old and thin(blocks) and got.get("blocks") and (until is None or until - time.time() > 20):
+        if not old and thin(blocks) and got.get("blocks") and (until is None or until - time.time() > hold):
             more = mine + spare[i % max(len(todo), 1)::max(len(todo), 1)][:4]
             try:
                 got2 = ask(FIX.replace("LANG", tongue), f"Page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong:\n- The page is half empty. Keep its blocks and add 1 or 2 more that support its claim with what these facts say and the page does not say yet: a table of the details, cards with 2 points each, the reasons, the open points, who does what. Nothing twice.\n\nForms:\n" + "\n".join(forms)

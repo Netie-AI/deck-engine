@@ -4,6 +4,10 @@ One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-
 Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
 
+- 2026-12-28 | fixed | preview-abort-on-llm-deadline | leftover model time of 0 skipped Chrome, so layout check and slide JPEGs were placeholders | pagewise.safe_preview
+- 2026-12-28 | fixed | delta-guess-gap | fill_deltas took a target gap or a mixed-unit footnote as a baseline and wrote +93.4pt / +1.7pt | pagewise.fill_deltas
+- 2026-12-28 | fixed | empty-table-kept | a table of null cells was still drawn | pagewise._tidy
+- 2026-12-28 | fixed | md-table-prefix | text before the first pipe shifted markdown table columns | pagewise._md_table
 - 2026-12-28 | fixed | judge-preview-mock | judge revert test stubbed engine.preview after salvage used safe_preview, so CI render failed | tests/test_judge.py
 - 2026-12-28 | fixed | plan-14-page-fail | a 14-page request fell to floor_plan of 6 pages with the request as the cover | pagewise.floor_plan
 - 2026-12-28 | fixed | layout-check-starved | compose ate the layout-check reserve so preview timed out | pagewise.write
