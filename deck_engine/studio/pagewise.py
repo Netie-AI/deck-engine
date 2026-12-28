@@ -33,6 +33,12 @@ COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "spli
 HOW = {"huawei-red": {"msg_style": "rail", "bg_tone": "white"}, "huawei-review": {"msg_style": "bar", "bg_tone": "white"},
        "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
 LOOKS = tuple(HOW)
+HEAD_STYLE = "Private house style (local profile)"
+
+
+def _house(lang: str, like=None) -> str:
+    from . import private_style as PS
+    return PS.prompt_text(PS.load(), "deck", lang, sample_wins=bool(like))
 
 PLAN = """You plan a work presentation for busy managers of a large company. Dense pages, plain words, the conclusion first.
 Language of everything you write: LANG.
@@ -443,7 +449,10 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         p["uri"] = _uri(p["blob"])
     told = "\n".join(f"{f['id']} [{f['type']}] {f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in facts)
     shown = "\n".join(f"{k} {p['name']} ({p['size']}): {p['about']}" for k, p in pics.items()) or "none"
+    house = _house(lang, like)
     about = (f"\n\nWhat is known about the person and the project (follow it, never quote it as a source):\n{known}" if known else "") + (f"\n\nHow this kind of deck is made here (story, questions, rules):\n{guide}" if guide else "")
+    if house and HEAD_STYLE not in (guide or ""):
+        about += "\n\n" + house
     log("想好每页讲什么" if lang == "zh" else "planning the pages")
     if like:
         n = f"Write exactly {len(like['pages'])} content pages: the pages of last time, in the same order, with the same chapter and the same \"shows\"; only facts and figures are new. Leave a page out only when these facts have nothing for it."
@@ -474,10 +483,14 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         forms = visuals.told(p["shows"][:2], avoid).split("\n")
         lead = [ln for ln in forms if any(ln.startswith(f"- {f}:") for k in p["shows"][:2] for f in visuals.PER_FAMILY[k])]
         system = WRITE.replace("LANG", tongue).replace("@MAIN@", "MAIN\n" + "\n".join(lead)).replace("@OTHERS@", "OTHERS\n" + "\n".join(ln for ln in forms if ln not in lead))
+        if house:
+            system = system + "\n" + house
         old = like["pages"][i] if like and i < len(like["pages"]) else None
         if old:
             lead, forms = [], [ln for ln in visuals.told([], (), True).split("\n") if any(ln.startswith(f"- {visuals.form(b)}:") for b in old["blocks"])] or forms
             system = WRITE.replace("LANG", tongue).replace("@MAIN@", "The same blocks as last time, in this order: " + "; ".join(f"{visuals.form(b)} \"{b.get('title') or ''}\"" for b in old["blocks"])).replace("@OTHERS@", "\n".join(forms))
+            if house:
+                system = system + "\n" + house
         got_pics = [f"{q} {pics[q]['name']} ({pics[q]['size']}): {pics[q]['about']}" for q in p.get("pics") or [] if q in pics]
         prompt = (f"The deck: {plan.get('title') or request}\nAll pages: {whole}\n\nPage {i + 1}: {p['title']}{' (two topics on one page: write ONE new title that covers both, and a block for each)' if p.get('both') else ''}\nTo remember: {p.get('point') or ''}\nShows: {', '.join(p['shows'])}"
                   f"{chr(10) + 'Always: ' + known if known else ''}\n\nFacts:\n" + "\n".join(f"{f['id']} {'[' + f['type'] + '] ' if f['type'] in ('data', 'sum') else ''}{f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in mine) + "\n\nPictures:\n" + ("\n".join(got_pics) or "none"))

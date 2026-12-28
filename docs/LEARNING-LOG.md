@@ -4,6 +4,107 @@ What each round learned from reference decks, what changed in the engine, and wh
 Reference material stays private: studies live outside the repo; only patterns, measurements and
 fictional examples come in (law 2). Newest round first.
 
+## Same-mode REVIEW_145h (Dec 2026): do not overwrite a correct model answer
+
+Live retest of 3f22187 still lost content because post-processing replaced a proved
+model answer with a worse guess.
+
+What failed:
+- `_num_near` looked up a number next to each category word, so "7,800 in January,
+  8,100 in February" plotted as 8100, 8900, 8900, and "24 July 2026" became 24.0.
+- A later fidelity round kept a header-only table because the picture looked closer
+  to the sample than the filled one.
+- A table row `{a, b, c: "Q3 2026", d}` was treated as `c` cells and split into
+  characters.
+- KPI cards with "Year" or "Half" stayed. The cover KPI was dropped even when the
+  sample had one and 212 stood in the facts. Empty page titles stayed empty.
+
+What changed:
+- Chart fill: keep the model's series when every value is in the cited facts; else
+  fill from a pipe or tab table matched by row name, keeping all series; else drop.
+- `_prefer_proved` and `repair_loop` keep the better proved table or chart, then
+  the visual score.
+- `rows_of` maps column keys in order. A string is one cell. Fragment rows are
+  flagged.
+- KPI cards without a figure from the facts are dropped. An empty cover KPI is
+  filled from the facts. An empty title is filled from the plan.
+
+Open: the model still has to cite `src` and put real series on a chart. Stub tests
+cover the cases above with fictional bakery, ferry, coop and orchard notes.
+
+## Same-mode REVIEW_145g (Dec 2026): flag, do not rewrite
+
+Live retest of 1b8889e kept 4 pages, charts and KPI slots, and filled Word tables, then
+failed on silent number edits and chart dump.
+
+What failed:
+- `_fix_table_totals` rewrote a stated total to the row sum (73,500 -> 59,000, and
+  unrelated 300 -> 6010). A disagreeing total must stay and be flagged.
+- Chart fill dumped leftover fact numbers under the sample's category labels (91, 84, 3
+  under April/May/June; 22, 22 for three cats).
+- KPI detection treated any large or short slot that mentioned a figure as a value slot,
+  so a label lost its words.
+- A header-only sample table stayed empty while a second table was added.
+- Chrome replaced every year on the header line, including Founded 1998. Section numbers
+  incremented unnumbered front matter, so the body started at 2.
+- A short data row left the sample's leftover cell ("0" instead of cost-neutral).
+- Document packs without `type` raised KeyError. `derive` emitted `*` products the
+  request did not ask for.
+
+What changed:
+- Totals are not rewritten. `report.totals_off` lists a stated total that is not a cell,
+  a difference, or the row sum.
+- A chart is filled only when each category label has one proved value; otherwise it is
+  dropped and `ok` is false. Visible bars are checked after the PPTX is built.
+- A KPI slot is one that held the big figure (large type, few leftover letters). A label
+  slot keeps its words and is not filled from src.
+- An added table is folded into an empty sample table. Header-only, with or without a
+  keep flag, fails `ok`.
+- Chrome years swap only when they appear in the sample title. Section numbers start at
+  the first sample heading that already carried a number.
+- Every open table cell is written, so a short row clears leftover sample text.
+- Document packs get default `type` and colour tokens. `*` in `derive` is skipped unless
+  the subject asks for a derived figure.
+
+Open: the model still has to cite `src` and put one value per chart label. Stub tests
+cover the cases above.
+
+## Same-mode REVIEW_145f (Dec 2026): planner, rows, fact-fill
+
+Live same-mode (fictional inputs) lost pages, charts, KPI values and table rows. Causes were
+structural, not missing word lists.
+
+What failed:
+- The planner treated a kind-guide 1..N list as sample pages and dropped out-of-range likes silently.
+  Chart and actions pages of a 4-page sample never got a slot. The same sample page was reused.
+- Table builders required `{c: [...]}` objects. A list of lists wrote a header only (decks) or
+  nothing (Word).
+- Chart series that failed proof were dropped, leaving an empty panel. KPI slots were not tagged,
+  so a placeholder or a period token was printed as the value.
+- Collect trusted a model-written table total that was not the sum of the rows.
+- `report.ok` stayed true when a chart/table page was missing or a page was empty apart from its title.
+- Document chrome replacement was case-sensitive; section numbers counted the unnumbered front matter.
+- Private-style colour checks walked the whole profile (notes like "red" rejected it). Font strings
+  overwrote pack body lists. Packs without `fonts` raised. Creativity sat after the guide, so the
+  prompt cap dropped it. Same-mode reports had no `report_flags`.
+
+What changed:
+- Planner: like is 1..N of the sample only; kind-guide page inventories are stripped; out-of-range
+  likes are reported; chart/table roles with matching facts are added; a second use of a page spends
+  the extra budget.
+- `rows_of` is the one row shape for decks and documents. A header-only table is dropped and fails ok.
+- The engine fills chart series and KPI figures from cited fact ids. Explicit drop stays drop. A
+  chart or KPI with no proved data is removed.
+- Table totals are the sum of source rows.
+- `report.ok` is false on missing roles, empty pages, header-only tables, or out-of-range likes.
+- Chrome names and years swap case-insensitively. Body section numbers start at 1.
+- Colours are validated only in `engine_mapping.pack_overrides.colors` as `#RRGGBB`. Font overrides
+  map onto pack keys. Creativity is inserted before the guide. Same-mode reports get `report_flags`.
+  The sample look still wins.
+
+Open: live model still has to cite `src`. The stub-model test covers charts, KPI values, table rows
+and page count without a live model.
+
 ## Round 3 (Dec 2026): dense report pages, human wording, morph
 
 Inputs studied (privately, notes kept outside the repo):

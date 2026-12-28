@@ -160,6 +160,15 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     if not b["title"]:
         b["title"] = _short(text) or MAKES[b["make"]]
     b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""
+    from .. import same_learn as SL
+    picked = SL.match_text(store, text)
+    if picked:
+        ap = SL.apply_pick(store, picked["id"])
+        if ap.get("class") == "style":
+            b["look"] = ap.get("look") or {}
+        else:
+            b["kind"] = ap["id"]
+            b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
     return b
 
 

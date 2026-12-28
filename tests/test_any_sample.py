@@ -277,7 +277,7 @@ def test_a_screenshot_without_a_model_is_never_called_checked(tmp_path, monkeypa
     pytest.importorskip("rapidocr")
     monkeypatch.setattr(A, "_see", lambda: None)
     s = same.add_sample(tmp_path, "shot.png", wide_picture())
-    assert "底图里" in s["note"]
+    assert "观感核对已跳过" in s["note"]
 
 
 def wide_picture() -> bytes:
