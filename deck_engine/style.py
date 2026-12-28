@@ -114,6 +114,8 @@ class Style:
     chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
     variety: bool = False                        # a deck made new (style.variety): the page shapes older specs did not have
     title_align: str = "left"                    # left | center (style.title_align, else the pack's)
+    private_flags: dict = field(default_factory=dict)
+    private_warn: str = ""
 
     @property
     def dark(self) -> bool:
@@ -222,6 +224,19 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         # The pack's lists grew on 18 Dec 2026. A spec written before that names a seed and expects the page it always got:
         # only a style that says variety: true (every deck the studio makes new) picks from the wider lists.
         pack = {**{k: v for k, v in pack.items() if k not in {x[0] for x in VARIETY.values()}}, **pack["classic"]}
+    priv_flags, priv_warn = {}, ""
+    try:
+        from .studio.private_style import apply_pack, report_flags
+        from .studio.private_style import load as load_private
+        from .studio.private_style import warning as private_warning
+        ps = load_private()
+        priv_warn = private_warning() or ""
+        if ps:
+            priv_flags = report_flags(ps)
+            if not pack_raw:
+                pack = apply_pack(copy.deepcopy(pack), ps)
+    except Exception:
+        pass
     density = s.get("density") or (preset.get("density") if preset else None) or pack.get("density", "standard")
     if density not in DENSITY:
         density = "standard"
@@ -324,6 +339,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         msg_style=msg_style, callout_style=callout_style, bg_tone=bg_tone, interlude=bool(interlude), chart_style=chart_style,
         variety=bool(s.get("variety")),
         title_align=s.get("title_align") or pack.get("title_align") or "left",
+        private_flags=priv_flags, private_warn=priv_warn,
     )
 
 

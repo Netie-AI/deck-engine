@@ -55,7 +55,8 @@ class Make(BaseModel):
     sample: str = Field(max_length=12)
     request: str = Field(min_length=2, max_length=4000)
     lang: str = Field("zh", pattern="^(zh|en)$")
-    extra: int = Field(2, ge=0, le=8)
+    extra: int = Field(0, ge=0, le=8)
+    pages: int | None = Field(None, ge=1, le=80)
 
 
 class Rule(BaseModel):
@@ -383,6 +384,9 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     facts = read_facts(store, pid, log, record)
     p = _read(d / "project.json", {})
     files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
+    from . import same_form as SF
+    from . import same_learn as L
+    x = x.model_copy(update={"lang": SF.lang_of("\n".join(t for _, t in files), x.request)})
     want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
     mine = pics = []
     if s["kind"] != "sheet":
@@ -396,6 +400,10 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     if s["kind"] == "deck":
         if s.get("note") and Path(s["file"]).suffix.lower() in any_sample.LOOSE:
             want += "\nThe drawings of this sample (rings, funnels, flows) are fixed pictures with text boxes over them. When one is left on a page, use that page only when the new matter has as many parts as the drawing, and fill every text box on it."
+        from . import private_style as PS
+        house = PS.prompt_text(PS.load(), "deck", x.lang, sample_wins=True)
+        if house:
+            want += "\n" + house
         r, out, ext, n, fid = _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd)
     elif s["kind"] == "sheet":
         r = sheet_like.write(blob, files, want, ask, x.lang, log, facts)
@@ -407,6 +415,10 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         r["report"]["fidelity"] = fid
     else:
         from doc_studio import like
+        from . import private_style as PS
+        house = PS.prompt_text(PS.load(), "doc", x.lang, sample_wins=True)
+        if house:
+            want += "\n" + house
         r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log, photos=pics)
         out, ext = r["docx"], "docx"
         (rd / f"out.{ext}").write_bytes(out)
@@ -414,14 +426,13 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         n = _previews(rd, ext, out)
         fid = _fidelity_of(sd, rd, n, s)
         r["report"]["fidelity"] = fid
-    if fid.get("vision") == "skipped":
-        r["report"]["visual_check"] = "skipped"
+    if fid.get("vision") in ("skipped", "failed"):
+        r["report"]["visual_check"] = fid.get("vision")
     if s.get("note"):
         r["report"]["rebuilt"] = s["note"]
         if "底图里" in s["note"]:                       # an old drawing may still stand behind new figures: that is never "checked"
             r["report"]["ok"] = False
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
-    from . import same_learn as L
     from .cases import ai as _ai
     pages = [{"title": max(q.get("texts") or [{"text": ""}], key=lambda t: float(t.get("size") or 0)).get("text") if q.get("texts") else "",
               "role": "chart" if q.get("charts") else "table" if q.get("tables") else "cover" if i == 0 else "page",
@@ -537,7 +548,7 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
         extra = want
         if notes:
             extra += "\nRepair the last rebuild. Differences still visible:\n- " + "\n- ".join(notes[:12])
-        r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts)
+        r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts, pages=x.pages)
         n = _previews(rd, "pptx", r["pptx"])
         return {"pngs": _render_pngs(rd, n), "payload": r, "out": r["pptx"], "n": n}
 

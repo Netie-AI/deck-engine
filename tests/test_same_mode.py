@@ -720,10 +720,14 @@ def test_quality_no_text_even_when_ocr_is_none():
     q = F.quality(band, struct={"texts": [], "ocr": "none", "charts": [], "tables": [],
                                 "palette": [{"hex": "#FFFFFF", "share": 0.8}, {"hex": "#B41E28", "share": 0.2}]})
     assert q["ok"] is False and "no_text" in q["fails"]
-    wrapped = {"texts": [{"text": "TitleOverlapping subtitle line", "box": [10, 10, 90, 36], "size": 24}],
-               "ocr": "local", "charts": [], "tables": [],
-               "palette": [{"hex": "#FFFFFF", "share": 1}]}
-    assert "overlap" not in F.quality(slide_png(), struct=wrapped)["fails"]
+    overlap_png = _png(lambda d, im: (d.text((10, 10), "Title line", fill=(0, 0, 0)),
+                                      d.text((12, 12), "On top of it", fill=(20, 20, 20))))
+    two = {"texts": [
+        {"text": "Title line", "box": [10, 10, 400, 50], "size": 24},
+        {"text": "On top of it", "box": [12, 12, 410, 52], "size": 24}],
+           "ocr": "local", "charts": [], "tables": [],
+           "palette": [{"hex": "#FFFFFF", "share": 1}]}
+    assert "overlap" in F.quality(overlap_png, struct=two)["fails"]
 
 
 def test_picture_pdf_falls_back_to_ocr():
@@ -840,28 +844,24 @@ def test_sample_title_is_never_kept_and_filler_kpi_is_rejected():
     assert pr.ok("Spring 2026 sales", ["H1"], "kpi") is False
 
 
-def test_empty_chart_and_header_only_table_are_filled_from_facts():
+def test_empty_slots_stay_empty_no_hand_written_filler():
+    assert not hasattr(DL, "_fill_holes") and not hasattr(DL, "_from_facts") and not hasattr(DL, "_label_clash")
     chart = DL.Slot("g3", "chart", None, (40, 80, 500, 300),
                     looks={"plain": True, "labels": ["Apr", "May", "Jun"], "type": "column"},
                     was=[], order=[])
-    table = DL.Slot("g4", "table", None, (40, 80, 700, 280),
-                    was=[{"c": ["Action", "Owner", "Due"], "open": [True, True, True]},
-                         {"c": ["a", "b", "c"], "open": [True, True, True]}],
-                    order=[])
     title = DL.Slot("t1", "text", None, (40, 20, 600, 40),
                     was=["Old sample title about visits"], order=["a"], cap=80)
-    page = {"n": 3, "title": "t1", "slots": [title, chart, table]}
-    facts = [{"id": "H1", "text": "Market Square 7800 then 8100 then 8900 loaves", "when": "", "src": ["L1"]},
-             {"id": "H2", "text": "Hire two mates by August", "when": "", "src": ["L2"]}]
-    pr = DL.Proof(facts, {"L1": facts[0]["text"], "L2": facts[1]["text"]}, "en")
-    vals = {"t1": {"drop": True}, "g3": {"drop": True}, "g4": [{"like": 0, "keep": True}]}
-    DL._fill_holes(page, vals, pr, {"title": "Loaves rose through spring", "facts": ["H1", "H2"]}, False)
-    assert isinstance(vals["t1"], list) and "Loaves" in vals["t1"][0]["text"]
-    assert not DL._slot_empty(title, vals["t1"])
-    assert not DL._slot_empty(chart, vals["g3"])
-    assert not DL._slot_empty(table, vals["g4"])
-    ser = (vals["g3"].get("chart") or {}).get("series") or []
-    assert ser and len(ser[0].get("values") or []) >= 2
+    page = {"n": 3, "title": "t1", "slots": [title, chart]}
+    facts = [{"id": "H1", "text": "North mill packed 7800 then 8100 then 8900 crates", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"t1": {"drop": True}, "g3": {"drop": True}}, "add": []}
+    class S:
+        W, H = 960, 540
+    val, _fix = DL.prove(S(), page, got, pr, {}, False, {"title": "Crates rose"})
+    assert val["slots"]["t1"] == {"drop": True}
+    assert val["slots"]["g3"] == {"drop": True}
+    blob = json.dumps(val)
+    assert "7800" not in blob and "8100" not in blob
 
 
 def test_quality_ocr_wrap_is_not_overlap_two_boxes_are():
@@ -903,3 +903,53 @@ def test_series_short_counts_leftmost_value_and_category_labels():
             for i, v in enumerate([40, 80, 120, 100])]
     qs = [{"text": f"Q{i+1}", "box": [110 + i * 100, 410, 150 + i * 100, 430]} for i in range(4)]
     assert not A._series_short(box, [40, 80, 120, 100], four + qs)
+    legend = [{"text": "Plan", "box": [720, 90, 800, 110]}, {"text": "Actual", "box": [720, 120, 820, 140]}]
+    source = [{"text": "Source: mill ledger", "box": [110, 460, 400, 478]}]
+    assert not A._series_short(box, [40, 80, 120, 100], four + qs + legend + source)
+
+
+def test_form_follows_sample_shape_not_the_request():
+    from deck_engine.studio.same_form import form_of, lang_of
+    assert form_of([(1920, 1080)] * 6, "doc") == "deck"
+    assert form_of([(595, 842)] * 4, "deck") == "doc"
+    zh = "会议纪要：一、到货验收 二、安装计划 三、行动项 四、纪要正文写长一点"
+    assert lang_of(zh, "Write a board pack in English") == "zh"
+    assert lang_of("The mill packed 7800 crates in April and 8100 in May.", "请做一份胶片") == "en"
+
+
+def test_minutes_are_not_scaled_and_small_gaps_are_derived():
+    assert "14000000" not in DL._figs("downtime of 14 minutes")
+    assert "1860000" in DL._figs("1.86 million tonnes")
+    facts = [{"id": "H1", "text": "waste 8.5 then 5.9", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": "waste 8.5 then 5.9"}, "en")
+    assert pr.ok("2.6", ["H1"], "kpi")
+    heading = DL.Proof([{"id": "H1", "text": "North mill runs three packing lines", "when": "", "src": ["L1"]}],
+                       {"L1": "North mill runs three packing lines"}, "en")
+    assert heading.ok("North mill board pack", ["H1"], "title")
+
+
+def test_nested_table_rows_and_fenced_json_unpack():
+    rows = DL._table_items({"like": 1, "c": [["Approve the pump", "Lee", "May"], ["Hire two", "Board", "June"]], "src": ["H1"]})
+    assert len(rows) == 2 and rows[0]["c"][0] == "Approve the pump" and rows[1]["c"][1] == "Board"
+    inner = DL._items("```json\n[{\"look\": \"a\", \"text\": \"Hill Farm\", \"src\": [\"H1\"]}]\n```")
+    assert inner[0]["text"] == "Hill Farm"
+
+
+def test_vision_failure_keeps_the_error_and_style_loads_from_store(tmp_path):
+    png = slide_png()
+
+    def boom(_prompt, _pics):
+        raise RuntimeError("429 rate limit on the vision model")
+
+    got = F.judge(png, png, boom)
+    assert got["vision"] == "failed" and "429" in (got.get("why") or "")
+    pal = [{"texts": [{"text": "Cover", "size": 28}], "palette": [{"hex": "#121626", "share": 0.6}, {"hex": "#F08C28", "share": 0.2}]}]
+    L.save_style(tmp_path, {}, pal, "mill")
+    st = L.load_style(tmp_path)
+    assert st and st.get("palette") and st.get("type_scale") and st.get("density")
+    assert "Cover" not in json.dumps(st)
+
+
+def test_pages_setting_is_on_make():
+    m = same.Make(sample="a" * 12, request="a mill review", extra=0, pages=6)
+    assert m.pages == 6 and m.extra == 0

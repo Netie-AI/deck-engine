@@ -349,8 +349,8 @@ def _pdf(stem: str, blob: bytes, want: str, log, see) -> tuple[str, bytes, str]:
     with doc:
         n = len(doc)
         size = [pdfread.page_size(doc[i]) for i in range(n)]
-        wide = sum(w > h * 1.2 for w, h in size) > n / 2
-        kind = want or ("deck" if wide else "doc")
+        from .same_form import form_of
+        kind = "sheet" if want == "sheet" else form_of(size, want)
         texts = [_pdf_lines(doc[i]) for i in range(min(n, 80 if kind == "doc" else MAX_PAGES if kind == "deck" else 20))]
         scan = sum(len(x["text"]) for t in texts for x in t) < 30 * len(texts)
         if kind == "deck":
@@ -888,13 +888,14 @@ def _png(blob: bytes, most: int = 1900) -> tuple[bytes, tuple[int, int]]:
 
 def _picture(stem: str, blob: bytes, want: str, log, see) -> tuple[str, bytes, str]:
     png, (w, h) = _png(blob)
-    kind = want
+    from .same_form import FORMS, form_of
+    kind = want if want in FORMS else ""
     if not kind and see:
         try:
             kind = {"slide": "deck", "page": "doc", "table": "sheet"}.get(str(_json(see, KIND, [png], "is")["is"]), "")
         except AnyError:
             pass
-    kind = kind or ("deck" if w > h * 1.2 else "doc")
+    kind = kind or form_of([(w, h)], want)
     if kind == "sheet":
         return stem + ".xlsx", _read_book([png], see, stem), "样例是图片，先看图重做成 Excel 再照着做"
     if kind == "doc":
@@ -1191,7 +1192,7 @@ def _native(c: dict, lines: list[dict]) -> dict | None:
 
 
 def _series_short(box: list, values: list, lines: list[dict]) -> bool:
-    """True when printed categories or values around the plot outnumber the series (a 3-of-6 native chart)."""
+    """True when axis labels or bar values outnumber the series. Legends, titles and sources are ignored."""
     n = len(values or [])
     if n < 1 or not box or len(box) < 4:
         return False
@@ -1204,15 +1205,18 @@ def _series_short(box: list, values: list, lines: list[dict]) -> bool:
         bx = x.get("box") or [0, 0, 0, 0]
         if bx[2] < a - 2:
             continue
-        if bx[0] > c + 12 or bx[3] < b - 28 or bx[1] > d + 40:
-            continue
         raw = t.replace(",", "").rstrip("%")
+        in_plot = bx[0] < c + 4 and bx[1] < d + 4 and bx[2] > a and bx[3] > b
+        on_axis = d - 4 <= bx[1] <= d + 48 and bx[0] < c + 8 and (bx[2] - bx[0]) < (c - a) * 0.4
         if re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
             v = float(raw)
             if 1900 <= v <= 2100 and v == int(v):
                 continue
-            nums.append(raw)
-        elif re.search(r"[A-Za-z\u3400-\u9fff]", t) and len(t) <= 16:
+            if in_plot:
+                nums.append(raw)
+            elif on_axis:
+                cats.append(raw)
+        elif on_axis and re.search(r"[A-Za-z\u3400-\u9fff]", t) and len(t) <= 16:
             cats.append(t)
     return len(set(nums)) >= n + 2 or len(cats) >= n + 2
 

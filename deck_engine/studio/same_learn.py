@@ -39,6 +39,17 @@ def remember(store: Path, pid: str, run: dict, sample: dict, pages: list[dict] |
             "memory": note["id"] if note else None}
 
 
+def load_style(store: Path) -> dict | None:
+    """A private house style from the user's store. Structure only: no sample words."""
+    rows = [x for x in _store_kinds(store) if x.get("class") == "style" and isinstance(x.get("style"), dict)]
+    if not rows:
+        return None
+    k = max(rows, key=lambda x: int(x.get("seen") or 0))
+    st = k["style"]
+    keep = ("palette", "type_scale", "density", "table", "diagram", "title", "align")
+    return {q: st[q] for q in keep if q in st} or None
+
+
 def kinds(store: Path, which: str = "") -> list[dict]:
     """Selectable types and styles, the way DTRB and probation defence already appear."""
     out = []
@@ -259,7 +270,20 @@ def save_style(store: Path, sample: dict, struct: list[dict], topic: str, derive
         (x.get("style") or {}).get("palette") == hexes[:5] or x.get("zh") == tag[:40])), None)
     k = skeleton(kid, tag[:40], "visual style learned from a sample", topic, "style")
     k["en"] = tag[:40]
-    k["style"] = {"palette": hexes[:8], "align": (struct[0].get("align") if struct else {}) or {}}
+    sizes = [float(t.get("size") or 0) for s in struct for t in s.get("texts") or [] if t.get("size")]
+    title_sz = max(sizes) if sizes else 28
+    body_sz = sorted(sizes)[len(sizes) // 2] if sizes else 14
+    ntxt = sum(len(s.get("texts") or []) for s in struct)
+    density = "high" if ntxt / max(1, len(struct) or 1) > 12 else "low" if ntxt / max(1, len(struct) or 1) < 5 else "mid"
+    k["style"] = {
+        "palette": hexes[:8],
+        "align": (struct[0].get("align") if struct else {}) or {},
+        "type_scale": {"title": title_sz, "body": body_sz},
+        "density": density,
+        "title": {"size": title_sz, "place": "top"},
+        "table": {"has_tables": any(s.get("tables") for s in struct)},
+        "diagram": {"connectors": any(s.get("connectors") for s in struct)},
+    }
     k["pages"] = []
     k["ideas"] = []
     k["sources"] = []

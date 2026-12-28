@@ -405,6 +405,13 @@ class Sample:
                 d["max_chars"] = x.cap
                 if x.id == page["title"]:
                     d["title"] = True
+                    d["role"] = "title"
+                elif x.cap and x.cap < 24:
+                    d["role"] = "label"
+                elif x.rect[1] < self.H * 0.18:
+                    d["role"] = "kicker"
+                else:
+                    d["role"] = "body"
                 if x.guide:
                     d["instructions"] = True
             elif x.kind == "table":
@@ -451,7 +458,7 @@ Language: LANG.
 You get the request, the pages of the sample, the collected facts (H1, H2 ...) and the pictures the person has (P1, P2 ...).
 RULES
 - Keep the order and the purpose of the sample's pages where the new subject has something for them. A page may be used twice, never more, or left out when the facts have nothing for it; what is too much for its pages is cut to the strongest. A form of the company (instructions, empty tables) keeps every page and its headings.
-- "new": true is a page the sample does not have but the story needs (it takes the frame and title of the page in "like", the rest is drawn). At most EXTRA of them, only for strong evidence that finds no place: a chart, a project told in full.
+- Stay within the sample's page count. "new": true is a page the sample does not have; at most EXTRA of them, and only when the request asks for more pages. Merge overflow onto an existing page instead of adding one.
 - A last page that only says thank you stays as it is: give it "facts": []. Every other page needs facts, or it is left out.
 - One message per page: "point" is a full sentence with the strongest figure. No fact on two pages, except the one line summary.
 - "facts": all facts the page should use, the strongest first. Give every page enough to be full. Every award, every result with a figure and every project has a page.
@@ -462,14 +469,14 @@ RULES
 JSON only: {"story": "", "frame": {"F1": null}, "pages": [{"like": 1, "new": false, "title": "", "point": "", "facts": ["H1"], "pics": ["P1"]}], "asks": [""]}"""
 
 WRITE = """You fill one page of a new presentation. The page is copied from a sample: background, frames and fonts stay, you give the words and choose what goes where a photo was. The sample's own content belongs to somebody else and never appears.
-Language: LANG. Plain words, short lines, the result before the activity, figures where the facts have them. No slogans, no long dashes.
+Language: LANG. Write well inside this format: the sample's structure, boxes and chart kinds stay; wording, emphasis and composition inside those boxes are yours. The result before the activity, figures where the facts have them. No slogans, no long dashes, no padding with leftover facts. Empty is better than unrelated.
 You get the page's job, its slots, the facts it may use (H1 ...) and the pictures (P1 ...).
 "slots": answer EVERY slot id once.
-- text: a JSON array of {"look": "a", "text": "", "src": ["H1"]} objects, never a string, never a string that contains that array. "was" shows the sample's lines with their look in brackets: choose the look by its role (heading, bullet, body). "**x**" makes x bold, as in the sample. Do not type bullets that the look has. Stay within max_chars for the whole slot, and use at least two thirds of it when it holds more than one line. A slot marked "instructions" tells you what the form wants: answer it, never repeat it.
-  {"keep": true} only for a general heading that is still true for the new subject word by word (目录, 个人概述, S 亮点 Strength). Never keep a title or sentence that names the sample's own subject. {"drop": true} when the new page needs no such text.
-  A figure keeps the words the facts give it (loaves stay loaves, not sales). A year, a season or a period alone is not a KPI figure.
+- text: a JSON array of {"look": "a", "text": "", "src": ["H1"]} objects, never a string, never a string that contains that array. "was" shows the sample's lines with their look in brackets: choose the look by its role (heading, bullet, body). "**x**" makes x bold, as in the sample. Do not type bullets that the look has. Use the room the sample gives; do not pad. A slot marked "instructions" tells you what the form wants: answer it, never repeat it.
+  {"keep": true} only for a short general heading that is still true for the new subject word by word. Never keep a title or sentence that names the sample's own subject. {"drop": true} when the new page needs no such text.
+  A figure keeps the words the facts give it. A year or season alone is not a KPI figure.
 - table: a list of {"like": 2, "c": ["", ...], "src": ["H4"]}: "like" is the row of the sample whose form it takes; null in c where the sample shows null. Header rows: {"like": 0, "keep": true}. Leave the sample's data rows out, repeat an empty row as often as needed, up to fits_rows.
-  Only what the facts say goes into a cell. A cell that somebody else fills in (review, comment, signature) and a value nobody asks about (hours) stay "". CONFIRM only where a reader must act on it, at most twice in a table.
+  Only what the facts say goes into a cell. A cell that somebody else fills in (review, comment, signature) and a value nobody asks about (hours) stay "". Do not print CONFIRM, "Not in the papers" or "Not specified" on the page; list those gaps in asks. Header rows: rewrite the sample's header words into LANG.
 - chart: {"labels": ["Jan", ...], "series": [{"name": "", "values": [0]}], "title": "what and in which unit", "src": ["H3"]}: new numbers for the same kind of chart, one value per label, every value in the facts. A chart marked "redraw" cannot take new numbers: {"draw": BLOCK, "src": []} instead. {"drop": true} when the facts have no such numbers. The text beside a chart says what the new numbers show.
   Dropping a chart or a large photo leaves an empty panel on the page: give a drawing instead whenever the facts have one.
 - photo or diagram: one of
@@ -482,10 +489,10 @@ You get the page's job, its slots, the facts it may use (H1 ...) and the picture
 BLOCK, one of (use the fields exactly as shown, choose the one that fits what the facts say, not the first one)
 FORMS
 A drawing with much room and few words looks empty: whole sentences in cards and steps, 4 to 6 items, a table with 3 or more columns.
-"add": blocks (each with "src" and a "head", or {"pic": "P2", "head": ""}) for the empty part of the page under the last slot, FREE; [] when there is none. A "new" page has only a title slot: give it 2 to 4 blocks that fill it.
+"add": blocks (each with "src" and a "head", or {"pic": "P2", "head": ""}) for the empty part of a body page under the last slot, FREE; [] on a cover, and [] when the sample has no such part. A "new" page has only a title slot: give it 2 to 4 blocks that fill it.
 "notes": what the speaker says, 2 to 4 sentences.
 Every text, row and block names its facts in src. Every figure stands in those facts.
-Never add a currency, unit or country code the facts do not name. 412,000 stays 412,000, not GBP, RM or $.
+Never add a currency, unit or country code the facts do not name.
 JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 
 
@@ -586,33 +593,24 @@ MONEY = re.compile(
     r"|(?<![A-Za-z0-9])RM(?=\s*\d)"
     r"|(?<![A-Za-z0-9])\$(?=\s*\d)"
 )
-_GENERIC = re.compile(
-    r"^(目录|contents|agenda|appendix|annex|overview|summary|recommendations|"
-    r"next steps|actions|个人概述|亮点|strength|weakness|"
-    r"decision requested|key takeaway|at a glance|performance overview|"
-    r"action|owner|timing|investment|due)$",
-    re.I,
-)
 _FILLER = re.compile(
-    r"^(20\d{2}|q[1-4](?:\s*20\d{2})?|spring|summer|autumn|fall|winter|"
-    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
-    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|"
-    r"dec(?:ember)?|period|baseline|review window|trading update)$",
+    r"^(not in the papers|to be confirmed|not specified|n/?a|"
+    r"待确认|未注明|资料未提及|暂无)$",
     re.I,
 )
-_STOP = {"this", "that", "from", "with", "year", "over", "total", "versus", "than",
-         "grew", "rose", "down", "spring", "summer", "autumn", "winter", "fall",
-         "period", "review", "update"}
 
 
 def _figs(t: str) -> set[str]:
-    """Digit runs, plus the k/m/万 scaled form so +47k can match 47,000."""
+    """Digit runs, plus a scaled form only when the suffix is a whole token (k, m, bn, thousand, million, 万, 亿)."""
     out = set()
-    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)(?:\s*)(k|m|bn|万|亿)?", str(t), re.I):
+    for m in re.finditer(
+        r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)(?:\s*(k|m|bn|thousand|million)\b|\s*(万|亿))?",
+        str(t), re.I,
+    ):
         raw = m[1].replace(",", "").lstrip("0") or "0"
         out.add(raw)
-        suf = m[2] or ""
-        key = suf.lower() if suf.lower() in ("k", "m", "bn") else suf
+        suf = (m[2] or m[3] or "").lower()
+        key = {"thousand": "k", "million": "m"}.get(suf, suf)
         if key in _SCALE:
             out.add(f"{float(raw) * _SCALE[key]:.12g}")
     return out
@@ -629,25 +627,32 @@ def _held_nums(held: set[str]) -> list[float]:
 
 
 def _derived(fig: str, held: list[float]) -> bool:
-    """True when fig is the difference or percent of two same-kind held figures (no invented sums)."""
+    """True when fig is the difference or percent of two held figures (no invented sums)."""
     try:
         v = float(fig)
     except ValueError:
         return False
+    held = [x for x in held if not (1900 <= x <= 2100)]
     for i, a in enumerate(held):
         for b in held[i + 1:]:
             lo, hi = (a, b) if a <= b else (b, a)
-            if lo < 50 or hi / max(lo, 1e-9) > 3:
-                continue
             d = abs(a - b)
-            if d < 1:
+            if d < 1e-9:
                 continue
             if abs(d - v) <= 0.51 or abs(d / 1000.0 - v) <= 0.051 or abs(d / 1e6 - v) <= 0.051:
                 return True
-            if lo and abs(abs(100.0 * (hi - lo) / lo) - v) <= 0.2:
+            if lo and hi / lo <= 20 and _pct_close(100.0 * (hi - lo) / lo, v):
                 return True
-            if hi and abs(abs(100.0 * (hi - lo) / hi) - v) <= 0.2:
+            if hi and hi / lo <= 20 and _pct_close(100.0 * (hi - lo) / hi, v):
                 return True
+    return False
+
+
+def _pct_close(computed: float, v: float) -> bool:
+    if abs(computed - v) <= 0.051:
+        return True
+    if abs(v - round(v)) < 1e-9 and abs(computed - v) < 0.5:
+        return abs(round(computed) - v) < 1e-9
     return False
 
 
@@ -656,20 +661,13 @@ def _is_filler(t: str) -> bool:
 
 
 def _keep_ok(x: Slot, page: dict | None = None) -> bool:
-    """True only for a general heading that is still true word by word. Sample titles never stay."""
+    """True for a short heading with no figures. Sample titles never stay."""
     was = " ".join(x.was).strip()
-    if page and x.id == page.get("title") and not _GENERIC.fullmatch(was):
+    if not was or _figs(was):
         return False
-    return bool(_GENERIC.fullmatch(was))
-
-
-def _label_clash(text: str, blob: str) -> str:
-    """A content word on a short KPI that the holding facts never said (sales vs loaves)."""
-    words = [w.lower() for w in re.findall(r"[A-Za-z\u3400-\u9fff]{4,}", text)
-             if w.lower() not in _STOP]
-    b = (blob or "").lower()
-    miss = [w for w in words if w not in b]
-    return miss[0] if miss else ""
+    if page and x.id == page.get("title"):
+        return False
+    return len(was) <= 20
 
 
 def _yearish(fig: str) -> bool:
@@ -706,16 +704,9 @@ class Proof:
             if hit:
                 extra.append(hit)
                 continue
-            found = False
-            ids = list(self.facts)
-            for i, a in enumerate(ids):
-                for b in ids[i + 1:]:
-                    if _derived(fig, _held_nums(self.held[a] | self.held[b])):
-                        extra.extend([a, b])
-                        found = True
-                        break
-                if found:
-                    break
+            hit = next((fid for fid, h in self.held.items() if _derived(fig, _held_nums(h))), None)
+            if hit:
+                extra.append(hit)
         return list(dict.fromkeys(src + extra))
 
     def _nearest(self, t: str) -> list[str]:
@@ -738,37 +729,35 @@ class Proof:
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
         src = [i for i in (src or []) if i in self.facts]
         t = _plain(str(text)).strip()
-        if not t or t == self.sure:
-            return bool(t)
-        f = {x for x in _figs(t) if not _yearish(x)}
-        src = self._anchor(f, src)
-        papers = " ".join(self.facts[i]["text"] for i in src) + " " + " ".join(self.lines.values())
-        extra = _money_invented(t, papers)
+        if not t:
+            return False
+        if t == self.sure or _is_filler(t):
+            self.off.append({"where": where, "text": t[:160], "why": "leave empty, do not print a placeholder"})
+            return False
+        blob = " ".join(f["text"] for f in self.facts.values()) + " " + " ".join(self.lines.values())
+        extra = _money_invented(t, blob)
         if extra:
             self.off.append({"where": where, "text": t[:160], "why": f"{extra} is not in the facts it names"})
             return False
-        if _is_filler(t):
-            self.off.append({"where": where, "text": t[:160], "why": "a year or season is not a figure"})
+        f = {x for x in _figs(t) if not _yearish(x)}
+        if re.search(r"kpi|value", where, re.I) and not f:
+            self.off.append({"where": where, "text": t[:160], "why": "a figure is needed here"})
             return False
-        fact_blob = " ".join(self.facts[i]["text"] for i in src)
-        if len(t) < 48:
-            miss = _label_clash(t, fact_blob)
-            if miss:
-                self.off.append({"where": where, "text": t[:160], "why": f"{miss} is not in the facts it names"})
-                return False
+        src = self._anchor(f, src)
         held = set().union(*(self.held[i] for i in src)) if src else set()
         nums = _held_nums(held)
         bad = f - held if src else f
-        bad = {x for x in bad if not (x.isdigit() and int(x) <= small) and not _derived(x, nums)}
+        bad = {x for x in bad if not _derived(x, nums)}
+        _ = small
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
-        elif not src and len(t) > 24:
+            return False
+        if not src and len(t) > 24:
             if self._nearest(t):
                 return True
             self.off.append({"where": where, "text": t[:160], "why": "names no fact"})
-        else:
-            return True
-        return False
+            return False
+        return True
 
 
 def _block(b, src, pr: Proof, where: str) -> dict | None:
@@ -806,6 +795,8 @@ def _unpack_slot(v) -> list:
     if isinstance(v, dict):
         return [v]
     s = str(v).strip()
+    s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.I)
+    s = re.sub(r"\s*```$", "", s)
     if s[:1] in "[{":
         obj = None
         try:
@@ -831,6 +822,9 @@ def _items(v) -> list[dict]:
             out.extend(_items(x["items"]))
             continue
         raw = x.get("text")
+        if isinstance(raw, dict):
+            out.extend(_items([raw]))
+            continue
         if isinstance(raw, list):
             out.extend(_items(raw))
             continue
@@ -844,6 +838,21 @@ def _items(v) -> list[dict]:
                 out.extend(_items(inner))
                 continue
         out.append(x)
+    return out
+
+
+def _table_items(v) -> list[dict]:
+    """Table rows. A single object whose c holds a list of rows is unpacked."""
+    out = []
+    for y in _items(v):
+        c = y.get("c") if isinstance(y, dict) else None
+        if isinstance(c, list) and c and all(isinstance(r, list) for r in c):
+            like = y.get("like")
+            for i, row in enumerate(c):
+                out.append({**{k: q for k, q in y.items() if k != "c"}, "c": row,
+                            "like": like if isinstance(like, int) else i})
+        else:
+            out.append(y)
     return out
 
 
@@ -895,16 +904,16 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             vals[x.id] = good or {"drop": True}
         elif x.kind == "table":
             rows, n0 = [], len(pr.off)
-            for y in _items(v):
+            for y in _table_items(v):
                 k = y.get("like")
                 k = k if isinstance(k, int) and 0 <= k < len(x.was) else None
                 if k is None:
                     continue
-                if y.get("keep"):
-                    rows.append({"like": k, "keep": True})
+                if y.get("keep") or k == 0:
+                    rows.append({"like": k, "keep": True} if y.get("keep") else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]})
                     continue
                 c = [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]
-                c = [t if not t or pr.ok(t, y.get("src"), at) else pr.sure for t in c]
+                c = [t if not t or pr.ok(t, y.get("src"), at) else "" for t in c]
                 if any(c):
                     rows.append({"like": k, "c": c})
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
@@ -941,31 +950,35 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             if not good and x.kind != "text" and x.rect[2] * x.rect[3] > s.W * s.H * .06:
                 fix.append(f"{x.id}: without it this page has a large empty panel: give a drawing from the facts")
     add = []
-    for b in got.get("add") or []:
-        if isinstance(b, dict) and b.get("pic") in pics:
-            add.append({"pic": b["pic"], "head": str(b.get("head") or "")[:40]})
-        elif c := _block(b, b.get("src") if isinstance(b, dict) else None, pr, f"page {page['n']} add"):
-            h = str(b.get("head") or "")[:40]
-            add.append({**c, "head": h if pr.ok(h, b.get("src"), "head") else ""})
+    cover = page.get("n") == 1 and not new
+    if not cover:
+        for b in got.get("add") or []:
+            if isinstance(b, dict) and b.get("pic") in pics:
+                add.append({"pic": b["pic"], "head": str(b.get("head") or "")[:40]})
+            elif c := _block(b, b.get("src") if isinstance(b, dict) else None, pr, f"page {page['n']} add"):
+                h = str(b.get("head") or "")[:40]
+                add.append({**c, "head": h if pr.ok(h, b.get("src"), "head") else ""})
     note = str(got.get("notes") or "")[:900]
     all_src = [i for i in pr.facts]
-    _fill_holes(page, vals, pr, job or {}, new)
     return {"slots": vals, "add": add[:4], "notes": note if not note or pr.ok(note, all_src, "notes") else ""}, fix
 
 
-def _src_of(v):
-    if isinstance(v, dict):
-        yield from v.get("src") or []
-        for q in v.get("items") or v.get("series") or []:
-            yield from _src_of(q)
-        if isinstance(v.get("chart"), dict):
-            yield from _src_of(v["chart"])
-        for c in v.get("c") or []:
-            if isinstance(c, dict):
-                yield from _src_of(c)
-    elif isinstance(v, list):
-        for i in v:
-            yield from _src_of(i)
+def _thin_page(pg: dict) -> bool:
+    """A leftover fragment: one table row or almost nothing, and no extra blocks."""
+    if pg.get("as_is") or pg.get("more") or pg.get("add"):
+        return False
+    filled, rows = 0, 0
+    for v in (pg.get("slots") or {}).values():
+        if v in ({"drop": True}, {"keep": True}) or v is None:
+            continue
+        if isinstance(v, list) and v and isinstance(v[0], dict) and "c" in v[0]:
+            rows += sum(1 for r in v if not r.get("keep") and any(str(c or "").strip() for c in r.get("c") or []))
+            filled += 1
+        elif isinstance(v, list) and any(str(i.get("text") or "").strip() for i in v if isinstance(i, dict) and not i.get("keep")):
+            filled += 1
+        elif isinstance(v, dict) and not v.get("drop"):
+            filled += 1
+    return filled <= 1 and rows <= 1
 
 
 def _slot_empty(x: Slot, v) -> bool:
@@ -981,125 +994,6 @@ def _slot_empty(x: Slot, v) -> bool:
     if x.kind == "text" and isinstance(v, list):
         return not any(str(i.get("text") or "").strip() for i in v if not i.get("keep") and not i.get("drop"))
     return False
-
-
-def _label_around(text: str, fig: str) -> str:
-    t = re.sub(re.escape(fig), " ", text, flags=re.I)
-    t = re.sub(r"[\d,]+(?:\.\d+)?", " ", t)
-    t = re.sub(r"\s+", " ", t).strip(" -:,.")
-    return t[:40]
-
-
-def _chart_nums(pr: Proof, ids: list[str], x: Slot) -> tuple[list, list, str | None]:
-    want = list((x.looks or {}).get("labels") or [])
-    for fid in ids:
-        f = pr.facts.get(fid)
-        if not f:
-            continue
-        raw = re.findall(r"(?<!\d)(\d{1,3}(?:,\d{3})+|\d+\.\d+|\d{2,})(?!\d)", f["text"])
-        nums = []
-        for r in raw:
-            v = float(r.replace(",", ""))
-            if _yearish(str(int(v)) if v == int(v) else str(v)):
-                continue
-            nums.append(int(v) if v == int(v) else v)
-        if len(nums) >= 2:
-            labels = want[:len(nums)] if want else [str(i + 1) for i in range(len(nums))]
-            while len(labels) < len(nums):
-                labels.append(str(len(labels) + 1))
-            return labels[:len(nums)], nums, fid
-    return [], [], None
-
-
-def _from_facts(x: Slot, page: dict, pr: Proof, job: dict, leftover: list[str], used: set) -> dict | list | None:
-    """Fill an empty slot from unused facts so the page does not ship blank."""
-    if not leftover and not pr.facts:
-        return None
-    pool = leftover or list(pr.facts)
-
-    def take(fid):
-        used.add(fid)
-        if fid in leftover:
-            leftover.remove(fid)
-
-    if x.kind == "text":
-        if x.id == page.get("title"):
-            t = str(job.get("title") or job.get("point") or "")[: x.cap or 80]
-            src = pool[:1]
-            if t and (not _figs(t) or pr.ok(t, src, x.id)):
-                return [{"look": x.order[0] if x.order else "a", "text": t, "src": src}]
-            if pool:
-                f = pr.facts[pool[0]]
-                take(f["id"])
-                return [{"look": x.order[0] if x.order else "a", "text": f["text"][: x.cap or 80], "src": [f["id"]]}]
-        was_fig = any(_figs(t) for t in x.was)
-        if was_fig or (x.cap and x.cap < 48):
-            for fid in list(pool):
-                f = pr.facts[fid]
-                figs = [z for z in _figs(f["text"]) if not _yearish(z) and not _is_filler(z)]
-                if not figs:
-                    continue
-                fig = max(figs, key=len)
-                label = _label_around(f["text"], fig)
-                items = [{"look": x.order[0] if x.order else "a", "text": fig, "src": [fid]}]
-                if len(x.order) > 1 and label:
-                    items.append({"look": x.order[1], "text": label, "src": [fid]})
-                take(fid)
-                return items
-        if pool:
-            f = pr.facts[pool[0]]
-            take(f["id"])
-            return [{"look": x.order[0] if x.order else "a", "text": f["text"][: x.cap or 160], "src": [f["id"]]}]
-    if x.kind == "chart" and (x.looks or {}).get("plain", True):
-        labels, values, fid = _chart_nums(pr, pool, x)
-        if values and fid:
-            take(fid)
-            return {"chart": {"labels": labels, "series": [{"name": "", "values": values}], "title": ""}}
-    if x.kind == "table" and x.was:
-        rows = [{"like": 0, "keep": True}] if x.was else []
-        like = 1 if len(x.was) > 1 else 0
-        coln = len(x.was[like]["c"]) if x.was else 3
-        n = 0
-        for fid in list(pool):
-            if n >= 4:
-                break
-            f = pr.facts[fid]
-            figs = [z for z in _figs(f["text"]) if not _yearish(z)]
-            c = [""] * coln
-            c[0] = f["text"][:60]
-            if coln > 1 and figs:
-                c[1] = max(figs, key=len)
-            rows.append({"like": like, "c": c, "src": [fid]})
-            take(fid)
-            n += 1
-        return rows if n else None
-    return None
-
-
-def _fill_holes(page: dict, vals: dict, pr: Proof, job: dict, new: bool) -> None:
-    used = set()
-    for v in vals.values():
-        used.update(_src_of(v))
-    leftover = [i for i in (job.get("facts") or list(pr.facts)) if i in pr.facts and i not in used]
-    if not leftover:
-        leftover = [i for i in pr.facts if i not in used] or list(pr.facts)
-    for x in page["slots"]:
-        if new and x.id != page["title"]:
-            continue
-        v = vals.get(x.id)
-        if x.kind == "text" and isinstance(v, list):
-            kept = [i for i in v if not _is_filler(i.get("text") or "")]
-            if not kept and v:
-                vals[x.id] = {"drop": True}
-                v = vals[x.id]
-            elif kept != v:
-                vals[x.id] = kept
-                v = kept
-        if not _slot_empty(x, v):
-            continue
-        filled = _from_facts(x, page, pr, job, leftover, used)
-        if filled:
-            vals[x.id] = filled
 
 
 def fits(x: Slot, items: list[dict], shrink: float = .8) -> float:
@@ -1860,7 +1754,7 @@ def pictures(files: list[tuple[str, bytes, str]]) -> dict[str, dict]:
     return out
 
 
-def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 3, log=lambda t: None, facts: list[dict] | None = None) -> dict:
+def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 0, log=lambda t: None, facts: list[dict] | None = None, pages: int | None = None) -> dict:
     """{"pptx", "report"}. facts: collected before (the same papers for a second deck), so they are not read twice."""
     from doc_studio.like import number
     s = Sample(blob)
@@ -1879,6 +1773,20 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
                "tables": sum(x.kind == "table" for x in p["slots"]), "photos": sum(x.kind in ("photo", "wall") for x in p["slots"])} for p in s.pages]
     plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {request}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("like"), int) and 1 <= p["like"] <= len(s.pages)]
+    seen: dict[int, int] = {}
+    kept, extras = [], []
+    for p in todo:
+        if p.get("new"):
+            extras.append(p)
+            continue
+        n = seen.get(p["like"], 0)
+        if n >= 2:
+            continue
+        seen[p["like"]] = n + 1
+        kept.append(p)
+    todo = kept + extras[:extra]
+    if pages:
+        todo = todo[: max(1, pages)]
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
     system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang]).replace("FORMS\n", "\n".join(f"  {visuals.SHAPES[f]}" for f in FORMS) + "\n")
@@ -1927,6 +1835,8 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         if len(fix) <= len(j["fix"]):
             j.update(val=val, fix=fix, off=off)
     pages = [j["done"] if "done" in j else {"like": j["p"]["like"], "new": j["new"], **j["val"]} for j in jobs]
+    while len(pages) > 1 and _thin_page(pages[-1]):
+        pages.pop()
     pr.off = [o for j in work for o in j["off"]]
     open_ = [f"page {j['n']} {f}" for j in work for f in j["fix"]]
     given = [q for p in pages for v in [*p["slots"].values(), *p["add"]] if isinstance(v, dict) for q in v.get("items") or [v]]
@@ -1955,7 +1865,11 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     emptied = [f"page {n}: title empty" for n, p in enumerate(pages, 1)
                if n <= len(s.pages) and s.pages[n - 1].get("title")
                and (p.get("slots") or {}).get(s.pages[n - 1]["title"]) == {"drop": True}]
+    thin = [f"page {n}: empty apart from title" for n, p in enumerate(pages, 1) if _thin_page(p) and not p.get("as_is")]
+    header_only = [f"page {n}: table has only its header" for n, p in enumerate(pages, 1)
+                   if any(isinstance(v, list) and v and all(r.get("keep") or not any(str(c or "").strip() for c in r.get("c") or []) for r in v)
+                          and any(r.get("keep") for r in v) for v in (p.get("slots") or {}).values())]
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,
-            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not emptied, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
-                       "empty": emptied,
+            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not emptied and not thin and not header_only, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+                       "empty": emptied + thin + header_only,
                        "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [*s.no_fit, *(f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or [])], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}

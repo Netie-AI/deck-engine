@@ -99,7 +99,8 @@ def test_a_form_in_one_table_keeps_its_labels_and_numbers():
         look("look1", "到货", "L5"), look("look2", "机柜晚一周到", "L6"), look("look2", "安装顺延", "L7"), look("look1", "验收", "L23"), look("look2", "保压 24 小时", "L23")],
         grid: [{"c": ["", "问分包人数", "孙示例", ""], "src": ["L9"]}]}}]}, M.form, harvest={"items": []})
     t = text(r["docx"])
-    assert "会 议 纪 要" in t and "抄送：待确认" in t.replace(" ", "")
+    assert "会 议 纪 要" in t and "待确认" not in t
+    assert any("抄送" in g for g in r["report"]["confirm"])
     assert [ln for ln in t.split("\n") if "、" in ln[:3]] == ["一、到货", "1、机柜晚一周到", "2、安装顺延", "二、验收", "1、保压 24 小时"]
     assert "展台" not in t and "郑示例" not in t
 

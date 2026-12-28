@@ -215,7 +215,7 @@ class Sample:
                 if not t:
                     if next(el.iter(W + "drawing", W + "pict", W + "object"), None) is not None:
                         flush()
-                        if not titled and _tall_cm(el) < 3.2:                  # a logo over the title is part of the format
+                        if _pic_role(el, cover=not titled) != "content":
                             secs[-1]["units"].append({"u": "fixed", "el": el})
                             continue
                         self.pictures += 1
@@ -370,6 +370,36 @@ def _tall_cm(el) -> float:
     return int(e.get("cy")) / 360000 if e is not None else 9.0
 
 
+def _wide_cm(el) -> float:
+    e = next((x for x in el.iter() if x.tag.endswith("}extent")), None)
+    return int(e.get("cx")) / 360000 if e is not None else 9.0
+
+
+def _pic_role(el, cover: bool = False) -> str:
+    """logo | chrome | content. Size and cover, not whether a title has been seen."""
+    h, w = _tall_cm(el), _wide_cm(el)
+    if min(h, w) < 3.2:
+        return "logo"
+    if cover or h < 5 and w < 8:
+        return "chrome"
+    return "content"
+
+
+def _paint_chrome(s: Sample, title: str) -> None:
+    """Replace the sample's own title in headers and footers; other chrome stays."""
+    was = next((str(x.get("was") or "") for x in s.slots.values() if x.get("title")), "")
+    if not was or not title or was == title:
+        return
+    for sec in s.doc.sections:
+        for part in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer):
+            if part.is_linked_to_previous:
+                continue
+            for p in part._element.iter(W + "p"):
+                t = words(p)
+                if was in t:
+                    _put(p, t.replace(was, title), s.st)
+
+
 def learn(blob: bytes, name: str = "") -> dict:
     s = Sample(blob)
     kinds = [x["kind"] for x in s.slots.values()]
@@ -414,7 +444,7 @@ Return the sections in order. "like" names the sample section a section is built
 - grid: a list of {"c": ["one value per column"], "src": ["L7"]}. Leave the number column empty.
 - picture: {"p": "P2"} takes a picture of the list under Pictures that belongs in that section; {} when none does.
 "old", "old_lines" and "old_rows" show how the sample is worded: length, tone, order. They belong to the OLD matter, their facts never go into the new one. Standard wording that is true for the new matter exactly as it stands (a clause, a greeting, a safety rule, a request to sign) is taken over by its number, counted from 0: {"look": "look1", "same": 3}. When a name, figure or date in it changes, write the line anew.
-Every text and row names the lines it rests on. Every figure stands in those lines. Unknown owner or date: CONFIRM.
+Every text and row names the lines it rests on. Every figure stands in those lines. Unknown owner or date: leave the value empty; list the gap in asks. Never print CONFIRM, "Not in the papers" or "Not specified" on the page. Table header rows and repeating chrome: rewrite the sample's words into LANG when the language differs.
 "asks": at most 6 short questions the material leaves open and a reader would ask, with who can answer.
 JSON only: {"sections": [{"like": "s0", "heading": "", "slots": {"v1": {"v": "", "src": []}, "t2": [], "g3": []}}], "asks": [{"ask": "", "who": ""}]}"""
 
@@ -465,7 +495,7 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = F
     (a letter, a guide); it is marked, and the person is told."""
     ok, off, gaps = [], [], []
     secs = {x["id"]: x for x in s.sections}
-    flat, sure = re.sub(r"\s", "", " ".join(lines.values())).lower(), CONFIRM[lang]
+    flat = re.sub(r"\s", "", " ".join(lines.values())).lower()
     for x in got.get("sections") or []:
         if not isinstance(x, dict) or x.get("like") not in secs:
             continue
@@ -477,13 +507,15 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = F
             if slot["kind"] == "value":
                 v = v if isinstance(v, dict) else {"v": v, "src": []}
                 t = str(v.get("v") or "").strip()
+                if t in CONFIRM.values():
+                    t = ""
                 bad = unproved(t, [], lines, loose=True)
                 if bad:
                     off.append({"text": f"{slot.get('label')}: {t}", "why": f"{bad} is not in the material"})
                     t = ""
                 if not t:
                     gaps.append(slot.get("label") or sid)
-                slots[sid] = t or sure
+                slots[sid] = t
             elif slot["kind"] == "text":
                 keep = []
                 for y in v if isinstance(v, list) else []:
@@ -521,20 +553,22 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = F
                     for n, (col, t) in enumerate(zip(slot["cols"], c)):
                         if SERIAL.match(col):
                             continue
+                        if t in CONFIRM.values():
+                            t = ""
                         bad = unproved(t, src, lines)
                         if not bad and t and OWNER.search(col):
                             bad = "、".join(w for w in re.split(r"[、,，/;；&和及\n]+", re.sub(r"[（(].*?[)）]", "", t)) if w.strip() and w.strip() not in CONFIRM.values() and re.sub(r"\s", "", w).lower() not in flat)
                         if bad:
                             off.append({"text": f"{col}: {t}", "why": f"{bad} is not in the material"})
                             t = ""
-                        c[n] = t or sure
-                        if c[n] == sure:
+                        c[n] = t
+                        if not c[n]:
                             gaps.append(f"{col}: {max(c, key=len)[:40]}")
                     keep.append({"c": c, "src": src})
                 slots[sid] = keep
         for sid in mine - set(slots):
             if s.slots[sid]["kind"] == "value":
-                slots[sid] = sure
+                slots[sid] = ""
                 gaps.append(s.slots[sid].get("label") or sid)
         head = re.sub(r"\s+", " ", str(x.get("heading") or "")).strip()
         if head and unproved(head, [], lines, loose=True):
@@ -542,7 +576,7 @@ def prove(s: Sample, got: dict, lines: dict[str, str], lang: str, free: bool = F
         ok.append({"like": x["like"], "heading": head, "slots": slots})
     if not ok or ok[0]["like"] != "s0":
         front = [u["slot"] for u in secs["s0"]["units"] if u.get("slot")] + [p["slot"] for u in secs["s0"]["units"] for p in u.get("parts") or [] if p.get("slot")]
-        first = next((x for x in ok if x["like"] == "s0"), {"like": "s0", "heading": "", "slots": {v["id"]: sure for v in front if v["kind"] == "value"}})
+        first = next((x for x in ok if x["like"] == "s0"), {"like": "s0", "heading": "", "slots": {v["id"]: "" for v in front if v["kind"] == "value"}})
         ok = [first] + [x for x in ok if x is not first]
     return ok, off, list(dict.fromkeys(gaps))
 
@@ -722,6 +756,7 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
     for x in new:
         end.addprevious(x) if end is not None else body.append(x)
     title = next((v for x in secs for sid, v in x["slots"].items() if s.slots[sid].get("title") and isinstance(v, str)), "")
+    _paint_chrome(s, title)
     cp = s.doc.core_properties
     cp.title, cp.author, cp.last_modified_by, cp.comments, cp.keywords, cp.subject = title, "", "", "", "", ""
     part = s.doc.part

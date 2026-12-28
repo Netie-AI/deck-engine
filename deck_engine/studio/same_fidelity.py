@@ -174,12 +174,14 @@ def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes], see: Calla
             layout.append({"n": i + 1, "fails": faults})
             notes.extend(f"page {i + 1}: {f}" for f in faults if f"page {i + 1}: {f}" not in notes)
     vision = "model" if any(p.get("vision") == "model" for p in pages) else (
-        "skipped" if all(p.get("vision") == "skipped" for p in pages) else "local")
+        "failed" if any(p.get("vision") == "failed" for p in pages) else
+        ("skipped" if all(p.get("vision") in (None, "skipped") for p in pages) else "local"))
+    fails = sum(1 for p in pages if p.get("vision") == "failed")
     return {"score": round(mean, 1), "pages": [{"n": i + 1, "score": p.get("score"), "parts": p.get("parts"),
                                                 "vision": p.get("vision")} for i, p in enumerate(pages)],
-            "worst": worst + 1, "n": n, "vision": vision, "notes": notes[:16],
+            "worst": worst + 1, "n": n, "vision": vision, "vision_fails": fails, "notes": notes[:16],
             "layout": layout, "ok": not layout,
-            "why": pages[0].get("why") if vision == "skipped" else None}
+            "why": pages[0].get("why") if vision in ("skipped", "failed") else None}
 
 
 def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
@@ -200,8 +202,8 @@ def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
         fid["vision"] = "model"
         return fid
     except Exception as e:
-        fid["vision"] = "skipped"
-        fid["why"] = f"vision model failed: {type(e).__name__}"
+        fid["vision"] = "failed"
+        fid["why"] = f"vision model failed: {type(e).__name__}: {str(e)[:200]}"
         fid["notes"] = repair_notes(fid)
         return fid
 

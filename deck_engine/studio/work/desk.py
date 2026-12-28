@@ -281,9 +281,14 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
 
 def _guide(store: Path, kind: str) -> str:
     try:
-        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+        body = skillbook.get(store, kind)["body"][:6000] if kind else ""
     except Exception:
-        return ""
+        body = ""
+    from .. import private_style as PS
+    docs = {"weekly-report", "weekly", "minutes", "probation", "learning", "report", "memo"}
+    form = "doc" if (kind or "") in docs else "deck"
+    extra = PS.prompt_text(PS.load(), form, "en")
+    return "\n\n".join(x for x in (body, extra) if x)
 
 
 def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: None, render=None) -> dict:
@@ -428,7 +433,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         else:
             sid = b["sample_lib"]
         guide = _guide(store, b.get("kind"))
-        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=2), log, known, meta)
+        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=b.get("pages")), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
@@ -609,6 +614,10 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
     fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
     o = {"prompt": want + (f"\nRemembered:\n{known}" if known else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
+    from .. import private_style as PS
+    house = PS.prompt_text(PS.load(), "doc", b["lang"])
+    if house:
+        o["prompt"] = o["prompt"] + "\n\n" + house
     res = work.write(o, stage=lambda k, s="", t="", *a: log(str(t) or "写文档"))
     for x in res["spec"]["body"]:                  # "1. " typed into a bullet shows two marks
         if x.get("type") == "bullets":

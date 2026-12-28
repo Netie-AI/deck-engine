@@ -231,6 +231,16 @@ def check_repo_clean(repo_root: Path, extra_manifests: list[tuple[Path, dict[str
             violations.append(f"{rel}: reference image inside repo refs/ folder")
         if rel.startswith("deck_engine/packs/") and rel.endswith("/manifest.json"):
             violations.append(f"{rel}: private pack manifest.json inside repo")
+        if f.name in ("private_style.json", "private_style.md"):
+            violations.append(f"{rel}: private style profile inside repo")
+        elif f.suffix.lower() in {".json", ".md"}:
+            try:
+                if f.stat().st_size <= 256 * 1024:
+                    blob = f.read_text(encoding="utf-8", errors="ignore")
+                    if "deck-engine.private-style-profile/1" in blob:
+                        violations.append(f"{rel}: private style profile schema inside repo")
+            except OSError:
+                pass
         if "do_not_publish" in f.name.lower():
             violations.append(f"{rel}: filename marked do_not_publish")
         if f.name in banned_names:
