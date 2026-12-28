@@ -1,0 +1,1399 @@
+"""Dense mode: a deck at the density of the authored house examples, from ordinary notes.
+
+read      code: the papers as sections, lines and tables, word for word (no summary in between)
+metrics   model names each figure with its baseline and target; code checks they stand on that line and works out every delta
+exhibits  code: charts and tables built from the tables and the metrics, each used once
+plan      model orders the story; code makes sure every section and every table has a page
+write     model fills the words of one page inside a skeleton measured from the authored decks
+assemble  code: the engine slide, icons on every peer, figures proved against the page's own lines
+repair    the engine's governance; a page that overflows is trimmed, a thin page gets more evidence
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import statistics
+import time
+from pathlib import Path
+
+from .. import engine, iconpick, icons, schema
+from . import deck_like, kb_fill as K
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES = ("examples/hw-iron-triangle.json", "examples/hw-five-level-review.json", "examples/hw-digital-transformation.json",
+            "examples/hc-review-zh.json", "deck_engine/house.json")
+STYLE = {"pack": "hw-report", "density": "dense", "card": "outline"}
+NOT_CONTENT = ("cover", "section", "agenda", "closing", "statement", "quote")
+ICON_MENU = ("target", "trophy", "money", "coin", "wallet", "receipt", "chart-bar", "chart-line", "chart-pie", "trend-up", "trend-down", "gauge",
+             "percent", "clock", "calendar", "hourglass", "users", "user", "user-check", "team", "handshake", "shield", "shield-check", "lock",
+             "alert", "check-circle", "x-circle", "flag", "rocket", "gear", "wrench", "sliders", "sync", "cycle", "process", "flow", "layers",
+             "network", "server", "database", "cloud", "chip", "cpu", "robot", "brain", "code", "api", "dashboard", "search", "eye", "lightbulb",
+             "document", "clipboard", "checklist", "contract", "book", "graduation", "chat", "phone", "mail", "bell", "megaphone", "map-pin",
+             "globe", "route", "truck", "ship", "plane", "warehouse", "box", "factory", "building", "home", "cart", "briefcase", "bank", "leaf",
+             "bolt", "battery", "plug", "signal", "wifi", "heart", "star", "medal", "key", "link", "puzzle", "compass", "scale", "funnel",
+             "milestone", "kanban", "org", "headset", "info", "question", "recycle", "drop", "laptop")
+ICON_MENU = tuple(i for i in ICON_MENU if i in icons.PATHS)
+NEUTRAL = ("target", "chart-bar", "gauge", "flag", "layers", "compass", "star", "puzzle", "checklist", "info")
+
+T = {
+    "zh": dict(before="之前", after="之后", target="目标", base="基线", now="本期", change="变化", metric="指标", status="状态", met="达标",
+               missed="未达", diff="差值", conclusion="结论", contents="目录", decide="下一步", source="资料来源", share="占比", value="数值",
+               item="事项", detail="说明", owner="责任人", date="时间", scorecard="指标完成情况", vs="对比"),
+    "en": dict(before="Before", after="After", target="Target", base="Baseline", now="Current", change="Change", metric="Metric", status="Status",
+               met="Met", missed="Missed", diff="Gap", conclusion="Takeaway", contents="Contents", decide="Next steps", source="Source",
+               share="Share", value="Value", item="Item", detail="Detail", owner="Owner", date="When", scorecard="Scorecard", vs="Comparison"),
+}
+
+# ------------------------------------------------------------------ measured patterns
+
+
+def _len(s) -> int:
+    return len(str(s).replace("==", "").replace("**", ""))
+
+
+_PAT: dict = {}
+
+
+def patterns() -> dict:
+    """What the authored dense decks measure: text lengths per slot, counts per page, and content-free skeletons."""
+    if _PAT:
+        return _PAT
+    L: dict[str, list[int]] = {}
+    skels = []
+
+    def add(k, v):
+        if isinstance(v, str) and v.strip():
+            L.setdefault(k, []).append(_len(v))
+
+    def strip(o, k=None):
+        if isinstance(o, dict):
+            return {a: strip(b, a) for a, b in o.items() if a not in ("tones", "image", "exemplar", "tab", "notes") or a == "notes" and isinstance(b, list)}
+        if isinstance(o, list):
+            if o and all(isinstance(x, (int, float)) for x in o):
+                return f"<{len(o)} numbers>"
+            return [strip(x, k) for x in o[:3]] + ([f"<{len(o)} in all>"] if len(o) > 3 else [])
+        if isinstance(o, str):
+            if k in ("type", "layout", "chart", "diagram", "style", "tone", "format", "align", "connect", "value_labels"):
+                return o
+            if k == "icon":
+                return "<icon>"
+            if k == "key":
+                return "k"
+            return f"<{_len(o)} chars>"
+        if isinstance(o, (int, float)) and not isinstance(o, bool) and k not in ("col", "col_weight", "cols", "weight", "width", "at", "from", "to"):
+            return "<n>"
+        return o
+
+    for f in EXAMPLES:
+        p = ROOT / f
+        if not p.is_file():
+            continue
+        for s in json.loads(p.read_text("utf-8")).get("slides") or []:
+            if s.get("layout") in NOT_CONTENT or not s.get("blocks"):
+                continue
+            for k in ("title", "subtitle", "message", "source"):
+                add(k, s.get(k))
+            for b in K.walk_blocks(s):
+                t = b.get("type")
+                for x in b.get("items") or []:
+                    if t == "kpis" and isinstance(x, dict):
+                        add("kpi_label", x.get("label")); add("kpi_foot", x.get("foot"))
+                    if t == "cards" and isinstance(x, dict):
+                        for k in ("title", "label", "text", "foot"):
+                            add("card_" + k, x.get(k))
+                        for q in x.get("points") or []:
+                            add("card_point", q)
+                    if t == "bullets":
+                        add("note", x if isinstance(x, str) else str(x.get("title", "")) + str(x.get("text", "")))
+                if t == "callout":
+                    add("callout", b.get("text"))
+                if t == "chart":
+                    add("chart_title", b.get("title")); add("chart_takeaway", b.get("takeaway"))
+            skels.append({"ref": Path(f).stem, "kinds": [b.get("type") for b in K.walk_blocks(s)], "slide": strip(s)})
+    budget = {}
+    for k, v in L.items():
+        v = sorted(v)
+        budget[k] = (v[len(v) // 4], int(statistics.median(v)), v[min(len(v) - 1, int(len(v) * 0.9))])
+    _PAT.update(budget=budget, skels=skels)
+    return _PAT
+
+
+def fewshot(kinds: set[str], n: int = 2) -> str:
+    sk = sorted(patterns()["skels"], key=lambda s: -len(kinds & set(s["kinds"])))
+    return "\n".join(json.dumps(s["slide"], ensure_ascii=False)[:2600] for s in sk[:n])
+
+
+def cap(k: str, lang: str, dflt: int = 30) -> int:
+    b = patterns()["budget"].get(k)
+    v = b[2] if b else dflt
+    return v if lang == "zh" else int(v * 2.2)
+
+
+def aim(k: str, lang: str) -> str:
+    b = patterns()["budget"].get(k, (10, 15, 20))
+    f = 1 if lang == "zh" else 2.2
+    return f"{int(b[0] * f)}-{int(b[2] * f)}"
+
+
+# ------------------------------------------------------------------ reading
+
+
+NUM = r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[-+]?\d+(?:\.\d+)?"
+CELL = re.compile(rf"^\s*([¥$€£]?)\s*({NUM})\s*([^\d]{{0,6}}?)\s*$")
+HEAD = re.compile(r"^(#{1,4}\s+.+|[一二三四五六七八九十]+[、.．].{1,40}|第[一二三四五六七八九十\d]+[部分章节].{0,30}|[（(][一二三四五六七八九十\d]+[)）].{1,40}|\d{1,2}(\.\d{1,2})*\s*[、．]\s*\S.{0,40}|(Part|Section|Chapter)\s+\w+.{0,50})$", re.I)
+BULLET = re.compile(r"^\s*([-*•·▪●]|\d{1,2}[.、)）]|[（(]\d{1,2}[)）])\s*")
+TIME = re.compile(r"(19|20)\d{2}|^Q[1-4]|^[1-4]Q|\d{2}Q[1-4]|^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|^\d{1,2}月|^W\d+|^H[12]$|^M\d+|第\d+[周月季天年]|^(Week|Month|Day|Year)\s*\d+|^\d{1,2}[/-]\d{1,2}", re.I)
+
+
+def num(s) -> float | None:
+    if isinstance(s, (int, float)) and not isinstance(s, bool):
+        return float(s)
+    m = re.search(NUM, str(s or ""))
+    return float(m[0].replace(",", "")) if m else None
+
+
+def cell(s: str):
+    m = CELL.match(str(s))
+    if not m:
+        return None
+    unit = (m[1] + m[3]).strip()
+    return float(m[2].replace(",", "")), unit, len(m[2].split(".")[1]) if "." in m[2] else 0
+
+
+def fmt(v: float, d: int | None = None) -> str:
+    if d is None:
+        d = 0 if abs(v - round(v)) < 1e-9 else (1 if abs(v) >= 10 else 2)
+    s = f"{v:,.{d}f}"
+    return s
+
+
+def signed(v: float, d: int) -> str:
+    return ("+" if v > 0 else "") + fmt(v, d)
+
+
+def _cells(line: str) -> list[str]:
+    s = line.strip().strip("|")
+    return [c.strip() for c in s.split("|")]
+
+
+def read(files: list[tuple[str, str]]) -> dict:
+    """Sections of lines and tables, as written."""
+    secs, tables, lines = [], {}, {}
+    title = ""
+    for name, text in files:
+        raw = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+        if not raw:
+            continue
+        if not title and len(raw[0]) <= 80 and "|" not in raw[0]:
+            title = raw[0].lstrip("# ").strip()
+            raw = raw[1:]
+        cur = {"head": "", "lines": [], "tables": [], "file": name}
+        secs.append(cur)
+        i = 0
+        while i < len(raw):
+            ln = raw[i].strip()
+            if ln.count("|") >= 1 and not ln.startswith(("- ", "* ")):
+                j, rows = i, []
+                while j < len(raw) and raw[j].count("|") >= 1:
+                    c = _cells(raw[j])
+                    if not all(re.fullmatch(r":?-{2,}:?", x or "--") for x in c):
+                        rows.append(c)
+                    j += 1
+                w = len(rows[0]) if rows else 0
+                body = [r for r in rows[1:] if len(r) == w]
+                if w >= 2 and len(body) >= 2:
+                    tid = f"T{len(tables) + 1}"
+                    tables[tid] = {"id": tid, "cols": rows[0], "rows": body, "text": "\n".join(" | ".join(r) for r in [rows[0]] + body)}
+                    cur["tables"].append(tid)
+                    i = j
+                    continue
+            nxt = raw[i + 1].strip() if i + 1 < len(raw) else ""
+            plain_head = (len(ln) <= 32 and not BULLET.match(ln) and not re.search(r"[。；;，,.!！?？]$", ln) and nxt
+                          and (BULLET.match(nxt) or "|" in nxt or len(nxt) > 2 * len(ln)) and not re.search(r"\d\s*(%|元|万|亿)", ln))
+            if HEAD.match(ln) and not re.search(r"[。；;]$", ln) or plain_head:
+                cur = {"head": re.sub(r"^([一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[)）]|\d{1,2}(\.\d{1,2})*\s*[、．])\s*", "", ln.lstrip("# ")).strip(),
+                       "lines": [], "tables": [], "file": name}
+                secs.append(cur)
+            else:
+                lid = f"L{len(lines) + 1}"
+                lines[lid] = BULLET.sub("", ln).strip()
+                cur["lines"].append(lid)
+            i += 1
+    out = []
+    for s in secs:
+        if not s["lines"] and not s["tables"]:
+            continue
+        # a long run without headings is cut into page-sized parts
+        if len(s["lines"]) > 10:
+            k = (len(s["lines"]) + 6) // 7
+            size = -(-len(s["lines"]) // k)
+            for q in range(k):
+                out.append({**s, "head": s["head"] + (f" ({q + 1})" if q else ""), "lines": s["lines"][q * size:(q + 1) * size], "tables": s["tables"] if q == 0 else []})
+        else:
+            out.append(s)
+    for n, s in enumerate(out, 1):
+        s["id"] = f"S{n}"
+        for t in s["tables"]:
+            tables[t]["sec"] = s["id"]
+            tables[t]["head"] = s["head"]
+    return {"title": title, "secs": out, "tables": tables, "lines": lines}
+
+
+def sec_text(inv: dict, s: dict) -> str:
+    return "\n".join([s["head"]] + [inv["tables"][t]["text"] for t in s["tables"]] + [inv["lines"][l] for l in s["lines"]])
+
+
+# ------------------------------------------------------------------ metrics
+
+METRICS = """You list the measured figures in these notes. Lines are numbered L1, L2 ...
+For each figure that measures something, give one item. Copy every number exactly as it stands on that line. Never calculate.
+"label": what is measured, at most 8 Chinese characters or 3 English words.
+"value": the current or main figure. "unit": its unit as written (%, 亿元, days ...).
+"base": the earlier figure of the same measure for the same subject on the same line, if any (last year, before, from X to Y). Never another region's or group's figure. "base_label": what base is (2025, 上线前, before).
+"target": the goal of the same measure on the same line, if any.
+"better": "up" when a higher value is good, "down" when lower is good.
+Skip dates, years, counts that only number a list, and figures that are themselves a change (增长15%).
+At most 60 items. JSON only: {"metrics": [{"line": "L3", "label": "", "value": "", "unit": "", "base": "", "base_label": "", "target": "", "better": "up"}]}"""
+
+
+def _on(v: float, line: str) -> bool:
+    return any(abs(float(m.replace(",", "").lstrip("+-")) - abs(v)) < 1e-9 for m in re.findall(NUM, line))
+
+
+def _dec(s) -> int:
+    m = re.search(r"\d\.(\d+)", str(s))
+    return len(m[1]) if m else 0
+
+
+def metric(label, value, unit, base=None, base_label="", target=None, better="up", line="", d=0) -> dict:
+    m = {"label": label, "value": value, "unit": unit, "base": base, "base_label": base_label, "target": target,
+         "better": "down" if better == "down" else "up", "line": line, "d": d}
+    if base is not None:
+        diff = value - base
+        if unit == "%":
+            m["delta"] = signed(diff, max(d, 0)) + "pt"
+        elif base and abs(diff / base) >= 0.005 and unit not in ("pt",):
+            m["delta"] = signed(diff / abs(base) * 100, 1) + "%"
+        else:
+            m["delta"] = signed(diff, d) + unit
+        m["diff"] = diff
+    if target is not None:
+        m["met"] = value >= target - 1e-9 if m["better"] == "up" else value <= target + 1e-9
+        gap = abs(value - target)
+        m["gap"] = fmt(gap, d) + ("pt" if unit == "%" else unit)
+    return m
+
+
+def show(m: dict, k: str = "value") -> str:
+    u = m["unit"]
+    v = fmt(m[k], m["d"])
+    return v + u if u in ("%", "‰") or re.match(r"[\u4e00-\u9fff]", u or "") or not u else (u + v if u in "$€£¥" else f"{v} {u}")
+
+
+def metrics_from(got: list, inv: dict) -> list[dict]:
+    out, seen = [], set()
+    for x in got or []:
+        if not isinstance(x, dict):
+            continue
+        lid = str(x.get("line") or "")
+        line = inv["lines"].get(lid)
+        v = num(x.get("value"))
+        if not line or v is None or not _on(v, line):
+            continue
+        unit = str(x.get("unit") or "").strip()
+        if unit in ("pct", "percent", "％"):
+            unit = "%"
+        if unit and unit not in line:
+            unit = "%" if "%" in line and re.search(re.escape(str(x.get("value"))) + r"\s*%", line) else ""
+        label = str(x.get("label") or "").strip()[:24]
+        if not label or (lid, v) in seen:
+            continue
+        seen.add((lid, v))
+        b, t = num(x.get("base")) if x.get("base") not in (None, "") else None, num(x.get("target")) if x.get("target") not in (None, "") else None
+        if not unit and 1900 <= v <= 2100 and float(v).is_integer():
+            continue
+        b = b if b is not None and _on(b, line) and b != v else None
+        if b is not None and unit:
+            bs = str(x.get("base")).strip()
+            if not re.search(re.escape(bs) + r"\s*" + re.escape(unit), line) and not re.search(re.escape(unit) + r"\s*" + re.escape(bs), line):
+                b = None
+        t = t if t is not None and _on(t, line) else None
+        bl = str(x.get("base_label") or "").strip()[:12]
+        if b is not None and not re.search(r"(19|20)\d{2}|去年|上年|上期|上月|上季|同期|前|原|初|基线|from|before|prior|last|previous|baseline|orig", bl + " " + line, re.I):
+            b = None
+        if b is not None and bl and not re.search(r"\d|前|原|初|上|去|基|before|prior|last|prev|base|orig|old", bl, re.I):
+            b = None
+        d = max(_dec(x.get("value")), _dec(x.get("base")) if b is not None else 0)
+        if bl and any(not _on(float(n.replace(",", "").lstrip("+-")), line) for n in re.findall(NUM, bl)):
+            bl = ""
+        out.append(metric(label, v, unit, b, bl, t, str(x.get("better") or "up"), lid, d))
+    for i, m in enumerate(out, 1):
+        m["id"] = f"M{i}"
+    return out
+
+
+def metrics_code(inv: dict) -> list[dict]:
+    """Fallback when no model answered: the plain shapes 'from A to B' and 'label V, <year> B, target T'."""
+    got = []
+    U = r"\s*(%|亿元|万元|元|分钟|小时|天|周|个月|家|人|辆|起|个|次|台|座|条|票|件|分|吨|ms|s|days?|hours?|minutes?|users?|k|M)?"
+    for lid, ln in inv["lines"].items():
+        for m in re.finditer(rf"([\u4e00-\u9fffA-Za-z ]{{2,16}}?)\s*(?:从|由|from)\s*({NUM}){U}\s*(?:降到|降至|升到|升至|提高到|提升到|到|至|to)\s*({NUM}){U}", ln):
+            got.append({"line": lid, "label": m[1].strip()[-8:], "value": m[4], "unit": m[5] or m[3] or "", "base": m[2], "better": "down" if re.search("降|fell|drop", m[0]) else "up"})
+        for part in re.split(r"[；;]", ln):
+            m = re.match(rf"\s*([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z /]{{1,20}}?)\s*[:：]?\s*({NUM}){U}", part)
+            if not m or re.search(r"从|由|from", m[1]):
+                continue
+            b = re.search(rf"((?:19|20)\d{{2}})\s*年?[^\d，,；;]{{0,6}}({NUM})", part[m.end():])
+            t = re.search(rf"(?:目标|target)\s*[:：为]?\s*({NUM})", part, re.I)
+            down = bool(t and b and float(t[1].replace(",", "")) < float(b[2].replace(",", "")))
+            got.append({"line": lid, "label": m[1].strip(), "value": m[2], "unit": m[3] or "", "base": b[2] if b else "",
+                        "base_label": b[1] if b else "", "target": t[1] if t else "", "better": "down" if down else "up"})
+    return metrics_from(got, inv)
+
+
+def told(m: dict, lang: str) -> str:
+    w = T[lang]
+    s = f"{m['id']} {m['label']} = {show(m)}"
+    if m["base"] is not None:
+        s += f"; {m['base_label'] or w['base']} {show(m, 'base')}; change {m['delta']}"
+    if m["target"] is not None:
+        s += f"; {w['target']} {show(m, 'target')} -> {w['met'] if m['met'] else w['missed']} (gap {m['gap']})"
+    return s + f" [{m['line']}]"
+
+
+# ------------------------------------------------------------------ exhibits
+
+
+def _colinfo(t: dict, c: int):
+    vals = [cell(r[c]) for r in t["rows"]]
+    if not all(vals):
+        return None
+    units = {v[1] for v in vals}
+    if len(units) != 1:
+        return None
+    u = units.pop()
+    head = t["cols"][c]
+    hm = re.search(r"[（(]([^)）]{1,10})[)）]\s*$", head)
+    if not u and hm:
+        u = hm[1]
+    name = re.sub(r"\s*[（(][^)）]{1,10}[)）]\s*$", "", head) if hm else head
+    return {"c": c, "name": name, "unit": u, "vals": [v[0] for v in vals], "d": max(v[2] for v in vals)}
+
+
+def _short(s: str, n: int) -> str:
+    s = str(s)
+    s = re.sub(r"^(19|20)(\d{2})\s*(Q[1-4]|H[12]|M\d+)", r"\2\3", s)
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def chart_of(name, cats, vals, unit, d, kind, lang, target=None, delta=False) -> dict:
+    n = len(vals)
+    hi = max(range(n), key=lambda i: vals[i])
+    b = {"type": "chart", "chart": kind, "title": name, "note": unit or " ", "categories": [_short(c, 10 if lang == "zh" else 18) for c in cats],
+         "values": [round(v, max(d, 0)) for v in vals], "unit": unit, "decimals": d, "value_labels": "all" if n <= 8 else "highlight",
+         "highlight": [n - 1] if delta else [hi]}
+    if not unit:
+        b.pop("unit")
+    if delta and n >= 2:
+        b["delta"] = {"from": 0, "to": n - 1}
+    if target is not None:
+        b["target"] = {"value": target, "label": f"{T[lang]['target']} {fmt(target, d)}{unit}"}
+    return b
+
+
+def table_exhibits(t: dict, ms: list[dict], lang: str) -> list[dict]:
+    w = T[lang]
+    cats = [r[0] for r in t["rows"]]
+    cols = [ci for c in range(1, len(t["cols"])) if (ci := _colinfo(t, c))]
+    out = []
+    temporal = sum(bool(TIME.search(c)) for c in cats) >= max(2, len(cats) - 1)
+    # metrics in rows, two things compared in columns
+    rownum = [[cell(x) for x in r[1:]] for r in t["rows"]]
+    mixed = len(t["cols"]) == 3 and all(all(r) for r in rownum) and len({r[0][1] for r in rownum}) > 1 or (
+        len(t["cols"]) == 3 and all(all(r) for r in rownum) and not temporal and
+        max(r[0][0] for r in rownum) > 20 * max(1e-9, min(abs(r[0][0]) for r in rownum)) and not any(re.search(r"[（(]", h) for h in t["cols"][1:]))
+    if mixed:
+        rows, pairs = [], []
+        for r, (a, b) in zip(t["rows"], rownum):
+            d = max(a[2], b[2])
+            u = a[1] or b[1]
+            gap = signed(a[0] - b[0], d) + ("pt" if u == "%" else u)
+            rows.append({"k": r[0], "a": r[1], "b": r[2], "g": gap})
+            pairs.append((r[0], a[0], b[0], u, d))
+        out.append({"kind": "table", "block": {"type": "table", "title": t["head"] or w["vs"], "style": "lines",
+                    "columns": [{"key": "k", "label": t["cols"][0], "width": 1.4}, {"key": "a", "label": t["cols"][1], "align": "right"},
+                                {"key": "b", "label": t["cols"][2], "align": "right"}, {"key": "g", "label": w["diff"], "align": "right"}],
+                    "rows": rows, "highlight_rows": [0]}, "about": f"comparison table {t['cols'][1]} vs {t['cols'][2]} with computed gap"})
+        pct = [p for p in pairs if p[3] == "%"]
+        if len(pct) >= 2:
+            out.append({"kind": "chart", "block": {"type": "chart", "chart": "column", "title": f"{t['cols'][1]} vs {t['cols'][2]}", "note": "%", "unit": "%",
+                        "categories": [_short(p[0], 8 if lang == "zh" else 14) for p in pct], "decimals": max(p[4] for p in pct), "value_labels": "all",
+                        "series": [{"name": t["cols"][1], "values": [p[1] for p in pct]}, {"name": t["cols"][2], "values": [p[2] for p in pct]}]},
+                        "about": "grouped comparison of the % rows"})
+        for p in [p for p in pairs if p[3] != "%"][:2]:
+            out.append({"kind": "chart", "small": True, "block": chart_of(p[0], [t["cols"][2], t["cols"][1]], [p[2], p[1]], p[3], p[4], "column", lang, delta=True),
+                        "about": f"{p[0]}: {t['cols'][2]} vs {t['cols'][1]}"})
+        return out
+    # the table itself
+    columns = [{"key": "c0", "label": t["cols"][0], "width": 1.3}]
+    info = {ci["c"]: ci for ci in cols}
+    barred = False
+    for c in range(1, len(t["cols"])):
+        ci = info.get(c)
+        col = {"key": f"c{c}", "label": ci["name"] if ci else t["cols"][c]}
+        if ci:
+            col.update(unit=ci["unit"], decimals=ci["d"])
+            if not barred and not temporal and len(cats) >= 3 and len(t["cols"]) <= 4:
+                col["format"], barred = "bar", True
+            elif len(cols) >= 3 and len(cats) >= 3:
+                col["format"] = "heat"
+            else:
+                col["format"] = "num"
+        columns.append(col)
+    rows = [{f"c{c}": (info[c]["vals"][i] if c in info else r[c]) for c in range(len(r))} for i, r in enumerate(t["rows"][:12])]
+    tab = {"kind": "table", "block": {"type": "table", "title": t["head"] or w["metric"], "style": "lines", "columns": columns, "rows": rows},
+           "about": f"table of {len(cats)} rows: {', '.join(t['cols'])}"}
+    charts = []
+    keep = []
+    for ci in cols:
+        if any(abs(sum(o["vals"])) > 0 and all(abs(a / (sum(o["vals"]) or 1) - b / (sum(ci["vals"]) or 1)) < 0.006 for a, b in zip(o["vals"], ci["vals"])) for o in keep):
+            continue
+        keep.append(ci)
+    if not temporal and len(keep) == 1 and len(cols) == 2 and cols[1]["unit"] == "%":
+        keep = [cols[1]]
+    for k, ci in enumerate(keep):
+        if len(cats) < 2:
+            continue
+        lo_, hi_ = min(ci["vals"]), max(ci["vals"])
+        tg = next((m["target"] for m in ms if m["target"] is not None and m["unit"] == ci["unit"] and m["label"] == ci["name"]
+                   and lo_ - (hi_ - lo_) <= m["target"] <= hi_ + (hi_ - lo_) and lo_ * 0.8 <= m["value"] <= hi_ * 1.2), None)
+        if temporal:
+            kind = "line" if len(cats) >= 5 and k % 2 == 0 else "column"
+        else:
+            kind = "hbar" if len(cats) >= 5 or max(len(c) for c in cats) > (5 if lang == "zh" else 10) else "column"
+            if k % 2 and kind == "column":
+                kind = "hbar"
+        charts.append({"kind": "chart", "block": chart_of(ci["name"], cats[:12], ci["vals"][:12], ci["unit"], ci["d"], kind, lang, tg, delta=temporal),
+                       "about": f"{'trend' if temporal else 'ranking'} of {ci['name']} ({ci['unit']}) over {len(cats)} {t['cols'][0]}"})
+    if temporal:
+        return charts + [tab]
+    if len(cols) >= 3:
+        return [tab] + charts
+    return charts + [tab]
+
+
+def metric_exhibits(ms: list[dict], lang: str, head: str, ctx: list[str] = ()) -> list[dict]:
+    w = T[lang]
+    out = []
+    paired = [m for m in ms if m["base"] is not None]
+    if len(paired) >= 3 or sum(m["target"] is not None for m in ms) >= 2 and len(ms) >= 3:
+        has_t = any(m["target"] is not None for m in ms)
+        cols = [{"key": "k", "label": w["metric"], "width": 1.4}, {"key": "b", "label": w["base"], "align": "right"},
+                {"key": "v", "label": w["now"], "align": "right"}, {"key": "d", "label": w["change"], "align": "right"}]
+        if has_t:
+            cols += [{"key": "t", "label": w["target"], "align": "right"}, {"key": "s", "label": w["status"], "format": "status", "tones": {w["met"]: "good", w["missed"]: "warn"}}]
+        rows = []
+        for m in [m for m in ms if m["base"] is not None or m["target"] is not None][:9]:
+            r = {"k": m["label"], "b": show(m, "base") if m["base"] is not None else "—", "v": show(m), "d": m.get("delta", "—")}
+            if has_t:
+                r["t"] = show(m, "target") if m["target"] is not None else "—"
+                r["s"] = (w["met"] if m["met"] else w["missed"]) if m["target"] is not None else "—"
+            rows.append(r)
+        out.append({"kind": "table", "block": {"type": "table", "title": w["scorecard"], "style": "lines", "columns": cols, "rows": rows},
+                    "about": f"scorecard of {len(rows)} metrics with computed change"})
+    by: dict[str, list] = {}
+    for m in ms:
+        by.setdefault(m["unit"], []).append(m)
+    for u, g in by.items():
+        # only parts of one whole share an axis: amounts on separate lines whose sum the notes state
+        tot = sum(m["value"] for m in g)
+        whole = len({m["line"] for m in g}) == len(g) and u != "%" and any(_on(round(tot, 6), ln) for ln in ctx)
+        if len(g) >= 3 and u and whole:
+            vs = [m["value"] for m in g]
+            if min(vs) >= 0 and max(vs) <= 25 * max(min(vs), 1e-9):
+                g = g[:8]
+                pp = [m for m in g if m["base"] is not None]
+                if len(pp) >= 3:
+                    out.append({"kind": "chart", "block": {"type": "chart", "chart": "column", "title": head or w["vs"], "note": u, "unit": u,
+                                "categories": [_short(m["label"], 7 if lang == "zh" else 14) for m in pp], "decimals": max(m["d"] for m in pp), "value_labels": "all",
+                                "series": [{"name": pp[0]["base_label"] or w["base"], "values": [m["base"] for m in pp]}, {"name": w["now"], "values": [m["value"] for m in pp]}]},
+                                "about": f"before/after of {len(pp)} metrics in {u}"})
+                else:
+                    out.append({"kind": "chart", "block": chart_of(head or w["value"], [m["label"] for m in g], [m["value"] for m in g], u, max(m["d"] for m in g), "hbar", lang),
+                                "about": f"{len(g)} figures in {u}"})
+    for m in paired[:3]:
+        cats, vals = [m["base_label"] or w["before"], w["now"]], [m["base"], m["value"]]
+        out.append({"kind": "chart", "small": True, "block": chart_of(m["label"], cats, vals, m["unit"], m["d"], "column", lang, m["target"], delta=True),
+                    "about": f"{m['label']} before and after"})
+    return out
+
+
+def exhibits(inv: dict, ms: list[dict], lang: str) -> dict:
+    ex = {}
+    for s in inv["secs"]:
+        mine = [m for m in ms if m["line"] in s["lines"]]
+        s["metrics"] = [m["id"] for m in mine]
+        s["exhibits"] = []
+        got = []
+        for t in s["tables"]:
+            for e in table_exhibits(inv["tables"][t], ms, lang):
+                got.append({**e, "table": t})
+        got += metric_exhibits(mine, lang, s["head"], [s["head"]] + [inv["lines"][l] for l in s["lines"]])
+        for e in got:
+            e["id"], e["sec"] = f"E{len(ex) + 1}", s["id"]
+            ex[e["id"]] = e
+            s["exhibits"].append(e["id"])
+    return ex
+
+
+# ------------------------------------------------------------------ plan
+
+PLAN = """You plan a dense management deck. Language: LANG.
+You get the request and the notes split into sections (S1 ...), each with its measured figures (M) and ready-made charts and tables (E).
+Write N content pages in story order. Group them into 3 to 5 chapters with short names (at most 6 Chinese characters or 2 English words).
+- Every section S must be used by exactly one page, except the opening background. A rich section may be split over two pages when each gets its own lines and exhibits.
+- "secs": the sections of the page. "lines": only when splitting a section, the L ids this page takes.
+- "exhibits": 1 or 2 E ids for the page, the main one first. Prefer charts from the page's own sections. Each E is used once in the whole deck. Every table T must show on some page.
+- "form": overview (summary of results), evidence (a chart or table read closely), trend, compare, process (steps or mechanisms), case, issues, plan, ask.
+- "title": a full-sentence claim with one figure, at most 32 Chinese characters or 13 English words.
+The last page is what is decided or done next; it becomes the closing page.
+"meta": 2 or 3 cover cells (period, audience, scope) only from the notes.
+JSON only: {"title": "", "subtitle": "", "kicker": "", "meta": [{"label": "", "value": ""}], "pages": [{"chapter": "", "title": "", "secs": ["S2"], "lines": [], "exhibits": ["E1"], "form": "evidence"}]}"""
+
+
+def _weight(inv, s) -> int:
+    return len(sec_text(inv, s)) + 80 * len(s["tables"])
+
+
+def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
+    secs = {s["id"]: s for s in inv["secs"]}
+    intro = [s["id"] for s in inv["secs"][:1] if not s["head"] and not s["tables"] and len(s["lines"]) <= 2 and len(inv["secs"]) > 2]
+    body = [s["id"] for s in inv["secs"] if s["id"] not in intro]
+    pages, used_s, used_l = [], set(), set()
+    for p in got.get("pages") or []:
+        if not isinstance(p, dict):
+            continue
+        ss = [s for s in p.get("secs") or [] if s in secs and s not in intro]
+        ls = [l for l in p.get("lines") or [] if l in inv["lines"]]
+        keep = []
+        for s in ss:
+            own = [l for l in ls if l in secs[s]["lines"] and l not in used_l]
+            if s in used_s and not own:
+                continue
+            keep.append(s)
+        if not keep:
+            continue
+        take = []
+        for s in keep:
+            own = [l for l in ls if l in secs[s]["lines"] and l not in used_l]
+            take += own or [l for l in secs[s]["lines"] if l not in used_l]
+            used_s.add(s)
+        used_l.update(take)
+        pages.append({"chapter": str(p.get("chapter") or "").strip(), "title": str(p.get("title") or ""), "secs": keep, "lines": take,
+                      "exhibits": [e for e in p.get("exhibits") or [] if e in ex], "form": str(p.get("form") or "evidence")})
+    # every section has a page, in source order
+    for s in body:
+        if s in used_s:
+            left = [l for l in secs[s]["lines"] if l not in used_l]
+            if left:
+                next(p for p in reversed(pages) if s in p["secs"])["lines"] += left
+            continue
+        k = body.index(s)
+        at = next((i for i, p in enumerate(pages) if min(body.index(x) for x in p["secs"]) > k), len(pages))
+        near = pages[at - 1]["chapter"] if at else (pages[0]["chapter"] if pages else "")
+        pages.insert(at, {"chapter": near, "title": secs[s]["head"], "secs": [s], "lines": list(secs[s]["lines"]), "exhibits": [], "form": "evidence"})
+        used_s.add(s)
+    # too many: merge the lightest neighbours
+    def wt(p):
+        return sum(len(inv["lines"][l]) for l in p["lines"]) + sum(len(inv["tables"][t]["text"]) for s in p["secs"] for t in secs[s]["tables"])
+    while len(pages) > n and len(pages) > 1:
+        i = min(range(len(pages) - 1), key=lambda i: wt(pages[i]) + wt(pages[i + 1]))
+        a, b = pages[i], pages.pop(i + 1)
+        a["secs"] = list(dict.fromkeys(a["secs"] + b["secs"])); a["lines"] += b["lines"]; a["exhibits"] += b["exhibits"]
+    # too few: split a rich page
+    while len(pages) < n:
+        cand = [p for p in pages if len(p["lines"]) >= 8 and not p.get("split") and sum(len(inv["lines"][l]) for l in p["lines"]) > 300]
+        if not cand:
+            break
+        p = max(cand, key=wt)
+        if len(p["secs"]) > 1:
+            s2 = p["secs"][-1]
+            q = {**copy.deepcopy(p), "secs": [s2], "lines": [l for l in p["lines"] if l in secs[s2]["lines"]], "exhibits": [e for e in p["exhibits"] if ex[e]["sec"] == s2], "split": True, "title": secs[s2]["head"]}
+            p["secs"] = p["secs"][:-1]; p["lines"] = [l for l in p["lines"] if l not in q["lines"]]; p["exhibits"] = [e for e in p["exhibits"] if e not in q["exhibits"]]; p["split"] = True
+        else:
+            h = (len(p["lines"]) + 1) // 2
+            q = {**copy.deepcopy(p), "lines": p["lines"][h:], "exhibits": [], "split": True, "title": ""}
+            p["lines"], p["split"] = p["lines"][:h], True
+        pages.insert(pages.index(p) + 1, q)
+    # exhibits: unique, every table shown
+    taken = set()
+    for p in pages:
+        mine = [e for e in p["exhibits"] if e not in taken and ex[e]["sec"] in p["secs"]][:2]
+        big = [e for s in p["secs"] for e in secs[s]["exhibits"] if e not in taken and not ex[e].get("small")]
+        if big:
+            mine = [e for e in mine if not ex[e].get("small")] or big[:1]
+        else:
+            mine = mine[:1]
+        p["exhibits"] = mine
+        taken.update(mine)
+    for t, tb in inv["tables"].items():
+        if any(ex[e].get("table") == t for e in taken):
+            continue
+        p = next((p for p in pages if tb["sec"] in p["secs"]), None)
+        e = next((e for e in secs[tb["sec"]]["exhibits"] if ex[e].get("table") == t), None)
+        if p and e:
+            p["exhibits"].insert(0, e); taken.add(e)
+    for p in pages:
+        for t in {ex[e].get("table") for e in p["exhibits"] if ex[e].get("table")}:
+            tb = inv["tables"][t]
+            temporal = sum(bool(TIME.search(r[0])) for r in tb["rows"]) >= max(2, len(tb["rows"]) - 1)
+            ch = [e for e in secs[tb["sec"]]["exhibits"] if ex[e].get("table") == t and ex[e]["kind"] == "chart"]
+            mine_t = [e for e in p["exhibits"] if ex[e].get("table") == t]
+            if temporal and len(ch) >= 2:
+                pick = [e for e in mine_t if e in ch] + [e for e in ch if e not in taken]
+                pick = list(dict.fromkeys(pick))[:2]
+            elif len(tb["cols"]) <= 3 and ch and not any(ex[e].get("small") for e in ch):
+                pick = [next((e for e in mine_t if e in ch), ch[0])]
+            else:
+                continue
+            taken.difference_update(mine_t)
+            p["exhibits"] = [e for e in p["exhibits"] if e not in mine_t] + pick
+            taken.update(pick)
+    for p in pages:
+        own = [e for s in p["secs"] for e in secs[s]["exhibits"] if e not in taken]
+        if p.get("split"):
+            names = {m for m in p["lines"]}
+            own = [e for e in own if ex[e].get("table") or True]
+        want = 2
+        for e in own:
+            if len(p["exhibits"]) >= want:
+                break
+            if ex[e].get("small") and p["exhibits"]:
+                continue
+            if ex[e].get("table") and any(ex[x].get("table") == ex[e]["table"] for x in p["exhibits"]) and len(inv["tables"][ex[e]["table"]]["cols"]) <= 3 and not any(ex[x].get("small") or ex[x]["block"].get("series") for x in secs[ex[e]["sec"]]["exhibits"]):
+                continue
+            if ex[e]["kind"] == "table" and any(ex[x]["kind"] == "table" for x in p["exhibits"]):
+                continue
+            if ex[e].get("table") and any(ex[x].get("table") == ex[e]["table"] for x in p["exhibits"]) and ex[e]["kind"] == "chart" and len(p["exhibits"]) and ex[p["exhibits"][0]]["kind"] == "chart" and len(inv["tables"][ex[e]["table"]]["rows"]) < 6:
+                continue
+            p["exhibits"].append(e); taken.add(e)
+        if not p["exhibits"] and own:
+            p["exhibits"].append(own[0]); taken.add(own[0])
+    # a page with no evidence of its own borrows an unused chart of the deck
+    for p in pages:
+        if not p["exhibits"] and p["form"] in ("plan", "overview"):
+            txt = " ".join(inv["lines"][l] for l in p["lines"])
+            spare = [e for e in ex if e not in taken and ex[e]["kind"] == "chart" and not ex[e].get("small")
+                     and len(str(ex[e]["block"].get("title") or "")) >= 2 and str(ex[e]["block"]["title"]) in txt]
+            if spare:
+                p["exhibits"].append(spare[0]); taken.add(spare[0])
+    # a page with almost nothing to show joins its neighbour
+    i = 0
+    while i < len(pages) and len(pages) > 3:
+        p = pages[i]
+        if not p["exhibits"] and wt(p) < 90 and len(p["lines"]) <= 2 and i < len(pages) - 1:
+            j = i + 1 if i == 0 or wt(pages[i + 1]) < wt(pages[i - 1]) and i + 1 < len(pages) - 1 else i - 1
+            q = pages[j]
+            q["secs"] = list(dict.fromkeys((q["secs"] + p["secs"]) if j < i else (p["secs"] + q["secs"])))
+            q["lines"] = (q["lines"] + p["lines"]) if j < i else (p["lines"] + q["lines"])
+            pages.pop(i)
+            i = 0
+            continue
+        i += 1
+    for p in pages:
+        p["exhibits"] = p["exhibits"][:3]
+        p["chapter"] = p["chapter"] or (re.split(r"[:：（(]", secs[p["secs"][0]]["head"])[0][:10] or "—")
+    return pages
+
+
+# ------------------------------------------------------------------ write
+
+WRITE = """You write the words of one dense management slide. Language: LANG.
+The engine has already built the charts and tables from the notes. You choose which measured figures (M) to show and write short, concrete text.
+RULES
+- Use only what the notes of this page say. Every number you write stands in the notes or in the computed figures listed. Do not calculate new numbers.
+- Restate the notes; do not add advice, causes, plans, tools or praise the notes do not contain. Keep the year and subject the notes give.
+- Every card and note carries at least one figure from the notes. Do not repeat a figure already used in the kpis.
+- No filler words such as 显著提升, 助力, 行业领先, 全面, 赋能.
+- Say a target is met or missed only as the computed figures say.
+- Fill every slot. Lengths in characters: title AIM_title, subtitle AIM_subtitle, message AIM_message, card title AIM_card_title, card label AIM_card_label, card text AIM_card_text, card point AIM_card_point, note AIM_note, takeaway AIM_callout, chart takeaway AIM_chart_takeaway.
+- title: one claim with a figure; wrap the key figure in ==...==. subtitle: scope, period or basis. message: why it matters, one sentence.
+- kpis: 4 or 5 M ids of this page, each with a foot (its basis, period or target; never the value again) and an icon.
+- cards: CARDS cards. Each card is about one line of the notes: give its "line" (L id). Each: title, "m" (an M id) or "value" (a figure from the notes with unit), label (what the value measures), text, 2-3 points, foot (owner, date or basis, may be empty), icon, tone ("" or warn or bad).
+- notes: 3 reading notes for the exhibits, each a short title and a text that adds a fact the exhibit does not show.
+- exhibits: for each E id, a takeaway that states what its numbers show.
+- steps: STEPS
+- rows: ROWS
+- takeaway: one sentence with a figure that sums up this page.
+- icons: pick a different fitting one for each item from: ICONS
+The structure of finished dense pages, words removed, for the feel of the density:
+SHOTS
+JSON only: {"title": "", "subtitle": "", "message": "", "source": "", "kpis": [{"m": "M1", "label": "", "foot": "", "icon": ""}], "exhibits": [{"e": "E1", "title": "", "takeaway": ""}], "cards": [{"line": "L1", "title": "", "m": "", "value": "", "label": "", "text": "", "points": [""], "foot": "", "icon": "", "tone": ""}], "notes": [{"title": "", "text": "", "icon": ""}], "steps": [{"label": "", "items": [""], "icon": ""}], "rows": [{"item": "", "detail": "", "owner": "", "date": ""}], "takeaway": "", "lead": ""}"""
+
+
+class Guard:
+    def __init__(self, text: str, extra: list[str]):
+        self.f = K.Figures(text)
+        for x in extra:
+            self.f.p.update(K.Figures._nums(x))
+        self.dropped: list[str] = []
+
+    def ok(self, s) -> bool:
+        return not K.untraced({"t": str(s)}, self.f)
+
+    def __call__(self, s, limit: int, alt: str = "") -> str:
+        s = re.sub(r"\s+", " ", str(s or "")).strip() if not isinstance(s, (dict, list)) else ""
+        if not s:
+            return alt
+        if not self.ok(s):
+            self.dropped.append(s)
+            return alt
+        if _len(s) > limit * 1.35:
+            s = clip(s, limit)
+        if s.count("==") % 2:
+            s = s.replace("==", "")
+        return s
+
+
+def clip(s: str, n: int) -> str:
+    s = s.replace("==", "").replace("**", "")
+    if len(s) <= n:
+        return s
+    cut = s[:n]
+    k = max(cut.rfind(c) for c in "，,；;。、 ")
+    return (cut[:k] if k > n * 0.55 else cut).rstrip("，,；;、 ")
+
+
+def icon_for(want, title, text, used: set) -> str:
+    i = icons.resolve(str(want)) if want else None
+    if not i or i in used:
+        i = iconpick.pick(str(title), "", str(text), used)[0]
+    if not i or i in used:
+        i = next((x for x in NEUTRAL if x in icons.PATHS and x not in used), "target")
+    used.add(i)
+    return i
+
+
+def kpi_item(m: dict, x: dict, g: Guard, lang: str, used: set, text: str = "") -> dict:
+    w = T[lang]
+    foot = g(x.get("foot"), cap("kpi_foot", lang))
+    if foot and (_on(m["value"], foot) or m.get("at") or m.get("fixed")):
+        foot = ""
+    if m["target"] is not None:
+        foot = f"{w['target']} {show(m, 'target')}" + ("" if m["met"] else f" · {w['missed']}")
+    elif m["base"] is not None:
+        foot = f"{m['base_label'] or w['base']} {show(m, 'base')}"
+    elif foot and not re.search(r"\d", foot) and len(foot) > 0:
+        foot = foot if any(foot[i:i + 2] in text for i in range(0, max(1, len(foot) - 1), 2)) and sum(foot[i:i + 2] in text for i in range(len(foot) - 1)) >= len(foot) / 2 else ""
+    if not foot:
+        foot = (f"{m['base_label'] or w['base']} {show(m, 'base')}" if m["base"] is not None else f"{w['target']} {show(m, 'target')}" if m["target"] is not None else m.get("at", ""))
+    lab = clip(m["label"], cap("kpi_label", lang) + 4)
+    it = {"icon": icon_for(x.get("icon"), m["label"], lab, used), "label": lab, "value": fmt(m["value"], m["d"]), "unit": m["unit"]}
+    if m.get("delta"):
+        it["delta"] = m["delta"]
+        if m["better"] == "down":
+            it["good"] = False
+    if foot:
+        it["foot"] = foot
+    return it
+
+
+def _split_line(ln: str, lang: str) -> tuple[str, str]:
+    m = re.match(r"^(.{2,24}?)[:：]\s*(.+)$", ln)
+    if m:
+        return m[1].strip(), m[2].strip()
+    parts = re.split(r"[，,；;]", ln, 1)
+    return (parts[0][:14 if lang == "zh" else 30], ln)
+
+
+def grounded(s: str, text: str) -> bool:
+    """Most of a short label's words stand in the notes."""
+    s = re.sub(r"[\s\W_]+", "", s)
+    if len(s) < 2:
+        return False
+    flat = re.sub(r"[\s\W_]+", "", text)
+    grams = [s[i:i + 2] for i in range(len(s) - 1)]
+    return sum(q in flat for q in grams) >= 0.6 * len(grams)
+
+
+def clauses_of(ln: str) -> list[str]:
+    return [q.strip(" 。.") for q in re.split(r"[，；;。]|,(?!\d{3})", ln) if q.strip(" 。.")]
+
+
+def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int) -> dict:
+    w = T[lang]
+    secs = {s["id"]: s for s in inv["secs"]}
+    g: Guard = p["_g"]
+    C = lambda k: cap(k, lang)
+    a = a if isinstance(a, dict) else {}
+    L = lambda k: [x for x in (a.get(k) or []) if isinstance(x, dict)] if isinstance(a.get(k), list) else []
+    mids = p["_mids"]
+    src_lines = [inv["lines"][l] for l in p["lines"]]
+    title = g(a.get("title"), C("title"), g(p["title"], C("title"), secs[p["secs"][0]]["head"] or w["metric"]))
+    if _len(title) > C("title") + 2:
+        title = clip(title, C("title"))
+    sub = g(a.get("subtitle"), C("subtitle"), secs[p["secs"][0]]["head"])
+    msg = g(a.get("message"), C("message"))
+    source = clip(f"{inv['title'] or w['source']} · {secs[p['secs'][0]]['head']}".strip(" ·"), 60 if lang == "zh" else 120)
+    # kpis
+    used, kpis, seen = set(), [], set()
+    for x in L("kpis"):
+        mid = x.get("m")
+        if mid in M and mid not in seen and (mid in mids or p["form"] == "overview" and mid in p["_allow"]):
+            seen.add(mid); kpis.append(kpi_item(M[mid], x, g, lang, used, p["_text"]))
+    if len(kpis) < 3:
+        for mid in mids:
+            if len(kpis) >= 4:
+                break
+            if mid not in seen:
+                seen.add(mid); kpis.append(kpi_item(M[mid], {}, g, lang, used))
+    kpis = kpis[:5]
+    # exhibits
+    said = {x.get("e"): x for x in L("exhibits")}
+    exs = []
+    for e in p["exhibits"]:
+        b = copy.deepcopy(ex[e]["block"])
+        x = said.get(e, {})
+        b["title"] = clip(re.split(r"[:：]", str(b.get("title") or ""))[-1].strip() or str(b.get("title")), C("chart_title") + 8)
+        if b["type"] == "chart":
+            tk = g(x.get("takeaway"), C("chart_takeaway"))
+            if tk:
+                b["takeaway"] = tk
+        exs.append(b)
+    # cards
+    used, cards, usedm = set(), [], set()
+    strip_on = len(kpis) >= 3
+    for x in L("cards")[:4]:
+        t = g(x.get("title"), C("card_title") + 3)
+        if not t:
+            continue
+        c = {"title": t}
+        lid = x.get("line") if x.get("line") in p["lines"] else None
+        m = M.get(x.get("m")) if x.get("m") in p["_allow"] else None
+        if lid and m and m["line"] != lid:
+            m = next((M[k] for k in mids if M[k]["line"] == lid), None)
+        if lid and not m:
+            m = next((M[k] for k in mids if M[k]["line"] == lid), None)
+        c["_l"] = lid
+        if m:
+            c["value"], c["label"] = show(m), g(x.get("label"), C("card_label"), m["label"])
+        else:
+            v = g(x.get("value"), 12 if lang == "zh" else 16)
+            if v and re.search(r"\d", v):
+                c["value"] = v
+                lb = g(x.get("label"), C("card_label"))
+                if lb:
+                    c["label"] = lb
+        tx = g(x.get("text"), C("card_text"))
+        if tx:
+            c["text"] = tx
+        pts = [q for q in (g(q, C("card_point") + 4) for q in (x.get("points") or [])[:3] if isinstance(q, str)) if q]
+        if pts:
+            c["points"] = pts
+        ft = g(x.get("foot"), C("card_foot") + 4)
+        if ft and grounded(ft, p["_text"]):
+            c["foot"] = ft
+        if x.get("tone") in ("warn", "bad"):
+            c["tone"] = x["tone"]
+        if not (c.get("text") or c.get("points")):
+            continue
+        if m:
+            usedm.add(m["id"])
+            c["label"] = m["label"]
+        c["icon"] = icon_for(x.get("icon"), t, tx + " ".join(pts), used)
+        cards.append(c)
+    if len(cards) < 2:
+        cards, used = [], set()
+        pool = src_lines or [r for s in p["secs"] for t in secs[s]["tables"] for r in [" | ".join(r) for r in inv["tables"][t]["rows"]]]
+        for l in p["lines"][:3] or []:
+            ln = inv["lines"][l]
+            h, body = _split_line(ln, lang)
+            m = next((M[k] for k in mids if M[k]["line"] == l), None)
+            c = {"title": clip(m["label"] if m and body == ln else h, C("card_title") + 3), "points": [clip(q, C("card_point") + 8) for q in clauses_of(body)[:3]]}
+            if m:
+                c["value"], c["label"] = show(m), m["label"]
+            c["icon"] = icon_for(None, c["title"], body, used)
+            cards.append(c)
+        if not cards:
+            for ln in pool[:3]:
+                h, body = _split_line(ln, lang)
+                cards.append({"title": clip(h, C("card_title") + 3), "text": clip(body, C("card_text") + 10), "icon": icon_for(None, h, body, used)})
+    for c in cards:
+        lid = c.pop("_l", None)
+        if not lid:
+            continue
+        body = _split_line(inv["lines"][lid], lang)[1]
+        cl = [q for q in clauses_of(body) if len(q) <= C("card_point") + 10]
+        if len(cl) >= 2:
+            c["points"] = cl[:3]
+            if c.get("text") and grounded(c["text"], " ".join(cl)):
+                c.pop("text")
+    clauses = [q for ln in src_lines for q in clauses_of(ln) if re.search(r"\d", q) and 4 <= len(q) <= C("card_point") + 8]
+    shown = json.dumps(cards, ensure_ascii=False) + json.dumps(kpis, ensure_ascii=False)
+    spare = [q for q in clauses if not any(_on(float(n.replace(",", "").lstrip("+-")), shown) for n in re.findall(NUM, q))]
+    for c in cards:
+        pts = c.get("points") or []
+        if spare and not any(re.search(r"\d", q) for q in pts):
+            c["points"] = [spare.pop(0)] + pts[:1]
+    if cards:
+        cards[-1]["highlight"] = True
+    # notes
+    used, notes = set(), []
+    for x in L("notes")[:3]:
+        t, tx = g(x.get("title"), 8 if lang == "zh" else 18), g(x.get("text"), C("note"))
+        if tx and (re.search(r"\d", tx) or not src_lines):
+            notes.append({"icon": icon_for(x.get("icon"), t, tx, used), "title": t or clip(tx, 6), "text": tx})
+    if len(notes) < 2:
+        for k in mids:
+            if len(notes) >= 3:
+                break
+            m = M[k]
+            if k in seen or m.get("fixed") or m["line"] not in inv["lines"]:
+                continue
+            q = next((q for q in clauses if _on(m["value"], q)), "")
+            if q and not any(n["text"] == q for n in notes):
+                notes.append({"icon": icon_for(None, m["label"], q, used), "title": clip(m["label"], 8 if lang == "zh" else 18), "text": q})
+    # steps
+    used, steps = set(), []
+    for x in L("steps")[:6]:
+        lb = g(x.get("label"), 6 if lang == "zh" else 14)
+        its = [q for q in (g(q, 12 if lang == "zh" else 26) for q in (x.get("items") or [])[:4] if isinstance(q, str)) if q]
+        if lb and its:
+            steps.append({"label": lb, "icon": icon_for(x.get("icon"), lb, " ".join(its), used), "items": its})
+    labeled = [(l, *_split_line(inv["lines"][l], lang)) for l in p["lines"] if re.match(r"^.{2,24}?[:：]\s*.+$", inv["lines"][l])]
+    if p["form"] == "process" and 3 <= len(labeled) <= 6:
+        used = set()
+        steps = [{"label": clip(h, 8 if lang == "zh" else 16), "icon": icon_for(next((s["icon"] for s in steps if s["label"] in h or h in s["label"]), None), h, b, used),
+                  "items": [clip(q, 16 if lang == "zh" else 34) for q in clauses_of(b)[:4]]} for _, h, b in labeled]
+    # rows written from prose
+    rows = []
+    for x in L("rows")[:8]:
+        r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
+             "o": g(x.get("owner"), 10 if lang == "zh" else 20), "t": g(x.get("date"), 12 if lang == "zh" else 16)}
+        if r["i"] and r["d"]:
+            rows.append(r)
+    rtab = None
+    if len(rows) >= 3:
+        cols = [{"key": "i", "label": w["item"], "width": 1.2}, {"key": "d", "label": w["detail"], "width": 2.2}]
+        if sum(bool(r["o"]) for r in rows) >= len(rows) - 1:
+            cols.append({"key": "o", "label": w["owner"]})
+        if sum(bool(r["t"]) for r in rows) >= len(rows) - 1:
+            cols.append({"key": "t", "label": w["date"]})
+        rtab = {"type": "table", "title": clip(secs[p["secs"][0]]["head"] or w["item"], C("chart_title") + 4), "style": "lines", "columns": cols,
+                "rows": [{c["key"]: r[c["key"]] or "—" for c in cols} for r in rows]}
+    tk = g(a.get("takeaway"), C("callout"))
+    call = {"type": "callout", "label": w["conclusion"], "tone": "soft", "text": tk} if tk else None
+
+    form = p["form"]
+    strip = {"type": "kpis", "style": "card", "items": kpis} if len(kpis) >= 3 else None
+    if strip and all(k in M and M[k].get("fixed") for k in seen):
+        strip = None
+    charts = [b for b in exs if b["type"] == "chart"]
+    tabs = [b for b in exs if b["type"] == "table"]
+    if not rtab and not tabs and not charts and len(src_lines) >= 3:
+        rr = []
+        for ln in src_lines[:8]:
+            h, body = _split_line(ln, lang)
+            rr.append({"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 40 if lang == "zh" else 90)})
+        rtab = {"type": "table", "title": clip(secs[p["secs"][0]]["head"] or w["item"], C("chart_title") + 4), "style": "lines",
+                "columns": [{"key": "i", "label": w["item"], "width": 1}, {"key": "d", "label": w["detail"], "width": 2.4}], "rows": rr}
+    if not tabs and rtab and (form in ("plan", "ask", "issues") or not charts and form not in ("case", "overview", "process")):
+        tabs = [rtab]
+
+    def side(cs, n=3, alt=True):
+        thin = alt and sum(len(c.get("text", "")) + sum(len(q) for q in c.get("points") or []) for c in cs[:n]) < (60 if lang == "zh" else 130) * min(n, len(cs))
+        if thin:
+            ev, u2 = [], set()
+            for k in mids:
+                m = M[k]
+                if m.get("fixed") or m["line"] not in inv["lines"] or len(ev) >= 4:
+                    continue
+                ln = inv["lines"][m["line"]]
+                ev.append({"icon": icon_for(None, m["label"], ln, u2), "title": clip(m["label"], 10 if lang == "zh" else 20),
+                           "text": (f"{m['base_label'] or w['base']} {show(m, 'base')} · {m['delta']}" if m["base"] is not None else clip(next((q for q in clauses_of(ln) if _on(m["value"], q)), ln), 24 if lang == "zh" else 50)),
+                           "value": show(m), "tone": "accent"})
+            if len(ev) < 3:
+                for t in [t for s in p["secs"] for t in secs[s]["tables"]]:
+                    tb = inv["tables"][t]
+                    for r in tb["rows"][:4]:
+                        if len(ev) >= 4:
+                            break
+                        ev.append({"icon": icon_for(None, r[0], "", u2), "title": clip(r[0], 10 if lang == "zh" else 20),
+                                   "text": " · ".join(f"{tb['cols'][c]} {r[c]}" for c in range(2, min(4, len(r)))) or tb["cols"][1], "value": r[1], "tone": "accent"})
+            if len(ev) >= 3:
+                return {"type": "events", "title": w["value"] if not src_lines else clip(re.split(r"[:：]", secs[p["secs"][0]]["head"])[-1].strip() or w["value"], 14 if lang == "zh" else 30), "items": ev}
+        out = []
+        for c in cs[:n]:
+            c = copy.deepcopy(c)
+            c.pop("highlight", None)
+            out.append(c)
+        return {"type": "cards", "style": "top", "cols": 1, "items": out}
+
+    def row(cs, style="outline"):
+        return {"type": "cards", "style": style, "items": copy.deepcopy(cs)}
+
+    def nb(items):
+        return {"type": "bullets", "items": copy.deepcopy(items)}
+
+    def at(b, col, wt=None):
+        b = copy.deepcopy(b); b["col"] = col
+        if wt:
+            b["col_weight"] = wt
+        return b
+
+    layout, bl = "panels", []
+    if form == "process" and len(steps) >= 3 and len(src_lines) >= 3:
+        steps = steps[:len(src_lines)]
+        layout = "auto"
+        bl = [{"type": "diagram", "diagram": "process", "all_accent": False, "active": len(steps) - 1, "title": clip(re.split(r"[:：]", secs[p["secs"][0]]["head"] or title)[-1].strip(), 16 if lang == "zh" else 34), "weight": 0.8, "steps": steps},
+              row(cards[:4])]
+    elif form == "overview" and strip:
+        if len(cards) >= 3 and not any(ex[e].get("table") for e in p["exhibits"]):
+            layout, bl = "auto", [strip, row(cards[:3])]
+        elif tabs:
+            bl = [strip, at(tabs[0], 0, 1.5), at(side(cards), 1)]
+        elif charts:
+            bl = [strip, at(charts[0], 0, 1.1)] + ([at(nb(notes), 0)] if notes else []) + [at(side(cards), 1)]
+        else:
+            layout, bl = "auto", [strip, row(cards[:3])]
+    elif tabs and charts:
+        bl = ([strip] if strip else []) + [at(tabs[0], 0, 1.5)]
+        if len(tabs[0]["rows"]) <= 5 and not strip:
+            bl.append(at(row(cards[:3], "soft"), 0))
+        bl += [at(charts[0], 1)] + ([at(nb(notes[:3]), 1)] if notes else [])
+    elif len(charts) >= 2:
+        bl = ([strip] if strip else []) + [at(charts[0], 0)] + ([at(nb(notes[:2]), 0)] if notes else []) + [at(charts[1], 1)]
+        if len(notes) > 2:
+            bl.append(at(nb(notes[2:]), 1))
+        if not notes:
+            bl.append({**row(cards[:3]), "across": "bottom"})
+    elif tabs:
+        if strip:
+            bl = [strip, at(tabs[0], 0, 1.6), at(side(cards, alt=False), 1)]
+        else:
+            layout, bl = "table", [tabs[0], side(cards, alt=False)]
+    elif charts and all(ex[e].get("small") for e in p["exhibits"]) and len(src_lines) >= 3 and len(cards) >= 3:
+        layout, bl = "auto", ([strip] if strip else []) + [row(cards[:3])]
+    elif charts:
+        if form in ("plan", "issues", "case") and len(cards) >= 4:
+            bl = ([strip] if strip else []) + [at({**row(cards[:4]), "cols": 2}, 0, 1.7), at(charts[0], 1)]
+        else:
+            bl = ([strip] if strip else []) + [at(charts[0], 0, 1.15)] + ([at(nb(notes), 0)] if notes else []) + [at(side(cards), 1)]
+    elif src_lines and len(cards) >= 2:
+        ev = []
+        used = set()
+        for k in mids:
+            if k in seen and strip:
+                continue
+            m = M[k]
+            ev.append({"icon": icon_for(None, m["label"], inv["lines"].get(m["line"], ""), used), "title": clip(m["label"], 8 if lang == "zh" else 18),
+                       "text": clip(inv["lines"].get(m["line"], ""), 22 if lang == "zh" else 48), "value": show(m), "tone": "accent"})
+        right = {"type": "events", "title": clip(re.split(r"[:：]", secs[p["secs"][0]]["head"])[-1].strip() or w["value"], 14 if lang == "zh" else 30), "items": ev[:4]} if len(ev) >= 2 else (nb(notes) if notes else None)
+        cs = row(cards[:3]); cs["numbered"] = True; cs["connect"] = "chevron"
+        for c in cs["items"]:
+            c.pop("icon", None)
+        layout, bl = "auto", ([strip] if strip else []) + [row(cards[:3])]
+    else:
+        layout = "auto"
+        bl = ([strip] if strip else []) + [row(cards[:4])]
+        if len(notes) >= 2:
+            layout = "stack"
+            bl.append(nb(notes))
+    if call:
+        bl.append(call)
+    body = json.dumps(bl, ensure_ascii=False)
+    if any(not _on(float(n.replace(",", "").lstrip("+-")), body) for n in re.findall(NUM, title) if not (1900 <= float(n.replace(",", "").lstrip("+-")) <= 2100)):
+        alt = g(p["title"], C("title"))
+        title = alt if alt and all(_on(float(n.replace(",", "").lstrip("+-")), body) or 1900 <= float(n.replace(",", "").lstrip("+-")) <= 2100 for n in re.findall(NUM, alt)) else re.sub(r"==", "", title)
+    s = {"layout": layout, "tab": tab, "title": title, "subtitle": sub, "message": msg, "source": source, "blocks": bl}
+    return {k: v for k, v in s.items() if v not in ("", None)}
+
+
+def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str, tab: int) -> dict:
+    secs = {s["id"]: s for s in inv["secs"]}
+    tabs = [t for s in p["secs"] for t in secs[s]["tables"]]
+    borrowed = [ex[e] for e in p["exhibits"] if ex[e]["sec"] not in p["secs"]]
+    text = "\n".join([f"[{secs[s]['head']}]" for s in p["secs"]] + [inv["tables"][t]["text"] for t in tabs] + [f"{l} {inv['lines'][l]}" for l in p["lines"]])
+    for e in borrowed:
+        text += "\n[related] " + (inv["tables"][e["table"]]["text"] if e.get("table") else sec_text(inv, secs[e["sec"]]))
+    mids = [m for m, v in M.items() if v["line"] in p["lines"]]
+    # a page built on a table can show the table's own figures as tiles
+    for t in tabs:
+        tb = inv["tables"][t]
+        for c in range(1, len(tb["cols"])):
+            ci = _colinfo(tb, c)
+            if not ci or len(mids) >= 8:
+                continue
+            temporal = sum(bool(TIME.search(r[0])) for r in tb["rows"]) >= len(tb["rows"]) - 1
+            i = len(tb["rows"]) - 1 if temporal else max(range(len(tb["rows"])), key=lambda k: ci["vals"][k])
+            mid = f"{t}.{c}"
+            same_m = next((v for k, v in M.items() if k.startswith("M") and v["label"] == ci["name"]), None)
+            M[mid] = {**metric(ci["name"], ci["vals"][i], ci["unit"], ci["vals"][0] if temporal and ci["vals"][0] != ci["vals"][i] else None,
+                               tb["rows"][0][0] if temporal else "", None, same_m["better"] if same_m else "up", t, ci["d"]), "id": mid, "at": tb["rows"][i][0]}
+            if not temporal:
+                M[mid]["label"] = f"{tb['rows'][i][0]}{ci['name']}" if lang == "zh" else f"{tb['rows'][i][0]} {ci['name']}"
+                M[mid]["at"] = ""
+                M[mid]["fixed"] = True
+            mids.append(mid)
+    allow = set(mids)
+    if p["form"] in ("overview", "ask", "plan", "issues", "case") or len(mids) < 3:
+        allow |= {m for m in M if m.startswith("M")}
+    p["_mids"], p["_allow"], p["_text"] = mids, allow, text
+    extra = [told(M[m], lang) for m in allow] + [json.dumps(ex[e]["block"], ensure_ascii=False) for e in p["exhibits"]]
+    p["_g"] = Guard(text + "\n" + "\n".join(inv["lines"][M[m]["line"]] for m in allow if M[m]["line"] in inv["lines"]), extra)
+    tongue = "Simplified Chinese" if lang == "zh" else "English"
+    ncards = 4 if p["form"] in ("plan", "issues") else 3
+    sysm = WRITE.replace("LANG", tongue).replace("CARDS", str(ncards)).replace("ICONS", ", ".join(ICON_MENU))
+    sysm = sysm.replace("STEPS", "one step per listed item of the notes, in their order, each a short label and 2-4 short items taken from that line with its figures." if p["form"] == "process" else "leave empty.")
+    has_tab = any(ex[e]["kind"] == "table" for e in p["exhibits"])
+    sysm = sysm.replace("ROWS", "3 to 7 rows restating the listed items of these notes as a table (item, detail, owner, date); leave owner/date empty when not given." if not has_tab and len(p["lines"]) >= 3 else "leave empty.")
+    for k in ("title", "subtitle", "message", "card_title", "card_label", "card_text", "card_point", "note", "callout", "chart_takeaway"):
+        sysm = sysm.replace("AIM_" + k, aim(k, lang))
+    kinds = {ex[e]["kind"] for e in p["exhibits"]} | {"kpis", "cards"}
+    sysm = sysm.replace("SHOTS", fewshot(kinds))
+    own = [told(M[m], lang) + (f" (at {M[m]['at']})" if M[m].get("at") else "") for m in mids]
+    other = [told(M[m], lang) for m in sorted(allow - set(mids), key=lambda x: int(x[1:]))][:24]
+    exh = "\n".join(f"{e}: {ex[e]['about']} :: {json.dumps({k: v for k, v in ex[e]['block'].items() if k in ('categories', 'values', 'series', 'unit', 'rows')}, ensure_ascii=False)[:700]}" for e in p["exhibits"]) or "none"
+    prompt = (f"Deck: {whole}\nThis page ({p['form']}, chapter {p['chapter']}): {p['title']}\n\nNotes of this page:\n{text}\n\n"
+              f"Computed figures of this page:\n" + ("\n".join(own) or "none") + (f"\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
+              f"\n\nExhibits on this page:\n{exh}")
+    a = {}
+    for k in range(2):
+        try:
+            a = ask(sysm, prompt, "title")
+            break
+        except Exception:
+            time.sleep(3 * (k + 1))
+    return assemble(p, a, inv, ex, M, lang, tab)
+
+
+# ------------------------------------------------------------------ frame
+
+CLOSE = """Write the closing page of a management deck. Language: LANG.
+Use only the notes given. title: the decision or next step asked for, with one figure, at most 24 Chinese characters or 10 English words.
+subtitle: one sentence of context. items: 3 to 5 actions, each title (at most 20 Chinese characters or 8 words), text (at most 28 Chinese characters or 12 words), owner and date only when the notes give them.
+JSON only: {"kicker": "", "title": "", "subtitle": "", "items": [{"title": "", "text": "", "owner": "", "date": ""}]}"""
+
+
+def closing(p: dict, inv: dict, lang: str, ask, whole: str) -> dict:
+    secs = {s["id"]: s for s in inv["secs"]}
+    text = "\n".join([secs[s]["head"] for s in p["secs"]] + [inv["tables"][t]["text"] for s in p["secs"] for t in secs[s]["tables"]] + [inv["lines"][l] for l in p["lines"]])
+    g = Guard(text + "\n" + "\n".join(inv["lines"].values()), [])
+    p["_g"] = g
+    try:
+        a = ask(CLOSE.replace("LANG", "Simplified Chinese" if lang == "zh" else "English"), f"Deck: {whole}\nNotes:\n{text}", "items")
+    except Exception:
+        a = {}
+    f = 1 if lang == "zh" else 2.2
+    items = []
+    for x in a.get("items") or []:
+        if not isinstance(x, dict):
+            continue
+        it = {"title": g(x.get("title"), int(22 * f)), "text": g(x.get("text"), int(30 * f)), "owner": g(x.get("owner"), int(10 * f)), "date": g(x.get("date"), int(12 * f))}
+        if it["title"]:
+            items.append({k: v for k, v in it.items() if v})
+    if len(items) < 2:
+        items = []
+        for l in p["lines"][:5]:
+            h, b = _split_line(inv["lines"][l], lang)
+            items.append({"title": clip(h, int(20 * f)), "text": clip(b, int(30 * f))})
+    return {"layout": "closing", "kicker": g(a.get("kicker"), int(6 * f), T[lang]["decide"]), "title": g(a.get("title"), int(26 * f), g(p["title"], int(26 * f)) or secs[p["secs"][0]]["head"] or T[lang]["decide"]),
+            "subtitle": g(a.get("subtitle"), int(50 * f)), "items": items[:5]}
+
+
+# ------------------------------------------------------------------ repair
+
+HARD = ("overflow", "offslide", "min_font", "shrunk", "overlap", "text_overlap", "too_much", "squeezed_chart", "title")
+
+
+def _issues(s: dict) -> list[dict]:
+    return [x for x in s.get("issues") or [] if x.get("severity") == "fail" or x.get("rule") in HARD + ("coverage", "empty_area", "sparse", "thin")]
+
+
+def _rank(s: dict) -> tuple:
+    iss = _issues(s)
+    return (sum(x.get("severity") == "fail" for x in iss), sum(x.get("rule") in HARD for x in iss), -float(s.get("score") or 0))
+
+
+def trim(sl: dict, level: int) -> dict:
+    sl = copy.deepcopy(sl)
+    for b in sl.get("blocks") or []:
+        t = b.get("type")
+        if t == "cards":
+            for c in b["items"]:
+                if level == 1:
+                    if c.get("points"):
+                        c["points"] = c["points"][:2]
+                    c.pop("tags", None)
+                elif level == 2:
+                    if c.get("text") and c.get("points"):
+                        c.pop("text")
+                    c.pop("foot", None)
+                else:
+                    c.pop("points", None) if c.get("text") else c.update(points=(c.get("points") or [])[:1])
+                    if not c.get("points"):
+                        c.pop("points", None)
+            if level >= 3 and len(b["items"]) > 2 and b.get("cols") == 1:
+                b["items"] = b["items"][:2]
+        if t == "bullets":
+            b["items"] = b["items"][:2 if level < 3 else 1]
+        if t == "table" and level >= 3 and len(b["rows"]) > 8:
+            b["rows"] = b["rows"][:8]
+        if t == "diagram" and b.get("steps"):
+            for st in b["steps"]:
+                st["items"] = st["items"][:3 if level == 1 else 2]
+        if t == "chart" and level >= 2:
+            b.pop("takeaway", None)
+    if level >= 2 and sl.get("message"):
+        sl["message"] = clip(sl["message"], 40 if re.search(r"[\u4e00-\u9fff]", sl["message"]) else 90)
+    if level >= 3:
+        sl["blocks"] = [b for b in sl["blocks"] if b.get("type") != "bullets"] or sl["blocks"]
+    return sl
+
+
+def relayout(sl: dict) -> dict:
+    sl = copy.deepcopy(sl)
+    for b in sl.get("blocks") or []:
+        for k in ("col", "col_weight", "across", "cols"):
+            b.pop(k, None)
+    sl["layout"] = "auto"
+    return sl
+
+
+def repair(spec: dict, log, rounds: int = 4) -> tuple[dict, dict]:
+    rep = engine.preview(spec, shots=[])["report"]
+    best = {s["i"]: (copy.deepcopy(spec["slides"][s["i"]]), _rank(s), s) for s in rep["slides"]}
+    for r in range(rounds):
+        todo = [i for i, (sl, rk, s) in best.items() if sl.get("blocks") and (rk[0] or rk[1])]
+        if not todo:
+            break
+        cand = copy.deepcopy(spec)
+        for i, (sl, _, _) in best.items():
+            cand["slides"][i] = copy.deepcopy(sl)
+        for i in todo:
+            sl, _, s = best[i]
+            if any(x.get("rule") == "title" for x in _issues(s)):
+                cand["slides"][i]["title"] = clip(sl["title"], max(12, int(_len(sl["title"]) * 0.8)))
+            cand["slides"][i] = relayout(cand["slides"][i]) if r == 3 else trim(cand["slides"][i], min(3, r + 1))
+        try:
+            got = engine.preview(cand, shots=[])["report"]
+        except Exception as e:
+            log(f"repair: {type(e).__name__}")
+            break
+        for s in got["slides"]:
+            if s["i"] in todo and _rank(s) < best[s["i"]][1]:
+                best[s["i"]] = (cand["slides"][s["i"]], _rank(s), s)
+    out = copy.deepcopy(spec)
+    out["slides"] = [best[i][0] for i in range(len(spec["slides"]))]
+    return out, engine.preview(out, shots=[])["report"]
+
+
+def valid(spec: dict, log) -> dict:
+    """A slide the engine refuses loses the block it names, never the deck."""
+    for _ in range(20):
+        errs = schema.validate(spec)
+        if not errs:
+            return spec
+        m = re.match(r"slides\[(\d+)\]\.blocks\[(\d+)\]", errs[0])
+        if not m:
+            raise engine.SpecError(errs)
+        i, j = int(m[1]), int(m[2])
+        log(f"dropped a block: {errs[0][:100]}")
+        spec["slides"][i]["blocks"].pop(j)
+    return spec
+
+
+# ------------------------------------------------------------------ the deck
+
+
+def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pages: int | None = None, seed: int = 0, log=lambda t: None) -> dict:
+    lang = "zh" if lang == "zh" else "en"
+    w = T[lang]
+    inv = read(files)
+    if not inv["secs"]:
+        raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
+    log("读取原文与数据表" if lang == "zh" else "reading the notes and tables")
+    numbered = "\n".join(f"{l} {t}" for l, t in inv["lines"].items())
+    try:
+        ms = metrics_from(ask(METRICS, numbered[:24000], "metrics").get("metrics"), inv)
+    except Exception as e:
+        log(f"metrics: {type(e).__name__}")
+        ms = []
+    if len(ms) < 3:
+        ms = metrics_code(inv) or ms
+    M = {m["id"]: m for m in ms}
+    ex = exhibits(inv, ms, lang)
+    total = pages or min(14, max(6, len(inv["secs"]) + 2))
+    divider = total >= 10
+    n = max(2, total - 1 - (1 if divider else 0))          # cover and divider; the last content page is the closing
+    desc = []
+    for s in inv["secs"]:
+        desc.append(f"{s['id']} {s['head'] or '(opening)'}")
+        desc += [f"  {t} table: " + inv["tables"][t]["text"].replace("\n", " / ")[:500] for t in s["tables"]]
+        desc += [f"  {l} {inv['lines'][l]}" for l in s["lines"]]
+        desc += [f"  {told(M[m], lang)}" for m in s["metrics"]]
+        desc += [f"  {e} {ex[e]['kind']}: {ex[e]['about']}" for e in s["exhibits"]]
+    tongue = "Simplified Chinese" if lang == "zh" else "English"
+    log("规划每页内容" if lang == "zh" else "planning the pages")
+    try:
+        plan = ask(PLAN.replace("LANG", tongue).replace(" N ", f" {n} "), f"Request: {request}\nDocument: {inv['title']}\n\n" + "\n".join(desc)[:30000], "pages")
+    except Exception as e:
+        log(f"planning: {type(e).__name__}")
+        plan = {}
+    todo = plan_fix(plan, inv, ex, n, lang)
+    chapters = list(dict.fromkeys(p["chapter"] for p in todo))
+    if len(chapters) > 6:
+        k = -(-len(todo) // 5)
+        for i, p in enumerate(todo):
+            p["chapter"] = todo[(i // k) * k]["chapter"]
+        chapters = list(dict.fromkeys(p["chapter"] for p in todo))
+    whole = f"{plan.get('title') or inv['title']} | " + " / ".join(f"{i}. {p['title']}" for i, p in enumerate(todo, 1))
+    done = [0]
+
+    def one(job):
+        i, p = job
+        if i == len(todo) - 1 and len(todo) > 2 and len(p["lines"]) >= 2 and not any(inv["secs"][int(s[1:]) - 1]["tables"] for s in p["secs"]):
+            s = closing(p, inv, lang, ask, whole)
+        else:
+            s = write_page(p, inv, ex, M, lang, ask, whole, chapters.index(p["chapter"]))
+        done[0] += 1
+        log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
+        return s
+    slides = deck_like.together(one, list(enumerate(todo)))
+    alltext = "\n".join(t for _, t in files)
+    g = Guard(alltext, [told(m, lang) for m in ms])
+    meta = [{"label": g(m.get("label"), 8 if lang == "zh" else 16), "value": g(m.get("value"), 14 if lang == "zh" else 28)} for m in plan.get("meta") or [] if isinstance(m, dict)]
+    meta = [m for m in meta if m["label"] and m["value"]][:3]
+    cover = {"layout": "cover", "kicker": g(plan.get("kicker"), 16 if lang == "zh" else 32), "title": g(plan.get("title"), 30 if lang == "zh" else 64, inv["title"] or slides[0]["title"]),
+             "subtitle": g(plan.get("subtitle"), 44 if lang == "zh" else 96), "image": {"art": "skyline-line", "hero": True}, "meta": meta}
+    out = [{k: v for k, v in cover.items() if v}]
+    cut = None
+    if divider and len(chapters) >= 2 and len(slides) >= 8:
+        starts = [i for i in range(1, len(todo) - 1) if todo[i]["chapter"] != todo[i - 1]["chapter"]]
+        if starts:
+            cut = min(starts, key=lambda i: abs(i - len(todo) / 2))
+    for i, s in enumerate(slides):
+        if i == cut:
+            ch = todo[i]["chapter"]
+            k = chapters.index(ch) + 1
+            inside = [x["title"].replace("==", "") for x, q in zip(slides, todo) if q["chapter"] == ch]
+            out.append({"layout": "section", "number": f"{k:02d}", "kicker": f"SECTION {k:02d} · {ch}", "variant": {"section": "split"},
+                        "image": {"art": "rays", "hero": True}, "title": ch, "subtitle": clip(inside[0], 40 if lang == "zh" else 90)})
+        out.append(s)
+    spec = {"kind": "deck", "meta": {"title": cover["title"].replace("==", ""), "lang": lang, "source": inv["title"] or w["source"], "cover_photo": True, "sections": chapters},
+            "style": {**STYLE, "seed": seed}, "slides": out}
+    spec = valid(spec, log)
+    log("排版、检查" if lang == "zh" else "laying out and checking")
+    spec, rep = repair(spec, log)
+    dropped = [{"where": f"page {i + 1}", "text": t, "why": "figure not in the notes"} for i, p in enumerate(todo) for t in p["_g"].dropped]
+    pages_out = [{"title": s.get("title", ""), "subtitle": s.get("subtitle", ""), "message": s.get("message", ""), "takeaway": "", "chapter": p["chapter"],
+                  "blocks": s.get("blocks") or [], "k": i, "own": {"layout": s["layout"], "tab": s.get("tab", 0)}, "facts": []} for i, (p, s) in enumerate(zip(todo, slides))]
+    fails = int(rep.get("fails") or 0)
+    return {"spec": spec, "pages": pages_out, "plan": {"title": spec["meta"]["title"], "pages": [{k: v for k, v in p.items() if not k.startswith("_")} for p in todo]},
+            "boxes": [{} for _ in pages_out], "first": 1,
+            "report": {"ok": fails == 0, "pages": len(spec["slides"]), "score": rep.get("score"), "fails": fails, "open": [], "slides": rep.get("slides"),
+                       "deck_issues": rep.get("deck_issues") or [], "forms": [[b.get("chart") or b.get("diagram") or b["type"] for b in s.get("blocks") or []] for s in spec["slides"]],
+                       "dropped": dropped, "dense_mode": {"sections": len(inv["secs"]), "tables": len(inv["tables"]), "metrics": len(ms), "exhibits": len(ex),
+                                                          "tables_shown": len({ex[e].get("table") for p in todo for e in p["exhibits"] if ex[e].get("table")})}}}

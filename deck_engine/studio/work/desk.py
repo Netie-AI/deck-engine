@@ -299,7 +299,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "dense")}}
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -445,6 +445,13 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
+    if b["make"] == "deck" and b.get("way") != "same" and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
+        from .. import dense_mode
+        p = _read(d / "project.json")
+        seed = random.randrange(1000)
+        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], b.get("pages"), seed, log)
+        how = {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": r["spec"]["meta"]["source"]}
+        return _deck(store, pid, r, how, meta, b["request"], record, t0, log, render)
     facts, lines = _facts(store, pid, log, record)
     p = _read(d / "project.json")
     if b["make"] == "deck":
