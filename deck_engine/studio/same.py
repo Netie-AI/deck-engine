@@ -439,6 +439,31 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     return {**run, "id": rd.name}
 
 
+def _vision_fill(st: dict, png: bytes) -> dict:
+    """When a vision model exists, fill empty titles from the picture. OCR/regions stay the local reading."""
+    if any(str(t.get("text") or "").strip() for t in st.get("texts") or []):
+        return st
+    see = any_sample._see()
+    if not see:
+        return st
+    try:
+        from . import jsonfix
+        raw = see(
+            "Read this slide picture. JSON only: {\"title\":\"\"}. "
+            "The title is the largest heading. Empty string if none.",
+            [png],
+        )
+        got = jsonfix.json_from(raw if isinstance(raw, str) else json.dumps(raw))
+        title = str((got or {}).get("title") or "").strip()
+        if title:
+            W = (st.get("size") or [960, 540])[0]
+            st.setdefault("texts", []).insert(
+                0, {"text": title[:120], "box": [24, 18, min(float(W) * 0.72, 700), 64], "size": 28})
+    except Exception:
+        pass
+    return st
+
+
 def _plain_struct(s: dict) -> dict:
     """Structure without picture bytes: safe to keep in sample.json."""
     if not s:
@@ -454,7 +479,8 @@ def _shots(name: str, blob: bytes) -> tuple[list[bytes], list[dict]]:
     ext = Path(name).suffix.lower()
     if ext in any_sample.PICTURE:
         png, size = any_sample._png(blob)
-        return [png], [_plain_struct(V.page(png, size))]
+        st = V.page(png, size)
+        return [png], [_plain_struct(_vision_fill(st, png))]
     if ext == ".pdf":
         from .. import pdfread
         pngs, structs = [], []
@@ -462,7 +488,7 @@ def _shots(name: str, blob: bytes) -> tuple[list[bytes], list[dict]]:
         with doc:
             for i in range(min(len(doc), any_sample.MAX_PAGES)):
                 pngs.append(pdfread.render_png(doc[i], width=1280))
-                structs.append(_plain_struct(V.of_pdf_page(doc[i])))
+                structs.append(_plain_struct(_vision_fill(V.of_pdf_page(doc[i]), pngs[-1])))
         return pngs, structs
     if ext in {".pptx", ".pptm"}:
         import tempfile
@@ -530,6 +556,9 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
     r["report"]["fidelity"] = fid
     r["report"]["fidelity_rounds"] = loop.get("history")
     r["report"]["fidelity_round"] = loop.get("round")
+    if fid.get("layout"):
+        r["report"]["ok"] = False
+        r["report"]["layout"] = fid["layout"]
     log("画预览图")
     n = _write_best(rd, out, n)
     _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang})
@@ -608,11 +637,31 @@ def pick_vary(store: Path, sid: str, i: int) -> dict:
     rec["picked"] = i
     rec["applied"] = True
     _write(v / "vary.json", rec)
-    (d / "sample.pptx").write_bytes(pptx.read_bytes())
+    src = d / "sample.pptx"
+    orig = d / "sample.orig.pptx"
+    if src.is_file() and not orig.is_file():
+        shutil.copyfile(src, orig)
+    blob = pptx.read_bytes()
+    src.write_bytes(blob)
     m = _read(d / "sample.json", {})
     m["kind"] = "deck"
     m["picked_vary"] = i
     m["say"] = (m.get("say") or "") + f"。已改用样子 {i}"
+    try:
+        page_pngs, struct = _shots("sample.pptx", blob)
+    except Exception:
+        page_pngs, struct = [], []
+    if page_pngs:
+        pages = d / "pages"
+        if pages.is_dir():
+            shutil.rmtree(pages)
+        pages.mkdir()
+        for n, png in enumerate(page_pngs, 1):
+            (pages / f"p{n:02d}.png").write_bytes(png)
+        (d / "page.png").write_bytes(page_pngs[0])
+        m["struct"] = struct
+        m["pages_n"] = len(page_pngs)
+        m["has_struct"] = True
     _write(d / "sample.json", m)
     return rec
 
@@ -842,11 +891,17 @@ def build(store, pool, render, static: Path) -> APIRouter:
     class Vary(BaseModel):
         n: int = Field(3, ge=1, le=8)
         seed: int = Field(1, ge=0, le=9999)
+        request: str = Field("", max_length=4000)
+        note: str = Field("", max_length=2000)
+        content: dict | None = None
 
     @r.post("/api/same/samples/{sid}/vary")
     def vary(sid: str, x: Vary):
         run(lambda s: _dir(s, "samples", sid))
-        return run(vary_sample, sid, x.n, x.seed)
+        content = x.content if x.content is not None else None
+        if content is None and (x.request or x.note):
+            content = {"request": x.request, "note": x.note}
+        return run(lambda s: vary_sample(s, sid, x.n, x.seed, content=content))
 
     @r.get("/api/same/samples/{sid}/vary/{name}")
     def vary_pic(sid: str, name: str):

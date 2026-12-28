@@ -6,6 +6,7 @@ sentences, company names or logos. Project types and styles stay separate (`clas
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
 import time
@@ -17,6 +18,7 @@ from .cases import papers as P
 from .work import memory as M
 
 SLUG = re.compile(r"[a-z0-9]+")
+CJK = re.compile(r"[\u3400-\u9fff]+")
 STOP = {"the", "a", "an", "of", "and", "or", "for", "to", "in", "on", "with", "de", "la", "the",
         "一份", "这个", "那个", "关于", "以及", "或者", "胶片", "文档", "报告", "the"}
 
@@ -117,14 +119,20 @@ def topic_of(text: str) -> str:
     """A slug from the words of the job or the page titles. Never from an uploaded file name."""
     text = FIRM.sub(" ", text or "")
     words = [w for w in SLUG.findall(text.lower()) if w not in STOP and len(w) >= 2 and not FIRM.search(w)]
-    parts = words[:3] or ["topic"]
-    slug = re.sub(r"[^a-z0-9]+", "-", "-".join(parts)).strip("-")[:40]
+    cjk = "".join(CJK.findall(text))
+    if not words:
+        if cjk:
+            return "zh-" + hashlib.sha1(cjk.encode("utf-8")).hexdigest()[:10]
+        return "topic"
+    slug = re.sub(r"[^a-z0-9]+", "-", "-".join(words[:3])).strip("-")[:40]
     return slug or "topic"
 
 
 def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -> dict:
     """Topic, readable name, per-page ideas and documents to fetch. Uses the LLM when `ask` is given."""
-    titles = _page_titles(struct, pages)
+    titles = [t for t in _page_titles(struct, pages) if t and not re.fullmatch(r"page \d+", t, re.I)]
+    if not titles:
+        titles = _from_request(request) or ["封面"]
     blob = " ".join(x for x in [request, *titles] if x)
     got = {}
     if ask is not None:
@@ -161,9 +169,15 @@ def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -
                                        _clean_label(s.get("en") or s.get("zh") or ""),
                                        _clean_label(s.get("ask") or s.get("zh") or "")))
     if not sources:
-        ask_line = (f"Please provide the reports, minutes or tables named in: {request}"
-                    if request else "Please provide the report, minutes or table this type needs")
-        sources = [_source_row("s1", "资料", "papers", ask_line[:120])]
+        if ideas:
+            extra = f" ({request})" if request else ""
+            sources = [_source_row(f"s{i}", x["zh"], x.get("en") or x["zh"],
+                                   f"Please provide the report, minutes or table that covers: {x['zh']}{extra}"[:120])
+                       for i, x in enumerate(ideas[:6], 1)]
+        else:
+            ask_line = (f"Please provide the reports, minutes or tables named in: {request}"
+                        if request else "Please provide the report, minutes or table this type needs")
+            sources = [_source_row("s1", "资料", "papers", ask_line[:120])]
     return {"topic": topic, "zh": zh[:40], "en": en[:40], "ideas": ideas, "sources": sources, "titles": titles}
 
 
@@ -234,7 +248,8 @@ def save_style(store: Path, sample: dict, struct: list[dict], topic: str, derive
     bg = hexes[0] if hexes else "#FFFFFF"
     tag = _look_name(accent, bg)
     kid = _new_id(store, f"style-{_slug(tag) or 'look'}")
-    existing = next((x for x in _store_kinds(store) if x.get("class") == "style" and x.get("style", {}).get("palette") == hexes[:5]), None)
+    existing = next((x for x in _store_kinds(store) if x.get("class") == "style" and (
+        (x.get("style") or {}).get("palette") == hexes[:5] or x.get("zh") == tag[:40])), None)
     k = skeleton(kid, tag[:40], "visual style learned from a sample", topic, "style")
     k["en"] = tag[:40]
     k["style"] = {"palette": hexes[:8], "align": (struct[0].get("align") if struct else {}) or {}}
@@ -428,6 +443,14 @@ def _slug(t: str) -> str:
 
 def _card(k: dict) -> dict:
     return {"id": k["id"], "zh": k.get("zh"), "class": k.get("class"), "topic": k.get("topic"), "pages": len(k.get("pages") or [])}
+
+
+def _from_request(request: str) -> list[str]:
+    t = (request or "").strip()
+    if not t:
+        return []
+    parts = [p.strip() for p in re.split(r"[。；;|\n]| and ", t) if len(p.strip()) >= 4]
+    return [p[:40] for p in (parts or [t])][:8]
 
 
 def _page_titles(struct: list[dict], pages: list[dict]) -> list[str]:

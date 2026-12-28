@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import collections
 import io
-import math
 import re
 import statistics
-from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -59,6 +57,10 @@ def of_pdf_page(page_obj) -> dict:
     im = Image.open(io.BytesIO(png)).convert("RGB")
     arr = np.asarray(im)
     texts = A._pdf_lines(page_obj)
+    ocr = "pdf"
+    if not texts or sum(len(t.get("text") or "") for t in texts) < 4:
+        texts = ocr_lines(png, W)
+        ocr = "local" if texts else "none"
     across, down, fills = A._rules(page_obj)
     segs = [{"box": [a[1], a[0], a[2], a[0]], "kind": "h"} for a in across] + [{"box": [d[0], d[1], d[0], d[2]], "kind": "v"} for d in down]
     photos = A._pictures(page_obj, (W, H))
@@ -68,16 +70,18 @@ def of_pdf_page(page_obj) -> dict:
         regs = _merge_regs(regs, [{"box": list(b), "fill": c, "kind": "panel"} for b, c in fills])
     tabs = tables(segs, W, H, texts)
     bars = bar_groups_from_fills(fills or [], W, H)
-    charts = charts_of(bars, segs, texts, None, W, H, tabs)
+    if not bars and ocr != "pdf":
+        bars = bar_groups(arr, W, H)
+    charts = charts_of(bars, segs, texts, arr if ocr != "pdf" else None, W, H, tabs)
     regs = [r for r in regs if not any(_over(r["box"], c["box"]) > 0.4 for c in charts)]
     pics = pictures(arr, W, H, tabs, charts, regs)
     if photos:
         pics = _merge_pics(pics, photos, W, H)
-    conn = connectors(segs, regs, None, W, H)
+    conn = connectors(segs, regs, arr if ocr != "pdf" else None, W, H)
     align = alignment(texts, regs, W, H)
     return {
         "size": [round(W, 2), round(H, 2)], "px": list(im.size),
-        "ocr": "pdf",
+        "ocr": ocr,
         "texts": [_tbox(t) for t in texts], "regions": regs[:40], "palette": pal, "lines": segs[:80],
         "tables": tabs[:8], "charts": charts[:8], "pictures": pics[:20], "align": align,
         "connectors": conn,
@@ -441,6 +445,8 @@ def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], arr: np.n
         cats = _printed_labels(bars, texts, kind)
         if printed is None or cats is None:
             continue
+        if _plot_values(box, texts) > len(printed) + 1:
+            continue
         if kind == "waterfall" and not _hanging(bars):
             continue
         color = collections.Counter(r.get("fill") or "#1F4E79" for r in bars).most_common(1)[0][0]
@@ -453,6 +459,25 @@ def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], arr: np.n
             row["totals"] = totals if len(totals) >= 2 else [0, len(bars) - 1]
         out.append(row)
     return out
+
+
+def _plot_values(box: list, texts: list[dict]) -> int:
+    """How many printed numbers sit in the plot, ignoring a y-axis on the left and years."""
+    n = 0
+    span = max(1e-6, box[2] - box[0])
+    for t in texts or []:
+        b = t.get("box") or [0, 0, 0, 0]
+        if _over(b, box) <= 0 and _over(box, b) <= 0:
+            continue
+        if b[2] < box[0] + 0.08 * span:
+            continue
+        found = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(t.get("text") or ""))]
+        if len(found) != 1:
+            continue
+        if 1900 <= found[0] <= 2100 and found[0] == int(found[0]):
+            continue
+        n += 1
+    return n
 
 
 def _printed_values(bars: list[dict], texts: list[dict], kind: str) -> list[float] | None:

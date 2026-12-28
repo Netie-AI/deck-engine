@@ -14,6 +14,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from deck_engine.studio import any_sample as A
+from deck_engine.studio import deck_like as DL
 from deck_engine.studio import same, same_fidelity as F
 from deck_engine.studio import same_learn as L
 from deck_engine.studio import same_see as V
@@ -559,7 +560,7 @@ def test_style_names_distinct_from_bg_and_accent(tmp_path):
     assert "米色底" in b["zh"] or "浅底" in b["zh"]
 
 
-def test_pick_vary_applies_to_the_sample(tmp_path):
+def test_pick_vary_applies_to_the_sample(tmp_path, monkeypatch):
     s = same.add_sample(tmp_path, "shot.png", slide_png(), "deck")
     d = tmp_path / "same" / "samples" / s["id"]
     v = d / "vary"
@@ -567,9 +568,20 @@ def test_pick_vary_applies_to_the_sample(tmp_path):
     pptx = _tiny_pptx()
     (v / "01.pptx").write_bytes(pptx)
     same._write(v / "vary.json", {"items": [{"i": 1, "ok": True}], "picked": None})
+    had_src = (d / "sample.pptx").is_file()
+    if had_src:
+        old = (d / "sample.pptx").read_bytes()
+    fresh = _png(lambda d, im: d.rectangle([0, 0, 80, 80], fill=(9, 9, 9)))
+    monkeypatch.setattr(same, "_shots", lambda name, blob: ([fresh], [{"texts": [{"text": "New look", "box": [0, 0, 40, 20]}]}]))
     rec = same.pick_vary(tmp_path, s["id"], 1)
     assert rec["picked"] == 1 and rec["applied"]
     assert (d / "sample.pptx").read_bytes() == pptx
+    if had_src:
+        assert (d / "sample.orig.pptx").is_file()
+        assert (d / "sample.orig.pptx").read_bytes() == old
+    assert (d / "page.png").read_bytes() == fresh
+    m = same._read(d / "sample.json", {})
+    assert (m.get("struct") or [{}])[0].get("texts")
 
 
 def _held(name: str) -> bytes:
@@ -623,3 +635,158 @@ def test_synth_heldout_never_guesses_chart_numbers():
             assert not any(c.get("kind") == "waterfall" for c in s["charts"])
         if truth["kind"] == "cards":
             assert len(s.get("connectors") or []) <= 8
+
+
+def test_structured_slot_becomes_readable_text():
+    pr = DL.Proof([{"id": "H1", "text": "Loaf sales rose this spring", "when": "", "src": ["L1"]}],
+                  {"L1": "Loaf sales rose this spring"}, "en")
+    raw = "[{'look': 'heading', 'text': 'LOAF SALES', 'src': ['H1']}]"
+    it = DL._items(raw)
+    assert it and it[0].get("text") == "LOAF SALES"
+    assert it[0].get("src") == ["H1"]
+    assert pr.ok(it[0]["text"], it[0].get("src"), "t3")
+    dropped = DL._items("not a list")
+    assert dropped[0]["text"] == "not a list"
+
+
+def test_derived_figure_keeps_plus_47k_and_rejects_invented_gbp():
+    facts = [{"id": "H1", "text": "sales 412,000 this spring", "when": "", "src": ["L1"]},
+             {"id": "H2", "text": "365,000 last year", "when": "", "src": ["L2"]}]
+    lines = {"L1": "sales 412,000 this spring", "L2": "365,000 last year"}
+    pr = DL.Proof(facts, lines, "en")
+    assert pr.ok("+47k", ["H1", "H2"], "cover")
+    pr2 = DL.Proof(facts, lines, "en")
+    assert pr2.ok("Total sales (GBP)", ["H1"], "kpi") is False
+    assert any("GBP" in (x.get("why") or "") for x in pr2.off)
+
+
+def test_title_fits_inside_its_region():
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    shape = sl.shapes.add_textbox(Inches(0.6), Inches(0.45), Inches(8.2), Inches(0.55))
+    tf = shape.text_frame
+    tf.word_wrap = False
+    run = tf.paragraphs[0].add_run()
+    run.text = "Was"
+    run.font.size = Pt(28)
+    r = (43.2, 32.4, 590.4, 39.6, 590.4)
+    x = DL.Slot("t1", "text", shape, r,
+                looks={"a": {"size": 28, "air": (1.0, 0.0, 0.0), "bullet": False}},
+                order=["a"], room=39.6)
+    x.wide, x.scale, x.vertical, x.trim = 590.4, 1.0, False, 0
+    long = "Loaf sales and revenue grew across all three bakery locations"
+    DL._fill_text(shape, x, [{"look": "a", "text": long}])
+    bp = shape.text_frame._txBody.find(DL.A + "bodyPr")
+    assert bp is not None and bp.get("wrap") == "square"
+    sizes = [rn.font.size.pt for p in shape.text_frame.paragraphs for rn in p.runs if rn.font.size]
+    assert sizes
+    k = min(sizes) / 28.0
+    assert DL.fits(x, [{"look": "a", "text": long}], k) <= 1.15
+
+
+def test_fidelity_flags_empty_title_region_and_overlap():
+    sample = slide_png()
+    empty = _png(lambda d, im: d.rectangle([0, 0, *im.size], fill=(20, 40, 80)))
+    sa = {"texts": [{"text": "Visitors rose every quarter", "box": [40, 30, 700, 80], "size": 28}],
+          "size": [960, 540], "regions": [{"box": [40, 30, 700, 80], "kind": "band"}]}
+    rb = {"texts": [], "size": [960, 540], "regions": [{"box": [40, 30, 700, 80], "kind": "band"}]}
+    faults = F.layout_faults(sa, rb)
+    assert "missing_title" in faults and "empty_region" in faults
+    fid = F.score(sample, empty, sa, rb)
+    assert "missing_title" in fid["differences"]
+    pages = F.compare_pages([sample], [empty])
+    assert pages.get("ok") is False
+    assert pages.get("layout")
+    overlap = {"texts": [
+        {"text": "Hello there", "box": [10, 10, 400, 50], "size": 24},
+        {"text": "On top of it", "box": [20, 12, 410, 52], "size": 24}],
+        "size": [960, 540]}
+    assert "overlap" in F.layout_faults(sa, overlap)
+
+
+def test_quality_no_text_even_when_ocr_is_none():
+    band = _png(lambda d, im: d.rectangle([0, 0, im.size[0], 90], fill=(180, 30, 40)))
+    q = F.quality(band, struct={"texts": [], "ocr": "none", "charts": [], "tables": [],
+                                "palette": [{"hex": "#FFFFFF", "share": 0.8}, {"hex": "#B41E28", "share": 0.2}]})
+    assert q["ok"] is False and "no_text" in q["fails"]
+    stuffed = {"texts": [{"text": "TitleOverlapping subtitle line", "box": [10, 10, 90, 36], "size": 24}],
+               "ocr": "local", "charts": [], "tables": [],
+               "palette": [{"hex": "#FFFFFF", "share": 1}]}
+    assert "overlap" in F.quality(slide_png(), struct=stuffed)["fails"]
+
+
+def test_picture_pdf_falls_back_to_ocr():
+    from deck_engine import pdfread
+    blob = as_pdf(_fix("cards.png"))
+    doc = pdfread.open_pdf(blob)
+    with doc:
+        s = V.of_pdf_page(doc[0])
+    assert s.get("texts") or s.get("regions")
+    if s.get("texts"):
+        blob_txt = " ".join(t.get("text") or "" for t in s["texts"])
+        assert blob_txt.strip()
+
+
+def test_partial_series_is_not_nativized():
+    box = [100, 80, 700, 400]
+    lines = [{"text": str(v), "box": [120 + i * 90, 410, 170 + i * 90, 430]}
+             for i, v in enumerate([42, 65, 38, 71, 55, 80])]
+    assert A._series_short(box, [65, 71, 80], lines)
+    assert not A._series_short(box, [42, 65, 38, 71, 55, 80], lines)
+    name, out, _note = A.native("dark.pdf", as_pdf(_held("dark_columns.png")), "deck", see=False)
+    assert name.endswith(".pptx")
+    if _has_chart(out):
+        xmls = []
+        with zipfile.ZipFile(io.BytesIO(out)) as z:
+            xmls = [z.read(n).decode("utf-8", "replace") for n in z.namelist()
+                    if n.startswith("ppt/charts/") and n.endswith(".xml")]
+        for xml in xmls:
+            pts = xml.count("<c:pt ")
+            assert pts != 3
+
+
+def test_vary_passes_request_content(tmp_path, monkeypatch):
+    s = same.add_sample(tmp_path, "shot.png", slide_png(), "deck")
+    seen = {}
+
+    def fake_make(struct, n, ask, render, content):
+        seen["content"] = content
+        return [{"i": 1, "ok": True, "png": slide_png(), "pptx": _tiny_pptx(), "spec": {}}]
+
+    monkeypatch.setattr(Y, "make", fake_make)
+    monkeypatch.setattr(same.ai, "ready", lambda: (True, ""))
+    rec = same.vary_sample(tmp_path, s["id"], n=1, seed=1, content={"request": "spring loaf review"},
+                           render=lambda spec: {})
+    assert seen.get("content", {}).get("request") == "spring loaf review"
+    assert rec.get("items")
+
+
+def test_learn_without_model_uses_request_and_cjk_topic():
+    d = L.derive([{"texts": []}], [{"title": "page 1"}], "季度门店运营回顾")
+    assert d["topic"].startswith("zh-")
+    assert d["topic"] != "topic"
+    blob = " ".join((x.get("zh") or "") + " " + (x.get("tell") or "") for x in d["ideas"])
+    assert "季度" in blob
+    asks = " ".join(w.get("ask") or "" for s in d["sources"] for w in s.get("where") or [])
+    assert "季度" in asks
+    assert L.topic_of("季度门店运营回顾") == L.topic_of("季度门店运营回顾")
+
+
+def test_style_same_look_is_not_stored_twice(tmp_path):
+    pal = [{"palette": [{"hex": "#121626", "share": 0.6}, {"hex": "#F08C28", "share": 0.2}]}]
+    a = L.save_style(tmp_path, {}, pal, "t")
+    pal2 = [{"palette": [{"hex": "#131728", "share": 0.55}, {"hex": "#F08C28", "share": 0.25}]}]
+    b = L.save_style(tmp_path, {}, pal2, "t")
+    assert a["zh"] == b["zh"]
+    assert a["id"] == b["id"]
+
+
+def test_same_see_drops_unused_math_and_any():
+    src = Path(V.__file__).read_text(encoding="utf-8")
+    head = src.split("def page", 1)[0]
+    assert "import math" not in head
+    assert "typing import Any" not in src

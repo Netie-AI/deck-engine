@@ -420,7 +420,7 @@ async function library() {
   const learned = (S.home.kinds || []).filter((k) => k.origin === "same");
   const packIn = act(async (fs) => { for (const f of fs) { const r = await api("/api/same/kinds/install", "POST", f, true); toast(L(`装好了 ${((r.kinds || {}).installed || []).join("、") || "0"} 个类型`, `Installed ${((r.kinds || {}).installed || []).length} types`)); } await load(); library(); });
   const varyOf = (s) => act(async () => {
-    const r = await api(`/api/same/samples/${s.id}/vary`, "POST", { n: 3 });
+    const r = await api(`/api/same/samples/${s.id}/vary`, "POST", { n: 3, request: (S.draft && S.draft.text) || (s.requests && s.requests[0]) || "" });
     const box = h("div", { class: "cards3" }, (r.items || []).map((x) => {
       const nn = String(x.i).padStart(2, "0");
       return h("div", { class: "tile", style: "cursor:default" }, x.png ? h("img", { src: `/api/same/samples/${s.id}/vary/${nn}.png`, alt: "", style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px" }) : null, h("b", {}, L(`样子 ${x.i}`, `Look ${x.i}`)), h("p", {}, L("观感检查通过", "Passed the look check")), h("div", { class: "acts" }, h("button", { class: "btn sm", onclick: act(async () => { await api(`/api/same/samples/${s.id}/vary/pick`, "POST", { i: x.i }); toast(L("已选这个样子", "This look is chosen")); }) }, L("用这个", "Use this")), x.pptx ? h("a", { class: "btn ghost sm", href: `/api/same/samples/${s.id}/vary/${nn}.pptx` }, L("下载", "Download")) : null));

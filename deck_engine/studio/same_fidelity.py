@@ -29,10 +29,12 @@ def score(sample_png: bytes, render_png: bytes, sample: dict | None = None, rend
     geom = _geom(sample, render)
     pal = _palette(sample, render)
     total = round(0.55 * look["score"] + 0.30 * geom + 0.15 * pal, 1)
+    layout = layout_faults(sample, render)
     return {
         "score": total,
         "parts": {"look": look["score"], "geometry": round(geom, 1), "palette": round(pal, 1), **look.get("parts", {})},
-        "differences": list(look.get("differences") or []) + _geom_diff(sample, render),
+        "differences": list(look.get("differences") or []) + _geom_diff(sample, render) + layout,
+        "layout": layout,
         "vision": "local",
     }
 
@@ -64,7 +66,7 @@ def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | N
             fails.append("unreadable")
         words = [t for t in texts if str(t.get("text") or "").strip()]
         box_words = [b for b in boxes if str(b.get("text") or "").strip()]
-        if (struct or {}).get("ocr") != "none" and not words and not box_words and not charts and not (struct or {}).get("tables"):
+        if not words and not box_words and not charts and not (struct or {}).get("tables"):
             fails.append("no_text")
         for i, a in enumerate(words):
             ab = a.get("box") or [0, 0, 0, 0]
@@ -75,6 +77,15 @@ def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | N
                     break
             if "overlap" in fails:
                 break
+        if "overlap" not in fails:
+            for t in words:
+                tb = t.get("box") or [0, 0, 0, 0]
+                size = float(t.get("size") or 16)
+                text = str(t.get("text") or "")
+                if size >= 14 and len(text) >= 12 and (tb[2] - tb[0]) > 1:
+                    if len(text) * size * 0.45 > (tb[2] - tb[0]) * 1.6:
+                        fails.append("overlap")
+                        break
         if words:
             top = max(words, key=lambda t: float(t.get("size") or 0))
             tb = top.get("box") or [0, 0, 0, 0]
@@ -159,14 +170,24 @@ def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes], see: Calla
     if extra:
         mean *= len(scores) / (len(scores) + extra)
     notes = []
+    layout = []
     for i, p in enumerate(pages):
         for d in (p.get("notes") or p.get("differences") or [])[:4]:
             notes.append(f"page {i + 1}: {d}")
+        faults = list(p.get("layout") or [])
+        q = quality(render_pngs[i], struct=S.page(render_pngs[i]) if i < len(render_pngs) else None)
+        for f in q.get("fails") or []:
+            if f not in faults:
+                faults.append(f)
+        if faults:
+            layout.append({"n": i + 1, "fails": faults})
+            notes.extend(f"page {i + 1}: {f}" for f in faults if f"page {i + 1}: {f}" not in notes)
     vision = "model" if any(p.get("vision") == "model" for p in pages) else (
         "skipped" if all(p.get("vision") == "skipped" for p in pages) else "local")
     return {"score": round(mean, 1), "pages": [{"n": i + 1, "score": p.get("score"), "parts": p.get("parts"),
                                                 "vision": p.get("vision")} for i, p in enumerate(pages)],
             "worst": worst + 1, "n": n, "vision": vision, "notes": notes[:16],
+            "layout": layout, "ok": not layout,
             "why": pages[0].get("why") if vision == "skipped" else None}
 
 
@@ -309,6 +330,42 @@ def _hex_dist(a: str, b: str) -> float:
     except ValueError:
         return 80.0
     return ((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2) ** 0.5
+
+
+def layout_faults(sample: dict, render: dict) -> list[str]:
+    """Empty title region, a sample region that lost its words, or overlapping text on the rebuild."""
+    out = []
+    st = [t for t in (sample.get("texts") or []) if str(t.get("text") or "").strip()]
+    rt = [t for t in (render.get("texts") or []) if str(t.get("text") or "").strip()]
+    size = sample.get("size") or render.get("size") or [1920, 1080]
+    W, H = float(size[0] or 1920), float(size[1] or 1080)
+    titles = [t for t in st if float(t.get("size") or 0) >= 18 and (t.get("box") or [0, 0, 0, 0])[1] < 0.32 * H]
+    if not titles and st:
+        titles = sorted(st, key=lambda t: -float(t.get("size") or 0))[:1]
+    for t in titles[:3]:
+        box = t.get("box") or [0, 0, 0, 0]
+        if not any(_frac_over(box, r.get("box") or [0, 0, 0, 0]) > 0.12 for r in rt):
+            out.append("missing_title")
+            out.append("empty_region")
+            break
+    for r in (sample.get("regions") or [])[:12]:
+        rb = r.get("box") or [0, 0, 0, 0]
+        if (rb[2] - rb[0]) * (rb[3] - rb[1]) < 0.04 * W * H:
+            continue
+        had = any(_frac_over(tb.get("box") or [0, 0, 0, 0], rb) > 0.2 for tb in st)
+        now = any(_frac_over(tb.get("box") or [0, 0, 0, 0], rb) > 0.2 for tb in rt)
+        if had and not now:
+            out.append("empty_region")
+            break
+    for i, a in enumerate(rt):
+        ab = a.get("box") or [0, 0, 0, 0]
+        for b in rt[i + 1:]:
+            if S._over(ab, b.get("box") or [0, 0, 0, 0]) > 0.35:
+                out.append("overlap")
+                break
+        if "overlap" in out:
+            break
+    return list(dict.fromkeys(out))
 
 
 def _geom_diff(a: dict, b: dict) -> list[str]:

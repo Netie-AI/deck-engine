@@ -6,7 +6,6 @@ must pass same_fidelity.quality. Failing variations are dropped, not returned as
 """
 from __future__ import annotations
 
-import copy
 from typing import Callable
 
 from . import same_design as D

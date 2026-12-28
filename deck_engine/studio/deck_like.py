@@ -17,6 +17,7 @@ The model is the caller's ask(system, prompt, needed key) -> dict; this file cal
 """
 from __future__ import annotations
 
+import ast
 import copy
 import io
 import json
@@ -483,6 +484,7 @@ A drawing with much room and few words looks empty: whole sentences in cards and
 "add": blocks (each with "src" and a "head", or {"pic": "P2", "head": ""}) for the empty part of the page under the last slot, FREE; [] when there is none. A "new" page has only a title slot: give it 2 to 4 blocks that fill it.
 "notes": what the speaker says, 2 to 4 sentences.
 Every text, row and block names its facts in src. Every figure stands in those facts.
+Never add a currency, unit or country code the facts do not name. 412,000 stays 412,000, not GBP.
 JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 
 
@@ -537,7 +539,6 @@ JSON only: {"items": [{"text": "", "expr": "24*38600", "decimals": 0, "src": ["H
 
 def worked(expr: str, known: set[str]) -> float | None:
     """The value of plain arithmetic whose every number is known. None for anything else."""
-    import ast
     ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b}
 
     def go(n):
@@ -577,15 +578,67 @@ def _num(v: float) -> str:
     return f"{v:.12g}"
 
 
+_SCALE = {"k": 1_000.0, "m": 1_000_000.0, "bn": 1_000_000_000.0, "万": 10_000.0, "亿": 100_000_000.0}
+MONEY = re.compile(r"\b(GBP|USD|EUR|CNY|RMB|SGD|MYR|AUD|HKD|JPY|CAD|CHF)\b|[£€¥]|US\$|S\$")
+
+
 def _figs(t: str) -> set[str]:
-    return {m[0].replace(",", "").lstrip("0") or "0" for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", str(t))}
+    """Digit runs, plus the k/m/万 scaled form so +47k can match 47,000."""
+    out = set()
+    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)(?:\s*)(k|m|bn|万|亿)?", str(t), re.I):
+        raw = m[1].replace(",", "").lstrip("0") or "0"
+        out.add(raw)
+        suf = m[2] or ""
+        key = suf.lower() if suf.lower() in ("k", "m", "bn") else suf
+        if key in _SCALE:
+            out.add(f"{float(raw) * _SCALE[key]:.12g}")
+    return out
+
+
+def _held_nums(held: set[str]) -> list[float]:
+    out = []
+    for x in held:
+        try:
+            out.append(float(x))
+        except ValueError:
+            pass
+    return out
+
+
+def _derived(fig: str, held: list[float]) -> bool:
+    """True when fig is |a-b|, a+b, or a percent of two held figures, or that difference in k/m."""
+    try:
+        v = float(fig)
+    except ValueError:
+        return False
+    for i, a in enumerate(held):
+        for b in held[i + 1:]:
+            d = abs(a - b)
+            if abs(d - v) <= 0.51 or abs(d / 1000.0 - v) <= 0.051 or abs(d / 1e6 - v) <= 0.051:
+                return True
+            if abs(a + b - v) <= 0.51:
+                return True
+            if b and abs(abs(100.0 * (a - b) / b) - v) <= 0.2:
+                return True
+            if a and abs(abs(100.0 * (b - a) / a) - v) <= 0.2:
+                return True
+    return False
+
+
+def _money_invented(text: str, blob: str) -> str:
+    """A currency token in the text that the papers never named."""
+    for m in MONEY.finditer(text):
+        tok = m[0]
+        if tok not in blob and tok.upper() not in blob.upper():
+            return tok
+    return ""
 
 
 class Proof:
     def __init__(self, facts: list[dict], lines: dict[str, str], lang: str):
         self.facts = {f["id"]: f for f in facts}
         self.lines, self.sure = lines, CONFIRM[lang]
-        self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"])) for f in facts}
+        self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"] if i in lines)) for f in facts}
         self.off: list[dict] = []
 
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
@@ -593,9 +646,16 @@ class Proof:
         t = _plain(str(text)).strip()
         if not t or t == self.sure:
             return bool(t)
+        blob = " ".join(self.facts[i]["text"] for i in src) + " " + " ".join(self.lines.values())
+        extra = _money_invented(t, blob)
+        if extra:
+            self.off.append({"where": where, "text": t[:160], "why": f"{extra} is not in the facts it names"})
+            return False
         f = _figs(t)
-        bad = f - set().union(*(self.held[i] for i in src)) if src else f
-        bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
+        held = set().union(*(self.held[i] for i in src)) if src else set()
+        nums = _held_nums(held)
+        bad = f - held if src else f
+        bad = {x for x in bad if not (x.isdigit() and int(x) <= small) and not _derived(x, nums)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
         elif not src and len(t) > 24:
@@ -625,9 +685,47 @@ def _block(b, src, pr: Proof, where: str) -> dict | None:
     return pagewise.drawable({k: v for k, v in out.items() if k != "facts"}) if out else None
 
 
+def _unpack_slot(v) -> list:
+    """A slot answer: a list of items, or a string the model wrote as a Python/JSON list."""
+    if v is None or v is False:
+        return []
+    if isinstance(v, list):
+        out = []
+        for x in v:
+            if isinstance(x, dict):
+                out.append(x)
+            else:
+                out.extend(_unpack_slot(x))
+        return out
+    if isinstance(v, dict):
+        return [v]
+    s = str(v).strip()
+    if s[:1] in "[{":
+        obj = None
+        try:
+            obj = json.loads(s)
+        except Exception:
+            try:
+                obj = ast.literal_eval(s)
+            except Exception:
+                obj = None
+        if isinstance(obj, (list, dict)):
+            return _unpack_slot(obj)
+    return [{"text": s}] if s else []
+
+
 def _items(v) -> list[dict]:
-    v = v if isinstance(v, list) else [v] if v else []
-    return [x if isinstance(x, dict) else {"text": str(x)} for x in v]
+    """Readable items. A structured value is flattened to look/text/src, never dropped as raw text."""
+    out = []
+    for x in _unpack_slot(v):
+        if not isinstance(x, dict):
+            out.append({"text": str(x)})
+            continue
+        if "items" in x and not str(x.get("text") or "").strip():
+            out.extend(_items(x["items"]))
+            continue
+        out.append(x)
+    return out
 
 
 def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool) -> tuple[dict, list[str]]:
@@ -939,9 +1037,11 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
         bp0 = f._txBody.find(A + "bodyPr")
         shape.width = Pt(x.trim + (int(bp0.get("lIns", 91440)) + int(bp0.get("rIns", 91440))) / EMU)
     k, longest = 1.0, max((width(_plain(y["text"]), x.looks[y["look"]]["size"]) for y in items), default=0)
-    if len(items) == 1 and x.room < x.looks[items[0]["look"]]["size"] * LINE * 1.9 and longest > max(x.wide, x.rect[4]) > 0 and not x.vertical:      # one line, one line it stays
-        k = max(.55, max(x.wide, x.rect[4]) / (longest * 1.03))
-    while k > .7 and fits(x, items, k) * (1.1 if len(items) > 1 else 1) > 1:      # fonts differ from one computer to the next
+    box_w = max(x.wide, x.rect[4] if len(x.rect) > 4 else x.rect[2])
+    wrap = longest > box_w > 0 and not x.vertical
+    if len(items) == 1 and x.room < x.looks[items[0]["look"]]["size"] * LINE * 1.9 and longest > box_w > 0 and not x.vertical and not wrap:
+        k = max(.5, box_w / (longest * 1.03))
+    while k > .5 and fits(x, items, k) * (1.1 if len(items) > 1 else 1) > 1:      # stay inside the region's height
         k -= .03
     was = [p._p for p in f.paragraphs]
     proto = {}
@@ -956,6 +1056,8 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     for c in list(bp):
         if c.tag.endswith(("normAutofit", "spAutoFit")):
             bp.remove(c)
+    if wrap or (bp.get("wrap") == "none" and longest * k > box_w > 0 and not x.vertical):
+        bp.set("wrap", "square")
     tall = fits(x, items, k) * x.room * 1.05
     if tall > x.rect[3] and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
         bp.set("anchor", "t")
@@ -1562,6 +1664,10 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     count = len(Presentation(io.BytesIO(out)).slides)
     end = check(was, kept + [t for t in s.frame.values() if t not in frame], pages, out, lines)
     need = [f"page {n}: {q['need']}" for n, p in enumerate(pages, 1) for v in p["slots"].values() if isinstance(v, dict) for q in v.get("items") or [v] if "need" in q]
+    emptied = [f"page {n}: title empty" for n, p in enumerate(pages, 1)
+               if n <= len(s.pages) and s.pages[n - 1].get("title")
+               and (p.get("slots") or {}).get(s.pages[n - 1]["title"]) == {"drop": True}]
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,
-            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not emptied, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+                       "empty": emptied,
                        "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [*s.no_fit, *(f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or [])], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}

@@ -1077,21 +1077,22 @@ def _charts(p: dict, see) -> tuple[list[dict], bool]:
         except (AnyError, TypeError, ValueError, KeyError):
             pass
     from . import same_see as V
-    extra = V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1])
-    for g in extra:
-        if not any(_over(g["box"], c["box"]) > 0.4 for c in found):
-            found.append(g)
-    st = p.get("local")
-    if st is None:
-        try:
-            st = V.page(p["png"], p["size"], lines=p.get("lines") or [], fills=_fills_of(p), photos=p.get("photos"))
-            p["local"] = st
-        except Exception:
-            st = {}
-    for c in st.get("charts") or []:
-        if not any(_over(c["box"], x["box"]) > 0.4 for x in found):
-            found.append(c)
-    found = _combo_merge(found)
+    if not seen:
+        extra = V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1])
+        for g in extra:
+            if not any(_over(g["box"], c["box"]) > 0.4 for c in found):
+                found.append(g)
+        st = p.get("local")
+        if st is None:
+            try:
+                st = V.page(p["png"], p["size"], lines=p.get("lines") or [], fills=_fills_of(p), photos=p.get("photos"))
+                p["local"] = st
+            except Exception:
+                st = {}
+        for c in st.get("charts") or []:
+            if not any(_over(c["box"], x["box"]) > 0.4 for x in found):
+                found.append(c)
+        found = _combo_merge(found)
     return found, seen
 
 
@@ -1179,12 +1180,38 @@ def _native(c: dict, lines: list[dict]) -> dict | None:
     if not series and kind == "line" and c.get("printed") and c.get("values"):
         v = c["values"][:24]
         cats, series = [str(i) for i in range(1, len(v) + 1)], [{"name": "", "values": list(v)}]
+    if series and _series_short(c.get("box") or [0, 0, 0, 0], series[0].get("values") or [], lines):
+        return None
     tone = [_hex(x.get("color")) for x in c.get("series") or [] if isinstance(x, dict)] or [_hex(c.get("color"))]
     for x, t in zip(series, tone):
         if t:
             x["color"] = t
     return V.native_chart({**c, "kind": kind, "categories": cats, "series": series,
                           "printed": bool(c.get("printed")), "confidence": float(c.get("confidence") or (1.0 if c.get("printed") else 0))})
+
+
+def _series_short(box: list, values: list, lines: list[dict]) -> bool:
+    """True when printed numbers around the plot outnumber the series (a 3-of-6 native chart)."""
+    n = len(values or [])
+    if n < 1 or not box or len(box) < 4:
+        return False
+    pad = [box[0] - 10, box[1] - 24, box[2] + 10, box[3] + 36]
+    span = max(1e-6, box[2] - box[0])
+    nums = []
+    for x in lines or []:
+        b = x.get("box") or [0, 0, 0, 0]
+        if not (_over(b, pad) > 0 or _over(pad, b) > 0):
+            continue
+        if b[2] < box[0] + 0.08 * span:
+            continue
+        found = re.findall(r"-?\d+(?:\.\d+)?", str(x.get("text") or ""))
+        if len(found) != 1:
+            continue
+        v = float(found[0])
+        if 1900 <= v <= 2100 and v == int(v):
+            continue
+        nums.append(v)
+    return len(nums) >= n + 2
 
 
 def _slide_of(page, lines: list[dict]) -> dict:
