@@ -70,7 +70,12 @@ def _text(ask):
         try:
             r = ask(prompt)
         except TypeError:
-            r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "claim")
+            try:
+                r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "claim")
+            except RuntimeError:
+                r = ask("Copy figures from the notes into JSON. JSON only.", prompt, None)
+        if isinstance(r, dict) and not str(r.get("claim") or "").strip():
+            r = {**r, "claim": redraw.claim_of(prompt)}
         return json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else (r or "")
     return go
 

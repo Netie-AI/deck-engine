@@ -20,7 +20,7 @@ from .. import panorama
 from . import bloom, trace
 from .model import json_from
 
-NOTES = """Read the notes and fill in this JSON for ONE message, the most important change the notes prove. Copy figures exactly as written. Leave out any field the notes do not give; never invent.
+NOTES = """Read the notes and fill in this JSON for ONE message, the most important change the notes prove. Copy figures exactly as written. "claim" is always required: a full sentence of what this is about. When the notes have no figures, write claim from the request sentence (the words after 一句话多种页面, or the first sentence). Leave out series, pairs and any other field the notes do not give; never invent figures.
 Language of the words: the language of the notes.
 {"claim": "a full sentence with the result, at most 26 characters, a comma in the middle", "human": "the same for a person in the street, at most 18 characters", "verse": "the point as a line of 6 to 12 characters in two halves with a comma", "seal": "one character for the outcome",
  "kicker": "what this is and the year", "metric": "name of the ONE measure", "unit": "% or its unit", "series": [["period", number]],
@@ -46,10 +46,31 @@ def _show(rows: list[dict]) -> str:
     return " | ".join(rows[0]) + "\n" + "\n".join(" | ".join(str(v) for v in r.values()) for r in rows) if rows else ""
 
 
+def claim_of(notes: str) -> str:
+    """The request sentence bloom can draw when the model left claim out. Strips 一句话多种页面:."""
+    t = str(notes or "")
+    if "JSON only." in t:
+        t = t.split("JSON only.", 1)[-1]
+    t = re.sub(r"^\s*NOTES\s*", "", t).strip()
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip() and not ln.startswith(("[", "{"))]
+    head = re.compile(r"^(?:一句话多种页面|多种页面|四种?(?:版式|样子|风格)|one[\s-]?line.{0,12}many[\s-]?pages|four (?:looks|styles|pages))\s*[:：]\s*(.+)", re.I)
+    for ln in lines:
+        m = head.match(ln)
+        if m and m.group(1).strip():
+            return m.group(1).strip()[:80]
+    for ln in lines:
+        s = re.sub(r"^笔记[:：]\s*", "", ln).strip()
+        if len(re.sub(r"\s+", "", s)) >= 8:
+            return s[:80]
+    return (lines[0] if lines else "")[:80]
+
+
 def content(notes: str, ask, sets: dict | None = None) -> tuple[dict, list[str]]:
     """Notes (and tables) -> (the content bloom draws from, what was taken out because the notes do not hold it)."""
     told = notes + "".join(f"\n\n[{k}]\n{_show(v)}" for k, v in (sets or {}).items())
     got = json_from(ask(NOTES + told)) or {}
+    if not str(got.get("claim") or "").strip():
+        got["claim"] = claim_of(told)
     return prove(got, sets or {}, notes)
 
 

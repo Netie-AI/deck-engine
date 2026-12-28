@@ -25,6 +25,16 @@ def test_every_page_is_a_valid_spec(name):
     assert schema.validate(BL.deck(C, [name])) == []
 
 
+def test_claim_is_taken_from_the_request_when_the_model_omits_it():
+    from deck_engine.studio import redraw
+    notes = "一句话多种页面：做一个介绍虚构的青禾社区图书馆\n笔记：一句话多种页面探索，无数据"
+    c, _ = redraw.content(notes, lambda p: json.dumps({"source": "笔记：一句话多种页面探索，无数据"}, ensure_ascii=False))
+    assert "图书馆" in c["claim"]
+    got = BL.pick(c, 4, 2)
+    assert len(got["pages"]) == 4
+    assert schema.validate(BL.deck(c, got["pages"])) == []
+
+
 def test_same_seed_same_pages_and_other_seeds_differ():
     runs = [tuple(BL.pick(C, 4, s)["pages"]) for s in range(24)]
     assert runs[3] == tuple(BL.pick(C, 4, 3)["pages"])

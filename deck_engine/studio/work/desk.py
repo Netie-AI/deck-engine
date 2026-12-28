@@ -319,7 +319,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not (said_ok and (b["way"] == "same" or b["make"] == "deck")):
+        if not ((b["way"] == "same" and said_ok) or b.get("looks")):
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
         _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")

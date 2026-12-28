@@ -132,6 +132,23 @@ def test_qualitative_one_line_many_pages_survives_planner_rewrite(tmp_path, monk
     assert len({p["id"] for p in r["report"]["picks"]}) == 4
 
 
+def test_notes_without_claim_still_make_four_looks(tmp_path, monkeypatch):
+    """A model that returns only source still yields four looks: claim is taken from the request sentence."""
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    raw = "一句话多种页面：做一个介绍虚构的青禾社区图书馆，让每户都有一张借书卡。"
+    notes = raw + "\n笔记：一句话多种页面探索，无数据"
+
+    def ask(system, prompt, need):
+        if need is not None and need not in {"source"}:
+            raise RuntimeError(f"the model gave no usable JSON: no '{need}' in the answer")
+        return {"source": "笔记：一句话多种页面探索，无数据"}
+
+    r = front.from_notes(notes, None, ask, n=4, seed=2)
+    assert r["how"] == "bloom" and len(r["picks"]) == 4
+    assert len({p["id"] for p in r["picks"]}) == 4
+    assert "图书馆" in (r["content"].get("claim") or "")
+
+
 def test_one_line_many_pages_request_is_a_deck_and_returns_picks(tmp_path, monkeypatch):
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
     b = B.rules("一句话多种页面：做一个介绍", [], [], tmp_path)

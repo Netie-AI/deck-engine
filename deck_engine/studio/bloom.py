@@ -547,7 +547,7 @@ def _intro(c, rng):
     pts = _bits(c)[:3]
     name = c.get("name") or c.get("who") or c.get("kicker") or ""
     out = [rect(0, 0, k, H, RED),
-           text(70, 80, k - 140, 36, c.get("kicker") or "", 22, "#F3C9CB", on=RED),
+           text(70, 80, k - 140, 36, c.get("kicker") or "", 22, "#FFFFFF", on=RED),
            text(70, 160, k - 140, 280, name or head(c["claim"], 44, k - 140), 44, "#FFFFFF", True, line=1.2, on=RED),
            text(70, 480, k - 140, 80, c.get("verse") or c.get("human") or "", 26, "#FFFFFF", on=RED),
            text(k + 80, 80, W - k - 160, 200, head(c["claim"], 46, W - k - 160), 46, INK, True, line=1.2, role="title")]
