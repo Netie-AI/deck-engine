@@ -88,7 +88,7 @@ def _len(s) -> int:
 
 
 HANG = re.compile(r"(?:^|[\s(\-])(at|to|from|of|the|a|an|and|or|for|with|while|than|by|as|in|on|vs|per|next|into|onto)\s*$", re.I)
-LINE_ID = re.compile(r"\bL\d+\b")
+LINE_ID = re.compile(r"(?<![A-Za-z0-9])(?:[\u4e00-\u9fff]+|[A-Za-z]+[\s:]*)?L\d+(?![A-Za-z0-9])")
 
 
 def clip_label(s: str, n: int) -> str:
@@ -274,8 +274,8 @@ def _header(cells: list[str]) -> bool:
     return vals < 2
 
 
-def _row(ln: str, sep: str) -> list[str] | None:
-    """One table row. Thousands commas stay one cell. Data rows are never headings."""
+def _row(ln: str, sep: str, width: int | None = None) -> list[str] | None:
+    """One table row. Join thousands only when the plain split misses the header width."""
     ln = ln.strip()
     if not ln or ln.startswith(("- ", "* ", "#")):
         return None
@@ -284,8 +284,10 @@ def _row(ln: str, sep: str) -> list[str] | None:
             return None
         return _cells(ln)
     parts = [p.strip() for p in ln.split(sep)]
-    if sep == ",":
-        parts = _thousands(parts)
+    if sep == "," and width and len(parts) != width:
+        joined = _thousands(parts)
+        if len(joined) == width:
+            parts = joined
     return parts if len(parts) >= 3 else None
 
 
@@ -310,7 +312,7 @@ def read(files: list[tuple[str, str]]) -> dict:
             if sep:
                 j, rows = i, []
                 while j < len(raw):
-                    c = _row(raw[j].strip(), sep)
+                    c = _row(raw[j].strip(), sep, len(rows[0]) if rows else None)
                     if not c:
                         break
                     if sep == "|" and all(re.fullmatch(r":?-{2,}:?", x or "--") for x in c):
@@ -447,6 +449,10 @@ def metrics_from(got: list, inv: dict) -> list[dict]:
             if not re.search(re.escape(bs) + r"\s*" + re.escape(unit), line) and not re.search(re.escape(unit) + r"\s*" + re.escape(bs), line):
                 b = None
         t = t if t is not None and _on(t, line) else None
+        if t is not None and abs(t - v) < 1e-9:
+            occ = sum(1 for n in re.findall(NUM, line) if abs(float(n.replace(",", "").lstrip("+-")) - v) < 1e-9)
+            if occ <= 1:
+                t = None
         bl = clip_label(str(x.get("base_label") or "").strip(), 12)
         if b is not None and not re.search(r"(19|20)\d{2}|去年|上年|上期|上月|上季|同期|前|原|初|基线|from|before|prior|last|previous|baseline|orig", bl + " " + line, re.I):
             b = None
@@ -843,7 +849,10 @@ def bind_writer_fields(block: dict, writer: dict) -> dict:
             hl = [i for i in hl if isinstance(i, int) and 0 <= i < n]
             if hl:
                 block["highlight"] = hl
-        if isinstance(w.get("delta"), dict) and all(isinstance(w["delta"].get(e), int) and 0 <= w["delta"][e] < n for e in ("from", "to")):
+        cats = block.get("categories") or []
+        timed = sum(bool(TIME.search(str(c))) for c in cats) >= max(2, len(cats) - 1)
+        one = not block.get("series") or len([s for s in (block.get("series") or []) if isinstance(s, dict)]) <= 1
+        if timed and one and isinstance(w.get("delta"), dict) and all(isinstance(w["delta"].get(e), int) and 0 <= w["delta"][e] < n for e in ("from", "to")):
             block["delta"] = {"from": w["delta"]["from"], "to": w["delta"]["to"]}
         nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
         if isinstance(w.get("y_min"), (int, float)) and not isinstance(w.get("y_min"), bool) and nums and 0 < w["y_min"] <= min(nums):
@@ -1247,8 +1256,14 @@ class Guard:
 
 
 def _clause(s: str) -> int:
-    """Last clause mark that is not a thousands comma in 1,020."""
-    best = max((s.rfind(c) for c in "，；;。、.!?？！"), default=-1)
+    """Prefer 。 or ；. Never cut at 、, a thousands comma, or a Chinese comma that leaves the sentence unfinished."""
+    cjk = bool(re.search(r"[\u4e00-\u9fff]", s))
+    best = max((s.rfind(c) for c in "。；;"), default=-1)
+    if best >= 0:
+        return best
+    if cjk:
+        return max((s.rfind(c) for c in "!?？！"), default=-1)
+    best = max((s.rfind(c) for c in "!?？！"), default=-1)
     for m in re.finditer(r",", s):
         i = m.start()
         if i and s[i - 1].isdigit() and re.match(r"\d{3}", s[i + 1:]):
@@ -1265,12 +1280,15 @@ def clip(s: str, n: int, keep_fig: bool = False) -> str:
         return s
     cut = s[:n]
     k = _clause(cut)
+    cjk = bool(re.search(r"[\u4e00-\u9fff]", s))
     if k > n * 0.4:
         out = cut[:k].rstrip("，,；;、 ")
     else:
         extra = None
         for m in re.finditer(r"[，,；;。、.!?？！]", s[n:]):
             i = n + m.start()
+            if m[0] == "、" or (cjk and m[0] in ",，"):
+                continue
             if m[0] == "," and i and s[i - 1].isdigit() and re.match(r"\d{3}", s[i + 1:]):
                 continue
             extra = m
@@ -1336,13 +1354,51 @@ def _split_line(ln: str, lang: str) -> tuple[str, str]:
 
 
 def grounded(s: str, text: str) -> bool:
-    """Most of a short label's words stand in the notes."""
+    """Most of a short label's words stand in the notes. Latin uses words; CJK uses character bigrams."""
+    if re.search(r"[A-Za-z]{3,}", s):
+        words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", s)]
+        if not words:
+            return False
+        blob = text.lower()
+        return sum(w in blob for w in words) >= 0.6 * len(words)
     s = re.sub(r"[\s\W_]+", "", s)
     if len(s) < 2:
         return False
     flat = re.sub(r"[\s\W_]+", "", text)
     grams = [s[i:i + 2] for i in range(len(s) - 1)]
     return sum(q in flat for q in grams) >= 0.6 * len(grams)
+
+
+def _own_date(ln: str) -> tuple[str, str]:
+    o = re.search(r"(?:owner|负责人|责任人)\s*[:：]\s*([^,，;；.]+)", ln, re.I)
+    d = re.search(r"(?:due|截止日期|完成时间|期限)\s*[:：]?\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|[A-Za-z]+ \d{4})", ln, re.I)
+    return (o[1].strip() if o else ""), (d[1].strip() if d else "")
+
+
+def _no_meta(s: str) -> str:
+    if not s:
+        return s
+    keep = [p for p in re.split(r"(?<=[。；;.!?])", s) if p.strip() and not re.search(r"\bthe notes\b|these notes|本页要点|原文(显示|未|没有)", p, re.I)]
+    return "".join(keep).strip()
+
+
+_COUNT_W = (("ten", 10), ("nine", 9), ("eight", 8), ("seven", 7), ("six", 6), ("five", 5), ("four", 4), ("three", 3), ("two", 2),
+            ("十", 10), ("九", 9), ("八", 8), ("七", 7), ("六", 6), ("五", 5), ("四", 4), ("三", 3), ("两", 2), ("二", 2))
+
+
+def _fit_count(title: str, n: int) -> str:
+    """A title that states a count must match the number of items shown."""
+    if n < 2 or not title:
+        return title
+    unit = r"项|个|条|actions?|items?|risks?|problems?"
+    m = re.search(rf"([2-9]|ten|nine|eight|seven|six|five|four|three|two|十|九|八|七|六|五|四|三|两|二)\s*({unit})", title, re.I)
+    if not m:
+        return title
+    got = int(m[1]) if m[1].isdigit() else next((v for w, v in _COUNT_W if w == m[1].lower()), None)
+    if got == n:
+        return title
+    word = next((w for w, v in _COUNT_W if v == n and w.isascii() == m[1].isascii()), str(n))
+    return title[:m.start()] + word + title[m.start() + len(m[1]):]
 
 
 def clauses_of(ln: str) -> list[str]:
@@ -1394,37 +1450,43 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         exs.append(b)
     # cards
     used, cards, usedm = set(), [], set()
-    for x in L("cards")[:4]:
-        t = g(x.get("title"), C("card_title") + 3)
+    allow = p["_allow"] | set(mids)
+    ncard = 8 if (p.get("form") in ("plan", "ask") or p.get("recipe") == "plan") else 4
+    for x in L("cards")[:ncard]:
+        t = _no_meta(g(x.get("title"), C("card_title") + 3))
         if not t:
             continue
         c = {"title": t}
-        lid = x.get("line") if x.get("line") in p["lines"] else None
-        m = M.get(x.get("m")) if x.get("m") in p["_allow"] else None
-        if lid and m and m["line"] != lid:
-            m = next((M[k] for k in mids if M[k]["line"] == lid), None)
-        if lid and not m:
-            m = next((M[k] for k in mids if M[k]["line"] == lid), None)
-        c["_l"] = lid
+        m = M.get(x.get("m")) if x.get("m") in allow else None
+        if m and m["id"] in usedm:
+            m = None
         if m:
+            usedm.add(m["id"])
             c["value"], c["label"] = show(m), clip_label(g(x.get("label"), C("card_label"), m["label"]) or m["label"], C("card_label") + 8)
+            c["label"] = m["label"]
         else:
             v = g(x.get("value"), 12 if lang == "zh" else 16)
             if v and re.search(r"\d", v):
-                hit = next((M[k] for k in mids if M[k].get("base") is not None and _on(M[k]["base"], v) and not _on(M[k]["value"], v)), None)
+                hit = next((M[k] for k in mids if k not in usedm and M[k].get("base") is not None and _on(M[k]["base"], v) and not _on(M[k]["value"], v)), None)
                 if hit:
+                    usedm.add(hit["id"])
                     c["value"], c["label"] = show(hit), hit["label"]
                 else:
                     c["value"] = v
                     lb = g(x.get("label"), C("card_label"))
                     if lb:
                         c["label"] = clip_label(lb, C("card_label") + 8)
-        tx = g(x.get("text"), C("card_text"))
+        tx = _no_meta(g(x.get("text"), C("card_text")))
         if tx:
             c["text"] = tx
-        pts = [q for q in (g(q, C("card_point") + 4) for q in (x.get("points") or [])[:3] if isinstance(q, str)) if q]
+        pts = [_no_meta(q) for q in (g(q, C("card_point") + 4) for q in (x.get("points") or [])[:3] if isinstance(q, str)) if q]
+        pts = [q for q in pts if q]
         if pts:
             c["points"] = pts
+        elif m:
+            own = [q for ln in src_lines for q in clauses_of(ln) if _on(m["value"], q) and len(q) <= C("card_point") + 10]
+            if own:
+                c["points"] = own[:3]
         ft = g(x.get("foot"), C("card_foot") + 4)
         if ft and grounded(ft, p["_text"]):
             c["foot"] = ft
@@ -1432,23 +1494,24 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             c["tone"] = x["tone"]
         if not (c.get("text") or c.get("points")):
             continue
-        if m:
-            usedm.add(m["id"])
-            c["label"] = m["label"]
-        c["icon"] = icon_for(x.get("icon"), t, tx + " ".join(pts), used)
+        c["icon"] = icon_for(x.get("icon"), t, (tx or "") + " ".join(pts), used)
         key = (c.get("text") or "") + "|" + "|".join(c.get("points") or [])
         if key.strip("|") and any((q.get("text") or "") + "|" + "|".join(q.get("points") or []) == key for q in cards):
             continue
         cards.append(c)
     if len(cards) < 2:
         cards, used = [], set()
+        usedm = set()
         pool = src_lines or [r for s in p["secs"] for t in secs[s]["tables"] for r in [" | ".join(r) for r in inv["tables"][t]["rows"]]]
-        for l in p["lines"][:3] or []:
+        take = p["lines"] if p.get("form") in ("plan", "ask") else p["lines"][:3]
+        for l in take or []:
             ln = inv["lines"][l]
             h, body = _split_line(ln, lang)
-            m = next((M[k] for k in mids if M[k]["line"] == l), None)
-            c = {"title": clip(m["label"] if m and body == ln else h, C("card_title") + 3), "points": [clip(q, C("card_point") + 8) for q in clauses_of(body)[:3]]}
+            m = next((M[k] for k in mids if M[k]["line"] == l and k not in usedm), None)
+            own = [clip(q, C("card_point") + 8) for q in clauses_of(body) if not m or _on(m["value"], q)][:3]
+            c = {"title": clip(m["label"] if m and body == ln else h, C("card_title") + 3), "points": own or [clip(body, C("card_point") + 8)]}
             if m:
+                usedm.add(m["id"])
                 c["value"], c["label"] = show(m), m["label"]
             c["icon"] = icon_for(None, c["title"], body, used)
             cards.append(c)
@@ -1456,23 +1519,6 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             for ln in pool[:3]:
                 h, body = _split_line(ln, lang)
                 cards.append({"title": clip(h, C("card_title") + 3), "text": clip(body, C("card_text") + 10), "icon": icon_for(None, h, body, used)})
-    for c in cards:
-        lid = c.pop("_l", None)
-        if not lid:
-            continue
-        body = _split_line(inv["lines"][lid], lang)[1]
-        cl = [q for q in clauses_of(body) if len(q) <= C("card_point") + 10]
-        if len(cl) >= 2:
-            c["points"] = cl[:3]
-            if c.get("text") and grounded(c["text"], " ".join(cl)):
-                c.pop("text")
-    clauses = [q for ln in src_lines for q in clauses_of(ln) if re.search(r"\d", q) and 4 <= len(q) <= C("card_point") + 8]
-    shown = json.dumps(cards, ensure_ascii=False) + json.dumps(kpis, ensure_ascii=False)
-    spare = [q for q in clauses if not any(_on(float(n.replace(",", "").lstrip("+-")), shown) for n in re.findall(NUM, q))]
-    for c in cards:
-        pts = c.get("points") or []
-        if spare and not any(re.search(r"\d", q) for q in pts):
-            c["points"] = [spare.pop(0)] + pts[:1]
     if cards:
         cards[-1]["highlight"] = True
     # notes
@@ -1488,7 +1534,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
             m = M[k]
             if k in seen or m.get("fixed") or m["line"] not in inv["lines"]:
                 continue
-            q = next((q for q in clauses if _on(m["value"], q)), "")
+            q = next((q for ln in src_lines for q in clauses_of(ln) if _on(m["value"], q)), "")
             if q and not any(n["text"] == q for n in notes):
                 notes.append({"icon": icon_for(None, m["label"], q, used), "title": clip(m["label"], 8 if lang == "zh" else 18), "text": q})
     # steps
@@ -1505,15 +1551,33 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
                   "items": [clip(q, 16 if lang == "zh" else 34) for q in clauses_of(b)[:4]]} for _, h, b in labeled]
     # rows written from prose
     rows = []
+    text_l = p["_text"].lower()
     for x in L("rows")[:8]:
         r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
              "o": g(x.get("owner"), 10 if lang == "zh" else 20), "t": g(x.get("date"), 12 if lang == "zh" else 16)}
-        if r["o"] and r["o"] not in p["_text"]:
+        if r["o"] and r["o"].lower() not in text_l:
             r["o"] = ""
-        if r["t"] and r["t"] not in p["_text"]:
+        if r["t"] and r["t"].lower() not in text_l:
             r["t"] = ""
+        src = next((inv["lines"][l] for l in p["lines"] if r["i"] and r["i"].lower() in inv["lines"][l].lower()), "")
+        if src:
+            o, d = _own_date(src)
+            if not r["o"] and o:
+                r["o"] = o
+            if not r["t"] and d:
+                r["t"] = d
         if r["i"] and r["d"]:
             rows.append(r)
+    if (p.get("form") in ("plan", "ask") or p.get("recipe") == "plan") and len(rows) < len(p["lines"]):
+        have = {r["i"] for r in rows}
+        for l in p["lines"]:
+            ln = inv["lines"][l]
+            if any((r["i"] or "").lower() in ln.lower() for r in rows):
+                continue
+            h, body = _split_line(re.split(r"[,，]\s*(?:owner|负责人|due|截止日期)", ln, maxsplit=1, flags=re.I)[0], lang)
+            o, d = _own_date(ln)
+            rows.append({"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 26 if lang == "zh" else 56), "o": o, "t": d})
+            have.add(h)
     rtab = None
     if len(rows) >= 3:
         cols = [{"key": "i", "label": w["item"], "width": 1.2}, {"key": "d", "label": w["detail"], "width": 2.2}]
@@ -1533,12 +1597,22 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     charts = [b for b in exs if b["type"] == "chart"]
     tabs = [b for b in exs if b["type"] == "table"]
     if not rtab and not tabs and not charts and len(src_lines) >= 3:
-        rr = []
-        for ln in src_lines[:8]:
+        rr, cols = [], [{"key": "i", "label": w["item"], "width": 1}, {"key": "d", "label": w["detail"], "width": 2.4}]
+        od = [_own_date(ln) for ln in src_lines[:8]]
+        for ln, (o, d) in zip(src_lines[:8], od):
             h, body = _split_line(ln, lang)
-            rr.append({"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 40 if lang == "zh" else 90)})
+            row = {"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 40 if lang == "zh" else 90)}
+            if o:
+                row["o"] = o
+            if d:
+                row["t"] = d
+            rr.append(row)
+        if sum("o" in r for r in rr) >= len(rr) - 1:
+            cols.append({"key": "o", "label": w["owner"]})
+        if sum("t" in r for r in rr) >= len(rr) - 1:
+            cols.append({"key": "t", "label": w["date"]})
         rtab = {"type": "table", "title": clip(secs[p["secs"][0]]["head"] or w["item"], C("chart_title") + 4), "style": "lines",
-                "columns": [{"key": "i", "label": w["item"], "width": 1}, {"key": "d", "label": w["detail"], "width": 2.4}], "rows": rr}
+                "columns": cols, "rows": rr}
     if not tabs and rtab and (form in ("plan", "ask", "issues") or not charts and form not in ("case", "overview", "process")):
         tabs = [rtab]
 
@@ -1563,7 +1637,15 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         return b
 
     layout, bl = "panels", []
-    if form == "process" and len(steps) >= 3 and len(src_lines) >= 3:
+    if form in ("plan", "ask") and (tabs or len(cards) >= 2 or rows):
+        layout = "auto"
+        shown = cards if len(cards) >= len(rows or []) else []
+        bl = ([strip] if strip else []) + ([tabs[0]] if tabs else [])
+        if not tabs and shown:
+            bl.append({**row(shown), "cols": 2 if len(shown) >= 4 else 1})
+        elif not tabs and rows:
+            bl.append(rtab)
+    elif form == "process" and len(steps) >= 3 and len(src_lines) >= 3:
         steps = steps[:len(src_lines)]
         layout = "auto"
         bl = [{"type": "diagram", "diagram": "process", "all_accent": False, "active": len(steps) - 1, "title": clip(re.split(r"[:：]", secs[p["secs"][0]]["head"] or title)[-1].strip(), 16 if lang == "zh" else 34), "weight": 0.8, "steps": steps},
@@ -1614,6 +1696,18 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     if any(not _on(float(n.replace(",", "").lstrip("+-")), body) for n in re.findall(NUM, title) if not (1900 <= float(n.replace(",", "").lstrip("+-")) <= 2100)):
         alt = g(p["title"], C("title"))
         title = alt if alt and all(_on(float(n.replace(",", "").lstrip("+-")), body) or 1900 <= float(n.replace(",", "").lstrip("+-")) <= 2100 for n in re.findall(NUM, alt)) else re.sub(r"==", "", title)
+    title, msg = _no_meta(title), _no_meta(msg or "")
+    if call:
+        call["text"] = _no_meta(call.get("text") or "")
+        if not call["text"]:
+            bl = [b for b in bl if b is not call]
+            call = None
+    n_show = max(
+        [len(b.get("items") or []) for b in bl if b.get("type") == "cards"] +
+        [len(b.get("rows") or []) for b in bl if b.get("type") == "table"] +
+        [len(b.get("items") or []) for b in bl if b.get("type") == "bullets"] + [0]
+    )
+    title = _fit_count(title, n_show)
     s = {"layout": layout, "tab": tab, "title": title, "subtitle": sub, "message": msg, "source": source, "blocks": bl}
     s = {k: v for k, v in s.items() if v not in ("", None)}
     return densify(s, p, inv, lang, w)

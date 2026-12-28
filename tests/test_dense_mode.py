@@ -547,6 +547,8 @@ def test_internal_line_ids_are_not_printed():
     g = D.Guard("wait 8 minutes, 2025 14", ["8", "14"])
     assert "L16" not in g("basis L16 from the notes", 40)
     assert g("basis L16 from the notes", 40)
+    assert "L17" not in g("依据L17", 40)
+    assert "依据L17" not in D.LINE_ID.sub("", "招聘周期 依据L17")
 
 
 def test_csv_keeps_thousands_and_needs_a_header():
@@ -554,8 +556,8 @@ def test_csv_keeps_thousands_and_needs_a_header():
 
 Route,Sailings,Passengers,On-time %,Wait
 North island,3,1,020,95.2,14
-East island,2,1980,88.1,19
-South island,4,2500,91.6,16
+East island,2,840,93.0,70
+South island,2,500,91.6,61
 
 ## Next
 Q3: hire 2 agents, owner: desk lead, due 2026-09-30.
@@ -565,7 +567,103 @@ Q1: train staff, owner: hr, due 2026-10-01.
     inv = _inv(csv)
     routes = next(t for t in inv["tables"].values() if any("North" in r[0] for r in t["rows"]))
     north = next(r for r in routes["rows"] if "North" in r[0])
+    east = next(r for r in routes["rows"] if "East" in r[0])
+    south = next(r for r in routes["rows"] if "South" in r[0])
     assert any(c.replace(",", "") == "1020" for c in north)
+    assert east[1] == "2" and east[2] == "840"
+    assert south[1] == "2" and south[2] == "500"
     blob = "\n".join(inv["lines"].values())
     assert "hire 2 agents" in blob
     assert not any("desk lead" in " ".join(r) for t in inv["tables"].values() for r in t["rows"])
+
+
+def test_writer_metric_is_kept_and_not_reused():
+    inv = _inv(EN, "en.md")
+    ms = _ms(inv)
+    ex = _ex(inv, ms, "en")
+    M = {m["id"]: m for m in ms}
+    s = inv["secs"][0]
+    a, b = (ms + [None, None])[:2]
+    if a is None:
+        a = D.metric("Calls", 120, "", line=s["lines"][0], d=0); a["id"] = "M1"
+        M[a["id"]] = a
+    if b is None or b["id"] == a["id"]:
+        b = D.metric("Wait", 8, "minutes", line=s["lines"][0], d=0); b["id"] = "M2"
+        M[b["id"]] = b
+    p = {"chapter": "x", "title": s["head"] or "R", "secs": [s["id"]], "lines": list(s["lines"]),
+         "exhibits": [], "form": "evidence", "recipe": None}
+    p["_mids"], p["_allow"], p["_text"] = [a["id"], b["id"]], {a["id"], b["id"]}, D.sec_text(inv, s)
+    p["_g"] = D.Guard(p["_text"] + f" {a['value']} {b['value']}", [str(a["value"]), str(b["value"])])
+    wr = {"title": "Results", "cards": [
+        {"title": "Wait card", "m": b["id"], "text": f"wait {b['value']}", "points": [f"now {b['value']}"], "icon": "clock"},
+        {"title": "Calls card", "m": a["id"], "text": f"calls {a['value']}", "points": [f"now {a['value']}"], "icon": "flag"},
+        {"title": "Repeat wait", "m": b["id"], "text": "again", "points": ["again"], "icon": "star"},
+    ]}
+    sl = D.assemble(p, wr, inv, ex, M, "en", 0)
+    cards = [it for blk in sl.get("blocks") or [] if blk.get("type") == "cards" for it in blk.get("items") or []]
+    labs = [c.get("label") for c in cards if c.get("label")]
+    assert labs.count(b["label"]) <= 1
+    wait = next(c for c in cards if "Wait" in (c.get("title") or ""))
+    assert str(int(b["value"])) in (wait.get("value") or "") or D.fmt(b["value"], b["d"]) in (wait.get("value") or "")
+    assert "now" in " ".join(wait.get("points") or [])
+
+
+def test_grounded_latin_uses_words_not_bigrams():
+    assert not D.grounded("cause of the long wait", "the packed volume rose this year")
+    assert D.grounded("wait time fell", "the wait time fell in June")
+    assert D.grounded("候诊时长", "北城候诊时长偏高")
+
+
+def test_writer_delta_only_on_a_time_series():
+    timed = {"type": "chart", "categories": ["2025Q1", "2025Q2", "2026Q1", "2026Q2"], "values": [10, 12, 11, 14]}
+    D.bind_writer_fields(timed, {"delta": {"from": 0, "to": 3}})
+    assert timed["delta"] == {"from": 0, "to": 3}
+    mixed = {"type": "chart", "categories": ["on time", "empty run"], "values": [95.6, 10.0]}
+    D.bind_writer_fields(mixed, {"delta": {"from": 0, "to": 1}})
+    assert "delta" not in mixed
+
+
+def test_a_once_only_target_equal_to_the_value_is_dropped():
+    inv = {"lines": {"L1": "2027 goal: packed volume 19,500 tonnes"}}
+    got = D.metrics_from([{"line": "L1", "label": "packed volume", "value": "19500", "unit": "tonnes", "target": "19500"}], inv)
+    assert got and got[0]["target"] is None
+    inv2 = {"lines": {"L1": "packed volume 18400 tonnes, target 19500"}}
+    got2 = D.metrics_from([{"line": "L1", "label": "packed volume", "value": "18400", "unit": "tonnes", "target": "19500"}], inv2)
+    assert got2 and got2[0]["target"] == 19500
+
+
+def test_plan_rows_take_owner_from_the_line_and_keep_every_item():
+    text = """# Mill 2026 (fictional example data, not real)
+
+## Next
+- Controllers on kiln 2, owner: engineering lead, due 2027-03-01.
+- Night hiring, owner: people desk, due 2027-01-15.
+- Carton guards, owner: packing lead, due 2027-02-01.
+- Clay stock, owner: supply, due 2026-12-20.
+"""
+    inv = _inv(text)
+    s = next(x for x in inv["secs"] if x["head"] == "Next")
+    p = {"chapter": "x", "title": "Four actions", "secs": [s["id"]], "lines": list(s["lines"]),
+         "exhibits": [], "form": "plan", "recipe": "plan"}
+    p["_mids"], p["_allow"], p["_text"] = [], set(), D.sec_text(inv, s)
+    p["_g"] = D.Guard(p["_text"], [])
+    a = {"title": "Four actions", "rows": [
+        {"item": "Controllers on kiln 2", "detail": "fit new controllers", "owner": "Engineering Lead", "date": ""},
+        {"item": "Night hiring", "detail": "hire for nights"},
+    ]}
+    sl = D.assemble(p, a, inv, {}, {}, "en", 0)
+    tabs = [b for b in sl.get("blocks") or [] if b.get("type") == "table"]
+    cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
+    n = (len(tabs[0]["rows"]) if tabs else 0) or len(cards)
+    assert n >= 4
+    blob = json.dumps(sl, ensure_ascii=False).lower()
+    assert "engineering lead" in blob
+    assert str(n) in sl["title"] or {2: "two", 3: "three", 4: "four", 5: "five"}.get(n, "") in sl["title"].lower()
+
+
+def test_clip_prefers_a_chinese_full_stop():
+    s = "区域经营例会把决议闭环率由63%推至86%，空驶率同步下降。"
+    out = D.clip(s, 18)
+    assert "、" not in out[-1:]
+    assert out == s or out.endswith("。") or out.endswith("；")
+    assert "the notes" not in D._no_meta("the notes give no other cause for its gains.")

@@ -49,3 +49,8 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | keep_label-garble | keep_label still inserted labels into titles | dense_mode.assemble
 - 2026-12-28 | fixed | csv-1020 | 1,020 split a CSV row, and plan lines with commas became a table | dense_mode.read
 - 2026-12-28 | fixed | print-L16 | KPI feet printed internal line ids; clip cut 1,020 and hanging per | dense_mode.clip
+- 2026-12-28 | fixed | card-first-metric | a whole-paragraph line put the first metric and first clauses on every card | dense_mode.assemble
+- 2026-12-28 | fixed | writer-delta-mixed | a writer delta compared two different measures on one chart | dense_mode.bind_writer_fields
+- 2026-12-28 | fixed | goal-marked-met | a once-only target equal to the value was treated as a met result | dense_mode.metrics_from
+- 2026-12-28 | fixed | plan-cut-owners | plan pages dropped actions and missed owners that differed in case | dense_mode.assemble
+- 2026-12-28 | fixed | line-id-cjk | \\b missed L17 next to CJK; thousands join broke a 5-col CSV | dense_mode.read
