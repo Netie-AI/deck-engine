@@ -99,7 +99,8 @@ def test_a_form_in_one_table_keeps_its_labels_and_numbers():
         look("look1", "到货", "L5"), look("look2", "机柜晚一周到", "L6"), look("look2", "安装顺延", "L7"), look("look1", "验收", "L23"), look("look2", "保压 24 小时", "L23")],
         grid: [{"c": ["", "问分包人数", "孙示例", ""], "src": ["L9"]}]}}]}, M.form, harvest={"items": []})
     t = text(r["docx"])
-    assert "会 议 纪 要" in t and "抄送：待确认" in t.replace(" ", "")
+    assert "会 议 纪 要" in t and "待确认" not in t
+    assert any("抄送" in g for g in r["report"]["confirm"])
     assert [ln for ln in t.split("\n") if "、" in ln[:3]] == ["一、到货", "1、机柜晚一周到", "2、安装顺延", "二、验收", "1、保压 24 小时"]
     assert "展台" not in t and "郑示例" not in t
 
@@ -187,6 +188,70 @@ def test_a_line_that_starts_with_a_date_keeps_it():
     t = text(r["docx"])
     assert "1、12 月 29 号下午两点再开会" in t and "2、1 月 27 号开始安装" in t and "3、验收按上次说的" in t
     assert r["report"]["missed"] == []
+
+
+def test_chrome_replaces_names_and_years_without_regard_to_case():
+    got = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998", "Old Mill", "New Works Review 2026")
+    assert "Old Mill" not in got and "OLD MILL" not in got
+    assert "New Works Review 2026" in got
+    assert "2025" in got and "1998" in got
+    titled = like._swap_chrome("OLD MILL | Annual Report 2025 | Founded 1998",
+                               "Old Mill Annual Report 2025", "New Works Review 2026")
+    assert "2025" not in titled and "1998" in titled and "2026" in titled
+
+
+def test_body_section_numbers_start_at_one():
+    r = write(said("minutes_headed.json"))
+    d = Document(io.BytesIO(r["docx"]))
+    heads = [p.text for p in d.paragraphs if p.text.startswith(("一、", "二、", "三、", "四、"))]
+    assert heads and heads[0].startswith("一、")
+    assert not any(p.text.startswith("五、") for p in d.paragraphs)
+
+
+def test_section_count_starts_at_the_first_numbered_heading():
+    d = Document()
+    d.add_heading("Annual Report 2025", 0)
+    d.add_paragraph("Founded 1998. The mill at North bank.")
+    d.add_heading("1. Key figures", 1)
+    d.add_paragraph("North mill packed 100 crates in June.")
+    d.add_heading("2. Notes", 1)
+    d.add_paragraph("Board meets in June.")
+    blob = io.BytesIO()
+    d.save(blob)
+    s = like.Sample(blob.getvalue())
+    numbered = [x for x in s.sections if like._number(x["heading"])[0]]
+    assert numbered, [x["heading"] for x in s.sections]
+    secs = []
+    for x in s.sections:
+        slots = {}
+        for u in x["units"]:
+            sl = u.get("slot")
+            if not sl:
+                continue
+            if sl["kind"] in ("text",):
+                look = next(iter(sl.get("looks") or {"look1": 0}))
+                slots[sl["id"]] = [{"look": look, "text": "North mill packed 100 crates in June.", "src": ["L1"]}]
+            elif sl["kind"] == "value":
+                slots[sl["id"]] = "100"
+            else:
+                slots[sl["id"]] = []
+        secs.append({"like": x["id"], "heading": x["heading"], "slots": slots})
+    out = like.build(s, secs)
+    t = text(out)
+    assert "1. Key figures" in t and "2. Notes" in t
+    assert not t.strip().startswith("2.")
+
+
+def test_grid_accepts_a_list_of_lists_and_empty_grid_fails_ok():
+    a = said("minutes_headed.json")
+    a["sections"][-1]["slots"]["g10"] = [
+        ["", "询问分包春节前能否出6个人，并回复周示例", "孙示例", "本周五之前", "待办"],
+    ]
+    r = write(a)
+    assert "询问分包春节前能否出6个人" in text(r["docx"])
+    a["sections"][-1]["slots"]["g10"] = []
+    r2 = write(a)
+    assert not r2["report"]["ok"]
 
 
 def test_words_lost_while_building_are_reported(monkeypatch):

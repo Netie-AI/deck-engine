@@ -65,11 +65,14 @@ A sample that is not .pptx, .xlsx or .docx is rebuilt as one first; the report s
 | upright PDF | Word | lines, sizes, colours, ruled tables, note boxes, running head and page number measured from the page |
 | wide PDF | slides | every line a text box in its place, photos as pictures, the rest one background |
 | PDF, when a workbook is wanted | workbook | ruled tables of a page and the lines round them on one set of columns |
-| picture, scan | what it shows | a vision model; without one RapidOCR finds words and places, but charts and tables stay in the background |
+| picture, scan | what it shows | a vision model plus local tools; without a vision model, `same_see` still reads words, places, palette, charts, tables and alignment |
 
 Old bars never stand behind new figures: a drawing of data is cut out of the background and comes back as a native chart, small trend lines are taken off.
-A model that can see finds every chart; without one, evenly set bars with names under them are measured from the PDF. A picture read without such a model
-is never reported as checked. Rings, funnels and flows give their place to a new native drawing with as many parts as the new matter has. A printed table calculates again when its columns and totals add up. At most 12 slides are learned.
+A model that can see finds every chart; without one, local tools (`same_see`) still measure bars, waterfalls, combination charts, tables, palette and alignment from the page or picture, and that reading is passed to the writer for pictures, PDF and PPTX. Pictures of charts can become native charts when the bars are readable. A picture read without a vision model reports that the visual *model* check was skipped; the local fidelity score still runs. Rings, funnels and flows give their place to a new native drawing with as many parts as the new matter has. A printed table calculates again when its columns and totals add up. At most 80 slides are learned (engine cap). Vision-model calls on a long sample are bounded (`DECK_SAME_VISION_BUDGET`, default 12).
+
+Exact-same is a fidelity loop (`same_fidelity.repair_loop`): write, render, score every page (vision model when one is there, else the local score), send leftover gaps back, keep the better round. The score is on the result card. When a chart of the sample is still only in the background picture, the report is not "checked" (`底图里`).
+
+An upload is not one fixed output. Exact-same stays the faithful option. The same sample (picture, PDF or PPTX) can also yield several distinct looks (`same_vary` through `same_design.design`): a model designs them from the sample and the new content, the engine renders them, and only pages that pass `quality()` (blank, overlap, overflow, unreadable) are offered. The person picks one and downloads it. Without a model there are no variations. Learned runs become a selectable project type or a style (kept apart), grouped by topic taken from the content, with a document-and-idea needs list. Picking a type or a style in the UI applies it to the next deck. A type exports as a skill template through `cases/share.py` (structure only, with SKILL.md; file names and company names never leave).
 
 Any layout: `sheet_map.py` reads sheets that are not one clean list (several tables, totals and terms under a list, plain forms) and
 moves formulas, merges, charts and dropdowns along when a list grows. In Word (`doc_studio/like.py`) signature cells stay, note boxes are
@@ -95,12 +98,14 @@ word for word and is listed (`kept`); in files other than minutes a sentence wit
 
 ## Limits known today
 
-- Waterfall and combination charts are redrawn as a plain chart. Pictures of charts are pictures.
 - Sample decks saved as .ppt must be saved as .pptx first.
 - Preview pictures need Office or LibreOffice on the computer; the file itself does not.
 - A deck-engine made sample has 20 to 45 text boxes a page; that costs a longer prompt than a hand made one.
+- Local tools estimate chart values from bar heights when labels are missing. Rings, funnels and flows stay drawings.
+- Fidelity is a local score (pixels + geometry + palette). A vision model, when present, names leftover gaps for a repair round.
 
 ## Tests
 
 `tests/test_same_format.py`, invented data only: slots, charts on two pages from one sample page, figures without evidence, long text,
 room, workbook forms and merges, SQL safety, the HTTP flow, no model.
+`tests/test_same_mode.py`: local vision fallback, fidelity, variations, learning into a type or style, export/install, topic grouping, needs list.

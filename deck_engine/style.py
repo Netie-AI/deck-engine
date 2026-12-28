@@ -114,6 +114,8 @@ class Style:
     chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
     variety: bool = False                        # a deck made new (style.variety): the page shapes older specs did not have
     title_align: str = "left"                    # left | center (style.title_align, else the pack's)
+    private_flags: dict = field(default_factory=dict)
+    private_warn: str = ""
 
     @property
     def dark(self) -> bool:
@@ -128,7 +130,7 @@ class Style:
         return s[i % len(s)]
 
     def font_css(self, role: str) -> str:
-        stack = self.fonts.get(role) or self.fonts["body"]
+        stack = self.fonts.get(role) or self.fonts.get("body") or ["Arial"]
         generic = "serif" if role == "display" and any(
             f in ("Georgia", "Bodoni FLF", "Didot", "STZhongsong", "SimSun", "Times New Roman",
                   "Liberation Serif", "Noto Serif", "Noto Serif SC", "Noto Serif CJK SC",
@@ -222,13 +224,36 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         # The pack's lists grew on 18 Dec 2026. A spec written before that names a seed and expects the page it always got:
         # only a style that says variety: true (every deck the studio makes new) picks from the wider lists.
         pack = {**{k: v for k, v in pack.items() if k not in {x[0] for x in VARIETY.values()}}, **pack["classic"]}
+    priv_flags, priv_warn = {}, ""
+    try:
+        from .studio.private_style import apply_pack, report_flags
+        from .studio.private_style import load as load_private
+        from .studio.private_style import warning as private_warning
+        ps = load_private()
+        priv_warn = private_warning() or ""
+        if ps:
+            priv_flags = report_flags(ps)
+            if not pack_raw:
+                pack = apply_pack(copy.deepcopy(pack), ps)
+    except Exception:
+        pass
     density = s.get("density") or (preset.get("density") if preset else None) or pack.get("density", "standard")
     if density not in DENSITY:
         density = "standard"
     d = DENSITY[density]
-    c = dict(pack["colors"])
+    c = dict(pack.get("colors") or {})
     if active_p and active_p.get("colors"):
         c.update(active_p["colors"])
+    for k, v in (
+        ("paper", "#FFFFFF"), ("ink", "#111111"), ("muted", "#666666"),
+        ("neutral", "#888888"), ("accent", "#111111"), ("accent2", "#666666"),
+        ("good", "#1F7A4D"), ("bad", "#C8102E"), ("warn", "#D98E04"),
+        ("card", "#FFFFFF"), ("line", "#DDDDDD"), ("accent_soft", "#EEEEEE"),
+        ("card_line", "#E4E6EA"),
+    ):
+        c.setdefault(k, v)
+    if not c.get("series"):
+        c["series"] = [c["accent"]]
     # Page shape choices (see VARIETY): a pack lists what it allows, the seed picks, the spec's style wins.
     # A pack that lists nothing keeps the old page, so only the packs that opted in change.
     def choose(key: str, allowed: list | None = None):
@@ -258,9 +283,13 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
     hero = dict(pack.get("hero", {}))
     if active_p and active_p.get("hero"):
         hero.update(active_p["hero"])
-    fonts = dict(pack["fonts"])
+    fonts = dict(pack.get("fonts") or {})
     if active_p and active_p.get("fonts"):
         fonts.update(active_p["fonts"])
+    if not fonts.get("body"):
+        fonts["body"] = ["Arial", "Microsoft YaHei"]
+    if not fonts.get("display"):
+        fonts["display"] = list(fonts["body"])
     brand = s.get("brand") if isinstance(s.get("brand"), dict) else {}
     if brand:
         from . import brand as BRAND
@@ -268,11 +297,13 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         if alternate:
             BRAND.recolor(alternate, {}, brand)
         fonts = BRAND.apply_fonts(fonts, brand)
-    base_type = dict(pack["type"])
+    base_type = dict(pack.get("type") or {})
+    for k, v in (("title", 22), ("subtitle", 16), ("h3", 16), ("body", 14), ("small", 12), ("foot", 14), ("kpi", 22), ("big", 40)):
+        base_type.setdefault(k, v)
     if active_p and active_p.get("type_overrides"):
         base_type.update(active_p["type_overrides"])
     t = {k: round(v * d["k"]) for k, v in base_type.items()}
-    t["foot"] = max(t["foot"], 14)
+    t["foot"] = max(t.get("foot", 14), 14)
     title_style = s.get("title_style") or (active_p.get("title_style") if active_p and active_p.get("title_style") else None) or rng.pick("title_style", pack.get("title_styles", ["plain"]))
     card = s.get("card") or (active_p.get("card") if active_p and active_p.get("card") else None) or rng.pick("card", pack.get("cards", ["filled"]))
     margin_px = int(s.get("margin") or (active_p.get("margin_override") if active_p and active_p.get("margin_override") else None) or round(pack.get("margin", 72) * margin_scale))
@@ -324,6 +355,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         msg_style=msg_style, callout_style=callout_style, bg_tone=bg_tone, interlude=bool(interlude), chart_style=chart_style,
         variety=bool(s.get("variety")),
         title_align=s.get("title_align") or pack.get("title_align") or "left",
+        private_flags=priv_flags, private_warn=priv_warn,
     )
 
 

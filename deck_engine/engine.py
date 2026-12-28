@@ -118,6 +118,10 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
             report["private_assets"] = info["private_assets"]
             if any(x.get("do_not_publish") for x in info["private_assets"]):
                 report["do_not_publish"] = True
+        if getattr(st, "private_flags", None):
+            report.update(st.private_flags)
+        if getattr(st, "private_warn", None):
+            report.setdefault("warnings", []).append(st.private_warn)
         if info.get("live_talk"):
             report["live_talk"] = True
         report["page_text"] = BR.page_text(page)
