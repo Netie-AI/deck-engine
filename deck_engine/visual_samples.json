@@ -2058,5 +2058,6 @@
     }
    ]
   }
- }
+ },
+ "panorama": {"type": "diagram", "diagram": "panorama", "bands": [{"label": "读者服务", "kind": "lanes", "roles": [{"title": "馆员", "text": "（==懂读者==）"}, {"title": "志愿者", "text": "（==帮上手==）"}], "lanes": [{"head": "到馆", "sub": "（当场办好）", "items": ["办证", "借还", "阅览", "活动"]}, {"head": "线上", "sub": "（不用跑一趟）", "tone": "accent", "items": ["续借", "预约", "电子书", "咨询"]}]}, {"label": "五个分馆", "kind": "cells", "cols": [{"head": "总馆", "hot": true, "cells": [{"value": "182", "unit": "万册", "text": "馆藏"}, {"value": "41", "unit": "万人", "text": "持证读者"}]}, {"head": "河东馆", "cells": [{"value": "64", "unit": "万册", "text": "馆藏"}, {"value": "17", "unit": "万人", "text": "持证读者"}]}, {"head": "河西馆", "cells": [{"value": "58", "unit": "万册", "text": "馆藏"}, {"value": "15", "unit": "万人", "text": "持证读者"}]}, {"head": "大学城馆", "cells": [{"value": "47", "unit": "万册", "text": "馆藏"}, {"value": "22", "unit": "万人", "text": "持证读者"}]}, {"head": "儿童馆", "cells": [{"value": "29", "unit": "万册", "text": "馆藏"}, {"value": "12", "unit": "万人", "text": "持证读者"}]}]}, {"label": "背后系统", "kind": "zones", "zones": [{"side": "本馆", "cols": [{"head": "书", "items": ["编目", "典藏"]}, {"head": "人", "items": ["读者证", "排班"]}]}, {"side": "合作方", "more": true, "cols": [{"head": "物流 + 支付", "items": [["配送", "押金"], ["退换", "罚款"]]}, {"head": "内容", "items": ["电子书库"]}]}]}]}
 }
