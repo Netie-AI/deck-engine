@@ -1,13 +1,65 @@
 """The one-box front page: four form thumbs, one line many pages, a screenshot made editable."""
 import json
-from pathlib import Path
 
 import pytest
 
-from deck_engine.studio import formbank as FB, provider
-from deck_engine.studio.work import front
+from deck_engine.studio import formbank as FB, provider, redraw
+from deck_engine.studio.work import brief as B, front
 from tests.test_formbank import placed
 from tests.test_redraw import GOOD, NOTES, SETS, SHEET
+
+PAGE = {
+    "layout": "split", "title": "试验页", "blocks": [{"type": "text", "text": "ok"}],
+    "text": {"t0": "试验页"}, "tables": {}, "charts": {},
+}
+
+
+def must_have(payload):
+    """Same contract as kb_fill.ask: need is a key the JSON must contain."""
+    def ask(system, prompt, need):
+        if not isinstance(payload, dict):
+            raise RuntimeError("not a JSON object")
+        if need is not None and need not in payload:
+            raise RuntimeError(f"no '{need}' in the answer")
+        return payload
+    return ask
+
+
+def test_text_asks_for_claim_not_content():
+    seen = []
+    inner = must_have(GOOD)
+
+    def ask(system, prompt, need):
+        seen.append(need)
+        return inner(system, prompt, need)
+
+    raw = front._text(ask)(redraw.NOTES + NOTES)
+    assert seen == ["claim"]
+    assert json.loads(raw)["claim"] == GOOD["claim"]
+
+
+def test_flex_asks_for_layout_not_page():
+    seen = []
+    inner = must_have(PAGE)
+
+    def ask(system, prompt, need):
+        seen.append(need)
+        return inner(system, prompt, need)
+
+    got = front._flex(ask)("You fill in one finished page.", "Form:\n{\"layout\": \"split\"}")
+    assert seen == ["layout"] and got["layout"] == "split"
+
+
+def test_flex_asks_for_text_on_placed_pages():
+    seen = []
+    inner = must_have(PAGE)
+
+    def ask(system, prompt, need):
+        seen.append(need)
+        return inner(system, prompt, need)
+
+    got = front._flex(ask)(FB.PLACED, "Boxes:\nt0 [0 0 40 10] 8 字字")
+    assert seen == ["text"] and "text" in got
 
 
 def test_formbank_four_thumbnails(tmp_path, monkeypatch):
@@ -17,9 +69,10 @@ def test_formbank_four_thumbnails(tmp_path, monkeypatch):
 
     def write(f, facts, ask, **k):
         seen.append(f["id"])
+        ask("sys", "Form:\n{\"layout\": \"split\"}", "layout")
         return {"layout": "canvas", "title": f["zh"], "boxes": []}, []
 
-    r = front.fill_forms(got, "month | 8\nnext | 9", lambda *a, **k: {}, write=write, seed=3)
+    r = front.fill_forms(got, "month | 8\nnext | 9", must_have(PAGE), write=write, seed=3)
     assert r["how"] == "formbank" and len(r["picks"]) == 4
     assert len({p["id"] for p in r["picks"]}) == 4 == len(set(seen))
     packed = front.packed(r, "试验", "zh", 3)
@@ -28,18 +81,57 @@ def test_formbank_four_thumbnails(tmp_path, monkeypatch):
 
 
 def test_formbank_falls_back_when_nothing_fits():
-    r = front.fill_forms({"points": 1}, "x", lambda *a, **k: {})
+    r = front.fill_forms({"points": 1}, "x", must_have(PAGE))
     assert r["picks"] == [] and r["how"] == "formbank"
 
 
 def test_one_line_many_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
-    r = front.from_notes(NOTES, SETS, lambda p: json.dumps(GOOD, ensure_ascii=False), n=4, seed=1)
+    r = front.from_notes(NOTES, SETS, must_have(GOOD), n=4, seed=1)
     assert r["how"] == "bloom" and 1 <= len(r["picks"]) <= 4
     assert len({p["id"] for p in r["picks"]}) == len(r["picks"])
     assert r["asks"] and all("ask" in a for a in r["asks"])
     packed = front.packed(r, "试验", "zh", 1)
     assert packed["report"]["asks"] and packed["spec"]["slides"]
+
+
+def test_one_line_many_pages_request_is_a_deck_and_returns_picks(tmp_path, monkeypatch):
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    b = B.rules("一句话多种页面：做一个介绍", [], [], tmp_path)
+    assert b["make"] == "deck" and b["sure"]
+    r = front.try_deck(tmp_path, {"files": []}, [{"text": NOTES, "rows": SETS["m"]}],
+                       "一句话多种页面：" + NOTES, must_have(GOOD), {"title": "介绍", "lang": "zh"}, 1)
+    assert r and r["report"]["how"] == "bloom"
+    assert 1 <= len(r["report"]["picks"]) <= 4
+
+
+def test_sets_from_csv_and_structured_facts_reach_the_house_bank(tmp_path, monkeypatch):
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    (tmp_path / "files").mkdir()
+    (tmp_path / "files" / "t1.csv").write_text(
+        "month,site,cost\n6月,North,117.7\n6月,South,90.1\n7月,North,116.5\n7月,South,88.0\n"
+        "8月,North,113.8\n8月,South,86.2\n9月,North,111.1\n9月,South,84.0\n",
+        encoding="utf-8",
+    )
+    p = {"files": [{"id": "t1", "name": "sites.csv", "kind": "table"}]}
+    facts = [{"id": "H1", "text": "North and south costs fell every month from June to September.",
+              "rows": [{"month": "6月", "n": 117.7}, {"month": "7月", "n": 116.5},
+                       {"month": "8月", "n": 113.8}, {"month": "9月", "n": 111.1}]}]
+    sets = front.sets_from(facts, facts[0]["text"], tmp_path, p)
+    assert sets and any(len(v) >= 4 for v in sets.values())
+    assert " | " not in facts[0]["text"]
+    got = front.got_from(sets, facts[0]["text"])
+    assert FB.pick(front.bank(), got, 4, 3)
+    seen = []
+
+    def write(f, facts_s, ask, **k):
+        seen.append(f["id"])
+        return {"layout": "canvas", "title": f["zh"], "boxes": [{"text": "x"}]}, []
+
+    monkeypatch.setattr(FB, "write", write)
+    r = front.try_deck(tmp_path, p, facts, "做一份月报", must_have(PAGE), {"title": "月报", "lang": "zh"}, 3)
+    assert r and r["report"]["how"] == "formbank" and len(r["spec"]["slides"]) == 4
+    assert len(set(seen)) == 4
 
 
 def test_screenshot_becomes_editable_and_lists_figures(tmp_path, monkeypatch):

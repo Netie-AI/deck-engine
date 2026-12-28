@@ -1335,6 +1335,7 @@ def test_multi_series_chart_does_not_collapse_to_one():
     assert not F._keep_round({"x": 1}, 73.2, one, 1, 76.3, three, 3)
     assert F._keep_round({"x": 1}, 78.9, (8, 1, 2), 2, 76.1, (10, 1, 2), 2)
     assert not F._keep_round({"x": 1}, 80.0, (0, 0, 0), 0, 76.1, (10, 1, 2), 2)
+    assert not F._keep_round({"x": 1}, 75.2, (12, 1, 2), 2, 77.2, (10, 1, 2), 2)
 
 
 def test_chart_does_not_fill_from_a_label_lookup():
@@ -1680,3 +1681,18 @@ def test_confidentiality_mark_is_kept_and_its_loss_fails():
     s = DL.Sample(blob)
     assert any("内部资料" in t for t in s.frame.values())
     assert DL._hold_frame("内部资料") and not DL._hold_frame("page 3")
+
+
+def test_left_does_not_flag_a_name_inside_the_kept_footer():
+    from pptx import Presentation
+    from pptx.util import Emu, Inches
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    sl.shapes.add_textbox(Inches(0.4), Inches(0.4), Inches(8), Inches(0.5)).text_frame.text = "Bakers sold 12 loaves"
+    sl.shapes.add_textbox(Inches(0.4), Inches(7.05), Inches(8), Inches(0.3)).text_frame.text = "Larkspur Observatory  |  内部资料"
+    blob = _pptx_bytes(prs)
+    end = DL.check(["Larkspur Observatory", "Old title of the sample"], [], [{"slots": {}}], blob,
+                   {"L1": "Bakers sold 12 loaves"}, frame=["Larkspur Observatory  |  内部资料"])
+    assert "Larkspur Observatory" not in end["left"]
+    assert end["lost"] == []

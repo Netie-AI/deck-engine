@@ -18,6 +18,7 @@ def kind(f: dict) -> str:
     return EXT.get(Path(f["name"]).suffix.lower()) or f.get("looks") or any_sample.kind_of(f["name"]) or ""
 
 
+LOOKS = re.compile(r"一句话多种页面|多种页面|四种?(?:版式|样子|风格)|one[\s-]?line.{0,12}many[\s-]?pages|four (?:looks|styles|pages)", re.I)
 FILM = r"(?:短片|短视频|小视频|宣传片|视频(?!会议|号|通话|监控))(?!的?(?:海报|脚本|文案))|\b(?:film|video|reel)\b(?! (?:call|conference|meeting|wall))"
 WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote"), ("film", FILM), ("deck", "宣传"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
          ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|脚本|文案|讲稿|发言稿|minutes|report|memo|letter|邮件"))
@@ -69,6 +70,8 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     clause = re.split(r"[，,。；;\n]", t)[0].strip(" ！!？?的吧")
     last_word = next((k for k, p in ENDS if re.search(rf"(?:{p})$", clause, re.I)), None) if re.search(r"[\u3400-\u9fff]", clause) else None
     make = first[0][2] if first else last_word or next((k for k, p in WORDS if re.search(p, t, re.I)), None)
+    if LOOKS.search(t):
+        make = "deck"
     named = bool(make)
     same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
     if not make and skill and skill.get("output") in MAKES:
@@ -145,6 +148,9 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
+    if LOOKS.search(text):
+        b["make"] = "deck"
+        b["sure"] = True
     if b["make"] == "poster":                   # the words on it are all there is: nothing to ask, no project needed
         from media_engine import plan as poster
         from . import lanes

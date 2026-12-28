@@ -2437,14 +2437,17 @@ def _words(blob: bytes) -> list[str]:
     return [t for t in out if t.strip()]
 
 
-def check(s_was: list[str], kept: list[str], pages: list[dict], blob: bytes, lines: dict[str, str]) -> dict:
+def check(s_was: list[str], kept: list[str], pages: list[dict], blob: bytes, lines: dict[str, str],
+          frame: list[str] | None = None) -> dict:
     now = _words(blob)
     flat = re.sub(r"\s", "", "\n".join(now))
     mat = re.sub(r"\s", "", " ".join(lines.values()))
     said = [y["text"] for p in pages for v in p["slots"].values() if isinstance(v, list) for y in v if "text" in y] + [q for p in pages for v in p["slots"].values() if isinstance(v, list) for y in v if y.get("c") for c in y["c"] if c for q in c.split("\n")]
     lost = [t for t in dict.fromkeys(said) if len(q := re.sub(r"\s", "", _plain(t))) > 3 and q not in flat]
     mine = {re.sub(r"\s", "", _plain(t)) for t in said}
-    left = [t for t in dict.fromkeys(s_was) if re.sub(r"\s", "", _plain(t)) not in mine and not any(re.sub(r"\s", "", _plain(t)) in q for q in mine) and len(q := re.sub(r"\s", "", _plain(t))) >= 6 and q in flat and q not in mat and t not in kept]
+    held = list(kept) + [t for t in (frame or []) if t]
+    foot = re.sub(r"\s", "", "".join(_plain(t) for t in (frame or []) if t))
+    left = [t for t in dict.fromkeys(s_was) if re.sub(r"\s", "", _plain(t)) not in mine and not any(re.sub(r"\s", "", _plain(t)) in q for q in mine) and len(q := re.sub(r"\s", "", _plain(t))) >= 6 and q in flat and q not in mat and t not in held and q not in foot]
     return {"lost": lost, "left": left}
 
 
@@ -2563,7 +2566,8 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
             q.setdefault("head", "")
     out = build(s, json.loads(json.dumps(pages)), pics, lang, frame)
     count = len(Presentation(io.BytesIO(out)).slides)
-    end = check(was, kept + [t for t in s.frame.values() if t not in frame], pages, out, lines)
+    frame_keep = [t for t in s.frame.values() if t not in frame]
+    end = check(was, kept, pages, out, lines, frame_keep)
     need = [f"page {n}: {q['need']}" for n, p in enumerate(pages, 1) for v in p["slots"].values() if isinstance(v, dict) for q in v.get("items") or [v] if "need" in q]
     emptied = [f"page {n}: title empty" for n, p in enumerate(pages, 1)
                if n <= len(s.pages) and s.pages[n - 1].get("title")

@@ -4,6 +4,7 @@ Local taste and remembered forms stay on this laptop. A screenshot is read only 
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from .. import bloom, formbank, from_image, provider, redraw
+from .brief import LOOKS
 
 TASTE = "taste.json"
 
@@ -41,12 +43,25 @@ def bank() -> list[dict]:
     return formbank.load(formbank.home(), formbank.HOUSE)
 
 
+def _need(system: str, prompt: str) -> str:
+    """The key kb_fill.ask must find: authored pages have layout, placed pages have text, notes have claim."""
+    s, p = str(system or ""), str(prompt or "")
+    if "Boxes:" in p or ('"text"' in s and '"tables"' in s):
+        return "text"
+    if '"claim"' in p[:900] or p.lstrip().startswith("Read the notes"):
+        return "claim"
+    return "layout"
+
+
 def _flex(ask):
+    """Desk askers take (system, prompt, need). Do not invent a 'page' key the model never returns."""
     def go(*a):
         try:
             return ask(*a)
         except TypeError:
-            return ask(*a[:2]) if len(a) > 2 else ask(*a, "page")
+            if len(a) > 2:
+                return ask(*a[:2])
+            return ask(*a, _need(a[0] if a else "", a[1] if len(a) > 1 else ""))
     return go
 
 
@@ -55,19 +70,127 @@ def _text(ask):
         try:
             r = ask(prompt)
         except TypeError:
-            r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "content")
+            r = ask("Copy figures from the notes into JSON. JSON only.", prompt, "claim")
         return json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else (r or "")
     return go
 
 
-def sets_from(facts: list, notes: str = "") -> dict[str, list[dict]]:
+def _cell(v):
+    if v is None:
+        return ""
+    t = str(v).strip()
+    if not t:
+        return ""
+    n = t.replace(",", "")
+    try:
+        x = float(n)
+        return int(x) if x == int(x) else x
+    except ValueError:
+        return t
+
+
+def _pipe_rows(text: str) -> list[dict]:
     rows = []
-    for f in facts or []:
-        t = str(f.get("text") or "")
-        if " | " in t:
-            cells = [x.strip() for x in t.split("|")]
-            rows.append({f"c{i}": c for i, c in enumerate(cells)})
-    return {"t": rows} if len(rows) >= 2 else {}
+    for line in (text or "").splitlines():
+        if " | " not in line and "\t" not in line:
+            continue
+        cells = [x.strip() for x in (line.split("|") if " | " in line else line.split("\t"))]
+        if len(cells) >= 2:
+            rows.append({f"c{i}": _cell(c) for i, c in enumerate(cells)})
+    if len(rows) < 2:
+        return []
+    n = len(rows[0])
+    keep = [r for r in rows if len(r) == n]
+    return keep if len(keep) >= 2 else []
+
+
+def _table_file(path: Path) -> list[dict]:
+    ext = path.suffix.lower()
+    try:
+        if ext in {".csv", ".tsv"}:
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.DictReader(f, delimiter="\t" if ext == ".tsv" else ","))
+            return [{k: _cell(v) for k, v in r.items() if k is not None} for r in rows if any(str(x or "").strip() for x in r.values())]
+        if ext in {".xlsx", ".xlsm"}:
+            import openpyxl
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            ws = next(s for s in wb if s.sheet_state == "visible")
+            raw = list(ws.iter_rows(values_only=True))
+            wb.close()
+            if len(raw) < 2:
+                return []
+            keys = [str(c or f"c{i}") for i, c in enumerate(raw[0])]
+            return [dict(zip(keys, (_cell(v) for v in r))) for r in raw[1:] if any(x is not None and str(x).strip() for x in r)]
+    except Exception:
+        return []
+    return []
+
+
+def _series_rows(text: str) -> list[dict]:
+    """Labeled figures in notes (6月 117.7, June 116.5) become one trend table."""
+    pat = re.compile(
+        r"(?:((?:19|20)\d{2}\s*年)?\s*)?(\d{1,2}\s*月|[Qq]\s*[1-4]|第\s*[1-4]\s*季|"
+        r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s*[：:=\s]\s*"
+        r"([+-]?\d[\d,]*(?:\.\d+)?)",
+        re.I,
+    )
+    pairs, seen = [], set()
+    for m in pat.finditer(text or ""):
+        label = ((m.group(1) or "") + (m.group(2) or "")).strip()
+        if not label or label in seen:
+            continue
+        seen.add(label)
+        pairs.append({"period": label, "value": _cell(m.group(3))})
+    return pairs if len(pairs) >= 4 else []
+
+
+def _rows_of(obj) -> list[dict]:
+    if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+        return obj
+    if isinstance(obj, dict) and isinstance(obj.get("rows"), list):
+        return [r for r in obj["rows"] if isinstance(r, dict)]
+    return []
+
+
+def sets_from(facts: list, notes: str = "", d: Path | None = None, p: dict | None = None) -> dict[str, list[dict]]:
+    """Tables for the form bank: pipes, CSV/xlsx on the project, structured fact rows, labeled series."""
+    out: dict[str, list[dict]] = {}
+    blobs = [notes or ""]
+    for i, f in enumerate(facts or []):
+        if not isinstance(f, dict):
+            blobs.append(str(f))
+            continue
+        blobs.append(str(f.get("text") or ""))
+        for key in ("rows", "table", "cells", "data"):
+            rows = _rows_of(f.get(key))
+            if len(rows) >= 2:
+                out[str(f.get("id") or key) + str(i)] = rows
+                break
+    n = 0
+    for blob in blobs:
+        rows = _pipe_rows(blob)
+        if len(rows) >= 2:
+            out[f"t{n}"] = rows
+            n += 1
+        series = _series_rows(blob)
+        if series:
+            out[f"s{n}"] = series
+            n += 1
+    if d is not None and p:
+        folder = Path(d) / "files"
+        for f in p.get("files") or []:
+            fid, name = str(f.get("id") or ""), str(f.get("name") or "")
+            if not fid:
+                continue
+            ext = Path(name).suffix.lower()
+            path = next((q for q in folder.glob(f"{fid}.*") if q.suffix.lower() == ext or q.suffix.lower() in {".csv", ".tsv", ".xlsx", ".xlsm"}), None)
+            rows = _table_file(path) if path is not None else []
+            if len(rows) < 2:
+                txt = folder / f"{fid}.txt"
+                rows = _pipe_rows(txt.read_text("utf-8")) if txt.is_file() else []
+            if len(rows) >= 2:
+                out[Path(name).stem or fid] = rows
+    return {k: v for k, v in out.items() if len(v) >= 2}
 
 
 def got_from(sets: dict, notes: str = "") -> dict[str, int]:
@@ -187,9 +310,10 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
     if imgs and (only_pic or short or re.search(r"截图|screenshot", want, re.I)):
         log("截图变可编辑")
         return packed(from_shot(imgs[0], from_image.see_runner(), log), b.get("title") or want[:40], b.get("lang") or "zh", seed)
-    sets = sets_from(facts, notes)
+    many = bool(LOOKS.search(want or ""))
+    sets = sets_from(facts, notes, d, p)
     got = got_from(sets, notes)
-    if sets and formbank.pick(bank(), got, 1, seed):
+    if not many and sets and formbank.pick(bank(), got, 1, seed):
         log("用版式库填四页")
         lang = "Simplified Chinese" if (b.get("lang") or "zh").startswith("zh") else "English"
         find = _finder(d) if b.get("find") is not False else None
@@ -200,7 +324,7 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
             r = {"picks": []}
         if r["picks"]:
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
-    if len(re.sub(r"\s+", "", notes)) >= 12:
+    if many or len(re.sub(r"\s+", "", notes)) >= 12:
         log("一句话多种页面")
         try:
             r = from_notes(notes, sets, ask, 4, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")

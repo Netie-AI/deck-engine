@@ -234,16 +234,25 @@ def _proved_n(payload: dict) -> tuple:
 
 
 def _keep_round(best, sc, proved, series_n, old_sc, old_p, old_series) -> bool:
-    """Keep this round unless it lost chart series, emptied a proved deck, or is a worse look."""
+    """Keep this round unless it lost chart series, emptied a proved deck, or is a worse look.
+
+    A higher visual score wins among non-empty rounds. When the score does not improve, keep the
+    new round only if it proved more (and never replace a higher score with a lower one).
+    """
     if best is None:
         return True
     if old_series >= 2 and series_n < old_series:
         return False
     empty, had = proved[0] == 0 and proved[1] == 0, old_p[0] > 0 or old_p[1] > 0
-    if sc is not None and old_sc >= 0 and sc > old_sc:
-        return not (empty and had)
-    worse_look = sc is not None and old_sc >= 0 and (old_sc - sc) >= 8
-    return (proved > old_p and not worse_look) or (proved == old_p and sc is not None and sc > old_sc)
+    if empty and had:
+        return False
+    if sc is not None and old_sc >= 0:
+        if sc > old_sc:
+            return True
+        if sc < old_sc:
+            return False
+        return proved > old_p
+    return proved > old_p
 
 
 def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Callable | None = None,
