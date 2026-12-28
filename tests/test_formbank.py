@@ -241,3 +241,35 @@ def test_a_drawing_kept_as_a_picture_is_not_taken_for_a_photo(tmp_path):
     p.save(str(tmp_path / "b.pptx"))
     spec, why = F.standing(tmp_path / "b.pptx")
     assert why == {"a drawing kept as a picture": 1} and len(spec["slides"]) == 5
+
+
+def test_a_field_nobody_knows_is_not_kept():
+    """Another branch gave paragraphs a list of runs with the words in it: 124 good pages were refused for words left in them."""
+    s = placed()
+    s["boxes"][1]["paras"][0]["runs"] = [{"t": "某客户", "px": 20}]
+    s["boxes"][1]["link"] = "某客户的地址"
+    s["boxes"][-1]["table"]["rows"][1]["cells"][0]["comment"] = "某客户"
+    (f,), why = F.learn({"slides": [s]})
+    assert not why and "客户" not in json.dumps(f["slide"], ensure_ascii=False)
+
+
+def test_a_note_over_a_table_goes_and_the_panel_under_it_stays():
+    s = placed()["boxes"]
+    note = {"x": .45, "y": .25, "w": .3, "h": .2, "shape": {"kind": "rect", "fill": "#FFFF00"}, "text": "请按此填写"}
+    panel = {"x": .48, "y": .15, "w": .5, "h": .6, "shape": {"kind": "rect", "fill": "#F5F5F7"}}
+    out = F.honest([panel, *s, note], F.inside)
+    assert note not in out and panel in out
+
+
+def test_contents_pages_stamps_and_edge_bands_are_not_learned(tmp_path):
+    import office_like as O
+    from pptx import Presentation
+    p = Presentation(str(O.make(tmp_path / "a.pptx")))
+    s = p.slides.add_slide(p.slide_layouts[6]).shapes
+    for i in range(6):
+        O.say(s, 3, 1.5 + i * .8, .6, .5, f"0{i + 1}", 18, True)
+        O.say(s, 4, 1.5 + i * .8, 5, .5, f"第{i + 1}章 项目概况", 18, True)
+    p.slides[1].shapes.add_picture(O.picture(1600, 100, "#CCCCCC"), 0, O.I(6.9), p.slide_width, O.I(.6))
+    p.save(str(tmp_path / "b.pptx"))
+    spec, why = F.standing(tmp_path / "b.pptx")
+    assert why == {"a contents page": 1} and not [b for b in spec["slides"][1]["boxes"] if b.get("role") == "picture"]
