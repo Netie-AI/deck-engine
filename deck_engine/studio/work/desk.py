@@ -450,36 +450,44 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
 
 
+_PAPER_SKIP = frozenset({
+    "kind", "layout", "pack", "licence", "src", "uri", "fit", "frame", "id",
+    "x", "y", "w", "h", "size", "color", "bold", "align", "wrap", "font", "line_w",
+    "lang", "type", "seed", "density", "role", "variant", "col", "col_weight",
+    "across", "weight", "chart", "diagram", "art", "hero", "palette", "bg_tone",
+    "variety", "auto_icons",
+})
+
+
 def _spec_paper(spec: dict) -> str:
-    """Slide titles, bodies, tables and KPIs as one paper. Edit facts come from this, not the instruction alone."""
+    """All of a deck's content as one paper: canvas boxes, chart values and series, tables, titles.
+    Layout, colours and image URIs are skipped. Edit facts come from this, not the instruction alone."""
     lines: list[str] = []
-    if spec.get("title"):
-        lines.append(str(spec["title"]))
-    for sl in spec.get("slides") or []:
-        if not isinstance(sl, dict):
-            continue
-        for k in ("title", "subtitle", "message", "takeaway", "notes"):
-            if sl.get(k):
-                lines.append(str(sl[k]))
-        for b in sl.get("blocks") or []:
-            if not isinstance(b, dict):
-                continue
-            for k in ("title", "body", "text", "caption"):
-                if b.get(k):
-                    lines.append(str(b[k]))
-            for it in b.get("items") or b.get("points") or []:
-                if isinstance(it, dict):
-                    lines.append(" ".join(str(it.get(k) or "") for k in ("label", "value", "unit", "text") if it.get(k)))
-                elif str(it).strip():
-                    lines.append(str(it))
-            for row in b.get("rows") or []:
-                if isinstance(row, dict):
-                    lines.append(" ".join(str(v) for v in row.values()))
-                elif isinstance(row, (list, tuple)):
-                    lines.append(" ".join(str(c) for c in row))
-            for k in b.get("kpis") or []:
-                if isinstance(k, dict):
-                    lines.append(f"{k.get('label') or ''} {k.get('value') or ''} {k.get('unit') or ''}".strip())
+
+    def walk(o, key: str = "") -> None:
+        if key in _PAPER_SKIP and not isinstance(o, (dict, list, tuple)):
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, str(k))
+            return
+        if isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v, key)
+            return
+        if isinstance(o, bool) or o is None:
+            return
+        if isinstance(o, (int, float)):
+            lines.append(str(o))
+            return
+        s = str(o).strip()
+        if not s or s.startswith(("http://", "https://", "data:")):
+            return
+        if re.fullmatch(r"#[0-9A-Fa-f]{3,8}", s):
+            return
+        lines.append(s)
+
+    walk(spec)
     return "\n".join(x for x in lines if str(x).strip())[:12_000]
 
 

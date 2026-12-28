@@ -262,20 +262,66 @@ def test_search_falls_back_past_bing_and_wikipedia(monkeypatch):
     assert got and got[0]["url"] == "https://pumps.example.org/care"
 
 
-def test_company_query_skips_extra_web_sources(monkeypatch):
+def test_explicit_search_uses_every_source(monkeypatch):
     seen: list = []
 
     def get(url, cap=0):
         seen.append(url)
         if "bing.com" in url:
             return url, "text/xml", RSS.encode()
-        if "wikipedia" in url or "wikidata" in url:
-            return url, "application/json", b'{"query": {"search": []}, "search": []}'
-        raise AssertionError("extra source " + url)
+        if "wikipedia" in url or "wikidata" in url or "duckduckgo" in url:
+            return url, "application/json", b'{"query": {"search": []}, "search": [], "RelatedTopics": []}'
+        raise connectors.ConnectorError(url[:80])
 
     monkeypatch.setattr(look_up.connectors, "fetch_public", get)
-    look_up.search("huawei confidential quarterly", get=look_up.connectors.fetch_public)
-    assert not any("duckduckgo" in u or "wikidata" in u for u in seen)
+    look_up.search("ISO 9001", get=look_up.connectors.fetch_public)
+    joined = " ".join(seen)
+    assert "bing.com" in joined and "wikipedia.org" in joined
+    assert "duckduckgo" in joined and "wikidata.org" in joined
+
+
+def test_wikidata_http_urls_are_https(monkeypatch):
+    body = json.dumps({"search": [{
+        "label": "ISO 9000", "concepturi": "http://www.wikidata.org/entity/Q10668",
+        "description": "quality management family that includes ISO 9001",
+    }]})
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            raise connectors.ConnectorError("bing down")
+        if "list=search" in url or "opensearch" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        if "wikidata" in url:
+            return url, "application/json", body.encode()
+        if "duckduckgo" in url:
+            return url, "text/html", b"Unfortunately, bots use DuckDuckGo too"
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True)
+    assert hits and hits[0]["url"].startswith("https://www.wikidata.org/")
+    assert warn  # engines blocked; only wiki-family remains
+
+
+def test_wiki_only_after_junk_and_block_is_reported(monkeypatch):
+    wiki = json.dumps({"query": {"search": [
+        {"title": "ISO 9000 family", "snippet": "ISO 9001 quality management systems"}]}})
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", RSS.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", wiki.encode()
+        if "duckduckgo" in url:
+            return url, "text/html", b"Unfortunately, bots use DuckDuckGo too"
+        if "wikidata" in url:
+            return url, "application/json", b'{"search": []}'
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True)
+    assert hits and all("wikipedia.org" in x["url"] or "wikidata.org" in x["url"] for x in hits)
+    assert warn and "维基百科" in warn
 
 
 def test_rank_keeps_model_picks():

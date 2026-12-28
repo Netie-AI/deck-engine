@@ -373,22 +373,23 @@ def snapshot(home: Path | None = None, profile: str = DEFAULT_PROFILE, *,
                 overlay = patch_path.read_text(encoding="utf-8")
             except OSError:
                 overlay = ""
-    if credentials is None and load_keys and cred_path.is_file() and not skip_live:
+    if credentials is None and cred_path.is_file() and not skip_live:
         try:
             credentials = cred_path.read_text(encoding="utf-8")
         except OSError:
             credentials = ""
     providers = parse_providers(overlay or "")
     default = parse_default_model(overlay or "")
+    refs = refs_from_credentials(credentials or "")
     loaded = []
     adopt = (os.environ.get("DECK_STUDIO_DSH_KEYS") or "").strip() == "1"
-    if load_keys and credentials:
-        loaded = apply_keys(refs_from_credentials(credentials), providers,
-                            adopt=adopt, default=default)
+    if load_keys and refs:
+        loaded = apply_keys(refs, providers, adopt=adopt, default=default)
     rows = []
     for p in providers:
         env_name = p.get("apiKeyEnv") or ""
-        has = bool(env_name and os.environ.get(env_name))
+        in_file = bool(env_name and str(refs.get(env_name) or "").strip())
+        has = bool(env_name and (os.environ.get(env_name) or in_file))
         if p["kind"] == "ascend" and not has:
             has = bool(provider._ascend_key_name())
         rows.append({**p, "has_key": has})

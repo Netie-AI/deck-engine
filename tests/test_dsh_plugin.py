@@ -187,6 +187,29 @@ def test_mcp_protocol_only_supported():
     assert ok["result"]["protocolVersion"] == "2025-11-25"
 
 
+def test_spec_paper_includes_canvas_boxes_and_chart_series():
+    from deck_engine.studio.work import desk
+    spec = {
+        "kind": "deck", "title": "Canvas review",
+        "style": {"pack": "consult", "seed": 3},
+        "slides": [{
+            "layout": "canvas",
+            "boxes": [
+                {"x": 0.1, "y": 0.08, "w": 0.5, "h": 0.12, "text": "Fictional load is 72 percent", "size": 44},
+                {"x": 0.1, "y": 0.3, "block": {
+                    "type": "chart", "chart": "column", "title": "Sales",
+                    "categories": ["Jan", "Feb"], "values": [120, 150],
+                    "series": [{"name": "Units", "values": [120, 150]}],
+                }},
+            ],
+        }],
+    }
+    paper = desk._spec_paper(spec)
+    assert "72" in paper and "120" in paper and "150" in paper
+    assert "Jan" in paper and "Units" in paper
+    assert "0.1" not in paper and "consult" not in paper
+
+
 def test_probe_requires_pptx_stack():
     from deck_engine.studio.dsh_plugin import install as I
     assert "pypdfium2" in I.PROBE and "pptx" in I.PROBE and "fastapi" in I.PROBE

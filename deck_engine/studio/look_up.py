@@ -25,8 +25,13 @@ WANT = re.compile(r"上网|网上|互联网|网络上|联网|查一下|查查|�
 FEED = "https://www.bing.com/search?format=rss&q={q}"
 WIKI = "https://LANG.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch={q}"
 DDG = "https://html.duckduckgo.com/html/?q={q}"
+DDG_LITE = "https://lite.duckduckgo.com/lite/?q={q}"
+DDG_API = "https://api.duckduckgo.com/?q={q}&format=json&no_html=1&skip_disambig=1"
 OPEN = "https://LANG.wikipedia.org/w/api.php?action=opensearch&format=json&limit=5&search={q}"
 WIKIDATA = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=LANG&limit=5&search={q}"
+CHALLENGE = re.compile(r"bots use duckduckgo|enable javascript|access denied|captcha|unusual traffic", re.I)
+WIKI_HOST = re.compile(r"(?:^|\.)(?:wikipedia|wikimedia|wikidata)\.org$", re.I)
+WARN_WIKI = "搜索引擎被拦或答非所问，结果只有维基百科。把网址贴进要求，或设置 DECK_STUDIO_SEARCH_URL。"
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 
@@ -45,9 +50,12 @@ def wants(said: str) -> bool:
 
 
 def _safe(t: str) -> str:
-    """What may stand in a search: the words typed, without mail addresses and long numbers."""
+    """What may stand in a search: the words typed, without mail, long numbers, URLs or local paths.
+    No company-name list: an explicit web search sends the same cleaned words to every source."""
     t = LINK.sub(" ", t)
+    t = re.sub(r"(?i)\b(?:file|https?)://\S+", " ", t)
     t = re.sub(r"\S+@\S+|\d[\d\s-]{6,}\d", " ", t)
+    t = re.sub(r"[A-Za-z]:\\[^\s]+|\\\\[^\s]+|(?:/(?:home|Users|users)/)[^\s]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -75,14 +83,26 @@ def fits(text: str, q: str, share: float = .4) -> bool:
     return bool(w) and hit >= max(min(2, len(w)), share * len(w))
 
 
-def _public_topic(q: str) -> bool:
-    """True when the query is a public topic. Company files, paths and identifiers stay on this computer."""
-    from . import web_facts
-    try:
-        web_facts.sanitize_query((q or "")[:web_facts.MAX_QUERY])
-        return True
-    except web_facts.QueryRefused:
+def _wiki(url: str) -> bool:
+    host = (urlsplit(url or "").hostname or "").lower()
+    return bool(WIKI_HOST.search(host))
+
+
+def _https(url: str) -> str:
+    """Wikidata concepturi is http://www.wikidata.org/...; keep it as https. Other http links stay dropped."""
+    u = (url or "").strip()
+    if u.startswith("http://"):
+        https = "https://" + u[7:]
+        if _wiki(https):
+            return https
+    return u
+
+
+def _challenge(blob: bytes) -> bool:
+    if not blob:
         return False
+    head = blob[:4000].decode("utf-8", "replace")
+    return bool(CHALLENGE.search(head))
 
 
 def _parse_hits(blob: bytes, lang: str) -> list[dict]:
@@ -110,6 +130,23 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
             rows.append({"title": str(x.get("label") or x.get("title") or ""),
                          "url": str(x.get("concepturi") or x.get("url") or ""),
                          "about": str(x.get("description") or "")})
+        return rows
+    if isinstance(o, dict) and (o.get("RelatedTopics") is not None or o.get("AbstractURL")):
+        rows = []
+        if o.get("AbstractURL"):
+            rows.append({"title": str(o.get("Heading") or ""), "url": str(o["AbstractURL"]),
+                         "about": str(o.get("AbstractText") or "")})
+
+        def topics(items) -> None:
+            for t in items or []:
+                if not isinstance(t, dict):
+                    continue
+                if t.get("FirstURL"):
+                    text = html.unescape(re.sub(r"<[^>]+>", "", str(t.get("Text") or "")))
+                    rows.append({"title": text[:120], "url": str(t["FirstURL"]), "about": text})
+                topics(t.get("Topics"))
+
+        topics(o.get("RelatedTopics"))
         return rows
     if isinstance(o, dict):
         got = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "about": str(x.get("content") or "")}
@@ -139,35 +176,52 @@ def _rank(rows: list[dict], q: str, ask) -> list[dict]:
         return base
 
 
-def search(q: str, get=connectors.fetch_public) -> list[dict]:
-    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS, Wikipedia, DuckDuckGo HTML
-    and Wikidata. No extra key. Extra sources run only on the real fetcher so tests that inject `get` stay isolated."""
+def search(q: str, get=connectors.fetch_public, *, report: bool = False):
+    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS, Wikipedia,
+    DuckDuckGo (HTML, lite, instant answer) and Wikidata. No extra key. The same cleaned query goes
+    to every source. Extra sources run only on the real fetcher so tests that inject `get` stay isolated.
+    report=True -> (hits, warn). warn is set when engines were blocked or junk and only wiki-family remains."""
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
     last, out, seen = None, [], set()
-    extra = get is connectors.fetch_public and "{q}" not in own and _public_topic(q)
+    blocked = junk = False
+    extra = get is connectors.fetch_public and "{q}" not in own
     urls = [own] if "{q}" in own else [FEED, WIKI.replace("LANG", lang)]
     if extra:
-        urls += [DDG, OPEN.replace("LANG", lang), WIKIDATA.replace("LANG", lang)]
+        urls += [DDG, DDG_LITE, DDG_API, OPEN.replace("LANG", lang), WIKIDATA.replace("LANG", lang)]
 
-    def add(rows: list[dict], loose: bool) -> None:
+    def add(rows: list[dict], loose: bool) -> int:
+        n = 0
         for x in rows:
-            x["about"] = html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()
-            u = x.get("url") or ""
+            x = {**x, "url": _https(x.get("url") or ""),
+                 "about": html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()}
+            u = x["url"]
             blob = (x.get("title") or "") + " " + x["about"]
             if u.startswith("https://") and u not in seen and (loose or fits(blob, q, .34)):
                 seen.add(u)
                 out.append(x)
+                n += 1
+        return n
 
     for u in urls:
         try:
             blob = _mine(u.replace("{q}", quote(q))) if u == own else get(u.replace("{q}", quote(q)), 3_000_000)[2]
-            add(_parse_hits(blob, lang), loose=(u == own))
+            if _challenge(blob):
+                blocked = True
+                continue
+            rows = _parse_hits(blob, lang)
+            kept = add(rows, loose=(u == own))
+            raw_web = [r for r in rows if r.get("url") and not _wiki(_https(r["url"]))]
+            if raw_web and not kept:
+                junk = True
         except (connectors.ConnectorError, ET.ParseError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as e:
             last = e
+            blocked = True
     if not out and last:
         raise connectors.ConnectorError(str(last)[:160])
-    return out
+    wiki_only = bool(out) and all(_wiki(x["url"]) for x in out)
+    warn = WARN_WIKI if wiki_only and (blocked or junk) else ""
+    return (out, warn) if report else out
 
 
 def _mine(url: str) -> bytes:
@@ -264,8 +318,6 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         if ok:
             sess = WF.Session()
             for q in qs[:2]:
-                if not _public_topic(q):
-                    continue
                 log(f"上网查：{q}")
                 text, err = sess.run("web_search", {"query": q})
                 if err:
@@ -278,7 +330,10 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            ranked = _rank(search(q, get)[:8], q, ask)
+            hits, warn = search(q, get, report=True)
+            if warn and warn not in out["failed"]:
+                out["failed"].append(warn)
+            ranked = _rank(hits[:8], q, ask)
             for x in ranked[:5]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:

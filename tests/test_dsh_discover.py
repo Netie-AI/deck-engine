@@ -108,6 +108,14 @@ def test_snapshot_has_key_boolean_and_public_hides_values(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     snap = D.snapshot(overlay=OVERLAY, credentials=CREDS, load_keys=False)
     ds = next(p for p in snap["providers"] if p["id"] == "deepseek")
+    assert ds["has_key"] is True
+    assert not os.environ.get("DEEPSEEK_API_KEY")
+    qwen = next(p for p in snap["providers"] if p["id"] == "qwen")
+    assert qwen["has_key"] is True
+    lab = next(p for p in snap["providers"] if p["id"] == "custom-lab")
+    assert lab["has_key"] is False
+    snap = D.snapshot(overlay=OVERLAY, credentials="", load_keys=False)
+    ds = next(p for p in snap["providers"] if p["id"] == "deepseek")
     assert ds["has_key"] is False
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key-aaaa")
     snap = D.snapshot(overlay=OVERLAY, credentials="", load_keys=False)

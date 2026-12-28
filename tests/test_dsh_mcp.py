@@ -8,6 +8,7 @@ from deck_engine.studio.dsh_plugin import mcp
 from deck_engine.studio.dsh_plugin.install import status
 
 OVERLAY = (Path(__file__).parent / "fixtures" / "dsh" / "cordis.patch.yml").read_text(encoding="utf-8")
+CREDS = (Path(__file__).parent / "fixtures" / "dsh" / "credentials.yaml").read_text(encoding="utf-8")
 
 
 def test_cli_install_to_temp_home(tmp_path, capsys):
@@ -73,6 +74,27 @@ def test_front_page_has_dsh_model_picker():
     js = (Path(__file__).parents[1] / "deck_engine" / "studio" / "static" / "work.js").read_text(encoding="utf-8")
     assert "/api/dsh" in js and "/api/dsh/use" in js
     assert "DeepSeek Harness" in js
+
+
+def test_api_dsh_has_key_from_credentials_file(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    (home / "profiles" / "desktop").mkdir(parents=True)
+    (home / "profiles" / "desktop" / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
+    (home / ".credentials.yaml").write_text(CREDS, encoding="utf-8")
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    monkeypatch.setenv("DSH_HOME", str(home))
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    dsh_bridge.attach(app, tmp_path / "store")
+    c = TestClient(app, base_url="http://127.0.0.1:8795")
+    r = c.get("/api/dsh")
+    assert r.status_code == 200, r.text
+    ds = next(p for p in r.json()["dsh"]["providers"] if p["id"] == "deepseek")
+    assert ds["has_key"] is True
+    assert "test-not-a-real-key" not in r.text
 
 
 def test_api_dsh_use_picks_provider(tmp_path, monkeypatch):
