@@ -1,0 +1,72 @@
+"""DSH provider discovery. Keys stay in memory; tests use synthetic refs only."""
+import os
+from pathlib import Path
+
+from deck_engine.studio import dsh_discover as D
+
+OVERLAY = (Path(__file__).parent / "fixtures" / "dsh" / "cordis.patch.yml").read_text(encoding="utf-8")
+CREDS = (Path(__file__).parent / "fixtures" / "dsh" / "credentials.yaml").read_text(encoding="utf-8")
+
+
+def test_parse_providers_and_default_model():
+    rows = D.parse_providers(OVERLAY)
+    ids = {p["id"] for p in rows}
+    assert {"deepseek", "qwen", "custom-lab"} <= ids
+    ds = next(p for p in rows if p["id"] == "deepseek")
+    assert ds["kind"] == "deepseek" and ds["base"] == "https://api.deepseek.com"
+    assert ds["apiKeyEnv"] == "DEEPSEEK_API_KEY"
+    assert any(m["id"] == "deepseek-chat" for m in ds["models"])
+    qwen = next(p for p in rows if p["id"] == "qwen")
+    assert qwen["kind"] == "qwen" and any(m["vision"] for m in qwen["models"])
+    default = D.parse_default_model(OVERLAY)
+    assert default == {"provider": "deepseek", "model": "deepseek-chat"}
+
+
+def test_refs_ignore_records():
+    refs = D.refs_from_credentials(CREDS)
+    assert set(refs) == {"DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY"}
+    assert "sessionDump" not in refs and "secret-cookie" not in refs.values()
+    assert "sessionDump" in CREDS
+
+
+def test_apply_keys_names_only(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    names = D.apply_keys({"DEEPSEEK_API_KEY": "test-not-a-real-key-aaaa"})
+    assert names == ["DEEPSEEK_API_KEY"]
+    assert os.environ.get("DEEPSEEK_API_KEY") == "test-not-a-real-key-aaaa"
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+
+def test_snapshot_has_key_boolean_and_public_hides_values(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    snap = D.snapshot(overlay=OVERLAY, credentials=CREDS, load_keys=False)
+    ds = next(p for p in snap["providers"] if p["id"] == "deepseek")
+    assert ds["has_key"] is False
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key-aaaa")
+    snap = D.snapshot(overlay=OVERLAY, credentials="", load_keys=False)
+    ds = next(p for p in snap["providers"] if p["id"] == "deepseek")
+    assert ds["has_key"] is True
+    pub = D.public(snap)
+    dumped = str(pub)
+    assert "test-not-a-real-key" not in dumped
+    assert "apiKeyEnv" not in dumped
+    row = next(p for p in pub["providers"] if p["id"] == "deepseek")
+    assert row["has_key"] is True and row["key_env_set"] is True
+
+
+def test_env_off_does_not_open_live_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    monkeypatch.delenv("DSH_HOME", raising=False)
+    snap = D.snapshot(load_keys=True)
+    assert snap["found"] is False and snap["providers"] == [] and snap["keys_loaded"] == []
+
+
+def test_isolated_home_overlay(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    prof = home / "profiles" / "desktop"
+    prof.mkdir(parents=True)
+    (prof / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
+    monkeypatch.setenv("DSH_HOME", str(home))
+    snap = D.snapshot(home=home, load_keys=False)
+    assert snap["found"] and {p["id"] for p in snap["providers"]} >= {"deepseek", "qwen"}

@@ -18,6 +18,8 @@
     python -m deck_engine hub serve --root DIR [--port 8797] [--public-read]   the template hub (studio/hub_server.py)
     python -m deck_engine hub pull [--url URL] [--token-file F]                 install the hub's packs as house style
     python -m deck_engine hub token add|revoke --root DIR --alias NAME          add prints the token once
+    python -m deck_engine dsh install|uninstall|status [--home DIR]            DeepSeek Harness MCP (reversible)
+    python -m deck_engine dsh mcp                                              stdio MCP server (DSH launches this)
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -138,6 +140,10 @@ def main(argv=None):
     ht.add_argument("action", choices=("add", "revoke"))
     ht.add_argument("--root", required=True)
     ht.add_argument("--alias", required=True)
+    dsh = sub.add_parser("dsh", help="register Deck Engine with DeepSeek Harness (MCP, reversible)")
+    dsh.add_argument("action", choices=("install", "uninstall", "status", "mcp"))
+    dsh.add_argument("--home", help="DSH home (default DSH_HOME or ~/.dsh); tests pass a temp dir")
+    dsh.add_argument("--profile", default="desktop")
     for x in (r, c, v, d, s):
         x.add_argument("--dms", help="DMS base URL, e.g. http://127.0.0.1:8091 (default DECK_ENGINE_DMS_URL)")
     a = ap.parse_args(argv)
@@ -197,6 +203,22 @@ def main(argv=None):
         from .studio import app as studio
         print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set OPENVAULT_KEY'})")
         studio.serve(port=a.port, open_browser=a.open)
+        return 0
+    if a.cmd == "dsh":
+        if a.action == "mcp":
+            from .studio.dsh_plugin.mcp import main as mcp_main
+            return mcp_main()
+        from .studio.dsh_plugin.install import install as dsh_install, uninstall as dsh_uninstall, status as dsh_status
+        home = Path(a.home) if a.home else None
+        if a.action == "install":
+            rec = dsh_install(home, a.profile)
+            print(json.dumps({k: rec[k] for k in ("home", "overlay", "skill", "id", "server", "root")}, indent=2))
+            print("Restart DeepSeek Harness, then the deck-engine MCP tools are available.")
+            return 0
+        if a.action == "uninstall":
+            print(json.dumps(dsh_uninstall(home, a.profile), indent=2))
+            return 0
+        print(json.dumps(dsh_status(home, a.profile), indent=2))
         return 0
     if a.cmd == "rebuild":
         from .studio import learn

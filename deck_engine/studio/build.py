@@ -237,11 +237,29 @@ def mark_needs_missing(rep: dict, items: list[dict]) -> None:
 
 def web(opts: dict, sets: list[dict], stage=None) -> dict | None:
     """opts["web"] and a topic without data: research the web first (web_research.py). `sets` gains the researched
-    tables in place and the cited pages join the files; a provider that cannot search says so in the notes."""
-    if not opts.get("web"):
-        return None
-    from . import web_research
-    return web_research.apply(opts, sets, stage)
+    tables in place and the cited pages join the files; a provider that cannot search says so in the notes.
+    Public supporting facts (web_facts) join as dataset web_facts when the lane allows web."""
+    found = None
+    if opts.get("web"):
+        from . import web_research
+        found = web_research.apply(opts, sets, stage)
+    from . import web_facts
+    topic = str(opts.get("web_topic") or (opts.get("topic") if opts.get("web") else "") or "").strip()
+    ok, _why = web_facts.allow_web()
+    if ok and topic:
+        try:
+            got = web_facts.lookup([topic], http_get=opts.get("_http_get"))
+        except web_facts.QueryRefused:
+            got = None
+        if got and got.get("facts"):
+            bag = web_facts.Session(http_get=opts.get("_http_get"))
+            bag.facts = list(got["facts"])
+            bag.absorb(sets)
+            note = f"{len(got['facts'])} cited web fact(s)"
+            extra = {"note": ((found or {}).get("note") + "; " if found and found.get("note") else "") + note,
+                     "web_facts": len(got["facts"])}
+            found = {**(found or {}), **extra}
+    return found
 
 
 def outline(opts: dict, sets: list[dict], progress=None) -> tuple[dict, dict]:
@@ -576,9 +594,13 @@ def thin_pages(res: dict) -> int:
 
 def research_for(opts: dict, sets: list[dict]) -> evidence.Research:
     """The tools one deck call may use: passage search when the prompt could not hold every passage,
-    exact table queries whenever there are tables."""
+    exact table queries whenever there are tables, plus web_facts and workspace tools (agent_kit.Kit)."""
     led = ledger_of(opts)
-    return evidence.Research(led if led and not opts.get("files_complete", True) else None, sets)
+    research = evidence.Research(led if led and not opts.get("files_complete", True) else None, sets)
+    from .agent_kit import Kit
+    opts["_kit"] = Kit(research, workspace=opts.get("workspace"), http_get=opts.get("_http_get"))
+    opts["_sets"] = sets
+    return research
 
 
 def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, progress, repair: int = 0, system: str | None = None,
@@ -592,7 +614,8 @@ def _ask(opts: dict, prompt: str, research: evidence.Research | None, stage, pro
             if time.time() - last[0] > 0.4:
                 last[0] = time.time()
                 stage("check", "running", f"repair {repair}: writing {chars:,} characters")
-    tools = research.tools() if research else []
+    kit = opts.get("_kit")
+    tools = kit.tools() if kit is not None else (research.tools() if research else [])
     if repair >= STRONG_FROM:   # the fast model's own repairs did not do it: later rounds on the strong route (as the App lane)
         from . import harness
         with harness.route("strong"):
@@ -617,9 +640,21 @@ def _ask_call(opts, prompt, research, stage, progress, repair, key, tools, syste
     def on_tool(name, inp):
         stage(key, "running", (f"repair {repair}: " if repair else "") + _tool_line(name, inp))
 
-    text, u = model.ask(system, prompt, progress=progress, tools=tools, run_tool=research.run, on_tool=on_tool,
+    kit = opts.get("_kit")
+    runner = kit.run if kit is not None else research.run
+
+    def run_tool(name, inp):
+        text, err = runner(name, inp)
+        if kit is not None and opts.get("_sets") is not None:
+            kit.absorb_sets(opts["_sets"])
+        return text, err
+
+    text, u = model.ask(system, prompt, progress=progress, tools=tools, run_tool=run_tool, on_tool=on_tool,
                         max_turns=evidence.MAX_TURNS, **role(opts))
-    opts["research"] = research.trace
+    trace = list(research.trace if research is not None else [])
+    if kit is not None:
+        trace.extend(kit.web.trace)
+    opts["research"] = trace
     return _said_fallback((text, u), stage, key)
 
 
@@ -647,6 +682,16 @@ def _tool_line(name: str, inp) -> str:
         return f"querying {inp.get('dataset', '?')} over all its rows"
     if name == "list_quotes":
         return "listing the quotations in your files"
+    if name == "web_search":
+        return "searching the public web: " + str(inp.get("query") or "")[:60]
+    if name == "web_fetch":
+        return "reading a public page"
+    if name == "cite_web_fact":
+        return "citing a web fact for the deck"
+    if name == "read_file":
+        return "reading " + str(inp.get("path") or "")[:60]
+    if name == "view_image":
+        return "viewing image " + str(inp.get("path") or "")[:60]
     return name
 
 
