@@ -599,8 +599,9 @@ def _num(v: float) -> str:
     return f"{v:.12g}"
 
 
-def _figs(t: str) -> set[str]:
-    """Digits, compact thousands (184k), and SI-ish suffixes. Dates keep their day and year."""
+def _figs(t: str, compact: bool = False) -> set[str]:
+    """Digits, compact thousands (184k), and SI-ish suffixes. Dates keep their day and year.
+    compact: also keep the mantissa (2.76 from '2.76 million') so a source form matches unsuffixed text."""
     s = str(t)
     out, covered = set(), []
     mul = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9,
@@ -610,6 +611,9 @@ def _figs(t: str) -> set[str]:
         u = m[2].lower() if m[2].isascii() else m[2]
         v = n * mul.get(u, 1)
         out.add(str(int(round(v))) if abs(v - round(v)) < 1e-6 else f"{v:g}")
+        if compact:
+            stem = m[1].replace(",", "").lstrip("0") or "0"
+            out.add(stem[:-1] if stem.endswith(".") else stem)
         covered.append((m.start(), m.end()))
     for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", s):
         if any(a <= m.start() and m.end() <= b for a, b in covered):
@@ -618,8 +622,12 @@ def _figs(t: str) -> set[str]:
     return out
 
 
+def _year(v: float) -> bool:
+    return abs(v - round(v)) < 1e-9 and 1900 <= v <= 2100
+
+
 def _diffs(nums: set[str]) -> set[str]:
-    """Simple differences of the figures in one set (184000 - 160000 = 24000)."""
+    """Simple differences of original figures of the same kind (184000 - 160000 = 24000)."""
     vals = []
     for x in nums:
         try:
@@ -629,28 +637,55 @@ def _diffs(nums: set[str]) -> set[str]:
     extra = set()
     for i, a in enumerate(vals):
         for b in vals[i + 1:]:
+            if _year(a) != _year(b):
+                continue
+            hi, lo = (abs(a), abs(b)) if abs(a) >= abs(b) else (abs(b), abs(a))
+            if lo == 0 or hi / lo > 20:
+                continue
             d = abs(a - b)
             if d >= 1:
                 extra.add(str(int(d)) if abs(d - round(d)) < 1e-9 else f"{d:g}")
     return extra
 
 
+_MONTH_NAMES = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
 _DATE = re.compile(
-    r"\b\d{1,2}\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b"
-    r"|\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?",
+    rf"\b\d{{1,2}}\s+(?:{_MONTH_NAMES})\s+\d{{4}}\b"
+    r"|\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?"
+    r"|\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b",
     re.I)
+_MONTH_I = {n: i for i, n in enumerate("january february march april may june july august september october november december".split(), 1)}
+_MONTH_I.update({n[:3]: i for n, i in list(_MONTH_I.items())})
+_MONTH_I["sept"] = 9
+
+
+def _date_keys(s: str) -> set[tuple[int, int, int]]:
+    """(day, month, year) for each date in s, so 21 Oct 2026 matches 21 October 2026."""
+    out = set()
+    for m in re.finditer(rf"\b(\d{{1,2}})\s+({_MONTH_NAMES})\s+(\d{{4}})\b", s, re.I):
+        key = m[2].lower()
+        out.add((int(m[1]), _MONTH_I.get("sept" if key.startswith("sept") else key[:3], 0), int(m[3])))
+    for m in re.finditer(r"\b(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?", s):
+        out.add((int(m[3]), int(m[2]), int(m[1])))
+    for m in re.finditer(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b", s):
+        a, b, y = int(m[1]), int(m[2]), int(m[3])
+        if b > 12:
+            out.add((b, a, y))
+        else:
+            out.add((a, b, y))
+    return {x for x in out if x[1]}
 
 
 class Proof:
     def __init__(self, facts: list[dict], lines: dict[str, str], lang: str):
         self.facts = {f["id"]: f for f in facts}
         self.lines, self.sure = lines, CONFIRM[lang]
-        self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"])) for f in facts}
-        for fid, nums in list(self.held.items()):
-            self.held[fid] = nums | _diffs(nums)
-        self.all = set().union(*self.held.values()) if self.held else set()
-        self.all |= _figs(" ".join(lines.values())) | _diffs(self.all)
+        self.raw = {f["id"]: _figs(f["text"] + " " + f["when"], True) | _figs(" ".join(lines[i] for i in f["src"]), True) for f in facts}
+        self.held = {fid: nums | _diffs(nums) for fid, nums in self.raw.items()}
+        self.all = set().union(*self.raw.values()) if self.raw else set()
+        self.all |= _figs(" ".join(lines.values()), True)
         self.blob = " ".join(f["text"] + " " + f.get("when", "") for f in facts) + " " + " ".join(lines.values())
+        self.when = _date_keys(self.blob)
         self.off: list[dict] = []
 
     def _known(self, shown: str, have: set[str]) -> bool:
@@ -667,9 +702,6 @@ class Proof:
                 continue
             if abs(n - v) < 1e-6:
                 return True
-            for k in (1e3, 1e4, 1e6, 1e8, 1e9):
-                if abs(n - v * k) < max(0.5, 1e-6 * k) or abs(n * k - v) < max(0.5, 1e-6 * k):
-                    return True
         return False
 
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
@@ -677,13 +709,12 @@ class Proof:
         t = _plain(str(text)).strip()
         if not t or t == self.sure:
             return bool(t)
-        dated = {m.group(0) for m in _DATE.finditer(t) if m.group(0).lower() in self.blob.lower()}
+        dated = bool(_date_keys(t) & self.when)
         rest = t
-        for d in dated:
-            rest = rest.replace(d, " ")
+        for m in _DATE.finditer(t):
+            rest = rest.replace(m.group(0), " ")
         f = _figs(rest)
         have = (set().union(*(self.held[i] for i in src)) if src else set()) | self.all
-        have = have | _diffs(have)
         bad = {x for x in f if not self._known(x, have)}
         bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
         if bad:

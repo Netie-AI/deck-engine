@@ -25,6 +25,7 @@ def run(w, table, jid, says, secs, t0, engine="x", kind="make"):
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     monkeypatch.setattr(pace, "BASE", tmp_path / "no-base.json")
+    monkeypatch.setattr("deck_engine.studio.provider.available", lambda: False)
     table = {}
     return pace.Watch(tmp_path, {"x": table}), table, tmp_path
 
@@ -85,7 +86,7 @@ def test_the_page_gets_the_model_question_it_waits_for(monkeypatch):
     from deck_engine.studio import provider
     seen = {}
 
-    def send(*a):
+    def send(*a, **k):
         seen.update(provider.asking())
         return {"ok": 1}
     monkeypatch.setattr(provider, "_send", send)

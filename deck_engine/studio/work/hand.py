@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from ... import engine, visuals
-from .. import deck_like, kb_fill as K, pagewise
+from .. import kb_fill as K, pagewise
 from ..same import SameError as Err
 from . import desk
 

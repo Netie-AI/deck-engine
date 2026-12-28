@@ -190,8 +190,9 @@ def test_directions_are_the_models_concepts():
 
     got = P.directions([PG], 3, ask, "a review")
     assert got[0].startswith("rail:") and "left rail" in got[0]
-    assert "dark title band" in got[1]
-    assert P.SPLITS[2] in got[2]
+    assert P.SPLITS[0] not in got[0]
+    assert "dark title band" in got[1] and P.SPLITS[1] not in got[1]
+    assert got[2] == P.SPLITS[2]
 
 
 def test_compose_accepts_a_one_block_page(tmp_path, monkeypatch):

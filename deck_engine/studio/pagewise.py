@@ -41,7 +41,7 @@ SAID_EN = {"min_font": "text is too small", "overflow": "text does not fit", "of
            "contrast": "text is hard to read", "shrunk": "text was shrunk to fit", "title": "the title is too long",
            "overlap": "text overlaps", "text_overlap": "text overlaps", "empty": "a large empty region"}
 CRAFT_RULES = ("min_font", "shrunk", "overflow", "overlap", "text_overlap", "offslide", "contrast", "readability", "empty")
-# Forced splits so alternatives are not a 0.01 nudge of the same canvas.
+# Last-resort skeletons when the model does not propose enough distinct concepts.
 SPLITS = (
     "Title across the top; main visual left two-thirds; a narrow evidence rail on the right; takeaway as a full-width band.",
     "A left title-and-message rail about 28 percent wide; content stacked on the right; kicker at the top of the rail.",
@@ -620,13 +620,12 @@ def directions(pages: list[dict], n: int, ask, request: str = "") -> list[str]:
     rows = [x for x in (got.get("concepts") or []) if isinstance(x, dict) and (x.get("idea") or x.get("name"))]
     out = []
     for i in range(n):
-        base = SPLITS[i % len(SPLITS)]
         if i < len(rows):
             name = str(rows[i].get("name") or "").strip()[:40]
             idea = str(rows[i].get("idea") or "").strip()[:180]
-            out.append(((name + ": " + idea).strip(": ") + " " + base).strip())
+            out.append((name + ": " + idea).strip(": "))
         else:
-            out.append(base)
+            out.append(SPLITS[i % len(SPLITS)])
     return out
 
 
@@ -788,7 +787,7 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
 
 
 def split_page(pg: dict, variant: int) -> dict:
-    """Reflow a canvas onto SPLITS[variant] so alternatives are not a 0.01 copy of the main."""
+    """Reflow a canvas onto SPLITS[variant]. Last resort when the model did not design a distinct alternative."""
     from . import craft
     own = pg.get("own") or {}
     boxes = [dict(b) for b in (own.get("boxes") or [])]
@@ -838,6 +837,21 @@ def canvas_alt(pages: list[dict]) -> bool:
     """True when every page is a model canvas. An arrange() fallback is not a designed alternative."""
     return bool(pages) and all((p.get("own") or {}).get("layout") == "canvas"
                                and (p.get("own") or {}).get("boxes") for p in pages)
+
+
+def ensure_variety(designed: list[list[dict]]) -> list[list[dict]]:
+    """Keep model-designed alternatives. Reflow onto a split only when one copies the main."""
+    from . import craft
+    if len(designed) < 2:
+        return designed
+    main = designed[0]
+    out = [main]
+    for v, pages in enumerate(designed[1:], 1):
+        if canvas_alt(pages) and craft.distinct(pages, main):
+            out.append(pages)
+        else:
+            out.append([split_page(copy.deepcopy(p), v) for p in pages])
+    return out
 
 
 def own_slide(pg: dict, source: str) -> dict:
@@ -1058,8 +1072,6 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             hint = inspire(q, v, request, look, concept=concepts[v] if v < len(concepts) else "")
             q = compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look,
                         rounds=1 if n_place > 1 else 2, retries=0 if n_place > 1 else 1)
-            if v:
-                q = split_page(q, v)
             return v, i, q
 
         jobs = [(v, i, pg) for v in range(n_place) for i, pg in enumerate(made)]
@@ -1067,6 +1079,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         designed = [copy.deepcopy(made) for _ in range(n_place)]
         for v, i, pg in placed_rows:
             designed[v][i] = pg
+        designed = ensure_variety(designed)
     else:
         designed = [made]
     kept = []

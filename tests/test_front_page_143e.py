@@ -58,6 +58,18 @@ def test_split_page_makes_alternatives_distinct():
     assert not craft.distinct([pg, pg], [copy.deepcopy(pg), copy.deepcopy(pg)])
 
 
+def test_ensure_variety_keeps_model_layouts_and_splits_only_copies():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"}]
+    right = [{"i": 0, "x": 0.55, "y": 0.3, "w": 0.4, "h": 0.5, "form": "cards"}]
+    main = [_pg(left), _pg(left, "B")]
+    other = [_pg(right), _pg(right, "B")]
+    same = [_pg(left), _pg(left, "B")]
+    kept = P.ensure_variety([main, other])
+    assert kept[1] is other
+    forced = P.ensure_variety([main, same])
+    assert craft.distinct(forced[1], main)
+
+
 def test_mend_unstacks_overlap_and_floors_chrome_size():
     boxes = [
         {"i": 0, "x": 0.05, "y": 0.30, "w": 0.90, "h": 0.20, "form": "kpis",
@@ -100,9 +112,14 @@ def test_proof_keeps_ferry_figures_and_dates():
     pr = deck_like.Proof(facts, lines, "en")
     assert pr.ok("480,000", ["H1"], "options")
     assert pr.ok("2.76", ["H1"], "revenue")
+    assert pr.ok("2.76 million", ["H1"], "revenue")
     assert pr.ok("21 October 2026", ["H1"], "next")
+    assert pr.ok("21 Oct 2026", ["H1"], "next")
     assert pr.ok("15 November 2026", ["H1"], "next")
+    assert pr.ok("24,000", ["H1"], "delta")
     assert "480,000" in NOTES and "21 October 2026" in NOTES
+    for invented in ("999,000", "77", "3.5 million", "1,234"):
+        assert not pr.ok(invented, ["H1"], "fake"), invented
     pg = {"title": "Approve Option A for 480,000 by 21 October 2026",
           "blocks": [{"type": "cards", "src": ["H1"], "items": [
               {"title": "Cost", "text": "480,000"},
@@ -112,6 +129,26 @@ def test_proof_keeps_ferry_figures_and_dates():
     blob = str(pg)
     assert "480,000" in blob and "21 October 2026" in blob
     assert "999999" not in blob
+
+
+def test_proof_on_ferry_notes_is_fast_and_strict():
+    import time
+    lines = {f"L{i}": ln for i, ln in enumerate(NOTES.splitlines(), 1) if ln.strip()}
+    facts = [{"id": f"H{i}", "type": "info", "text": t, "when": "", "src": [k]}
+             for i, (k, t) in enumerate(lines.items(), 1)]
+    t0 = time.perf_counter()
+    pr = deck_like.Proof(facts, lines, "en")
+    for _ in range(80):
+        assert pr.ok("480,000", ["H1"], "t")
+        assert pr.ok("2.76", ["H1"], "t")
+        assert pr.ok("2.76 million", ["H1"], "t")
+        assert pr.ok("21 October 2026", ["H1"], "t")
+        assert pr.ok("15 November 2026", ["H1"], "t")
+        assert not pr.ok("999,000", ["H1"], "t")
+        assert not pr.ok("77", ["H1"], "t")
+        assert not pr.ok("3.5 million", ["H1"], "t")
+        assert not pr.ok("1,234", ["H1"], "t")
+    assert time.perf_counter() - t0 < 1.0
 
 
 def test_lessons_record_from_a_front_page_report(tmp_path, monkeypatch):
@@ -236,6 +273,52 @@ def test_write_places_at_most_design_tries(monkeypatch, tmp_path):
     assert all(int((a.get("report") or {}).get("fails") or 0) <= int((out.get("report") or {}).get("fails") or 0) for a in alts)
     if alts:
         assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
+
+
+def test_write_uses_model_layouts_and_splits_only_as_last_resort(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "2")
+    monkeypatch.setenv("DECK_STUDIO_DESIGN_TRIES", "2")
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    facts = [
+        {"id": "H1", "type": "info", "text": "Passengers carried in Q3: 184,000, up from 160,000", "when": "", "src": ["L1"]},
+        {"id": "H2", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L1"]},
+    ]
+    split_at = []
+    real = P.split_page
+
+    def ask(system, prompt, need):
+        if need == "pages":
+            return {"title": "Q3", "pages": [
+                {"title": "Volume", "point": "184000", "facts": ["H1", "H2"], "shows": ["kpi"], "pics": []}]}
+        if need == "blocks":
+            return {"title": "Volume", "blocks": [
+                {"type": "kpis", "src": ["H1"], "items": [{"label": "Pax", "value": "184,000"}]}]}
+        if need == "concepts":
+            return {"concepts": [{"name": "Rail", "idea": "left rail"}, {"name": "Band", "idea": "dark band"}]}
+        return {}
+
+    def finish(pages, *a, **k):
+        return {"spec": {"style": {"pack": "swiss-grid"}, "slides": [{"title": p.get("title")} for p in pages]},
+                "pages": pages, "boxes": [], "first": 1,
+                "report": {"ok": True, "pages": len(pages), "score": 80, "fails": 0, "open": [],
+                           "slides": [{"i": 0, "issues": []}], "deck_issues": []}}
+
+    def compose_distinct(pg, *a, **k):
+        v = k.get("variant", 0)
+        pg = copy.deepcopy(pg)
+        x = 0.05 if v == 0 else 0.55
+        pg["own"] = {"layout": "canvas", "boxes": [
+            {"role": "title", "x": x, "y": 0.08, "w": 0.4, "h": 0.1, "size": 36},
+            {"i": 0, "x": x, "y": 0.3, "w": 0.4, "h": 0.5, "form": "kpis"}]}
+        return pg
+
+    monkeypatch.setattr(P, "split_page", lambda pg, v: split_at.append(v) or real(pg, v))
+    monkeypatch.setattr(P, "compose", compose_distinct)
+    monkeypatch.setattr(P, "finish", finish)
+    P.write([("ferry-notes.md", NOTES)], [], "a Q3 review", ask, "en", facts, pages=1,
+            style={"pack": "swiss-grid"}, seed=1, design=True)
+    assert split_at == []
 
 
 def test_english_skill_guide_has_no_leading_chinese(tmp_path):
