@@ -126,7 +126,15 @@ def test_proof_keeps_ferry_figures_and_dates():
     assert not pr.ok("4 July 2026", ["H1"], "unknown date")
     assert not pr.ok("2,026", ["H1"], "comma year")
     assert pr.ok("Approve the gearbox replacement by 21 October 2026", ["H1"], "prose")
-    assert pr.ok("Engine tuning cut fuel costs", ["H1"], "title")
+    assert pr.ok("21 October", ["H1"], "yearless")
+    assert pr.ok("by 21 October", ["H1"], "yearless")
+    assert not deck_like._date_keys("117.7 Oct 108.2 Nov")
+    assert not pr.ok("12 October", ["H1"], "invented day")
+    assert not pr.ok("01 November 2026", ["H1"], "invented date")
+    assert pr.ok("Ticket revenue rose", ["H1"], "reword")
+    assert not pr.ok("Engine tuning cut fuel costs", ["H1"], "ungrounded")
+    assert not pr.ok("positive ROI", ["H1"], "invented claim")
+    assert not pr.ok("0", ["H1"], "filler zero")
     pg = {"title": "Approve Option A for 480,000 by 21 October 2026",
           "blocks": [{"type": "cards", "src": ["H1"], "items": [
               {"title": "Cost", "text": "480,000"},
@@ -136,6 +144,13 @@ def test_proof_keeps_ferry_figures_and_dates():
     blob = str(pg)
     assert "480,000" in blob and "21 October 2026" in blob
     assert "999999" not in blob
+    titled = {"title": "Volume grew by 15%", "message": "Volume grew by 15%",
+              "blocks": [{"type": "chart", "src": ["H1"], "chart": "column",
+                          "categories": ["Q3", "Q4"], "values": [184000, 0]}]}
+    P.prove(titled, pr, "page 2", True)
+    assert "15%" not in (titled.get("title") or "")
+    assert "15%" not in (titled.get("message") or "")
+    assert titled.get("blocks") == []
 
 
 def test_proof_on_ferry_notes_is_fast_and_strict():
@@ -381,6 +396,9 @@ def test_finish_saves_when_preview_hits_the_budget(monkeypatch):
     assert n[0] == 1
     assert out["spec"]["slides"] and out["pages"]
     assert out["report"].get("timed_out")
+    assert out["report"]["ok"] is False
+    assert (out["report"].get("fails") or 0) >= 1
+    assert out["report"].get("score") is None
 
 
 def test_any_canvas_keeps_a_mixed_design():
@@ -456,6 +474,49 @@ def test_dress_stops_on_time_budget(tmp_path, monkeypatch):
     done, kb, kept = hand.dress(pages, [0, 1, 2], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None,
                                 lambda t: None, until=time.time() - 1)
     assert n[0] == 0 and done == [] and len(kept) == 3
+
+
+def test_house_reserve_leaves_time_inside_the_budget():
+    assert 8 <= P.house_reserve(180) <= 90
+    assert P.house_reserve(180) < 180
+    assert P.house_reserve(30) < 30
+
+
+def test_pick_designs_ranks_timed_out_last():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"}]
+    right = [{"i": 0, "x": 0.55, "y": 0.3, "w": 0.4, "h": 0.5, "form": "cards"}]
+    clean = {"pages": [_pg(left), _pg(left, "B")], "report": {"fails": 2, "ok": False}}
+    timed = {"pages": [_pg(right), _pg(right, "B")],
+             "report": {"fails": 0, "ok": True, "timed_out": True, "score": 0}}
+    out, alts = P.pick_designs([timed, clean])
+    assert out is clean
+    assert timed not in alts
+
+
+def test_provider_timeout_is_capped_by_the_deadline(monkeypatch):
+    from deck_engine.studio import provider
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "900")
+    was = provider.deadline
+    try:
+        provider.deadline = time.time() + 3
+        assert provider.timeout() <= 3.05
+        provider.deadline = time.time() - 1
+        with pytest.raises(provider.ProviderError) as ei:
+            provider.timeout()
+        assert ei.value.retryable is False
+    finally:
+        provider.deadline = was
+
+
+def test_kb_first_refuses_a_timed_out_house(tmp_path, monkeypatch):
+    r = {"pages": [_pg([{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "kpis"}])],
+         "plan": {"title": "t"}, "first": 1, "spec": {"style": {"pack": "swiss-grid"}},
+         "report": {"fails": 1, "ok": False}}
+    monkeypatch.setattr(hand, "kb_first", lambda s: True)
+    monkeypatch.setattr(hand, "dress", lambda *a, **k: ([1], 1, []))
+    monkeypatch.setattr(P, "finish", lambda *a, **k: {
+        "pages": r["pages"], "report": {"timed_out": True, "fails": 4, "ok": False}})
+    assert desk._kb_first(tmp_path, r, "en", {}, 1, "src", [], lambda t: None, None) is r
 
 
 def test_photos_search_from_public_network():

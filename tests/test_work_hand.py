@@ -183,7 +183,13 @@ def test_house_rejects_filler_mix_donut_list_dollar_and_lost_steps():
     assert hand._keep(old, lost)
     same_fig = {"title": "Fleet", "takeaway": "",
                 "blocks": [{"type": "kpis", "items": [{"label": "When", "value": "21"}]}]}
-    assert any("next steps" in x for x in hand._keep(old, same_fig))
+    assert any("date" in x for x in hand._keep(old, same_fig))
+    kept_dates = {"title": "Next", "takeaway": "Approve the gearbox by 21 October",
+                  "blocks": [{"type": "cards", "items": [{"title": "A", "text": "Open a second ticket gate by 15 November 2026"}]}]}
+    assert not hand._keep(old, kept_dates)
+    words_only = {"blocks": [{"type": "chart", "chart": "column", "categories": ["Vessels Returned", "Trips"],
+                              "series": [{"name": "count", "values": [12, 9]}]}]}
+    assert not hand._mix(words_only)
 
 
 def test_house_page_keeps_original_takeaway_when_adapt_omits_it():

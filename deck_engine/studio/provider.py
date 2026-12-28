@@ -140,12 +140,22 @@ def _ascend_key_name() -> str | None:
     return None
 
 
+deadline: float | None = None   # unix time: each complete() stops when this is reached
+
+
 def timeout() -> float:
-    """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900)."""
+    """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900).
+    When `deadline` is set, the call may use only the time left."""
     try:
-        return max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
+        base = max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
     except ValueError:
         raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
+    if deadline is None:
+        return base
+    left = deadline - time.time()
+    if left <= 0.05:
+        raise ProviderError("the time budget for this step ran out", retryable=False)
+    return max(0.2, min(base, left))
 
 
 def chain_budget() -> float | None:

@@ -650,7 +650,7 @@ def _diffs(nums: set[str]) -> set[str]:
 
 _MONTH_NAMES = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
 _DATE = re.compile(
-    rf"\b\d{{1,2}}\s+(?:{_MONTH_NAMES})\s+\d{{4}}\b"
+    rf"(?<![\d.])\b\d{{1,2}}\s+(?:{_MONTH_NAMES})(?:\s+\d{{4}})?\b"
     r"|\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?"
     r"|\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b",
     re.I)
@@ -660,11 +660,11 @@ _MONTH_I["sept"] = 9
 
 
 def _date_keys(s: str) -> set[tuple[int, int, int]]:
-    """(day, month, year) for each date in s, so 21 Oct 2026 matches 21 October 2026."""
+    """(day, month, year) for each date in s. Year 0 means the source wrote the day and month only."""
     out = set()
-    for m in re.finditer(rf"\b(\d{{1,2}})\s+({_MONTH_NAMES})\s+(\d{{4}})\b", s, re.I):
+    for m in re.finditer(rf"(?<![\d.])\b(\d{{1,2}})\s+({_MONTH_NAMES})(?:\s+(\d{{4}}))?\b", s, re.I):
         key = m[2].lower()
-        out.add((int(m[1]), _MONTH_I.get("sept" if key.startswith("sept") else key[:3], 0), int(m[3])))
+        out.add((int(m[1]), _MONTH_I.get("sept" if key.startswith("sept") else key[:3], 0), int(m[3] or 0)))
     for m in re.finditer(r"\b(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?", s):
         out.add((int(m[3]), int(m[2]), int(m[1])))
     for m in re.finditer(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b", s):
@@ -674,6 +674,34 @@ def _date_keys(s: str) -> set[tuple[int, int, int]]:
         else:
             out.add((a, b, y))
     return {x for x in out if x[1]}
+
+
+def _date_fits(shown: tuple[int, int, int], when: set[tuple[int, int, int]]) -> bool:
+    """A written date matches a source date: same day and month, year optional on either side."""
+    d, m, y = shown
+    return any(d == a and m == b and (y == 0 or c == 0 or y == c) for a, b, c in when)
+
+
+_STOP = set("the a an and or of to for in on at by with from as is was were be been this that these those our their its not no yes more less than also into over under after before about which who what when where how per its".split())
+
+
+def _tokens(s: str) -> set[str]:
+    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}|[\u4e00-\u9fff]{2,}", s or "")} - _STOP
+
+
+def _cited(text: str, blob: str) -> bool:
+    """A figure-free claim still names something the source said (stems, not a keyword list)."""
+    words = _tokens(text)
+    if len(words) < 2:
+        return True
+    have = _tokens(blob)
+
+    def hit(w: str) -> bool:
+        return w in have or (w + "s") in have or (w.endswith("s") and w[:-1] in have)
+
+    n = len({w for w in words if hit(w)})
+    need = 2 if len(words) <= 3 else (len(words) + 1) // 2
+    return n >= need
 
 
 def _undated(s: str) -> str:
@@ -718,7 +746,7 @@ class Proof:
         if not t or t == self.sure:
             return bool(t)
         shown_dates = _date_keys(t)
-        if shown_dates - self.when:
+        if any(not _date_fits(d, self.when) for d in shown_dates):
             self.off.append({"where": where, "text": t[:160], "why": "date not in the source"})
             return False
         for m in re.finditer(r"\b\d{1,3},\d{3}\b", t):
@@ -730,9 +758,12 @@ class Proof:
         f = _figs(rest)
         have = (set().union(*(self.held[i] for i in src)) if src else set()) | self.all
         bad = {x for x in f if not self._known(x, have)}
-        bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
+        bad = {x for x in bad if not (x.isdigit() and 0 < int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
+            return False
+        if not f and not shown_dates and not _cited(t, self.blob):
+            self.off.append({"where": where, "text": t[:160], "why": "not in the source"})
             return False
         return True
 

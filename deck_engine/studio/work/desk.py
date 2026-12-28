@@ -480,13 +480,22 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         except Exception:
             extra = ""
         guide = "\n".join(x for x in (_guide(store, b.get("kind") or "", b.get("lang") or "zh"), extra) if x)
-        until = t0 + pagewise.time_budget()
-        r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like, until=until)
-        r["_judge"] = "judge" in sk_steps and not like
-        r["_ask"] = _ask(record)
-        if not look:
-            change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
-        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, until) if not like else r
+        budget = pagewise.time_budget()
+        until = t0 + budget
+        until_place = until - pagewise.house_reserve(budget)
+        from .. import provider
+        was_deadline = provider.deadline
+        provider.deadline = until_place
+        try:
+            r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like, until=until_place)
+            r["_judge"] = "judge" in sk_steps and not like
+            r["_ask"] = _ask(record)
+            if not look:
+                change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
+            provider.deadline = until
+            r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, until) if not like else r
+        finally:
+            provider.deadline = was_deadline
         alts = r.pop("alts", None) or []
         for a in alts:
             a["_judge"] = r.get("_judge")
@@ -534,6 +543,11 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
             return r
         out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0, until)
         was, now = r["report"], out["report"]
+        if now.get("timed_out"):
+            return r
+        if was.get("timed_out"):
+            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}, "timed_out": False}
+            return {**r, **out}
         if (now.get("fails") or 0) > (was.get("fails") or 0):
             return r
         out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}}

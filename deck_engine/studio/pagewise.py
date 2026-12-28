@@ -180,7 +180,10 @@ def leaves(o, path=()):
     if isinstance(o, dict):
         for k, v in o.items():
             if k in ("values", "targets") and isinstance(v, list):
-                yield from ((path + (k, i), x) for i, x in enumerate(v) if isinstance(x, (int, float)) and not isinstance(x, bool))
+                for i, x in enumerate(v):
+                    if isinstance(x, bool) or x is None or x == "":
+                        continue
+                    yield path + (k, i), x
             elif k == "value" and isinstance(v, (int, float)) and not isinstance(v, bool):
                 yield path + (k,), v
             elif k == "flows" and isinstance(v, list):
@@ -230,9 +233,15 @@ def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
         if keep:
             blocks.append(_clean(b))
     pg["blocks"] = blocks
-    for k in ("title", "subtitle", "message", "takeaway"):
+    for k in ("subtitle", "message", "takeaway"):
         if pg.get(k) and not pr.ok(pg[k], every, f"{where} {k}") and last:
-            pg[k] = "" if k != "title" else re.sub(r"[，,：:]?[^，,：:]*\d[^，,：:]*", "", pg[k]) or pg[k]
+            pg[k] = ""
+    if pg.get("title") and not pr.ok(pg["title"], every, f"{where} title") and last:
+        stripped = re.sub(r"[，,：:]?[^，,：:]*\d[^，,：:]*", "", pg["title"]).strip(" ，,:-")
+        pg["title"] = stripped if stripped and pr.ok(stripped, every, f"{where} title") else ""
+        if not pg["title"]:
+            pg["title"] = next((pg[k] for k in ("message", "takeaway", "subtitle") if pg.get(k)), "") or next(
+                (str(b.get("title") or "") for b in pg.get("blocks") or [] if isinstance(b, dict) and b.get("title")), " ")
     return [f'"{o["text"][:70]}": {o["why"]}' for o in pr.off[n0:]]
 
 
@@ -740,11 +749,17 @@ def design_tries() -> int:
 
 
 def time_budget() -> float:
-    """Seconds for placement plus house-design (DECK_STUDIO_TIME, default 180, 30-600). Always save what fitted."""
+    """Seconds for placement plus house-design (DECK_STUDIO_TIME, default 180, 30-600)."""
     try:
         return max(30.0, min(600.0, float(os.environ.get("DECK_STUDIO_TIME") or 180)))
     except ValueError:
         return 180.0
+
+
+def house_reserve(budget: float | None = None) -> float:
+    """Seconds held back from placement so house-design still runs."""
+    b = time_budget() if budget is None else budget
+    return max(8.0, min(90.0, b * 0.35))
 
 
 def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None, rounds: int = 2, retries: int = 1) -> dict:
@@ -932,11 +947,14 @@ def pick_designs(kept: list[dict]) -> tuple[dict, list[dict]]:
     from . import craft
     if not kept:
         raise ValueError("no designs")
-    kept = sorted(kept, key=lambda r: (int((r.get("report") or {}).get("fails") or 0),
+    kept = sorted(kept, key=lambda r: (1 if (r.get("report") or {}).get("timed_out") else 0,
+                                       int((r.get("report") or {}).get("fails") or 0),
                                        -craft.deck_score(r["pages"])))
     main, alts = kept[0], []
     mf = int((main.get("report") or {}).get("fails") or 0)
     for k in kept[1:]:
+        if (k.get("report") or {}).get("timed_out"):
+            continue
         if not craft.distinct(k["pages"], main["pages"]):
             continue
         if int((k.get("report") or {}).get("fails") or 0) > mf:
@@ -1016,14 +1034,13 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         prompt = (f"The deck: {plan.get('title') or request}\nAll pages: {whole}\n\nPage {i + 1}: {p['title']}{' (two topics on one page: write ONE new title that covers both, and a block for each)' if p.get('both') else ''}\nTo remember: {p.get('point') or ''}\nShows: {', '.join(p['shows'])}"
                   f"{chr(10) + 'Always: ' + known if known else ''}\n\nFacts:\n" + "\n".join(f"{f['id']} {'[' + f['type'] + '] ' if f['type'] in ('data', 'sum') else ''}{f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in mine) + "\n\nPictures:\n" + ("\n".join(got_pics) or "none"))
         got = ask(system, prompt, "blocks")
-        fix = prove(got, pr, f"page {i + 1}", False)
-        if fix or not (got.get("blocks") and got.get("title")):
-            got2 = ask(FIX.replace("LANG", tongue), f"Page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong:\n" + "\n".join(f"- {x}" for x in fix or ["the page has no blocks"]) + "\n\nFacts:\n" + "\n".join(f"{f['id']} {f['text']}" for f in mine), "blocks")
+        if not (got.get("blocks") and got.get("title")):
+            got2 = ask(FIX.replace("LANG", tongue), f"Page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong:\n- the page has no blocks\n\nFacts:\n" + "\n".join(f"{f['id']} {f['text']}" for f in mine), "blocks")
             got = got2 if got2.get("blocks") else got
         prove(got, pr, f"page {i + 1}", True)
         ready = lambda g: once([x for x in (tidy(b, pics) for b in g.get("blocks") or [] if isinstance(b, dict)) if x][:5], g)      # noqa: E731
         blocks = ready(got)
-        if not old and thin(blocks) and got.get("blocks"):             # half a page: more of its own facts, or facts no page has yet
+        if not old and thin(blocks) and got.get("blocks") and (until is None or until - time.time() > 20):
             more = mine + spare[i % max(len(todo), 1)::max(len(todo), 1)][:4]
             got2 = ask(FIX.replace("LANG", tongue), f"Page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong:\n- The page is half empty. Keep its blocks and add 1 or 2 more that support its claim with what these facts say and the page does not say yet: a table of the details, cards with 2 points each, the reasons, the open points, who does what. Nothing twice.\n\nForms:\n" + "\n".join(forms)
                        + "\n\nFacts:\n" + "\n".join(f"{f['id']} {f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in more), "blocks")
@@ -1077,7 +1094,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         log("每页自己排版" if lang == "zh" else "placing each page")
         if n_place > 1:
             log("再排几种版面" if lang == "zh" else "trying more layouts")
-        concepts = directions(made, n_place, ask, request) if n_place > 1 else [""]
+        concepts = directions(made, n_place, ask, request) if n_place > 1 and (until is None or until - time.time() > 25) else [""] * n_place
 
         def one_job(job):
             v, i, pg = job
@@ -1113,8 +1130,6 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         got = finish(pages, plan, lang, st, seed + v * 17, src, log, mend,
                      1 if until is not None else rounds, vary=not like, tries=n_tries, until=until)
         kept.append({**got, "plan": plan})
-        if (got.get("report") or {}).get("timed_out"):
-            break
         if len(kept) >= cap:
             break
     if not kept:
@@ -1316,8 +1331,9 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
             got = _preview(spec, until)
         except TimeoutError:
             log("排版检查超时，先保存已有结果" if lang == "zh" else "layout check ran out of time; saving the best so far")
-            return spec, {"ok": False, "pages": len(spec["slides"]), "score": 0, "fails": 0,
-                          "open": ["preview timed out"], "slides": [], "deck_issues": [],
+            nfail = max(1, len(ps))
+            return spec, {"ok": False, "pages": len(spec["slides"]), "score": None, "fails": nfail,
+                          "open": ["preview timed out; layout was not checked"], "slides": [], "deck_issues": [],
                           "boxes": {}, "timed_out": True}, {}
         rep = got["report"]
         return spec, rep, {i - first: x for i, x in _bad(rep).items() if i >= first}
@@ -1403,8 +1419,14 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         at = {b.get("j"): b["box"] for b in (rep.get("boxes") or {}).get(i + first, [])}
         boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(range(len(p["blocks"])) if p.get("own") else order(p)) if j in at})
     open_ = [_open_line(i, x, first, len(pages), lang) for i, x in bad.items() if _worth(x)[0]]
+    fails = int(rep.get("fails") or 0)
+    if timed:
+        fails = max(1, fails, len(pages))
+        open_ = open_ + ["preview timed out; layout was not checked"]
     return {"spec": spec, "pages": pages, "boxes": boxes, "first": first,
-            "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]),
-                       "score": rep.get("score"), "fails": rep.get("fails"), "open": open_,
-                       "slides": rep.get("slides"), "deck_issues": rep.get("deck_issues") or [],
+            "report": {"ok": (not timed) and fails == 0 and not any(_worth(x)[0] for x in bad.values()),
+                       "pages": len(spec["slides"]),
+                       "score": None if timed else rep.get("score"), "fails": fails, "open": open_,
+                       "slides": [] if timed else rep.get("slides"),
+                       "deck_issues": [] if timed else (rep.get("deck_issues") or []),
                        "forms": forms, "varied": changed, "timed_out": timed}}

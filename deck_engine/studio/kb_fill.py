@@ -276,6 +276,8 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             last = ValueError(f"no '{need}' in the answer" if need else "not a JSON object")
         except Exception as e:      # a cut answer or a busy provider: ask again, then say so
             last = e
+            if getattr(e, "retryable", None) is False:
+                break
             time.sleep(2)
     raise RuntimeError(f"the model gave no usable JSON: {last}")
 

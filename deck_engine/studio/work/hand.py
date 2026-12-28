@@ -321,19 +321,28 @@ def _filler(new: dict, ok) -> list[str]:
     return out
 
 
+def _unit_of(text: str, fallback: str = "") -> str:
+    """The unit a series or category is in: %, a parenthetical, or the chart's unit field."""
+    s = str(text or "")
+    if "%" in s or re.search(r"\bpct\b|percent", s, re.I):
+        return "%"
+    m = re.search(r"\(([^)]+)\)", s)
+    if m:
+        return m.group(1).strip().lower()
+    return str(fallback or "").strip().lower()
+
+
 def _mix(new: dict) -> list[str]:
-    """Counts and percentages on one axis, or a donut of figures that are not parts of a whole."""
+    """Two units on one axis, or a donut of figures that are not parts of a whole."""
     out = []
     for b in K.walk_blocks(new):
         if b.get("type") != "chart":
             continue
         series = _series(b)
         names = [str(s.get("name") or "") for s in series] + [str(c) for c in (b.get("categories") or [])]
-        blob = " ".join(names) + " " + str(b.get("unit") or "")
-        pct = bool(re.search(r"%|\bpct\b|percent", blob, re.I))
-        count = bool(re.search(r"return|count|volume|trip|vessel|headcount|passenger", blob, re.I))
-        if pct and count:
-            out.append("chart mixes counts and percentages on one axis")
+        kinds = {_unit_of(n, b.get("unit")) or "1" for n in names} or ({_unit_of("", b.get("unit")) or "1"} if b.get("unit") else set())
+        if len(kinds) > 1:
+            out.append("chart mixes units on one axis")
         if b.get("chart") == "donut":
             vals = [float(v) for s in series for v in (s.get("values") or []) if isinstance(v, (int, float))]
             if vals and abs(sum(vals) - 100) > 8 and abs(sum(vals) - 1) > 0.08:
@@ -355,24 +364,27 @@ def _lists(new: dict) -> list[str]:
     return out
 
 
+_CUR = re.compile(r"\$|€|£|¥|USD|EUR|GBP|CNY|US\$")
+
+
 def _money(new: dict, materials: str) -> list[str]:
     blob = json.dumps(new, ensure_ascii=False)
-    if re.search(r"\$|USD|US\$", blob) and not re.search(r"\$|USD|US\$", materials or ""):
-        return ["invented $ currency"]
+    if _CUR.search(blob) and not _CUR.search(materials or ""):
+        return ["invented currency"]
     return []
 
 
 def _keep(old: dict, new: dict) -> list[str]:
-    """A house page still states this page's figures and next steps, not a different story."""
+    """A house page still states this page's figures and dates, not a different story."""
+    from .. import deck_like
     old_n = set(K.Figures("\n".join(_lines(old))).p)
     new_n = set(K.Figures("\n".join(_lines(new))).p)
     if old_n and new_n and not (old_n & new_n):
         return ["the house page dropped this page's figures"]
-    old_txt = " ".join(_lines(old))
-    new_txt = " ".join(_lines(new))
-    if re.search(r"\b(by \d{1,2}\s|next step|approve |sign off|open a |launch )", old_txt, re.I) and not re.search(
-            r"\b(by \d{1,2}\s|next|approve |sign |open |launch )", new_txt, re.I):
-        return ["the house page dropped the next steps"]
+    old_d = deck_like._date_keys(" ".join(_lines(old)))
+    new_d = deck_like._date_keys(" ".join(_lines(new)))
+    if old_d and not any(deck_like._date_fits(x, new_d) for x in old_d):
+        return ["the house page dropped the dates"]
     return []
 
 
@@ -432,8 +444,8 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                     n, bad = craft.score(pagewise.bind_boxes(q, ""))
                     if any(x in craft.FAIL for x in bad):
                         hard.append(f"craft {n}: {', '.join(bad)}")
-                if not hard and until is not None and until - time.time() < 20:
-                    return q, t
+                if not hard and until is not None and until - time.time() < 12:
+                    return None
                 if not hard:
                     with render or contextlib.nullcontext():
                         st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
