@@ -20,6 +20,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from .. import schema
 from ..blocks import TONES
 from ..icons import NAMES as ICONS
 from ..util import is_cjk, plain
@@ -41,8 +42,10 @@ FORMS = {
     "plan": (13, "下一阶段目标和四件事", "目标值、四项行动、负责人和时间"),
 }
 DESIGN = {"type", "layout", "chart", "diagram", "style", "format", "col", "col_weight", "cols", "weight", "card", "tone", "good",
-          "value_labels", "all_accent", "connect", "at", "ring", "align", "better", "widths", "width", "rank"}
-POINTS = {"highlight", "highlight_rows", "active", "delta", "notes", "target", "y_min", "y_max"}     # they point into the data: the writer gives them or they go
+          "value_labels", "all_accent", "connect", "at", "ring", "align", "better", "widths", "width", "rank",
+          "variant", "numbered", "legend", "labels", "stacked", "dashed", "panel", "tint", "across", "span", "height", "down_color", "up_color", "total_color", "links"}
+POINTS = {"highlight", "highlight_rows", "highlight_top", "active", "delta", "notes", "target", "totals", "y_min", "y_max"}     # they point into the data: the writer gives them or they go
+OWN_DATA = {"scatter": "points", "bubble": "points", "gantt": "start"}        # charts that carry no values, and what they carry
 SYSTEM = """You fill in one finished page of a work presentation. The design is fixed; you give the words and figures.
 Language: LANG. Plain words, result first, no slogans, no long dashes.
 You get the page as JSON. "<=24" means a text of at most 24 characters (a Chinese character counts 1, a Latin letter or digit half). 0 means a number.
@@ -50,6 +53,7 @@ You get the page as JSON. "<=24" means a text of at most 24 characters (a Chines
 - Every figure stands in the facts or is a plain sum, share or difference of them. No figure for a box: leave the box out. Never invent one.
 - "title" is a full sentence with the result; put ==marks== round the one figure that matters.
 - "icon": one of the names listed. "highlight": positions in the list, from 0. "delta" {"from","to"}: positions of two columns. "notes": [{"at", "text"}]. "target": {"value", "label"}, only a target the facts state.
+- "totals": positions of the bars that are totals, from 0. "total" of a table: a list in the order of the columns.
 - a status column has "tones": {the word in the cell: "good" | "warn" | "bad" | "neutral"}.
 - "good": false when the arrow going down is the good news.
 JSON only."""
@@ -60,8 +64,14 @@ def _sample() -> dict:
     return json.loads(SAMPLE.read_text("utf-8"))
 
 
-def form(name: str) -> dict:
-    return copy.deepcopy(_sample()["slides"][FORMS[name][0] - 1])
+def form(name: str | dict) -> dict:
+    """A page of the sample by name, or a page the bank learned (formbank), given as the slide itself."""
+    return copy.deepcopy(name if isinstance(name, dict) else _sample()["slides"][FORMS[name][0] - 1])
+
+
+def fixed(k: str, v) -> bool:
+    """Part of the design. A small chart inside a card is not: it sits under a design key and holds the sample's figures."""
+    return k in DESIGN and not isinstance(v, dict)
 
 
 def size(t) -> float:
@@ -87,13 +97,14 @@ def peers(t: list) -> list:
 def blank(o, key: str = ""):
     """The form as the writer sees it."""
     if isinstance(o, dict) and o.get("type") == "table":       # a row is a list in the order of the columns: no hidden keys to guess
-        return {**{k: blank(v, k) if k not in DESIGN else v for k, v in o.items() if k not in ("rows", "columns")},
+        return {**{k: blank(v, k) if not fixed(k, v) else v for k, v in o.items() if k not in ("rows", "columns", "total")},
+                **({"total": [blank(o["total"].get(c["key"]), "") for c in o["columns"]]} if isinstance(o.get("total"), dict) else {}),
                 "columns": [{k: v if k in DESIGN or k == "tones" else blank(v, k) for k, v in c.items() if k != "key"} for c in o["columns"]],
                 "rows": [[blank(r.get(c["key"]), "") for c in o["columns"]] for r in o["rows"]]}
     if isinstance(o, dict):
-        return {k: v if k in DESIGN and k != "good" else blank(v, k) for k, v in o.items() if k not in ("tab", "key")}
+        return {k: v if fixed(k, v) and k != "good" else blank(v, k) for k, v in o.items() if k not in ("tab", "key")}
     if isinstance(o, list):
-        return [blank(x, key) for x in peers(o)]
+        return [blank(x, key) for x in (o if key == "blocks" else peers(o))]      # blocks are not peers: fill() measures each by itself
     if isinstance(o, bool) or o is None:
         return o
     if isinstance(o, (int, float)):
@@ -132,6 +143,9 @@ def _table(t: dict, g: dict, path: str, bad: list) -> dict | None:
     for k in ("title", "note", "takeaway"):
         if str(g.get(k) or "").strip():
             out[k] = str(g[k])
+    tot = g.get("total")
+    if isinstance(t.get("total"), dict) and isinstance(tot, list) and any(v not in (None, "") for v in tot):
+        out["total"] = {f"c{i}": v for i, v in enumerate(tot[:len(cols)]) if v is not None and not str(v).startswith("<=")}
     if isinstance(g.get("highlight_rows"), list):
         out["highlight_rows"] = [i for i in g["highlight_rows"] if isinstance(i, int) and 0 <= i < len(rows)]
     return out
@@ -149,23 +163,30 @@ def fill(t, g, path: str = "", bad: list | None = None, key: str = ""):
             if k == "good":
                 if g.get(k) is False:
                     out[k] = False
-            elif k in DESIGN:
+            elif fixed(k, v):
                 out[k] = v
             elif k in ("tab", "key") or (k in POINTS and k not in g):
                 continue
             else:
-                x = g[k] if k in POINTS else fill(v, g.get(k), f"{path}.{k}" if path else k, bad, k)
+                x = (None if str(g[k]).startswith("<=") else g[k]) if k in POINTS else fill(v, g.get(k), f"{path}.{k}" if path else k, bad, k)
                 if x not in (None, "", [], {}):
                     out[k] = x
         if t.get("type") == "chart":
-            vals = out.get("values")
+            own = OWN_DATA.get(out.get("chart"))
+            if own:
+                if len(out.get(own) or []) < 2:
+                    bad.append(f"{path}: this chart needs its {own}, at least 2")
+                    return None
+                return out
+            rows = [x.get("values") or [] for x in out["series"]] if out.get("series") else [out.get("values") or []]
+            vals = [v for x in rows for v in x]
             out.pop("decimals", None)           # as many as the figures have: 93.6 must not be drawn as 94
-            if isinstance(vals, list) and any(isinstance(v, float) and not v.is_integer() for v in vals):
+            if any(isinstance(v, float) and not v.is_integer() for v in vals):
                 out["decimals"] = 1 if all(round(v, 1) == round(v, 4) for v in vals) else 2
-            if not isinstance(vals, list) or len(vals) != len(out.get("categories") or []) or len(vals) < 2:
+            n = len(out.get("categories") or [])
+            if n < 2 or any(len(x) != n for x in rows):
                 bad.append(f"{path}: a chart needs as many values as categories, at least 2")
                 return None
-            n = len(vals)
             nums = [v for v in vals if isinstance(v, (int, float))]
             if "y_min" in out and not (isinstance(out["y_min"], (int, float)) and nums and 0 < out["y_min"] <= min(nums)):
                 out.pop("y_min")                # a 0 left from the form draws 90 to 94 as a flat line; the engine picks the scale
@@ -176,9 +197,11 @@ def fill(t, g, path: str = "", bad: list | None = None, key: str = ""):
                 out["highlight"] = [i for i in hl if isinstance(i, int) and 0 <= i < n] if isinstance(hl, list) else []
             if "delta" in out and not (isinstance(out["delta"], dict) and all(isinstance(out["delta"].get(e), int) and 0 <= out["delta"][e] < n for e in ("from", "to"))):
                 out.pop("delta")
+            if "totals" in out:
+                out["totals"] = [i for i in out["totals"] if isinstance(i, int) and 0 <= i < n] if isinstance(out["totals"], list) else []
             if "notes" in out:
                 out["notes"] = [x for x in out["notes"] if isinstance(x, dict) and isinstance(x.get("at"), int) and 0 <= x["at"] < n and x.get("text")]
-        if t.get("type") in ("cards", "kpis", "bullets", "events") and not out.get("items"):
+        if t.get("type") in ("cards", "kpis", "bullets", "events") and not (out.get("items") or out.get("rows")):
             bad.append(f"{path}: nothing was given for this block")
             return None
         return out
@@ -187,7 +210,7 @@ def fill(t, g, path: str = "", bad: list | None = None, key: str = ""):
         if len(g) > len(t) and key not in ("categories", "values"):
             bad.append(f"{path}: {len(g)} items, room for {len(t)}")
         t = peers(t) if key != "blocks" else t
-        most = 12 if key in ("categories", "values") else len(t)
+        most = max(12, len(t)) if key in ("categories", "values") else len(t)
         got = [fill(t[min(i, len(t) - 1)], x, f"{path}[{i}]", bad, key) for i, x in enumerate(g[:most])]
         return [x for x in got if x not in (None, "", {})]
     if isinstance(t, bool):
@@ -209,14 +232,18 @@ def fill(t, g, path: str = "", bad: list | None = None, key: str = ""):
     return g
 
 
-def check(name: str, got: dict, sets: dict | None = None, brief: str = "") -> tuple[dict, list[str]]:
+def check(name: str | dict, got: dict, sets: dict | None = None, brief: str = "") -> tuple[dict, list[str]]:
     """-> (slide, what is wrong). An empty list: every box fits and every figure is in the data."""
     bad: list[str] = []
     t = form(name)
     s = fill(t, got, "", bad)
     s["blocks"] = [b for b in s.get("blocks") or [] if b]
+    if len(s["blocks"]) < len(t.get("blocks") or []):
+        s.pop("links", None)                     # an arrow must not point at a block that went
     if not s.get("title"):
         bad.append("title: missing")
+    if isinstance(name, dict):                   # a learned page may hold a block this file has never seen: the engine has the last word
+        bad += [e.replace("slides[0].", "") for e in schema.validate(deck([s], {"title": "t"}))]
     if sets is not None:
         bad += [f"{x['path']}: {x['figure']} is not in the data" for x in trace.check({"slides": [s]}, sets, brief)]
     return s, bad
@@ -260,11 +287,11 @@ def cut(slide: dict, faults: list[str]) -> list[str]:
     return gone
 
 
-def write(name: str, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2) -> tuple[dict, list[str]]:
+def write(name: str | dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, what: str = "") -> tuple[dict, list[str]]:
     """Ask, fill, send back what is wrong; the round with the fewest faults is kept, and what is still wrong is returned."""
     system = SYSTEM.replace("LANG", lang) + "\nIcons: " + ", ".join(sorted(ICONS))
     empty = json.dumps(blank(form(name)), ensure_ascii=False)
-    got = ask(system, f"This page: {FORMS[name][1]}\n\nForm:\n{empty}\n\nFacts:\n{facts}") or {}
+    got = ask(system, f"This page: {what or FORMS[name][1]}\n\nForm:\n{empty}\n\nFacts:\n{facts}") or {}
     best = check(name, got, sets, brief)
     for _ in range(rounds):
         if not best[1]:

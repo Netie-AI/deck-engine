@@ -984,7 +984,8 @@ class Figures:
 def _strings(o):
     if isinstance(o, dict):
         for k, v in o.items():
-            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes"):
+            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes",
+                         "paras", "cols", "borders", "fit_min", "line", "line_w", "radius", "opacity"):      # paras repeats the text with its line spacing
                 yield from _strings(v)
     elif isinstance(o, list):
         for v in o:

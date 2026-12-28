@@ -73,3 +73,5 @@ No security holes, keys, customer data or private hosts here.
 - [fixed: tests/test_doc_like.py] 2026-12-28 deck_engine/studio/deck_like.py | unasked-product-derive | star products were emitted when the request did not ask
 - [fixed: tests/test_same_mode.py::test_image_uri_labels_jpeg_and_png] 2026-12-28 deck_engine/studio/any_sample.py | jpeg-as-png | vision check sent JPEG bytes labelled as PNG, so the shim rejected every page
 - [fixed: tests/test_same_mode.py::test_fidelity_flags_empty_title_region_and_overlap] 2026-12-28 deck_engine/studio/same_fidelity.py | missing-title-false | layout check reported missing_title on pages whose title words were present in split OCR boxes
+- [fixed: tests/test_authored.py] 2026-12-28 deck_engine/studio/authored.py | length-told-not-kept | authored.blank gave block titles the length of their neighbours, fill measured each by itself
+- [fixed: tests/test_formbank.py::test_a_powerpoint_page_becomes_a_form_and_is_filled_in_place] 2026-12-28 deck_engine/studio/kb_fill.py | geometry-read-as-figure | line spacing and column widths of a canvas box were judged as figures and good text was removed
