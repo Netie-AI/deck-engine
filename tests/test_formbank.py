@@ -179,3 +179,65 @@ def test_taste_keeps_two_numbers_and_fades():
         F.liked(t, "a", 0)
     F.liked(t, "a", 1)
     assert set(t) == {"a"} and len(t["a"]) == 2 and sum(t["a"]) <= 20.01 and t["a"][1] == 1
+
+
+@pytest.fixture(scope="module")
+def office(tmp_path_factory):
+    import office_like
+    spec, why = F.standing(office_like.make(tmp_path_factory.mktemp("o") / "office.pptx"))
+    return spec, why
+
+
+def test_a_real_office_deck_is_read_page_by_page(office):
+    """20 real decks once gave 65 forms from 578 pages. The causes, one page each: a table counted as one text box, words in groups
+    left out, a photo ruled the page out, white words on a background that did not come along, lines lost, tiny type."""
+    spec, why = office
+    assert len(spec["slides"]) == 6 and not why
+    table, cards, photo, dark, tree, tiny = spec["slides"]
+    assert [b for b in table["boxes"] if b.get("table")]
+    assert sum("标准化" in str(b.get("text")) for b in cards["boxes"]) == 4 and sum("统一" in str(b.get("text")) for b in cards["boxes"]) == 4
+    assert sum(b.get("role") == "picture" for b in photo["boxes"]) == 1
+    assert all(b["color"] != "#FFFFFF" for b in dark["boxes"] if b.get("text"))
+    assert next(b for b in tree["boxes"] if "总监" in str(b.get("text")))["color"] == "#FFFFFF"          # on its red box it stays white
+    assert sum(b["w"] < .002 for b in tree["boxes"]) == 4
+    assert min(b["size"] for b in tiny["boxes"] if b.get("text")) >= 14
+    assert not [b for s in spec["slides"] for b in s["boxes"] if b.get("image")]                          # neither the logo nor a photo
+
+
+def test_every_page_of_it_becomes_a_form_with_nothing_left_in_it(office):
+    forms, why = F.learn(office[0])
+    assert len(forms) == 6 and not why
+    left = " ".join(strings([f["slide"] for f in forms]))
+    assert not [w for w in ("机房", "能力", "总监", "张", "王") if w in left]
+
+
+def test_a_box_promises_only_what_it_holds():
+    assert F.cut_to(["888.8%"], 40, .07, .05) == ["888.8%"]
+    long = F.cut_to(["字" * 200], 20, .2, .05)[0]
+    assert 30 <= len(long) <= 42
+    assert F.cut_to(["字字", "字字", "字字"], 20, .2, .05) == ["字字", "字字"]
+
+
+def test_a_picture_frame_says_what_belongs_there_or_gets_a_picture(office):
+    f = next(f for f in F.learn(office[0])[0] if any(b.get("role") == "picture" for b in f["slide"]["boxes"]))
+    seen = []
+
+    def ask(system, prompt):
+        seen.append(prompt)
+        ids = re.findall(r"^(t\d+) (\w+) \[", prompt, re.M)
+        return {"text": {i: "机柜列现场照片" if kind == "PICTURE" else "说明写在这里" for i, kind in ids}}
+    s, _ = F.write(f, "", ask, rounds=0)
+    assert seen[0].count(" PICTURE [") == 1 and [b["text"] for b in s["boxes"] if b.get("role") == "picture"] == ["机柜列现场照片"]
+    s, _ = F.write(f, "", ask, rounds=0, find=lambda what, ratio: {"src": "a.jpg", "licence": "CC0"} if "机柜" in what else None)
+    assert [b["image"]["src"] for b in s["boxes"] if b.get("role") == "picture"] == ["a.jpg"]
+
+
+def test_a_drawing_kept_as_a_picture_is_not_taken_for_a_photo(tmp_path):
+    import office_like as O
+    from pptx import Presentation
+    p = Presentation(str(O.make(tmp_path / "a.pptx")))
+    for i in range(3):
+        O.say(p.slides[2].shapes, 1, 2 + i, 2, .4, f"层{i}")
+    p.save(str(tmp_path / "b.pptx"))
+    spec, why = F.standing(tmp_path / "b.pptx")
+    assert why == {"a drawing kept as a picture": 1} and len(spec["slides"]) == 5

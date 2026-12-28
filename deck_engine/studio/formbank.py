@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -53,7 +54,7 @@ class FormError(ValueError):
 
 def words(t: str) -> str:
     """Same length, same line breaks, same marks; no word and no figure left."""
-    return "".join("字" if is_cjk(c) else "8" if c.isdigit() else "x" if c.isalnum() else c for c in t)
+    return "".join("字" if is_cjk(c) else "8" if c.isdigit() else "x" if c != "_" and re.match(r"\w", c) else c for c in t)
 
 
 def _figures(b: dict) -> dict:
@@ -109,7 +110,7 @@ def leaks(form: dict, page: dict) -> list[str]:
     def strings(o, k=""):
         if isinstance(o, dict):
             for a, b in o.items():
-                if not (authored.fixed(a, b) or a in ("icon", "key", "color", "fill", "line", "ground", "backing", "bullet_color", "bullet", "font", "role", "valign", "shape", "borders", "original")):
+                if not (authored.fixed(a, b) or a in ("icon", "key", "color", "fill", "line", "ground", "backing", "bullet_color", "bullet", "num", "font", "role", "valign", "shape", "borders", "original")):
                     yield from strings(b, a)
         elif isinstance(o, list):
             for x in o:
@@ -121,7 +122,11 @@ def leaks(form: dict, page: dict) -> list[str]:
 
 # ---------------------------------------------------------------- a PowerPoint page: every box stays where it stands
 
-PICTURE_PAGE = .06          # a picture larger than this share of the page is what the page is about: not a form
+ICON, BACKDROP = .03, .6    # a smaller picture is an icon or a logo and goes; a larger one is the page's background
+GEOM = {"round1Rect": "roundRect", "round2SameRect": "roundRect", "round2DiagRect": "roundRect", "flowChartAlternateProcess": "roundRect", "flowChartTerminator": "roundRect",
+        "flowChartConnector": "ellipse", "donut": "ellipse"}
+RECTS = re.compile(r"snip|homePlate|chevron|pentagon|flowChartProcess|plaque|bevel|frame|foldedCorner|trapezoid|parallelogram", re.I)
+MOST_TEXTS, HOLE = 120, .42            # a page with a larger blank than this is a cover or a stub
 
 
 def honest(boxes: list[dict], inside) -> list[dict]:
@@ -144,8 +149,8 @@ def settle(boxes: list[dict], icons: list[dict]) -> None:
     """A label moves to where its icon stood; the words of a small badge go to its middle."""
     for i in icons:
         mid = i["y"] + i["h"] / 2
-        near_ = [b for b in boxes if b.get("text") and 0 <= b["x"] - i["x"] - i["w"] < .03 and b["y"] <= mid <= b["y"] + b["h"]]
-        for b in near_[:1]:
+        label = next((b for b in boxes if b.get("text") and 0 <= b["x"] - i["x"] - i["w"] < .03 and b["y"] <= mid <= b["y"] + b["h"]), None)
+        for b in [b for b in boxes if label and b.get("text") and abs(b["x"] - label["x"]) < .003 and -.05 < b["y"] - label["y"] < .07]:      # and the line under it
             b["x"], b["w"] = i["x"], round(b["w"] + b["x"] - i["x"], 4)
     for t in boxes:
         for b in boxes if t.get("text") else ():
@@ -154,9 +159,66 @@ def settle(boxes: list[dict], icons: list[dict]) -> None:
                 break
 
 
+def loosen(slide: dict) -> tuple[list[dict], int]:
+    """Get a page of learn.read_pptx ready for kb_canvas, which without a picture of the page leaves out every group with the words
+    in it: each member stands by itself. -> straight lines as thin boxes, and how much of the drawing cannot be kept."""
+    lines, lost = [], 0
+    for e in slide["elements"]:
+        e["gid"] = None
+        x, y, w, h = e["box"]
+        if e["kind"] == "line":
+            if min(w, h) <= 4:
+                lines.append({"x": round(x / 1920, 4), "y": round(y / 1080, 4), "w": max(.0008, round(w / 1920, 4)), "h": max(.0014, round(h / 1080, 4)),
+                              "shape": {"kind": "rect", "fill": "#9AA0A8"}, "role": "shape"})
+            else:
+                lost += 1
+        elif e.get("geom") and e["geom"] not in ("rect", "roundRect", "ellipse"):
+            to = GEOM.get(e["geom"]) or ("rect" if RECTS.search(e["geom"]) else None)
+            if to:
+                e["geom"] = to
+                e["radius"] = .06
+            elif e["kind"] == "shape" and w * h > .002 * 1920 * 1080:
+                lost += 1
+    return [b for b in lines if 0 <= b["x"] <= 1 and 0 <= b["y"] <= 1 and b["w"] <= 1 and b["h"] <= 1], lost
+
+
+def inside(b: dict, o: dict) -> bool:
+    return b["x"] <= o["x"] + o["w"] / 2 <= b["x"] + b["w"] and b["y"] <= o["y"] + o["h"] / 2 <= b["y"] + b["h"]
+
+
+def readable(boxes: list[dict]) -> None:
+    """White words on a background that did not come along would be white on white: every text gets a colour that shows on what is
+    under it now, and no text is under 14px."""
+    from .kb_canvas import contrast
+
+    def right(colour, ground):
+        if contrast(colour or "#1A1A1C", ground) >= 4.5:
+            return colour or "#1A1A1C"
+        return max(("#1A1A1C", "#FFFFFF"), key=lambda c: contrast(c, ground))
+    for i, b in enumerate(boxes):
+        under = next((o["shape"]["fill"] for o in reversed(boxes[:i]) if isinstance(o.get("shape"), dict) and o["shape"].get("fill") and inside(o, b)), "#FFFFFF")
+        if b.get("text"):
+            own = b["shape"].get("fill") if isinstance(b.get("shape"), dict) else b.get("backing")
+            b["color"], b["size"] = right(b.get("color"), own or under), max(14.0, float(b.get("size") or 18))
+        for r in (b.get("table") or {}).get("rows", []):
+            for c in r["cells"]:
+                c["color"], c["size"] = right(c.get("color"), c.get("fill") or under), max(14.0, float(c.get("size") or 18))
+
+
+def frame(b: dict) -> dict:
+    """Where a picture stood: a frame that says which picture belongs there, until a person or a search puts one in."""
+    return {**{k: b[k] for k in "xywh"}, "shape": {"kind": "rect", "fill": "#EEF0F3", "line": "#C4C9D1", "line_w": 1}, "text": "字" * 8, "size": 18.0, "color": "#5A6270",
+            "align": "center", "valign": "middle", "wrap": True, "fit_min": .72, "role": "picture"}
+
+
+def content(boxes: list[dict]) -> float:
+    """How much a page says, counted in text boxes: four cells are one, a chart is three."""
+    return sum(1 if b.get("text") else sum(len(r["cells"]) for r in b["table"]["rows"]) / 4 if b.get("table") else 3 if b.get("chart") else 0 for b in boxes)
+
+
 def standing(p: Path) -> tuple[dict, Counter]:
-    """A PPTX as canvas slides, in place. No picture is kept (it may be a customer's), and what stands on most pages (tabs,
-    logo line, page number, disclaimer) belongs to that deck, not to the page."""
+    """A PPTX as canvas slides, in place. No picture is kept (it may be a customer's): a photo leaves its frame. What stands on most
+    pages (tabs, logo line, page number, disclaimer) belongs to that deck, not to the page."""
     import tempfile
     from . import kb_editable as E, kb_fill as K
     why = Counter()
@@ -164,33 +226,59 @@ def standing(p: Path) -> tuple[dict, Counter]:
         d = E.Deck(p, Path(tmp), {})
         pages = []
         for n, was in enumerate(d.deck["slides"], 1):
-            pages.append((was["title"], d.spec(n, None, Path(tmp) / "crops")[0]["slides"][0]))
+            lines, lost = loosen(was)
+            s = d.spec(n, None, Path(tmp) / "crops")[0]["slides"][0]
+            s["boxes"] += lines
+            pages.append((was["title"], s, lost))
         style = {k: v for k, v in d.style.items() if k in STYLE}
     at = lambda b: tuple(round(b[k], 2) for k in "xy")
-    often = Counter(k for _, s in pages for k in {at(b) for b in s["boxes"] if b.get("text") and (b["y"] < .06 or b["y"] > .93)})
+    often = Counter(k for _, s, _ in pages for k in {at(b) for b in s["boxes"] if b.get("text") and (b["y"] < .06 or b["y"] > .93)})
     out = []
-    for title, s in pages:
-        if any(b.get("image") and b["w"] * b["h"] > PICTURE_PAGE for b in s["boxes"]):
-            why["a picture page"] += 1
-            continue
+    for title, s, lost in pages:
+        pics = [b for b in s["boxes"] if b.get("image")]
+        photos = [b for b in pics if ICON <= b["w"] * b["h"] < BACKDROP]
         gone = [b for b in s["boxes"] if b.get("text") and b.get("role") != "title" and often.get(at(b), 0) >= max(3, len(pages) * .4)]
-        inside = lambda b, o: b["x"] <= o["x"] + o["w"] / 2 <= b["x"] + b["w"] and b["y"] <= o["y"] + o["h"] / 2 <= b["y"] + b["h"]
-        keep = [b for b in s["boxes"] if not b.get("image") and b not in gone and not (isinstance(b.get("shape"), dict) and b["w"] * b["h"] < .01 and any(inside(b, o) for o in gone))]
-        settle(keep, [b for b in s["boxes"] if b.get("image")])
+        keep = [frame(b) if b in photos else b for b in s["boxes"] if (not b.get("image") or b in photos) and b not in gone
+                and not (isinstance(b.get("shape"), dict) and b["w"] * b["h"] < .01 and any(inside(b, o) for o in gone))]
+        settle(keep, [b for b in pics if b not in photos])
         keep = honest(keep, inside)
+        texts = sum(1 for b in keep if b.get("text") and b.get("role") != "picture")
+        bad = ("a photo wall" if sum(b["w"] * b["h"] for b in photos) > .55 or len(photos) > 6 else
+               "a drawing kept as a picture" if any(sum(1 for t in keep if t.get("text") and t.get("role") != "picture" and inside(b, t)) > 1 for b in photos) else
+               "a drawing whose lines cannot be kept" if lost > max(3, .1 * len(keep)) else
+               "too many small boxes" if texts > MOST_TEXTS or len(keep) > 400 else
+               "a table that cannot be read" if any(b.get("block") for b in keep) else
+               "too little on it" if content([b for b in keep if b.get("role") != "picture"]) < 6 else None)
+        if bad:
+            why[bad] += 1
+            continue
+        readable(keep)
         for b in keep:                                   # a big figure with a small unit is read as one big line: size it to its box
             t = str(b.get("text") or "")
             if t and "\n" not in t and b.get("size") and b["h"] * 1080 < 2.2 * b["size"]:
                 wide = K.units(t) * b["size"] / 1920
-                if wide > b["w"]:
+                if b["w"] < wide < 2 * b["w"]:           # past twice its width it is a sentence, not a figure
                     b["size"] = max(14.0, round(b["size"] * b["w"] / wide * .97, 1))
                     for q in b.get("paras") or []:
                         q.pop("line_px", None)
-        if sum(1 for b in keep if b.get("text")) < 6:
-            why["too little on it"] += 1
-            continue
         out.append({"layout": "canvas", "original": True, "title": title or "", "boxes": keep})
     return {"style": style, "slides": out}, why
+
+
+def cut_to(paras: list[str], size: float, w: float, h: float) -> list[str]:
+    """As much of the masked text as the box holds. A form promises a length; what the old deck let run over its box is no promise."""
+    from .kb_fill import units
+    per, room = max(1.0, w * 1920 / size), max(1, int(h * 1080 / (size * 1.25) + .3))
+    high = lambda t: max(1, math.ceil(units(t) / per - .08))
+    paras = [t for t in paras if t.strip()] or paras[:1]
+    while len(paras) > room:
+        paras.pop()
+    while sum(high(t) for t in paras) > room:
+        i = max(range(len(paras)), key=lambda k: high(paras[k]))
+        keep = int(units(paras[i]) - .5 if high(paras[i]) == 1 else (high(paras[i]) - 1) * per)
+        while paras[i] and units(paras[i]) > keep:
+            paras[i] = paras[i][:-1]
+    return paras
 
 
 def mask_boxes(s: dict) -> dict:
@@ -198,13 +286,20 @@ def mask_boxes(s: dict) -> dict:
     for b in s["boxes"]:
         b = copy.deepcopy(b)
         if b.get("text"):
-            b["text"] = words(b["text"])
-            for q in b.get("paras") or []:
-                q["t"] = words(q.get("t") or "")
+            was = [q for q in b.get("paras") or [] if str(q.get("t") or "").strip()]
+            t = cut_to([words(str(q["t"]).replace("\n", " ")) for q in was] or words(b["text"]).split("\n"), float(b.get("size") or 24), b["w"], b["h"])
+            b["text"] = "\n".join(t)
+            if was:
+                b["paras"] = [{**q, "t": x} for q, x in zip(was, t)]
         if b.get("table"):
+            tall, wide = sum(r.get("h") or 0 for r in b["table"]["rows"]) or 1, b["table"].get("cols") or []
             for r in b["table"]["rows"]:
-                for c in r["cells"]:
-                    c["t"] = words(str(c.get("t") or ""))
+                sizes = Counter(c.get("size") for c in r["cells"] if c.get("t"))
+                for j, c in enumerate(r["cells"]):
+                    if not c.get("t") and sizes:             # an empty cell has no size of its own
+                        c["size"] = sizes.most_common(1)[0][0]
+                    w = (wide[j] if j < len(wide) else 1 / len(r["cells"])) if not c.get("span") else sum(wide[j:j + c["span"][1]])
+                    c["t"] = "" if c.get("spanned") else " ".join(cut_to((words(str(c.get("t") or "")) or "字字").split("\n"), c.get("size") or 18, b["w"] * w - .006, b["h"] * (r.get("h") or .1) / tall - .004))
         if b.get("chart"):
             c = _figures(b["chart"])
             b["chart"] = {k: c[k] for k in ("chart", "categories", "values", "color", "legend", "value_labels") if k in c}
@@ -390,7 +485,8 @@ def judge(report: dict, bound: dict, density: str) -> list[list[str]]:
         bad = [x["rule"] for x in s["issues"] if x["severity"] in ("fail", "warn") and x["rule"] in LOOK_BAD]
         # a page kept in place already stood in a real deck: only what breaks when it is redrawn is judged
         if bound["slides"][s["i"]].get("layout") == "canvas":
-            out.append(sorted({x["rule"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] in LOOK_BAD}))
+            hole = (s.get("metrics") or {}).get("empty_rect") or {}
+            out.append(sorted({x["rule"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] in LOOK_BAD} | ({"half empty"} if (hole.get("share") or 0) > HOLE else set())))
             continue
         bad += [k for k in rows[s["i"]]["failed"] if k in ("fill", "empty_quarter", "min_font", "overlap", "chart_height")]
         out.append(sorted(set(bad)))
@@ -564,15 +660,18 @@ Each line below is one box: its id, [left top width height, in % of the page], t
 - Boxes in one row or column are of one kind: same sort of content, similar length. A box of mostly 8 takes a figure. TITLE takes the claim of the page as a full sentence with its figure.
 - Use most of the room; never go over it. A box you cannot use: null.
 - Every figure stands in the facts or is a plain sum, share or difference of them. Never invent one.
+- PICTURE: say in 4 to 8 words which picture belongs there (what is on it), or null.
 - A table: every row as a list of cells, same number of cells, fewer rows allowed. A chart: categories and series with one number per category.
 JSON only: {"text": {"t3": ""}, "tables": {"g5": [["", ""]]}, "charts": {"c7": {"categories": [], "series": [{"name": "", "values": []}], "unit": ""}}}"""
 
 
-def write_placed(f: dict, facts: str, ask, lang: str, rounds: int) -> tuple[dict, list[str]]:
+def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) -> tuple[dict, list[str]]:
     from . import kb_fill as K
     t, m = {"slide": f["slide"], "slots": K.slots_of(f["slide"])}, K.Masker(None)
     ok = K.Figures(facts)
-    page = "Boxes:\n" + "\n".join(re.sub(r"#", "8", x) for x in K.slot_lines(t, m).split("\n")) + f"\n\nFacts:\n{facts}"
+    frames = {f"t{i}" for i, b in enumerate(f["slide"]["boxes"]) if b.get("role") == "picture"}
+    lines = [re.sub(r"#", "8", x) for x in K.slot_lines(t, m).split("\n")]
+    page = "Boxes:\n" + "\n".join(x.replace(" text [", " PICTURE [", 1) if x.split(" ")[0] in frames else x for x in lines) + f"\n\nFacts:\n{facts}"
     system, best, got = PLACED.replace("LANG", lang), None, {}
     for k in range(rounds + 1):
         again = "" if not k else f"Your answer:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong, change only this and send all of it again:\n- " + "\n- ".join(best[1][:12]) + "\n\n"
@@ -584,6 +683,12 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int) -> tuple[dict
         if not bad:
             break
     s, bad = best
+    for b in s["boxes"]:                                 # a picture somebody found, else the frame that says which one belongs there
+        pic = find(b["text"], b["w"] * 16 / max(.01, b["h"] * 9)) if find and b.get("role") == "picture" else None
+        if pic and pic.get("src") and pic.get("licence"):
+            for k in ("text", "shape", "paras", "color", "size", "align", "valign", "fit_min"):
+                b.pop(k, None)
+            b["image"] = {"fit": "cover", **{k: pic[k] for k in ("src", "licence", "credit") if pic.get(k)}}
     kept = []                                            # a box whose figure is not proved is taken out, never shown
     for b in s["boxes"]:
         x = K.untraced({"boxes": [b]}, ok)
@@ -595,9 +700,10 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int) -> tuple[dict
     return s, [b for b in bad if not b.endswith("is not in the data") or re.search(r"figure (\S+)", b)[1] in str(s.get("title"))]
 
 
-def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2) -> tuple[dict, list[str]]:
+def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None) -> tuple[dict, list[str]]:
+    """find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
     if f["slide"].get("layout") == "canvas":
-        return write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds)
+        return write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
     return authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
 
 
@@ -646,7 +752,7 @@ def main(argv=None) -> int:
                 print(f"{p.name}: not learned, {str(e)[:160]}", file=sys.stderr)
                 continue
             n = len(bank)
-            why += left + gate(forms, bank, out_dir=pics)
+            why += left + gate(forms, bank, out_dir=pics, look_at=[] if to.resolve() == HOUSE else load(HOUSE))
             print(f"{p.name}: {len(bank) - n} new forms of {len(forms)} tried" + "".join(f"; {v} {k}" for k, v in why.most_common()), flush=True)
             save(bank, to)
         print(f"{len(bank)} forms in the bank, {len(bank) - was} new")
