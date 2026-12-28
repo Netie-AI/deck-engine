@@ -148,3 +148,54 @@ def test_retry_weak_adds_structure_from_polished(tmp_path):
     assert page["origin"] == "weak"
     assert any(s.get("role") == "chart" for s in page["slots"])
     assert "Old weak page" not in gate.read_text("utf-8")
+
+
+def test_unknown_role_becomes_body_and_size_pt_is_kept():
+    assert kb_structure._role("banana") == "body"
+    assert kb_structure._role("title") == "title"
+    boxes = [
+        {"x": 0.05, "y": 0.1, "w": 0.9, "h": 0.1, "role": "title", "size_pt": 28, "text": "SECRET"},
+        {"x": 0.05, "y": 0.3, "w": 0.9, "h": 0.4,
+         "block": {"type": "chart", "chart": "column", "categories": ["a", "b"], "values": [1, 2]}},
+    ]
+    slots = kb_structure._slots_from_boxes(boxes)
+    assert any(s.get("size_pt") == 28 for s in slots)
+    assert any(s.get("role") == "chart" and (s.get("chart") or {}).get("kind") == "column" for s in slots)
+    assert "SECRET" not in json.dumps(slots)
+
+
+def test_coerce_chart_object_and_cards_body():
+    sl = kb_structure._coerce_slide({"layout": "stack", "title": "t", "blocks": [
+        {"type": "chart", "chart": {"kind": "line", "categories": ["a", "b"], "values": [1, 2]}},
+        {"type": "cards", "items": [{"title": "A", "body": "Hello"}]},
+    ]})
+    assert sl["blocks"][0]["chart"] == "line" and sl["blocks"][0]["categories"] == ["a", "b"]
+    assert sl["blocks"][1]["items"][0]["text"] == "Hello"
+    assert kb_structure._slide_ok(sl)
+
+
+def test_redraw_page_gives_the_schema_and_refuses_a_bad_slide():
+    seen = []
+
+    def ask(prompt, need):
+        seen.append(prompt)
+        return {"slide": {"layout": "stack", "title": "x",
+                          "blocks": [{"type": "chart", "chart": {"kind": "column"}}]}}
+
+    assert kb_structure.redraw_page({"slots": [], "labels": {}}, ask) is None
+    assert seen and "blocks[].type" in seen[0] and "Never an object" in seen[0]
+
+
+def test_native_fallback_keeps_slot_geometry():
+    slots = [
+        {"role": "title", "box": [0.05, 0.08, 0.9, 0.1], "size_pt": 32},
+        {"role": "chart", "box": [0.05, 0.25, 0.9, 0.55], "chart": {"kind": "column", "points": 4}},
+    ]
+    sl = kb_structure._native(slots, {"archetype": "content"}, 0)
+    assert kb_structure._slide_ok(sl)
+    if sl.get("layout") == "canvas":
+        xs = {(round(b["x"], 2), round(b["y"], 2)) for b in sl["boxes"]}
+        assert (0.05, 0.08) in xs and (0.05, 0.25) in xs
+    else:
+        assert sl.get("blocks")
+

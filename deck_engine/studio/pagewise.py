@@ -81,7 +81,8 @@ Language: LANG. Figures only from the facts. To shorten: cut filler words first,
 JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "message": "", "blocks": [], "takeaway": "", "notes": ""}"""
 
 DESIGN = """Design one 1920x1080 work-report page as a free canvas. You invent the skeleton: title and message may sit anywhere (top, left rail, over a panel); you may add filled panels, rounded cards, a takeaway band, connectors as thin rectangles; you may set type size, weight, colour and fill from the palette; you may change a block's visual form to one listed under also.
-Do not rewrite words or figures. Do not drop a piece of content. Every block i appears once as a box with "i". Chrome roles that the page has (title, subtitle, message, takeaway, kicker, source) each appear once as a box with "role".
+Do not rewrite words or figures. Do not drop a piece of content. Every block i appears once as a box with "i". Every chrome role this page has (title, subtitle, message, takeaway, kicker, source) MUST appear once as a box with "role", in free space, not on top of a block. Boxes must not overlap.
+Type: title 28-40 px, message/subtitle/takeaway 16 or more, source 14. A table box is at least 0.28 wide (0.10 per column).
 Language: LANG.
 HINT
 Palette (only these #RRGGBB): PALETTE
@@ -89,10 +90,16 @@ Inspiration (copy density and anatomy, never words): TIPS
 JSON only: {"boxes": [
   {"role": "kicker", "x": 0.05, "y": 0.04, "w": 0.4, "h": 0.04, "size": 16, "color": "#C7000B"},
   {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.10, "size": 36, "bold": true},
-  {"role": "panel", "x": 0.04, "y": 0.20, "w": 0.92, "h": 0.62, "fill": "#F6F7F8", "shape": "round"},
-  {"i": 0, "x": 0.06, "y": 0.24, "w": 0.56, "h": 0.54, "form": ""},
-  {"role": "takeaway", "x": 0.05, "y": 0.88, "w": 0.9, "h": 0.07, "fill": "#FDF0F1", "size": 18}
+  {"role": "subtitle", "x": 0.05, "y": 0.18, "w": 0.9, "h": 0.04, "size": 16},
+  {"role": "panel", "x": 0.04, "y": 0.24, "w": 0.92, "h": 0.58, "fill": "#F6F7F8", "shape": "round"},
+  {"i": 0, "x": 0.06, "y": 0.28, "w": 0.56, "h": 0.50, "form": ""},
+  {"role": "takeaway", "x": 0.05, "y": 0.86, "w": 0.9, "h": 0.07, "fill": "#FDF0F1", "size": 18},
+  {"role": "source", "x": 0.05, "y": 0.955, "w": 0.9, "h": 0.03, "size": 14}
 ]}"""
+
+DIRECTIONS = """Propose N contrasting layout concepts for these work-report pages. Each concept is a different skeleton: where the title sits, how the page splits, which block is large, where kicker/subtitle/source live. Not a recolour and not a 0.01 nudge. No named templates.
+Pages: PAGES
+JSON only: {"concepts": [{"name": "short name", "idea": "one sentence"}]}"""
 
 # alt decks may differ in page chrome without changing LOOKS (test_every_look still 4)
 KNOBS = (
@@ -408,8 +415,8 @@ def _frac(b: dict) -> dict | None:
 
 
 def _overlap(a: dict, b: dict) -> bool:
-    return not (a["x"] + a["w"] <= b["x"] + 0.01 or b["x"] + b["w"] <= a["x"] + 0.01
-                or a["y"] + a["h"] <= b["y"] + 0.01 or b["y"] + b["h"] <= a["y"] + 0.01)
+    from . import craft
+    return craft.overlap(a, b)
 
 
 def needed(pg: dict, source: str = "") -> list[str]:
@@ -461,18 +468,22 @@ def placed(got: dict, pg: dict, source: str = "") -> list[dict] | None:
             boxes.append(_face(b, {**box, "role": "panel"}))
     if len(used) != n:
         return None
-    return fill_missing(boxes, pg, source)
+    boxes = fill_missing(boxes, pg, source)
+    have = {b.get("role") for b in boxes}
+    if any(r not in have for r in needed(pg, source)):
+        return None
+    return boxes
 
 
 def fill_missing(boxes: list[dict], pg: dict, source: str = "") -> list[dict]:
-    """Add omitted chrome in leftover bands so title, takeaway and source cannot vanish."""
+    """Add omitted chrome only in genuinely free space. Never stack it on content."""
     have = {b.get("role") for b in boxes}
     add = []
     slots = [
         ("kicker", pg.get("chapter"), 0.04, 0.035, 16),
         ("title", pg.get("title"), 0.08, 0.09, 36),
-        ("subtitle", pg.get("subtitle"), 0.17, 0.04, 18),
-        ("message", pg.get("message"), 0.22, 0.05, 18),
+        ("subtitle", pg.get("subtitle"), 0.17, 0.04, 16),
+        ("message", pg.get("message"), 0.22, 0.05, 16),
         ("takeaway", pg.get("takeaway"), 0.88, 0.07, 18),
         ("source", source, 0.955, 0.03, 14),
     ]
@@ -480,16 +491,19 @@ def fill_missing(boxes: list[dict], pg: dict, source: str = "") -> list[dict]:
     for role, text, y, h, size in slots:
         if role not in needed(pg, source) or role in have or not text:
             continue
-        cand = {"role": role, "x": 0.05, "y": y, "w": 0.9, "h": h, "size": size, "bold": role == "title"}
-        if any(_overlap(cand, b) for b in occupied):
-            found = False
-            for yy in [i / 100 for i in range(4, 96)]:
-                cand["y"] = yy
-                if not any(_overlap(cand, b) for b in occupied):
-                    found = True
-                    break
-            if not found:
-                cand["y"] = y
+        cand = None
+        tries = [(0.05, 0.9, y)]
+        for yy in (i / 100 for i in range(4, 97)):
+            tries.append((0.05, 0.9, yy))
+            tries.append((0.05, 0.44, yy))
+            tries.append((0.51, 0.44, yy))
+        for x, w, yy in tries:
+            c = {"role": role, "x": x, "y": yy, "w": w, "h": h, "size": size, "bold": role == "title"}
+            if not any(_overlap(c, b) for b in occupied):
+                cand = c
+                break
+        if cand is None:
+            continue
         add.append(cand)
         occupied.append(cand)
     return add + boxes
@@ -510,24 +524,61 @@ def brief_block(b: dict, j: int) -> dict:
     return {"i": j, "type": b.get("type"), "form": visuals.form(b), "chars": chars, "also": also, "content": matter}
 
 
-def inspire(pg: dict, variant: int, request: str = "", look: dict | None = None, unlike: str = "") -> str:
-    """House and skill as references, not a cage. Variants get different emphasis, never a fixed family by page index."""
+def inspire(pg: dict, variant: int, request: str = "", look: dict | None = None, unlike: str = "",
+            concept: str = "") -> str:
+    """House and skill as references. A variant's concept is the model's own direction, not Attempt N."""
     tips = _house_tips(hash((pg.get("title") or "", variant)) & 0xFFFF)
     pack = (look or {}).get("pack") or ""
     dens = (look or {}).get("density") or "dense"
     req = re.sub(r"\s+", " ", request or "")[:160]
-    lines = [f"Invent any skeleton that fits this page. Attempt {variant + 1}.",
+    lines = ["Invent any skeleton that fits this page.",
              f"Skill look: pack {pack or 'huawei-red'}, density {dens}."]
+    if concept:
+        lines.append("This variant's direction: " + concept[:240])
     if req:
         lines.append(f"Request (shapes the look): {req}")
     if tips:
         lines.append("House density: " + " ".join(tips))
     if unlike:
-        lines.append("Be visibly different from: " + unlike[:200])
+        lines.append("Be visibly different from this layout: " + unlike[:400])
     kb = _kb_tips()
     if kb:
         lines.append("KB patterns (inspiration only): " + ", ".join(kb))
     return " ".join(lines)
+
+
+def directions(pages: list[dict], n: int, ask, request: str = "") -> list[str]:
+    """One planning call: n contrasting concepts the model proposes for this content."""
+    brief = [{"title": p.get("title"), "kinds": [b.get("type") for b in p.get("blocks") or []]} for p in pages[:8]]
+    got = {}
+    try:
+        got = ask(DIRECTIONS.replace("N", str(n)).replace("PAGES", json.dumps(brief, ensure_ascii=False)[:3000]),
+                  (request or "")[:200], "concepts") or {}
+    except Exception:
+        got = {}
+    rows = [x for x in (got.get("concepts") or []) if isinstance(x, dict) and (x.get("idea") or x.get("name"))]
+    out = []
+    for i in range(n):
+        if i < len(rows):
+            name = str(rows[i].get("name") or "").strip()[:40]
+            idea = str(rows[i].get("idea") or "").strip()[:180]
+            out.append((name + ": " + idea).strip(": "))
+        else:
+            out.append("Invent a contrasting skeleton: different title place, different split, different large block.")
+    return out
+
+
+def describe(pg: dict) -> str:
+    """A short layout note another compose can avoid copying."""
+    bits = []
+    for b in (pg.get("own") or {}).get("boxes") or []:
+        if isinstance(b.get("i"), int) or b.get("form"):
+            bits.append(f"i{b.get('i')} {b.get('form') or ''} at "
+                        f"({round(float(b.get('x') or 0), 2)},{round(float(b.get('y') or 0), 2)}) "
+                        f"{round(float(b.get('w') or 0), 2)}x{round(float(b.get('h') or 0), 2)}")
+        elif b.get("role") == "title":
+            bits.append(f"title at ({round(float(b.get('x') or 0), 2)},{round(float(b.get('y') or 0), 2)})")
+    return "; ".join(bits)[:400]
 
 
 def _house_tips(salt: int) -> list[str]:
@@ -572,11 +623,11 @@ def bind_boxes(pg: dict, source: str) -> list[dict]:
         if role == "title":
             b.update(text=pg.get("title") or "", role="title", bold=True, size=max(14, float(b.get("size") or 36)), wrap=True)
         elif role == "subtitle":
-            b.update(text=pg.get("subtitle") or "", role="subtitle", size=max(14, float(b.get("size") or 18)), wrap=True)
+            b.update(text=pg.get("subtitle") or "", role="subtitle", size=max(16, float(b.get("size") or 18)), wrap=True)
         elif role == "message":
-            b.update(text=pg.get("message") or "", role="message", size=max(14, float(b.get("size") or 18)), wrap=True)
+            b.update(text=pg.get("message") or "", role="message", size=max(16, float(b.get("size") or 18)), wrap=True)
         elif role == "takeaway":
-            b.update(text=pg.get("takeaway") or "", role="takeaway", size=max(14, float(b.get("size") or 18)), wrap=True,
+            b.update(text=pg.get("takeaway") or "", role="takeaway", size=max(16, float(b.get("size") or 18)), wrap=True,
                      fill=b.get("fill") or "#FDF0F1")
         elif role == "kicker":
             b.update(text=pg.get("chapter") or "", role="kicker", size=max(14, float(b.get("size") or 16)),
@@ -622,7 +673,7 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
     from pathlib import Path
     from . import craft, harness
     blocks = pg.get("blocks") or []
-    if len(blocks) < 2:
+    if not blocks:
         return pg
     listed = [brief_block(b, j) for j, b in enumerate(blocks)]
     chrome = {k: pg.get(k) or "" for k in ("title", "subtitle", "message", "takeaway", "chapter") if pg.get(k)}
@@ -657,7 +708,10 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
         return pg
     geom = placed(got if isinstance(got, dict) else {}, pg, source)
     if geom:
-        pg["own"] = {"layout": "canvas", "boxes": geom}
+        trial = {**pg, "own": {"layout": "canvas", "boxes": geom}}
+        n, _ = craft.score(bind_boxes(trial, source), need=needed(pg, source), n_blocks=len(blocks))
+        if n >= 80:
+            pg["own"] = trial["own"]
     return pg
 
 
@@ -821,28 +875,41 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         log("每页自己排版" if lang == "zh" else "placing each page")
         if want > 1:
             log("再排几种版面" if lang == "zh" else "trying more layouts")
+        concepts = directions(made, want, ask, request) if want > 1 else [""]
 
-        def one_variant(v):
-            def one(job):
-                i, pg = job
-                q = copy.deepcopy(pg)
-                q.pop("own", None)
-                q["k"] = int(q.get("k") or 0) + v * 11
-                hint = inspire(q, v, request, look, unlike=("other attempts" if v else ""))
-                return i, compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look)
-            pages = copy.deepcopy(made)
-            for i, pg in deck_like.together(one, list(enumerate(pages))):
-                pages[i] = pg
-            return pages
+        def one_job(job):
+            v, i, pg = job
+            q = copy.deepcopy(pg)
+            q.pop("own", None)
+            q["k"] = int(q.get("k") or 0) + v * 11
+            hint = inspire(q, v, request, look, concept=concepts[v] if v < len(concepts) else "")
+            return v, i, compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look)
 
-        designed = deck_like.together(one_variant, list(range(want))) if want > 1 else [one_variant(0)]
+        jobs = [(v, i, pg) for v in range(want) for i, pg in enumerate(made)]
+        placed_rows = deck_like.together(one_job, jobs) if len(jobs) > 1 else [one_job(j) for j in jobs]
+        designed = [copy.deepcopy(made) for _ in range(want)]
+        for v, i, pg in placed_rows:
+            designed[v][i] = pg
     else:
-        designed = [made]
+        designed, concepts = [made], [""]
     from . import craft
     kept = []
     for v, pages in enumerate(designed):
         if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
-            continue
+            unlike = describe(kept[0]["pages"][0]) if kept[0]["pages"] else "the other attempt"
+            idea = (concepts[v] if v < len(concepts) else "") + " A different split from the other attempt."
+
+            def redo(job, v=v, unlike=unlike, idea=idea):
+                i, pg = job
+                q = copy.deepcopy(pg)
+                q.pop("own", None)
+                hint = inspire(q, v, request, look, unlike=unlike, concept=idea)
+                return i, compose(q, ask, tongue, hint, i, seed=seed + v + 40, variant=v + 40, source=src, style=look)
+
+            for i, pg in deck_like.together(redo, list(enumerate(pages))):
+                pages[i] = pg
+            if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
+                continue
         st = {**look, **KNOBS[v % len(KNOBS)], "seed": seed + v * 17}
         kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
     kept.sort(key=lambda r: -craft.deck_score(r["pages"]))

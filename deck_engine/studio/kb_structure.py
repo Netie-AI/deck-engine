@@ -30,12 +30,16 @@ from pathlib import Path
 
 from . import harness, jsonfix, kb_pack, kb_polish, provider
 
-KEEP_SLOT = ("role", "box", "chars", "size", "color", "align", "kind", "n", "type", "chart", "cols", "rows")
+KEEP_SLOT = ("role", "box", "chars", "size", "size_pt", "color", "align", "kind", "n", "type", "chart", "cols", "rows")
 KEEP_CHART = ("kind", "points")
 KEEP_LABEL = ("function", "archetype", "quality", "counts")
 KIND = "deck-engine/structure-v1"
 GATE = "kb_pack.leaks"
 FORBIDDEN = ("instruction", "words", "text", "filename", "path", "item", "set", "page", "src", "title", "message")
+ROLES = ("title", "subtitle", "message", "takeaway", "kicker", "source",
+         "text", "shape", "picture", "pic", "image", "group", "line", "panel",
+         "header", "kpi", "kpis", "label", "body", "chart", "table", "cards",
+         "figure", "series")
 
 
 class StructureError(ValueError):
@@ -70,6 +74,10 @@ def _slots(spec: dict) -> list[dict]:
         if not isinstance(sl, dict):
             continue
         row = {k: sl[k] for k in KEEP_SLOT if k in sl and sl[k] not in ("", None)}
+        if "role" in row:
+            row["role"] = _role(row["role"])
+        if row.get("size") not in ("", None) and "size_pt" not in row:
+            row["size_pt"] = row["size"]
         if sl.get("chart") and isinstance(sl["chart"], dict):
             ch = sl["chart"]
             pts = ch.get("points")
@@ -86,8 +94,23 @@ def _slots(spec: dict) -> list[dict]:
     return out
 
 
+def _role(raw) -> str:
+    r = str(raw or "body")[:24]
+    return r if r in ROLES else "body"
+
+
+def _size_pt(b: dict) -> float | None:
+    for k in ("size_pt", "size"):
+        if b.get(k) not in ("", None):
+            try:
+                return float(b[k])
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
 def _slots_from_boxes(boxes: list) -> list[dict]:
-    """Canvas boxes without their words: role, box, chart kind/points, table counts."""
+    """Canvas boxes without their words: role, box, nested block kind, size_pt, chart/table counts."""
     out = []
     for b in boxes or []:
         if not isinstance(b, dict):
@@ -99,36 +122,51 @@ def _slots_from_boxes(boxes: list) -> list[dict]:
                 row["box"] = box
         except (TypeError, ValueError, KeyError):
             pass
-        ch = b.get("chart")
-        if isinstance(ch, dict):
+        nested = b.get("block") if isinstance(b.get("block"), dict) else None
+        ch = b.get("chart") if isinstance(b.get("chart"), dict) else (nested.get("chart") if nested and isinstance(nested.get("chart"), dict) else None)
+        kind = nested.get("type") if nested else ""
+        if nested and nested.get("type") == "chart" or isinstance(ch, dict) or (nested and isinstance(nested.get("chart"), str)):
             row["role"] = "chart"
-            pts = ch.get("points")
-            if pts is None:
-                cats = ch.get("categories") or []
-                pts = len(cats) if isinstance(cats, list) else 4
-            row["chart"] = {"kind": (ch.get("kind") or "column"), "points": int(pts or 4)}
-        elif b.get("table") or b.get("role") == "table":
-            t = b.get("table") if isinstance(b.get("table"), dict) else {}
+            if isinstance(nested, dict) and isinstance(nested.get("chart"), str):
+                pts = nested.get("categories") or []
+                row["chart"] = {"kind": nested.get("chart") or "column",
+                                "points": len(pts) if isinstance(pts, list) else 4}
+            else:
+                ch = ch if isinstance(ch, dict) else {}
+                pts = ch.get("points")
+                if pts is None:
+                    cats = ch.get("categories") or []
+                    pts = len(cats) if isinstance(cats, list) else 4
+                row["chart"] = {"kind": (ch.get("kind") or ch.get("chart") or "column"), "points": int(pts or 4)}
+        elif nested and nested.get("type") == "table" or b.get("table") or b.get("role") == "table":
+            t = nested if nested and nested.get("type") == "table" else (b.get("table") if isinstance(b.get("table"), dict) else {})
             cols = t.get("columns") or t.get("cols")
             rows_ = t.get("rows")
             row["role"] = "table"
             row["cols"] = len(cols) if isinstance(cols, list) else int(t.get("cols") or b.get("cols") or 3)
             row["n"] = len(rows_) if isinstance(rows_, list) else int(t.get("n") or b.get("n") or 3)
+        elif nested and nested.get("type") in ("kpis", "kpi"):
+            items = nested.get("items") or []
+            row["role"] = "kpi"
+            row["n"] = len(items) if isinstance(items, list) else 3
+        elif nested and nested.get("type"):
+            row["role"] = _role(nested.get("type"))
+            items = nested.get("items") or []
+            if isinstance(items, list) and items:
+                row["n"] = len(items)
         elif b.get("image"):
             row["role"] = "pic"
         else:
-            row["role"] = str(b.get("role") or "body")[:24]
-            if b.get("size") not in ("", None):
-                try:
-                    row["size"] = float(b["size"])
-                except (TypeError, ValueError):
-                    pass
+            row["role"] = _role(b.get("role") or "body")
             n = b.get("n")
             if n not in ("", None):
                 try:
                     row["n"] = int(n)
                 except (TypeError, ValueError):
                     pass
+        pt = _size_pt(b)
+        if pt is not None:
+            row["size_pt"] = pt
         for k in FORBIDDEN:
             row.pop(k, None)
         if row:
@@ -304,50 +342,137 @@ def _keep(raw: list[dict], deny: set[str], drx, dropped: dict) -> list[dict]:
     return kept
 
 
+def _slot_block(sl: dict, j: int) -> dict:
+    role = str(sl.get("role") or sl.get("kind") or "body")
+    n = int(sl.get("n") or sl.get("rows") or 3)
+    if sl.get("chart") or role in ("chart", "series"):
+        ch = sl.get("chart") or {}
+        kind = ch.get("kind") if isinstance(ch, dict) else None
+        kind = kind or "column"
+        pts = int((ch.get("points") if isinstance(ch, dict) else None) or 4)
+        return {"type": "chart", "chart": kind if kind in ("column", "hbar", "line", "donut") else "column",
+                "title": f"Series {j + 1}", "categories": [f"C{k + 1}" for k in range(pts)],
+                "values": [12 + k * 3 for k in range(pts)], "unit": ""}
+    if role in ("table",) or sl.get("cols"):
+        cols = int(sl.get("cols") or 3)
+        return {"type": "table", "columns": [{"key": f"k{c}", "label": f"Col {c + 1}"} for c in range(min(cols, 6))],
+                "rows": [{f"k{c}": f"v{r}{c}" for c in range(min(cols, 6))} for r in range(min(n, 6))]}
+    if role in ("kpi", "kpis", "figure"):
+        return {"type": "kpis", "items": [{"label": f"KPI {k + 1}", "value": str(20 + k * 5)} for k in range(min(n, 4))]}
+    return {"type": "cards", "items": [{"title": f"Part {k + 1}", "text": "Example body for this slot."}
+                                       for k in range(min(max(n, 2), 4))]}
+
+
+def _xywh(box) -> dict | None:
+    try:
+        x, y, a, b = (float(v) for v in box[:4])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if a > x and b > y and (a - x) >= 0.03 and (b - y) >= 0.03 and x + a > 1.05:
+        x, y, a, b = x, y, a - x, b - y
+    if not (-0.05 <= x <= 1.05 and -0.05 <= y <= 1.05 and 0.03 <= a <= 1.05 and 0.03 <= b <= 1.05):
+        return None
+    return {"x": round(x, 4), "y": round(y, 4), "w": round(a, 4), "h": round(b, 4)}
+
+
 def _native(slots: list[dict], labels: dict, i: int) -> dict:
-    """A dense native slide from slots only: no model. Neutral example content."""
-    blocks = []
+    """A dense native slide from slots only: no model. Keeps slot geometry when the boxes validate."""
+    blocks, boxes = [], []
     for j, sl in enumerate(slots[:8]):
-        role = str(sl.get("role") or sl.get("kind") or "body")
-        n = int(sl.get("n") or sl.get("rows") or 3)
-        if sl.get("chart") or role in ("chart", "series"):
-            ch = sl.get("chart") or {}
-            kind = ch.get("kind") or "column"
-            pts = int(ch.get("points") or 4)
-            blocks.append({"type": "chart", "chart": kind if kind in ("column", "hbar", "line", "donut") else "column",
-                           "title": f"Series {j + 1}", "categories": [f"C{k + 1}" for k in range(pts)],
-                           "values": [12 + k * 3 for k in range(pts)], "unit": ""})
-        elif role in ("table",) or sl.get("cols"):
-            cols = int(sl.get("cols") or 3)
-            blocks.append({"type": "table", "columns": [{"key": f"k{c}", "label": f"Col {c + 1}"} for c in range(min(cols, 6))],
-                           "rows": [{f"k{c}": f"v{r}{c}" for c in range(min(cols, 6))} for r in range(min(n, 6))]})
-        elif role in ("kpi", "kpis", "figure"):
-            blocks.append({"type": "kpis", "items": [{"label": f"KPI {k + 1}", "value": str(20 + k * 5)} for k in range(min(n, 4))]})
-        else:
-            blocks.append({"type": "cards", "items": [{"title": f"Part {k + 1}", "text": "Example body for this slot."} for k in range(min(max(n, 2), 4))]})
+        blk = _slot_block(sl, j)
+        blocks.append(blk)
+        geom = _xywh(sl["box"]) if isinstance(sl.get("box"), (list, tuple)) else None
+        if geom:
+            role = _role(sl.get("role"))
+            pt = _size_pt(sl)
+            if role in ("title", "subtitle", "message", "takeaway", "kicker", "source"):
+                boxes.append({**geom, "role": role, "text": f"Example {role}", "size": pt or 18})
+            else:
+                boxes.append({**geom, "block": blk, **({"size": pt} if pt else {})})
     if not blocks:
         blocks = [{"type": "cards", "items": [{"title": "A", "text": "Example"}, {"title": "B", "text": "Example"}]}]
     arch = str((labels or {}).get("archetype") or "content")
+    canvas = {"layout": "canvas", "title": f"Structure {arch} {i + 1}",
+              "subtitle": "neutral example", "message": "Counts and roles kept, words new.",
+              "boxes": boxes, "source": "structure-only"}
+    if boxes and _slide_ok(canvas):
+        return canvas
     return {"layout": "stack" if i % 2 == 0 else "panels", "title": f"Structure {arch} {i + 1}",
             "subtitle": "neutral example", "message": "Counts and roles kept, words new.",
             "blocks": blocks, "source": "structure-only"}
 
 
+def _schema_told() -> str:
+    from .. import blocks, charts, layouts
+    lays = tuple(x for x in layouts.CONTENT if x in ("stack", "panels", "columns", "split", "grid"))
+    return (f"layout: one of {lays}. blocks[].type: one of {blocks.TYPES}. "
+            f'A chart block has "chart" as a STRING kind {charts.KINDS[:8]}..., plus categories and values or series. '
+            "Never an object, never chart_type, never data. "
+            "cards items: {title, text} (not body). table: columns [{key, label}], rows [{key: value}]. "
+            "kpis items: {label, value}.")
+
+
 REDRAW = """Write ONE native deck-engine slide from this structure-only card. No original words.
-Slots (roles, boxes as fractions, counts, colours): {slots}
+Engine schema (schema.validate): {schema}
+Slots (roles, boxes as fractions, counts, colours, size_pt): {slots}
 Labels: {labels}
 Use the engine's blocks (cards, table, chart, kpis, diagram). Neutral example content, round figures.
 No names of people, customers, sites, products. No canvas. Language: English.
 JSON only: {{"slide": {{"layout": "stack|panels", "title": "", "subtitle": "", "message": "", "blocks": []}}, "moment": "", "when": "", "relation": "", "pattern": "", "keywords": ""}}"""
 
 
+def _coerce_slide(sl: dict) -> dict:
+    """Common model mistakes: chart as object, cards.body, chart_type/data."""
+    sl = dict(sl)
+    sl["blocks"] = [dict(b) if isinstance(b, dict) else b for b in (sl.get("blocks") or [])]
+    for b in sl["blocks"]:
+        if not isinstance(b, dict):
+            continue
+        ch = b.get("chart")
+        if isinstance(ch, dict):
+            b["chart"] = ch.get("kind") or ch.get("chart") or "column"
+            if "categories" in ch and "categories" not in b:
+                b["categories"] = ch["categories"]
+            if "values" in ch and "values" not in b:
+                b["values"] = ch["values"]
+            if "series" in ch and "series" not in b:
+                b["series"] = ch["series"]
+        if b.get("chart_type") and not isinstance(b.get("chart"), str):
+            b["chart"] = b.pop("chart_type")
+        b.pop("data", None)
+        if b.get("type") == "cards":
+            b["items"] = [dict(it) if isinstance(it, dict) else it for it in (b.get("items") or [])]
+            for it in b["items"]:
+                if isinstance(it, dict) and "body" in it and "text" not in it:
+                    it["text"] = it.pop("body")
+    return sl
+
+
+def _slide_ok(sl: dict) -> bool:
+    if not isinstance(sl, dict):
+        return False
+    if sl.get("layout") == "canvas":
+        if not sl.get("boxes"):
+            return False
+    elif not sl.get("blocks"):
+        return False
+    from .. import schema
+    spec = {"kind": "deck", "meta": {"title": "x", "lang": "en"}, "style": {"pack": "hw-report"}, "slides": [sl]}
+    return not schema.validate(spec)
+
+
 def redraw_page(row: dict, ask) -> dict | None:
     try:
-        got = ask(REDRAW.format(slots=json.dumps(row["slots"], ensure_ascii=False)[:4000],
+        got = ask(REDRAW.format(schema=_schema_told(),
+                                slots=json.dumps(row["slots"], ensure_ascii=False)[:4000],
                                 labels=json.dumps(row["labels"], ensure_ascii=False)[:800]), "slide")
         sl = got.get("slide") if isinstance(got, dict) else None
-        if not isinstance(sl, dict) or not sl.get("blocks"):
+        if not isinstance(sl, dict):
             return None
+        sl = _coerce_slide(sl)
+        if not _slide_ok(sl):
+            return None
+        got = {**got, "slide": sl}
         return got
     except Exception:                # noqa: BLE001
         return None
@@ -474,11 +599,15 @@ def redraw(src: Path, out: Path, via_name: str = "auto", budget: float = 0, log=
         def one(p=p, i=i, ref=ref):
             got = redraw_page(p, ask) if ask else None
             sl = (got or {}).get("slide") if got else None
-            if not sl:
+            if not sl or not _slide_ok(sl):
                 sl = _native(p["slots"], p.get("labels") or {}, i)
+                got = None
             hits = kb_pack.leaks(json.dumps(sl, ensure_ascii=False), deny, drx)
-            if hits:
+            if hits or not _slide_ok(sl):
                 sl = _native(p["slots"], p.get("labels") or {}, i)
+                got = None
+            if not _slide_ok(sl):
+                raise StructureError("fallback slide failed schema.validate")
             _write_polished(db, ref, sl, got or {}, p.get("labels") or {}, p.get("layout") or "")
             return sl
 

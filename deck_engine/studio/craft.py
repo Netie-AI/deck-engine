@@ -22,10 +22,20 @@ def content(boxes: list[dict]) -> list[dict]:
     return [b for b in boxes or [] if b.get("block") or b.get("role") in CHROME or (b.get("text") and b.get("role") != "panel")]
 
 
+def layout_boxes(boxes: list[dict]) -> list[dict]:
+    """Boxes that shape the page, including unbound `i`/`form` blocks (own.boxes before bind)."""
+    return [b for b in boxes or [] if b.get("block") or isinstance(b.get("i"), int) or b.get("form")
+            or b.get("role") in CHROME]
+
+
+def _is_text(b: dict) -> bool:
+    return bool(b.get("text") or b.get("role") in CHROME)
+
+
 def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[str] | None = None, n_blocks: int | None = None) -> list[str]:
     """Named faults on one page. peers: other pages' boxes, for deck consistency."""
     out: list[str] = []
-    body = content(boxes)
+    body = layout_boxes(boxes) or content(boxes)
     if not body:
         return ["empty", "missing"]
     roles = {str(b.get("role") or "") for b in boxes or []}
@@ -44,7 +54,7 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[
     hit = False
     for i, a in enumerate(body):
         for b in body[i + 1:]:
-            if _overlap(a, b):
+            if overlap(a, b):
                 hit = True
     if hit:
         out.append("overlap")
@@ -55,7 +65,7 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[
     gap_ok = True
     for i, a in enumerate(body):
         for b in body[i + 1:]:
-            if _overlap(a, b):
+            if overlap(a, b):
                 continue
             gx = min(abs((a["x"] + a["w"]) - b["x"]), abs((b["x"] + b["w"]) - a["x"]))
             gy = min(abs((a["y"] + a["h"]) - b["y"]), abs((b["y"] + b["h"]) - a["y"]))
@@ -85,18 +95,33 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[
     return list(dict.fromkeys(out))
 
 
+def overlap(a: dict, b: dict, slack: float | None = None) -> bool:
+    """True when two boxes collide. Chrome/text uses slack 0 so a 0.005 overlap is a fail.
+    1e-4 covers float noise and a shared edge; those are not a collision."""
+    if slack is None:
+        slack = 0.0 if _is_text(a) or _is_text(b) else 0.01
+    slack = max(float(slack), 1e-4)
+    return not (a["x"] + a["w"] <= b["x"] + slack or b["x"] + b["w"] <= a["x"] + slack
+                or a["y"] + a["h"] <= b["y"] + slack or b["y"] + b["h"] <= a["y"] + slack)
+
+
 def _overlap(a: dict, b: dict) -> bool:
-    return not (a["x"] + a["w"] <= b["x"] + 0.01 or b["x"] + b["w"] <= a["x"] + 0.01
-                or a["y"] + a["h"] <= b["y"] + 0.01 or b["y"] + b["h"] <= a["y"] + 0.01)
+    return overlap(a, b)
 
 
 def _unreadable(boxes: list[dict]) -> bool:
     for b in boxes:
         px = float(b.get("size") or (28 if b.get("role") == "title" else 18 if b.get("text") else 0))
-        if b.get("text") and px and px < 14:
+        prose = b.get("role") in ("message", "subtitle", "takeaway")
+        if b.get("text") and px and px < (16 if prose else 14):
             return True
-        if b.get("block") and float(b.get("h") or 0) < 0.07:
+        blk = b.get("block") if isinstance(b.get("block"), dict) else {}
+        if (blk or b.get("form") == "table") and float(b.get("h") or 0) < 0.07:
             return True
+        if (blk.get("type") == "table" or b.get("form") == "table"):
+            cols = len(blk.get("columns") or []) or 3
+            if float(b.get("w") or 0) < max(0.28, 0.09 * cols):
+                return True
         text = str(b.get("text") or "")
         if not text or not px:
             continue
@@ -159,20 +184,22 @@ def _own_boxes(pg: dict) -> list[dict]:
 
 
 def skeleton(pg: dict) -> tuple:
-    """A coarse fingerprint: title zone, column count, forms, main visual, fills. A 0.01 shift is the same."""
-    boxes = _own_boxes(pg)
-    title = next((b for b in boxes if b.get("role") == "title"), {})
-    tq = (round(float(title.get("x") or 0) * 4), round(float(title.get("y") or 0) * 4))
-    body = content(boxes)
-    cols = len({round(float(b.get("x") or 0) * 5) / 5 for b in body}) if body else 0
-    forms = tuple((b.get("form") or (b.get("block") or {}).get("type") or b.get("role") or "") for b in boxes
-                  if b.get("block") or b.get("role") in ("title", "takeaway") or b.get("form"))
-    main = max(body or [{}], key=area)
-    mq = (round(float(main.get("x") or 0) * 3), round(float(main.get("y") or 0) * 3), round(float(main.get("w") or 0) * 3))
-    fills = tuple(str(b.get("fill") or "") for b in boxes if b.get("fill"))[:4]
+    """Layout structure only: quantized boxes of content and title, not fills. A 0.01 shift is the same."""
+    boxes = layout_boxes(_own_boxes(pg))
     if not boxes:
         return ("arrange", int(pg.get("k") or 0))
-    return (tq, cols, forms, mq, fills)
+    title = next((b for b in boxes if b.get("role") == "title"), {})
+    tq = (round(float(title.get("x") or 0) * 4), round(float(title.get("y") or 0) * 4))
+    parts = []
+    for b in boxes:
+        tag = str(b.get("form") or (b.get("block") or {}).get("type") or
+                  (f"i{b['i']}" if isinstance(b.get("i"), int) else "") or "")
+        if not tag:
+            continue
+        parts.append((round(float(b.get("x") or 0) * 6), round(float(b.get("y") or 0) * 6),
+                      round(float(b.get("w") or 0) * 6), round(float(b.get("h") or 0) * 6), tag[:12]))
+    cols = len({p[0] for p in parts}) if parts else 0
+    return (tq, cols, tuple(sorted(parts)))
 
 
 def layout_sig(pg: dict) -> str:

@@ -170,12 +170,81 @@ def test_bind_boxes_uses_live_page_content():
 
 def test_inspire_is_not_a_fixed_family_cycle():
     assert not hasattr(P, "FAMILIES")
-    a = P.inspire(PG, 0, "a consulting delivery review", {"pack": "consult", "density": "dense"})
-    b = P.inspire(PG, 1, "a consulting delivery review", {"pack": "consult", "density": "dense"})
-    assert "Invent" in a and "Attempt 1" in a and "consult" in a
-    assert "Attempt 2" in b and a != b
-    assert "You invent the skeleton" in P.DESIGN
+    a = P.inspire(PG, 0, "a consulting delivery review", {"pack": "consult", "density": "dense"},
+                  concept="left rail title, chart large")
+    b = P.inspire(PG, 1, "a consulting delivery review", {"pack": "consult", "density": "dense"},
+                  concept="title over a dark band, cards as the hero")
+    assert "Invent" in a and "consult" in a and "Attempt" not in a
+    assert "left rail" in a and "dark band" in b and a != b
+    assert "MUST appear" in P.DESIGN and "must not overlap" in P.DESIGN
     assert P.KNOBS[1] != P.KNOBS[2]
+
+
+def test_directions_are_the_models_concepts():
+    def ask(system, prompt, need):
+        assert need == "concepts" and "contrasting" in system
+        return {"concepts": [{"name": "rail", "idea": "title in a left rail"},
+                             {"name": "band", "idea": "dark title band"}]}
+
+    got = P.directions([PG], 3, ask, "a review")
+    assert got[0].startswith("rail:") and "left rail" in got[0]
+    assert "dark title band" in got[1]
+    assert "contrasting skeleton" in got[2]
+
+
+def test_compose_accepts_a_one_block_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    pg = {**copy.deepcopy(PG), "blocks": [PG["blocks"][0]]}
+    one = [
+        {"role": "kicker", "x": 0.05, "y": 0.04, "w": 0.4, "h": 0.04, "size": 16, "color": "#C7000B"},
+        {"role": "title", "x": 0.05, "y": 0.09, "w": 0.90, "h": 0.10, "size": 36, "bold": True},
+        {"role": "subtitle", "x": 0.05, "y": 0.20, "w": 0.90, "h": 0.04, "size": 18},
+        {"role": "message", "x": 0.05, "y": 0.24, "w": 0.90, "h": 0.05, "size": 18},
+        {"i": 0, "x": 0.05, "y": 0.32, "w": 0.90, "h": 0.52},
+        {"role": "takeaway", "x": 0.05, "y": 0.86, "w": 0.90, "h": 0.07, "fill": "#FDF0F1", "size": 18},
+        {"role": "source", "x": 0.05, "y": 0.955, "w": 0.90, "h": 0.03, "size": 14},
+    ]
+
+    def ask(system, prompt, need):
+        return {"boxes": one}
+
+    out = P.compose(pg, ask, "English", "Invent a left-rail title", 0, seed=3, source="H1 figures, invented")
+    assert out["own"]["layout"] == "canvas"
+    assert [b.get("i") for b in out["own"]["boxes"] if "i" in b] == [0]
+
+
+def test_fill_missing_does_not_stack_chrome_on_content():
+    """Live Gemini compose put kicker on the KPI row. Restored chrome must sit in free space."""
+    live = json.loads((Path(__file__).resolve().parent / "live_143_pages.json").read_text(encoding="utf-8"))
+    pg = live[0]
+    boxes = [b for b in pg["own"]["boxes"] if b.get("role") != "kicker"]
+    got = P.fill_missing(boxes, pg, "H1 figures, invented")
+    extra = [b for b in got if b.get("role") == "kicker"]
+    if extra:
+        k = extra[0]
+        body = [b for b in boxes if isinstance(b.get("i"), int) or b.get("role") in ("title", "message", "takeaway")]
+        assert not any(P._overlap(k, b) for b in body)
+
+
+def test_live_143_boxes_fail_overlap_so_repair_runs():
+    """Attached live boxes: kicker collides with the KPI band. Craft must fail, not score 80."""
+    from deck_engine.studio import craft
+    live = json.loads((Path(__file__).resolve().parent / "live_143_pages.json").read_text(encoding="utf-8"))
+    src = "H1 figures, invented"
+    for pg in live:
+        boxes = P.bind_boxes(pg, src)
+        n, bad = craft.score(boxes, need=P.needed(pg, src), n_blocks=len(pg["blocks"]))
+        assert "overlap" in bad and n < 80, (n, bad)
+
+
+def test_front_page_has_a_layout_picker():
+    js = Path(__file__).resolve().parents[1] / "deck_engine" / "studio" / "static" / "work.js"
+    css = Path(__file__).resolve().parents[1] / "deck_engine" / "studio" / "static" / "work.css"
+    text, style = js.read_text(encoding="utf-8"), css.read_text(encoding="utf-8")
+    assert "pickrow" in text and "r.alts" in text and "pickPage" in text
+    assert "x.first" in text
+    assert "几种排版，点选打开" in text
+    assert ".pickrow" in style
 
 
 def test_kb_first_does_not_dress_composed_pages(tmp_path, monkeypatch):
@@ -192,10 +261,24 @@ def test_kb_first_does_not_dress_composed_pages(tmp_path, monkeypatch):
     assert out["pages"][0]["own"]["layout"] == "canvas"
 
 
-def test_front_page_has_a_layout_picker():
-    js = Path(__file__).resolve().parents[1] / "deck_engine" / "studio" / "static" / "work.js"
-    css = Path(__file__).resolve().parents[1] / "deck_engine" / "studio" / "static" / "work.css"
-    text, style = js.read_text(encoding="utf-8"), css.read_text(encoding="utf-8")
-    assert "pickrow" in text and "r.alts" in text
-    assert "几种排版，点选打开" in text
-    assert ".pickrow" in style
+def test_nested_together_shares_the_cap(monkeypatch):
+    import threading
+    import time
+    from deck_engine.studio import deck_like
+    monkeypatch.setenv("DECK_STUDIO_PARALLEL", "2")
+    deck_like._together_gate = None
+    live, peak, lock = [], [0], threading.Lock()
+
+    def work(_x):
+        def inner(_y):
+            with lock:
+                live.append(1)
+                peak[0] = max(peak[0], len(live))
+            time.sleep(0.04)
+            with lock:
+                live.pop()
+            return 1
+        return deck_like.together(inner, list(range(3)))
+
+    deck_like.together(work, list(range(3)))
+    assert peak[0] <= 2

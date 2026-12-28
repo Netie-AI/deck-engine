@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -489,13 +490,34 @@ JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 FORMS = ("tiles", "column", "hbar", "line", "donut", "timeline", "roadmap", "swimlane", "decision", "org", "fishbone", "versus", "layers", "matrix", "marks", "cards", "icons", "table", "process")
 
 
+_together_hold = threading.local()
+_together_lock = threading.Lock()
+_together_gate = None
+_together_n = 0
+
+
 def together(fn, items: list) -> list:
-    """The questions that do not depend on each other go out side by side (DECK_STUDIO_PARALLEL, 3)."""
+    """Independent work side by side (DECK_STUDIO_PARALLEL, 3). Nested pools share that cap."""
     n = max(1, min(8, int(os.environ.get("DECK_STUDIO_PARALLEL") or 3)))
-    if n == 1 or len(items) < 2:
+    if n == 1 or len(items) < 2 or getattr(_together_hold, "on", False):
         return [fn(x) for x in items]
+    global _together_gate, _together_n
+    with _together_lock:
+        if _together_gate is None or _together_n != n:
+            _together_gate, _together_n = threading.BoundedSemaphore(n), n
+        gate = _together_gate
+
+    def wrapped(x):
+        gate.acquire()
+        _together_hold.on = True
+        try:
+            return fn(x)
+        finally:
+            _together_hold.on = False
+            gate.release()
+
     with ThreadPoolExecutor(n) as pool:
-        return list(pool.map(fn, items))
+        return list(pool.map(wrapped, items))
 
 
 def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: int = 14_000) -> list[dict]:

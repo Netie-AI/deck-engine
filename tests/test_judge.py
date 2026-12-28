@@ -52,6 +52,38 @@ def test_one_vision_miss_does_not_abort_the_deck(monkeypatch):
     assert called == [1]
 
 
+def test_judge_reverts_when_own_was_none(monkeypatch):
+    from deck_engine.studio.work import desk
+    pg = {"title": "t", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+          "own": {"layout": "canvas", "boxes": [{"role": "title", "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.1}]},
+          "_judge_was": None, "_judge_old": 50, "k": 0}
+    r = {"pages": [pg], "first": 0, "plan": {"title": "t"}, "spec": {"style": {"pack": "hw-report"}}, "report": {}}
+    monkeypatch.setattr(judge, "review", lambda *a, **k: {"ran": True, "redesign": [0], "pages": []})
+    monkeypatch.setattr("deck_engine.studio.pagewise.finish",
+                        lambda pages, *a, **k: {"pages": pages, "spec": r["spec"], "report": {}})
+    monkeypatch.setattr(desk, "engine", type("E", (), {"preview": staticmethod(lambda *a, **k: {"images": {0: b"x"}})})())
+    monkeypatch.setattr(judge, "score", lambda blob: {"score": 30, "skip": False})
+    out = desk._judge_deck(r, {0: b"x"}, {"lang": "zh", "source": "", "seed": 0, "style": {}}, lambda t: None)
+    assert "own" not in out["pages"][0]
+    assert "_judge_was" not in out["pages"][0] and "_judge_old" not in out["pages"][0]
+
+
+def test_another_look_drops_canvas_own(tmp_path, monkeypatch):
+    from deck_engine.studio.work import desk
+    pages = [{"title": "t", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+              "own": {"layout": "canvas", "boxes": [{"role": "title", "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.1}]},
+              "k": 1}]
+    seen = []
+    monkeypatch.setattr(desk, "_run", lambda *a: (tmp_path, {"kind": "deck"}))
+    monkeypatch.setattr(desk, "_read", lambda *a, **k: {
+        "pages": pages, "same": False, "seed": 1, "style": {"pack": "huawei-red"},
+        "lang": "zh", "own": False, "source": "", "first": 0})
+    monkeypatch.setattr(desk, "_again", lambda store, pid, rid, ps, *a, **k: seen.append(copy.deepcopy(ps)) or "rid")
+    monkeypatch.setattr(desk, "_tell", lambda *a, **k: {"ok": True})
+    desk.look(tmp_path, "p", "c", "r")
+    assert seen and "own" not in seen[0][0]
+
+
 def test_score_skip_on_bad_json(monkeypatch):
     monkeypatch.setattr(provider, "vision_target", lambda: {"name": "ascend", "base": "http://127.0.0.1:9", "vision": "qwen3.8-27b", "cap": 100, "proxy": False, "key_name": None})
 

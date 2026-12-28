@@ -1,0 +1,667 @@
+[
+ {
+  "title": "Harbour Lane Bakery grew revenue 18% while waste fell",
+  "subtitle": "Q3 review for the three city shops",
+  "message": "Morning bundles and the new oven schedule lifted weekday sales without adding staff.",
+  "chapter": "Results",
+  "takeaway": "Roll the bundle offer out to the airport kiosk in Q4 and keep the oven schedule.",
+  "notes": "",
+  "facts": [],
+  "k": 3,
+  "blocks": [
+   {
+    "type": "kpis",
+    "items": [
+     {
+      "label": "Revenue",
+      "value": "412k",
+      "delta": "+18%"
+     },
+     {
+      "label": "Weekday orders",
+      "value": "9,850",
+      "delta": "+11%"
+     },
+     {
+      "label": "Food waste",
+      "value": "4.2%",
+      "delta": "-1.6 pt"
+     },
+     {
+      "label": "Repeat customers",
+      "value": "37%",
+      "delta": "+5 pt"
+     }
+    ]
+   },
+   {
+    "type": "chart",
+    "chart": "column",
+    "title": "Monthly revenue by shop (k)",
+    "categories": [
+     "Jul",
+     "Aug",
+     "Sep"
+    ],
+    "series": [
+     {
+      "name": "Harbour",
+      "values": [
+       48,
+       52,
+       57
+      ]
+     },
+     {
+      "name": "Market St",
+      "values": [
+       41,
+       44,
+       49
+      ]
+     },
+     {
+      "name": "Station",
+      "values": [
+       33,
+       36,
+       42
+      ]
+     }
+    ]
+   },
+   {
+    "type": "cards",
+    "items": [
+     {
+      "title": "Morning bundles",
+      "text": "Coffee plus pastry bundles raised the average ticket from 6.10 to 7.40."
+     },
+     {
+      "title": "Oven schedule",
+      "text": "Baking in three smaller batches cut end-of-day waste by a third."
+     },
+     {
+      "title": "Loyalty stamps",
+      "text": "The stamp card brought 1,200 lapsed customers back in September."
+     }
+    ]
+   },
+   {
+    "type": "table",
+    "columns": [
+     {
+      "key": "a",
+      "label": "Action"
+     },
+     {
+      "key": "b",
+      "label": "Owner"
+     },
+     {
+      "key": "c",
+      "label": "Due"
+     }
+    ],
+    "rows": [
+     {
+      "a": "Airport kiosk pilot",
+      "b": "Ops",
+      "c": "Oct"
+     },
+     {
+      "a": "Second espresso machine",
+      "b": "Market St",
+      "c": "Nov"
+     },
+     {
+      "a": "Weekend pre-orders",
+      "b": "Marketing",
+      "c": "Dec"
+     }
+    ]
+   }
+  ],
+  "own": {
+   "layout": "canvas",
+   "boxes": [
+    {
+     "role": "kicker",
+     "x": 0.05,
+     "y": 0.15,
+     "w": 0.9,
+     "h": 0.035,
+     "size": 16,
+     "bold": false
+    },
+    {
+     "role": "subtitle",
+     "x": 0.05,
+     "y": 0.3,
+     "w": 0.9,
+     "h": 0.04,
+     "size": 18,
+     "bold": false
+    },
+    {
+     "role": "source",
+     "x": 0.05,
+     "y": 0.955,
+     "w": 0.9,
+     "h": 0.03,
+     "size": 14,
+     "bold": false
+    },
+    {
+     "x": 0.05,
+     "y": 0.066,
+     "w": 0.5,
+     "h": 0.058,
+     "role": "title",
+     "size": 28,
+     "bold": true,
+     "color": "#1A1A1C"
+    },
+    {
+     "x": 0.57,
+     "y": 0.052,
+     "w": 0.38,
+     "h": 0.102,
+     "role": "message",
+     "size": 14,
+     "color": "#1A1A1C",
+     "fill": "#FDF0F1",
+     "shape": "round"
+    },
+    {
+     "x": 0.05,
+     "y": 0.175,
+     "w": 0.9,
+     "h": 0.135,
+     "i": 0,
+     "form": "tiles"
+    },
+    {
+     "x": 0.05,
+     "y": 0.33,
+     "w": 0.43,
+     "h": 0.53,
+     "i": 1,
+     "form": "grouped"
+    },
+    {
+     "x": 0.5,
+     "y": 0.33,
+     "w": 0.45,
+     "h": 0.315,
+     "i": 2,
+     "form": "cards"
+    },
+    {
+     "x": 0.5,
+     "y": 0.665,
+     "w": 0.45,
+     "h": 0.195,
+     "i": 3,
+     "form": "table"
+    },
+    {
+     "x": 0.05,
+     "y": 0.885,
+     "w": 0.9,
+     "h": 0.062,
+     "role": "takeaway",
+     "size": 15,
+     "bold": true,
+     "color": "#C7000B",
+     "fill": "#FDF0F1",
+     "shape": "round"
+    }
+   ]
+  }
+ },
+ {
+  "title": "Harbour Lane Bakery grew revenue 18% while waste fell",
+  "subtitle": "Q3 review for the three city shops",
+  "message": "Morning bundles and the new oven schedule lifted weekday sales without adding staff.",
+  "chapter": "Results",
+  "takeaway": "Roll the bundle offer out to the airport kiosk in Q4 and keep the oven schedule.",
+  "notes": "",
+  "facts": [],
+  "k": 3,
+  "blocks": [
+   {
+    "type": "kpis",
+    "items": [
+     {
+      "label": "Revenue",
+      "value": "412k",
+      "delta": "+18%"
+     },
+     {
+      "label": "Weekday orders",
+      "value": "9,850",
+      "delta": "+11%"
+     },
+     {
+      "label": "Food waste",
+      "value": "4.2%",
+      "delta": "-1.6 pt"
+     },
+     {
+      "label": "Repeat customers",
+      "value": "37%",
+      "delta": "+5 pt"
+     }
+    ]
+   },
+   {
+    "type": "chart",
+    "chart": "column",
+    "title": "Monthly revenue by shop (k)",
+    "categories": [
+     "Jul",
+     "Aug",
+     "Sep"
+    ],
+    "series": [
+     {
+      "name": "Harbour",
+      "values": [
+       48,
+       52,
+       57
+      ]
+     },
+     {
+      "name": "Market St",
+      "values": [
+       41,
+       44,
+       49
+      ]
+     },
+     {
+      "name": "Station",
+      "values": [
+       33,
+       36,
+       42
+      ]
+     }
+    ]
+   },
+   {
+    "type": "cards",
+    "items": [
+     {
+      "title": "Morning bundles",
+      "text": "Coffee plus pastry bundles raised the average ticket from 6.10 to 7.40."
+     },
+     {
+      "title": "Oven schedule",
+      "text": "Baking in three smaller batches cut end-of-day waste by a third."
+     },
+     {
+      "title": "Loyalty stamps",
+      "text": "The stamp card brought 1,200 lapsed customers back in September."
+     }
+    ]
+   },
+   {
+    "type": "table",
+    "columns": [
+     {
+      "key": "a",
+      "label": "Action"
+     },
+     {
+      "key": "b",
+      "label": "Owner"
+     },
+     {
+      "key": "c",
+      "label": "Due"
+     }
+    ],
+    "rows": [
+     {
+      "a": "Airport kiosk pilot",
+      "b": "Ops",
+      "c": "Oct"
+     },
+     {
+      "a": "Second espresso machine",
+      "b": "Market St",
+      "c": "Nov"
+     },
+     {
+      "a": "Weekend pre-orders",
+      "b": "Marketing",
+      "c": "Dec"
+     }
+    ]
+   }
+  ],
+  "own": {
+   "layout": "canvas",
+   "boxes": [
+    {
+     "role": "kicker",
+     "x": 0.05,
+     "y": 0.14,
+     "w": 0.9,
+     "h": 0.035,
+     "size": 16,
+     "bold": false
+    },
+    {
+     "role": "subtitle",
+     "x": 0.05,
+     "y": 0.28,
+     "w": 0.9,
+     "h": 0.04,
+     "size": 18,
+     "bold": false
+    },
+    {
+     "role": "source",
+     "x": 0.05,
+     "y": 0.955,
+     "w": 0.9,
+     "h": 0.03,
+     "size": 14,
+     "bold": false
+    },
+    {
+     "x": 0.04,
+     "y": 0.075,
+     "w": 0.6,
+     "h": 0.05,
+     "role": "title",
+     "size": 28,
+     "bold": true,
+     "color": "#1A1A1C"
+    },
+    {
+     "x": 0.66,
+     "y": 0.045,
+     "w": 0.3,
+     "h": 0.098,
+     "role": "message",
+     "size": 13,
+     "color": "#1A1A1C",
+     "fill": "#FDF0F1"
+    },
+    {
+     "x": 0.04,
+     "y": 0.168,
+     "w": 0.92,
+     "h": 0.122,
+     "i": 0,
+     "form": "tiles"
+    },
+    {
+     "x": 0.04,
+     "y": 0.315,
+     "w": 0.37,
+     "h": 0.495,
+     "i": 1,
+     "form": "grouped"
+    },
+    {
+     "x": 0.43,
+     "y": 0.315,
+     "w": 0.3,
+     "h": 0.495,
+     "i": 2,
+     "form": "cards"
+    },
+    {
+     "x": 0.75,
+     "y": 0.315,
+     "w": 0.21,
+     "h": 0.495,
+     "i": 3,
+     "form": "table"
+    },
+    {
+     "x": 0.04,
+     "y": 0.835,
+     "w": 0.92,
+     "h": 0.078,
+     "role": "takeaway",
+     "size": 15,
+     "bold": true,
+     "color": "#C7000B",
+     "fill": "#FDF0F1"
+    }
+   ]
+  }
+ },
+ {
+  "title": "Harbour Lane Bakery grew revenue 18% while waste fell",
+  "subtitle": "Q3 review for the three city shops",
+  "message": "Morning bundles and the new oven schedule lifted weekday sales without adding staff.",
+  "chapter": "Results",
+  "takeaway": "Roll the bundle offer out to the airport kiosk in Q4 and keep the oven schedule.",
+  "notes": "",
+  "facts": [],
+  "k": 3,
+  "blocks": [
+   {
+    "type": "kpis",
+    "items": [
+     {
+      "label": "Revenue",
+      "value": "412k",
+      "delta": "+18%"
+     },
+     {
+      "label": "Weekday orders",
+      "value": "9,850",
+      "delta": "+11%"
+     },
+     {
+      "label": "Food waste",
+      "value": "4.2%",
+      "delta": "-1.6 pt"
+     },
+     {
+      "label": "Repeat customers",
+      "value": "37%",
+      "delta": "+5 pt"
+     }
+    ]
+   },
+   {
+    "type": "chart",
+    "chart": "column",
+    "title": "Monthly revenue by shop (k)",
+    "categories": [
+     "Jul",
+     "Aug",
+     "Sep"
+    ],
+    "series": [
+     {
+      "name": "Harbour",
+      "values": [
+       48,
+       52,
+       57
+      ]
+     },
+     {
+      "name": "Market St",
+      "values": [
+       41,
+       44,
+       49
+      ]
+     },
+     {
+      "name": "Station",
+      "values": [
+       33,
+       36,
+       42
+      ]
+     }
+    ]
+   },
+   {
+    "type": "cards",
+    "items": [
+     {
+      "title": "Morning bundles",
+      "text": "Coffee plus pastry bundles raised the average ticket from 6.10 to 7.40."
+     },
+     {
+      "title": "Oven schedule",
+      "text": "Baking in three smaller batches cut end-of-day waste by a third."
+     },
+     {
+      "title": "Loyalty stamps",
+      "text": "The stamp card brought 1,200 lapsed customers back in September."
+     }
+    ]
+   },
+   {
+    "type": "table",
+    "columns": [
+     {
+      "key": "a",
+      "label": "Action"
+     },
+     {
+      "key": "b",
+      "label": "Owner"
+     },
+     {
+      "key": "c",
+      "label": "Due"
+     }
+    ],
+    "rows": [
+     {
+      "a": "Airport kiosk pilot",
+      "b": "Ops",
+      "c": "Oct"
+     },
+     {
+      "a": "Second espresso machine",
+      "b": "Market St",
+      "c": "Nov"
+     },
+     {
+      "a": "Weekend pre-orders",
+      "b": "Marketing",
+      "c": "Dec"
+     }
+    ]
+   }
+  ],
+  "own": {
+   "layout": "canvas",
+   "boxes": [
+    {
+     "role": "kicker",
+     "x": 0.05,
+     "y": 0.14,
+     "w": 0.9,
+     "h": 0.035,
+     "size": 16,
+     "bold": false
+    },
+    {
+     "role": "subtitle",
+     "x": 0.05,
+     "y": 0.94,
+     "w": 0.9,
+     "h": 0.04,
+     "size": 18,
+     "bold": false
+    },
+    {
+     "role": "source",
+     "x": 0.05,
+     "y": 0.3,
+     "w": 0.9,
+     "h": 0.03,
+     "size": 14,
+     "bold": false
+    },
+    {
+     "x": 0.05,
+     "y": 0.072,
+     "w": 0.58,
+     "h": 0.052,
+     "role": "title",
+     "size": 28,
+     "bold": true,
+     "color": "#1A1A1C"
+    },
+    {
+     "x": 0.65,
+     "y": 0.05,
+     "w": 0.3,
+     "h": 0.1,
+     "role": "message",
+     "size": 13,
+     "color": "#1A1A1C",
+     "fill": "#FDF0F1",
+     "shape": "round"
+    },
+    {
+     "x": 0.05,
+     "y": 0.175,
+     "w": 0.9,
+     "h": 0.13,
+     "i": 0,
+     "fill": "#F6F7F8",
+     "form": "tiles"
+    },
+    {
+     "x": 0.05,
+     "y": 0.325,
+     "w": 0.44,
+     "h": 0.535,
+     "i": 1,
+     "fill": "#FFFFFF",
+     "form": "grouped"
+    },
+    {
+     "x": 0.51,
+     "y": 0.325,
+     "w": 0.44,
+     "h": 0.28,
+     "i": 2,
+     "fill": "#F6F7F8",
+     "form": "cards"
+    },
+    {
+     "x": 0.51,
+     "y": 0.625,
+     "w": 0.44,
+     "h": 0.235,
+     "i": 3,
+     "fill": "#FFFFFF",
+     "form": "table"
+    },
+    {
+     "x": 0.05,
+     "y": 0.88,
+     "w": 0.9,
+     "h": 0.065,
+     "role": "takeaway",
+     "size": 14,
+     "bold": true,
+     "color": "#1A1A1C",
+     "fill": "#FDF0F1",
+     "shape": "round"
+    }
+   ]
+  }
+ }
+]

@@ -552,8 +552,13 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
             if nxt.get("skip"):
                 continue
             old = (r["pages"][i] or {}).get("_judge_old")
-            if nxt.get("score") is not None and old is not None and nxt["score"] < old and r["pages"][i].get("_judge_was") is not None:
-                r["pages"][i]["own"] = r["pages"][i]["_judge_was"]
+            had = isinstance(r["pages"][i], dict) and "_judge_was" in r["pages"][i]
+            if nxt.get("score") is not None and old is not None and nxt["score"] < old and had:
+                was = r["pages"][i].get("_judge_was")
+                if was is None:
+                    r["pages"][i].pop("own", None)
+                else:
+                    r["pages"][i]["own"] = was
                 reverted = True
         if reverted:
             out = pagewise.finish(r["pages"], r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
@@ -563,6 +568,10 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
             shots.update(more)
     except Exception as e:          # noqa: BLE001  (the first draw stands)
         log(f"看图重排没用上：{type(e).__name__}: {str(e)[:120]}")
+    for p in r.get("pages") or []:
+        if isinstance(p, dict):
+            p.pop("_judge_was", None)
+            p.pop("_judge_old", None)
     return r
 
 
@@ -582,9 +591,13 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
         (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)
     for i in keep:
         shutil.copyfile(was / f"p{i:02d}.jpg", rd / f"p{i:02d}.jpg")
+    for p in r.get("pages") or []:
+        if isinstance(p, dict):
+            p.pop("_judge_was", None)
+            p.pop("_judge_old", None)
     _write(rd / "pages.json", {"pages": r["pages"], "plan": r["plan"], "boxes": r["boxes"], "first": r["first"], **how})
     _write(rd / "spec.json", r["spec"])
-    rid = _keep(store, pid, "pptx", r["report"], meta, request, record, t0, n, rd)
+    rid = _keep(store, pid, "pptx", r["report"], {**meta, "first": r.get("first") or 0}, request, record, t0, n, rd)
     if only:
         threading.Thread(target=pptx, args=(rd, render), daemon=True).start()
     else:
@@ -915,7 +928,9 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     for i, p in enumerate(pages):
         if g.get("own"):                                    # a finished example gives up its layouts; a page on a knowledge base design keeps it
             p.pop("own", None)
-        if p.get("own"):
+        if (p.get("own") or {}).get("layout") == "canvas":
+            p.pop("own", None)
+        elif p.get("own"):
             continue
         p["k"] += 1
         main = next((b for b in p["blocks"] if visuals.form(b) not in visuals.QUIET), None)

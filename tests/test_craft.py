@@ -85,6 +85,37 @@ def test_distinct_sees_form_and_style_changes():
     assert craft.distinct([a], [b])
 
 
+def test_a_recolour_is_not_a_distinct_layout():
+    """Live v0/v2 were counted distinct only because fills differed. Structure decides."""
+    a = {"own": {"layout": "canvas", "boxes": GOOD}}
+    other = copy.deepcopy(GOOD)
+    other[5]["fill"] = "#0B1F3A"
+    other[0]["color"] = "#C7000B"
+    b = {"own": {"layout": "canvas", "boxes": other}}
+    assert craft.skeleton(a) == craft.skeleton(b)
+    assert not craft.distinct([a], [b])
+
+
+def test_a_005_text_overlap_is_a_fail():
+    """fill_missing used 0.01 slack, so a 0.005 chrome-on-content hit scored 80."""
+    hit = copy.deepcopy(GOOD)
+    hit.append({"x": 0.05, "y": 0.145, "w": 0.9, "h": 0.04, "role": "kicker", "text": "Results", "size": 16})
+    n, bad = craft.score(hit)
+    assert "overlap" in bad and n < 80
+
+
+def test_prose_under_16px_and_a_narrow_table_are_unreadable():
+    packed = copy.deepcopy(GOOD)
+    packed[1]["size"] = 14
+    n, bad = craft.score(packed)
+    assert "readability" in bad and n < 80
+    thin = copy.deepcopy(GOOD)
+    thin[3]["w"] = 0.18
+    thin[3]["block"] = {"type": "table", "columns": [{"key": "a"}, {"key": "b"}, {"key": "c"}]}
+    n, bad = craft.score(thin)
+    assert "readability" in bad and n < 80
+
+
 def test_n_designs_default_and_cap(monkeypatch):
     monkeypatch.delenv("DECK_STUDIO_DESIGNS", raising=False)
     assert P.n_designs() == 3
