@@ -141,11 +141,13 @@ def _ascend_key_name() -> str | None:
 
 
 deadline: float | None = None   # unix time: each complete() stops when this is reached
+CALL_MIN = 20.0                 # a late step still gets this many seconds; never abort with no deck
 
 
 def timeout() -> float:
     """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900).
-    When `deadline` is set, the call may use only the time left."""
+    When `deadline` is set, the call uses the time left. Past the deadline it still
+    gets CALL_MIN so planning can finish instead of raising with nothing saved."""
     try:
         base = max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
     except ValueError:
@@ -154,7 +156,7 @@ def timeout() -> float:
         return base
     left = deadline - time.time()
     if left <= 0.05:
-        raise ProviderError("the time budget for this step ran out", retryable=False)
+        return min(base, CALL_MIN)
     return max(0.2, min(base, left))
 
 

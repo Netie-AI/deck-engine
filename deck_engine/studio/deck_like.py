@@ -682,28 +682,6 @@ def _date_fits(shown: tuple[int, int, int], when: set[tuple[int, int, int]]) -> 
     return any(d == a and m == b and (y == 0 or c == 0 or y == c) for a, b, c in when)
 
 
-_STOP = set("the a an and or of to for in on at by with from as is was were be been this that these those our their its not no yes more less than also into over under after before about which who what when where how per its".split())
-
-
-def _tokens(s: str) -> set[str]:
-    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}|[\u4e00-\u9fff]{2,}", s or "")} - _STOP
-
-
-def _cited(text: str, blob: str) -> bool:
-    """A figure-free claim still names something the source said (stems, not a keyword list)."""
-    words = _tokens(text)
-    if len(words) < 2:
-        return True
-    have = _tokens(blob)
-
-    def hit(w: str) -> bool:
-        return w in have or (w + "s") in have or (w.endswith("s") and w[:-1] in have)
-
-    n = len({w for w in words if hit(w)})
-    need = 2 if len(words) <= 3 else (len(words) + 1) // 2
-    return n >= need
-
-
 def _undated(s: str) -> str:
     """Drop calendar dates so their day and year are not treated as free figures."""
     rest = s
@@ -718,7 +696,7 @@ class Proof:
         self.lines, self.sure = lines, CONFIRM[lang]
         self.blob = " ".join(f["text"] + " " + f.get("when", "") for f in facts) + " " + " ".join(lines.values())
         self.when = _date_keys(self.blob)
-        self.raw = {f["id"]: _figs(_undated(f["text"] + " " + f["when"]), True) | _figs(_undated(" ".join(lines[i] for i in f["src"])), True) for f in facts}
+        self.raw = {f["id"]: _figs(_undated(f["text"] + " " + f["when"]), True) | _figs(_undated(" ".join(lines[i] for i in f["src"] if i in lines)), True) for f in facts}
         self.held = {fid: nums | _diffs(nums) for fid, nums in self.raw.items()}
         self.all = set().union(*self.raw.values()) if self.raw else set()
         self.all |= _figs(_undated(" ".join(lines.values())), True)
@@ -761,9 +739,6 @@ class Proof:
         bad = {x for x in bad if not (x.isdigit() and 0 < int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
-            return False
-        if not f and not shown_dates and not _cited(t, self.blob):
-            self.off.append({"where": where, "text": t[:160], "why": "not in the source"})
             return False
         return True
 

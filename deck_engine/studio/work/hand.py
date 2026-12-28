@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 
-from ... import engine, visuals
+from ... import visuals
 from .. import kb_fill as K, pagewise
 from ..same import SameError as Err
 from . import desk
@@ -413,7 +413,7 @@ def _moment(p: dict) -> str:
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
 
 
-def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log, until: float | None = None) -> tuple[dict, dict] | None:
+def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log, until: float | None = None, refused: list | None = None) -> tuple[dict, dict] | None:
     """The content of a page on the first design that carries it without a fault."""
     from ... import icons
     body = _lines(p)
@@ -422,6 +422,7 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
     for t in cands:
         notes = ""
         for _ in range(2):
+            hard = []
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
@@ -444,20 +445,26 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                     n, bad = craft.score(pagewise.bind_boxes(q, ""))
                     if any(x in craft.FAIL for x in bad):
                         hard.append(f"craft {n}: {', '.join(bad)}")
-                if not hard and until is not None and until - time.time() < 12:
-                    return None
                 if not hard:
                     with render or contextlib.nullcontext():
                         st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
-                        rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": st, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
-                    hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+                        spec = {"kind": "deck", "meta": {"title": title, "lang": lang}, "style": st, "slides": [pagewise.own_slide(q, "")]}
+                        try:
+                            rep = pagewise._preview(spec, until)["report"]
+                        except TimeoutError:
+                            hard.append("preview timed out")
+                    if not hard:
+                        hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
+                hard = hard or [str(e)[:120]]
+                (refused or []).append({"page": page, "ref": t.get("ref"), "why": "; ".join(hard[:8])})
                 break
             except Exception as e:                          # a page the engine cannot read or draw costs this try, never the deck
                 hard = [str(x)[:200] for x in (getattr(e, "errors", None) or [f"{type(e).__name__}: {e}"])[:8]]
             if not hard:
                 return q, t
+            (refused or []).append({"page": page, "ref": t.get("ref"), "why": "; ".join(hard[:8])})
             notes = "The last version had these problems, fix every one:\n- " + "\n- ".join(hard[:12])
     return None
 
@@ -467,7 +474,7 @@ def kb_first(store: Path) -> bool:
     return os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0" and bool(designs(store))
 
 
-def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log, until: float | None = None) -> tuple[list[int], int, list[int]]:
+def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log, until: float | None = None) -> tuple[list[int], int, list[int], list]:
     """Puts pages[i] for i in todo on designs of the knowledge base, all different, in place. (page numbers done, how many on company pages, page numbers kept)."""
     pool, shelf = designs(store), Shelf(Path(store) / "same" / "designs.json")
     if not pool:
@@ -479,11 +486,11 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
         base = {**p, **(p.get("std") or {})}
         seen = set(p.get("tried") or [])
         order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, [t for t in pool if t["ref"] not in taken | seen], shelf, "", prev)
-        order = sorted(order[:12], key=lambda t: not t.get("polished"))[:1]          # one candidate; stop early if none of the pages take a design
+        order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
         taken |= {t["ref"] for t in order}
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
-    wrote, done, kb, kept, miss = 0, [], 0, [], 0
+    wrote, done, kb, kept, miss, refused = 0, [], 0, [], 0, []
     for step, (i, base, order) in enumerate(plan):
         if until is not None and time.time() >= until:
             for j, *_ in plan[step:]:
@@ -499,7 +506,7 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             break
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
         got = _onto(base, i + first, len(pages) + first - 1, title, order,
-                    [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log, until)
+                    [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log, until, refused)
         wrote += 1
         log(f"写好 {wrote} / {len(todo)} 页" if lang == "zh" else f"wrote {wrote} of {len(todo)} pages")
         refs = [t["ref"] for t in order]
@@ -515,7 +522,7 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             pages[i]["tried"] = ((pages[i].get("tried") or []) + refs)[-30:]
             kept.append(i + first)
             miss += 1
-    return done, kb, kept
+    return done, kb, kept, refused
 
 
 def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] | None = None, log=lambda t: None, render=None) -> dict:
@@ -530,7 +537,7 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
     known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
     style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
-    done, kb, kept = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
+    done, kb, kept, _refused = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
     if not done:
         raise Err("这几页试了三种版式都放不好，保持原样。可以再点一次换别的版式")
     out = desk._again(store, pid, rid, pages, g, r, f"第 {'、'.join(map(str, done))} 页用了资料库版式", record, t0, log, render, tries=0, only=done)

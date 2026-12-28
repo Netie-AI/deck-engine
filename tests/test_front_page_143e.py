@@ -132,8 +132,10 @@ def test_proof_keeps_ferry_figures_and_dates():
     assert not pr.ok("12 October", ["H1"], "invented day")
     assert not pr.ok("01 November 2026", ["H1"], "invented date")
     assert pr.ok("Ticket revenue rose", ["H1"], "reword")
-    assert not pr.ok("Engine tuning cut fuel costs", ["H1"], "ungrounded")
-    assert not pr.ok("positive ROI", ["H1"], "invented claim")
+    assert pr.ok("Engine tuning cut fuel costs", ["H1"], "heading")
+    assert pr.ok("positive ROI", ["H1"], "figure-free")
+    assert pr.ok("Punctuality improved markedly.", ["H1"], "reword")
+    assert pr.ok("乘客量显著增长", ["H1"], "zh heading")
     assert not pr.ok("0", ["H1"], "filler zero")
     pg = {"title": "Approve Option A for 480,000 by 21 October 2026",
           "blocks": [{"type": "cards", "src": ["H1"], "items": [
@@ -149,8 +151,11 @@ def test_proof_keeps_ferry_figures_and_dates():
                           "categories": ["Q3", "Q4"], "values": [184000, 0]}]}
     P.prove(titled, pr, "page 2", True)
     assert "15%" not in (titled.get("title") or "")
+    assert titled.get("title")
     assert "15%" not in (titled.get("message") or "")
-    assert titled.get("blocks") == []
+    assert titled.get("blocks")
+    kept = str(titled["blocks"])
+    assert "184000" in kept or "184,000" in kept
 
 
 def test_proof_on_ferry_notes_is_fast_and_strict():
@@ -373,9 +378,10 @@ def test_dress_stops_early_when_no_house_design_fits(tmp_path, monkeypatch):
     monkeypatch.setattr(hand, "designs", lambda store: [tpl])
     monkeypatch.setattr(hand, "_onto", onto)
     monkeypatch.setattr(K, "rank", lambda *a, **k: [tpl])
-    done, kb, kept = hand.dress(pages, [0, 1, 2, 3], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None, lambda t: None)
+    done, kb, kept, refused = hand.dress(pages, [0, 1, 2, 3], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None, lambda t: None)
     assert done == [] and n[0] <= 2
     assert len(kept) >= 2
+    assert isinstance(refused, list)
 
 
 def test_time_budget_default_is_bounded():
@@ -471,9 +477,10 @@ def test_dress_stops_on_time_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(hand, "designs", lambda store: [tpl])
     monkeypatch.setattr(hand, "_onto", lambda *a, **k: n.__setitem__(0, n[0] + 1) or None)
     monkeypatch.setattr(K, "rank", lambda *a, **k: [tpl])
-    done, kb, kept = hand.dress(pages, [0, 1, 2], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None,
+    done, kb, kept, refused = hand.dress(pages, [0, 1, 2], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None,
                                 lambda t: None, until=time.time() - 1)
     assert n[0] == 0 and done == [] and len(kept) == 3
+    assert refused == []
 
 
 def test_house_reserve_leaves_time_inside_the_budget():
@@ -501,9 +508,8 @@ def test_provider_timeout_is_capped_by_the_deadline(monkeypatch):
         provider.deadline = time.time() + 3
         assert provider.timeout() <= 3.05
         provider.deadline = time.time() - 1
-        with pytest.raises(provider.ProviderError) as ei:
-            provider.timeout()
-        assert ei.value.retryable is False
+        n = provider.timeout()
+        assert provider.CALL_MIN - 0.05 <= n <= provider.CALL_MIN + 0.05
     finally:
         provider.deadline = was
 
@@ -513,10 +519,158 @@ def test_kb_first_refuses_a_timed_out_house(tmp_path, monkeypatch):
          "plan": {"title": "t"}, "first": 1, "spec": {"style": {"pack": "swiss-grid"}},
          "report": {"fails": 1, "ok": False}}
     monkeypatch.setattr(hand, "kb_first", lambda s: True)
-    monkeypatch.setattr(hand, "dress", lambda *a, **k: ([1], 1, []))
+    monkeypatch.setattr(hand, "dress", lambda *a, **k: ([1], 1, [], []))
     monkeypatch.setattr(P, "finish", lambda *a, **k: {
         "pages": r["pages"], "report": {"timed_out": True, "fails": 4, "ok": False}})
     assert desk._kb_first(tmp_path, r, "en", {}, 1, "src", [], lambda t: None, None) is r
+
+
+def test_chart_fills_from_cited_data_fact_and_keeps_good_values():
+    facts = [{"id": "H1", "type": "data",
+              "text": "Monthly loans：Central = 312000；Orchard = 287000；Harbour = 198000",
+              "when": "", "src": ["L1"]}]
+    pr = deck_like.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"title": "Loans by branch", "blocks": [
+        {"type": "chart", "chart": "column", "src": ["H1"], "categories": ["Central", "Orchard", "Harbour"],
+         "values": [0, 0, 999]}]}
+    got = P.bind_page(got, {f["id"]: f for f in facts})
+    P.prove(got, pr, "page 1", True)
+    vals = got["blocks"][0].get("values") or []
+    assert vals == [312000, 287000, 198000]
+
+
+def test_ground_drops_unsupported_claims_and_keeps_headings():
+    pages = [{"title": "Q3 Operations", "message": "The board approved a dividend increase",
+              "takeaway": "Ticket revenue rose", "facts": ["H1"],
+              "blocks": [{"type": "cards", "src": ["H1"],
+                          "items": [{"title": "Fleet", "text": "Management will close the Old Quay route next spring."}]}]}]
+    facts = [{"id": "H1", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L1"]}]
+    P.ground(pages, facts, lambda s, p, n: {"bad": [0, 2]})
+    assert pages[0]["title"] == "Q3 Operations"
+    assert pages[0]["message"] == ""
+    assert pages[0]["takeaway"] == "Ticket revenue rose"
+    assert pages[0]["blocks"][0]["items"][0]["text"] == ""
+    assert pages[0]["blocks"][0]["items"][0]["title"] == "Fleet"
+
+
+def test_dress_records_why_a_candidate_was_refused(tmp_path, monkeypatch):
+    pages = [{"title": "p0", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}], "facts": []}]
+    tpl = {"ref": "h1", "moment": "kpi_dashboard", "polished": False, "native": {}, "bg": "", "item": ""}
+    seen = []
+
+    def onto(*a, **k):
+        refused = k.get("refused") if k.get("refused") is not None else (a[12] if len(a) > 12 else None)
+        if refused is not None:
+            refused.append({"page": 1, "ref": "h1", "why": "craft overlap"})
+            seen.append("refused")
+        return None
+
+    monkeypatch.setattr(hand, "designs", lambda store: [tpl])
+    monkeypatch.setattr(hand, "_onto", onto)
+    monkeypatch.setattr(K, "rank", lambda *a, **k: [tpl])
+    done, kb, kept, refused = hand.dress(pages, [0], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None, lambda t: None)
+    assert done == [] and kept
+    assert refused and "overlap" in refused[0]["why"]
+    assert seen
+
+
+def test_make_keeps_every_planned_page_after_slow_read_and_empty_blocks(tmp_path, monkeypatch):
+    """desk._make: a slow read must not abort, and an empty page answer is filled from its facts."""
+    from deck_engine.studio import same
+    from deck_engine import engine
+
+    monkeypatch.setenv("DECK_STUDIO_TIME", "30")
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "2")
+    monkeypatch.setenv("DECK_STUDIO_DESIGN", "0")
+    monkeypatch.setenv("DECK_STUDIO_KB_FIRST", "0")
+    monkeypatch.setenv("DECK_STUDIO_JUDGE", "0")
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    monkeypatch.setenv("DECK_STUDIO_PARALLEL", "1")
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+
+    clock = {"t": 1000.0}
+
+    def now():
+        return clock["t"]
+
+    monkeypatch.setattr(desk.time, "time", now)
+    monkeypatch.setattr("deck_engine.studio.provider.time.time", now)
+    monkeypatch.setattr("deck_engine.studio.pagewise.time.time", now)
+
+    facts = [
+        {"id": "H1", "type": "info", "text": "Central loans 312000 this year versus 287000 last year", "when": "", "src": ["L1"]},
+        {"id": "H2", "type": "info", "text": "Membership satisfaction 4.2 of 5", "when": "", "src": ["L1"]},
+        {"id": "H3", "type": "data", "text": "Monthly loans：Central = 312000；Orchard = 287000", "when": "", "src": ["L1"]},
+        {"id": "H4", "type": "info", "text": "Option A extend Saturday hours for 48000", "when": "", "src": ["L1"]},
+        {"id": "H5", "type": "info", "text": "Next steps by 30 July 2026, 28 August 2026, 15 September 2026, 31 October 2026", "when": "", "src": ["L1"]},
+    ]
+    lines = {f"L{i}": f["text"] for i, f in enumerate(facts, 1)}
+
+    def slow_facts(*a, **k):
+        clock["t"] += 200
+        return facts, lines
+
+    monkeypatch.setattr(desk, "_facts", slow_facts)
+    monkeypatch.setattr(desk, "ready", lambda: True)
+    monkeypatch.setattr(same.ai, "ready", lambda: (True, "stub"))
+
+    planned = [
+        {"chapter": "", "title": "Summary of loans", "point": "up", "facts": ["H1", "H2"], "shows": ["kpi"], "pics": []},
+        {"chapter": "", "title": "Branch performance", "point": "mix", "facts": ["H3"], "shows": ["trend"], "pics": []},
+        {"chapter": "", "title": "Strategic options", "point": "choose", "facts": ["H4"], "shows": ["options"], "pics": []},
+        {"chapter": "", "title": "Roadmap with next steps", "point": "dates", "facts": ["H5"], "shows": ["schedule"], "pics": []},
+    ]
+
+    def ask(system, prompt, max_tokens=8000, need=None):
+        if need == "pages":
+            return {"title": "Library Review", "subtitle": "", "asks": [], "pages": planned}
+        if need == "blocks":
+            if "Strategic options" in prompt or "Roadmap" in prompt or '"blocks": []' in prompt:
+                return {"title": "", "blocks": []}
+            if "Branch" in prompt:
+                return {"title": "Branch performance", "message": "Two sites carry the loans",
+                        "takeaway": "", "notes": "",
+                        "blocks": [{"type": "chart", "chart": "column", "src": ["H3"],
+                                    "categories": ["Central", "Orchard"], "values": []}]}
+            return {"title": "Summary of loans", "message": "Central loans 312000",
+                    "takeaway": "", "notes": "",
+                    "blocks": [{"type": "kpis", "src": ["H1", "H2"],
+                                "items": [{"label": "Central", "value": "312000"},
+                                          {"label": "Last year", "value": "287000"}]},
+                               {"type": "cards", "src": ["H1"],
+                                "items": [{"title": "Central", "text": "312000 this year"},
+                                          {"title": "Last year", "text": "287000 last year"}]}]}
+        if need == "bad":
+            return {"bad": []}
+        return {}
+
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", ask)
+
+    def fake_preview(spec, shots=None, width=None):
+        n = len(spec.get("slides") or [])
+        return {"images": {i: b"\xff\xd8\xff\xd9" for i in range(n)},
+                "report": {"ok": True, "pages": n, "score": 80, "fails": 0, "open": [],
+                           "slides": [{"i": i, "issues": []} for i in range(n)], "deck_issues": []}}
+
+    monkeypatch.setattr(engine, "preview", fake_preview)
+    monkeypatch.setattr(engine, "render", lambda *a, **k: {"files": {"deck.pptx": b"PK\x03\x04"}})
+
+    pid = same.new_project(tmp_path, "library", "")["id"]
+    notes = tmp_path / "notes.md"
+    notes.write_text("Central loans 312000 this year versus 287000 last year. "
+                     "Membership satisfaction 4.2 of 5. Monthly loans Central 312000 Orchard 287000. "
+                     "Option A extend Saturday hours for 48000. "
+                     "Next steps by 30 July 2026, 28 August 2026, 15 September 2026, 31 October 2026.\n" * 2, "utf-8")
+    same.add_file(tmp_path, pid, "notes.md", notes)
+    b = {"make": "deck", "kind": "", "way": "new", "lang": "en", "request": "Make a board review of the library",
+         "title": "Library Review", "pages": 4, "web": False, "said": "Make a board review of the library"}
+    rid = desk._make(tmp_path, pid, b, "", lambda t: None, None)
+    pages = desk._read(tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json")["pages"]
+    assert len(pages) == 4
+    assert all(p.get("blocks") for p in pages)
+    titles = " ".join(p.get("title") or "" for p in pages)
+    assert "Strategic" in titles or "48000" in str(pages) or "Option" in str(pages)
+    assert "July" in str(pages) or "Roadmap" in titles or "October" in str(pages)
 
 
 def test_photos_search_from_public_network():

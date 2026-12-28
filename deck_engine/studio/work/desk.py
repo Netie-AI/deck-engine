@@ -481,13 +481,20 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
             extra = ""
         guide = "\n".join(x for x in (_guide(store, b.get("kind") or "", b.get("lang") or "zh"), extra) if x)
         budget = pagewise.time_budget()
-        until = t0 + budget
+        t_design = time.time()
+        until = t_design + budget
         until_place = until - pagewise.house_reserve(budget)
         from .. import provider
         was_deadline = provider.deadline
         provider.deadline = until_place
+        r = None
         try:
-            r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like, until=until_place)
+            try:
+                r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like and os.environ.get("DECK_STUDIO_DESIGN", "1") != "0", until=until_place)
+            except Exception as e:          # noqa: BLE001  (a budget error must still leave a deck)
+                log(f"design: {type(e).__name__}: {str(e)[:120]}")
+                if not (r and r.get("spec") and r.get("pages")):
+                    raise
             r["_judge"] = "judge" in sk_steps and not like
             r["_ask"] = _ask(record)
             if not look:
@@ -538,7 +545,9 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
             return r
         log("套用资料库版式")
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, todo, first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log, until)
+        done, kb, kept, refused = hand.dress(pages, todo, first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log, until)
+        note = {"pages": kb, "of": len(pages), "kept": kept, "done": done, "refused": refused}
+        r.setdefault("report", {})["kb"] = note
         if not done:
             return r
         out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0, until)
@@ -546,11 +555,11 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
         if now.get("timed_out"):
             return r
         if was.get("timed_out"):
-            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}, "timed_out": False}
+            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note, "timed_out": False}
             return {**r, **out}
         if (now.get("fails") or 0) > (was.get("fails") or 0):
             return r
-        out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}}
+        out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note}
         return {**r, **out}
     except Exception as e:                      # the deck is written already: a design that fails costs the look, never the deck
         log(f"资料库版式没用上：{type(e).__name__}: {str(e)[:120]}")
