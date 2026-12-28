@@ -672,3 +672,21 @@ def test_pack_drops_dotdot_src_and_sqlite_uri(isolated):
     assert n == 1
     LK.note_feedback(isolated, [{"ref": "c1"}], "edit", parent="p", child="c")
     assert feedback.weights(isolated)["c1"] > 0
+
+
+def test_studio_starts_without_loading_variation(tmp_path, monkeypatch):
+    """NetieDeck --selftest builds the app first. learnkit must not import variation then."""
+    import sys
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
+    monkeypatch.setenv("DECK_STUDIO_KB_PACK", "1")
+    for k in [m for m in sys.modules if m == "deck_engine.variation" or m.startswith("deck_engine.variation.")]:
+        sys.modules.pop(k)
+    from deck_engine.studio import app as studio
+    c = TestClient(studio.create_app())
+    assert c.get("/api/info").status_code == 200
+    assert c.get("/api/work").status_code == 200
+    assert c.get("/api/work/learnkit").json()["cards"] == 0
+    loaded = [m for m in sys.modules if m == "deck_engine.variation" or m.startswith("deck_engine.variation.")]
+    assert loaded == []

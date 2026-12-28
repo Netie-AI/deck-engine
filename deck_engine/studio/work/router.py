@@ -351,6 +351,9 @@ def build(store, pool, render) -> APIRouter:
             raise HTTPException(404, {"error": "没有这个文件"})
         return FileResponse(f, filename=f.name)
 
-    from ..learnkit.router import mount as learnkit_mount
-    learnkit_mount(r, store, run)
+    try:
+        from ..learnkit.router import mount as learnkit_mount
+        learnkit_mount(r, store, run)
+    except Exception as e:          # a learnkit import must not take down Deck Studio
+        print(f"learnkit skipped: {type(e).__name__}: {e}")
     return r

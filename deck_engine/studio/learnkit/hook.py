@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import catalog, feedback, fit, ingest, knowledge, pack, variety
+from . import catalog, feedback, fit, ingest, knowledge, pack
 
 
 def after_brief(store: Path, brief: dict, pdir: Path | None) -> dict:
     """Source questions for unnamed figures only, unknown terms, glossary for decks/docs/apps."""
     try:
+        from . import variety
         variety.apply_to_brief(brief)
     except Exception:
         pass
@@ -73,7 +74,11 @@ def after_kb_first(store: Path, result: dict, seed: int, lang: str) -> dict:
 
 
 def after_layout(spec: dict, report: dict, seed: int = 0) -> tuple[dict, dict]:
-    variety.annotate(spec, report)
+    try:
+        from . import variety
+        variety.annotate(spec, report)
+    except Exception:
+        pass
     fit.apply(spec, report)
     st = spec.setdefault("style", {})
     st.setdefault("seed", seed)
