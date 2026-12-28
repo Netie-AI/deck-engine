@@ -52,7 +52,7 @@ const day = (t) => { const d = new Date(t * 1000), n = new Date(); return d.toDa
 const runUrl = (pid, rid, what) => `/api/same/projects/${pid}/runs/${rid}/${what}`;
 const pageJpg = (pid, r, n) => runUrl(pid, r.id, `p${String(n).padStart(2, "0")}.jpg`);
 const go = (x) => { location.hash = x; };
-const customTabs = (on) => h("div", { class: "tabs2", role: "tablist", style: "margin-top:0" }, [["skills", L("技能", "Skills")], ["memory", L("记忆", "Memory")], ["connect", L("连接", "Connections")]].map(([k, t]) => h("button", { role: "tab", "aria-selected": k === on, class: k === on ? "on" : null, onclick: () => go("#/" + k) }, t)));
+const customTabs = (on) => h("div", { class: "tabs2", role: "tablist", style: "margin-top:0" }, [["skills", L("技能", "Skills")], ["memory", L("记忆", "Memory")], ["learn", L("学习包", "Learning pack")], ["connect", L("连接", "Connections")]].map(([k, t]) => h("button", { role: "tab", "aria-selected": k === on, class: k === on ? "on" : null, onclick: () => go("#/" + k) }, t)));
 function modal(title, ...kids) { const box = h("div", { role: "dialog", "aria-label": title }, h("div", { class: "rh", style: "display:flex;align-items:center" }, h("h2", {}, title), h("span", { style: "flex:1" }), h("button", { class: "mini", "aria-label": L("关闭", "Close"), html: ICON.x, onclick: () => m.remove() })), ...kids); const m = h("div", { class: "modal", onclick: (e) => { if (e.target === m) m.remove(); } }, box); document.body.append(m); return m; }
 document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; const m = [...document.querySelectorAll(".modal")].pop(); if (m) m.remove(); else if ($(".viewer")) closeViewer(); });
 function drops(el, send) {
@@ -391,7 +391,7 @@ async function library() {
   const from = [...S.home.projects.slice(0, 12).map((p) => [p.id, p.name]), ...S.home.chats.filter((c) => !c.project).slice(0, 12).map((c) => [c.pid, ""])];
   for (const [id, runs, name] of await Promise.all(from.map(async ([id, name]) => [id, (await W(`/projects/${id}`).catch(() => ({ runs: [] }))).runs, name]))) all.push(...runs.slice(0, 6).map((r) => [id, r, name]));
   all.sort((a, b) => b[1].at - a[1].at);
-  const up = act(async (fs) => { for (const f of fs) { await api(`/api/same/samples?filename=${encodeURIComponent(f.name)}`, "POST", f, true); toast(L(`学会了 ${f.name} 的格式`, `Learned the format of ${f.name}`)); } library(); });
+  const up = act(async (fs) => { for (const f of fs) { await api(`/api/same/samples?filename=${encodeURIComponent(f.name)}`, "POST", f, true); const g = await api(`/api/work/learnkit/ingest?filename=${encodeURIComponent(f.name)}&mode=same`, "POST", f, true).catch(() => null); toast(g && g.skill_offer ? L(`学会了 ${f.name} 的格式，可存成技能`, `Learned the format of ${f.name}; can save as a skill`) : L(`学会了 ${f.name} 的格式`, `Learned the format of ${f.name}`)); if (g && g.skill_offer) { const m = modal(L("存成技能？", "Save as a skill?"), h("p", {}, L("下次同类请求会按这个结构来问和排。原文只作上下文，不会删。", "The next request of this kind will use this structure. Original wording stays as context.")), h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api("/api/work/learnkit/skill", "POST", { text: g.skill_offer.text }); m.remove(); toast(L("技能已保存", "Skill saved")); }) }, L("保存技能", "Save skill")))); } } library(); });
   const z = h("button", { class: "drop2", onclick: () => pickFiles(up) }, h("b", {}, L("放一份做好的文件，以后照着做", "Add a finished file to copy its format")), L("PowerPoint、Word、Excel、WPS、PDF、截图、网页都行。只学格式，里面的内容不会带到新文件里", "PowerPoint, Word, Excel, WPS, PDF, screenshots, web pages. Only the format is learned, never the content"));
   drops(z, up);
   show(h("div", { class: "wrap wide" }, h("h1", {}, L("成果和模板", "Results and templates")), h("div", { class: "sect2" }, h("h2", {}, L("我的模板", "My templates"))), z, h("div", { class: "cards3", style: "margin-top:12px" }, S.home.samples.map((s) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, s.name), h("p", {}, s.say), (s.rules || []).map((r, i) => h("div", { class: "small" }, "· " + r, h("button", { class: "mini", style: "display:inline-grid", "aria-label": L("删掉", "Delete"), html: ICON.x, onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules/${i}`, "DELETE"); library(); }) }))),
@@ -410,6 +410,20 @@ async function memoryPage() {
   const m = await W("/memory");
   show(h("div", { class: "wrap wide" }, customTabs("memory"), h("p", { class: "muted" }, L("这里是关于你的，所有项目都会用。每个项目自己的记忆在项目页里，不会串到别的项目。密码、密钥、证件号不会被记住。", "This is about you and is used everywhere. Each project keeps its own memory on its page. Passwords, keys and ID numbers are never kept.")), memoryList(m.me, null, memoryPage),
     S.home.projects.length ? [h("div", { class: "sect2" }, h("h2", {}, L("各项目的记忆", "Project memory"))), h("div", { class: "rows2" }, S.home.projects.map((p) => h("a", { href: `#/p/${p.id}/memory` }, ic("folder"), h("div", { class: "g" }, p.name))))] : null));
+}
+
+async function learnPage() {
+  const s = await W("/learnkit").catch(() => ({ cards: 0, usable: 0, glossary: 0, memory: 0 }));
+  const up = act(async (fs) => { for (const f of fs) { const r = await api("/api/work/learnkit/import", "POST", f, true); toast(L(`导入了 ${r.files} 个文件`, `Imported ${r.files} files`)); } learnPage(); });
+  show(h("div", { class: "wrap wide" }, customTabs("learn"),
+    h("p", { class: "muted" }, L("把本机学到的目录、知识和做法带到另一台电脑。不含密钥，不含原文文件。", "Take the catalog, knowledge and style to another laptop. No keys, no original files.")),
+    h("div", { class: "cards3" },
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("目录卡片", "Catalog cards")), h("p", {}, `${s.usable || 0} / ${s.cards || 0}`)),
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("术语", "Glossary")), h("p", {}, String(s.glossary || 0))),
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("记住的来源", "Remembered sources")), h("p", {}, String(s.memory || 0)))),
+    h("div", { class: "acts", style: "margin-top:16px" },
+      h("a", { class: "btn primary", href: "/api/work/learnkit/export" }, L("导出 zip", "Export zip")),
+      h("button", { class: "btn", onclick: () => pickFiles(up, ".zip") }, L("导入 zip", "Import zip")))));
 }
 
 /* skills. A built-in one says what it is for in Chinese, then in English: the card shows the half of the page's language. */
@@ -502,7 +516,7 @@ async function route() {
   const m = location.hash.slice(2).split("/");
   try {
     if (!S.home || m[0] === "" || m[0] === "projects" || m[0] === "p") await load(); else side();
-    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "tools") location.replace("#/projects"); else home();
+    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "learn") await learnPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "tools") location.replace("#/projects"); else home();
   } catch (e) { fail(e); if (m[0] === "c" || m[0] === "p") { await load().catch(() => {}); home(); } }
 }
 addEventListener("hashchange", route); route();

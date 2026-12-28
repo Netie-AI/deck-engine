@@ -212,6 +212,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
                 b["questions"].append(q)
         b["questions"] = b["questions"][:3]
+    from ..learnkit import hook as LK
+    LK.after_brief(store, b, d)
     if b["make"] == "poster":           # the words are the poster: nothing has to be read, asked or put into a project first
         b.update(way="new", questions=[], kind="", kind_name="", wants_project=bool(b["here"]), said=lanes.poster_words(text), title=b["title"] if ready() and not b.get("no_model") else lanes.poster_title(text) or b["title"])
         b["title"] = b["title"] if b["said"] else B.MAKES["poster"]
@@ -255,11 +257,14 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
 
 
-def _guide(store: Path, kind: str) -> str:
+def _guide(store: Path, kind: str, make: str = "deck", request: str = "") -> str:
     try:
-        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+        text = skillbook.get(store, kind)["body"][:6000] if kind else ""
     except Exception:
-        return ""
+        text = ""
+    from ..learnkit import hook as LK
+    extra = LK.guide(store, kind, make, request)
+    return (text + ("\n\n" + extra if extra else ""))[:8000]
 
 
 def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: None, render=None) -> dict:
@@ -270,6 +275,8 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
     b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web")}}
+    from ..learnkit import hook as LK
+    LK.after_answers(store, b)
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -403,7 +410,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:
             sid = b["sample_lib"]
-        guide = _guide(store, b.get("kind"))
+        guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "")
         run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=2), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
@@ -416,10 +423,12 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
         look = (like or {}).get("style") or p.get("look")
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or ""), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        from ..learnkit import hook as LK
+        r = LK.after_kb_first(store, r, seed, b["lang"])
         return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
     if b["make"] == "sheet":
         from . import workbook
@@ -584,7 +593,8 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
         files = [*files, ("系统算出的数" if b["lang"] == "zh" else "Worked out by the system", "\n".join(sums))]
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
     fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
-    o = {"prompt": want + (f"\nRemembered:\n{known}" if known else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
+    guide = _guide(store, b.get("kind"), "doc", b.get("request") or "")
+    o = {"prompt": want + (f"\nRemembered:\n{known}" if known else "") + (f"\n{guide}" if guide else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
     res = work.write(o, stage=lambda k, s="", t="", *a: log(str(t) or "写文档"))
     for x in res["spec"]["body"]:                  # "1. " typed into a bullet shows two marks
         if x.get("type") == "bullets":
@@ -639,7 +649,8 @@ def _app(store, pid, b, want, meta, log) -> str:
                 q["notes"].append(notes.add(AR._nroot(aid), f["name"], blob)["id"])
         except Exception as e:
             log(f"{f['name']}：{str(e)[:80]}")
-    q["request"] = {"prompt": want, "lang": b["lang"], "kind": None}
+    guide = _guide(store, b.get("kind"), "app", b.get("request") or "")
+    q["request"] = {"prompt": want + (f"\n{guide}" if guide else ""), "lang": b["lang"], "kind": None}
     AR._save(aid, q)
     AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
     return _app_done(store, pid, aid, meta, b, want, t0)
@@ -814,7 +825,10 @@ def swap(store: Path, pid: str, cid: str | None, rid: str, page: int, block: str
     new = visuals.swap({k: v for k, v in old.items() if k != "facts"}, form)
     p["blocks"][block] = {**new, "facts": old.get("facts")}
     what = f"第 {page} 页：{visuals.label(visuals.form(old), g['lang'])} 换成{visuals.label(form, g['lang'])}"
-    return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, what, [], t0, log, render, tries=0, only=[page]), what + "。数字没有变。")
+    out = _again(store, pid, rid, pages, g, r, what, [], t0, log, render, tries=0, only=[page])
+    from ..learnkit import hook as LK
+    LK.note_change(store, pages, p, "replace", parent=rid, child=out)
+    return _tell(store, pid, cid, out, what + "。数字没有变。")
 
 
 def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, render=None) -> dict:

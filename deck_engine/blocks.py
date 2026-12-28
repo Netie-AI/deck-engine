@@ -960,11 +960,11 @@ def _events(b, w, h, st, ctx):
     return f'<ul class="evs" data-fit data-grow style="width:{w:.0f}px;height:{h:.0f}px">{"".join(rows)}</ul>'
 
 
-def card_grid(n, w, h, st, cols=None):
+def card_grid(n, w, h, st, cols=None, gap=None):
     """Columns and rows for n cards: one row up to 4, then 3 or 4 across."""
     cols = int(cols) if cols else (n if n <= 4 else 3 if n in (5, 6, 9) else 4)
     cols = max(1, min(cols, n))
-    gap = st.gap
+    gap = float(gap) if gap is not None else st.gap
     while cols > 1 and (w - gap * (cols - 1)) / cols < 220:   # a narrow column stacks its cards; never text in thin strips
         cols -= 1
     rows = -(-n // cols)
@@ -1069,8 +1069,13 @@ def _card(it, i, x, y, cw, ch, style, b, st, ctx) -> str:
     else:
         y_style = ""
     body = f'{head if style != "band" else ""}{fig}{chart}{text}{pts}<div class="cd-end">{tags}{foot}</div>'
+    try:
+        pad = float(it.get("pad") or 0)
+    except (TypeError, ValueError):
+        pad = 0.0
+    inner = f' style="padding:{pad:.0f}px"' if pad else ""
     return (f'<div class="{cls}" data-x="box" style="{y_style}left:{x:.0f}px;top:{y:.0f}px;width:{cw:.0f}px;height:{ch:.0f}px">'
-            f'{band}{banner_el}<div class="cd-in" data-fit data-grow="1.45">{body}</div></div>')
+            f'{band}{banner_el}<div class="cd-in" data-fit data-grow="1.45"{inner}>{body}</div></div>')
 
 
 def _arrow(x, y, gw, ch, st, kind="arrow") -> str:
@@ -1093,7 +1098,10 @@ def _cards(b, w, h, st, ctx):
         items_tmp = b.get("items") or []
         if 3 <= len(items_tmp) <= 5 and not b.get("cols"):
             connect = st.connect_cards
-    gap = st.gap
+    try:
+        gap = float(b["gap"]) if b.get("gap") not in (None, "") else st.gap
+    except (TypeError, ValueError):
+        gap = st.gap
     out = []
     if style == "float":   # room inside the block for the floor shadow, so the panel does not clip it
         w, h = w - 16, h - 20
@@ -1133,11 +1141,11 @@ def _cards(b, w, h, st, ctx):
             out.append(_card(it, i, bx, by, bw, bh, style, b, st, ctx))
         return f'<div class="cds cds-bento" style="width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
     if connect:
-        cols, nrows, _, ch = card_grid(n, w, h, st, b.get("cols"))
+        cols, nrows, _, ch = card_grid(n, w, h, st, b.get("cols"), gap=gap)
         gx = 44
         cw = (w - gx * (cols - 1)) / cols
     else:
-        cols, nrows, cw, ch = card_grid(n, w, h, st, b.get("cols"))
+        cols, nrows, cw, ch = card_grid(n, w, h, st, b.get("cols"), gap=gap)
         gx = gap
     for i, it in enumerate(items):
         r, c = divmod(i, cols)
@@ -1285,7 +1293,8 @@ def min_height(b, w, st) -> float:
             per = [min_height(dict(sub, items=r.get("items", [])), w - max(120, w * 0.11), st) for r in rows_]
             return sum(per) + st.gap * (len(per) - 1)
         items = [({"title": x} if isinstance(x, str) else x) for x in b.get("items", [])]
-        cols, rows, cw, _ = card_grid(max(len(items), 1), w, 1000, st, b.get("cols"))
+        cols, rows, cw, _ = card_grid(max(len(items), 1), w, 1000, st, b.get("cols"),
+                                      gap=float(b["gap"]) if b.get("gap") not in (None, "") else None)
         inner = cw - 44
         tallest = 0
         for it in items:

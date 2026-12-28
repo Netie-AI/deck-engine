@@ -37,7 +37,8 @@ jobs:
       - name: selftest the built exe
         shell: bash
         run: |
-          ./dist/NetieDeck.exe --selftest; cat selftest.txt        # it has no console: what it says is in the file
+          ./dist/NetieDeck.exe --selftest || true
+          cat selftest.txt        # it has no console: what it says is in the file, even when the exe fails
           grep -q "^OK NetieDeck" selftest.txt
           ls -la dist/NetieDeck.exe
       - name: use the built exe like a person does

@@ -350,4 +350,10 @@ def build(store, pool, render) -> APIRouter:
         if not re.fullmatch(r"[a-z0-9-]{1,40}", did) or not f.is_file():
             raise HTTPException(404, {"error": "没有这个文件"})
         return FileResponse(f, filename=f.name)
+
+    try:
+        from ..learnkit.router import mount as learnkit_mount
+        learnkit_mount(r, store, run)
+    except Exception as e:          # a learnkit import must not take down Deck Studio
+        print(f"learnkit skipped: {type(e).__name__}: {e}")
     return r
