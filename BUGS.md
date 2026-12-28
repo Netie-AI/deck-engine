@@ -10,3 +10,5 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | length-told-not-kept | authored.blank gave block titles the length of their neighbours, fill measured each by itself | authored.blank
 - 2026-12-28 | fixed | geometry-read-as-figure | line spacing and column widths of a canvas box were judged as figures and good text was removed | kb_fill._strings
 - 2026-12-28 | fixed | group-dropped | without a page picture the converter leaves out every group with the words in it; the form bank then called the page empty | formbank.standing (kb_canvas.slide still does it for its other callers)
+- 2026-12-28 | fixed | exe-selftest-silent | the build shell stopped at the failed self-test before it printed selftest.txt, so the exe job failed twice with no reason shown | .github/workflows/netiedeck.yml
+- 2026-12-28 | open | exe-selftest-windows | the self-test of the built exe failed once each on two branches and passed when run again; it passes on Linux from source. The next failure will show why | packaging/netiedeck.py selftest

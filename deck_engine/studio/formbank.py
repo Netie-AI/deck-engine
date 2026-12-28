@@ -126,7 +126,18 @@ ICON, BACKDROP = .03, .6    # a smaller picture is an icon or a logo and goes; a
 GEOM = {"round1Rect": "roundRect", "round2SameRect": "roundRect", "round2DiagRect": "roundRect", "flowChartAlternateProcess": "roundRect", "flowChartTerminator": "roundRect",
         "flowChartConnector": "ellipse", "donut": "ellipse"}
 RECTS = re.compile(r"snip|homePlate|chevron|pentagon|flowChartProcess|plaque|bevel|frame|foldedCorner|trapezoid|parallelogram", re.I)
-MOST_TEXTS, HOLE = 120, .42            # a page with a larger blank than this is a cover or a stub
+MOST_TEXTS, HOLE, COVER = 120, .42, .3 # a page with a larger blank, or with less on it, is a cover or a stub
+STAMP = re.compile(r"^[\dIVXivx.、()（）一二三四五六七八九十]+$")
+KEEP = {"box": {"x", "y", "w", "h", "text", "size", "wrap", "align", "valign", "bold", "color", "paras", "font", "fit_min", "role", "shape", "backing", "table", "chart", "line", "vert"},
+        "para": {"t", "level", "bullet", "num", "bullet_color", "bullet_size", "space_before", "space_after", "line", "line_px", "size", "color", "align"},
+        "cell": {"t", "fill", "color", "size", "bold", "font", "align", "valign", "span", "borders", "spanned"}}      # a field nobody here knows may hold words
+
+
+def on_top(b: dict, d: dict) -> bool:
+    """A note stuck over a table or chart: a good part of it lies on the data, and it is not the panel the data stands on."""
+    w = min(b["x"] + b["w"], d["x"] + d["w"]) - max(b["x"], d["x"])
+    h = min(b["y"] + b["h"], d["y"] + d["h"]) - max(b["y"], d["y"])
+    return w > 0 and h > 0 and w * h > .25 * b["w"] * b["h"] and w * h < .9 * d["w"] * d["h"]
 
 
 def honest(boxes: list[dict], inside) -> list[dict]:
@@ -135,7 +146,7 @@ def honest(boxes: list[dict], inside) -> list[dict]:
     data = [b for b in boxes if b.get("table") or b.get("chart")]
     small = lambda b: b["w"] * b["h"] < .004
     tile = lambda b: isinstance(b.get("shape"), dict) and not b.get("text") and small(b) and b["w"] > .008 and b["h"] > .015 and not any(o.get("text") and inside(b, o) for o in boxes)
-    out = [b for b in boxes if b in data or not (any(b["w"] * b["h"] < .3 * d["w"] * d["h"] and inside(d, b) for d in data) or tile(b))]
+    out = [b for b in boxes if b in data or not (any(b["w"] * b["h"] < .3 * d["w"] * d["h"] and inside(d, b) or on_top(b, d) for d in data) or tile(b))]
     for b in out:
         for r in (b.get("table") or {}).get("rows", [])[1:]:
             fills = {c.get("fill") for c in r["cells"]}
@@ -232,18 +243,22 @@ def standing(p: Path) -> tuple[dict, Counter]:
             pages.append((was["title"], s, lost))
         style = {k: v for k, v in d.style.items() if k in STYLE}
     at = lambda b: tuple(round(b[k], 2) for k in "xy")
-    often = Counter(k for _, s, _ in pages for k in {at(b) for b in s["boxes"] if b.get("text") and (b["y"] < .06 or b["y"] > .93)})
+    often = Counter(k for _, s, _ in pages for k in {at(b) for b in s["boxes"] if b.get("text") and (b["y"] < .08 or b["y"] > .9)})
+    strip = lambda b: b["w"] > .9 and b["h"] < .15 or b["h"] > .9 and b["w"] < .12              # a band along the edge is the template's, not a photo
     out = []
     for title, s, lost in pages:
         pics = [b for b in s["boxes"] if b.get("image")]
-        photos = [b for b in pics if ICON <= b["w"] * b["h"] < BACKDROP]
-        gone = [b for b in s["boxes"] if b.get("text") and b.get("role") != "title" and often.get(at(b), 0) >= max(3, len(pages) * .4)]
+        photos = [b for b in pics if ICON <= b["w"] * b["h"] < BACKDROP and not strip(b)]
+        gone = [b for b in s["boxes"] if b.get("text") and b.get("role") != "title" and often.get(at(b), 0) >= max(3, len(pages) * .12)]
+        gone += [b for b in s["boxes"] if b.get("text") and b not in gone and abs(b.get("rotate") or 0) % 90 > 5]      # a stamp across the corner
         keep = [frame(b) if b in photos else b for b in s["boxes"] if (not b.get("image") or b in photos) and b not in gone
                 and not (isinstance(b.get("shape"), dict) and b["w"] * b["h"] < .01 and any(inside(b, o) for o in gone))]
         settle(keep, [b for b in pics if b not in photos])
         keep = honest(keep, inside)
-        texts = sum(1 for b in keep if b.get("text") and b.get("role") != "picture")
-        bad = ("a photo wall" if sum(b["w"] * b["h"] for b in photos) > .55 or len(photos) > 6 else
+        said_ = [str(b["text"]).strip() for b in keep if b.get("text") and b.get("role") not in ("picture", "title")]
+        texts, data = len(said_), any(b.get("table") or b.get("chart") for b in keep)
+        bad = ("a contents page" if not data and texts and sum(bool(STAMP.match(t)) for t in said_) >= .4 * texts and max(map(authored.size, said_)) < 24 else
+               "a photo wall" if sum(b["w"] * b["h"] for b in photos) > .4 or len(photos) > 6 else
                "a drawing kept as a picture" if any(sum(1 for t in keep if t.get("text") and t.get("role") != "picture" and inside(b, t)) > 1 for b in photos) else
                "a drawing whose lines cannot be kept" if lost > max(3, .1 * len(keep)) else
                "too many small boxes" if texts > MOST_TEXTS or len(keep) > 400 else
@@ -284,17 +299,19 @@ def cut_to(paras: list[str], size: float, w: float, h: float) -> list[str]:
 def mask_boxes(s: dict) -> dict:
     out = {**{k: v for k, v in s.items() if k in ("layout", "original")}, "title": words(s.get("title") or ""), "boxes": []}
     for b in s["boxes"]:
-        b = copy.deepcopy(b)
+        b = {k: copy.deepcopy(v) for k, v in b.items() if k in KEEP["box"]}
         if b.get("text"):
             was = [q for q in b.get("paras") or [] if str(q.get("t") or "").strip()]
             t = cut_to([words(str(q["t"]).replace("\n", " ")) for q in was] or words(b["text"]).split("\n"), float(b.get("size") or 24), b["w"], b["h"])
-            b["text"] = "\n".join(t)
+            b["text"], b["wrap"] = "\n".join(t), True              # new words are longer or shorter: they turn at the edge of the box
             if was:
-                b["paras"] = [{**q, "t": x} for q, x in zip(was, t)]
+                b["paras"] = [{**{k: v for k, v in q.items() if k in KEEP["para"]}, "t": x} for q, x in zip(was, t)]
         if b.get("table"):
             tall, wide = sum(r.get("h") or 0 for r in b["table"]["rows"]) or 1, b["table"].get("cols") or []
+            usual = Counter(c.get("size") for r in b["table"]["rows"] for c in r["cells"] if c.get("t"))
             for r in b["table"]["rows"]:
-                sizes = Counter(c.get("size") for c in r["cells"] if c.get("t"))
+                r["cells"] = [{k: v for k, v in c.items() if k in KEEP["cell"]} for c in r["cells"]]
+                sizes = Counter(c.get("size") for c in r["cells"] if c.get("t")) or usual
                 for j, c in enumerate(r["cells"]):
                     if not c.get("t") and sizes:             # an empty cell has no size of its own
                         c["size"] = sizes.most_common(1)[0][0]
@@ -486,7 +503,7 @@ def judge(report: dict, bound: dict, density: str) -> list[list[str]]:
         # a page kept in place already stood in a real deck: only what breaks when it is redrawn is judged
         if bound["slides"][s["i"]].get("layout") == "canvas":
             hole = (s.get("metrics") or {}).get("empty_rect") or {}
-            out.append(sorted({x["rule"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] in LOOK_BAD} | ({"half empty"} if (hole.get("share") or 0) > HOLE else set())))
+            out.append(sorted({x["rule"] for x in s["issues"] if x["severity"] == "fail" and x["rule"] in LOOK_BAD} | ({"half empty"} if (hole.get("share") or 0) > HOLE or ((s.get("metrics") or {}).get("coverage") or 1) < COVER else set())))
             continue
         bad += [k for k in rows[s["i"]]["failed"] if k in ("fill", "empty_quarter", "min_font", "overlap", "chart_height")]
         out.append(sorted(set(bad)))
@@ -494,6 +511,8 @@ def judge(report: dict, bound: dict, density: str) -> list[list[str]]:
 
 
 def near(a: dict, b: dict) -> bool:
+    if "canvas" in (a["slide"].get("layout"), b["slide"].get("layout")):           # pages of one template differ in a line or a colour, and count once
+        return look.slide_distance(a["sig"], b["sig"]) < .15
     return look.slide_distance(a["sig"], b["sig"]) < (SAME_KINDS if sorted(a["kinds"]) == sorted(b["kinds"]) else OTHER_KINDS)
 
 
