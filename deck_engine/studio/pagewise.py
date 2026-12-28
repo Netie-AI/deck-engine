@@ -373,6 +373,11 @@ def own_slide(pg: dict, source: str) -> dict:
     """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
     out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or "",
            "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
+    try:
+        from .learnkit.pack import finish_own
+        out = finish_own(out, pg)
+    except Exception:
+        pass
     return {a: v for a, v in out.items() if v}
 
 
@@ -432,6 +437,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
+    from .learnkit.variety import pack_for
+    style = pack_for(request, style)
     lines, cut = number(files, "")
     if sum(map(len, lines.values())) < 20:
         raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
@@ -722,10 +729,13 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     if [w for _, w in best] != now or [p for p, _ in best] != pages:
         pages = [p for p, _ in best]
         spec, rep, bad = look(pages)
+    from .learnkit import hook as LK
+    spec, rep = LK.after_layout(spec, rep, seed)
     forms, first = [[visuals.form(b) for b in p["blocks"]] for p in pages], len(spec["slides"]) - len(pages)
     boxes = []                                                      # where each block of each page stands, as shares of the slide
     for i, p in enumerate(pages):
         at = {b.get("j"): b["box"] for b in (rep.get("boxes") or {}).get(i + first, [])}
         boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(range(len(p["blocks"])) if p.get("own") else order(p)) if j in at})
     return {"spec": spec, "pages": pages, "boxes": boxes, "first": first, "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]), "score": rep.get("score"), "fails": rep.get("fails"),
-            "open": [f"第 {i + 1 + len(spec['slides']) - len(pages)} 页：{SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items() if _worth(x)[0]], "forms": forms, "varied": changed}}
+            "open": [f"第 {i + 1 + len(spec['slides']) - len(pages)} 页：{SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items() if _worth(x)[0]], "forms": forms, "varied": changed,
+            "learnkit": (rep.get("learnkit") or {})}}

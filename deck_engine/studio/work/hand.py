@@ -262,8 +262,17 @@ class Shelf(K.Ledger):
 
 def designs(store: Path) -> list[dict]:
     """The redrawn pages of the knowledge base (native, editable), then the dense pages every studio has."""
-    state = Path(os.environ.get("DECK_STUDIO_KB_STATE") or Path(store) / "cases" / "templates")
-    return [t for t in K.polished(state) + K.label_patterns(K.patterns(), state) if t["moment"] not in FIXED]
+    from ..learnkit.pack import attach_pack, template_dirs
+    seen, out = set(), []
+    dirs = template_dirs(store)
+    state = dirs[0] if dirs else Path(store) / "cases" / "templates"
+    for d in dirs:
+        for t in attach_pack(K.polished(d), d):
+            if t["ref"] in seen:
+                continue
+            seen.add(t["ref"])
+            out.append(t)
+    return [t for t in out + K.label_patterns(K.patterns(), state) if t["moment"] not in FIXED]
 
 
 def _lines(p: dict) -> list[str]:

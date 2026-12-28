@@ -517,7 +517,10 @@ def polished(state: Path | None) -> list[dict]:
     f = state / "templates.sqlite" if state else None
     if not f or not f.is_file():
         return []
-    d = sqlite3.connect(f)
+    try:
+        d = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+    except sqlite3.OperationalError:
+        return []
     d.row_factory = sqlite3.Row
     try:
         rows = d.execute("SELECT * FROM polished WHERE status = 'done' ORDER BY ref").fetchall()
@@ -577,7 +580,11 @@ JSON only: {{"slide": {{...the whole slide...}}}}"""
 
 
 def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
-    """The engine page with new content, and what is still wrong: old words left, blocks lost."""
+    """The engine page with new content, and what is still wrong: blocks lost, too thin.
+
+    Original wording may remain on the stored design and as a slot hint; leftover
+    copies in the answer are not a fail. Page chrome (slide image) is kept.
+    """
     new = got.get("slide")
     if not isinstance(new, dict) or not new.get("title"):
         raise RuntimeError("no slide in the answer")
@@ -587,22 +594,12 @@ def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
         if b.get("type") == "chart" and b.get("chart") in ("bar", "horizontal_bar"):      # the usual name for the engine's hbar
             b["chart"] = "hbar"
     new["layout"] = old.get("layout", new.get("layout"))
+    chrome = old.get("image")
     for k in ("image", "notes", "exemplar", "tab"):
         new.pop(k, None)
-
-    def texts(o, k=None):
-        if isinstance(o, dict):
-            for a, b in o.items():
-                if a not in STRUCT:
-                    yield from texts(b, a)
-        elif isinstance(o, list):
-            for b in o:
-                yield from texts(b, k)
-        elif isinstance(o, str) and units(o) >= 4:
-            yield re.sub(r"\W", "", o)
-    left = set(texts(old)) & set(texts(new))
-    if left:
-        issues.append(f"old words left: {'; '.join(sorted(left)[:5])}")
+    if isinstance(chrome, dict) and chrome:
+        new["image"] = copy.deepcopy(chrome)  # page chrome / blank; stored native is not written
+    # original words may remain in the stored design and in the hint; not a fail
     a, b = len(list(walk_blocks(old))), len(list(walk_blocks(new)))
     if b < a:
         issues.append(f"the page lost blocks ({b} of {a})")

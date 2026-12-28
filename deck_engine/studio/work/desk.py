@@ -212,6 +212,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
                 b["questions"].append(q)
         b["questions"] = b["questions"][:3]
+    from ..learnkit import hook as LK
+    LK.after_brief(store, b, d)
     if b["make"] == "poster":           # the words are the poster: nothing has to be read, asked or put into a project first
         b.update(way="new", questions=[], kind="", kind_name="", wants_project=bool(b["here"]), said=lanes.poster_words(text), title=b["title"] if ready() and not b.get("no_model") else lanes.poster_title(text) or b["title"])
         b["title"] = b["title"] if b["said"] else B.MAKES["poster"]
@@ -257,9 +259,12 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
 
 def _guide(store: Path, kind: str) -> str:
     try:
-        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+        text = skillbook.get(store, kind)["body"][:6000] if kind else ""
     except Exception:
-        return ""
+        text = ""
+    from ..learnkit import hook as LK
+    extra = LK.guide(store, kind)
+    return (text + ("\n\n" + extra if extra else ""))[:8000]
 
 
 def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: None, render=None) -> dict:
@@ -270,6 +275,8 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
     b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web")}}
+    from ..learnkit import hook as LK
+    LK.after_answers(store, b)
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -420,6 +427,8 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        from ..learnkit import hook as LK
+        r = LK.after_kb_first(store, r, seed, b["lang"])
         return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
     if b["make"] == "sheet":
         from . import workbook
