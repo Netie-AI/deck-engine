@@ -53,7 +53,7 @@ def painted(fn):
         if pick not in COLOURS or own and not c.get("accent"):
             return s
         to = dict(zip(TINTS, COLOURS[pick]))
-        s["boxes"] = [{k: to.get(v, v) if isinstance(v, str) else v for k, v in b.items()} for b in s["boxes"]]
+        s["boxes"] = [{k: to.get(v, v).replace("==", "**") if isinstance(v, str) else v for k, v in b.items()} for b in s["boxes"]]      # == marks take the red of the pack: bold instead
         return s
     return draw
 
