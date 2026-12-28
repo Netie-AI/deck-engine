@@ -153,11 +153,16 @@ def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -
     en = _clean_label(got.get("en") or zh)
     ideas = []
     raw_ideas = got.get("ideas") if isinstance(got.get("ideas"), list) else []
+    bits = _from_request(request)
     for i, title in enumerate(titles or ["封面"], 1):
         row = raw_ideas[i - 1] if i - 1 < len(raw_ideas) and isinstance(raw_ideas[i - 1], dict) else {}
-        tell = row.get("tell") or (f"{title}. {request}" if request else title)
-        ideas.append({"id": f"p{i}", "zh": _clean_label(row.get("zh") or title)[:40],
-                      "en": _clean_label(row.get("en") or title)[:40],
+        role = ("封面", "要点", "趋势", "行动", "证据", "附录")[i - 1] if i <= 6 else f"第{i}页"
+        bit = bits[i - 1] if i - 1 < len(bits) else (request or title)
+        fallback_zh = f"{role}: {bit}" if (request or bits) else title
+        fallback_tell = ". ".join(p for p in (title, request) if p) or fallback_zh
+        tell = row.get("tell") or fallback_tell
+        ideas.append({"id": f"p{i}", "zh": _clean_label(row.get("zh") or fallback_zh)[:40],
+                      "en": _clean_label(row.get("en") or row.get("zh") or fallback_zh)[:40],
                       "tell": _clean_label(tell)[:80]})
     sources = []
     raw_src = got.get("sources") if isinstance(got.get("sources"), list) else []
@@ -168,12 +173,14 @@ def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -
             sources.append(_source_row(f"s{i}", _clean_label(s.get("zh") or s.get("en") or f"source {i}"),
                                        _clean_label(s.get("en") or s.get("zh") or ""),
                                        _clean_label(s.get("ask") or s.get("zh") or "")))
+    sources = _dedupe_sources(sources)
     if not sources:
         if ideas:
             extra = f" ({request})" if request else ""
-            sources = [_source_row(f"s{i}", x["zh"], x.get("en") or x["zh"],
-                                   f"Please provide the report, minutes or table that covers: {x['zh']}{extra}"[:120])
-                       for i, x in enumerate(ideas[:6], 1)]
+            sources = _dedupe_sources([
+                _source_row(f"s{i}", x["zh"], x.get("en") or x["zh"],
+                            f"Please provide the report, minutes or table that covers: {x['zh']}{extra}"[:120])
+                for i, x in enumerate(ideas[:6], 1)])
         else:
             ask_line = (f"Please provide the reports, minutes or tables named in: {request}"
                         if request else "Please provide the report, minutes or table this type needs")
@@ -484,12 +491,20 @@ def _source_row(sid: str, zh: str, en: str, ask: str) -> dict:
         "id": sid, "zh": zh[:40], "en": (en or zh)[:40], "pages": [sid],
         "when": {"always": True}, "back": ["other"],
         "why": f"source for: {zh}",
-        "where": [
-            {"tool": "person", "ask": ask[:120]},
-            {"tool": "weknow", "ask": ask[:120]},
-        ],
+        "where": [{"tool": "person", "ask": ask[:120]}],
         "match": re.escape(zh)[:60],
     }
+
+
+def _dedupe_sources(rows: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for s in rows:
+        k = tuple((w.get("ask") or "").strip().lower() for w in s.get("where") or [])
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(s)
+    return out
 
 
 def _safe_export_kind(k: dict) -> dict:

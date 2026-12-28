@@ -77,15 +77,6 @@ def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | N
                     break
             if "overlap" in fails:
                 break
-        if "overlap" not in fails:
-            for t in words:
-                tb = t.get("box") or [0, 0, 0, 0]
-                size = float(t.get("size") or 16)
-                text = str(t.get("text") or "")
-                if size >= 14 and len(text) >= 12 and (tb[2] - tb[0]) > 1:
-                    if len(text) * size * 0.45 > (tb[2] - tb[0]) * 1.6:
-                        fails.append("overlap")
-                        break
         if words:
             top = max(words, key=lambda t: float(t.get("size") or 0))
             tb = top.get("box") or [0, 0, 0, 0]

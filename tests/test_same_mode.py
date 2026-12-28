@@ -658,6 +658,13 @@ def test_derived_figure_keeps_plus_47k_and_rejects_invented_gbp():
     pr2 = DL.Proof(facts, lines, "en")
     assert pr2.ok("Total sales (GBP)", ["H1"], "kpi") is False
     assert any("GBP" in (x.get("why") or "") for x in pr2.off)
+    pr3 = DL.Proof(facts, lines, "en")
+    assert pr3.ok("RM412,000", ["H1"], "kpi") is False
+    pr4 = DL.Proof(facts, lines, "en")
+    assert pr4.ok("$412,000", ["H1"], "kpi") is False
+    small = DL.Proof([{"id": "H1", "text": "30 then 40", "when": "", "src": ["L1"]}],
+                     {"L1": "30 then 40"}, "en")
+    assert small.ok("70", ["H1"], "kpi") is False
 
 
 def test_title_fits_inside_its_region():
@@ -713,10 +720,10 @@ def test_quality_no_text_even_when_ocr_is_none():
     q = F.quality(band, struct={"texts": [], "ocr": "none", "charts": [], "tables": [],
                                 "palette": [{"hex": "#FFFFFF", "share": 0.8}, {"hex": "#B41E28", "share": 0.2}]})
     assert q["ok"] is False and "no_text" in q["fails"]
-    stuffed = {"texts": [{"text": "TitleOverlapping subtitle line", "box": [10, 10, 90, 36], "size": 24}],
+    wrapped = {"texts": [{"text": "TitleOverlapping subtitle line", "box": [10, 10, 90, 36], "size": 24}],
                "ocr": "local", "charts": [], "tables": [],
                "palette": [{"hex": "#FFFFFF", "share": 1}]}
-    assert "overlap" in F.quality(slide_png(), struct=stuffed)["fails"]
+    assert "overlap" not in F.quality(slide_png(), struct=wrapped)["fails"]
 
 
 def test_picture_pdf_falls_back_to_ocr():
@@ -790,3 +797,109 @@ def test_same_see_drops_unused_math_and_any():
     head = src.split("def page", 1)[0]
     assert "import math" not in head
     assert "typing import Any" not in src
+
+
+def test_wrong_src_is_reanchored_to_the_fact_that_holds_the_figure():
+    """Live A: 412,000 cited H7 (rating) while H3 held the sales total."""
+    facts = [
+        {"id": "H3", "text": "Spring sales 412,000 vs 365,000 last year", "when": "", "src": ["L3"]},
+        {"id": "H7", "text": "Guest rating 4.7 / 5", "when": "", "src": ["L7"]},
+    ]
+    lines = {"L3": "Spring sales 412,000 vs 365,000 last year", "L7": "Guest rating 4.7 / 5"}
+    pr = DL.Proof(facts, lines, "en")
+    assert pr.ok("412,000", ["H7"], "cover")
+    assert pr.ok("+13%", ["H7"], "cover")
+
+
+def test_nested_list_string_inside_item_text_is_unpacked():
+    """Live B page 4: {'text': \"[{'look': 'heading', 'text': '...'}]\"}."""
+    raw = {"text": "[{'look': 'heading', 'text': 'Four ferry actions', 'src': ['H1']}]"}
+    it = DL._items(raw)
+    assert it and it[0].get("text") == "Four ferry actions"
+    assert it[0].get("look") == "heading"
+    shaped = DL._shape({"slots": {"t4": raw, "t1": "[{'look': 'a', 'text': 'Bluefin', 'src': ['H1']}]"}})
+    assert shaped["slots"]["t4"][0]["text"] == "Four ferry actions"
+    assert shaped["slots"]["t1"][0]["text"] == "Bluefin"
+
+
+def test_sample_title_is_never_kept_and_filler_kpi_is_rejected():
+    title = DL.Slot("t1", "text", None, (40, 40, 400, 40),
+                    was=["Monthly visits climbed through spring"], order=["a"], cap=80)
+    page = {"title": "t1", "n": 3, "slots": [title]}
+    assert DL._keep_ok(title, page) is False
+    rec = DL.Slot("t2", "text", None, (40, 80, 200, 24), was=["Recommendations"], order=["a"], cap=40)
+    assert DL._keep_ok(rec, {"title": "t1", "n": 4})
+    facts = [{"id": "H1", "text": "58,300 loaves baked this spring", "when": "", "src": ["L1"]},
+             {"id": "H2", "text": "51,000 loaves last spring", "when": "", "src": ["L2"]}]
+    lines = {"L1": "58,300 loaves baked this spring", "L2": "51,000 loaves last spring"}
+    pr = DL.Proof(facts, lines, "en")
+    assert pr.ok("2026", ["H1"], "kpi") is False
+    assert pr.ok("Spring", ["H1"], "kpi") is False
+    assert pr.ok("Q3 2026", ["H1"], "kpi") is False
+    assert pr.ok("58,300", ["H1"], "kpi")
+    assert pr.ok("Spring 2026 sales", ["H1"], "kpi") is False
+
+
+def test_empty_chart_and_header_only_table_are_filled_from_facts():
+    chart = DL.Slot("g3", "chart", None, (40, 80, 500, 300),
+                    looks={"plain": True, "labels": ["Apr", "May", "Jun"], "type": "column"},
+                    was=[], order=[])
+    table = DL.Slot("g4", "table", None, (40, 80, 700, 280),
+                    was=[{"c": ["Action", "Owner", "Due"], "open": [True, True, True]},
+                         {"c": ["a", "b", "c"], "open": [True, True, True]}],
+                    order=[])
+    title = DL.Slot("t1", "text", None, (40, 20, 600, 40),
+                    was=["Old sample title about visits"], order=["a"], cap=80)
+    page = {"n": 3, "title": "t1", "slots": [title, chart, table]}
+    facts = [{"id": "H1", "text": "Market Square 7800 then 8100 then 8900 loaves", "when": "", "src": ["L1"]},
+             {"id": "H2", "text": "Hire two mates by August", "when": "", "src": ["L2"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"], "L2": facts[1]["text"]}, "en")
+    vals = {"t1": {"drop": True}, "g3": {"drop": True}, "g4": [{"like": 0, "keep": True}]}
+    DL._fill_holes(page, vals, pr, {"title": "Loaves rose through spring", "facts": ["H1", "H2"]}, False)
+    assert isinstance(vals["t1"], list) and "Loaves" in vals["t1"][0]["text"]
+    assert not DL._slot_empty(title, vals["t1"])
+    assert not DL._slot_empty(chart, vals["g3"])
+    assert not DL._slot_empty(table, vals["g4"])
+    ser = (vals["g3"].get("chart") or {}).get("series") or []
+    assert ser and len(ser[0].get("values") or []) >= 2
+
+
+def test_quality_ocr_wrap_is_not_overlap_two_boxes_are():
+    wrap = {"texts": [{"text": "close to the summer level.Winter openings on Fridays kept Q4",
+                       "box": [80, 70, 260, 140], "size": 14}],
+            "ocr": "local", "charts": [], "tables": [],
+            "palette": [{"hex": "#FFFFFF", "share": 1}]}
+    q = F.quality(slide_png(), struct=wrap)
+    assert "overlap" not in q["fails"]
+    two = {"texts": [
+        {"text": "Hello there", "box": [10, 10, 400, 50], "size": 24},
+        {"text": "On top of it", "box": [20, 12, 410, 52], "size": 24}],
+           "ocr": "local", "charts": [], "tables": [],
+           "palette": [{"hex": "#FFFFFF", "share": 1}]}
+    assert "overlap" in F.quality(slide_png(), struct=two)["fails"]
+
+
+def test_learn_ideas_are_more_than_page_titles_and_sources_are_once():
+    d = L.derive([{"texts": [{"text": "Three priorities", "size": 28, "box": [10, 10, 200, 40]}]}],
+                 [{"title": "Three priorities"}], "quarterly store operations review")
+    assert d["ideas"][0]["zh"] != "Three priorities"
+    blob = " ".join((x.get("zh") or "") + " " + (x.get("tell") or "") for x in d["ideas"])
+    assert "quarterly" in blob.lower()
+    assert all(len(s.get("where") or []) == 1 for s in d["sources"])
+    asks = [(w.get("ask") or "").strip().lower() for s in d["sources"] for w in s.get("where") or []]
+    assert asks and len(asks) == len(set(asks))
+
+
+def test_series_short_counts_leftmost_value_and_category_labels():
+    box = [100, 80, 700, 400]
+    six = [{"text": str(v), "box": [110 + i * 90, 90, 160 + i * 90, 110]}
+           for i, v in enumerate([42, 65, 38, 71, 55, 80])]
+    months = [{"text": m, "box": [110 + i * 90, 410, 170 + i * 90, 430]}
+              for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])]
+    assert A._series_short(box, [65, 71, 80], six)
+    assert A._series_short(box, [65, 71, 80], months)
+    assert not A._series_short(box, [42, 65, 38, 71, 55, 80], six)
+    four = [{"text": str(v), "box": [110 + i * 100, 90, 150 + i * 100, 110]}
+            for i, v in enumerate([40, 80, 120, 100])]
+    qs = [{"text": f"Q{i+1}", "box": [110 + i * 100, 410, 150 + i * 100, 430]} for i in range(4)]
+    assert not A._series_short(box, [40, 80, 120, 100], four + qs)

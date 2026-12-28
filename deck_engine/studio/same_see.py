@@ -464,17 +464,17 @@ def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], arr: np.n
 def _plot_values(box: list, texts: list[dict]) -> int:
     """How many printed numbers sit in the plot, ignoring a y-axis on the left and years."""
     n = 0
-    span = max(1e-6, box[2] - box[0])
     for t in texts or []:
         b = t.get("box") or [0, 0, 0, 0]
+        if b[2] < box[0] - 2:
+            continue
         if _over(b, box) <= 0 and _over(box, b) <= 0:
             continue
-        if b[2] < box[0] + 0.08 * span:
+        raw = str(t.get("text") or "").strip().replace(",", "").rstrip("%")
+        if not re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
             continue
-        found = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(t.get("text") or ""))]
-        if len(found) != 1:
-            continue
-        if 1900 <= found[0] <= 2100 and found[0] == int(found[0]):
+        found = float(raw)
+        if 1900 <= found <= 2100 and found == int(found):
             continue
         n += 1
     return n

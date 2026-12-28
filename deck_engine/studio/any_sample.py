@@ -1191,27 +1191,30 @@ def _native(c: dict, lines: list[dict]) -> dict | None:
 
 
 def _series_short(box: list, values: list, lines: list[dict]) -> bool:
-    """True when printed numbers around the plot outnumber the series (a 3-of-6 native chart)."""
+    """True when printed categories or values around the plot outnumber the series (a 3-of-6 native chart)."""
     n = len(values or [])
     if n < 1 or not box or len(box) < 4:
         return False
-    pad = [box[0] - 10, box[1] - 24, box[2] + 10, box[3] + 36]
-    span = max(1e-6, box[2] - box[0])
-    nums = []
+    a, b, c, d = box[:4]
+    cats, nums = [], []
     for x in lines or []:
-        b = x.get("box") or [0, 0, 0, 0]
-        if not (_over(b, pad) > 0 or _over(pad, b) > 0):
+        t = str(x.get("text") or "").strip()
+        if not t:
             continue
-        if b[2] < box[0] + 0.08 * span:
+        bx = x.get("box") or [0, 0, 0, 0]
+        if bx[2] < a - 2:
             continue
-        found = re.findall(r"-?\d+(?:\.\d+)?", str(x.get("text") or ""))
-        if len(found) != 1:
+        if bx[0] > c + 12 or bx[3] < b - 28 or bx[1] > d + 40:
             continue
-        v = float(found[0])
-        if 1900 <= v <= 2100 and v == int(v):
-            continue
-        nums.append(v)
-    return len(nums) >= n + 2
+        raw = t.replace(",", "").rstrip("%")
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
+            v = float(raw)
+            if 1900 <= v <= 2100 and v == int(v):
+                continue
+            nums.append(raw)
+        elif re.search(r"[A-Za-z\u3400-\u9fff]", t) and len(t) <= 16:
+            cats.append(t)
+    return len(set(nums)) >= n + 2 or len(cats) >= n + 2
 
 
 def _slide_of(page, lines: list[dict]) -> dict:
