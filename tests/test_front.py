@@ -95,6 +95,43 @@ def test_one_line_many_pages(tmp_path, monkeypatch):
     assert packed["report"]["asks"] and packed["spec"]["slides"]
 
 
+WORDS = {
+    "claim": "青禾社区图书馆让每户都有一张借书卡",
+    "human": "每户一张卡，午后都能来",
+    "verse": "一馆连全村",
+    "kicker": "社区介绍",
+    "name": "青禾社区图书馆",
+    "who": "青禾社区",
+    "drivers": [
+        {"title": "借书卡", "text": "每户都能办"},
+        {"title": "开放", "text": "每天午后对孩子开门"},
+        {"title": "故事会", "text": "周末有人讲故事"},
+    ],
+}
+
+
+def test_qualitative_one_line_many_pages_survives_planner_rewrite(tmp_path, monkeypatch):
+    """A one-sentence 一句话多种页面 request with no numbers still yields four looks, even if the planner rewrites it."""
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    raw = "一句话多种页面：做一个介绍虚构的青禾社区图书馆，让每户都有一张借书卡，午后对孩子开放。"
+    rewritten = "做一张海报介绍青禾社区图书馆，欢迎每户办卡。"
+
+    def planner(system, prompt, need):
+        if need == "make":
+            return {"make": "poster", "title": "青禾图书馆", "about": "社区", "request": rewritten,
+                    "kind": "", "way": "new", "sample": "", "project": "", "why": "", "lang": "zh", "questions": []}
+        return must_have(WORDS)(system, prompt, need)
+
+    b = B.understand(raw, [], [], tmp_path, ask=planner)
+    assert b["make"] == "deck" and b.get("looks") and b["make"] != "poster"
+    assert B.LOOKS.search(b["request"] or "") or B.LOOKS.search(raw)
+    r = front.try_deck(tmp_path, {"files": []}, [], rewritten, must_have(WORDS),
+                       {"title": "介绍", "lang": "zh", "said": raw, "looks": True, "request": rewritten}, 2)
+    assert r and r["report"]["how"] == "bloom"
+    assert len(r["spec"]["slides"]) == 4 == len(r["report"]["picks"])
+    assert len({p["id"] for p in r["report"]["picks"]}) == 4
+
+
 def test_one_line_many_pages_request_is_a_deck_and_returns_picks(tmp_path, monkeypatch):
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
     b = B.rules("一句话多种页面：做一个介绍", [], [], tmp_path)

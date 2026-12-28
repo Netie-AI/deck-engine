@@ -207,6 +207,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
+    if b.get("looks") or B.LOOKS.search(text):
+        b["make"], b["sure"], b["looks"] = "deck", True, True
     from .. import same_learn as SL
     picked_id = (kind or "").strip()
     if picked_id:
@@ -300,7 +302,9 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks")}}
+    if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
+        b["make"], b["sure"], b["looks"] = "deck", True, True
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -396,8 +400,9 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
     known = M.told(store, d)
-    want = b["request"] + (f"\nAnswers of the person:\n{told}" if told else "")
-    meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said")}, "told": told}
+    raw = str(b.get("said") or b["request"])
+    want = (raw if b.get("looks") or B.LOOKS.search(raw) else b["request"]) + (f"\nAnswers of the person:\n{told}" if told else "")
+    meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
     if b["make"] == "app":
         return _app(store, pid, b, want, meta, log)
     if b["make"] == "poster":

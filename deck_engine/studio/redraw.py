@@ -67,9 +67,9 @@ def prove(got: dict, sets: dict, notes: str) -> tuple[dict, list[str]]:
     for p in [p for p in c["pairs"] if not (held(f"{p['a']:g}") and held(f"{p['b']:g}"))]:
         out.append(f"pairs: {p.get('name')} is not in the notes")
         c["pairs"].remove(p)
-    c["drivers"] = [d for d in c.get("drivers") or [] if isinstance(d, dict) and d.get("title") and d.get("value")]
-    for d in [d for d in c["drivers"] if not held(f"{d['value']} {d.get('text', '')}")]:
-        out.append(f"drivers: {d['title']}, {d['value']} is not in the notes")
+    c["drivers"] = [d for d in c.get("drivers") or [] if isinstance(d, dict) and d.get("title") and (d.get("value") or d.get("text"))]
+    for d in [d for d in c["drivers"] if re.search(r"\d", f"{d.get('value', '')}{d.get('text', '')}") and not held(f"{d.get('value', '')} {d.get('text', '')}")]:
+        out.append(f"drivers: {d['title']}, {d.get('value') or d.get('text')} is not in the notes")
         c["drivers"].remove(d)
     for d in c["drivers"]:
         d.setdefault("text", "")

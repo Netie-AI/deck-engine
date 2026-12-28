@@ -302,7 +302,10 @@ def packed(r: dict, title: str, lang: str, seed: int) -> dict:
 
 def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, log=lambda t: None) -> dict | None:
     """Four thumbs when a form, a one-line bloom, or a screenshot fits; None falls back to pagewise."""
-    notes = "\n".join([want, *(str(f.get("text") or "") for f in facts or [])])
+    said = str(b.get("said") or "")
+    many = bool(b.get("looks") or LOOKS.search(want or "") or LOOKS.search(said) or LOOKS.search(str(b.get("request") or "")))
+    body = said if many and said else want
+    notes = "\n".join(x for x in (body, *(str(f.get("text") or "") for f in facts or [])) if x)
     imgs = _images(d, p)
     names = [f.get("name") or "" for f in p.get("files") or []]
     only_pic = bool(imgs) and all(Path(n).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ""} for n in names)
@@ -310,7 +313,6 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
     if imgs and (only_pic or short or re.search(r"截图|screenshot", want, re.I)):
         log("截图变可编辑")
         return packed(from_shot(imgs[0], from_image.see_runner(), log), b.get("title") or want[:40], b.get("lang") or "zh", seed)
-    many = bool(LOOKS.search(want or ""))
     sets = sets_from(facts, notes, d, p)
     got = got_from(sets, notes)
     if not many and sets and formbank.pick(bank(), got, 1, seed):

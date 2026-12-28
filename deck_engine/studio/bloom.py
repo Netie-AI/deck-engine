@@ -36,6 +36,7 @@ ASK = {
     "share": ("这个指标是不是百分比（0 到 100）？", "Is this measure a share, 0 to 100?"),
     "moved": ("第一期和最后一期一样，要讲的是哪一段变化？", "The first and the last period are the same: which stretch is the story?"),
     "ask": ("你希望对方做什么决定？", "What decision do you want?"),
+    "claim": ("用一句话说出这一页要讲的事", "Say in one sentence what this page is about"),
 }
 PAGES: dict[str, dict] = {}
 
@@ -81,7 +82,8 @@ def missing(p: dict, c: dict) -> list[str]:
     held = {"series": 4 <= len(s) <= 10 and all(isinstance(v, (int, float)) and v >= 0 for _, v in s) and max((v for _, v in s), default=0) > 0,
             "pairs": len(c.get("pairs") or []) >= 2, "drivers": len(c.get("drivers") or []) >= 3,
             "moved": len(s) > 1 and s[0][1] != s[-1][1], "verse": 0 < len(re.sub(r"\s", "", c.get("verse") or "")) <= 14, "ask": bool(c.get("ask")),
-            "share": c.get("unit") == "%" and bool(s) and 0 <= s[-1][1] <= 100 and float(s[-1][1]).is_integer()}
+            "share": c.get("unit") == "%" and bool(s) and 0 <= s[-1][1] <= 100 and float(s[-1][1]).is_integer(),
+            "claim": bool(str(c.get("claim") or "").strip())}
     return [n for n in p["needs"] if not held[n]]
 
 
@@ -463,6 +465,98 @@ def _hundred(c, rng):
         out += [rect(x, y - 14, 960, 1, "#D4D7DC"), text(x, y, 250, 110, d["value"], 56, RED, True, font="arial", wrap=False, valign="middle"),
                 text(x + 270, y + 4, 690, 40, d["title"], 28, INK, True), text(x + 270, y + 48, 690, 70, d["text"], 23, GREY)]
     return _slide(c, out + [_foot(c)])
+
+
+def _bits(c: dict) -> list[dict]:
+    """Title + text points from drivers, or from the claim when there are no figures."""
+    out, seen = [], set()
+    for d in c.get("drivers") or []:
+        if not isinstance(d, dict):
+            continue
+        t = str(d.get("title") or "").strip()
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        out.append({"title": t[:12], "value": str(d.get("value") or ""), "text": str(d.get("text") or t)})
+    for t in (c.get("human"), c.get("verse"), c.get("ask"), c.get("kicker"), c.get("who")):
+        t = str(t or "").strip()
+        if t and t not in seen and len(out) < 4:
+            seen.add(t)
+            out.append({"title": t[:10], "value": "", "text": t})
+    for part in re.split(r"[。；;，,\n/|]", str(c.get("claim") or "")):
+        part = part.strip()
+        if part and part not in seen and len(out) < 4:
+            seen.add(part)
+            out.append({"title": part[:8], "value": "", "text": part})
+    while len(out) < 3 and c.get("claim"):
+        out.append({"title": str(c["claim"])[:8], "value": "", "text": c["claim"]})
+    return out[:4]
+
+
+@page("pillars", "三根柱", "三根等宽的柱子各讲一件事，没有图也站得住", "data", "mid", ("claim",))
+def _pillars(c, rng):
+    pts = _bits(c)[:3]
+    fills = ("#F7F2F2", "#EEF2F6", "#F4F0E8")
+    out = [text(90, 70, 1740, 36, c.get("kicker") or c.get("who") or "", 22, GREY),
+           text(90, 116, 1740, 140, head(c["claim"], 48, 1740), 48, INK, True, line=1.2, role="title")]
+    gap, top, h = 36, 300, 680
+    cw = (W - 180 - gap * (len(pts) - 1)) / len(pts)
+    for i, p in enumerate(pts):
+        x, col = 90 + i * (cw + gap), fills[i]
+        out += [rect(x, top, cw, h, col, radius=18),
+                text(x + 36, top + 40, cw - 72, 50, f"{i + 1:02d}", 40, RED, True, font="arial", wrap=False, on=col),
+                text(x + 36, top + 110, cw - 72, 70, p["title"], 32, INK, True, on=col),
+                text(x + 36, top + 200, cw - 72, 400, p["text"] or p["value"], 24, GREY, on=col)]
+    return _slide(c, out + [_foot(c)])
+
+
+@page("callout", "一句落地", "一个主张占满整页，旁边只留出处", "bold", "low", ("claim",))
+def _callout(c, rng):
+    paper = "#FAFAF8"
+    out = [rect(0, 0, 72, H, RED),
+           text(160, 90, 1660, 40, c.get("kicker") or c.get("who") or "", 24, RED, True, on=paper),
+           text(160, 200, 1600, 520, head(c["claim"], 72, 1600), 72, INK, True, line=1.2, on=paper, role="title")]
+    sub = c.get("human") or c.get("verse") or ""
+    if sub:
+        out.append(text(160, 760, 1600, 120, sub, 32, GREY, on=paper))
+    out.append(rect(160, 920, 120, 6, RED))
+    return _slide(c, out + [_foot(c, x=160)], bg=paper)
+
+
+@page("cards", "四宫格", "四个色块各放一个要点，像卡片钉在墙上", "playful", "mid", ("claim",))
+def _cards(c, rng):
+    pts = (_bits(c) + _bits(c))[:4]
+    fills = (RED, INK, "#E8EDF1", "#F7F2E7")
+    fgs = ("#FFFFFF", "#FFFFFF", INK, INK)
+    muted = ("#F3C9CB", "#C9CBD0", GREY, GREY)
+    out = [text(90, 50, 1740, 90, head(c["claim"], 36, 1740), 36, INK, True, role="title")]
+    gap, top = 28, 170
+    cw, ch = (W - 180 - gap) / 2, (H - top - 90 - gap) / 2
+    for i, p in enumerate(pts):
+        col, fg = fills[i], fgs[i]
+        x, y = 90 + (i % 2) * (cw + gap), top + (i // 2) * (ch + gap)
+        out += [rect(x, y, cw, ch, col, radius=16),
+                text(x + 40, y + 36, cw - 80, 50, p["title"], 30, fg, True, on=col),
+                text(x + 40, y + 100, cw - 80, ch - 150, p["text"] or p["value"] or p["title"], 24, muted[i], on=col)]
+    return _slide(c, out + [_foot(c)])
+
+
+@page("intro", "开场名牌", "左边一块名牌，右边把主张和要点写清楚", "story", "low", ("claim",))
+def _intro(c, rng):
+    k = 640
+    pts = _bits(c)[:3]
+    name = c.get("name") or c.get("who") or c.get("kicker") or ""
+    out = [rect(0, 0, k, H, RED),
+           text(70, 80, k - 140, 36, c.get("kicker") or "", 22, "#F3C9CB", on=RED),
+           text(70, 160, k - 140, 280, name or head(c["claim"], 44, k - 140), 44, "#FFFFFF", True, line=1.2, on=RED),
+           text(70, 480, k - 140, 80, c.get("verse") or c.get("human") or "", 26, "#FFFFFF", on=RED),
+           text(k + 80, 80, W - k - 160, 200, head(c["claim"], 46, W - k - 160), 46, INK, True, line=1.2, role="title")]
+    for i, p in enumerate(pts):
+        y = 340 + i * 200
+        out += [rect(k + 80, y, 8, 140, RED),
+                text(k + 110, y, W - k - 200, 50, p["title"], 28, INK, True),
+                text(k + 110, y + 56, W - k - 200, 80, p["text"] or p["value"], 22, GREY)]
+    return _slide(c, out + [_foot(c, x=k + 80)])
 
 
 # ---------------------------------------------------------------- a deck out of them
