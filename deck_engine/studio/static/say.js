@@ -124,6 +124,7 @@ window.dsSay = [
 [" 页用了资料库版式", " on knowledge base designs"],
 ["模型没有看懂这张图", "The model did not understand this picture"],
 ["另一种排版没用上：", "Another layout was not used: "],
+["版式 (\\d+)", "Layout $1"],
 ["看数据表有哪些列", "looking at the columns"],
 ["排表，核对每个数", "laying out the sheets, checking every figure"],
 ["排字，核对每个字", "setting the type, checking every word"],

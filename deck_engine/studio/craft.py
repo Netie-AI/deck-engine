@@ -1,11 +1,17 @@
 """Deterministic visual quality of a canvas page. The model explores; this keeps pages beautiful.
 
 Used as harness check() in pagewise.compose, then the vision judge looks at JPEGs. No model here.
-Scores 0-100. Names: alignment, spacing, hierarchy, density, readability, empty, clutter, consistency.
+Scores 0-100. A single fail-class fault (overlap, off-slide, missing content, contrast, unreadability)
+drops the score below the compose target. Names: alignment, spacing, hierarchy, density, readability,
+empty, clutter, consistency, overlap, offslide, missing, contrast.
 """
 from __future__ import annotations
 
+from ..util import contrast, text_width
+
 GRID = 0.02
+CHROME = ("title", "subtitle", "message", "takeaway", "kicker", "source")
+FAIL = {"overlap", "offslide", "missing", "contrast", "readability"}
 
 
 def area(b: dict) -> float:
@@ -13,15 +19,35 @@ def area(b: dict) -> float:
 
 
 def content(boxes: list[dict]) -> list[dict]:
-    return [b for b in boxes or [] if b.get("block") or b.get("role") in ("body", "chart", "table")]
+    return [b for b in boxes or [] if b.get("block") or b.get("role") in CHROME or (b.get("text") and b.get("role") != "panel")]
 
 
-def issues(boxes: list[dict], peers: list[list[dict]] | None = None) -> list[str]:
+def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[str] | None = None, n_blocks: int | None = None) -> list[str]:
     """Named faults on one page. peers: other pages' boxes, for deck consistency."""
     out: list[str] = []
     body = content(boxes)
     if not body:
-        return ["empty"]
+        return ["empty", "missing"]
+    roles = {str(b.get("role") or "") for b in boxes or []}
+    if need:
+        if any(r not in roles for r in need):
+            out.append("missing")
+    if n_blocks is not None:
+        got = sum(1 for b in boxes or [] if b.get("block") or isinstance(b.get("i"), int))
+        if got < n_blocks:
+            out.append("missing")
+    for b in boxes or []:
+        x, y, w, h = (float(b.get(k) or 0) for k in ("x", "y", "w", "h"))
+        if x < -0.01 or y < -0.01 or x + w > 1.01 or y + h > 1.01:
+            out.append("offslide")
+            break
+    hit = False
+    for i, a in enumerate(body):
+        for b in body[i + 1:]:
+            if _overlap(a, b):
+                hit = True
+    if hit:
+        out.append("overlap")
     xs = sorted({round(float(b.get("x") or 0) / GRID) * GRID for b in body})
     ys = sorted({round(float(b.get("y") or 0) / GRID) * GRID for b in body})
     if len(body) >= 3 and (len(xs) > 5 or len(ys) > 6):
@@ -29,13 +55,12 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None) -> list[str
     gap_ok = True
     for i, a in enumerate(body):
         for b in body[i + 1:]:
-            dx = max(0, max(a["x"] + a["w"], b["x"] + b["w"]) - min(a["x"], b["x"]))
-            dy = max(0, max(a["y"] + a["h"], b["y"] + b["h"]) - min(a["y"], b["y"]))
-            if dx < a["w"] + b["w"] - 0.005 and dy < a["h"] + b["h"] - 0.005:
-                gx = min(abs((a["x"] + a["w"]) - b["x"]), abs((b["x"] + b["w"]) - a["x"]))
-                gy = min(abs((a["y"] + a["h"]) - b["y"]), abs((b["y"] + b["h"]) - a["y"]))
-                if 0 < min(gx, gy) < 0.015:
-                    gap_ok = False
+            if _overlap(a, b):
+                continue
+            gx = min(abs((a["x"] + a["w"]) - b["x"]), abs((b["x"] + b["w"]) - a["x"]))
+            gy = min(abs((a["y"] + a["h"]) - b["y"]), abs((b["y"] + b["h"]) - a["y"]))
+            if 0 < min(gx, gy) < 0.015:
+                gap_ok = False
     if not gap_ok:
         out.append("spacing")
     main = max(body, key=area)
@@ -46,13 +71,10 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None) -> list[str
         out.append("density")
     if used > 0.92:
         out.append("clutter")
-    for b in boxes or []:
-        if b.get("role") == "title" and float(b.get("h") or 0) < 0.05:
-            out.append("readability")
-            break
-        if b.get("block") and float(b.get("h") or 0) < 0.07:
-            out.append("readability")
-            break
+    if _unreadable(boxes or []):
+        out.append("readability")
+    if _poor_contrast(boxes or []):
+        out.append("contrast")
     if _empty_band(body):
         out.append("empty")
     if peers:
@@ -61,6 +83,43 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None) -> list[str
         if gutters and sum(1 for g in gutters if abs(g - mine) > 0.06) > len(gutters) / 2:
             out.append("consistency")
     return list(dict.fromkeys(out))
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    return not (a["x"] + a["w"] <= b["x"] + 0.01 or b["x"] + b["w"] <= a["x"] + 0.01
+                or a["y"] + a["h"] <= b["y"] + 0.01 or b["y"] + b["h"] <= a["y"] + 0.01)
+
+
+def _unreadable(boxes: list[dict]) -> bool:
+    for b in boxes:
+        px = float(b.get("size") or (28 if b.get("role") == "title" else 18 if b.get("text") else 0))
+        if b.get("text") and px and px < 14:
+            return True
+        if b.get("block") and float(b.get("h") or 0) < 0.07:
+            return True
+        text = str(b.get("text") or "")
+        if not text or not px:
+            continue
+        w_px = max(8.0, float(b.get("w") or 0) * 1920)
+        h_px = max(8.0, float(b.get("h") or 0) * 1080)
+        lines = max(1.0, h_px / (px * 1.25))
+        if text_width(text, px, bool(b.get("bold"))) / lines > w_px * 1.08:
+            return True
+    return False
+
+
+def _poor_contrast(boxes: list[dict]) -> bool:
+    for b in boxes:
+        fg = b.get("color")
+        bg = b.get("fill") or b.get("backing")
+        if not fg or not bg:
+            continue
+        try:
+            if contrast(str(fg), str(bg)) < 4.5:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
 
 
 def _empty_band(body: list[dict]) -> bool:
@@ -76,14 +135,16 @@ def _empty_band(body: list[dict]) -> bool:
     return best >= 7
 
 
-def score(boxes: list[dict], peers: list[list[dict]] | None = None) -> tuple[int, list[str]]:
-    bad = issues(boxes, peers)
-    return max(0, 100 - 16 * len(bad)), bad
+def score(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[str] | None = None, n_blocks: int | None = None) -> tuple[int, list[str]]:
+    bad = issues(boxes, peers, need, n_blocks)
+    fails = sum(1 for x in bad if x in FAIL)
+    warns = len(bad) - fails
+    return max(0, 100 - 35 * fails - 10 * warns), bad
 
 
 def deck_score(pages: list[dict]) -> int:
     rows = []
-    boxes = [(p.get("own") or {}).get("boxes") or [] for p in pages]
+    boxes = [_own_boxes(p) for p in pages]
     for i, b in enumerate(boxes):
         if not b:
             rows.append(70)
@@ -93,22 +154,34 @@ def deck_score(pages: list[dict]) -> int:
     return int(sum(rows) / len(rows)) if rows else 0
 
 
-def layout_sig(pg: dict) -> str:
-    """A short fingerprint of where boxes sit, so two designs can be told apart."""
-    import hashlib
-    import json
-    boxes = (pg.get("own") or {}).get("boxes") or []
+def _own_boxes(pg: dict) -> list[dict]:
+    return (pg.get("own") or {}).get("boxes") or []
+
+
+def skeleton(pg: dict) -> tuple:
+    """A coarse fingerprint: title zone, column count, forms, main visual, fills. A 0.01 shift is the same."""
+    boxes = _own_boxes(pg)
+    title = next((b for b in boxes if b.get("role") == "title"), {})
+    tq = (round(float(title.get("x") or 0) * 4), round(float(title.get("y") or 0) * 4))
+    body = content(boxes)
+    cols = len({round(float(b.get("x") or 0) * 5) / 5 for b in body}) if body else 0
+    forms = tuple((b.get("form") or (b.get("block") or {}).get("type") or b.get("role") or "") for b in boxes
+                  if b.get("block") or b.get("role") in ("title", "takeaway") or b.get("form"))
+    main = max(body or [{}], key=area)
+    mq = (round(float(main.get("x") or 0) * 3), round(float(main.get("y") or 0) * 3), round(float(main.get("w") or 0) * 3))
+    fills = tuple(str(b.get("fill") or "") for b in boxes if b.get("fill"))[:4]
     if not boxes:
-        return f"arrange-{int(pg.get('k') or 0)}"
-    body = [(round(float(b.get("x") or 0), 2), round(float(b.get("y") or 0), 2),
-             round(float(b.get("w") or 0), 2), round(float(b.get("h") or 0), 2),
-             ((b.get("block") or {}).get("type") or b.get("role") or "")) for b in boxes]
-    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
+        return ("arrange", int(pg.get("k") or 0))
+    return (tq, cols, forms, mq, fills)
+
+
+def layout_sig(pg: dict) -> str:
+    return str(skeleton(pg))
 
 
 def distinct(a: list[dict], b: list[dict]) -> bool:
-    """True when at least half the pages sit differently."""
+    """True when at least half the pages have a visibly different skeleton (not a 0.01 nudge)."""
     if not a or len(a) != len(b):
         return True
-    same = sum(layout_sig(x) == layout_sig(y) for x, y in zip(a, b))
+    same = sum(skeleton(x) == skeleton(y) for x, y in zip(a, b))
     return same <= len(a) / 2

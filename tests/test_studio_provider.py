@@ -431,6 +431,20 @@ def test_vision_target_keeps_ascend_off_gemini(monkeypatch):
     assert t is None or t["name"] == "shim"
 
 
+def test_vision_target_keeps_providers_json_ascend_url_and_vision(monkeypatch):
+    """connections/providers.json writes DECK_STUDIO_LLM_BASE_URL and _VISION_MODEL; pictures follow them."""
+    _clear(monkeypatch)
+    monkeypatch.setenv("ASCEND_API_KEY", "k")
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "ascend")
+    monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", "http://plaza.intranet.example:8080/v1")
+    monkeypatch.setenv("DECK_STUDIO_LLM_VISION_MODEL", "qwen3.8-27b")
+    t = provider.vision_target()
+    assert t and t["name"] == "ascend"
+    assert t["base"] == "http://plaza.intranet.example:8080/v1"
+    assert t["vision"] == "qwen3.8-27b"
+    assert t["key_name"] in ("ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE")
+
+
 def test_see_without_a_vision_model_fails_loud(monkeypatch):
     _no_vault(monkeypatch)
     monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", "http://127.0.0.1:9/v1")

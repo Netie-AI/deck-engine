@@ -1,11 +1,14 @@
-"""After a deck is drawn, a vision model scores each page. A weak page is redesigned (new layout, not a new seed).
+"""After a deck is drawn, a vision model scores each page. A weak page is redesigned by the model
+using that feedback, then re-judged; the better result is kept.
 
 Offline: Ascend uses its own vision (qwen3.8-27b). Gemini is an optional extra on the shim lane
 (GEMINI_API_KEY), never for company content. No vision model: skip, the deck stands.
+One vision miss skips that page and continues with the rest of the deck.
 """
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
 
@@ -26,14 +29,14 @@ def _jpeg(blob: bytes) -> str:
 
 
 def score(blob: bytes) -> dict:
-    """{"score": int, "why": str, "weak": [str]}. On a vision miss, score is None (skip)."""
+    """{"score": int, "why": str, "weak": [str]}. On a vision miss, score is None (skip this page)."""
     tgt = provider.vision_target()
     if not tgt:
         return {"score": None, "why": "no vision model", "weak": [], "skip": True}
     try:
         text, usage = provider.see_at(tgt, PROMPT, [_jpeg(blob)], max_tokens=400)
         got = jsonfix.json_from(text)
-    except Exception as e:          # noqa: BLE001  (a miss skips; the deck already exists)
+    except Exception as e:          # noqa: BLE001  (a miss skips this page; the rest of the deck still runs)
         return {"score": None, "why": f"{type(e).__name__}: {str(e)[:120]}", "weak": [], "skip": True}
     n = got.get("score")
     try:
@@ -45,11 +48,13 @@ def score(blob: bytes) -> dict:
             "model": usage.get("model"), "provider": usage.get("provider")}
 
 
-def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None) -> dict:
-    """shots: 0-based page index -> JPEG bytes of the content slides (not cover). Redesigns weak ones in place."""
+def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None, ask=None, tongue: str = "English",
+           source: str = "", seed: int = 0, style: dict | None = None) -> dict:
+    """shots: 0-based page index -> JPEG of content slides. Redesigns weak ones in place via compose."""
     if os.environ.get("DECK_STUDIO_JUDGE", "1") == "0" or not available():
         return {"ran": False, "pages": [], "redesign": []}
     log("看图检查版面")
+    from . import pagewise
     rows, redo = [], []
     for i, pg in enumerate(pages):
         blob = shots.get(i)
@@ -58,11 +63,20 @@ def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None) -> di
         one = score(blob)
         rows.append({"i": i, **one})
         if one.get("skip"):
-            break
+            continue
         if one.get("score") is not None and one["score"] <= WEAK:
-            redo.append(i)
-    for i in redo:
-        pages[i].pop("own", None)
-        pages[i]["k"] = int(pages[i].get("k") or 0) + 7      # another arrangement family, not the same seed
+            redo.append((i, one))
+    for i, one in redo:
+        if not ask:
+            continue
+        hint = (f"Vision score {one['score']}: {one['why']}. Faults: {', '.join(one['weak']) or 'weak'}. "
+                "Invent a new layout. Keep every word and figure.")
+        was = copy.deepcopy(pages[i].get("own"))
+        pages[i]["_judge_was"] = was
+        pages[i]["_judge_old"] = one["score"]
+        pages[i] = pagewise.compose(pages[i], ask, tongue, hint, i, seed=seed + 80 + i, variant=80 + i,
+                                    source=source, style=style)
+        pages[i]["_judge_was"] = was
+        pages[i]["_judge_old"] = one["score"]
         log(f"第 {i + 1} 页重排")
-    return {"ran": True, "pages": rows, "redesign": redo}
+    return {"ran": True, "pages": rows, "redesign": [i for i, _ in redo]}

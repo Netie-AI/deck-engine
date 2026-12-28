@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 
 from .. import engine, visuals
 from . import budget, deck_like
@@ -79,25 +80,28 @@ FIX = """You repair one page of a work presentation. You get the page as JSON an
 Language: LANG. Figures only from the facts. To shorten: cut filler words first, then the weakest item; never cut a figure in half.
 JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "message": "", "blocks": [], "takeaway": "", "notes": ""}"""
 
-DESIGN = """Place the finished blocks of one page on a 1920x1080 canvas. Invent a layout that fits these blocks: any skeleton is allowed (columns, a band, a frame, a stair, a hero plus rail, a grid, a process across). Do not copy a fixed template. Do not rewrite words or figures. Do not add or drop a block.
-Language: LANG. A starting idea, not a cage: HINT
-Each block is listed as i=0..n-1 with its type. Return boxes as fractions of the slide (0 to 1, from the top left).
-Leave a title band at the top (y below 0.18). Blocks must not overlap. Every block i appears once. Gaps of 0.02. Align edges. The main visual is the largest box.
-JSON only: {"boxes": [{"i": 0, "x": 0.05, "y": 0.22, "w": 0.58, "h": 0.62}]}"""
+DESIGN = """Design one 1920x1080 work-report page as a free canvas. You invent the skeleton: title and message may sit anywhere (top, left rail, over a panel); you may add filled panels, rounded cards, a takeaway band, connectors as thin rectangles; you may set type size, weight, colour and fill from the palette; you may change a block's visual form to one listed under also.
+Do not rewrite words or figures. Do not drop a piece of content. Every block i appears once as a box with "i". Chrome roles that the page has (title, subtitle, message, takeaway, kicker, source) each appear once as a box with "role".
+Language: LANG.
+HINT
+Palette (only these #RRGGBB): PALETTE
+Inspiration (copy density and anatomy, never words): TIPS
+JSON only: {"boxes": [
+  {"role": "kicker", "x": 0.05, "y": 0.04, "w": 0.4, "h": 0.04, "size": 16, "color": "#C7000B"},
+  {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.10, "size": 36, "bold": true},
+  {"role": "panel", "x": 0.04, "y": 0.20, "w": 0.92, "h": 0.62, "fill": "#F6F7F8", "shape": "round"},
+  {"i": 0, "x": 0.06, "y": 0.24, "w": 0.56, "h": 0.54, "form": ""},
+  {"role": "takeaway", "x": 0.05, "y": 0.88, "w": 0.9, "h": 0.07, "fill": "#FDF0F1", "size": 18}
+]}"""
 
-FAMILIES = (
-    "title top; main visual left 0.62; notes and cards right",
-    "title top; a kpi strip; main visual full width under it",
-    "title top; two columns of equal width",
-    "title top; main visual the top 0.55; a table or cards under it",
-    "title top; a wide hero; three cards along the bottom",
-    "title left rail 0.22; content stacked on the right",
-    "title top; three equal columns",
-    "title top; process across the middle; a table under it",
-    "title top; a kpi cluster left; a table right",
-    "title top; steps or stairs full width",
-    "title top; two circles before/after; evidence under",
-    "title top; four cards around a centre figure",
+# alt decks may differ in page chrome without changing LOOKS (test_every_look still 4)
+KNOBS = (
+    {},
+    {"bg_tone": "cool", "msg_style": "bar"},
+    {"bg_tone": "white", "msg_style": "rail"},
+    {"bg_tone": "warm", "title_style": "number"},
+    {"bg_tone": "cool", "msg_style": "line"},
+    {"bg_tone": "white", "msg_style": "plain"},
 )
 
 # keys whose words or numbers are not content
@@ -398,7 +402,7 @@ def _frac(b: dict) -> dict | None:
         x, y, w, h = float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"])
     except (KeyError, TypeError, ValueError):
         return None
-    if not (-0.05 <= x <= 1.05 and -0.05 <= y <= 1.05 and 0.04 <= w <= 1.05 and 0.04 <= h <= 1.05):
+    if not (-0.05 <= x <= 1.05 and -0.05 <= y <= 1.05 and 0.03 <= w <= 1.05 and 0.03 <= h <= 1.05):
         return None
     return {"x": round(x, 4), "y": round(y, 4), "w": round(w, 4), "h": round(h, 4)}
 
@@ -408,34 +412,201 @@ def _overlap(a: dict, b: dict) -> bool:
                 or a["y"] + a["h"] <= b["y"] + 0.01 or b["y"] + b["h"] <= a["y"] + 0.01)
 
 
-def placed(got: dict, pg: dict) -> list[dict] | None:
-    """Canvas boxes from a model's {boxes: [{i,x,y,w,h}]}. None when too few blocks sit on the page."""
+def needed(pg: dict, source: str = "") -> list[str]:
+    """Chrome roles that must appear as canvas boxes so F_canvas draws them."""
+    out = ["title"]
+    if pg.get("subtitle"):
+        out.append("subtitle")
+    if pg.get("message"):
+        out.append("message")
+    if pg.get("takeaway"):
+        out.append("takeaway")
+    if pg.get("chapter"):
+        out.append("kicker")
+    if source:
+        out.append("source")
+    return out
+
+
+def _face(b: dict, box: dict) -> dict:
+    """Keep the model's type, colour, fill and shape on a geometry box."""
+    for k in ("size", "bold", "color", "fill", "backing", "shape", "align", "valign", "line_color", "line_w", "radius", "opacity", "form"):
+        if b.get(k) not in (None, ""):
+            box[k] = b[k]
+    return box
+
+
+def placed(got: dict, pg: dict, source: str = "") -> list[dict] | None:
+    """Canvas boxes from a model's {boxes}. None when a content block is missing (never drop one silently)."""
     raw = got.get("boxes") if isinstance(got, dict) else None
     n = len(pg.get("blocks") or [])
     if not isinstance(raw, list) or not n:
         return None
-    title = [{"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.08, "text": pg["title"], "size": 32, "role": "title", "bold": True}]
-    if pg.get("message"):
-        title.append({"x": 0.05, "y": 0.14, "w": 0.9, "h": 0.05, "text": pg["message"], "size": 18, "role": "body"})
-    used, boxes = set(), []
+    used, roles, boxes = set(), set(), []
     for b in raw:
         if not isinstance(b, dict):
             continue
-        i = b.get("i")
-        if not isinstance(i, int) or not 0 <= i < n or i in used:
-            continue
         box = _frac(b)
-        if not box or box["y"] < 0.18:
+        if not box:
             continue
-        used.add(i)
-        blk = {k: copy.deepcopy(v) for k, v in pg["blocks"][i].items() if k != "facts"}
-        boxes.append({**box, "block": blk})
-    if len(used) < max(1, n - 1):
+        role = str(b.get("role") or "")
+        i = b.get("i")
+        if role in ("title", "subtitle", "message", "takeaway", "kicker", "source") and role not in roles:
+            roles.add(role)
+            boxes.append(_face(b, {**box, "role": role}))
+        elif isinstance(i, int) and 0 <= i < n and i not in used:
+            used.add(i)
+            boxes.append(_face(b, {**box, "i": i}))
+        elif role == "panel" or b.get("shape") or b.get("fill") and "text" not in b and i is None:
+            boxes.append(_face(b, {**box, "role": "panel"}))
+    if len(used) != n:
         return None
-    for a, b in ((boxes[i], boxes[j]) for i in range(len(boxes)) for j in range(i + 1, len(boxes))):
-        if _overlap(a, b):
-            return None
-    return title + boxes
+    return fill_missing(boxes, pg, source)
+
+
+def fill_missing(boxes: list[dict], pg: dict, source: str = "") -> list[dict]:
+    """Add omitted chrome in leftover bands so title, takeaway and source cannot vanish."""
+    have = {b.get("role") for b in boxes}
+    add = []
+    slots = [
+        ("kicker", pg.get("chapter"), 0.04, 0.035, 16),
+        ("title", pg.get("title"), 0.08, 0.09, 36),
+        ("subtitle", pg.get("subtitle"), 0.17, 0.04, 18),
+        ("message", pg.get("message"), 0.22, 0.05, 18),
+        ("takeaway", pg.get("takeaway"), 0.88, 0.07, 18),
+        ("source", source, 0.955, 0.03, 14),
+    ]
+    occupied = list(boxes)
+    for role, text, y, h, size in slots:
+        if role not in needed(pg, source) or role in have or not text:
+            continue
+        cand = {"role": role, "x": 0.05, "y": y, "w": 0.9, "h": h, "size": size, "bold": role == "title"}
+        if any(_overlap(cand, b) for b in occupied):
+            found = False
+            for yy in [i / 100 for i in range(4, 96)]:
+                cand["y"] = yy
+                if not any(_overlap(cand, b) for b in occupied):
+                    found = True
+                    break
+            if not found:
+                cand["y"] = y
+        add.append(cand)
+        occupied.append(cand)
+    return add + boxes
+
+
+def brief_block(b: dict, j: int) -> dict:
+    """What the designer sees of one block: real content, its size, and sister forms."""
+    matter = {k: v for k, v in b.items() if k != "facts"}
+    blob = json.dumps(matter, ensure_ascii=False)
+    if len(blob) > 900:
+        matter = {k: (str(v)[:200] if isinstance(v, str) else v) for k, v in matter.items()}
+    also = []
+    try:
+        also = [f for f, auto in visuals.forms(visuals.matter({k: v for k, v in b.items() if k != "facts"}), 4) if auto][:6]
+    except Exception:
+        pass
+    chars = sum(len(str(v)) for _, v in leaves({k: v for k, v in b.items() if k != "facts"}))
+    return {"i": j, "type": b.get("type"), "form": visuals.form(b), "chars": chars, "also": also, "content": matter}
+
+
+def inspire(pg: dict, variant: int, request: str = "", look: dict | None = None, unlike: str = "") -> str:
+    """House and skill as references, not a cage. Variants get different emphasis, never a fixed family by page index."""
+    tips = _house_tips(hash((pg.get("title") or "", variant)) & 0xFFFF)
+    pack = (look or {}).get("pack") or ""
+    dens = (look or {}).get("density") or "dense"
+    req = re.sub(r"\s+", " ", request or "")[:160]
+    lines = [f"Invent any skeleton that fits this page. Attempt {variant + 1}.",
+             f"Skill look: pack {pack or 'huawei-red'}, density {dens}."]
+    if req:
+        lines.append(f"Request (shapes the look): {req}")
+    if tips:
+        lines.append("House density: " + " ".join(tips))
+    if unlike:
+        lines.append("Be visibly different from: " + unlike[:200])
+    kb = _kb_tips()
+    if kb:
+        lines.append("KB patterns (inspiration only): " + ", ".join(kb))
+    return " ".join(lines)
+
+
+def _house_tips(salt: int) -> list[str]:
+    p = Path(__file__).resolve().parents[1] / "house.json"
+    try:
+        rows = json.loads(p.read_text(encoding="utf-8")).get("principles") or []
+    except (OSError, ValueError):
+        return []
+    if not rows:
+        return []
+    i = salt % len(rows)
+    return [str(rows[i])[:180], str(rows[(i + 3) % len(rows)])[:180]]
+
+
+def _kb_tips() -> list[str]:
+    root = os.environ.get("DECK_STUDIO_STORE")
+    if not root:
+        return []
+    try:
+        from .work import hand
+        return [str(t.get("pattern") or t.get("ref") or "")[:40] for t in hand.designs(Path(root))[:3] if t]
+    except Exception:
+        return []
+
+
+def _palette(style: dict | None) -> str:
+    from ..style import load_pack
+    try:
+        c = load_pack((style or {}).get("pack") or "huawei-red").get("colors") or {}
+    except Exception:
+        c = {}
+    return " ".join(f"{k} {v}" for k, v in list(c.items())[:10] if isinstance(v, str) and v.startswith("#"))
+
+
+def bind_boxes(pg: dict, source: str) -> list[dict]:
+    """Geometry from own, live words and blocks from the page (so repair/vary cannot leave stale copies)."""
+    from . import craft
+    boxes = []
+    for bx in (pg.get("own") or {}).get("boxes") or []:
+        b = {k: copy.deepcopy(v) for k, v in bx.items() if k not in ("block", "text")}
+        role = bx.get("role")
+        if role == "title":
+            b.update(text=pg.get("title") or "", role="title", bold=True, size=max(14, float(b.get("size") or 36)), wrap=True)
+        elif role == "subtitle":
+            b.update(text=pg.get("subtitle") or "", role="subtitle", size=max(14, float(b.get("size") or 18)), wrap=True)
+        elif role == "message":
+            b.update(text=pg.get("message") or "", role="message", size=max(14, float(b.get("size") or 18)), wrap=True)
+        elif role == "takeaway":
+            b.update(text=pg.get("takeaway") or "", role="takeaway", size=max(14, float(b.get("size") or 18)), wrap=True,
+                     fill=b.get("fill") or "#FDF0F1")
+        elif role == "kicker":
+            b.update(text=pg.get("chapter") or "", role="kicker", size=max(14, float(b.get("size") or 16)),
+                     color=b.get("color") or "#C7000B", wrap=True)
+        elif role == "source":
+            b.update(text=source or "", role="source", size=max(14, float(b.get("size") or 14)),
+                     color=b.get("color") or "#585860", wrap=True)
+        elif isinstance(bx.get("i"), int) and 0 <= bx["i"] < len(pg.get("blocks") or []):
+            blk = {k: copy.deepcopy(v) for k, v in pg["blocks"][bx["i"]].items() if k not in ENGINE}
+            form = bx.get("form")
+            if form and form != visuals.form(blk):
+                try:
+                    new = visuals.swap({k: v for k, v in blk.items() if k != "facts"}, form)
+                    if new:
+                        blk = new
+                except Exception:
+                    pass
+            b["block"] = blk
+        elif role == "panel" or b.get("shape") or b.get("fill"):
+            b.setdefault("role", "panel")
+            if "text" not in b:
+                b["shape"] = b.get("shape") or "round"
+        else:
+            continue
+        if role in craft.CHROME and b.get("fill"):
+            b.setdefault("ground", b["fill"])
+        if b.get("role") in craft.CHROME and not str(b.get("text") or "").strip():
+            continue
+        boxes.append(b)
+    return boxes
 
 
 def n_designs() -> int:
@@ -446,49 +617,59 @@ def n_designs() -> int:
         return 3
 
 
-def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0) -> dict:
-    """Ask the model to place this page's blocks on a canvas. On a miss, the page is unchanged (arrange later)."""
+def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None) -> dict:
+    """Ask the model to design this page on a canvas. On a miss, the page is unchanged (arrange later)."""
     from pathlib import Path
     from . import craft, harness
     blocks = pg.get("blocks") or []
     if len(blocks) < 2:
         return pg
-    listed = [{"i": j, "type": b.get("type"), "form": visuals.form(b)} for j, b in enumerate(blocks)]
-    prompt = f"Starting idea (not a cage): {hint}\nBlocks:\n" + json.dumps(listed, ensure_ascii=False)
+    listed = [brief_block(b, j) for j, b in enumerate(blocks)]
+    chrome = {k: pg.get(k) or "" for k in ("title", "subtitle", "message", "takeaway", "chapter") if pg.get(k)}
+    if source:
+        chrome["source"] = source
+    prompt = "Chrome:\n" + json.dumps(chrome, ensure_ascii=False) + "\nBlocks:\n" + json.dumps(listed, ensure_ascii=False)
+    system = (DESIGN.replace("LANG", tongue).replace("HINT", hint)
+              .replace("PALETTE", _palette(style)).replace("TIPS", hint))
 
     def check(out):
-        boxes = placed(out if isinstance(out, dict) else {}, pg)
-        if not boxes:
-            return 0, ["boxes missing, overlapping, or off the title band"]
-        n, bad = craft.score(boxes)
+        geom = placed(out if isinstance(out, dict) else {}, pg, source)
+        if not geom:
+            return 0, ["a content block is missing"]
+        trial = {**pg, "own": {"layout": "canvas", "boxes": geom}}
+        boxes = bind_boxes(trial, source)
+        n, bad = craft.score(boxes, need=needed(pg, source), n_blocks=len(blocks))
         return n, bad
 
     def fn():
-        return ask(DESIGN.replace("LANG", tongue).replace("HINT", hint), prompt, "boxes")
+        return ask(system, prompt, "boxes")
 
     def repair(out, issues):
-        return ask(DESIGN.replace("LANG", tongue).replace("HINT", hint),
-                   prompt + "\nWrong:\n" + "\n".join(f"- {x}" for x in issues), "boxes")
+        prev = json.dumps(out if isinstance(out, dict) else {}, ensure_ascii=False)[:3500]
+        return ask(system, prompt + "\nPrevious attempt:\n" + prev + "\nWrong:\n" + "\n".join(f"- {x}" for x in issues), "boxes")
 
-    key = f"design-{i}-{pg.get('title') or ''}-{len(blocks)}"
+    key = {"title": pg.get("title"), "blocks": listed, "seed": seed, "v": variant, "hint": hint[:160], "source": source}
     try:
         root = Path(os.environ["DECK_STUDIO_STORE"]) if os.environ.get("DECK_STUDIO_STORE") else None
         run = harness.Run("deck", key, root=root, log=lambda *_: None)
-        got = run.step(f"place-{i}", fn, check=check, repair=repair, target=70, rounds=2, retries=1, route_name="fast")
+        got = run.step(f"place-{i}-v{variant}", fn, check=check, repair=repair, target=80, rounds=2, retries=1, route_name="fast")
     except Exception:                    # noqa: BLE001  (a miss keeps arrange(); never ends the deck)
         return pg
-    boxes = placed(got if isinstance(got, dict) else {}, pg)
-    if boxes:
-        pg["own"] = {"layout": "canvas", "boxes": boxes}
+    geom = placed(got if isinstance(got, dict) else {}, pg, source)
+    if geom:
+        pg["own"] = {"layout": "canvas", "boxes": geom}
     return pg
 
 
 def own_slide(pg: dict, source: str) -> dict:
     """A page that keeps the layout it was given (a design of the knowledge base, or a model canvas)."""
     own = pg["own"]
-    out = {"kicker": pg.get("chapter") or "", **own, **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or ""}
     if own.get("layout") == "canvas" and own.get("boxes"):
+        boxes = bind_boxes(pg, source)
+        out = {"layout": "canvas", "boxes": boxes, "kicker": pg.get("chapter") or "", "title": pg.get("title") or "",
+               "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "source": source, "notes": pg.get("notes") or ""}
         return {a: v for a, v in out.items() if v}
+    out = {"kicker": pg.get("chapter") or "", **own, **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or ""}
     out["blocks"] = [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]
     return {a: v for a, v in out.items() if v}
 
@@ -632,34 +813,40 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     dropped = pr.off[pr_before:]
     if design is None:
         design = os.environ.get("DECK_STUDIO_DESIGN", "1") != "0"
-    if not like and design:
-        log("每页自己排版" if lang == "zh" else "placing each page")
-        def design_one(job):
-            i, pg = job
-            return i, compose(pg, ask, tongue, FAMILIES[i % len(FAMILIES)], i)
-        for i, pg in deck_like.together(design_one, list(enumerate(made))):
-            made[i] = pg
     src = _source(files, lang)
     mend = lambda pg, wrong: _repair(pg, wrong, ask, tongue, pr, pics, had)
-    out = finish(made, plan, lang, style, seed, src, log, mend, rounds, vary=not like)
-    alts = []
     want = 1 if like or not design else n_designs()
-    if want > 1:
-        from . import craft
-        log("再排几种版面" if lang == "zh" else "trying more layouts")
-        kept = [out]
-        for v in range(1, want):
-            pages = []
-            for i, pg in enumerate(made):
+    look = style or {}
+    if not like and design:
+        log("每页自己排版" if lang == "zh" else "placing each page")
+        if want > 1:
+            log("再排几种版面" if lang == "zh" else "trying more layouts")
+
+        def one_variant(v):
+            def one(job):
+                i, pg = job
                 q = copy.deepcopy(pg)
                 q.pop("own", None)
                 q["k"] = int(q.get("k") or 0) + v * 11
-                pages.append(compose(q, ask, tongue, FAMILIES[(i + v * 5) % len(FAMILIES)], i + v * 20))
-            if not all(craft.distinct(pages, k["pages"]) for k in kept):
-                continue
-            kept.append({**finish(pages, plan, lang, style, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
-        kept.sort(key=lambda r: -craft.deck_score(r["pages"]))
-        out, alts = kept[0], kept[1:]
+                hint = inspire(q, v, request, look, unlike=("other attempts" if v else ""))
+                return i, compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look)
+            pages = copy.deepcopy(made)
+            for i, pg in deck_like.together(one, list(enumerate(pages))):
+                pages[i] = pg
+            return pages
+
+        designed = deck_like.together(one_variant, list(range(want))) if want > 1 else [one_variant(0)]
+    else:
+        designed = [made]
+    from . import craft
+    kept = []
+    for v, pages in enumerate(designed):
+        if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
+            continue
+        st = {**look, **KNOBS[v % len(KNOBS)], "seed": seed + v * 17}
+        kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
+    kept.sort(key=lambda r: -craft.deck_score(r["pages"]))
+    out, alts = kept[0], kept[1:]
     seen = set()
     out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12], designs=1 + len(alts))
     return {**out, "plan": plan, "alts": alts}
@@ -824,14 +1011,6 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         return spec, rep, {i - first: x for i, x in _bad(rep).items() if i >= first}
     log("排版、检查" if lang == "zh" else "laying out and checking")
     spec, rep, bad = look(pages)
-    dropped_own = []
-    for i, p in enumerate(pages):
-        if p.get("own") and _worth(bad.get(i))[0]:
-            p.pop("own", None)
-            p["k"] = int(p.get("k") or 0) + 1
-            dropped_own.append(i)
-    if dropped_own:
-        spec, rep, bad = look(pages)
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
     for turn in range(5 + rounds) if tries else ():

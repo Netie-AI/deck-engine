@@ -513,20 +513,17 @@ def _loopback(url: str) -> bool:
 
 
 def vision_target() -> dict | None:
-    """Where pictures go. Ascend (company content) stays on the plaza's own vision model. Gemini is
-    opt-in: DECK_STUDIO_PROVIDER=gemini, or the shim lane with GEMINI_API_KEY. None: callers skip."""
-    n, dest = which(), destination()
-    if n == "ascend" or dest == "ascend":
-        d = DIRECT["ascend"]
-        key = _ascend_key_name()
-        vision = os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"]
-        if not key or not vision:
+    """Where pictures go. Ascend uses the plaza (or the base URL / vision model the person set in
+    Settings / providers.json via DECK_STUDIO_LLM_*). Gemini is opt-in: DECK_STUDIO_PROVIDER=gemini,
+    or the shim lane with GEMINI_API_KEY. None: callers skip."""
+    n = which()
+    if n == "ascend":
+        cfg = direct_config()
+        key = cfg["key_name"] or _ascend_key_name()
+        if not key or not cfg["vision"]:
             return None
-        override = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
-        if dest == "custom" and not _loopback(override):
-            return None          # a public override must not receive plaza pictures
-        base = override if dest == "custom" and _loopback(override) else d["base"]
-        return {"name": "ascend", "base": base, "vision": vision, "cap": d["cap"], "proxy": False, "key_name": key}
+        return {"name": "ascend", "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                "proxy": cfg["proxy"], "key_name": key}
     if n == "gemini" or (n == "shim" and os.environ.get("GEMINI_API_KEY")):
         d = DIRECT["gemini"]
         if not os.environ.get("GEMINI_API_KEY"):

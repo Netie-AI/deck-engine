@@ -4,20 +4,48 @@ from __future__ import annotations
 import copy
 
 from deck_engine.studio import craft, pagewise as P
-from tests.test_pagewise_design import PG
+from tests.test_pagewise_design import BOXES, PG
 
 
 GOOD = [
-    {"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.08, "role": "title", "text": "t"},
-    {"x": 0.05, "y": 0.22, "w": 0.9, "h": 0.12, "block": {"type": "kpis"}},
-    {"x": 0.05, "y": 0.36, "w": 0.58, "h": 0.5, "block": {"type": "table"}},
-    {"x": 0.66, "y": 0.36, "w": 0.29, "h": 0.5, "block": {"type": "cards"}},
+    {"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.10, "role": "title", "text": "Cost fell 12 percent", "size": 36, "bold": True},
+    {"x": 0.05, "y": 0.18, "w": 0.9, "h": 0.05, "role": "message", "text": "Cut travel first", "size": 18},
+    {"x": 0.05, "y": 0.26, "w": 0.9, "h": 0.14, "block": {"type": "kpis"}},
+    {"x": 0.05, "y": 0.42, "w": 0.58, "h": 0.40, "block": {"type": "table"}},
+    {"x": 0.66, "y": 0.42, "w": 0.29, "h": 0.40, "block": {"type": "cards"}},
+    {"x": 0.05, "y": 0.86, "w": 0.9, "h": 0.08, "role": "takeaway", "text": "Freeze the plan", "size": 18, "fill": "#FDF0F1"},
 ]
 
 
 def test_a_full_page_scores_high():
     n, bad = craft.score(GOOD)
-    assert n >= 70 and not bad
+    assert n >= 80 and not [x for x in bad if x in craft.FAIL], bad
+
+
+def test_one_fail_class_fault_drops_below_the_compose_target():
+    """A single overlap used to score 84 and pass 70. Fail-class faults now cost 35."""
+    hit = copy.deepcopy(GOOD)
+    hit[3]["x"], hit[3]["w"] = 0.4, 0.5
+    n, bad = craft.score(hit)
+    assert "overlap" in bad and n <= 65
+
+
+def test_offslide_and_contrast_and_readability_are_scored():
+    off = copy.deepcopy(GOOD)
+    off[2]["x"], off[2]["w"] = 0.7, 0.5
+    n, bad = craft.score(off)
+    assert "offslide" in bad and n <= 65
+
+    pale = copy.deepcopy(GOOD)
+    pale[0]["color"], pale[0]["fill"] = "#AAAAAA", "#BBBBBB"
+    n, bad = craft.score(pale)
+    assert "contrast" in bad and n <= 65
+
+    packed = copy.deepcopy(GOOD)
+    packed[0]["text"] = "This title is far too long to fit in a tiny box without wrapping or shrinking under 14 px"
+    packed[0]["w"], packed[0]["h"], packed[0]["size"] = 0.12, 0.04, 11
+    n, bad = craft.score(packed)
+    assert "readability" in bad and n <= 65
 
 
 def test_empty_and_tiny_fail():
@@ -26,15 +54,35 @@ def test_empty_and_tiny_fail():
     assert n < 70 and {"hierarchy", "density", "readability"} & set(bad)
 
 
+def test_a_001_shift_is_the_same_design():
+    a = {"own": {"layout": "canvas", "boxes": GOOD}}
+    nudged = copy.deepcopy(GOOD)
+    for b in nudged:
+        b["x"] = round(b["x"] + 0.01, 4)
+        b["y"] = round(b["y"] + 0.01, 4)
+    b = {"own": {"layout": "canvas", "boxes": nudged}}
+    assert craft.skeleton(a) == craft.skeleton(b)
+    assert not craft.distinct([a], [b])
+
+
 def test_layout_sig_tells_two_skeletons_apart():
     a = {"own": {"layout": "canvas", "boxes": GOOD}}
     other = copy.deepcopy(GOOD)
-    other[2]["w"], other[3]["x"], other[3]["w"] = 0.29, 0.05, 0.9
-    other[3]["y"] = 0.88
+    other[3]["w"], other[4]["x"], other[4]["w"] = 0.29, 0.05, 0.9
+    other[4]["y"] = 0.88
     b = {"own": {"layout": "canvas", "boxes": other}}
     assert craft.layout_sig(a) != craft.layout_sig(b)
     assert craft.distinct([a], [b])
     assert craft.layout_sig({"k": 1}) != craft.layout_sig({"k": 12})
+
+
+def test_distinct_sees_form_and_style_changes():
+    a = {"own": {"layout": "canvas", "boxes": GOOD}}
+    other = copy.deepcopy(GOOD)
+    other[2]["form"] = "rings"
+    other[5]["fill"] = "#0B1F3A"
+    b = {"own": {"layout": "canvas", "boxes": other}}
+    assert craft.distinct([a], [b])
 
 
 def test_n_designs_default_and_cap(monkeypatch):
@@ -51,13 +99,10 @@ def test_compose_check_uses_craft(tmp_path, monkeypatch):
     pg = copy.deepcopy(PG)
 
     def ask(system, prompt, need):
-        return {"boxes": [
-            {"i": 0, "x": 0.05, "y": 0.22, "w": 0.9, "h": 0.12},
-            {"i": 1, "x": 0.05, "y": 0.36, "w": 0.58, "h": 0.5},
-            {"i": 2, "x": 0.66, "y": 0.36, "w": 0.29, "h": 0.5},
-        ]}
+        return {"boxes": BOXES}
 
-    out = P.compose(pg, ask, "English", P.FAMILIES[4], 0)
+    out = P.compose(pg, ask, "English", "Invent any skeleton", 0, source="H1 figures, invented")
     assert out["own"]["layout"] == "canvas"
-    n, _ = craft.score(out["own"]["boxes"])
-    assert n >= 70
+    n, bad = craft.score(P.bind_boxes(out, "H1 figures, invented"),
+                         need=P.needed(out, "H1 figures, invented"), n_blocks=3)
+    assert n >= 80, bad

@@ -76,6 +76,11 @@
 .thumbs.one, .thumbs.one.tall { grid-template-columns: minmax(0, 300px); }
 .thumbs button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; background: #fff; position: relative; } .thumbs button:hover { border-color: var(--accent); } .thumbs img { width: 100%; display: block; }
 .thumbs .no { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px; }
+.pickrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.pickrow button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; cursor: pointer; text-align: left; }
+.pickrow button.on, .pickrow button:hover { border-color: var(--accent); }
+.pickrow img { width: 100%; aspect-ratio: 16/9; object-fit: cover; object-position: top; display: block; background: var(--sunk); }
+.pickrow span { display: block; padding: 6px 8px; font-size: 12px; }
 .todo { margin: 12px 0 0; padding: 10px 14px; background: var(--warn-soft); border-radius: var(--r); font-size: 13px; line-height: 20px; } .todo ul { margin: 4px 0 0; padding-left: 18px; }
 .res details { margin-top: 10px; font-size: 13px; } .res summary { cursor: pointer; color: var(--ink-3); }
 

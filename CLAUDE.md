@@ -20,10 +20,10 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    the Cursor API over HTTP when DECK_STUDIO_CURSOR is exactly 1, or with a key of the user's
    own: the Huawei Ascend Model Plaza on the intranet (ASCEND_API_KEY; deepseek-v4.1-flash, falls
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
-   content; Gemini is an optional extra for the shim lane only, GEMINI_API_KEY, never for company
    content), DeepSeek (DEEPSEEK_API_KEY), Qwen (DASHSCOPE_API_KEY) or any OpenAI-compatible endpoint
    (DECK_STUDIO_LLM_BASE_URL, _MODEL, _KEY); those send a model id, one model for every job, and a
-   fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Apps call the Cursor
+   fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Gemini is an optional extra
+   for the shim lane only (GEMINI_API_KEY), never for company content. Apps call the Cursor
    Cloud Agents API (CURSOR_API_KEY) or, without it, the same studio model. The intake and gates
    lanes (`intake/`, `gates/`) are studio family too. It reads keys from the environment, never
    stores, logs or returns them, and binds 127.0.0.1 only. Only the studio family imports `studio/`;

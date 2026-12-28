@@ -895,3 +895,10 @@ def test_company_pages_go_only_to_this_machines_claude(monkeypatch, url, allowed
     else:
         with pytest.raises(SystemExit):
             kb_editable.image_runner("see", "sonnet")
+
+
+def test_image_runner_rules_are_unchanged():
+    import inspect
+    src = inspect.getsource(kb_editable.image_runner)
+    assert 'destination() != "ascend"' in src
+    assert "only ascend may read company content" in src
