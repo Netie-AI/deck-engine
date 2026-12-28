@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 BASE = Path(__file__).with_name("pstack_baseline.json")
 PAST = ROOT / "scripts" / "lint_past"
 CJK = re.compile(r"[\u3400-\u9fff]")
