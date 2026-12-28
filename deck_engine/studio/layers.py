@@ -111,8 +111,8 @@ def _behind(c, rng):
         x, y = 1090 + i * 40, 270 + i * h
         on = INK if i % 2 == 0 else "#FFFFFF"
         ink = "#FFFFFF" if on == INK else INK
-        out += [rect(x, y, 680, h - 20, on, radius=8) | {"shadow": True}, text(x + 40, y + 12, 600, h * .46, p["value"] or p["title"], fit(p["value"] or p["title"], min(110, h * .42), 590), ink, True, font="arial", wrap=False, valign="middle", on=on),
-                text(x + 40, y + 12 + h * .46, 610, h * .54 - 34, (f"{p['title']}  " if p["value"] else "") + p["text"], 30 if h > 250 else 24, "#D5D8DE" if on == INK else GREY, on=on, valign="middle")]
+        out += [rect(x, y, 680, h - 20, on, radius=8) | {"shadow": True}, text(x + 40, y + 12, 600, h * .41, p["value"] or p["title"], fit(p["value"] or p["title"], min(110, h * .42), 590), ink, True, font="arial", wrap=False, valign="middle", on=on),
+                text(x + 40, y + 8 + h * .41, 610, h * .59 - 40, (f"{p['title']}  " if p["value"] else "") + p["text"], 32 if h > 250 else 28, "#D5D8DE" if on == INK else GREY, on=on, valign="middle", line=1.22)]
     return _slide(c, out + [_foot(c, "#FFE3E4", x=110, on=RED)])
 
 
@@ -231,7 +231,7 @@ def _filmstrip(c, rng):
 @painted
 def _orbit(c, rng):
     ps = cells(c)
-    out = [rect(0, 0, W, H, PALE), rect(-620, -210, 1500, 1500, RED, oval=True), rect(-520, -110, 1300, 1300, "#D6303A", oval=True), text(96, 200, 620, 44, c.get("kicker", ""), 28, "#FFFFFF", True, on="#D6303A"),
+    out = [rect(0, 0, W, H, PALE), rect(-620, -210, 1500, 1500, RED, oval=True), rect(-520, -110, 1300, 1300, "#D6303A", oval=True), text(96, 200, 570, 44, c.get("kicker", ""), fit(c.get("kicker") or "-", 28, 560), "#FFFFFF", True, on="#D6303A"),
            words(96, 260, 650, 560, c["claim"], 92, "#FFFFFF", "#D6303A", keep=.5, role="title", valign="middle")]
     n = len(ps)
     step = 860 / n
