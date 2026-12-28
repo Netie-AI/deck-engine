@@ -62,7 +62,7 @@ def test_split_page_makes_alternatives_distinct():
     assert not craft.distinct([pg, pg], [copy.deepcopy(pg), copy.deepcopy(pg)])
 
 
-def test_ensure_variety_keeps_model_layouts_and_splits_only_copies():
+def test_ensure_variety_keeps_model_layouts_and_drops_copies():
     left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"}]
     right = [{"i": 0, "x": 0.55, "y": 0.3, "w": 0.4, "h": 0.5, "form": "cards"}]
     main = [_pg(left), _pg(left, "B")]
@@ -71,7 +71,7 @@ def test_ensure_variety_keeps_model_layouts_and_splits_only_copies():
     kept = P.ensure_variety([main, other])
     assert kept[1] is other
     forced = P.ensure_variety([main, same])
-    assert craft.distinct(forced[1], main)
+    assert len(forced) == 1
 
 
 def test_mend_unstacks_overlap_and_floors_chrome_size():
@@ -298,10 +298,8 @@ def test_write_places_at_most_design_tries(monkeypatch, tmp_path):
     assert len(placed) == 2
     assert "480,000" in str(out.get("pages")) or "480,000" in str(out)
     alts = out.get("alts") or []
-    assert 1 + len(alts) >= 2
     assert all(int((a.get("report") or {}).get("fails") or 0) <= int((out.get("report") or {}).get("fails") or 0) for a in alts)
-    if alts:
-        assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
+    assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
 
 
 def test_write_uses_model_layouts_and_splits_only_as_last_resort(monkeypatch, tmp_path):
@@ -347,7 +345,7 @@ def test_write_uses_model_layouts_and_splits_only_as_last_resort(monkeypatch, tm
     monkeypatch.setattr(P, "finish", finish)
     P.write([("ferry-notes.md", NOTES)], [], "a Q3 review", ask, "en", facts, pages=1,
             style={"pack": "swiss-grid"}, seed=1, design=True)
-    assert split_at == [1]
+    assert split_at == []
 
 
 def test_english_skill_guide_has_no_leading_chinese(tmp_path):
@@ -467,8 +465,9 @@ def test_write_keeps_partial_canvas_alternatives(monkeypatch, tmp_path):
     monkeypatch.setattr(P, "finish", finish)
     out = P.write([("ferry-notes.md", NOTES)], [], "a Q3 review", ask, "en", facts, pages=2,
                   style={"pack": "swiss-grid"}, seed=1, design=True)
-    assert len(seen) >= 2
-    assert 1 + len(out.get("alts") or []) >= 2
+    assert seen
+    alts = out.get("alts") or []
+    assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
 
 
 def test_dress_stops_on_time_budget(tmp_path, monkeypatch):
@@ -506,16 +505,22 @@ def test_provider_timeout_is_capped_by_the_deadline(monkeypatch):
     from deck_engine.studio import provider
     monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "900")
     was = provider.deadline
+    was_cap = provider.call_cap
     try:
         provider.deadline = time.time() + 3
         assert provider.timeout() <= 3.05
         provider.deadline = time.time() + 400
         assert provider.timeout() <= 60.05
+        provider.call_cap = 120
+        provider.deadline = time.time() + 400
+        assert 100 < provider.timeout() <= 120.05
+        provider.call_cap = None
         provider.deadline = time.time() - 1
         n = provider.timeout()
         assert 0 < n <= min(provider.CALL_MIN, 60) + 0.05
     finally:
         provider.deadline = was
+        provider.call_cap = was_cap
 
 
 def test_kb_first_keeps_dressed_pages_on_timeout(tmp_path, monkeypatch):
@@ -710,22 +715,20 @@ def test_photos_search_from_public_network():
     assert hits[0].get("licence")
 
 
-def test_parse_data_keeps_multi_series_and_skips_a_year_in_a_sentence():
-    got = P.parse_data("Monthly loans：Central 27000 28500 30000；Dockside 9800 10200 10600；Orchard 7400 7100 7900")
-    assert got and got.get("series") and len(got["series"]) == 3
-    assert all(len(s["values"]) == 3 for s in got["series"])
-    names = " ".join(s["name"] for s in got["series"])
+def test_parse_data_only_emits_unambiguous_tables():
+    month = P.parse_data("June: Central 27000, Dockside 9800 (April 312000 vs March 287000 in 2025)")
+    assert not month
+    q = P.parse_data("2025Q1 88.9%、2025Q2 89.2%、2025Q3 90.1%、2025Q4 91.0%")
+    assert not q
+    md = P.parse_data("Monthly loans：\n| Month | Central | Dockside |\n| --- | --- | --- |\n| Jun | 27000 | 9800 |\n| Jul | 28500 | 10200 |")
+    assert md and md.get("series") and len(md["series"]) == 2
+    names = " ".join(s["name"] for s in md["series"])
     assert "Central" in names and "Dockside" in names
-    crunch = P.parse_data("Monthly loans：Jun Central = 27000，Dockside = 9800；Jul Central = 28500，Dockside = 10200")
-    assert crunch and crunch.get("series")
-    keys = {s["name"] for s in crunch["series"]}
-    assert "Central" in keys and "Dockside" in keys
+    pairs = P.parse_data("Share：Central = 31；Dockside = 47")
+    assert pairs and pairs.get("categories") == ["Central", "Dockside"]
+    assert pairs.get("values") == [31, 47]
     sent = P.parse_data("In 2025 Central loans reached 312000 versus 287000")
-    vals = list(sent.get("values") or []) if sent else []
-    vals += [v for s in (sent.get("series") or []) for v in s.get("values") or []] if sent else []
-    assert 2025 not in vals
-    if vals:
-        assert 312000 in vals and 287000 in vals
+    assert not sent
 
 
 def test_drop_one_series_point_keeps_the_category_for_the_rest():
@@ -782,12 +785,13 @@ def test_proved_title_never_uses_a_markdown_heading():
     assert not got.startswith("#")
 
 
-def test_cheap_design_is_distinct_without_a_second_compose():
+def test_cheap_design_does_not_split_a_canvas():
     left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"},
             {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.1, "size": 36}]
     pages = [_pg(left), _pg(left, "B")]
     alt = P.cheap_design(pages, 1)
-    assert craft.distinct(alt, pages)
+    assert (alt[0].get("own") or {}).get("boxes") == (pages[0].get("own") or {}).get("boxes")
+    assert not craft.distinct(alt, pages)
     arranged = [{"title": "A", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}], "k": 1}]
     bumped = P.cheap_design(arranged, 1)
     assert bumped[0]["k"] != arranged[0]["k"]
@@ -908,12 +912,16 @@ def test_fill_deltas_uses_baseline_and_keeps_pt_vs_percent():
         {"label": "win", "value": "47", "unit": "%", "delta": "+99%", "foot": "2025 31%"},
         {"label": "days", "value": "68", "unit": "天", "delta": "-50%", "foot": "2025 91天"},
         {"label": "rev", "value": "38.6", "unit": "亿元", "delta": "+9%", "foot": "30.4亿元"},
+        {"label": "sat", "value": "4.8", "unit": "out of 5", "delta": "+9%", "foot": "4.6 out of 5"},
+        {"label": "otd", "value": "91.2", "unit": "%", "delta": "+9%", "foot": "target 93%"},
     ]}]}
     P.fill_deltas(pg)
-    d = [x["delta"] for x in pg["blocks"][0]["items"]]
+    d = [x.get("delta") for x in pg["blocks"][0]["items"]]
     assert d[0].endswith("pt") and "16" in d[0]
     assert "天" in d[1] and d[1].startswith("-")
     assert d[2].startswith("+") and "亿元" in d[2]
+    assert d[3].startswith("+") and " " in d[3] and "out of 5" in d[3]
+    assert not d[4]
 
 
 def test_ground_rejects_a_false_target_met_claim():
@@ -928,9 +936,18 @@ def test_ground_rejects_a_false_target_met_claim():
 def test_unmix_chart_keeps_one_unit_and_waterfall_starts_at_baseline():
     mixed = {"type": "chart", "chart": "column", "categories": ["A", "B"],
              "series": [{"name": "win %", "values": [31, 47]},
-                        {"name": "days", "values": [91, 68]}]}
+                        {"name": "days (d)", "values": [91, 68]}]}
     got = P._unmix_chart(mixed)
     assert len(got["series"]) == 1 and "%" in got["series"][0]["name"]
+    keep = P._unmix_chart({"type": "chart", "chart": "column", "categories": ["A", "B"],
+                           "series": [{"name": "On-time pct", "values": [94, 95]},
+                                      {"name": "Damage rate", "values": [0.2, 0.1]}]})
+    assert len(keep["series"]) == 2
+    bub = P._unmix_chart({"type": "chart", "chart": "bubble",
+                          "points": [{"label": "growth %", "x": 1, "y": 8, "size": 10},
+                                     {"label": "revenue (亿元)", "x": 2, "y": 38, "size": 20},
+                                     {"label": "customers", "x": 3, "y": 12, "size": 5}]})
+    assert [p["label"] for p in bub["points"]] == ["growth %", "customers"]
     wf = P._waterfall_baseline({"chart": "waterfall", "categories": ["2025", "win", "lose", "2026"],
                                 "values": [100, 110, 95, 120]})
     assert wf["values"][0] == 100 and 0 in wf["totals"]
@@ -961,3 +978,43 @@ def test_stamp_chapters_makes_an_agenda_on_a_long_deck():
     assert any(s.get("layout") == "agenda" for s in spec["slides"])
     assert P.want_dense("Make a dense 2026 review", {})
     assert P.want_dense("x", {"density": "dense"})
+
+
+def test_floor_plan_honours_page_count_and_skips_the_request_title():
+    facts = [{"id": f"H{i}", "type": "info", "text": f"Branch {i} carried 1000", "when": "", "src": ["L1"]}
+             for i in range(1, 35)]
+    req = "请根据附件资料制作一份14页的年度经营复盘胶片，采用汇报风格，覆盖2026全年"
+    assert P.asked_pages(req) == 14
+    got = P.floor_plan(facts, req, 14)
+    assert len(got["pages"]) == 14
+    assert "14页" not in got["title"]
+    assert req[:20] not in got["title"]
+    assert got["title"].startswith("Branch")
+
+
+def test_planning_logs_the_full_provider_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    logs = []
+    msg = "the model gave no usable JSON: every model in the chain failed: 429 quota-exceeded " + ("n" * 60)
+
+    def ask(system, prompt, need):
+        if need == "pages":
+            raise RuntimeError(msg)
+        return {"title": "Branch 1 carried 1000", "blocks": [
+            {"type": "kpis", "src": ["H1"], "items": [{"label": "n", "value": "1000"}]}]}
+
+    facts = [{"id": "H1", "type": "info", "text": "Branch 1 carried 1000", "when": "", "src": ["L1"]},
+             {"id": "H2", "type": "info", "text": "Branch 2 carried 2000", "when": "", "src": ["L1"]}]
+    monkeypatch.setattr(P, "finish", lambda pages, *a, **k: {
+        "spec": {"style": {"pack": "swiss-grid"}, "slides": [{"title": p.get("title")} for p in pages]},
+        "pages": pages, "boxes": [], "first": 1,
+        "report": {"ok": True, "pages": len(pages), "score": 80, "fails": 0, "open": [],
+                   "slides": [], "deck_issues": []}})
+    P.write([("ferry-notes.md", NOTES)], [], "a 2-page review", ask, "en", facts, pages=2,
+            style={"pack": "swiss-grid"}, seed=1, design=False, log=logs.append)
+    blob = " ".join(logs)
+    assert "planning:" in blob
+    assert "429 quota-exceeded" in blob
+    assert "n" * 60 in blob
+    assert "2-page review" not in str(P.floor_plan(facts, "a 2-page review of the year", 2).get("title"))

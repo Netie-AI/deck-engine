@@ -379,12 +379,13 @@ def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
     return [f'"{o["text"][:70]}": {o["why"]}' for o in pr.off[n0:]]
 
 
-_PAIR = re.compile(r"(.+?)\s*=\s*([+-]?\d[\d,]*(?:\.\d+)?%?)")
+_PAIR = re.compile(r"(.+?)\s*[=:：]\s*([+-]?\d[\d,]*(?:\.\d+)?%?)")
 _NUM = re.compile(r"[+-]?\d[\d,]*(?:\.\d+)?")
 
 
 def parse_data(text: str) -> dict | None:
-    """A [data] fact line -> categories/values or series. None when it is not a table of figures."""
+    """A [data] fact -> categories/values or series. Only a markdown table with a header
+    row, or a clean label:value list. Anything else is None (no guess from prose)."""
     from .. import visuals
     raw = str(text or "").strip()
     if not raw:
@@ -395,109 +396,69 @@ def parse_data(text: str) -> dict | None:
     if not sep:
         body, title = raw, ""
     title, body = title.strip(), body.strip()
-    chunks = [x.strip() for x in re.split(r"[；;]\s*", body) if x.strip()] or [body]
+    md = _md_table(raw) or _md_table(body)
+    if md:
+        if title and not md.get("title"):
+            md["title"] = title
+        return md
+    return _pair_table(title, body) or _pair_table(title, raw)
 
-    def nums(s):
-        out = []
-        for m in _NUM.finditer(s):
-            v = visuals._num(m.group())
-            if v is None:
-                continue
-            try:
-                if deck_like._year(float(v)) and "," not in m.group() and "." not in m.group() and "%" not in m.group():
-                    continue
-            except (TypeError, ValueError):
-                pass
-            out.append(v)
-        return out
 
-    def label(s):
-        return _NUM.sub("", s).strip(" ,，/=:-")
+def _md_table(text: str) -> dict | None:
+    """Pipe table with a header row and a dash separator. None if that shape is missing."""
+    from .. import visuals
+    lines = [ln.strip() for ln in str(text or "").splitlines() if "|" in ln]
+    if len(lines) < 3:
+        return None
+    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in lines]
+    head, sep, data = rows[0], rows[1], rows[2:]
+    if len(head) < 2 or not data:
+        return None
+    if not all(re.fullmatch(r":?-{1,}:?", (c or "-").replace(" ", "")) for c in sep):
+        return None
+    width = len(head)
+    data = [(r + [""] * width)[:width] for r in data if any(c.strip() for c in r)]
+    if not data:
+        return None
+    cats = [r[0] for r in data]
+    series = []
+    for i, name in enumerate(head[1:], 1):
+        vals = [visuals._num(r[i]) for r in data]
+        if any(v is None for v in vals):
+            continue
+        series.append({"name": name or f"s{i}", "values": vals})
+    if not series:
+        return None
+    out = {"title": "" if visuals._num(head[0]) else (head[0] or ""), "categories": cats}
+    if len(series) == 1:
+        out["values"] = series[0]["values"]
+    else:
+        out["series"] = series
+    return out
 
-    def as_series(rows):
-        if len(rows) < 2:
-            return None
-        wide = len(rows[0][1])
-        if wide < 2 or any(len(v) != wide for _, v in rows):
-            return None
-        return {"title": title, "categories": [str(j + 1) for j in range(wide)],
-                "series": [{"name": a, "values": v} for a, v in rows]}
 
-    if len(chunks) >= 2:
-        pair_rows, num_rows, one_rows = [], [], []
-        for c in chunks:
-            pairs, n, lab = _PAIR.findall(c), nums(c), label(c)
-            if len(pairs) >= 2:
-                pair_rows.append((lab, pairs))
-            elif len(n) >= 2:
-                num_rows.append((lab or (pairs[0][0].strip() if pairs else ""), n))
-            elif len(n) == 1 and lab:
-                one_rows.append((lab, n[0]))
-        if len(pair_rows) >= 2:
-            def key_row(pairs):
-                keys = [a.strip(" ，,") for a, _ in pairs]
-                first = keys[0].split()
-                if len(first) >= 2:
-                    return first[0], [first[-1]] + keys[1:], [visuals._num(b) for _, b in pairs]
-                return None, keys, [visuals._num(b) for _, b in pairs]
-            parsed = [key_row(pairs) for _, pairs in pair_rows]
-            keys = parsed[0][1]
-            if keys and parsed[0][0] and all(row[1] == keys for row in parsed):
-                return {"title": title, "categories": [row[0] for row in parsed],
-                        "series": [{"name": k, "values": [row[2][i] for row in parsed]} for i, k in enumerate(keys)]}
-            keys = [a.strip(" ，,") for a, _ in pair_rows[0][1]]
-            if keys and all([a.strip(" ，,") for a, _ in r[1]] == keys for r in pair_rows):
-                cats = []
-                ser = {k: [] for k in keys}
-                for lab, pairs in pair_rows:
-                    head = (lab.split()[0] if lab else "") or str(len(cats) + 1)
-                    cats.append(head)
-                    by = {a.strip(" ，,"): visuals._num(b) for a, b in pairs}
-                    for k in keys:
-                        ser[k].append(by.get(k))
-                return {"title": title, "categories": cats,
-                        "series": [{"name": k, "values": ser[k]} for k in keys]}
-        got = as_series(num_rows)
-        if got:
-            return got
-        if len(one_rows) >= 2:
-            return {"title": title, "categories": [a for a, _ in one_rows],
-                    "values": [v for _, v in one_rows]}
-        rows = [_PAIR.findall(c) for c in chunks]
-        if all(len(p) == 1 for p in rows) and all(len(nums(c)) == 1 for c in chunks):
-            return {"title": title, "categories": [p[0][0].strip() for p in rows],
-                    "values": [visuals._num(p[0][1]) for p in rows]}
-        cats, vals = [], []
-        for c in chunks:
-            n, lab = nums(c), label(c)
-            if lab and n:
-                cats.append(lab)
-                vals.append(n[0] if len(n) == 1 else n)
-        if cats and all(not isinstance(v, list) for v in vals):
-            return {"title": title, "categories": cats, "values": vals}
-        if cats and all(isinstance(v, list) for v in vals) and len({len(v) for v in vals}) == 1:
-            got = as_series(list(zip(cats, vals)))
-            if got:
-                return got
-    pairs = _PAIR.findall(body)
-    if len(pairs) >= 2:
+def _pair_table(title: str, body: str) -> dict | None:
+    """label = value or label: value items, one number each. Aligned keys become series."""
+    from .. import visuals
+    chunks = [x.strip() for x in re.split(r"[；;]\s*", body) if x.strip()] or [body.strip()]
+    rows = [r for r in (_PAIR.findall(c) for c in chunks) if r]
+    if not rows:
+        rows = [r for r in [_PAIR.findall(body)] if r]
+    if not rows or any(visuals._num(b) is None for r in rows for _, b in r):
+        return None
+    if all(len(r) == 1 for r in rows) and len(rows) >= 2:
+        return {"title": title, "categories": [a.strip() for r in rows for a, _ in r],
+                "values": [visuals._num(b) for r in rows for _, b in r]}
+    if len(rows) >= 2 and all(len(r) >= 2 for r in rows):
+        keys = [a.strip(" ，,") for a, _ in rows[0]]
+        if keys and all([a.strip(" ，,") for a, _ in r] == keys for r in rows):
+            return {"title": title, "categories": [str(i + 1) for i in range(len(rows))],
+                    "series": [{"name": k, "values": [visuals._num(r[i][1]) for r in rows]}
+                               for i, k in enumerate(keys)]}
+    pairs = [p for r in rows for p in r]
+    if len(rows) == 1 and len(pairs) >= 2:
         return {"title": title, "categories": [a.strip() for a, _ in pairs],
                 "values": [visuals._num(b) for _, b in pairs]}
-    groups = []
-    for m in re.finditer(
-            r"(?<![0-9])([A-Za-z\u4e00-\u9fff][^0-9；;]{0,40}?)\s+"
-            r"((?:[+-]?\d[\d,]*(?:\.\d+)?%?\s+){1,}[+-]?\d[\d,]*(?:\.\d+)?%?)", body):
-        n, lab = nums(m[2]), m[1].strip(" :,：")
-        if lab and len(n) >= 2:
-            groups.append((lab, n))
-    got = as_series(groups)
-    if got:
-        return got
-    n, lab = nums(body), label(body)
-    if lab and len(n) >= 2:
-        return {"title": title or lab, "values": n}
-    if len(n) >= 2:
-        return {"title": title, "values": n}
     return None
 
 
@@ -556,16 +517,57 @@ def bind_page(got: dict, facts: dict) -> dict:
     return got
 
 
+def asked_pages(request: str = "", pages: int | None = None) -> int | None:
+    """The page count the person asked for, from the argument or the request text."""
+    if pages:
+        try:
+            n = int(pages)
+            if 1 <= n <= MOST:
+                return n
+        except (TypeError, ValueError):
+            pass
+    m = re.search(r"(\d{1,2})\s*-?\s*(?:页|pages?\b)", request or "", re.I)
+    if m:
+        n = int(m.group(1))
+        if 2 <= n <= MOST:
+            return n
+    return None
+
+
+def _cover_title(plan: dict | None, facts: list[dict], request: str = "") -> str:
+    """Cover title from a planned title or the notes, never the request text."""
+    req = str(request or "").strip()
+    t = str((plan or {}).get("title") or "").strip()
+    if t and t not in req and (not req or t[:24] not in req):
+        return t[:80]
+    for f in facts or []:
+        line = str(f.get("text") or "").strip().split("\n")[0].strip()
+        if line and line not in req and (not req or line[:24] not in req):
+            return line[:80]
+    return "Overview"
+
+
 def floor_plan(facts: list[dict], request: str, n: int | None = None) -> dict:
-    """Pages from the facts when the model did not plan any."""
-    step, pages = 6, []
-    for i in range(0, max(len(facts), 1), step):
-        chunk = facts[i:i + step] or facts[:1]
-        pages.append({"chapter": "", "title": str((chunk[0].get("text") if chunk else request) or request)[:80],
-                      "point": "", "facts": [f["id"] for f in chunk], "shows": ["points"], "pics": []})
-        if n and len(pages) >= n:
-            break
-    return {"title": str(request or "")[:80] or "Overview", "subtitle": "", "meta": [], "pages": pages, "asks": []}
+    """Pages from the facts when the model did not plan any. Honours a requested page count."""
+    facts = list(facts or [])
+    pages = []
+    if n and facts:
+        n = min(max(int(n), 1), MOST)
+        q, r = divmod(len(facts), n)
+        i = 0
+        for k in range(n):
+            take = q + (1 if k < r else 0)
+            chunk = facts[i:i + take] or facts[i % len(facts):i % len(facts) + 1]
+            i += take
+            pages.append({"chapter": "", "title": str((chunk[0].get("text") if chunk else "") or "Overview")[:80],
+                          "point": "", "facts": [f["id"] for f in chunk], "shows": ["points"], "pics": []})
+    else:
+        step = 6
+        for i in range(0, max(len(facts), 1), step):
+            chunk = facts[i:i + step] or facts[:1]
+            pages.append({"chapter": "", "title": str((chunk[0].get("text") if chunk else "") or "Overview")[:80],
+                          "point": "", "facts": [f["id"] for f in chunk], "shows": ["points"], "pics": []})
+    return {"title": _cover_title({}, facts, request), "subtitle": "", "meta": [], "pages": pages, "asks": []}
 
 
 def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> dict:
@@ -612,17 +614,28 @@ def _unit_of(text: str, fallback: str = "") -> str:
 
 
 def _unmix_chart(b: dict) -> dict:
-    """Drop series whose unit is not the first series' unit. A combo keeps two axes."""
+    """Drop series/points whose *named* unit conflicts with the first named unit.
+    A series with no unit in its name is kept. A combo keeps two axes."""
     if not isinstance(b, dict) or b.get("chart") == "combo":
         return b
+
+    def keep(rows, name):
+        kinds = [_unit_of(name(x), "") for x in rows]
+        main = next((k for k in kinds if k), "")
+        if not main:
+            return rows
+        return [x for x, k in zip(rows, kinds) if not k or k == main]
+
     ser = [s for s in (b.get("series") or []) if isinstance(s, dict)]
-    if len(ser) < 2:
-        return b
-    kinds = [_unit_of(s.get("name"), b.get("unit")) or "1" for s in ser]
-    main = kinds[0]
-    keep = [s for s, k in zip(ser, kinds) if k == main]
-    if keep:
-        b["series"] = keep
+    if len(ser) >= 2:
+        got = keep(ser, lambda s: s.get("name"))
+        if got:
+            b["series"] = got
+    pts = [p for p in (b.get("points") or []) if isinstance(p, dict)]
+    if len(pts) >= 2:
+        got = keep(pts, lambda p: p.get("label") or p.get("name") or "")
+        if got:
+            b["points"] = got
     return b
 
 
@@ -658,7 +671,9 @@ def _delta_text(cur, base, pct_unit: bool, unit: str = "") -> str:
     if u and u not in ("%", "pt", "pct"):
         d = cur - base
         n = f"{d:+.0f}" if abs(d - round(d)) < 0.05 else f"{d:+.1f}"
-        return n + u
+        if " " not in u and len(u) <= 4:
+            return n + u
+        return f"{n} {u}"
     if not base:
         return ""
     d = (cur - base) / abs(base) * 100
@@ -676,10 +691,14 @@ def fill_deltas(pg: dict) -> None:
                 continue
             cur = visuals._num(x.get("value"))
             blob = " ".join(str(x.get(k) or "") for k in ("foot", "note", "text"))
-            nums = []
+            nums, saw_target = [], False
             for m in _NUM.finditer(blob):
                 v = visuals._num(m.group())
                 if v is None:
+                    continue
+                before = blob[max(0, m.start() - 10):m.start()]
+                if re.search(r"(?:目标|target|指标)\s*[:=]?\s*$", before, re.I):
+                    saw_target = True
                     continue
                 try:
                     if deck_like._year(float(v)) and "," not in m.group() and "%" not in m.group():
@@ -687,7 +706,11 @@ def fill_deltas(pg: dict) -> None:
                 except (TypeError, ValueError):
                     pass
                 nums.append(v)
-            base = nums[0] if nums else None
+            if not nums:
+                if saw_target:
+                    x.pop("delta", None)
+                continue
+            base = nums[0]
             unit = str(x.get("unit") or "")
             pct = unit.strip() in ("%", "pt", "pct") or "%" in str(x.get("value") or "") or "%" in blob
             d = _delta_text(cur, base, pct, unit)
@@ -878,6 +901,8 @@ def _tidy(b: dict, pics: dict) -> dict | None:
             if cats and not all(len(s["values"]) == len(cats) for s in b["series"]):
                 return None
         if b.get("chart") in ("gantt", "scatter", "bubble", "sankey"):
+            if b.get("chart") in ("scatter", "bubble"):
+                b = _unmix_chart(b)
             return b
         if not b.get("series") and (not isinstance(b.get("values"), list) or len(b["values"]) != len(cats) or len(cats) < 2):
             return None
@@ -1626,10 +1651,10 @@ def split_page(pg: dict, variant: int) -> dict:
 
 
 def cheap_design(pages: list[dict], variant: int) -> list[dict]:
-    """A second look from already-written pages: a split canvas, or a bumped arrange seed. No extra model call."""
+    """A second look from already-written pages: a bumped arrange seed. Not a split of the same canvas."""
     out = [copy.deepcopy(p) for p in pages]
     if any_canvas(out):
-        return [split_page(p, variant) for p in out]
+        return out
     for p in out:
         p["k"] = int(p.get("k") or 0) + 11 * max(1, variant)
         p.pop("own", None)
@@ -1648,17 +1673,15 @@ def any_canvas(pages: list[dict]) -> bool:
 
 
 def ensure_variety(designed: list[list[dict]]) -> list[list[dict]]:
-    """Keep model-designed alternatives. Reflow onto a split only when one copies the main."""
+    """Keep model-designed alternatives that are actually distinct. Do not invent a split copy."""
     from . import craft
     if len(designed) < 2:
         return designed
     main = designed[0]
     out = [main]
-    for v, pages in enumerate(designed[1:], 1):
-        if any_canvas(pages) and craft.distinct(pages, main):
+    for pages in designed[1:]:
+        if craft.distinct(pages, main):
             out.append(pages)
-        else:
-            out.append([split_page(copy.deepcopy(p), v) for p in pages])
     return out
 
 
@@ -1775,25 +1798,37 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     shown = "\n".join(f"{k} {p['name']} ({p['size']}): {p['about']}" for k, p in pics.items()) or "none"
     about = (f"\n\nWhat is known about the person and the project (follow it, never quote it as a source):\n{known}" if known else "") + (f"\n\nHow this kind of deck is made here (story, questions, rules):\n{guide}" if guide else "")
     log("想好每页讲什么" if lang == "zh" else "planning the pages")
+    need = asked_pages(request, pages)
     if like:
         n = f"Write exactly {len(like['pages'])} content pages: the pages of last time, in the same order, with the same chapter and the same \"shows\"; only facts and figures are new. Leave a page out only when these facts have nothing for it."
         about += "\n\nThe pages of last time:\n" + "\n".join(f"{i}. [{p.get('chapter') or ''}] {p['title']} | shows: {', '.join(dict.fromkeys(visuals.family(b) or 'points' for b in p['blocks']))}" for i, p in enumerate(like["pages"], 1))
     else:
-        n = f"Write {pages} content pages." if pages else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
+        n = f"Write {need} content pages." if need else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
+    from . import provider
+    was_cap = provider.call_cap
     try:
+        if until is not None:
+            provider.call_cap = max(60.0, until - time.time())
         plan = ask(PLAN.replace("LANG", tongue).replace("FAMILIES", visuals.families_told()).replace("PAGES", n), f"Request: {request}{about}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages") or {}
     except Exception as e:          # noqa: BLE001  (a budget miss still yields a deck from the facts)
-        log(f"planning: {type(e).__name__}: {str(e)[:80]}")
+        log(f"planning: {type(e).__name__}: {e}")
+        why = e.__cause__ or e.__context__
+        if why is not None and why is not e:
+            log(f"planning cause: {type(why).__name__}: {why}")
         plan = {}
+    finally:
+        provider.call_cap = was_cap
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and p.get("title")][:MOST]
     if not todo:
-        floor = floor_plan(facts, request, pages)
+        floor = floor_plan(facts, request, need)
         plan = {**floor, **{k: plan[k] for k in ("title", "asks", "meta", "subtitle") if plan.get(k)}}
+        if request and str(plan.get("title") or "")[:24] in request:
+            plan["title"] = _cover_title({}, facts, request)
         todo = plan["pages"]
-    if not like and not pages:
+    if not like and not need:
         todo = gather(todo, {f["id"]: f for f in facts})
     if not like:
-        todo = share_facts(todo, {f["id"]: f for f in facts}, pages or None)
+        todo = share_facts(todo, {f["id"]: f for f in facts}, need)
     main = []
     for i, p in enumerate(todo):                    # two pages in a row never ask for the same thing
         want = [f for f in p.get("shows") or [] if f in visuals.FAMILIES] or ["points"]
@@ -1912,7 +1947,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                   "planned": str(p.get("title") or pg.get("planned") or "")}
         made.append(pg)
     if not made:
-        floor = floor_plan(facts, request, pages)
+        floor = floor_plan(facts, request, need)
         for i, p in enumerate(floor["pages"]):
             mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:8]
             pg = page_from_facts(p, mine, pr, i)
@@ -1954,53 +1989,51 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     want = 1 if like or not design else n_designs()
     look = style or {}
     hold = layout_reserve(len(made))
-    if not like and design and (until is None or until - time.time() > hold + 8):
-        log("每页自己排版" if lang == "zh" else "placing each page")
+    from . import craft
+    was_dead = provider.deadline
+    try:
+        if until is not None:
+            provider.deadline = until - hold
+        if not like and design and (until is None or until - time.time() > hold + 8):
+            log("每页自己排版" if lang == "zh" else "placing each page")
 
-        def one_job(job):
-            i, pg = job
-            if until is not None and time.time() >= until - hold:
-                return i, pg
-            q = copy.deepcopy(pg)
-            q.pop("own", None)
-            hint = inspire(q, 0, request, look, concept="")
-            try:
-                q = compose(q, ask, tongue, hint, i, seed=seed, variant=0, source=src, style=look,
-                            rounds=2, retries=1)
-            except Exception as e:      # noqa: BLE001  (this layout miss keeps the arranged page)
-                log(f"layout page {i + 1}: {type(e).__name__}: {str(e)[:80]}")
-            return i, q
+            def one_job(job):
+                i, pg = job
+                if until is not None and time.time() >= until - hold:
+                    return i, pg
+                q = copy.deepcopy(pg)
+                q.pop("own", None)
+                hint = inspire(q, 0, request, look, concept="")
+                try:
+                    q = compose(q, ask, tongue, hint, i, seed=seed, variant=0, source=src, style=look,
+                                rounds=1, retries=0)
+                except Exception as e:      # noqa: BLE001  (this layout miss keeps the arranged page)
+                    log(f"layout page {i + 1}: {type(e).__name__}: {str(e)[:80]}")
+                return i, q
 
-        jobs = list(enumerate(made))
-        placed_rows = deck_like.together(one_job, jobs) if len(jobs) > 1 else [one_job(j) for j in jobs]
-        composed = copy.deepcopy(made)
-        for i, pg in placed_rows:
-            composed[i] = pg
-        designed = [composed]
-        if want > 1:
-            designed.append(cheap_design(composed, 1))
-    else:
-        designed = [made]
+            jobs = list(enumerate(made))
+            placed_rows = deck_like.together(one_job, jobs) if len(jobs) > 1 else [one_job(j) for j in jobs]
+            composed = copy.deepcopy(made)
+            for i, pg in placed_rows:
+                composed[i] = pg
+            designed = [composed]
+        else:
+            designed = [made]
         if want > 1 and not like:
-            designed.append(cheap_design(made, 1))
+            alt = cheap_design(designed[0], 1)
+            if craft.distinct(alt, designed[0]):
+                designed.append(alt)
+    finally:
+        provider.deadline = was_dead
     kept = []
     for v, pages in enumerate(designed):
-        if until is not None and time.time() >= until and kept:
+        if until is not None and kept and (time.time() >= until or (v and until - time.time() < hold)):
             break
         knob = KNOBS[v % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}
         st = {**look, **knob, "seed": seed + v * 17}
         n_tries = 0 if like else (1 if until is not None else 5)
-        if until is not None and until - time.time() < 18:
+        if until is not None and until - time.time() < hold:
             n_tries = 0
-        if v and until is not None and until - time.time() < 12:
-            spec = build_spec(pages, plan, lang, st, seed + v * 17, src)
-            mf = int((kept[0].get("report") or {}).get("fails") or 0) if kept else 0
-            kept.append({"spec": spec, "pages": pages, "boxes": [],
-                         "first": len(spec["slides"]) - len(pages),
-                         "report": {"ok": True, "pages": len(spec["slides"]), "score": 0, "fails": mf,
-                                    "open": [], "slides": [], "deck_issues": [], "timed_out": False},
-                         "plan": plan})
-            continue
         got = finish(pages, plan, lang, st, seed + v * 17, src, log, mend,
                      1 if until is not None else rounds, vary=not like, tries=n_tries, until=until)
         kept.append({**got, "plan": plan})
@@ -2011,16 +2044,6 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         kept.append({**finish(made, plan, lang, st, seed, src, log, mend,
                               1 if until is not None else rounds, vary=not like,
                               tries=0, until=until), "plan": plan})
-    if want > 1 and len(kept) == 1:
-        alt_pages = cheap_design(kept[0]["pages"], 1)
-        st = {**look, **(KNOBS[1 % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed + 17}
-        spec = build_spec(alt_pages, plan, lang, st, seed + 17, src)
-        mf = int((kept[0].get("report") or {}).get("fails") or 0)
-        kept.append({"spec": spec, "pages": alt_pages, "boxes": [],
-                     "first": len(spec["slides"]) - len(alt_pages),
-                     "report": {"ok": True, "pages": len(spec["slides"]), "score": 0, "fails": mf,
-                                "open": [], "slides": [], "deck_issues": [], "timed_out": False},
-                     "plan": plan})
     out, alts = pick_designs(kept)
     if want > 1 and not alts:
         from . import craft

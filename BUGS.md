@@ -5,6 +5,12 @@ Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Thre
 No security holes, keys or customer data here.
 
 - 2026-12-28 | fixed | judge-preview-mock | judge revert test stubbed engine.preview after salvage used safe_preview, so CI render failed | tests/test_judge.py
+- 2026-12-28 | fixed | plan-14-page-fail | a 14-page request fell to floor_plan of 6 pages with the request as the cover | pagewise.floor_plan
+- 2026-12-28 | fixed | layout-check-starved | compose ate the layout-check reserve so preview timed out | pagewise.write
+- 2026-12-28 | fixed | parse-data-prose | parse_data guessed series from sentences, markdown without a header, and 2025Q1 | pagewise.parse_data
+- 2026-12-28 | fixed | delta-target-unit | fill_deltas used a target as the baseline and glued long units | pagewise.fill_deltas
+- 2026-12-28 | fixed | bubble-unmix-nameless | mixed-unit check skipped bubbles and dropped a series with no unit in its name | pagewise._unmix_chart
+- 2026-12-28 | fixed | split-as-second-design | a left-rail split of the same canvas was offered as a second design | pagewise.cheap_design
 - 2026-12-28 | fixed | house-preview-timeout | house _onto refused a good page when leftover preview time ran out | hand._onto
 - 2026-12-28 | fixed | call-no-cap | one remaining complete() could still take the whole leftover budget | provider.timeout
 - 2026-12-28 | fixed | preview-timeout-ok | timed-out preview rebuilt as ok true fails 0 and ranked clean | pagewise.finish

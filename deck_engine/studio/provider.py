@@ -142,6 +142,7 @@ def _ascend_key_name() -> str | None:
 
 
 deadline: float | None = None   # unix time: each complete() stops when this is reached
+call_cap: float | None = None   # override CALL_TIMEOUT for one long call (planning)
 CALL_MIN = 20.0                 # a late step still gets this many seconds; never abort with no deck
 
 
@@ -149,7 +150,8 @@ def timeout() -> float:
     """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900).
     When `deadline` is set, each call is also capped by DECK_STUDIO_CALL_TIMEOUT
     (default 60) so one slow call cannot stall the rest. Past the deadline it still
-    gets CALL_MIN so planning can finish instead of raising with nothing saved."""
+    gets CALL_MIN so planning can finish instead of raising with nothing saved.
+    `call_cap` lifts the 60s cap for one call (the page plan) without changing the deadline."""
     try:
         base = max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
     except ValueError:
@@ -157,9 +159,9 @@ def timeout() -> float:
     if deadline is None:
         return base
     try:
-        cap = max(8.0, float(os.environ.get(CALL_TIMEOUT_ENV) or 60))
+        cap = call_cap if call_cap is not None else max(8.0, float(os.environ.get(CALL_TIMEOUT_ENV) or 60))
     except ValueError:
-        cap = 60.0
+        cap = 60.0 if call_cap is None else call_cap
     left = deadline - time.time()
     if left <= 0.05:
         return min(base, CALL_MIN, cap)
