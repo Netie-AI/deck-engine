@@ -337,15 +337,17 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             continue
         if kind == "picture":      # every picture, small icons too, at its place
             above = [x for x in els[i + 1:] if x.get("overlay")]
-            if _washed(bx, above):
-                if art:
-                    continue          # photo + wash stay in the background art
+            washed = _washed(bx, above)
+            if washed and art:
+                continue          # photo + wash stay in the background art
+            if washed:
                 k += 1
                 c = pics.crop(f, out / f"picture-{k}.png", from_blank=True)
                 if c:
                     boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(),
                                                       "licence": "own", "fit": "fill"}, "role": "picture"})
-                continue              # never the raw blob (drops the wash) or the page (bakes words)
+                    continue
+                # no blank art: keep the raw picture. Never crop the page (that bakes words).
             if e.get("fill_rect"):    # the picture sits inset in its frame
                 l_, t_, r_, b_ = e["fill_rect"]
                 f = [f[0] + f[2] * l_, f[1] + f[3] * t_, f[2] * (1 - l_ - r_), f[3] * (1 - t_ - b_)]
@@ -356,7 +358,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
                 src = picture(e)
             if src is None and e.get("blob"):
                 src = _save_blob(e, out, base)
-            if src is None and not art:
+            if src is None and not art and not washed:
                 k += 1
                 c = pics.crop(f, out / f"picture-{k}.png")
                 src = c.relative_to(base).as_posix() if c else None

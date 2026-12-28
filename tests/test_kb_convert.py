@@ -416,7 +416,12 @@ def test_no_art_does_not_bake_page_words_into_a_washed_picture(tmp_path):
     ImageDraw.Draw(im).rectangle([100, 100, 700, 180], fill=(255, 255, 255))
     im.save(page)
     spec, _ = kb_canvas.slide(sl, page, None, tmp_path / "o", tmp_path)
-    assert not any(b.get("role") == "picture" for b in spec["boxes"])
+    pics = [b for b in spec["boxes"] if b.get("role") == "picture"]
+    assert pics, spec["boxes"]
+    src = tmp_path / pics[0]["image"]["src"]
+    r, g, b = Image.open(src).convert("RGB").getpixel(
+        (Image.open(src).size[0] // 2, Image.open(src).size[1] // 2))
+    assert r < 80 and g < 80 and b < 80          # raw dark blob, not the page's white words
 
 
 def test_gate_ignores_few_px_overflow(tmp_path):
