@@ -50,6 +50,8 @@ def test_every_look_sets_its_page_frame_and_a_project_keeps_it():
     consult = style(1, {"pack": "consult"})
     assert consult["pack"] == "consult" and consult.get("msg_style") not in ("rail", "bar")
     assert pagewise.pack_of("please use consult") == "consult"
+    assert pagewise.pack_of("consulting-light") == "consulting-light"
+    assert pagewise.pack_of("swiss grid") == "swiss-grid"
     assert pagewise.pack_of("cinematic-blue look") == "cinematic-blue"
     assert pagewise.pack_of("a ferry operations review") is None
     names = pagewise.pack_cycle()

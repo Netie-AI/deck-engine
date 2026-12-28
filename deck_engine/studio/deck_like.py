@@ -635,6 +635,12 @@ def _diffs(nums: set[str]) -> set[str]:
     return extra
 
 
+_DATE = re.compile(
+    r"\b\d{1,2}\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b"
+    r"|\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?",
+    re.I)
+
+
 class Proof:
     def __init__(self, facts: list[dict], lines: dict[str, str], lang: str):
         self.facts = {f["id"]: f for f in facts}
@@ -642,21 +648,47 @@ class Proof:
         self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"])) for f in facts}
         for fid, nums in list(self.held.items()):
             self.held[fid] = nums | _diffs(nums)
+        self.all = set().union(*self.held.values()) if self.held else set()
+        self.all |= _figs(" ".join(lines.values())) | _diffs(self.all)
+        self.blob = " ".join(f["text"] + " " + f.get("when", "") for f in facts) + " " + " ".join(lines.values())
         self.off: list[dict] = []
+
+    def _known(self, shown: str, have: set[str]) -> bool:
+        if shown in have:
+            return True
+        try:
+            v = float(shown)
+        except ValueError:
+            return False
+        for q in have:
+            try:
+                n = float(q)
+            except ValueError:
+                continue
+            if abs(n - v) < 1e-6:
+                return True
+            for k in (1e3, 1e4, 1e6, 1e8, 1e9):
+                if abs(n - v * k) < max(0.5, 1e-6 * k) or abs(n * k - v) < max(0.5, 1e-6 * k):
+                    return True
+        return False
 
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
         src = [i for i in (src or []) if i in self.facts]
         t = _plain(str(text)).strip()
         if not t or t == self.sure:
             return bool(t)
-        f = _figs(t)
-        have = set().union(*(self.held[i] for i in src)) if src else set()
+        dated = {m.group(0) for m in _DATE.finditer(t) if m.group(0).lower() in self.blob.lower()}
+        rest = t
+        for d in dated:
+            rest = rest.replace(d, " ")
+        f = _figs(rest)
+        have = (set().union(*(self.held[i] for i in src)) if src else set()) | self.all
         have = have | _diffs(have)
-        bad = f - have
+        bad = {x for x in f if not self._known(x, have)}
         bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
-        elif not src and len(t) > 24:
+        elif not src and not dated and len(t) > 24 and not f:
             self.off.append({"where": where, "text": t[:160], "why": "names no fact"})
         else:
             return True

@@ -269,13 +269,35 @@ def mend(geom: list[dict], pg: dict | None = None) -> list[dict]:
             if float(b.get("h") or 0) < need_h:
                 _grow_h(b, boxes, need_h)
         if form in ("kpis", "tiles", "kpi") or blk.get("type") in ("kpis", "kpi"):
-            if float(b.get("h") or 0) < 0.10:
-                _grow_h(b, boxes, 0.12)
+            n = max(1, len(blk.get("items") or []))
+            need_h = 0.12 if n <= 4 else 0.18
+            if float(b.get("h") or 0) < need_h:
+                _grow_h(b, boxes, need_h)
         if form == "table" or blk.get("type") == "table":
             rows = len(blk.get("rows") or []) or 3
             cap = 0.05 + 0.05 * rows
             if float(b.get("h") or 0) > cap + 0.08:
                 b["h"] = round(cap, 4)
+        role, px = str(b.get("role") or ""), float(b.get("size") or 0)
+        if role in ("message", "subtitle", "takeaway") and (not px or px < 16):
+            b["size"] = 16
+        elif (role in CHROME or b.get("text")) and (not px or px < 14):
+            b["size"] = 14
+    body = [b for b in boxes if isinstance(b.get("i"), int) or b.get("role") in CHROME or b.get("form")]
+    for i, a in enumerate(body):
+        for b in body[i + 1:]:
+            if not overlap(a, b):
+                continue
+            ay, ah = float(a.get("y") or 0), float(a.get("h") or 0)
+            by, bh = float(b.get("y") or 0), float(b.get("h") or 0)
+            if by >= ay:
+                b["y"] = round(min(0.90, ay + ah + 0.02), 4)
+                if float(b["y"]) + bh > 0.96:
+                    b["h"] = round(max(0.04, 0.96 - float(b["y"])), 4)
+            else:
+                a["y"] = round(min(0.90, by + bh + 0.02), 4)
+                if float(a["y"]) + ah > 0.96:
+                    a["h"] = round(max(0.04, 0.96 - float(a["y"])), 4)
     return boxes
 
 

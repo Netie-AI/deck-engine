@@ -182,11 +182,14 @@ def guide(skill, lang: str = "zh") -> str:
     p = parse(skill) if isinstance(skill, str) else parse(skill.get("text", "")) if isinstance(skill, dict) and skill.get("text") else skill if isinstance(skill, dict) else {}
     if not (lang or "zh").lower().startswith("en"):
         return body
-    bits = [str((p or {}).get("description") or "")]
+    desc = str((p or {}).get("description") or "")
+    desc = re.sub(r"^[\s\S]*?[\u4e00-\u9fff][\s\S]*?(?:[。.]|\n)\s*", "", desc).strip() or desc
+    bits = [desc]
     bits += _section(body, "pages", "story", latin=True)
     bits += _section(body, "question", latin=True)
     bits += _section(body, "rule", latin=True)
-    return "\n".join(x for x in bits if x).strip() or str((p or {}).get("description") or body)
+    bits += _section(body, "length", latin=True)
+    return "\n".join(x for x in bits if x).strip() or desc or body
 
 
 def questions(skill, lang: str = "zh") -> list[dict]:

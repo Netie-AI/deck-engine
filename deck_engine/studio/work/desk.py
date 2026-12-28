@@ -257,14 +257,20 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> di
 
 # ------------------------------------------------------------------ making
 
+PHOTO_ASK = re.compile(r"\bphotos?\b|\bimages?\b|\bpictures?\b|照片|图片|配图", re.I)
+
+
 def _pictures(d: Path, p: dict, query: str = "", ask=None, web: bool = False) -> list[tuple[str, bytes, str]]:
     out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
     have = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
     if have:
         return have
     from .. import photos
-    opt_in = bool(web) or os.environ.get("DECK_STUDIO_PHOTOS", "0") == "1"
-    if not opt_in or not photos.allowed(opt_in):
+    flag = os.environ.get("DECK_STUDIO_PHOTOS")
+    if flag == "0":
+        return []
+    wants = bool(web) or flag == "1" or bool(PHOTO_ASK.search(query or p.get("about") or ""))
+    if not photos.allowed(wants):
         return []
     try:
         hits = photos.search(query or p.get("about") or "", n=8)
@@ -493,11 +499,6 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                                    {**meta, "parent": rid, "what": f"版式 {i}"}, b["request"], record, t0, log, render))
             except Exception as e:          # noqa: BLE001  (the first layout still stands)
                 log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
-        try:
-            from .. import library
-            library.add_change(store, f"offered {1 + len(extra)} designs pack {how.get('style', {}).get('pack') or ''}", "deck", (how.get("style") or {}).get("pack"))
-        except Exception:
-            pass
         rd = _dir(store, "projects", pid) / "runs" / rid
         run = _read(rd / "run.json")
         run.setdefault("report", {})["designs"] = 1 + len(extra)
@@ -639,11 +640,12 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     with render or contextlib.nullcontext():
         shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
     try:
-        from .. import lessons
+        from .. import lessons, pagewise as PW
         issues = list((r.get("report") or {}).get("deck_issues") or [])
         for s in (r.get("report") or {}).get("slides") or []:
             issues.extend(s.get("issues") or [])
-        lessons.record("deck", issues, store)
+        lessons.record("deck", [{**x, "severity": "fail"} if isinstance(x, dict) and x.get("rule") in PW.CRAFT_RULES else x
+                                for x in issues], store)
     except Exception:
         pass
     if r.pop("_judge", False) and not only:

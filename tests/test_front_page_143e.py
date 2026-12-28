@@ -1,0 +1,273 @@
+"""Front-page behaviour for the 267b4bd live retest (fictional Bluefin ferry notes)."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+from deck_engine.studio import craft, deck_like, kb_fill as K, lessons, library, pagewise as P, photos, skillbook
+from deck_engine.studio.work import desk, hand
+
+FERRY = Path(__file__).parent / "fixtures" / "ferry-notes.md"
+NOTES = FERRY.read_text(encoding="utf-8")
+
+
+def test_pack_of_matches_whole_names_longest_first_and_spaces():
+    assert P.pack_of("please use consulting-light") == "consulting-light"
+    assert P.pack_of("Consulting Light preset") == "consulting-light"
+    assert P.pack_of("consulting light") == "consulting-light"
+    assert P.pack_of("swiss grid with photos of the ferries") == "swiss-grid"
+    assert P.pack_of("please use consult") == "consult"
+    assert P.pack_of("a ferry operations review") is None
+
+
+def test_design_tries_bounds_placement_passes(monkeypatch):
+    monkeypatch.delenv("DECK_STUDIO_DESIGN_TRIES", raising=False)
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "3")
+    assert P.n_designs() == 3 and P.design_tries() == 3
+    monkeypatch.setenv("DECK_STUDIO_DESIGN_TRIES", "2")
+    assert P.design_tries() == 2
+    assert min(P.n_designs(), P.design_tries()) == 2
+
+
+def _pg(boxes, title="A"):
+    return {"title": title, "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+            "own": {"layout": "canvas", "boxes": boxes}, "k": 1}
+
+
+def test_pick_designs_drops_copies_and_worse_fails():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"}]
+    right = [{"i": 0, "x": 0.55, "y": 0.3, "w": 0.4, "h": 0.5, "form": "cards"}]
+    main = {"pages": [_pg(left), _pg(left, "B")], "report": {"fails": 2}}
+    copy = {"pages": [_pg(left), _pg(left, "B")], "report": {"fails": 2}}
+    worse = {"pages": [_pg(right), _pg(right, "B")], "report": {"fails": 9}}
+    better = {"pages": [_pg(right), _pg(right, "B")], "report": {"fails": 1}}
+    out, alts = P.pick_designs([copy, worse, better, main])
+    assert out is better or out["report"]["fails"] == 1
+    assert all((a.get("report") or {}).get("fails", 0) <= out["report"]["fails"] for a in alts)
+    assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
+
+
+def test_split_page_makes_alternatives_distinct():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"},
+            {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.1, "size": 36}]
+    pg = _pg(left)
+    a = P.split_page(copy.deepcopy(pg), 1)
+    b = P.split_page(copy.deepcopy(pg), 2)
+    assert craft.distinct([a, a], [pg, pg])
+    assert craft.distinct([a, a], [b, b])
+    assert not craft.distinct([pg, pg], [copy.deepcopy(pg), copy.deepcopy(pg)])
+
+
+def test_mend_unstacks_overlap_and_floors_chrome_size():
+    boxes = [
+        {"i": 0, "x": 0.05, "y": 0.30, "w": 0.90, "h": 0.20, "form": "kpis",
+         "block": {"type": "kpis", "items": [{"label": "pax", "value": "184,000"}, {"label": "score", "value": "4.3/5"}]}},
+        {"i": 1, "x": 0.10, "y": 0.32, "w": 0.80, "h": 0.18, "form": "cards",
+         "block": {"type": "cards", "items": [{"title": "A", "text": "one"}]}},
+        {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.1, "text": "Q3"},
+    ]
+    pg = {"blocks": [boxes[0]["block"], boxes[1]["block"]]}
+    got = craft.mend(boxes, pg)
+    title = next(b for b in got if b.get("role") == "title")
+    assert float(title.get("size") or 0) >= 14
+    body = [b for b in got if isinstance(b.get("i"), int)]
+    assert not craft.overlap(body[0], body[1])
+
+
+def test_bad_picks_up_craft_warns_so_repair_runs():
+    report = {"slides": [{"i": 0, "issues": [
+        {"rule": "min_font", "severity": "warn", "msg": "text at 10.64px"},
+        {"rule": "text_overlap", "severity": "fail", "msg": "184,000 overlaps 4.3/5"},
+        {"rule": "rhythm", "severity": "warn", "msg": "ignore"},
+    ]}]}
+    bad = P._bad(report)
+    rules = {x["rule"] for x in bad[0]}
+    assert "min_font" in rules and "text_overlap" in rules and "rhythm" not in rules
+    assert P._open_line(0, bad[0], 1, 4, "en").startswith("page 2:")
+    assert "text" in P._open_line(0, bad[0], 1, 4, "en")
+    assert P._open_line(0, bad[0], 1, 4, "zh").startswith("第 ")
+
+
+def test_proof_keeps_ferry_figures_and_dates():
+    facts = [
+        {"id": "H1", "type": "info", "text": "Passengers carried in Q3: 184,000, up from 160,000", "when": "", "src": ["L1"]},
+        {"id": "H2", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L2"]},
+        {"id": "H3", "type": "info", "text": "Option A: replace the gearboxes for 480,000", "when": "", "src": ["L3"]},
+        {"id": "H4", "type": "info", "text": "Approve the gearbox replacement: board, by 21 October 2026", "when": "", "src": ["L4"]},
+        {"id": "H5", "type": "info", "text": "Open a second ticket gate: by 15 November 2026", "when": "", "src": ["L5"]},
+    ]
+    lines = {f"L{i}": f["text"] for i, f in enumerate(facts, 1)}
+    pr = deck_like.Proof(facts, lines, "en")
+    assert pr.ok("480,000", ["H1"], "options")
+    assert pr.ok("2.76", ["H1"], "revenue")
+    assert pr.ok("21 October 2026", ["H1"], "next")
+    assert pr.ok("15 November 2026", ["H1"], "next")
+    assert "480,000" in NOTES and "21 October 2026" in NOTES
+    pg = {"title": "Approve Option A for 480,000 by 21 October 2026",
+          "blocks": [{"type": "cards", "src": ["H1"], "items": [
+              {"title": "Cost", "text": "480,000"},
+              {"title": "When", "text": "21 October 2026"},
+              {"title": "Invented", "text": "999999"}]}]}
+    P.prove(pg, pr, "page 1", True)
+    blob = str(pg)
+    assert "480,000" in blob and "21 October 2026" in blob
+    assert "999999" not in blob
+
+
+def test_lessons_record_from_a_front_page_report(tmp_path, monkeypatch):
+    monkeypatch.delenv("DECK_STUDIO_LESSONS", raising=False)
+    empty = {"slides": None, "fails": 7, "open": ["page 2: text is too small"]}
+    assert lessons.record("deck", list(empty.get("deck_issues") or []), store=tmp_path) == 0
+    report = {"slides": [{"i": 1, "issues": [{"rule": "min_font", "severity": "fail", "msg": "text at 10.64px"}]}],
+              "deck_issues": []}
+    issues = list(report.get("deck_issues") or [])
+    for s in report.get("slides") or []:
+        issues.extend(s.get("issues") or [])
+    assert lessons.record("deck", issues, store=tmp_path) == 1
+    lessons.record("deck", issues, store=tmp_path)
+    assert lessons.preamble("deck", store=tmp_path)
+
+
+def test_photos_search_by_default_off_ascend_and_photo_words_opt_in(monkeypatch, tmp_path):
+    from deck_engine.studio import provider
+    monkeypatch.setattr(provider, "which", lambda: "gemini")
+    monkeypatch.setattr(provider, "destination", lambda: "gemini")
+    monkeypatch.delenv("DECK_STUDIO_PHOTOS", raising=False)
+    assert photos.allowed() is True
+    monkeypatch.setattr(provider, "which", lambda: "ascend")
+    monkeypatch.setattr(provider, "destination", lambda: "ascend")
+    assert photos.allowed() is False
+    assert photos.allowed(True) is True
+    assert desk.PHOTO_ASK.search("swiss-grid with photos of the ferries")
+    seen = []
+
+    def fake_search(q, n=8):
+        seen.append(q)
+        return [{"id": "o1", "title": "Ferry", "full": "https://upload.wikimedia.org/f.jpg",
+                 "page": "https://commons.wikimedia.org/wiki/File:A_very_long_source_path_that_must_stay_in_the_credit",
+                 "licence": "CC0", "credit": "Photo: Example, CC0", "provider": "Wikimedia Commons"}]
+
+    monkeypatch.setattr(photos, "search", fake_search)
+    monkeypatch.setattr(photos, "pick", lambda q, hits, ask=None: hits[0])
+    monkeypatch.setattr(photos, "take", lambda c: (c["title"], b"x", f"{c['title']}; {c['credit']}; source {c['page']}"))
+    d = tmp_path / "p"
+    d.mkdir()
+    proj = {"files": [], "pictures": [], "about": "ferry"}
+    monkeypatch.setattr(photos, "allowed", lambda opt_in=False: True)
+    got = desk._pictures(d, proj, "with photos of the ferries", ask=lambda *a, **k: {"i": 1})
+    assert got and "commons.wikimedia.org/wiki/File:A_very_long_source_path_that_must_stay_in_the_credit" in got[0][2]
+    assert seen
+
+
+def test_photo_credit_keeps_the_full_source_url():
+    choice = {"title": "Ferry", "full": "https://upload.wikimedia.org/f.jpg",
+              "page": "https://commons.wikimedia.org/wiki/File:Passenger_ferry_crossing_a_harbour_at_dusk_in_autumn",
+              "licence": "CC0", "credit": "Photo: Example, CC0"}
+    about = f"{choice['title']}; {choice['credit']}; source {choice['page']}"
+    got = P.tidy({"type": "image", "pic": "P1", "caption": "Ferry", "src": ["H1"]},
+                 {"P1": {"uri": "data:image/jpeg;base64,xx", "about": about, "whole": False}})
+    assert got and choice["page"] in got["credit"]
+    assert not got["credit"].endswith("...")
+
+
+def test_offered_designs_are_not_a_user_preference(tmp_path):
+    library.add_change(tmp_path, "offered 3 designs pack swiss-grid", "deck", "swiss-grid")
+    library.add_change(tmp_path, "kept this layout (design)", "deck", "swiss-grid")
+    changes = tmp_path / "library" / "changes.jsonl"
+    text = changes.read_text(encoding="utf-8") if changes.is_file() else ""
+    assert "offered 3 designs" not in text
+    assert "kept this layout" in text
+
+
+def test_write_places_at_most_design_tries(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "3")
+    monkeypatch.setenv("DECK_STUDIO_DESIGN_TRIES", "2")
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "0")
+    placed = []
+    facts = [
+        {"id": "H1", "type": "info", "text": "Passengers carried in Q3: 184,000, up from 160,000", "when": "", "src": ["L1"]},
+        {"id": "H2", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L1"]},
+        {"id": "H3", "type": "info", "text": "Option A: replace the gearboxes for 480,000", "when": "", "src": ["L1"]},
+        {"id": "H4", "type": "info", "text": "Approve the gearbox replacement: board, by 21 October 2026", "when": "", "src": ["L1"]},
+    ]
+
+    def ask(system, prompt, need):
+        if need == "pages":
+            return {"title": "Q3 Operations Review", "subtitle": "", "asks": [], "pages": [
+                {"chapter": "", "title": "Strong passenger volume", "point": "184000", "facts": ["H1", "H2"], "shows": ["kpi"], "pics": []},
+                {"chapter": "", "title": "Approve Option A for 480,000", "point": "480000", "facts": ["H3", "H4"], "shows": ["options"], "pics": []},
+            ]}
+        if need == "blocks":
+            title = "Approve Option A for 480,000" if "Option" in prompt else "Strong passenger volume"
+            items = [{"label": "Cost", "value": "480,000"}, {"label": "When", "value": "21 October 2026"}] if "Option" in prompt else [{"label": "Passengers", "value": "184,000"}, {"label": "Revenue", "value": "2.76"}]
+            src = ["H3", "H4"] if "Option" in prompt else ["H1", "H2"]
+            return {"title": title, "subtitle": "", "message": title, "takeaway": "Board to decide", "notes": "",
+                    "blocks": [{"type": "kpis", "src": src, "items": items},
+                               {"type": "cards", "src": src, "items": [{"title": "Next", "text": "21 October 2026"}]}]}
+        if need == "concepts":
+            return {"concepts": [{"name": "Rail", "idea": "left rail"}, {"name": "Strip", "idea": "kpi strip"}]}
+        return {}
+
+    def compose(pg, *a, **k):
+        placed.append(k.get("variant", 0))
+        pg = copy.deepcopy(pg)
+        pg["own"] = {"layout": "canvas", "boxes": [
+            {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.1, "size": 36, "text": pg.get("title")},
+            *[{"i": i, "x": 0.05, "y": 0.3, "w": 0.9, "h": 0.4, "form": b.get("type")} for i, b in enumerate(pg.get("blocks") or [])],
+        ]}
+        return pg
+
+    def finish(pages, *a, **k):
+        fails = 0 if pages and (pages[0].get("own") or {}).get("boxes") else 9
+        return {"spec": {"style": {"pack": "swiss-grid"}, "slides": [{"title": p.get("title")} for p in pages]},
+                "pages": pages, "boxes": [], "first": 1,
+                "report": {"ok": not fails, "pages": len(pages), "score": 80, "fails": fails, "open": [],
+                           "slides": [{"i": 0, "issues": []}], "deck_issues": []}}
+
+    monkeypatch.setattr(P, "compose", compose)
+    monkeypatch.setattr(P, "finish", finish)
+    out = P.write([("ferry-notes.md", NOTES)], [],
+                  "Make a 4-page slide deck for the board on the Q3 operations review.",
+                  ask, "en", facts, pages=2, style={"pack": "swiss-grid"}, seed=1, design=True)
+    assert len(placed) == 2 * 2
+    assert "480,000" in str(out.get("pages")) or "480,000" in str(out)
+    alts = out.get("alts") or []
+    assert all(int((a.get("report") or {}).get("fails") or 0) <= int((out.get("report") or {}).get("fails") or 0) for a in alts)
+    if alts:
+        assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
+
+
+def test_english_skill_guide_has_no_leading_chinese(tmp_path):
+    sk = skillbook.get(tmp_path, "weekly-report")
+    import re
+    g = skillbook.guide(sk, "en")
+    assert g and ("Weekly" in g or "week" in g.lower())
+    assert not re.search(r"^[\u4e00-\u9fff]", g)
+    assert "汇报" not in g[:20]
+
+
+def test_house_figures_accept_rescaled_table_cells():
+    ok = K.Figures("North Pier 24,000 26,500 23,000\nOld Quay 17,000 19,500 18,500")
+    assert ok.ok("17000")
+    assert ok.ok("17.0")
+    assert ok.ok("18.5")
+    assert ok.ok("18500")
+
+
+def test_dress_stops_early_when_no_house_design_fits(tmp_path, monkeypatch):
+    pages = [{"title": f"p{i}", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+              "facts": []} for i in range(4)]
+    n = [0]
+
+    def onto(*a, **k):
+        n[0] += 1
+        return None
+
+    tpl = {"ref": "h1", "moment": "kpi_dashboard", "polished": False, "native": {}, "bg": "", "item": ""}
+    monkeypatch.setattr(hand, "designs", lambda store: [tpl])
+    monkeypatch.setattr(hand, "_onto", onto)
+    monkeypatch.setattr(K, "rank", lambda *a, **k: [tpl])
+    done, kb, kept = hand.dress(pages, [0, 1, 2, 3], 1, "t", "en", {}, {}, tmp_path, lambda *a: {}, None, lambda t: None)
+    assert done == [] and n[0] <= 2
+    assert len(kept) >= 2

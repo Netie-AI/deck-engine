@@ -6,7 +6,8 @@ search are not used (watermarked stock previews, or nothing). Stock-agency hosts
 A front-page deck only places a hit the model says matches the query. Downloads go through
 connectors.fetch_public (private addresses refused). Files land in the project folder, never
 the repo. On the Ascend company lane, search stays off unless the person opts in (web on the
-plan card, or DECK_STUDIO_PHOTOS=1).
+plan card, a request that asks for photos, or DECK_STUDIO_PHOTOS=1). Non-Ascend
+providers search by default. DECK_STUDIO_PHOTOS=0 turns search off.
 """
 from __future__ import annotations
 
@@ -163,9 +164,10 @@ def take(choice: dict) -> tuple[str, bytes, str]:
     if not str(url).startswith("https://"):
         raise PhotoError("photo host not allowed")
     blob = _get(url)
-    page = choice.get("page") or url
-    about = f"{choice.get('title') or 'photo'}; source {page}; {choice.get('credit') or choice.get('licence') or 'CC0'}"
-    return (choice.get("title") or "photo")[:80], blob, about[:240]
+    page = str(choice.get("page") or url)
+    credit = choice.get("credit") or choice.get("licence") or "CC0"
+    about = f"{choice.get('title') or 'photo'}; {credit}; source {page}"
+    return (choice.get("title") or "photo")[:80], blob, about
 
 
 def _openverse(q: str, n: int) -> list[dict]:

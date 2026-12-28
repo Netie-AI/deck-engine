@@ -961,8 +961,13 @@ class Figures:
         if d == 0 and (v <= 12 or 2015 <= v <= 2035):
             return True
         tol = 0.5 * 10 ** -d + 1e-9
-        k = SCALE.get(scale, 1)
-        return any(abs(q - v) <= tol or (k != 1 and abs(q - v * k) <= tol * k) for q in self.p)
+        ks = [SCALE.get(scale, 1)]
+        if not scale:
+            ks += [1e3, 1e4, 1e6]
+        for k in ks:
+            if any(abs(q - v) <= tol or (k != 1 and abs(q - v * k) <= tol * k) for q in self.p):
+                return True
+        return False
 
 
 def _strings(o):

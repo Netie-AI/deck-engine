@@ -137,7 +137,6 @@ def _slots_from_boxes(boxes: list) -> list[dict]:
             pass
         nested = b.get("block") if isinstance(b.get("block"), dict) else None
         ch = b.get("chart") if isinstance(b.get("chart"), dict) else (nested.get("chart") if nested and isinstance(nested.get("chart"), dict) else None)
-        kind = nested.get("type") if nested else ""
         if nested and nested.get("type") == "chart" or isinstance(ch, dict) or (nested and isinstance(nested.get("chart"), str)):
             row["role"] = "chart"
             if isinstance(nested, dict) and isinstance(nested.get("chart"), str):

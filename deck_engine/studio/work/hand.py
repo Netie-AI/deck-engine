@@ -356,16 +356,17 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                      "std": p.get("std") or {k: copy.deepcopy(p[k]) for k in ("title", "subtitle", "message", "takeaway", "blocks")}}
                 if any(b.get("type") == "image" for b in K.walk_blocks(new)):
                     hard.append("lost blocks: leave out pictures")
+                from .. import craft
+                if (q.get("own") or {}).get("layout") == "canvas" and (q.get("own") or {}).get("boxes"):
+                    q["own"] = {**q["own"], "boxes": craft.mend(q["own"]["boxes"], q)}
+                    n, bad = craft.score(pagewise.bind_boxes(q, ""))
+                    if any(x in craft.FAIL for x in bad):
+                        hard.append(f"craft {n}: {', '.join(bad)}")
                 if not hard:
                     with render or contextlib.nullcontext():
                         st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
                         rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": st, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
                     hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
-                    from .. import craft
-                    if (q.get("own") or {}).get("layout") == "canvas" and (q.get("own") or {}).get("boxes"):
-                        n, bad = craft.score(pagewise.bind_boxes(q, ""))
-                        if any(x in craft.FAIL for x in bad):
-                            hard.append(f"craft {n}: {', '.join(bad)}")
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break
@@ -394,21 +395,25 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
         base = {**p, **(p.get("std") or {})}
         seen = set(p.get("tried") or [])
         order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, [t for t in pool if t["ref"] not in taken | seen], shelf, "", prev)
-        order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]          # among the best fits the company's own pages go first
+        order = sorted(order[:12], key=lambda t: not t.get("polished"))[:1]          # one candidate; stop early if none of the pages take a design
         taken |= {t["ref"] for t in order}
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
-    n = [0]
-
-    def one(x):
-        i, base, order = x
+    wrote, done, kb, kept, miss = 0, [], 0, [], 0
+    for step, (i, base, order) in enumerate(plan):
+        if miss >= 2 and not done:
+            for j, _, order in plan[step:]:
+                refs = [t["ref"] for t in order]
+                pages[j]["tried"] = ((pages[j].get("tried") or []) + refs)[-30:]
+                kept.append(j + first)
+            log("资料库版式都不合适，不再试" if lang == "zh" else "no house design fitted; stopping")
+            break
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
-        got = _onto(base, i + first, len(pages) + first - 1, title, order, [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
-        n[0] += 1
-        log(f"写好 {n[0]} / {len(todo)} 页")
-        return i, got, [t["ref"] for t in order]
-    done, kb, kept = [], 0, []
-    for i, got, refs in deck_like.together(one, plan):
+        got = _onto(base, i + first, len(pages) + first - 1, title, order,
+                    [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
+        wrote += 1
+        log(f"写好 {wrote} / {len(todo)} 页" if lang == "zh" else f"wrote {wrote} of {len(todo)} pages")
+        refs = [t["ref"] for t in order]
         if got:
             q, t = got
             q["tried"] = ((pages[i].get("tried") or []) + [t["ref"]])[-30:]
@@ -416,9 +421,11 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             shelf.take(t)
             done.append(i + first)
             kb += bool(t.get("polished"))
+            miss = 0
         else:
             pages[i]["tried"] = ((pages[i].get("tried") or []) + refs)[-30:]
             kept.append(i + first)
+            miss += 1
     return done, kb, kept
 
 

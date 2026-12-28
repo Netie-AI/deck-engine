@@ -60,7 +60,7 @@ def add_reference(store: Path, ref: dict | None, metas: list[dict]) -> None:
 
 def add_change(store: Path, instruction: str, fmt: str | None, pack: str | None) -> None:
     t = re.sub(r"\s+", " ", instruction or "").strip()
-    if len(t) < 4 or t.lower().startswith("fix these problems"):
+    if len(t) < 4 or t.lower().startswith("fix these problems") or re.match(r"offered \d+ designs", t, re.I):
         return
     _append(store, "changes", {"when": time.time(), "text": t[:300], "format": fmt, "pack": pack})
 

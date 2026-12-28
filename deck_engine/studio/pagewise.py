@@ -37,6 +37,29 @@ COVERS = (("", "wash"), ("horizon", "split"), ("", "split"), ("mountains", "spli
 HOW = {"huawei-red": {"msg_style": "rail", "bg_tone": "white"}, "huawei-review": {"msg_style": "bar", "bg_tone": "white"},
        "hw-report": {"msg_style": "line", "bg_tone": "cool"}, "hw-vivid": {"msg_style": "bar", "bg_tone": "cool", "palette": "vivid"}}
 LOOKS = tuple(HOW)          # Huawei family: a choice, not the only packs the front page may use
+SAID_EN = {"min_font": "text is too small", "overflow": "text does not fit", "offslide": "content is off the page",
+           "contrast": "text is hard to read", "shrunk": "text was shrunk to fit", "title": "the title is too long",
+           "overlap": "text overlaps", "text_overlap": "text overlaps", "empty": "a large empty region"}
+CRAFT_RULES = ("min_font", "shrunk", "overflow", "overlap", "text_overlap", "offslide", "contrast", "readability", "empty")
+# Forced splits so alternatives are not a 0.01 nudge of the same canvas.
+SPLITS = (
+    "Title across the top; main visual left two-thirds; a narrow evidence rail on the right; takeaway as a full-width band.",
+    "A left title-and-message rail about 28 percent wide; content stacked on the right; kicker at the top of the rail.",
+    "A top KPI strip; two equal columns below; takeaway at the foot; no left rail.",
+)
+
+
+def _pack_key(s: str) -> str:
+    return re.sub(r"[\s_]+", "-", (s or "").strip().lower())
+
+
+def _pack_hit(name: str, blob: str) -> bool:
+    """Whole pack/preset name, hyphens and spaces the same. 'consult' does not match consulting-light."""
+    nk = _pack_key(name)
+    if not nk:
+        return False
+    pat = r"(?<![a-z0-9])" + re.escape(nk).replace("\\-", r"[\s_-]+") + r"(?![a-z0-9])"
+    return bool(re.search(pat, blob or "", re.I))
 
 
 def pack_of(request: str = "", lang: str = "zh", given: str | None = None) -> str | None:
@@ -49,16 +72,19 @@ def pack_of(request: str = "", lang: str = "zh", given: str | None = None) -> st
         g = str(given).strip()
         if g in hit:
             return g
-        pre = PR.PRESETS.get(g)
+        gk = _pack_key(g)
+        for n in names:
+            if _pack_key(n) == gk:
+                return n
+        pre = PR.PRESETS.get(g) or PR.PRESETS.get(gk)
         if pre and pre.get("pack") in hit:
             return pre["pack"]
-    blob = f"{request or ''} {given or ''}".lower()
-    for p in list_packs("deck"):
-        n = p["name"].lower()
-        if n and n in blob:
-            return p["name"]
-    for name, pre in PR.PRESETS.items():
-        if name.lower() in blob and (pre.get("pack") or "") in hit:
+    blob = f"{request or ''} {given or ''}"
+    for n in sorted(names, key=lambda x: -len(x)):
+        if _pack_hit(n, blob):
+            return n
+    for name, pre in sorted(PR.PRESETS.items(), key=lambda kv: -len(str(kv[0]))):
+        if _pack_hit(str(name), blob) and (pre.get("pack") or "") in hit:
             return pre["pack"]
     return None
 
@@ -235,7 +261,9 @@ def _tidy(b: dict, pics: dict) -> dict | None:
         p = pics.get(b.get("pic"))
         about = p.get("about") or ""
         lic = "Pexels" if "pexels" in about.lower() else ("CC0" if re.search(r"https?://", about) else "own")
-        return {"type": "image", "src": p["uri"], "licence": lic, "kind": "screenshot" if p.get("whole") else "photo", "frame": "border" if p.get("whole") else "rounded", **({"fit": "whole"} if p.get("whole") else {}), "caption": str(b.get("caption") or "")[:40], "credit": about[:120], "facts": b.get("src")} if p else None
+        url = re.search(r"https?://\S+", about)
+        credit = about if not url else ((about[: about.find(url.group(0))].strip(" ;") + "; source " + url.group(0)).strip("; ") if len(about) > 400 else about)
+        return {"type": "image", "src": p["uri"], "licence": lic, "kind": "screenshot" if p.get("whole") else "photo", "frame": "border" if p.get("whole") else "rounded", **({"fit": "whole"} if p.get("whole") else {}), "caption": str(b.get("caption") or "")[:40], "credit": credit, "facts": b.get("src")} if p else None
     if t == "tiles":
         t = b["type"] = "kpis"
     if t == "icons":
@@ -592,12 +620,13 @@ def directions(pages: list[dict], n: int, ask, request: str = "") -> list[str]:
     rows = [x for x in (got.get("concepts") or []) if isinstance(x, dict) and (x.get("idea") or x.get("name"))]
     out = []
     for i in range(n):
+        base = SPLITS[i % len(SPLITS)]
         if i < len(rows):
             name = str(rows[i].get("name") or "").strip()[:40]
             idea = str(rows[i].get("idea") or "").strip()[:180]
-            out.append((name + ": " + idea).strip(": "))
+            out.append(((name + ": " + idea).strip(": ") + " " + base).strip())
         else:
-            out.append("Invent a contrasting skeleton: different title place, different split, different large block.")
+            out.append(base)
     return out
 
 
@@ -701,7 +730,15 @@ def n_designs() -> int:
         return 3
 
 
-def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None) -> dict:
+def design_tries() -> int:
+    """Max full-deck placement passes for one request. Default equals n_designs(); no retry+extra pile-on."""
+    try:
+        return max(1, min(6, int(os.environ.get("DECK_STUDIO_DESIGN_TRIES") or n_designs())))
+    except ValueError:
+        return n_designs()
+
+
+def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None, rounds: int = 2, retries: int = 1) -> dict:
     """Ask the model to design this page on a canvas. On a miss, the page is unchanged (arrange later)."""
     from pathlib import Path
     from . import craft, harness
@@ -737,7 +774,7 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
     try:
         root = Path(os.environ["DECK_STUDIO_STORE"]) if os.environ.get("DECK_STUDIO_STORE") else None
         run = harness.Run("deck", key, root=root, log=lambda *_: None)
-        got = run.step(f"place-{i}-v{variant}", fn, check=check, repair=repair, target=80, rounds=2, retries=1, route_name="fast")
+        got = run.step(f"place-{i}-v{variant}", fn, check=check, repair=repair, target=80, rounds=rounds, retries=retries, route_name="fast")
     except Exception:                    # noqa: BLE001  (a miss keeps arrange(); never ends the deck)
         return pg
     geom = placed(got if isinstance(got, dict) else {}, pg, source)
@@ -748,6 +785,53 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
         if n >= 80 or not any(x in craft.FAIL for x in bad):
             pg["own"] = trial["own"]
     return pg
+
+
+def split_page(pg: dict, variant: int) -> dict:
+    """Reflow a canvas onto SPLITS[variant] so alternatives are not a 0.01 copy of the main."""
+    from . import craft
+    own = pg.get("own") or {}
+    boxes = [dict(b) for b in (own.get("boxes") or [])]
+    if not boxes or variant % len(SPLITS) == 0:
+        return pg
+    v, out, body = variant % len(SPLITS), [], [b for b in boxes if isinstance(b.get("i"), int)]
+    n = max(1, len(body))
+    for b in boxes:
+        b, role, i = dict(b), b.get("role"), b.get("i")
+        if v == 1:
+            if role in ("title", "subtitle", "message", "kicker"):
+                b["x"], b["w"] = 0.04, 0.26
+                b["y"], b["h"] = {"kicker": (0.06, 0.04), "title": (0.12, 0.16),
+                                  "subtitle": (0.30, 0.06), "message": (0.38, 0.16)}[role]
+            elif role == "takeaway":
+                b.update(x=0.34, y=0.88, w=0.62, h=0.07)
+            elif role == "source":
+                b.update(x=0.34, y=0.96, w=0.62, h=0.03)
+            elif isinstance(i, int):
+                slot = next((k for k, x in enumerate(body) if x.get("i") == i), i)
+                b.update(x=0.34, w=0.62, h=min(float(b.get("h") or 0.2), 0.70 / n),
+                         y=round(0.08 + slot * (0.76 / n), 4))
+            elif role == "panel":
+                b.update(x=0.32, y=0.06, w=0.64, h=0.80)
+        else:
+            if role in ("kicker", "title"):
+                b.update(x=0.05, w=0.90, y=0.04 if role == "kicker" else 0.08)
+            elif role in ("subtitle", "message"):
+                b.update(x=0.05, w=0.90, y=0.18 if role == "subtitle" else 0.22)
+            elif role == "takeaway":
+                b.update(x=0.05, y=0.88, w=0.90, h=0.07)
+            elif role == "source":
+                b.update(x=0.05, y=0.96, w=0.90, h=0.03)
+            elif isinstance(i, int):
+                form = str(b.get("form") or (b.get("block") or {}).get("type") or "")
+                if form in ("kpis", "kpi", "tiles"):
+                    b.update(x=0.05, y=0.28, w=0.90, h=0.12)
+                else:
+                    b.update(x=0.05 if i % 2 == 0 else 0.52, w=0.43, y=0.42, h=0.42)
+            elif role == "panel":
+                continue
+        out.append(b)
+    return {**pg, "own": {**own, "layout": "canvas", "boxes": craft.mend(out, pg)}}
 
 
 def canvas_alt(pages: list[dict]) -> bool:
@@ -795,13 +879,41 @@ def slide(pg: dict, k: int, source: str) -> dict:
 # ------------------------------------------------------------------ checking
 
 def _bad(report: dict) -> dict[int, list[dict]]:
-    """slide index -> what the engine finds wrong with it, fails first."""
+    """slide index -> what the engine finds wrong with it, fails first. Craft findings drive repair even as warns."""
+    extra = ("coverage", "empty_area", "sparse", "too_much", "squeezed_chart", "title") + CRAFT_RULES
     out = {}
     for s in report.get("slides") or []:
-        got = sorted((x for x in s.get("issues") or [] if x.get("severity") == "fail" or x.get("rule") in ("shrunk", "overflow", "coverage", "empty_area", "sparse", "too_much", "squeezed_chart", "title")), key=lambda x: x.get("severity") != "fail")
+        got = sorted((x for x in s.get("issues") or [] if x.get("severity") == "fail" or x.get("rule") in extra),
+                     key=lambda x: x.get("severity") != "fail")
         if got:
             out[s["i"]] = got
     return out
+
+
+def _open_line(i: int, issues: list[dict], first: int, n_pages: int, lang: str) -> str:
+    rule = (issues[0] or {}).get("rule") if issues else ""
+    msg = (issues[0] or {}).get("msg") or ""
+    said = (SAID if lang == "zh" else SAID_EN).get(rule, msg)
+    n = i + 1 + first
+    return f"第 {n} 页：{said}" if lang == "zh" else f"page {n}: {said}"
+
+
+def pick_designs(kept: list[dict]) -> tuple[dict, list[dict]]:
+    """Main design plus alternatives that are distinct and not worse on fails."""
+    from . import craft
+    if not kept:
+        raise ValueError("no designs")
+    kept = sorted(kept, key=lambda r: (int((r.get("report") or {}).get("fails") or 0),
+                                       -craft.deck_score(r["pages"])))
+    main, alts = kept[0], []
+    mf = int((main.get("report") or {}).get("fails") or 0)
+    for k in kept[1:]:
+        if not craft.distinct(k["pages"], main["pages"]):
+            continue
+        if int((k.get("report") or {}).get("fails") or 0) > mf:
+            continue
+        alts.append(k)
+    return main, alts
 
 
 def _worth(issues: list[dict] | None) -> tuple:
@@ -912,10 +1024,12 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             k = web_pics[0]
             p = pics[k]
             src_url = re.search(r"https?://\S+", p.get("about") or "")
-            lic = "Pexels" if "pexels" in (p.get("about") or "").lower() else "CC0"
+            about = p.get("about") or ""
+            lic = "CC-BY" if "CC-BY" in about else ("Pexels" if "pexels" in about.lower() else "CC0")
+            credit = (src_url.group(0) if src_url else about)
             made[0]["blocks"].append({"type": "image", "src": p["uri"], "licence": lic, "kind": "photo",
-                                      "alt": p["name"][:80], "caption": (p.get("about") or "")[:80],
-                                      "credit": (src_url.group(0) if src_url else p.get("about") or "")[:200]})
+                                      "alt": p["name"][:80], "caption": (p.get("name") or "")[:80],
+                                      "credit": credit})
     if design is None:
         design = os.environ.get("DECK_STUDIO_DESIGN", "1") != "0"
     src = _source(files, lang)
@@ -927,12 +1041,14 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         return _repair(pg, wrong, ask, tongue, pr, pics, had)
 
     want = 1 if like or not design else n_designs()
+    cap = 1 if like or not design else design_tries()
+    n_place = min(want, cap)
     look = style or {}
     if not like and design:
         log("每页自己排版" if lang == "zh" else "placing each page")
-        if want > 1:
+        if n_place > 1:
             log("再排几种版面" if lang == "zh" else "trying more layouts")
-        concepts = directions(made, want, ask, request) if want > 1 else [""]
+        concepts = directions(made, n_place, ask, request) if n_place > 1 else [""]
 
         def one_job(job):
             v, i, pg = job
@@ -940,81 +1056,32 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             q.pop("own", None)
             q["k"] = int(q.get("k") or 0) + v * 11
             hint = inspire(q, v, request, look, concept=concepts[v] if v < len(concepts) else "")
-            return v, i, compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look)
+            q = compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look,
+                        rounds=1 if n_place > 1 else 2, retries=0 if n_place > 1 else 1)
+            if v:
+                q = split_page(q, v)
+            return v, i, q
 
-        jobs = [(v, i, pg) for v in range(want) for i, pg in enumerate(made)]
+        jobs = [(v, i, pg) for v in range(n_place) for i, pg in enumerate(made)]
         placed_rows = deck_like.together(one_job, jobs) if len(jobs) > 1 else [one_job(j) for j in jobs]
-        designed = [copy.deepcopy(made) for _ in range(want)]
+        designed = [copy.deepcopy(made) for _ in range(n_place)]
         for v, i, pg in placed_rows:
             designed[v][i] = pg
     else:
-        designed, concepts = [made], [""]
-    from . import craft
+        designed = [made]
     kept = []
     for v, pages in enumerate(designed):
         if not like and design and not canvas_alt(pages):
-            idea = ((concepts[v] if v < len(concepts) else "") +
-                    " Fill the page: no empty third, table rows snug, KPI strip tall enough for label and value.")
-
-            def retry(job, v=v, idea=idea):
-                i, pg = job
-                q = copy.deepcopy(pg)
-                q.pop("own", None)
-                hint = inspire(q, v, request, look, concept=idea)
-                return i, compose(q, ask, tongue, hint, i, seed=seed + v + 70, variant=v + 70, source=src, style=look)
-
-            for i, pg in deck_like.together(retry, list(enumerate(pages))):
-                pages[i] = pg
-            if not canvas_alt(pages):
-                continue
-        if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
-            unlike = describe(kept[0]["pages"][0]) if kept[0]["pages"] else "the other attempt"
-            idea = (concepts[v] if v < len(concepts) else "") + " A different split from the other attempt."
-
-            def redo(job, v=v, unlike=unlike, idea=idea):
-                i, pg = job
-                q = copy.deepcopy(pg)
-                q.pop("own", None)
-                hint = inspire(q, v, request, look, unlike=unlike, concept=idea)
-                return i, compose(q, ask, tongue, hint, i, seed=seed + v + 40, variant=v + 40, source=src, style=look)
-
-            for i, pg in deck_like.together(redo, list(enumerate(pages))):
-                pages[i] = pg
-            if not canvas_alt(pages):
-                continue
-            if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
-                continue
+            continue
         knob = KNOBS[v % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}
         st = {**look, **knob, "seed": seed + v * 17}
         kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
-    extra = 0
-    while not like and design and len(kept) < want and extra < want:
-        extra += 1
-        v = len(kept) + 20 + extra
-        idea = f"A distinct skeleton, attempt {extra}: different split, fill the page, no stretched tables."
-
-        def more(job, v=v, idea=idea):
-            i, pg = job
-            q = copy.deepcopy(pg)
-            q.pop("own", None)
-            hint = inspire(q, v, request, look, unlike=describe(kept[0]["pages"][0]) if kept and kept[0]["pages"] else "",
-                           concept=idea)
-            return i, compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look)
-
-        pages = copy.deepcopy(made)
-        for i, pg in deck_like.together(more, list(enumerate(pages))):
-            pages[i] = pg
-        if not canvas_alt(pages):
-            continue
-        if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
-            continue
-        st = {**look, "seed": seed + v * 17}
-        kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
+        if len(kept) >= cap:
+            break
     if not kept:
         st = {**look, **(KNOBS[0] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed}
         kept.append({**finish(made, plan, lang, st, seed, src, log, mend, rounds, vary=not like), "plan": plan})
-    kept.sort(key=lambda r: -craft.deck_score(r["pages"]))
-    out, alts = kept[0], kept[1:]
+    out, alts = pick_designs(kept)
     seen = set()
     out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12], designs=1 + len(alts))
     return {**out, "plan": plan, "alts": alts}
@@ -1185,42 +1252,55 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
     spec, rep, bad = look(pages)
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
-    for turn in range(5 + rounds) if tries else ():
-        todo = [i for i, (bp, w) in enumerate(best) if w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2]
-        if turn < 5:
-            todo = [i for i in todo if not best[i][0].get("own")]
+    all_canvas = bool(pages) and all(p.get("own") for p in pages)
+    start = 5 if all_canvas and repair else 0
+    for turn in range(start, 5 + rounds) if tries else ():
+        fail_i = [i for i, (bp, w) in enumerate(best) if w[0] or turn < 3 and w[1] > 1 or turn > 4 and w[1] > 2]
+        layout_i = [i for i in fail_i if not best[i][0].get("own")]
+        canvas_i = [i for i in fail_i if best[i][0].get("own")]
+        todo = layout_i if turn < 5 else fail_i
         if turn > 4 and not repair:
             break
-        if not todo:
-            continue
         cand = [copy.deepcopy(p) for p, _ in best]
-        if turn < 3:                                                # other arrangements first: no words are lost
+        did = False
+        if turn < 3 and todo:
+            did = True
             for i in todo:
                 cand[i]["k"] += 1 + turn
-        elif turn < 5:                                              # then a roomier form of the block that does not fit
+        elif turn < 5 and todo:
+            did = True
             for i in todo:
                 hit = {order(cand[i])[int(j)] for x in _last.get(i, []) for j in re.findall(r"blocks\[(\d+)\]", x.get("msg", "")) if int(j) < len(cand[i]["blocks"])}
                 for j in hit or range(len(cand[i]["blocks"])):
                     old = cand[i]["blocks"][j]
-                    if visuals.form(old) in ("tiles", "rings"):             # key figures are picked, not a series: they never become a chart by themselves
+                    if visuals.form(old) in ("tiles", "rings"):
                         continue
                     may = [f for f, auto in visuals.forms(visuals.matter({k: v for k, v in old.items() if k != "facts"}), 1.4) if auto and f != visuals.form(old)]
                     if may:
                         cand[i]["blocks"][j] = {**visuals.swap({k: v for k, v in old.items() if k != "facts"}, may[(turn - 3) % len(may)]), "facts": old.get("facts")}
-        else:
+        mend_i = fail_i if turn >= 5 else (canvas_i if repair else [])
+        if repair and mend_i:
+            did = True
             log("改不合适的页" if lang == "zh" else "repairing pages")
             first = len(spec["slides"]) - len(cand)
             bspec, brep, bbad = look(cand)
 
             def mend(i):
+                from . import craft
                 room = _budgets(i + first, bspec, brep, lang)
                 wrong = [f"{x.get('rule')}: {x.get('msg')}" for x in bbad.get(i, [])][:6] + room[:12]
                 wrong += [str(x) for x in (cand[i].get("_review_issues") or [])][:6]
                 if cand[i].get("_judge_why"):
                     wrong.append(str(cand[i]["_judge_why"]))
-                return repair(cand[i], wrong) if wrong else cand[i]
-            for i, new in zip(todo, deck_like.together(mend, todo)):
+                out = repair(cand[i], wrong) if wrong else cand[i]
+                if (out.get("own") or {}).get("layout") == "canvas" and (out.get("own") or {}).get("boxes"):
+                    out["own"] = {**out["own"], "boxes": craft.mend(out["own"]["boxes"], out)}
+                return out
+            for i, new in zip(mend_i, deck_like.together(mend, mend_i)):
                 cand[i] = new
+            todo = sorted(set(todo) | set(mend_i))
+        if not did:
+            continue
         try:
             spec, rep, bad = look(cand)
         except engine.SpecError:
@@ -1233,9 +1313,13 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         pages = [p for p, _ in best]
         spec, rep, bad = look(pages)
     forms, first = [[visuals.form(b) for b in p["blocks"]] for p in pages], len(spec["slides"]) - len(pages)
-    boxes = []                                                      # where each block of each page stands, as shares of the slide
+    boxes = []
     for i, p in enumerate(pages):
         at = {b.get("j"): b["box"] for b in (rep.get("boxes") or {}).get(i + first, [])}
         boxes.append({n: [round(v / d, 4) for v, d in zip(at[j], (1920, 1080, 1920, 1080))] for j, n in enumerate(range(len(p["blocks"])) if p.get("own") else order(p)) if j in at})
-    return {"spec": spec, "pages": pages, "boxes": boxes, "first": first, "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]), "score": rep.get("score"), "fails": rep.get("fails"),
-            "open": [f"第 {i + 1 + len(spec['slides']) - len(pages)} 页：{SAID.get(x[0].get('rule'), x[0].get('msg'))}" for i, x in bad.items() if _worth(x)[0]], "forms": forms, "varied": changed}}
+    open_ = [_open_line(i, x, first, len(pages), lang) for i, x in bad.items() if _worth(x)[0]]
+    return {"spec": spec, "pages": pages, "boxes": boxes, "first": first,
+            "report": {"ok": not any(_worth(x)[0] for x in bad.values()), "pages": len(spec["slides"]),
+                       "score": rep.get("score"), "fails": rep.get("fails"), "open": open_,
+                       "slides": rep.get("slides"), "deck_issues": rep.get("deck_issues") or [],
+                       "forms": forms, "varied": changed}}
