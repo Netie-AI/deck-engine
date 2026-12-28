@@ -15,6 +15,7 @@ from . import same_see as S
 
 TARGET = 85
 ROUNDS = 3
+MARK = re.compile(r"内部资料|内部公开|机密|秘密|confidential|proprietary|restricted|internal use", re.I)
 
 
 def score(sample_png: bytes, render_png: bytes, sample: dict | None = None, render: dict | None = None) -> dict:
@@ -233,11 +234,14 @@ def _proved_n(payload: dict) -> tuple:
 
 
 def _keep_round(best, sc, proved, series_n, old_sc, old_p, old_series) -> bool:
-    """Keep this round unless it is a worse look, or a lower score that lost chart series."""
+    """Keep this round unless it lost chart series, emptied a proved deck, or is a worse look."""
     if best is None:
         return True
-    if old_series >= 2 and series_n < old_series and sc is not None and old_sc >= 0 and sc < old_sc:
+    if old_series >= 2 and series_n < old_series:
         return False
+    empty, had = proved[0] == 0 and proved[1] == 0, old_p[0] > 0 or old_p[1] > 0
+    if sc is not None and old_sc >= 0 and sc > old_sc:
+        return not (empty and had)
     worse_look = sc is not None and old_sc >= 0 and (old_sc - sc) >= 8
     return (proved > old_p and not worse_look) or (proved == old_p and sc is not None and sc > old_sc)
 
@@ -455,8 +459,12 @@ def _series_count(ch: dict) -> int:
 
 
 def style_faults(sample: dict, render: dict) -> list[str]:
-    """Fail when two series share a colour, a header lost its fill, or table type shrank more than 15%."""
+    """Fail when two series share a colour, a header lost its fill, a footer/mark was dropped, or table type shrank more than 15%."""
     out = []
+    had = [t for t in (sample.get("footers") or []) if str(t).strip()]
+    now = {str(t).strip() for t in (render.get("footers") or []) if str(t).strip()}
+    if had and (not now or any(MARK.search(t) and t not in now for t in had)):
+        out.append("footer")
     for ch in render.get("charts") or []:
         cols = [c.lower() for c in _chart_colours(ch) if c]
         if len(cols) >= 2 and len(set(cols)) < len(cols):
@@ -482,11 +490,11 @@ def style_faults(sample: dict, render: dict) -> list[str]:
 
 
 def look_of(blob: bytes) -> dict:
-    """Native chart colours, header fills and table sizes from a PPTX."""
+    """Native chart colours, header fills, table sizes and footer marks from a PPTX."""
     from pptx import Presentation
     from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
     prs = Presentation(io.BytesIO(blob))
-    charts, tables = [], []
+    charts, tables, footers = [], [], []
     a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
     c_ns = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 
@@ -524,7 +532,12 @@ def look_of(blob: bytes) -> dict:
         return 0.0
 
     for sl in prs.slides:
+        H = float(prs.slide_height)
         for sh in sl.shapes:
+            if getattr(sh, "has_text_frame", False) and sh.has_text_frame:
+                t = (sh.text_frame.text or "").strip()
+                if t and (MARK.search(t) or sh.top + sh.height > H * 0.88):
+                    footers.append(t[:80])
             if getattr(sh, "has_chart", False) and sh.has_chart:
                 try:
                     cols = [series_hex(s) for s in sh.chart.plots[0].series]
@@ -537,7 +550,7 @@ def look_of(blob: bytes) -> dict:
                 fills = [cell_fill(c) for c in t.rows[0].cells]
                 sizes = [sz for r in t.rows for c in r.cells if (sz := cell_size(c))]
                 tables.append({"header_fill": fills, "sizes": sizes})
-    return {"charts": charts, "tables": tables}
+    return {"charts": charts, "tables": tables, "footers": footers}
 
 
 def _geom_diff(a: dict, b: dict) -> list[str]:

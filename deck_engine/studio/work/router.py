@@ -49,6 +49,11 @@ class Swap(BaseModel):
     chat: str = Field("", max_length=12)
 
 
+class Choose(BaseModel):
+    i: int = 0
+    chat: str = Field("", max_length=12)
+
+
 class Hand(BaseModel):
     page: int = 0
     do: str = Field("", max_length=10)
@@ -212,6 +217,11 @@ def build(store, pool, render) -> APIRouter:
     def look(pid: str, rid: str, chat: str = ""):
         pdir(pid)
         return job(chat, desk.look, pid, chat or None, rid, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/pick")
+    def pick(pid: str, rid: str, x: Choose):
+        pdir(pid)
+        return job(x.chat, desk.pick, pid, x.chat or None, rid, x.i, render=render)
 
     # ---- by hand, page by page
     @r.get("/api/work/projects/{pid}/runs/{rid}/fields/{page}")

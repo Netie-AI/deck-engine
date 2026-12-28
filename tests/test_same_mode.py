@@ -1333,6 +1333,8 @@ def test_multi_series_chart_does_not_collapse_to_one():
     three, one = (10, 1, 3), (80, 1, 1)
     assert F._keep_round({}, 76.3, three, 3, -1, (0, 0, 0), 0)
     assert not F._keep_round({"x": 1}, 73.2, one, 1, 76.3, three, 3)
+    assert F._keep_round({"x": 1}, 78.9, (8, 1, 2), 2, 76.1, (10, 1, 2), 2)
+    assert not F._keep_round({"x": 1}, 80.0, (0, 0, 0), 0, 76.1, (10, 1, 2), 2)
 
 
 def test_chart_does_not_fill_from_a_label_lookup():
@@ -1631,3 +1633,50 @@ def test_empty_page_title_is_filled_from_the_plan():
     val, _ = DL.prove(_S(), page, {"slots": {"t1": {"drop": True}}}, pr, {}, False,
                       {"facts": ["H1"], "title": "Q3 fruit sold"})
     assert val["slots"]["t1"][0]["text"] == "Q3 fruit sold"
+
+
+def test_clip_title_does_not_cut_mid_word():
+    t = DL._clip_title("Quarterly revenue grew across every region this financial year", 40)
+    assert len(t) <= 40 and not t.endswith("finan") and " " in t
+    zh = DL._clip_title("本月交付进度达到计划并且完成全部节点检查工作", 20)
+    assert len(zh) <= 20
+
+
+def test_prove_flags_dropped_table_rows_and_empty_cells():
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Action", "Cost"], "open": [True, True]}]
+                      + [{"c": [f"a{i}", "1"], "open": [True, True]} for i in range(5)],
+                  looks={0: 12, 1: 12}, room=400)
+    page = {"n": 3, "title": None, "slots": [tbl]}
+    facts = [{"id": "H1", "text": "alpha 11 beta 12 gamma 13 delta 14", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    names = [("alpha", "11"), ("beta", "12"), ("gamma", "13"), ("delta", "14")]
+    got = {"slots": {"g1": [{"like": 0, "keep": True}]
+                            + [{"like": i + 1, "c": [n, v], "src": ["H1"]} for i, (n, v) in enumerate(names)]
+                            + [{"like": 5, "c": ["160000", "72000"], "src": ["H1"]}]}}
+    _, fix = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert any("dropped rows" in f for f in fix)
+    facts2 = [{"id": "H1", "text": "tanker went ahead this quarter", "when": "", "src": ["L1"]}]
+    pr2 = DL.Proof(facts2, {"L1": facts2[0]["text"]}, "en")
+    got2 = {"slots": {"g1": [{"like": 0, "keep": True}, {"like": 1, "c": ["tanker", "160000"], "src": ["H1"]}]}}
+    _, fix2 = DL.prove(_S(), page, got2, pr2, {}, False, {"facts": ["H1"]})
+    assert any("empty cell" in f for f in fix2)
+
+
+def test_confidentiality_mark_is_kept_and_its_loss_fails():
+    from pptx import Presentation
+    from pptx.util import Emu, Inches
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Emu(12192000), Emu(6858000)
+    for i in range(2):
+        sl = prs.slides.add_slide(prs.slide_layouts[6])
+        sl.shapes.add_textbox(Inches(0.4), Inches(0.4), Inches(8), Inches(0.5)).text_frame.text = f"Title {i}"
+        sl.shapes.add_textbox(Inches(0.4), Inches(7.05), Inches(4), Inches(0.3)).text_frame.text = "内部资料"
+    blob = _pptx_bytes(prs)
+    look = F.look_of(blob)
+    assert any("内部资料" in t for t in look["footers"])
+    assert "footer" in F.style_faults(look, {"footers": []})
+    assert "footer" not in F.style_faults(look, look)
+    s = DL.Sample(blob)
+    assert any("内部资料" in t for t in s.frame.values())
+    assert DL._hold_frame("内部资料") and not DL._hold_frame("page 3")

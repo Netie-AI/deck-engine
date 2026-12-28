@@ -2,9 +2,10 @@
 
 authored.py had 11 forms chosen by hand. Here a page is learned by code, with no model:
 
-    learn    a finished page (an engine spec, or a PPTX page with every box where it stands) -> `mask`: the words become 字, the digits 8 and the
-             chart figures a fixed ramp, so a form holds the design and the length of every box and nothing of what was said.
-             It has to be masked before it is saved: a company page stays on the computer it came from, the form may travel.
+    learn    a finished page (an engine spec, or a PPTX page with every box where it stands). The house bank (`deck_engine/forms.json`)
+             still `mask`es: words become 字, digits 8, so a public form holds the design and nothing of what was said.
+             The person's local bank (`~/.deck-studio/forms.json`) keeps the original wording so they and the model can learn the
+             real slot patterns. Unknown fields are still dropped. `mask_boxes` stays for house and for any public export.
     vary     the same page with one chart, list or table shown another way (visuals.py says which ways can carry it), and
              with its panels swapped
     gate     every form is rendered full. Text that overflows or shrinks, a blank quarter, a type under 14px: it does not get in.
@@ -296,14 +297,17 @@ def cut_to(paras: list[str], size: float, w: float, h: float) -> list[str]:
     return paras
 
 
-def mask_boxes(s: dict) -> dict:
-    out = {**{k: v for k, v in s.items() if k in ("layout", "original")}, "title": words(s.get("title") or ""), "boxes": []}
+def mask_boxes(s: dict, mask_text: bool = True) -> dict:
+    """Drop unknown fields. House/public export also replaces words with 字/x/8; a local bank keeps the original wording."""
+    hide = words if mask_text else (lambda t: t)
+    out = {**{k: v for k, v in s.items() if k in ("layout", "original")}, "title": hide(s.get("title") or ""), "boxes": []}
     for b in s["boxes"]:
         b = {k: copy.deepcopy(v) for k, v in b.items() if k in KEEP["box"]}
         if b.get("text"):
             was = [q for q in b.get("paras") or [] if str(q.get("t") or "").strip()]
-            t = cut_to([words(str(q["t"]).replace("\n", " ")) for q in was] or words(b["text"]).split("\n"), float(b.get("size") or 24), b["w"], b["h"])
-            b["text"], b["wrap"], b["fit_min"] = "\n".join(t), True, .72      # new words turn at the edge of the box and may shrink as far as kb_fill lets a filled one
+            raw = [hide(str(q["t"]).replace("\n", " ")) for q in was] or hide(b["text"]).split("\n")
+            t = cut_to(raw, float(b.get("size") or 24), b["w"], b["h"]) if mask_text else raw
+            b["text"], b["wrap"], b["fit_min"] = "\n".join(t), True, .72
             if was:
                 b["paras"] = [{**{k: v for k, v in q.items() if k in KEEP["para"]}, "t": x} for q, x in zip(was, t)]
         if b.get("table"):
@@ -313,16 +317,19 @@ def mask_boxes(s: dict) -> dict:
                 r["cells"] = [{k: v for k, v in c.items() if k in KEEP["cell"]} for c in r["cells"]]
                 sizes = Counter(c.get("size") for c in r["cells"] if c.get("t")) or usual
                 for j, c in enumerate(r["cells"]):
-                    if not c.get("t") and sizes:             # an empty cell has no size of its own
+                    if not c.get("t") and sizes:
                         c["size"] = sizes.most_common(1)[0][0]
                     w = (wide[j] if j < len(wide) else 1 / len(r["cells"])) if not c.get("span") else sum(wide[j:j + c["span"][1]])
-                    c["t"] = "" if c.get("spanned") else " ".join(cut_to((words(str(c.get("t") or "")) or "字字").split("\n"), c.get("size") or 18, b["w"] * w - .006, b["h"] * (r.get("h") or .1) / tall - .004))
+                    said = str(c.get("t") or "")
+                    c["t"] = "" if c.get("spanned") else (
+                        " ".join(cut_to((hide(said) or "字字").split("\n"), c.get("size") or 18, b["w"] * w - .006, b["h"] * (r.get("h") or .1) / tall - .004))
+                        if mask_text else said)
         if b.get("chart"):
-            c = _figures(b["chart"])
+            c = _figures(b["chart"]) if mask_text else dict(b["chart"])
             b["chart"] = {k: c[k] for k in ("chart", "categories", "values", "color", "legend", "value_labels") if k in c}
-            b["chart"]["categories"] = [words(str(x)) for x in c.get("categories") or []]
+            b["chart"]["categories"] = [hide(str(x)) for x in c.get("categories") or []]
             if c.get("series"):
-                b["chart"]["series"] = [{"name": words(str(x.get("name") or "")) or "x", "values": x["values"], **({"color": x["color"]} if x.get("color") else {})} for x in c["series"]]
+                b["chart"]["series"] = [{"name": hide(str(x.get("name") or "")) or "x", "values": x["values"], **({"color": x["color"]} if x.get("color") else {})} for x in c["series"]]
         out["boxes"].append(b)
     return out
 
@@ -467,12 +474,16 @@ def variants(s: dict, two: int = 8) -> list[tuple[str, dict]]:
     return out + [(f"{k}, turned", t) for k, v in out if (t := turned(v))]
 
 
-def learn(spec: dict, origin: str = "own", vary: bool = True) -> tuple[list[dict], Counter]:
-    """Every content page of a finished deck -> forms, not gated yet, and why the other pages were left out."""
+def learn(spec: dict, origin: str = "own", vary: bool = True, mask_text: bool = True) -> tuple[list[dict], Counter]:
+    """Every content page of a finished deck -> forms, not gated yet, and why the other pages were left out.
+
+    mask_text True (house / public export): words become 字/x/8 and leftover real words are refused.
+    mask_text False (local bank on this laptop): original wording stays; leaks is not a reason to drop the page.
+    """
     out, why = [], Counter()
     style = {k: v for k, v in (spec.get("style") or {}).items() if k in STYLE}
     def add(f, s, no, how, zh, en, kind, need):
-        if leaks(f, s):
+        if mask_text and leaks(f, s):
             why["words left in the form"] += 1
         elif schema.validate({"meta": {"title": "t"}, "style": style, "slides": [f]}):
             why["not valid once masked"] += 1
@@ -482,14 +493,15 @@ def learn(spec: dict, origin: str = "own", vary: bool = True) -> tuple[list[dict
     for no, page in enumerate(spec.get("slides") or []):
         if page.get("layout") == "canvas" and page.get("original"):
             need, kind, zh, en = parts(page)
-            add(mask_boxes(page), page, no, "as it stands", zh, en, kind, need)
+            add(mask_boxes(page, mask_text), page, no, "as it stands", zh, en, kind, need)
             continue
         no_good = usable(page)
         if no_good:
             why[no_good] += 1
             continue
         for how, s in variants(page) if vary else [("as drawn", page)]:
-            f = mask({**{k: v for k, v in s.items() if k not in DROP}, "title": s.get("title") or ""})
+            raw = {**{k: v for k, v in s.items() if k not in DROP}, "title": s.get("title") or ""}
+            f = mask(raw) if mask_text else raw
             add(f, page, no, how, said(f), said(f, "en"), kinds(f), needs(f, s))
     return out, why
 
@@ -593,7 +605,7 @@ def remember(spec: dict, p: Path | None = None, origin: str = "own") -> tuple[in
     p = p or home()
     bank = load(p)
     was = len(bank)
-    forms, why = learn(spec, origin)
+    forms, why = learn(spec, origin, mask_text=False)
     why += gate(forms, bank, look_at=load(HOUSE))
     save(bank, p)
     return len(bank) - was, why
@@ -767,7 +779,8 @@ def main(argv=None) -> int:
             p = Path(x)
             try:
                 left = Counter()
-                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if to.resolve() == HOUSE else hashlib.sha1(p.read_bytes()).hexdigest()[:8])
+                house = to.resolve() == HOUSE.resolve()
+                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if house else hashlib.sha1(p.read_bytes()).hexdigest()[:8], mask_text=house)
             except (FormError, ValueError, OSError) as e:
                 print(f"{p.name}: not learned, {str(e)[:160]}", file=sys.stderr)
                 continue

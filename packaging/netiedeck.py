@@ -234,9 +234,11 @@ def main() -> int:
     tray_on = os.name == "nt" and FROZEN
     store = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
     if a.selftest:
+        p = Path("selftest.txt")
+        p.write_text("selftest start\n", encoding="utf-8")
         if tray_on:
-            Path("selftest.txt").unlink(missing_ok=True)
-            _say_to(Path("selftest.txt"))
+            _say_to(p)
+        print("selftest start", flush=True)
         try:
             return selftest()
         except BaseException:

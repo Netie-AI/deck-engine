@@ -36,7 +36,7 @@
   "preview-skips-craft": [
     "deck_engine/engine.py"
   ],
-  "photos-not-front": true,
+  "photos-not-front": false,
   "lessons-not-front": true,
   "library-not-front": true,
   "variation-not-front": true

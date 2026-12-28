@@ -81,6 +81,27 @@ def _slide_text(t: str) -> str:
     return HOW.sub(" ", t or "").strip()
 
 
+MARK = re.compile(r"内部资料|内部公开|机密|秘密|confidential|proprietary|restricted|internal use", re.I)
+
+
+def _hold_frame(t: str) -> bool:
+    """A sample footer or confidentiality mark stays on every rebuilt slide."""
+    return bool(MARK.search(t or ""))
+
+
+def _clip_title(t: str, n: int = 60) -> str:
+    """Shorten a chart title at a word or clause, never in the middle of a word."""
+    t = _slide_text(t)
+    if len(t) <= n:
+        return t
+    cut = t[:n]
+    for sep in (" ", "，", ",", "、", "：", ":"):
+        i = cut.rfind(sep)
+        if i > n // 2:
+            return cut[:i].rstrip()
+    return cut.rstrip()
+
+
 # ------------------------------------------------------------------ cutting
 
 @dataclass
@@ -210,6 +231,13 @@ class Sample:
             for k in {self._sign(s, r) for s, r in page} - {None}:
                 seen[k] = seen.get(k, 0) + 1
         frame = {k for k, n in seen.items() if n >= max(3, len(flat) * .5)} if len(flat) > 3 else set()
+        for page in flat:
+            for s, r in page:
+                t = s.text_frame.text.strip() if s.has_text_frame else ""
+                if t and MARK.search(t) and r[1] > self.H * .82:
+                    k = self._sign(s, r)
+                    if k:
+                        frame.add(k)
         self.frame = {f"F{i}": t for i, t in enumerate(dict.fromkeys(k[1] for k in seen if k in frame and k[0] == "text" and len(k[1]) > 3), 1)}      # the same line on most pages
         # pictures of the layout and the master (a logo in the corner) are not on the slide, but words must not run into them
         self.under = [[q for y in (sl.slide_layout, sl.slide_layout.slide_master) for x, q in _all(y.shapes) if x.shape_type == 13 and q[2] * q[3] < self.W * self.H * .1] for sl in self.prs.slides]
@@ -657,7 +685,7 @@ def _derived(fig: str, held: list[float]) -> bool:
                 return True
             if lo and hi / lo <= 20 and _pct_close(100.0 * (hi - lo) / lo, v):
                 return True
-            if hi and hi / lo <= 20 and _pct_close(100.0 * (hi - lo) / hi, v):
+            if hi and lo and hi / lo <= 20 and _pct_close(100.0 * (hi - lo) / hi, v):
                 return True
     return False
 
@@ -1373,7 +1401,10 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                     rows.append({"like": k, "keep": True} if y.get("keep") or k == 0 else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]})
                     continue
                 c = [None if not o else _slide_text(str(t if t is not None else "").strip()) for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]
+                intended = list(c)
                 c = [t if not t or pr.ok(t, y.get("src"), at) else "" for t in c]
+                if any(str(a or "").strip() and not str(b or "").strip() for a, b in zip(intended, c)):
+                    fix.append(f"{x.id}: empty cell the notes still hold")
                 if any(c):
                     rows.append({"like": k, "c": c})
             if not saw_frag and not any(not r.get("keep") and any(str(c or "").strip() for c in _cells(r.get("c"))) for r in rows):
@@ -1384,6 +1415,9 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 if over > 1.02:
                     fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room: shorter cells or fewer rows")
             data = [r for r in rows if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in _cells(r.get("c")))]
+            wanted = [y for y in _table_items(v, cols) if y.get("c") and any(str(c or "").strip() for c in _cells(y.get("c")))]
+            if wanted and len(data) < len(wanted):
+                fix.append(f"{x.id}: table dropped rows the notes still hold")
             vals[x.id] = rows if (data or any(r.get("keep") for r in rows)) else {"drop": True}
             if not data:
                 fix.append(f"{x.id}: table has no data rows")
@@ -1407,7 +1441,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 fix.append(f"{x.id}: needs labels and series with one value per label")
                 vals[x.id] = {"drop": True}
             else:
-                t = _slide_text(str(v.get("title") or ""))[:60]
+                t = _clip_title(str(v.get("title") or ""), 60)
                 vals[x.id] = {"chart": {"labels": lab, "series": ser, "title": t if t and pr.ok(t, src, at) else ""}}
         else:
             v = v if isinstance(v, dict) else {"items": v} if isinstance(v, list) else {}
@@ -2514,6 +2548,8 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     log("building")
     frame = {}
     for i, t in s.frame.items():
+        if _hold_frame(t):
+            continue
         new = (plan.get("frame") or {}).get(i)
         if isinstance(new, str) and new.strip() != t:
             frame[t] = new.strip() if not new.strip() or pr.ok(new, list(pr.facts), f"frame {i}") else ""

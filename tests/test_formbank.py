@@ -261,6 +261,29 @@ def test_a_note_over_a_table_goes_and_the_panel_under_it_stays():
     assert note not in out and panel in out
 
 
+def test_local_learn_keeps_original_wording_and_still_drops_unknown_fields():
+    """The laptop bank keeps 某客户 so slot patterns can be learned; house still masks; runs/link still go."""
+    s = placed()
+    s["boxes"][1]["paras"][0]["runs"] = [{"t": "某客户", "px": 20}]
+    s["boxes"][1]["link"] = "某客户的地址"
+    local, _ = F.learn({"slides": [s]}, vary=False, mask_text=False)
+    dump = json.dumps(local[0]["slide"], ensure_ascii=False)
+    assert local and "某客户" in dump and "73.6" in dump
+    assert "runs" not in dump and "link" not in dump
+    house, _ = F.learn({"slides": [copy.deepcopy(s)]}, vary=False, mask_text=True)
+    hid = json.dumps(house[0]["slide"], ensure_ascii=False)
+    assert "某客户" not in hid and "73.6" not in hid and "字" in hid
+
+
+def test_remember_does_not_refuse_original_wording(tmp_path, monkeypatch):
+    s = placed()
+    monkeypatch.setattr(F, "gate", lambda forms, bank, **k: bank.extend(forms) or __import__("collections").Counter())
+    n, why = F.remember({"meta": {"title": "t"}, "style": {"pack": "hw-report"}, "slides": [s]}, tmp_path / "forms.json")
+    kept = (tmp_path / "forms.json").read_text("utf-8")
+    assert n >= 1 and "某客户" in kept
+    assert "words left" not in " ".join(why) and "leaks" not in " ".join(why)
+
+
 def test_contents_pages_stamps_and_edge_bands_are_not_learned(tmp_path):
     import office_like as O
     from pptx import Presentation

@@ -251,7 +251,9 @@ function plan(v, cid, m) {
   const req = h("textarea", { class: "field", rows: 2, oninput: () => { b.request = req.value; } }); req.value = b.request;
   const pages = h("input", { class: "pill-in", style: "width:92px", type: "number", min: 2, max: 24, value: b.pages || "", placeholder: L("自动", "auto"), oninput: () => { b.pages = +pages.value || null; } });
   const extra = h("div", { class: "kv", style: "margin-top:10px" }, h("span", {}, L("页数", "Pages")), h("div", { class: "choice2" }, pages), h("span", {}, L("语言", "Language")), pills([["zh", "中文"], ["en", "English"]], () => b.lang, (k) => { b.lang = k; }));
-  const reqBox = h("div", { hidden: true, style: "margin-top:12px" }, h("span", { class: "muted small" }, L("要求（可以改）", "Request (editable)")), req);
+  if (b.web === undefined) b.web = true;
+  if (b.find === undefined) b.find = true;
+  if (b.learn === undefined) b.learn = true;
   const start = act(async () => { const { questions, here, ...rest } = b; await W(`/projects/${S.v.id}/chats/${cid}/go`, "POST", { message: m.id, change: rest }); await talk(S.v.id, cid); });
   const target = b.project && S.home.projects.find((p) => p.id === b.project);
   const mv = (q) => act(async () => { const r = await W(`/projects/${pid}/move?${q}`, "POST"); await load(); go(`#/c/${r.pid}/${cid}`); });
@@ -270,22 +272,26 @@ function plan(v, cid, m) {
   const words = h("div", { class: "note", style: "margin-top:12px" }, h("span", {}, L("海报上只写你说的字。", "Only your words go on the poster. "), v.pictures.length ? L("会用你放进来的照片。", "Your photo is used. ") : h("button", { class: "btn sm", style: "margin-right:8px", onclick: () => pickFiles(more, "image/*") }, L("加一张照片", "Add a photo")), null));
   const paperRow = h("div", { style: "display:contents" }, h("span", {}, L("资料", "Papers")), samples.length ? h("div", { class: "choice2" }, samples.slice(0, 8).map((f) => h("span", { class: "fchip" }, ic("file"), h("span", {}, f.name))), samples.length > 8 ? h("span", { class: "muted small" }, `+${samples.length - 8}`) : null, h("button", { class: "btn ghost sm", onclick: () => pickFiles(more) }, L("再加", "Add"))) : drop);
   const whole = () => b.make === "app" && b.ready && !samples.length;        // a ready-made app brings its own tables: no papers, no model
-  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20); };
+  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20) && (b.said || b.request || "").replace(/\s/g, "").length < 12; };
   const paintMake = () => {
-    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; webRow.style.display = o ? "none" : "contents"; if (ask) ask.hidden = p || f;
+    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;
     if (p || f) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
     paintStart(); };
-  const web = pills([["", L("不上网", "Off")], ["1", L("上网查", "Search the web")]], () => (b.web ? "1" : ""), (k) => { b.web = !!k; paintStart(); });
+  const web = pills([["1", L("上网查", "Search the web")], ["", L("不上网", "Off")]], () => (b.web ? "1" : ""), (k) => { b.web = !!k; paintStart(); });
   const webRow = h("div", { style: "display:contents" }, h("span", {}, L("上网", "Internet")), h("div", { class: "choice2" }, web, h("span", { class: "muted small" }, L("只发出你打的字，文件内容不会发出去。查到的网页会列出来", "Only the words you typed are sent, never your files. Every page used is listed"))));
+  const find = pills([["1", L("找图", "Find photos")], ["", L("不找", "Off")]], () => (b.find !== false ? "1" : ""), (k) => { b.find = !!k; });
+  const learnOn = pills([["1", L("学习", "Learn")], ["", L("不学", "Off")]], () => (b.learn !== false ? "1" : ""), (k) => { b.learn = !!k; });
+  const reqBox = h("div", { hidden: true, style: "margin-top:12px" }, h("span", { class: "muted small" }, L("要求（可以改）", "Request (editable)")), req,
+    h("div", { class: "kv", style: "margin-top:10px" }, webRow, h("span", {}, L("找图", "Photos")), find, h("span", {}, L("学习", "Learn")), learnOn), extra);
   const sizeRow = h("div", { style: "display:contents" }, h("span", {}, L("尺寸", "Size")), size);
   paintMake();
   return h("div", { class: "plan" }, h("p", { class: "lead2" }, b.about || b.request),
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
-      sizeRow, paperRow, webRow), own, shots, words,
+      sizeRow, paperRow), own, shots, words,
     b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${b.kind_name}"`)) : null, ask, join,
-    h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox, extra);
+    h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox);
 }
 
 /* a finished file */
@@ -298,11 +304,14 @@ function result(v, cid, m, r, newest) {
   const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}${L("：", ": ")}${tell(x.why || "")}`)))) : null);
   const asks = (R.asks || R.confirm || []).map((a) => (typeof a === "string" ? a : a.q || a.ask)).filter(Boolean).slice(0, 4);
   const again = r.ext === "pptx" && r.how === "new" ? h("button", { class: "btn sm", onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST"); await talk(pid, cid); }) }, L("换个样子", "Another look")) : null;
+  const picks = R.picks || [];
+  const pickRow = picks.length ? h("div", { class: "thumbs", style: "margin-top:8px" }, picks.map((p, i) => h("button", { title: L("用这个版式", "Keep this look"), onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/pick`, "POST", { i, chat: cid }); toast(L("记下了这个版式", "Kept this look")); await talk(pid, cid); }) }, h("img", { src: pageJpg(pid, r, i + 1), alt: p.zh || String(i + 1) }), h("span", { class: "no" }, (p.zh || String(i + 1)).slice(0, 8))))) : null;
   const fid = R.fidelity || {};
   const fidBadge = fid.vision === "model" && fid.score != null ? h("span", { class: "badge" }, L(`像样例 ${fid.score}`, `Like sample ${fid.score}`)) : (fid.vision === "failed" ? h("span", { class: "badge" }, L("观感核对失败", "Visual check failed")) : (fid.vision === "skipped" || R.visual_check === "skipped" || R.visual_check === "failed" ? h("span", { class: "badge" }, L("观感核对已跳过", "Visual check skipped")) : (fid.score != null ? h("span", { class: "badge" }, L(`结构 ${fid.score}`, `Structure ${fid.score}`)) : null)));
   return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), fidBadge, h("span", { class: "sp" }),
       r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
-    grid, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
+    grid, pickRow, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
+    R.read && R.read.length ? h("details", { open: true }, h("summary", {}, L("从图上读到的数字，请核对", "Figures read from the picture, please check")), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.read.slice(0, 20).map((x) => h("li", {}, x)))) : null,
     newest && (asks.length || (R.photos_needed || []).length) ? h("div", { class: "todo" }, h("b", {}, L("只有你知道，回一句就补上", "Only you know this. Reply and it goes in")), h("ul", {}, [...asks, ...(R.photos_needed || []).map((x) => L("要放照片：", "Photo: ") + x)].map((a) => h("li", {}, a)))) : null,
     R.rebuilt ? h("p", { class: "small muted", style: "margin:10px 0 0" }, tell(R.rebuilt)) : null,
     R.web && R.web.pages.length ? h("details", { open: true }, h("summary", {}, L(`网上来的内容（${R.web.pages.length} 页），请核对`, `From the internet (${R.web.pages.length} pages), please check`)), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.web.pages.map((x) => h("li", {}, h("a", { href: /^https:/.test(x.url) ? x.url : "#", target: "_blank", rel: "noopener noreferrer" }, x.title), ` ${x.at}`)))) : null,

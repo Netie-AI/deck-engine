@@ -300,7 +300,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn")}}
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
     if b["way"] == "same" and b.get("sample"):
@@ -314,9 +314,10 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         net = look_up.gather(store, pid, said, bool(b.get("web")) and (look_up.wants(said) or not look_up.links(said)), b["lang"], _ask([]) if ready() else None, log)
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
-        if len(_matter(said)) < 12 or b["way"] != "same":
+        said_ok = len(_matter(said)) >= 12
+        if not (said_ok and (b["way"] == "same" or b["make"] == "deck")):
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
-        _own_words(store, pid, said)                        # a form or a letter is often filled from one sentence
+        _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
@@ -326,7 +327,8 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         r["report"]["web"] = net
         _write(d / "runs" / rid / "run.json", r)
     out = _say(store, pid, cid, role="desk", kind="run", run=rid, text=_done(r))
-    _learned(store, pid, cid, out["id"], [x.get("text") or "" for x in c["messages"] if x["role"] == "me"] + ([f"Answers to questions:\n{told}"] if told else []))
+    if b.get("learn") is not False:
+        _learned(store, pid, cid, out["id"], [x.get("text") or "" for x in c["messages"] if x["role"] == "me"] + ([f"Answers to questions:\n{told}"] if told else []))
     return out
 
 
@@ -447,6 +449,11 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
         look = (like or {}).get("style") or b.get("look") or p.get("look")
+        if not like:
+            from . import front as FR
+            got = FR.try_deck(d, p, facts, want, _ask(record), b, seed, log)
+            if got:
+                return _deck(store, pid, got, {"seed": seed, "style": {"pack": got["spec"]["style"]["pack"]}, "lang": b["lang"], "source": "front", "front": got.get("front")}, meta, b["request"], record, t0, log, render)
         r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
@@ -852,6 +859,22 @@ def swap(store: Path, pid: str, cid: str | None, rid: str, page: int, block: str
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, what, [], t0, log, render, tries=0, only=[page]), what + "。数字没有变。")
 
 
+def pick(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda t: None, render=None) -> dict:
+    """The person kept one of the four looks. Remembered on this laptop only."""
+    rd, r = _run(store, pid, rid)
+    g = _read(rd / "pages.json")
+    picks = (g.get("front") or {}).get("picks") or (r.get("report") or {}).get("picks") or []
+    if not 0 <= int(i) < len(picks):
+        raise Err("没有这个版式")
+    from . import front as FR
+    full = {**picks[int(i)]}
+    spec = _read(rd / "spec.json")
+    if spec and spec.get("slides") and int(i) < len(spec["slides"]):
+        full["spec"] = {"meta": spec.get("meta") or {"title": "页"}, "style": spec.get("style") or {}, "slides": [spec["slides"][int(i)]]}
+    FR.keep(full, 0)
+    return _tell(store, pid, cid, rid, f"记下了「{full.get('zh') or full.get('id') or '这一页'}」。")
+
+
 def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, render=None) -> dict:
     """The same content with other visuals, arrangement and look. No model."""
     rd, r = _run(store, pid, rid)
@@ -921,6 +944,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             left = [p for i, p in enumerate(g["pages"]) if i + first not in nums]
             if len(left) == len(g["pages"]) or not left:
                 raise Err(f"能删的是第 {first} 到 {last} 页")
+            from . import front as FR
+            for n in nums:
+                FR.touch(g, n, 1)
             return _tell(store, pid, cid, _again(store, pid, rid, left, g, r, f"删掉第 {'、'.join(map(str, nums))} 页", [], t0, log, render), f"删掉了第 {'、'.join(map(str, nums))} 页。")
     if not ready():
         raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
