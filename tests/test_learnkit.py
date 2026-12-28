@@ -701,7 +701,9 @@ def _native(ref, title="Capacity north held"):
 def _dress(tmp_path, monkeypatch, pages, natives, seed=1):
     monkeypatch.setattr(hand, "designs", lambda store: [
         {"ref": r, "moment": "kpi_dashboard", "native": natives[r], "polished": True,
-         "bg": "", "item": r,
+         "bg": "", "item": r, "what": "", "nature": "redrawn KB page", "intent": "",
+         "use_for": "", "keywords": "chart", "when": "", "quality": 5, "fidelity": 100,
+         "doc_types": [],
          "slots": {"text": [{}] * 3, "table": [], "chart": ["chart"], "pic": []},
          "titles": natives[r].get("title") or r}
         for r in natives])
@@ -758,6 +760,36 @@ def test_pick_n_stays_inside_original_fit_gate(tmp_path, monkeypatch):
                           "series": [{"name": "n", "values": [1, 2]}]}]}]
     _dress(tmp_path, monkeypatch, pages, natives, seed=3)
     assert pages[0]["ref"] == "t1"
+
+
+def test_dress_fallback_does_not_offer_unusable(tmp_path, monkeypatch):
+    """When pick_n returns nothing, K.rank must not see catalog rows with usable=false."""
+    natives = {
+        "cover1": _native("cover1", "unrelated cover"),
+        "badchart": _native("badchart"),
+        "bad2": _native("bad2"),
+    }
+    catalog.save(tmp_path, _card("cover1", "cover", "capacity", score=99))
+    catalog.save(tmp_path, _card("badchart", "chart", "capacity", usable=False, score=99))
+    catalog.save(tmp_path, _card("bad2", "chart", "capacity", usable=False, score=90))
+    ranked = []
+
+    def capture(slide, pool, ledger, doc_type, prev):
+        ranked.extend(t.get("ref") for t in pool)
+        return list(pool)[:3]
+
+    monkeypatch.setattr(K, "rank", capture)
+    pages = [{"layout": "auto", "title": "Capacity north held", "subtitle": "", "message": "",
+              "takeaway": "", "shows": ["trend"], "k": 0,
+              "blocks": [{"type": "chart", "chart": "line", "categories": ["Q1", "Q2"],
+                          "series": [{"name": "n", "values": [1, 2]}]}]}]
+    _dress(tmp_path, monkeypatch, pages, natives, seed=1)
+    assert "badchart" not in ranked and "bad2" not in ranked
+    assert pages[0].get("ref") not in ("badchart", "bad2")
+    assert catalog.is_usable({"usable": True})
+    assert not catalog.is_usable({"usable": False})
+    assert not catalog.is_usable({"usable": "false"})
+    assert catalog.is_usable({})
 
 
 def test_replace_lowers_weight_on_list_shows_dress(tmp_path, monkeypatch):
@@ -821,6 +853,9 @@ def test_guide_budget_keeps_criteria_when_glossary_is_long(tmp_path):
         "Figures must name a source document.\n", "utf-8")
     (d / "wedding.md").write_text(
         "---\nproject_type: wedding\n---\nSeating charts ignore sources.\n", "utf-8")
+    (d / "monthly-review.md").write_text(
+        "---\nproject_type: monthly-review\napplies_when: review, cluster\n---\n"
+        "Monthly review neighbour must not leak in.\n", "utf-8")
     (knowledge.root(tmp_path) / "standards").mkdir(parents=True)
     (knowledge.root(tmp_path) / "standards" / "deck.md").write_text(
         "A right deck: one claim per page, native charts, a source line on figures.\n", "utf-8")
@@ -831,6 +866,7 @@ def test_guide_budget_keeps_criteria_when_glossary_is_long(tmp_path):
     assert "smart compute" in text
     assert "filler-term-00" not in text
     assert "Seating charts" not in text
+    assert "Monthly review neighbour" not in text
     assert len(text) <= 2000
 
 

@@ -389,6 +389,8 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
     from ..learnkit import catalog as C
     from ..learnkit import feedback as FB
     cards, weights = C.load(store), FB.weights(store)
+    blocked = {c["ref"] for c in cards if not C.is_usable(c)}
+    pool = [t for t in pool if t.get("ref") not in blocked]
     by_ref = {t["ref"]: t for t in pool}
     seed = int((style or {}).get("seed") or 0)
     taken = {p.get("ref") for p in pages if p.get("ref")}

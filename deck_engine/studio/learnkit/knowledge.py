@@ -122,18 +122,21 @@ def _front(text: str) -> tuple[dict, str]:
 
 
 def criteria(store: Path | None, project_type: str = "", product: str = "") -> str:
-    """Review criteria whose front matter matches project_type. Typed files are not dumped for empty kind."""
+    """Typed criteria match project_type exactly. Shared words like 'review' do not pull in a neighbour."""
     d = root(store) / "criteria"
     if not d.is_dir():
         return ""
-    want = {w.lower() for w in WORD.findall(f"{project_type} {product}")}
+    pt_want = (project_type or "").strip().lower()
+    prod = {w.lower() for w in WORD.findall(product or "")}
     hits = []
     for f in sorted(d.glob("*.md")):
         meta, body = _front(f.read_text("utf-8", errors="replace"))
-        keys = {w.lower() for w in WORD.findall(" ".join(str(meta.get(k) or "") for k in ("project_type", "applies_when")))}
-        pt = (meta.get("project_type") or "").lower()
-        if want:
-            if pt == (project_type or "").lower() or (keys & want):
+        pt = (meta.get("project_type") or "").strip().lower()
+        applies = {w.lower() for w in WORD.findall(str(meta.get("applies_when") or ""))}
+        if pt_want:
+            if pt == pt_want:
+                hits.append(body.strip())
+            elif not pt and prod and (applies & prod):
                 hits.append(body.strip())
         elif not pt:
             hits.append(body.strip())

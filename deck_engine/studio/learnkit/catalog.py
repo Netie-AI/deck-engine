@@ -82,6 +82,15 @@ def _words(text: str) -> set[str]:
     return out
 
 
+def is_usable(card: dict | None) -> bool:
+    """Only a real boolean True counts. Missing usable stays allowed; 'false' and 0 do not."""
+    if card is None:
+        return False
+    if "usable" not in card:
+        return True
+    return card.get("usable") is True
+
+
 def role_ok(card: dict, role: str) -> bool:
     if not role:
         return True
@@ -225,7 +234,7 @@ def normalize(card: dict) -> dict:
         score = max(0, min(100, int(score)))
     except (TypeError, ValueError):
         score = 50
-    usable = bool(card.get("usable", True)) and "not_a_slide" not in issues and "broken_image" not in issues
+    usable = is_usable(card) and "not_a_slide" not in issues and "broken_image" not in issues
     role = card.get("role") if card.get("role") in ROLES else role_of(str(card.get("label") or card.get("role") or ""))
     return {
         "schema": SCHEMA,
@@ -313,7 +322,7 @@ def score(card: dict, topic: str = "", role: str = "", weight: float = 0.0) -> f
 def _fitting(cards: list[dict], topic: str, role: str, used: set, weights: dict | None) -> list[dict]:
     taken = set(used or ())
     pool = [c for c in cards
-            if c.get("usable", True)
+            if is_usable(c)
             and c.get("ref") not in taken
             and (c.get("layout_fp") or c.get("ref")) not in taken]
     if role:
@@ -347,7 +356,7 @@ def pick_n(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
            used: set | None = None, n: int = 3, weights: dict | None = None) -> list[dict]:
     """Up to n from the original fit gate. Never re-score leftovers; never usable=false."""
     taken = set(used or ())
-    pool = [c for c in _fitting(cards, topic, role, taken, weights) if c.get("usable", True)]
+    pool = [c for c in _fitting(cards, topic, role, taken, weights) if is_usable(c)]
     out = []
     for i in range(max(1, int(n))):
         left = [c for c in pool
