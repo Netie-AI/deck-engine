@@ -10,4 +10,5 @@ select = ["E", "F"]
 ignore = ["E501", "E701", "E702", "E731"]
 
 [lint.per-file-ignores]
+"scripts/lint_past/**" = ["ALL"]
 "tests/lint_past/**" = ["ALL"]

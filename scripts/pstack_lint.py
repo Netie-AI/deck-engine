@@ -2,7 +2,7 @@
 """Stop the mistake classes agents keep repeating in this repo.
 
     python scripts/pstack_lint.py check              # live tree vs baseline (CI)
-    python scripts/pstack_lint.py prove              # each rule fails on tests/lint_past
+    python scripts/pstack_lint.py prove              # each rule fails on scripts/lint_past
     python scripts/pstack_lint.py dump-baseline      # reprint the live sets (shrink only)
 
 Existing cases are listed in pstack_baseline.json. A new one fails; a gone one must
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = Path(__file__).with_name("pstack_baseline.json")
-PAST = ROOT / "tests" / "lint_past"
+PAST = ROOT / "scripts" / "lint_past"
 CJK = re.compile(r"[\u3400-\u9fff]")
 FRONT_PY = (
     ROOT / "deck_engine" / "studio" / "work",
@@ -345,7 +345,10 @@ SEE_NAMES = {"see", "page", "charts_of", "regions", "bar_groups", "native_chart"
 
 def _fixture_tuned(tree: ast.AST, path: str, src: str) -> list[str]:
     """A test of a local vision/see helper that only names the author's fixture files."""
-    if not path.startswith("tests/") or "test_" not in Path(path).name:
+    posix = path.replace("\\", "/")
+    if "test_" not in Path(path).name:
+        return []
+    if not (posix.startswith("tests/") or "/lint_past/" in posix):
         return []
     if "same_see" not in src:
         return []
@@ -412,7 +415,7 @@ def check_front_capability(repo: Path, mod: str, label: str, flag: str) -> list[
 
 def _py_files(repo: Path, under: str = "") -> list[Path]:
     root = repo / under if under else repo
-    skip = {"/tests/lint_past/", "/.venv/", "/__pycache__/", "/build/", "/dist/"}
+    skip = {"/scripts/lint_past/", "/tests/lint_past/", "/.venv/", "/__pycache__/", "/build/", "/dist/"}
     out = []
     for f in root.rglob("*.py"):
         posix = f.as_posix().replace("\\", "/")
@@ -561,23 +564,23 @@ PAST_RULES = (
 def prove(repo: Path) -> list[str]:
     """Each rule must fail on its past-mistake fixture. Blind checks are themselves a regression."""
     bad = []
-    past = repo / "tests" / "lint_past"
+    past = repo / "scripts" / "lint_past"
     for rule, fn, name in PAST_RULES:
         mini = past / rule
         target = past / name
         if rule in ("orphan-pack", "zh-only-skill"):
             if not mini.exists():
-                bad.append(f"prove: missing mini tree tests/lint_past/{rule}")
+                bad.append(f"prove: missing mini tree scripts/lint_past/{rule}")
                 continue
             hits = fn(mini)
         else:
             if not target.is_file():
-                bad.append(f"prove: missing fixture tests/lint_past/{name}")
+                bad.append(f"prove: missing fixture scripts/lint_past/{name}")
                 continue
             hits = fn(repo, [target])
         if not hits:
             bad.append(
-                f"prove: rule {rule} did not fail on tests/lint_past/{name}. "
+                f"prove: rule {rule} did not fail on scripts/lint_past/{name}. "
                 f"The check is blind to the past mistake."
             )
     return bad

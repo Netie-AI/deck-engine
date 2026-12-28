@@ -21,12 +21,12 @@ No security holes, keys, customer data or private hosts here.
 - [open] 2026-12-28 deck_engine/studio/skills_builtin | skill-zh | 12 built-in skills ask in Chinese, so an English request got Chinese questions
 - [fixed: scripts/pstack_lint.py::check_orphan_pack] 2026-12-28 scripts/pstack_lint.py | orphan-growth | a new deck pack not in pagewise.LOOKS fails CI
 - [fixed: scripts/pstack_lint.py::check_zh_only_skill] 2026-12-28 scripts/pstack_lint.py | skill-lang | a new built-in skill that is Chinese-only fails CI
-- [fixed: tests/test_pstack_lint.py::test_ok_on_failure_past] 2026-12-28 tests/lint_past/ok_on_failure.py | ok-on-failure | returning ok true with a fails count is a success label on a junk deck
-- [fixed: tests/test_pstack_lint.py::test_silent_fallback_past] 2026-12-28 tests/lint_past/silent_fallback.py | silent-fallback | offering arrange() as a model-designed alternative
+- [fixed: tests/test_pstack_lint.py::test_ok_on_failure_past] 2026-12-28 scripts/lint_past/ok_on_failure.py | ok-on-failure | returning ok true with a fails count is a success label on a junk deck
+- [fixed: tests/test_pstack_lint.py::test_silent_fallback_past] 2026-12-28 scripts/lint_past/silent_fallback.py | silent-fallback | offering arrange() as a model-designed alternative
 - [fixed: tests/test_pstack_lint.py::test_repair_worse_past] 2026-12-28 deck_engine/keep_best.py | repair-worse | a repair loop that writes out.pptx each round left the worse last file
 - [fixed: tests/test_pstack_lint.py::test_wiki_only_search_past] 2026-12-28 tests/test_look_up_search.py | wiki-search | search() with only Wikipedia, or dropping a matching non-wiki hit
 - [fixed: tests/test_static_js.py::test_static_js_parses] 2026-12-28 deck_engine/studio/static/work.js | broken-js | static JS that does not parse, so the front page does not load
-- [fixed: tests/test_pstack_lint.py::test_fixture_tuned_past] 2026-12-28 tests/lint_past/test_see_tuned.py | fixture-tuned | see/detect tests that only pass on the slides they were tuned on
+- [fixed: tests/test_pstack_lint.py::test_fixture_tuned_past] 2026-12-28 scripts/lint_past/test_see_tuned.py | fixture-tuned | see/detect tests that only pass on the slides they were tuned on
 - [fixed: tests/test_pstack_lint.py::test_keep_best_does_not_return_a_worse_last_round] 2026-12-28 deck_engine/keep_best.py | repair-keep | keep_best.pick must return the highest score, not the last round
 - [fixed: tests/test_pstack_lint.py::test_preview_skips_craft_past] 2026-12-28 scripts/pstack_lint.py | craft-copy | a new preview() that skips craft_doms fails CI
 - [fixed: scripts/bug_log.py] 2026-12-28 BUGS.md | bug-log | a BUGS.md line that is not the canonical form, or a fixed guard that does not exist

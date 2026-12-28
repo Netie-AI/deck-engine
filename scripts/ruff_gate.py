@@ -41,7 +41,7 @@ def _run(repo: Path) -> Counter[tuple[str, str]]:
         except ValueError:
             path = path.replace("\\", "/")
         code = str((row.get("code") or row.get("message") or "?")).split(":")[0]
-        if path.startswith("tests/lint_past/"):
+        if path.startswith("scripts/lint_past/") or path.startswith("tests/lint_past/"):
             continue
         counts[(path, code)] += 1
     return counts

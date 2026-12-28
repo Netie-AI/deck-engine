@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LINT = ROOT / "scripts" / "pstack_lint.py"
 BUG = ROOT / "scripts" / "bug_log.py"
 RUFF = ROOT / "scripts" / "ruff_gate.py"
-PAST = ROOT / "tests" / "lint_past"
+PAST = ROOT / "scripts" / "lint_past"
 
 
 def _lint():
