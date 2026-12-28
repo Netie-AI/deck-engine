@@ -201,3 +201,15 @@ def test_router(tmp_path):
     bad = c.get("/api/skillbook/nope")
     assert bad.status_code == 422 and bad.json()["detail"]["error"]
     assert c.post("/api/skillbook/import", content=b"x" * 5_100_000).status_code == 422
+
+
+def test_builtin_skills_answer_in_the_users_language(tmp_path):
+    import re
+    for slug in BUILTINS:
+        sk = S.get(tmp_path, slug)
+        en = S.questions(sk, "en")
+        zh = S.questions(sk, "zh")
+        assert en and all(re.search(r"[A-Za-z]", q["q"]) for q in en), slug
+        assert zh and any(re.search(r"[\u4e00-\u9fff]", q["q"]) for q in zh), slug
+        assert S.guide(sk, "en")
+        assert not re.search(r"[\u4e00-\u9fff]", en[0]["q"])

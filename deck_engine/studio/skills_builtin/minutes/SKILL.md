@@ -35,5 +35,29 @@ output: doc
 - 不记录情绪化表达和私下评论；发给客户的版本去掉内部讨论。
 - 中性、简洁。
 
+## Pages
+1. Meeting facts: topic, time, place, chair, recorder, attendees.
+2. Decisions in three to five lines.
+3. Topics discussed: background, views, conclusion.
+4. Resolutions: what, who decided, when it applies.
+5. Actions: item, owner, date, deliverable.
+6. Open points: what is stuck, who follows.
+7. Risks and dependencies named in the meeting.
+8. Next meeting: time and materials.
+
+## Questions
+- What raw notes do you have? (transcript / handwritten points / chat log)
+- Who receives the minutes? (attendees only / copy leadership / the customer)
+- How much detail? (decisions and actions only / include the discussion)
+
+## Rules
+- Only what was said; write "undecided" when it was not decided.
+- An action with no owner or date is listed as pending, not assigned.
+- No emotion, no private asides; a customer copy drops internal talk.
+- Neutral and short.
+
+## Length
+1 to 3 pages.
+
 ## 长度
 1 到 3 页。

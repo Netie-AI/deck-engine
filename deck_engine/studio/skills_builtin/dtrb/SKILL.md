@@ -42,5 +42,33 @@ output: deck
 - 风险要写清后果和责任人；不把风险写成"已可控"而没有证据。
 - 语气客观，结论在前，一页一个判断。
 
+## Pages
+1. Review verdict: one-line project, the ask, what is still missing.
+2. Scope: in, out, quantities and sites.
+3. Solution overview: layers or topology, what is new this time.
+4. Key configuration and dependencies.
+5. Delivery plan: stages, milestones, critical path.
+6. Implementation flow with entry and exit conditions.
+7. Roles: one accountable owner per task.
+8. Acceptance: items, criteria, method, sign-off.
+9. Risks: likelihood, impact, owner, trigger, latest date.
+10. Service boundary and handover.
+11. Open issues and decisions needed.
+
+## Questions
+- Which papers do you have? (order plus BOQ / plus SOW / plus survey and minutes / spoken only)
+- What stage is this review? (first / re-review after fixes / change review)
+- What does the reviewer care about most? (scope and contract / technical fit / schedule / acceptance and payment)
+
+## Rules
+- Name missing papers on the page. Do not invent them.
+- Quantities, models and dates only from the papers; conflicting values both listed.
+- No unsourced promises of performance, duration or response time.
+- Risks name the consequence and the owner.
+- Verdict first, one claim per page.
+
+## Length
+10 to 14 pages.
+
 ## 长度
 10 到 14 页。

@@ -5,6 +5,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from deck_engine.studio import pagewise as P
 
 PG = {
@@ -245,9 +247,48 @@ def test_front_page_has_a_layout_picker():
     assert "x.first" in text
     assert "几种排版，点选打开" in text
     assert ".pickrow" in style
+    assert "/pick" in text
 
 
-def test_kb_first_does_not_dress_composed_pages(tmp_path, monkeypatch):
+def test_kb_first_uses_house_patterns_and_labels_them(tmp_path):
+    from deck_engine.studio.work import hand
+    from deck_engine.studio import kb_fill as K
+    pats = K.patterns()
+    assert pats
+    moments = {t["moment"] for t in pats}
+    assert "kpi_dashboard" not in moments or len(moments) > 1
+    assert hand.kb_first(tmp_path)
+
+
+def test_photos_stay_off_on_ascend_until_opt_in(monkeypatch):
+    from deck_engine.studio import photos, provider
+    monkeypatch.setattr(provider, "which", lambda: "ascend")
+    monkeypatch.setattr(provider, "destination", lambda: "ascend")
+    monkeypatch.delenv("DECK_STUDIO_PHOTOS", raising=False)
+    assert photos.allowed() is False
+    assert photos.allowed(True) is True
+    monkeypatch.setenv("DECK_STUDIO_PHOTOS", "1")
+    assert photos.allowed() is True
+
+
+def test_photos_drop_watermarked_stock_and_need_a_relevant_pick():
+    from deck_engine.studio import photos
+    stock = {"id": "s1", "title": "Ferry", "full": "https://image.shutterstock.com/preview/ferry.jpg",
+             "page": "https://www.shutterstock.com/x", "licence": "CC0", "provider": "Openverse"}
+    nc = {"id": "n1", "title": "Harbour", "full": "https://example.org/h.jpg", "licence": "CC-BY-NC", "provider": "Openverse"}
+    ok = {"id": "o1", "title": "Bluefin ferry at the pier", "full": "https://upload.wikimedia.org/ferry.jpg",
+          "page": "https://commons.wikimedia.org/wiki/File:Ferry.jpg", "licence": "CC0", "provider": "Wikimedia Commons"}
+    ranked = photos._rank([stock, nc, ok])
+    assert [x["id"] for x in ranked] == ["o1"]
+    assert photos.pick("ferry at a harbour", ranked) is None
+    assert photos.pick("ferry at a harbour", ranked, ask=lambda *a, **k: {"i": 0}) is None
+    assert photos.pick("ferry at a harbour", ranked, ask=lambda *a, **k: {"i": 1})["id"] == "o1"
+    assert photos.pick("office meeting", ranked, ask=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no"))) is None
+    with pytest.raises(photos.PhotoError):
+        photos.take(stock)
+
+
+def test_kb_first_dresses_new_pages_including_canvas(tmp_path, monkeypatch):
     from deck_engine.studio.work import desk, hand
     r = {"pages": [
         {"own": {"layout": "canvas", "boxes": [{"i": 0, "x": 0.1, "y": 0.1, "w": 0.4, "h": 0.4}]}, "blocks": PG["blocks"]},
@@ -256,9 +297,8 @@ def test_kb_first_does_not_dress_composed_pages(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(hand, "kb_first", lambda store: True)
     monkeypatch.setattr(hand, "dress", lambda pages, todo, *a, **k: seen.append(list(todo)) or (False, 0, 0))
-    out = desk._kb_first(tmp_path, r, "zh", {}, 0, "src", [], lambda t: None, None)
-    assert seen == [[1]]
-    assert out["pages"][0]["own"]["layout"] == "canvas"
+    desk._kb_first(tmp_path, r, "zh", {}, 0, "src", [], lambda t: None, None)
+    assert seen == [[0, 1]]
 
 
 def test_nested_together_shares_the_cap(monkeypatch):

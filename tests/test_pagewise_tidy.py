@@ -47,6 +47,13 @@ def test_every_look_sets_its_page_frame_and_a_project_keeps_it():
     assert len(frames) == len(pagewise.LOOKS) == 4 and len({f[1:] for f in frames}) == 4
     a, b = style(1, {"pack": "hw-report"}), style(6, {"pack": "hw-report"})
     assert all(a[k] == b[k] for k in ("pack", "msg_style", "bg_tone"))
+    consult = style(1, {"pack": "consult"})
+    assert consult["pack"] == "consult" and consult.get("msg_style") not in ("rail", "bar")
+    assert pagewise.pack_of("please use consult") == "consult"
+    assert pagewise.pack_of("cinematic-blue look") == "cinematic-blue"
+    assert pagewise.pack_of("a ferry operations review") is None
+    names = pagewise.pack_cycle()
+    assert "huawei-red" in names and "consult" in names and names[0] in pagewise.LOOKS
 
 
 def test_a_long_table_under_key_figures_gets_its_own_column():

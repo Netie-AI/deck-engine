@@ -72,11 +72,14 @@ def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None, ask=N
         hint = (f"Vision score {one['score']}: {one['why']}. Faults: {', '.join(one['weak']) or 'weak'}. "
                 "Invent a new layout. Keep every word and figure.")
         was = copy.deepcopy(pages[i].get("own"))
+        why = f"Vision score {one['score']}: {one['why']}. Faults: {', '.join(one['weak']) or 'weak'}."
         pages[i]["_judge_was"] = was
         pages[i]["_judge_old"] = one["score"]
+        pages[i]["_judge_why"] = why
         pages[i] = pagewise.compose(pages[i], ask, tongue, hint, i, seed=seed + 80 + i, variant=80 + i,
                                     source=source, style=style)
         pages[i]["_judge_was"] = was
         pages[i]["_judge_old"] = one["score"]
+        pages[i]["_judge_why"] = why
         log(f"第 {i + 1} 页重排")
     return {"ran": True, "pages": rows, "redesign": [i for i, _ in redo]}

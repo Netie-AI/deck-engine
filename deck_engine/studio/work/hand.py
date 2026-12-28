@@ -356,9 +356,16 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                      "std": p.get("std") or {k: copy.deepcopy(p[k]) for k in ("title", "subtitle", "message", "takeaway", "blocks")}}
                 if any(b.get("type") == "image" for b in K.walk_blocks(new)):
                     hard.append("lost blocks: leave out pictures")
-                with render or contextlib.nullcontext():
-                    rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": style, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
-                hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+                if not hard:
+                    with render or contextlib.nullcontext():
+                        st = {**style, "craft": style.get("craft") or "pitch", "visual_qc": style.get("visual_qc") or "warn"}
+                        rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": st, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
+                    hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+                    from .. import craft
+                    if (q.get("own") or {}).get("layout") == "canvas" and (q.get("own") or {}).get("boxes"):
+                        n, bad = craft.score(pagewise.bind_boxes(q, ""))
+                        if any(x in craft.FAIL for x in bad):
+                            hard.append(f"craft {n}: {', '.join(bad)}")
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break
@@ -371,8 +378,8 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
 
 
 def kb_first(store: Path) -> bool:
-    """New decks stand on the company's own page designs when this computer has them (owner, 24 Dec 2026)."""
-    return os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0" and any(t.get("polished") for t in designs(store))
+    """New decks stand on KB / house page designs when any are on this computer (house.json always is)."""
+    return os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0" and bool(designs(store))
 
 
 def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str, style: dict, known: dict, store: Path, ask, render, log) -> tuple[list[int], int, list[int]]:

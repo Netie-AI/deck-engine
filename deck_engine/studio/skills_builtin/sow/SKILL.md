@@ -38,6 +38,30 @@ density: dense
 - 数量以附件或表为准，正文与表不一致时以表为准并标明。
 - 不把期望写成承诺。
 
+## Pages
+1. Scope verdict: clear or not, the main dispute.
+2. In: deliverables and quantities.
+3. Out: explicit exclusions.
+4. Assumptions and customer duties.
+5. Interfaces and dependencies.
+6. Acceptance: what is tested, who signs.
+7. How a change enters scope.
+8. Open clauses.
+9. Next step to confirm scope.
+
+## Questions
+- How complete is the scope file? (signed SOW / draft / email only)
+- Who reads this? (delivery team / customer / both)
+- Are there quantities? (a configuration table / words only / waiting on survey)
+
+## Rules
+- In and out side by side.
+- Quantities follow the table when body and table disagree.
+- Do not write a wish as a promise.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

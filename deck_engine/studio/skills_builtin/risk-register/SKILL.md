@@ -37,6 +37,30 @@ density: dense
 - 等级用来源文件的用词，不自行改成红黄绿除非文件如此。
 - 关闭要有日期和证据，不把"跟进中"写成关闭。
 
+## Pages
+1. Top three risks and whether the exposure is acceptable.
+2. Likelihood versus impact.
+3. The top five in detail.
+4. Responses, owners, due dates.
+5. Closed items and when.
+6. Dependencies and assumptions.
+7. Escalation: when and to whom.
+8. What changed this week.
+9. Next tracking step.
+
+## Questions
+- Who reads the register? (project team / management / customer)
+- Is there a scoring scale? (agreed grades / words only / not scored yet)
+- Include money? (when the papers have it / no amounts)
+
+## Rules
+- A risk with no owner is not "under control".
+- Grades use the source file's words.
+- Closed needs a date and evidence.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

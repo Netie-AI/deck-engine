@@ -377,11 +377,14 @@ def test_every_model_failing_names_the_chain(monkeypatch):
 
 
 def test_chain_budget_stops_a_rate_limited_walk(monkeypatch):
-    def hang(rec):
+    """First model 429 at once; fallbacks share the remaining budget and are not given the full timeout."""
+    def answer(rec):
+        if rec["body"]["model"] == "deepseek-v4.1-flash":
+            return 429, json.dumps({"error": {"message": "rate"}}).encode()
         time.sleep(8)
         return 429, json.dumps({"error": {"message": "rate"}}).encode()
 
-    srv = _serve(_handler([], hang))
+    srv = _serve(_handler([], answer))
     try:
         _no_vault(monkeypatch)
         monkeypatch.setenv("ASCEND_API_KEY", "k")
@@ -395,6 +398,24 @@ def test_chain_budget_stops_a_rate_limited_walk(monkeypatch):
         assert "budget" in str(ei.value).lower()
     finally:
         srv.shutdown()
+
+
+def test_a_slow_healthy_call_is_not_cut_by_the_chain_budget(monkeypatch):
+    def answer(rec):
+        time.sleep(1.2)
+        return _reply()
+
+    srv = _serve(_handler([], answer))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("ASCEND_API_KEY", "k")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+        monkeypatch.setenv("DECK_STUDIO_CHAIN_BUDGET", "0.4")
+        monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "5")
+        text, usage = model.ask("sys", "hi")
+    finally:
+        srv.shutdown()
+    assert "ok" in text and usage.get("model")
 
 
 def test_see_sends_pictures_to_the_vision_model(monkeypatch):

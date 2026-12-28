@@ -36,6 +36,30 @@ density: dense
 - 没做的步骤写"未做"，不补成已做。
 - 照片只放与结论有关的；遮挡人脸和门禁信息。
 
+## Pages
+1. Job verdict: done, part done, or stopped.
+2. Site, date, crew, permit.
+3. Steps versus what actually ran.
+4. People and roles.
+5. Materials and tools used.
+6. Tests or checks.
+7. Stops, leftovers, issues.
+8. Photos of named points, if any.
+9. Next step and restart conditions.
+
+## Questions
+- Who is this record for? (archive / customer sign-off / safety)
+- Is there a work permit? (yes / no, notes only)
+- Are there site photos? (yes / no)
+
+## Rules
+- Times, names and points as written on the record.
+- A step not done stays "not done".
+- Photos that support the verdict only.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

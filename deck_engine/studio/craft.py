@@ -11,7 +11,7 @@ from ..util import contrast, text_width
 
 GRID = 0.02
 CHROME = ("title", "subtitle", "message", "takeaway", "kicker", "source")
-FAIL = {"overlap", "offslide", "missing", "contrast", "readability"}
+FAIL = {"overlap", "offslide", "missing", "contrast", "readability", "empty"}
 
 
 def area(b: dict) -> float:
@@ -85,7 +85,7 @@ def issues(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[
         out.append("readability")
     if _poor_contrast(boxes or []):
         out.append("contrast")
-    if _empty_band(body):
+    if _empty_band(body) or _stretched_table(boxes or []):
         out.append("empty")
     if peers:
         gutters = [round(float((content(p) or [{}])[0].get("x") or 0.05), 2) for p in peers if content(p)]
@@ -271,6 +271,11 @@ def mend(geom: list[dict], pg: dict | None = None) -> list[dict]:
         if form in ("kpis", "tiles", "kpi") or blk.get("type") in ("kpis", "kpi"):
             if float(b.get("h") or 0) < 0.10:
                 _grow_h(b, boxes, 0.12)
+        if form == "table" or blk.get("type") == "table":
+            rows = len(blk.get("rows") or []) or 3
+            cap = 0.05 + 0.05 * rows
+            if float(b.get("h") or 0) > cap + 0.08:
+                b["h"] = round(cap, 4)
     return boxes
 
 
@@ -289,7 +294,7 @@ def _poor_contrast(boxes: list[dict]) -> bool:
 
 
 def _empty_band(body: list[dict]) -> bool:
-    """True when a third of the content band (y 0.18-1.0) has no box."""
+    """True when a quarter of the content band (y 0.20-1.0) has no box."""
     run = best = 0
     for i in range(4, 20):
         y = i / 20
@@ -298,7 +303,19 @@ def _empty_band(body: list[dict]) -> bool:
         else:
             run += 1
             best = max(best, run)
-    return best >= 7
+    return best >= 5
+
+
+def _stretched_table(boxes: list[dict]) -> bool:
+    """True when a table box is tall enough that each row is a blank band."""
+    for b in boxes:
+        blk = b.get("block") if isinstance(b.get("block"), dict) else {}
+        if not (blk.get("type") == "table" or b.get("form") == "table"):
+            continue
+        rows = len(blk.get("rows") or []) or 3
+        if float(b.get("h") or 0) > 0.10 + 0.12 * rows:
+            return True
+    return False
 
 
 def score(boxes: list[dict], peers: list[list[dict]] | None = None, need: list[str] | None = None, n_blocks: int | None = None) -> tuple[int, list[str]]:

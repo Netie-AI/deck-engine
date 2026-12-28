@@ -49,30 +49,35 @@ class StructureError(ValueError):
 
 
 def via(name: str = "auto") -> str:
-    """ascend | gemini | custom | off. auto never picks gemini on the plaza."""
+    """ascend | gemini | custom | off.
+
+    auto never picks a custom / OpenAI-compatible URL (that would silently send
+    company pages to whatever endpoint is configured). custom and gemini only
+    when the caller names them (`--via custom` / `--via gemini`).
+    """
     n = (name or "auto").strip().lower()
     if n in ("off", "text", "none"):
         return "off"
     dest, which = provider.destination(), provider.which()
+    if n in ("custom", "openai"):
+        return "custom" if which == "custom" and provider.available() else "off"
     if n == "gemini":
         if dest == "ascend" or which == "ascend":
             return "off"            # company path: never Gemini
         if which == "gemini" or (which == "shim" and os.environ.get("GEMINI_API_KEY")):
             return "gemini"
         if which == "custom" and provider.available():
-            return "custom"
+            return "custom"         # the person named gemini and their provider is that URL
         if os.environ.get("GEMINI_API_KEY") and which in ("gemini", "shim"):
             return "gemini"
         return "off"
     if n == "ascend":
         return "ascend" if (which == "ascend" or dest == "ascend") and provider._ascend_key_name() else "off"
-    # auto
+    # auto: plaza, or the named gemini provider; never an arbitrary custom URL
     if which == "ascend" or dest == "ascend":
         return "ascend" if provider._ascend_key_name() else "off"
     if which == "gemini" or (which == "shim" and os.environ.get("GEMINI_API_KEY")):
         return "gemini"
-    if which == "custom" and provider.available():
-        return "custom"
     return "off"
 
 
@@ -399,6 +404,9 @@ def _native(slots: list[dict], labels: dict, i: int) -> dict:
                 boxes.append({**geom, "block": blk, **({"size": pt} if pt else {})})
     if not blocks:
         blocks = [{"type": "cards", "items": [{"title": "A", "text": "Example"}, {"title": "B", "text": "Example"}]}]
+    if boxes:
+        from . import craft
+        boxes = craft.mend(boxes, {"blocks": blocks})
     arch = str((labels or {}).get("archetype") or "content")
     canvas = {"layout": "canvas", "title": f"Structure {arch} {i + 1}",
               "subtitle": "neutral example", "message": "Counts and roles kept, words new.",
@@ -506,6 +514,8 @@ def _onto_slots(sl: dict, row: dict, i: int = 0) -> dict:
         trial = {**out, "boxes": [{**b, "block": merged} if bx is b else bx for bx in out["boxes"]]}
         b["block"] = merged if _slide_ok(trial) else keep
     out["layout"] = "canvas"
+    from . import craft
+    out["boxes"] = craft.mend(out.get("boxes") or [], out)
     return out
 
 

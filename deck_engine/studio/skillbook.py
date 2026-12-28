@@ -116,12 +116,17 @@ def _validate(text: str) -> dict:
     return p
 
 
-def _section(body: str, *words: str) -> list[str]:
+def _section(body: str, *words: str, latin: bool | None = None) -> list[str]:
     out, on = [], False
     for ln in body.split("\n"):
         h = re.match(r"\s{0,3}(#{1,3})(?!#)\s*(.*)$", ln)
         if h:
-            on = any(w in h.group(2).lower() for w in words)
+            title = h.group(2)
+            on = any(w in title.lower() for w in words)
+            if latin is True and not re.search(r"[A-Za-z]", title):
+                on = False
+            if latin is False and re.search(r"[A-Za-z]", title) and not re.search(r"[\u4e00-\u9fff]", title):
+                on = False
         elif on and ln.strip():
             out.append(ln.rstrip())
     return out
@@ -134,9 +139,11 @@ def _body_of(skill) -> str:
     return parse(skill)["body"] if isinstance(skill, str) else skill.get("body") or parse(skill.get("text", ""))["body"]
 
 
-def story(skill) -> list[str]:
+def story(skill, lang: str = "zh") -> list[str]:
     """The lines of the pages section: one page each, in order."""
-    return [(m.group(2) if (m := ITEM.match(ln)) else ln.strip()).strip() for ln in _section(_body_of(skill), "页面", "pages", "story")]
+    latin = (lang or "zh").lower().startswith("en")
+    words = ("pages", "story") if latin else ("页面", "pages", "story")
+    return [(m.group(2) if (m := ITEM.match(ln)) else ln.strip()).strip() for ln in _section(_body_of(skill), *words, latin=True if latin else False)]
 
 
 def look(skill) -> dict:
@@ -169,10 +176,25 @@ def steps(skill) -> list[str]:
     return out or ["design", "judge"]
 
 
-def questions(skill) -> list[dict]:
+def guide(skill, lang: str = "zh") -> str:
+    """The skill text in the person's language. English uses English headings when they exist."""
+    body = _body_of(skill)
+    p = parse(skill) if isinstance(skill, str) else parse(skill.get("text", "")) if isinstance(skill, dict) and skill.get("text") else skill if isinstance(skill, dict) else {}
+    if not (lang or "zh").lower().startswith("en"):
+        return body
+    bits = [str((p or {}).get("description") or "")]
+    bits += _section(body, "pages", "story", latin=True)
+    bits += _section(body, "question", latin=True)
+    bits += _section(body, "rule", latin=True)
+    return "\n".join(x for x in bits if x).strip() or str((p or {}).get("description") or body)
+
+
+def questions(skill, lang: str = "zh") -> list[dict]:
     """The questions section as [{q, options}]. Options are indented bullets, or "(a / b)" on the line."""
+    latin = (lang or "zh").lower().startswith("en")
+    words = ("question",) if latin else ("问题",)
     out: list[dict] = []
-    for ln in _section(_body_of(skill), "问题", "question"):
+    for ln in _section(_body_of(skill), *words, latin=True if latin else False):
         m = ITEM.match(ln)
         indent = len(ln) - len(ln.lstrip())
         text = (m.group(2) if m else ln).strip()

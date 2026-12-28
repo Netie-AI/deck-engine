@@ -508,7 +508,10 @@ def patterns(root: Path | None = None) -> list[dict]:
                         "use_for": "", "keywords": " ".join(kinds), "quality": 5, "fidelity": 100, "kind": "chart" if any("chart" in k for k in kinds) else "table" if "table" in kinds else "diagram",
                         "skeleton": hashlib.sha1("|".join(kinds + [str(sl.get("layout"))]).encode()).hexdigest() + "0" * 44, "slots": {"text": [{}] * len(words_), "table": [k for k in kinds if k == "table"],
                         "chart": [k for k in kinds if "chart" in k], "pic": []}, "titles": str(sl.get("title", ""))[:60], "doc_types": [], "when": "", "needs": [], "relation": "",
-                        "moment": "closing" if sl.get("layout") == "closing" else "kpi_dashboard"})
+                        "moment": "closing" if sl.get("layout") == "closing" else guess_moment(
+                            {"nature": ex.get("pattern") or "", "intent": ex.get("use_when") or "",
+                             "what_en": " ".join(kinds) + " " + str(sl.get("layout") or ""),
+                             "kind": sl.get("layout") or "content"})})
     return out
 
 

@@ -600,7 +600,39 @@ def _num(v: float) -> str:
 
 
 def _figs(t: str) -> set[str]:
-    return {m[0].replace(",", "").lstrip("0") or "0" for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", str(t))}
+    """Digits, compact thousands (184k), and SI-ish suffixes. Dates keep their day and year."""
+    s = str(t)
+    out, covered = set(), []
+    mul = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9,
+           "\u4e07": 1e4, "\u4ebf": 1e8, "\u5343": 1e3}
+    for m in re.finditer(r"(\d+(?:[.,]\d+)?)\s*(k|m|b|thousand|million|billion|\u4e07|\u4ebf|\u5343)\b", s, re.I):
+        n = float(m[1].replace(",", ""))
+        u = m[2].lower() if m[2].isascii() else m[2]
+        v = n * mul.get(u, 1)
+        out.add(str(int(round(v))) if abs(v - round(v)) < 1e-6 else f"{v:g}")
+        covered.append((m.start(), m.end()))
+    for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", s):
+        if any(a <= m.start() and m.end() <= b for a, b in covered):
+            continue
+        out.add(m[0].replace(",", "").lstrip("0") or "0")
+    return out
+
+
+def _diffs(nums: set[str]) -> set[str]:
+    """Simple differences of the figures in one set (184000 - 160000 = 24000)."""
+    vals = []
+    for x in nums:
+        try:
+            vals.append(float(x))
+        except ValueError:
+            continue
+    extra = set()
+    for i, a in enumerate(vals):
+        for b in vals[i + 1:]:
+            d = abs(a - b)
+            if d >= 1:
+                extra.add(str(int(d)) if abs(d - round(d)) < 1e-9 else f"{d:g}")
+    return extra
 
 
 class Proof:
@@ -608,6 +640,8 @@ class Proof:
         self.facts = {f["id"]: f for f in facts}
         self.lines, self.sure = lines, CONFIRM[lang]
         self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"])) for f in facts}
+        for fid, nums in list(self.held.items()):
+            self.held[fid] = nums | _diffs(nums)
         self.off: list[dict] = []
 
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
@@ -616,7 +650,9 @@ class Proof:
         if not t or t == self.sure:
             return bool(t)
         f = _figs(t)
-        bad = f - set().union(*(self.held[i] for i in src)) if src else f
+        have = set().union(*(self.held[i] for i in src)) if src else set()
+        have = have | _diffs(have)
+        bad = f - have
         bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})

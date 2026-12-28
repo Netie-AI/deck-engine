@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import random
 import re
 import secrets
@@ -208,7 +209,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
     if b["kind"]:                       # the skill's own questions come after what the message left open
-        sk = skillbook.questions(skillbook.get(store, b["kind"]))
+        sk = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
         for q in sk:                    # "讲多久？" after "这次培训大概讲多久？" is the same question
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
@@ -256,14 +257,31 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> di
 
 # ------------------------------------------------------------------ making
 
-def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
+def _pictures(d: Path, p: dict, query: str = "", ask=None, web: bool = False) -> list[tuple[str, bytes, str]]:
     out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
-    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
-
-
-def _guide(store: Path, kind: str) -> str:
+    have = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+    if have:
+        return have
+    from .. import photos
+    opt_in = bool(web) or os.environ.get("DECK_STUDIO_PHOTOS", "0") == "1"
+    if not opt_in or not photos.allowed(opt_in):
+        return []
     try:
-        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+        hits = photos.search(query or p.get("about") or "", n=8)
+        choice = photos.pick(query or p.get("about") or "", hits, ask)
+        if not choice:
+            return []
+        return [photos.take(choice)]
+    except Exception:
+        return []
+
+
+def _guide(store: Path, kind: str, lang: str = "zh") -> str:
+    try:
+        if not kind:
+            return ""
+        sk = skillbook.get(store, kind)
+        return skillbook.guide(sk, lang)[:6000]
     except Exception:
         return ""
 
@@ -435,7 +453,28 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         except Exception:
             pass
         look = {**sk_look, **((like or {}).get("style") or p.get("look") or {})}
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like)
+        asked = pagewise.pack_of(want, b["lang"])
+        if asked:
+            look["pack"] = asked
+        look.setdefault("pack", pagewise.LOOKS[0])
+        look.setdefault("visual_qc", "warn")
+        try:
+            from ... import presets as PR
+            for pre in PR.PRESETS.values():
+                if pre.get("pack") == look.get("pack") and pre.get("craft"):
+                    look.setdefault("craft", pre["craft"])
+                    break
+        except Exception:
+            pass
+        look.setdefault("craft", "pitch")
+        extra = ""
+        try:
+            from .. import lessons, library
+            extra = (lessons.preamble("deck", store) + "\n" + library.text(store, look.get("pack"))).strip()
+        except Exception:
+            extra = ""
+        guide = "\n".join(x for x in (_guide(store, b.get("kind") or "", b.get("lang") or "zh"), extra) if x)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like)
         r["_judge"] = "judge" in sk_steps and not like
         r["_ask"] = _ask(record)
         if not look:
@@ -454,6 +493,11 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                                    {**meta, "parent": rid, "what": f"版式 {i}"}, b["request"], record, t0, log, render))
             except Exception as e:          # noqa: BLE001  (the first layout still stands)
                 log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
+        try:
+            from .. import library
+            library.add_change(store, f"offered {1 + len(extra)} designs pack {how.get('style', {}).get('pack') or ''}", "deck", (how.get("style") or {}).get("pack"))
+        except Exception:
+            pass
         rd = _dir(store, "projects", pid) / "runs" / rid
         run = _read(rd / "run.json")
         run.setdefault("report", {})["designs"] = 1 + len(extra)
@@ -469,13 +513,13 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
 
 
 def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
-    """KB templates fill pages the model did not compose. A page that already has a canvas keeps it."""
+    """New decks stand on KB / house designs. Model canvas stays as an alternative if dress misses."""
     from . import hand
     try:
         if not hand.kb_first(store):
             return r
         pages = json.loads(json.dumps(r["pages"], default=str))
-        todo = [i for i, p in enumerate(pages) if not ((p.get("own") or {}).get("boxes"))]
+        todo = list(range(len(pages)))
         if not todo:
             return r
         log("套用资料库版式")
@@ -537,9 +581,19 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
                                      for x in j.get("pages") or []]
     if not j.get("redesign"):
         return r
+
+    def mend(pg, wrong):
+        extra = [str(pg.get("_judge_why") or "")] + [str(x) for x in (pg.get("_review_issues") or [])]
+        hint = "Fix these faults from the page review: " + "; ".join(
+            list(wrong)[:8] + [x for x in extra if x][:4])
+        if ask and (pg.get("own") or {}).get("layout") == "canvas":
+            return pagewise.compose(pg, ask, tongue, hint, seed=how.get("seed") or 0,
+                                    source=how.get("source") or "", style=how.get("style") or {})
+        return pg
+
     try:
         out = pagewise.finish(pages, r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
-                              how.get("source") or "", log, None, 0, vary=False)
+                              how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False)
         r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
         more = engine.preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600).get("images") or {}
         shots.update(more)
@@ -562,7 +616,7 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
                 reverted = True
         if reverted:
             out = pagewise.finish(r["pages"], r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
-                                  how.get("source") or "", log, None, 0, vary=False)
+                                  how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False)
             r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
             more = engine.preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600).get("images") or {}
             shots.update(more)
@@ -572,6 +626,7 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
         if isinstance(p, dict):
             p.pop("_judge_was", None)
             p.pop("_judge_old", None)
+            p.pop("_judge_why", None)
     return r
 
 
@@ -583,6 +638,14 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
     with render or contextlib.nullcontext():
         shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+    try:
+        from .. import lessons
+        issues = list((r.get("report") or {}).get("deck_issues") or [])
+        for s in (r.get("report") or {}).get("slides") or []:
+            issues.extend(s.get("issues") or [])
+        lessons.record("deck", issues, store)
+    except Exception:
+        pass
     if r.pop("_judge", False) and not only:
         r = _judge_deck(r, shots, how, log, ask=r.pop("_ask", None))
     r.pop("_ask", None)
@@ -595,6 +658,7 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
         if isinstance(p, dict):
             p.pop("_judge_was", None)
             p.pop("_judge_old", None)
+            p.pop("_judge_why", None)
     _write(rd / "pages.json", {"pages": r["pages"], "plan": r["plan"], "boxes": r["boxes"], "first": r["first"], **how})
     _write(rd / "spec.json", r["spec"])
     rid = _keep(store, pid, "pptx", r["report"], {**meta, "first": r.get("first") or 0}, request, record, t0, n, rd)
@@ -943,9 +1007,25 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
                 new = visuals.swap({k: v for k, v in main.items() if k != "facts"}, may[(seed + i) % len(may)])
                 main.clear()
                 main.update(new, facts=facts)
-    packs = list(pagewise.LOOKS)
-    pack = packs[(packs.index(g["style"]["pack"]) + 1) % len(packs)] if g["style"].get("pack") in packs else packs[0]
+    packs = pagewise.pack_cycle() or list(pagewise.LOOKS)
+    cur = (g.get("style") or {}).get("pack") or ""
+    pack = packs[(packs.index(cur) + 1) % len(packs)] if cur in packs else packs[0]
+    try:
+        from .. import library
+        library.add_change(store, f"another look: {pack}", "deck", pack)
+    except Exception:
+        pass
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, {"pack": pack}, True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。")
+
+
+def pick(store: Path, pid: str, rid: str) -> dict:
+    """The person opened this design: later decks follow it."""
+    from .. import library
+    rd, r = _run(store, pid, rid)
+    g = _read(rd / "pages.json") or {}
+    pack = (g.get("style") or {}).get("pack") or ((r.get("how") or {}).get("style") or {}).get("pack")
+    library.add_change(store, f"kept this layout ({r.get('what') or 'design'})", "deck", pack)
+    return {"ok": True}
 
 
 def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None, files=()) -> dict:

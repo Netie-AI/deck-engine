@@ -148,10 +148,18 @@ def timeout() -> float:
         raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
 
 
-def chain_budget() -> float:
-    """Wall seconds the fallback chain may spend (DECK_STUDIO_CHAIN_BUDGET, default 120)."""
+def chain_budget() -> float | None:
+    """Wall seconds after a failed attempt, split across the remaining models.
+
+    Unset: no wall; each attempt uses timeout() so a slow healthy call (Ascend) is not cut.
+    Set: the first attempt of each call still gets timeout(); only the walk after a retryable
+    failure is capped, with a reserved slice per remaining model so fallbacks are not starved.
+    """
+    raw = os.environ.get(CHAIN_BUDGET_ENV)
+    if raw is None or str(raw).strip() == "":
+        return None
     try:
-        return max(0.2, float(os.environ.get(CHAIN_BUDGET_ENV) or 120))
+        return max(0.2, float(raw))
     except ValueError:
         raise ProviderError(f"{CHAIN_BUDGET_ENV} must be a number of seconds") from None
 
@@ -492,31 +500,29 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
     start = chain.index(body["model"]) if body["model"] in chain else 0
     last: ProviderError | None = None
     dead: set[str | None] = set()
-    t0, budget = time.time(), chain_budget()
+    t0, budget, failed = time.time(), chain_budget(), False
     for i in range(start, len(chain)):
-        remaining = budget - (time.time() - t0)
-        if remaining <= 0.05:
-            raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
-                                status=last.status if last else None, retryable=False)
         body["model"] = chain[i]
         keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
         if not keys:
             continue
+        left = max(1, len(chain) - i)
         for n, k in enumerate(keys):
-            remaining = budget - (time.time() - t0)
-            if remaining <= 0.05:
-                raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
-                                    status=last.status if last else None, retryable=False)
             head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
-                remaining = budget - (time.time() - t0)
-                if remaining <= 0.05:
-                    raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
-                                        status=last.status if last else None, retryable=False)
+                if failed and budget is not None:
+                    remaining = budget - (time.time() - t0)
+                    if remaining <= 0.05:
+                        raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                                            status=last.status if last else None, retryable=False)
+                    wait = min(timeout(), max(0.2, remaining / left))
+                else:
+                    wait = timeout()
                 try:
-                    return _post(url, head, body, trust_env, wait=remaining)
+                    return _post(url, head, body, trust_env, wait=wait)
                 except ProviderError as e:
                     last = e
+                    failed = True
                     if e.status in (401, 402, 403):
                         dead.add(k)
                         break
@@ -527,6 +533,9 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
         if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
             raise last                      # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
+    if budget is not None and last is not None and (time.time() - t0) >= budget:
+        raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                            status=last.status if last else None, retryable=False)
     raise ProviderError(f"every model in the chain failed ({', '.join(chain)}); last: {last}",
                         status=last.status if last else None)
 

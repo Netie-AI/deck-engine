@@ -38,6 +38,30 @@ density: dense
 - 依赖方写名字或角色，不写"相关同事"。
 - 没有资源的里程碑不得标为已承诺。
 
+## Pages
+1. Plan verdict: on time or not, the key risk.
+2. Stages: window and exit condition.
+3. Milestones: name, date, owner.
+4. Critical path and who waits on whom.
+5. People, windows, rooms, materials.
+6. Parallel work that collides.
+7. How risks move the dates.
+8. How a change enters the plan.
+9. Next step and freeze date.
+
+## Questions
+- Grain of the plan? (week / day / stage)
+- Where do the dates come from? (contract / internal schedule / not set)
+- Who owns it? (delivery manager / customer project manager / both)
+
+## Rules
+- Dates name their source. Estimates say so.
+- Dependencies name a person or a role, not "colleagues".
+- A milestone with no resource is not a promise.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

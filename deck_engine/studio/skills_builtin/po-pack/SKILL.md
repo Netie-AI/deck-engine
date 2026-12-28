@@ -38,6 +38,30 @@ density: dense
 - 数量与 BOQ 或设计对照，对不上的标出来。
 - 不把询价、口头承诺写成已批准。
 
+## Pages
+1. Buy or not, and what is still missing.
+2. What to buy: model, quantity, site or use.
+3. Why: the clause or the gap.
+4. Basis: SOW, design, site confirm.
+5. Amounts and terms only when the papers have them.
+6. Arrival and delivery window.
+7. Risks: long lead, substitute, acceptance.
+8. Files still needed.
+9. Approval and next step.
+
+## Questions
+- Who approves? (internal buying / customer buying / both)
+- May prices be written? (yes, in the papers / no / quantities only)
+- Urgent? (on the window / rush / window not set)
+
+## Rules
+- No price that is not in the papers.
+- Quantities checked against BOQ or design.
+- A quote or a spoken yes is not an approval.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

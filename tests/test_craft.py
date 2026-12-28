@@ -136,7 +136,7 @@ def test_compose_check_uses_craft(tmp_path, monkeypatch):
     assert out["own"]["layout"] == "canvas"
     n, bad = craft.score(P.bind_boxes(out, "H1 figures, invented"),
                          need=P.needed(out, "H1 figures, invented"), n_blocks=3)
-    assert n >= 80, bad
+    assert not [x for x in bad if x in craft.FAIL], bad
 
 
 def test_cards_that_would_shrink_are_unreadable():
@@ -180,6 +180,20 @@ def test_compose_keeps_a_mended_canvas(tmp_path, monkeypatch):
     assert out.get("own", {}).get("layout") == "canvas"
     table = next(b for b in out["own"]["boxes"] if b.get("i") == 1)
     assert float(table["w"]) >= 0.28
+
+
+def test_empty_band_and_stretched_table_are_fail_class():
+    sparse = copy.deepcopy(GOOD)
+    sparse[3]["h"] = 0.08
+    sparse[4]["h"] = 0.08
+    n, bad = craft.score(sparse)
+    assert "empty" in craft.FAIL
+    assert "empty" in bad and n < 80
+    tall = copy.deepcopy(GOOD)
+    tall[3]["h"] = 0.62
+    tall[3]["block"] = {"type": "table", "rows": [{"a": 1}, {"a": 2}]}
+    _, bad2 = craft.score(tall)
+    assert "empty" in bad2
 
 
 def test_canvas_alt_rejects_an_arrange_fallback():

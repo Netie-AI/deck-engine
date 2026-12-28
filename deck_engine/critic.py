@@ -205,10 +205,13 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
                                "msg": f"ink-free share {ifs:.2f} (max {ifmax}) / largest empty rect {ler:.3f} (max {lermax}); add structured rows, viz bands, charts or imagery"})
         if craft_kind and craft_doms and i < len(craft_doms) and not _visual_exempt(s):
             png_i = pngs[i] if (pngs and i < len(pngs)) else None
-            issues.extend(CC.evaluate_slide(
+            extra = CC.evaluate_slide(
                 craft_kind, s, rec, craft_doms[i], vis["total"], er, png_i,
                 palette_hexes=info.get("palette_hexes") or (),
-            ))
+            )
+            if vqc != "strict":
+                extra = [{**x, "severity": "warn"} if x.get("severity") == "fail" else x for x in extra]
+            issues.extend(extra)
         if word_limit and content and not live_talk:
             wc = story.word_count(s)
             met["words"] = wc
@@ -315,7 +318,10 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
                             "msg": f"requested font family not loaded: {', '.join(unloaded)}"})
     if craft_kind and craft_doms:
         repo_root = Path(__file__).resolve().parent.parent
-        deck_issues.extend(CC.evaluate_deck(craft_kind, [r["layout"] for r in info["slides"]], craft_doms, repo_root=repo_root))
+        extra = CC.evaluate_deck(craft_kind, [r["layout"] for r in info["slides"]], craft_doms, repo_root=repo_root)
+        if vqc != "strict":
+            extra = [{**x, "severity": "warn"} if x.get("severity") == "fail" else x for x in extra]
+        deck_issues.extend(extra)
     n_slides = len(slides)
     rich_slides = sum(1 for v in slide_visuals if v.get("rich", 0) > 0)
     visual_share = round(rich_slides / max(n_slides, 1), 3)

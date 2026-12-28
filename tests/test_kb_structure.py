@@ -215,6 +215,14 @@ def test_via_gemini_uses_a_custom_endpoint(monkeypatch):
     assert kb_structure.via("gemini") == "custom"
 
 
+def test_via_auto_does_not_use_a_custom_endpoint(monkeypatch):
+    monkeypatch.setattr(provider, "which", lambda: "custom")
+    monkeypatch.setattr(provider, "destination", lambda: "custom")
+    monkeypatch.setattr(provider, "available", lambda: True)
+    assert kb_structure.via("auto") == "off"
+    assert kb_structure.via("custom") == "custom"
+
+
 def test_via_gemini_without_a_model_stops(tmp_path, monkeypatch):
     monkeypatch.setattr(provider, "which", lambda: "openvault")
     monkeypatch.setattr(provider, "destination", lambda: "openvault")
@@ -256,6 +264,16 @@ def test_render_ok_reads_engine_fails(monkeypatch):
 
     monkeypatch.setattr("deck_engine.engine.preview", boom)
     assert kb_structure._render_ok(sl) is True
+
+
+def test_a_short_kpi_slot_is_grown_so_it_can_become_a_template():
+    sl = kb_structure._native(
+        [{"role": "kpi", "n": 3, "box": [0.05, 0.2, 0.9, 0.06]}],
+        {"archetype": "content"}, 0)
+    assert sl.get("layout") == "canvas"
+    kpi = next(b for b in sl["boxes"] if (b.get("block") or {}).get("type") == "kpis")
+    assert float(kpi["h"]) >= 0.10
+    assert kb_structure._slide_ok(sl)
 
 
 def test_native_fallback_keeps_slot_geometry():

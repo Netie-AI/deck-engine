@@ -38,6 +38,31 @@ density: dense
 - 缺口单列，不用 0 代替"未知"。
 - 型号、版本以资料原文为准，不凭记忆补全。
 
+## Pages
+1. Completeness: full, gaps, items to confirm.
+2. Quantities by site.
+3. Totals by model: ordered, arrived, outstanding.
+4. Versus SOW or design quantities.
+5. Gaps and substitutes.
+6. Lead times and in-transit.
+7. Site-to-site differences.
+8. Open questions on model, version, interface.
+9. Who completes the list and when it freezes.
+
+## Questions
+- Who uses this list? (buying / delivery check / customer confirm)
+- What is the quantity source? (design / contract / measured on site)
+- Substitutes? (none / approved / waiting approval)
+
+## Rules
+- Every quantity has a unit and a site.
+- Gaps stay gaps, not zero.
+- Models and versions as written.
+
+## Length
+8 to 10 pages.
+
+
 ## 长度
 8 到 10 页。
 

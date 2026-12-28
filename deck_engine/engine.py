@@ -179,7 +179,11 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         budget_check("fit")
         fits = BR.fit(page)
-        report = critic.review(info, BR.measure(page), fits, eff_spec)
+        craft_doms = None
+        if info.get("craft"):
+            from . import craft_critic as CC
+            craft_doms = CC.measure_page(page, n, declared_faces=info.get("declared_faces") or ())
+        report = critic.review(info, BR.measure(page), fits, eff_spec, craft_doms=craft_doms)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])

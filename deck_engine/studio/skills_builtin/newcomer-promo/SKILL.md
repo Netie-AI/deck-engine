@@ -34,5 +34,28 @@ output: any
 - 经历不夸大，学校、公司、奖项照原文。
 - 语气友好、具体，不堆形容词。
 
+## Pages
+1. Welcome: name, role, team, one line in their words.
+2. Background.
+3. Three strengths, each with an example.
+4. One piece of work and its result.
+5. What they own now and who they work with.
+6. Outside work, if they agreed to share it.
+7. First three months.
+8. How to reach them.
+
+## Questions
+- Where does this go? (one poster / a few slides / a short note)
+- Tone? (light / formal and short)
+- What did they agree to share? (work only / plus interests / plus a photo)
+
+## Rules
+- Only what they gave and agreed to share. No age, family, ID, pay.
+- Background as written, not inflated.
+- Friendly and specific.
+
+## Length
+One poster or 4 to 8 slides.
+
 ## 长度
 1 页海报或 4 到 8 页。

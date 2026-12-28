@@ -37,6 +37,29 @@ density: dense
 - 数字来自测试记录或配置表，估的标"估计"。
 - 结论保守：有未关闭的高风险缺陷不得写成通过。
 
+## Pages
+1. Verdict: pass, pass with conditions, or fail.
+2. Scope and the clause it rests on.
+3. Test coverage.
+4. Must-pass results as measured.
+5. Defects left: grade, owner, close-by date.
+6. Deliverables: documents, config, training, spares.
+7. Unfinished work and risk.
+8. Sign-off and retest.
+
+## Questions
+- Which acceptance? (PAC / FAC / a stage)
+- Are the test records complete? (full report / partial / spoken only)
+- Leftovers? (none / dated close-out / none agreed)
+
+## Rules
+- Untested stays untested.
+- Figures from the test record or the configuration table.
+- An open high-risk defect is not a pass.
+
+## Length
+8 to 10 pages.
+
 ## 长度
 8 到 10 页。
 

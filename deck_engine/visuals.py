@@ -493,9 +493,9 @@ SHAPES = {              # form: the fields a writer gives. Short on purpose; the
 }
 PER_FAMILY = {
     "trend": ("line", "column", "stacked"), "compare": ("hbar", "column", "radar", "table"), "share": ("donut", "stacked", "hbar"), "change": ("waterfall", "dumbbell", "sankey"), "target": ("bullet", "table"),
-    "relation": ("matrix", "scatter"), "schedule": ("gantt", "roadmap", "timeline"), "process": ("roadmap", "stairs", "timeline", "process", "cycle", "funnel"), "roles": ("swimlane", "marks", "org"),
+    "relation": ("matrix", "scatter"), "schedule": ("roadmap", "timeline"), "process": ("roadmap", "stairs", "timeline", "process", "cycle", "funnel"), "roles": ("swimlane", "org"),
     "decision": ("decision",), "structure": ("layers", "org", "mindmap", "house", "pyramid", "onion"), "cause": ("fishbone", "mindmap"), "versus": ("versus", "table"), "points": ("cards", "icons", "mindmap"),
-    "figures": ("tiles",), "detail": ("table", "marks"),
+    "figures": ("tiles",), "detail": ("table",),
 }
 
 

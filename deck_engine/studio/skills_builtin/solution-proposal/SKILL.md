@@ -41,5 +41,32 @@ output: deck
 - 没有依据的性能数字和案例不写。
 - 用对方听得懂的话，少缩写。
 
+## Pages
+1. The ask: what to do, expected gain, the decision needed.
+2. The problem with facts.
+3. Why the current way fails.
+4. Goal and constraints.
+5. Options including "do nothing", scored the same way.
+6. Recommended architecture.
+7. Path with checkable stages.
+8. Cost, gain, payback assumptions.
+9. Who does what.
+10. Risks, responses, when to stop.
+11. The decision and the next step.
+
+## Questions
+- Who is in the room? (technical lead / business lead / finance or buying / senior)
+- What should they decide today? (start the work / give budget / a pilot / information only)
+- Do you have cost and gain data? (quoted / estimated / none)
+
+## Rules
+- Estimated gain names the assumptions. Not a promise.
+- Compare options fairly, including the recommended option's downsides.
+- No unsourced performance figures.
+- Words the listener uses.
+
+## Length
+10 to 14 pages.
+
 ## 长度
 10 到 14 页。
