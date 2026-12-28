@@ -137,3 +137,54 @@ def test_compose_check_uses_craft(tmp_path, monkeypatch):
     n, bad = craft.score(P.bind_boxes(out, "H1 figures, invented"),
                          need=P.needed(out, "H1 figures, invented"), n_blocks=3)
     assert n >= 80, bad
+
+
+def test_cards_that_would_shrink_are_unreadable():
+    packed = copy.deepcopy(GOOD)
+    packed[4]["h"] = 0.10
+    packed[4]["block"] = {"type": "cards", "items": [
+        {"title": "Loyalty stamps",
+         "text": "The stamp card brought 1200 lapsed customers back in September and they spent more."},
+        {"title": "Batch baking",
+         "text": "Baking in three smaller batches cut end-of-day waste by a third this quarter."},
+    ]}
+    n, bad = craft.score(packed)
+    assert "readability" in bad and n < 80
+
+
+def test_mend_widens_a_narrow_table_and_reflows():
+    boxes = copy.deepcopy(GOOD)
+    boxes[3]["w"] = 0.24
+    boxes[3]["block"] = {"type": "table", "columns": [{"key": "a"}, {"key": "b"}, {"key": "c"}]}
+    pg = {"blocks": [boxes[2]["block"], boxes[3]["block"], boxes[4]["block"]]}
+    fixed = craft.mend(boxes, pg)
+    table = next(b for b in fixed if (b.get("block") or {}).get("type") == "table")
+    assert float(table["w"]) >= 0.28
+    n, bad = craft.score(fixed)
+    assert "readability" not in bad, bad
+    assert n >= 80 or not any(x in craft.FAIL for x in bad), (n, bad)
+
+
+def test_compose_keeps_a_mended_canvas(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    pg = copy.deepcopy(PG)
+    thin = copy.deepcopy(BOXES)
+    for b in thin:
+        if b.get("i") == 1:
+            b["w"] = 0.24
+
+    def ask(system, prompt, need):
+        return {"boxes": thin}
+
+    out = P.compose(pg, ask, "English", "any", 0, source="H1 figures, invented")
+    assert out.get("own", {}).get("layout") == "canvas"
+    table = next(b for b in out["own"]["boxes"] if b.get("i") == 1)
+    assert float(table["w"]) >= 0.28
+
+
+def test_canvas_alt_rejects_an_arrange_fallback():
+    canvas = [{"own": {"layout": "canvas", "boxes": BOXES}, "blocks": PG["blocks"]}]
+    arrange = [{"blocks": PG["blocks"], "k": 1}]
+    assert P.canvas_alt(canvas)
+    assert not P.canvas_alt(arrange)
+    assert not P.canvas_alt(canvas + arrange)

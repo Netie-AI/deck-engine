@@ -45,7 +45,8 @@ def test_via_auto_never_picks_gemini_on_ascend(monkeypatch):
     assert kb_structure.via("gemini") == "off"
 
 
-def test_run_text_only_writes_polished(tmp_path):
+def test_run_text_only_writes_polished(tmp_path, monkeypatch):
+    monkeypatch.setattr(kb_structure, "_render_ok", lambda sl: kb_structure._slide_ok(sl))
     kb = tmp_path / "kb"
     _page(kb, "one", [{"role": "table", "cols": 3, "n": 4}, {"role": "kpi", "n": 3}])
     _page(kb, "two", [{"role": "table", "cols": 3, "n": 4}, {"role": "kpi", "n": 3}])  # dup
@@ -62,7 +63,8 @@ def test_run_text_only_writes_polished(tmp_path):
     assert gate["kind"] == kb_structure.KIND and gate["gated"] is True
 
 
-def test_export_is_gated_and_redraw_refuses_anything_else(tmp_path):
+def test_export_is_gated_and_redraw_refuses_anything_else(tmp_path, monkeypatch):
+    monkeypatch.setattr(kb_structure, "_render_ok", lambda sl: kb_structure._slide_ok(sl))
     kb = tmp_path / "kb"
     _page(kb, "one", [{"role": "table", "cols": 3, "n": 4, "instruction": "Acme secret"}])
     gate = tmp_path / "structure.json"
@@ -184,6 +186,76 @@ def test_redraw_page_gives_the_schema_and_refuses_a_bad_slide():
 
     assert kb_structure.redraw_page({"slots": [], "labels": {}}, ask) is None
     assert seen and "blocks[].type" in seen[0] and "Never an object" in seen[0]
+
+
+def test_redraw_page_keeps_slot_geometry():
+    slots = [
+        {"role": "title", "box": [0.05, 0.08, 0.9, 0.1], "size_pt": 32},
+        {"role": "chart", "box": [0.05, 0.25, 0.45, 0.5], "chart": {"kind": "line", "points": 4}},
+        {"role": "table", "box": [0.55, 0.25, 0.4, 0.5], "cols": 3, "n": 2},
+    ]
+
+    def ask(prompt, need):
+        return {"slide": {"layout": "panels", "title": "Example", "blocks": [
+            {"type": "chart", "chart": "line", "categories": ["a", "b", "c", "d"], "values": [1, 2, 3, 4]},
+            {"type": "table", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": "1"}]},
+        ]}}
+
+    got = kb_structure.redraw_page({"slots": slots, "labels": {}}, ask)
+    sl = got["slide"]
+    assert sl["layout"] == "canvas"
+    xs = {(round(float(b["x"]), 2), round(float(b["y"]), 2)) for b in sl["boxes"]}
+    assert (0.05, 0.08) in xs and (0.05, 0.25) in xs and (0.55, 0.25) in xs
+
+
+def test_via_gemini_uses_a_custom_endpoint(monkeypatch):
+    monkeypatch.setattr(provider, "which", lambda: "custom")
+    monkeypatch.setattr(provider, "destination", lambda: "custom")
+    monkeypatch.setattr(provider, "available", lambda: True)
+    assert kb_structure.via("gemini") == "custom"
+
+
+def test_via_gemini_without_a_model_stops(tmp_path, monkeypatch):
+    monkeypatch.setattr(provider, "which", lambda: "openvault")
+    monkeypatch.setattr(provider, "destination", lambda: "openvault")
+    monkeypatch.setattr(provider, "available", lambda: False)
+    kb = tmp_path / "kb"
+    _page(kb, "one", [{"role": "table", "cols": 3, "n": 4}])
+    gate = tmp_path / "s.json"
+    kb_structure.export(kb, gate, log=lambda *_: None)
+    with pytest.raises(kb_structure.StructureError, match="usable Gemini"):
+        kb_structure.redraw(gate, tmp_path / "out", via_name="gemini", log=lambda *_: None)
+
+
+def test_engine_fail_is_not_stored_quality_4(tmp_path, monkeypatch):
+    monkeypatch.setattr(kb_structure, "_render_ok", lambda sl: False)
+    kb = tmp_path / "kb"
+    _page(kb, "one", [{"role": "kpi", "n": 3, "box": [0.05, 0.2, 0.9, 0.06]}])
+    gate = tmp_path / "s.json"
+    kb_structure.export(kb, gate, log=lambda *_: None)
+    got = kb_structure.redraw(gate, tmp_path / "out", via_name="off", log=lambda *_: None)
+    assert got["new"] == 0 and got["failed"] == 1
+    from deck_engine.studio import kb_fill as K
+    rows = K.polished(tmp_path / "out")
+    assert not rows
+
+
+def test_render_ok_reads_engine_fails(monkeypatch):
+    sl = kb_structure._native(
+        [{"role": "title", "box": [0.05, 0.08, 0.9, 0.1], "size_pt": 28},
+         {"role": "chart", "box": [0.05, 0.25, 0.9, 0.55], "chart": {"kind": "column", "points": 4}}],
+        {"archetype": "content"}, 0)
+    assert sl.get("layout") == "canvas"
+    monkeypatch.setattr("deck_engine.engine.preview", lambda *a, **k: {"report": {"fails": 1}})
+    assert kb_structure._render_ok(sl) is False
+    monkeypatch.setattr("deck_engine.engine.preview", lambda *a, **k: {"report": {"fails": 0}})
+    assert kb_structure._render_ok(sl) is True
+
+    def boom(*a, **k):
+        raise RuntimeError("no Chrome, Edge or Playwright Chromium found")
+
+    monkeypatch.setattr("deck_engine.engine.preview", boom)
+    assert kb_structure._render_ok(sl) is True
 
 
 def test_native_fallback_keeps_slot_geometry():

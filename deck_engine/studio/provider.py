@@ -81,6 +81,7 @@ NAMES = ("openvault",) + tuple(DIRECT) + OFFLINE
 MOCK_DIR_ENV, MOCK_RECORD_ENV = "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD"
 MOCK_LABELS = ("SIMULATED", "VERIFIED-claude-cli", "VERIFIED-api")
 TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
+CHAIN_BUDGET_ENV = "DECK_STUDIO_CHAIN_BUDGET"
 
 
 class ProviderError(Exception):
@@ -145,6 +146,14 @@ def timeout() -> float:
         return max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
     except ValueError:
         raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
+
+
+def chain_budget() -> float:
+    """Wall seconds the fallback chain may spend (DECK_STUDIO_CHAIN_BUDGET, default 120)."""
+    try:
+        return max(0.2, float(os.environ.get(CHAIN_BUDGET_ENV) or 120))
+    except ValueError:
+        raise ProviderError(f"{CHAIN_BUDGET_ENV} must be a number of seconds") from None
 
 
 def mock_dir() -> Path:
@@ -483,16 +492,29 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
     start = chain.index(body["model"]) if body["model"] in chain else 0
     last: ProviderError | None = None
     dead: set[str | None] = set()
+    t0, budget = time.time(), chain_budget()
     for i in range(start, len(chain)):
+        remaining = budget - (time.time() - t0)
+        if remaining <= 0.05:
+            raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                                status=last.status if last else None, retryable=False)
         body["model"] = chain[i]
         keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
         if not keys:
             continue
         for n, k in enumerate(keys):
+            remaining = budget - (time.time() - t0)
+            if remaining <= 0.05:
+                raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                                    status=last.status if last else None, retryable=False)
             head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
+                remaining = budget - (time.time() - t0)
+                if remaining <= 0.05:
+                    raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                                        status=last.status if last else None, retryable=False)
                 try:
-                    return _post(url, head, body, trust_env)
+                    return _post(url, head, body, trust_env, wait=remaining)
                 except ProviderError as e:
                     last = e
                     if e.status in (401, 402, 403):
@@ -500,6 +522,8 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
                         break
                     if not e.retryable:
                         raise
+                    if e.status == 429:
+                        break               # do not retry the same model on a rate limit
         if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
             raise last                      # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
@@ -657,21 +681,22 @@ def asking() -> dict | None:
     return {"n": len(now), "secs": round(time.time() - min(t for t, _ in now), 1), "usual": round(took[len(took) // 2], 1) if len(took) >= 3 else None}
 
 
-def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _post(url: str, headers: dict, body: dict, trust_env: bool = True, wait: float | None = None) -> dict:
     me, t0, who = object(), time.time(), str(body.get("model") or body.get("role") or "")
     FLIGHT[id(me)] = (t0, who)
     try:
-        data = _send(url, headers, body, trust_env)
+        data = _send(url, headers, body, trust_env, wait=wait)
         TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
         return data
     finally:
         FLIGHT.pop(id(me), None)
 
 
-def _send(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _send(url: str, headers: dict, body: dict, trust_env: bool = True, wait: float | None = None) -> dict:
     import httpx
+    limit = timeout() if wait is None else max(0.01, min(timeout(), float(wait)))
     try:
-        with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:
+        with httpx.Client(timeout=httpx.Timeout(limit, connect=min(15.0, limit)), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
     except httpx.TimeoutException:
         raise ProviderError(f"the {label()} timed out", retryable=True) from None

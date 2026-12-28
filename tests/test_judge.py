@@ -68,6 +68,23 @@ def test_judge_reverts_when_own_was_none(monkeypatch):
     assert "_judge_was" not in out["pages"][0] and "_judge_old" not in out["pages"][0]
 
 
+def test_another_look_keeps_kb_canvas(tmp_path, monkeypatch):
+    from deck_engine.studio.work import desk
+    pages = [{"title": "t", "ref": "kb+/struct/abc",
+              "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+              "own": {"layout": "canvas", "boxes": [{"role": "title", "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.1}]},
+              "k": 1}]
+    seen = []
+    monkeypatch.setattr(desk, "_run", lambda *a: (tmp_path, {"kind": "deck"}))
+    monkeypatch.setattr(desk, "_read", lambda *a, **k: {
+        "pages": pages, "same": False, "seed": 1, "style": {"pack": "huawei-red"},
+        "lang": "zh", "own": False, "source": "", "first": 0})
+    monkeypatch.setattr(desk, "_again", lambda store, pid, rid, ps, *a, **k: seen.append(copy.deepcopy(ps)) or "rid")
+    monkeypatch.setattr(desk, "_tell", lambda *a, **k: {"ok": True})
+    desk.look(tmp_path, "p", "c", "r")
+    assert seen and (seen[0][0].get("own") or {}).get("layout") == "canvas"
+
+
 def test_another_look_drops_canvas_own(tmp_path, monkeypatch):
     from deck_engine.studio.work import desk
     pages = [{"title": "t", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],

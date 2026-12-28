@@ -14,8 +14,10 @@ dedupes near-identical layouts, and writes one gated JSON file.
 
 redraw reads that file, checks kind + gated + sha256 + a second leak pass, then writes templates.sqlite
 in the polished format kb_fill already reads. --via auto: ascend on the plaza; gemini only when the
-provider is gemini or the shim with GEMINI_API_KEY; otherwise text-only. Nothing of this is a bridge:
-Gemini is never reached from ascend.
+provider is gemini, the shim with GEMINI_API_KEY, or a custom endpoint that is up; otherwise text-only.
+`--via gemini` with no usable model stops (no silent fallbacks). Every stored template is engine-checked
+and a failing page is not stored as done at quality 4. Nothing of this is a bridge: Gemini is never
+reached from ascend.
 """
 from __future__ import annotations
 
@@ -47,7 +49,7 @@ class StructureError(ValueError):
 
 
 def via(name: str = "auto") -> str:
-    """ascend | gemini | off. auto never picks gemini on the plaza."""
+    """ascend | gemini | custom | off. auto never picks gemini on the plaza."""
     n = (name or "auto").strip().lower()
     if n in ("off", "text", "none"):
         return "off"
@@ -55,6 +57,10 @@ def via(name: str = "auto") -> str:
     if n == "gemini":
         if dest == "ascend" or which == "ascend":
             return "off"            # company path: never Gemini
+        if which == "gemini" or (which == "shim" and os.environ.get("GEMINI_API_KEY")):
+            return "gemini"
+        if which == "custom" and provider.available():
+            return "custom"
         if os.environ.get("GEMINI_API_KEY") and which in ("gemini", "shim"):
             return "gemini"
         return "off"
@@ -65,6 +71,8 @@ def via(name: str = "auto") -> str:
         return "ascend" if provider._ascend_key_name() else "off"
     if which == "gemini" or (which == "shim" and os.environ.get("GEMINI_API_KEY")):
         return "gemini"
+    if which == "custom" and provider.available():
+        return "custom"
     return "off"
 
 
@@ -404,8 +412,8 @@ def _native(slots: list[dict], labels: dict, i: int) -> dict:
 
 def _schema_told() -> str:
     from .. import blocks, charts, layouts
-    lays = tuple(x for x in layouts.CONTENT if x in ("stack", "panels", "columns", "split", "grid"))
-    return (f"layout: one of {lays}. blocks[].type: one of {blocks.TYPES}. "
+    lays = tuple(x for x in layouts.CONTENT if x in ("stack", "panels", "columns", "split", "grid")) + ("canvas",)
+    return (f"layout: one of {lays}. Keep the slot x,y,w,h as canvas boxes. blocks[].type: one of {blocks.TYPES}. "
             f'A chart block has "chart" as a STRING kind {charts.KINDS[:8]}..., plus categories and values or series. '
             "Never an object, never chart_type, never data. "
             "cards items: {title, text} (not body). table: columns [{key, label}], rows [{key: value}]. "
@@ -416,9 +424,31 @@ REDRAW = """Write ONE native deck-engine slide from this structure-only card. No
 Engine schema (schema.validate): {schema}
 Slots (roles, boxes as fractions, counts, colours, size_pt): {slots}
 Labels: {labels}
+Keep every slot's x,y,w,h as a canvas box. Put example content in those boxes. Do not restack into panels.
 Use the engine's blocks (cards, table, chart, kpis, diagram). Neutral example content, round figures.
-No names of people, customers, sites, products. No canvas. Language: English.
-JSON only: {{"slide": {{"layout": "stack|panels", "title": "", "subtitle": "", "message": "", "blocks": []}}, "moment": "", "when": "", "relation": "", "pattern": "", "keywords": ""}}"""
+No names of people, customers, sites, products. Language: English.
+JSON only: {{"slide": {{"layout": "canvas", "title": "", "subtitle": "", "message": "", "boxes": [{{"role": "", "x": 0, "y": 0, "w": 0, "h": 0}}], "blocks": []}}, "moment": "", "when": "", "relation": "", "pattern": "", "keywords": ""}}"""
+
+
+def _coerce_block(b: dict) -> dict:
+    ch = b.get("chart")
+    if isinstance(ch, dict):
+        b["chart"] = ch.get("kind") or ch.get("chart") or "column"
+        if "categories" in ch and "categories" not in b:
+            b["categories"] = ch["categories"]
+        if "values" in ch and "values" not in b:
+            b["values"] = ch["values"]
+        if "series" in ch and "series" not in b:
+            b["series"] = ch["series"]
+    if b.get("chart_type") and not isinstance(b.get("chart"), str):
+        b["chart"] = b.pop("chart_type")
+    b.pop("data", None)
+    if b.get("type") == "cards":
+        b["items"] = [dict(it) if isinstance(it, dict) else it for it in (b.get("items") or [])]
+        for it in b["items"]:
+            if isinstance(it, dict) and "body" in it and "text" not in it:
+                it["text"] = it.pop("body")
+    return b
 
 
 def _coerce_slide(sl: dict) -> dict:
@@ -426,26 +456,77 @@ def _coerce_slide(sl: dict) -> dict:
     sl = dict(sl)
     sl["blocks"] = [dict(b) if isinstance(b, dict) else b for b in (sl.get("blocks") or [])]
     for b in sl["blocks"]:
-        if not isinstance(b, dict):
-            continue
-        ch = b.get("chart")
-        if isinstance(ch, dict):
-            b["chart"] = ch.get("kind") or ch.get("chart") or "column"
-            if "categories" in ch and "categories" not in b:
-                b["categories"] = ch["categories"]
-            if "values" in ch and "values" not in b:
-                b["values"] = ch["values"]
-            if "series" in ch and "series" not in b:
-                b["series"] = ch["series"]
-        if b.get("chart_type") and not isinstance(b.get("chart"), str):
-            b["chart"] = b.pop("chart_type")
-        b.pop("data", None)
-        if b.get("type") == "cards":
-            b["items"] = [dict(it) if isinstance(it, dict) else it for it in (b.get("items") or [])]
-            for it in b["items"]:
-                if isinstance(it, dict) and "body" in it and "text" not in it:
-                    it["text"] = it.pop("body")
+        if isinstance(b, dict):
+            _coerce_block(b)
+    boxes = sl.get("boxes")
+    if isinstance(boxes, list):
+        sl["boxes"] = [dict(bx) if isinstance(bx, dict) else bx for bx in boxes]
+        for bx in sl["boxes"]:
+            if isinstance(bx, dict) and isinstance(bx.get("block"), dict):
+                bx["block"] = _coerce_block(dict(bx["block"]))
     return sl
+
+
+def _onto_slots(sl: dict, row: dict, i: int = 0) -> dict:
+    """Keep source slot geometry as a canvas; overlay the model's words and blocks onto those boxes."""
+    native = _native(row.get("slots") or [], row.get("labels") or {}, i)
+    if native.get("layout") != "canvas" or not native.get("boxes"):
+        return sl
+    out = {**native, "boxes": [dict(b) for b in native["boxes"]]}
+    for k in ("title", "subtitle", "message", "takeaway"):
+        if sl.get(k):
+            out[k] = str(sl[k])[:120]
+    for b in out["boxes"]:
+        role = b.get("role")
+        if role in ("title", "subtitle", "message", "takeaway") and out.get(role):
+            b["text"] = out[role]
+    mblocks = [_coerce_block(dict(b)) for b in (sl.get("blocks") or []) if isinstance(b, dict)]
+    mboxes = [b for b in (sl.get("boxes") or []) if isinstance(b, dict)]
+    mcontent = []
+    for mb in mboxes:
+        if isinstance(mb.get("block"), dict):
+            mcontent.append(_coerce_block(dict(mb["block"])))
+        elif mb.get("type") in ("chart", "table", "cards", "kpis", "kpi"):
+            mcontent.append(_coerce_block(dict(mb)))
+    if not mcontent:
+        mcontent = mblocks
+    ci = 0
+    for b in out["boxes"]:
+        keep = b.get("block") if isinstance(b.get("block"), dict) else None
+        if not keep:
+            continue
+        if ci >= len(mcontent):
+            break
+        src = mcontent[ci]
+        ci += 1
+        if src.get("type") and keep.get("type") and src["type"] != keep["type"]:
+            continue
+        merged = {**keep, **{k: v for k, v in src.items() if k != "type" and v not in ("", None, [], {})}}
+        merged["type"] = keep.get("type") or src.get("type")
+        trial = {**out, "boxes": [{**b, "block": merged} if bx is b else bx for bx in out["boxes"]]}
+        b["block"] = merged if _slide_ok(trial) else keep
+    out["layout"] = "canvas"
+    return out
+
+
+def _render_ok(sl: dict) -> bool:
+    """Engine check: schema plus a preview. No Chrome -> schema only (True after _slide_ok)."""
+    if not _slide_ok(sl):
+        return False
+    spec = {"kind": "deck", "meta": {"title": "x", "lang": "en"}, "style": {"pack": "hw-report"}, "slides": [sl]}
+    try:
+        from .. import engine
+        out = engine.preview(spec, shots=[0], width=480)
+    except RuntimeError as e:
+        if "no Chrome" in str(e) or "Playwright" in str(e) or "Chromium" in str(e):
+            return True
+        return False
+    except Exception:
+        return False
+    rep = out.get("report") if isinstance(out, dict) else None
+    if not isinstance(rep, dict):
+        return False
+    return int(rep.get("fails") or 0) == 0
 
 
 def _slide_ok(sl: dict) -> bool:
@@ -469,7 +550,7 @@ def redraw_page(row: dict, ask) -> dict | None:
         sl = got.get("slide") if isinstance(got, dict) else None
         if not isinstance(sl, dict):
             return None
-        sl = _coerce_slide(sl)
+        sl = _onto_slots(_coerce_slide(sl), row, 0)
         if not _slide_ok(sl):
             return None
         got = {**got, "slide": sl}
@@ -579,6 +660,10 @@ def redraw(src: Path, out: Path, via_name: str = "auto", budget: float = 0, log=
     pages = data["pages"]
     out.mkdir(parents=True, exist_ok=True)
     how = via(via_name)
+    if (via_name or "").strip().lower() == "gemini" and how == "off":
+        raise StructureError(
+            "no usable Gemini model (--via gemini). Set DECK_STUDIO_PROVIDER=gemini with GEMINI_API_KEY, "
+            "or a custom endpoint with DECK_STUDIO_LLM_BASE_URL and a model; otherwise drop --via gemini")
     log(f"{len(pages)} gated pages; via={how}")
     db = kb_polish.db(out)
     done = {r[0] for r in db.execute("SELECT ref FROM polished WHERE status = 'done'").fetchall()}
@@ -608,6 +693,8 @@ def redraw(src: Path, out: Path, via_name: str = "auto", budget: float = 0, log=
                 got = None
             if not _slide_ok(sl):
                 raise StructureError("fallback slide failed schema.validate")
+            if not _render_ok(sl):
+                raise StructureError("engine preview failed: not stored as done")
             _write_polished(db, ref, sl, got or {}, p.get("labels") or {}, p.get("layout") or "")
             return sl
 
@@ -654,19 +741,23 @@ def main(argv=None) -> int:
     log = lambda *x: print(time.strftime("%H:%M:%S"), *x, flush=True)        # noqa: E731
     deny = Path(a.deny) if a.deny else None
     weak = Path(a.retry_weak) if a.retry_weak else None
-    if a.cmd == "export":
-        if not a.kb or not a.out:
-            ap.error("export needs --kb and --out")
-        print(json.dumps(export(Path(a.kb), Path(a.out), deny, a.min_quality, weak, log), ensure_ascii=False))
-    elif a.cmd == "redraw":
-        if not a.src or not a.out:
-            ap.error("redraw needs --in and --out")
-        print(json.dumps(redraw(Path(a.src), Path(a.out), a.via, a.budget, log), ensure_ascii=False))
-    else:
-        if not a.kb or not a.out:
-            ap.error("run needs --kb and --out")
-        print(json.dumps(run(Path(a.kb), Path(a.out), deny, a.via, a.budget, log, a.min_quality, weak),
-                         ensure_ascii=False))
+    try:
+        if a.cmd == "export":
+            if not a.kb or not a.out:
+                ap.error("export needs --kb and --out")
+            print(json.dumps(export(Path(a.kb), Path(a.out), deny, a.min_quality, weak, log), ensure_ascii=False))
+        elif a.cmd == "redraw":
+            if not a.src or not a.out:
+                ap.error("redraw needs --in and --out")
+            print(json.dumps(redraw(Path(a.src), Path(a.out), a.via, a.budget, log), ensure_ascii=False))
+        else:
+            if not a.kb or not a.out:
+                ap.error("run needs --kb and --out")
+            print(json.dumps(run(Path(a.kb), Path(a.out), deny, a.via, a.budget, log, a.min_quality, weak),
+                             ensure_ascii=False))
+    except StructureError as e:
+        print(str(e), file=sys.stderr)
+        return 2
     return 0
 
 

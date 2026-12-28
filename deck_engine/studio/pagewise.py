@@ -82,7 +82,7 @@ JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "mess
 
 DESIGN = """Design one 1920x1080 work-report page as a free canvas. You invent the skeleton: title and message may sit anywhere (top, left rail, over a panel); you may add filled panels, rounded cards, a takeaway band, connectors as thin rectangles; you may set type size, weight, colour and fill from the palette; you may change a block's visual form to one listed under also.
 Do not rewrite words or figures. Do not drop a piece of content. Every block i appears once as a box with "i". Every chrome role this page has (title, subtitle, message, takeaway, kicker, source) MUST appear once as a box with "role", in free space, not on top of a block. Boxes must not overlap.
-Type: title 28-40 px, message/subtitle/takeaway 16 or more, source 14. A table box is at least 0.28 wide (0.10 per column).
+Type: title 28-40 px, message/subtitle/takeaway 16 or more, source 14. A table box is at least 0.28 wide (0.10 per column). A cards box is tall enough for its body at 14px (the engine will not shrink below 14). Size every box to its content.
 Language: LANG.
 HINT
 Palette (only these #RRGGBB): PALETTE
@@ -687,6 +687,7 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
         geom = placed(out if isinstance(out, dict) else {}, pg, source)
         if not geom:
             return 0, ["a content block is missing"]
+        geom = craft.mend(geom, pg)
         trial = {**pg, "own": {"layout": "canvas", "boxes": geom}}
         boxes = bind_boxes(trial, source)
         n, bad = craft.score(boxes, need=needed(pg, source), n_blocks=len(blocks))
@@ -708,11 +709,18 @@ def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, va
         return pg
     geom = placed(got if isinstance(got, dict) else {}, pg, source)
     if geom:
+        geom = craft.mend(geom, pg)
         trial = {**pg, "own": {"layout": "canvas", "boxes": geom}}
-        n, _ = craft.score(bind_boxes(trial, source), need=needed(pg, source), n_blocks=len(blocks))
-        if n >= 80:
+        n, bad = craft.score(bind_boxes(trial, source), need=needed(pg, source), n_blocks=len(blocks))
+        if n >= 80 or not any(x in craft.FAIL for x in bad):
             pg["own"] = trial["own"]
     return pg
+
+
+def canvas_alt(pages: list[dict]) -> bool:
+    """True when every page is a model canvas. An arrange() fallback is not a designed alternative."""
+    return bool(pages) and all((p.get("own") or {}).get("layout") == "canvas"
+                               and (p.get("own") or {}).get("boxes") for p in pages)
 
 
 def own_slide(pg: dict, source: str) -> dict:
@@ -895,6 +903,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     from . import craft
     kept = []
     for v, pages in enumerate(designed):
+        if not like and design and not canvas_alt(pages):
+            continue
         if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
             unlike = describe(kept[0]["pages"][0]) if kept[0]["pages"] else "the other attempt"
             idea = (concepts[v] if v < len(concepts) else "") + " A different split from the other attempt."
@@ -908,10 +918,15 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
 
             for i, pg in deck_like.together(redo, list(enumerate(pages))):
                 pages[i] = pg
+            if not canvas_alt(pages):
+                continue
             if kept and not all(craft.distinct(pages, k["pages"]) for k in kept):
                 continue
         st = {**look, **KNOBS[v % len(KNOBS)], "seed": seed + v * 17}
         kept.append({**finish(pages, plan, lang, st, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
+    if not kept:
+        st = {**look, **KNOBS[0], "seed": seed}
+        kept.append({**finish(made, plan, lang, st, seed, src, log, mend, rounds, vary=not like), "plan": plan})
     kept.sort(key=lambda r: -craft.deck_score(r["pages"]))
     out, alts = kept[0], kept[1:]
     seen = set()

@@ -926,7 +926,9 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     seed = g["seed"] + 1
     pages = g["pages"]
     for i, p in enumerate(pages):
-        if g.get("own"):                                    # a finished example gives up its layouts; a page on a knowledge base design keeps it
+        if p.get("ref"):                                    # a knowledge-base design keeps its canvas
+            continue
+        if g.get("own"):                                    # a finished example gives up its layouts
             p.pop("own", None)
         if (p.get("own") or {}).get("layout") == "canvas":
             p.pop("own", None)

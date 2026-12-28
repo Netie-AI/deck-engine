@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -373,6 +374,27 @@ def test_every_model_failing_names_the_chain(monkeypatch):
         srv.shutdown()
     msg = str(ei.value)
     assert "every model in the chain failed" in msg and "qwen3.8-27b" in msg
+
+
+def test_chain_budget_stops_a_rate_limited_walk(monkeypatch):
+    def hang(rec):
+        time.sleep(8)
+        return 429, json.dumps({"error": {"message": "rate"}}).encode()
+
+    srv = _serve(_handler([], hang))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("ASCEND_API_KEY", "k")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+        monkeypatch.setenv("DECK_STUDIO_CHAIN_BUDGET", "0.5")
+        monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "10")
+        t0 = time.time()
+        with pytest.raises(model.ModelError) as ei:
+            model.ask("sys", "hi")
+        assert time.time() - t0 < 2.0
+        assert "budget" in str(ei.value).lower()
+    finally:
+        srv.shutdown()
 
 
 def test_see_sends_pictures_to_the_vision_model(monkeypatch):

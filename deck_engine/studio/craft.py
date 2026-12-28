@@ -122,6 +122,8 @@ def _unreadable(boxes: list[dict]) -> bool:
             cols = len(blk.get("columns") or []) or 3
             if float(b.get("w") or 0) < max(0.28, 0.09 * cols):
                 return True
+        if _block_wont_fit(b):
+            return True
         text = str(b.get("text") or "")
         if not text or not px:
             continue
@@ -131,6 +133,145 @@ def _unreadable(boxes: list[dict]) -> bool:
         if text_width(text, px, bool(b.get("bold"))) / lines > w_px * 1.08:
             return True
     return False
+
+
+def _block_wont_fit(b: dict) -> bool:
+    """True when the engine would shrink inner text below 14px (budget at fit 0.85)."""
+    blk = b.get("block") if isinstance(b.get("block"), dict) else {}
+    if not blk:
+        return False
+    from . import budget
+    st = budget.style_for({"pack": "hw-report", "density": "dense"})
+    w_px = max(8.0, float(b.get("w") or 0) * 1920)
+    h_px = max(8.0, float(b.get("h") or 0) * 1080)
+    t = blk.get("type")
+    if t == "cards":
+        items = [it if isinstance(it, dict) else {"title": str(it)} for it in (blk.get("items") or [])]
+        if not items:
+            return False
+        blob = "".join(str(it.get("title") or "") + str(it.get("text") or "") for it in items)
+        geo = budget.cards_block(items, w_px, h_px, st, budget.is_cjk(blob))
+        for k, it in enumerate(items):
+            cap = geo["per_card"][k]
+            if budget._len(it.get("text")) > cap["body"] or budget._len(it.get("title")) > cap["title"]:
+                return True
+            pts = it.get("points") or []
+            if len(pts) > cap["points"]:
+                return True
+    elif t == "table":
+        cols, rows = blk.get("columns") or [], blk.get("rows") or []
+        cap = budget.table(w_px, h_px, st, False, max(len(cols), 1))
+        if len(rows) > cap["rows"]:
+            return True
+    elif t in ("kpis", "kpi") and float(b.get("h") or 0) < 0.10:
+        return True
+    return False
+
+
+def _cards_need_h(blk: dict, w_frac: float) -> float:
+    items = [it if isinstance(it, dict) else {"title": str(it)} for it in (blk.get("items") or [])]
+    if not items:
+        return 0.16
+    from . import budget
+    st = budget.style_for({"pack": "hw-report", "density": "dense"})
+    w_px = max(8.0, float(w_frac or 0.3) * 1920)
+    blob = "".join(str(it.get("title") or "") + str(it.get("text") or "") for it in items)
+    cjk = budget.is_cjk(blob)
+    for h in (0.16, 0.20, 0.24, 0.28, 0.34, 0.42, 0.52, 0.62):
+        geo = budget.cards_block(items, w_px, h * 1080, st, cjk)
+        if all(budget._len(it.get("text")) <= geo["per_card"][k]["body"]
+               and budget._len(it.get("title")) <= geo["per_card"][k]["title"]
+               for k, it in enumerate(items)):
+            return h
+    return 0.52
+
+
+def _v_overlap(a: dict, b: dict) -> bool:
+    return not (float(a.get("y") or 0) + float(a.get("h") or 0) <= float(b.get("y") or 0) + 1e-3
+                or float(b.get("y") or 0) + float(b.get("h") or 0) <= float(a.get("y") or 0) + 1e-3)
+
+
+def _h_overlap(a: dict, b: dict) -> bool:
+    return not (float(a.get("x") or 0) + float(a.get("w") or 0) <= float(b.get("x") or 0) + 1e-3
+                or float(b.get("x") or 0) + float(b.get("w") or 0) <= float(a.get("x") or 0) + 1e-3)
+
+
+def _grow_w(b: dict, boxes: list[dict], need: float) -> None:
+    x, w = float(b.get("x") or 0), float(b.get("w") or 0)
+    extra = need - w
+    if extra <= 0:
+        return
+    right = x + w
+    nbrs = [o for o in boxes if o is not b and _v_overlap(b, o) and float(o.get("x") or 0) >= right - 0.02]
+    room = min((float(o["x"]) - right for o in nbrs), default=0.96 - right)
+    take = min(extra, max(0.0, room - 0.02))
+    if take > 0:
+        b["w"] = round(w + take, 4)
+        extra -= take
+        right = float(b["x"]) + float(b["w"])
+    if extra <= 0.001:
+        return
+    if nbrs:
+        o = min(nbrs, key=lambda n: float(n.get("x") or 0))
+        ox, ow = float(o.get("x") or 0), float(o.get("w") or 0)
+        gap = extra + 0.02
+        shift = min(gap, max(0.0, ow - 0.20))
+        o["x"] = round(ox + shift, 4)
+        o["w"] = round(max(0.18, ow - shift), 4)
+        b["w"] = round(min(need, float(o["x"]) - 0.02 - x), 4)
+    else:
+        b["w"] = round(min(need, 0.96 - x), 4)
+
+
+def _grow_h(b: dict, boxes: list[dict], need: float) -> None:
+    y, h = float(b.get("y") or 0), float(b.get("h") or 0)
+    extra = need - h
+    if extra <= 0:
+        return
+    bot = y + h
+    nbrs = [o for o in boxes if o is not b and _h_overlap(b, o) and float(o.get("y") or 0) >= bot - 0.02]
+    room = min((float(o["y"]) - bot for o in nbrs), default=0.94 - bot)
+    take = min(extra, max(0.0, room - 0.02))
+    if take > 0:
+        b["h"] = round(h + take, 4)
+        extra -= take
+        bot = float(b["y"]) + float(b["h"])
+    if extra <= 0.001:
+        return
+    if nbrs:
+        o = min(nbrs, key=lambda n: float(n.get("y") or 0))
+        oy, oh = float(o.get("y") or 0), float(o.get("h") or 0)
+        gap = extra + 0.02
+        shift = min(gap, max(0.0, oh - 0.06))
+        o["y"] = round(oy + shift, 4)
+        o["h"] = round(max(0.05, oh - shift), 4)
+        b["h"] = round(min(need, float(o["y"]) - 0.02 - y), 4)
+    else:
+        b["h"] = round(min(need, 0.94 - y), 4)
+
+
+def mend(geom: list[dict], pg: dict | None = None) -> list[dict]:
+    """Widen a too-narrow table, grow a box that cannot hold its text, reflow neighbours. Copy, not in-place."""
+    boxes = [dict(b) for b in geom or []]
+    blocks = (pg or {}).get("blocks") or []
+    for b in boxes:
+        blk = b.get("block") if isinstance(b.get("block"), dict) else {}
+        if not blk and isinstance(b.get("i"), int) and 0 <= b["i"] < len(blocks):
+            blk = blocks[b["i"]] if isinstance(blocks[b["i"]], dict) else {}
+        form = str(b.get("form") or blk.get("type") or "")
+        if form == "table" or blk.get("type") == "table":
+            cols = len(blk.get("columns") or []) or 3
+            need = max(0.28, 0.09 * cols)
+            if float(b.get("w") or 0) < need:
+                _grow_w(b, boxes, need)
+        if form == "cards" or blk.get("type") == "cards":
+            need_h = _cards_need_h(blk, float(b.get("w") or 0.3))
+            if float(b.get("h") or 0) < need_h:
+                _grow_h(b, boxes, need_h)
+        if form in ("kpis", "tiles", "kpi") or blk.get("type") in ("kpis", "kpi"):
+            if float(b.get("h") or 0) < 0.10:
+                _grow_h(b, boxes, 0.12)
+    return boxes
 
 
 def _poor_contrast(boxes: list[dict]) -> bool:
