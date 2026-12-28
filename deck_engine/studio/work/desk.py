@@ -185,6 +185,8 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
 
 def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambda t: None, render=None) -> dict:
     """What the person typed. Answers with the messages that follow."""
+    from . import convert
+    convert.fill(store, pid)
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
     _, c = _chat(store, pid, cid)
@@ -230,7 +232,11 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
 
 def _facts(store: Path, pid: str, log, record: list) -> tuple[list[dict], dict[str, str]]:
     from doc_studio.like import number
+    from .. import see_facts
+    from . import convert
+    convert.fill(store, pid)
     facts = same.read_facts(store, pid, log, record)
+    facts = see_facts.add(store, pid, facts, log)
     d = _dir(store, "projects", pid)
     return facts, number(same._texts(d, _read(d / "project.json")), "")[0]
 
@@ -356,6 +362,12 @@ def _done(r: dict) -> str:
         n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
+    if (R.get("judge") or {}).get("redesign"):
+        n += f"，{len(R['judge']['redesign'])} 页看图后重排"
+    elif (R.get("judge") or {}).get("ran"):
+        n += "，看过画面"
+    if int(R.get("designs") or 1) > 1:
+        n += f"，另有 {int(R['designs']) - 1} 种排版，打开成果选"
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
 
 
@@ -415,12 +427,38 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
-        look = (like or {}).get("style") or p.get("look")
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
+        sk_look, sk_steps = {}, ["design", "judge"]
+        try:
+            if b.get("kind"):
+                sk = skillbook.get(store, b["kind"])
+                sk_look, sk_steps = skillbook.look(sk), skillbook.steps(sk)
+        except Exception:
+            pass
+        look = {**sk_look, **((like or {}).get("style") or p.get("look") or {})}
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like)
+        r["_judge"] = "judge" in sk_steps and not like
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
-        return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+        alts = r.pop("alts", None) or []
+        for a in alts:
+            a["_judge"] = r.get("_judge")
+        how = {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}
+        rid = _deck(store, pid, r, how, meta, b["request"], record, t0, log, render)
+        extra = []
+        for i, alt in enumerate(alts, 2):
+            try:
+                extra.append(_deck(store, pid, alt, {**how, "seed": seed + (i - 1) * 17},
+                                   {**meta, "parent": rid, "what": f"design {i}"}, b["request"], record, t0, log, render))
+            except Exception as e:          # noqa: BLE001  (the first layout still stands)
+                log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
+        rd = _dir(store, "projects", pid) / "runs" / rid
+        run = _read(rd / "run.json")
+        run.setdefault("report", {})["designs"] = 1 + len(extra)
+        if extra:
+            run["alts"] = extra
+        _write(rd / "run.json", run)
+        return rid
     if b["make"] == "sheet":
         from . import workbook
         r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
@@ -482,6 +520,28 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
+def _judge_deck(r: dict, shots: dict, how: dict, log) -> dict:
+    """Vision score after the first draw; weak content pages lose their canvas and are laid out again."""
+    from .. import judge
+    pages, first = r.get("pages") or [], r.get("first") or 0
+    content = {i: shots[i + first] for i in range(len(pages)) if i + first in shots}
+    j = judge.review(pages, content, log)
+    r.setdefault("report", {})["judge"] = {k: j[k] for k in ("ran", "redesign") if k in j}
+    r["report"]["judge"]["pages"] = [{"i": x["i"], "score": x.get("score"), "why": x.get("why"), "skip": x.get("skip")}
+                                     for x in j.get("pages") or []]
+    if not j.get("redesign"):
+        return r
+    try:
+        out = pagewise.finish(pages, r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
+                              how.get("source") or "", log, None, 0, vary=False)
+        r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
+        more = engine.preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600).get("images") or {}
+        shots.update(more)
+    except Exception as e:          # noqa: BLE001  (the first draw stands)
+        log(f"看图重排没用上：{type(e).__name__}: {str(e)[:120]}")
+    return r
+
+
 def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, record: list, t0: float, log, render, only: list[int] | None = None) -> str:
     """Draws the pages and keeps everything needed to change them later without reading the papers again.
     only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
@@ -490,6 +550,8 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
     with render or contextlib.nullcontext():
         shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+    if r.pop("_judge", False) and not only:
+        r = _judge_deck(r, shots, how, log)
     rd = _new_run(store, pid)
     for i, blob in shots.items():
         (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)

@@ -21,12 +21,13 @@ Errors are HTTP 422 `{"detail": {"error": "..."}}` with Chinese text.
 ## Skills
 
 A skill is `<slug>/SKILL.md`: frontmatter `name`, `description`, `triggers` (comma list), `output`
-(deck|doc|sheet|app|any), then a plain body. Two body sections are read by code: the pages section
-(one line per page, `story()`) and the questions section (bullets, options as indented bullets or
-`(a / b)`, `questions()`). Their headings may be `## Pages` and `## Questions`, or the Chinese words for
-page and question, which the built-ins use.
-Text only, nothing is executed. Built-ins are read-only; saving under the same slug makes the person's
-copy, which wins; deleting the copy brings the built-in back. Own skills live in `STORE/skillbook/`.
+(deck|doc|sheet|app|any), optional `pack` and `density` (they shape the look), then a plain body.
+Body sections read by code: pages (`story()`), questions (`questions()`), 步骤/steps (`steps()`:
+design = canvas place, judge = vision score; default both), 样子/look (`look()`). Headings may be
+Chinese or English. Text only, nothing is executed. Built-ins are read-only; saving under the same
+slug makes the person's copy, which wins; deleting the copy brings the built-in back. Own skills
+live in `STORE/skillbook/`. Delivery extras (LANES.md artifact keys not already covered): acceptance,
+boq, delivery-plan, po-pack, risk-register, sow, work-log.
 
 | Call | Body | Returns |
 |---|---|---|

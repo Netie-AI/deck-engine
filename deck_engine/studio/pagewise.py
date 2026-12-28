@@ -3,9 +3,11 @@
 plan      claims in order, each with its facts and with what kind of thing it shows (trend, roles, cause, ...)
 write     one page at a time, side by side: only the forms that fit that page are named, with their fields
 prove     code: every figure of a page stands in the facts it names; what is not proved goes back once, then it is left out
-arrange   code: where the blocks go; a page that does not fit gets another arrangement before anybody cuts words
+compose   the model invents a canvas; craft.py scores alignment, spacing, hierarchy, density, readability
+arrange   code fallback when compose misses; a page that does not fit gets another arrangement before anybody cuts words
 vary      code: a form that comes back too often becomes a sister form with the same content (deck_engine/visuals.py)
 check     the engine's own governance; a page that still fails goes back to the model with exact budgets
+designs   several distinct layouts per request (DECK_STUDIO_DESIGNS, default 3); the person picks
 
 The result is an engine spec: native charts and tables, editable in the studio, every visual can be swapped.
 The model is the caller's ask(system, prompt, needed key) -> dict; this file calls none itself.
@@ -17,6 +19,7 @@ import copy
 import io
 import json
 import logging
+import os
 import re
 
 from .. import engine, visuals
@@ -75,6 +78,27 @@ JSON only: {"title": "", "subtitle": "", "message": "", "blocks": [{"type": "", 
 FIX = """You repair one page of a work presentation. You get the page as JSON and what is wrong with it. Change only what is wrong, keep the rest word for word, keep the same fields.
 Language: LANG. Figures only from the facts. To shorten: cut filler words first, then the weakest item; never cut a figure in half.
 JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "message": "", "blocks": [], "takeaway": "", "notes": ""}"""
+
+DESIGN = """Place the finished blocks of one page on a 1920x1080 canvas. Invent a layout that fits these blocks: any skeleton is allowed (columns, a band, a frame, a stair, a hero plus rail, a grid, a process across). Do not copy a fixed template. Do not rewrite words or figures. Do not add or drop a block.
+Language: LANG. A starting idea, not a cage: HINT
+Each block is listed as i=0..n-1 with its type. Return boxes as fractions of the slide (0 to 1, from the top left).
+Leave a title band at the top (y below 0.18). Blocks must not overlap. Every block i appears once. Gaps of 0.02. Align edges. The main visual is the largest box.
+JSON only: {"boxes": [{"i": 0, "x": 0.05, "y": 0.22, "w": 0.58, "h": 0.62}]}"""
+
+FAMILIES = (
+    "title top; main visual left 0.62; notes and cards right",
+    "title top; a kpi strip; main visual full width under it",
+    "title top; two columns of equal width",
+    "title top; main visual the top 0.55; a table or cards under it",
+    "title top; a wide hero; three cards along the bottom",
+    "title left rail 0.22; content stacked on the right",
+    "title top; three equal columns",
+    "title top; process across the middle; a table under it",
+    "title top; a kpi cluster left; a table right",
+    "title top; steps or stairs full width",
+    "title top; two circles before/after; evidence under",
+    "title top; four cards around a centre figure",
+)
 
 # keys whose words or numbers are not content
 STYLE = {"type", "chart", "diagram", "style", "src", "pic", "icon", "tone", "kind", "format", "key", "id", "from", "to", "lane", "decimals", "highlight", "totals", "start", "end", "at", "col", "weight", "col_weight", "across",
@@ -369,10 +393,103 @@ def _icons(b: dict) -> None:
         b["numbered"] = True
 
 
+def _frac(b: dict) -> dict | None:
+    try:
+        x, y, w, h = float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-0.05 <= x <= 1.05 and -0.05 <= y <= 1.05 and 0.04 <= w <= 1.05 and 0.04 <= h <= 1.05):
+        return None
+    return {"x": round(x, 4), "y": round(y, 4), "w": round(w, 4), "h": round(h, 4)}
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    return not (a["x"] + a["w"] <= b["x"] + 0.01 or b["x"] + b["w"] <= a["x"] + 0.01
+                or a["y"] + a["h"] <= b["y"] + 0.01 or b["y"] + b["h"] <= a["y"] + 0.01)
+
+
+def placed(got: dict, pg: dict) -> list[dict] | None:
+    """Canvas boxes from a model's {boxes: [{i,x,y,w,h}]}. None when too few blocks sit on the page."""
+    raw = got.get("boxes") if isinstance(got, dict) else None
+    n = len(pg.get("blocks") or [])
+    if not isinstance(raw, list) or not n:
+        return None
+    title = [{"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.08, "text": pg["title"], "size": 32, "role": "title", "bold": True}]
+    if pg.get("message"):
+        title.append({"x": 0.05, "y": 0.14, "w": 0.9, "h": 0.05, "text": pg["message"], "size": 18, "role": "body"})
+    used, boxes = set(), []
+    for b in raw:
+        if not isinstance(b, dict):
+            continue
+        i = b.get("i")
+        if not isinstance(i, int) or not 0 <= i < n or i in used:
+            continue
+        box = _frac(b)
+        if not box or box["y"] < 0.18:
+            continue
+        used.add(i)
+        blk = {k: copy.deepcopy(v) for k, v in pg["blocks"][i].items() if k != "facts"}
+        boxes.append({**box, "block": blk})
+    if len(used) < max(1, n - 1):
+        return None
+    for a, b in ((boxes[i], boxes[j]) for i in range(len(boxes)) for j in range(i + 1, len(boxes))):
+        if _overlap(a, b):
+            return None
+    return title + boxes
+
+
+def n_designs() -> int:
+    """How many distinct layouts one request should try (DECK_STUDIO_DESIGNS, default 3, 1-6)."""
+    try:
+        return max(1, min(6, int(os.environ.get("DECK_STUDIO_DESIGNS") or 3)))
+    except ValueError:
+        return 3
+
+
+def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0) -> dict:
+    """Ask the model to place this page's blocks on a canvas. On a miss, the page is unchanged (arrange later)."""
+    from pathlib import Path
+    from . import craft, harness
+    blocks = pg.get("blocks") or []
+    if len(blocks) < 2:
+        return pg
+    listed = [{"i": j, "type": b.get("type"), "form": visuals.form(b)} for j, b in enumerate(blocks)]
+    prompt = f"Starting idea (not a cage): {hint}\nBlocks:\n" + json.dumps(listed, ensure_ascii=False)
+
+    def check(out):
+        boxes = placed(out if isinstance(out, dict) else {}, pg)
+        if not boxes:
+            return 0, ["boxes missing, overlapping, or off the title band"]
+        n, bad = craft.score(boxes)
+        return n, bad
+
+    def fn():
+        return ask(DESIGN.replace("LANG", tongue).replace("HINT", hint), prompt, "boxes")
+
+    def repair(out, issues):
+        return ask(DESIGN.replace("LANG", tongue).replace("HINT", hint),
+                   prompt + "\nWrong:\n" + "\n".join(f"- {x}" for x in issues), "boxes")
+
+    key = f"design-{i}-{pg.get('title') or ''}-{len(blocks)}"
+    try:
+        root = Path(os.environ["DECK_STUDIO_STORE"]) if os.environ.get("DECK_STUDIO_STORE") else None
+        run = harness.Run("deck", key, root=root, log=lambda *_: None)
+        got = run.step(f"place-{i}", fn, check=check, repair=repair, target=70, rounds=2, retries=1, route_name="fast")
+    except Exception:                    # noqa: BLE001  (a miss keeps arrange(); never ends the deck)
+        return pg
+    boxes = placed(got if isinstance(got, dict) else {}, pg)
+    if boxes:
+        pg["own"] = {"layout": "canvas", "boxes": boxes}
+    return pg
+
+
 def own_slide(pg: dict, source: str) -> dict:
-    """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
-    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or "",
-           "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
+    """A page that keeps the layout it was given (a design of the knowledge base, or a model canvas)."""
+    own = pg["own"]
+    out = {"kicker": pg.get("chapter") or "", **own, **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or ""}
+    if own.get("layout") == "canvas" and own.get("boxes"):
+        return {a: v for a, v in out.items() if v}
+    out["blocks"] = [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]
     return {a: v for a, v in out.items() if v}
 
 
@@ -428,7 +545,7 @@ def _budgets(i: int, spec: dict, report: dict, lang: str) -> list[str]:
 
 
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
-          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2) -> dict:
+          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, design: bool | None = None) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
@@ -513,10 +630,39 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     if not made:
         raise deck_like.DeckLikeError("no page could be proved from these papers: add material with figures or dates")
     dropped = pr.off[pr_before:]
-    out = finish(made, plan, lang, style, seed, _source(files, lang), log, lambda pg, wrong: _repair(pg, wrong, ask, tongue, pr, pics, had), rounds, vary=not like)
+    if design is None:
+        design = os.environ.get("DECK_STUDIO_DESIGN", "1") != "0"
+    if not like and design:
+        log("每页自己排版" if lang == "zh" else "placing each page")
+        def design_one(job):
+            i, pg = job
+            return i, compose(pg, ask, tongue, FAMILIES[i % len(FAMILIES)], i)
+        for i, pg in deck_like.together(design_one, list(enumerate(made))):
+            made[i] = pg
+    src = _source(files, lang)
+    mend = lambda pg, wrong: _repair(pg, wrong, ask, tongue, pr, pics, had)
+    out = finish(made, plan, lang, style, seed, src, log, mend, rounds, vary=not like)
+    alts = []
+    want = 1 if like or not design else n_designs()
+    if want > 1:
+        from . import craft
+        log("再排几种版面" if lang == "zh" else "trying more layouts")
+        kept = [out]
+        for v in range(1, want):
+            pages = []
+            for i, pg in enumerate(made):
+                q = copy.deepcopy(pg)
+                q.pop("own", None)
+                q["k"] = int(q.get("k") or 0) + v * 11
+                pages.append(compose(q, ask, tongue, FAMILIES[(i + v * 5) % len(FAMILIES)], i + v * 20))
+            if not all(craft.distinct(pages, k["pages"]) for k in kept):
+                continue
+            kept.append({**finish(pages, plan, lang, style, seed + v * 17, src, log, mend, rounds, vary=not like), "plan": plan})
+        kept.sort(key=lambda r: -craft.deck_score(r["pages"]))
+        out, alts = kept[0], kept[1:]
     seen = set()
-    out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12])
-    return {**out, "plan": plan}
+    out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12], designs=1 + len(alts))
+    return {**out, "plan": plan, "alts": alts}
 
 
 def size(b: dict) -> int:
@@ -678,6 +824,14 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         return spec, rep, {i - first: x for i, x in _bad(rep).items() if i >= first}
     log("排版、检查" if lang == "zh" else "laying out and checking")
     spec, rep, bad = look(pages)
+    dropped_own = []
+    for i, p in enumerate(pages):
+        if p.get("own") and _worth(bad.get(i))[0]:
+            p.pop("own", None)
+            p["k"] = int(p.get("k") or 0) + 1
+            dropped_own.append(i)
+    if dropped_own:
+        spec, rep, bad = look(pages)
     best, _last = [(copy.deepcopy(p), _worth(bad.get(i))) for i, p in enumerate(pages)], dict(bad)
     now = [w for _, w in best]
     for turn in range(5 + rounds) if tries else ():

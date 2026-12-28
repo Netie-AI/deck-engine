@@ -261,9 +261,23 @@ class Shelf(K.Ledger):
 
 
 def designs(store: Path) -> list[dict]:
-    """The redrawn pages of the knowledge base (native, editable), then the dense pages every studio has."""
-    state = Path(os.environ.get("DECK_STUDIO_KB_STATE") or Path(store) / "cases" / "templates")
-    return [t for t in K.polished(state) + K.label_patterns(K.patterns(), state) if t["moment"] not in FIXED]
+    """The redrawn pages of the knowledge base (native, editable), then the dense pages every studio has.
+    Looks in DECK_STUDIO_KB_STATE, the kit's cases/templates, and a kb-pack templates.sqlite, no network."""
+    roots, seen, out = [], set(), []
+    env = os.environ.get("DECK_STUDIO_KB_STATE")
+    if env:
+        roots.append(Path(env))
+    roots.append(Path(store) / "cases" / "templates")
+    shared = Path(store) / "kb" / "shared"
+    if (shared / "templates.sqlite").is_file():
+        roots.append(shared)
+    for state in roots:
+        for t in K.polished(state) + K.label_patterns(K.patterns(), state):
+            if t["moment"] in FIXED or t["ref"] in seen:
+                continue
+            seen.add(t["ref"])
+            out.append(t)
+    return out
 
 
 def _lines(p: dict) -> list[str]:

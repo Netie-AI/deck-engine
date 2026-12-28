@@ -352,10 +352,36 @@ def _version(out: Path) -> str:
     return f"{day}-{n}"
 
 
+def _clean_templates(path: Path, deny: set[str], drx, log=print) -> bytes | None:
+    """templates.sqlite with leaking polished rows dropped. None when the file is unusable."""
+    if not path.is_file():
+        return None
+    tmp = Path(tempfile.mkdtemp(prefix="kbpack-tpl-")) / "templates.sqlite"
+    tmp.write_bytes(path.read_bytes())
+    try:
+        import sqlite3
+        d = sqlite3.connect(tmp)
+        try:
+            rows = d.execute("SELECT ref, slide FROM polished").fetchall()
+        except sqlite3.OperationalError:
+            d.close()
+            return tmp.read_bytes()
+        for ref, slide in rows:
+            if leaks(slide or "", deny, drx):
+                d.execute("DELETE FROM polished WHERE ref = ?", (ref,))
+                log(f"templates: dropped {ref} (leak gate)")
+        d.commit()
+        d.close()
+        return tmp.read_bytes()
+    except Exception as e:          # noqa: BLE001
+        log(f"templates not packed: {type(e).__name__}: {e}")
+        return None
+
+
 def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | None = None, allow_photos: bool = False,
           allow_file: Path | None = None,
           sets: tuple[str, ...] = ("library", "uploads", "reference-dense", "reference-light"), log=print,
-          budget: float = 0) -> dict:
+          budget: float = 0, templates: Path | None = None) -> dict:
     import time
     t0 = time.time()
     out.mkdir(parents=True, exist_ok=True)
@@ -495,10 +521,17 @@ def build(kb: Path, out: Path, deny_file: Path | None = None, key_file: Path | N
                   slides_dropped_by_gate=len(deck_report.get("dropped_slides", [])),
                   # stays on the owner's machine: which terms cost pages, to tune kb-deny.txt / kb-allow.txt
                   gate_hits=dict(sorted(term_hits.items(), key=lambda kv: -kv[1])[:30]))
-    objs = sorted({o for e in entries for o in (e["spec"], e["blank"], e["deck"]) if o})
+    tpl_src = templates or (kb / "templates.sqlite")
+    tpl_oid = None
+    if Path(tpl_src).is_file():
+        data = _clean_templates(Path(tpl_src), deny, drx, log)
+        if data:
+            tpl_oid = _put(objects, data, ".sqlite")
+    objs = sorted({o for e in entries for o in (e["spec"], e["blank"], e["deck"]) if o} | ({tpl_oid} if tpl_oid else set()))
     size = {o: (objects / o[:2] / o).stat().st_size for o in objs}
     manifest = {"format": FORMAT, "version": version, "created": dt.datetime.now().isoformat(timespec="seconds"),
-                "pages": entries, "objects": size, "bytes": sum(size.values())}
+                "pages": entries, "objects": size, "bytes": sum(size.values()),
+                **({"templates": tpl_oid} if tpl_oid else {})}
     body = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
     sig = _sign(body, key_file)
     (rel / "manifest.json").write_bytes(body)
@@ -648,6 +681,11 @@ def _install(st: Path, manifest: dict, get_obj, log=print) -> dict:
         (d / "p001.json").write_text(json.dumps(spec, ensure_ascii=False), "utf-8")
         if i % 500 == 0:
             log(f"  {i}/{len(manifest['pages'])} pages")
+    if manifest.get("templates"):
+        (new / "templates.sqlite").write_bytes(get_obj(manifest["templates"]))
+        cases = st / "cases" / "templates"
+        cases.mkdir(parents=True, exist_ok=True)
+        (cases / "templates.sqlite").write_bytes((new / "templates.sqlite").read_bytes())
     old = work / "previous"
     shutil.rmtree(old, ignore_errors=True)
     if (kb / "shared").exists():
@@ -878,12 +916,12 @@ def find_zips(roots: list[Path] | None = None) -> list[Path]:
     return sorted(set(found), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def auto(st: Path | None = None, log=print) -> dict:
+def auto(st: Path | None = None, log=print, roots: list[Path] | None = None) -> dict:
     """What NetieDeck.exe does on start: a newer pack zip on disk is imported; then the server is asked."""
     st = st or store()
     have = status(st).get("version") or ""
     out = {"imported": None, "server": None}
-    for z in find_zips():
+    for z in find_zips(roots):
         m = re.search(r"kb-pack-(?:[\d.]+-\d+-to-)?([\d.]+-\d+)", z.name)
         if m and m.group(1) > have:
             try:
@@ -912,6 +950,7 @@ def main(argv=None) -> int:
     b.add_argument("--allow", help="terms the gate should not treat as names, one per line")
     b.add_argument("--allow-photos", action="store_true")
     b.add_argument("--budget", type=float, default=0, help="seconds; stop cleanly and resume on the next run")
+    b.add_argument("--templates", help="templates.sqlite from kb_structure / kb_polish; also packed if kb/templates.sqlite exists")
     p = sub.add_parser("publish")
     p.add_argument("--release", required=True)
     p.add_argument("--site", required=True)
@@ -935,7 +974,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "build":
         r = build(Path(a.kb), Path(a.out), Path(a.deny) if a.deny else None, Path(a.key) if a.key else None, a.allow_photos,
-                  Path(a.allow) if a.allow else None, budget=a.budget)
+                  Path(a.allow) if a.allow else None, budget=a.budget,
+                  templates=Path(a.templates) if a.templates else None)
     elif a.cmd == "publish":
         r = publish(Path(a.release), Path(a.site))
     elif a.cmd == "update":

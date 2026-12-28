@@ -18,7 +18,16 @@ originals never leave this machine          NetieDeck.exe, netiedeck.json       
 
 Three things move, all signed by one key that only the owner holds:
 
-1. **KB pack**: blank page pictures, editable blank slides, slot specs. Versioned `YYYY.MM.DD-N`.
+1. **KB pack**: blank page pictures, editable blank slides, slot specs. Optional `templates.sqlite`
+   (structure-only or polished native slides; leak-gated). Versioned `YYYY.MM.DD-N`.
+   Structure-only conversion (two steps; covers quality 1+ cards, editable canvas pages, and kb_polish
+   weak rows with `--retry-weak`):
+   (a) on the NAS / owner machine, no model: `python -m deck_engine.studio.kb_structure export --kb /kb --out structure.json [--min-quality 1] [--retry-weak STATE]`
+   writes a leak-gated JSON file (no pictures, no words).
+   (b) on a connected machine: `python -m deck_engine.studio.kb_structure redraw --in structure.json --out /state --via gemini`
+   refuses any file that was not produced and gated by (a). Gemini uses Authorization: Bearer and
+   `gemini-flash-latest` (override with DECK_STUDIO_LLM_MODEL). One-machine: `... run --kb /kb --out /state --via auto`
+   (ascend on the plaza, otherwise text-only; never Gemini from ascend).
 2. **Delta**: a release lists every object by sha256; a client downloads only the objects it lacks. The same is
    available as a zip (`kb-pack-<old>-to-<new>.zip`) for machines with no network to the server.
 3. **The app**: a new `NetieDeck.exe` with a signed `app.json`; the running exe swaps it in for the next start.

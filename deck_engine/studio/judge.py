@@ -1,0 +1,68 @@
+"""After a deck is drawn, a vision model scores each page. A weak page is redesigned (new layout, not a new seed).
+
+Offline: Ascend uses its own vision (qwen3.8-27b). Gemini is an optional extra on the shim lane
+(GEMINI_API_KEY), never for company content. No vision model: skip, the deck stands.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+
+from . import jsonfix, provider
+
+WEAK = 60          # at or below this, the page is redesigned
+PROMPT = """Score this slide of a work presentation. Look at the JPEG.
+JSON only: {"score": 0-100, "why": "one short line", "weak": ["empty area"|"overlap"|"tiny type"|"clutter"|"off-slide"|"unreadable chart"]}
+A good dense page is 80 or more. Empty third, colliding boxes, type under 14 px, or a chart you cannot read: 60 or less."""
+
+
+def available() -> bool:
+    return provider.vision_target() is not None
+
+
+def _jpeg(blob: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(blob).decode()
+
+
+def score(blob: bytes) -> dict:
+    """{"score": int, "why": str, "weak": [str]}. On a vision miss, score is None (skip)."""
+    tgt = provider.vision_target()
+    if not tgt:
+        return {"score": None, "why": "no vision model", "weak": [], "skip": True}
+    try:
+        text, usage = provider.see_at(tgt, PROMPT, [_jpeg(blob)], max_tokens=400)
+        got = jsonfix.json_from(text)
+    except Exception as e:          # noqa: BLE001  (a miss skips; the deck already exists)
+        return {"score": None, "why": f"{type(e).__name__}: {str(e)[:120]}", "weak": [], "skip": True}
+    n = got.get("score")
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = None
+    weak = [str(x) for x in (got.get("weak") or []) if str(x).strip()][:6]
+    return {"score": n, "why": str(got.get("why") or "")[:160], "weak": weak, "skip": False,
+            "model": usage.get("model"), "provider": usage.get("provider")}
+
+
+def review(pages: list[dict], shots: dict[int, bytes], log=lambda t: None) -> dict:
+    """shots: 0-based page index -> JPEG bytes of the content slides (not cover). Redesigns weak ones in place."""
+    if os.environ.get("DECK_STUDIO_JUDGE", "1") == "0" or not available():
+        return {"ran": False, "pages": [], "redesign": []}
+    log("看图检查版面")
+    rows, redo = [], []
+    for i, pg in enumerate(pages):
+        blob = shots.get(i)
+        if not blob:
+            continue
+        one = score(blob)
+        rows.append({"i": i, **one})
+        if one.get("skip"):
+            break
+        if one.get("score") is not None and one["score"] <= WEAK:
+            redo.append(i)
+    for i in redo:
+        pages[i].pop("own", None)
+        pages[i]["k"] = int(pages[i].get("k") or 0) + 7      # another arrangement family, not the same seed
+        log(f"第 {i + 1} 页重排")
+    return {"ran": True, "pages": rows, "redesign": redo}

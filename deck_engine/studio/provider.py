@@ -62,6 +62,14 @@ DIRECT = {
     "shim": {"label": "Claude shim", "base": "https://api.anthropic.com/v1",
              "keys": ("DECK_STUDIO_SHIM_KEY", "ANTHROPIC_API_KEY"), "model": "claude-haiku-5-5", "cap": 32000,
              "fallback": ("claude-sonnet-5-6",), "vision": "claude-haiku-5-5", "proxy": True},
+    # Optional extra for the shim lane (GEMINI_API_KEY). Not a Connections kind: the exe selftest and
+    # the settings page stay at ascend / deepseek / qwen / custom. Company content never goes here
+    # (vision_target keeps ascend on the plaza). Set DECK_STUDIO_PROVIDER=gemini to name it.
+    # OpenAI-compatible base needs Authorization: Bearer (x-goog-api-key is 404). Model id is
+    # DECK_STUDIO_LLM_MODEL / _FALLBACK / _VISION_MODEL; defaults below are the plaza-side aliases.
+    "gemini": {"label": "Gemini (optional vision)", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+               "keys": ("GEMINI_API_KEY",), "model": "gemini-flash-latest", "cap": 16384,
+               "fallback": ("gemini-3.8-flash", "gemini-pro-latest"), "vision": "gemini-3.8-flash", "proxy": True},
     "custom": {"label": "OpenAI-compatible", "base": "",
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
@@ -247,6 +255,8 @@ def missing_message() -> str:
         return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
     if n == "qwen":
         return "no Qwen key: set DASHSCOPE_API_KEY in ~/.deck-studio/.env and restart the studio"
+    if n == "gemini":
+        return "no Gemini key: set GEMINI_API_KEY (optional extra for the shim lane, never for company content)"
     if n == "custom":
         return ("custom endpoint needs DECK_STUDIO_LLM_BASE_URL and DECK_STUDIO_LLM_MODEL "
                 "(and DECK_STUDIO_LLM_KEY if it asks for one)")
@@ -497,9 +507,49 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
                         status=last.status if last else None)
 
 
+def _loopback(url: str) -> bool:
+    u = (url or "").strip().lower()
+    return u.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost"))
+
+
+def vision_target() -> dict | None:
+    """Where pictures go. Ascend (company content) stays on the plaza's own vision model. Gemini is
+    opt-in: DECK_STUDIO_PROVIDER=gemini, or the shim lane with GEMINI_API_KEY. None: callers skip."""
+    n, dest = which(), destination()
+    if n == "ascend" or dest == "ascend":
+        d = DIRECT["ascend"]
+        key = _ascend_key_name()
+        vision = os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"]
+        if not key or not vision:
+            return None
+        override = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
+        if dest == "custom" and not _loopback(override):
+            return None          # a public override must not receive plaza pictures
+        base = override if dest == "custom" and _loopback(override) else d["base"]
+        return {"name": "ascend", "base": base, "vision": vision, "cap": d["cap"], "proxy": False, "key_name": key}
+    if n == "gemini" or (n == "shim" and os.environ.get("GEMINI_API_KEY")):
+        d = DIRECT["gemini"]
+        if not os.environ.get("GEMINI_API_KEY"):
+            return None
+        override = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
+        base = override if _loopback(override) else d["base"]
+        return {"name": "gemini", "base": base,
+                "vision": os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"],
+                "cap": d["cap"], "proxy": True, "key_name": "GEMINI_API_KEY"}
+    if n in DIRECT:
+        cfg = direct_config()
+        if cfg["vision"] and (cfg["key_name"] and os.environ.get(cfg["key_name"]) or n == "custom" and cfg["base"]):
+            return {"name": n, "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                    "proxy": cfg["proxy"], "key_name": cfg["key_name"]}
+    return None
+
+
 def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
     """Ask the provider's vision model about pictures (data: URIs or http URLs). For OCR tier 2 and reading
     screenshots. Raises ProviderError when no vision model is configured: callers fall back to a person."""
+    tgt = vision_target()
+    if tgt:
+        return see_at(tgt, prompt, images, system=system, max_tokens=max_tokens)
     if not available():
         raise ProviderError(missing_message())
     if not is_direct():
@@ -508,17 +558,24 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     cfg = direct_config()
     if not cfg["vision"]:
         raise ProviderError("no vision model: set DECK_STUDIO_LLM_VISION_MODEL")
+    return see_at({"name": which(), "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                   "proxy": cfg["proxy"], "key_name": cfg["key_name"]}, prompt, images,
+                  system=system, max_tokens=max_tokens)
+
+
+def see_at(tgt: dict, prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
+    """Vision call against a target from vision_target(). Never logs the key."""
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "deck-studio"}
-    key = os.environ.get(cfg["key_name"]) if cfg["key_name"] else ""
+    key = os.environ.get(tgt["key_name"]) if tgt.get("key_name") else ""
     if key:
         headers["Authorization"] = f"Bearer {key}"
     content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
-    body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
-    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], [], cfg["proxy"], cfg["key_name"])
+    body = {"model": tgt["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), tgt["cap"])}
+    data = _post_chain(tgt["base"] + "/chat/completions", headers, body, [tgt["vision"]], [], tgt["proxy"], tgt.get("key_name"))
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     _add_usage(total, data)
-    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}
+    return _drop_thinking(_text_of(data)), {"model": tgt["vision"], "provider": tgt.get("name") or which(), **total}
 
 
 def _with_schema_note(messages: list[dict], schema: dict) -> list[dict]:

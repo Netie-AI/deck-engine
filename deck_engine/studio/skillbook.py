@@ -79,8 +79,12 @@ def _split(text: str) -> tuple[dict, str]:
 def parse(text: str) -> dict:
     meta, body = _split(text)
     trig = [t.strip() for t in re.split(r"[,，、;；]", meta.get("triggers", "").strip("[]")) if t.strip()]
-    return {"name": meta.get("name", "").strip(), "description": meta.get("description", "").strip(),
-            "triggers": [t.strip("\"'") for t in trig], "output": (meta.get("output") or "any").strip().lower(), "body": body.strip()}
+    out = {"name": meta.get("name", "").strip(), "description": meta.get("description", "").strip(),
+           "triggers": [t.strip("\"'") for t in trig], "output": (meta.get("output") or "any").strip().lower(), "body": body.strip()}
+    for k in ("pack", "density", "msg_style"):
+        if (meta.get(k) or "").strip():
+            out[k] = meta[k].strip().strip("\"'")
+    return out
 
 
 def _validate(text: str) -> dict:
@@ -101,6 +105,14 @@ def _validate(text: str) -> dict:
         raise SkillError("output 只能是 " + " / ".join(OUTPUTS))
     if not p["body"]:
         raise SkillError("正文是空的")
+    if p.get("density"):
+        from ..style import DENSITY
+        if p["density"] not in DENSITY:
+            raise SkillError("density 只能是 " + " / ".join(DENSITY))
+    if p.get("pack"):
+        from ..style import list_packs
+        if p["pack"] not in {x["name"] for x in list_packs("deck")}:
+            raise SkillError("pack 不是已有的配色")
     return p
 
 
@@ -125,6 +137,36 @@ def _body_of(skill) -> str:
 def story(skill) -> list[str]:
     """The lines of the pages section: one page each, in order."""
     return [(m.group(2) if (m := ITEM.match(ln)) else ln.strip()).strip() for ln in _section(_body_of(skill), "页面", "pages", "story")]
+
+
+def look(skill) -> dict:
+    """Pack, density and page frame the skill asks for. Empty when it does not say."""
+    p = parse(skill) if isinstance(skill, str) else parse(skill["text"]) if isinstance(skill, dict) and skill.get("text") else skill
+    out = {k: p[k] for k in ("pack", "density", "msg_style") if p.get(k)}
+    blob = "\n".join(_section(_body_of(skill), "样子", "look", "配色"))
+    if blob and "pack" not in out:
+        m = re.search(r"(?:pack|配色)\s*[:：]\s*([a-z0-9-]+)", blob, re.I)
+        if m:
+            out["pack"] = m.group(1).lower()
+    if blob and "density" not in out:
+        m = re.search(r"(?:density|密度)\s*[:：]\s*([a-z]+)", blob, re.I)
+        if m:
+            out["density"] = m.group(1).lower()
+    return out
+
+
+def steps(skill) -> list[str]:
+    """Harness steps this skill wants: design (canvas place), judge (vision score). Default both."""
+    lines = _section(_body_of(skill), "步骤", "steps")
+    if not lines:
+        return ["design", "judge"]
+    blob = "\n".join(lines).lower()
+    out = []
+    if "design" in blob or "排版" in blob or "canvas" in blob:
+        out.append("design")
+    if "judge" in blob or "打分" in blob or "看图" in blob:
+        out.append("judge")
+    return out or ["design", "judge"]
 
 
 def questions(skill) -> list[dict]:
@@ -207,6 +249,7 @@ def get(store: Path, slug: str) -> dict:
     body = parse(text)["body"]
     return {**_row(store, slug, _off(store)), "text": text, "body": body, "warnings": check(text),
             "questions": questions({"body": body}), "story": story({"body": body}),
+            "look": look({"body": body, **parse(text)}), "steps": steps({"body": body}),
             "files": sorted(p.relative_to(f.parent).as_posix() for p in f.parent.rglob("*") if p.is_file() and p != f)}
 
 
@@ -423,6 +466,8 @@ name: <short Chinese name>
 description: <何时使用，中文一句> <one short English sentence>
 triggers: <4 to 10 words people would type, comma separated>
 output: deck|doc|sheet|app|any
+pack: <optional pack name>
+density: <optional dense|standard|airy|packed>
 ---
 <one line: what this is for>
 ## 页面

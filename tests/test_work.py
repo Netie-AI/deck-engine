@@ -49,6 +49,7 @@ def web(tmp_path, monkeypatch):
     app.include_router(router.build(lambda: tmp_path, Now(), None))
     monkeypatch.setattr(same.ai, "ready", lambda: (True, "ascend"))
     monkeypatch.setattr("deck_engine.studio.kb_fill.ask", model)
+    monkeypatch.setenv("DECK_STUDIO_DESIGNS", "1")
     return TestClient(app)
 
 
