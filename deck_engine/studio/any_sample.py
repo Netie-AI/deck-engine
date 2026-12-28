@@ -15,6 +15,7 @@ import base64
 import collections
 import csv
 import io
+import os
 import re
 import statistics
 import tempfile
@@ -30,6 +31,7 @@ SHEETS, SLIDES = {".csv", ".tsv", ".xls", ".xlsb", ".et", ".ods", ".xlsm", ".xlt
 LOOSE = PICTURE | {".pdf"}                      # what kind of file it is only shows when it is opened
 ANY = set(OFFICE) | {e for e in formats.ALL if e not in (".zip", ".eml", ".msg", ".vsd", ".vsdx", ".json", ".xml", ".log", ".yaml", ".yml", ".ini", ".sql", ".mermaid")}
 MAX_PAGES = 80          # engine cap; was 12. A long sample is learned in full.
+VISION_BUDGET = int(os.environ.get("DECK_SAME_VISION_BUDGET", "12"))  # vision calls per sample; the rest stay local.
 BULLET = re.compile(r"^\s*([\uf000-\uf0ff•●▪■◆◇○‣➢➤✓√·])\s*|^\s*([-–—*])\s+")
 NUMBER = re.compile(r"^\s*(?:第[一二三四五六七八九十百\d]+[章节条部分]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[)）]|\d+(?:\.\d+)*[、.．]?\s)")
 
@@ -1074,13 +1076,22 @@ def _charts(p: dict, see) -> tuple[list[dict], bool]:
             seen = True
         except (AnyError, TypeError, ValueError, KeyError):
             pass
-    if not see:
-        from . import same_see as V
-        extra = V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1])
-        for g in extra:
-            if not any(_over(g["box"], c["box"]) > 0.4 for c in found):
-                found.append(g)
-        found = _combo_merge(found)
+    from . import same_see as V
+    extra = V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1])
+    for g in extra:
+        if not any(_over(g["box"], c["box"]) > 0.4 for c in found):
+            found.append(g)
+    st = p.get("local")
+    if st is None:
+        try:
+            st = V.page(p["png"], p["size"], lines=p.get("lines") or [], fills=_fills_of(p), photos=p.get("photos"))
+            p["local"] = st
+        except Exception:
+            st = {}
+    for c in st.get("charts") or []:
+        if not any(_over(c["box"], x["box"]) > 0.4 for x in found):
+            found.append(c)
+    found = _combo_merge(found)
     return found, seen
 
 
@@ -1228,14 +1239,14 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
             lines = _ocr_lines(p["png"], W)
         except AnyError:
             lines = p.get("lines") or []
-    if not p.get("fills"):
-        try:
-            from . import same_see as V
-            st = V.page(p["png"], p["size"], lines=lines, photos=p.get("photos"))
+    try:
+        from . import same_see as V
+        st = V.page(p["png"], p["size"], lines=lines, fills=_fills_of(p) or None, photos=p.get("photos"))
+        p["local"] = st
+        if not p.get("fills"):
             p["fills"] = [(tuple(r["box"]), r.get("fill") or "#EEEEEE") for r in st.get("regions") or []]
-            p["local"] = st
-        except Exception:
-            p["local"] = None
+    except Exception:
+        p.setdefault("local", None)
     ground = p.get("ground") or _wipe(p["png"], lines, W)
     charts, seen = _charts(p, see)
     charts = [c for c in charts if c.get("series") or c["kind"] == "spark" or not c.get("bars") or _native(dict(c), lines)]        # measured bars without names: a drawing, it stays
@@ -1395,24 +1406,32 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
     from .deck_like import together
     same = len({round(w / h, 2) for w, h in (p["size"] for p in pages)}) == 1
     W, H = pages[0]["size"]
-    drawn, flat = [], []
+    drawn, flat, leftover = [], [], []
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
+
+        slots = [see if see and i < VISION_BUDGET else None for i in range(len(pages))]
 
         def one(i):
             p = pages[i]
             log(f"重做第 {i + 1} 页")
             try:
-                got, charts, seen = _measured(p, base, i + 1, see)
+                got, charts, seen = _measured(p, base, i + 1, slots[i])
             except AnyError:
-                got = _by_eye(p, base, i + 1, see, log) if see else None
+                got = _by_eye(p, base, i + 1, slots[i], log) if slots[i] else None
                 if not got:
                     raise
                 return got
             if charts:
                 drawn.append(i + 1)
-            if not seen:                                 # local tools still rebuilt the page; the vision-model check did not run
-                flat.append(i + 1)
+            local_charts = (p.get("local") or {}).get("charts") or []
+            if not seen and not p.get("digital"):
+                if local_charts and not charts:
+                    leftover.append(i + 1)
+                else:
+                    flat.append(i + 1)
+            elif not seen and local_charts and not charts:
+                leftover.append(i + 1)
             return got
         slides = together(one, list(range(len(pages))))
         spec = {"kind": "deck", "meta": {"title": slides[0]["title"][:80] or "sample", "lang": "zh"}, "style": {"pack": "consult"}, "slides": slides}
@@ -1426,8 +1445,10 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
     how = ""
     if drawn:
         how += f"。第 {'、'.join(map(str, sorted(drawn)))} 页的图表重做成了能改数字的图表"
-    if flat:
-        how += "。没有能看图的模型，观感核对已跳过（本地已读出文字、色板、图表区和对齐）"
+    if leftover:
+        how += "。没有能看图的模型，如果样例里有图表，它还留在底图里，请检查"
+    elif flat:
+        how += "。没有能看图的模型，观感核对已跳过"
     return out, how
 
 

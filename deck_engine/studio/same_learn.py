@@ -22,13 +22,14 @@ STOP = {"the", "a", "an", "of", "and", "or", "for", "to", "in", "on", "with", "d
 
 
 def remember(store: Path, pid: str, run: dict, sample: dict, pages: list[dict] | None = None,
-             struct: list[dict] | None = None, topic: str = "") -> dict:
+             struct: list[dict] | None = None, topic: str = "", ask=None) -> dict:
     """After a same-mode run: a type, a style, a topic bucket, a skill, a memory line. Returns what was kept."""
     pages = pages or []
     struct = struct or []
-    topic = topic_of(topic or sample.get("name") or run.get("request") or "deck")
-    style = save_style(store, sample, struct, topic)
-    kind = save_type(store, sample, pages, run, topic)
+    derived = derive(struct, pages, run.get("request") or "", ask)
+    topic = topic or derived["topic"]
+    style = save_style(store, sample, struct, topic, derived)
+    kind = save_type(store, sample, pages, run, topic, derived)
     skill = save_skill(store, kind)
     add_topic(store, topic, kind["id"], style["id"], pid, run)
     note = M.add(store, None, "how", f"照着「{kind['zh']}」做时用学会的页面和样子", "learned", "same")
@@ -67,17 +68,20 @@ def needs_of(store: Path, kid: str, lang: str = "zh") -> dict:
 
 
 def export_kind(store: Path, kid: str, out: Path, who: str = "") -> dict:
-    """Structure only. Leak-gate of share.py; sample content never leaves."""
+    """Structure only. Leak-gate of share.py; sample content and file names never leave. SKILL.md is in the zip."""
     k = P.kind(kid, store)
+    k = _safe_export_kind(k)
     old = _read(store / "cases" / "kinds" / kid / "old.json", {})
     clean, _gone = share.clean_kind(_exportable(k), old)
-    bad = share.leaks(clean, old)
+    bad = share.leaks(clean, old) + _name_leaks(clean)
     if bad:
         raise ValueError(f"{k['zh']}: still holds {', '.join(bad[:5])}")
     rec = share.give(store, out, kinds=[kid], who=who)
-    skill = skillbook.get(store, k["id"]) if _has_skill(store, k["id"]) else None
-    if skill:
-        rec["skill"] = skill["slug"]
+    text = skill_md(k)
+    import zipfile
+    with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"skills/{k['id']}/SKILL.md", text)
+    rec["skill"] = k["id"]
     rec["class"] = k.get("class") or "type"
     return rec
 
@@ -106,30 +110,100 @@ def topics(store: Path) -> list[dict]:
     return sorted((g for g in got if g.get("slug")), key=lambda x: -(x.get("at") or 0))
 
 
+FIRM = re.compile(r"(?i)\b(corp|ltd|inc|llc|gmbh|company|customer|huawei|jpmorgan)\b|有限|公司")
+
+
 def topic_of(text: str) -> str:
-    """A slug from the words of the job. No fixed list of domains: any topic gets its own bucket."""
-    words = [w for w in SLUG.findall(re.sub(r"[\u3400-\u9fff]+", lambda m: " " + m[0] + " ", (text or "").lower()))
-             if w not in STOP and len(w) >= 2]
-    cjk = re.findall(r"[\u3400-\u9fff]{2,8}", text or "")
+    """A slug from the words of the job or the page titles. Never from an uploaded file name."""
+    text = FIRM.sub(" ", text or "")
+    words = [w for w in SLUG.findall(re.sub(r"[\u3400-\u9fff]+", lambda m: " " + m[0] + " ", text.lower()))
+             if w not in STOP and len(w) >= 2 and not FIRM.search(w)]
+    cjk = re.findall(r"[\u3400-\u9fff]{2,8}", text)
     parts = (cjk[:2] and [_pinyin_slug(c) for c in cjk[:2]] or words[:3] or ["topic"])
     slug = re.sub(r"[^a-z0-9]+", "-", "-".join(parts)).strip("-")[:40]
     return slug or "topic"
 
 
+def derive(struct: list[dict], pages: list[dict], request: str = "", ask=None) -> dict:
+    """Topic, readable name, per-page ideas and documents to fetch, from the content. Not the file name."""
+    titles = _page_titles(struct, pages)
+    blob = " ".join(titles) or (request or "")
+    got = {}
+    if ask is not None:
+        try:
+            from . import jsonfix
+            raw = ask(
+                "From these slide titles and the request, name the topic, a short type name (zh and en), "
+                "what idea each page covers, and which concrete documents to fetch. No file names, no company names. "
+                'JSON only: {"topic":"slug","zh":"","en":"","ideas":[{"zh":"","en":"","tell":""}],'
+                '"sources":[{"zh":"","en":"","ask":""}]}\n\n'
+                f"Request: {request[:400]}\nPages:\n" + "\n".join(f"{i+1}. {t}" for i, t in enumerate(titles))
+            )
+            got = jsonfix.json_from(raw if isinstance(raw, str) else json.dumps(raw))
+        except Exception:
+            got = {}
+    topic = topic_of(str(got.get("topic") or blob or "deck"))
+    zh = _clean_label(got.get("zh") or (titles[0] if titles else "学会的类型"))
+    en = _clean_label(got.get("en") or zh)
+    ideas = []
+    raw_ideas = got.get("ideas") if isinstance(got.get("ideas"), list) else []
+    for i, title in enumerate(titles or ["封面"], 1):
+        row = raw_ideas[i - 1] if i - 1 < len(raw_ideas) and isinstance(raw_ideas[i - 1], dict) else {}
+        ideas.append({"id": f"p{i}", "zh": _clean_label(row.get("zh") or title)[:40],
+                      "en": _clean_label(row.get("en") or title)[:40],
+                      "tell": _clean_label(row.get("tell") or title)[:80]})
+    sources = []
+    raw_src = got.get("sources") if isinstance(got.get("sources"), list) else []
+    if raw_src:
+        for i, s in enumerate(raw_src[:12], 1):
+            if not isinstance(s, dict):
+                continue
+            sources.append(_source_row(f"s{i}", _clean_label(s.get("zh") or s.get("en") or f"source {i}"),
+                                       _clean_label(s.get("en") or s.get("zh") or ""),
+                                       _clean_label(s.get("ask") or s.get("zh") or "")))
+    if not sources:
+        sources = [_source_row(x["id"], x["zh"], x["en"],
+                               f"Please provide the report, minutes or table that covers: {x['zh']}") for x in ideas]
+    return {"topic": topic, "zh": zh[:40], "en": en[:40], "ideas": ideas, "sources": sources, "titles": titles}
+
+
+def match_text(store: Path, text: str) -> dict | None:
+    """The learned type or style named in the person's words (按「…」)."""
+    m = re.search(r"[按用][「\"“](.+?)[」\"”]", text or "")
+    want = (m.group(1) if m else "").strip()
+    if not want:
+        return None
+    for k in kinds(store):
+        if want in (k.get("zh") or "", k.get("en") or "", k.get("id") or ""):
+            return k
+    return None
+
+
+def apply_pick(store: Path, kid: str) -> dict:
+    """What the next deck uses when this type or style is chosen."""
+    k = P.kind(kid, store)
+    return {"id": k["id"], "class": k.get("class") or "type", "zh": k.get("zh"), "topic": k.get("topic"),
+            "guide": skill_md(k) if k.get("class") != "style" else "",
+            "look": (k.get("style") or {}) if k.get("class") == "style" else {}}
+
+
 # ------------------------------------------------------------------ write kinds
 
-def save_type(store: Path, sample: dict, pages: list[dict], run: dict, topic: str) -> dict:
-    name = f"learned-{topic}"[:40]
-    kid = _new_id(store, _slug(name) or "type")
-    ideas = _ideas(pages, sample)
-    sources = _sources(ideas)
+def save_type(store: Path, sample: dict, pages: list[dict], run: dict, topic: str,
+              derived: dict | None = None) -> dict:
+    derived = derived or derive([], pages, run.get("request") or "")
+    name = derived.get("zh") or "学会的类型"
+    kid = _new_id(store, _slug(name) or "learned-type")
+    ideas = derived.get("ideas") or _ideas(pages, sample)
+    sources = derived.get("sources") or _sources(ideas)
     k = skeleton(kid, name, "Learned page structure from a sample. No sample sentences.", topic, "type")
+    k["en"] = (derived.get("en") or name)[:40]
     k["pages"] = [{"id": x["id"], "section": x["zh"], "moment": "body", "zh": x["zh"], "en": x.get("en") or x["zh"],
                    "names": [x["zh"]], "needs": [], "tell": x.get("tell") or x["zh"]} for x in ideas]
     k["ideas"] = ideas
     k["sources"] = sources
     k["roles"] = _roles(ideas)
-    k["detect"] = re.escape(name)[:80] or kid
+    k["detect"] = re.escape((derived.get("en") or name)[:30]) or kid
     k["template"] = {"pages": [{"n": i + 1, "zh": p["zh"], "kind": "page", "section": p.get("section") or "",
                                  "use": "always", "fields": [], "tables": [], "pictures": 0, "attachments": 0,
                                  "words": 0, "guide": [], "in": 1, "of": 1} for i, p in enumerate(k["pages"])],
@@ -151,15 +225,17 @@ def save_type(store: Path, sample: dict, pages: list[dict], run: dict, topic: st
     return k
 
 
-def save_style(store: Path, sample: dict, struct: list[dict], topic: str) -> dict:
+def save_style(store: Path, sample: dict, struct: list[dict], topic: str, derived: dict | None = None) -> dict:
     pal = []
     for s in struct:
         pal.extend(s.get("palette") or [])
     hexes = [p["hex"] for p in pal[:8]]
-    tag = hexes[0].lstrip("#")[:6].lower() if hexes else "plain"
-    kid = _new_id(store, f"style-{tag}")
+    accent = _accent(hexes)
+    tag = _look_name(accent)
+    kid = _new_id(store, f"style-{_slug(tag) or 'look'}")
     existing = next((x for x in _store_kinds(store) if x.get("class") == "style" and x.get("style", {}).get("palette") == hexes[:5]), None)
-    k = skeleton(kid, f"learned-look-{tag}"[:40], "visual style learned from a sample", topic, "style")
+    k = skeleton(kid, tag[:40], "visual style learned from a sample", topic, "style")
+    k["en"] = tag[:40]
     k["style"] = {"palette": hexes[:8], "align": (struct[0].get("align") if struct else {}) or {}}
     k["pages"] = []
     k["ideas"] = []
@@ -178,13 +254,12 @@ def save_skill(store: Path, k: dict) -> dict:
     try:
         if _has_skill(store, k["id"]):
             return skillbook.save(store, k["id"], text)
-        # keep the kind id as the slug when free, else a new one
-        try:
-            return skillbook.save(store, k["id"], text)
-        except Exception:
-            return skillbook.save(store, None, text)
+        return skillbook.save(store, k["id"], text)
     except skillbook.SkillError:
-        return {}
+        try:
+            return skillbook.save(store, None, text)
+        except skillbook.SkillError:
+            return {}
 
 
 def skill_md(k: dict) -> str:
@@ -246,14 +321,14 @@ def add_topic(store: Path, slug: str, type_id: str, style_id: str, pid: str, run
 
 
 def _ideas(pages: list[dict], sample: dict) -> list[dict]:
-    """Page roles only: cover, chart, table, page. Sample sentences never become idea names."""
-    names = {"cover": ("封面", "cover"), "chart": ("图表页", "chart page"), "table": ("表格页", "table page"), "page": ("内容页", "content page")}
+    """What each page covers, from its title. Sample file names never become idea names."""
     out = []
     for i, p in enumerate(pages or [], 1):
-        role = p.get("role") or ("cover" if i == 1 else "chart" if p.get("charts") else "table" if p.get("tables") else "page")
-        zh, en = names.get(role, names["page"])
-        label = f"{zh}{i}"
-        out.append({"id": f"p{i}", "zh": label, "en": f"{en} {i}", "tell": label})
+        title = _clean_label(p.get("title") or p.get("zh") or p.get("tell") or "")
+        if not title:
+            role = p.get("role") or ("cover" if i == 1 else "chart" if p.get("charts") else "table" if p.get("tables") else "page")
+            title = {"cover": "封面", "chart": "图表页", "table": "表格页"}.get(role, "内容页")
+        out.append({"id": f"p{i}", "zh": title[:40], "en": title[:40], "tell": title[:80]})
     if not out:
         out = [{"id": "p1", "zh": "封面", "en": "cover", "tell": "cover"}]
     return out
@@ -266,10 +341,10 @@ def _sources(ideas: list[dict]) -> list[dict]:
         out.append({
             "id": x["id"], "zh": x["zh"], "en": x.get("en") or x["zh"], "pages": [x["id"]],
             "when": {"always": True}, "back": ["other"],
-            "why": f"papers for this page: {x['zh']}",
+            "why": f"source for: {x['zh']}",
             "where": [
-                {"tool": "person", "ask": f"Please provide documents for this page: {x['zh']}"},
-                {"tool": "weknow", "ask": f"Please find reference documents for this page: {x['zh']}"},
+                {"tool": "person", "ask": f"Please provide the report, minutes or table that covers: {x['zh']}"},
+                {"tool": "weknow", "ask": f"Please find the document that covers: {x['zh']}"},
             ],
             "match": re.escape(x["zh"])[:60],
         })
@@ -305,6 +380,10 @@ def _write_kind(store: Path, k: dict) -> None:
     desk._write(d / "kind.json", k)
     if not (d / "old.json").is_file():
         desk._write(d / "old.json", {"names": [], "fields": {}})
+    try:
+        P._kind.cache_clear()
+    except Exception:
+        pass
 
 
 def _store_kinds(store: Path) -> list[dict]:
@@ -356,6 +435,91 @@ def _pinyin_slug(t: str) -> str:
 
 def _card(k: dict) -> dict:
     return {"id": k["id"], "zh": k.get("zh"), "class": k.get("class"), "topic": k.get("topic"), "pages": len(k.get("pages") or [])}
+
+
+def _page_titles(struct: list[dict], pages: list[dict]) -> list[str]:
+    out = []
+    for i, s in enumerate(struct or []):
+        texts = s.get("texts") or []
+        top = max(texts, key=lambda t: float(t.get("size") or 0), default=None) if texts else None
+        title = _clean_label((top or {}).get("text") or "")
+        if not title and i < len(pages or []):
+            title = _clean_label((pages[i] or {}).get("title") or "")
+        out.append(title or f"page {i + 1}")
+    if len(out) < len(pages or []):
+        for i, p in enumerate((pages or [])[len(out):], len(out) + 1):
+            out.append(_clean_label(p.get("title") or p.get("zh") or f"page {i}"))
+    if not out:
+        for i, p in enumerate(pages or [], 1):
+            out.append(_clean_label(p.get("title") or p.get("zh") or f"page {i}"))
+    return [t for t in out if t]
+
+
+def _clean_label(t: str) -> str:
+    t = FIRM.sub(" ", t or "")
+    t = re.sub(r"[\r\n]+", " ", t)
+    t = re.sub(r"\.(png|jpe?g|pdf|pptx|docx|xlsx)\b", " ", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" -_")
+    return t[:60]
+
+
+def _source_row(sid: str, zh: str, en: str, ask: str) -> dict:
+    return {
+        "id": sid, "zh": zh[:40], "en": (en or zh)[:40], "pages": [sid],
+        "when": {"always": True}, "back": ["other"],
+        "why": f"source for: {zh}",
+        "where": [
+            {"tool": "person", "ask": ask[:120]},
+            {"tool": "weknow", "ask": ask[:120]},
+        ],
+        "match": re.escape(zh)[:60],
+    }
+
+
+def _safe_export_kind(k: dict) -> dict:
+    k = dict(k)
+    k["zh"] = _clean_label(k.get("zh") or k.get("id") or "type")
+    k["en"] = _clean_label(k.get("en") or k["zh"])
+    k["topic"] = topic_of(k.get("topic") or k["zh"])
+    k["detect"] = k.get("id") or "learned"
+    return k
+
+
+def _name_leaks(k: dict) -> list[str]:
+    blob = json.dumps(k, ensure_ascii=False)
+    out = []
+    if FIRM.search(blob):
+        out.append("company name")
+    if re.search(r"\.(png|jpe?g|pdf|pptx)\b", blob, re.I):
+        out.append("file name")
+    return out
+
+
+def _accent(hexes: list[str]) -> str:
+    def lum(h):
+        h = h.lstrip("#")
+        try:
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        except ValueError:
+            return 255
+        return (r * 299 + g * 587 + b * 114) / 1000
+    dark = [h for h in hexes if lum(h) < 180]
+    return (dark[0] if dark else (hexes[1] if len(hexes) > 1 else hexes[0] if hexes else "#1F4E79"))
+
+
+def _look_name(hex_: str) -> str:
+    h = (hex_ or "1F4E79").lstrip("#")
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return "学会的样子"
+    if r > g + 20 and r > b + 20:
+        return "红色条带样子"
+    if b > r + 10 and b >= g:
+        return "深蓝条带样子"
+    if g > r + 15 and g > b:
+        return "绿色条带样子"
+    return "深色条带样子"
 
 
 def _has_skill(store: Path, slug: str) -> bool:

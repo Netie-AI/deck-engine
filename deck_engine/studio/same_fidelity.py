@@ -1,8 +1,7 @@
-"""How close a rebuild is to the sample, and whether a variation looks good.
+"""How close a rebuild is to the sample, and whether a variation is a finished slide.
 
-Both scores are local and deterministic (pixels + the structure from same_see). A vision
-model, when present, names leftover differences for a repair round. Without one the
-visual *model* check is skipped; this score still runs.
+Local scores are deterministic (pixels + same_see). A vision model, when present, names leftover
+gaps for a repair round. Without one the visual *model* check is skipped; this score still runs.
 """
 from __future__ import annotations
 
@@ -12,6 +11,9 @@ from typing import Callable
 from PIL import Image
 
 from . import same_see as S
+
+TARGET = 85
+ROUNDS = 3
 
 
 def score(sample_png: bytes, render_png: bytes, sample: dict | None = None, render: dict | None = None) -> dict:
@@ -35,56 +37,113 @@ def score(sample_png: bytes, render_png: bytes, sample: dict | None = None, rend
     }
 
 
-def quality(png: bytes, struct: dict | None = None) -> dict:
-    """Whether a variation looks like a finished slide: contrast, alignment, room, in-frame. Not a match to the sample."""
-    im = Image.open(io.BytesIO(png)).convert("RGB")
-    struct = struct if struct is not None else S.page(png)
-    W, H = struct.get("size") or im.size
-    parts = {}
-    # contrast: body ink against the page
-    pal = struct.get("palette") or []
-    parts["contrast"] = 100.0 if len(pal) >= 2 and _hex_dist(pal[0]["hex"], pal[-1]["hex"]) >= 40 else 55.0 if pal else 40.0
-    a = struct.get("align") or {}
-    parts["align"] = 90.0 if a.get("cols", 1) >= 1 and a.get("gap", 0) >= 0 else 50.0
-    boxes = [t["box"] for t in struct.get("texts") or []] + [c["box"] for c in struct.get("charts") or []]
-    inside = 0
-    for b in boxes:
-        if -2 <= b[0] and b[2] <= W + 2 and -2 <= b[1] and b[3] <= H + 2:
-            inside += 1
-    parts["frame"] = 100.0 * inside / max(1, len(boxes)) if boxes else 80.0
-    ink = sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes)
-    share = ink / max(1.0, W * H)
-    parts["room"] = 100.0 if 0.04 <= share <= 0.72 else 60.0 if share else 40.0
-    total = round(sum(parts.values()) / len(parts), 1)
-    return {"score": total, "parts": {k: round(v, 1) for k, v in parts.items()}, "ok": total >= 55}
+def quality(png: bytes | None = None, struct: dict | None = None, spec: dict | None = None) -> dict:
+    """Reject blank, overlapping, overflowing and unreadable pages. Not a match to the sample."""
+    fails = []
+    slide = None
+    if spec:
+        slides = spec.get("slides") if isinstance(spec, dict) else None
+        slide = (slides or [spec])[0] if isinstance(spec, dict) else None
+    boxes = list((slide or {}).get("boxes") or [])
+    W = H = 1920
+    if png:
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        W, H = im.size
+        struct = struct if struct is not None else S.page(png)
+        arr = __import__("numpy").asarray(im)
+        std = float(arr.std())
+        pal = struct.get("palette") or []
+        content = [b for b in boxes if str(b.get("text") or "").strip() or b.get("chart") or b.get("table") or b.get("image")]
+        texts = (struct or {}).get("texts") or []
+        charts = (struct or {}).get("charts") or []
+        if std < 8 and not content and not texts and not charts:
+            fails.append("blank")
+        elif std < 2.5:
+            fails.append("blank")
+        if pal and len(pal) >= 2 and _hex_dist(pal[0]["hex"], pal[-1]["hex"]) < 22 and std < 10 and "blank" not in fails:
+            fails.append("unreadable")
+    elif struct:
+        pal = struct.get("palette") or []
+        if len(pal) < 2:
+            fails.append("blank")
+    if boxes:
+        for i, b in enumerate(boxes):
+            x, y, w, h = float(b.get("x") or 0), float(b.get("y") or 0), float(b.get("w") or 0), float(b.get("h") or 0)
+            if x < -0.02 or y < -0.02 or x + w > 1.04 or y + h > 1.04:
+                fails.append("overflow")
+                break
+            if b.get("text") and (w * 1920) > 8 and (h * 1080) < 12:
+                fails.append("unreadable")
+                break
+        if "overflow" not in fails:
+            for i, a in enumerate(boxes):
+                if not any(k in a for k in ("text", "chart", "table", "shape", "image", "block")):
+                    continue
+                ab = (a.get("x") or 0, a.get("y") or 0, (a.get("x") or 0) + (a.get("w") or 0), (a.get("y") or 0) + (a.get("h") or 0))
+                for b in boxes[i + 1:]:
+                    if a is b:
+                        continue
+                    bb = (b.get("x") or 0, b.get("y") or 0, (b.get("x") or 0) + (b.get("w") or 0), (b.get("y") or 0) + (b.get("h") or 0))
+                    if _frac_over(ab, bb) > 0.45 and _same_layer(a, b):
+                        fails.append("overlap")
+                        break
+                if "overlap" in fails:
+                    break
+    elif png and struct:
+        texts = struct.get("texts") or []
+        if not texts and not struct.get("charts") and not struct.get("tables") and not struct.get("regions"):
+            if "blank" not in fails:
+                fails.append("blank")
+    ok = not fails
+    score = 0.0 if not ok else 80.0
+    return {"score": score, "ok": ok, "fails": fails, "parts": {f: 0 for f in fails}}
 
 
 def skipped(why: str = "no vision model") -> dict:
-    return {"score": None, "parts": {}, "differences": [], "vision": "skipped", "why": why}
+    return {"score": None, "parts": {}, "differences": [], "vision": "skipped", "why": why, "notes": []}
 
 
 def repair_notes(fid: dict, most: int = 10) -> list[str]:
     """Lines a vision model (or the writer) gets back: what still differs."""
-    out = [f"similarity to the sample is {fid['score']} of 100"]
-    for d in (fid.get("differences") or [])[:most]:
+    sc = fid.get("score")
+    out = [f"similarity to the sample is {sc} of 100"] if sc is not None else []
+    for d in (fid.get("notes") or fid.get("differences") or [])[:most]:
         out.append(str(d))
     return out
 
 
-def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes]) -> dict:
-    """One number for a whole deck: mean of per-page scores, plus the worst page."""
+def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes], see: Callable | None = None,
+                  budget: int = 12) -> dict:
+    """One number for a whole deck: mean of per-page scores, plus the worst page. Vision is optional and bounded."""
     n = min(len(sample_pngs), len(render_pngs))
     if n == 0:
-        return {"score": 0.0, "pages": [], "worst": None}
-    pages = [score(sample_pngs[i], render_pngs[i]) for i in range(n)]
-    scores = [p["score"] for p in pages]
-    worst = min(range(n), key=lambda i: scores[i])
+        return skipped("no sample page picture to compare")
+    pages = []
+    left = budget if see is not None else 0
+    for i in range(n):
+        if see is not None and left > 0:
+            pages.append(judge(sample_pngs[i], render_pngs[i], see))
+            left -= 1
+        else:
+            pages.append(score(sample_pngs[i], render_pngs[i]))
+    scores = [p["score"] for p in pages if p.get("score") is not None]
+    if not scores:
+        return skipped("no page could be scored")
+    worst = min(range(len(scores)), key=lambda i: scores[i])
     extra = abs(len(sample_pngs) - len(render_pngs))
-    mean = sum(scores) / n
+    mean = sum(scores) / len(scores)
     if extra:
-        mean *= n / (n + extra)
-    return {"score": round(mean, 1), "pages": [{"n": i + 1, "score": p["score"], "parts": p["parts"]} for i, p in enumerate(pages)],
-            "worst": worst + 1, "n": n, "vision": "local"}
+        mean *= len(scores) / (len(scores) + extra)
+    notes = []
+    for i, p in enumerate(pages):
+        for d in (p.get("notes") or p.get("differences") or [])[:4]:
+            notes.append(f"page {i + 1}: {d}")
+    vision = "model" if any(p.get("vision") == "model" for p in pages) else (
+        "skipped" if all(p.get("vision") == "skipped" for p in pages) else "local")
+    return {"score": round(mean, 1), "pages": [{"n": i + 1, "score": p.get("score"), "parts": p.get("parts"),
+                                                "vision": p.get("vision")} for i, p in enumerate(pages)],
+            "worst": worst + 1, "n": n, "vision": vision, "notes": notes[:16],
+            "why": pages[0].get("why") if vision == "skipped" else None}
 
 
 def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
@@ -111,10 +170,42 @@ def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
         return fid
 
 
+def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Callable | None = None,
+                rounds: int = ROUNDS, target: float = TARGET, budget: int = 12) -> dict:
+    """Render, score every page, send gaps back, keep the better result.
+
+    `write_and_render(notes) -> {pngs, payload}`. `payload` is whatever the caller needs to keep (pptx, report).
+    """
+    best, history, notes = None, [], []
+    for rnd in range(1, max(1, rounds) + 1):
+        row = {"round": rnd}
+        try:
+            got = write_and_render(notes)
+        except Exception as e:
+            row["error"] = f"{type(e).__name__}: {str(e)[:160]}"
+            history.append(row)
+            notes = [f"The last rebuild failed ({row['error']}). Try again."]
+            continue
+        pngs = list(got.get("pngs") or [])
+        fid = compare_pages(sample_pngs, pngs, see, budget)
+        row["fidelity"] = {"score": fid.get("score"), "vision": fid.get("vision"), "n": fid.get("n"), "worst": fid.get("worst")}
+        history.append(row)
+        sc = fid.get("score")
+        if best is None or (sc is not None and sc > (best["fidelity"].get("score") or -1)):
+            best = {**got, "fidelity": fid, "round": rnd}
+        if sc is not None and sc >= target:
+            break
+        notes = repair_notes(fid)
+        if not notes:
+            break
+    if best is None:
+        return {"ok": False, "history": history, "fidelity": skipped("no rebuild round produced a file")}
+    return {"ok": True, "history": history, **best}
+
+
 # ------------------------------------------------------------------ parts
 
 def _geom(a: dict, b: dict) -> float:
-    """Place-overlap of like things: titles, charts, tables, regions."""
     scores = [_set_iou(a.get("charts"), b.get("charts")),
               _set_iou(a.get("tables"), b.get("tables")),
               _set_iou(a.get("regions"), b.get("regions")),
@@ -203,3 +294,17 @@ def _geom_diff(a: dict, b: dict) -> list[str]:
     if len(a.get("tables") or []) != len(b.get("tables") or []):
         out.append(f"tables {len(a.get('tables') or [])} vs {len(b.get('tables') or [])}")
     return out
+
+
+def _frac_over(a, b) -> float:
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    area = max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+    return w * h / area if w > 0 and h > 0 else 0.0
+
+
+def _same_layer(a: dict, b: dict) -> bool:
+    """Two content boxes on the same layer: two texts, or two charts. A shape under text is not overlap."""
+    keys = ("text", "chart", "table", "image")
+    ak = next((k for k in keys if a.get(k)), None)
+    bk = next((k for k in keys if b.get(k)), None)
+    return bool(ak and ak == bk)

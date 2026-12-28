@@ -48,6 +48,9 @@ def _write(p: Path, o) -> None:
     t = p.with_suffix(p.suffix + ".tmp")
     t.write_text(json.dumps(o, ensure_ascii=False, indent=1, default=str), "utf-8")
     t.replace(p)
+    if p.name == "kind.json":
+        from . import papers as P
+        P._kind.cache_clear()
 
 
 def safe(name: str) -> str:

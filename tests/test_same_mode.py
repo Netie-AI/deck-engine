@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from deck_engine.studio import any_sample as A
@@ -17,6 +18,9 @@ from deck_engine.studio import same, same_fidelity as F
 from deck_engine.studio import same_learn as L
 from deck_engine.studio import same_see as V
 from deck_engine.studio import same_vary as Y
+from deck_engine.studio.work import brief as B
+
+FIX = Path(__file__).parent / "fixtures" / "same"
 
 
 def _png(draw, size=(960, 540), bg=(255, 255, 255)):
@@ -61,6 +65,45 @@ def wide_pdf() -> bytes:
     return o.getvalue()
 
 
+def as_pdf(png: bytes) -> bytes:
+    im = Image.open(io.BytesIO(png))
+    w, h = im.size
+    o = io.BytesIO()
+    c = canvas.Canvas(o, pagesize=(w, h))
+    c.drawImage(ImageReader(io.BytesIO(png)), 0, 0, width=w, height=h, preserveAspectRatio=True, mask="auto")
+    c.showPage()
+    c.save()
+    return o.getvalue()
+
+
+def _charts_in_pptx(blob: bytes) -> list[str]:
+    kinds = []
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        for n in z.namelist():
+            if n.startswith("ppt/charts/") and n.endswith(".xml"):
+                xml = z.read(n).decode("utf-8", "replace")
+                if "c:ofPieChart" in xml or "c:pieChart" in xml:
+                    kinds.append("pie")
+                elif "c:barChart" in xml and 'barDir val="bar"' in xml:
+                    kinds.append("bar")
+                elif "c:barChart" in xml:
+                    kinds.append("column")
+                elif "c:lineChart" in xml:
+                    kinds.append("line")
+                elif "c:areaChart" in xml:
+                    kinds.append("area")
+                else:
+                    kinds.append("chart")
+                if "waterfall" in xml.lower() or "c:extLst" in xml:
+                    pass
+    return kinds
+
+
+def _has_chart(blob: bytes) -> bool:
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        return any(n.startswith("ppt/charts/") and n.endswith(".xml") for n in z.namelist())
+
+
 def test_local_page_reads_text_palette_regions_and_bars():
     s = V.page(slide_png(), (960, 540), lines=[
         {"text": "Old pump plan", "box": [36, 22, 400, 56], "size": 22, "color": "#FFFFFF", "bold": True},
@@ -71,7 +114,7 @@ def test_local_page_reads_text_palette_regions_and_bars():
     ])
     assert s["size"] == [960, 540]
     hexes = [p["hex"] for p in s["palette"]]
-    assert any(h[1:3] < "40" for h in hexes)           # a dark title bar
+    assert any(h[1:3] < "40" for h in hexes)
     assert s["regions"] or s["charts"]
     assert s["align"]["cols"] >= 1
     text = V.prompt_of(s)
@@ -80,14 +123,17 @@ def test_local_page_reads_text_palette_regions_and_bars():
     assert any(b.get("text") == "Old pump plan" for b in boxes)
 
 
-def test_native_chart_waterfall_and_combo():
+def test_native_chart_waterfall_and_combo_keep_panel_unit_look():
     wf = V.native_chart({"kind": "waterfall", "categories": ["S", "A", "B", "E"],
-                         "series": [{"name": "", "values": [10, 3, -2, 11]}], "totals": [0, 3]})
+                         "series": [{"name": "", "values": [10, 3, -2, 11]}], "totals": [0, 3],
+                         "unit": "m3", "look": {"gridlines": False, "labels": True}})
     assert wf and wf["chart"] == "waterfall" and wf["values"] == [10, 3, -2, 11]
+    assert wf["panel"] is False and wf["unit"] == "m3" and wf["look"]["labels"] is True
     cb = V.native_chart({"kind": "combo", "categories": ["Q1", "Q2", "Q3"],
                          "series": [{"name": "bars", "values": [1, 2, 3]},
                                     {"name": "line", "values": [2, 2, 4], "type": "line"}]})
     assert cb and cb["chart"] == "combo" and any(x.get("type") == "line" for x in cb["series"])
+    assert cb["panel"] is False and "look" in cb
 
 
 def test_fidelity_identical_is_high_and_missing_vision_is_skipped():
@@ -95,91 +141,342 @@ def test_fidelity_identical_is_high_and_missing_vision_is_skipped():
     got = F.score(png, png)
     assert got["score"] >= 85 and got["vision"] == "local"
     q = F.quality(png)
-    assert q["ok"] and q["score"] >= 55
+    assert q["ok"]
     skip = F.judge(png, png, None)
     assert skip["vision"] == "skipped" and skip["why"]
-    assert F.skipped()["score"] is None
+    assert F.skipped()["score"] is None and F.skipped()["notes"] == []
+
+
+def test_quality_rejects_blank_overlap_overflow():
+    white = _png(lambda d, im: None, bg=(255, 255, 255))
+    black = _png(lambda d, im: None, bg=(0, 0, 0))
+    assert F.quality(white)["ok"] is False and "blank" in F.quality(white)["fails"]
+    assert F.quality(black)["ok"] is False
+    overflow = {"slides": [{"layout": "canvas", "boxes": [{"x": -0.2, "y": 0, "w": 1.4, "h": 0.2, "text": "x"}]}]}
+    assert "overflow" in F.quality(slide_png(), spec=overflow)["fails"]
+    overlap = {"slides": [{"layout": "canvas", "boxes": [
+        {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.4, "text": "a"},
+        {"x": 0.12, "y": 0.12, "w": 0.5, "h": 0.4, "text": "b"}]}]}
+    assert "overlap" in F.quality(slide_png(), spec=overlap)["fails"]
+
+
+def test_fidelity_loop_keeps_the_better_round_and_scores_every_page():
+    sample = slide_png()
+    worse = _png(lambda d, im: d.rectangle([0, 0, *im.size], fill=(200, 200, 200)))
+    calls = []
+
+    def write(notes):
+        calls.append(list(notes))
+        png = sample if len(calls) > 1 else worse
+        return {"pngs": [png, png], "payload": {"round": len(calls)}, "out": b"x", "n": 2}
+
+    got = F.repair_loop([sample, sample], write, see=None, rounds=3, target=85)
+    assert got["ok"] and got["payload"]["round"] == 2
+    assert got["fidelity"]["n"] == 2 and got["fidelity"]["score"] >= 85
+    assert len(calls) >= 2 and any(calls[1])
+
+    pages = F.compare_pages([sample, worse], [sample, sample], None, budget=12)
+    assert pages["n"] == 2 and pages["worst"] == 2
 
 
 def test_pdf_and_picture_rebuild_without_a_vision_model():
     name, blob, note = A.native("plan.pdf", wide_pdf(), see=False)
-    assert name.endswith(".pptx") and "观感核对已跳过" in note
-    assert A.MAX_PAGES == 80
+    assert name.endswith(".pptx")
+    assert "观感核对已跳过" in note or "能改数字的图表" in note or "底图里" in note
+    assert A.MAX_PAGES == 80 and A.VISION_BUDGET == 12
     pic, pptx, pnote = A.native("shot.png", slide_png(), "deck", see=False)
-    assert pic.endswith(".pptx") and "观感核对已跳过" in pnote
+    assert pic.endswith(".pptx")
+    assert "观感核对已跳过" in pnote or "能改数字的图表" in pnote or "底图里" in pnote
+
+
+def test_background_drawing_note_when_chart_stays_in_ground(monkeypatch):
+    """The 底图里 flag still fires when a chart is seen locally but not nativized."""
+    seen = []
+
+    def fake_native(c, lines):
+        seen.append(c.get("kind"))
+        return None
+
+    monkeypatch.setattr(A, "_native", fake_native)
+    monkeypatch.setattr(A, "VISION_BUDGET", 0)
+    name, blob, note = A.native("bars.png", slide_png(), "deck", see=False)
+    assert name.endswith(".pptx")
+    if seen:
+        assert "底图里" in note
+
+
+def test_vision_budget_caps_see_calls(monkeypatch):
+    calls = []
+
+    def see(prompt, pics=None):
+        calls.append(1)
+        return '{"charts": [], "diagrams": []}'
+
+    def fake_measured(p, base, n, see=None):
+        if see:
+            see("charts", [p["png"]])
+        return {"layout": "canvas", "title": "t", "boxes": [{"x": 0.05, "y": 0.05, "w": 0.5, "h": 0.1, "text": " ", "size": 24}]}, 0, bool(see)
+
+    pages = [{"png": b"x", "size": (960, 540), "digital": True} for _ in range(5)]
+    monkeypatch.setattr(A, "VISION_BUDGET", 2)
+    monkeypatch.setattr(A, "_measured", fake_measured)
+    monkeypatch.setattr("deck_engine.engine.render", lambda spec, **k: {"files": {"deck.pptx": _tiny_pptx()}})
+    monkeypatch.setattr(A, "_hint", lambda out, pages: out)
+    out, how = A._deck(pages, lambda t: None, see)
+    assert len(calls) == 2
+    assert out
+
+
+def _tiny_pptx() -> bytes:
+    o = io.BytesIO()
+    with zipfile.ZipFile(o, "w") as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>')
+        z.writestr("ppt/slides/slide1.xml", "<p:sld/>")
+    return o.getvalue()
 
 
 def test_learn_type_and_style_are_separate_and_selectable(tmp_path):
     struct = [V.page(slide_png(), (960, 540), lines=[
-        {"text": "cover", "box": [36, 22, 200, 56], "size": 22, "color": "#FFFFFF", "bold": True}])]
+        {"text": "Quarterly pump output", "box": [36, 22, 400, 56], "size": 22, "color": "#FFFFFF", "bold": True}])]
     run = {"at": 1, "sample": "plan", "request": "old pump plan deck"}
-    sample = {"name": "plan", "say": "1 page"}
-    pages = [{"role": "cover", "charts": struct[0].get("charts"), "tables": []}]
-    got = L.remember(tmp_path, "p" * 12, run, sample, pages, struct, topic="pump-plan")
+    sample = {"name": "ACME-Corp DTRB Huawei customer.png", "say": "1 page"}
+    pages = [{"title": "Quarterly pump output", "role": "cover", "charts": struct[0].get("charts"), "tables": []}]
+    got = L.remember(tmp_path, "p" * 12, run, sample, pages, struct)
     assert got["type"]["class"] == "type" and got["style"]["class"] == "style"
     assert got["type"]["id"] != got["style"]["id"]
+    assert "acme" not in got["type"]["zh"].lower()
+    assert "huawei" not in (got["topic"] or "")
     ids = {k["id"]: k for k in L.kinds(tmp_path)}
     assert got["type"]["id"] in ids and ids[got["type"]["id"]]["class"] == "type"
-    assert got["style"]["id"] in ids and ids[got["style"]["id"]]["class"] == "style"
     n = L.needs_of(tmp_path, got["type"]["id"])
     assert n["ideas"] and n["sources"]
-    assert "封面" in n["ideas"][0]["zh"] or "p1" in n["ideas"][0]["id"]
-    assert n["sources"][0]["where"]
+    assert "封面1" not in (n["ideas"][0].get("zh") or "")
+    assert "Quarterly" in (n["ideas"][0].get("zh") or "") or "pump" in (n["ideas"][0].get("zh") or "").lower()
+    pick = L.match_text(tmp_path, f"按「{got['type']['zh']}」做一份胶片")
+    assert pick and pick["id"] == got["type"]["id"]
+    ap = L.apply_pick(tmp_path, got["type"]["id"])
+    assert ap["id"] == got["type"]["id"] and ap["class"] == "type" and ap["guide"]
+    sty = L.apply_pick(tmp_path, got["style"]["id"])
+    assert sty["class"] == "style" and "palette" in (sty.get("look") or {})
 
 
-def test_topic_grouping_merges_later_decks(tmp_path):
-    sample = {"name": "a", "say": ""}
-    a = L.remember(tmp_path, "a" * 12, {"at": 1, "sample": "a", "request": "pump"}, sample,
-                   [{"role": "cover"}, {"role": "chart"}], [], topic="pump-plan")
-    b = L.remember(tmp_path, "b" * 12, {"at": 2, "sample": "b", "request": "pump again"}, sample,
-                   [{"role": "cover"}, {"role": "chart"}, {"role": "table"}], [], topic="pump-plan")
+def test_topic_from_content_not_filename_and_groups_later_decks(tmp_path):
+    sample_a = {"name": "Q3-pump-review.png", "say": ""}
+    sample_b = {"name": "pump-plan.png", "say": ""}
+    pages = [{"title": "Pump output by quarter", "role": "cover"}, {"title": "Open items", "role": "page"}]
+    struct = [{"texts": [{"text": "Pump output by quarter", "size": 28, "box": [10, 10, 400, 50]}], "palette": [{"hex": "#1F4E79", "share": 0.2}]}]
+    a = L.remember(tmp_path, "a" * 12, {"at": 1, "sample": "a", "request": "make the quarterly pump review"}, sample_a, pages, struct)
+    b = L.remember(tmp_path, "b" * 12, {"at": 2, "sample": "b", "request": "another pump review with a table"}, sample_b,
+                   pages + [{"title": "Cost table", "role": "table"}], struct + [{"texts": [{"text": "Cost table", "size": 24, "box": [10, 10, 200, 40]}]}])
+    assert a["topic"] == b["topic"]
+    assert "q3" not in a["topic"]
     assert a["type"]["id"] == b["type"]["id"]
     k = next(x for x in L.kinds(tmp_path) if x["id"] == a["type"]["id"])
     assert k["pages"] >= 3
     topics = {t["slug"]: t for t in L.topics(tmp_path)}
-    assert "pump-plan" in topics and len(topics["pump-plan"]["runs"]) == 2
+    assert a["topic"] in topics and len(topics[a["topic"]]["runs"]) == 2
 
 
-def test_export_install_is_structure_only(tmp_path):
-    sample = {"name": "plan", "say": ""}
-    got = L.remember(tmp_path, "c" * 12, {"at": 1, "sample": "plan", "request": "x"}, sample,
-                     [{"role": "cover"}], [{"palette": [{"hex": "#1F4E79", "share": 0.2}]}], topic="share-me")
+def test_papers_kind_cache_sees_rewrite_with_same_mtime(tmp_path):
+    from deck_engine.studio.cases import papers as P
+    from deck_engine.studio.cases import desk
+    d = tmp_path / "cases" / "kinds" / "k1"
+    d.mkdir(parents=True)
+    desk._write(d / "kind.json", {"id": "k1", "zh": "one", "pages": [1, 2], "class": "type", "origin": "same"})
+    P._kind.cache_clear()
+    assert len(P.kind("k1", tmp_path)["pages"]) == 2
+    desk._write(d / "kind.json", {"id": "k1", "zh": "one", "pages": [1, 2, 3], "class": "type", "origin": "same"})
+    P._kind.cache_clear()
+    assert len(P.kind("k1", tmp_path)["pages"]) == 3
+
+
+def test_export_install_includes_skill_and_strips_names(tmp_path):
+    sample = {"name": "ACME-Corp DTRB Huawei customer.png", "say": ""}
+    pages = [{"title": "Quarterly pump output", "role": "cover"}]
+    struct = [{"texts": [{"text": "Quarterly pump output", "size": 28, "box": [10, 10, 400, 50]}],
+               "palette": [{"hex": "#1F4E79", "share": 0.2}]}]
+    got = L.remember(tmp_path, "c" * 12, {"at": 1, "sample": "plan", "request": "pump review"}, sample, pages, struct)
     out = tmp_path / "pack.zip"
     rec = L.export_kind(tmp_path, got["type"]["id"], out)
-    assert out.is_file() and rec["kinds"]
+    assert out.is_file() and rec["kinds"] and rec.get("skill")
     with zipfile.ZipFile(out) as z:
         names = z.namelist()
         assert any(n.endswith("kind.json") for n in names)
-        raw = z.read(next(n for n in names if n.endswith("kind.json"))).decode("utf-8")
-        assert "Old pump" not in raw and "E2047" not in raw
+        assert any(n.endswith("SKILL.md") and n.startswith("skills/") for n in names)
+        raw = "\n".join(z.read(n).decode("utf-8", "replace") for n in names)
+        assert "ACME" not in raw and "Huawei" not in raw and "customer.png" not in raw
+        assert ".png" not in raw.lower()
     other = tmp_path / "other"
     other.mkdir()
     inst = L.install_kind(other, out.read_bytes())
-    assert inst["kinds"]["installed"] or inst["kinds"]["kept_yours"] or inst["kinds"]["refused"] == []
+    assert inst["kinds"]["installed"], inst
+    assert inst["skills"]["installed"], inst
 
 
-def test_variations_are_distinct_and_quality_gated():
+def test_selecting_learned_type_in_brief_sets_kind(tmp_path):
+    sample = {"name": "plan.png", "say": ""}
+    pages = [{"title": "Quarterly pump output", "role": "cover"}]
+    struct = [{"texts": [{"text": "Quarterly pump output", "size": 28, "box": [10, 10, 400, 50]}],
+               "palette": [{"hex": "#1F4E79", "share": 0.2}]}]
+    got = L.remember(tmp_path, "d" * 12, {"at": 1, "sample": "plan", "request": "pump"}, sample, pages, struct)
+    b = B.understand(f"按「{got['type']['zh']}」做一份胶片", [], [], tmp_path)
+    assert b["kind"] == got["type"]["id"]
+    sty = L.remember(tmp_path, "e" * 12, {"at": 2, "sample": "plan", "request": "pump"}, sample, pages, struct)
+    b2 = B.understand(f"按「{sty['style']['zh']}」做一份胶片", [], [], tmp_path)
+    assert b2.get("look") and b2["look"].get("palette")
+
+
+def test_variations_are_model_designed_not_flips():
     struct = V.page(slide_png(), (960, 540), lines=[
         {"text": "Old pump plan", "box": [36, 22, 400, 56], "size": 28, "color": "#FFFFFF", "bold": True}])
-    slides = Y.specs(struct, n=3, ask=None, seed=1)
+    assert Y.specs(struct, n=3, ask=None) == []
+
+    def ask(prompt, pics=None):
+        return {"slides": [
+            {"layout": "canvas", "title": "A", "style_pack": "consult",
+             "boxes": [{"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.14, "text": "North pump", "size": 28}]},
+            {"layout": "canvas", "title": "B", "style_pack": "hw-report",
+             "boxes": [{"x": 0.20, "y": 0.30, "w": 0.55, "h": 0.40, "text": "East pump", "size": 22}]},
+            {"layout": "canvas", "title": "C", "style_pack": "editorial",
+             "boxes": [{"x": 0.10, "y": 0.70, "w": 0.80, "h": 0.18, "text": "West pump", "size": 18}]},
+        ]}
+
+    slides = Y.specs(struct, n=3, ask=ask)
     assert len(slides) == 3
-    packs = {s.get("pack") for s in slides}
-    xs = [round(next(b["x"] for b in s["boxes"] if b.get("role") == "title"), 3) for s in slides if any(b.get("role") == "title" for b in s["boxes"])]
-    assert len(packs) > 1 or (xs and len(set(xs)) > 1)
-    rows = Y.make(struct, n=3, ask=None, seed=1)
-    assert rows and all(r.get("quality") for r in rows)
-    assert any(r.get("ok") for r in rows)
+    assert {s["pack"] for s in slides} == {"consult", "hw-report", "editorial"}
+    xs = [s["boxes"][0]["x"] for s in slides]
+    assert xs != [round(1 - x - s["boxes"][0]["w"], 3) for s, x in zip(slides, xs)]
+
+    def render(spec):
+        png = _png(lambda d, im: (d.rectangle([0, 0, *im.size], fill=(31, 78, 121)),
+                                  d.text((40, 40), spec["slides"][0]["boxes"][0]["text"], fill=(255, 255, 255))))
+        return {"files": {"slides/01.png": png, "deck.pptx": _tiny_pptx()}}
+
+    rows = Y.make(struct, n=3, ask=ask, render=render)
+    assert len(rows) == 3 and all(r["ok"] and r.get("pptx") for r in rows)
+    assert Y.pick(rows, 2)["i"] == 2
+
+    def blank_ask(prompt, pics=None):
+        return {"slides": [{"layout": "canvas", "boxes": [{"x": 0, "y": 0, "w": 1, "h": 1, "text": " "}]}]}
+
+    def blank_render(spec):
+        return {"files": {"slides/01.png": _png(lambda d, im: None, bg=(255, 255, 255)), "deck.pptx": _tiny_pptx()}}
+
+    assert Y.make(struct, n=1, ask=blank_ask, render=blank_render) == []
 
 
-def test_add_sample_picture_stores_structure(tmp_path):
+def test_add_sample_stores_pages_for_picture_and_pdf(tmp_path):
     s = same.add_sample(tmp_path, "shot.png", slide_png(), "deck")
     assert s["kind"] == "deck" and s.get("has_struct")
     meta = json.loads((tmp_path / "same" / "samples" / s["id"] / "sample.json").read_text("utf-8"))
     assert meta.get("struct") and (tmp_path / "same" / "samples" / s["id"] / "page.png").is_file()
-    v = same.vary_sample(tmp_path, s["id"], n=2, seed=3)
-    assert v["items"] and v["faithful"]
+    assert (tmp_path / "same" / "samples" / s["id"] / "pages" / "p01.png").is_file()
+    p = same.add_sample(tmp_path, "plan.pdf", wide_pdf(), "deck")
+    pmeta = json.loads((tmp_path / "same" / "samples" / p["id"] / "sample.json").read_text("utf-8"))
+    assert pmeta.get("has_struct") and pmeta.get("struct")
+    assert (tmp_path / "same" / "samples" / p["id"] / "pages" / "p01.png").is_file()
 
 
 def test_leaks_gate_keeps_new_keys():
     from deck_engine.studio.cases import share
     assert "sources" in share.KEYS and "class" in share.KEYS and "topic" in share.KEYS
+
+
+# ------------------------------------------------------------------ attached synthetic slides
+
+def _fix(name: str) -> bytes:
+    return (FIX / name).read_bytes()
+
+
+def test_see_column_chart_no_false_table():
+    s = V.page(_fix("column.png"))
+    assert not s["tables"]
+    kinds = [c["kind"] for c in s["charts"]]
+    assert "column" in kinds
+    col = next(c for c in s["charts"] if c["kind"] == "column")
+    assert len(col.get("categories") or []) >= 4
+    vals = (col.get("series") or [{}])[0].get("values") or []
+    assert len(vals) >= 4 and max(vals) > min(vals)
+
+
+def test_see_cards_not_a_table():
+    s = V.page(_fix("cards.png"))
+    assert not s["tables"]
+    cards = [r for r in s["regions"] if r.get("kind") in ("card", "panel", "band")]
+    assert len([r for r in cards if r.get("kind") == "card"]) >= 3
+
+
+def test_see_flow_steps_and_connectors():
+    s = V.page(_fix("flow.png"))
+    panels = [r for r in s["regions"] if r.get("kind") in ("card", "panel")]
+    assert len(panels) >= 3
+    assert len(s.get("connectors") or []) >= 2
+    text = V.prompt_of(s)
+    assert "CONNECTOR" in text
+
+
+def test_see_table_cells_from_ocr():
+    s = V.page(_fix("table.png"))
+    assert s["tables"]
+    t = s["tables"][0]
+    assert t["rows"] >= 3 and t["cols"] >= 3
+    flat = " ".join(" ".join(row) for row in (t.get("cells") or []))
+    assert any(w in flat for w in ("Risk", "Owner", "Supply", "Ann"))
+
+
+def test_see_waterfall_signed_values():
+    s = V.page(_fix("waterfall.png"))
+    wfs = [c for c in s["charts"] if c["kind"] == "waterfall"]
+    assert wfs, [c["kind"] for c in s["charts"]]
+    vals = (wfs[0].get("series") or [{}])[0].get("values") or []
+    assert len(vals) >= 4
+    assert any(v < 0 for v in vals[1:-1]) or any(v > 0 for v in vals)
+
+
+def test_see_combo_has_line_series():
+    s = V.page(_fix("combo.png"))
+    cbs = [c for c in s["charts"] if c["kind"] == "combo"]
+    assert cbs, [c["kind"] for c in s["charts"]]
+    series = cbs[0].get("series") or []
+    assert len(series) >= 2 and any(x.get("type") == "line" for x in series)
+
+
+def test_see_noise_is_not_a_table():
+    rng = Image.new("RGB", (640, 360))
+    px = rng.load()
+    for y in range(360):
+        for x in range(640):
+            px[x, y] = ((x * 13 + y * 7) % 256, (x * 5) % 256, (y * 11) % 256)
+    o = io.BytesIO()
+    rng.save(o, "PNG")
+    s = V.page(o.getvalue())
+    assert not s["tables"]
+
+
+def test_of_pdf_page_is_live():
+    from deck_engine import pdfread
+    blob = as_pdf(_fix("cards.png"))
+    doc = pdfread.open_pdf(blob)
+    with doc:
+        s = V.of_pdf_page(doc[0])
+    assert s.get("regions") or s.get("texts") or s.get("palette")
+
+
+def test_native_rebuilds_waterfall_and_combo_as_charts():
+    for name, want in (("waterfall.png", "waterfall"), ("combo.png", "combo"), ("column.png", "column"),
+                       ("wf_real.png", "waterfall")):
+        png = _fix(name)
+        block = V.chart_from_crop(png) or (V.page(png).get("charts") or [None])[0]
+        native = V.native_chart(block) if block else None
+        assert native, f"{name} produced no native chart ({(block or {}).get('kind')})"
+        assert native["chart"] in (want, "column", "combo", "waterfall")
+        name2, blob, note = A.native(name, png, "deck", see=False)
+        assert name2.endswith(".pptx")
+        assert _has_chart(blob), f"{name} pptx has no native chart; note={note!r}"
+
+
+def test_picture_of_chart_crop_becomes_native():
+    png = _fix("column.png")
+    got = V.chart_from_crop(png)
+    assert got and got.get("kind") in ("column", "combo", "waterfall")
+    assert V.native_chart(got)

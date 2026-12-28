@@ -156,20 +156,23 @@ function home() {
 }
 function kindsBlock(H) {
   const kinds = (H.kinds || []).filter((k) => k.class !== "style");
+  const styles = (H.kinds || []).filter((k) => k.class === "style");
   const topics = H.topics || [];
-  if (!kinds.length && !topics.length) return null;
+  if (!kinds.length && !styles.length && !topics.length) return null;
+  const tile = (k) => h("button", { class: "tile", onclick: act(async () => startKind(k)) }, h("b", {}, k.zh || k.id), h("p", {}, ((k.needs || []).slice(0, 3).join(" · ")) || k.topic || (k.class === "style" ? L("样子", "Look") : "")), h("div", { class: "foot" }, h("span", { class: "badge" }, k.origin === "same" ? L("学会的", "Learned") : L("自带", "Built in")), k.class === "style" ? h("span", { class: "badge" }, L("样子", "Look")) : null, k.topic ? h("span", { class: "badge" }, k.topic) : null, k.pages ? h("span", { class: "badge" }, L(`${k.pages} 页`, `${k.pages} pages`)) : null));
   return [h("div", { class: "sect2" }, h("h2", {}, L("学会的类型和样子", "Learned types and looks")), h("span", { class: "muted small" }, L("照着样例做过的，可以再选。类型和样子分开。", "From samples you used. Types and looks stay separate."))),
-    kinds.length ? h("div", { class: "cards3" }, kinds.slice(0, 8).map((k) => h("button", { class: "tile", onclick: act(async () => startKind(k)) }, h("b", {}, k.zh || k.id), h("p", {}, ((k.needs || []).slice(0, 3).join(" · ")) || k.topic || ""), h("div", { class: "foot" }, h("span", { class: "badge" }, k.origin === "same" ? L("学会的", "Learned") : L("自带", "Built in")), k.topic ? h("span", { class: "badge" }, k.topic) : null, h("span", { class: "badge" }, L(`${k.pages} 页`, `${k.pages} pages`)))))) : null,
+    kinds.length ? h("div", { class: "cards3" }, kinds.slice(0, 8).map(tile)) : null,
+    styles.length ? h("div", { class: "cards3", style: "margin-top:8px" }, styles.slice(0, 8).map(tile)) : null,
     topics.length ? h("p", { class: "small muted", style: "margin-top:8px" }, L("按题目：", "By topic: "), ...topics.slice(0, 8).map((t) => h("span", { class: "badge", style: "margin-right:6px" }, t.zh || t.slug))) : null];
 }
 async function startKind(k) {
   const n = await api(`/api/same/kinds/${k.id}/needs`).catch(() => ({ sources: [], ideas: [] }));
   const src = n.sources || [], ideas = n.ideas || [];
   const m = modal(k.zh || k.id,
-    h("p", {}, L("选这个类型时请准备这些资料：", "When you pick this type, please provide:")),
-    h("ul", {}, ...(src.length ? src.map((s) => h("li", {}, s.zh || s.id, s.why ? " - " + s.why : "")) : [h("li", {}, L("和这个题目有关的报告、纪要、表格", "Reports, minutes and tables about this topic"))])),
+    h("p", {}, k.class === "style" ? L("选这个样子时，下一份胶片会用它的配色和对齐。", "When you pick this look, the next deck uses its colours and alignment.") : L("选这个类型时请准备这些资料：", "When you pick this type, please provide:")),
+    k.class === "style" ? null : h("ul", {}, ...(src.length ? src.map((s) => h("li", {}, s.zh || s.id, s.why ? " - " + s.why : "")) : [h("li", {}, L("和这个题目有关的报告、纪要、表格", "Reports, minutes and tables about this topic"))])),
     ideas.length ? h("p", { class: "muted small" }, L("想法和章节：", "Ideas and sections: ") + ideas.map((x) => x.zh || x.id).join("、")) : null,
-    h("div", {}, h("button", { class: "btn primary", onclick: () => { S.draft = { text: (L("按「", "Using \"") + (k.zh || k.id) + L("」做一份胶片", "\", make a deck")), make: "deck", files: [] }; m.remove(); } }, L("用这个类型", "Use this type"))));
+    h("div", {}, h("button", { class: "btn primary", onclick: () => { S.draft = { text: (L("按「", "Using \"") + (k.zh || k.id) + L("」做一份胶片", "\", make a deck")), make: "deck", files: [], kind: k.id }; m.remove(); home(); } }, k.class === "style" ? L("用这个样子", "Use this look") : L("用这个类型", "Use this type"))));
 }
 
 /** The card of the work in progress of a talk: the same element with every answer. */
@@ -295,7 +298,9 @@ function result(v, cid, m, r, newest) {
   const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}${L("：", ": ")}${tell(x.why || "")}`)))) : null);
   const asks = (R.asks || R.confirm || []).map((a) => (typeof a === "string" ? a : a.q || a.ask)).filter(Boolean).slice(0, 4);
   const again = r.ext === "pptx" && r.how === "new" ? h("button", { class: "btn sm", onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST"); await talk(pid, cid); }) }, L("换个样子", "Another look")) : null;
-  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), h("span", { class: "sp" }),
+  const fid = R.fidelity || {};
+  const fidBadge = fid.score != null ? h("span", { class: "badge" }, L(`像样例 ${fid.score}`, `Like sample ${fid.score}`)) : (fid.vision === "skipped" || R.visual_check === "skipped" ? h("span", { class: "badge" }, L("观感核对已跳过", "Visual check skipped")) : null);
+  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), fidBadge, h("span", { class: "sp" }),
       r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
     grid, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
     newest && (asks.length || (R.photos_needed || []).length) ? h("div", { class: "todo" }, h("b", {}, L("只有你知道，回一句就补上", "Only you know this. Reply and it goes in")), h("ul", {}, [...asks, ...(R.photos_needed || []).map((x) => L("要放照片：", "Photo: ") + x)].map((a) => h("li", {}, a)))) : null,
@@ -416,8 +421,11 @@ async function library() {
   const packIn = act(async (fs) => { for (const f of fs) { const r = await api("/api/same/kinds/install", "POST", f, true); toast(L(`装好了 ${((r.kinds || {}).installed || []).join("、") || "0"} 个类型`, `Installed ${((r.kinds || {}).installed || []).length} types`)); } await load(); library(); });
   const varyOf = (s) => act(async () => {
     const r = await api(`/api/same/samples/${s.id}/vary`, "POST", { n: 3 });
-    const box = h("div", { class: "cards3" }, (r.items || []).map((x) => h("div", { class: "tile", style: "cursor:default" }, x.png ? h("img", { src: `/api/same/samples/${s.id}/vary/${String(x.i).padStart(2, "0")}.png`, alt: "", style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px" }) : null, h("b", {}, L(`样子 ${x.i}`, `Look ${x.i}`)), h("p", {}, x.ok ? L("观感检查通过", "Passed the look check") : L("观感未过", "Look check failed")))));
-    modal(L("几种样子（原样仍可照着做）", "A few looks (exact-same stays available)"), h("p", { class: "muted" }, L("从这份样例生成，不是从固定清单里挑。", "Written from this sample, not picked from a fixed list.")), box);
+    const box = h("div", { class: "cards3" }, (r.items || []).map((x) => {
+      const nn = String(x.i).padStart(2, "0");
+      return h("div", { class: "tile", style: "cursor:default" }, x.png ? h("img", { src: `/api/same/samples/${s.id}/vary/${nn}.png`, alt: "", style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px" }) : null, h("b", {}, L(`样子 ${x.i}`, `Look ${x.i}`)), h("p", {}, L("观感检查通过", "Passed the look check")), h("div", { class: "acts" }, h("button", { class: "btn sm", onclick: act(async () => { await api(`/api/same/samples/${s.id}/vary/pick`, "POST", { i: x.i }); toast(L("已选这个样子", "This look is chosen")); }) }, L("用这个", "Use this")), x.pptx ? h("a", { class: "btn ghost sm", href: `/api/same/samples/${s.id}/vary/${nn}.pptx` }, L("下载", "Download")) : null));
+    }));
+    modal(L("几种样子（原样仍可照着做）", "A few looks (exact-same stays available)"), h("p", { class: "muted" }, L("模型从样例和内容设计，引擎画出。原样仍是忠实选项。", "The model designs from the sample and the content; the engine draws them. Exact-same stays the faithful option.")), box);
   });
   show(h("div", { class: "wrap wide" }, h("h1", {}, L("成果和模板", "Results and templates")), h("div", { class: "sect2" }, h("h2", {}, L("我的模板", "My templates"))), z, h("div", { class: "cards3", style: "margin-top:12px" }, S.home.samples.map((s) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, s.name), h("p", {}, s.say), (s.rules || []).map((r, i) => h("div", { class: "small" }, "· " + r, h("button", { class: "mini", style: "display:inline-grid", "aria-label": L("删掉", "Delete"), html: ICON.x, onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules/${i}`, "DELETE"); library(); }) }))),
       h("div", { class: "foot" }, h("span", { class: "badge" }, K[s.kind])), h("div", { class: "acts" }, h("button", { class: "btn ghost sm", onclick: () => { const t = h("input", { class: "field", maxlength: 400, placeholder: L("例如：每页标题写结论", "e.g. every title states the result") }); const m = modal(L("用这份模板时每次都要注意", "Always, with this template"), t, h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules`, "POST", { text: t.value }); m.remove(); library(); }) }, L("记住", "Remember")))); t.focus(); } }, L("加注意事项", "Add a rule")), s.has_struct ? h("button", { class: "btn ghost sm", onclick: varyOf(s) }, L("几种样子", "A few looks")) : null, h("button", { class: "btn ghost sm", onclick: act(async () => { if (!confirm(L("去掉这份模板？", "Remove this template?"))) return; await api(`/api/same/samples/${s.id}`, "DELETE"); library(); }) }, L("去掉", "Remove")))))),

@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 # boxes are [x0, y0, x1, y1] in the page's own units (pixels of the PNG, or PDF points when given)
+NUM = re.compile(r"^-?\d+(?:\.\d+)?%?$")
 
 
 def page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | None = None,
@@ -25,27 +26,27 @@ def page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | N
     im = Image.open(io.BytesIO(png)).convert("RGB")
     W, H = size or im.size
     arr = np.asarray(im)
-    k = im.width / W
     pal = palette(arr)
     regs = regions(arr, W, H)
     segs = strokes(arr, W, H)
     if fills:
         regs = _merge_regs(regs, [{"box": list(b), "fill": c, "kind": "panel"} for b, c in fills])
-    if not segs and fills is None:
-        segs = []
-    tabs = tables(segs, W, H)
+    texts = list(lines) if lines else ocr_lines(png, W)
+    tabs = tables(segs, W, H, texts)
     bars = bar_groups(arr, W, H) or bar_groups_from_fills(fills or [], W, H)
-    pics = pictures(arr, W, H, tabs, bars)
+    charts = charts_of(bars, segs, texts, arr, W, H)
+    regs = [r for r in regs if not any(_over(r["box"], c["box"]) > 0.4 for c in charts)]
+    pics = pictures(arr, W, H, tabs, charts, regs)
     if photos:
         pics = _merge_pics(pics, photos, W, H)
-    texts = list(lines) if lines else ocr_lines(png, W)
-    charts = charts_of(bars, segs, texts, W, H)
+    conn = connectors(segs, regs, arr, W, H)
     align = alignment(texts, regs, W, H)
     return {
-        "size": [round(W, 2), round(H, 2)], "px": list(im.size), "ocr": "local" if texts and not lines else ("pdf" if lines else "none"),
+        "size": [round(W, 2), round(H, 2)], "px": list(im.size),
+        "ocr": "pdf" if lines else ("local" if texts else "none"),
         "texts": [_tbox(t) for t in texts], "regions": regs[:40], "palette": pal, "lines": segs[:80],
         "tables": tabs[:8], "charts": charts[:8], "pictures": pics[:20], "align": align,
-        "connectors": connectors(segs, regs, W, H),
+        "connectors": conn,
     }
 
 
@@ -60,7 +61,9 @@ def of_pdf_page(page_obj) -> dict:
     segs = [{"box": [a[1], a[0], a[2], a[0]], "kind": "h"} for a in across] + [{"box": [d[0], d[1], d[0], d[2]], "kind": "v"} for d in down]
     photos = A._pictures(page_obj, (W, H))
     got = page(png, (W, H), lines=texts, fills=fills, photos=photos)
-    got["lines"] = segs[:80] or got["lines"]
+    if segs:
+        got["lines"] = segs[:80]
+        got["tables"] = tables(segs, W, H, texts)[:8] or got["tables"]
     return got
 
 
@@ -68,6 +71,8 @@ def prompt_of(s: dict) -> str:
     """Plain text the writer model reads: geometry, not pixels. Safe to send; no keys, no file bytes."""
     W, H = s.get("size") or [1, 1]
     out = [f"Local reading of the sample page ({W:.0f} x {H:.0f}). Rebuild native, editable parts; copy places."]
+    if s.get("ocr") == "none":
+        out.append("No text was read (no local OCR on this computer). Use the picture for words.")
     pal = ", ".join(f"{p['hex']} ({p['share']:.0%})" for p in (s.get("palette") or [])[:6])
     if pal:
         out.append("Palette: " + pal)
@@ -85,10 +90,15 @@ def prompt_of(s: dict) -> str:
         out.append(f"CHART {c.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cats={c.get('categories')} series={c.get('series')}")
     for t in (s.get("tables") or []):
         b = t["box"]
-        out.append(f"TABLE {t.get('rows')}x{t.get('cols')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
+        cells = t.get("cells") or []
+        shown = " | ".join(" / ".join(str(c) for c in row) for row in cells[:6])
+        out.append(f"TABLE {t.get('rows')}x{t.get('cols')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}] cells={shown[:200]}")
     for p in (s.get("pictures") or [])[:12]:
         b = p["box"]
         out.append(f"PICTURE {p.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
+    for c in (s.get("connectors") or [])[:20]:
+        b = c["box"]
+        out.append(f"CONNECTOR {c.get('kind')} [{_fr(b[0], W):.3f},{_fr(b[1], H):.3f},{_fr(b[2], W):.3f},{_fr(b[3], H):.3f}]")
     return "\n".join(out)
 
 
@@ -123,7 +133,7 @@ def to_boxes(s: dict) -> list[dict]:
 
 
 def native_chart(c: dict) -> dict | None:
-    """Engine chart block from a local finding. Waterfall and combo included."""
+    """Engine chart block from a local finding. Waterfall and combo included. Keeps panel, unit and look."""
     kind = c.get("kind")
     cats = [str(x)[:30] for x in c.get("categories") or []]
     series = []
@@ -140,30 +150,36 @@ def native_chart(c: dict) -> dict | None:
             series.append(row)
     if not series or kind not in ("column", "stacked", "hbar", "line", "area", "donut", "waterfall", "combo") or len(cats) < 2:
         return None
+    look = {"gridlines": False, "labels": True, "legend": "none" if len(series) == 1 else "top", "gap": 60}
+    if isinstance(c.get("look"), dict):
+        look = {**look, **{k: v for k, v in c["look"].items() if k in look or k in ("grid_color", "y_min", "y_max", "number_format", "markers", "font_size")}}
+    unit = str(c.get("unit") or "")[:12]
     if kind == "waterfall":
-        return {"chart": "waterfall", "categories": cats, "values": series[0]["values"],
-                "totals": c.get("totals") or [0, len(cats) - 1]}
+        return {"chart": "waterfall", "panel": False, "categories": cats, "values": series[0]["values"],
+                "totals": c.get("totals") or [0, len(cats) - 1], "unit": unit, "look": look}
     if kind == "combo":
         if len(series) == 1:
             series.append({**series[0], "name": (series[0]["name"] or "line") + " line", "type": "line"})
         elif not any(x.get("type") == "line" for x in series[1:]):
             series[-1]["type"] = "line"
-        return {"chart": "combo", "categories": cats, "series": series, "look": {"legend": "top"}}
+        look["legend"] = "top"
+        return {"chart": "combo", "panel": False, "categories": cats, "series": series, "unit": unit, "look": look}
     if kind == "donut":
         series = series[:1]
-    return {"chart": kind, "categories": cats, "series": series,
-            **({"look": {"legend": "none" if len(series) == 1 else "top"}} if kind != "donut" else {})}
+        return {"chart": "donut", "panel": False, "categories": cats, "series": series, "unit": unit}
+    return {"chart": kind, "panel": False, "categories": cats, "series": series, "unit": unit, "look": look}
 
 
 def chart_from_crop(png: bytes) -> dict | None:
     """A picture of a chart: bars, a waterfall, or bars-plus-line become a native chart. None when it is just a photo."""
     im = Image.open(io.BytesIO(png)).convert("RGB")
     W, H = im.size
-    bars = bar_groups(np.asarray(im), W, H)
+    arr = np.asarray(im)
+    bars = bar_groups(arr, W, H)
     if not bars:
         return None
     texts = ocr_lines(png, W)
-    charts = charts_of(bars, strokes(np.asarray(im), W, H), texts, W, H)
+    charts = charts_of(bars, strokes(arr, W, H), texts, arr, W, H)
     return charts[0] if charts else None
 
 
@@ -187,35 +203,46 @@ def palette(a: np.ndarray, n: int = 8) -> list[dict]:
 
 
 def regions(a: np.ndarray, W: float, H: float) -> list[dict]:
-    """Large flat colour fields: cards, bands, title bars."""
+    """Large flat colour fields: cards, bands, title bars. Light cards on white are kept."""
     h, w = a.shape[:2]
-    q = (a.astype(np.int16) // 24) * 24
+    q = (a.astype(np.int16) // 16) * 16
     kx, ky = W / w, H / h
     seen = np.zeros((h, w), dtype=bool)
     out = []
-    bg = tuple(int(v) for v in np.median(q.reshape(-1, 3), axis=0))
+    bg = _page_bg(q)
+    step = 2
     for y in range(0, h, 4):
         for x in range(0, w, 4):
             if seen[y, x]:
                 continue
             tone = tuple(int(v) for v in q[y, x])
-            if _close(tone, bg, 18) or sum(tone) > 720:
+            if _close(tone, bg, 10):
                 continue
             stack, x0, y0, x1, y1, n = [(x, y)], x, y, x, y, 0
             seen[y, x] = True
-            while stack and n < w * h // 4:
+            while stack and n < w * h:
                 cx, cy = stack.pop()
                 n += 1
                 x0, y0, x1, y1 = min(x0, cx), min(y0, cy), max(x1, cx), max(y1, cy)
-                for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+                for dx, dy in ((step, 0), (-step, 0), (0, step), (0, -step)):
                     nx, ny = cx + dx, cy + dy
-                    if 0 <= nx < w and 0 <= ny < h and not seen[ny, nx] and _close(tuple(int(v) for v in q[ny, nx]), tone, 12):
+                    if 0 <= nx < w and 0 <= ny < h and not seen[ny, nx] and _close(tuple(int(v) for v in q[ny, nx]), tone, 10):
                         seen[ny, nx] = True
                         stack.append((nx, ny))
-            area = (x1 - x0) * (y1 - y0)
-            if area < w * h * 0.012 or n < area * 0.25:
+            bw, bh = x1 - x0 + 1, y1 - y0 + 1
+            sampled = max(1, (bw // step) * (bh // step))
+            if bw * bh < w * h * 0.008 or n < sampled * 0.18:
                 continue
-            kind = "band" if (x1 - x0) > 0.7 * w and (y1 - y0) < 0.22 * h else "panel"
+            if bh > 0.85 * h and bw > 0.85 * w:
+                continue
+            if bw < 0.14 * w and bh > 1.4 * bw:
+                continue
+            if bw > 0.7 * w and bh < 0.22 * h:
+                kind = "band"
+            elif 0.08 * w < bw < 0.55 * w and 0.18 * h < bh < 0.75 * h:
+                kind = "card"
+            else:
+                kind = "panel"
             out.append({"box": [x0 * kx, y0 * ky, (x1 + 1) * kx, (y1 + 1) * ky],
                         "fill": "#%02X%02X%02X" % tone, "kind": kind})
             if len(out) >= 24:
@@ -224,39 +251,81 @@ def regions(a: np.ndarray, W: float, H: float) -> list[dict]:
 
 
 def strokes(a: np.ndarray, W: float, H: float) -> list[dict]:
-    """Long horizontal and vertical ink runs: rules, axes, table lines."""
+    """Thin long ink runs: table rules, axes. Text rows and thick bars are not lines."""
     gray = a.mean(axis=2)
     h, w = gray.shape
     kx, ky = W / w, H / h
     g = np.abs(gray.astype(np.int16) - np.median(gray))
-    ink = g > max(18, np.percentile(g, 82))
+    ink = g > max(22, float(np.percentile(g, 88)))
     out = []
-    row = ink.mean(axis=1)
-    for y in np.flatnonzero(row > 0.18):
+    for y in range(h):
         xs = np.flatnonzero(ink[y])
-        if len(xs) < w * 0.12:
+        if len(xs) < w * 0.18:
             continue
-        out.append({"box": [xs[0] * kx, y * ky, xs[-1] * kx, y * ky], "kind": "h"})
-    col = ink.mean(axis=0)
-    for x in np.flatnonzero(col > 0.18):
+        runs = np.split(xs, np.where(np.diff(xs) > 3)[0] + 1)
+        long = [r for r in runs if len(r) >= w * 0.18]
+        if not long:
+            continue
+        thick = 1
+        for yy in range(y + 1, min(h, y + 6)):
+            if ink[yy].mean() >= ink[y].mean() * 0.6:
+                thick += 1
+            else:
+                break
+        if thick > 5:
+            continue
+        for r in long:
+            out.append({"box": [float(r[0]) * kx, y * ky, float(r[-1]) * kx, y * ky], "kind": "h"})
+    for x in range(w):
         ys = np.flatnonzero(ink[:, x])
         if len(ys) < h * 0.12:
             continue
-        out.append({"box": [x * kx, ys[0] * ky, x * kx, ys[-1] * ky], "kind": "v"})
-    return _thin_segs(out, 3)
+        runs = np.split(ys, np.where(np.diff(ys) > 3)[0] + 1)
+        long = [r for r in runs if len(r) >= h * 0.12]
+        if not long:
+            continue
+        thick = 1
+        for xx in range(x + 1, min(w, x + 6)):
+            if ink[:, xx].mean() >= ink[:, x].mean() * 0.6:
+                thick += 1
+            else:
+                break
+        if thick > 5:
+            continue
+        for r in long:
+            out.append({"box": [x * kx, float(r[0]) * ky, x * kx, float(r[-1]) * ky], "kind": "v"})
+    return _thin_segs(out, 4)
 
 
-def tables(segs: list[dict], W: float, H: float) -> list[dict]:
-    hs = [s for s in segs if s["kind"] == "h"]
-    vs = [s for s in segs if s["kind"] == "v"]
-    ys = _cluster([s["box"][1] for s in hs], 4)
-    xs = _cluster([s["box"][0] for s in vs], 4)
-    if len(ys) < 3 or len(xs) < 3:
+def tables(segs: list[dict], W: float, H: float, texts: list | None = None) -> list[dict]:
+    """A real ruled grid. Text rows are not rules; noise is not a 60x95 table. Cells take OCR words."""
+    hs = [s for s in segs if s["kind"] == "h" and (s["box"][2] - s["box"][0]) > W * 0.22]
+    vs = [s for s in segs if s["kind"] == "v" and (s["box"][3] - s["box"][1]) > H * 0.12]
+    ys = _cluster([s["box"][1] for s in hs], max(4, H * 0.008))
+    xs = _cluster([s["box"][0] for s in vs], max(4, W * 0.008))
+    if not (3 <= len(ys) <= 16 and 3 <= len(xs) <= 12):
         return []
-    if (ys[-1] - ys[0]) * (xs[-1] - xs[0]) < 0.04 * W * H:
+    ystep = [b - a for a, b in zip(ys, ys[1:])]
+    xstep = [b - a for a, b in zip(xs, xs[1:])]
+    if min(ystep) <= 0 or max(ystep) / min(ystep) > 2.8:
         return []
-    return [{"box": [xs[0], ys[0], xs[-1], ys[-1]], "rows": len(ys) - 1, "cols": len(xs) - 1,
-             "cells": [[""] * (len(xs) - 1) for _ in range(len(ys) - 1)]}]
+    if min(xstep) <= 0 or max(xstep) / min(xstep) > 4.0:
+        return []
+    if (ys[-1] - ys[0]) * (xs[-1] - xs[0]) < 0.05 * W * H:
+        return []
+    rows, cols = len(ys) - 1, len(xs) - 1
+    cells = [[""] * cols for _ in range(rows)]
+    for t in texts or []:
+        b = t.get("box") or [0, 0, 0, 0]
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        if not (xs[0] - 4 <= cx <= xs[-1] + 4 and ys[0] - 4 <= cy <= ys[-1] + 4):
+            continue
+        c = max(0, min(cols - 1, sum(1 for x in xs[1:] if cx >= x)))
+        r = max(0, min(rows - 1, sum(1 for y in ys[1:] if cy >= y)))
+        word = str(t.get("text") or "").strip()
+        if word:
+            cells[r][c] = (cells[r][c] + " " + word).strip() if cells[r][c] else word
+    return [{"box": [xs[0], ys[0], xs[-1], ys[-1]], "rows": rows, "cols": cols, "cells": cells}]
 
 
 # ------------------------------------------------------------------ charts from bars
@@ -266,14 +335,14 @@ def bar_groups(a: np.ndarray, W: float, H: float) -> list[dict]:
     h, w = a.shape[:2]
     kx, ky = W / w, H / h
     q = (a.astype(np.int16) // 20) * 20
-    bg = tuple(int(v) for v in np.median(q.reshape(-1, 3), axis=0))
+    bg = _page_bg(q)
     blobs = _blobs(q, bg, min_px=max(8, w * h // 8000))
     rects = []
     for x0, y0, x1, y1, tone, n in blobs:
         bw, bh = x1 - x0, y1 - y0
-        if bw < 3 or bh < 3 or n < bw * bh * 0.45:
+        if bw < 3 or bh < 3 or n < bw * bh * 0.35:
             continue
-        if bh > bw * 1.15 or bw > bh * 1.15:
+        if bh >= bw * 0.75 or bw > bh * 1.15:
             rects.append({"box": [x0 * kx, y0 * ky, x1 * kx, y1 * ky], "fill": "#%02X%02X%02X" % tone,
                           "px": (x0, y0, x1, y1)})
     return _group_rects(rects, W, H)
@@ -295,83 +364,160 @@ def _group_rects(rects: list[dict], W: float, H: float) -> list[dict]:
     if len(rects) < 3:
         return []
     out = []
-    # columns: similar width, shared bottom
-    for key, items in _bucket(rects, lambda r: (round((r["box"][2] - r["box"][0]) / max(2, W * 0.01)), round(r["box"][3] / max(2, H * 0.02)))).items():
+    for items in _bucket(rects, lambda r: (round((r["box"][2] - r["box"][0]) / max(2, W * 0.01)),
+                                           round(r["box"][3] / max(2, H * 0.03)))).values():
         if len(items) < 3:
             continue
         items = sorted(items, key=lambda r: r["box"][0])
-        step = [b["box"][0] - a["box"][0] for a, b in zip(items, items[1:])]
-        if not step or max(step) - min(step) > max(8, 0.25 * statistics.median(step)):
+        if not _even_x(items, W):
             continue
         heights = [r["box"][3] - r["box"][1] for r in items]
-        if len(set(round(v / 3) for v in heights)) < 2:
+        if len(set(round(v / 4) for v in heights)) < 2:
             continue
-        out.append({"kind": "column", "bars": items, "box": _union(items)})
-    # waterfall: similar width, even x, bottoms not shared
+        box = _union(items)
+        if max(heights) < 0.08 * H or (box[2] - box[0]) < 0.18 * W:
+            continue
+        out.append({"kind": "column", "bars": items, "box": box})
     used = {id(r) for g in out for r in g["bars"]}
     rest = [r for r in rects if id(r) not in used]
     for items in _bucket(rest, lambda r: round((r["box"][2] - r["box"][0]) / max(2, W * 0.01))).values():
         if len(items) < 4:
             continue
         items = sorted(items, key=lambda r: r["box"][0])
-        step = [b["box"][0] - a["box"][0] for a, b in zip(items, items[1:])]
         bottoms = [r["box"][3] for r in items]
-        if not step or max(step) - min(step) > max(8, 0.25 * statistics.median(step)):
+        if not _even_x(items, W):
             continue
         if max(bottoms) - min(bottoms) < 8:
             continue
-        out.append({"kind": "waterfall", "bars": items, "box": _union(items)})
-    # hbars
+        box = _union(items)
+        heights = [r["box"][3] - r["box"][1] for r in items]
+        if (box[2] - box[0]) < 0.18 * W or max(heights) < 0.08 * H:
+            continue
+        out.append({"kind": "waterfall", "bars": items, "box": box})
     for items in _bucket([r for r in rects if (r["box"][2] - r["box"][0]) > (r["box"][3] - r["box"][1]) * 1.2],
                          lambda r: (round((r["box"][3] - r["box"][1]) / max(2, H * 0.01)), round(r["box"][0] / max(2, W * 0.02)))).values():
         if len(items) < 3:
             continue
         items = sorted(items, key=lambda r: r["box"][1])
         out.append({"kind": "hbar", "bars": items, "box": _union(items)})
-    return out
+    return _best_groups(out)
 
 
-def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], W: float, H: float) -> list[dict]:
+def charts_of(groups: list[dict], segs: list[dict], texts: list[dict], arr: np.ndarray | None,
+              W: float, H: float) -> list[dict]:
     out = []
-    lines = [s for s in segs if s["kind"] == "h" and (s["box"][2] - s["box"][0]) > W * 0.2]
     for g in groups:
         bars = g["bars"]
         kind = g["kind"]
-        values = [round(r["box"][3] - r["box"][1], 1) for r in bars] if kind != "hbar" else [round(r["box"][2] - r["box"][0], 1) for r in bars]
         cats = _labels(bars, texts, kind)
         if sum(c == str(i) for i, c in enumerate(cats, 1)) > len(cats) / 2:
             cats = [chr(65 + i) for i in range(len(bars))]
         color = collections.Counter(r.get("fill") or "#1F4E79" for r in bars).most_common(1)[0][0]
+        values = _bar_values(bars, texts, kind)
         series = [{"name": "", "values": values, "color": color}]
         box = list(g["box"])
-        # a line near the columns -> combo
-        if kind == "column" and any(_near_line(s, box) for s in segs if s["kind"] == "h" and (s["box"][2] - s["box"][0]) < W * 0.9):
-            poly = [s for s in segs if s["kind"] not in ("h", "v") or True]
-            if any((s["box"][3] - s["box"][1]) > 8 and _over(s["box"], box) > 0.2 for s in segs):
-                kind, series = "combo", [series[0], {"name": "line", "values": list(values), "type": "line"}]
+        line_vals = _combo_line(arr, bars, W, H) if arr is not None and kind == "column" else None
+        if line_vals and len(line_vals) == len(bars):
+            kind = "combo"
+            series = [series[0], {"name": "line", "values": line_vals, "type": "line", "color": "#E09B2D"}]
+            box[1] = max(0.0, box[1] - 0.22 * H)
         if kind == "waterfall":
-            series[0]["values"] = _waterfall_values(bars)
+            series[0]["values"] = _waterfall_values(bars, texts)
+            totals = [i for i, r in enumerate(bars) if _is_total(r, bars)]
+            g_totals = totals if len(totals) >= 2 else [0, len(bars) - 1]
+            out.append({"kind": kind, "box": box, "categories": cats, "series": series, "bars": bars, "totals": g_totals})
+            continue
         out.append({"kind": kind, "box": box, "categories": cats, "series": series, "bars": bars})
     return out
 
 
-def _waterfall_values(bars: list[dict]) -> list[float]:
-    """Signed steps from floating bars: first and last are totals, the middle ones go up or down."""
-    bars = sorted(bars, key=lambda r: r["box"][0])
-    h = [r["box"][3] - r["box"][1] for r in bars]
-    if len(h) < 3:
-        return h
-    out = [round(h[0], 1)]
-    for i in range(1, len(h) - 1):
-        sign = 1 if bars[i]["box"][1] + 2 < bars[i - 1]["box"][3] else -1
-        # a bar whose top meets the previous top is a rise sitting on the running total
-        if abs(bars[i]["box"][1] - bars[i - 1]["box"][1]) < 6:
-            sign = -1
-        if abs(bars[i]["box"][3] - bars[i - 1]["box"][3]) < 6:
-            sign = 1
-        out.append(round(sign * h[i], 1))
-    out.append(round(h[-1], 1))
+def _bar_values(bars: list[dict], texts: list[dict], kind: str) -> list[float]:
+    """Printed numbers on or above a bar win; else height in page units."""
+    out = []
+    for r in bars:
+        b = r["box"]
+        mid = (b[0] + b[2]) / 2 if kind != "hbar" else (b[1] + b[3]) / 2
+        hit = []
+        for t in texts or []:
+            found = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(t.get("text") or ""))]
+            if not found:
+                continue
+            tb = t["box"]
+            tmid = (tb[0] + tb[2]) / 2
+            if kind == "hbar":
+                if abs((tb[1] + tb[3]) / 2 - mid) < 20 and abs(tmid - b[2]) < 80:
+                    hit.extend(found)
+            else:
+                if abs(tmid - mid) <= max(24, (b[2] - b[0]) * 0.9) and tb[3] <= b[1] + 18:
+                    hit.extend(found)
+        if hit:
+            out.append(hit[0])
+        else:
+            out.append(round((b[3] - b[1]) if kind != "hbar" else (b[2] - b[0]), 1))
     return out
+
+
+def _waterfall_values(bars: list[dict], texts: list[dict] | None = None) -> list[float]:
+    """Signed steps: printed numbers when present; else height, negative when the bar hangs from the running top."""
+    bars = sorted(bars, key=lambda r: r["box"][0])
+    printed = _bar_values(bars, texts or [], "column")
+    h = [r["box"][3] - r["box"][1] for r in bars]
+    out = [printed[0] if printed else round(h[0], 1)]
+    for i in range(1, len(h) - 1):
+        mag = printed[i] if printed else round(h[i], 1)
+        sign = 1
+        fill = (bars[i].get("fill") or "").upper()
+        if fill.startswith("#") and len(fill) == 7:
+            r, g, b = int(fill[1:3], 16), int(fill[3:5], 16), int(fill[5:7], 16)
+            if r > g + 20 and r > b + 20:
+                sign = -1
+            elif g > r + 20:
+                sign = 1
+        elif abs(bars[i]["box"][1] - bars[i - 1]["box"][1]) < 6:
+            sign = -1
+        elif abs(bars[i]["box"][3] - bars[i - 1]["box"][3]) < 6:
+            sign = 1
+        out.append(round(sign * abs(mag), 1) if sign < 0 else round(abs(mag), 1) * sign)
+    out.append(printed[-1] if printed else round(h[-1], 1))
+    return out
+
+
+def _is_total(r: dict, bars: list[dict]) -> bool:
+    base = max(x["box"][3] for x in bars)
+    return abs(r["box"][3] - base) < 6 and (r["box"][3] - r["box"][1]) > 0.4 * max(x["box"][3] - x["box"][1] for x in bars)
+
+
+def _combo_line(a: np.ndarray, bars: list[dict], W: float, H: float) -> list[float] | None:
+    """A warm (orange/red) series of points above the columns: the line of a combo chart."""
+    h, w = a.shape[:2]
+    kx, ky = w / W, h / H
+    pts = []
+    for r in bars:
+        b = r["box"]
+        mx = int(((b[0] + b[2]) / 2) * kx)
+        y_lo = max(0, int(b[1] * ky) - 4)
+        y_hi = max(0, y_lo - int(0.45 * h))
+        y0, y1 = min(y_hi, y_lo), max(y_hi, y_lo)
+        x0, x1 = max(0, mx - 8), min(w, mx + 9)
+        patch = a[y0:y1, x0:x1]
+        if patch.size == 0:
+            pts.append(None)
+            continue
+        rr, gg, bb = patch[:, :, 0].astype(int), patch[:, :, 1].astype(int), patch[:, :, 2].astype(int)
+        mask = (rr - bb > 40) & (rr > 140) & (gg > 60)
+        if not mask.any():
+            pts.append(None)
+            continue
+        ys = np.where(mask)[0]
+        py = y0 + int(np.median(ys))
+        # value as "height from a baseline under the bars"
+        base = max(x["box"][3] for x in bars)
+        pts.append(round(max(1.0, base - py / ky), 1))
+    if sum(p is not None for p in pts) < max(3, len(bars) - 1):
+        return None
+    fill = [p for p in pts if p is not None]
+    med = statistics.median(fill)
+    return [p if p is not None else med for p in pts]
 
 
 def _labels(bars: list[dict], texts: list[dict], kind: str) -> list[str]:
@@ -382,15 +528,16 @@ def _labels(bars: list[dict], texts: list[dict], kind: str) -> list[str]:
         if kind == "hbar":
             near = [t for t in texts if t["box"][1] - 4 <= mid[1] <= t["box"][3] + 4 and 0 <= b[0] - t["box"][2] < 160]
         else:
-            near = [t for t in texts if t["box"][0] - 4 <= mid[0] <= t["box"][2] + 4 and 0 <= t["box"][1] - b[3] < 36]
+            near = [t for t in texts if t["box"][0] - 8 <= mid[0] <= t["box"][2] + 8 and 0 <= t["box"][1] - b[3] < 48
+                    and not NUM.match(str(t.get("text") or "").strip().rstrip("%"))]
         out.append((near[0]["text"] if near else str(i))[:30])
     return out
 
 
 # ------------------------------------------------------------------ pictures, alignment, ocr
 
-def pictures(a: np.ndarray, W: float, H: float, tabs: list, charts: list) -> list[dict]:
-    """Busy patches that are not a table or a chart: photos and icons."""
+def pictures(a: np.ndarray, W: float, H: float, tabs: list, charts: list, regs: list | None = None) -> list[dict]:
+    """Busy patches that are not a table, a chart or a flat card: photos and icons."""
     h, w = a.shape[:2]
     kx, ky = W / w, H / h
     step = 16
@@ -398,15 +545,14 @@ def pictures(a: np.ndarray, W: float, H: float, tabs: list, charts: list) -> lis
     for iy, y in enumerate(range(0, h - step, step)):
         for ix, x in enumerate(range(0, w - step, step)):
             var[iy, ix] = a[y:y + step, x:x + step].reshape(-1, 3).std()
-    taken = [t["box"] for t in tabs] + [c["box"] for c in charts]
+    taken = [t["box"] for t in tabs] + [c["box"] for c in charts] + [r["box"] for r in (regs or [])]
     out = []
     used = np.zeros_like(var, dtype=bool)
     for iy in range(var.shape[0]):
         for ix in range(var.shape[1]):
             if used[iy, ix] or var[iy, ix] < 28:
                 continue
-            x0 = ix
-            y0 = iy
+            x0, y0 = ix, iy
             x1, y1 = ix, iy
             stack = [(ix, iy)]
             used[iy, ix] = True
@@ -419,12 +565,11 @@ def pictures(a: np.ndarray, W: float, H: float, tabs: list, charts: list) -> lis
                         used[ny, nx] = True
                         stack.append((nx, ny))
             box = [x0 * step * kx, y0 * step * ky, min(W, (x1 + 1) * step * kx), min(H, (y1 + 1) * step * ky)]
-            if (box[2] - box[0]) * (box[3] - box[1]) < 0.008 * W * H:
-                kind = "icon"
-            else:
-                kind = "photo"
-            if any(_over(box, t) > 0.4 for t in taken):
+            if any(_over(box, t) > 0.35 or _over(t, box) > 0.4 for t in taken):
                 continue
+            if (box[3] - box[1]) < 0.07 * H and (box[2] - box[0]) < 0.3 * W:
+                continue
+            kind = "icon" if (box[2] - box[0]) * (box[3] - box[1]) < 0.008 * W * H else "photo"
             out.append({"box": box, "kind": kind})
             if len(out) >= 16:
                 return out
@@ -447,8 +592,8 @@ def alignment(texts: list[dict], regs: list[dict], W: float, H: float) -> dict:
             "gap": round(statistics.median(gaps), 1), "xs": [round(x, 1) for x in xs[:12]], "ys": [round(y, 1) for y in ys[:16]]}
 
 
-def connectors(segs: list[dict], regs: list[dict], W: float, H: float) -> list[dict]:
-    """Short strokes that join two regions: arrows and process links."""
+def connectors(segs: list[dict], regs: list[dict], arr: np.ndarray | None, W: float, H: float) -> list[dict]:
+    """Short strokes that join two regions: arrows and process links. Also inferred from ink in the gap."""
     out = []
     for s in segs:
         b = s["box"]
@@ -460,10 +605,22 @@ def connectors(segs: list[dict], regs: list[dict], W: float, H: float) -> list[d
         for r in regs:
             rb = r["box"]
             for p in ends:
-                if rb[0] - 8 <= p[0] <= rb[2] + 8 and rb[1] - 8 <= p[1] <= rb[3] + 8:
+                if rb[0] - 10 <= p[0] <= rb[2] + 10 and rb[1] - 10 <= p[1] <= rb[3] + 10:
                     hit.append(tuple(rb))
         if len(set(hit)) >= 2:
             out.append({"box": b, "kind": "arrow" if s["kind"] not in ("h", "v") else "link"})
+    cards = sorted([r for r in regs if r.get("kind") in ("card", "panel")], key=lambda r: r["box"][0])
+    for left, right in zip(cards, cards[1:]):
+        gap = right["box"][0] - left["box"][2]
+        if not (6 < gap < 0.22 * W):
+            continue
+        my = (min(left["box"][3], right["box"][3]) + max(left["box"][1], right["box"][1])) / 2
+        box = [left["box"][2], my - 4, right["box"][0], my + 4]
+        if arr is not None and not _gap_ink(arr, box, W, H):
+            continue
+        if any(_over(box, c["box"]) > 0.5 for c in out):
+            continue
+        out.append({"box": box, "kind": "link"})
     return out[:30]
 
 
@@ -521,9 +678,33 @@ def _over(a, b) -> float:
     return w * h / max(1e-6, (a[2] - a[0]) * (a[3] - a[1])) if w > 0 and h > 0 else 0.0
 
 
-def _near_line(s, box) -> bool:
-    b = s["box"]
-    return box[0] - 8 <= b[0] <= box[2] + 8 and box[1] - 8 <= b[1] <= box[3] + 8
+def _page_bg(q: np.ndarray) -> tuple[int, int, int]:
+    """Page colour from the margins, not from cards that fill the middle."""
+    h, w = q.shape[:2]
+    border = np.concatenate([q[:, :5].reshape(-1, 3), q[:, -5:].reshape(-1, 3), q[-5:].reshape(-1, 3)])
+    return tuple(int(v) for v in np.median(border, axis=0))
+
+
+def _best_groups(groups: list[dict]) -> list[dict]:
+    groups = sorted(groups, key=lambda g: (len(g["bars"]), (g["box"][2] - g["box"][0]) * (g["box"][3] - g["box"][1])), reverse=True)
+    out = []
+    for g in groups:
+        if any(_over(g["box"], o["box"]) > 0.35 for o in out):
+            continue
+        out.append(g)
+    return out
+
+
+def _even_x(items: list[dict], W: float) -> bool:
+    xs = [r["box"][0] for r in items]
+    if len(xs) < 3:
+        return False
+    step = [b - a for a, b in zip(xs, xs[1:])]
+    med = statistics.median(step)
+    if med <= 0:
+        return False
+    bad = sum(1 for s in step if abs(s - med) > 0.4 * med and abs(s - 2 * med) > 0.4 * med)
+    return bad <= 1
 
 
 def _thin_segs(segs: list[dict], near: float) -> list[dict]:
@@ -548,11 +729,11 @@ def _blobs(q: np.ndarray, bg, min_px: int) -> list[tuple]:
             if seen[y, x]:
                 continue
             tone = tuple(int(v) for v in q[y, x])
-            if _close(tone, bg, 20) or sum(tone) > 730:
+            if _close(tone, bg, 18):
                 continue
             stack, x0, y0, x1, y1, n = [(x, y)], x, y, x, y, 0
             seen[y, x] = True
-            while stack and n < 20000:
+            while stack:
                 cx, cy = stack.pop()
                 n += 1
                 x0, y0, x1, y1 = min(x0, cx), min(y0, cy), max(x1, cx), max(y1, cy)
@@ -566,6 +747,20 @@ def _blobs(q: np.ndarray, bg, min_px: int) -> list[tuple]:
             if len(out) >= 80:
                 return out
     return out
+
+
+def _gap_ink(a: np.ndarray, box: list, W: float, H: float) -> bool:
+    h, w = a.shape[:2]
+    x0, y0, x1, y1 = [int(box[0] * w / W), int(box[1] * h / H), int(box[2] * w / W), int(box[3] * h / H)]
+    x0, x1 = max(0, min(x0, x1)), min(w, max(x0, x1))
+    y0, y1 = max(0, min(y0, y1)), min(h, max(y0, y1))
+    if x1 - x0 < 2 or y1 - y0 < 1:
+        return False
+    patch = a[y0:y1, x0:x1]
+    if patch.size == 0:
+        return False
+    g = np.abs(patch.astype(np.int16) - np.median(a.reshape(-1, 3), axis=0)).mean(axis=2)
+    return float(g.mean()) > 18
 
 
 def _merge_regs(regs: list[dict], extra: list[dict]) -> list[dict]:

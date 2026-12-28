@@ -207,6 +207,15 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
+    from .. import same_learn as SL
+    picked = SL.match_text(store, text)
+    if picked:
+        ap = SL.apply_pick(store, picked["id"])
+        if ap.get("class") == "style":
+            b["look"] = ap.get("look") or b.get("look") or {}
+        else:
+            b["kind"] = ap["id"]
+            b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]))
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
@@ -417,7 +426,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
-        look = (like or {}).get("style") or p.get("look")
+        look = (like or {}).get("style") or b.get("look") or p.get("look")
         r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})

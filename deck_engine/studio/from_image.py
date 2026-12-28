@@ -376,14 +376,20 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
         rep = res["report"]
         png = res["files"]["slides/01.png"]
         cmp = score(img, png)
+        from . import same_fidelity as SF
+        try:
+            fid = SF.score(img.read_bytes(), png)
+        except Exception:
+            fid = {"score": cmp["score"], "differences": cmp.get("differences") or [], "notes": []}
         fails = governance(rep)
         from PIL import Image
         from . import kb_canvas
         sl = spec["slides"][0]
         pos = kb_canvas.positions(img, Image.open(io.BytesIO(png)), sl.get("boxes") or []) \
             if sl.get("layout") == "canvas" else {"score": None, "moves": []}
-        row.update(score=cmp["score"], positions=pos["score"], parts=cmp["parts"], differences=cmp["differences"],
-                   moves=pos["moves"], fails=len(fails), governance=fails[:8], seconds=round(time.time() - t0, 1))
+        row.update(score=cmp["score"], fidelity=fid.get("score"), positions=pos["score"], parts=cmp["parts"],
+                   differences=cmp["differences"], moves=pos["moves"], fails=len(fails), governance=fails[:8],
+                   seconds=round(time.time() - t0, 1))
         history.append(row)
         log(f"round {r}: score {cmp['score']}, positions {pos['score']}, {len(fails)} governance fail(s)")
         rank = (cmp["score"] if pos["score"] is None else 0.6 * cmp["score"] + 0.4 * pos["score"]) - FAIL_COST * len(fails)
@@ -394,6 +400,7 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
             break
         feedback = fails + [f"position: {m}" for m in pos["moves"]] + \
             [f"look against the picture: {d}" for d in cmp["differences"]] + \
+            SF.repair_notes(fid) + \
             [f"similarity to the picture is {cmp['score']} of 100" + (f", box positions {pos['score']} of 100" if pos["score"] is not None else "")]
         if layout == "canvas" and sl.get("layout") != "canvas":
             feedback.insert(0, 'use layout "canvas" with boxes at the places read off the picture')

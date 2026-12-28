@@ -248,20 +248,21 @@ def mark(store: Path, pid: str, ids: list[str], **more) -> None:
 
 def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t: None) -> dict:
     """Any file. What is not .pptx, .xlsx or .docx is rebuilt as one first (any_sample); `note` says so."""
-    given, note, struct, page_png = name, "", [], None
-    ext0 = Path(name).suffix.lower()
-    if ext0 in any_sample.PICTURE:
-        try:
-            page_png, size = any_sample._png(blob)
-            from . import same_see as V
-            struct = [_plain_struct(V.page(page_png, size))]
-        except Exception:
-            struct = []
+    given, note, struct, page_pngs = name, "", [], []
+    try:
+        page_pngs, struct = _shots(name, blob)
+    except Exception:
+        page_pngs, struct = [], []
     if Path(name).suffix.lower() not in KIND:
         try:
             name, blob, note = any_sample.native(name, blob, want, log)
         except any_sample.AnyError as e:
             raise SameError(str(e)) from None
+        if not page_pngs:
+            try:
+                page_pngs, struct = _shots(name, blob)
+            except Exception:
+                pass
     kind = KIND[Path(name).suffix.lower()]
     if kind == "deck":
         got = deck_like.learn(blob, name)
@@ -283,10 +284,13 @@ def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t
         say = f"{got['counts']['sections']} 节，{got['counts']['fields']} 个填写项，{got['counts']['tables']} 张表"
     d = _new(store, "samples")
     (d / f"sample{Path(name).suffix.lower()}").write_bytes(blob)
-    if page_png:
-        (d / "page.png").write_bytes(page_png)
+    if page_pngs:
+        (d / "pages").mkdir(exist_ok=True)
+        for i, png in enumerate(page_pngs, 1):
+            (d / "pages" / f"p{i:02d}.png").write_bytes(png)
+        (d / "page.png").write_bytes(page_pngs[0])
     m = {"name": got.get("name") or Path(name).stem, "file": given, "note": note, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None,
-         "struct": struct, "has_struct": bool(struct or page_png), "pages_n": got.get("pages") if kind == "deck" else None}
+         "struct": struct, "has_struct": bool(struct or page_pngs), "pages_n": len(page_pngs) or (got.get("pages") if kind == "deck" else None)}
     _write(d / "sample.json", m)
     out = {**m, "id": d.name}
     out.pop("struct", None)
@@ -386,28 +390,30 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
     if s.get("struct"):
         from . import same_see as V
-        want += "\nLocal reading of the sample (places, palette, charts, tables, alignment). Rebuild native parts in these places:\n" + "\n---\n".join(V.prompt_of(q) for q in s["struct"][:8])
+        want += "\nLocal reading of the sample (places, palette, charts, tables, alignment). Rebuild native parts in these places:\n" + "\n---\n".join(V.prompt_of(q) for q in s["struct"][:80])
+    rd = d / "runs" / secrets.token_hex(6)
+    rd.mkdir(parents=True)
     if s["kind"] == "deck":
         if s.get("note") and Path(s["file"]).suffix.lower() in any_sample.LOOSE:
             want += "\nThe drawings of this sample (rings, funnels, flows) are fixed pictures with text boxes over them. When one is left on a page, use that page only when the new matter has as many parts as the drawing, and fill every text box on it."
-        r = deck_like.write(blob, files, pics, want, ask, x.lang, x.extra, log, facts)
-        out, ext = r["pptx"], "pptx"
+        r, out, ext, n, fid = _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd)
     elif s["kind"] == "sheet":
         r = sheet_like.write(blob, files, want, ask, x.lang, log, facts)
         out, ext = r["xlsx"], "xlsx"
+        (rd / f"out.{ext}").write_bytes(out)
+        log("画预览图")
+        n = _previews(rd, ext, out)
+        fid = _fidelity_of(sd, rd, n, s)
+        r["report"]["fidelity"] = fid
     else:
         from doc_studio import like
         r = like.write(blob, files, want, ask, (s.get("doc") or {}).get("kind") or "other", x.lang, log=log, photos=pics)
         out, ext = r["docx"], "docx"
-    rd = d / "runs" / secrets.token_hex(6)
-    rd.mkdir(parents=True)
-    (rd / f"out.{ext}").write_bytes(out)
-    if s["kind"] == "deck":
-        _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang, "pictures": [q["id"] for q in mine]})
-    log("画预览图")
-    n = _previews(rd, ext, out)
-    fid = _fidelity_of(sd, rd, n, s)
-    r["report"]["fidelity"] = fid
+        (rd / f"out.{ext}").write_bytes(out)
+        log("画预览图")
+        n = _previews(rd, ext, out)
+        fid = _fidelity_of(sd, rd, n, s)
+        r["report"]["fidelity"] = fid
     if fid.get("vision") == "skipped":
         r["report"]["visual_check"] = "skipped"
     if s.get("note"):
@@ -415,13 +421,15 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         if "底图里" in s["note"]:                       # an old drawing may still stand behind new figures: that is never "checked"
             r["report"]["ok"] = False
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
-    try:
-        from . import same_learn as L
-        pages = [{"role": "chart" if q.get("charts") else "table" if q.get("tables") else "cover" if i == 0 else "page",
-                  "charts": q.get("charts"), "tables": q.get("tables")} for i, q in enumerate(s.get("struct") or [])]
-        run["learned"] = L.remember(store, pid, run, s, pages, s.get("struct") or [])
-    except Exception:
-        run["learned"] = None
+    from . import same_learn as L
+    from .cases import ai as _ai
+    pages = [{"title": max(q.get("texts") or [{"text": ""}], key=lambda t: float(t.get("size") or 0)).get("text") if q.get("texts") else "",
+              "role": "chart" if q.get("charts") else "table" if q.get("tables") else "cover" if i == 0 else "page",
+              "charts": q.get("charts"), "tables": q.get("tables")} for i, q in enumerate(s.get("struct") or [])]
+    ask_learn = None
+    if _ai.ready()[0]:
+        ask_learn = lambda p, pics=None: ask("You name the topic, a short type name, per-page ideas and documents to fetch. JSON only. No file names, no company names.", p, "learn")
+    run["learned"] = L.remember(store, pid, run, s, pages, s.get("struct") or [], ask=ask_learn)
     _write(rd / "run.json", run)
     read = _read(d / "read.json", [])
     (rd / "record.md").write_text(_record(p, s, x, run, record if record[:len(read)] == read else read + record), "utf-8")
@@ -440,19 +448,104 @@ def _plain_struct(s: dict) -> dict:
     return {**{k: v for k, v in s.items() if k not in ("pictures", "charts")}, "pictures": pics, "charts": charts}
 
 
-def _fidelity_of(sd: Path, rd: Path, n: int, s: dict) -> dict:
-    """Local similarity of the first sample page to the first rebuild. Vision model is optional."""
+def _shots(name: str, blob: bytes) -> tuple[list[bytes], list[dict]]:
+    """Page pictures and local readings of a sample: picture, PDF, or PPTX when a renderer is there."""
+    from . import same_see as V
+    ext = Path(name).suffix.lower()
+    if ext in any_sample.PICTURE:
+        png, size = any_sample._png(blob)
+        return [png], [_plain_struct(V.page(png, size))]
+    if ext == ".pdf":
+        from .. import pdfread
+        pngs, structs = [], []
+        doc = pdfread.open_pdf(blob)
+        with doc:
+            for i in range(min(len(doc), any_sample.MAX_PAGES)):
+                pngs.append(pdfread.render_png(doc[i], width=1280))
+                structs.append(_plain_struct(V.of_pdf_page(doc[i])))
+        return pngs, structs
+    if ext in {".pptx", ".pptm"}:
+        import tempfile
+        from . import refs
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "s.pptx"
+            src.write_bytes(blob)
+            out = Path(tmp) / "pages"
+            out.mkdir()
+            n = refs.render_pptx(src, out, any_sample.MAX_PAGES)
+            pngs = [(out / f"{i:02d}.png").read_bytes() for i in range(1, n + 1) if (out / f"{i:02d}.png").is_file()]
+        structs = [_plain_struct(V.page(p)) for p in pngs]
+        return pngs, structs
+    return [], []
+
+
+def _sample_pngs(sd: Path) -> list[bytes]:
+    pages = sd / "pages"
+    if pages.is_dir():
+        got = [p.read_bytes() for p in sorted(pages.glob("p*.png"))]
+        if got:
+            return got
+    if (sd / "page.png").is_file():
+        return [(sd / "page.png").read_bytes()]
+    return []
+
+
+def _render_pngs(rd: Path, n: int) -> list[bytes]:
+    out = []
+    for i in range(1, n + 1):
+        f = rd / f"p{i:02d}.jpg"
+        if f.is_file():
+            out.append(f.read_bytes())
+    return out
+
+
+def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> tuple:
+    """Write, preview, score every page, repair, keep the better round."""
     from . import same_fidelity as F
-    sample_png = (sd / "page.png").read_bytes() if (sd / "page.png").is_file() else None
-    render = next((rd / f"p{i:02d}.jpg" for i in range(1, n + 1) if (rd / f"p{i:02d}.jpg").is_file()), None)
-    if not sample_png or render is None:
-        return F.skipped("no sample page picture to compare")
+    sample_pngs = _sample_pngs(sd)
     see = any_sample._see()
-    return F.judge(sample_png, render.read_bytes(), see)
+    budget = int(os.environ.get("DECK_SAME_VISION_BUDGET", "12"))
+    rounds = 3 if see is not None else 2
+
+    def write_and_render(notes):
+        extra = want
+        if notes:
+            extra += "\nRepair the last rebuild. Differences still visible:\n- " + "\n- ".join(notes[:12])
+        r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts)
+        (rd / "out.pptx").write_bytes(r["pptx"])
+        log("画预览图")
+        n = _previews(rd, "pptx", r["pptx"])
+        return {"pngs": _render_pngs(rd, n), "payload": r, "out": r["pptx"], "n": n}
+
+    if not sample_pngs:
+        got = write_and_render([])
+        r, out, n = got["payload"], got["out"], got["n"]
+        fid = F.skipped("no sample page picture to compare")
+        r["report"]["fidelity"] = fid
+        _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang})
+        return r, out, "pptx", n, fid
+    loop = F.repair_loop(sample_pngs, write_and_render, see, rounds=rounds, budget=budget)
+    if not loop.get("ok"):
+        raise SameError(loop.get("fidelity", {}).get("why") or "胶片没有做出来")
+    r, out, n, fid = loop["payload"], loop["out"], loop["n"], loop["fidelity"]
+    r["report"]["fidelity"] = fid
+    r["report"]["fidelity_rounds"] = loop.get("history")
+    _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang})
+    return r, out, "pptx", n, fid
 
 
-def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: None) -> dict:
-    """Several distinct looks from one sample. Exact-same stays the faithful option."""
+def _fidelity_of(sd: Path, rd: Path, n: int, s: dict) -> dict:
+    """Local similarity of every stored sample page to the rebuild. Vision model is optional and bounded."""
+    from . import same_fidelity as F
+    sample_pngs = _sample_pngs(sd)
+    renders = _render_pngs(rd, n)
+    if not sample_pngs or not renders:
+        return F.skipped("no sample page picture to compare")
+    return F.compare_pages(sample_pngs, renders, any_sample._see(), int(os.environ.get("DECK_SAME_VISION_BUDGET", "12")))
+
+
+def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: None, render=None) -> dict:
+    """Several distinct looks from one sample. Exact-same stays the faithful option. Designed by the model, engine-rendered."""
     from . import same_see as V
     from . import same_vary as Y
     d = _dir(store, "samples", sid)
@@ -462,28 +555,49 @@ def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: 
         struct = V.page((d / "page.png").read_bytes())
     if not struct:
         raise SameError("这份样例还没有本地读出的结构。请先用图片或 PDF 上传")
-    ok, _why = ai.ready()
-    ask = None
-    if ok:
-        rec = []
-        asker = _asker(rec, log)
-        ask = lambda prompt, pics=None: asker("You write distinct canvas slides from a local reading.", prompt, "vary")
-    rows = Y.make(struct, n, ask, seed)
+    ok, why = ai.ready()
+    if not ok:
+        raise SameError(f"需要模型来设计几种样子：{why}")
+    rec = []
+    asker = _asker(rec, log)
+    ask = lambda prompt, pics=None: asker("You design distinct canvas slides from a local reading of a sample.", prompt, "vary")
+    if render is None:
+        from .. import engine
+        render = lambda spec: engine.render(spec, formats=("png", "pptx"))
+    rows = Y.make(struct, n, ask, render)
+    if not rows:
+        raise SameError("几种样子都没有通过观感检查")
     out = d / "vary"
     if out.exists():
         shutil.rmtree(out)
     out.mkdir()
     items = []
-    for i, r in enumerate(rows, 1):
-        row = {"i": i, "ok": r.get("ok"), "quality": r.get("quality"), "error": r.get("error")}
+    for r in rows:
+        i = r["i"]
+        row = {"i": i, "ok": True, "quality": r.get("quality")}
         if r.get("png"):
             (out / f"{i:02d}.png").write_bytes(r["png"])
             row["png"] = True
+        if r.get("pptx"):
+            (out / f"{i:02d}.pptx").write_bytes(r["pptx"])
+            row["pptx"] = True
         _write(out / f"{i:02d}.json", r.get("spec") or {})
         items.append(row)
-    rec = {"n": n, "seed": seed, "items": items, "faithful": "exact-same stays the sample itself"}
+    rec = {"n": n, "items": items, "faithful": "exact-same stays the sample itself", "picked": None}
     _write(out / "vary.json", rec)
     return {**rec, "id": sid}
+
+
+def pick_vary(store: Path, sid: str, i: int) -> dict:
+    """Keep one passing variation as the chosen download."""
+    d = _dir(store, "samples", sid) / "vary"
+    rec = _read(d / "vary.json", {})
+    row = next((x for x in rec.get("items") or [] if x.get("i") == i and x.get("ok")), None)
+    if not row or not (d / f"{i:02d}.pptx").is_file():
+        raise SameError("没有这个样子，或它没有通过观感检查")
+    rec["picked"] = i
+    _write(d / "vary.json", rec)
+    return rec
 
 
 def _drawable(blob: bytes) -> bytes:
@@ -712,10 +826,20 @@ def build(store, pool, render, static: Path) -> APIRouter:
     @r.get("/api/same/samples/{sid}/vary/{name}")
     def vary_pic(sid: str, name: str):
         d = run(lambda s: _dir(s, "samples", sid)) / "vary"
-        f = d / name if re.fullmatch(r"\d{2}\.png", name) else None
+        f = d / name if re.fullmatch(r"\d{2}\.(png|pptx)", name) else None
         if not f or not f.is_file():
             raise HTTPException(404, {"error": "not found"})
+        if name.endswith(".pptx"):
+            return FileResponse(f, media_type=MIME["pptx"],
+                                headers={"Content-Disposition": f'attachment; filename="look-{name}"'})
         return FileResponse(f)
+
+    class Pick(BaseModel):
+        i: int = Field(..., ge=1, le=8)
+
+    @r.post("/api/same/samples/{sid}/vary/pick")
+    def vary_pick(sid: str, x: Pick):
+        return run(pick_vary, sid, x.i)
 
     @r.get("/api/same/kinds")
     def kinds(which: str = ""):
