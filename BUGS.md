@@ -4,6 +4,7 @@ One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-
 Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
 
+- 2026-12-28 | fixed | judge-preview-mock | judge revert test stubbed engine.preview after salvage used safe_preview, so CI render failed | tests/test_judge.py
 - 2026-12-28 | fixed | house-preview-timeout | house _onto refused a good page when leftover preview time ran out | hand._onto
 - 2026-12-28 | fixed | call-no-cap | one remaining complete() could still take the whole leftover budget | provider.timeout
 - 2026-12-28 | fixed | preview-timeout-ok | timed-out preview rebuilt as ok true fails 0 and ranked clean | pagewise.finish

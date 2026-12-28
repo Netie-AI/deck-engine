@@ -61,7 +61,8 @@ def test_judge_reverts_when_own_was_none(monkeypatch):
     monkeypatch.setattr(judge, "review", lambda *a, **k: {"ran": True, "redesign": [0], "pages": []})
     monkeypatch.setattr("deck_engine.studio.pagewise.finish",
                         lambda pages, *a, **k: {"pages": pages, "spec": r["spec"], "report": {}})
-    monkeypatch.setattr(desk, "engine", type("E", (), {"preview": staticmethod(lambda *a, **k: {"images": {0: b"x"}})})())
+    monkeypatch.setattr("deck_engine.studio.pagewise.safe_preview",
+                        lambda *a, **k: {"images": {0: b"x"}})
     monkeypatch.setattr(judge, "score", lambda blob: {"score": 30, "skip": False})
     out = desk._judge_deck(r, {0: b"x"}, {"lang": "zh", "source": "", "seed": 0, "style": {}}, lambda t: None)
     assert "own" not in out["pages"][0]
