@@ -35,7 +35,28 @@ JSON only: {"answer": "", "src": ["H3"]}"""
 
 
 def _ask(record: list):
-    return same._asker(record, None)
+    """JSON asker. One model call, no tool loop. Research/workspace run once in _workspace_notes.
+    Search/judge needs a short answer; the deck writer still gets a long one."""
+    def ask(system: str, prompt: str, need: str) -> dict:
+        ok, why = ai.ready()
+        if not ok:
+            raise Err(f"需要模型来写：{why}")
+        from .. import kb_fill
+        t = time.time()
+        n = 800 if need in ("queries", "keep", "urls", "ok") else 32000
+        got = kb_fill.ask(system, prompt, n, need)
+        record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
+        return got
+    return ask
+
+
+def _workspace_notes(d: Path) -> str:
+    """Read-only listing of the project folder, once, for planning. No writes, no model."""
+    from ..agent_tools import Workspace
+    text, err = Workspace(d, write=False).run("glob_search", {"pattern": "*"})
+    if err or not text or text == "(none)":
+        return ""
+    return "Workspace files:\n" + text[:3000]
 
 
 def ready() -> bool:
@@ -289,6 +310,9 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
+    notes = _workspace_notes(d)
+    if notes:
+        told = (told + "\n" if told else "") + notes
     rid = _make(store, pid, b, told, log, render)
     r = _read(d / "runs" / rid / "run.json")
     if net:
@@ -426,6 +450,160 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], record, t0, log)
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
+
+
+_PAPER_SKIP = frozenset({
+    "kind", "layout", "pack", "licence", "src", "uri", "fit", "frame", "id",
+    "x", "y", "w", "h", "size", "color", "bold", "align", "wrap", "font", "line_w",
+    "lang", "type", "seed", "density", "role", "variant", "col", "col_weight",
+    "across", "weight", "chart", "diagram", "art", "hero", "palette", "bg_tone",
+    "variety", "auto_icons",
+})
+_PAPER_NOISE = frozenset({"rail", "split", "filled", "outline", "canvas", "num", "c"})
+
+
+def _spec_paper(spec: dict) -> str:
+    """All of a deck's content as one paper: canvas boxes, chart values and series, tables, titles.
+    Layout, colours and image URIs are skipped. Edit facts come from this, not the instruction alone."""
+    lines: list[str] = []
+
+    def walk(o, key: str = "") -> None:
+        if key in _PAPER_SKIP:
+            if not isinstance(o, (dict, list, tuple)):
+                return
+            if key in ("layout", "variety", "auto_icons", "role", "variant", "density",
+                       "pack", "palette", "bg_tone", "art", "hero", "fit", "frame"):
+                return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, str(k))
+            return
+        if isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v, key)
+            return
+        if isinstance(o, bool) or o is None:
+            return
+        if isinstance(o, (int, float)):
+            lines.append(str(o))
+            return
+        s = str(o).strip()
+        if not s or s.startswith(("http://", "https://", "data:")):
+            return
+        if re.fullmatch(r"#[0-9A-Fa-f]{3,8}", s):
+            return
+        if s.lower() in _PAPER_NOISE or re.fullmatch(r"v\d+", s, re.I):
+            return
+        lines.append(s)
+
+    walk(spec)
+    return "\n".join(x for x in lines if str(x).strip())[:12_000]
+
+
+def _run_pptx(store: Path, pid: str, rid: str) -> tuple[Path, dict]:
+    rd = _dir(store, "projects", pid) / "runs" / rid
+    return rd / "out.pptx", _read(rd / "run.json") or {}
+
+
+def make_deck(store: Path, request: str, files: list[tuple[str, str]] | None = None, *,
+              lang: str = "en", pack: str = "", log=lambda t: None) -> dict:
+    """One deck from a request and files. Same path as the front page (_make -> pagewise). Needs a model."""
+    from .. import model, provider, web_facts
+    if not model.available():
+        return {"ok": False, "errors": [provider.missing_message()], "path": "", "fails": 0}
+    request = str(request or "").strip()
+    if not request:
+        return {"ok": False, "errors": ["request is required"], "path": "", "fails": 0}
+    pid = new_project(store, request[:40] or "mcp-deck", request[:600])
+    d = _dir(store, "projects", pid)
+    if pack:
+        change_project(store, pid, look={"pack": pack})
+    for name, text in files or []:
+        tmp = d / Path(str(name or "note.txt")).name
+        tmp.write_text(str(text or ""), encoding="utf-8")
+        try:
+            same.add_file(store, pid, tmp.name, tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+    want_web, _ = web_facts.allow_web()
+    if want_web:
+        look_up.gather(store, pid, request, True, lang, _ask([]) if ready() else None, log)
+    notes = _workspace_notes(d)
+    b = {"make": "deck", "request": request, "lang": lang, "title": request[:80],
+         "way": "new", "kind": "", "pages": None, "web": want_web, "said": request}
+    try:
+        rid = _make(store, pid, b, notes, log, None)
+    except (Err, deck_like.DeckLikeError) as e:
+        return {"ok": False, "errors": [str(e)[:400]], "path": "", "fails": 0}
+    pptx, run = _run_pptx(store, pid, rid)
+    fails = int((run.get("report") or {}).get("fails") or 0)
+    spec = _dir(store, "projects", pid) / "runs" / rid / "spec.json"
+    rec = {"path": str(pptx) if pptx.is_file() else "", "spec": str(spec) if spec.is_file() else "",
+           "fails": fails, "notes": []}
+    if fails:
+        return {"ok": False, "errors": [f"governance fails {fails}"], **rec}
+    if not pptx.is_file():
+        return {"ok": False, "errors": ["no pptx written"], **rec}
+    return {"ok": True, **rec}
+
+
+def edit_deck(store: Path, spec: dict, instruction: str, *, lang: str = "en",
+              slide: int | None = None, pack: str = "", log=lambda t: None) -> dict:
+    """Change a deck spec the front-page way (pagewise.write with like). Needs a model."""
+    from .. import model, provider
+    if not model.available():
+        return {"ok": False, "errors": [provider.missing_message()], "path": "", "fails": 0}
+    instruction = str(instruction or "").strip()
+    if not instruction:
+        return {"ok": False, "errors": ["instruction is required"], "path": "", "fails": 0}
+    if not isinstance(spec, dict) or not spec.get("slides"):
+        return {"ok": False, "errors": ["spec must be a deck with slides"], "path": "", "fails": 0}
+    pid = new_project(store, "mcp-edit", instruction[:600])
+    d = _dir(store, "projects", pid)
+    paper = (_spec_paper(spec) + "\n\n" + instruction).strip()
+    tmp = d / "deck.txt"
+    tmp.write_text(paper[:16_000], encoding="utf-8")
+    try:
+        same.add_file(store, pid, "deck.txt", tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    style = spec.get("style") if isinstance(spec.get("style"), dict) else {}
+    look = {"pack": pack or style.get("pack") or "hw-report"}
+    change_project(store, pid, look=look)
+    pages = []
+    for i, sl in enumerate(spec.get("slides") or []):
+        if not isinstance(sl, dict):
+            continue
+        pages.append({
+            "title": sl.get("title") or "", "subtitle": sl.get("subtitle") or "",
+            "message": sl.get("message") or "", "blocks": sl.get("blocks") or [],
+            "takeaway": sl.get("takeaway") or "", "notes": sl.get("notes") or "",
+            "chapter": sl.get("chapter") or "", "k": i, "facts": [],
+        })
+    parent = _new_run(store, pid)
+    _write(parent / "pages.json", {"pages": pages, "plan": {"title": spec.get("title") or "", "pages": []},
+                                   "style": look, "seed": 0, "first": 0, "lang": lang, "source": "mcp"})
+    _write(parent / "spec.json", spec)
+    b = {"make": "deck", "request": instruction, "lang": lang or spec.get("lang") or "en",
+         "title": spec.get("title") or "edit", "way": "same", "like_run": parent.name,
+         "kind": "", "pages": None, "said": instruction}
+    notes = _workspace_notes(d)
+    if slide is not None:
+        notes = (notes + "\n" if notes else "") + f"Change slide {slide}: {instruction}"
+    try:
+        rid = _make(store, pid, b, notes, log, None)
+    except (Err, deck_like.DeckLikeError) as e:
+        return {"ok": False, "errors": [str(e)[:400]], "path": "", "fails": 0}
+    pptx, run = _run_pptx(store, pid, rid)
+    fails = int((run.get("report") or {}).get("fails") or 0)
+    spec_p = _dir(store, "projects", pid) / "runs" / rid / "spec.json"
+    rec = {"path": str(pptx) if pptx.is_file() else "", "spec": str(spec_p) if spec_p.is_file() else "",
+           "fails": fails, "notes": []}
+    if fails:
+        return {"ok": False, "errors": [f"governance fails {fails}"], **rec}
+    if not pptx.is_file():
+        return {"ok": False, "errors": ["no pptx written"], **rec}
+    return {"ok": True, **rec}
 
 
 def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:

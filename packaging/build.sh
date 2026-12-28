@@ -14,4 +14,5 @@ python -m PyInstaller --noconfirm --clean --onefile $LOOKS --name NetieDeck \
   --collect-all rapidocr --collect-all pillow_heif --hidden-import xlrd --hidden-import olefile \
   --add-data "assets${SEP}assets" --add-data "examples${SEP}examples" --add-data "app_studio/runtime/server.py${SEP}app_studio/runtime" \
   --exclude-module pytest --exclude-module tkinter --exclude-module pkg_resources --exclude-module setuptools \
+  --exclude-module deck_engine.studio.dsh_plugin.__main__ \
   packaging/netiedeck.py

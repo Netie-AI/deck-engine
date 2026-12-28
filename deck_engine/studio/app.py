@@ -1134,6 +1134,11 @@ def create_app() -> FastAPI:
         return kb_fill.ask(system, prompt, 8000, need)
     app.include_router(skillbook.build(lambda: STORE, skill_ask))
     app.include_router(connectors.build(lambda: STORE))
+    try:
+        from . import dsh_bridge
+        dsh_bridge.attach(app, STORE)
+    except Exception:
+        pass
     from .annotate import build as annotate_router
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router
