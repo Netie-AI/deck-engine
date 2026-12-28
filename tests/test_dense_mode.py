@@ -92,8 +92,7 @@ def _stub(asked=None):
 def _write(text, lang="zh", pages=12, asked=None, monkeypatch=None):
     ask, got = _stub(asked)
     if monkeypatch is not None:
-        monkeypatch.setattr(D, "repair", lambda spec, log, rounds=4: (spec, _quiet_preview(spec)["report"]))
-        monkeypatch.setattr(D.schema, "validate", lambda spec: [])
+        monkeypatch.setattr(D.engine, "preview", _quiet_preview)
     return D.write([( "notes.md", text)], "make a dense review", ask, lang, pages, seed=3, log=lambda t: None), got
 
 
@@ -152,22 +151,16 @@ def test_a_recipe_is_offered_only_when_the_data_can_fill_it():
     assert D.missing_needs("trend", got) == ["series2"]
 
 
-def test_taste_tilts_the_draw_and_never_lets_in_a_hole():
+def test_a_recipe_sets_the_form_assemble_lays_out():
     inv = _inv(COLD)
     ms = _ms(inv)
-    p = next({"secs": [s["id"]], "lines": list(s["lines"]), "form": "evidence", "title": s["head"]}
-             for s in inv["secs"] if s["tables"] and D.is_temporal(inv["tables"][s["tables"][0]]))
-    taste = {}
-    for _ in range(12):
-        D.learn(taste, "trend", 0.0)
-        D.learn(taste, "summary", 1.0)
-    runs = [D.pick_recipe(p, inv, ms, [], s, taste) for s in range(40)]
-    plain = [D.pick_recipe(p, inv, ms, [], s) for s in range(40)]
-    assert runs.count("trend") >= plain.count("trend")
-    got = D.held(inv, p, ms)
-    for name, n in zip(runs, [D.held(inv, p, ms)] * len(runs)):
-        if name:
-            assert D.fits(name, got)
+    ranking = next(s for s in inv["secs"] if s["tables"] and not D.is_temporal(inv["tables"][s["tables"][0]]))
+    p = {"secs": [ranking["id"]], "lines": list(ranking["lines"]), "form": "evidence", "title": ranking["head"]}
+    pages = D.assign_recipes([p], inv, ms, 1)
+    name = pages[0].get("recipe")
+    assert name in D.FORMS
+    assert pages[0]["form"] == D.RECIPE_FORM[name]
+    assert not hasattr(D, "learn") and not hasattr(D, "load_taste")
 
 
 def test_every_section_and_table_gets_a_page(monkeypatch):
@@ -269,6 +262,45 @@ def test_title_keeps_the_metric_label():
     assert "合同额" in got
 
 
+def test_keep_label_does_not_repeat_a_label_the_title_already_has():
+    ms = [{"label": "晚点与温控占比", "value": 66, "unit": "%", "d": 0}]
+    title = "2025 年客户投诉 186 起，晚点与温控合计占==66==%"
+    assert D.keep_label(title, ms) == title
+    ms2 = [{"label": "Passengers carried", "value": 2.36, "unit": "million", "d": 2}]
+    t2 = "2.36 million passengers beat target"
+    assert D.keep_label(t2, ms2) == t2
+    ms3 = [{"label": "营业收入目标", "value": 14.6, "unit": "亿元", "d": 1}]
+    t3 = "2027 年目标营业收入 ==14.6== 亿元，增长 14%"
+    assert D.keep_label(t3, ms3) == t3
+
+
+def test_clip_keeps_a_figure_and_does_not_hang():
+    s = "North island leads at 95.2% on time while East island trails at 88.1%"
+    assert D.clip(s, 40, keep_fig=True) == s
+    s2 = "Timed vehicle slots lifted vehicles booked online from 34% to 71%."
+    out = D.clip(s2, 48, keep_fig=True)
+    assert out == s2 or ("34" in out and "71" in out)
+    assert not D.HANG.search(out)
+    s3 = "The control room cut delays over 30 minutes from 22% to 9%."
+    out3 = D.clip(s3, 52, keep_fig=True)
+    assert out3 == s3 or not D.HANG.search(out3)
+    assert "22" in out3 and "9" in out3
+
+
+def test_clip_label_cuts_at_a_word():
+    assert D.clip_label("Operating cost per passenger", 24) == "Operating cost per"
+    assert D.clip_label("North vehicle utilisation", 22) == "North vehicle"
+    assert D.clip_label("before September", 12) == "before"
+
+
+def test_series_from_uses_the_same_period_a_year_earlier():
+    cats = ["2025Q1", "2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3", "2026Q4"]
+    assert D.series_from(cats) == 3
+    b = D.chart_of("rev", cats, [2.5, 2.6, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3], "亿元", 1, "line", "zh", delta=True)
+    assert b["delta"] == {"from": 3, "to": 7}
+    assert D.series_from(["Jan", "Feb", "Mar", "Apr"]) == 0
+
+
 def test_thousands_commas_stay_one_figure():
     ms = _ms(_inv(COLD))
     assert any(m["label"] == "合同额" and m["value"] == 8600 for m in ms)
@@ -318,18 +350,148 @@ def test_front_page_has_a_dense_option():
 
 def test_writer_is_told_the_dense_budget_and_writer_fields():
     assert "497 to 711" in D.WRITE
-    for field in ("icon", "delta", "highlight", "target", "notes", "tones"):
+    for field in ("icon", "delta", "highlight", "target", "notes", "tones", "y_min", "y_max"):
         assert field in D.WRITE
 
 
-# ------------------------------------------------------------------ character range on the two fictional inputs
+# ------------------------------------------------------------------ cut unproved figures; no leftover-note padding
 
 
-def test_content_pages_reach_the_character_range_on_both_inputs(monkeypatch):
-    for text, n in ((COLD, 12), (CLINIC, 10)):
-        r, _ = _write(text, pages=n, monkeypatch=monkeypatch)
-        chars = [D.page_chars(s) for s in r["spec"]["slides"] if s.get("layout") not in D.NOT_CONTENT]
-        assert chars, text[:40]
-        mid = sorted(chars)[len(chars) // 2]
-        assert mid >= D.PAGE_CHARS[0], (text[:30], chars, mid)
-        assert sum(c >= D.PAGE_CHARS[0] for c in chars) >= max(1, len(chars) // 2)
+def test_an_unproved_figure_is_taken_out_and_a_wrong_chart_goes_whole():
+    sl = {"title": "Revenue 12.8", "blocks": [
+        {"type": "kpis", "items": [{"label": "made up", "value": "777.7", "unit": ""}]},
+        {"type": "chart", "chart": "line", "categories": ["a", "b"], "values": [12.8, 888.8]},
+        {"type": "chart", "chart": "line", "categories": ["a", "b"], "values": [12.8, 11.1]},
+    ]}
+    notes = "营业收入 12.8 亿元，2025 年 11.1 亿元"
+    gone = D.cut(sl, D.prove_faults(sl, notes))
+    text = json.dumps(sl, ensure_ascii=False)
+    assert "777.7" not in text and "888.8" not in text
+    assert sum(b.get("type") == "chart" for b in sl["blocks"]) == 1
+    assert sl["title"] == "Revenue 12.8"
+    assert any("taken out" in x for x in gone)
+
+
+def test_a_zero_y_min_is_not_bound_on_a_chart():
+    b = {"type": "chart", "categories": ["a", "b"], "values": [93.6, 90.3]}
+    D.bind_writer_fields(b, {"y_min": 0})
+    assert "y_min" not in b
+    D.bind_writer_fields(b, {"y_min": 88})
+    assert b["y_min"] == 88
+
+
+def test_densify_does_not_restate_leftover_notes_as_bullets():
+    sl = {"layout": "auto", "title": "Case", "message": "signed a contract", "blocks": [
+        {"type": "cards", "items": [{"title": "A", "text": "line one of the notes"}]}
+    ]}
+    p = {"secs": ["S1"], "lines": ["L1", "L2"], "recipe": "case"}
+    inv = {"secs": [{"id": "S1", "head": "Case", "lines": ["L1", "L2"], "tables": []}],
+           "lines": {"L1": "line one of the notes", "L2": "leftover line never on the page"},
+           "tables": {}}
+    out = D.densify(sl, p, inv, "en", D.T["en"])
+    assert "leftover line never on the page" not in json.dumps(out)
+
+
+def test_a_page_with_little_data_is_merged_not_padded(monkeypatch):
+    text = """# North Pier 2026 review (fictional example data, not real)
+
+## Results
+- Revenue 12.8, 2025 11.1, target 12.5.
+- Margin 21.4, 2025 19.6, target 21.0.
+- On time 94.2, 2025 89.5, target 95.0.
+
+## Tiny
+- Ok.
+
+## Next
+- Q3: hire 2 agents, owner: desk lead, due 2026-09-30.
+- Q4: open a third window, owner: ops, due 2026-12-15.
+- Q1: train staff, owner: hr, due 2026-10-01.
+"""
+    r, _ = _write(text, lang="en", pages=6, monkeypatch=monkeypatch)
+    inv = _inv(text)
+    tiny = next(s for s in inv["secs"] if s["head"] == "Tiny")
+    own = [p for p in r["plan"]["pages"] if p["secs"] == [tiny["id"]]]
+    assert not own
+    assert any(tiny["id"] in p["secs"] for p in r["plan"]["pages"])
+
+
+def test_comma_and_tab_tables_are_read_not_as_bullets():
+    csv = """# North Lights Pier 2026 (fictional example data, not real)
+
+Month,Passengers,On-time %,Wait
+Jan,148,91.0,22
+Feb,151,91.6,21
+Mar,160,92.1,20
+Dec,175,95.3,12
+
+Route,Sailings,On-time %,Wait
+North island,3,200,95.2,14
+East island,2,800,88.1,19
+South island,2,500,91.6,16
+"""
+    inv = _inv(csv)
+    assert len(inv["tables"]) >= 2
+    months = next(t for t in inv["tables"].values() if any(r[0] == "Dec" for r in t["rows"]))
+    assert {r[0] for r in months["rows"]} >= {"Jan", "Feb", "Dec"}
+    routes = next(t for t in inv["tables"].values() if any("South" in r[0] for r in t["rows"]))
+    south = next(r for r in routes["rows"] if "South" in r[0])
+    assert any("2,500" in c or "2500" in c.replace(",", "") for c in south)
+    blob = "\n".join(inv["lines"].values())
+    assert "Dec,175" not in blob and "Feb,151" not in blob
+    assert not any((s.get("head") or "").startswith(("Dec", "Feb", "South", "Jan,")) for s in inv["secs"])
+    tsv = "# Tsv pier (fictional example data, not real)\n\nMonth\tPassengers\tOn-time %\tWait\nJan\t148\t91.0\t22\nFeb\t151\t91.6\t21\nMar\t160\t92.1\t20\n"
+    inv2 = _inv(tsv)
+    assert inv2["tables"]
+    assert any(r[0] == "Mar" for t in inv2["tables"].values() for r in t["rows"])
+    charts = [e["block"] for e in _ex(inv, _ms(inv), "en").values() if e["kind"] == "chart"]
+    assert charts
+
+
+def test_write_runs_repair_and_schema_validate(monkeypatch):
+    previews = []
+
+    def preview(spec, shots=None):
+        previews.append(spec)
+        return _quiet_preview(spec, shots)
+
+    real_validate = D.schema.validate
+    seen = []
+
+    def wrapped(spec):
+        errs = real_validate(spec)
+        seen.append(list(errs))
+        return errs
+
+    monkeypatch.setattr(D.engine, "preview", preview)
+    monkeypatch.setattr(D.schema, "validate", wrapped)
+    r = D.write([("notes.md", EN)], "make a dense review", _stub()[0], "en", 8, seed=3, log=lambda t: None)
+    assert previews, "repair must call engine.preview"
+    assert seen, "valid must call schema.validate"
+    assert seen[-1] == []
+    assert real_validate(r["spec"]) == []
+
+
+def test_a_card_shows_the_current_value_not_the_baseline():
+    inv = _inv(EN, "en.md")
+    ms = _ms(inv)
+    ex = _ex(inv, ms, "en")
+    M = {m["id"]: m for m in ms}
+    s = inv["secs"][0]
+    m = next((x for x in ms if x.get("base") is not None and x["value"] != x["base"]), None)
+    if m is None:
+        m = D.metric("Delays over 30 minutes", 9, "%", base=22, base_label="before", better="down",
+                     line=s["lines"][0], d=0)
+        m["id"] = "M99"
+        M[m["id"]] = m
+    p = {"chapter": "x", "title": s["head"] or "Results", "secs": [s["id"]], "lines": list(s["lines"]),
+         "exhibits": [], "form": "evidence", "recipe": "summary"}
+    a = {"title": s["head"] or "Results", "cards": [
+        {"title": "Control room delays", "value": f"{m['base']}%", "label": "before", "text": "cut delays", "points": ["cut delays"], "icon": "clock"}
+    ]}
+    p["_mids"], p["_allow"], p["_text"] = [m["id"]], set(), D.sec_text(inv, s)
+    p["_g"] = D.Guard(p["_text"] + f" {m['value']} {m['base']}", [str(m["value"]), str(m["base"])])
+    sl = D.assemble(p, a, inv, ex, M, "en", 0)
+    cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
+    blob = json.dumps(cards, ensure_ascii=False)
+    assert str(int(m["value"])) in blob or D.fmt(m["value"], m["d"]) in blob

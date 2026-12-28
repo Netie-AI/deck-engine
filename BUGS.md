@@ -37,3 +37,11 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | dense-recipe-without-data | a named page form was used when the notes could not fill it | dense_mode.pick_recipe
 - 2026-12-28 | fixed | authored-empty-table | blank() dropped column keys so every table rendered empty | not copied; exhibits fill cells
 - 2026-12-28 | fixed | dense-thousands-split | splitting on ASCII comma tore 8,600 so 合同额 never became a metric | dense_mode.metrics_code
+- 2026-12-28 | fixed | dense-pad-leftover | thin pages were padded with leftover notes restated as bullets | dense_mode.densify
+- 2026-12-28 | fixed | dense-unproved-stays | a figure still wrong after retry stayed on the page | dense_mode.cut
+- 2026-12-28 | fixed | keep_label-repeat | keep_label restated a measure the title already named, then clip dropped the figure | dense_mode.keep_label
+- 2026-12-28 | fixed | clip-drop-figure | English clip cut at a space, dropped a figure, or left a hanging preposition | dense_mode.clip
+- 2026-12-28 | fixed | csv-not-table | comma- and tab-separated rows were read as headings and bullets | dense_mode.read
+- 2026-12-28 | fixed | taste-dead | taste learning was never used and recipes were claimed to shape layout without setting form | dense_mode.assign_recipes
+- 2026-12-28 | fixed | clip-label-midword | KPI and base labels were cut mid-word | dense_mode.clip_label
+- 2026-12-28 | fixed | series-first-last | a two-year series compared the first point to the last instead of the same period a year earlier | dense_mode.series_from
