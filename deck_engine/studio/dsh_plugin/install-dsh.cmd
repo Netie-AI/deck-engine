@@ -23,17 +23,29 @@ echo Company content still uses the intranet model. Web search stays off on that
 exit /b 0
 
 :py
-set "PY="
-if exist "%ROOT%\.venv\Scripts\python.exe" set "PY=%ROOT%\.venv\Scripts\python.exe"
-if not defined PY if exist "%ROOT%\..\deck-engine\.venv\Scripts\python.exe" (
-  for %%I in ("%ROOT%\..\deck-engine\.venv\Scripts\python.exe") do set "PY=%%~fI"
-)
-if not defined PY set "PY=python"
 cd /d "%ROOT%"
-"%PY%" -c "import deck_engine.studio.dsh_plugin.mcp"
-if errorlevel 1 (
-  echo This Python cannot import deck_engine. Use the .venv of the main checkout.
-  echo Tried: %PY%
+set "PY="
+set "PROBE=import pypdfium2, pptx, fastapi; from deck_engine.studio.work import desk; from deck_engine.studio.dsh_plugin import mcp; mcp.handle({'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})"
+if defined DECK_ENGINE_PYTHON (
+  "%DECK_ENGINE_PYTHON%" -c "%PROBE%"
+  if not errorlevel 1 set "PY=%DECK_ENGINE_PYTHON%"
+)
+if not defined PY if exist "%ROOT%\.venv\Scripts\python.exe" (
+  "%ROOT%\.venv\Scripts\python.exe" -c "%PROBE%"
+  if not errorlevel 1 set "PY=%ROOT%\.venv\Scripts\python.exe"
+)
+if not defined PY if exist "%ROOT%\..\deck-engine\.venv\Scripts\python.exe" (
+  for %%I in ("%ROOT%\..\deck-engine\.venv\Scripts\python.exe") do set "CAND=%%~fI"
+  "%CAND%" -c "%PROBE%"
+  if not errorlevel 1 set "PY=%CAND%"
+)
+if not defined PY (
+  python -c "%PROBE%"
+  if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+  echo This Python cannot run deck_build. Need pypdfium2, python-pptx and fastapi.
+  echo Use the .venv of the main checkout or set DECK_ENGINE_PYTHON.
   echo Root: %ROOT%
   exit /b 1
 )

@@ -238,6 +238,67 @@ def test_a_link_is_read_and_a_dead_one_is_reported(tmp_path):
     assert len(r["pages"]) == 1 and len(r["failed"]) == 1 and "404" in r["failed"][0] and not any("bing" in u for u in seen)
 
 
+def test_search_falls_back_past_bing_and_wikipedia(monkeypatch):
+    ddg = ('<html><body>'
+           '<a class="result__a" href="https://pumps.example.org/care">Pump seal care hours</a>'
+           '<a class="result__snippet" href="https://pumps.example.org/care">A pump seal lasts 8000 hours in clean water</a>'
+           '</body></html>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            raise connectors.ConnectorError("bing down")
+        if "list=search" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        if "duckduckgo" in url:
+            return url, "text/html", ddg.encode()
+        if "opensearch" in url:
+            return url, "application/json", b'["q", [], [], []]'
+        if "wikidata" in url:
+            return url, "application/json", b'{"search": []}'
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    got = look_up.search("pump seal care", get=look_up.connectors.fetch_public)
+    assert got and got[0]["url"] == "https://pumps.example.org/care"
+
+
+def test_company_query_skips_extra_web_sources(monkeypatch):
+    seen: list = []
+
+    def get(url, cap=0):
+        seen.append(url)
+        if "bing.com" in url:
+            return url, "text/xml", RSS.encode()
+        if "wikipedia" in url or "wikidata" in url:
+            return url, "application/json", b'{"query": {"search": []}, "search": []}'
+        raise AssertionError("extra source " + url)
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    look_up.search("huawei confidential quarterly", get=look_up.connectors.fetch_public)
+    assert not any("duckduckgo" in u or "wikidata" in u for u in seen)
+
+
+def test_rank_keeps_model_picks():
+    rows = [
+        {"title": "Pump seal replacement kit", "url": "https://a.example.org/a", "about": "pump seal care kit"},
+        {"title": "Pump seal care hours", "url": "https://pumps.example.org/care", "about": "pump seal lasts 8000 hours"},
+    ]
+
+    def ask(system, prompt, need):
+        assert need == "keep"
+        return {"keep": [1]}
+
+    got = look_up._rank(rows, "pump seal care", ask)
+    assert got[0]["url"] == "https://pumps.example.org/care"
+
+
+def test_injected_get_does_not_call_ddg():
+    seen: list = []
+    look_up.search("pump seal care", get=net(seen))
+    assert any("bing.com" in u for u in seen)
+    assert not any("duckduckgo" in u for u in seen)
+
+
 def test_private_addresses_are_refused():
     for u in ("https://127.0.0.1/x", "https://192.168.1.4/", "https://localhost/"):
         with pytest.raises(connectors.ConnectorError):

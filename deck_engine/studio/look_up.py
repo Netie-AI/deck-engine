@@ -24,11 +24,16 @@ LINK = re.compile(r"https://[^\s<>\"'，。；、）)】》]+", re.I)
 WANT = re.compile(r"上网|网上|互联网|网络上|联网|查一下|查查|查找|搜一下|搜索|搜搜|最新(?:的)?(?:消息|资料|数据|信息|新闻|政策|行情|价格)|\b(?:internet|online|web ?search|google|look (?:it |this )?up|search (?:for|the)|latest (?:news|data|figures|information|prices?))\b", re.I)
 FEED = "https://www.bing.com/search?format=rss&q={q}"
 WIKI = "https://LANG.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch={q}"
+DDG = "https://html.duckduckgo.com/html/?q={q}"
+OPEN = "https://LANG.wikipedia.org/w/api.php?action=opensearch&format=json&limit=5&search={q}"
+WIKIDATA = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=LANG&limit=5&search={q}"
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 
 ASK = """Somebody wants a file made and needs facts from the internet for it. From their words alone write 1 to 4 short search queries that find the content (the matter itself, never the file format or the layout). Use the language in which good sources are likely; mix two languages when that helps. Leave out names of private persons, phone numbers, and account or order numbers.
 JSON only: {"queries": [""]}"""
+RANK = """These are web search hits for one query. Keep the rows that are about the query; drop off-topic or empty ones.
+JSON only: {"keep": [0]}  (0-based indexes, at least one if any row fits)"""
 
 
 def links(said: str) -> list[str]:
@@ -70,25 +75,94 @@ def fits(text: str, q: str, share: float = .4) -> bool:
     return bool(w) and hit >= max(min(2, len(w)), share * len(w))
 
 
+def _public_topic(q: str) -> bool:
+    """True when the query is a public topic. Company files, paths and identifiers stay on this computer."""
+    from . import web_facts
+    try:
+        web_facts.sanitize_query((q or "")[:web_facts.MAX_QUERY])
+        return True
+    except web_facts.QueryRefused:
+        return False
+
+
+def _parse_hits(blob: bytes, lang: str) -> list[dict]:
+    """RSS, SearXNG JSON, Wikipedia, OpenSearch, Wikidata, or DuckDuckGo HTML -> [{title, url, about}]."""
+    raw = blob.lstrip() if blob else b""
+    if not raw:
+        return []
+    if raw[:1] == b"<":
+        if b"<item>" in raw[:12_000] or b"<rss" in raw[:400].lower():
+            return [{"title": (i.findtext("title") or "").strip(), "url": (i.findtext("link") or "").strip(),
+                     "about": i.findtext("description") or ""} for i in ET.fromstring(blob).iter("item")]
+        from .web_facts import parse_search_html
+        return [{"title": h["title"], "url": h["url"], "about": h.get("snippet") or ""}
+                for h in parse_search_html(blob.decode("utf-8", "replace"))]
+    o = json.loads(blob)
+    if isinstance(o, list) and len(o) >= 4 and isinstance(o[1], list):
+        titles, descs, urls = o[1], o[2] if len(o) > 2 and isinstance(o[2], list) else [], o[3]
+        return [{"title": str(t or ""), "url": str(u or ""), "about": str(d or "")}
+                for t, d, u in zip(titles, descs or [""] * len(titles), urls)]
+    if isinstance(o, dict) and isinstance(o.get("search"), list) and "query" not in o:
+        rows = []
+        for x in o["search"]:
+            if not isinstance(x, dict):
+                continue
+            rows.append({"title": str(x.get("label") or x.get("title") or ""),
+                         "url": str(x.get("concepturi") or x.get("url") or ""),
+                         "about": str(x.get("description") or "")})
+        return rows
+    if isinstance(o, dict):
+        got = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "about": str(x.get("content") or "")}
+               for x in o.get("results") or [] if isinstance(x, dict)]
+        if got:
+            return got
+        return [{"title": x["title"],
+                 "url": f"https://{lang}.wikipedia.org/wiki/{quote(x['title'].replace(' ', '_'))}",
+                 "about": x.get("snippet") or ""} for x in (o.get("query") or {}).get("search") or []]
+    return []
+
+
+def _rank(rows: list[dict], q: str, ask) -> list[dict]:
+    """When a model is there, keep the hits it says are about the query. Word overlap is the floor."""
+    fitted = [x for x in rows if fits((x.get("title") or "") + " " + (x.get("about") or ""), q, .34)]
+    base = fitted or rows
+    if not ask or len(base) < 2:
+        return base
+    try:
+        listed = "\n".join(f"{i}. {x.get('title') or ''} | {(x.get('about') or '')[:140]} | {x.get('url') or ''}"
+                           for i, x in enumerate(base))
+        got = ask(RANK, f"Query: {q}\n\nResults:\n{listed}", "keep")
+        keep = [int(i) for i in (got.get("keep") or []) if str(i).isdigit() and 0 <= int(i) < len(base)]
+        picked = [base[i] for i in dict.fromkeys(keep)]
+        return picked or base
+    except Exception:
+        return base
+
+
 def search(q: str, get=connectors.fetch_public) -> list[dict]:
-    """[{title, url, about}] that fit the query: from the search service the owner set up (DECK_STUDIO_SEARCH_URL, SearXNG's JSON form,
-    with {q} in it), else from a free feed and Wikipedia. Neither free source needs a key."""
+    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS, Wikipedia, DuckDuckGo HTML
+    and Wikidata. No extra key. Extra sources run only on the real fetcher so tests that inject `get` stay isolated."""
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
-    last, out = None, []
-    for u in ([own] if "{q}" in own else [FEED, WIKI.replace("LANG", lang)]):
+    last, out, seen = None, [], set()
+    extra = get is connectors.fetch_public and "{q}" not in own and _public_topic(q)
+    urls = [own] if "{q}" in own else [FEED, WIKI.replace("LANG", lang)]
+    if extra:
+        urls += [DDG, OPEN.replace("LANG", lang), WIKIDATA.replace("LANG", lang)]
+
+    def add(rows: list[dict], loose: bool) -> None:
+        for x in rows:
+            x["about"] = html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()
+            u = x.get("url") or ""
+            blob = (x.get("title") or "") + " " + x["about"]
+            if u.startswith("https://") and u not in seen and (loose or fits(blob, q, .34)):
+                seen.add(u)
+                out.append(x)
+
+    for u in urls:
         try:
             blob = _mine(u.replace("{q}", quote(q))) if u == own else get(u.replace("{q}", quote(q)), 3_000_000)[2]
-            if blob.lstrip()[:1] == b"<":
-                got = [{"title": (i.findtext("title") or "").strip(), "url": (i.findtext("link") or "").strip(), "about": i.findtext("description") or ""} for i in ET.fromstring(blob).iter("item")]
-            else:
-                o = json.loads(blob)
-                got = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "about": str(x.get("content") or "")} for x in o.get("results") or [] if isinstance(x, dict)] \
-                    or [{"title": x["title"], "url": f"https://{lang}.wikipedia.org/wiki/{quote(x['title'].replace(' ', '_'))}", "about": x.get("snippet") or ""} for x in (o.get("query") or {}).get("search") or []]
-            for x in got:
-                x["about"] = html.unescape(re.sub(r"<[^>]+>", "", x["about"])).strip()
-                if x["url"].startswith("https://") and (u == own or fits(x["title"] + " " + x["about"], q, .34)):
-                    out.append(x)
+            add(_parse_hits(blob, lang), loose=(u == own))
         except (connectors.ConnectorError, ET.ParseError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as e:
             last = e
     if not out and last:
@@ -183,11 +257,29 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         except Exception as e:                          # the plain search is still there
             log(f"模型没查成：{str(e)[:100]}")
     found: dict[str, dict] = {}
-    for q in queries(said, ask):
+    qs = queries(said, ask)
+    if find and get is connectors.fetch_public:
+        from . import web_facts as WF
+        ok, _ = WF.allow_web()
+        if ok:
+            sess = WF.Session()
+            for q in qs[:2]:
+                if not _public_topic(q):
+                    continue
+                log(f"上网查：{q}")
+                text, err = sess.run("web_search", {"query": q})
+                if err:
+                    out["failed"].append(f"上网查「{q}」没查成：{text[:120]}")
+                    continue
+                for h in sess.hits:
+                    found.setdefault(h["url"], {"title": h.get("title") or "", "url": h["url"],
+                                               "about": h.get("snippet") or "", "q": q})
+    for q in qs:
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            for x in search(q, get)[:5]:
+            ranked = _rank(search(q, get)[:8], q, ask)
+            for x in ranked[:5]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")

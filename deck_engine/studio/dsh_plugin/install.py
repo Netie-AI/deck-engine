@@ -68,19 +68,27 @@ def _venv_python(base: Path) -> Path | None:
     return None
 
 
+PROBE = (
+    "import pypdfium2, pptx, fastapi; "
+    "from deck_engine.studio.work import desk; "
+    "from deck_engine.studio.dsh_plugin import mcp; "
+    "mcp.handle({'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})"
+)
+
+
 def usable_python(root: Path) -> Path:
-    """A Python that can import this checkout's deck_engine. Worktree falls back to ../deck-engine/.venv."""
+    """A Python that can run deck_build (pypdfium2, python-pptx, fastapi). Worktree prefers ../deck-engine/.venv."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable)
     named = (os.environ.get("DECK_ENGINE_PYTHON") or "").strip()
     cands: list[Path] = []
     if named:
         cands.append(Path(named))
-    cands.append(Path(sys.executable))
     for base in (root, root.parent / "deck-engine"):
         v = _venv_python(base)
         if v is not None:
             cands.append(v)
+    cands.append(Path(sys.executable))
     seen: set[str] = set()
     errors = []
     for py in cands:
@@ -94,15 +102,19 @@ def usable_python(root: Path) -> Path:
         except RuntimeError as e:
             errors.append(str(e)[:200])
     raise RuntimeError(
-        "no Python that can import deck_engine.studio.dsh_plugin.mcp; "
+        "no Python that can run deck_build (needs pypdfium2, python-pptx, fastapi); "
         "use the .venv of the main checkout or set DECK_ENGINE_PYTHON. "
         + (errors[-1] if errors else "")
     )
 
 
 def probe_mcp(py: str, root: Path) -> None:
-    """Fail before writing the overlay if this command cannot start the MCP server."""
+    """Fail before writing the overlay if this command cannot run deck_build."""
     if getattr(sys, "frozen", False):
+        import fastapi  # noqa: F401
+        import pptx  # noqa: F401
+        import pypdfium2  # noqa: F401
+        from deck_engine.studio.work import desk  # noqa: F401
         from . import mcp as m
         m.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         return
@@ -111,15 +123,14 @@ def probe_mcp(py: str, root: Path) -> None:
     env["PYTHONPATH"] = str(root) + (os.pathsep + old if old else "")
     try:
         r = subprocess.run(
-            [py, "-c", "from deck_engine.studio.dsh_plugin import mcp; mcp.handle("
-             "{'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})" ],
+            [py, "-c", PROBE],
             env=env, capture_output=True, timeout=45, text=True,
         )
     except OSError as e:
         raise RuntimeError(f"{py} cannot start: {e}") from e
     if r.returncode != 0:
         err = (r.stderr or r.stdout or "import failed")[-400:]
-        raise RuntimeError(f"{py} cannot import deck_engine: {err}")
+        raise RuntimeError(f"{py} cannot run deck_build: {err}")
 
 
 def bundled() -> dict:

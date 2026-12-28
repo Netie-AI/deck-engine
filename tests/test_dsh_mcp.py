@@ -69,6 +69,12 @@ def test_api_dsh_status_does_not_recurse(tmp_path, monkeypatch):
     assert body.get("id") == "mcp-deck-engine"
 
 
+def test_front_page_has_dsh_model_picker():
+    js = (Path(__file__).parents[1] / "deck_engine" / "studio" / "static" / "work.js").read_text(encoding="utf-8")
+    assert "/api/dsh" in js and "/api/dsh/use" in js
+    assert "DeepSeek Harness" in js
+
+
 def test_api_dsh_use_picks_provider(tmp_path, monkeypatch):
     home = tmp_path / "dsh"
     (home / "profiles" / "desktop").mkdir(parents=True)

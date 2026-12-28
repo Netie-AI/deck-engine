@@ -450,6 +450,39 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
 
 
+def _spec_paper(spec: dict) -> str:
+    """Slide titles, bodies, tables and KPIs as one paper. Edit facts come from this, not the instruction alone."""
+    lines: list[str] = []
+    if spec.get("title"):
+        lines.append(str(spec["title"]))
+    for sl in spec.get("slides") or []:
+        if not isinstance(sl, dict):
+            continue
+        for k in ("title", "subtitle", "message", "takeaway", "notes"):
+            if sl.get(k):
+                lines.append(str(sl[k]))
+        for b in sl.get("blocks") or []:
+            if not isinstance(b, dict):
+                continue
+            for k in ("title", "body", "text", "caption"):
+                if b.get(k):
+                    lines.append(str(b[k]))
+            for it in b.get("items") or b.get("points") or []:
+                if isinstance(it, dict):
+                    lines.append(" ".join(str(it.get(k) or "") for k in ("label", "value", "unit", "text") if it.get(k)))
+                elif str(it).strip():
+                    lines.append(str(it))
+            for row in b.get("rows") or []:
+                if isinstance(row, dict):
+                    lines.append(" ".join(str(v) for v in row.values()))
+                elif isinstance(row, (list, tuple)):
+                    lines.append(" ".join(str(c) for c in row))
+            for k in b.get("kpis") or []:
+                if isinstance(k, dict):
+                    lines.append(f"{k.get('label') or ''} {k.get('value') or ''} {k.get('unit') or ''}".strip())
+    return "\n".join(x for x in lines if str(x).strip())[:12_000]
+
+
 def _run_pptx(store: Path, pid: str, rid: str) -> tuple[Path, dict]:
     rd = _dir(store, "projects", pid) / "runs" / rid
     return rd / "out.pptx", _read(rd / "run.json") or {}
@@ -510,10 +543,11 @@ def edit_deck(store: Path, spec: dict, instruction: str, *, lang: str = "en",
         return {"ok": False, "errors": ["spec must be a deck with slides"], "path": "", "fails": 0}
     pid = new_project(store, "mcp-edit", instruction[:600])
     d = _dir(store, "projects", pid)
-    tmp = d / "brief.txt"
-    tmp.write_text(instruction[:8000], encoding="utf-8")
+    paper = (_spec_paper(spec) + "\n\n" + instruction).strip()
+    tmp = d / "deck.txt"
+    tmp.write_text(paper[:16_000], encoding="utf-8")
     try:
-        same.add_file(store, pid, "brief.txt", tmp)
+        same.add_file(store, pid, "deck.txt", tmp)
     finally:
         tmp.unlink(missing_ok=True)
     style = spec.get("style") if isinstance(spec.get("style"), dict) else {}

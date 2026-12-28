@@ -187,6 +187,106 @@ def test_mcp_protocol_only_supported():
     assert ok["result"]["protocolVersion"] == "2025-11-25"
 
 
+def test_probe_requires_pptx_stack():
+    from deck_engine.studio.dsh_plugin import install as I
+    assert "pypdfium2" in I.PROBE and "pptx" in I.PROBE and "fastapi" in I.PROBE
+    cmd = I.CMD_SRC.read_text(encoding="utf-8")
+    assert "pypdfium2" in cmd and "pptx" in cmd and "fastapi" in cmd
+
+
+def test_usable_python_skips_python_without_pptx(tmp_path, monkeypatch):
+    from deck_engine.studio.dsh_plugin import install as I
+    work = tmp_path / "deck-engine-dsh"
+    work.mkdir()
+    sib = tmp_path / "deck-engine" / ".venv" / "Scripts"
+    sib.mkdir(parents=True)
+    good = sib / "python.exe"
+    good.write_bytes(b"x")
+    nodeps = tmp_path / "nodeps" / "python.exe"
+    nodeps.parent.mkdir()
+    nodeps.write_bytes(b"x")
+
+    def fake_probe(py, root):
+        p = py.replace("\\", "/")
+        if "/deck-engine/.venv/" in p and "dsh" not in p:
+            return
+        raise RuntimeError("no pypdfium2")
+
+    monkeypatch.setattr(I, "probe_mcp", fake_probe)
+    monkeypatch.setattr(I.sys, "executable", str(nodeps))
+    monkeypatch.delenv("DECK_ENGINE_PYTHON", raising=False)
+    got = I.usable_python(work)
+    assert got.resolve() == good.resolve()
+
+
+def test_edit_deck_uses_spec_as_paper_through_pagewise(tmp_path, monkeypatch):
+    """Real pagewise.write (not stubbed). The deck being edited is a paper, so 'make the title shorter' keeps 72."""
+    import re
+    from deck_engine.studio import kb_fill, pagewise
+    from deck_engine.studio.work import desk
+
+    spec = {
+        "kind": "deck", "title": "Fictional quarterly load review with extra words in the heading",
+        "style": {"pack": "consult"},
+        "slides": [{"layout": "cover", "title": "Fictional load is 72 percent", "blocks": [
+            {"type": "text", "text": "Fictional load is 72 percent. Example data, not a live reading."}]}],
+    }
+    seen = []
+
+    def fake_ask(system, prompt, n, need):
+        seen.append((need, prompt))
+        ids = re.findall(r"\bL\d+\b", prompt)
+        src = ids[:2] or ["L1"]
+        if need == "items":
+            items = []
+            if "72" in prompt:
+                items.append({"text": "Fictional load is 72 percent", "type": "data", "src": src})
+            return {"items": items or [{"text": "Fictional load is 72 percent", "type": "data", "src": src}]}
+        if need == "pages":
+            return {"title": "Load is 72 percent", "pages": [
+                {"title": "Load is 72 percent", "shows": ["compare"], "facts": ["H1"], "point": "load"}]}
+        if need == "blocks":
+            body = ("Fictional load is 72 percent. Example data, not a live reading. "
+                    "The papers keep this figure. The site stays at this load.")
+            return {"title": "Load is 72 percent", "src": ["H1"], "blocks": [
+                {"type": "text", "src": ["H1"], "text": body},
+                {"type": "kpis", "src": ["H1"], "items": [
+                    {"label": "Load", "value": "72", "unit": "%"},
+                    {"label": "Scope", "value": "example", "unit": ""}]}
+            ], "takeaway": "Fictional load is 72 percent"}
+        if need == "keep":
+            return {"keep": [0]}
+        return {"items": [], "queries": [], "answer": "ok"}
+
+    def fake_preview(spec_in, shots=None, width=960, base_dir=None):
+        n = len((spec_in or {}).get("slides") or [])
+        return {"report": {"fails": 0, "score": 90, "slides": [{"i": i, "issues": []} for i in range(n)],
+                           "boxes": {}}, "images": {}}
+
+    def fake_deck(store, pid, r, how, meta, request, record, t0, log, render, only=None):
+        rd = desk._new_run(store, pid)
+        (rd / "out.pptx").write_bytes(b"PK\x03\x04")
+        (rd / "spec.json").write_text(json.dumps(r["spec"]), encoding="utf-8")
+        return desk._keep(store, pid, "pptx", r.get("report") or {"fails": 0}, meta, request, record, t0, 1, rd)
+
+    monkeypatch.setattr("deck_engine.studio.model.available", lambda: True)
+    monkeypatch.setattr("deck_engine.studio.cases.ai.ready", lambda: (True, ""))
+    monkeypatch.setattr(kb_fill, "ask", fake_ask)
+    monkeypatch.setattr(pagewise.engine, "preview", fake_preview)
+    monkeypatch.setattr(desk, "_deck", fake_deck)
+    monkeypatch.setattr(desk, "_kb_first", lambda store, r, *a, **k: r)
+
+    rec = desk.edit_deck(tmp_path, spec, "Make the title shorter", lang="en")
+    assert rec["ok"], rec
+    collect = "\n".join(p for n, p in seen if n == "items")
+    assert "72" in collect
+    assert "Make the title shorter" in collect
+    written = json.loads(Path(rec["spec"]).read_text(encoding="utf-8"))
+    blob = json.dumps(written)
+    assert "72" in blob
+    assert rec["path"] and Path(rec["path"]).is_file()
+
+
 def test_install_probe_refuses_missing_python(tmp_path):
     import pytest
     from deck_engine.studio.dsh_plugin.install import BEGIN, install
