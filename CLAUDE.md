@@ -127,6 +127,8 @@ spec a model wrote from the `/skills` prompt. The engine still calls no model (l
   person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
 - `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
   is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
+- `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and
+  `picture` (a dense page to an editable panorama; every figure read is listed for a person to check). Any model. Not on the front page yet.
 
 ## Brand
 

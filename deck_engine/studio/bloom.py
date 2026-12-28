@@ -34,6 +34,7 @@ ASK = {
     "drivers": ("为什么会变？给 3 个原因，每个带一个数", "Why did it change? 3 reasons, a figure for each"),
     "verse": ("用一句不超过 14 个字的话说出结论", "Say the point in one line of at most 14 characters"),
     "share": ("这个指标是不是百分比（0 到 100）？", "Is this measure a share, 0 to 100?"),
+    "moved": ("第一期和最后一期一样，要讲的是哪一段变化？", "The first and the last period are the same: which stretch is the story?"),
     "ask": ("你希望对方做什么决定？", "What decision do you want?"),
 }
 PAGES: dict[str, dict] = {}
@@ -55,7 +56,16 @@ def label(p: dict) -> dict:
 # ---------------------------------------------------------------- what the content holds
 
 def _num(v) -> str:
-    return f"{v:g}"
+    if float(v).is_integer():
+        return f"{int(v):,}" if abs(v) >= 10000 else str(int(v))
+    return f"{round(float(v), 4):g}"
+
+
+def fit(t: str, size: float, w: float) -> int:
+    """The size a big figure is set at: as drawn when it fits, smaller when the figure is longer than the one the page was
+    drawn with ("52%" and "12,640单" share a page)."""
+    from ..util import text_width
+    return int(min(size, 0.94 * w / max(text_width(t, 1, True), 0.1)))
 
 
 def facts(c: dict) -> dict:
@@ -70,7 +80,7 @@ def missing(p: dict, c: dict) -> list[str]:
     s = c.get("series") or []
     held = {"series": 4 <= len(s) <= 10 and all(isinstance(v, (int, float)) and v >= 0 for _, v in s) and max((v for _, v in s), default=0) > 0,
             "pairs": len(c.get("pairs") or []) >= 2, "drivers": len(c.get("drivers") or []) >= 3,
-            "verse": 0 < len(re.sub(r"\s", "", c.get("verse") or "")) <= 14, "ask": bool(c.get("ask")),
+            "moved": len(s) > 1 and s[0][1] != s[-1][1], "verse": 0 < len(re.sub(r"\s", "", c.get("verse") or "")) <= 14, "ask": bool(c.get("ask")),
             "share": c.get("unit") == "%" and bool(s) and 0 <= s[-1][1] <= 100 and float(s[-1][1]).is_integer()}
     return [n for n in p["needs"] if not held[n]]
 
@@ -198,7 +208,7 @@ def _half(c, rng):
     f = facts(c)
     k = 780
     out = [rect(0, 0, k, H, RED), text(90, 96, k - 150, 34, c.get("kicker", ""), 24, "#FFFFFF", on=RED),
-           text(70, 250, k - 100, 330, f"{_num(f['last'][1])}", 330, "#FFFFFF", True, wrap=False, line=1.0, font="arial", valign="middle", on=RED),
+           text(70, 250, k - 100, 330, _num(f['last'][1]), fit(_num(f['last'][1]), 330, k - 140), "#FFFFFF", True, wrap=False, line=1.0, font="arial", valign="middle", on=RED),
            text(90, 600, k - 150, 50, f"{c['metric']}（{c.get('unit', '')}），{f['last'][0]}", 32, "#FFFFFF", True, on=RED),
            rect(90, 680, 120, 6, "#FFFFFF"),
            text(90, 710, k - 170, 100, f"{f['first'][0]} 是 {_num(f['first'][1])}{c.get('unit', '')}，{f['sign']}{_num(f['delta'])}{f['dunit']}", 30, "#FFFFFF", on=RED),
@@ -219,8 +229,11 @@ def _night(c, rng):
     n = len(s)
     x0, gap = 110, 26
     bw = (W - 2 * x0 - gap * (n - 1)) / n
-    base, px = 940, 38
-    cols = 5
+    base, peak = 940, max(v for _, v in s)
+    for cols in range(5, 15):                    # wider towers and smaller windows until the tallest stays under the title
+        px = min(38, bw / cols)
+        if -(-int(peak) // cols) * px * 1.25 <= 540:
+            break
     out = [rect(1560, 90, 130, 130, "#F3E9C6", oval=True), rect(0, base, W, H - base, "#070C18")]
     for i, (k, v) in enumerate(s):
         rows = -(-int(v) // cols)
@@ -259,7 +272,7 @@ def _gazette(c, rng):
     return _slide(c, out, paper)
 
 
-@page("draft", "工程图纸", "像施工图一样把变化量标注出来", "technical", "mid", ("series", "drivers"), ("review", "report", "customer"))
+@page("draft", "工程图纸", "像施工图一样把变化量标注出来", "technical", "mid", ("series", "moved", "drivers"), ("review", "report", "customer"))
 def _draft(c, rng):
     f, s = facts(c), c["series"]
     sea, line, soft = "#0F3D73", "#FFFFFF", "#BFD6F2"
@@ -281,7 +294,7 @@ def _draft(c, rng):
     out += [rect(dx - 18, yv(f["last"][1]), 60, 2, line), rect(dx - 18, yv(f["first"][1]), 60, 2, line),
             rect(dx + 12, min(yv(f["last"][1]), yv(f["first"][1])), 2, abs(yv(f["last"][1]) - yv(f["first"][1])), line)]
     mid = (yv(f["last"][1]) + yv(f["first"][1])) / 2
-    out.append(text(dx + 30, mid - 28, 190, 56, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 40, "#FFD75E", True, font="mono", wrap=False, valign="middle", on=sea))
+    out.append(text(dx + 30, mid - 28, 190, 56, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", fit(f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 40, 165), "#FFD75E", True, font="mono", wrap=False, valign="middle", on=sea))
     x, y = 1480, 290
     for i, d in enumerate(c["drivers"][:3]):
         yy = y + i * 190
@@ -293,13 +306,13 @@ def _draft(c, rng):
     return _slide(c, out + [text(90, 990, 1060, 28, c.get("source", ""), 16, soft, wrap=False, valign="middle", on=sea, role="source")], sea)
 
 
-@page("swiss", "瑞士海报", "只留一个变化量，其他全部让开", "bold", "low", ("series",), ("allhands", "customer", "brochure", "report"))
+@page("swiss", "瑞士海报", "只留一个变化量，其他全部让开", "bold", "low", ("series", "moved"), ("allhands", "customer", "brochure", "report"))
 def _swiss(c, rng):
     f = facts(c)
     out = [rect(1010, 130, 820, 820, RED, oval=True), rect(90, 90, 480, 14, INK),
            text(90, 130, 480, 80, c.get("kicker", ""), 22, INK, True), text(600, 90, 360, 100, c["metric"], 28, INK, True),
-           text(70, 330, 1000, 440, f"{f['sign']}{_num(f['delta'])}", 400, INK, True, font="arial", wrap=False, line=0.95, valign="middle"),
-           text(1110, 330, 620, 170, f"{_num(f['last'][1])}{c.get('unit', '')}", 170, "#FFFFFF", True, "center", "middle", font="arial", wrap=False, line=1.0, on=RED),
+           text(70, 330, 1000, 440, f"{f['sign']}{_num(f['delta'])}", fit(f"{f['sign']}{_num(f['delta'])}", 400, 900), INK, True, font="arial", wrap=False, line=0.95, valign="middle"),
+           text(1110, 330, 620, 170, f"{_num(f['last'][1])}{c.get('unit', '')}", fit(f"{_num(f['last'][1])}{c.get('unit', '')}", 170, 620), "#FFFFFF", True, "center", "middle", font="arial", wrap=False, line=1.0, on=RED),
            text(1110, 510, 620, 40, f["last"][0], 30, "#FFFFFF", align="center", on=RED), rect(1390, 580, 60, 4, "#FFFFFF"),
            text(1110, 610, 620, 80, f"{_num(f['first'][1])}{c.get('unit', '')}", 64, "#FFFFFF", align="center", font="arial", wrap=False, on=RED),
            text(1110, 694, 620, 40, f["first"][0], 26, "#FFFFFF", align="center", on=RED),
@@ -318,8 +331,8 @@ def _duel(c, rng):
     for i, p in enumerate(ps):
         y = y0 + i * rh
         u = p.get("unit", "")
-        out += [text(90, y, 700, rh - 14, f"{_num(p['a'])}{u}", min(118, rh * 0.62), GREY, True, "right", "middle", font="arial", wrap=False, line=1.0, on=grey),
-                text(1130, y, 700, rh - 14, f"{_num(p['b'])}{u}", min(118, rh * 0.62), "#FFFFFF", True, "left", "middle", font="arial", wrap=False, line=1.0, on=RED),
+        out += [text(90, y, 700, rh - 14, f"{_num(p['a'])}{u}", fit(f"{_num(p['a'])}{u}", min(118, rh * 0.62), 700), GREY, True, "right", "middle", font="arial", wrap=False, line=1.0, on=grey),
+                text(1130, y, 700, rh - 14, f"{_num(p['b'])}{u}", fit(f"{_num(p['b'])}{u}", min(118, rh * 0.62), 700), "#FFFFFF", True, "left", "middle", font="arial", wrap=False, line=1.0, on=RED),
                 text(864, y, 192, rh - 14, p["name"], 27, INK, True, "center", "middle")]
         if i:
             out += [rect(90, y - 8, 700, 1, "#B9BCC2"), rect(1130, y - 8, 700, 1, "#E0666D"), rect(890, y - 8, 140, 1, "#B9BCC2")]
@@ -339,7 +352,7 @@ def _sky(c, rng):
         x = 110 + i * cw
         if i:
             out.append(rect(x, 800, 2, 130, "#D4D7DC"))
-        out += [text(x + 40, 790, cw - 60, 84, v, 60, RED if not i else INK, True, font="arial", wrap=False, valign="middle", on="#FFFFFF"),
+        out += [text(x + 40, 790, cw - 60, 84, v, fit(v, 60, cw - 70), RED if not i else INK, True, font="arial", wrap=False, valign="middle", on="#FFFFFF"),
                 text(x + 40, 880, cw - 60, 60, t, 23, GREY, on="#FFFFFF")]
     return _slide(c, out + [_foot(c, INK, x=110, on="#E8EDF1")], image=img)
 
@@ -356,24 +369,25 @@ def _ink(c, rng):
         out.append(text(1560 - i * 190, 90, 130, 800, "\n".join(col), size if len(cols) < 4 else 80, "#1E1B16", True, "center", font=song, line=1.05, wrap=False, on=paper))
     out += [rect(1740, 120, 84, 84, "#B3231F", radius=10), text(1740, 120, 84, 84, c.get("seal", "进"), 52, "#FFFFFF", True, "center", "middle", font=song, on="#B3231F"),
             text(120, 130, 700, 40, c.get("kicker", ""), 26, "#5E5547", font=song, on=paper),
-            text(110, 230, 900, 230, f"{_num(f['first'][1])} → {_num(f['last'][1])}", 150, "#1E1B16", font="georgia", wrap=False, line=1.1, valign="middle", on=paper),
+            text(110, 230, 900, 230, f"{_num(f['first'][1])} → {_num(f['last'][1])}", fit(f"{_num(f['first'][1])} → {_num(f['last'][1])}", 150, 960), "#1E1B16", font="georgia", wrap=False, line=1.1, valign="middle", on=paper),
             text(120, 480, 900, 44, f"{c['metric']}（{c.get('unit', '')}），{f['first'][0]} 至 {f['last'][0]}", 30, "#5E5547", font=song, on=paper),
             rect(120, 560, 90, 3, "#B3231F"), text(120, 590, 960, 120, c["claim"], 34, "#1E1B16", font=song, line=1.5, on=paper, role="title")]
     return _slide(c, out + [text(120, 1022, 1200, 28, c.get("source", ""), 16, "#2A2620", wrap=False, font=song, on="#C9C6BD", role="source")], paper)
 
 
-@page("pass", "登机牌", "从哪里到哪里，下一站要什么", "playful", "low", ("series", "ask"), ("allhands", "brochure"))
+@page("pass", "登机牌", "从哪里到哪里，下一站要什么", "playful", "low", ("series", "moved", "ask"), ("allhands", "brochure"))
 def _pass(c, rng):
     f = facts(c)
     sky = "#DCE8F2"
     u = c.get("unit", "")
+    big = min(fit(f"{_num(f[k][1])}{u}", 140, 385) for k in ("first", "last"))
     out = [rect(150, 200, 1620, 640, "#FFFFFF", radius=36), rect(150, 200, 1620, 110, RED, radius=36), rect(150, 260, 1620, 50, RED),
            text(210, 205, 900, 100, c.get("name", "登机牌"), 40, "#FFFFFF", True, valign="middle", on=RED), text(1310, 205, 400, 100, c.get("date", ""), 28, "#FFFFFF", align="right", valign="middle", on=RED)]
     out += [rect(1272, 326 + i * 34, 4, 18, "#B9C4CF") for i in range(15)]
     out += [rect(1254, 178, 44, 44, sky, oval=True), rect(1254, 818, 44, 44, sky, oval=True)]
-    out += [text(210, 350, 380, 34, f"出发　{f['first'][0]}", 26, GREY), text(210, 390, 430, 170, f"{_num(f['first'][1])}{u}", 140, INK, True, font="arial", wrap=False, valign="middle", line=1.0),
-            text(800, 350, 430, 34, f"到达　{f['last'][0]}", 26, GREY), text(800, 390, 440, 170, f"{_num(f['last'][1])}{u}", 140, RED, True, font="arial", wrap=False, valign="middle", line=1.0),
-            rect(610, 472, 130, 5, INK), text(600, 415, 150, 44, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 32, INK, True, "center", font="arial", wrap=False), rect(730, 463, 22, 22, INK, oval=True)]
+    out += [text(210, 350, 380, 34, f"出发　{f['first'][0]}", 26, GREY), text(210, 390, 430, 170, f"{_num(f['first'][1])}{u}", big, INK, True, font="arial", wrap=False, valign="middle", line=1.0),
+            text(800, 350, 430, 34, f"到达　{f['last'][0]}", 26, GREY), text(800, 390, 440, 170, f"{_num(f['last'][1])}{u}", big, RED, True, font="arial", wrap=False, valign="middle", line=1.0),
+            rect(610, 472, 130, 5, INK), text(600, 415, 150, 44, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", fit(f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 32, 150), INK, True, "center", font="arial", wrap=False), rect(730, 463, 22, 22, INK, oval=True)]
     out += [rect(210, 596, 1010, 2, "#D4DBE2"), text(210, 620, 200, 34, "航线", 23, GREY), text(210, 654, 1010, 140, c["claim"], 38, INK, True, role="title"),
             text(1320, 350, 400, 34, "下一站", 26, GREY), text(1320, 392, 400, 300, c["ask"], 34, INK, True, line=1.4), text(1320, 730, 400, 60, c.get("who", ""), 24, GREY, valign="middle")]
     return _slide(c, out + [_foot(c, "#3F4A55", x=150, on=sky)], sky)
@@ -387,9 +401,9 @@ def _bento(c, rng):
     g, x0, y0 = 24, 70, 70
     r = 30
     out = [rect(x0, y0, 860, 300, INK, radius=r), text(x0 + 44, y0 + 34, 770, 36, c.get("kicker", ""), 24, "#D5D7DB", on=INK), text(x0 + 44, y0 + 84, 780, 190, head(c["claim"], 50, 780), 50, "#FFFFFF", True, on=INK, role="title"),
-           rect(x0 + 860 + g, y0, 430, 300, RED, radius=r), text(x0 + 860 + g + 36, y0 + 34, 360, 150, f"{_num(f['last'][1])}{c.get('unit', '')}", 132, "#FFFFFF", True, font="arial", wrap=False, line=1.0, valign="middle", on=RED),
+           rect(x0 + 860 + g, y0, 430, 300, RED, radius=r), text(x0 + 860 + g + 36, y0 + 34, 360, 150, f"{_num(f['last'][1])}{c.get('unit', '')}", fit(f"{_num(f['last'][1])}{c.get('unit', '')}", 132, 360), "#FFFFFF", True, font="arial", wrap=False, line=1.0, valign="middle", on=RED),
            text(x0 + 860 + g + 40, y0 + 200, 360, 70, f"{c['metric']}\n{f['last'][0]}", 25, "#FFFFFF", on=RED),
-           rect(x0 + 1290 + 2 * g, y0, 442, 300, "#F4D35E", radius=r), text(x0 + 1290 + 2 * g + 36, y0 + 44, 380, 120, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 96, INK, True, font="arial", wrap=False, line=1.0, valign="middle", on="#F4D35E"),
+           rect(x0 + 1290 + 2 * g, y0, 442, 300, "#F4D35E", radius=r), text(x0 + 1290 + 2 * g + 36, y0 + 44, 380, 120, f"{f['sign']}{_num(f['delta'])}{f['dunit']}", fit(f"{f['sign']}{_num(f['delta'])}{f['dunit']}", 96, 380), INK, True, font="arial", wrap=False, line=1.0, valign="middle", on="#F4D35E"),
            text(x0 + 1290 + 2 * g + 40, y0 + 200, 370, 70, f"比 {f['first'][0]} 的 {_num(f['first'][1])}{c.get('unit', '')}", 26, INK, on="#F4D35E")]
     y1 = y0 + 300 + g
     out += [rect(x0, y1, 860, 590, "#F5F6F8", radius=r), text(x0 + 44, y1 + 28, 770, 40, f"{c['metric']}（{c.get('unit', '')}）", 27, INK, True, on="#F5F6F8"), _chart(c, x0 + 30, y1 + 80, 800, 480)]
@@ -403,22 +417,27 @@ def _bento(c, rng):
     return _slide(c, out + [_foot(c, x=70)])
 
 
-@page("steps", "步步高", "八级台阶占满整页，标题坐在空出来的天上", "bold", "low", ("series",), ("allhands", "report", "customer", "brochure"))
+@page("steps", "步步高", "每期一级台阶占满整页，标题坐在空出来的天上", "bold", "low", ("series",), ("allhands", "report", "customer", "brochure"))
 def _steps(c, rng):
-    from ..util import mix
+    from ..util import mix, text_width
     f, s = facts(c), c["series"]
     n = len(s)
     bw = W / n
     peak = max(v for _, v in s)
+    sky = next((i for i, (_, v) in enumerate(s) if v > peak * 0.82), n) * bw - 180
+    full = sky < 1000                       # falling or level steps leave no sky at the left: the title takes the whole width above them
+    top, room = (600, W - 180) if full else (800, sky)
+    said = [f"{_num(v)}{c.get('unit', '') if i in (0, n - 1) else ''}" for i, (_, v) in enumerate(s)]
+    px = int(min(68, *((bw - 24) / max(text_width(t, 1, True), 0.1) for t in said)))
     out = []
-    for i, (k, v) in enumerate(s):
-        h = 800 * v / peak
+    for i, ((k, v), t) in enumerate(zip(s, said)):
+        h = max(236, top * v / peak)
         col = mix("#F3C9CB", RED, i / (n - 1))
         fg = "#FFFFFF" if i / (n - 1) > 0.62 else INK
         x = i * bw
-        out += [rect(x, H - h, bw + 1, h, col), text(x, H - h + 18, bw, 84, f"{_num(v)}{c.get('unit', '') if i in (0, n - 1) else ''}", 68, fg, True, "center", font="arial", wrap=False, on=col),
-                text(x, H - h + 108, bw, 34, k, 25, fg, align="center", wrap=False, on=col)]
-    room = next((i for i, (_, v) in enumerate(s) if v > peak * 0.82), n) * bw - 180
+        w = min(bw + 1, W - x)
+        out += [rect(x, H - h, w, h, col), text(x, H - h + 18, w, 84, t, px, fg, True, "center", font="arial", wrap=False, on=col),
+                text(x, H - h + 108, w, 34, k, 25, fg, align="center", wrap=False, on=col)]
     out += [text(90, 80, room, 40, c.get("kicker", ""), 26, RED, True), text(90, 130, room, 260, head(c["claim"], 62, room), 62, INK, True, line=1.25, role="title"), _foot(c, INK, on="#F3C9CB", w=900)]
     return _slide(c, out)
 

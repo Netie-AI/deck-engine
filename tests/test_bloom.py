@@ -114,6 +114,32 @@ def test_a_hairline_on_a_canvas_stays_a_hairline():
     assert "height:2px" in layouts.F_canvas(s, resolve({"pack": "huawei-red"}), {})
 
 
+Q = ["7", "8", "9", "10", "11", "12"]
+AWKWARD = {      # each broke at least one page before figures were sized to their box
+    "falling": dict(metric="单工单成本", unit="元", series=[[k, v] for k, v in zip(Q, (117.7, 116.5, 113.8, 111.1, 110.2, 108.2))]),
+    "large": dict(metric="月工单量", unit="单", series=[[k, v] for k, v in zip(Q, (8960, 9120, 9480, 10350, 11200, 12640))],
+                  pairs=[{"name": "月工单量", "a": 8960, "b": 12640, "unit": "单"}, {"name": "每人处理", "a": 128, "b": 171, "unit": "单"}]),
+    "back where it was": dict(series=[[k, v] for k, v in zip(Q, (92, 93, 93, 94, 70, 92))]),
+    "ten periods": dict(series=[[f"2025年{i}月", v] for i, v in enumerate((12, 18, 22, 25, 31, 38, 44, 47, 55, 61), 1)]),
+}
+
+
+@pytest.mark.parametrize("case", list(AWKWARD))
+def test_awkward_figures_still_give_clean_pages(case, tmp_path):
+    from deck_engine import engine
+    if not os.environ.get("CI") and not Path("/opt/pw-browsers").exists() and not Path("/usr/bin/google-chrome").exists():
+        pytest.skip("no Chrome here")
+    c = {**C, **AWKWARD[case]}
+    names = BL.pick(c, 12, 1)["pages"]
+    rep = engine.render(BL.deck(c, names), formats=("png",), out_dir=tmp_path)["report"]
+    assert [(names[s["i"]], x["msg"]) for s in rep["slides"] for x in s["issues"] if x["severity"] == "fail"] == []
+
+
+def test_a_series_that_ends_where_it_began_has_no_change_to_show():
+    got = BL.pick({**C, **AWKWARD["back where it was"]}, 12, 1)
+    assert not {"swiss", "pass", "draft"} & set(got["pages"]) and any(a["need"] == "moved" for a in got["asks"])
+
+
 def test_rendered_pages_are_clean_and_look_different(tmp_path):
     from deck_engine import engine
     from deck_engine.studio import look
