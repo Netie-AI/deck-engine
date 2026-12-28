@@ -101,13 +101,36 @@ def read_pptx(src: Path, page: bool = False) -> dict:
             "page": [W, round(sh * k) if page else HGT]}
 
 
-def _box(shape, tf) -> list[float] | None:
+def _ph_chain(sh) -> list:
+    """The shape and the layout/master placeholders it inherits from, nearest first."""
+    out = [sh]
     try:
-        x, y, w, h = shape.left, shape.top, shape.width, shape.height
-    except Exception:  # noqa: BLE001  (an odd shape without a frame)
+        base = sh._base_placeholder if getattr(sh, "is_placeholder", False) else None
+        while base is not None and base not in out:
+            out.append(base)
+            base = getattr(base, "_base_placeholder", None)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _shape_frame(shape):
+    """left, top, width, height in EMU: the shape's own, else the layout/master placeholder's."""
+    for sh in _ph_chain(shape):
+        try:
+            x, y, w, h = sh.left, sh.top, sh.width, sh.height
+        except Exception:  # noqa: BLE001  (an odd shape without a frame)
+            continue
+        if None not in (x, y, w, h):
+            return x, y, w, h
+    return None
+
+
+def _box(shape, tf) -> list[float] | None:
+    frame = _shape_frame(shape)
+    if frame is None:
         return None
-    if None in (x, y, w, h):
-        return None
+    x, y, w, h = frame
     ax, bx, ay, by = tf
     return [round(ax * x + bx, 1), round(ay * y + by, 1), round(ax * w, 1), round(ay * h, 1)]
 
@@ -166,53 +189,31 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
         elif ctx and _blip(sh) and not (getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip()):
             el.update(kind="picture", text="", **_blip(sh), **_pic_rects(sh))           # a shape filled with a picture
         elif getattr(sh, "has_text_frame", False) and sh.has_text_frame and sh.text_frame.text.strip():
-            paras = []
-            scale_ = None      # PowerPoint's shrink-on-overflow (normAutofit fontScale) of inherited sizes
-            for p in sh.text_frame.paragraphs:
-                size = next((r.font.size for r in p.runs if r.font.size), None) or p.font.size
-                bold = any(r.font.bold for r in p.runs) or bool(p.font.bold)
-                color = next((c for c in (_rgb(r) for r in p.runs) if c), None)
-                if color is None and ctx:
-                    color = _text_colour(p, sh, ctx)
-                font = _font_name(p, sh, ctx) if ctx else None
-                bullet = _bullet(p, sh, ctx) if ctx else None
-                spacing = _spacing(p, sh, ctx) if ctx else {}
-                align = _align(p)
-                if ctx and size is None and scale_ is None:
-                    na = sh._element.find(f".//{A_}bodyPr/{A_}normAutofit")
-                    scale_ = int(na.get("fontScale")) / 100000 if na is not None and na.get("fontScale") else 1.0
-                if ctx and (size is None or align is None):     # what the layout and master give this level
-                    for lvl in _levels(p, sh, ctx):
-                        d = lvl.find(f"{A_}defRPr")
-                        if size is None and d is not None and d.get("sz"):
-                            from pptx.util import Pt
-                            size = Pt(int(d.get("sz")) / 100)
-                        if align is None and lvl.get("algn"):
-                            align = {"ctr": "center", "r": "right", "just": "left", "l": "left"}.get(lvl.get("algn"), "left")
-                first = True
-                for t in re.split(r"[\v\n\x0b]+", p.text or ""):   # a soft line break starts a line of its own
-                    t = t.strip()
-                    if t:
-                        paras.append({"text": t, "level": p.level, "bold": bold, "color": color, "align": align, "font": font,
-                                      "px": round(size.pt * px_per_pt * (scale_ or 1.0), 1) if size else None})
-                        if bullet and first:
-                            paras[-1]["bullet"] = bullet
-                        if spacing and first:
-                            paras[-1]["spacing"] = spacing
-                        if not first:
-                            paras[-1]["cont"] = True       # a soft break: the same paragraph, a new line
-                        first = False
+            if _is_page_number(sh):
+                continue
+            paras = _text_paras(sh, ctx, px_per_pt)
             if not paras:
                 continue
             el.update(kind="text", paras=paras, text="\n".join(p["text"] for p in paras),
-                      placeholder=_ph(sh), fill=_fill(sh), anchor=_anchor(sh))
+                      placeholder=_ph(sh), fill=_fill(sh), anchor=_anchor(sh), **_body_look(sh))
+            rot = _rotation(sh)
+            if rot:
+                el["rotate"] = rot
             if ctx:
                 el.update(fill=_fill(sh, ctx), **_outline(sh, ctx))
+                if _overlay(sh):
+                    el["overlay"] = True
         else:
             fill = _fill(sh, ctx) if ctx else _fill(sh)
-            if not fill:
+            wash = bool(ctx) and _overlay(sh)
+            if not fill and not wash:
                 continue
             el.update(kind="shape", fill=fill, text="", **(_outline(sh, ctx) if ctx else {}))
+            if wash:
+                el["overlay"] = True
+            rot = _rotation(sh)
+            if rot:
+                el["rotate"] = rot
         out.append(el)
 
 
@@ -229,15 +230,177 @@ def _align(p) -> str | None:
 
 
 def _anchor(sh) -> str | None:
-    """top | middle | bottom when the text frame says so (None: inherited)."""
+    """top | middle | bottom: the text frame's own, else the layout/master placeholder's bodyPr."""
     try:
         a = sh.text_frame.vertical_anchor
     except Exception:  # noqa: BLE001
+        a = None
+    if a is not None:
+        n = str(a).split(".")[-1].split(" ")[0].upper()
+        return "middle" if n.startswith("MIDDLE") else "bottom" if n == "BOTTOM" else "top"
+    for s_ in _ph_chain(sh):
+        bp = s_._element.find(f".//{A_}bodyPr")
+        if bp is not None and bp.get("anchor"):
+            return {"t": "top", "ctr": "middle", "b": "bottom", "just": "top"}.get(bp.get("anchor"))
+    return None
+
+
+def _rotation(sh) -> float:
+    """Degrees clockwise: the shape's own xfrm, else the placeholder it inherits."""
+    try:
+        r = float(sh.rotation or 0)
+        if abs(r) >= 1:
+            return round(r, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    for s_ in _ph_chain(sh):
+        xfrm = s_._element.find(f"{P_}spPr/{A_}xfrm")
+        if xfrm is not None and xfrm.get("rot"):
+            deg = int(xfrm.get("rot")) / 60000
+            if abs(deg) >= 1:
+                return round(deg, 1)
+    return 0.0
+
+
+def _body_look(sh) -> dict:
+    """wrap and vertical text from bodyPr (own, else inherited)."""
+    out = {}
+    for s_ in _ph_chain(sh):
+        bp = s_._element.find(f".//{A_}bodyPr")
+        if bp is None:
+            continue
+        if "wrap" not in out and bp.get("wrap") == "none":
+            out["wrap"] = False
+        vert = bp.get("vert")
+        if "vert" not in out and vert and vert not in ("horz",):
+            out["vert"] = vert
+        if "wrap" in out or "vert" in out:
+            break
+    return out
+
+
+def _is_page_number(sh) -> bool:
+    """True when the shape is only a slide-number field (the master's ‹#›, copied as literal text)."""
+    flds = [f for f in sh._element.findall(f".//{A_}fld")
+            if "slidenum" in (f.get("type") or "").lower()]
+    if not flds:
+        t = ""
+        try:
+            t = (sh.text_frame.text or "").strip()
+        except Exception:  # noqa: BLE001
+            return False
+        return t in ("#", "<#>", "‹#›")
+    for r in sh._element.findall(f".//{A_}r"):
+        if any((p.tag.split("}")[-1] == "fld") for p in r.iterancestors()):
+            continue
+        te = r.find(f"{A_}t")
+        if te is not None and (te.text or "").strip():
+            return False
+    return True
+
+
+def _run_colour(rPr, ctx) -> str | None:
+    """A run's colour through resolve (lumMod, tint, scheme), not the raw RGB."""
+    if rPr is None:
         return None
-    if a is None:
+    sf = rPr.find(f"{A_}solidFill")
+    if sf is None:
         return None
-    n = str(a).split(".")[-1].split(" ")[0].upper()
-    return "middle" if n.startswith("MIDDLE") else "bottom" if n == "BOTTOM" else "top"
+    if ctx:
+        return resolve(_clr_of(sf), ctx)
+    srgb = sf.find(f"{A_}srgbClr")
+    if srgb is not None and srgb.get("val"):
+        return "#" + srgb.get("val").upper()
+    return None
+
+
+def _text_paras(sh, ctx, px_per_pt: float) -> list[dict]:
+    """Paragraphs with each run's size, colour and alignment; slide-number fields dropped."""
+    from pptx.util import Pt
+    paras, scale_ = [], None
+    ctx = ctx or {}
+    for p in sh.text_frame.paragraphs:
+        align = _align(p)
+        font = _font_name(p, sh, ctx) if ctx else None
+        bullet = _bullet(p, sh, ctx) if ctx else None
+        spacing = _spacing(p, sh, ctx) if ctx else {}
+        if ctx and scale_ is None:
+            na = sh._element.find(f".//{A_}bodyPr/{A_}normAutofit")
+            scale_ = int(na.get("fontScale")) / 100000 if na is not None and na.get("fontScale") else 1.0
+        if ctx and align is None:
+            for lvl in _levels(p, sh, ctx):
+                if lvl.get("algn"):
+                    align = {"ctr": "center", "r": "right", "just": "left", "l": "left"}.get(lvl.get("algn"), "left")
+                    break
+        runs = _para_runs(p, sh, ctx, px_per_pt, scale_ or 1.0)
+        if not runs:
+            continue
+        lines, cur = [[]], None
+        for run in runs:
+            bits = re.split(r"[\v\n\x0b]+", run["t"])
+            for i, bit in enumerate(bits):
+                if i:
+                    lines.append([])
+                if bit:
+                    lines[-1].append({**run, "t": bit})
+        first = True
+        for line in lines:
+            t = "".join(r["t"] for r in line).strip()
+            if not t:
+                continue
+            size = next((r["px"] for r in line if r.get("px")), None)
+            if size is None and ctx:
+                for lvl in _levels(p, sh, ctx):
+                    d = lvl.find(f"{A_}defRPr")
+                    if d is not None and d.get("sz"):
+                        size = round(Pt(int(d.get("sz")) / 100).pt * px_per_pt * (scale_ or 1.0), 1)
+                        break
+            color = next((r["color"] for r in line if r.get("color")), None)
+            if color is None and ctx:
+                color = _text_colour(p, sh, ctx)
+            bold = any(r.get("bold") for r in line) or bool(p.font.bold)
+            row = {"text": t, "level": p.level, "bold": bold, "color": color, "align": align, "font": font, "px": size}
+            if any(r.get("px") and r["px"] != size for r in line) or any(r.get("color") and r["color"] != color for r in line):
+                row["runs"] = [{"t": r["t"], **{k: r[k] for k in ("px", "color", "bold") if r.get(k) is not None}} for r in line]
+            if bullet and first:
+                row["bullet"] = bullet
+            if spacing and first:
+                row["spacing"] = spacing
+            if not first:
+                row["cont"] = True
+            paras.append(row)
+            first = False
+    return paras
+
+
+def _para_runs(p, sh, ctx, px_per_pt: float, scale: float) -> list[dict]:
+    """Visible runs of a paragraph: a:r and a:fld except slide-number fields."""
+    out = []
+    for child in p._p:
+        tag = child.tag.split("}")[-1]
+        if tag == "fld" and "slidenum" in (child.get("type") or "").lower():
+            continue
+        if tag == "br":
+            if out:
+                out[-1]["t"] += "\n"
+            else:
+                out.append({"t": "\n", "px": None, "color": None, "bold": None})
+            continue
+        if tag not in ("r", "fld"):
+            continue
+        text = "".join(t.text or "" for t in child.findall(f".//{A_}t"))
+        if not text:
+            continue
+        rPr = child.find(f"{A_}rPr")
+        size = None
+        if rPr is not None and rPr.get("sz"):
+            size = round(int(rPr.get("sz")) / 100 * px_per_pt * scale, 1)
+        elif getattr(p, "font", None) is not None and p.font.size:
+            size = round(p.font.size.pt * px_per_pt * scale, 1)
+        color = _run_colour(rPr, ctx)
+        bold = (rPr.get("b") == "1") if rPr is not None and rPr.get("b") is not None else None
+        out.append({"t": text, "px": size, "color": color, "bold": bold})
+    return out
 
 
 def _rgb(run) -> str | None:
@@ -274,6 +437,35 @@ def _ph(sh) -> str | None:
     return None
 
 
+def _has_alpha(clr) -> bool:
+    if clr is None:
+        return False
+    for m in clr:
+        if m.tag.replace(A_, "") == "alpha" and int(m.get("val", "100000")) < 100000:
+            return True
+    return False
+
+
+def _overlay(sh) -> bool:
+    """A see-through wash (alpha solid or a gradient) that stays on the picture, not flattened to opaque."""
+    try:
+        spPr = sh._element.find(f"{P_}spPr")
+    except Exception:  # noqa: BLE001
+        return False
+    if spPr is None:
+        return False
+    sf = spPr.find(f"{A_}solidFill")
+    if sf is not None:
+        return _has_alpha(_clr_of(sf))
+    gf = spPr.find(f"{A_}gradFill")
+    if gf is None:
+        return False
+    for gs in gf.findall(f"{A_}gsLst/{A_}gs"):
+        if _has_alpha(_clr_of(gs)):
+            return True
+    return True
+
+
 def _fill(sh, ctx=None) -> str | None:
     if ctx and ctx.get("clrmap"):
         spPr = sh._element.find(f"{P_}spPr")
@@ -281,10 +473,12 @@ def _fill(sh, ctx=None) -> str | None:
             return None
         sf = spPr.find(f"{A_}solidFill")
         if sf is not None:
-            return resolve(_clr_of(sf), ctx)
-        gs = spPr.findall(f"{A_}gradFill/{A_}gsLst/{A_}gs")
-        if gs:
-            return resolve(_clr_of(gs[len(gs) // 2]), ctx)
+            clr = _clr_of(sf)
+            if _has_alpha(clr):
+                return None          # see-through: leave it in the background art
+            return resolve(clr, ctx)
+        if spPr.find(f"{A_}gradFill") is not None:
+            return None              # a gradient flattened to one stop would cover the photo
         if any(spPr.find(f"{A_}{k}") is not None for k in ("noFill", "blipFill", "pattFill", "grpFill")):
             return None
         return resolve(_style_ref(sh, "fillRef"), ctx)     # no fill of its own: the shape style's
@@ -669,6 +863,18 @@ def _outline(sh, ctx) -> dict:
     return out
 
 
+def _cell_plain(c) -> str:
+    """Cell text with a:br kept as a newline (python-pptx .text drops a vertical-tab break)."""
+    parts = []
+    for el in c._tc.iter():
+        tag = el.tag.split("}")[-1]
+        if tag == "t":
+            parts.append(el.text or "")
+        elif tag == "br":
+            parts.append("\n")
+    return "".join(parts).replace("\x0b", "\n").strip()
+
+
 def _table_style(sh, ctx, tf) -> dict:
     """Every cell's own look: fill, text colour, size, bold, font, alignment, borders, spans; column widths and row
     heights in px on the 1920 slide. Values the table style gives (not written in the cell) are left out."""
@@ -676,12 +882,18 @@ def _table_style(sh, ctx, tf) -> dict:
     tbl = sh.table
     sx, sy = tf[0], tf[2]
     cols = [round(c.width * sx, 1) for c in tbl.columns]
-    heights = [round(r.height * sy, 1) for r in tbl.rows]
+    heights = [round((r.height or 0) * sy, 1) for r in tbl.rows]
+    if all(h <= 0 for h in heights):
+        box_h = (_box(sh, tf) or [0, 0, 0, 0])[3]
+        heights = [round(box_h / max(1, len(heights)), 1)] * len(heights) if heights else []
+    else:
+        avg = sum(h for h in heights if h > 0) / max(1, sum(1 for h in heights if h > 0))
+        heights = [h if h > 0 else round(avg, 1) for h in heights]
     rows = []
     for r in tbl.rows:
         cells = []
         for c in r.cells:
-            d = {"t": "" if c.is_spanned else (c.text or "").replace("\x0b", "\n").strip()}
+            d = {"t": "" if c.is_spanned else _cell_plain(c)}
             if c.is_merge_origin:
                 d["span"] = [c.span_height, c.span_width]
             if c.is_spanned:
@@ -867,10 +1079,13 @@ def _chart_look(ch, ctx) -> dict:
             c = _cf_hex(va.major_gridlines.format.line.color, ctx)
             if c:
                 look["grid_color"] = c
-        if va.minimum_scale is not None:
-            look["y_min"] = va.minimum_scale
-        if va.maximum_scale is not None:
-            look["y_max"] = va.maximum_scale
+        axes = _val_axes(ch)
+        if len(axes) <= 1:
+            if va.minimum_scale is not None:
+                look["y_min"] = va.minimum_scale
+            if va.maximum_scale is not None:
+                look["y_max"] = va.maximum_scale
+        # a combo's secondary axis: do not cap every series at the primary max
         nf = va.tick_labels.number_format
         if nf and nf != "General" and not va.tick_labels.number_format_is_linked:
             look["number_format"] = nf
@@ -922,12 +1137,23 @@ def _chart(ch) -> dict:
     return out
 
 
+def _series_hidden(s) -> bool:
+    """True when the series is noFill (a hidden Gantt offset). A missing fill is the theme colour, not hidden."""
+    from pptx.oxml.ns import qn
+    spPr = s._element.find(qn("c:spPr"))
+    return spPr is not None and spPr.find(qn("a:noFill")) is not None
+
+
 def _series_colour(s) -> str | None:
-    """#RRGGBB, or theme:<slot> (accent1 ...), when the series sets its own colour."""
+    """#RRGGBB, or theme:<slot> (accent1 ...), when the series sets its own colour. None when noFill."""
     from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+    if _series_hidden(s):
+        return None
     try:
         fill = s.format.fill
-        cf = fill.fore_color if fill.type == MSO_FILL.SOLID else s.format.line.color
+        if fill.type is None or fill.type != MSO_FILL.SOLID:
+            return None
+        cf = fill.fore_color
         if cf.type == MSO_COLOR_TYPE.RGB:
             return "#" + str(cf.rgb).upper()
         if cf.type == MSO_COLOR_TYPE.SCHEME:
@@ -937,6 +1163,20 @@ def _series_colour(s) -> str | None:
     except Exception:  # noqa: BLE001  (no colour of its own: the chart style picks one)
         return None
     return None
+
+
+def _val_axes(ch) -> list[tuple]:
+    """(min, max) of every value axis; a combo has a primary and a secondary."""
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    out = []
+    for ax in ch._element.findall(f".//{ns}valAx"):
+        sc = ax.find(f"{ns}scaling")
+        if sc is None:
+            continue
+        mn, mx = sc.find(f"{ns}min"), sc.find(f"{ns}max")
+        out.append((float(mn.get("val")) if mn is not None and mn.get("val") else None,
+                    float(mx.get("val")) if mx is not None and mx.get("val") else None))
+    return out
 
 
 def _plots(ch, first: int) -> list[dict]:
@@ -955,10 +1195,12 @@ def _plots(ch, first: int) -> list[dict]:
                 g = plot._element.find(qn("c:grouping"))
                 horiz = d is not None and d.get("val") == "bar"
                 grouping = g.get("val") if g is not None else "clustered"
-                kind = "stacked100" if grouping == "percentStacked" else "stacked" if grouping == "stacked" else \
-                    "hbar" if horiz else "column"
+                kind = "stacked100" if grouping == "percentStacked" and not horiz else \
+                    "hbar" if horiz else "stacked" if grouping == "stacked" else "column"
             series = []
             for s in plot.series:
+                if _series_hidden(s):
+                    continue
                 row = {"name": str(s.name or f"Series {first + len(series) + 1}"),
                        "values": [None if v is None else float(v) for v in s.values]}
                 colour = _series_colour(s)
