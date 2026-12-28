@@ -319,9 +319,95 @@ def test_wiki_only_after_junk_and_block_is_reported(monkeypatch):
         raise connectors.ConnectorError(url[:80])
 
     monkeypatch.setattr(look_up.connectors, "fetch_public", get)
-    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True)
+    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True, lang="zh")
     assert hits and all("wikipedia.org" in x["url"] or "wikidata.org" in x["url"] for x in hits)
     assert warn and "维基百科" in warn
+    _, en = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True, lang="en")
+    assert en and "Wikipedia" in en and "维基百科" not in en
+
+
+def test_other_iso_titles_are_not_about_iso_9001():
+    assert look_up._off_code("ISO 13485", "ISO 9001")
+    assert look_up._off_code("ISO 22000", "ISO 9001")
+    assert not look_up._off_code("ISO 9001", "ISO 9001")
+    assert not look_up._off_code("ISO 9000 family", "ISO 9001")
+
+
+def test_queries_are_the_topic_not_the_wrapper():
+    assert look_up.queries("Search the web for ISO 9001 and make a short deck") == ["ISO 9001"]
+    assert look_up.queries("上网查 ISO 9001，做一份短PPT") == ["ISO 9001"]
+
+
+def test_queries_use_model_in_english_and_chinese():
+    def ask(system, prompt, need):
+        assert need == "queries"
+        assert "ISO 9001" in prompt
+        return {"queries": ["ISO 9001", "ISO 9001 质量管理体系"]}
+
+    assert look_up.queries("Search the web for ISO 9001 and make a short deck", ask) == [
+        "ISO 9001", "ISO 9001 质量管理体系"]
+
+
+def test_ddg_instant_answers_are_not_sources(monkeypatch):
+    wiki = json.dumps({"query": {"search": [
+        {"title": "ISO 9000 family", "snippet": "ISO 9001 quality management systems"}]}})
+    instant = json.dumps({
+        "Heading": "ISO 9000", "AbstractURL": "https://en.wikipedia.org/wiki/ISO_9000",
+        "AbstractText": "ISO 9001 quality management",
+        "RelatedTopics": [
+            {"FirstURL": "https://duckduckgo.com/ISO_9001", "Text": "ISO 9001"},
+            {"FirstURL": "https://duckduckgo.com/?q=Cython", "Text": "Cython programming"},
+        ],
+    })
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            raise connectors.ConnectorError("bing down")
+        if "list=search" in url or "opensearch" in url:
+            return url, "application/json", wiki.encode() if "list=search" in url else b'["q", [], [], []]'
+        if "api.duckduckgo.com" in url:
+            return url, "application/json", instant.encode()
+        if "duckduckgo" in url:
+            return url, "text/html", b"Unfortunately, bots use DuckDuckGo too"
+        if "wikidata" in url:
+            return url, "application/json", b'{"search": []}'
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True, lang="en")
+    assert hits and all("duckduckgo.com" not in x["url"] for x in hits)
+    assert all("wikipedia.org" in x["url"] or "wikidata.org" in x["url"] for x in hits)
+    assert warn and "Wikipedia" in warn
+
+
+def test_off_topic_hits_are_not_saved(tmp_path):
+    iso_html = ("<html><title>ISO 9001</title><body>" +
+                ("ISO 9001 quality management systems standard. " * 16) + "</body></html>")
+    junk_html = ("<html><title>Cochin Shipyard</title><body>" +
+                 ("Cochin Shipyard ATR 42 Kollam port. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>ISO 9001 quality</title><link>https://iso.example.org/9001</link>'
+           '<description>ISO 9001 quality management systems</description></item>'
+           '<item><title>Cochin Shipyard</title><link>https://cochin.example.org/atr</link>'
+           '<description>ATR 42 Kollam shipyard</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "iso.example.org" in url:
+            return url, "text/html; charset=utf-8", iso_html.encode()
+        if "cochin.example.org" in url:
+            return url, "text/html; charset=utf-8", junk_html.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "iso", "")["id"]
+    r = look_up.gather(tmp_path, pid, "Search the web for ISO 9001 and make a short deck",
+                       True, "en", None, get=get)
+    assert r["queries"] == ["ISO 9001"]
+    assert [p["url"] for p in r["pages"]] == ["https://iso.example.org/9001"]
 
 
 def test_rank_keeps_model_picks():

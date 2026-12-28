@@ -49,16 +49,43 @@ def test_web_off_on_ascend_even_when_flag_set(monkeypatch):
 
 
 @pytest.mark.parametrize("q", [
-    "huawei confidential quarterly",
     r"D:\Projects\secret.pptx",
     "file://intranet/share",
-    "please look at a.b@example.com",
     "\\\\fileserver\\decks",
-    "internal only roadmap 2026",
 ])
-def test_company_query_is_refused(q, public_web):
+def test_path_queries_are_refused(q, public_web):
     with pytest.raises(W.QueryRefused):
         W.sanitize_query(q)
+
+
+def test_sanitize_matches_look_up_no_company_word_list(public_web):
+    from deck_engine.studio import look_up
+    q = "huawei confidential quarterly"
+    assert W.sanitize_query(q) == look_up._safe(q)
+    assert "ISO 9001" in W.sanitize_query("Search the web for ISO 9001")
+
+
+def test_web_search_drops_ddg_hosts_and_off_topic(public_web):
+    html = """
+    <html><body>
+    <a class="result__a" href="https://example.com/solar-2024">Public solar module prices 2024</a>
+    <a class="result__snippet" href="https://example.com/solar-2024">Average module price was 0.11 USD per watt in 2024.</a>
+    <a class="result__a" href="https://duckduckgo.com/solar">Solar (instant)</a>
+    <a class="result__snippet" href="https://duckduckgo.com/solar">DuckDuckGo instant answer</a>
+    <a class="result__a" href="https://example.com/cochin">Cochin Shipyard ATR 42</a>
+    <a class="result__snippet" href="https://example.com/cochin">Kollam port ATR 42</a>
+    </body></html>
+    """
+
+    def http(url, *, params=None, timeout=8.0):
+        if "duckduckgo" in url:
+            return 200, url, html
+        return 404, url, ""
+
+    found = W.search("public solar module price 2024", http_get=http)
+    assert found["ok"]
+    urls = [h["url"] for h in found["hits"]]
+    assert urls == ["https://example.com/solar-2024"]
 
 
 def test_lookup_returns_cited_rows(public_web):

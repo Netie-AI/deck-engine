@@ -457,6 +457,7 @@ _PAPER_SKIP = frozenset({
     "across", "weight", "chart", "diagram", "art", "hero", "palette", "bg_tone",
     "variety", "auto_icons",
 })
+_PAPER_NOISE = frozenset({"rail", "split", "filled", "outline", "canvas", "num", "c"})
 
 
 def _spec_paper(spec: dict) -> str:
@@ -465,8 +466,12 @@ def _spec_paper(spec: dict) -> str:
     lines: list[str] = []
 
     def walk(o, key: str = "") -> None:
-        if key in _PAPER_SKIP and not isinstance(o, (dict, list, tuple)):
-            return
+        if key in _PAPER_SKIP:
+            if not isinstance(o, (dict, list, tuple)):
+                return
+            if key in ("layout", "variety", "auto_icons", "role", "variant", "density",
+                       "pack", "palette", "bg_tone", "art", "hero", "fit", "frame"):
+                return
         if isinstance(o, dict):
             for k, v in o.items():
                 walk(v, str(k))
@@ -484,6 +489,8 @@ def _spec_paper(spec: dict) -> str:
         if not s or s.startswith(("http://", "https://", "data:")):
             return
         if re.fullmatch(r"#[0-9A-Fa-f]{3,8}", s):
+            return
+        if s.lower() in _PAPER_NOISE or re.fullmatch(r"v\d+", s, re.I):
             return
         lines.append(s)
 

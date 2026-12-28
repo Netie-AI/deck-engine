@@ -204,10 +204,14 @@ def test_spec_paper_includes_canvas_boxes_and_chart_series():
             ],
         }],
     }
+    spec["slides"][0]["variety"] = ["rail", "split"]
+    spec["slides"][0]["boxes"].append({"text": "outline", "role": "v0"})
     paper = desk._spec_paper(spec)
     assert "72" in paper and "120" in paper and "150" in paper
     assert "Jan" in paper and "Units" in paper
     assert "0.1" not in paper and "consult" not in paper
+    assert "rail" not in paper and "split" not in paper
+    assert "outline" not in paper and "v0" not in paper
 
 
 def test_probe_requires_pptx_stack():

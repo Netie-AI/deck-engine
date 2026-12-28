@@ -74,16 +74,14 @@ def allow_web(dest: str | None = None) -> tuple[bool, str]:
 
 
 def sanitize_query(q: str) -> str:
-    """A short public-topic query, or QueryRefused. Never returns company identifiers."""
-    s = _WS.sub(" ", str(q or "")).strip()
+    """The same cleaning as look_up.search: typed words without mail, long numbers, URLs or local paths.
+    No company-name list. Empty after that is refused."""
+    from . import look_up
+    s = look_up._safe(str(q or ""))
     if not s:
         raise QueryRefused("empty query")
     if len(s) > MAX_QUERY:
         raise QueryRefused("query too long to send off this computer")
-    if _INTERNAL.search(s) or (":\\" in s) or s.startswith("\\\\"):
-        raise QueryRefused("query looks like company or private content")
-    if _PATHY.search(s) and ("/" in s or "\\" in s):
-        raise QueryRefused("query looks like a local file")
     return s
 
 
@@ -234,7 +232,12 @@ def search(query: str, *, http_get: Callable | None = None) -> dict:
         return {"ok": False, "query": q, "hits": [], "reason": "web search unavailable (offline, VPN or blocked)"}
     if status >= 400:
         return {"ok": False, "query": q, "hits": [], "reason": f"web search answered {status}"}
-    hits = parse_search_html(body)
+    from . import look_up
+    hits = []
+    for h in parse_search_html(body):
+        blob = (h.get("title") or "") + " " + (h.get("snippet") or "")
+        if look_up.is_source(h["url"]) and look_up.fits(blob, q, .34):
+            hits.append(h)
     return {"ok": True, "query": q, "hits": hits, "reason": "" if hits else "no public results"}
 
 
